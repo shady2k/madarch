@@ -108,6 +108,20 @@ describe('the test runner', () => {
     } finally { writeFileSync(manifest, original); }
   });
 
+  test('refuses a cases value that is not a positive whole number', () => {
+    const manifest = join(fixture, 'test', 'slow-files.json');
+    const original = readFileSync(manifest, 'utf8');
+    try {
+      for (const [written, named] of [['0', '0'], ['1.5', '1.5'], ['"2"', '2'], ['null', 'null'], ['1e21', '1e+21']] as const) {
+        writeFileSync(manifest, `{"files":[\n {"path":"test/c.test.ts","reason":"green-slow","cases":${written}}]}`);
+        const result = run('--dry-run');
+        expect(result.status).toBe(2);
+        expect(result.stderr).toContain(`${manifest}:2: test/c.test.ts names ${named} cases; a required job proves a positive whole number of them that a shell counts`);
+        expect(result.called).toEqual([]);
+      }
+    } finally { writeFileSync(manifest, original); }
+  });
+
   test('only refusal names the absolute test path and manifest location', () => {
     const result = run('--only', 'test/c.test.ts');
     expect(result.status).toBe(2);
@@ -115,7 +129,7 @@ describe('the test runner', () => {
   });
 
   test('single-file timing updates refuse zero or multiple only flags with the right command', () => {
-    const target = '.github/workflows/single-file-timings.json';
+    const target = 'test/single-file-timings.json';
     for (const args of [[], ['--only', 'test/a.test.ts', '--only', 'test/b.test.ts'], ['--only', 'test/a.test.ts', '--only', 'test/a.test.ts']]) {
       const result = run(...args, '--timings='+target, '--update-timings');
       expect(result.status).toBe(2);
@@ -125,8 +139,7 @@ describe('the test runner', () => {
   });
 
   test('real Bun single-file timing refresh merges one measurement and preserves other rows', () => {
-    const target = join(fixture, '.github/workflows/single-file-timings.json');
-    mkdirSync(join(fixture, '.github/workflows'), { recursive: true });
+    const target = join(fixture, 'test/single-file-timings.json');
     const original = { version: 1, files: { 'test/a.test.ts': 99999, 'test/b.test.ts': 1234, 'test/c.test.ts': 5678 } };
     writeFileSync(target, JSON.stringify(original));
     const result = Bun.spawnSync([process.execPath, RUNNER, '--only', 'test/a.test.ts', '--timings='+target, '--update-timings'], { cwd: fixture, env: { ...process.env, PATH: process.env.PATH }, stdout: 'pipe', stderr: 'pipe' });

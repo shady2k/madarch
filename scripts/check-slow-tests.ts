@@ -8,7 +8,7 @@
  *
  * The check reads `test/slow-files.json`, lists the test files from the file
  * system, and reads measured durations from JSON: by default
- * `.github/workflows/single-file-timings.json`, independently measured single-file
+ * `test/single-file-timings.json`, independently measured single-file
  * runs, and in CI the `shard-*.json` manifests the shard jobs upload. A measured
  * file over 30 seconds that the slow list does not carry needs an independent
  * above-threshold confirmation before failing CI; committed evidence needs no
@@ -27,7 +27,7 @@ import { tmpdir } from 'node:os';
 import { parseArgs } from 'node:util';
 import { jsonArrayLocations, jsonValueLine } from './json-lines.js';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { readSlowList, SLOW_EXIT_SECONDS, SLOW_LIST, SLOW_THRESHOLD_SECONDS, testFiles, type SlowList } from './run-tests.js';
+import { readSlowList, SINGLE_FILE_TIMINGS, SLOW_EXIT_SECONDS, SLOW_LIST, SLOW_THRESHOLD_SECONDS, testFiles, type SlowList } from './run-tests.js';
 
 export interface Timings {
   readonly source: string;
@@ -36,7 +36,6 @@ export interface Timings {
   readonly text?: string;
   readonly locations?: Readonly<Record<string, string>>;
 }
-export const SINGLE_FILE_EVIDENCE = '.github/workflows/single-file-timings.json';
 
 const USAGE = 'usage: bun scripts/check-slow-tests.ts [--measured <folder of shard-*.json manifests>] [--growth]';
 
@@ -45,7 +44,14 @@ function fail(message: string, source = import.meta.path): never {
   process.exit(2);
 }
 
-export interface BaseChanges { readonly revision: string; readonly changedFiles: readonly string[]; readonly slowPaths?: readonly string[]; readonly evidence?: Readonly<Record<string, number>> }
+export interface BaseChanges {
+  readonly revision: string;
+  readonly changedFiles: readonly string[];
+  readonly slowPaths?: readonly string[];
+  /** The files the base's list named as required jobs (`cases`); one that stays listed must keep them. */
+  readonly requiredPaths?: readonly string[];
+  readonly evidence?: Readonly<Record<string, number>>;
+}
 
 function location(source: string, text: string, path: string): string {
   return `${resolve(source)}:${jsonValueLine(text, path)}`;
@@ -53,7 +59,7 @@ function location(source: string, text: string, path: string): string {
 
 
 export function evidenceCommand(path: string, slow = false): string {
-  return `scripts/plugin-sandbox-cgroup.sh bun run test${slow ? ' --slow' : ''} --only ${path} --timings=${SINGLE_FILE_EVIDENCE} --update-timings`;
+  return `scripts/plugin-sandbox-cgroup.sh bun run test${slow ? ' --slow' : ''} --only ${path} --timings=${SINGLE_FILE_TIMINGS} --update-timings`;
 }
 
 /** No base manifest means every slow entry is growth, including the initial adoption. */
@@ -110,9 +116,19 @@ export function slowFindings(all: readonly string[], slow: SlowList, timings: Ti
     if (!entry.owner || !/^madarch-[a-z0-9]+(?:\.[0-9]+)*$/.test(entry.owner)) findings.push(`${here}: ${entry.path} has no tracked owner task`);
     if (entry.result === 'red' && entry.reason === 'green-slow') findings.push(`${here}: ${entry.path} is red and cannot use reason green-slow`);
     if (entry.result === 'green' && entry.reason !== 'green-slow') findings.push(`${here}: ${entry.path} is green and must use reason green-slow`);
+    if (entry.cases !== undefined && entry.result !== 'green') findings.push(`${here}: ${entry.path} carries the cases of a required job, and a red entry cannot be one: a required job of a failing file turns every run red`);
     for (const field of ['defect', 'replacement', 'exit'] as const) if (!entry[field]?.trim()) findings.push(`${here}: ${entry.path} has no ${field} repair evidence`);
     const ms = timings.files[entry.path];
     if (timings.kind === 'single-file' && typeof ms === 'number' && Math.abs(entry.seconds * 1000 - ms) > 100) findings.push(`${at(entry.path)}: ${entry.path} listed time ${entry.seconds}s disagrees with the committed measurement ${ms}ms`);
+  }
+  // A required file that stays in the list may not lose its job: the shards leave
+  // every listed file out, so `cases` disappearing would remove the file's blocking
+  // coverage while the matrix, the list and the timings all look unchanged. The way
+  // back to the shards is removing the file from the list, not the field from it.
+  if (base) for (const path of base.requiredPaths ?? []) {
+    const index = slow.files.findIndex(entry => entry.path === path);
+    if (index === -1 || slow.files[index]!.cases !== undefined) continue;
+    findings.push(`${resolve(SLOW_LIST)}:${slowLines[index]?.entryLine ?? 1}: ${path} was a required file of the slow-files matrix at ${base.revision} and stays in the slow list without its cases; name them again, or remove the file from the list so the shards run it`);
   }
   if (timings.kind === 'single-file' && base) for (const path of new Set([...base.changedFiles, ...growthPaths(slow, timings, base)])) {
     if (!Number.isFinite(timings.files[path])) {
@@ -169,6 +185,29 @@ export function readShardTimings(folder: string): Timings {
   return { source: resolve(folder), kind: 'shard', files, locations };
 }
 
+/**
+ * The single-file evidence a base revision holds, read through the rename that
+ * moved it: the revision itself when the file stands where this checkout reads
+ * it, else the path a rename brought it from. A base from before the evidence
+ * left `.github/workflows/` still states the rows the growth check compares
+ * with; reading none instead would call every row new, and the blocking `--growth`
+ * step would run every green slow file alone.
+ */
+export function baseEvidenceAt(revision: string, path = SINGLE_FILE_TIMINGS, root = process.cwd()): { version?: number; files: Record<string, number> } | undefined {
+  const read = (at: string): string | undefined => {
+    const found = spawnSync('git', ['cat-file', '-e', `${revision}:${at}`], { cwd: root });
+    return found.status === 0 ? execFileSync('git', ['show', `${revision}:${at}`], { cwd: root, encoding: 'utf8' }) : undefined;
+  };
+  const moved = (): string | undefined => {
+    const names = spawnSync('git', ['diff', '--find-renames', '--diff-filter=R', '--name-status', revision], { cwd: root, encoding: 'utf8' });
+    if (names.status !== 0) return undefined;
+    return names.stdout.split('\n').map((line) => line.split('\t'))
+      .find((fields) => fields.length === 3 && fields[2] === path)?.[1];
+  };
+  const text = read(path) ?? (() => { const from = moved(); return from === undefined ? undefined : read(from); })();
+  return text === undefined ? undefined : JSON.parse(text) as { version?: number; files: Record<string, number> };
+}
+
 function main(): void {
   const argv = process.argv.slice(2);
   const { tokens } = parseArgs({
@@ -195,7 +234,7 @@ function main(): void {
   const root = process.cwd();
   const all = testFiles(root);
   const slow = readSlowList(root, all);
-  const timings = measured === undefined ? readTimings(join(root, SINGLE_FILE_EVIDENCE), 'single-file') : readShardTimings(measured);
+  const timings = measured === undefined ? readTimings(join(root, SINGLE_FILE_TIMINGS), 'single-file') : readShardTimings(measured);
   let base: BaseChanges | undefined;
   if (measured === undefined) {
     try {
@@ -207,8 +246,14 @@ function main(): void {
         return JSON.parse(execFileSync('git', ['show', `${revision}:${path}`], { encoding: 'utf8' }));
       };
       const oldSlow = baseFile(SLOW_LIST) as SlowList | undefined;
-      const oldEvidence = baseFile(SINGLE_FILE_EVIDENCE) as { files: Record<string, number> } | undefined;
-      base = { revision, changedFiles, slowPaths: oldSlow?.files.map(entry => entry.path) ?? [], evidence: oldEvidence?.files ?? {} };
+      const oldEvidence = baseEvidenceAt(revision);
+      base = {
+        revision,
+        changedFiles,
+        slowPaths: oldSlow?.files.map(entry => entry.path) ?? [],
+        requiredPaths: oldSlow?.files.filter(entry => entry.cases !== undefined).map(entry => entry.path) ?? [],
+        evidence: oldEvidence?.files ?? {},
+      };
     } catch (error) { fail(`cannot read git merge base origin/main or its data: ${error instanceof Error ? error.message : String(error)}`); }
   }
   const confirmation: Timings = { source: import.meta.path, kind: 'single-file', files: {} };
@@ -264,7 +309,7 @@ function main(): void {
   if (findings.length > 0) {
     for (const finding of findings) console.error(finding);
     if (base) for (const path of new Set([...base.changedFiles, ...growthPaths(slow, timings, base)])) {
-      if (!Number.isFinite(timings.files[path])) console.error(`${resolve(SINGLE_FILE_EVIDENCE)}:1: produce evidence: ${evidenceCommand(path, slow.files.some(entry => entry.path === path))}`);
+      if (!Number.isFinite(timings.files[path])) console.error(`${resolve(SINGLE_FILE_TIMINGS)}:1: produce evidence: ${evidenceCommand(path, slow.files.some(entry => entry.path === path))}`);
     }
     process.exit(1);
   }

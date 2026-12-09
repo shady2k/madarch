@@ -12,7 +12,6 @@ function summarize(rows: Row[], log: string, timings: Record<string, number>, in
   const folder = mkdtempSync(join(tmpdir(), 'slow-summary-'));
   try {
     mkdirSync(join(folder, 'test'), { recursive: true });
-    mkdirSync(join(folder, '.github/workflows'), { recursive: true });
     for (const row of rows) writeFileSync(join(folder, row.path), `import { test } from 'bun:test'; test('fixture', () => { ${row.path === b ? "throw new Error('fixture failure');" : ''} });`);
     if (realBun) {
       const run = spawnSync(process.execPath, ['test', ...rows.map(row => './' + row.path)], { cwd: folder, env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' }, encoding: 'utf8' });
@@ -20,7 +19,7 @@ function summarize(rows: Row[], log: string, timings: Record<string, number>, in
       log = run.stdout + run.stderr;
     }
     writeFileSync(join(folder, 'test/slow-files.json'), JSON.stringify({ version: 1, measuredOn: 'today', files: rows.map(row => ({ seconds: 45, reason: row.result === 'green' ? 'green-slow' : 'red-defect', ...row })) }));
-    writeFileSync(join(folder, '.github/workflows/single-file-timings.json'), JSON.stringify({ files: independent }));
+    writeFileSync(join(folder, 'test/single-file-timings.json'), JSON.stringify({ files: independent }));
     writeFileSync(join(folder, 'timings.json'), JSON.stringify({ files: timings }));
     writeFileSync(join(folder, 'run.log'), log);
     const summary = join(folder, 'summary.md');

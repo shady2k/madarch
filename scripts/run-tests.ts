@@ -34,6 +34,8 @@ import { spawnSync } from 'node:child_process';
 import { jsonArrayLocations } from './json-lines.js';
 
 export const SLOW_LIST = join('test', 'slow-files.json');
+/** The independently measured single-file evidence the slow-list check compares with the list. */
+export const SINGLE_FILE_TIMINGS = join('test', 'single-file-timings.json');
 export const SLOW_THRESHOLD_SECONDS = 30;
 /**
  * The bound that refutes a speed claim, half the entry threshold. GitHub
@@ -51,6 +53,12 @@ export interface SlowFile {
   readonly path: string;
   readonly seconds: number;
   readonly reason: SlowReason;
+  /**
+   * The cases the file holds, when a required job of its own runs it
+   * (`scripts/slow-matrix.ts`, the `slow-files` matrix of `.github/workflows/ci.yml`).
+   * An entry without it runs only in the nightly slow run or in a named step.
+   */
+  readonly cases?: number;
   readonly result?: 'green' | 'red';
   readonly owner?: string;
   readonly defect?: string;
@@ -109,6 +117,7 @@ export function readSlowList(root: string, all: readonly string[]): SlowList {
     seen.add(entry.path);
     if (!known.has(entry.path)) fail(`${entry.path} is in the slow list, but it is not a test file of this tree`, line);
     if (entry.reason !== 'green-slow' && entry.reason !== 'waits-timeout' && entry.reason !== 'red-defect') fail(`${entry.path} names no reason: green-slow, waits-timeout or red-defect`, line);
+    if (entry.cases !== undefined && (!Number.isSafeInteger(entry.cases) || entry.cases < 1)) fail(`${entry.path} names ${String(entry.cases)} cases; a required job proves a positive whole number of them that a shell counts`, line);
   }
   return list;
 }
@@ -186,10 +195,10 @@ function main(): void {
   const timingIndex = forwarded.findIndex(argument => argument === '--timings' || argument.startsWith('--timings='));
   const timingArgument = forwarded[timingIndex];
   const timingPath = timingArgument === '--timings' ? forwarded[timingIndex + 1] : timingArgument?.slice('--timings='.length);
-  const singleTimings = resolve(root, '.github/workflows/single-file-timings.json');
+  const singleTimings = resolve(root, SINGLE_FILE_TIMINGS);
   const updateSingle = forwarded.includes('--update-timings') && timingPath !== undefined && resolve(root, timingPath) === singleTimings;
   if (updateSingle && only.length !== 1) {
-    console.error(`${singleTimings}:1: single-file timings need exactly one --only; run: scripts/plugin-sandbox-cgroup.sh bun run test --only <path> --timings=.github/workflows/single-file-timings.json --update-timings`);
+    console.error(`${singleTimings}:1: single-file timings need exactly one --only; run: scripts/plugin-sandbox-cgroup.sh bun run test --only <path> --timings=${SINGLE_FILE_TIMINGS} --update-timings`);
     process.exit(2);
   }
   const all = testFiles(root);

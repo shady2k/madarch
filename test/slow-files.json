@@ -2,8 +2,7 @@
   "version": 1,
   "measuredOn": "2026-12-08",
   "criterion": "Quarantine files with a measured single-file run over 30 s, plus measured-red files whose assertions or waiting failures require repair before returning to the blocking suite.",
-  "source": "These nine entries are the staying files of the twelve-file study the stream inherited. One of the twelve, test/plugin-fill-scenarios.test.ts, was already back in the blocking shards before this change and test/api-role-first-page.test.ts returned to them in the follow-up that carried the pull request's first run. On 2026-11-28 test/catalogue-kind-relations.test.ts returned as well: it measured at or below the 30 s bound alone in two further required runs of main, 46099717218 (f2c55b343: 28.01 s) and 46102135712 (c94b578ec: 27.63 s), and 27 119 / 26 506 / 24 486 / 28 437 / 24 820 ms in shard 1 of the returning pull request's five required runs (46105327705, 46107475379, 46108016522, 46108461893 and 46108978562, the last at the reviewed head eac39521e). test/agent-fill-e2e.test.ts was returned in the same attempt and came back: its two alone samples, 26.76 s and 27.38 s, are inside the bound, but its required shard sample, 35 185 ms in shard 1 of run 46105327705, is not. It ran in its own required job in the four runs after that attempt, 26.75 s, 39.19 s, 34.05 s and 38.47 s with both cases, and keeping the separate required check is the decision in ALX-2061 (2026-11-28). The staying nine were measured on GitHub Actions' ubuntu-24.04 runners after the speed-up stream madarch-64o5.176 landed (F1+F2, F3, F5-catalogue, F5-fill and F4). Each file ran alone in three independent runs of the F4 tree: 46044618928 (the pull request head 7b9499138, tree 83e9ef8f), 46045922097 (the merge 46be90c4a, the same tree) and 46046625374 (9b0b16da3, after the merge that followed). The seconds each stream entry records are the median of those three green complete-file measurements, and .github/workflows/single-file-timings.json carries the same number as that file's committed single-file evidence, which the slow-list check compares within 100 ms. Entries of other tasks keep the note their own source names. Two entries joined on 2026-12-08 with ALX-3270 and are madarch-x9a7.15's own; they carry the runner measurements their required job made: test/owner-daemon-stop.test.ts 34 685 ms and test/h3-real-disk-reconciliation.test.ts 35 336 ms alone in job 48085373871 of PR #555, both green and complete. test/manifest-publication.test.ts carries the measurement of its own task (madarch-mmzn): job 142752743479 of PR #441 measured the complete file 32 463 ms alone and 30 785 ms in shard 3 against the 27 064 ms it had committed, which is the number .github/workflows/single-file-timings.json holds; on box alx1717-manifest-slow (2 vCPU, 4 GiB, arm64) the same tree measures 12.66-12.77 s and its base 3d3317746 measures 12.69 s, so the file had no speed left to measure as a claim and PR #441 did not change it. test/fill-role-service.test.ts carries the measurement of its own task (madarch-47vw.7): one complete-file run on box alx2078-review-fix (agent-linux-01, 2 vCPU, 4 GiB) measured 146 444 ms, which is the number .github/workflows/single-file-timings.json holds; the first runner sample of its required job replaces it. test/fill-trace.test.ts left this list on 2026-12-02 (madarch-stm0.14) and carries no entry any more: two fresh required runner samples of its complete file met the 15 s exit, 8.11 s in job 143278242313 of PR #465 (48e3bf0ea3) and 10.97 s in job 143285061742 of run 46830197579 on main (e881c09cfa), so the file returned to the blocking shards. test/producer-lifecycle.test.ts joined on 2026-12-08 with madarch-huq3.2: it drives eight real fills of one producer lifecycle, one per state, so the seconds are its subject; its committed evidence becomes the alone sample the required runner measured, 35 765 ms, while the shard measured the file 30 471 ms in shard 4 of run 48129816035 (job 147733439715) of PR #553, and on box alx3151-stand (agent-linux-02, 4 vCPU, 8 GiB, bun 1.4.2) the same file measures 144.3 s cold and 132.0 s warm against the 132.2 s and 135.7 s of its base 61f9d36c9, so the box shows parity with main and the branch does not pay for the file.",
-  "note": "A real fill pass of a small, already trimmed fixture costs 18.6-19.5 s on a runner (sample B's two status-work case fills; main's median for that fixture was 19.3 s before 0039), so a file that needs two or three passes sits at or above the 30 s bound in most samples; test/agent-fill-e2e.test.ts is the one two-pass file that fitted once (24.18 s), which is why its entry rests on its median and its shard sample. The three samples of one tree also vary by up to 40% (owner-fill-path 66.10 s against 108.39 s), which is why a file at 32.72 s is not treated as an exit candidate. Each staying entry names the passes it pays and why they are its subject. The box numbers these entries carried before measured the 0039 candidate, where one fill cost 155.6 s against main's 19.3 s; those numbers are superseded by the runner samples above.",
+  "source": "These nine entries are the staying files of the twelve-file study the stream inherited. One of the twelve, test/plugin-fill-scenarios.test.ts, was already back in the blocking shards before this change and test/api-role-first-page.test.ts returned to them in the follow-up that carried the pull request's first run. On 2026-11-28 test/catalogue-kind-relations.test.ts returned as well: it measured at or below the 30 s bound alone in two further required runs of main, 46099717218 (f2c55b343: 28.01 s) and 46102135712 (c94b578ec: 27.63 s), and 27 119 / 26 506 / 24 486 / 28 437 / 24 820 ms in shard 1 of the returning pull request's five required runs (46105327705, 46107475379, 46108016522, 46108461893 and 46108978562, the last at the reviewed head eac39521e). test/agent-fill-e2e.test.ts was returned in the same attempt and came back: its two alone samples, 26.76 s and 27.38 s, are inside the bound, but its required shard sample, 35 185 ms in shard 1 of run 46105327705, is not. It ran in its own required job in the four runs after that attempt, 26.75 s, 39.19 s, 34.05 s and 38.47 s with both cases, and keeping the separate required check is the decision in ALX-2061 (2026-11-28). The staying nine were measured on GitHub Actions' ubuntu-24.04 runners after the speed-up stream madarch-64o5.176 landed (F1+F2, F3, F5-catalogue, F5-fill and F4). Each file ran alone in three independent runs of the F4 tree: 46044618928 (the pull request head 7b9499138, tree 83e9ef8f), 46045922097 (the merge 46be90c4a, the same tree) and 46046625374 (9b0b16da3, after the merge that followed). The seconds each stream entry records are the median of those three green complete-file measurements, and test/single-file-timings.json carries the same number as that file's committed single-file evidence, which the slow-list check compares within 100 ms. Entries of other tasks keep the note their own source names. Two entries joined on 2026-12-08 with ALX-3270 and are madarch-x9a7.15's own; they carry the runner measurements their required job made: test/owner-daemon-stop.test.ts 34 685 ms and test/h3-real-disk-reconciliation.test.ts 35 336 ms alone in job 48085373871 of PR #555, both green and complete. test/manifest-publication.test.ts carries the measurement of its own task (madarch-mmzn): job 142752743479 of PR #441 measured the complete file 32 463 ms alone and 30 785 ms in shard 3 against the 27 064 ms it had committed, which is the number test/single-file-timings.json holds; on box alx1717-manifest-slow (2 vCPU, 4 GiB, arm64) the same tree measures 12.66-12.77 s and its base 3d3317746 measures 12.69 s, so the file had no speed left to measure as a claim and PR #441 did not change it. test/fill-role-service.test.ts carries the measurement of its own task (madarch-47vw.7): one complete-file run on box alx2078-review-fix (agent-linux-01, 2 vCPU, 4 GiB) measured 146 444 ms, which is the number test/single-file-timings.json holds; the first runner sample of its required job replaces it. test/fill-trace.test.ts left this list on 2026-12-02 (madarch-stm0.14) and carries no entry any more: two fresh required runner samples of its complete file met the 15 s exit, 8.11 s in job 143278242313 of PR #465 (48e3bf0ea3) and 10.97 s in job 143285061742 of run 46830197579 on main (e881c09cfa), so the file returned to the blocking shards. test/producer-lifecycle.test.ts joined on 2026-12-08 with madarch-huq3.2: it drives eight real fills of one producer lifecycle, one per state, so the seconds are its subject; its committed evidence becomes the alone sample the required runner measured, 35 765 ms, while the shard measured the file 30 471 ms in shard 4 of run 48129816035 (job 147733439715) of PR #553, and on box alx3151-stand (agent-linux-02, 4 vCPU, 8 GiB, bun 1.4.2) the same file measures 144.3 s cold and 132.0 s warm against the 132.2 s and 135.7 s of its base 61f9d36c9, so the box shows parity with main and the branch does not pay for the file.",  "note": "A real fill pass of a small, already trimmed fixture costs 18.6-19.5 s on a runner (sample B's two status-work case fills; main's median for that fixture was 19.3 s before 0039), so a file that needs two or three passes sits at or above the 30 s bound in most samples; test/agent-fill-e2e.test.ts is the one two-pass file that fitted once (24.18 s), which is why its entry rests on its median and its shard sample. The three samples of one tree also vary by up to 40% (owner-fill-path 66.10 s against 108.39 s), which is why a file at 32.72 s is not treated as an exit candidate. Each staying entry names the passes it pays and why they are its subject. The box numbers these entries carried before measured the 0039 candidate, where one fill cost 155.6 s against main's 19.3 s; those numbers are superseded by the runner samples above.",
   "files": [
     {
       "path": "test/live-agent-usage.test.ts",
@@ -11,19 +10,20 @@
       "reason": "green-slow",
       "result": "green",
       "owner": "madarch-rcyu",
-      "defect": "The case drives a whole agent fill through the plugin's own turns and the ACP boundary, so it pays the same per-unit agent cost as test/agent-fill-e2e.test.ts: two agent units, each starting the adapter and its MCP server, then a held turn. The file now holds two cases, both reading the product's own run answer over HTTP: one reads the estimate a first turn charged while it stands at its barrier before it answers, and one reads the spend an adapter reported while a second held unit keeps the fill open. Measured single-file on box alx1936-meter-fix (agent-linux-01, 2 vCPU, 4 GiB, image madarch-3), one file at a time: 40.44 s and 38.26 s of case time and 83.08 s the whole file, which is this entry's committed timing in .github/workflows/single-file-timings.json. The one-time cost is the fill, not the fixture's setup: its plan assertion alone is 7 s.",
+      "defect": "The case drives a whole agent fill through the plugin's own turns and the ACP boundary, so it pays the same per-unit agent cost as test/agent-fill-e2e.test.ts: two agent units, each starting the adapter and its MCP server, then a held turn. The file now holds two cases, both reading the product's own run answer over HTTP: one reads the estimate a first turn charged while it stands at its barrier before it answers, and one reads the spend an adapter reported while a second held unit keeps the fill open. Measured single-file on box alx1936-meter-fix (agent-linux-01, 2 vCPU, 4 GiB, image madarch-3), one file at a time: 40.44 s and 38.26 s of case time and 83.08 s the whole file, which is this entry's committed timing in test/single-file-timings.json. The one-time cost is the fill, not the fixture's setup: its plan assertion alone is 7 s.",
       "replacement": "The page read itself is covered by the fast case in test/agent-meter.test.ts (a turn that reports no usage states its estimate in its span, about 90 ms), so this file can drop to the meter, a recorded ACP transcript and one trace read once the agent fill's per-unit cost falls under the speed-up stream madarch-64o5.176; until then the file keeps the end-to-end question: the product's own run read states the charged tokens while the fill is active.",
       "exit": "Remove this entry only after a green complete-file runner measurement of test/live-agent-usage.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage."
     },
     {
       "path": "test/agent-fill-e2e.test.ts",
+      "cases": 2,
       "seconds": 35.76,
       "reason": "green-slow",
       "result": "green",
       "owner": "madarch-64o5.176",
       "defect": "The two cases drive a whole agent fill through the api role and the plugin's own turns, and both agent fills are the case's subject: 24.1 s and 9.6 s of its 33.7 s of case time in sample B. After the speed-up stream landed (F1+F2, F3, F5-catalogue, F5-fill and F4) the complete file is green on the runner in three samples of the F4 tree: 24.18 s, 36.96 s and 35.76 s (runs 46044618928, 46045922097 and 46046625374), median 35.76 s, which is the number this entry records. Its earlier runner measurement was 31.283 s alone and 38.304 s in shard 1 (run 45809866011). Two further required runs of main measured the complete file 26.76 s and 27.38 s alone (46099717218 and 46102135712), inside the bound; the return attempt then measured it 35 185 ms in shard 1 of run 46105327705, above the bound, which is why the file stays listed and keeps its named required job (docs/changes/madarch-64o5.176-final-returns/measurement.md). Its first F4 sample, 24.18 s, shows that two passes can fit the bound, so the entry rests on the median and the shard sample, not on an impossibility; four later required runs measured it in its own job at 26.75 s, 39.19 s, 34.05 s and 38.47 s with both cases (46107475379, 46108016522, 46108461893, 46108978562).",
-      "replacement": "No safe reduction is left: each case is an agent fill with its own turns, and one pass of an already trimmed fixture costs 18.6-19.5 s on the runner, so two passes sit at or above the bound — one F4 sample measured both passes in 24.18 s, so the cost varies around it and no fixture is smaller. Dropping a scenario is what the entry refuses: both agent fill scenarios stay and the entry keeps its two cases. Stays a named required job in the slow-files matrix of .github/workflows/ci.yml until a green complete-file runner measurement at or below 30 s exits it; the shards exclude it, so the matrix job is its required coverage.",
-      "exit": "Remove this entry only after a green complete-file runner measurement of test/agent-fill-e2e.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the explicit required invocation in .github/workflows/ci.yml stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
+      "replacement": "No safe reduction is left: each case is an agent fill with its own turns, and one pass of an already trimmed fixture costs 18.6-19.5 s on the runner, so two passes sit at or above the bound — one F4 sample measured both passes in 24.18 s, so the cost varies around it and no fixture is smaller. Dropping a scenario is what the entry refuses: both agent fill scenarios stay and the entry keeps its two cases. Stays a named required job in the slow-files matrix until a green complete-file runner measurement at or below 30 s exits it; the shards exclude it, so the matrix job is its required coverage.",
+      "exit": "Remove this entry only after a green complete-file runner measurement of test/agent-fill-e2e.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the required job that runs this file stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
     },
     {
       "path": "test/agent-fill-graph-mcp.test.ts",
@@ -33,7 +33,7 @@
       "owner": "madarch-x9a7.3",
       "defect": "The four cases drive the same ACP turn through madarch's MCP server. Their real file, directory and content prerequisites are repeated test setup, not a shared filled store; the GitHub runner measurement confirms the complete file is green.",
       "replacement": "Use a minimal manifest with real file, directory and content prerequisites to drive the same ACP turn through madarch's MCP server, not a shared filled store; preserve assertions at test/agent-fill-graph-mcp.test.ts:189,193,292,337.",
-      "exit": "Remove this entry only after a green complete-file runner measurement of test/agent-fill-graph-mcp.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the explicit required invocation in .github/workflows/ci.yml stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
+      "exit": "Remove this entry only after a green complete-file runner measurement of test/agent-fill-graph-mcp.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the required job that runs this file stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
     },
     {
       "path": "test/agent-usage-page.test.ts",
@@ -47,13 +47,14 @@
     },
     {
       "path": "test/architecture-repository.test.ts",
+      "cases": 1,
       "seconds": 33.971,
       "reason": "green-slow",
       "result": "green",
       "owner": "madarch-x9a7.12",
       "defect": "The one case scans the real repository and checks that the recorded architecture violations match the rules' findings. In GitHub Actions run 46085362733 it passed at 31,354 ms in shard 1 and at 33,971 ms in the standalone confirmation (1 pass, 0 fail, exit 0): https://github.com/shady2k/madarch/actions/runs/46085362733/job/140795177941.",
       "replacement": "Run the complete repository check in its own required slow-files matrix job with one passing case while it exceeds the shard limit.",
-      "exit": "Remove this entry only after a green complete-file runner measurement of test/architecture-repository.test.ts at or below 15 seconds, confirmed on a fresh run, with verified required-shard coverage. Keep the explicit required invocation in .github/workflows/ci.yml until then."
+      "exit": "Remove this entry only after a green complete-file runner measurement of test/architecture-repository.test.ts at or below 15 seconds, confirmed on a fresh run, with verified required-shard coverage. Keep the required job that runs this file until then."
     },
     {
       "path": "test/catalog-check.test.ts",
@@ -97,13 +98,14 @@
     },
     {
       "path": "test/db-schema-path.test.ts",
+      "cases": 8,
       "seconds": 82.53,
       "reason": "green-slow",
       "result": "green",
       "owner": "madarch-64o5.176",
       "defect": "The five cases pass and read what the readable SQL declares; their 9.3 s of case time leaves the setup's two real fills - the partial run that abstains, then the final run that publishes - as the file's cost. After the speed-up stream the complete file is green on the runner in three samples of the F4 tree: 84.13 s, 81.08 s and 82.53 s (runs 46044618928, 46045922097 and 46046625374), median 82.53 s, which is the number this entry records. The earlier runner measurement of 129.448 s (run 45758277151) and the box run that needed its own bounds raised measured the 0039 candidate before this stream.",
-      "replacement": "Both fills are the file's subject - one proves the abstention, the other publishes what the SQL declares - so a reduction would drop a case. Stays a named required job in the slow-files matrix of .github/workflows/ci.yml until a green complete-file runner measurement at or below 30 s exits it; the shards exclude it, so the matrix job is its required coverage.",
-      "exit": "Remove this entry only after a green complete-file runner measurement of test/db-schema-path.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the explicit required invocation in .github/workflows/ci.yml stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
+      "replacement": "Both fills are the file's subject - one proves the abstention, the other publishes what the SQL declares - so a reduction would drop a case. Stays a named required job in the slow-files matrix until a green complete-file runner measurement at or below 30 s exits it; the shards exclude it, so the matrix job is its required coverage.",
+      "exit": "Remove this entry only after a green complete-file runner measurement of test/db-schema-path.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the required job that runs this file stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
     },
     {
       "path": "test/disk-support-ownership.test.ts",
@@ -113,7 +115,7 @@
       "owner": "madarch-x9a7.1",
       "defect": "The three cases check supports and retractions through an ordered real-fill sequence: first fill, invalidate and unchanged replay, then a committed edit and invalidation, with operation cursors. The GitHub runner measurement confirms the full file is green.",
       "replacement": "Use one ordered first-fill → invalidate/unchanged → committed edit/invalidate sequence with operation cursors, preserving the listed supports and retractions.",
-      "exit": "Remove this entry only after a green complete-file runner measurement of test/disk-support-ownership.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the explicit required invocation in .github/workflows/ci.yml stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
+      "exit": "Remove this entry only after a green complete-file runner measurement of test/disk-support-ownership.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the required job that runs this file stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
     },
     {
       "path": "test/draft-starter-copy.test.ts",
@@ -137,6 +139,7 @@
     },
     {
       "path": "test/producer-lifecycle.test.ts",
+      "cases": 1,
       "seconds": 35.77,
       "reason": "green-slow",
       "result": "green",
@@ -207,13 +210,14 @@
     },
     {
       "path": "test/fill-run-recovery.test.ts",
+      "cases": 14,
       "seconds": 705.8,
       "reason": "green-slow",
       "result": "green",
       "owner": "madarch-47vw.7",
       "defect": "The fourteen cases drive the real queued fill path — one live KnowledgeProduct, the product's fill-runs and fill-units queues, and the fill role — and several run complete plugin fills (a refusal and then a fresh fill on the same product, a role retry after a lapsed claim, a fill whose claim is beaten across its setup and its settlement). Measured 2026-11-28 on box alx2077-review-fix (agent-linux-01, 2 vCPU, 4 GiB, image madarch-3, bun 1.4.2): 705 755 ms single file, of which the claim-beat case is 177.2 s, the lapsed-claim retry 117.4 s, the public refusal 108.7 s, the re-delivered attempt 107.6 s and the retried claim 69.8 s; the file's own cleanup, closing every fixture's store, is 36 s of it. The cost is the fill's own plugin turns and PostgreSQL work, not this fixture's setup.",
       "replacement": "The cost is the fill implementation the two cases prove, not their setup: the refused fill's units, the seed plan and the succeeding fill each run the product's disk and git plugins against one small repository. A cheaper seed that still distinguishes a live unit claim is the only candidate; the public refusal and the fresh fill after it must stay on the real role.",
-      "exit": "Remove this entry only after a green complete-file runner measurement of test/fill-run-recovery.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-slow-matrix coverage; the explicit required invocation in .github/workflows/ci.yml stays until then."
+      "exit": "Remove this entry only after a green complete-file runner measurement of test/fill-run-recovery.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-slow-matrix coverage; the required job that runs this file stays until then."
     },
     {
       "path": "test/fill-run.test.ts",
@@ -267,6 +271,7 @@
     },
     {
       "path": "test/fill-updates-run.test.ts",
+      "cases": 7,
       "seconds": 167.43,
       "reason": "green-slow",
       "result": "green",
@@ -297,6 +302,7 @@
     },
     {
       "path": "test/graph-mentions-fill.test.ts",
+      "cases": 1,
       "seconds": 40.059,
       "reason": "green-slow",
       "result": "green",
@@ -347,13 +353,14 @@
     },
     {
       "path": "test/h3-real-disk-reconciliation.test.ts",
+      "cases": 1,
       "seconds": 35.336,
       "reason": "green-slow",
       "result": "green",
       "owner": "madarch-x9a7.15",
       "defect": "The one case pays three real fills through the disk plugin: each run reads a four-file repository of 280 000-byte files, waits the plugin's deliberate 2 s extraction delay on every partition, runs two real workers concurrently, and writes its own product commit; the run also opens a real PostgreSQL owner and a pg-boss queue. The file is green and complete: alone in job 48085373871 of PR #555 it measured 35 336 ms (exit 0) and 30 496 ms in shard 3 of the same run; job 48081259284 of PR #552 measured it 32 247 ms alone and 30 103 ms in shard; on box alx3157-src2 it measures 42.3 s at base 783d56119 and 40.9 s at that PR's head, so the cost is the three fills, not one tree's change.",
-      "replacement": "The three runs are the case: ordinary partitioning, single-key partitioning and the regrouping that proves own-kind reconciliation keeps foreign blob evidence, each with two concurrent workers, and the 2 s delay is what makes the overlap observable. The fixture is already one small repository with the plugin's own locked packages copied in, so no pass and no fixture step can be cut without dropping what the case proves. Stays a named required job in the slow-files matrix of .github/workflows/ci.yml until a green complete-file runner measurement at or below 30 s exits it; the shards exclude it, so the matrix job is its required coverage.",
-      "exit": "Remove this entry only after a green complete-file runner measurement of test/h3-real-disk-reconciliation.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the explicit required invocation in .github/workflows/ci.yml stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
+      "replacement": "The three runs are the case: ordinary partitioning, single-key partitioning and the regrouping that proves own-kind reconciliation keeps foreign blob evidence, each with two concurrent workers, and the 2 s delay is what makes the overlap observable. The fixture is already one small repository with the plugin's own locked packages copied in, so no pass and no fixture step can be cut without dropping what the case proves. Stays a named required job in the slow-files matrix until a green complete-file runner measurement at or below 30 s exits it; the shards exclude it, so the matrix job is its required coverage.",
+      "exit": "Remove this entry only after a green complete-file runner measurement of test/h3-real-disk-reconciliation.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the required job that runs this file stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
     },
     {
       "path": "test/h3-real-reconciliation.test.ts",
@@ -363,17 +370,18 @@
       "owner": "madarch-x9a7.2",
       "defect": "Its case runs four real Git commits through concurrent partition fills and asserts bootstrap, owner groups and no retractions or disputes. Repeated profile fixture setup and assertion reads are the optimization target, not removing scheduler passes; preserve concurrent children and the rest of test/h3-real-reconciliation.test.ts:23 onward.",
       "replacement": "Profile fixture setup and repeated assertion reads while retaining the four-commit history, concurrent children, scheduler passes, group-boundary, bootstrap and no-retraction assertions in test/h3-real-reconciliation.test.ts:23 onward.",
-      "exit": "Remove this entry only after a green complete-file runner measurement of test/h3-real-reconciliation.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the explicit required invocation in .github/workflows/ci.yml stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
+      "exit": "Remove this entry only after a green complete-file runner measurement of test/h3-real-reconciliation.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the required job that runs this file stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
     },
     {
       "path": "test/imports-path.test.ts",
+      "cases": 6,
       "seconds": 447.763,
       "reason": "green-slow",
       "result": "green",
       "owner": "madarch-64o5.176",
       "defect": "Six cases pass under confinement. The fixture publishes a two-repository baseline, including a linked Git worktree, and two subsequent fills to check same-path identity, cross-partition imports, GraphQL glossary places and final-use package retirement. The confined ALX-2310 single-file run measured 447.763 seconds.",
       "replacement": "Keep the shared baseline and both subsequent fills. They observe the edge removal and the last-use package retirement at separate graph revisions. The existing required slow-files job runs this fixture.",
-      "exit": "Remove this entry only after a green complete-file runner measurement of test/imports-path.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the explicit required invocation in .github/workflows/ci.yml stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
+      "exit": "Remove this entry only after a green complete-file runner measurement of test/imports-path.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the required job that runs this file stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
     },
     {
       "path": "test/knowledge-close-verdict.test.ts",
@@ -417,43 +425,47 @@
     },
     {
       "path": "test/ordinary-plugin-partition.test.ts",
+      "cases": 16,
       "seconds": 57.3,
       "reason": "green-slow",
       "result": "green",
       "owner": "madarch-64o5.176",
       "defect": "The sixteen cases pass and partition each plugin output through the graph writer, asserting the published edges and units. Two cases cost 28.6 s and 26.1 s, each driving three real reconciliation runs with a deliberate 2 s extraction delay. After the speed-up stream the complete file is green on the runner in three samples of the F4 tree: 45.08 s, 58.21 s and 57.30 s (runs 46044618928, 46045922097 and 46046625374), median 57.30 s, which is the number this entry records. Its earlier runner measurement was 57.56 s (run 45758277151).",
-      "replacement": "The real worker concurrency and the extraction delay the heavy cases assert cannot be cut, and sixteen cases each partition a plugin output; the passes are the file's cost. Stays a named required job in the slow-files matrix of .github/workflows/ci.yml until a green complete-file runner measurement at or below 30 s exits it; the shards exclude it, so the matrix job is its required coverage.",
-      "exit": "Remove this entry only after a green complete-file runner measurement of test/ordinary-plugin-partition.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the explicit required invocation in .github/workflows/ci.yml stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
+      "replacement": "The real worker concurrency and the extraction delay the heavy cases assert cannot be cut, and sixteen cases each partition a plugin output; the passes are the file's cost. Stays a named required job in the slow-files matrix until a green complete-file runner measurement at or below 30 s exits it; the shards exclude it, so the matrix job is its required coverage.",
+      "exit": "Remove this entry only after a green complete-file runner measurement of test/ordinary-plugin-partition.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the required job that runs this file stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
     },
     {
       "path": "test/owner-daemon-stop.test.ts",
+      "cases": 2,
       "seconds": 34.685,
       "reason": "green-slow",
       "result": "green",
       "owner": "madarch-x9a7.15",
       "defect": "Both cases drive a real daemon over a real product store: each creates a product, commits a minimal catalogue, starts the daemon (or a standalone serve), waits for the catalogue to publish, reads GraphQL, stops, and starts again on the same store's PostgreSQL server. Practically all of the file's time is the daemon start and stop plus that server's lifecycle. The file is green and complete: alone in job 48085373871 of PR #555 it measured 34 685 ms (exit 0) and 30 971 ms in shard 3 of the same run; job 48081259284 of PR #552 measured it 34 152 ms alone and 30 665 ms in shard. The 23 733 ms in the committed evidence was measured on a box, where the same work is faster.",
-      "replacement": "The two restarts are the case: the daemon mode and the standalone serve mode each prove the store's PostgreSQL server shuts down on stop and that a new server serves GraphQL afterwards. The fixture is one product with one minimal catalogue already, and the daemon, serve and PostgreSQL starts are the subject, not setup. Stays a named required job in the slow-files matrix of .github/workflows/ci.yml until a green complete-file runner measurement at or below 30 s exits it; the shards exclude it, so the matrix job is its required coverage.",
-      "exit": "Remove this entry only after a green complete-file runner measurement of test/owner-daemon-stop.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the explicit required invocation in .github/workflows/ci.yml stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
+      "replacement": "The two restarts are the case: the daemon mode and the standalone serve mode each prove the store's PostgreSQL server shuts down on stop and that a new server serves GraphQL afterwards. The fixture is one product with one minimal catalogue already, and the daemon, serve and PostgreSQL starts are the subject, not setup. Stays a named required job in the slow-files matrix until a green complete-file runner measurement at or below 30 s exits it; the shards exclude it, so the matrix job is its required coverage.",
+      "exit": "Remove this entry only after a green complete-file runner measurement of test/owner-daemon-stop.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the required job that runs this file stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
     },
     {
       "path": "test/owner-fill-path.test.ts",
+      "cases": 1,
       "seconds": 82.0,
       "reason": "green-slow",
       "result": "green",
       "owner": "madarch-64o5.176",
       "defect": "The one case passes on a runner and has the owner start a fresh product, serve it, plan and run the code fill and read the result in a browser-like walk; its case time is 62.6 s. After the speed-up stream the complete file is green on the runner in three samples of the F4 tree: 82.00 s, 66.10 s and 108.39 s (runs 46044618928, 46045922097 and 46046625374), median 82.00 s, which is the number this entry records; the samples show the runner's own spread on one tree. Its earlier runner measurement was 120.851 s (run 45758277151).",
-      "replacement": "The real CLI, serve and pressed fill processes are the case, and the walk cannot be shortened without dropping a step it asserts. Stays a named required job in the slow-files matrix of .github/workflows/ci.yml until a green complete-file runner measurement at or below 30 s exits it; the shards exclude it, so the matrix job is its required coverage.",
-      "exit": "Remove this entry only after a green complete-file runner measurement of test/owner-fill-path.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the explicit required invocation in .github/workflows/ci.yml stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
+      "replacement": "The real CLI, serve and pressed fill processes are the case, and the walk cannot be shortened without dropping a step it asserts. Stays a named required job in the slow-files matrix until a green complete-file runner measurement at or below 30 s exits it; the shards exclude it, so the matrix job is its required coverage.",
+      "exit": "Remove this entry only after a green complete-file runner measurement of test/owner-fill-path.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the required job that runs this file stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
     },
     {
       "path": "test/plugin-agent-edge-order.test.ts",
+      "cases": 1,
       "seconds": 32.72,
       "reason": "green-slow",
       "result": "green",
       "owner": "madarch-64o5.176",
       "defect": "The one case fills a catalogue whose agent dependency edge is published in a later endpoint turn, so the fill is the assertion. After the speed-up stream the complete file is green on the runner in three samples of the F4 tree: 40.01 s, 32.72 s and 31.62 s (runs 46044618928, 46045922097 and 46046625374), median 32.72 s, which is the number this entry records. Its earlier runner measurement was 53.816 s (run 45758277151).",
-      "replacement": "The fill through the probe plugin is the case, and one pass of an already trimmed fixture costs 18.6-19.5 s on the runner before the probe's own agent turn; nothing in the fixture is incidental. Stays a named required job in the slow-files matrix of .github/workflows/ci.yml until a green complete-file runner measurement at or below 30 s exits it; the shards exclude it, so the matrix job is its required coverage.",
-      "exit": "Remove this entry only after a green complete-file runner measurement of test/plugin-agent-edge-order.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the explicit required invocation in .github/workflows/ci.yml stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
+      "replacement": "The fill through the probe plugin is the case, and one pass of an already trimmed fixture costs 18.6-19.5 s on the runner before the probe's own agent turn; nothing in the fixture is incidental. Stays a named required job in the slow-files matrix until a green complete-file runner measurement at or below 30 s exits it; the shards exclude it, so the matrix job is its required coverage.",
+      "exit": "Remove this entry only after a green complete-file runner measurement of test/plugin-agent-edge-order.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the required job that runs this file stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
     },
     {
       "path": "test/plugin-agent-fill.test.ts",
@@ -527,6 +539,7 @@
     },
     {
       "path": "test/plugin-fill-files.test.ts",
+      "cases": 1,
       "seconds": 99.371,
       "reason": "green-slow",
       "result": "green",
@@ -627,13 +640,14 @@
     },
     {
       "path": "test/roles-two-and-two.test.ts",
+      "cases": 1,
       "seconds": 78.82,
       "reason": "green-slow",
       "result": "green",
       "owner": "madarch-64o5.176",
       "defect": "The one case passes and runs two api and two fill instances against one store, asserting every unit publishes once and both api instances answer from it; it is 42.7 s of the file's time. After the speed-up stream the complete file is green on the runner in three samples of the F4 tree: 82.17 s, 52.48 s and 78.82 s (runs 46044618928, 46045922097 and 46046625374), median 78.82 s, which is the number this entry records. Its earlier runner measurement was 84.549 s (run 45758277151).",
-      "replacement": "The two api and two fill processes and their one fill are the subject of the case, so no pass can be cut and no fixture is incidental. Stays a named required job in the slow-files matrix of .github/workflows/ci.yml until a green complete-file runner measurement at or below 30 s exits it; the shards exclude it, so the matrix job is its required coverage.",
-      "exit": "Remove this entry only after a green complete-file runner measurement of test/roles-two-and-two.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the explicit required invocation in .github/workflows/ci.yml stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
+      "replacement": "The two api and two fill processes and their one fill are the subject of the case, so no pass can be cut and no fixture is incidental. Stays a named required job in the slow-files matrix until a green complete-file runner measurement at or below 30 s exits it; the shards exclude it, so the matrix job is its required coverage.",
+      "exit": "Remove this entry only after a green complete-file runner measurement of test/roles-two-and-two.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the required job that runs this file stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
     },
     {
       "path": "test/server-templates.test.ts",
@@ -647,6 +661,7 @@
     },
     {
       "path": "test/source-follows-fill.test.ts",
+      "cases": 10,
       "seconds": 171.46,
       "reason": "green-slow",
       "result": "green",
@@ -667,13 +682,14 @@
     },
     {
       "path": "test/status-work.test.ts",
+      "cases": 4,
       "seconds": 69.62,
       "reason": "green-slow",
       "result": "green",
       "owner": "madarch-64o5.176",
       "defect": "The file runs a startup fill and two further fills to exercise changes to published status. The recorded 69.62 s is the median of three green GitHub runner measurements of the historical three-case file (69.62 s, 69.38 s and 69.74 s in runs 46044618928, 46045922097 and 46046625374). The required job now runs all four cases.",
-      "replacement": "Keep the complete file in the required slow-files matrix of .github/workflows/ci.yml while gathering fresh GitHub runner measurements. The shards exclude the file while it is listed here.",
-      "exit": "Remove this entry only after a green complete-file runner measurement of test/status-work.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the explicit required invocation in .github/workflows/ci.yml stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
+      "replacement": "Keep the complete file in the required slow-files matrix while gathering fresh GitHub runner measurements. The shards exclude the file while it is listed here.",
+      "exit": "Remove this entry only after a green complete-file runner measurement of test/status-work.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the required job that runs this file stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
     },
     {
       "path": "test/stop-databases.test.ts",
@@ -697,33 +713,36 @@
     },
     {
       "path": "test/fill-role-service.test.ts",
+      "cases": 1,
       "seconds": 146.444,
       "reason": "green-slow",
       "result": "green",
       "owner": "madarch-47vw.7",
       "defect": "The one case pays a real product fill to its end: the store's preparation, the planning and plugin turns of the repository fixture, the seal the wiki validates, and both ends of the supervised fill role. In box alx2078-review-fix (agent-linux-01, 2 vCPU, 4 GiB) the complete file measured 146 444 ms alone, of which the queued fill took about 103 s; the project's own runner note records about 19 s for one small-fixture fill, so the file cannot share a blocking shard with the supervision cases.",
       "replacement": "Keep the ladder, the healthy-uptime reset, a refused start and both stop cases in the millisecond-scale test/fill-role-supervision.test.ts, and keep only the one queued fill through the replacement here, so a slower fixture never grows the blocking shards.",
-      "exit": "Remove this entry only after a green complete-file runner measurement of test/fill-role-service.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the explicit required invocation in .github/workflows/ci.yml stays until then."
+      "exit": "Remove this entry only after a green complete-file runner measurement of test/fill-role-service.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the required job that runs this file stays until then."
     },
     {
       "path": "test/product-catalogue-code-boundary.test.ts",
+      "cases": 5,
       "seconds": 432.63,
       "reason": "green-slow",
       "result": "green",
       "owner": "madarch-64o5.208",
       "defect": "The five cases each press a real fill through the plugin turns on their own fixture product and read the store it leaves. Two of them are the managed press with a fake ACP adapter (ALX-1937, ALX-2067 finding 7): the product is served as the reader opens it, `/api/fill-selected` is asked for a kind an agent fills, and the adapter writes what it read from the session's graph server and from madarch's file callback. On box alx1937 (4 vCPU, 8 GiB, image madarch-3, plugins unconfined because the box delegates no cgroup) the five cases took 28.1 s, 43.9 s, 35.7 s, 185.2 s and 143.1 s, 432.63 s for the whole file against the 30 s bound. The file is green: 5 pass, 0 fail, in the run that produced this measurement.",
-      "replacement": "The cost is the fill, and the two managed presses also pay the served product's catalogue publication and the agent's unit; both are the subject, so neither is cut. It stays a named required job in the slow-files matrix of .github/workflows/ci.yml (`.github/workflows/ci.yml:298`) until a green complete-file runner measurement at or below 30 s exits it; the shards exclude it.",
+      "replacement": "The cost is the fill, and the two managed presses also pay the served product's catalogue publication and the agent's unit; both are the subject, so neither is cut. It stays a named required job in the slow-files matrix until a green complete-file runner measurement at or below 30 s exits it; the shards exclude it.",
       "exit": "Remove this entry only after a green complete-file runner measurement of test/product-catalogue-code-boundary.test.ts at or below 30 seconds, confirmed on a fresh run, with its five cases still blocking in CI."
     },
     {
       "path": "test/manifest-publication.test.ts",
+      "cases": 42,
       "seconds": 32.463,
       "reason": "green-slow",
       "result": "green",
       "owner": "madarch-mmzn",
       "defect": "All 42 cases pass and each publishes a catalogue of its own, so the file's cost is its own publication work: 34 fresh database owners (a clone of the run server's contract template, about 27 ms each on box alx1717-manifest-slow, 2 vCPU, 4 GiB, arm64), four contract templates (about 280 ms each, 1.1 s together) and the publication calls, which every case makes and several make twice or three times to prove that a repeat writes nothing. Its own case time was 12 976 ms of the file's 14 410 ms there, and no part of the fixture is incidental: its git fixture is 2.7 ms and an owner open and close is about 45 ms. The cost is the runner's shape rather than a repeated setup: the file's committed single-file evidence was 27 064 ms, job 142752743479 of PR #441 measured the complete file 32 463 ms alone and 30 785 ms in shard 3, and the 1.70x wall-clock variance the shards document puts a 27 s file over the 30 s bound on some runs. The same fixture on box alx1717-manifest-slow measures 12.66-12.77 s on 32951f6d2 and 12.69 s on its base 3d3317746, so PR #441 did not slow it: it sat at the bound before that change.",
-      "replacement": "The 42 cases are the publication contract itself — the bounded counter, the five invalidation kinds, the two rollbacks, the two aborts, the queued-publication ordering, the watcher, the identity and the startup binding cases — and each one publishes its own catalogue to prove its own fact, so dropping or merging a case is the weakening the entry refuses. The harness around them is already small (34 owner opens and four template preparations), and a case cannot become cheaper without a publication it does not make. Stays a named required job in the slow-files matrix of .github/workflows/ci.yml until a green complete-file runner measurement at or below 15 s exits it; the shards exclude it, so the matrix job is its required coverage.",
-      "exit": "Remove this entry only after a green complete-file runner measurement of test/manifest-publication.test.ts at or below 15 seconds, confirmed on a fresh run, with verified required-shard coverage; the explicit slow-files matrix job in .github/workflows/ci.yml stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
+      "replacement": "The 42 cases are the publication contract itself — the bounded counter, the five invalidation kinds, the two rollbacks, the two aborts, the queued-publication ordering, the watcher, the identity and the startup binding cases — and each one publishes its own catalogue to prove its own fact, so dropping or merging a case is the weakening the entry refuses. The harness around them is already small (34 owner opens and four template preparations), and a case cannot become cheaper without a publication it does not make. Stays a named required job in the slow-files matrix until a green complete-file runner measurement at or below 15 s exits it; the shards exclude it, so the matrix job is its required coverage.",
+      "exit": "Remove this entry only after a green complete-file runner measurement of test/manifest-publication.test.ts at or below 15 seconds, confirmed on a fresh run, with verified required-shard coverage; the slow-files matrix job that runs this file stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
     }
   ]
 }

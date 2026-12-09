@@ -59,6 +59,7 @@ const HELP: Readonly<Record<string, string>> = {
   'check-workflows.ts': 'usage: bun run check:workflows [--folder <product folder>]',
   'check-catalog.ts': 'usage: bun run check:catalog [--folder <product folder>]',
   'check-slow-tests.ts': 'usage: bun scripts/check-slow-tests.ts [--measured <folder of shard-*.json manifests>] [--growth]',
+  'slow-matrix.ts': 'usage: bun scripts/slow-matrix.ts',
   'run-tests.ts': 'usage: bun scripts/run-tests.ts [--slow] [--dry-run] [--only <path>] [--shard=<i>/<n>] [bun test flags]',
   'check-ui-architecture.ts': 'usage: check-ui-architecture.ts [--prune | --base-guard [--base <revision>]]',
   'plugin-deps.ts': 'usage: bun scripts/plugin-deps.ts [--check]',
@@ -90,6 +91,7 @@ describe('an argument the script does not know is refused by name with exit 2, b
     'check-workflows.ts': { stderr: unknownArgument('check-workflows.ts', UNKNOWN) },
     'check-catalog.ts': { stderr: unknownArgument('check-catalog.ts', UNKNOWN) },
     'check-slow-tests.ts': { stderr: unknownArgument('check-slow-tests.ts', UNKNOWN) },
+    'slow-matrix.ts': { stderr: unknownArgument('slow-matrix.ts', UNKNOWN) },
     'check-sql-budget-base.ts': { stdout: `${SQL_BUDGET_HELP}\n`, stderr: '' },
     'check-ui-architecture.ts': {
       stderr: `${join(ROOT, '.architecture', 'ui-violations.json')}:1: usage: check-ui-architecture.ts [--prune | --base-guard [--base <revision>]]\n`,
@@ -145,6 +147,7 @@ describe('an unknown word that carries a value is refused whole', () => {
     'check-workflows.ts': unknownArgument('check-workflows.ts', word),
     'check-catalog.ts': unknownArgument('check-catalog.ts', word),
     'check-slow-tests.ts': unknownArgument('check-slow-tests.ts', word),
+    'slow-matrix.ts': unknownArgument('slow-matrix.ts', word),
     'plugin-deps.ts': `scripts/plugin-deps.ts:1: the argument ${JSON.stringify(word)} is not one this script knows; --help lists them\n`,
   };
   for (const [script, stderr] of Object.entries(refused)) {
