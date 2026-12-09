@@ -35,9 +35,10 @@ test('the union is ordered by rank, kind and UID, and total counts it before any
   const union = searchUnion(input(
     [graphRow('u3', 'code.term', 2), graphRow('u1', 'code.file', 4)],
     2,
-    text([sourceMatch('u2', 'beta.md'), sourceMatch('u1b', 'beta2.md')], 2),
+    // An exact path first, then a prefix of it, then the graph's own ranks in between: `code.file` sorts before `code.term`.
+    text([sourceMatch('u2', 'beta2.md'), sourceMatch('u4', 'beta')], 2),
   ));
-  expect(union.rows.map(row => row.uid)).toEqual(['u2', 'u1b', 'u3', 'u1']);
+  expect(union.rows.map(row => row.uid)).toEqual(['u4', 'u2', 'u3', 'u1']);
   expect(union.total).toBe(4);
 });
 
