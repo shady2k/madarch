@@ -759,6 +759,10 @@ async function fillRoleCommand(rest: readonly string[]): Promise<number> {
   return await runFillRole({
     knowledgeRoot: root === undefined || root === '' ? knowledgeRootOf(home) : root,
     ...(Number.isInteger(parent) && parent > 1 ? { parentPid: parent } : {}),
+    // The settings of the home this role serves: `madarch init --home <products home>` writes its isolation answer beside
+    // that home (`dirname(home)/settings.json`), so the role must read the settings from there and not from the account's
+    // own madarch home, which a `--home` run never touches (ALX-3285).
+    env: { ...process.env, MADARCH_HOME: dirname(home) },
     // The process that owns the binary opens the stores it works: the role itself holds no connection (decision 0033, 3).
     openStore: async (databaseFolder) => await createDatabaseOwner({ store: databaseFolder, connectOnly: true }),
   });

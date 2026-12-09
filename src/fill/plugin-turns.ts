@@ -957,33 +957,36 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   const declaredKeyEdges = Object.fromEntries(wiring.contract.vertex.map(vertex => [vertex.name, (vertex.keyEdges ?? []).map(edge => edge.role)]));
   const support = declaredSupport(wiring, unit);
   const supportOutputs = support.vertices;
+  // The product's own pin binding: a repository is as-is at a commit. The pin is the repository's own fact — every fact
+  // of the turn is read at that commit — so the repository's turn publishes it even though the commit stands later in the
+  // plugin's output order. A plugin that does not output the repository kind leaves the edge to the later end, as every
+  // other edge is: the owner is decided for the pair, so one pair has one owner and no turn writes it twice.
+  const repositoryRole = wiring.manifest.semanticBindings?.get('repository');
+  const commitRole = wiring.manifest.semanticBindings?.get('commit');
+  const pinRole = repositoryRole?.edges?.asIs;
+  const pinOwner = (kind: string, from: string, to: string): string | undefined => {
+    if (repositoryRole === undefined || commitRole === undefined || pinRole === undefined || kind !== pinRole.kind) return undefined;
+    // The binding's direction says which end of the edge the repository is: `from` in the catalogue's own declaration.
+    const [repositoryEnd, commitEnd] = pinRole.direction === 'to' ? [to, from] : [from, to];
+    if (repositoryEnd !== repositoryRole.kind || commitEnd !== commitRole.kind) return undefined;
+    return outputOrder.includes(repositoryRole.kind) ? repositoryRole.kind : undefined;
+  };
   // An edge is published in the turn of the later of its ends' kinds; an edge between two kinds the plugin reads rather
   // than produces — a file imports a file — belongs to the plugin's last output turn, the turn in which it reads them.
   // The plugin's reads, not the catalogue's derives-from, is what makes a file the source of such an edge.
   const edgeOwner = (kind: string, from: string, to: string): string | undefined =>
+    pinOwner(kind, from, to) ??
     explicitPairs.find(pair => pair.kind === kind && pair.from === from && pair.to === to)?.owner ??
     outputOrder.filter((kind) => kind === from || kind === to).at(-1) ?? outputOrder.at(-1);
   // Only the edge kinds the product's own catalogue declares reach the unit: a plugin's contract is wider than any one
   // product's declaration, and an edge the product does not hold has no table to be written to or read from.
   const declaredEdgeKinds = new Set(wiring.contract.edge.map((edge) => edge.name));
-  const declaredEdgeOutputs = (unit.plugin.contract?.edges ?? []).filter((edge) => declaredEdgeKinds.has(edge.kind)).flatMap((edge) => {
+  const edgeOutputs = (unit.plugin.contract?.edges ?? []).filter((edge) => declaredEdgeKinds.has(edge.kind)).flatMap((edge) => {
     const fromKinds = typeof edge.from === 'string' ? [edge.from] : edge.from;
     const toKinds = typeof edge.to === 'string' ? [edge.to] : edge.to;
     return fromKinds.flatMap((from) => toKinds.filter((to) => support.edges.has(edge.kind) || edgeOwner(edge.kind, from, to) === unit.kind.name)
       .map((to) => ({ kind: edge.kind, from, to })));
   });
-  // The repository's own pin: a repository fact is read at a commit, so its unit publishes the as-is edge even when the
-  // plan selects no history kind — the pin a reader of the product's source resolves (madarch-64o5.100). The edge belongs
-  // to the repository's own turn here, so a later commit turn never writes it twice.
-  const repositoryRole = wiring.manifest.semanticBindings?.get('repository');
-  const commitRole = wiring.manifest.semanticBindings?.get('commit');
-  const pinKind = repositoryRole?.edges?.asIs?.kind;
-  const pinPair = pinKind !== undefined && commitRole !== undefined && repositoryRole?.kind === unit.kind.name &&
-    declaredEdgeKinds.has(pinKind) && (unit.plugin.contract?.edges ?? []).some((edge) => edge.kind === pinKind)
-    ? { kind: pinKind, from: repositoryRole.kind, to: commitRole.kind } : undefined;
-  const edgeOutputs = pinPair === undefined || declaredEdgeOutputs.some((edge) => edge.kind === pinPair.kind && edge.from === pinPair.from && edge.to === pinPair.to)
-    ? declaredEdgeOutputs
-    : [...declaredEdgeOutputs, pinPair];
   const exclude = exclusionsOf(unit.kind, edgeOutputs, wiring.manifest);
   const ownedEdges: OwnedEdgePair[] = edgeOutputs.filter(edge => edgeOwner(edge.kind, edge.from, edge.to) === unit.kind.name &&
     (!support.edges.has(edge.kind) || unit.plugin.declaration?.produces.some(output => output.kind === unit.kind.name && output.support?.edges?.includes(edge.kind))))
