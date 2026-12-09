@@ -22,7 +22,7 @@ import { join } from 'node:path';
 import { createDatabaseOwner } from '../src/adapters/database-owner.js';
 import { readPinnedGraphContract } from '../src/product/preparation-contract.js';
 import { withAssertionContract } from '../src/graph/system-contract.js';
-import { requestStorePreparation } from '../src/product/store-preparation.js';
+import { requestStorePreparation, withStorePreparationOwner } from '../src/product/store-preparation.js';
 import { knowledgeRootOf, productStoreFolder } from '../src/product/store.js';
 import { KnowledgeProduct } from '../src/knowledge/product.js';
 import { runFill } from '../src/fill/run.js';
@@ -44,7 +44,6 @@ let repository = '';
 let product = '';
 let store = '';
 let commit = '';
-let sandboxProblem: string | undefined;
 
 const git = (folder: string, ...args: readonly string[]): string =>
   execFileSync('git', args, { cwd: folder, encoding: 'utf8', env: gitEnv(SAMPLE_IDENTITY), maxBuffer: 64 * 1024 * 1024 });
@@ -54,7 +53,6 @@ beforeAll(async () => {
   const problem = await sandboxSetupProblem();
   // An acceptance with the switch on and no sandbox is a failure: the case would otherwise pass without reading a byte.
   if (problem !== undefined) throw new Error(`MADARCH_PINNED_TEXT_ACCEPTANCE is set and this machine cannot isolate a plugin: ${problem.message}`);
-  sandboxProblem = problem?.message;
   repository = join(ROOT, 'repo');
   mkdirSync(join(repository, 'src'), { recursive: true });
   mkdirSync(join(repository, 'assets'), { recursive: true });
@@ -86,7 +84,7 @@ afterAll(async () => {
 
 /** The last answer's data, as the MCP tool carries it. */
 function dataOf(answer: UnitToolAnswer): {
-  hits: readonly { ref: { uid: string }; kind: string; label: string; match: { field: string } }[];
+  hits: readonly { ref: { uid: string }; kind: string; label: string; match: { field: string }; textFields?: readonly { field: string }[] }[];
   total: number; coverage: { graph: string; sourceText: string; excludedReasons?: readonly string[] };
   _meta?: { nextCursor?: string };
 } {
@@ -104,9 +102,8 @@ function grepFiles(needle: string): readonly string[] {
   }
 }
 
-test('search_entities answers lagging, the role builds through the queue after a dead claim is recovered, and then complete', async () => {
+test('search_entities answers lagging, the role builds through the queue after a dead claim is recovered, and then complete', async () => await withStorePreparationOwner(async () => {
   if (!ACCEPTANCE) return;
-  if (sandboxProblem !== undefined) throw new Error('the acceptance has no sandbox');
   const graphContract = withAssertionContract(await readPinnedGraphContract(product));
   await requestStorePreparation(join(store, 'graph'), graphContract);
   const owner = Object.assign(await createDatabaseOwner({ store: join(store, 'graph'), connectOnly: true }), { graphContract });
@@ -168,13 +165,13 @@ test('search_entities answers lagging, the role builds through the queue after a
       expect(answer.coverage.excludedReasons ?? []).toContain('PINNED_TEXT_BINARY');
       expect(answer.coverage.excludedReasons ?? []).toContain('PINNED_TEXT_OVER_LIMIT');
       const fromSource = answer.hits.filter(hit => hit.match.field === 'source');
-      expect(fromSource.map(hit => hit.label).sort()).toEqual(grepFiles('payout'));
+      expect(fromSource.map(hit => hit.label).sort()).toEqual([...grepFiles('payout')]);
       expect(answer.total).toBe(grepFiles('payout').length);
 
       // 5. The lines are the original ones: the renamed README's second-line `beta`, read through the same call.
       const beta = dataOf(await read('search_entities', { query: 'beta', limit: 20 }));
       expect(beta.coverage.sourceText).toBe('complete');
-      const firstBeta = beta.hits[0] as { ref: { uid: string }; textFields: readonly { field: string }[] };
+      const firstBeta = beta.hits[0] as unknown as { ref: { uid: string }; textFields: readonly { field: string }[] };
       const readBack = await read('read_text', { target: { uid: firstBeta.ref.uid }, field: firstBeta.textFields[0]!.field, lineStart: 1, lineEnd: 3 });
       expect(JSON.stringify(readBack.answer)).toContain('beta gamma');
       // Nothing of an excluded blob is ever found.
@@ -199,4 +196,4 @@ test('search_entities answers lagging, the role builds through the queue after a
     await wiki.close();
     await owner.close();
   }
-}, 300_000);
+}), 300_000);
