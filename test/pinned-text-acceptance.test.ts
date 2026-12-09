@@ -26,6 +26,7 @@ import { requestStorePreparation, withStorePreparationOwner } from '../src/produ
 import { knowledgeRootOf, productStoreFolder } from '../src/product/store.js';
 import { KnowledgeProduct } from '../src/knowledge/product.js';
 import { runFill } from '../src/fill/run.js';
+import { repositoryFacts } from '../src/graph/records.js';
 import { runFillRole } from '../src/knowledge/fill-role.js';
 import { openFillRunQueue } from '../src/fill/run-jobs.js';
 import { claimPinnedTextIndexes, declarePinnedTextIndexQueue, PINNED_TEXT_QUEUE } from '../src/knowledge/pinned-text-build.js';
@@ -115,13 +116,18 @@ test('search_entities answers lagging, the role builds through the queue after a
   const role = { stop: false };
   try {
     // The repository's facts: the real fill, as a person's press runs it.
+    // The narrow fill a fresh product's operator runs first: the file facts only, which plans the repository and the
+    // directories as their dependencies and no history. The pin the reader resolves must still be published.
     const filled = await runFill({
       product, database: owner, home: HOME, runId: 'pinned-acceptance', steps: ['plugin-turns'],
+      targets: { kinds: ['code.file'], pluginsOnly: true },
       prepareContract: async held => { await requestStorePreparation(join(store, 'graph'), held); },
     });
     if (!filled.ok) throw new Error(`${product}:1: the fill refused: ${filled.reason}`);
     expect(filled.state).toBe('succeeded');
 
+    // The graph names the pin the file facts were read at, so the reader has a source to resolve.
+    expect((await repositoryFacts(owner, REPO))?.asIsCommit).toBe(commit);
     const read = await wiki.sharedMcpRead();
     // A search of other kinds never touches the projection: no job is queued for it (review item 1).
     const otherKindsFirst = dataOf(await read('search_entities', { query: 'payout', kinds: ['unknown.kind'], limit: 20 }));
