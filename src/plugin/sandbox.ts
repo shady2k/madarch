@@ -381,10 +381,17 @@ export async function startSandbox(spec: SandboxSpec): Promise<SandboxProcess> {
     // The sync pipe stays closed until the shell has written the cgroup and bubblewrap stands ready to exec.
     group.contains(child.pid);
   } catch (error) {
+    // A supervisor that never stood in its cgroup either died, was never scheduled, or could not write its pid. Its
+    // own words and how it ended settle which, and both are gone once it is killed, so they travel in the message.
+    await new Promise((done) => setTimeout(done, 250));
+    const ended = child.exitCode === null
+      ? (child.signalCode === null ? 'still running after 250 ms' : `killed by ${child.signalCode}`)
+      : `exited ${String(child.exitCode)}`;
+    const said = stderr.kept.toString('utf8').trim();
     group.kill();
     child.kill('SIGKILL');
     await group.remove();
-    throw new Error(`${WHERE}:1: the plugin's cgroup ${group.folder} could not be given the sandbox's supervisor: ${(error as Error).message}`);
+    throw new Error(`${WHERE}:1: the plugin's cgroup ${group.folder} could not be given the sandbox's supervisor (${ended}): ${(error as Error).message}${said === '' ? '; the supervisor said nothing' : `; the supervisor said: ${said.slice(-800)}`}`);
   } finally {
     sync.end();
   }
