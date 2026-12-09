@@ -169,7 +169,16 @@ export async function postQuery<T>(base: string, query: string, variables: Recor
     const refusal = graphRefusalMessage(body?.error);
     return { errors: [{ message: refusal ?? `the graph answered ${String(response.status)}`, ...(refusal === undefined ? {} : { extensions: body?.error as NonNullable<GraphqlError['extensions']> }) }] };
   }
-  const body = (await response.json()) as { data?: T; errors?: GraphqlError[] };
+  // The status line can arrive before the body: a page that leaves while its answer is still travelling aborts the
+  // request here, and a body read that lost its connection rejects with the same `AbortError`. Neither is a graph
+  // failure to report, and an uncaught rejection is not an answer at all (ALX-3394).
+  let body: { data?: T; errors?: GraphqlError[] };
+  try {
+    body = (await response.json()) as typeof body;
+  } catch {
+    if (signal?.aborted !== true) reportOffline();
+    return { errors: [], offline: true };
+  }
   return { data: body.data, errors: (body.errors ?? []).map(error => ({ ...error, message: graphRefusalMessage(error.extensions) ?? error.message })) };
 }
 
