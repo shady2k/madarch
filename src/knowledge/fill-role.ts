@@ -26,7 +26,7 @@ import { setProductOperationRunState } from '../graph/operation-host.js';
 import { declareFileTextQueue, serveFileTexts } from './file-texts.js';
 import { declarePinnedTextIndexQueue, servePinnedTextIndexes } from './pinned-text-build.js';
 import { closeFileTextSessions, readBlobThroughPlugin } from '../plugin/file-reads.js';
-import { fillIsolation } from '../plugin/sandbox-probe.js';
+import { readPluginsUnconfined } from './settings.js';
 import { refuseStarts, stopStoreForExit } from '../adapters/postgres-cluster.js';
 
 /**
@@ -86,16 +86,15 @@ export interface FillRoleOptions {
 }
 
 /**
- * The isolation this machine's plugin reads run with, as it states it now. `pluginsUnconfined` is a person's choice on
- * the preparation page, so a long-lived role re-reads it at every pass rather than holding the answer it started with;
- * the trial behind `fillIsolation` caches itself, so a pass costs a settings read. A machine whose isolation cannot be
- * read keeps its reads confining and says why.
+ * Read the current choice for plugin reads. The plugin host checks confinement when it opens a reader. Polling
+ * an empty queue should only read settings: a sandbox trial here would start every worker's installer before any
+ * worker had claimed a job.
  */
-export async function readIsolationNow(
+export function readIsolationNow(
   env: Readonly<Record<string, string | undefined>>, onProblem?: (message: string) => void,
-): Promise<boolean> {
+): boolean {
   try {
-    return (await fillIsolation(env)).unconfined;
+    return env['MADARCH_PLUGIN_SANDBOX'] === 'off' || readPluginsUnconfined(env) === true;
   } catch (error) {
     onProblem?.(error instanceof Error ? error.message : String(error));
     return false;
@@ -186,7 +185,7 @@ export async function runFillRole(options: FillRoleOptions): Promise<number> {
    * runs its reads the way this machine and its person chose for plugins — read again at every pass, because the person
    * changes that choice on the preparation page while the role runs (ALX-3285).
    */
-  const isolationForPass = async (): Promise<boolean> => await readIsolationNow(env, (message) => {
+  const isolationForPass = (): boolean => readIsolationNow(env, (message) => {
     if (isolationSaid === message) return;
     isolationSaid = message;
     log(`madarch fill: ${message}; reads through the plugin host stay confined until it can be read`);
@@ -322,7 +321,7 @@ export async function runFillRole(options: FillRoleOptions): Promise<number> {
         }
         // A file's text waits on this process, not on a fill (madarch-u3vw.16): the pages' requests are answered between
         // fills, through the same plugin read the agent's file reads use. The machine's isolation is read for this pass.
-        const unconfined = await isolationForPass();
+        const unconfined = isolationForPass();
         await serveFileTexts(held.queue, { store: held.storeFolder, unconfined }).catch((error: unknown) => {
           log(`madarch fill: the store ${storeFolder} could not answer a file read: ${error instanceof Error ? error.message : String(error)}`);
         });

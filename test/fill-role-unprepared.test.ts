@@ -609,6 +609,7 @@ test('changing opening errors are bounded by backoff and do not delay another st
     const started = performance.now();
     expect(await runFillRole({
       knowledgeRoot: root,
+      env: { MADARCH_HOME: root, MADARCH_PLUGIN_CGROUP: join(root, 'no-cgroup') },
       log: (line) => messages.push(line),
       idle: () => performance.now() - started >= 3_000,
       openStore: async (folder) => {

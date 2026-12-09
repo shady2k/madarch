@@ -4,8 +4,7 @@
  * `pluginsUnconfined` is a person's answer on the preparation page, and a `--role fill` process lives far longer than the
  * answer does: a choice frozen when the role started either refuses every read after a machine without a sandbox was
  * asked late, or keeps running unconfined after the person chose confinement again. The role reads the choice at every
- * pass (`readIsolationNow`, which its pass calls before it serves a file's text or builds a revision); the trial behind
- * `fillIsolation` caches itself, so the pass costs a settings read.
+ * pass (`readIsolationNow`, which its pass calls before it serves a file's text or builds a revision).
  *
  * A role started with `--home <products home>` reads the settings beside that home: `madarch init --home` writes its
  * answer to `dirname(home)/settings.json`, which is the madarch home of that products home — never the account's own.
@@ -29,23 +28,25 @@ function homeWith(name: string, answer: boolean | undefined): string {
   return home;
 }
 
-test('the isolation is read again after the answer changes, not frozen when a role starts', async () => {
+test('the isolation is read again after the answer changes, not frozen when a role starts', () => {
   const home = homeWith('changed', undefined);
-  // Nobody has answered: on a machine that cannot confine a plugin the read says why and confines.
+  // With no answer, plugin reads use confinement and the host tests it when it starts the reader.
+  const env = { MADARCH_HOME: home, HOME: home, MADARCH_PLUGIN_CGROUP: join(home, 'no-cgroup') };
   const said: string[] = [];
-  expect(await readIsolationNow({ MADARCH_HOME: home, HOME: home }, message => said.push(message))).toBe(false);
+  expect(readIsolationNow(env, message => said.push(message))).toBe(false);
+  expect(said).toEqual([]);
   // The person answers "without isolation" while the role runs: the next read takes the new answer.
   homeWith('changed', true);
-  expect(await readIsolationNow({ MADARCH_HOME: home, HOME: home })).toBe(true);
+  expect(readIsolationNow(env)).toBe(true);
   // And the reverse: the answer is withdrawn, and the next read is confined again rather than kept.
   homeWith('changed', undefined);
-  expect(await readIsolationNow({ MADARCH_HOME: home, HOME: home }, () => undefined)).toBe(false);
+  expect(readIsolationNow(env)).toBe(false);
 });
 
-test('the settings are the ones beside the products home a role was started with', async () => {
+test('the settings are the ones beside the products home a role was started with', () => {
   const home = homeWith('beside', true);
   const other = homeWith('account', undefined);
   // The products home's own settings answer, though the account's madarch home was never asked.
-  expect(await readIsolationNow({ MADARCH_HOME: home, HOME: other })).toBe(true);
-  expect(await readIsolationNow({ MADARCH_HOME: other, HOME: other }, () => undefined)).toBe(false);
+  expect(readIsolationNow({ MADARCH_HOME: home, HOME: other })).toBe(true);
+  expect(readIsolationNow({ MADARCH_HOME: other, HOME: other })).toBe(false);
 });
