@@ -220,8 +220,9 @@ export async function search(
   const limit = args.limit ?? 20;
   const { offset } = page.position;
   const bound = Math.min(offset + limit + 1, SEARCH_UNION_BOUND);
-  // The union is paged here, not in either source: both sides are asked for the rows that can reach this page.
-  const found = await read.developmentMatches(args.query, selection, bound);
+  // The union is paged here, not in either source: both sides are asked for the rows that can reach this page. The page
+  // argument also keeps the graph's own statement to the kinds that hold records, as a search of a sparse catalogue must.
+  const found = await read.developmentMatches(args.query, selection, bound, { offset: 0 });
   const graphTotal = found[0]?.total ?? 0;
   const text = sourceText === undefined || transaction === undefined
     ? undefined
