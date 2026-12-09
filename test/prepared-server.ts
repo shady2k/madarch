@@ -41,7 +41,6 @@ export async function startPreparedServer(options: Parameters<typeof startServer
     const listed = listProducts({ home });
     if (listed.outcome !== 'listed') throw new Error(`${import.meta.filename}:32: cannot list fixture products: ${listed.message}`);
     const folders = new Set(options.productFolder === undefined ? listed.products.map((product) => product.folder) : [options.productFolder]);
-    if (options.ownWiki !== undefined) folders.add(options.ownWiki.folder);
     for (const folder of folders) await activateTestProduct(folder, home, options.knowledgeRoot);
     const server = await startServer(options);
     return { ...server, stop: async () => { try { await server.stop(); } finally { await closeOwner(); } } };

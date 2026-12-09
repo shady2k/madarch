@@ -2254,7 +2254,7 @@ export const FILE_AND_PROCESS_ALLOWED: readonly { readonly file: string; readonl
   { file: 'src/plugin/host.ts', why: 'the plugin host: the sandbox in which a plugin reads a repository' },
   { file: 'src/plugin/sandbox.ts', why: 'the plugin host: the sandbox in which a plugin reads a repository' },
   { file: 'src/product/git.ts', why: 'the git command a lifecycle step runs' },
-  { file: 'src/product/lifecycle.ts', why: 'the lifecycle commands: init, clone, demo, serve' },
+  { file: 'src/product/lifecycle.ts', why: 'the lifecycle commands: init, clone, repo, bootstrap, rename, remote' },
   { file: 'src/product/cli.ts', why: 'the command line itself' },
   { file: 'src/product/daemon.ts', why: 'the background server process' },
   { file: 'src/product/store-preparation.ts', why: 'the store preparation boundary' },
@@ -2306,12 +2306,34 @@ export function extractionViolations(root: string, modules: Map<string, GateModu
   return once(found);
 }
 
+/**
+ * The command word a comparison dispatches: `args[0] === 'mcp'`, with the first argument on one side and a string on
+ * the other. `undefined` where the comparison is no dispatch at all.
+ */
+function dispatcherWord(word: Node | undefined, literal: Node | undefined): string | undefined {
+  if (word?.['type'] !== 'MemberExpression' || literal?.['type'] !== 'StringLiteral') return undefined;
+  const object = word['object'] as Node | undefined;
+  const property = word['property'] as Node | undefined;
+  // swc wraps a computed key in a `Computed` node: `args[0]`'s index is the expression it holds.
+  const key = property?.['type'] === 'Computed' ? (property['expression'] as Node | undefined) : property;
+  const index = key?.['type'] === 'NumericLiteral' ? Number(key['value']) : undefined;
+  if (object?.['type'] !== 'Identifier' || (object['value'] !== 'args' && object['value'] !== 'argv') || index !== 0) return undefined;
+  const named = String(literal['value']);
+  // A flag and the help word are no command: they name an option and the help page, and neither is a program entry.
+  return named.startsWith('-') || named === 'help' ? undefined : named;
+}
+
 // ---- gate 6: one command list and one route list, no aliases -----------------------------------
 
-/** The commands `madarch` answers to, whole: a new command is added here on purpose, in the commit that adds it. */
+/**
+ * The commands `madarch` answers to, whole: a new command is added here on purpose, in the commit that adds it. A
+ * command is answered in one of two places — a key of the `COMMANDS` registry, or a word the command line dispatches
+ * before the registry (a program of its own, like `mcp`, which must start outside any product) — and both are read
+ * here, so a retired name cannot return through the second door with the list untouched.
+ */
 export const CLOSED_COMMANDS: readonly string[] = [
-  'bootstrap', 'clone', 'daemon-serve', 'demo', 'fill', 'fill-stages', 'init', 'list', 'remote', 'rename', 'repo',
-  'reset', 'serve', 'start', 'status', 'stop', 'trace', 'upgrade', 'version',
+  'bootstrap', 'clone', 'daemon-serve', 'entity', 'fill', 'init', 'list', 'mcp', 'plugin', 'remote', 'rename', 'repo',
+  'reset', 'start', 'status', 'stop', 'trace', 'upgrade', 'version',
 ];
 
 /** Gate 6: the command line's commands are exactly the closed list, and every kept route is one the server answers. */
@@ -2340,6 +2362,18 @@ export function commandListViolations(root: string): ArchitectureViolation[] {
         if (!declared.has(command)) found.push({ rule: 'one-command-list', file, line: module.lineAt(spanOf(property)?.start ?? 1), symbol: command });
       }
     }
+  }
+  for (const node of nodesOf(module.tree)) {
+    // The commands the line answers before the registry: `args[0] === 'mcp'` dispatches a program of its own. A word
+    // compared with the first argument is a command, so it is held to the same list as the registry's keys.
+    if (node['type'] !== 'BinaryExpression') continue;
+    const operator = node['operator'];
+    if (operator !== '===' && operator !== '==') continue;
+    const [left, right] = [node['left'] as Node | undefined, node['right'] as Node | undefined];
+    const command = dispatcherWord(left, right) ?? dispatcherWord(right, left);
+    if (command === undefined) continue;
+    answered.add(command);
+    if (!declared.has(command)) found.push({ rule: 'one-command-list', file, line: module.lineAt(spanOf(node)?.start ?? 1), symbol: command });
   }
   for (const command of CLOSED_COMMANDS) {
     // A command the list keeps and the command line no longer answers: the list and the commands are one list.

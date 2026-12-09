@@ -1054,10 +1054,6 @@
         "product-lead": "Strategy, costs, suppliers, documentation and the organisation."
       }
     },
-    "help": {
-      "label": "madarch documentation",
-      "title": "madarch documentation"
-    },
     "views": {
       "views": "Views",
       "renderers": "Renderer",
@@ -2117,7 +2113,6 @@
     "nav": "Product settings",
     "title": "Product settings",
     "intro": "How {{product}} is set up on this machine: who writes its pages, in which language, and the actions that start the pages or the graph over.",
-    "own": "This is madarch's own wiki: it is documentation, so it has no agent, no pages to write and no settings of a product.",
     "reader": {
       "title": "Reading role",
       "intro": "The role you read this wiki as on this machine. It chooses which parts of a page are open and which groups come first."

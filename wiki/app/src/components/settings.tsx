@@ -466,7 +466,6 @@ export function SettingsSection({ context }: { readonly context: SectionContext 
   return (
     <Stack grid gap={5} data-testid="settings-page">
       <Paragraph tone="secondary" data-testid="settings-intro">{t('settings.intro', { product: data.product.name })}</Paragraph>
-      {data.own === true ? <Alert data-testid="settings-own"><AlertDescription>{t('settings.own')}</AlertDescription></Alert> : null}
       {error === null ? null : <Alert variant="problem" data-testid="settings-error-action"><AlertDescription>{error}</AlertDescription></Alert>}
       {data.busy ? <Paragraph small tone="muted">{t('settings.busy')}</Paragraph> : null}
 
@@ -592,7 +591,7 @@ export function SettingsSection({ context }: { readonly context: SectionContext 
         {reader.error === null ? null : <Paragraph small space={{ top: 2 }} role="alert">{reader.error}</Paragraph>}
       </Section>
 
-      {data.own === true ? null : <DangerSection key={base} base={base} settings={data} disabledReason={fillBusyReason} open={context.open} reload={settings.reload} />}
+      <DangerSection key={base} base={base} settings={data} disabledReason={fillBusyReason} open={context.open} reload={settings.reload} />
     </Stack>
   );
 }

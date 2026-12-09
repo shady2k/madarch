@@ -43,9 +43,9 @@ export async function entityGuidance(product: KnowledgeProduct | undefined, fold
     if (product === undefined) throw new Error('no product');
     const status = await product.status();
     return { product: name, filled: status.filled, fill: status.fill.state,
-      next: status.filled ? 'Use madarch entity list <kind>, or open the wiki with madarch serve.' : 'Open the wiki with madarch serve, select catalogue kinds and press Fill first.' };
+      next: status.filled ? 'Use madarch entity list <kind>, or open the wiki with madarch start.' : 'Open the wiki with madarch start, select catalogue kinds and press Fill first.' };
   } catch {
-    return { product: name, filled: null, fill: 'unknown', next: 'Select a product with --product <folder>. Open its wiki with madarch serve; select catalogue kinds and press Fill first.' };
+    return { product: name, filled: null, fill: 'unknown', next: 'Select a product with --product <folder>. Open its wiki with madarch start; select catalogue kinds and press Fill first.' };
   }
 }
 

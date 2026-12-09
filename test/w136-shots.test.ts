@@ -26,7 +26,6 @@ let server: StartedServer | undefined;
 let browser: Browser | undefined;
 let alpha = '';
 let beta = '';
-let own = '';
 let base = '';
 
 async function fill(folder: string, kind: string): Promise<{ state: string; message?: string }> {
@@ -53,7 +52,6 @@ run('the restored items', () => {
     };
     alpha = make('alpha');
     beta = make('beta');
-    own = make('madarch-wiki');
     for (const folder of [alpha, beta]) {
       useFixturePlugins(folder, ['disk', 'git']);
       mkdirSync(join(folder, 'src'), { recursive: true });
@@ -61,8 +59,7 @@ run('the restored items', () => {
       writeFileSync(join(folder, 'docs', 'notes.md'), '# Notes\n\nA document.\n');
       commitProduct(folder, 'A product with twenty-four files');
     }
-    commitProduct(own, 'madarch own wiki fixture');
-    server = await startPreparedServer({ productHome: home, ownWiki: { folder: own }, appFolder: APP, port: 0, log: () => undefined, errorLog: () => undefined });
+    server = await startPreparedServer({ productHome: home, appFolder: APP, port: 0, log: () => undefined, errorLog: () => undefined });
     base = server.url.endsWith('/') ? server.url : `${server.url}/`;
     browser = await puppeteer.launch({ executablePath: resolveBrowserExecutable(), headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu', '--disable-crash-reporter', '--no-zygote'] });
     mkdirSync(OUT, { recursive: true });
@@ -136,7 +133,7 @@ run('the restored items', () => {
       if (role !== null) { await page.click('[data-testid="role-first-continue"]'); await settle(800); }
     };
     try {
-      // The switcher and the «?»: a products home serves alpha and beta and madarch's own wiki beside them.
+      // The switcher: a products home serves alpha and beta.
       await open('products/alpha/');
       const trigger = await page.$('[data-testid="product-menu"]');
       if (trigger === null) throw new Error('the product menu is not on the top bar');

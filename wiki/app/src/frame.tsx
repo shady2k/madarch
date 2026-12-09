@@ -8,7 +8,7 @@ import { useEffect, useRef, useState, type AnchorHTMLAttributes, type MouseEvent
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import {
-  AlertTriangleIcon, BookOpenIcon, CheckIcon, CircleHelpIcon, FileTextIcon, FolderGit2Icon, FolderIcon, GlobeIcon,
+  AlertTriangleIcon, BookOpenIcon, CheckIcon, FileTextIcon, FolderGit2Icon, FolderIcon, GlobeIcon,
   HistoryIcon, HomeIcon, LayoutGridIcon, MenuIcon, RefreshCwIcon, SearchIcon, SettingsIcon, UserRoundIcon,
 } from 'lucide-react';
 import {
@@ -17,7 +17,7 @@ import {
   ProductLink,
 } from './components/ui/navigation.js';
 import {
-  ShellActions, ShellBrandMark, ShellIconLink, ShellLanguageButton, ShellMenuButton, ShellNavigationSheet,
+  ShellActions, ShellBrandMark, ShellLanguageButton, ShellMenuButton, ShellNavigationSheet,
   ShellRoleButton, ShellRoleLabel, ShellToolbar,
 } from './components/ui/shell.js';
 import {
@@ -281,18 +281,6 @@ function ProductMenu({ base, products, current }: { readonly base: string; reado
   );
 }
 
-/** The «?» beside the language globe: madarch's own documentation, from any other product this server serves. */
-function HelpLink({ products, current }: { readonly products: readonly ProductChoice[] | null; readonly current: string | null }): ReactElement | null {
-  const { t } = useTranslation();
-  const own = products?.find((product) => product.own === true);
-  if (own === undefined || own.folder === current) return null;
-  return (
-    <ShellIconLink href={`/products/${encodeURIComponent(own.folder)}/`} aria-label={t('knowledge.help.label')} title={t('knowledge.help.title')} data-testid="help-link">
-      <CircleHelpIcon aria-hidden="true" size={21} />
-    </ShellIconLink>
-  );
-}
-
 /**
  * The product at the top left (madarch-64o5.122): its name and the space it stands in, as a link to the product's own
  * home. The brand keeps its lowercase mark, and a control that only navigates is a link with no chevron.
@@ -489,7 +477,6 @@ export function FrameToolbar({ base, language, role, roles, busy, menu, open, ru
       <ShellActions>
         <FillControl run={run} open={open} />
         <ProductMenu base={base} products={products} current={currentProduct} />
-        <HelpLink products={products} current={currentProduct} />
         <Button variant="ghost" size="icon" aria-label={t('knowledge.refresh')} title={t('knowledge.refresh')} disabled={busy} disabledReason={t('knowledge.loading')} onClick={onReload} data-testid="reload">
           <RefreshCwIcon aria-hidden="true" size={18} />
         </Button>

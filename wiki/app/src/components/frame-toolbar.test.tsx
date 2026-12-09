@@ -60,7 +60,7 @@ async function render(props: Partial<ComponentProps<typeof FrameToolbar>> = {}):
       busy: false,
       menu: null,
       open: (address: string) => { opened.push(address); },
-      run: { live: false, run: null, own: false },
+      run: { live: false, run: null },
       products: [],
       currentProduct: 'shop',
       onLanguage: () => undefined,
@@ -166,23 +166,6 @@ test('at a phone\'s width the search stands behind its toggle, which opens the f
   }
 });
 
-test('the «?» opens madarch\'s own wiki when this server serves it beside the product in front', async () => {
-  const page = await render({ products: [{ name: 'Shop', folder: 'shop' }, { name: 'Madarch', folder: 'madarch-wiki', own: true }] });
-  try {
-    const help = page.container.querySelector('[data-testid="help-link"]') as HTMLAnchorElement | null;
-    expect(help?.getAttribute('href')).toBe('/products/madarch-wiki/');
-    expect(help?.getAttribute('aria-label')).toBe('madarch documentation');
-  } finally {
-    await page.close();
-  }
-  const own = await render({ products: [{ name: 'Madarch', folder: 'madarch-wiki', own: true }], currentProduct: 'madarch-wiki' });
-  try {
-    expect(own.container.querySelector('[data-testid="help-link"]')).toBeNull();
-  } finally {
-    await own.close();
-  }
-});
-
 test('the product menu lists the served products, the one in front marked, and opens another', async () => {
   const page = await render({ products: [{ name: 'Shop', folder: 'shop' }, { name: 'Docs', folder: 'docs' }], base: '/products/shop' });
   try {
@@ -208,15 +191,11 @@ test('the bar carries one fill control: the run while it goes, the press otherwi
     expect(idle.container.querySelectorAll('[data-testid="fill-entry"]')).toHaveLength(1);
     expect(idle.container.querySelectorAll('[data-testid="run-indicator"]')).toHaveLength(0);
   } finally { await idle.close(); }
-  const live = await render({ run: { live: true, own: false, run: { runId: 'fill-1', phase: 'running', publishedUnits: 0, units: [{}, {}] } as never } });
+  const live = await render({ run: { live: true, run: { runId: 'fill-1', phase: 'running', publishedUnits: 0, units: [{}, {}] } as never } });
   try {
     // The regression the owner named: two fill controls stand on the bar while a run goes.
     expect(live.container.querySelectorAll('[data-testid="fill-entry"]')).toHaveLength(0);
     expect(live.container.querySelectorAll('[data-testid="run-indicator"]')).toHaveLength(1);
     expect(live.container.querySelectorAll('[data-testid="fill-entry"], [data-testid="run-indicator"]')).toHaveLength(1);
   } finally { await live.close(); }
-  const own = await render({ run: { live: false, run: null, own: true } });
-  try {
-    expect(own.container.querySelectorAll('[data-testid="fill-entry"], [data-testid="run-indicator"]')).toHaveLength(0);
-  } finally { await own.close(); }
 });

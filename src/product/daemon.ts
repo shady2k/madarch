@@ -31,12 +31,11 @@ import { createUpdateWatch, type UpdateWatch } from './fill-updates.js';
 import { selfCommand } from './self-command.js';
 import { runningVersion } from './version.js';
 import { here } from '../model/raise.js';
-import { installOwnWiki, ownWikiOff, refreshOwnWiki } from './own-wiki.js';
 import type { ValidatedManifests } from '../graph/manifest-publication.js';
 import { setManifestPublicationState } from './manifest-publication-state.js';
 import { canStartDelegatedScope, delegatedScopeCommand } from '../plugin/sandbox-delegation.js';
 
-interface DaemonState { pid: number; port: number; startedAt: number; home: string; token: string; /** The madarch version the server runs; a record written before versions were kept names none. */ version?: string; }
+interface DaemonState { pid: number; port: number; startedAt: number; home: string; token: string; /** The address the server binds; `127.0.0.1` for a record written before it was kept. */ host?: string; /** The madarch version the server runs; a record written before versions were kept names none. */ version?: string; }
 const STATE_FILE = '.madarch-daemon.json';
 const LOG_FILE = '.madarch-daemon.log';
 const LOCK_FILE = '.madarch-daemon.lock';
@@ -270,9 +269,10 @@ function pause(ms: number): void { Atomics.wait(new Int32Array(new SharedArrayBu
 export function daemonCommand(
   home: string,
   port: number,
-  options: { scriptPath?: string; scriptExists?: (path: string) => boolean; moduleUrl?: string; embeddedFiles?: readonly unknown[] } = {},
+  options: { scriptPath?: string; scriptExists?: (path: string) => boolean; moduleUrl?: string; embeddedFiles?: readonly unknown[]; /** The address the server binds; `127.0.0.1` when left out. */ host?: string } = {},
 ): { command: string; args: string[] } {
-  return selfCommand(['daemon-serve', '--home', home, '--port', String(port)], options);
+  const { host, ...self } = options;
+  return selfCommand(['daemon-serve', '--home', home, '--port', String(port), ...(host === undefined || host === '127.0.0.1' ? [] : ['--host', host])], self);
 }
 
 /**
@@ -311,16 +311,25 @@ async function stopProcess(state: DaemonState, reads: ChildReadings = childReadi
   return !daemonIsAlive(state, reads);
 }
 
+/** The address a client reaches a server bound to `host` at: a wildcard bind answers on loopback, every other on itself. */
+/** The address a client tells apart from the bind: a wildcard bind answers on loopback, every other on itself. */
+const reachableAddress = (host: string | undefined): string => host === undefined || host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host;
+/** The same address as a URL names it, an IPv6 address in brackets. */
+const reachableHost = (host: string | undefined): string => {
+  const address = reachableAddress(host);
+  return address.includes(':') ? `[${address}]` : address;
+};
+
 /** A free port on 127.0.0.1, or undefined when none can be had. */
 type FreePortPicker = () => Promise<number | undefined>;
 
 /** The look at whether another process holds an address; a test injects one to hold the chosen port for the child's bind alone. */
-type AddressLook = (port: number) => Promise<boolean>;
+type AddressLook = (port: number, host?: string) => Promise<boolean>;
 
 /** Whether something already listens on the port: a TCP connect is answered, or refused. */
-function portOccupied(port: number): Promise<boolean> {
+function portOccupied(port: number, host = '127.0.0.1'): Promise<boolean> {
   return new Promise((answer) => {
-    const socket = netConnect({ port, host: '127.0.0.1' });
+    const socket = netConnect({ port, host: reachableAddress(host) });
     const done = (occupied: boolean) => { socket.destroy(); answer(occupied); };
     socket.once('connect', () => done(true));
     socket.once('error', () => done(false));
@@ -481,7 +490,7 @@ export type DaemonStart =
  * another process takes the port it picked before the child binds it; a port
  * the caller named, and the default, are never moved.
  */
-export async function ensureDaemon(options: { home?: string; port?: number; appFolder?: string; buildCommand?: string; env?: ServeEnv; print?: (line: string) => void; readings?: ChildReadings; pickPort?: FreePortPicker; addressHeld?: AddressLook }): Promise<DaemonStart> {
+export async function ensureDaemon(options: { home?: string; port?: number; host?: string; appFolder?: string; buildCommand?: string; env?: ServeEnv; print?: (line: string) => void; readings?: ChildReadings; pickPort?: FreePortPicker; addressHeld?: AddressLook }): Promise<DaemonStart> {
   const print = options.print ?? ((line: string) => console.error(line));
   // Port 0 names a free port the way the foreground serve reads it: the
   // daemon's state and readiness probe need the real port, so it is found
@@ -508,7 +517,7 @@ export async function ensureDaemon(options: { home?: string; port?: number; appF
   try { lock = acquireLock(home, locked); }
   catch (error) { locked('error'); return { ok: false, message: `the daemon state under ${home} cannot be locked: ${(error as Error).message}` }; }
   if (lock === undefined) return { ok: false, message: `another madarch lifecycle operation is active or left a lock at ${join(home, LOCK_FILE)}; inspect and remove a stale lock before retrying` };
-  try { return await ensureDaemonUnderLock(home, port, asked, built.dist, options.readings ?? childReadings, asked === 0 ? pickPort : undefined, addressHeld, print); }
+  try { return await ensureDaemonUnderLock(home, port, asked, built.dist, options.readings ?? childReadings, asked === 0 ? pickPort : undefined, addressHeld, print, options.host ?? '127.0.0.1'); }
   finally { releaseLock(home, lock); }
 }
 
@@ -520,14 +529,14 @@ export async function ensureDaemon(options: { home?: string; port?: number; appF
  * caller that named no port (or 0, a free one) is told nothing, since it asked
  * for no particular port.
  */
-async function ensureDaemonUnderLock(home: string, port: number, asked: number | undefined, appDist: string, reads: ChildReadings, pick: FreePortPicker | undefined, addressHeld: AddressLook, print: (line: string) => void): Promise<DaemonStart> {
+async function ensureDaemonUnderLock(home: string, port: number, asked: number | undefined, appDist: string, reads: ChildReadings, pick: FreePortPicker | undefined, addressHeld: AddressLook, print: (line: string) => void, host = '127.0.0.1'): Promise<DaemonStart> {
   const existing = readState(home);
   // A server of another version keeps running the code it started with, so a binary of this version ends it and starts its own.
   let replaced: string | undefined;
   if (existing !== undefined && daemonIsAlive(existing, reads) && existing.version !== runningVersion()) {
     const was = existing.version === undefined ? 'an older madarch' : `madarch ${existing.version}`;
     if (!(await stopProcess(existing, reads))) {
-      return { ok: false, message: `the background server at http://127.0.0.1:${existing.port} (pid ${existing.pid}) is ${was} and could not be stopped; end it by hand and start again` };
+      return { ok: false, message: `the background server at http://${reachableHost(existing.host)}:${existing.port} (pid ${existing.pid}) is ${was} and could not be stopped; end it by hand and start again` };
     }
     clearState(home);
     port = asked === undefined || asked === 0 ? existing.port : asked;
@@ -536,15 +545,19 @@ async function ensureDaemonUnderLock(home: string, port: number, asked: number |
   const running = replaced === undefined && existing !== undefined && daemonIsAlive(existing, reads) ? existing : undefined;
   if (running !== undefined) {
     const elsewhere = asked !== undefined && asked !== 0 && running.port !== asked;
+    const boundElsewhere = (running.host ?? '127.0.0.1') !== host;
     return {
       ok: true,
-      url: `http://127.0.0.1:${running.port}`,
+      url: `http://${reachableHost(running.host)}:${running.port}`,
       pid: running.pid,
       port: running.port,
       reused: true,
       ...(asked === undefined ? {} : { requestedPort: asked }),
       ...(elsewhere
         ? { note: `the running server keeps port ${running.port}, so --port ${asked} does not apply: stop it (madarch stop --home ${home}) and start it again (madarch start --home ${home} --port ${asked})` }
+        : {}),
+      ...(boundElsewhere
+        ? { note: `the running server keeps the address ${running.host ?? '127.0.0.1'}, so --host ${host} does not apply: stop it (madarch stop --home ${home}) and start it again (madarch start --home ${home} --port ${running.port} --host ${host})` }
         : {}),
     };
   }
@@ -555,17 +568,17 @@ async function ensureDaemonUnderLock(home: string, port: number, asked: number |
   // and starts once more, a bounded number of times, and reports the port it
   // really took. A port the caller named, and the default 4180, keep the
   // refusal: whoever goes to that address is meant to find this home's server.
-  let started = await startChild(home, port, appDist, reads, addressHeld, print);
+  let started = await startChild(home, port, appDist, reads, addressHeld, print, host);
   for (let attempt = 1; !started.ok && started.taken && pick !== undefined && attempt < FREE_PORT_ATTEMPTS; attempt++) {
     const next = await pick();
     if (next === undefined) break;
     port = next;
-    started = await startChild(home, port, appDist, reads, addressHeld, print);
+    started = await startChild(home, port, appDist, reads, addressHeld, print, host);
   }
   if (!started.ok) return { ok: false, message: started.message };
   // The facts name the port the caller asked for (0 meaning a free one) beside
   // the one the server took, the way the reused path does.
-  return { ok: true, url: `http://127.0.0.1:${started.port}`, pid: started.pid, port: started.port, reused: false, ...(asked === undefined ? {} : { requestedPort: asked }), ...(replaced === undefined ? {} : { note: replaced }) };
+  return { ok: true, url: `http://${reachableHost(host)}:${started.port}`, pid: started.pid, port: started.port, reused: false, ...(asked === undefined ? {} : { requestedPort: asked }), ...(replaced === undefined ? {} : { note: replaced }) };
 }
 
 
@@ -574,11 +587,11 @@ async function ensureDaemonUnderLock(home: string, port: number, asked: number |
  * nonce with the token its environment carries, and no other server on the port can. An answer that is not that proof —
  * a 2xx from a stranger, a 404, a wrong proof — is not this child.
  */
-export async function answersAsDaemon(port: number, token: string): Promise<boolean> {
+export async function answersAsDaemon(port: number, token: string, host = '127.0.0.1'): Promise<boolean> {
   const nonce = randomUUID();
   const proof = startupBegin('daemon.proof');
   try {
-    const response = await withSpan('net.fetch', { 'http.method': 'GET', 'http.url': `http://127.0.0.1:${port}/api/daemon?nonce=${encodeURIComponent(nonce)}` }, async (span) => { const response = await fetch(`http://127.0.0.1:${port}/api/daemon?nonce=${encodeURIComponent(nonce)}`, { redirect: 'manual', signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) }); span.setAttribute('http.status', response.status); return response; });
+    const response = await withSpan('net.fetch', { 'http.method': 'GET', 'http.url': `http://${reachableHost(host)}:${port}/api/daemon?nonce=${encodeURIComponent(nonce)}` }, async (span) => { const response = await fetch(`http://${reachableHost(host)}:${port}/api/daemon?nonce=${encodeURIComponent(nonce)}`, { redirect: 'manual', signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) }); span.setAttribute('http.status', response.status); return response; });
     if (!response.ok) { proof('error'); return false; }
     const body = (await response.json().catch(() => null)) as { proof?: unknown } | null;
     if (body === null || typeof body.proof !== 'string') { proof('error'); return false; }
@@ -599,15 +612,15 @@ export async function answersAsDaemon(port: number, token: string): Promise<bool
  * has ended. A child that could not be stopped keeps its port question open and
  * is never read as taken.
  */
-async function startChild(home: string, port: number, appDist: string, reads: ChildReadings, addressHeld: AddressLook, print: (line: string) => void): Promise<{ ok: true; pid: number; port: number } | { ok: false; taken: boolean; message: string }> {
-  if (await addressHeld(port)) {
+async function startChild(home: string, port: number, appDist: string, reads: ChildReadings, addressHeld: AddressLook, print: (line: string) => void, host = '127.0.0.1'): Promise<{ ok: true; pid: number; port: number } | { ok: false; taken: boolean; message: string }> {
+  if (await addressHeld(port, host)) {
     return { ok: false, taken: true, message: `the daemon did not start: port ${port} on 127.0.0.1 is already held by another process — name another --port, or stop what holds this one` };
   }
   let log: number;
   try { log = openSync(logPath(home), 'a'); }
   catch (error) { return { ok: false, taken: false, message: `the daemon log at ${logPath(home)} cannot be written: ${(error as Error).message}` }; }
   const token = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  const child = daemonCommand(home, port);
+  const child = daemonCommand(home, port, { host });
   const env: NodeJS.ProcessEnv = startupChildEnv({ ...process.env, MADARCH_DAEMON_TOKEN: token, MADARCH_APP_DIST: appDist });
   delete env.MADARCH_STORE_OWNER_URL;
   delete env.MADARCH_STORE_OWNER_TOKEN;
@@ -669,7 +682,7 @@ async function startChild(home: string, port: number, appDist: string, reads: Ch
   // not an uncaught error on a process the state file already names.
   const childFault: { message?: string } = {};
   proc.once('error', (error) => { childFault.message = (error as Error).message; });
-  const state: DaemonState = { pid: daemonPid, port, startedAt: Date.now(), home, token, version: runningVersion() };
+  const state: DaemonState = { pid: daemonPid, port, startedAt: Date.now(), home, token, host, version: runningVersion() };
   try { saveState(home, state); } catch (error) {
     await stopProcess(state, reads);
     clearStart(home, token);
@@ -682,7 +695,7 @@ async function startChild(home: string, port: number, appDist: string, reads: Ch
     sleep: async (ms) => { await new Promise<void>((done) => setTimeout(done, ms)); },
     readChild: () => readChild(state.pid, state, reads),
     tokenMatches: () => daemonTokenMatches(state),
-    answers: () => answersAsDaemon(port, state.token),
+    answers: () => answersAsDaemon(port, state.token, host),
     alive: () => daemonIsAlive(state, reads),
     phase: () => readStart(home, token), print,
   });
@@ -716,18 +729,23 @@ async function startChild(home: string, port: number, appDist: string, reads: Ch
     : { ok: false, taken, message: `the daemon did not start on port ${port}: ${why}; read ${logPath(home)} for its cause${diagnostic}` };
 }
 
-export async function startDaemon(options: { home?: string; port?: number }): Promise<number> {
-  const started = await ensureDaemon({ home: options.home, port: options.port });
+export async function startDaemon(options: { home?: string; port?: number; host?: string }): Promise<number> {
+  const started = await ensureDaemon({ home: options.home, port: options.port, host: options.host });
   if (!started.ok) { console.error(started.message); return 1; }
   console.log(started.reused ? `already running: ${started.url} (pid ${started.pid})` : `started: ${started.url} (pid ${started.pid})`);
   if (started.note !== undefined) console.log(started.note);
+  // A server bound beyond loopback answers the network without asking for a password: the whole products home is open.
+  // Every address of `127.0.0.0/8` is this machine's loopback, as `localhost` and `::1` are; anything else answers the network.
+  const bound = options.host?.trim() ?? '';
+  const loopback = bound === '' || bound === 'localhost' || bound === '::1' || bound.startsWith('127.');
+  if (!loopback) console.log('Warning: this wiki is reachable from the network without a password.');
   return 0;
 }
 
 /** The address of the home's running background server, or undefined when none runs. */
 export function daemonUrl(options: { home?: string } = {}): string | undefined {
   const state = readState(homePath(options.home));
-  return state !== undefined && daemonIsAlive(state) ? `http://127.0.0.1:${state.port}` : undefined;
+  return state !== undefined && daemonIsAlive(state) ? `http://${reachableHost(state.host)}:${state.port}` : undefined;
 }
 
 /** Whether the home's background server is running now. */
@@ -786,13 +804,13 @@ export function stopDaemon(options: { home?: string }): number {
     stopDatabasesUnderSync(knowledgeRootOf(home));
     const current = readState(home);
     if (current !== undefined && current.pid === state.pid && current.token === state.token) clearState(home);
-    console.log(`stopped: http://127.0.0.1:${state.port} (pid ${state.pid})`);
+    console.log(`stopped: http://${reachableHost(state.host)}:${state.port} (pid ${state.pid})`);
     return 0;
   } finally { releaseLock(home, lock); }
 }
 
 function stopFailure(state: DaemonState): number {
-  console.error(`could not stop the daemon pid ${state.pid} at http://127.0.0.1:${state.port}; it may need to be ended by hand`);
+  console.error(`could not stop the daemon pid ${state.pid} at http://${reachableHost(state.host)}:${state.port}; it may need to be ended by hand`);
   return 1;
 }
 
@@ -827,7 +845,7 @@ export function daemonStatus(options: { home?: string }): number {
   }
   const listed = listProducts({ home });
   const names = listed.outcome === 'listed' ? listed.products.map((product) => product.name) : [];
-  console.log(`running: http://127.0.0.1:${state.port}`);
+  console.log(`running: http://${reachableHost(state.host)}:${state.port}`);
   console.log(`pid: ${state.pid}`);
   console.log(`uptime: ${Math.max(0, Math.floor((Date.now() - state.startedAt) / 1000))}s`);
   console.log(`products: ${names.join(', ') || '(none)'}`);
@@ -888,7 +906,7 @@ export function daemonUpdateWatch(home: string, fills: Pick<DaemonFills, 'activi
 }
 
 /** The daemon child's own entry (`madarch daemon-serve`): serves every valid product in the home until stopped. */
-export async function serveDaemon(options: { home?: string; port: number }): Promise<number> {
+export async function serveDaemon(options: { home?: string; port: number; host?: string }): Promise<number> {
   const { validateProductManifests } = await import('../graph/manifest-publication.js');
   const { createManifestWatch } = await import('./manifest-watch.js');
   const home = homePath(options.home);
@@ -914,31 +932,17 @@ export async function serveDaemon(options: { home?: string; port: number }): Pro
   phase('manifests');
   const { daemonFills } = await import('./daemon-fills.js');
   const fills = daemonFills(home);
-  // madarch's own wiki (decision 0031): installed from the copy the program carries, so a clean machine opens it with no
-  // network; a failure is told and the server runs without it.
-  const ownInstall = ownWikiOff() ? undefined : installOwnWiki({ env: process.env });
-  if (ownInstall !== undefined && !ownInstall.ok) console.error(ownInstall.message);
   try {
     const products = listProducts({ home });
     if (products.outcome !== 'listed') throw new Error(products.message);
     const findings = products.unreadable.map((one) => ({ file: one.file, line: one.line, message: one.message }));
     const validated: ValidatedManifests[] = [];
     const folders = products.products.map((one) => one.folder);
-    if (ownInstall?.ok && !folders.includes(ownInstall.folder)) folders.push(ownInstall.folder);
     const validationTerminal = startupBegin('manifest.validate');
     try {
-    const ownFolder = ownInstall?.ok ? ownInstall.folder : undefined;
     for (const folder of folders) {
       const read = validateProductManifests(folder);
       if (!read.ok) {
-        // madarch's own wiki never blocks a start (decision 0031): content the engine cannot publish is named here and
-        // its wiki answers that it could not be published, while every other product is served.
-        if (folder === ownFolder) {
-          const message = read.findings.map((one) => `${one.file}:${one.line}: ${one.message}`).join('\n');
-          console.error(`madarch's own wiki at ${folder} cannot be published: ${message}`);
-          setManifestPublicationState(folder, { status: 'failed', message });
-          continue;
-        }
         findings.push(...read.findings);
       } else if (read.value !== undefined) validated.push(read.value);
     }
@@ -989,10 +993,9 @@ export async function serveDaemon(options: { home?: string; port: number }): Pro
     const server = await startServer({
       productHome: home,
       knowledgeRoot: knowledgeRootOf(home),
-      ...(ownInstall?.ok ? { ownWiki: { folder: ownInstall.folder } } : {}),
       appFolder: process.env.MADARCH_APP_DIST,
       port: options.port,
-      host: '127.0.0.1',
+      host: options.host ?? '127.0.0.1',
       orchestrator: {
         stop: async () => {
           beginStop();
@@ -1014,14 +1017,13 @@ export async function serveDaemon(options: { home?: string; port: number }): Pro
       }
       if (!stopping) {
         manifests = createManifestWatch(folders, publish, (line) => console.error(line), home);
-        // Re-read after the watches exist: an edit or own-wiki update during startup must not be lost.
+        // Re-read after the watches exist: an edit during startup must not be lost.
         for (const folder of folders) {
           if (stopping) break;
           await manifests.refresh(folder);
         }
       }
     })().catch((error: unknown) => console.error(`the manifest catalogue could not be watched: ${String(error)}`));
-    if (ownInstall?.ok) void refreshOwnWiki({ env: process.env }).then((line) => console.log(line), (error: unknown) => console.error(`madarch's own wiki at ${ownInstall.folder} was not refreshed: ${(error as Error).message}`));
     // The update after commits to a default branch (madarch-tzte.26.2) runs beside the wikis: its first pass reads
     // each repository's head as the baseline, and a commit after it starts one debounced run of that product. The
     // pass is not awaited here — a head that moved while the server was stopped starts a whole run in it, and a

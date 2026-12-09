@@ -58,7 +58,7 @@ test('a --json init never asks, and the product carries the remembered language 
   const products = join(root, 'products');
   mkdirSync(products, { recursive: true });
   writeLanguage({ MADARCH_HOME: root }, 'ru');
-  const env: Record<string, string> = { ...(process.env as Record<string, string>), HOME: root, MADARCH_HOME: root, MADARCH_OWN_WIKI: 'off', MADARCH_PLUGIN_SANDBOX: 'off', GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.invalid' };
+  const env: Record<string, string> = { ...(process.env as Record<string, string>), HOME: root, MADARCH_HOME: root, MADARCH_PLUGIN_SANDBOX: 'off', GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.invalid' };
   delete env['MADARCH_LANG'];
   // No TTY: a piped run must never wait for an answer.
   const run = spawnSync(process.execPath, [join(ROOT, 'scripts', 'madarch.ts'), 'init', join(root, 'idea'), '--home', products, '--template', 'everything', '--json', '--no-open', '--port', '0'], { cwd: root, env, encoding: 'utf8', timeout: 120_000, input: '' });
@@ -99,7 +99,7 @@ test('a checkout initialized with MADARCH_LANG=ru gets a product whose manifest 
   spawnSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'code'], { cwd: checkout });
   const products = join(root, 'products');
   mkdirSync(products, { recursive: true });
-  const env: Record<string, string> = { ...(process.env as Record<string, string>), HOME: root, MADARCH_HOME: root, MADARCH_OWN_WIKI: 'off', MADARCH_PLUGIN_SANDBOX: 'off', MADARCH_LANG: 'ru', GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.invalid' };
+  const env: Record<string, string> = { ...(process.env as Record<string, string>), HOME: root, MADARCH_HOME: root, MADARCH_PLUGIN_SANDBOX: 'off', MADARCH_LANG: 'ru', GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.invalid' };
   const run = spawnSync(process.execPath, [join(ROOT, 'scripts', 'madarch.ts'), 'init', checkout, '--home', products, '--template', 'everything', '--json', '--no-open', '--port', '0'], { cwd: root, env, encoding: 'utf8', timeout: 120_000, input: '' });
   const output = `${run.stdout ?? ''}${run.stderr ?? ''}`;
   reportInitFailure(run);

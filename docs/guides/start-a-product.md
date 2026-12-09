@@ -93,8 +93,10 @@ manifest is written unless you pass `--template` explicitly:
 Init prints the product folder, its stable id and the wiki address, then
 returns. The products home's background server keeps serving the wiki.
 `--no-open` skips opening the browser. Use `madarch stop` to stop that
-server, and `madarch serve --product <folder>` to open the product again.
-The product is not filled until you press Fill in the wiki.
+server, and `madarch start` to open it again: the address is the product's
+under the home, the one `init` printed. With several products home, `--home`
+names the home to serve. The product is not filled until you press Fill in the
+wiki.
 
 ## Name the product
 
@@ -185,27 +187,31 @@ command prints the product, its id and the command that opens its wiki:
     id: 9e0f6a2c-6d3e-4a58-9c1e-2b7f0a45e3d1
     name: gadgets
     cloned: /home/you/madarch/products/gadgets/repos/library
-    wiki: madarch serve --product /home/you/madarch/products/gadgets
+    wiki: madarch start --home /home/you/madarch/products
 
-The colleague runs `madarch serve` (see below) and works from the same
-product folder as before. A url that is no product repository is refused
-naming its manifest, and nothing is left behind.
+The colleague runs `madarch start` (see below) and reads the product at the
+address `init` prints for it; the home the clone went into is the one the hint
+names. A url that is no product repository is refused naming its manifest, and
+nothing is left behind.
 
 ## Open the wiki
 
-From the product folder:
+A home has one server, and `madarch start` runs it in the background:
 
-    madarch serve
+    madarch start
 
-prints the address and opens the browser:
+prints the address the home answers at:
 
-    address: http://localhost:4180
+    started: http://127.0.0.1:4180 (pid 4711)
 
-The wiki is served out of the product's files, reading them fresh at every
-ask: save a document under `docs/`, refresh, and the page shows it. The
-command serves in the foreground until you stop it with Ctrl-C; with
-`--no-open` it prints the address and serves the same way, and
-`timeout 60 madarch serve --no-open` gives a bounded look.
+Each product is served under it at `/products/<its folder>/`, the address
+`madarch init` printed when the product was made. The wiki is read out of the
+product's files, fresh at every ask: save a document under `docs/`, refresh,
+and the page shows it. `madarch stop` ends the server and every database it
+opened; `madarch status` says whether one runs. The server binds this machine
+only unless `--host` names another address: `madarch start --host 0.0.0.0`
+makes the wiki reachable from the network, and a browser elsewhere opens
+`http://<this machine's address>:4180/products/<the product>/`.
 
 ### Apply database navigation order to an existing product
 

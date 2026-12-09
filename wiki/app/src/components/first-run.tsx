@@ -21,7 +21,7 @@ export function FirstRunSection({ context }: { readonly context: SectionContext 
   // count is not what says it is fresh; the fill status does.
   const empty = status.data?.filled === false;
   const idle = status.data !== undefined && status.data !== null && status.data.fill.state === 'idle';
-  if (!empty || !idle || status.data?.own === true) return null;
+  if (!empty || !idle) return null;
   const recommended = kinds.filter((kind) => kind.taken).map((kind) => kind.kind);
   const chosen = recommended.length > 0 ? recommended : kinds.map((kind) => kind.kind);
   // The preparation panel reads its set and its wizard flag from section variables; the home gives it the same shape the

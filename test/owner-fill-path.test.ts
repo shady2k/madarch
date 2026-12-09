@@ -1,14 +1,14 @@
 /**
  * The owner's path on a fresh product (madarch-64o5.71, PR #303): `madarch init`, a small code repository linked, `madarch
- * serve`, the catalogue and the fill press, and the graph the fill leaves. Every step goes over the server's HTTP and
+ * start`, the catalogue and the fill press, and the graph the fill leaves. Every step goes over the server's HTTP and
  * GraphQL addresses; no product code is called directly.
  */
 import { afterAll, expect, test } from 'bun:test';
 import { createServer } from 'node:net';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compilePatterns } from '../plugins/disk/glob.js';
 import { readKinds } from '../src/product/manifest/kinds.js';
@@ -19,11 +19,10 @@ const root = mkdtempSync(join(tmpdir(), 'madarch-owner-fill-'));
 const home = join(root, 'products');
 const app = join(root, 'app');
 const code = join(root, 'code');
-let serve: ReturnType<typeof Bun.spawn> | undefined;
 const failures: string[] = [];
 
 function env(overrides: Record<string, string> = {}): NodeJS.ProcessEnv {
-  return { ...process.env, ...IDENTITY, MADARCH_HOME: home, MADARCH_OWN_WIKI: 'off', MADARCH_APP: app, ...overrides };
+  return { ...process.env, ...IDENTITY, MADARCH_HOME: home, MADARCH_APP: app, ...overrides };
 }
 
 function run(args: string[], options: { cwd?: string; env?: Record<string, string> } = {}): { status: number | null; stdout: string; stderr: string } {
@@ -55,7 +54,6 @@ let folder = '';
 let runId = '';
 
 afterAll(async () => {
-  try { serve?.kill(); } catch { /* already gone */ }
   try { run(['stop']); } catch { /* no daemon */ }
   rmSync(root, { recursive: true, force: true });
 });
@@ -74,30 +72,49 @@ test('the owner starts a fresh product, serves it, plans and runs the code fill,
   writeFileSync(join(app, 'package.json'), JSON.stringify({ name: 'app', private: true, scripts: { build: 'true' } }));
   mkdirSync(home, { recursive: true });
 
-  await step('1 init makes the code repository itself a fresh product', async () => {
+  await step('1 init makes a fresh product of the home whose code is the repository', async () => {
+    // The one server serves the products of its home (ALX-3153: `serve --product` is gone). The product `init` makes is
+    // a draft of that home, and the checkout is its declared repository: the same tree, file for file, read through the
+    // link `repos/code`.
     const made = run(['init', code, '--template', 'everything', '--no-open', '--json', '--port', String(await freePort())]);
     if (made.status !== 0) throw new Error(`init exited ${String(made.status)}: ${made.stderr || made.stdout}`);
     const facts = JSON.parse(made.stdout.trim().split('\n').at(-1)!) as { folder?: string; url?: string; linked?: string };
     if (facts.folder === undefined) throw new Error(`init printed no folder: ${made.stdout}`);
     folder = facts.folder;
     if (facts.linked === undefined) throw new Error(`init did not keep the code repository as the product's source: ${made.stdout}`);
+    const productsHomeOf = join(home, 'products');
+    if (dirname(folder) !== productsHomeOf) throw new Error(`init made the product at ${folder}, outside the products home ${productsHomeOf}`);
+    // The product reads the checkout itself: the same two files name the same bytes.
+    const linked = join(folder, 'repos', 'code');
+    for (const relative of ['README.md', join('src', 'main.ts'), join('src', 'lib', 'util.ts')]) {
+      if (readFileSync(join(linked, relative), 'utf8') !== readFileSync(join(code, relative), 'utf8')) throw new Error(`the product's linked repository does not hold ${relative}`);
+    }
   });
   if (folder === '') { expect(failures).toEqual([]); return; }
 
-  await step('2 madarch serve answers', async () => {
+  await step('2 madarch start answers', async () => {
+    // One home, named one way: `MADARCH_HOME` is the madarch home whose `products` folder holds the products, and
+    // `--home` names the products home itself — passing both here read two different folders (ALX-3301).
     run(['stop']);
-    serve = Bun.spawn(['bun', CLI, 'serve', '--product', folder, '--port', '0', '--no-open'], { cwd: root, env: env(), stdout: 'pipe', stderr: 'pipe' });
-    let stdout = '';
-    const reader = (serve.stdout as ReadableStream).getReader();
-    void (async () => { for (;;) { const { done, value } = await reader.read(); if (done) break; stdout += new TextDecoder().decode(value); } })();
-    const start = Date.now();
-    while (Date.now() - start < 30_000) {
-      const line = stdout.split('\n').find((one) => one.startsWith('The wiki is running at ') || one.startsWith('Wiki: '));
-      address = line?.match(/(https?:\/\/\S+)/)?.[1] ?? '';
-      if (address !== '') { try { if ((await fetch(`${address}/api/status`)).status !== 0) break; } catch { /* not listening yet */ } }
+    const started = run(['start', '--port', String(await freePort())]);
+    const url = started.stdout.match(/https?:\/\/\S+/)?.[0];
+    address = url === undefined ? '' : `${url.replace(/\/$/, '')}/products/${encodeURIComponent(basename(folder))}/`;
+    if (address === '') throw new Error(`madarch start printed no address; stdout was ${JSON.stringify(started.stdout)}`);
+    // A fresh server answers its status before it has published the product's catalogue, and every read of the
+    // catalogue answers 503 until it has: the case waits for the state a page waits for, as the clean-install walk does.
+    const until = Date.now() + 120_000;
+    let published = false;
+    while (Date.now() < until) {
+      try {
+        const status = await fetch(`${address}api/status`);
+        if (status.ok) {
+          const state = await status.json() as { publication?: string };
+          if (state.publication === 'done') { published = true; break; }
+        }
+      } catch { /* not listening yet */ }
       await Bun.sleep(100);
     }
-    if (address === '') throw new Error(`serve printed no address; stdout was ${JSON.stringify(stdout)}`);
+    if (!published) throw new Error(`the home's server published no catalogue at ${address} within 120 s`);
   });
   if (address === '') { expect(failures).toEqual([]); return; }
 
@@ -158,7 +175,16 @@ test('the owner starts a fresh product, serves it, plans and runs the code fill,
       if (['succeeded', 'completed_partial', 'failed', 'blocked', 'cancelled'].includes(detail?.state)) break;
       await Bun.sleep(250);
     }
-    if (detail?.state !== 'succeeded') throw new Error(`the fill ended ${String(detail?.state)}: ${JSON.stringify(detail?.summary?.error ?? detail?.error ?? detail?.events?.slice(-2) ?? detail)}`);
+    if (detail?.state !== 'succeeded') {
+      // The run's own records name what refused: a unit's outcome carries the reason the machine wrote for it, and a
+      // waiting unit carries the completion of the one it waited on. A CI runner is the only place this case runs
+      // confined, so the records travel with the failure whole, and the daemon's log stays behind as context.
+      const units = (detail?.units ?? []) as { unitId?: string; generation?: number; status?: string; completion?: unknown; wait?: unknown }[];
+      const failed = units.filter((unit) => ['failed', 'skipped', 'blocked'].includes(String(unit.status)));
+      let daemon = '';
+      try { daemon = readFileSync(join(home, 'products', '.madarch-daemon.log'), 'utf8').slice(-3000); } catch { daemon = '(no daemon log)'; }
+      throw new Error(`the fill ended ${String(detail?.state)}\n--- the units that did not finish ---\n${JSON.stringify(failed, null, 1)}\n--- the run's own facts ---\n${JSON.stringify({ events: detail?.events?.slice(-3), problems: detail?.problems, summary: detail?.summary }, null, 1)}\n--- the daemon's log, last 3000 characters ---\n${daemon}`);
+    }
   });
 
   await step('5 the code-kind counts are the repository tree', async () => {

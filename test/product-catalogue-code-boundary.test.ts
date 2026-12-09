@@ -35,20 +35,17 @@ import { readPinnedGraphContract } from '../src/product/fill-stages.js';
 import { manifestWithRepo } from '../src/product/manifest.js';
 import { createDraft } from '../src/product/draft.js';
 import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
-import { serveWiki, type ServeResult } from '../src/product-wiki/serve.js';
 import type { StartedServer } from '../src/server/http.js';
-import { prepareTestProduct } from './prepared-server.js';
+import { startPreparedServer } from './prepared-server.js';
 import { useFixturePlugins } from './enabled-plugins-fixture.js';
 import { commitProduct, SAMPLE_IDENTITY } from './knowledge-fixture.js';
 import { gitEnv } from './git-env.js';
 
 const folders: string[] = [];
 const servers: StartedServer[] = [];
-const closers: (() => Promise<void>)[] = [];
 
 afterEach(async () => {
   for (const server of servers.splice(0)) await server.stop();
-  for (const close of closers.splice(0)) await close();
   for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
 });
 
@@ -172,10 +169,8 @@ const CODE_KINDS = ['code.repository', 'code.directory', 'code.file', 'code.gitl
 test('a fresh start publishes the catalogue before any fill, and the product links one repository', async () => {
   const base = scratch();
   const productFolder = product(base, 'catalogue-start', sourceRepository(base));
-  closers.push(await prepareTestProduct(productFolder, base));
-  const served: ServeResult = await serveWiki({ productFolder, appFolder: builtApp(base), port: 0, open: false, print: () => {}, printError: () => {} });
-  if (served.outcome !== 'serving') throw new Error(`${import.meta.path}:1: the wiki did not serve: ${served.message}`);
-  servers.push(served.server);
+  const served = await startPreparedServer({ productFolder, knowledgeRoot: knowledgeRootOf(base), appFolder: join(builtApp(base), 'dist'), port: 0 });
+  servers.push(served);
   // The app's first read: the catalogue is the manifest's, so it stands before any fill and without an agent.
   expect((await fetch(`${served.url}/api/status`)).status).toBe(200);
   const kinds = await kindsOf(productFolder, base);
@@ -218,10 +213,8 @@ test('a fill with a linked repository publishes code entities of that repository
 test('a product that links no repository has its catalogue and no code entity at all', async () => {
   const base = scratch();
   const productFolder = product(base, 'catalogue-empty');
-  closers.push(await prepareTestProduct(productFolder, base));
-  const served: ServeResult = await serveWiki({ productFolder, appFolder: builtApp(base), port: 0, open: false, print: () => {}, printError: () => {} });
-  if (served.outcome !== 'serving') throw new Error(`${import.meta.path}:1: the wiki did not serve: ${served.message}`);
-  servers.push(served.server);
+  const served = await startPreparedServer({ productFolder, knowledgeRoot: knowledgeRootOf(base), appFolder: join(builtApp(base), 'dist'), port: 0 });
+  servers.push(served);
   expect((await fetch(`${served.url}/api/status`)).status).toBe(200);
   await fillCode(productFolder, base);
   const kinds = await kindsOf(productFolder, base);
@@ -318,9 +311,8 @@ interface AgentRecord {
  * does not answer before the bound is named with what the last request said, never as a bare timeout.
  */
 async function serveReady(folder: string, base: string): Promise<{ url: string; server: StartedServer }> {
-  const served: ServeResult = await serveWiki({ productFolder: folder, appFolder: builtApp(base), port: 0, open: false, print: () => {}, printError: () => {} });
-  if (served.outcome !== 'serving') throw new Error(`${import.meta.path}:1: the wiki did not serve: ${served.message}`);
-  servers.push(served.server);
+  const served = await startPreparedServer({ productFolder: folder, knowledgeRoot: knowledgeRootOf(base), appFolder: join(builtApp(base), 'dist'), port: 0 });
+  servers.push(served);
   const deadline = Date.now() + 120_000;
   let last = 'no request was made';
   while (Date.now() < deadline) {
@@ -329,7 +321,7 @@ async function serveReady(folder: string, base: string): Promise<{ url: string; 
       if (answer.status === 200) {
         const body = (await answer.json()) as { publication?: string; publicationMessage?: string };
         if (body.publication === 'failed') throw new Error(`${import.meta.path}:1: the store's publication failed before the press: ${body.publicationMessage ?? 'no reason'}`);
-        return { url: served.url, server: served.server };
+        return { url: served.url, server: served };
       }
       last = `GET /api/status answered ${String(answer.status)}: ${await answer.text()}`;
     } catch (error) {
@@ -405,7 +397,6 @@ for (const linked of [true, false]) test(`the managed press gives its agent the 
   const oldPath = process.env['PATH'];
   process.env['PATH'] = `${bin}:${oldPath ?? ''}`;
   try {
-    closers.push(await prepareTestProduct(productFolder, base));
     const served = await serveReady(productFolder, base);
     await fillWithAgent(served.url, ['domain']);
   } finally {

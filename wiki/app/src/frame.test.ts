@@ -15,9 +15,9 @@ test('a loop kind is not a reading section, while an own-page kind with no other
 });
 
 test('the product menu offers each product at its own wiki address, the one in front marked', () => {
-  const products = [{ name: 'Shop', folder: 'shop' }, { name: 'Docs', folder: 'docs', own: true as const }];
+  const products = [{ name: 'Shop', folder: 'shop' }];
   // A products home serves each wiki under its folder, in the address the app is not mounted at.
-  expect(productChoices('/products/shop', products, 'shop')).toEqual([
+  expect(productChoices('/products/shop', [...products, { name: 'Docs', folder: 'docs' }], 'shop')).toEqual([
     { name: 'Shop', folder: 'shop', href: '/products/shop/', here: true },
     { name: 'Docs', folder: 'docs', href: '/products/docs/', here: false },
   ]);

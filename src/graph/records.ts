@@ -680,20 +680,6 @@ export async function countEffectiveKinds(
   });
 }
 
-export async function graphKindCounts(owner: DatabaseOwner): Promise<readonly {kind: string; count: number}[]> {
-  return await withSpan('records.kindCounts', {}, () => owner.transaction('snapshot', async tx => {
-    const { readPublishedManifest } = await import('./manifest-publication.js');
-    const { graphContractOf } = await import('../fill/stages/plugin-contract.js');
-    const manifest = await readPublishedManifest(tx);
-    if (manifest === undefined) raise('repository reads require the published graph contract');
-    const contract = graphContractOf(manifest);
-    const kinds = await tx.query<{name: string}>(`SELECT name FROM entity WHERE sort='node' ORDER BY name COLLATE "C"`);
-    const names = kinds.rows.map(kind => kind.name).filter(name => contract.vertex.some(declaration => declaration.name === name));
-    const counts = await countEffectiveKinds(tx, names, contract);
-    return kinds.rows.map(({name}) => ({kind: name, count: counts.get(name) ?? 0}));
-  }));
-}
-
 /** One currently supported assertion whose retained evidence is stale or unavailable. */
 export interface StaleEvidence {
   readonly kind: string;

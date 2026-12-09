@@ -169,16 +169,6 @@
       "exit": "Rewrite test/fill-entities.test.ts to cover the behavior above, pass the rewritten file and its affected cases in the blocking suite, then remove this entry after a green single-file run at or below 30 seconds."
     },
     {
-      "path": "test/fill-one-store.test.ts",
-      "seconds": 57.6,
-      "reason": "red-defect",
-      "result": "red",
-      "owner": "madarch-x9a7",
-      "defect": "The fill-stages case exits one for a missing product producer, leaving the expected store empty so MCP and wiki store-equality assertions compare a real path against an empty string.",
-      "replacement": "Fill a complete fixture successfully, capture its resolved store independently, and assert the command, MCP and wiki use that same store and the published run pins.",
-      "exit": "Rewrite test/fill-one-store.test.ts to cover the behavior above, pass the rewritten file and its affected cases in the blocking suite, then remove this entry after a green single-file run at or below 30 seconds."
-    },
-    {
       "path": "test/fill-orchestrator.test.ts",
       "seconds": 567.6,
       "reason": "red-defect",
@@ -597,26 +587,6 @@
       "defect": "Both standalone and server-mediated reset cases expect the seed fill to exit zero but receive one for selected kind product having no enabled producer.",
       "replacement": "Seed a fully declared deterministic fill, reset it directly and through the server, and assert both paths return the product to the same unfilled state with preserved product identity.",
       "exit": "Rewrite test/product-reset.test.ts to cover the behavior above, pass the rewritten file and its affected cases in the blocking suite, then remove this entry after a green single-file run at or below 30 seconds."
-    },
-    {
-      "path": "test/product-serve.test.ts",
-      "seconds": 435.3,
-      "reason": "red-defect",
-      "result": "red",
-      "owner": "madarch-x9a7",
-      "defect": "The second-serve and browser cases fail because the command prints no serving address, while init expects a Next line that is absent; the intended HTTP/build/open assertions remain unverified.",
-      "replacement": "Use one explicit server readiness handshake and assert product pages answer, existing dist avoids rebuild, port conflicts preserve the holder, browser failure only warns, slow openers do not block and no-open launches nothing.",
-      "exit": "Rewrite test/product-serve.test.ts to cover the behavior above, pass the rewritten file and its affected cases in the blocking suite, then remove this entry after a green single-file run at or below 30 seconds."
-    },
-    {
-      "path": "test/product-wiki-serve.test.ts",
-      "seconds": 72.9,
-      "reason": "green-slow",
-      "result": "green",
-      "owner": "madarch-x9a7",
-      "defect": "The linked-README case passes but seeds a starter set, commits it, prepares a product store and runs a full plugin-turn fill; after the fill the wiki starts its graph validation, whose evidence read waits on the file-text queue that no role answers in this test, so it waits the 30 s file-text deadline inside server.stop().",
-      "replacement": "Reuse one prepared store per file and keep the test's file-text role answering while the post-fill validation reads, so the case asserts the fill, the GraphQL list and the source read without its 30 s stop wait.",
-      "exit": "Rewrite test/product-wiki-serve.test.ts to cover the behavior above, pass the rewritten file and its affected cases in the blocking suite, then remove this entry after a green single-file run at or below 30 seconds."
     },
     {
       "path": "test/queue.test.ts",

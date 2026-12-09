@@ -149,11 +149,6 @@ export interface ServerOptions {
   productFolder?: string;
   /** Products home for a single server with per-product URL prefixes. */
   productHome?: string;
-  /**
-   * madarch's own wiki (decision 0031): a product repository outside the products home, served under its folder's name
-   * beside the products of the home, always in the selector, and what the root opens while the home holds no product.
-   */
-  ownWiki?: { folder: string };
   /** Serving-only opt-in for an existing directory with no manifest; defaults to strict product recognition. */
   allowNoManifest?: boolean;
   /** The folder the app's built files served from (stage 2's build); without it only the API answers. */
@@ -179,7 +174,7 @@ export interface ServerOptions {
   /** Asks an agent which models it offers; tests inject, the production one starts the agent's ACP adapter. */
   knowledgeChoicesQuery?: KnowledgeProductOptions['choicesQuery'];
   /**
-   * Whether this process starts the fill role beside itself (madarch-8bdc.9): `madarch serve` runs the api role here and
+   * Whether this process starts the fill role beside itself (madarch-8bdc.9): `madarch daemon-serve` runs the api role here and
    * one fill as a child of the same binary at a lower scheduling priority, so a local run behaves as a server's does. A
    * process that is itself the fill role (`MADARCH_ROLE=api`) starts none, and neither does a test that starts its own.
    */
@@ -399,9 +394,9 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
   const knowledgeHost = new KnowledgeHost(options.knowledgeRoot ?? joinPath(serveHome, '.madarch', 'knowledge'), undefined, { env, errorLog, fillQueued: true, ...(options.readDeadlineMs === undefined ? {} : { readDeadlineMs: options.readDeadlineMs }), ...(process.env.MADARCH_SNAPSHOT_MS === undefined ? {} : { snapshotMs: Number(process.env.MADARCH_SNAPSHOT_MS) }), ...(options.knowledgeAgentFactory === undefined ? {} : { agentFactory: options.knowledgeAgentFactory }), ...(options.knowledgeChoicesQuery === undefined ? {} : { choicesQuery: options.knowledgeChoicesQuery }) });
   /** A browser opening a page of a wiki starts that product's reader at once, so the page's own requests find it started; a probe or a script does not. */
   const opensPage = (request: Request): boolean => request.method === 'GET' && (request.headers.get('accept') ?? '').includes('text/html');
-  let productNames: () => { name: string; folder: string; own?: true }[] = () => (product === undefined ? [] : [{ name: product.name, folder: basename(product.folder) }]);
-  const knowledgeOf = (productFolder: string, own = false): KnowledgePart =>
-    createKnowledgePart({ json: makeJson, refused: wikiRefused, errorLog }, knowledgeHost.of(productFolder), () => productNames(), env as Record<string, string | undefined>, own);
+  let productNames: () => { name: string; folder: string }[] = () => (product === undefined ? [] : [{ name: product.name, folder: basename(product.folder) }]);
+  const knowledgeOf = (productFolder: string): KnowledgePart =>
+    createKnowledgePart({ json: makeJson, refused: wikiRefused, errorLog }, knowledgeHost.of(productFolder), () => productNames(), env as Record<string, string | undefined>);
   const handle = createHandler({
     env,
     sources,
@@ -426,12 +421,12 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
    * One product's entry: the handler that serves it, and the manifest it was opened from. A product
    * whose manifest is unchanged keeps its handler across a refresh; pages are read from the graph.
    */
-  interface ProductEntry { product: { name: string; folder: string }; handler: ServerHandler; manifest: number; own?: boolean }
+  interface ProductEntry { product: { name: string; folder: string }; handler: ServerHandler; manifest: number }
   const productHome = options.productHome;
   const productEntries = new Map<string, ProductEntry>();
   let homeStamp = -1;
   let lastRefresh = 0;
-  if (productHome !== undefined) productNames = () => { refreshProducts(); return [...productEntries.entries()].map(([folder, entry]) => ({ name: entry.product.name, folder, ...(entry.own ? { own: true as const } : {}) })).sort((a, b) => byCodePoint(a.folder, b.folder)); };
+  if (productHome !== undefined) productNames = () => { refreshProducts(); return [...productEntries.entries()].map(([folder, entry]) => ({ name: entry.product.name, folder })).sort((a, b) => byCodePoint(a.folder, b.folder)); };
   const refreshProducts = (): void => {
     if (productHome === undefined) return;
     let stamp = -1;
@@ -449,13 +444,7 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
       return;
     }
     const next = new Map<string, ProductEntry>();
-    const toServe = listed.products.map((item) => ({ folder: item.folder, own: false }));
-    if (options.ownWiki !== undefined) {
-      const ownName = basename(options.ownWiki.folder);
-      const clash = toServe.find((item) => basename(item.folder) === ownName);
-      if (clash !== undefined) errorLog(`madarch's own wiki (${options.ownWiki.folder}) is not served: the products home holds a product folder of the same name, ${clash.folder}`);
-      else toServe.push({ folder: options.ownWiki.folder, own: true });
-    }
+    const toServe = listed.products.map((item) => ({ folder: item.folder }));
     for (const item of toServe) {
       const name = basename(item.folder);
       const manifest = manifestStampOf(item.folder);
@@ -476,10 +465,9 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
         continue;
       }
       next.set(name, {
-        own: item.own,
         product: opened.product,
         manifest,
-        handler: createHandler({ env, sources, graphs, log, errorLog, ...(obsTrace === undefined ? {} : { trace: obsTrace }), wiki: createWikiPart(makeJson, wikiRefused, knowledgeHost.of(item.folder).changes, appFolder), appFolder, unitTool: options.orchestrator?.unitTool, knowledge: knowledgeOf(item.folder, item.own) }),
+        handler: createHandler({ env, sources, graphs, log, errorLog, ...(obsTrace === undefined ? {} : { trace: obsTrace }), wiki: createWikiPart(makeJson, wikiRefused, knowledgeHost.of(item.folder).changes, appFolder), appFolder, unitTool: options.orchestrator?.unitTool, knowledge: knowledgeOf(item.folder) }),
       });
     }
     productEntries.clear();
@@ -499,7 +487,7 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
       if (key !== LAST_PRODUCT_COOKIE) continue;
       try {
         const last = decodeURIComponent(value.join('='));
-        if (productEntries.has(last) && !productEntries.get(last)!.own) return last;
+        if (productEntries.has(last)) return last;
       } catch { /* a cookie that is not a product folder opens the most recently changed one */ }
     }
     return undefined;
@@ -508,13 +496,10 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
     refreshProducts();
     const all = [...productEntries.keys()].sort(byCodePoint);
     if (all.length === 0) return undefined;
-    // madarch's own wiki opens at the root only while it is all there is, or when this browser last read it.
-    const names = all.filter((name) => !productEntries.get(name)!.own);
-    if (names.length === 0) return all[0];
-    if (names.length === 1) return names[0];
+    if (all.length === 1) return all[0];
     const last = lastProductCookie(request);
     if (last !== undefined) return last;
-    return names.reduce((best, name) => (productEntries.get(name)!.manifest > productEntries.get(best)!.manifest ? name : best), names[0]!);
+    return all.reduce((best, name) => (productEntries.get(name)!.manifest > productEntries.get(best)!.manifest ? name : best), all[0]!);
   };
   const rootPage = (request: Request): Response => {
     const name = productToOpen(request);
@@ -537,7 +522,7 @@ const notServed = (message: string): Response => Response.json({ message }, { st
   /** The products the home serves, for the page that names them with links. */
   const homeProducts = (): HomeProduct[] => {
     refreshProducts();
-    return [...productEntries.entries()].map(([folder, entry]) => ({ name: entry.product.name, folder, ...(entry.own ? { own: true } : {}) }));
+    return [...productEntries.entries()].map(([folder, entry]) => ({ name: entry.product.name, folder }));
   };
   /**
    * An address the home does not serve: a browser gets a page in its language that names the products with links,
@@ -593,7 +578,7 @@ const notServed = (message: string): Response => Response.json({ message }, { st
       answered = notServedFor(request, `the wiki of the product ${JSON.stringify(name)} serves no such path`);
     }
     // The page a reader opens is the product this browser opens at the root next time.
-    if ((answered.headers.get('content-type') ?? '').includes('text/html') && answered.status === 200 && !entry.own) answered.headers.append('set-cookie', `${LAST_PRODUCT_COOKIE}=${encodeURIComponent(name)}; Path=/; Max-Age=31536000; SameSite=Lax`);
+    if ((answered.headers.get('content-type') ?? '').includes('text/html') && answered.status === 200) answered.headers.append('set-cookie', `${LAST_PRODUCT_COOKIE}=${encodeURIComponent(name)}; Path=/; Max-Age=31536000; SameSite=Lax`);
     return answered;
   };
   homeApp.all('/', (context) => rootPage(context.req.raw));

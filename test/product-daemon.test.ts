@@ -814,3 +814,53 @@ test('daemon start refuses a port another process holds', async () => {
     expect(existsSync(join(home, '.madarch-daemon.json'))).toBe(false);
   } finally { await new Promise<void>((resolveClose) => holder.close(() => resolveClose())); }
 });
+
+/**
+ * The address a start binds is its own flag (ALX-3301, R4): a server asked for another loopback address answers there
+ * and names that address, a bind beyond loopback says the wiki answers the network without a password, and a request
+ * for another address while one runs is reported rather than ignored.
+ */
+test('a start binds the address it is given, names it, and warns when it answers the network', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'madarch-daemon-address-'));
+  const home = join(root, 'products'); mkdirSync(home);
+  product(home, 'alpha', 'alpha-id');
+  const previous = { home: process.env.MADARCH_HOME, dist: process.env.MADARCH_APP_DIST, app: process.env.MADARCH_APP };
+  process.env.MADARCH_HOME = root;
+  process.env.MADARCH_APP_DIST = appDist(root);
+  process.env.MADARCH_APP = appFolderAround(process.env.MADARCH_APP_DIST, root);
+  try {
+    // Another loopback address: the record, the URL and the answer all name it, and nothing warns about the network.
+    const printed: string[] = [];
+    const logged = console.log;
+    console.log = (line: unknown) => { printed.push(String(line)); };
+    let code: number;
+    try { code = await startDaemon({ home, port: await freePort(), host: '127.0.0.2' }); } finally { console.log = logged; }
+    expect(code).toBe(0);
+    const state = JSON.parse(readFileSync(join(home, '.madarch-daemon.json'), 'utf8')) as { host?: string; port: number };
+    expect(state.host).toBe('127.0.0.2');
+    const started = printed.find((line) => line.startsWith('started: ')) ?? '';
+    expect(started).toContain(`http://127.0.0.2:${String(state.port)}`);
+    expect(printed.some((line) => line.includes('reachable from the network'))).toBe(false);
+    // The start itself proves the answer: it returned only after the child answered the daemon's own proof of a fresh
+    // nonce over HTTP at that address (madarch-64o5.80), and no other server can answer that proof.
+    // Asking the running home for another address is said plainly, and the running server keeps its own.
+    const again: string[] = [];
+    console.log = (line: unknown) => { again.push(String(line)); };
+    try { code = await startDaemon({ home, port: state.port, host: '127.0.0.1' }); } finally { console.log = logged; }
+    expect(code).toBe(0);
+    expect(again.some((line) => line.includes('keeps the address 127.0.0.2'))).toBe(true);
+    stopDaemon({ home });
+    // A bind beyond loopback answers the network, and the start says so.
+    const warned: string[] = [];
+    console.log = (line: unknown) => { warned.push(String(line)); };
+    try { code = await startDaemon({ home, port: await freePort(), host: '0.0.0.0' }); } finally { console.log = logged; }
+    expect(code).toBe(0);
+    expect(warned.some((line) => line.includes('Warning: this wiki is reachable from the network without a password.'))).toBe(true);
+  } finally {
+    stopDaemon({ home });
+    if (previous.home === undefined) delete process.env.MADARCH_HOME; else process.env.MADARCH_HOME = previous.home;
+    if (previous.dist === undefined) delete process.env.MADARCH_APP_DIST; else process.env.MADARCH_APP_DIST = previous.dist;
+    if (previous.app === undefined) delete process.env.MADARCH_APP; else process.env.MADARCH_APP = previous.app;
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 120_000);

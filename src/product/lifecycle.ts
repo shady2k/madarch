@@ -37,6 +37,7 @@ import {
 } from './manifest.js';
 import { byCodePoint } from '../model/order.js';
 import { createDraft, productsHome, type DraftEnv } from './draft.js';
+import { shellWord } from './home.js';
 
 // ---- the operations: the product, named, given a remote, and bootstrapped --
 
@@ -936,10 +937,10 @@ export function cloneLife(options: { url?: string; home?: string; env: DraftEnv 
       return refused2([], refusalText(bootstrapped));
     }
     const reported = reportLines(target, bootstrapped.repos, 'clone');
-    const withReports = withFailures([...prints, ...reported.prints, `wiki: madarch serve --product ${target}`], reported.failures);
+    const withReports = withFailures([...prints, ...reported.prints, `wiki: madarch start --home ${shellWord(home)}`], reported.failures);
     return { ...withReports, exit: withReports.exit };
   }
-  return { ...done([...prints, `wiki: madarch serve --product ${target}`]) };
+  return { ...done([...prints, `wiki: madarch start --home ${shellWord(home)}`]) };
 }
 
 /** The folder name a url stands for: its last segment, a trailing `.git` off, slashes trimmed. */

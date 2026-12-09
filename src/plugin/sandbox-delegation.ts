@@ -158,14 +158,22 @@ export interface DelegationResult {
  */
 export async function prepareSandboxCgroup(env: NodeJS.ProcessEnv = process.env, root = CGROUP_ROOT): Promise<DelegationResult | { ok: false; message: string }> {
   const named = env['MADARCH_PLUGIN_CGROUP'];
-  if (named !== undefined && named !== '') {
+  const own = await ownCgroupPath();
+  if (own === undefined) return { ok: false, message: `${WHERE}:1: ${HERE}: /proc/self/cgroup names no cgroup v2 folder for this process` };
+  const ownFolder = join(root, own);
+  // The name is the caller's, and it holds only while this process stands inside it: a daemon the user manager carried
+  // into a transient scope is outside the subtree the caller delegated, and the kernel lets it move a plugin's tree
+  // only inside its own. There the layout is made under this process's own cgroup, and the name that travels with the
+  // roles is that one.
+  const inside = named !== undefined && named !== '' && (ownFolder === named || ownFolder.startsWith(`${named}/`));
+  if (named !== undefined && named !== '' && inside) {
     return existsSync(join(named, 'cgroup.controllers'))
       ? { ok: true, parent: named, made: false }
       : { ok: false, message: `${WHERE}:1: ${HERE}: MADARCH_PLUGIN_CGROUP names ${named}, and it is not a cgroup v2 folder on this machine` };
   }
-  const own = await ownCgroupPath();
-  if (own === undefined) return { ok: false, message: `${WHERE}:1: ${HERE}: /proc/self/cgroup names no cgroup v2 folder for this process` };
-  const ownFolder = join(root, own);
+  if (named !== undefined && named !== '' && !existsSync(join(named, 'cgroup.controllers'))) {
+    return { ok: false, message: `${WHERE}:1: ${HERE}: MADARCH_PLUGIN_CGROUP names ${named}, and it is not a cgroup v2 folder on this machine` };
+  }
   const offered = await controllersOf(ownFolder);
   const missing = CONTROLLERS.filter((name) => !offered.includes(name));
   if (missing.length > 0) return { ok: false, message: `${WHERE}:1: ${HERE}: ${ownFolder} does not offer the ${missing.join(', ')} controller${missing.length === 1 ? '' : 's'}` };

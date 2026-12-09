@@ -8,8 +8,8 @@ import { makeUnitAgent } from './agents.js';
 import type { ModelPair } from './model-roles.js';
 import type { DraftEnv } from '../product/home.js';
 import { verdictsClient, verdictsProfile } from '../mcp/registry.js';
-import type { UnitAgent, UnitRunStatus } from '../writer/units.js';
-import type { Journal } from '../writer/journal.js';
+import type { UnitAgent, UnitRunStatus } from '../knowledge/units.js';
+import type { Journal } from '../knowledge/journal.js';
 import type { AgentPreferences } from '../fill/acp-choices.js';
 import { JudgeExecutionError } from './answer-key-judge.js';
 import {

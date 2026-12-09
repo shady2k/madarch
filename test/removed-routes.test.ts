@@ -12,7 +12,7 @@ import { startPreparedServer } from './prepared-server.js';
 import { gitEnv } from './git-env.js';
 import { SAMPLE_IDENTITY, makeProduct } from './knowledge-fixture.js';
 import { productStoreFolder } from '../src/product/store.js';
-import { journalFolder } from '../src/writer/journal.js';
+import { journalFolder } from '../src/knowledge/journal.js';
 
 /** Every read route section 8 deletes, as the app addressed it (`<id>` stands for any entity id). */
 const REMOVED: readonly string[] = [

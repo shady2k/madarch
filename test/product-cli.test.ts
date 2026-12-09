@@ -457,37 +457,34 @@ describe('madarch init', () => {
     expect(help.stdout).toContain('--port <n>');
     expect(help.stdout).toContain("the products home's server names the port it starts on; one it does not keep is reported, not ignored");
     expect(runCommand(['start', '--help']).stdout).toContain('one it does not keep is reported, not ignored');
-    // serve is the single-product foreground command: its port is its own.
-    expect(runCommand(['serve', '--help']).stdout).not.toContain('not ignored');
   });
 
   test('the focused help names only what the parser accepts, start for example', () => {
     const startHelp = runCommand(['start', '--help'], {});
     expect(startHelp.status).toBe(0);
     expect(startHelp.stdout).toContain('--home'); expect(startHelp.stdout).toContain('--port');
-    expect(startHelp.stdout).not.toContain('--no-open'); expect(startHelp.stdout).not.toContain('--host');
+    expect(startHelp.stdout).not.toContain('--no-open'); expect(startHelp.stdout).toContain('--host');
     const home = scratchFolder();
     const refuse = runCommand(['start', '--no-open'], { MADARCH_HOME: home });
     expect(refuse.status).toBe(2);
     expect(refuse.stderr).toContain('--no-open'); expect(refuse.stderr).toContain('unknown option');
-    const serveHelp = runCommand(['serve', '--help'], {});
-    expect(serveHelp.stdout).toContain('--no-open'); expect(serveHelp.stdout).toContain('--host');
-    const demoHelp = runCommand(['demo', '--help'], {});
-    expect(demoHelp.stdout).toContain('--no-open');
+    // The commands that only served a product in the foreground are gone (ALX-3153): each is refused as unknown.
+    for (const gone of ['serve', 'demo']) {
+      const refused = runCommand([gone, '--help'], {});
+      expect(refused.status).toBe(2);
+      expect(refused.stderr).toContain('unknown subcommand');
+    }
   });
 
-  test("a per-command --host is refused on the shared daemon's loopback path", () => {
+  test("start takes the bind address; init does not, since the home's server owns it", () => {
     const home = scratchFolder();
     const newRun = runCommand(['init', '--host', '10.0.0.5'], { MADARCH_HOME: home });
     expect(newRun.status).toBe(2);
     expect(newRun.stderr).toContain('--host');
     expect(newRun.stderr).toContain('unknown option');
-    const startRun = runCommand(['start', '--host', '10.0.0.5'], { MADARCH_HOME: home });
-    expect(startRun.status).toBe(2);
-    expect(startRun.stderr).toContain('--host');
-    expect(startRun.stderr).toContain('unknown option');
-    // The foreground serve keeps its own bind address, as it always has.
-    expect(runCommand(['serve', '--help'], {}).stdout).toContain('--host');
+    // `start` owns the address the one server binds: it takes the flag and reports where it answered.
+    const startRun = runCommand(['start', '--host', 'not-an-address'], { MADARCH_HOME: home });
+    expect(startRun.stderr).not.toContain('unknown option');
   });
 
   test('a missing option value exits 2 naming the flag', () => {
@@ -534,7 +531,7 @@ describe('madarch init', () => {
     const draft = madeDraft(home);
     const productHelp = runCommand([], {}, draft.folder);
     expect(productHelp.status).toBe(0); expect(productHelp.stdout).toContain(`This is the product ${draft.name}.`);
-    expect(productHelp.stdout).toContain('Open its wiki: madarch serve');
+    expect(productHelp.stdout).toContain('Open its wiki: madarch start');
     expect(productHelp.stdout).toContain('Markdown files'); expect(productHelp.stdout).toContain('any agent');
 
     const checkout = join(base, 'checkout'); mkdirSync(checkout);
@@ -552,19 +549,14 @@ describe('madarch init', () => {
   });
 
   test('an option another subcommand owns is refused, never silently ignored', () => {
-    // `init` takes no --product and serve takes no --home: a silently accepted
-    // option would tell a person their words were used when nothing was.
+    // `init` takes no --product: a silently accepted option would tell a person
+    // their words were used when nothing was.
     const home = scratchFolder();
     const run = runCommand(['init', '--product', home], { MADARCH_HOME: home });
     expect(run.status).toBe(2);
     expect(run.stderr).toContain('--product');
     expect(run.stderr).toContain('unknown option');
     expect(readdirSync(home).filter((name) => name.startsWith('idea-'))).toEqual([]);
-
-    const serveRun = runCommand(['serve', '--home', home], { MADARCH_HOME: home });
-    expect(serveRun.status).toBe(2);
-    expect(serveRun.stderr).toContain('--home');
-    expect(serveRun.stderr).toContain('unknown option');
   });
 
   test('a products home that is a file exits 2 naming the path, and no product folder is created anywhere', () => {
@@ -771,7 +763,7 @@ describe('madarch list', () => {
     expect(stdout).toContain('hand-written');
     expect(stdout).toContain(`idea-${todayName()}`);
     expect(stdout).toContain('leftover-listings');
-    expect(stdout).toContain('open with: cd ');
+    expect(stdout).toContain('open with: madarch start --home ');
     expect(at('hand-written')).toBeGreaterThan(-1);
     expect(at('leftover-listings')).toBeGreaterThan(at(`idea-${todayName()}`));
     expect(at(`idea-${todayName()}`)).toBeGreaterThan(at('hand-written'));
@@ -1612,7 +1604,7 @@ describe('madarch clone', () => {
     expect(run.status).toBe(0);
     expect(run.stdout).toContain('folder: ');
     expect(run.stdout).toContain('id: ');
-    expect(run.stdout).toContain('wiki: madarch serve --product');
+    expect(run.stdout).toContain('wiki: madarch start --home ');
     expect(statSync(join(other, 'fixture-origin', 'repos', 'library')).isDirectory()).toBe(true);
   });
 
