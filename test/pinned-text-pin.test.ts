@@ -22,7 +22,7 @@ import { readPinnedGraphContract } from '../src/product/preparation-contract.js'
 import { withAssertionContract } from '../src/graph/system-contract.js';
 import { readKindAssertions, repositoryFacts } from '../src/graph/records.js';
 import { runFill } from '../src/fill/run.js';
-import type { KindsManifest } from '../src/product/manifest/kinds.js';
+import type { GraphContract } from '../src/graph/contract.js';
 
 const ROOT = mkdtempSync(join(tmpdir(), 'madarch-pin-'));
 afterAll(() => rmSync(ROOT, { recursive: true, force: true }));
@@ -59,9 +59,15 @@ async function fill(product: string, owner: Awaited<ReturnType<typeof createTest
 }
 
 /** The repository's active as-is edges: the pins a reader resolves. */
-async function pins(owner: Awaited<ReturnType<typeof createTestDatabaseOwner>>, manifest: KindsManifest) {
+async function pins(owner: Awaited<ReturnType<typeof createTestDatabaseOwner>>, contract: GraphContract) {
   return await owner.transaction('snapshot', async transaction =>
-    await readKindAssertions(transaction, 'edge', 'code.as-is', [], { contract: withAssertionContract(manifest), currentValues: true }));
+    await readKindAssertions(transaction, 'edge', 'code.as-is', [], { contract, currentValues: true }));
+}
+
+/** The run a case needs to have succeeded: a refusal or a partial fill fails the case with its own words. */
+function succeeded(result: Awaited<ReturnType<typeof runFill>>): void {
+  if (!result.ok) throw new Error(`the fill refused: ${result.reason}`);
+  if (result.state !== 'succeeded') throw new Error(`the fill ended ${result.state}`);
 }
 
 test('two file fills leave one active pin, at the later commit', async () => {
@@ -72,11 +78,10 @@ test('two file fills leave one active pin, at the later commit', async () => {
   try {
     const contract = withAssertionContract(await readPinnedGraphContract(product));
     await prepareTestStore(owner, { contract });
-    expect((await fill(product, owner, ['code.file'], 1)).state).toBe('succeeded');
-    const published = await owner.transaction('snapshot', async transaction => await readManifest(transaction));
+    succeeded(await fill(product, owner, ['code.file'], 1));
     // The first fill publishes the pin of the commit it read.
     expect((await repositoryFacts(owner, 'repo'))?.asIsCommit).toBe(first);
-    expect(await pins(owner, published)).toHaveLength(1);
+    expect(await pins(owner, contract)).toHaveLength(1);
 
     // A second commit, then the same narrow fill: the repository turn owns the pin, so it retracts the old one.
     writeFileSync(join(repository, 'src', 'payments.ts'), 'export const fee = 2; // payout path\n');
@@ -84,10 +89,10 @@ test('two file fills leave one active pin, at the later commit', async () => {
     git(repository, 'commit', '--quiet', '-m', 'The second state');
     const second = git(repository, 'rev-parse', 'HEAD').trim();
     expect(second).not.toBe(first);
-    expect((await fill(product, owner, ['code.file'], 2)).state).toBe('succeeded');
+    succeeded(await fill(product, owner, ['code.file'], 2));
     expect((await repositoryFacts(owner, 'repo'))?.asIsCommit).toBe(second);
     // Exactly one active as-is edge, and it is the later commit: two leave `read_text` and the search without one pin.
-    expect(await pins(owner, published)).toHaveLength(1);
+    expect(await pins(owner, contract)).toHaveLength(1);
   } finally { await owner.close(); }
 }, 300_000);
 
@@ -99,19 +104,9 @@ test('a commit fill publishes the pin in the repository turn, once', async () =>
   try {
     const contract = withAssertionContract(await readPinnedGraphContract(product));
     await prepareTestStore(owner, { contract });
-    const filled = await fill(product, owner, ['code.commit'], 3);
-    expect(filled.state).toBe('succeeded');
+    succeeded(await fill(product, owner, ['code.commit'], 3));
     expect((await repositoryFacts(owner, 'repo'))?.asIsCommit).toBe(commit);
-    const published = await owner.transaction('snapshot', async transaction => await readManifest(transaction));
     // The commit kind was planned and its turn ran: the repository turn still owns the pin, so it is written once.
-    expect(await pins(owner, published)).toHaveLength(1);
+    expect(await pins(owner, contract)).toHaveLength(1);
   } finally { await owner.close(); }
 }, 300_000);
-
-/** The manifest the store published, as the edge reads take it. */
-async function readManifest(transaction: import('../src/history-types.js').OuterTransaction): Promise<KindsManifest> {
-  const { readPublishedManifest } = await import('../src/graph/manifest-publication.js');
-  const held = await readPublishedManifest(transaction);
-  if (held === undefined) throw new Error('the store holds no published catalogue');
-  return held;
-}
