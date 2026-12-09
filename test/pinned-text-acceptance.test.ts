@@ -135,8 +135,9 @@ test('search_entities answers lagging, the role builds through the queue after a
       await declarePinnedTextIndexQueue(dead);
       const [claimed] = await claimPinnedTextIndexes(dead);
       expect(claimed?.data.revision).toBeDefined();
+      // The claim's lease is what the queue reads: a worker that died holds it until `started_on + expire_seconds` passes.
       await owner.transaction('write', async transaction => {
-        await transaction.query(`UPDATE pgboss.job SET expire_on = clock_timestamp() - interval '1 second' WHERE id = $1::uuid`, [claimed!.id]);
+        await transaction.query(`UPDATE pgboss.job SET started_on = clock_timestamp() - make_interval(secs => expire_seconds + 1) WHERE id = $1::uuid`, [claimed!.id]);
       });
     } finally { await dead.stop(); }
 
