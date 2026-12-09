@@ -3,7 +3,7 @@
 Change: header-search-throughput
 Base: 0ef5e5b0ffbedbcb2d71c915d7240fcd501d290d
 Tasks: madarch-header-search-timeout-ov2br
-Kind: no-behavior
+Kind: behavior
 
 ## Intent
 On the demo stand's real graph (15,505 entities: 5,269 files, 5,263 commits, 1,342 folders) typing
@@ -29,26 +29,25 @@ own design; the two smaller findings of the same walk (a horizontal scrollbar on
 latency work on pinned-corpus membership is deferred until after the demo handoff.
 
 ## Changes to requirements
-None. The search answers the same entities, grouped by the same kinds, with the same ranks, counts and
-lines; only the time it takes and the transport's handling of a cancelled read change.
+The header shows the title and the matched excerpt on separate lines. `searchGroups.results.matched` returns
+a bounded excerpt around the first match. The full text remains on the record. See the proposed
+`product-wiki/shell` requirement.
 
 ## Rationale
-The capabilities say what a search answers, not how long it may take, so this is a defect against them
-rather than a new promise: the header's search on a graph of the size the stand holds stops answering at
-all, and a read a reader leaves leaves a rejection in the console. The fix restores the answers the
-capabilities already state, within a time a person waits for, and adds no requirement.
+A result needs enough context to explain why it matched. A bounded excerpt lets a reader see a match
+late in a long field and keeps the grouped result within the response limit.
 
 ## Preserved contracts
-- product-wiki/shell: the header's search still answers the same entities, grouped by the same kinds, with the same ranking, counts, paging, and full matched values for clients requesting them. The header renders the result line supplied by GraphQL.
+None.
 
 ## Where it is seen
-Kind: internal
-Place: the wiki's header search and the graph MCP's `search_entities` tool
-Reason: the answers, their grouping, their ranking and their paging stay as they are; only the time they take and the transport's handling of a read the reader left change.
+Kind: request
+Place: `POST /graphql`, the wiki's header search, and the graph MCP's `search_entities` tool
 1. Open the product's wiki on a graph of about fifteen thousand entities and press Ctrl+K.
 2. Type `product.ts`; the answers appear while typing, within two seconds, with no `search-error` line.
 3. Type `product-pinned-source`; the same.
-4. Navigate away while an answer is still travelling; the browser console stays empty.
+4. Search for a phrase that occurs after the first line of a long field. The result shows the entity title and an excerpt containing the phrase.
+5. Navigate away while an answer is still travelling. The browser console stays empty.
 
 ## Coverage
 - product-wiki/shell: test
@@ -73,9 +72,15 @@ assertions supplies membership once, and a membership lookup avoids pairwise com
 hits and active nodes. A broad search can read substantial out-of-line values from small-looking
 tables. Only the root search hit statement uses lower parallel scan costs. The snapshot serializes
 that statement with its settings and restores the previous values before another resolver runs.
-The header requests the existing result line for display. GraphQL clients can still request the full
-`matched` field, subject to the existing response budget. On the stand the earlier header selection
-for `product.ts` would serialize 2,120,712 bytes against a 2,097,152-byte budget.
+For each displayed hit, `matched` returns up to 240 Unicode characters with up to 60 preceding
+the first match and a marker at each truncated end. The excerpt is cut on the server from the
+value the search already reads for the row, so the response stays small and the stored value is
+untouched. A literal query finds its first match by case-folded position; a query carrying an
+`ILIKE` pattern has no single match position and its excerpt starts at the field's beginning.
+The label accompanies the excerpt in the header and the existing `line` field stays available,
+built from the same full value. Ranking, grouping, counts and result bounds use the original
+assertions. On the stand the previous full `matched` selection for `product.ts` serialized
+2,120,712 bytes against a 2,097,152-byte budget.
 
 Shared MCP uses the same typed tables to nominate vertices and retains each candidate's own label,
 even when another field matched. The pinned-text gate uses the manifest already held in the read
@@ -115,6 +120,18 @@ with a read-only connection.
 The box passed 107 targeted backend tests, the ten toolbar and client tests, the wiki static
 check, and the Vite production build. A mutation that ranked title hits below body hits failed
 the new ranking test on result order.
+
+The ALX-3406 review follow-up compared read-only PostgreSQL plans for the PR before and after
+batching existence. The search statement took 1,361 → 1,286 ms for `product.ts`, 6,982 → 1,942 ms
+for `pro`, 2,819 → 1,277 ms for `src`, and 8,543 → 2,026 ms for `ts`. For `pro` the previous
+join removed 56,312,964 pairs. The new plan uses a hashed membership subplan and does not evaluate
+existence in a correlated subplan per hit.
+
+The proposed excerpt returned 8,227 bytes for the full header selection for `product.ts`. The search
+section selection with ten rows per kind returned about 24 KB for each acceptance query in 1,910
+and 1,294 ms. In Chromium, the four header samples were 2,557, 1,930, 1,836 and 1,863 ms from input.
+Each displayed 14 rows and 13 excerpts, with no search or console errors. The first sample exceeded
+the two-second target. The demo API and database data remained untouched by the probes.
 
 ## DONE WHEN
 On the stand's 15,505-entity graph `searchGroups("product.ts")` and
