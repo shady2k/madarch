@@ -611,6 +611,7 @@
     "test/e2e/script-arguments.test.ts": 17676,
     "test/pinned-text-index.test.ts": 16881,
     "test/e2e/slow-matrix.test.ts": 7637,
-    "test/fill-command-scope.test.ts": 9457
+    "test/fill-command-scope.test.ts": 9457,
+    "test/pinned-text-build.test.ts": 15360
   }
 }
