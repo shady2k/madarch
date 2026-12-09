@@ -35,7 +35,8 @@ const ROOT = mkdtempSync(join(tmpdir(), 'madarch-pinned-acceptance-'));
 const PRODUCTS_HOME = join(ROOT, 'products');
 let product = '';
 let repository = '';
-let name = '';
+/** The repository's name in the product: the graph's own repository key. */
+const REPO = 'training';
 let commit = '';
 let sandboxProblem: string | undefined;
 
@@ -57,7 +58,7 @@ beforeAll(async () => {
   });
   const read = readProduct(product);
   if (!read.ok) throw new Error(`${read.file}:${read.line}: ${read.message}`);
-  name = read.product.name;
+  expect(read.product.name).toBe('pinned-search');
   commit = git(repository, 'rev-parse', 'HEAD').trim();
 }, 600_000);
 
@@ -94,13 +95,13 @@ test('the index finds the files git grep finds, at the same lines, on a real rep
     const manifest = await owner.transaction('snapshot', async transaction => await readPublishedManifest(transaction));
     if (manifest === undefined) throw new Error('the filled store holds no published catalogue');
     const role = resolveFileText(manifest);
-    const corpus = await owner.transaction('snapshot', async transaction => await pinnedTextCorpusIn(transaction, [name], manifest));
+    const corpus = await owner.transaction('snapshot', async transaction => await pinnedTextCorpusIn(transaction, [REPO], manifest));
     const pins = corpus.pins.map(pin => ({ repository: pin.repository, commit: pin.commit! }));
-    expect(pins).toEqual([{ repository: name, commit }]);
+    expect(pins).toEqual([{ repository: REPO, commit }]);
     const files = pins.flatMap(pin => pinnedTextRepositorySnapshot(pin, corpus.files.get(pin.repository) ?? [], role.exclusions));
-    const roots = { [name]: join(product, 'repos', name) };
+    const roots = { [REPO]: join(product, 'repos', REPO) };
     const job: PinnedTextBuildJob = {
-      domain: `acceptance:${name}`, pins, pinsText: pinnedTextPinsText(pins), requestedAt: Date.now(),
+      domain: `acceptance:${REPO}`, pins, pinsText: pinnedTextPinsText(pins), requestedAt: Date.now(),
       revision: pinnedTextSourceRevision(pins, pinnedTextPolicy(role), files), product, roots, files,
     };
     const reads: string[] = [];
@@ -111,7 +112,7 @@ test('the index finds the files git grep finds, at the same lines, on a real rep
     expect(await buildPinnedTextRevision(owner, job, { readBlob })).toBe('sealed');
     expect(reads.length).toBeGreaterThan(0);
 
-    const scope = { domain: job.domain, product, roots, repositories: [name] };
+    const scope = { domain: job.domain, product, roots, repositories: [REPO] };
     const searched = async (needle: string) => await owner.transaction('snapshot', async transaction =>
       await readPinnedTextIn(transaction, scope, needle, 500));
 
