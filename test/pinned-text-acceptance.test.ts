@@ -150,7 +150,7 @@ test('search_entities answers lagging, the role builds through the queue after a
       expect((await read('search_entities', { query: 'payout', limit: 20 })).answer).toBeDefined();
       // The recovery hands the job back as a retry, whose delay the case moves instead of waiting it out.
       await owner.transaction('write', async transaction => {
-        await transaction.query(`UPDATE pgboss.job SET start_after = clock_timestamp() WHERE queue = $1`, [PINNED_TEXT_QUEUE]);
+        await transaction.query(`UPDATE pgboss.job SET start_after = clock_timestamp() WHERE name = $1`, [PINNED_TEXT_QUEUE]);
       });
       // 4. The role builds the revision; the same call answers complete with the source rows.
       let answer = dataOf(await read('search_entities', { query: 'payout', limit: 20 }));
