@@ -37,6 +37,12 @@ interface SharedGraphSource {
     /** The caller's kind selection: the index holds the file kind's text and nothing else. */
     readonly kinds: readonly string[];
   }) => Promise<PinnedTextReadAnswer>;
+  /**
+   * The projection this snapshot resolves, as one string: a continuation is bound to it, so a cursor read against one
+   * publication is never continued against another (ADR 0042, "Read gate": a coverage/publication change invalidates a
+   * continuation with `CURSOR_STALE`).
+   */
+  readonly sourceTextStamp?: (transaction: OuterTransaction) => Promise<string>;
   /** Asks for a revision this read could not resolve: the host enqueues the build after the snapshot, never inside it. */
   readonly onSourceTextMissing?: (build: PinnedTextBuildJob) => Promise<void>;
 }
@@ -182,7 +188,11 @@ export function sharedGraphRead(source: SharedGraphSource) {
       const tool = name as SharedReadTool;
       const { cursor, ...args } = parsed(tool, input);
       const answer = await sharedReadSnapshot(source.owner, source.folder, manifests, async ({ catalogueRevision, revision, at, manifest, contract, countKinds, atTime, transaction }) => {
-        const page = new ReadPage(secret, catalogueRevision, `${catalogueRevision}:${revision}`, at,
+        // The continuation is bound to the text projection as well as to the graph: a page read against one publication
+        // cannot be continued against another, and a projection that moved is `CURSOR_STALE`, never a shift.
+        const projection = tool === 'search_entities' && source.sourceTextStamp !== undefined
+          ? `|text:${await source.sourceTextStamp(transaction)}` : '';
+        const page = new ReadPage(secret, catalogueRevision, `${catalogueRevision}:${revision}${projection}`, at,
           [name, source.folder, source.scope], normalized(args, tool), cursor, source.note ? READ_NOTE_BYTES : 0);
         if (tool === 'graph_overview') return await overview(manifest, contract, args as SharedReadInput<'graph_overview'>, page, countKinds);
         const read = atTime(page.at);

@@ -54,7 +54,7 @@ import { applyReset, planReset, type ResetPlan } from './reset.js';
 import type { KnowledgeFillResult, KnowledgeFillRun } from './fill-run.js';
 import { enqueueFillRun, FILL_RUN_QUEUE, openFillRunQueue, openRunOwnership } from '../fill/run-jobs.js';
 import { declareFileTextQueue, readFileTextByBlob } from './file-texts.js';
-import { readPinnedTextIn, type PinnedTextScope } from './pinned-text-read.js';
+import { readResolvedPinnedText, resolvePinnedText, type PinnedTextResolution, type PinnedTextScope } from './pinned-text-read.js';
 import { askPinnedTextIndex, declarePinnedTextIndexQueue } from './pinned-text-build.js';
 import { startKnowledgeFill } from './fill-run.js';
 import { prepareFillRunListEntry, readFillRunDetail, usageReportOf } from './fill-runs.js';
@@ -1044,8 +1044,17 @@ export class KnowledgeProduct {
       publishedPins: true,
       // The pinned text index of exactly this read's repositories, read in the read's own snapshot; a revision it cannot
       // resolve is asked of the fill role after that snapshot closes, and answered as lagging coverage until it lands.
-      sourceText: async ask => await readPinnedTextIn(ask.transaction, this.pinnedTextScope(), ask.needle, ask.limit,
-        undefined, { kinds: ask.kinds, fileKind: resolveFileText(ask.manifest).kind }),
+      sourceTextStamp: async transaction => {
+        const resolved = await this.pinnedTextResolution(transaction);
+        return resolved.stamp;
+      },
+      sourceText: async ask => {
+        const resolved = await this.pinnedTextResolution(ask.transaction);
+        if (ask.kinds !== undefined && !ask.kinds.includes(resolveFileText(ask.manifest).kind)) {
+          return { coverage: 'complete' as const, excludedReasons: [], total: 0, matches: [] };
+        }
+        return await readResolvedPinnedText(ask.transaction, resolved, ask.needle, ask.limit);
+      },
       onSourceTextMissing: async build => {
         const queue = await this.fileTextQueue();
         await declarePinnedTextIndexQueue(queue);
@@ -3360,6 +3369,18 @@ export class KnowledgeProduct {
   }
 
   /** The store's read queue: the one fill queue, declared for reads too, and closed with the product. */
+  /** The projection one search snapshot resolves, resolved once for both its cursor stamp and its search. */
+  private readonly pinnedTextResolutions = new WeakMap<object, Promise<PinnedTextResolution>>();
+
+  private async pinnedTextResolution(transaction: import('../history-types.js').OuterTransaction): Promise<PinnedTextResolution> {
+    let held = this.pinnedTextResolutions.get(transaction);
+    if (held === undefined) {
+      held = resolvePinnedText(transaction, this.pinnedTextScope());
+      this.pinnedTextResolutions.set(transaction, held);
+    }
+    return await held;
+  }
+
   /** The pinned text index's scope: the product's own reader population and the repositories its manifest declares. */
   private pinnedTextScope(): PinnedTextScope {
     const product = this.product();

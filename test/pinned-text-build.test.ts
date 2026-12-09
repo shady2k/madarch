@@ -14,7 +14,7 @@ import type { FileTextResult } from '../src/knowledge/file-text-shape.js';
 import {
   buildPinnedTextRevision, pinnedTextPublicationOf, type PinnedTextBuildJob, type PinnedTextCorpusSource,
 } from '../src/knowledge/pinned-text-build.js';
-import { readPinnedTextIn, type PinnedTextScope } from '../src/knowledge/pinned-text-read.js';
+import { readPinnedTextIn, resolvePinnedText, type PinnedTextScope } from '../src/knowledge/pinned-text-read.js';
 import { pinnedTextSourceRevision } from '../src/knowledge/pinned-text-revision.js';
 import { pinnedTextIndex } from '../src/adapters/pinned-text-index.js';
 import { openFillRunQueue } from '../src/fill/run-jobs.js';
@@ -275,6 +275,27 @@ test('a kind selection without the file kind is a complete empty source scope, a
     expect(lagging.coverage).toBe('unavailable');
     expect(lagging.build).toBeDefined();
     expect(read).toBe(1);
+  } finally { await owner.close(); }
+}, 120_000);
+
+test('the projection stamp names the state and revision a continuation is bound to', async () => {
+  const owner = await createTestDatabaseOwner();
+  try {
+    const corpus = corpusOf([file('README.md', 'blob-readme')]);
+    const planned = await owner.transaction('snapshot', async transaction => await resolvePinnedText(transaction, SCOPE, corpus));
+    expect(planned.state).toBe('absent');
+    expect(planned.stamp).toBe(`absent:${planned.publication!.sourceRevision}`);
+    expect(planned.build).toBeDefined();
+    expect(await buildPinnedTextRevision(owner, planned.build!, { readBlob: reader({ 'blob-readme': 'alpha\n' }).readBlob, corpus })).toBe('sealed');
+    const ready = await owner.transaction('snapshot', async transaction => await resolvePinnedText(transaction, SCOPE, corpus));
+    expect(ready.state).toBe('ready');
+    expect(ready.stamp).toBe(`ready:${planned.publication!.sourceRevision}`);
+    expect(ready.build).toBeUndefined();
+    // The same inputs name the same stamp; a component that moved names another one.
+    expect((await owner.transaction('snapshot', async transaction => await resolvePinnedText(transaction, SCOPE, corpus))).stamp).toBe(ready.stamp);
+    const moved = await owner.transaction('snapshot', async transaction =>
+      await resolvePinnedText(transaction, SCOPE, corpusOf([file('README.md', 'blob-other')])));
+    expect(moved.stamp).not.toBe(ready.stamp);
   } finally { await owner.close(); }
 }, 120_000);
 

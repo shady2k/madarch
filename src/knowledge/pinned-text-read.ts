@@ -56,11 +56,16 @@ export interface PinnedTextReadAnswer {
   readonly build?: PinnedTextBuildJob;
 }
 
-/** The snapshot one scope resolves to, before any cache row is read. */
-interface ResolvedSnapshot {
-  readonly publication: PinnedTextPublication;
+/**
+ * The snapshot one scope resolves to, before any cache row is read. `stamp` names exactly it — the publication's state
+ * and revision — so a continuation can tell that the projection a page was read against has moved.
+ */
+export interface PinnedTextResolution {
+  readonly state: PinnedTextState | 'unavailable';
+  readonly publication?: PinnedTextPublication;
   readonly files: readonly PinnedTextSnapshotFile[];
-  readonly build: PinnedTextBuildJob;
+  readonly build?: PinnedTextBuildJob;
+  readonly stamp: string;
 }
 
 /** How the coverage code names an unresolved revision. */
@@ -73,19 +78,25 @@ function stateReason(state: PinnedTextState): string {
  * the revision of exactly that input. A repository without a pin is a scope whose source text cannot be proven, so the
  * caller of this helper answers `unavailable` rather than an empty corpus.
  */
-async function resolveSnapshotIn(
-  transaction: OuterTransaction, scope: PinnedTextScope, corpus: PinnedTextCorpusSource,
-): Promise<ResolvedSnapshot | { readonly unavailable: true; readonly files: readonly PinnedTextSnapshotFile[] }> {
+export async function resolvePinnedText(
+  transaction: OuterTransaction, scope: PinnedTextScope, corpus: PinnedTextCorpusSource = graphPinnedTextCorpus,
+): Promise<PinnedTextResolution> {
   const held = await corpus(transaction, scope.repositories);
-  if (held.pins.some(pin => pin.commit === null)) return { unavailable: true, files: [] };
+  if (held.pins.some(pin => pin.commit === null)) return { state: 'unavailable', files: [], stamp: 'unavailable' };
   const pins: PinnedTextPin[] = held.pins.map(pin => ({ repository: pin.repository, commit: pin.commit! }));
   const files = pins.flatMap(pin => pinnedTextRepositorySnapshot(pin, held.files.get(pin.repository) ?? [], held.policy.exclusions));
   const pinsText = pinnedTextPinsText(pins);
   const revision = pinnedTextSourceRevision(pins, held.policy.text, files);
+  const publication: PinnedTextPublication = { domain: scope.domain, pins: pinsText, sourceRevision: revision };
+  const state = await pinnedTextIndex.stateIn(transaction, publication);
   return {
-    publication: { domain: scope.domain, pins: pinsText, sourceRevision: revision },
+    state,
+    publication,
     files,
-    build: { domain: scope.domain, pins, pinsText, revision, requestedAt: Date.now(), product: scope.product, roots: scope.roots, files },
+    ...(state === 'ready' ? {} : {
+      build: { domain: scope.domain, pins, pinsText, revision, requestedAt: Date.now(), product: scope.product, roots: scope.roots, files },
+    }),
+    stamp: `${state}:${revision}`,
   };
 }
 
@@ -102,23 +113,29 @@ export async function readPinnedTextIn(
   if (options !== undefined && options.kinds !== undefined && !options.kinds.includes(options.fileKind)) {
     return { coverage: 'complete', excludedReasons: [], total: 0, matches: [] };
   }
-  const resolved = await resolveSnapshotIn(transaction, scope, corpus);
-  if ('unavailable' in resolved) {
+  return await readResolvedPinnedText(transaction, await resolvePinnedText(transaction, scope, corpus), needle, limit);
+}
+
+/** Searches one resolved scope: the same answer, for a caller that already resolved the projection for its cursor. */
+export async function readResolvedPinnedText(
+  transaction: OuterTransaction, resolved: PinnedTextResolution, needle: string, limit: number,
+): Promise<PinnedTextReadAnswer> {
+  if (resolved.state === 'unavailable' || resolved.publication === undefined) {
     return { coverage: 'unavailable', excludedReasons: ['PINNED_TEXT_INDEX_UNAVAILABLE'], total: 0, matches: [] };
   }
+  const publication = resolved.publication;
   // The plan's own exclusions (policy, binary) and the reasons the sealed revision recorded (over the size bound,
   // unreadable after the last attempt) together are the coverage's honest reasons.
   const planned = pinnedTextExcludedReasons(resolved.files);
-  const state = await pinnedTextIndex.stateIn(transaction, resolved.publication);
-  const excludedReasons = [...new Set([...planned, ...(state === 'ready'
-    ? await pinnedTextIndex.memberOmissionsIn(transaction, resolved.publication.sourceRevision) : [])])].sort();
-  if (state !== 'ready') {
+  const excludedReasons = [...new Set([...planned, ...(resolved.state === 'ready'
+    ? await pinnedTextIndex.memberOmissionsIn(transaction, publication.sourceRevision) : [])])].sort();
+  if (resolved.state !== 'ready') {
     return {
-      coverage: 'unavailable', excludedReasons: [...new Set([...excludedReasons, stateReason(state)])].sort(),
-      total: 0, matches: [], build: resolved.build,
+      coverage: 'unavailable', excludedReasons: [...new Set([...excludedReasons, stateReason(resolved.state)])].sort(),
+      total: 0, matches: [], ...(resolved.build === undefined ? {} : { build: resolved.build }),
     };
   }
-  const found = await pinnedTextIndex.searchIn(transaction, resolved.publication, needle, limit);
+  const found = await pinnedTextIndex.searchIn(transaction, publication, needle, limit);
   const current = new Map(resolved.files.filter(isPinnedTextFile).map(file => [file.uid, file]));
   let dropped = 0;
   const matches = found.matches.flatMap((match): readonly PinnedTextReadMatch[] => {
