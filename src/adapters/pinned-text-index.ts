@@ -388,11 +388,13 @@ async function stateOfIn(transaction: OuterTransaction, publication: PinnedTextP
   const domain = requireText(publication.domain, 'domain');
   const pins = requireText(publication.pins, 'pin set');
   const revision = requireText(publication.sourceRevision, 'source revision');
-  const held = await transaction.query<{ state: string }>(
-    'SELECT state FROM pinned_text_publication WHERE domain = $1 AND pins = $2 AND source_revision = $3',
-    [domain, pins, revision],
-  );
-  const state = held.rows[0]?.state;
+  const state = await withSpan('db.pinned-text.state', { 'db.system': 'postgres' }, async () => {
+    const held = await transaction.query<{ state: string }>(
+      'SELECT state FROM pinned_text_publication WHERE domain = $1 AND pins = $2 AND source_revision = $3',
+      [domain, pins, revision],
+    );
+    return held.rows[0]?.state;
+  });
   return state === 'ready' ? 'ready' : state === 'staging' ? 'staging' : 'absent';
 }
 
