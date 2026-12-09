@@ -194,13 +194,20 @@ async function readPinnedTextBlob(
  */
 function stagedMembers(
   job: PinnedTextBuildJob, outcomes: ReadonlyMap<string, 'indexed' | string>, requireAll: boolean,
+  failures: ReadonlyMap<string, string> = new Map(),
 ): readonly PinnedTextMember[] {
-  const planned = requireAll ? job.files : job.files.filter(file => 'omission' in file ||
-    outcomes.has(payloadKeyOf(blobKeyOf(file.repository, file.blob))));
+  const known = (file: PinnedTextJobFile): boolean => 'omission' in file ||
+    failures.has(payloadKeyOf(blobKeyOf(file.repository, file.blob))) ||
+    outcomes.has(payloadKeyOf(blobKeyOf(file.repository, file.blob)));
+  const planned = requireAll ? job.files : job.files.filter(known);
   return planned.map((file): PinnedTextMember => {
     if ('omission' in file) {
       return { uid: file.uid, commit: file.commit, path: file.path, repository: file.repository, omission: file.omission };
     }
+    // A read that failed on the queue's last attempt is this revision's omission, never an immutable payload: the blob
+    // itself is unchanged, so a later revision reads it again (ADR 0042, "Build and publish").
+    const failed = failures.get(payloadKeyOf(blobKeyOf(file.repository, file.blob)));
+    if (failed !== undefined) return { uid: file.uid, commit: file.commit, path: file.path, repository: file.repository, omission: failed };
     const outcome = outcomes.get(payloadKeyOf(blobKeyOf(file.repository, file.blob)));
     if (outcome === undefined) throw new Error(`${WHERE}:1: the file ${file.path} of ${file.repository} has no payload of ${file.blob} to stage`);
     if (outcome !== 'indexed') return { uid: file.uid, commit: file.commit, path: file.path, repository: file.repository, omission: outcome };
@@ -248,6 +255,7 @@ export async function buildPinnedTextRevision(
   const batchSize = options.batchSize ?? PINNED_TEXT_READ_BATCH;
   const started = performance.now();
   let continued = false;
+  const failures = new Map<string, string>();
   for (let start = 0; start < missing.length; start += batchSize) {
     const batch = missing.slice(start, start + batchSize);
     const written: { blob: PinnedTextBlobKey; payload: PinnedTextPayload }[] = [];
@@ -262,7 +270,8 @@ export async function buildPinnedTextRevision(
         const message = describeReadFailure(error);
         options.log?.(`madarch pinned text: ${file.repository}/${file.path} could not be read: ${message}`);
         if (options.terminalOnFailure !== true) throw error instanceof Error ? error : new Error(`${WHERE}:1: ${message}`);
-        payload = { outcome: 'excluded', reason: 'PINNED_TEXT_SOURCE_UNAVAILABLE' };
+        failures.set(payloadKeyOf(key), 'PINNED_TEXT_SOURCE_UNAVAILABLE');
+        continue;
       }
       written.push({ blob: key, payload });
     }
@@ -274,8 +283,10 @@ export async function buildPinnedTextRevision(
     }
   }
   // What this pass knows is staged now, so a continuation resumes from the payloads the cache holds.
-  const members = stagedMembers(job, await pinnedTextIndex.payloadOutcomes(owner, [...keys.values()]), !continued);
+  const members = stagedMembers(job, await pinnedTextIndex.payloadOutcomes(owner, [...keys.values()]), !continued, failures);
+  // An empty applicable scope is published too: it seals a revision of no members rather than staying `lagging` forever.
   const stageBatchSize = options.stageBatchSize ?? PINNED_TEXT_STAGE_BATCH;
+  if (members.length === 0) await pinnedTextIndex.stage(owner, publication, []);
   for (let start = 0; start < members.length; start += stageBatchSize) {
     await pinnedTextIndex.stage(owner, publication, members.slice(start, start + stageBatchSize));
   }

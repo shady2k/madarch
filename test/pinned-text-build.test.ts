@@ -157,6 +157,10 @@ test('an oversized or binary blob is a named omission, and an unreadable one sea
     for (const needle of ['big', 'png', 'gone', 'unknown']) {
       expect((await owner.transaction('snapshot', async transaction => await readPinnedTextIn(transaction, SCOPE, needle, 10, corpus))).total).toBe(0);
     }
+    // A read that failed is this revision's omission, never an immutable payload: the blob is unchanged, so a later
+    // revision reads it again instead of inheriting the failure forever.
+    const payloads = await owner.run(tx => tx.query<{ blob_id: string }>('SELECT blob_id FROM pinned_text_payload ORDER BY blob_id'));
+    expect(payloads.rows.map(row => row.blob_id)).not.toContain('blob-gone');
   } finally { await owner.close(); }
 }, 120_000);
 
@@ -364,6 +368,19 @@ test('a pass that reaches its bound stages what it read and a continuation seals
     expect(await buildPinnedTextRevision(owner, job, { readBlob: second.readBlob, corpus })).toBe('sealed');
     expect(second.reads).toEqual(['blob-b']);
     expect((await owner.transaction('snapshot', async transaction => await readPinnedTextIn(transaction, SCOPE, 'beta', 10, corpus))).total).toBe(1);
+  } finally { await owner.close(); }
+}, 120_000);
+
+test('an empty applicable scope seals a revision of no members instead of staying lagging', async () => {
+  const owner = await createTestDatabaseOwner();
+  try {
+    const corpus = corpusOf([]);
+    const job = await plan(owner, corpus);
+    expect(job.files).toEqual([]);
+    // No blob is read and no member is staged, yet the revision is published: an empty scope is a complete answer.
+    expect(await buildPinnedTextRevision(owner, job, { readBlob: reader({}).readBlob, corpus })).toBe('sealed');
+    expect(await owner.transaction('snapshot', async transaction => await readPinnedTextIn(transaction, SCOPE, 'anything', 10, corpus)))
+      .toEqual({ coverage: 'complete', excludedReasons: [], total: 0, matches: [] });
   } finally { await owner.close(); }
 }, 120_000);
 
