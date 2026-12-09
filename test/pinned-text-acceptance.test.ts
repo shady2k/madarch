@@ -7,6 +7,11 @@
  * a product really has. The index is built through the plugin host — the same `readBlobThroughPlugin` the fill role runs —
  * and its answers are compared with `git grep -F -i` at the pinned commit over the same eligible corpus: the same files,
  * the same first line. The renamed file is the one the contract names: its bytes did not change, its path did.
+ *
+ * The case drives one real fill and one real plugin read per file, so it runs where a stage's acceptance runs and not in
+ * the blocking suite: `MADARCH_PINNED_TEXT_ACCEPTANCE=1 scripts/plugin-sandbox-cgroup.sh bun test
+ * test/pinned-text-acceptance.test.ts` on a box that delegates a cgroup. Without the variable the case is skipped, as the
+ * wiki's real builds are without `MADARCH_WIKI_E2E`.
  */
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
@@ -35,6 +40,7 @@ import { sharedGraphRead } from '../src/mcp/shared-reads.js';
 
 const IDENTITY = { GIT_AUTHOR_NAME: 'Fixture', GIT_AUTHOR_EMAIL: 'fixture@example.test', GIT_COMMITTER_NAME: 'Fixture', GIT_COMMITTER_EMAIL: 'fixture@example.test' };
 const REPO = 'training';
+const ACCEPTANCE = process.env['MADARCH_PINNED_TEXT_ACCEPTANCE'] === '1';
 const MAX_BYTES = 1024 * 1024;
 const ROOT = mkdtempSync(join(tmpdir(), 'madarch-pinned-acceptance-'));
 const pluginStore = join(ROOT, 'plugin-store');
@@ -47,6 +53,7 @@ const git = (folder: string, ...args: readonly string[]): string =>
   execFileSync('git', args, { cwd: folder, encoding: 'utf8', env: gitEnv(IDENTITY), maxBuffer: 64 * 1024 * 1024 });
 
 beforeAll(async () => {
+  if (!ACCEPTANCE) return;
   const problem = await sandboxSetupProblem();
   if (problem !== undefined) { sandboxProblem = problem.message; return; }
   repository = join(ROOT, 'repo');
@@ -114,7 +121,7 @@ function grepFiles(needle: string, exclusions: readonly string[]): readonly stri
   return eligible.sort();
 }
 
-test('the index finds what git grep finds, at the same lines, and names its exclusions', async () => {
+test.skipIf(!ACCEPTANCE)('the index finds what git grep finds, at the same lines, and names its exclusions', async () => {
   if (sandboxProblem !== undefined) return;
   const owner = await createTestDatabaseOwner();
   try {
