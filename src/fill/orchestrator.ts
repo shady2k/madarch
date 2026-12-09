@@ -2135,7 +2135,7 @@ async function attemptUnitPhases(
         ...(orchestrator.operations.replayDeferredOperation === undefined ? {} : {replayDeferredOperation:(ref:DeferredOperationRef)=>orchestrator.operations.replayDeferredOperation!({unit,plan,job:request.job,queue:orchestrator.queue},ref)}),
         ...(orchestrator.operations.openDeferred === undefined ? {} : {openDeferred:async()=>await orchestrator.operations.openDeferred!({unit,plan,job:request.job,queue:orchestrator.queue})}),
         operationAttempt: { generation: unit.generation, attempt: started.record.context.attempt },
-        openAgentQuestion: (...args) => immediate.host.openAgentQuestion(...args),
+        openTextQuestion: (...args) => immediate.host.openTextQuestion(...args),
         writeAgentUsage: records => immediate.host.writeAgentUsage(records),
         writeAgentJournal: journal => immediate.host.writeAgentJournal(journal),
         completeOutcome:outcome=>{producerOutcome=outcome;},

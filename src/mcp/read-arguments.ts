@@ -2,12 +2,12 @@ import { z } from 'zod';
 
 import type { ReadRef } from '../graph/read-reference.js';
 
-const ref: z.ZodType<ReadRef> = z.lazy(() => z.union([
+export const graphRef: z.ZodType<ReadRef> = z.lazy(() => z.union([
   z.strictObject({ uid: z.uuid().transform(uid => uid.toLowerCase()) }),
   z.strictObject({
     kind: z.string().min(1),
     key: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])),
-    keyEdges: z.record(z.string().min(1), ref).optional(),
+    keyEdges: z.record(z.string().min(1), graphRef).optional(),
   }),
 ]));
 const cursor = z.string().min(1).max(2048).optional();
@@ -28,7 +28,7 @@ export const sharedReadRequests = {
   },
   get_entities: {
     schema: z.strictObject({
-      targets: z.array(ref).min(1).max(20),
+      targets: z.array(graphRef).min(1).max(20),
       include: z.array(z.enum(['fields', 'edges', 'backlinks', 'opinions', 'evidence'])).max(5)
         .refine(sections => new Set(sections).size === sections.length, 'unique sections').meta({ uniqueItems: true }).optional(),
       cursor,
@@ -36,7 +36,7 @@ export const sharedReadRequests = {
     description: 'Read up to 20 entities by UID or complete kind/key/keyEdges. Defaults to fields and outgoing edges. Request opinions and evidence for disputed fields, or use read_text for a full text field.',
   },
   read_text: {
-    schema: z.strictObject({ target: ref, field: z.string().min(1), lineStart: positive.optional(), lineEnd: positive.optional(), cursor }),
+    schema: z.strictObject({ target: graphRef, field: z.string().min(1), lineStart: positive.optional(), lineEnd: positive.optional(), cursor }),
     description: 'Read a declared text field or the pinned source selector from graph_overview. Line bounds are inclusive and start at 1. Follow nextCursor with the same arguments. Cite only when an evidenceBase is returned.',
   },
 };

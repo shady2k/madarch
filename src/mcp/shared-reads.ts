@@ -18,6 +18,7 @@ interface SharedGraphSource {
   readonly scope?: unknown;
   readonly note?: boolean;
   readonly publishedPins?: boolean;
+  readonly pinnedCommit?: (repository: string) => string | undefined;
   readonly readPinned?: (ask: PinnedRequest) => ReturnType<AgentSourceReads['readText']>;
   readonly onPinnedRead?: (ask: PinnedRequest) => Promise<void>;
 }
@@ -64,13 +65,13 @@ function graphChunk(value: string, from: number, column: number, to: number, req
 }
 
 function textPage(
-  page: ReadPage, uid: string, field: string, chunk: TextChunk, from: number, column: number, requestedEnd: number | undefined, to: number,
+  page: ReadPage, uid: string, kind: string, field: string, chunk: TextChunk, from: number, column: number, requestedEnd: number | undefined, to: number,
   support?: EvidenceSupport, pinnedSource?: boolean,
 ): UnitToolAnswer {
   const { lines } = chunk;
   if (from > lines || (requestedEnd !== undefined && requestedEnd > lines)) return rangeInvalid(lines);
   const data = (text: string, end: number, endsMidLine: boolean) => ({
-    ref: { uid }, field, text,
+    ref: { uid }, kind, field, text,
     range: { lineStart: from, lineEnd: end, ...(column === 1 ? {} : { startsMidLine: true }), ...(endsMidLine ? { endsMidLine: true } : {}) },
     lines,
     ...(support === undefined
@@ -126,7 +127,7 @@ async function prepareText(
   const column = page.position.column ?? 1;
   const to = Math.min(args.lineEnd ?? Number.MAX_SAFE_INTEGER, from + (column === 1 ? 199 : 0));
   const finish = (chunk: TextChunk, support?: EvidenceSupport, pinnedSource?: boolean) =>
-    textPage(page, held.uid, args.field, chunk, from, column, args.lineEnd, to, support, pinnedSource);
+    textPage(page, held.uid, held.kind, args.field, chunk, from, column, args.lineEnd, to, support, pinnedSource);
   if (args.field !== sourceSelector(manifest, held.kind)) {
     const value = await graphText(read, held, args.field);
     if (value === undefined) return readFailure(readError('INVALID_ARGUMENT', 'The kind does not declare that text selector.', 'Use graph_overview to find declared text fields.', '/field'));
@@ -135,8 +136,11 @@ async function prepareText(
       ? finish(graphChunk(value.selected.value, from, column, to, args.lineEnd), undefined, false)
       : sourceUnavailable();
   }
-  const pinned = await read.taskFile(held, source.publishedPins === true);
-  if (pinned === undefined || source.readPinned === undefined) return sourceUnavailable();
+  const file = await read.taskFile(held, source.publishedPins === true);
+  if (file === undefined || source.readPinned === undefined) return sourceUnavailable();
+  const commit = source.pinnedCommit?.(file.repository);
+  if (source.pinnedCommit !== undefined && commit === undefined) return sourceUnavailable();
+  const pinned = commit === undefined ? file : { ...file, commit };
   // The citation is resolved in the read's own snapshot, before the pinned bytes are asked for.
   const support = await evidenceSupport(read, manifest, held, pinned);
   const ask = { ...pinned, moved: false, from, to, ...(column === 1 ? {} : { fromColumn: column }) };

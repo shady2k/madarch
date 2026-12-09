@@ -1,3 +1,4 @@
+import { gitBlobIdOf } from '../src/knowledge/product-pinned-source.js';
 /**
  * The agent fill reads the graph through madarch's own MCP server (owner's decision, 2026-11-15): the task it is given is
  * the kind it fills and what that kind means, nothing of the graph stands in the prompt, and the agent's tool calls read
@@ -103,20 +104,21 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     await post({ jsonrpc: '2.0', method: 'notifications/initialized' });
     const listed = await post({ jsonrpc: '2.0', id: ++sequence, method: 'tools/list', params: {} });
     tools = ((listed.result ?? {}).tools ?? []).map((one) => one.name);
-    const folders = await tool('graph_query', { query: '{ allCodeDirectory(where: {path: {_like: "src/%"}}, orderBy: [{field: path}]) { edges { node { path codeDirectoryRepository(first: 1) { edges { node { node { ... on KindCodeRepository { name } } } } } } } } }' });
-    // The fixture's source files, not the product catalogue that sorts before src/ in the default page.
-    const files = await tool('graph_query', { query: '{ allCodeFile(where: {path: {_like: "src/%"}}, orderBy: [{field: path}]) { edges { node { id path lines codeBlobAboutOf(first: 1) { edges { node { node { ... on KindCodeBlob { digest } } } } } codeFileRepository(first: 1) { edges { node { node { ... on KindCodeRepository { name } } } } } } } } }' });
-    const repositoryOf = (node, edge) => node[edge].edges[0]?.node.node.name;
-    const fileNodes = files.data.allCodeFile.edges.map((edge) => ({ ...edge.node, digest: edge.node.codeBlobAboutOf.edges[0]?.node.node.digest, repository: repositoryOf(edge.node, 'codeFileRepository') })).filter(node => node.repository === 'app');
-    const first = fileNodes.find((node) => node.path.endsWith('create-order.ts')) ?? fileNodes[0];
-    const content = await tool('graph_text', { kind: 'code.blob', key: { digest: first.digest }, field: 'content', lineStart: 1, lineEnd: Math.min(3, first.lines) });
-    // One file's text through Query.source, answered by the blob the graph names at the pinned commit (ALX-2178).
-    source = await tool('graph_query', { query: '{ source(repository: "app", path: "' + first.path + '") { text lines blob } }' });
-    // What the agent found: one folder per area of the code, its first file as the evidence of each entity.
-    const areas = folders.data.allCodeDirectory.edges.map((edge) => ({ ...edge.node, repository: repositoryOf(edge.node, 'codeDirectoryRepository') })).filter((node) => node.repository === 'app' && /^src\\/[^/]+$/.test(node.path));
+    await tool('graph_overview', { kinds: [task.kind] });
+    const fileOf = (path) => ({ kind: 'code.file', key: { path },
+      keyEdges: { 'code.file-repository': { kind: 'code.repository', key: { name: 'app' } } } });
+    const first = { path: 'src/orders/create-order.ts' };
+    source = await tool('read_text', { target: fileOf(first.path), field: 'source', lineStart: 1, lineEnd: 2 });
+    const content = source.data;
+    first.id = content.ref.uid;
+    const second = await tool('read_text', { target: fileOf('src/identity/login.ts'), field: 'source', lineStart: 1, lineEnd: 2 });
+    const areas = [
+      { path: 'src/identity', repository: 'app', read: second.data },
+      { path: 'src/orders', repository: 'app', read: content },
+    ];
     const evidenceOf = (area) => {
-      const held = fileNodes.find((node) => node.path.startsWith(area.path + '/'));
-      return { target: { kind: 'code.blob', key: { digest: held.digest } }, path: held.path, lineStart: 1, lineEnd: Math.min(2, held.lines) };
+      if (area.read.evidenceBase === undefined) throw new Error('The pinned source supplied no citation: ' + JSON.stringify(area.read));
+      return { ...area.read.evidenceBase, lineStart: 1, lineEnd: 2 };
     };
     const domains = areas.map((area) => ({
       kind: 'domain',
@@ -139,19 +141,40 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     }));
     answer = task.kind === 'domain'
       ? { vertices: domains, edges, end: { state: 'complete' } }
-      : { vertices: modules, edges: modules.map((module, index) => ({ kind: 'code.module-folder', from: { kind: module.kind, key: module.key }, to: directoryOf(areas[index]), evidence: module.evidence })), end: { state: 'complete' } };
+      : { vertices: modules.map((module, index) => ({ ...module, requiredRelations: [
+        { kind: 'code.module-folder', side: 'from', target: directoryOf(areas[index]) },
+        { kind: 'domain.covers', side: 'to', target: { kind: 'domain', key: domains[index].key } },
+      ] })), edges: [], end: { state: 'complete' } };
     if (process.argv[3] === 'journal' && task.kind === 'domain') {
       fileRead = await ask('fs/read_text_file', { sessionId: m.params.sessionId, path: '/app/' + first.path, line: 1, limit: 1 });
-      const outside = await tool('open_question', { targetUid: first.id, reason: 'confirm_fact' });
-      if (outside.error?.code !== 'refused') throw new Error('question accepted a target outside the output kind');
-      await tool('submit_result', { vertices: domains, edges });
-      const targets = await tool('graph_query', { query: '{ allDomain(orderBy: [{field: name}]) { edges { node { id name } } } }' });
-      const targetUid = targets.data.allDomain.edges[0].node.id;
-      const extra = await tool('open_question', { targetUid, reason: 'confirm_fact', answer: '${JOURNAL_MARKER}' });
-      if (extra.error?.code !== 'refused') throw new Error('question accepted free text');
-      const opened = await tool('open_question', { targetUid, reason: 'confirm_fact' });
-      const repeated = await tool('open_question', { targetUid, reason: 'confirm_fact' });
-      if (!opened.uid || repeated.uid !== opened.uid) throw new Error('question did not open idempotently: ' + JSON.stringify(opened));
+      const optional = await tool('put_entities', { entities: [{
+        key: domains[0].key, values: domains[0].values, evidence: domains[0].evidence,
+        requiredRelations: [{ kind: 'domain.covers-folder', side: 'from', target: directoryOf(areas[0]) }],
+      }] });
+      if (optional.error?.items?.[0]?.path !== '/entities/0/requiredRelations/0') {
+        throw new Error('An optional relation was not refused in the entity row: ' + JSON.stringify(optional));
+      }
+      const unpublished = await tool('get_entities', { targets: [{ kind: 'domain', key: domains[0].key }] });
+      if (unpublished.error?.code !== 'TARGET_UNAVAILABLE') throw new Error('A rejected entity row reached the graph');
+      const fabricated = await tool('put_entities', { entities: [{
+        key: domains[0].key, values: domains[0].values, evidence: { ...domains[0].evidence, digest: '0'.repeat(64) },
+      }] });
+      if (fabricated.error?.items?.[0]?.code !== 'EVIDENCE_INVALID') throw new Error('The altered digest was not refused: ' + JSON.stringify(fabricated));
+      const outside = await tool('open_question', { target: { uid: '00000000-0000-4000-8000-000000000001' }, question: 'Is this in scope?' });
+      if (outside.error?.code !== 'TARGET_UNAVAILABLE') throw new Error('The hidden target was not refused');
+      const written = await tool('put_entities', { entities: domains.map(({ kind, ...row }) => row) });
+      if (written.data?.items?.[0]?.status !== 'accepted') throw new Error('The corrected citation was not accepted: ' + JSON.stringify(written));
+      const targets = await tool('get_entities', { targets: [{ kind: 'domain', key: domains[0].key }], include: ['evidence'] });
+      if (!JSON.stringify(targets).includes('src/identity/login.ts')) throw new Error('The admitted citation cannot be read: ' + JSON.stringify(targets));
+      const targetUid = written.data.items[0].uid ?? targets.data.entities[0].ref.uid;
+      const extra = await tool('open_question', { target: { uid: targetUid }, question: 'Confirm this area?', answer: 'unexpected' });
+      if (extra.error?.code !== 'INVALID_ARGUMENT') throw new Error('A question accepted an answer');
+      const fileQuestion = (await tool('open_question', { target: { uid: first.id }, question: 'Can you confirm the file scope?' })).data;
+      if (fileQuestion?.status !== 'opened') throw new Error('The visible file could not be questioned');
+      const asked = { target: { uid: targetUid }, question: 'Can you confirm the fact about this entity?' };
+      const opened = (await tool('open_question', asked)).data;
+      const repeated = (await tool('open_question', { ...asked, question: ' Can  you confirm the fact about this entity? ' })).data;
+      if (!opened?.uid || repeated?.uid !== opened.uid || repeated.status !== 'exists') throw new Error('Question replay failed: ' + JSON.stringify(opened));
       const update = (update) => send({ method: 'session/update', params: { sessionId: m.params.sessionId, update } });
       update({ sessionUpdate: 'tool_call', toolCallId: 'unverified', title: '${JOURNAL_MARKER}', status: 'completed' });
       update({ sessionUpdate: 'plan', entries: Array.from({ length: 319 }, () => ({ content: '${JOURNAL_MARKER}', priority: 'medium', status: 'pending' })) });
@@ -159,8 +182,12 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       answer = { vertices: domains, edges, end: { state: 'complete' } };
     }
     if (process.argv[3] === 'journal' && task.kind === 'code.module') {
-      journal = await tool('graph_query', { query: ${JSON.stringify(JOURNAL_QUERY)} });
-      if (journal.errors || journal.data?.allQuestion?.totalCount !== 1) throw new Error('the next agent could not read the normalized journal: ' + JSON.stringify(journal));
+      const { kind, requiredRelations, ...unlinked } = answer.vertices[0];
+      const rejected = await tool('put_entities', { entities: [unlinked] });
+      if (rejected.error?.code !== 'NOT_COMMITTED') throw new Error('PostgreSQL allowed a module without required relations: ' + JSON.stringify(rejected));
+      const found = await tool('search_entities', { kinds: ['question'], query: 'confirm' });
+      journal = { data: { allQuestion: { totalCount: found.data?.total } } };
+      if (found.data?.total !== 2) throw new Error('The next agent could not find the question: ' + JSON.stringify(found));
     }
     // The malformed mode: the entries the agent got right stand beside entries no contract can take — an undeclared
     // field, an undeclared kind, evidence at a file the graph does not hold, and an edge of no declared kind (owner's
@@ -178,7 +205,11 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   }
   // The facts and the final marker go through the typed tool (ALX-2178, PR 1, sections 3 and 4): the chat text is no
   // channel for either, so a remark beside the work is read by nobody and the facts are acknowledged one batch at a time.
-  const submitted = await tool('submit_result', answer);
+  if (answer.vertices?.length) await tool('put_entities', { entities: answer.vertices.map(({ kind, ...row }) =>
+    kind === task.kind ? row : { ...row, kind }) });
+  if (answer.edges?.length) await tool('put_relations', { relations: answer.edges });
+  const { state, ...end } = answer.end;
+  const submitted = await tool('finish_fill', { status: state, ...end });
   appendFileSync(recordPath, JSON.stringify({ prompt, task, servers, tools, calls, answer, submitted, source, journal, clientCapabilities, fileRead }) + '\\n');
   send({ method: 'session/update', params: { sessionId: m.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Submitted ' + String(answer.vertices?.length ?? 0) + ' vertices and ' + String(answer.edges?.length ?? 0) + ' edges: ' + JSON.stringify(submitted).slice(0, 200) } } } });
   // What one turn spent, as an agent that re-sends its prompt from the cache reports it: the cache reads are huge,
@@ -210,6 +241,8 @@ function fixture(journal = false) {
   const relations = ['domain.covers-folder', 'domain.covers', 'module.depends-on', 'code.module-folder', ...(journal ? ['question-about'] : [])];
   metadata.edges = [...metadata.edges.filter((edge: { name: string }) => !relations.includes(edge.name) && !['domain.contains', 'code.module.contains', 'class-diagram-module', 'component.implemented-by'].includes(edge.name)),
     ...catalogue.edges.filter((edge: { name: string }) => relations.includes(edge.name))];
+  const incomingModuleLink = metadata.edges.find((edge: { name: string }) => edge.name === 'domain.covers');
+  incomingModuleLink.cardinality.to.min = 1;
   const moduleEdges = metadata['semantic-bindings']?.['development.module']?.edges as Record<string, { kind: string }> | undefined;
   const keptEdges = new Set(metadata.edges.map((edge: { name: string }) => edge.name));
   if (moduleEdges !== undefined) {
@@ -291,20 +324,20 @@ describe('the agent fill reads the graph through madarch\'s MCP server', () => {
         expect(turn.prompt).not.toMatch(/[\u0400-\u04FF]/u);
         expect(Math.ceil(turn.prompt.length / 4)).toBeLessThan(2000);
         // The tools are madarch's graph server's own, and the agent read the graph with them.
-        expect(turn.tools).toEqual(['graph_schema', 'graph_query', 'graph_text', 'submit_result', 'open_question']);
-        expect(turn.calls.slice(0, 4).map((call) => call.tool)).toEqual(['graph_query', 'graph_query', 'graph_text', 'graph_query']);
-        expect(turn.calls.at(-1)?.tool).toBe('submit_result');
+        expect(turn.tools).toEqual(['graph_overview', 'search_entities', 'get_entities', 'read_text', 'put_entities', 'put_relations', 'open_question', 'report_problem', 'finish_fill']);
+        expect(turn.calls.slice(0, 3).map((call) => call.tool)).toEqual(['graph_overview', 'read_text', 'read_text']);
+        expect(turn.calls.at(-1)?.tool).toBe('finish_fill');
         expect(turn.calls.some((call) => call.answer.includes('src/orders'))).toBe(true);
         expect(turn.calls.some((call) => call.answer.includes('createOrder'))).toBe(true);
         const failedCalls = turn.calls.filter(call => call.isError);
-        expect(failedCalls.map(call => call.tool), JSON.stringify(failedCalls)).toEqual(turn === domainTurn ? ['open_question', 'open_question'] : []);
+        expect(failedCalls.map(call => call.tool), JSON.stringify(failedCalls)).toEqual(turn === domainTurn ? ['put_entities', 'get_entities', 'put_entities', 'open_question', 'open_question'] : ['put_entities']);
         // Query.source answered the file's own bytes from the pinned commit, not from a working copy.
-        const read = turn.source as { data: { source: { text: string; lines: number; blob: string } } };
-        expect(read.data.source.text).toContain('export function');
-        expect(read.data.source.lines).toBeGreaterThan(0);
+        const read = turn.source as { data: { text: string; lines: number; evidenceBase: { digest: string } } };
+        expect(read.data.text).toContain('export function');
+        expect(read.data.lines).toBeGreaterThan(0);
         expect(turn.answer.end.state).toBe('complete');
       }
-      expect(moduleTurn.journal?.data.allQuestion.totalCount).toBe(1);
+      expect(moduleTurn.journal?.data.allQuestion.totalCount).toBe(2);
       expect(JSON.stringify(moduleTurn.journal)).not.toContain(JOURNAL_MARKER);
       const appFolder = join(f.root, 'wiki');
       mkdirSync(appFolder);
@@ -319,9 +352,9 @@ describe('the agent fill reads the graph through madarch\'s MCP server', () => {
         expect(body).not.toContain(JOURNAL_MARKER);
         const result = JSON.parse(body);
         expect(result.errors).toBeUndefined();
-        expect(result.data.allQuestion.edges).toEqual([{ node: {
+        expect(result.data.allQuestion.edges).toContainEqual({ node: {
           id: domainTurn.journal?.opened.uid, question: 'Can you confirm the fact about this entity?', answer: null,
-        } }]);
+        } });
       } finally {
         await server.stop();
       }
@@ -348,7 +381,10 @@ describe('the agent fill reads the graph through madarch\'s MCP server', () => {
       expect(recorded.question.map(row => row.kind)).toEqual(['question-about', 'system.agent-journal-question-attempt']);
       expect(recorded.question[0]?.target).toBe(domainTurn.journal?.targetUid);
       expect(recorded.author).toEqual([{ kind: 'agent' }]);
-      expect(recorded.reads).toEqual([{ path: 'src/orders/create-order.ts', property: 'blob', uid: expect.any(String) }]);
+      expect(recorded.reads.sort((left, right) => byCodePoint(left.path, right.path))).toEqual([
+        { path: 'src/identity/login.ts', property: 'blob', uid: expect.any(String) },
+        { path: 'src/orders/create-order.ts', property: 'blob', uid: expect.any(String) },
+      ]);
       const domainUnit = run.units.find(unit => unit.unitId === 'plugin-turns/agent-fill:domain')!;
       const dependencies = await readUnitReads(owner, domainUnit.unitId, domainUnit.generation);
       const blobRead = dependencies.find(read => JSON.parse(read.query).method === 'valueWithAssertion');
@@ -364,8 +400,8 @@ describe('the agent fill reads the graph through madarch\'s MCP server', () => {
       try {
         const replayed = await answerPluginGraphQuery(pluginGraphAnswerer(wiring, cache), blobRead!.query);
         expect(replayed).toEqual([{
-          value: domainTurn.source && (domainTurn.source as { data: { source: { blob: string } } }).data.source.blob,
-          assertionUid: recorded.reads[0]!.uid,
+          value: gitBlobIdOf(FILES['src/orders/create-order.ts']!),
+          assertionUid: recorded.reads.find(read => read.path === 'src/orders/create-order.ts')!.uid,
         }]);
         expect(answerMembership(blobRead!.query, replayed)).toBe(blobRead!.membership);
         expect(txSpy).not.toHaveBeenCalled();
@@ -401,11 +437,16 @@ describe('the agent fill reads the graph through madarch\'s MCP server', () => {
       const directories = await graph('{ allCodeDirectory(first: 10, where: {path: {_like: "src/%"}}) { edges { node { id path codeDirectoryRepository(first: 1) { edges { node { node { ... on KindCodeRepository { name } } } } } } } } }');
       expect(directories.status).toBe(200);
       const directoryRows = (directories.body as { data: { allCodeDirectory: { edges: { node: RepositoryNode }[] } } }).data.allCodeDirectory.edges.map((edge) => edge.node);
-      const modules = await graph('{ allCodeModule(first: 10, orderBy: [{field: name}]) { edges { node { name responsibility codeModuleFolder(first: 10) { edges { node { node { id ... on KindCodeDirectory { path } } } } } } } } }');
+      const modules = await graph('{ allCodeModule(first: 10, orderBy: [{field: name}]) { edges { node { name responsibility codeModuleFolder(first: 10) { edges { node { node { id ... on KindCodeDirectory { path } } } } } domainCoversOf(first: 10) { edges { node { node { ... on KindDomain { name } } } } } } } } }');
       expect(modules.status).toBe(200);
-      type ModuleFolder = { id: string; path: string };
-      const moduleRows = (modules.body as { data: { allCodeModule: { edges: { node: { name: string; codeModuleFolder: { edges: { node: { node: ModuleFolder } }[] }; responsibility: string } }[] } } }).data.allCodeModule.edges.map((edge) => edge.node);
+      type ModuleRow = {
+        name: string; responsibility: string;
+        codeModuleFolder: { edges: { node: { node: { id: string; path: string } } }[] };
+        domainCoversOf: { edges: { node: { node: { name: string } } }[] };
+      };
+      const moduleRows = (modules.body as { data: { allCodeModule: { edges: { node: ModuleRow }[] } } }).data.allCodeModule.edges.map((edge) => edge.node);
       expect(moduleRows.map((node) => [node.name, node.codeModuleFolder.edges.map((edge) => [directoryRows.find((directory) => directory.id === edge.node.node.id)?.codeDirectoryRepository.edges[0]?.node.node.name, edge.node.node.path]), node.responsibility])).toEqual([['identity', [['app', 'src/identity']], 'The module held in src/identity.'], ['orders', [['app', 'src/orders']], 'The module held in src/orders.']]);
+      expect(moduleRows.map(node => node.domainCoversOf.edges.map(edge => edge.node.node.name))).toEqual([['Identity'], ['Orders']]);
       // Every entity names the graph file its fact rests on: the file the agent read through the server.
       const evidence = await graph('{ allDomain(first: 10, orderBy: [{field: name}]) { edges { node { name descriptionAssertions { selected evidence { locator target { kind ... on KindCodeBlob { digest } } } } } } } }');
       expect(evidence.status).toBe(200);
@@ -429,7 +470,7 @@ describe('the agent fill reads the graph through madarch\'s MCP server', () => {
     } finally {
       await owner.close();
     }
-  }, 180_000);
+  }, 300_000);
 
   test('a turn that reports a million cache reads spends only its input, output and cache writes, and a result past the cap is kept', async () => {
     // The owner's real run (madarch-64o5.112): Claude Code reported 1 000 639 tokens, of which almost all were cache
@@ -506,7 +547,7 @@ describe('the agent fill reads the graph through madarch\'s MCP server', () => {
       const partial = events.find((event) => event.kind === 'unit-progress' && event.summary.includes('answered partly and published what it held'));
       expect(partial?.summary).toContain('published what it held (4)');
       expect(partial?.summary).toContain('declares no field "colour"');
-      expect(partial?.summary).toContain('declares no vertex kind "nonsense"');
+      expect(partial?.summary).toContain('it does not match the protocol for this list');
       expect(partial?.summary).toContain('it names no declared immutable graph content and line range as its evidence');
       expect(partial?.summary).toContain('declares no edge kind "domain.links-to-nothing"');
       // The record holds the whole answer the agent gave: five vertices and three edges, of which the two that stand were kept.

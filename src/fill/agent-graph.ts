@@ -3,55 +3,22 @@
  * Context Protocol, one per tool call, so the agent chooses what it reads instead of being handed a list of files.
  * The reads themselves are the graph store's own (`src/graph/agent-reads.ts`); this module only speaks the protocol.
  */
-import { z } from 'zod';
 import { sharedGraphRead } from '../mcp/shared-reads.js';
 import { READ_NOTE_BYTES, readError, readFailure } from '../mcp/read-response.js';
 import { startMcpHttp } from '../mcp/server.js';
 import type { TurnBreaker, TurnBreakerStop } from './turn-breaker.js';
 import { callAgentGraphTool, type AgentGraphSource } from '../graph/agent-reads.js';
 import { SUBMISSION_MESSAGE_BYTES } from './agent-submit.js';
-import { fillProfile } from '../mcp/registry.js';
+import { fillProfile, type FillCommandPort } from '../mcp/registry.js';
 import type { AcpMcpServer } from './acp.js';
-import { AGENT_QUESTION_TEXT, type AgentQuestionReason } from '../graph/agent-journal.js';
 import type { UnitToolAnswer } from '../mcp/types.js';
 
 /**
  * How long one body of the agent's MCP server may be: the plugin protocol's own message bound, which is what one
- * `submit_result` batch is measured against (`SUBMISSION_MESSAGE_BYTES` in `src/fill/agent-submit.ts`). A graph read is
+ * fact batch is measured against (`SUBMISSION_MESSAGE_BYTES` in `src/fill/agent-submit.ts`). A graph read is
  * a GraphQL operation and a key and stays far below it; a batch of facts is what needs the room.
  */
 const MAX_BODY_BYTES = SUBMISSION_MESSAGE_BYTES;
-
-/** What one turn's submission answers: the facts of its unit, committed batch by batch (see `src/fill/agent-submit.ts`). */
-export interface AgentGraphSubmit {
-  (input: unknown): Promise<UnitToolAnswer>;
-}
-
-function questionRefusal(message: string): UnitToolAnswer {
-  return { answer: { error: { code: 'refused', message } }, isError: true };
-}
-
-const uidArgument = z.uuid();
-
-type OpenQuestion = (targetUid: string, reason: AgentQuestionReason) => Promise<string | undefined>;
-
-async function openQuestion(write: OpenQuestion, input: unknown): Promise<UnitToolAnswer> {
-  if (input === null || typeof input !== 'object' || Array.isArray(input)) return questionRefusal('open_question requires targetUid and reason');
-  const { targetUid, reason } = input as Record<string, unknown>;
-  const uid = uidArgument.safeParse(targetUid);
-  if (Object.keys(input).length !== 2 || !uid.success ||
-    typeof reason !== 'string' || !Object.hasOwn(AGENT_QUESTION_TEXT, reason)) {
-    return questionRefusal('open_question requires a target UID and reason confirm_fact or clarify_scope');
-  }
-  try {
-    const questionUid = await write(uid.data.toLowerCase(), reason as AgentQuestionReason);
-    return questionUid === undefined
-      ? questionRefusal('the target is unavailable in this unit’s output scope')
-      : { answer: { uid: questionUid }, isError: false };
-  } catch {
-    return questionRefusal('the active unit could not open the question');
-  }
-}
 
 /**
  * Binds the fill's turn to its graph and submission ports and serves the resulting profile over HTTP.
@@ -63,10 +30,10 @@ async function openQuestion(write: OpenQuestion, input: unknown): Promise<UnitTo
  */
 export function startAgentGraphMcp(source: AgentGraphSource, options: {
   readonly readProfile?: 'legacy' | 'shared';
+  readonly commands?: FillCommandPort;
+  readonly pinnedCommit?: (repository: string) => string | undefined;
   readonly signal?: AbortSignal;
   readonly notice?: () => string | undefined;
-  readonly submit?: AgentGraphSubmit;
-  readonly openQuestion?: OpenQuestion;
   readonly breaker?: TurnBreaker;
   readonly onTrip?: (stop: TurnBreakerStop) => void;
   /**
@@ -81,24 +48,17 @@ export function startAgentGraphMcp(source: AgentGraphSource, options: {
    */
   readonly onTextRead?: (read: { readonly kind: string; readonly key: string; readonly field: string; readonly lineStart: number; readonly lineEnd: number; readonly bytes: number }) => void;
 } = {}): { readonly server: Extract<AcpMcpServer, { url: string }>; close(): Promise<void> } {
-  // The tool list is the registry's fill profile: the reads, and `submit_result` when the unit's own writer stands
-  // behind it, and `open_question` when a question can be asked. A server given no submission offers none, so an agent
-  // is never told of a tool this turn cannot answer. The profile answers a listed tool through the port its capability
-  // names, so nothing here names a tool of its own.
-  const submit = options.submit;
-  const ask = options.openQuestion;
-  const shared = options.readProfile === 'shared';
+  const shared = options.commands !== undefined || options.readProfile === 'shared';
   const profile = fillProfile({
     ...(shared ? { sharedRead: sharedGraphRead({
       owner: source.owner, folder: source.folder, scope: source.reads?.identity, note: options.notice !== undefined,
-      readPinned: source.reads?.readText, onPinnedRead: source.onSourceRead,
+      readPinned: source.reads?.readText, onPinnedRead: source.onSourceRead, pinnedCommit: options.pinnedCommit,
     }) } : {}),
+    ...(options.commands === undefined ? {} : { commands: options.commands }),
     graphRead: async (tool, args) => await callAgentGraphTool(source, tool, args),
-    ...(submit === undefined ? {} : { submit }),
-    ...(ask === undefined ? {} : { openQuestion: async (args: unknown) => await openQuestion(ask, args) }),
   });
   function stopped(tool: string, message: string): UnitToolAnswer {
-    return profile.tools.some(entry => entry.definition.name === tool && entry.capability === 'sharedRead')
+    return profile.tools.some(entry => entry.definition.name === tool && (entry.capability === 'sharedRead' || entry.capability === 'fillCommand'))
       ? readFailure(readError('TURN_CUT', 'The fill turn reached its tool limit.', 'Start a new authorized fill turn.'))
       : { answer: { error: { code: 'turn-cut', message } }, isError: true };
   }
@@ -157,7 +117,16 @@ export function startAgentGraphMcp(source: AgentGraphSource, options: {
  * answered. Any other tool, and an answer that carries no text, is not a read and is left alone.
  */
 export function recordTextRead(tell: NonNullable<Parameters<typeof startAgentGraphMcp>[1]>['onTextRead'], tool: string, answer: unknown): void {
-  if (tell === undefined || tool !== 'graph_text' || answer === null || typeof answer !== 'object') return;
+  if (tell === undefined || answer === null || typeof answer !== 'object') return;
+  if (tool === 'read_text') {
+    const { data } = answer as { data?: {
+      ref: { uid: string }; kind: string; field: string; text: string; range: { lineStart: number; lineEnd: number };
+    } };
+    if (data !== undefined) tell({ kind: data.kind, key: data.ref.uid, field: data.field,
+      ...data.range, bytes: Buffer.byteLength(data.text, 'utf8') });
+    return;
+  }
+  if (tool !== 'graph_text') return;
   const held = answer as { kind?: unknown; key?: unknown; field?: unknown; lineStart?: unknown; lineEnd?: unknown; text?: unknown };
   if (typeof held.kind !== 'string' || typeof held.field !== 'string' || typeof held.text !== 'string') return;
   const { kind, field, text } = held;

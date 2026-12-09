@@ -10,7 +10,8 @@
  * `initialize` instructions are generated from the same definitions, so what a session lists, answers and tells the
  * caller cannot drift apart.
  */
-import { AGENT_GRAPH_TOOLS, OPEN_QUESTION_TOOL, SUBMIT_RESULT_TOOL } from './registry/fill.js';
+import { AGENT_GRAPH_TOOLS } from './registry/fill.js';
+import { fillCommands, type FillCommandPort } from './registry/fill-commands.js';
 import { sharedReadDefinitions } from './registry/shared-reads.js';
 import { instructionsOf } from './registry/instructions.js';
 import { productTools, TOOL_DESCRIPTIONS } from './registry/product.js';
@@ -19,10 +20,11 @@ import type { McpProfileName, McpToolDefinition, UnitToolAnswer } from './types.
 import type { ToolClient } from '../writer/units.js';
 import { VERDICT_TOOL } from './verdicts.js';
 
+export { requiredEntityRelations, type FillCommandPort } from './registry/fill-commands.js';
 export { isPersonDecisionTool } from './registry/product.js';
 
 /** The capability a registered tool is answered by: the port its serving wrapper supplies. */
-export type McpToolCapability = 'sharedRead' | 'graphRead' | 'submit' | 'openQuestion' | 'door' | 'verdicts';
+export type McpToolCapability = 'sharedRead' | 'graphRead' | 'fillCommand' | 'door' | 'verdicts';
 
 /** One tool of a profile: its definition, and the capability that answers a call of it. */
 export interface McpToolRegistration {
@@ -52,9 +54,8 @@ interface SharedReadPort {
 }
 
 export interface FillToolPorts extends SharedReadPort {
+  readonly commands?: FillCommandPort;
   readonly graphRead: (tool: string, args: unknown) => Promise<UnitToolAnswer>;
-  readonly submit?: (args: unknown) => Promise<UnitToolAnswer>;
-  readonly openQuestion?: (args: unknown) => Promise<UnitToolAnswer>;
 }
 
 /** The port the external session supplies: the door that answers every tool of that profile. */
@@ -67,7 +68,9 @@ export interface VerdictsToolPorts {
   readonly verdicts: (args: unknown) => Promise<UnitToolAnswer>;
 }
 
-type DispatchPorts = Partial<FillToolPorts> & Partial<DoorToolPorts> & Partial<VerdictsToolPorts>;
+type DispatchPorts = Partial<FillToolPorts> & Partial<DoorToolPorts> & Partial<VerdictsToolPorts> & {
+  readonly fillCommand?: ReturnType<typeof fillCommands>['call'];
+};
 
 /** A registry-found tool refused as the tool's own answer: the caller reads why nothing was dispatched. */
 function refused(message: string): UnitToolAnswer {
@@ -91,24 +94,24 @@ function profileOf<Name extends McpProfileName>(name: Name, tools: readonly McpT
       const capability = registration.capability;
       if (capability === 'sharedRead') return ports.sharedRead === undefined ? refused('the host has no shared graph read port') : await ports.sharedRead(tool, args);
       if (capability === 'graphRead') return ports.graphRead === undefined ? refused(`the host serves no graph read, and ${JSON.stringify(tool)} is one`) : await ports.graphRead(tool, args);
-      if (capability === 'submit') return ports.submit === undefined ? refused(`the host offers no submission, and ${JSON.stringify(tool)} is one`) : await ports.submit(args);
-      if (capability === 'openQuestion') return ports.openQuestion === undefined ? refused(`the host offers no question, and ${JSON.stringify(tool)} is one`) : await ports.openQuestion(args);
+      if (capability === 'fillCommand') return ports.fillCommand === undefined ? refused('the host has no fill command port') : await ports.fillCommand(tool, args);
       if (capability === 'verdicts') return ports.verdicts === undefined ? refused(`the host holds no verdict batch, and ${JSON.stringify(tool)} is one`) : await ports.verdicts(args);
       return ports.door === undefined ? refused(`the host serves no door of authored facts, and ${JSON.stringify(tool)} is one`) : await ports.door(tool, args, requestId);
     },
   };
 }
 
-/**
- * The fill's profile: the graph reads, `submit_result` when the unit's own writer stands behind it, and `open_question`
- * when a question can be asked. A turn given no submission offers none, so an agent is never told of a tool this turn
- * cannot answer.
- */
+/** A writable fill receives the shared reads and its attempt's declared commands. */
 export function fillProfile(ports: FillToolPorts): McpProfile<'fill'> {
+  if (ports.commands !== undefined) {
+    const commands = fillCommands(ports.commands);
+    return profileOf('fill', [
+      ...sharedReadRegistrations,
+      ...commands.definitions.map(definition => ({ definition, capability: 'fillCommand' as const })),
+    ], { ...ports, fillCommand: commands.call });
+  }
   return profileOf('fill', [
     ...(ports.sharedRead === undefined ? AGENT_GRAPH_TOOLS.map((definition) => ({ definition, capability: 'graphRead' as const })) : sharedReadRegistrations),
-    ...(ports.submit === undefined ? [] : [{ definition: SUBMIT_RESULT_TOOL, capability: 'submit' as const }]),
-    ...(ports.openQuestion === undefined ? [] : [{ definition: OPEN_QUESTION_TOOL, capability: 'openQuestion' as const }]),
   ], ports);
 }
 

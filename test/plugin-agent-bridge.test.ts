@@ -132,7 +132,7 @@ describe('plugin agent graph bridge', () => {
     const stated = setup(async () => ({ vertices: [result.vertices![0]], end: undefined }));
     const ended = await stated.bridge.run('unit', {}).then(() => null, (error: Error) => error);
     expect(ended?.message).toContain('no final marker');
-    expect(ended?.message).toContain('submit_result');
+    expect(ended?.message).toContain('finish_fill');
   });
 
   test('retains failed prompt errors and counts the attempted turn', async () => {

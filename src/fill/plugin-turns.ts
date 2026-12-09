@@ -47,6 +47,9 @@ import { DEFAULT_SPLIT_BOUNDS, type FillStage, type StageContext, type StageExec
 // stage never pulls this one.
 import { FINALIZE_RETIREMENTS_UNIT, PLUGIN_TURN_STAGE_ID, pluginTurnStageDeclaration } from './stages/plugin-turn-declaration.js';
 import type { PluginAgentOptions, PluginAgentReport } from '../plugin/agent.js';
+import { requiredEntityRelations, type FillCommandPort } from '../mcp/registry.js';
+import type { ReadRef } from '../graph/read-reference.js';
+import { agentCommandTargets } from './agent-command-targets.js';
 import { startAgentGraphMcp } from './agent-graph.js';
 import type { AgentGraphReadSink } from './agent-exchange.js';
 import { SubmissionRefused, createAgentSubmission } from './agent-submit.js';
@@ -57,7 +60,7 @@ import { SYSTEM_QUESTION } from '../graph/system-contract.js';
 import { installsAgentQuestions, type AgentQuestionScope } from '../graph/agent-journal.js';
 import { AgentJournalRecorder } from './agent-journal.js';
 import type { RunBudgetPause } from './run-budget-pause.js';
-import type { PluginContractDeclaration, PluginEdgeRange, PluginEdgeResult } from '../plugin/protocol.js';
+import type { PluginContractDeclaration, PluginEdgeRange, PluginEdgeResult, PluginEvidence } from '../plugin/protocol.js';
 import { readUnitOperationFacts, type OperationPrecondition } from '../graph/operation-host.js';
 
 /** The store one turn reads and writes, as the graph's own reads name it: the process's one owner, never a second. */
@@ -75,7 +78,7 @@ export interface PluginTurnWiring {
   readonly finalReconciliation?: boolean;
   /** The runtime binds run, unit and principal; producers cannot choose authority. */
   readonly executeOperation?: <Result>(unit: string, key: string, request: unknown, apply: (tx: import('../history-types.js').OuterTransaction, context: import('../graph/operation-host.js').OperationWriteContext) => Promise<Result>, preconditions?: readonly OperationPrecondition[], agentSubmission?: true) => Promise<Result>;
-  readonly openAgentQuestion?: StageContext['openAgentQuestion'];
+  readonly openTextQuestion?: StageContext['openTextQuestion'];
   /**
    * This unit generation's graph identity: the subject its operation receipts stand under (madarch-47vw.11). The turn
    * counts the facts those receipts admitted, so a retry of a generation whose first attempt wrote its answer and ended
@@ -1194,7 +1197,8 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   // The agent's one way of stating facts and how its unit ended (ALX-2178, PR 1, sections 3 and 4): every batch is
   // validated by the same interpreter every write goes through and committed by the one writer under this unit's run and
   // lease, so the answer the agent reads is written only after the graph holds what it names.
-  const acceptedPrimary = new Set<string>();
+  const targets = agentCommandTargets(wiring.owner, wiring.productFolder, codePins, wiring.paths, agentReads?.readText);
+  const agentKeyEdges = new Set(wiring.contract.vertex.flatMap(vertex => (vertex.keyEdges ?? []).map(role => role.edge)));
   const agentDeferred = new Map<string, { operationKey: string; groupKey: string }>();
   const submission = wiring.agent === undefined || unit.plugin.contract?.agent === undefined
     ? undefined
@@ -1202,8 +1206,21 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         unitId: id,
         outputs,
         evidenceContracts: wiring.contract.vertex,
+        verifyEvidenceLocator: targets.verifyLocator,
+        ...(incompleteFiles ? { incompleteCoverage: 'The file producer reported incomplete source coverage.' } : {}),
+        validateRow: operation => {
+          if (operation.edges?.some(edge => agentKeyEdges.has(edge.kind)) === true) {
+            throw new SubmissionRefused('Use the entity keyEdges for this identity relation.');
+          }
+          try {
+            checkOperation(id, undefined, operation, false);
+          } catch (error) {
+            if (!(error instanceof Error)) throw error;
+            throw new SubmissionRefused(error.message);
+          }
+        },
         onFactBatchCommitted: () => breaker?.recordProgressCheckpoint(),
-        isToolAuthorityRevoked: () => breaker?.stop() !== undefined,
+        isToolAuthorityRevoked: () => signal?.aborted === true || breaker?.stop() !== undefined,
         readValue: async (kind, key, field, keyEdges) => await pluginGraphValue(wiring.owner, wiring.contract, kind, key, field, keyEdges),
         commit: async (operation) => {
           // The unit's own interpreter refuses a batch in words the agent can act on: that refusal is the tool's own
@@ -1220,8 +1237,14 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
           let wrote = false;
           const deferRetirements = wiring.finalReconciliation === true && (operation.removals?.length ?? 0) > 0;
           const removals = operation.removals ?? [];
+          const options = [
+            ...removals.map(ref => retainedVertexRevisions.get(canonicalEntity(ref))),
+            ...(operation.edgeRemovals ?? []).map(edge => retainedEdgeRevisions.get(edgeIdentity(edge))),
+          ];
+          if (options.some(precondition => precondition === undefined)) throw new SubmissionRefused('the retraction no longer has a retained producer revision');
+          const preconditions = options.filter(precondition => precondition !== undefined);
           const answer = await execute<{ written: number; agentRetirements?: RecordedOperationSource; groups?: readonly { key: string; status: 'deferred'; blockers: readonly import('../graph/write.js').RetirementBlocker[] }[] }>(id, receipt, operation, async (tx) => {
-            if (breaker?.stop() !== undefined) throw new SubmissionRefused('this unit’s authority was revoked before the batch could be admitted');
+            if (signal?.aborted === true || breaker?.stop() !== undefined) throw new SubmissionRefused('this unit’s authority was revoked before the batch could be admitted');
             wrote = true;
             if (deferRetirements) {
               await admitRetirements(tx, wiring.contract, removals);
@@ -1235,60 +1258,154 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
               }
             }
             return { written: await applyFacts(tx, checked, operation) };
-          }, undefined, true);
+          }, preconditions, true);
           if (answer.agentRetirements !== undefined) {
             agentDeferred.set(receipt, { operationKey: receipt, groupKey: AGENT_RETIREMENTS_GROUP });
           } else {
             countWrites(checked, operation);
           }
-          // A standing receipt from another claim is not an accepted output of this attempt.
-          if (wrote) for (const ref of checked.unit.vertices) {
-            if (ref.kind === unit.kind.name && (partitionKeys === undefined || partitionKeys.has(canonicalKey(ref.key)))) {
-              acceptedPrimary.add(canonicalEntity(ref));
-            }
-          }
-          return { receipt, written: answer?.written ?? 0, duplicate: !wrote };
+          return { receipt, written: answer?.written ?? 0, duplicate: !wrote,
+            ...(answer.agentRetirements === undefined ? {} : { deferredRetractions: removals.length }) };
         },
       });
-  // The agent's session is given madarch's own graph server (owner's decision, 2026-11-15): the agent reads what it
-  // needs of the same graph the fill writes, and the task names only the kind it fills. `submit_result` stands beside
-  // the reads because the submission above is its writer.
-  // The turn's own journal (madarch-47vw.1): kept here while the agent works, and admitted as a best effort when the turn
-  // is over. A unit whose plugin has no agent part, or a run that states no journal writer, keeps none.
   const journal = wiring.agentUsage?.writeJournal === undefined || wiring.agent === undefined || unit.plugin.contract?.agent === undefined
     ? undefined : new AgentJournalRecorder();
   const questionFields = wiring.manifest.semanticBindings?.get(SYSTEM_QUESTION)?.fields;
   const questionTextField = questionFields?.['questionText'];
-  const questionScope: AgentQuestionScope | undefined = unit.plugin.id !== 'agent-fill' || wiring.agent === undefined || edgeOnly ||
-    questionTextField === undefined || questionTextField === questionFields?.['answerText'] || questionTextField === questionFields?.['resolvedAt'] ||
-    !installsAgentQuestions(wiring.contract, unit.kind.name, questionTextField) || wiring.openAgentQuestion === undefined
-    ? undefined : {
-      kind: unit.kind.name, agentId: wiring.agent.adapter.id, textField: questionTextField,
-      allows: (target, matchingKeys, previouslyOpened) => {
-        access.assertAllowed();
-        if (breaker?.stop() !== undefined) return false;
-        const ref = sdkReference(target);
-        if (vertexSelection !== undefined && entityIdOf(wiring, ref.kind, ref.key) !== vertexSelection) return false;
-        if (partitionKeys !== undefined && !partitionKeys.has(canonicalKey(ref.key))) return false;
-        const withinRepositories = (candidate: typeof target): boolean => {
-          const keyEdges = sdkReference(candidate).keyEdges ?? {};
-          const repository = recordedRepositoryOf(wiring.manifest, keyEdges)
-            ?? (candidate.kind === fileText.kind ? fileRepositoryOf(fileText, keyEdges) : undefined);
-          return repository === undefined || codePins.some(pin => pin.id === repository);
-        };
-        if (!withinRepositories(target)) return false;
-        if (previouslyOpened || acceptedPrimary.has(canonicalEntity(ref))) return true;
-        const withinPathsAndRepositories = (candidate: typeof target): boolean => {
-          const path = candidate.key['path'];
-          return withinRepositories(candidate) && (wiring.paths === undefined || typeof path === 'string' &&
-            wiring.paths.some(prefix => path === prefix || path.startsWith(prefix.endsWith('/') ? prefix : `${prefix}/`)));
-        };
-        if (!withinPathsAndRepositories(target)) return false;
-        // A scalar selection or partition key proves the target only if it resolves to one complete identity.
-        return (vertexSelection !== undefined || partitionKeys !== undefined || wiring.paths !== undefined) &&
-          matchingKeys.filter(withinPathsAndRepositories).length === 1;
-      },
+  const canAsk = unit.plugin.id === 'agent-fill' && wiring.openTextQuestion !== undefined && questionTextField !== undefined &&
+    questionTextField !== questionFields?.['answerText'] && questionTextField !== questionFields?.['resolvedAt'] &&
+    wiring.contract.vertex.some(kind => installsAgentQuestions(wiring.contract, kind.name, questionTextField));
+  const retained = submission === undefined || wiring.sourceUid === undefined || wiring.finalReconciliation !== true
+    ? undefined : await reconciliationGraph.ownFacts!({ unitId: id, scope: {} });
+  const retainedVertices = new Map(retained?.vertices.map(vertex => [canonicalEntity(vertex), vertex]));
+  const edgeIdentity = (edge: Pick<PluginEdgeResult, 'kind' | 'from' | 'to' | 'discriminator'>) =>
+    canonicalJson([edge.kind, canonicalEntity(edge.from), canonicalEntity(edge.to), edge.discriminator ?? '']);
+  const retainedEdges = new Map(retained?.edges.map(edge => [edgeIdentity(edge), edge]));
+  const retainedVertexRevisions = new Map<string, OperationPrecondition>();
+  const retainedEdgeRevisions = new Map<string, OperationPrecondition>();
+  for (const revision of retained?.revisions ?? []) {
+    const { subject } = revision;
+    if (subject.sort === 'vertex') retainedVertexRevisions.set(canonicalEntity(subject), revision);
+    else retainedEdgeRevisions.set(edgeIdentity(subject), revision);
+  }
+  const unavailableTarget = (path: string) => ({ error: {
+    code: 'TARGET_UNAVAILABLE', message: 'The target is unavailable in this view.',
+    fixHint: 'Use a visible active entity from the graph.', path, retryable: false,
+  } });
+  async function asReference(ref: unknown) {
+    return await targets.reference(ref);
+  }
+  async function asEvidence(raw: unknown) {
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return raw ?? null;
+    const evidence = raw as PluginEvidence;
+    return { ...evidence, target: await asReference(evidence.target) ?? evidence.target ?? null };
+  }
+  const relationGrants = submission === undefined ? [] : outputs.edges.filter(edge => !agentKeyEdges.has(edge.kind)).map(edge => ({
+    kind: edge.kind, fields: edge.fields.map(field => field.name), ends: edgeOutputs.filter(pair => pair.kind === edge.kind),
+  }));
+  const mandatory = relationGrants.length === 0 ? [] : requiredEntityRelations(wiring.contract, unit.kind.name, relationGrants);
+  async function attachedRelation(row: unknown, self: Record<string, unknown>, inheritedEvidence: unknown) {
+    if (row === null || typeof row !== 'object' || Array.isArray(row)) return null;
+    const { kind, side, target, evidence, ...fields } = row as Record<string, unknown>;
+    const granted = mandatory.find(entry => entry.kind.name === kind);
+    if (granted === undefined || (side !== 'from' && side !== 'to') || !granted.sides.includes(side)) return null;
+    const other = await asReference(target);
+    if (other === undefined) return null;
+    if (granted.kind.repeats ? typeof fields.discriminator !== 'string' || fields.discriminator.length === 0
+      : Object.hasOwn(fields, 'discriminator')) return null;
+    return {
+      ...fields, kind, from: side === 'from' ? self : other, to: side === 'to' ? self : other,
+      evidence: evidence === undefined ? inheritedEvidence : await asEvidence(evidence),
     };
+  }
+  const commands: FillCommandPort | undefined = submission === undefined || wiring.agent === undefined ? undefined : {
+    contract: wiring.contract,
+    revision: graphContractVersion(wiring.contract),
+    ...(edgeOnly ? {} : { primary: { kind: unit.kind.name, fields: allowedFields } }),
+    relations: relationGrants,
+    canRetract: retainedVertices.size + retainedEdges.size > 0,
+    canAsk,
+    async execute(name, args) {
+      const input = args as {
+        entities?: readonly unknown[]; relations?: readonly unknown[];
+        target?: ReadRef; question?: string; place?: { target: ReadRef; line: number; column?: number }; message?: string;
+      };
+      if (name === 'put_entities') {
+        const rows = await Promise.all(input.entities!.map(async row => {
+          if (row === null || typeof row !== 'object' || Array.isArray(row)) return { vertex: row };
+          const { kind, key, keyEdges, evidence, requiredRelations, ...fields } = row as Record<string, unknown>;
+          const parents = keyEdges === undefined || keyEdges === null || typeof keyEdges !== 'object' ? keyEdges
+            : Object.fromEntries(await Promise.all(Object.entries(keyEdges).map(async ([role, ref]) => [role, await asReference(ref) ?? ref])));
+          const citation = await asEvidence(evidence);
+          const self = { kind: unit.kind.name, key: key ?? null, ...(parents === undefined ? {} : { keyEdges: parents }) };
+          const vertex = { ...fields, ...self, ...(kind === undefined ? {} : { explicitKind: kind }), evidence: citation };
+          if (requiredRelations === undefined) return { vertex };
+          if (!Array.isArray(requiredRelations) || requiredRelations.length < 1 || requiredRelations.length > 20) {
+            return { vertex, requiredRelations: [null] };
+          }
+          return { vertex, requiredRelations: await Promise.all(requiredRelations.map(relation => attachedRelation(relation, self, citation))) };
+        }));
+        return await submission.putEntities(rows);
+      }
+      async function edgeRow(row: unknown) {
+        if (row === null || typeof row !== 'object' || Array.isArray(row)) return row;
+        const { from, to, evidence, ...fields } = row as Record<string, unknown>;
+        return { ...fields, from: await asReference(from) ?? from ?? null, to: await asReference(to) ?? to ?? null,
+          ...(evidence === undefined ? {} : { evidence: await asEvidence(evidence) }) };
+      }
+      if (name === 'put_relations') return await submission.putBatch('edges', await Promise.all(input.relations!.map(edgeRow)));
+      if (name === 'retract_facts') {
+        const vertices = await Promise.all((input.entities ?? []).map(async row => {
+          const ref = await asReference(row);
+          const held = ref === undefined ? undefined : retainedVertices.get(canonicalEntity(ref));
+          return held === undefined ? null : { ...ref, ...(held.evidence === undefined ? {} : { evidence: held.evidence }) };
+        }));
+        const edges = await Promise.all((input.relations ?? []).map(async row => {
+          const edge = await edgeRow(row) as PluginEdgeResult | null;
+          return edge?.from === undefined || edge.to === undefined ? null : retainedEdges.get(edgeIdentity(edge)) ?? null;
+        }));
+        return await submission.retract(vertices, edges);
+      }
+      if (name === 'report_problem') {
+        const { target, ...place } = input.place!;
+        const held = await targets.target(target);
+        if (held?.file === undefined) return unavailableTarget('/place/target');
+        const { repository, path } = held.file;
+        return await submission.reportProblem({ ...place, repository, path, message: input.message! });
+      }
+      if (name === 'open_question') return await submission.mutate(async () => {
+        const held = await targets.target(input.target!);
+        if (held === undefined || (held.ref.kind === fileText.kind && held.file === undefined)) return unavailableTarget('/target');
+        const scope: AgentQuestionScope = {
+          kind: held.ref.kind, textField: questionTextField!, agentId: wiring.agent!.adapter.id,
+          allows(candidate) {
+            access.assertAllowed();
+            if (signal?.aborted === true || breaker?.stop() !== undefined) return false;
+            const keyEdges = sdkReference(candidate).keyEdges ?? {};
+            const repository = recordedRepositoryOf(wiring.manifest, keyEdges)
+              ?? (candidate.kind === fileText.kind ? fileRepositoryOf(fileText, keyEdges) : undefined);
+            if (repository === undefined) return candidate.kind !== fileText.kind;
+            const path = candidate.key[fileText.path];
+            return codePins.some(pin => pin.id === repository) &&
+              (typeof path !== 'string' || visibleSourcePath(path, fileText.exclusions) && targets.withinPaths(path));
+          },
+        };
+        const result = await wiring.openTextQuestion!(held.uid, input.question!, scope);
+        if (result === undefined) return unavailableTarget('/target');
+        if (result.status === 'opened' || result.status === 'exists') return result;
+        const quota = result.status === 'quota';
+        return { error: {
+          code: quota ? 'NOT_AUTHORIZED' : 'INVALID_ARGUMENT',
+          message: quota ? 'This attempt has opened ten new questions.' : 'The question must be meaningful plain text of 1–1024 UTF-8 bytes.',
+          fixHint: quota ? 'Finish this attempt or use the existing question.' : 'Remove control characters and supply plain text.',
+          retryable: false,
+        } };
+      });
+      const marker = args as Parameters<typeof submission.finish>[0];
+      if (marker.status !== 'inapplicable') return await submission.finish(marker);
+      return await submission.finish({ ...marker, evidence: await Promise.all(marker.evidence.map(asEvidence)) as PluginEvidence[] });
+    },
+  };
   const attempt = wiring.agentUsage?.operationAttempt;
   const exchange = wiring.traces === undefined || runId === undefined || attempt === undefined
     ? wiring.agent?.exchange : { run: runId, traces: wiring.traces, ...attempt };
@@ -1320,18 +1437,20 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
     ? undefined
     : startAgentGraphMcp({
         owner: wiring.owner, manifest: wiring.manifest, contract: wiring.contract, folder: wiring.productFolder,
-        ...(agentReads === undefined ? {} : { reads: agentReads }),
+        ...(agentReads === undefined ? {} : { reads: {
+          ...agentReads, readText: async ask => targets.withinPaths(ask.path) ? await agentReads.readText(ask) : undefined,
+        } }),
         ...(recordMcpSource === undefined ? {} : { onSourceRead: recordMcpSource }),
       }, {
         ...(signal === undefined ? {} : { signal }),
         notice: () => [meter?.wrapNotice(), wiring.pause?.takeNotice()].filter((one) => one !== undefined).join('\n\n') || undefined,
-        submit: async (input) => await submission.submit(input),
-        ...(questionScope === undefined ? {} : { openQuestion: (targetUid, reason) => wiring.openAgentQuestion!(targetUid, reason, questionScope) }),
+        ...(commands === undefined ? {} : { commands }),
+        pinnedCommit: repository => codePins.find(pin => pin.id === repository)?.commit,
         ...(journal === undefined ? {} : { onToolCall: (tool: string, isError: boolean) => {
           journal.toolResult(tool, isError ? 'failed' : 'completed');
         } }),
         // What the agent read of the graph is part of its exchange: without this a run whose reads all went through
-        // `graph_text` reported "no file opened" while its steps showed the documents it read (ALX-3124).
+        // `read_text` reported "no file opened" while its steps showed the documents it read (ALX-3124).
         ...(graphReads === undefined ? {} : { onTextRead: (read) => graphReads.tell?.(read) }),
         ...(breaker === undefined ? {} : { breaker, onTrip }),
       });
@@ -1342,7 +1461,8 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         folder: join(wiring.agent.cwd, 'recovery'),
         plugin: unit.plugin.id,
         run: runId,
-        inputs: JSON.stringify([unit.lock, codePins, wiring.agent.preferences]),
+        inputs: JSON.stringify([unit.lock, codePins, wiring.agent.preferences, 'fill-commands-v1',
+          commands?.revision, commands?.primary, commands?.relations, commands?.canRetract, commands?.canAsk]),
       } }),
       outputs,
       fileText,
@@ -1802,7 +1922,7 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
         } }),
         sourceUid: context.operationSourceUid,
         ...(context.operationUnitUid === undefined ? {} : { operationUnitUid: context.operationUnitUid }),
-        openAgentQuestion: context.openAgentQuestion,
+        openTextQuestion: context.openTextQuestion,
         executeOperation: context.executeOperation === undefined ? undefined : (_unit, key, request, apply, preconditions, agentSubmission) => context.executeOperation!(key, request, apply, preconditions, agentSubmission),
       };
       /** The fan-out one split of this run may seal: the run's own effective limit, never the stage's default. */

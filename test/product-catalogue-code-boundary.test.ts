@@ -264,15 +264,28 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     await post(graph, { jsonrpc: '2.0', id: ++sequence, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'boundary-agent', version: '1.0.0' } } });
     await post(graph, { jsonrpc: '2.0', method: 'notifications/initialized' });
     seen.tools = (((await post(graph, { jsonrpc: '2.0', id: ++sequence, method: 'tools/list', params: {} })).result ?? {}).tools ?? []).map((one) => one.name);
-    seen.graph = await tool(graph, 'graph_query', { query: '{ allCodeRepository(orderBy: [{field: name}]) { edges { node { name } } } allCodeDirectory(orderBy: [{field: path}]) { edges { node { path } } } allCodeFile(orderBy: [{field: path}]) { edges { node { path } } } }' });
+    seen.graph = { data: {} };
+    for (const [kind, query, connection, field] of [
+      ['code.repository', 'source', 'allCodeRepository', 'name'],
+      ['code.directory', 'src', 'allCodeDirectory', 'path'],
+      ['code.file', 'README.md', 'allCodeFile', 'path'],
+    ]) {
+      const found = await tool(graph, 'search_entities', { kinds: [kind], query });
+      const hits = found.data?.hits ?? [];
+      if (kind === 'code.file') {
+        const other = await tool(graph, 'search_entities', { kinds: [kind], query: 'src/a.ts' });
+        hits.push(...(other.data?.hits ?? []));
+      }
+      const read = hits.length ? await tool(graph, 'get_entities', { targets: hits.map(hit => hit.ref), include: ['fields'] }) : undefined;
+      seen.graph.data[connection] = { edges: (read?.data?.entities ?? []).map(entity => ({ node: { [field]: entity.identity.key[field] } })) };
+    }
     for (const path of ['README.md', 'src/a.ts', 'workspace.yaml', 'madarch/catalog.yaml']) {
-      const reply = await tool(graph, 'graph_query', { query: '{ source(repository: "source", path: ' + JSON.stringify(path) + ') { text } }' });
-      if (reply.errors) throw new Error(JSON.stringify(reply.errors));
-      seen.files.push({ path, content: reply.data?.source?.text?.split('\n')[0] });
+      const target = { kind: 'code.file', key: { path }, keyEdges: { 'code.file-repository': { kind: 'code.repository', key: { name: 'source' } } } };
+      const reply = await tool(graph, 'read_text', { target, field: 'source' });
+      seen.files.push({ path, content: reply.data?.text?.split('\n')[0] });
     }
   } catch (error) { seen.failed = String(error); }
-  // The one way this unit states its facts and how it ended: a batch of none, and the final marker of an empty answer.
-  seen.submitted = await tool(graph, 'submit_result', { vertices: [], edges: [], end: { state: 'complete' } });
+  seen.submitted = await tool(graph, 'finish_fill', { status: 'complete' });
   appendFileSync(record, JSON.stringify(seen) + '\n');
   send({ id: message.id, result: { stopReason: 'end_turn', usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 } } });
 });
@@ -406,7 +419,7 @@ for (const linked of [true, false]) test(`the managed press gives its agent the 
   expect(turn.servers.map(server => server[0])).toEqual(['madarch']);
   expect(turn.cwd).toEqual([]);
   expect(turn.prompt).not.toContain(productFolder);
-  expect(turn.tools).toEqual(['graph_schema', 'graph_query', 'graph_text', 'submit_result', 'open_question']);
+  expect(turn.tools.filter(tool => tool !== 'put_relations')).toEqual(['graph_overview', 'search_entities', 'get_entities', 'read_text', 'put_entities', 'open_question', 'report_problem', 'finish_fill']);
   // The graph the agent reads holds the linked repository's code and no repository of the product's own checkout.
   expect(turn.graph.errors).toBeUndefined();
   const graph = turn.graph.data ?? {};

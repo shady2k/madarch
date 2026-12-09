@@ -9,6 +9,7 @@
  * ACP title, an argument, a result, a path, an error message or a hidden thought: those are the agent's words, and the
  * long-lived graph is no place for them (the contract's rule 4).
  */
+import { createHash } from 'node:crypto';
 import type { SqlExecutor } from '../sql-driver.js';
 import { endpointKindNames, type EntityRefDraft, type GraphContract } from './contract.js';
 import { keyUid, newUid } from './uid.js';
@@ -159,29 +160,78 @@ export async function publishAgentJournal(
   await publishGraphDrafts(tx, contract, { vertices, edges, removals: [] }, binding.context);
 }
 
+type LegacyQuestion = { readonly targetUid: string; readonly reason: AgentQuestionReason; readonly scope: AgentQuestionScope };
+type TextQuestion = { readonly targetUid: string; readonly text: string; readonly scope: AgentQuestionScope };
+export type TextQuestionResult = { readonly uid: string; readonly status: 'opened' | 'exists' } | { readonly status: 'quota' | 'invalid' };
+
+function normalizedQuestion(text: string): string | undefined {
+  const words: string[] = [];
+  let word = '';
+  for (const character of text.normalize('NFC')) {
+    if (character.trim() === '' || character === '\u0085') {
+      if (word !== '') words.push(word);
+      word = '';
+      continue;
+    }
+    const point = character.codePointAt(0)!;
+    if (point < 32 || (point >= 127 && point <= 159) || (point >= 0xd800 && point <= 0xdfff)) return undefined;
+    word += character;
+  }
+  if (word !== '') words.push(word);
+  return words.length === 0 ? undefined : words.join(' ');
+}
+
+function attemptQuestionQuotaReached(tx: SqlExecutor, attemptUid: string, context: number): Promise<boolean> {
+  return withSpan('graph.agent-question.quota', {}, async () => {
+    const count = await tx.query(`
+      SELECT e.id FROM edge e JOIN entity kind ON kind.id=e.entity_id JOIN node attempt ON attempt.id=e.to_node
+      WHERE attempt.uid=$1::uuid AND e.context_id=$2 AND kind.name=$3 LIMIT 10`,
+    [attemptUid, context, AGENT_JOURNAL_QUESTION_ATTEMPT]);
+    return count.rows.length === 10;
+  });
+}
+
 /** Admit one question while the caller holds the graph lock. The published question has the configured agent as its author. */
+export function publishAgentQuestion(
+  tx: SqlExecutor, contract: GraphContract, binding: WriteCapability, draft: AgentJournalAttemptDraft,
+  question: LegacyQuestion,
+): Promise<string | undefined>;
+export function publishAgentQuestion(
+  tx: SqlExecutor, contract: GraphContract, binding: WriteCapability, draft: AgentJournalAttemptDraft,
+  question: TextQuestion,
+): Promise<TextQuestionResult | undefined>;
 export async function publishAgentQuestion(
   tx: SqlExecutor, contract: GraphContract, binding: WriteCapability, draft: AgentJournalAttemptDraft,
-  question: { readonly targetUid: string; readonly reason: AgentQuestionReason; readonly scope: AgentQuestionScope },
-): Promise<string | undefined> {
-  const { targetUid, reason, scope } = question;
+  question: LegacyQuestion | TextQuestion,
+): Promise<string | TextQuestionResult | undefined> {
+  const { targetUid, scope } = question;
+  const freeText = 'text' in question;
+  const display = freeText ? question.text.trim() : AGENT_QUESTION_TEXT[question.reason];
+  const normalized = freeText ? normalizedQuestion(display) : undefined;
+  if (freeText && (normalized === undefined || Buffer.byteLength(display) > 1024)) return { status: 'invalid' };
+  if (!installsAgentQuestions(contract, scope.kind, scope.textField)) return undefined;
   // Read by the requested UID, reject retired or merged-away identities, then resolve parent roles for the full key.
   const selector = { contract, contexts: [binding.context], currentValues: true, currentStatement: true };
   const [targets] = await readKindsAssertions(tx, [{ sort: 'vertex', kind: scope.kind, fields: [], subjectUids: [targetUid] }], selector);
   const target = targets!.find(row => row.uid === targetUid);
   if (target === undefined) return undefined;
-  const [matches] = await readKindsAssertions(tx, [{ sort: 'vertex', kind: scope.kind, fields: [], subjectKeys: [target.key] }], selector);
+  const [matches] = freeText ? [[target]] : await readKindsAssertions(tx, [{ sort: 'vertex', kind: scope.kind, fields: [], subjectKeys: [target.key] }], selector);
   const references = await referencesOf(tx, contract, scope.kind, matches!.map(row => row.id), {}, { scoped: true });
   const ref = references.get(target.id);
   if (ref === undefined) return undefined;
 
-  const uid = keyUid('agent-open-question', [draft.scope.unitUid, targetUid, reason]);
+  const uid = freeText
+    ? keyUid('agent-text-question', [binding.productUid, targetUid, createHash('sha256').update(normalized!).digest('hex')])
+    : keyUid('agent-open-question', [draft.scope.unitUid, targetUid, question.reason]);
   const existing = await withSpan('graph.agent-question.identity', {}, () => tx.query(`
     SELECT 1 FROM node n JOIN entity kind ON kind.id=n.entity_id WHERE n.uid=$1::uuid AND n.context_id=$2 AND kind.name=$3`,
     [uid, binding.context, SYSTEM_QUESTION]));
   const previouslyOpened = existing.rows.length > 0;
   if (!scope.allows(ref, [...references.values()], previouslyOpened)) return undefined;
-  if (previouslyOpened) return uid;
+  if (previouslyOpened) return freeText ? { status: 'exists', uid } : uid;
+  if (freeText && await attemptQuestionQuotaReached(tx, agentJournalAttemptUid(draft.attempt), binding.context)) {
+    return { status: 'quota' };
+  }
 
   const attemptUid = await publishAgentJournalAttempt(tx, contract, binding, draft);
   const authorUid = keyUid('fill-agent', [binding.productUid, scope.agentId]);
@@ -212,12 +262,12 @@ export async function publishAgentQuestion(
   const from = { kind: SYSTEM_QUESTION, uid, key: {} };
   const agent = { ...source, producer: authorUid };
   await publishGraphDrafts(tx, contract, {
-    vertices: [{ ...from, ...agent, values: { [scope.textField]: AGENT_QUESTION_TEXT[reason] } }],
+    vertices: [{ ...from, ...agent, values: { [scope.textField]: display } }],
     edges: [
       { kind: 'question-about', from, to: { ...ref, uid: targetUid }, ...agent },
       { kind: AGENT_JOURNAL_QUESTION_ATTEMPT, from, to: { kind: AGENT_JOURNAL_ATTEMPT, uid: attemptUid, key: {} }, ...agent },
     ],
     removals: [],
   }, binding.context);
-  return uid;
+  return freeText ? { status: 'opened', uid } : uid;
 }

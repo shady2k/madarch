@@ -74,8 +74,9 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     if (process.env.PROMPT_FILE !== undefined) writeFileSync(process.env.PROMPT_FILE, m.params.prompt[0].text);
     const read = async (path) => {
       if (process.argv[2] !== 'graph') return await ask('fs/read_text_file', { sessionId, path: '/repo/' + path });
-      const answer = await tool('graph_query', { query: '{ source(repository: "repo", path: ' + JSON.stringify(path) + ') { text } }' });
-      return { result: { content: answer.data?.source?.text }, error: answer.errors };
+      const target = { kind: 'code.file', key: { path }, keyEdges: { 'code.file-repository': { kind: 'code.repository', key: { name: 'repo' } } } };
+      const answer = await tool('read_text', { target, field: 'source' });
+      return { result: { content: answer.data?.text }, error: answer.error };
     };
     const a = await read('docs/a.md');
     const b = await read('docs/b.md');
@@ -86,7 +87,11 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     const ok = a.result?.content === 'Alpha\\n' && b.result?.content === 'Beta\\n' && (outside === undefined || outside.error) && write.error && shell.error;
     const result = ok ? ${JSON.stringify(answer)} : { vertices: [{ kind: 'fixture-read-refusal', key: {}, values: { detail: JSON.stringify({ a, b, outside, write, shell }) } }], end: { state: 'complete' } };
     send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'usage_update', used: 31, size: 1000 } } });
-    const submitted = await tool('submit_result', result);
+    const submitted = result.vertices?.length
+      ? await tool('put_entities', { entities: result.vertices.map(({ kind, ...row }) => row) }) : undefined;
+    if (result.edges?.length) await tool('put_relations', { relations: result.edges });
+    const { state, ...end } = result.end;
+    await tool('finish_fill', { status: state, ...end });
     send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Submitted the summary: ' + JSON.stringify(submitted).slice(0, 200) } } } });
     send({ id: m.id, result: { stopReason: 'end_turn' } });
   }
@@ -175,10 +180,10 @@ import { appendFileSync, existsSync } from 'node:fs';
 const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\\n');
 let sequence = 0;
 let servers = [];
-const submit = async (body) => {
+const call = async (name, body) => {
   const server = servers.find((one) => typeof one.url === 'string');
   if (server === undefined) throw new Error('the session was given no MCP server');
-  return await mcpPost(server, { jsonrpc: '2.0', id: ++sequence, method: 'tools/call', params: { name: 'submit_result', arguments: body } });
+  return await mcpPost(server, { jsonrpc: '2.0', id: ++sequence, method: 'tools/call', params: { name, arguments: body } });
 };
 createInterface({ input: process.stdin }).on('line', async (line) => {
   const m = JSON.parse(line);
@@ -191,7 +196,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
 });
 `;
 
-const MALFORMED = submissionPeer("await submit({ vertices: 'malformed' });");
+const MALFORMED = submissionPeer("await call('put_entities', { entities: 'malformed' });");
 
 async function readSummaries(owner: DatabaseOwner, contract: GraphContract) {
   return await owner.transaction('snapshot', (tx) => readKindAssertions(tx, 'vertex', 'probe.summary', ['title'], { contract }));
@@ -246,14 +251,15 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
     execFileSync('git', ['-C', f.product, 'add', '-A']);
     execFileSync('git', ['-C', f.product, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'declare keyed evidence']);
 
-    const fact = { ...answer.vertices[0]!, evidence: { ...answer.vertices[0]!.evidence, target } };
+    const { kind: _kind, ...vertex } = answer.vertices[0]!;
+    const fact = { ...vertex, evidence: { ...answer.vertices[0]!.evidence, target } };
     const acknowledgements = join(f.root, 'acknowledgements');
     writeFileSync(f.fake, submissionPeer(`const log = ${JSON.stringify(acknowledgements)};
   const retry = existsSync(log);
-  const ack = await submit(${JSON.stringify({ vertices: [fact] })});
+  const ack = await call('put_entities', ${JSON.stringify({ entities: [fact] })});
   appendFileSync(log, JSON.stringify(ack) + '\\n');
   if (!retry) process.exit(1);
-  await submit({ end: { state: 'complete' } });`));
+  await call('finish_fill', { status: 'complete' });`));
 
     const contract = await readPinnedGraphContract(f.product);
     const owner = await createTestDatabaseOwner({ btreeGist: true, graphContract: contract });
@@ -275,10 +281,10 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
       const unitId = 'plugin-turns/probe-summary:probe.summary';
       expect(run.state).toBe('succeeded');
       expect(run.units.find((unit) => unit.unitId === unitId)).toMatchObject({ state: 'published', attempts: 2 });
-      const acks = readFileSync(acknowledgements, 'utf8').trim().split('\n').map((line) => JSON.parse(JSON.parse(line).result.content[0].text));
+      const acks = readFileSync(acknowledgements, 'utf8').trim().split('\n').map((line) => JSON.parse(JSON.parse(line).result.content[0].text).data);
       expect(acks).toEqual([
-        expect.objectContaining({ receipt: expect.any(String), duplicate: false }),
-        expect.objectContaining({ receipt: acks[0]?.receipt, duplicate: true }),
+        expect.objectContaining({ receipt: expect.any(String), items: [expect.objectContaining({ status: 'accepted' })] }),
+        expect.objectContaining({ receipt: acks[0]?.receipt, items: [expect.objectContaining({ status: 'duplicate' })] }),
       ]);
       const outcomes = await readProducerOutcomes(owner, { runId: run.runId, unitId });
       expect(outcomes.at(-1)).toMatchObject({ outcome: 'completed', produced: 1, end: 'complete' });
