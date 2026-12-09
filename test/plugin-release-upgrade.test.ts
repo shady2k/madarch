@@ -60,6 +60,9 @@ function withoutGlob(folder: string, name: 'git' | 'disk'): void {
   for (const file of ['package.json', 'bun.lock', 'glob.ts', 'node_modules']) rmSync(join(folder, file), { recursive: true, force: true });
   writeFileSync(join(folder, 'reader.ts'), readFileSync(join(import.meta.dir, 'fixtures/glob-legacy', `${name}-reader.ts.txt`)));
   writeFileSync(join(folder, 'main.ts'), readFileSync(join(import.meta.dir, 'fixtures/glob-legacy', `${name}-main.ts.txt`)));
+  if (name === 'git') {
+    writeFileSync(join(folder, 'plugin.json'), readFileSync(join(import.meta.dir, 'fixtures/glob-legacy', 'git-plugin.json.txt')));
+  }
 }
 
 /** The previous release's disk plugin folder, rebuilt from the edits this release carries. */

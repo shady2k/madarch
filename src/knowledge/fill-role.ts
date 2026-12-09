@@ -26,6 +26,7 @@ import { setProductOperationRunState } from '../graph/operation-host.js';
 import { declareFileTextQueue, serveFileTexts } from './file-texts.js';
 import { declarePinnedTextIndexQueue, servePinnedTextIndexes } from './pinned-text-build.js';
 import { closeFileTextSessions, readBlobThroughPlugin } from '../plugin/file-reads.js';
+import { readPluginsUnconfined } from './settings.js';
 import { refuseStarts, stopStoreForExit } from '../adapters/postgres-cluster.js';
 
 /**
@@ -76,6 +77,28 @@ export interface FillRoleOptions {
    * never closes is visible as a test's fixture rather than as a hang.
    */
   readonly closeReadSessions?: () => Promise<void>;
+  /**
+   * The environment the role reads its machine's settings from (`MADARCH_HOME` names where `settings.json` stands): the
+   * process's own, or the one a command resolved from its `--home`. A role started with `--home` must read the settings
+   * beside that home, not the account's own.
+   */
+  readonly env?: Readonly<Record<string, string | undefined>>;
+}
+
+/**
+ * Read the current choice for plugin reads. The plugin host checks confinement when it opens a reader. Polling
+ * an empty queue should only read settings: a sandbox trial here would start every worker's installer before any
+ * worker had claimed a job.
+ */
+export function readIsolationNow(
+  env: Readonly<Record<string, string | undefined>>, onProblem?: (message: string) => void,
+): boolean {
+  try {
+    return env['MADARCH_PLUGIN_SANDBOX'] === 'off' || readPluginsUnconfined(env) === true;
+  } catch (error) {
+    onProblem?.(error instanceof Error ? error.message : String(error));
+    return false;
+  }
 }
 
 /** How long the role has to give its stores up once the process that started it is gone: within this, its servers stop. */
@@ -154,6 +177,19 @@ export async function runFillRole(options: FillRoleOptions): Promise<number> {
   const lastSweep = new Map<string, number>();
   const state: RoleState = { owners: new Set(), queues: new Map(), databaseFolders: new Set(), ending: false, keepClaim: false, draining: false };
   const closeReadSessions = options.closeReadSessions ?? closeFileTextSessions;
+  const env = options.env ?? process.env;
+  /** The last isolation problem said aloud: a pass repeats it every 250 ms, and the log wants it once. */
+  let isolationSaid: string | undefined;
+  /**
+   * The role reads a file's text and builds a pinned text revision through the same plugin host the fills use, so it
+   * runs its reads the way this machine and its person chose for plugins — read again at every pass, because the person
+   * changes that choice on the preparation page while the role runs (ALX-3285).
+   */
+  const isolationForPass = (): boolean => readIsolationNow(env, (message) => {
+    if (isolationSaid === message) return;
+    isolationSaid = message;
+    log(`madarch fill: ${message}; reads through the plugin host stay confined until it can be read`);
+  });
   /**
    * Ends the file-read sessions within the same budget the stores get: a plugin session that never closes would keep the
    * role, and with it the store's PostgreSQL server, alive for as long as its process lives (madarch-8bdc.12), so the
@@ -284,8 +320,9 @@ export async function runFillRole(options: FillRoleOptions): Promise<number> {
           }
         }
         // A file's text waits on this process, not on a fill (madarch-u3vw.16): the pages' requests are answered between
-        // fills, through the same plugin read the agent's file reads use.
-        await serveFileTexts(held.queue, { store: held.storeFolder }).catch((error: unknown) => {
+        // fills, through the same plugin read the agent's file reads use. The machine's isolation is read for this pass.
+        const unconfined = isolationForPass();
+        await serveFileTexts(held.queue, { store: held.storeFolder, unconfined }).catch((error: unknown) => {
           log(`madarch fill: the store ${storeFolder} could not answer a file read: ${error instanceof Error ? error.message : String(error)}`);
         });
         // A pinned text revision a search could not resolve is built here, between fills, through the same plugin read a
@@ -297,7 +334,7 @@ export async function runFillRole(options: FillRoleOptions): Promise<number> {
             product: ask.product, plugin: ask.plugin, repository: ask.repository, root: ask.root, blob: ask.blob,
             ...(ask.from === undefined ? {} : { from: ask.from }),
             ...(ask.fromColumn === undefined ? {} : { fromColumn: ask.fromColumn }),
-          }, { store: held.storeFolder }),
+          }, { store: held.storeFolder, unconfined }),
           log: line => log(`madarch fill: ${line}`),
         }).catch((error: unknown) => {
           log(`madarch fill: the store ${storeFolder} could not build a pinned text revision: ${error instanceof Error ? error.message : String(error)}`);

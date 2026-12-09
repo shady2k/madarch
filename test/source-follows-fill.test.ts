@@ -16,7 +16,7 @@ import { readFolderManifestText, writeFolderManifest } from './catalog-folder-fi
 import { afterAll, beforeAll, expect, test, spyOn } from 'bun:test';
 import { Client } from 'pg';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDatabaseOwner, type DatabaseOwner } from '../src/adapters/database-owner.js';
@@ -168,6 +168,10 @@ beforeAll(async () => {
     const plugin = join(folder, 'plugins', name);
     for (const file of ['package.json', 'bun.lock', 'glob.ts', 'node_modules']) rmSync(join(plugin, file), { recursive: true, force: true });
     for (const file of ['reader', 'main']) writeFileSync(join(plugin, `${file}.ts`), readFileSync(join(import.meta.dir, 'fixtures/glob-legacy', `${name}-${file}.ts.txt`)));
+    if (name === 'git') {
+      // Approval is for the exact closure bytes, including the legacy manifest's JSON representation.
+      copyFileSync(join(import.meta.dir, 'fixtures/glob-legacy/git-plugin.json.txt'), join(plugin, 'plugin.json'));
+    }
     const entry = locks.plugins.find(item => item.id === name)!;
     entry.closure = closureOf(plugin).hash;
   }

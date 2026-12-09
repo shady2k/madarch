@@ -170,14 +170,17 @@ function declaredSupport(wiring: PluginTurnWiring, unit: PluginTurnUnit) {
     }
     vertices.set(name, fields);
   }
-  const edges = new Set(requested?.edges ?? []);
-  for (const kind of edges) {
+  const edges = new Set<string>();
+  for (const kind of requested?.edges ?? []) {
     const edge = unit.plugin.contract?.edges.find(edge => edge.kind === kind);
-    if (edge === undefined || !wiring.contract.edge.some(edge => edge.name === kind)) throw new Error(`${unit.plugin.id}: support edge ${kind} is not installed and declared`);
+    if (edge === undefined) throw new Error(`${unit.plugin.id}: support edge ${kind} is not declared`);
+    // A plugin's output contract can include edges the product chose not to install.
+    if (!wiring.contract.edge.some(edge => edge.name === kind)) continue;
     const from = typeof edge.from === 'string' ? [edge.from] : edge.from;
     const to = typeof edge.to === 'string' ? [edge.to] : edge.to;
     if (![...from, ...to].some(kind => vertices.has(kind) || (kind === unit.kind.name && unit.plugin.contract?.vertices.find(vertex => vertex.kind === kind)?.evidence?.immutable === true))) throw new Error(`${unit.plugin.id}: support edge ${kind} has no declared immutable support endpoint`);
     for (const endpoint of [...from, ...to]) if (!wiring.manifest.kinds.has(endpoint)) throw new Error(`${unit.plugin.id}: support edge ${kind} names uninstalled endpoint ${endpoint}`);
+    edges.add(kind);
   }
   const ownKindSupport = requested?.vertices?.includes(unit.kind.name) === true && unit.plugin.contract?.vertices.find(vertex => vertex.kind === unit.kind.name)?.evidence?.immutable === true;
   return { vertices, edges, ownKindSupport };
@@ -957,11 +960,26 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   const declaredKeyEdges = Object.fromEntries(wiring.contract.vertex.map(vertex => [vertex.name, (vertex.keyEdges ?? []).map(edge => edge.role)]));
   const support = declaredSupport(wiring, unit);
   const supportOutputs = support.vertices;
+  // An approved plugin closure can publish the pin from its repository turn by declaring the edge there as support.
+  // Earlier closures publish it from the commit turn and keep the default ownership order.
+  const repositoryRole = wiring.manifest.semanticBindings?.get('repository');
+  const commitRole = wiring.manifest.semanticBindings?.get('commit');
+  const pinRole = repositoryRole?.edges?.asIs;
+  const repositoryWritesPin = pinRole !== undefined && unit.plugin.declaration?.produces.some(output =>
+    output.kind === repositoryRole?.kind && output.support?.edges.includes(pinRole.kind));
+  const pinOwner = (kind: string, from: string, to: string): string | undefined => {
+    if (repositoryRole === undefined || commitRole === undefined || pinRole === undefined || kind !== pinRole.kind) return undefined;
+    // The binding's direction says which end of the edge the repository is: `from` in the catalogue's own declaration.
+    const [repositoryEnd, commitEnd] = pinRole.direction === 'to' ? [to, from] : [from, to];
+    if (repositoryEnd !== repositoryRole.kind || commitEnd !== commitRole.kind) return undefined;
+    return repositoryWritesPin && outputOrder.includes(repositoryRole.kind) ? repositoryRole.kind : undefined;
+  };
   // An edge is published in the turn of the later of its ends' kinds; an edge between two kinds the plugin reads rather
   // than produces — a file imports a file — belongs to the plugin's last output turn, the turn in which it reads them.
   // The plugin's reads, not the catalogue's derives-from, is what makes a file the source of such an edge.
   const edgeOwner = (kind: string, from: string, to: string): string | undefined =>
     explicitPairs.find(pair => pair.kind === kind && pair.from === from && pair.to === to)?.owner ??
+    pinOwner(kind, from, to) ??
     outputOrder.filter((kind) => kind === from || kind === to).at(-1) ?? outputOrder.at(-1);
   // Only the edge kinds the product's own catalogue declares reach the unit: a plugin's contract is wider than any one
   // product's declaration, and an edge the product does not hold has no table to be written to or read from.
