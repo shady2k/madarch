@@ -1048,13 +1048,8 @@ export class KnowledgeProduct {
         const resolved = await this.pinnedTextResolution(transaction);
         return resolved.stamp;
       },
-      sourceText: async ask => {
-        const resolved = await this.pinnedTextResolution(ask.transaction);
-        if (ask.kinds !== undefined && !ask.kinds.includes(resolveFileText(ask.manifest).kind)) {
-          return { coverage: 'complete' as const, excludedReasons: [], total: 0, matches: [] };
-        }
-        return await readResolvedPinnedText(ask.transaction, resolved, ask.needle, ask.limit);
-      },
+      sourceText: async ask => await readResolvedPinnedText(ask.transaction, await this.pinnedTextResolution(ask.transaction),
+        ask.needle, ask.limit, { kinds: ask.kinds, fileKind: resolveFileText(ask.manifest).kind }),
       onSourceTextMissing: async build => {
         const queue = await this.fileTextQueue();
         await declarePinnedTextIndexQueue(queue);

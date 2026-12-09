@@ -104,22 +104,16 @@ export async function resolvePinnedText(
  * Searches one scope's sealed publication for `needle`, in the caller's snapshot. `limit` is the union's own page bound
  * (the merged search asks for enough rows to fill its page); the answer's `total` is the revision's whole count.
  */
-export async function readPinnedTextIn(
-  transaction: OuterTransaction, scope: PinnedTextScope, needle: string, limit: number,
-  corpus: PinnedTextCorpusSource = graphPinnedTextCorpus, options?: PinnedTextReadOptions,
+/** Searches one resolved scope: the same answer, for a caller that already resolved the projection for its cursor. */
+export async function readResolvedPinnedText(
+  transaction: OuterTransaction, resolved: PinnedTextResolution, needle: string, limit: number,
+  options?: PinnedTextReadOptions,
 ): Promise<PinnedTextReadAnswer> {
-  // The caller's kind filter decides before the projection is read: a search that names other kinds has an empty, and
+  // The caller's kind filter decides before anything is matched: a search that names other kinds has an empty, and
   // complete, source scope — it neither matches a file nor asks for a revision to be built.
   if (options !== undefined && options.kinds !== undefined && !options.kinds.includes(options.fileKind)) {
     return { coverage: 'complete', excludedReasons: [], total: 0, matches: [] };
   }
-  return await readResolvedPinnedText(transaction, await resolvePinnedText(transaction, scope, corpus), needle, limit);
-}
-
-/** Searches one resolved scope: the same answer, for a caller that already resolved the projection for its cursor. */
-export async function readResolvedPinnedText(
-  transaction: OuterTransaction, resolved: PinnedTextResolution, needle: string, limit: number,
-): Promise<PinnedTextReadAnswer> {
   if (resolved.state === 'unavailable' || resolved.publication === undefined) {
     return { coverage: 'unavailable', excludedReasons: ['PINNED_TEXT_INDEX_UNAVAILABLE'], total: 0, matches: [] };
   }

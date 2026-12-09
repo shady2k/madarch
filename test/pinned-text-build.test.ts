@@ -14,11 +14,21 @@ import type { FileTextResult } from '../src/knowledge/file-text-shape.js';
 import {
   buildPinnedTextRevision, pinnedTextPublicationOf, type PinnedTextBuildJob, type PinnedTextCorpusSource,
 } from '../src/knowledge/pinned-text-build.js';
-import { readPinnedTextIn, resolvePinnedText, type PinnedTextScope } from '../src/knowledge/pinned-text-read.js';
+import {
+  readResolvedPinnedText, resolvePinnedText, type PinnedTextReadOptions, type PinnedTextScope,
+} from '../src/knowledge/pinned-text-read.js';
 import { pinnedTextSourceRevision } from '../src/knowledge/pinned-text-revision.js';
 import { pinnedTextIndex } from '../src/adapters/pinned-text-index.js';
 import { openFillRunQueue } from '../src/fill/run-jobs.js';
 import { declarePinnedTextIndexQueue, PINNED_TEXT_QUEUE, requestPinnedTextBuild } from '../src/knowledge/pinned-text-build.js';
+
+/** One scope's search, resolved and read as the host does it. */
+async function readPinnedTextIn(
+  transaction: Parameters<typeof resolvePinnedText>[0], scope: PinnedTextScope, needle: string, limit: number,
+  corpus: PinnedTextCorpusSource, options?: PinnedTextReadOptions,
+) {
+  return await readResolvedPinnedText(transaction, await resolvePinnedText(transaction, scope, corpus), needle, limit, options);
+}
 
 const SCOPE: PinnedTextScope = {
   domain: 'fill:fixture', product: '/fixture/product', roots: { shop: '/fixture/product/repos/shop' }, repositories: ['shop'],
