@@ -173,7 +173,7 @@ test('search_entities answers lagging, the role builds through the queue after a
       const beta = dataOf(await read('search_entities', { query: 'beta', limit: 20 }));
       expect(beta.coverage.sourceText).toBe('complete');
       const firstBeta = beta.hits[0] as unknown as { ref: { uid: string }; textFields: readonly { field: string }[] };
-      const readBack = await read('read_text', { target: { uid: firstBeta.ref.uid }, field: firstBeta.textFields[0]!.field, lineStart: 1, lineEnd: 3 });
+      const readBack = await read('read_text', { target: { uid: firstBeta.ref.uid }, field: firstBeta.textFields[0]!.field, lineStart: 1, lineEnd: 2 });
       expect(JSON.stringify(readBack.answer)).toContain('beta gamma');
       // Nothing of an excluded blob is ever found.
       for (const needle of ['PNG', 'xxxx']) expect(dataOf(await read('search_entities', { query: needle, limit: 20 })).hits).toEqual([]);
