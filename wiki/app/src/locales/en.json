@@ -671,6 +671,7 @@
     "tableSearch": "Search the records",
     "tableClear": "Clear filters",
     "tableEmpty": "No records yet",
+    "tableFacetEmpty": "value not stated",
     "textEmpty": "The description is not written yet.",
     "source": {
       "more": "Load more source",

@@ -2310,15 +2310,18 @@ a.graph-diagram-element-label:hover {
 .diagram-toolbar > h2 { margin: 0; margin-inline-end: auto; }
 .diagram-toolbar-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-inline-start: auto; }
 .diagram-toolbar .ui-button { height: var(--control-page); padding-inline: 10px; }
-.diagram-toolbar .dg-seg-options { height: var(--control-page); }
+.diagram-toolbar .dg-seg-options { --dg-seg-control: var(--control-page); }
 .diagram-toolbar .dg-seg-options > button { height: 100%; }
 
-/* A segmented choice is one row: no caption above it, the group takes the row's control height, and the chosen segment
-   is a filled plate with a strong outline (ALX-3062). */
+/* A segmented choice: no caption above it, the group takes the row's control height, and the chosen segment is a filled
+   plate with a strong outline (ALX-3062). The group wraps its segments onto as many rows as the width needs instead of
+   widening the page: eleven role names on one row overflowed «Настройки продукта» at 1425 px, and the page scrolled
+   sideways with no room to see the rest (ALX-3404). Its control height lives in `--dg-seg-control`, so a toolbar that
+   names its own height keeps it. */
 .dg-seg { display: flex; min-width: 0; max-width: 100%; align-items: center; gap: 6px; }
 .dg-seg-label { font-size: var(--fs-small); font-weight: 500; color: var(--text-muted); }
-.dg-seg-options { display: flex; min-width: 0; max-width: 100%; flex-wrap: nowrap; align-items: stretch; height: var(--control-card); padding: 2px; }
-.dg-seg-options > button { height: 100%; padding: 0 10px; font-size: var(--fs-small); font-weight: 500; line-height: 1; white-space: nowrap; }
+.dg-seg-options { --dg-seg-control: var(--control-card); display: flex; min-width: 0; max-width: 100%; flex-wrap: wrap; align-items: stretch; min-height: var(--dg-seg-control); padding: 2px; }
+.dg-seg-options > button { height: 100%; min-height: calc(var(--dg-seg-control) - 6px); padding: 0 10px; font-size: var(--fs-small); font-weight: 500; line-height: 1; white-space: nowrap; }
 .dg-seg-options > button[data-state='on'] { border: 1px solid var(--border-strong); background: var(--surface-active); font-weight: 600; }
 .dg-seg-options > button[data-state='on']:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 .dg-seg-options > button:focus-visible:not([data-state='on']) { outline: 2px solid var(--text); outline-offset: 1px; }
@@ -2378,7 +2381,7 @@ a.graph-diagram-element-label:hover {
   border-block-end: 1px solid var(--border);
   background: var(--surface-subtle);
 }
-.file-text-head .dg-seg-options { height: var(--control-compact); }
+.file-text-head .dg-seg-options { --dg-seg-control: var(--control-compact); }
 .file-text-head .dg-seg-options > button { height: 100%; }
 .file-text-head .ui-button { height: var(--control-compact); padding-inline: 8px; }
 .file-text-body { padding: 20px 24px; font-size: var(--fs-prose); line-height: var(--fs-prose-line); }
@@ -2417,7 +2420,6 @@ a.graph-diagram-element-label:hover {
 .dg-legend-caption { font-weight: 600; color: var(--text-secondary); }
 @media (max-width: 700px) {
   .dg-files-controls { gap: 8px 14px; }
-  .dg-seg-options { flex-wrap: wrap; }
 }
 
 .dg-totals { margin: 0 0 8px; font-size: var(--fs-small); color: var(--text-secondary); }

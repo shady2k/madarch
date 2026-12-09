@@ -569,6 +569,36 @@ test('a facet carries each value\'s count and narrows the server\'s where', asyn
   }
 });
 
+test('a facet whose value the graph does not hold names it in the reader\'s language', async () => {
+  // A group whose key is null is not a blank before its count: «(1 380)» under «Язык» left the reader guessing what the
+  // entries are (ALX-3404). The words come from the catalogue, so both languages name them.
+  const sections = [section('records', 'table', { path: 'instances', facets: [{ field: 'class', label: { en: 'Class' }, path: 'facets.groupBy' }], columns: [{ label: { en: 'Path' }, path: 'node.label' }] }, { query: 'instances(where: $records_where, first: $records_first, after: $records_after)' })];
+  const data = { records: { instances: { totalCount: 2, pageInfo: { hasNextPage: false, endCursor: null }, edges: [{ node: entity('1', 'a.ts') }] }, facets: { groupBy: [{ key: null, count: 1380 }, { key: 'code', count: 2 }] } } };
+  const count = (language: string): string => new Intl.NumberFormat(language).format(1380);
+  const english = await renderPage(sections, data);
+  try {
+    const empty = english.container.querySelector('[data-testid="table-facet-class-null"]') as HTMLButtonElement;
+    expect(empty.textContent).toBe(`value not stated (${count('en')})`);
+    expect((english.container.querySelector('[data-testid="table-facet-class-code"]') as HTMLButtonElement).textContent).toBe(`code (${new Intl.NumberFormat('en').format(2)})`);
+    await act(async () => { empty.click(); });
+    expect(english.reloads).toEqual([{ records_where: { class: { _eq: null } } }]);
+  } finally {
+    await english.close();
+  }
+  const previous = i18n.resolvedLanguage ?? 'en';
+  try {
+    await i18n.changeLanguage('ru');
+    const russian = await renderPage(sections, data, { language: 'ru' });
+    try {
+      expect((russian.container.querySelector('[data-testid="table-facet-class-null"]') as HTMLButtonElement).textContent).toBe(`значение не указано (${count('ru')})`);
+    } finally {
+      await russian.close();
+    }
+  } finally {
+    await i18n.changeLanguage(previous);
+  }
+});
+
 test('an empty text section says the description is not written yet', async () => {
   const page = await renderPage([section('body', 'text', { path: 'body' })], { body: { body: '' } });
   try {
