@@ -18,14 +18,22 @@ if (configuration !== undefined && process.argv.includes('--role') && process.ar
   const server = await startServer(...args);
   const cluster = await openCluster(clusterPaths(config.store));
   appendFileSync(config.receipts, JSON.stringify({ event: 'api-cluster-open', pid: process.pid }) + '\n');
-  const stop = async () => {
-   await server.stop();
+  // The cluster this fixture opened is the fixture's to close, whoever stops the server: a stop records the receipt
+  // once, whether the server's own stop path reaches it or a signal does first.
+  let closed = false;
+  const closeCluster = async () => {
+   if (closed) return;
+   closed = true;
    await cluster.stop();
    appendFileSync(config.receipts, JSON.stringify({ event: 'api-cluster-close', pid: process.pid }) + '\n');
   };
-  // The api role of a foreground home server leaves signal ownership to its parent (the launcher of `daemon-serve`).
-  // Keep the fixture resource on the same HTTP close path when that parent signals it.
-  if (process.argv.includes('daemon-serve')) process.once('SIGTERM', () => { void stop().then(() => process.exit(143)); });
+  const stop = async () => {
+   await server.stop();
+   await closeCluster();
+  };
+  // The api role keeps no signal ownership of its own: the launcher of `daemon-serve` signals the process, the daemon
+  // stops the server, and this only keeps the fixture's cluster on that same path.
+  process.once('SIGTERM', () => { void closeCluster(); });
   return { ...server, stop };
  } }));
 }
