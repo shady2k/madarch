@@ -28,6 +28,8 @@ import { buildPinnedTextRevision, type PinnedTextBuildJob } from '../src/knowled
 import { readPinnedTextIn } from '../src/knowledge/pinned-text-read.js';
 import { visibleSourcePath } from '../src/knowledge/product-pinned-source.js';
 import { closeFileTextSessions, readBlobThroughPlugin } from '../src/plugin/file-reads.js';
+import { KnowledgeProduct } from '../src/knowledge/product.js';
+import { prepareTestProduct } from './prepared-server.js';
 import { sandboxSetupProblem } from '../src/plugin/sandbox.js';
 
 const PROJECT = join(import.meta.dir, '..');
@@ -113,7 +115,8 @@ test('the index finds the files git grep finds, at the same lines, on a real rep
     const files = pins.flatMap(pin => pinnedTextRepositorySnapshot(pin, corpus.files.get(pin.repository) ?? [], role.exclusions));
     const roots = { [REPO]: join(product, 'repos', REPO) };
     const job: PinnedTextBuildJob = {
-      domain: `acceptance:${REPO}`, pins, pinsText: pinnedTextPinsText(pins), requestedAt: Date.now(),
+      // The domain the product's own reader population resolves: the same scope `sharedMcpRead` asks for.
+      domain: `product:${product}`, pins, pinsText: pinnedTextPinsText(pins), requestedAt: Date.now(),
       revision: pinnedTextSourceRevision(pins, pinnedTextPolicy(role), files), product, roots, files,
     };
     const reads: string[] = [];
@@ -146,6 +149,28 @@ test('the index finds the files git grep finds, at the same lines, on a real rep
         const match = found.matches.find(candidate => candidate.path === path);
         expect([path, match?.lineStart]).toEqual([path, number]);
       }
+    }
+    // The reader's own answer: the product's MCP profile resolves this domain's publication and merges its matches into
+    // `search_entities`, with no request waiting on Git.
+    const closePreparation = await prepareTestProduct(product, PRODUCTS_HOME);
+    const wiki = new KnowledgeProduct({ productFolder: product, storeRoot: knowledgeRootOf(PRODUCTS_HOME) });
+    try {
+      const read = await wiki.sharedMcpRead();
+      const answer = await read('search_entities', { query: 'PaymentService', limit: 20 });
+      const data = answer.answer.data as {
+        hits: readonly { ref: { uid: string }; kind: string; match: { field: string } }[];
+        total: number; coverage: { graph: string; sourceText: string; excludedReasons?: readonly string[] };
+      };
+      expect(data.coverage.sourceText).toBe('complete');
+      expect(data.coverage.graph).toBe('complete');
+      expect(data.coverage.excludedReasons ?? []).toEqual([]);
+      const fromSource = data.hits.filter(hit => hit.match.field === 'source');
+      expect(fromSource.length).toBeGreaterThan(0);
+      expect(fromSource.map(hit => hit.kind)).toEqual(fromSource.map(() => role.kind));
+      expect(data.total).toBe((await grepFiles('PaymentService', role.exclusions, 1024 * 1024)).length);
+    } finally {
+      await wiki.close();
+      await closePreparation();
     }
     // An unchanged refresh reads nothing: the same revision is already sealed.
     const before = reads.length;
