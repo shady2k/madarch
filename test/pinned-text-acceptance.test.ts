@@ -37,6 +37,7 @@ const IDENTITY = { GIT_AUTHOR_NAME: 'Fixture', GIT_AUTHOR_EMAIL: 'fixture@exampl
 const REPO = 'training';
 const MAX_BYTES = 1024 * 1024;
 const ROOT = mkdtempSync(join(tmpdir(), 'madarch-pinned-acceptance-'));
+const pluginStore = join(ROOT, 'plugin-store');
 let repository = '';
 let product = '';
 let commit = '';
@@ -135,7 +136,8 @@ test('the index finds what git grep finds, at the same lines, and names its excl
     const reads: string[] = [];
     const readBlob = async (ask: Parameters<typeof readBlobThroughPlugin>[0]) => {
       reads.push(ask.blob);
-      return await readBlobThroughPlugin({ ...ask, from: 1 }, {});
+      // The machine store the release's plugin dependencies are restored from, as a role's read names it.
+      return await readBlobThroughPlugin({ ...ask, from: 1 }, { store: pluginStore });
     };
     expect(await buildPinnedTextRevision(owner, job, { readBlob })).toBe('sealed');
     // The two text files only: the binary and the over-limit blob are exclusions, never reads.
