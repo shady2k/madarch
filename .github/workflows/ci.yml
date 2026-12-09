@@ -79,7 +79,7 @@ jobs:
       - name: Note the home and the temporary folder before the run
         run: node .shady2k/run-scratch-check.mjs snapshot "$RUNNER_TEMP/before-run.txt"
       # Refresh the timings locally with:
-      # bun run test --timings=.github/workflows/test-timings.json --update-timings
+      # bun run test --timings=test/test-timings.json --update-timings
       # Seed with historical durations for balancing; Bun's shard update writes
       # this shard's measured file list to the artifact copy. `bun run test` is
       # scripts/run-tests.ts: it leaves out every file test/slow-files.json names
@@ -90,7 +90,7 @@ jobs:
         # that lost the delegation fails them instead of reporting a green it did not earn.
         run: |
           shard_files="$RUNNER_TEMP/shard-${{ matrix.shard }}.json"
-          cp .github/workflows/test-timings.json "$shard_files"
+          cp test/test-timings.json "$shard_files"
           scripts/plugin-sandbox-cgroup.sh bun run test --shard=${{ matrix.shard }}/5 \
             --timings="$shard_files" --update-timings
       - name: The run left the home and the temporary folder as it found them
@@ -223,7 +223,33 @@ jobs:
             exit 1
           fi
 
-  # The eighteen green-slow files test/slow-files.json lists that this matrix runs,
+  # The matrix of the `slow-files` job below is not written into this workflow: it
+  # is read from `test/slow-files.json` (ALX-3300), so adding or moving a required
+  # slow file is a change to data the bot account may push, and
+  # `.github/workflows/`, which is under `CODEOWNERS` and out of its permissions,
+  # stays untouched. This job prints that matrix; the entries of the list that
+  # carry `cases` are the `slow-files` job's required files, and `cases` is how
+  # many cases the file holds (`scripts/slow-matrix.ts`).
+  # An entry without `cases` runs only in the nightly `slow-tests.yml`, or in a
+  # named step of its own job (`partition-bootstrap`), so the list stays the one
+  # place that decides a file's required coverage.
+  slow-plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - name: Build the matrix from the slow list
+        id: matrix
+        run: |
+          matrix=$(bun scripts/slow-matrix.ts)
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "slow-files matrix: $matrix" >> "$GITHUB_STEP_SUMMARY"
+
+  # The twenty green-slow files test/slow-files.json lists that this matrix runs,
   # measured over 30 seconds alone (on a runner, or on a box for the newest entry),
   # run here one job each. Nine are the
   # speed-up stream's: they measured alone in three samples of the F4 tree (runs
@@ -231,19 +257,19 @@ jobs:
   # run), and eight of the nine were above the bound in every sample. The ninth,
   # test/agent-fill-e2e.test.ts, measured 24.18 s, 36.96 s and 35.76 s — median
   # 35.76 s, both of its cases in every sample — so its job rests on that median and
-  # on its shard sample, not on an arithmetic impossibility. The tenth,
-  # test/fill-run-recovery.test.ts, the fill-retry work's; the eleventh,
-  # test/architecture-repository.test.ts, passed in 33.971 s alone and 31.354 s in
-  # shard 1 of run 46085362733. The twelfth, test/fill-role-service.test.ts, is
+  # on its shard sample, not on an arithmetic impossibility.
+  # test/fill-run-recovery.test.ts is the fill-retry work's;
+  # test/architecture-repository.test.ts passed in 33.971 s alone and 31.354 s in
+  # shard 1 of run 46085362733. test/fill-role-service.test.ts is
   # madarch-47vw.7's own: one real confined fill through the role that replaced an
   # ended one, 146 444 ms alone on box alx2078-review-fix (2 vCPU) and about 19 s
   # owed to the fill on a runner, which is why it cannot sit in a blocking shard and
-  # keeps this named required job. The thirteenth, test/graph-mentions-fill.test.ts,
+  # keeps this named required job. test/graph-mentions-fill.test.ts
   # is madarch-47vw.9's own: one confined plugins-only fill whose later stage reads
   # the files the first one published, 40.059 s for the file and 36.5 s of it the
   # case, alone on box alx2082-review-fix (2 vCPU), which is the number
-  # .github/workflows/single-file-timings.json holds for it.
-  # The fourteenth and fifteenth joined this matrix with ALX-1937 (2026-11-28).
+  # test/single-file-timings.json holds for it.
+  # Two entries joined this matrix with ALX-1937 (2026-11-28).
   # test/fill-updates-run.test.ts drives one declared repository commit through the
   # watcher, 167.43 s on box alx1937 (4 vCPU, 8 GiB). test/product-catalogue-code-boundary.test.ts
   # holds five cases that each press a real fill on their own product, and the
@@ -291,8 +317,8 @@ jobs:
   # h3-real-reconciliation, disk-support-ownership and agent-fill-graph-mcp. Every
   # other green-slow entry runs only in the nightly slow-tests.yml, as do main's
   # own entries in the list.
-  # The sixteenth and seventeenth green entries here joined on 2026-12-08 with
-  # ALX-3270 (beads madarch-x9a7.15, which owns both entries; the gate's own
+  # Two more green entries here joined on 2026-12-08 with ALX-3270
+  # (beads madarch-x9a7.15, which owns both entries; the gate's own
   # load-dependent margin is madarch-slow-file-budget-flakes-u3sht):
   # test/owner-daemon-stop.test.ts and test/h3-real-disk-reconciliation.test.ts were
   # green in shard 3 of run 48085373871 of PR #555 and over the bound alone there,
@@ -305,32 +331,12 @@ jobs:
   # failure: a green job that cannot show the file ran is not coverage.
   slow-files:
     name: slow file ${{ matrix.file }}
+    needs: slow-plan
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - { file: test/agent-fill-e2e.test.ts, cases: 2 }
-          - { file: test/architecture-repository.test.ts, cases: 1 }
-          - { file: test/db-schema-path.test.ts, cases: 8 }
-          - { file: test/fill-updates-run.test.ts, cases: 7 }
-          - { file: test/owner-fill-path.test.ts, cases: 1 }
-          - { file: test/producer-lifecycle.test.ts, cases: 1 }
-          - { file: test/ordinary-plugin-partition.test.ts, cases: 16 }
-          - { file: test/plugin-agent-edge-order.test.ts, cases: 1 }
-          - { file: test/plugin-fill-files.test.ts, cases: 1 }
-          - { file: test/imports-path.test.ts, cases: 6 }
-          - { file: test/roles-two-and-two.test.ts, cases: 1 }
-          - { file: test/status-work.test.ts, cases: 4 }
-          - { file: test/source-follows-fill.test.ts, cases: 10 }
-          - { file: test/product-catalogue-code-boundary.test.ts, cases: 5 }
-          - { file: test/fill-run-recovery.test.ts, cases: 14 }
-          - { file: test/fill-role-service.test.ts, cases: 1 }
-          - { file: test/graph-mentions-fill.test.ts, cases: 1 }
-          - { file: test/h3-real-disk-reconciliation.test.ts, cases: 1 }
-          - { file: test/manifest-publication.test.ts, cases: 42 }
-          - { file: test/owner-daemon-stop.test.ts, cases: 2 }
+      matrix: ${{ fromJson(needs.slow-plan.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
@@ -350,6 +356,12 @@ jobs:
           echo '+memory +cpu +pids' | sudo tee /sys/fs/cgroup/madarch-test/cgroup.subtree_control
           sudo chown -R "$(id -u):$(id -g)" /sys/fs/cgroup/madarch-test
       - name: Run the complete file and prove its cases ran
+        # The file and its case count reach the shell as environment data, never as
+        # the `run` text: a path with a quote in it would otherwise end the
+        # assignment, and the list is data a probe may push.
+        env:
+          SLOW_FILE: ${{ matrix.file }}
+          SLOW_CASES: ${{ matrix.cases }}
         run: |
           expect_cases() {
             local log=$1 path=$2 least=$3 pass fail files headers
@@ -366,12 +378,12 @@ jobs:
               return 1
             fi
           }
-          path='${{ matrix.file }}'
+          path="$SLOW_FILE"
           log="$RUNNER_TEMP/slow-file.log"
           set +e
           scripts/plugin-sandbox-cgroup.sh bun run test --slow --only "$path" 2>&1 | tee "$log"
           status=${PIPESTATUS[0]}
-          expect_cases "$log" "$path" '${{ matrix.cases }}'
+          expect_cases "$log" "$path" "$SLOW_CASES"
           checked=$?
           set -e
           [ "$status" -eq 0 ] || exit "$status"
@@ -490,11 +502,12 @@ jobs:
 
   # Keep the stable "test" status required by branch protection. always() makes
   # this run after a failed, skipped, or cancelled dependency; none can go green.
-  # partition-bootstrap and slow-files must succeed too: the slow-list growth
-  # check is not coverage.
+  # slow-plan, partition-bootstrap and slow-files must succeed too: the slow-list
+  # growth check is not coverage, and a matrix that could not be read leaves the
+  # slow files unrun.
   test:
     if: always()
-    needs: [test-shard, checks, partition-bootstrap, slow-files]
+    needs: [test-shard, checks, partition-bootstrap, slow-plan, slow-files]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -536,9 +549,10 @@ jobs:
           SHARDS_RESULT: ${{ needs.test-shard.result }}
           CHECKS_RESULT: ${{ needs.checks.result }}
           BOOTSTRAP_RESULT: ${{ needs.partition-bootstrap.result }}
+          SLOW_PLAN_RESULT: ${{ needs.slow-plan.result }}
           SLOW_FILES_RESULT: ${{ needs.slow-files.result }}
         run: |
-          if [[ "$SHARDS_RESULT" != success || "$CHECKS_RESULT" != success || "$BOOTSTRAP_RESULT" != success || "$SLOW_FILES_RESULT" != success ]]; then
-            echo "test-shard result: $SHARDS_RESULT; checks result: $CHECKS_RESULT; partition-bootstrap result: $BOOTSTRAP_RESULT; slow-files result: $SLOW_FILES_RESULT" >&2
+          if [[ "$SHARDS_RESULT" != success || "$CHECKS_RESULT" != success || "$BOOTSTRAP_RESULT" != success || "$SLOW_PLAN_RESULT" != success || "$SLOW_FILES_RESULT" != success ]]; then
+            echo "test-shard result: $SHARDS_RESULT; checks result: $CHECKS_RESULT; partition-bootstrap result: $BOOTSTRAP_RESULT; slow-plan result: $SLOW_PLAN_RESULT; slow-files result: $SLOW_FILES_RESULT" >&2
             exit 1
           fi

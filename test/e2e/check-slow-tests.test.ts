@@ -1,9 +1,9 @@
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { expect, test } from 'bun:test';
-import { evidenceCommand, growthMeasurementPaths, growthPaths, growthFindings, readShardTimings, slowFindings, type Timings } from '../../scripts/check-slow-tests.js';
+import { baseEvidenceAt, evidenceCommand, growthMeasurementPaths, growthPaths, growthFindings, readShardTimings, slowFindings, type Timings } from '../../scripts/check-slow-tests.js';
 import type { SlowFile, SlowList } from '../../scripts/run-tests.js';
 const path = 'test/a.test.ts';
 const entry: SlowFile = { path, seconds: 31, reason: 'red-defect', result: 'red', owner: 'madarch-x9a7', defect: 'A claim is answered as published.', replacement: 'Assert the restored claim remains pending.', exit: 'Rewrite the file, pass blocking tests, remove this entry.' };
@@ -51,6 +51,24 @@ test('owner task syntax is anchored and allows multi-digit child tasks', () => {
 });
 test('blank repair evidence fails', () => {
   for (const field of ['defect', 'replacement', 'exit'] as const) expect(findings({ ...entry, [field]: '  ' }).join()).toContain(field);
+});
+test('a required file that stays in the list cannot lose its cases', () => {
+  const green = { ...entry, result: 'green' as const, reason: 'green-slow' as const, cases: 2 };
+  const other = { ...entry, path: 'test/b.test.ts', result: 'green' as const, reason: 'green-slow' as const };
+  const base = { revision: 'base1234', changedFiles: [], slowPaths: [path, other.path], requiredPaths: [path], evidence: evidence.files };
+  expect(slowFindings([path, other.path], list([green, other]), evidence, base)).toEqual([]);
+  const stripped = { ...green, cases: undefined };
+  const lost = slowFindings([path, other.path], list([stripped, other]), evidence, base);
+  expect(lost.join()).toContain(`${path} was a required file of the slow-files matrix at base1234 and stays in the slow list without its cases`);
+  // The way back to the shards is removing the file from the list, not the field from it.
+  expect(slowFindings([path, other.path], list([]), { ...evidence, files: {} }, { ...base, evidence: {} })).toEqual([]);
+  // A base that named no required file cannot ask for one.
+  expect(slowFindings([path, other.path], list([stripped, other]), evidence, { ...base, requiredPaths: [] })).toEqual([]);
+});
+test('a required matrix job needs a green entry', () => {
+  const green = { ...entry, result: 'green' as const, reason: 'green-slow' as const, cases: 2 };
+  expect(slowFindings([path], list([green]), evidence)).toEqual([]);
+  expect(findings({ ...entry, cases: 2 }).join()).toContain('carries the cases of a required job');
 });
 test('measurement rounding tolerance is 100 milliseconds inclusive', () => {
   expect(slowFindings([path], list([entry]), { ...evidence, files: { [path]: 31100 } })).toEqual([]);
@@ -132,8 +150,8 @@ test('growth checks the matching path, threshold and evidence source location', 
 });
 
 test('missing-row producer command names the path and slow mode', () => {
-  expect(evidenceCommand(path)).toBe('scripts/plugin-sandbox-cgroup.sh bun run test --only test/a.test.ts --timings=.github/workflows/single-file-timings.json --update-timings');
-  expect(evidenceCommand(path, true)).toBe('scripts/plugin-sandbox-cgroup.sh bun run test --slow --only test/a.test.ts --timings=.github/workflows/single-file-timings.json --update-timings');
+  expect(evidenceCommand(path)).toBe('scripts/plugin-sandbox-cgroup.sh bun run test --only test/a.test.ts --timings=test/single-file-timings.json --update-timings');
+  expect(evidenceCommand(path, true)).toBe('scripts/plugin-sandbox-cgroup.sh bun run test --slow --only test/a.test.ts --timings=test/single-file-timings.json --update-timings');
 });
 
 test('blocking growth measures only green speed claims from the full growth set', () => {
@@ -188,6 +206,51 @@ test('shard outlier needs an independent above-threshold confirmation', () => {
   expect(result).toContain('30001');
   expect(result).toContain('not in test/slow-files.json');
   expect(slowFindings([path], list([entry]), shard, undefined, '', evidence)).toEqual([]);
+});
+
+
+/** A throwaway repository whose base commit holds `files`, and the git it answers later steps with. */
+function repository(files: Readonly<Record<string, string>>): { folder: string; base: string; commit: (...args: string[]) => string } {
+  const folder = mkdtempSync(join(tmpdir(), 'slow-evidence-'));
+  const commit = (...args: string[]): string => {
+    const result = spawnSync('git', ['-c', 'user.name=fixture', '-c', 'user.email=fixture@example.invalid', ...args], { cwd: folder, encoding: 'utf8' });
+    expect(result.status).toBe(0);
+    return result.stdout;
+  };
+  commit('init', '-q', '-b', 'main');
+  for (const [name, text] of Object.entries(files)) {
+    mkdirSync(join(folder, dirname(name)), { recursive: true });
+    writeFileSync(join(folder, name), text);
+  }
+  commit('add', '-A');
+  commit('commit', '-qm', 'base');
+  return { folder, base: commit('rev-parse', 'HEAD').trim(), commit };
+}
+const evidenceFile = JSON.stringify({ version: 1, files: { [path]: 31000 } });
+
+test('the base evidence is read through the rename that moved it out of .github/workflows/', () => {
+  const { folder, base, commit } = repository({ '.github/workflows/single-file-timings.json': evidenceFile, [path]: "import { test } from 'bun:test';\ntest('a', () => {});\n" });
+  try {
+    commit('mv', '.github/workflows/single-file-timings.json', 'test/single-file-timings.json');
+    commit('commit', '-qm', 'the evidence moves beside the tests');
+    const read = baseEvidenceAt(base, 'test/single-file-timings.json', folder);
+    expect(read).toEqual({ version: 1, files: { [path]: 31000 } });
+    // The growth set compares the moved rows instead of calling every row new.
+    const slow = list([{ ...entry, result: 'green', reason: 'green-slow' }]);
+    expect(growthPaths(slow, { ...evidence, text: undefined }, { revision: base, changedFiles: [], slowPaths: [path], evidence: read!.files })).toEqual([]);
+    expect(growthMeasurementPaths(slow, { ...evidence, text: undefined }, { revision: base, changedFiles: [], slowPaths: [path], evidence: read!.files })).toEqual([]);
+  } finally { rmSync(folder, { recursive: true, force: true }); }
+});
+
+test('base evidence standing where the checkout reads it is read as itself, and a base without it reads as none', () => {
+  const standing = repository({ 'test/single-file-timings.json': evidenceFile });
+  try {
+    expect(baseEvidenceAt(standing.base, 'test/single-file-timings.json', standing.folder)).toEqual({ version: 1, files: { [path]: 31000 } });
+  } finally { rmSync(standing.folder, { recursive: true, force: true }); }
+  const absent = repository({ [path]: "import { test } from 'bun:test';\ntest('a', () => {});\n" });
+  try {
+    expect(baseEvidenceAt(absent.base, 'test/single-file-timings.json', absent.folder)).toBeUndefined();
+  } finally { rmSync(absent.folder, { recursive: true, force: true }); }
 });
 
 test('measured command confirms a shard outlier with real Bun before failing', () => {
