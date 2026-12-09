@@ -420,10 +420,11 @@ async function searchPinnedTextIn(transaction: OuterTransaction, publication: Pi
   if (await stateOfIn(transaction, publication) !== 'ready') {
     throw new Error(`the pinned text publication of domain ${domain} / pins ${pins} / revision ${revision} is not sealed: its coverage is unavailable, not empty`);
   }
-  const found = await transaction.query<{ candidates: number; total: number; matches: readonly RawPinnedTextMatch[] }>(
-    searchSql(),
-    [revision, needle, limit],
-  );
+  const found = await withSpan('db.pinned-text.match', { 'db.system': 'postgres' }, async () =>
+    await transaction.query<{ candidates: number; total: number; matches: readonly RawPinnedTextMatch[] }>(
+      searchSql(),
+      [revision, needle, limit],
+    ));
   const row = found.rows[0];
   return {
     candidates: row?.candidates ?? 0,
