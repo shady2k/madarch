@@ -259,10 +259,12 @@ export async function search(
   }
   const ordered = [...rows.values()].sort((left, right) => left.rank - right.rank ||
     byCodePoint(left.kind, right.kind) || byCodePoint(left.uid, right.uid));
-  // `total` is the distinct visible matches of the stated coverage. It is exact while both sides answered every row;
-  // beyond the union bound the answer is marked partial, never presented as an exact source count.
-  const exact = graphTotal <= found.length && text !== undefined && text.coverage !== 'unavailable' && text.total <= text.matches.length;
-  const total = exact ? rows.size : ordered.length;
+  // `total` is the distinct visible matches of the stated coverage. With no source to union it is the graph's own count;
+  // with both sides in the union it is exact while both answered every row, and beyond the union bound the answer is
+  // marked partial rather than presented as an exact source count.
+  const sourced = text !== undefined && text.coverage !== 'unavailable';
+  const exact = sourced && graphTotal <= found.length && text!.total <= text!.matches.length;
+  const total = sourced ? (exact ? rows.size : ordered.length) : graphTotal;
   const sourceCoverage = text === undefined
     ? { sourceText: 'unavailable' as const, excludedReasons: ['PINNED_TEXT_INDEX_UNAVAILABLE'] }
     : text.coverage === 'unavailable'
@@ -273,7 +275,7 @@ export async function search(
   return page.items(pageRows, result => ({
     hits: result.map(row => row.row), total,
     coverage: {
-      graph: graphTotal <= found.length ? 'complete' : 'partial',
+      graph: !sourced || graphTotal <= found.length ? 'complete' : 'partial',
       sourceText: text === undefined || text.coverage === 'unavailable' ? 'unavailable' : sourceCoverage.sourceText,
       excludedReasons: sourceCoverage.excludedReasons,
     },
