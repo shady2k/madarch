@@ -24,7 +24,8 @@ import { readRun } from '../graph/fill-state.js';
 import { cancelRun, failAndSettleRun, type RunCleanupContext } from '../fill/orchestrator.js';
 import { setProductOperationRunState } from '../graph/operation-host.js';
 import { declareFileTextQueue, serveFileTexts } from './file-texts.js';
-import { closeFileTextSessions } from '../plugin/file-reads.js';
+import { declarePinnedTextIndexQueue, servePinnedTextIndexes } from './pinned-text-build.js';
+import { closeFileTextSessions, readBlobThroughPlugin } from '../plugin/file-reads.js';
 import { refuseStarts, stopStoreForExit } from '../adapters/postgres-cluster.js';
 
 /**
@@ -262,6 +263,7 @@ export async function runFillRole(options: FillRoleOptions): Promise<number> {
             await owner.ready;
             held = { storeFolder, owner, queue: await openFillRunQueue(owner) };
             await declareFileTextQueue(held.queue);
+            await declarePinnedTextIndexQueue(held.queue);
             state.queues.set(storeFolder, held.queue);
             watched.set(storeFolder, held);
             openingErrors.delete(storeFolder);
@@ -285,6 +287,20 @@ export async function runFillRole(options: FillRoleOptions): Promise<number> {
         // fills, through the same plugin read the agent's file reads use.
         await serveFileTexts(held.queue, { store: held.storeFolder }).catch((error: unknown) => {
           log(`madarch fill: the store ${storeFolder} could not answer a file read: ${error instanceof Error ? error.message : String(error)}`);
+        });
+        // A pinned text revision a search could not resolve is built here, between fills, through the same plugin read a
+        // file's text is read through: the reader never waits for Git, and answers honest lagging coverage until it lands.
+        await servePinnedTextIndexes(held.queue, held.owner, {
+          // One pass reads for a short while and yields: a file's text waits on this role, and its page allows 30 s.
+          yieldAfterMs: 10_000,
+          readBlob: async ask => await readBlobThroughPlugin({
+            product: ask.product, plugin: ask.plugin, repository: ask.repository, root: ask.root, blob: ask.blob,
+            ...(ask.from === undefined ? {} : { from: ask.from }),
+            ...(ask.fromColumn === undefined ? {} : { fromColumn: ask.fromColumn }),
+          }, { store: held.storeFolder }),
+          log: line => log(`madarch fill: ${line}`),
+        }).catch((error: unknown) => {
+          log(`madarch fill: the store ${storeFolder} could not build a pinned text revision: ${error instanceof Error ? error.message : String(error)}`);
         });
         // A claim whose process died is swept here, and the queue then hands the run to this role's next attempt: a
         // `fill-runs` queue with no supervisor of its own would otherwise hold the product's singleton for the whole lease

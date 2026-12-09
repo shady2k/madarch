@@ -1,4 +1,4 @@
-import type { DatabaseOwner } from '../adapters/database-owner.js';
+import type { DatabaseOwner, OuterTransaction } from '../adapters/database-owner.js';
 import { graphContractOf } from '../fill/stages/plugin-contract.js';
 import { publishedManifestOf } from '../graphql/manifest.js';
 import type { KindsManifest } from '../product/manifest/kinds.js';
@@ -10,6 +10,8 @@ import { countEffectiveKinds } from './records.js';
 export type GraphReadOwner = Pick<DatabaseOwner, 'transaction'>;
 
 interface SharedReadSnapshot {
+  /** The snapshot's own transaction: a read that resolves a projection (the pinned text index) reads it as one view. */
+  readonly transaction: OuterTransaction;
   readonly catalogueRevision: string;
   readonly revision: string;
   readonly at: string;
@@ -29,6 +31,7 @@ export async function sharedReadSnapshot<T>(
     const { manifest } = publication;
     const contract = graphContractOf(manifest);
     return await read({
+      transaction: tx,
       ...await graphReadRevision(tx),
       catalogueRevision: publication.revision,
       manifest,

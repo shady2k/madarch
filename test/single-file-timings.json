@@ -609,8 +609,11 @@
     "test/wait-cause.test.ts": 8022,
     "test/shared-read-evidence.test.ts": 23430,
     "test/e2e/script-arguments.test.ts": 17676,
-    "test/pinned-text-index.test.ts": 16881,
+    "test/pinned-text-index.test.ts": 18428,
     "test/e2e/slow-matrix.test.ts": 7637,
-    "test/fill-command-scope.test.ts": 9457
+    "test/fill-command-scope.test.ts": 9457,
+    "test/pinned-text-build.test.ts": 18764,
+    "test/pinned-text-acceptance.test.ts": 11660,
+    "test/shared-search-union.test.ts": 8879
   }
 }

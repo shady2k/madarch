@@ -12,7 +12,7 @@ import {
 } from '../src/adapters/pinned-text-index.js';
 
 const { maxContentBytes, missingPayloads: missingPinnedTextPayloads, putPayload: putPinnedTextPayload,
-  stage: stagePinnedText, seal: sealPinnedText, sweep: sweepPinnedText, search: searchPinnedText } = pinnedTextIndex;
+  stage: stagePinnedText, seal: sealPinnedText, sweep: sweepPinnedText, search: searchPinnedText, searchIn: searchPinnedTextIn } = pinnedTextIndex;
 
 const publication = (revision: string, pins = 'repo@commit', domain = 'product:one'): PinnedTextPublication => ({
   domain, pins, sourceRevision: revision,
@@ -105,6 +105,25 @@ test('an unchanged blob is read once: the payload plan and staging are idempoten
     await stagePinnedText(owner, many, batch);
     await sealPinnedText(owner, many);
     expect(await cacheCounts(owner)).toEqual({ publications: 2, members: 52, payloads: 51 });
+  } finally { await owner.close(); }
+}, 60_000);
+
+test('replaying a staged file with different membership refuses the entire batch', async () => {
+  const owner = await createTestDatabaseOwner();
+  try {
+    const key = publication('revision-conflict');
+    const original = blobKey('blob-original');
+    await putPinnedTextPayload(owner, original, { content: 'original' });
+    await stagePinnedText(owner, key, [file('file-1', 'old.md', original)]);
+    await expect(stagePinnedText(owner, key, [
+      file('file-2', 'new.md', original),
+      file('file-1', 'renamed.md', original),
+    ])).rejects.toThrow('conflicting pinned text membership');
+    const rows = await owner.run(tx => tx.query<{ uid: string; path: string }>(
+      'SELECT uid, path FROM pinned_text_snapshot_member WHERE source_revision = $1 ORDER BY uid',
+      [key.sourceRevision],
+    ));
+    expect(rows.rows).toEqual([{ uid: 'file-1', path: 'old.md' }]);
   } finally { await owner.close(); }
 }, 60_000);
 
@@ -360,7 +379,12 @@ test('the trigram prefilter is a superset and the folded literal decides: short 
     expect((await searched('_')).total).toBe(3);
 
     const beta = await searched('beta');
-    expect(beta.matches[0]).toEqual({ uid: 'u1', repository: 'repo-uid', commit: 'commit-a', path: 'README.md', blob: 'blob-u1', position: 7 });
+    // The second-line `beta` of the contract's acceptance: the match names the lines it starts and ends on, counted on
+    // the same fold, and a preview taken from the original text's own line.
+    expect(beta.matches[0]).toEqual({
+      uid: 'u1', repository: 'repo-uid', commit: 'commit-a', path: 'README.md', blob: 'blob-u1',
+      position: 7, lineStart: 2, lineEnd: 2, preview: 'beta gamma',
+    });
     // A total is the number of files before the page, whatever the page size.
     const page = await searchPinnedText(owner, built, '_', 1);
     expect({ total: page.total, matches: page.matches.map(match => match.uid) }).toEqual({ total: 3, matches: ['u2'] });
@@ -369,6 +393,30 @@ test('the trigram prefilter is a superset and the folded literal decides: short 
     expect({ total: beyond.total, matches: beyond.matches.length }).toEqual({ total: 3, matches: 3 });
   } finally { await owner.close(); }
 }, 90_000);
+
+test("a search restricted to the reader's admissible tuples matches and counts only them", async () => {
+  const owner = await createTestDatabaseOwner();
+  try {
+    const built = publication('revision-admissible');
+    await stageFile(owner, built, 'u1', 'a.md', 'blob-u1', 'beta one\n');
+    await stageFile(owner, built, 'u2', 'b.md', 'blob-u2', 'beta two\n');
+    await sealPinnedText(owner, built);
+    const restricted = async (admissible?: readonly { uid: string; path: string; blob: string; commit: string }[]) =>
+      await owner.transaction('snapshot', async transaction => await searchPinnedTextIn(transaction, built, 'beta', 10, admissible));
+    // No restriction is the whole revision; one tuple is one row, and its total is one.
+    expect((await restricted()).total).toBe(2);
+    const single = await restricted([{ uid: 'u1', path: 'a.md', blob: 'blob-u1', commit: 'commit-a' }]);
+    expect(single.matches.map(match => match.uid)).toEqual(['u1']);
+    expect(single.total).toBe(1);
+    // A tuple of another path, blob or commit is not this reader's file: nothing of it is matched or counted.
+    expect((await restricted([])).total).toBe(0);
+    for (const tuple of [
+      { uid: 'u1', path: 'moved.md', blob: 'blob-u1', commit: 'commit-a' },
+      { uid: 'u1', path: 'a.md', blob: 'blob-other', commit: 'commit-a' },
+      { uid: 'u1', path: 'a.md', blob: 'blob-u1', commit: 'commit-b' },
+    ]) expect((await restricted([tuple])).total).toBe(0);
+  } finally { await owner.close(); }
+}, 120_000);
 
 test("an unsealed publication's coverage is unavailable, not empty; an empty needle is no search at all", async () => {
   const owner = await createTestDatabaseOwner();

@@ -19,11 +19,19 @@ import type { DatabaseOwner, OuterTransaction } from './database-owner.js';
  * `pinned_text_payload_content_bounded` check stands the same number. */
 const PINNED_TEXT_MAX_CONTENT_BYTES = 1024 * 1024;
 
-/** One publication a reader resolves: a context/visibility domain, an exact pin set, and the source revision built. */
+/**
+ * One publication a reader resolves: a context/visibility domain, an exact pin set, and the source revision built.
+ *
+ * `requestedAt` is the moment a reader's search asked for this revision, kept by the queue job. It is what the
+ * publication's own timestamps record, so ordering two publications compares two request moments of the same
+ * precision — never a request reading against a later reading of the server's clock, whose microseconds would make a
+ * publication sealed *before* a request look newer than it.
+ */
 export interface PinnedTextPublication {
   readonly domain: string;
   readonly pins: string;
   readonly sourceRevision: string;
+  readonly requestedAt?: Date;
 }
 
 /** One blob of one repository: the cache key of a payload. `objectFormat` is Git's object format, `indexFormat` ours. */
@@ -52,6 +60,9 @@ interface RawPinnedTextMatch {
   readonly path: string;
   readonly blob_id: string;
   readonly position: number;
+  readonly line_start: number | null;
+  readonly line_end: number | null;
+  readonly preview: string | null;
 }
 
 /** One file the index found: the tuple a preview resolves through exact read, and where the needle starts. */
@@ -63,6 +74,11 @@ export interface PinnedTextMatch {
   readonly blob: string;
   /** The 1-based position of the folded needle inside the folded content. */
   readonly position: number;
+  /** The inclusive line bounds of the match, counted on the same fold (folding preserves newlines). */
+  readonly lineStart: number;
+  readonly lineEnd: number;
+  /** The original text's own line at `lineStart`, clipped: a preview, never evidence. */
+  readonly preview: string;
 }
 
 export interface PinnedTextSearch {
@@ -91,34 +107,55 @@ const prefilterPattern = (value: string): string =>
  * its verified matches in the page's own order; the outer aggregate turns them into the counts and the page, and answers
  * one row even when the revision holds no match at all.
  */
-function searchSql(): string {
+function searchSql(restricted: boolean): string {
+  // The prefix of a verified match, counted once: `strpos` answers 0 for a candidate the recheck refused, and such a
+  // row has no line to name.
+  const before = 'left(folded, greatest(position - 1, 0))';
+  const needleText = 'substr(folded, position, length((SELECT folded FROM needle)))';
+  const newlines = (value: string) => `length(${value}) - length(replace(${value}, chr(10), ''))`;
+  const lineOf = `1 + ${newlines(before)}`;
   return `WITH needle AS (SELECT ${fold('$2::text')} AS folded),
     scoped AS (
-      SELECT m.uid, m.repository_uid, m.commit_id, m.path, m.blob_id,
+      SELECT m.uid, m.repository_uid, m.commit_id, m.path, m.blob_id, p.content,
              ${fold('p.content')} AS folded
       FROM pinned_text_snapshot_member m
       JOIN pinned_text_payload p
         ON p.repository_uid = m.repository_uid AND p.blob_id = m.blob_id
        AND p.object_format = m.object_format AND p.index_format = m.index_format
+      ${restricted ? `JOIN jsonb_to_recordset($4::jsonb) AS a(uid text, path text, blob_id text, commit_id text)
+        ON a.uid = m.uid AND a.path = m.path AND a.blob_id = m.blob_id AND a.commit_id = m.commit_id` : ''}
       WHERE m.source_revision = $1::text
     ), prefiltered AS (
       SELECT scoped.*, strpos(scoped.folded, (SELECT folded FROM needle)) AS position
       FROM scoped
       WHERE scoped.folded LIKE ${prefilterPattern('(SELECT folded FROM needle)')}
-    ), ranked AS (
+    ), located AS (
       SELECT prefiltered.*,
+             CASE WHEN position > 0 THEN ${lineOf} END AS line_start,
+             CASE WHEN position > 0 THEN ${lineOf} + ${newlines(needleText)} END AS line_end,
+             CASE WHEN position > 0 THEN left(split_part(content, chr(10), ${lineOf}), 240) END AS preview
+      FROM prefiltered
+    ), ranked AS (
+      SELECT located.*,
              count(*) OVER () AS candidates,
              count(*) FILTER (WHERE position > 0) OVER () AS total,
              count(*) FILTER (WHERE position > 0)
                OVER (ORDER BY uid COLLATE "C" ROWS UNBOUNDED PRECEDING) AS match_rank
-      FROM prefiltered
+      FROM located
     )
     SELECT count(*)::int AS candidates,
            coalesce(max(total), 0)::int AS total,
            coalesce(jsonb_agg(jsonb_build_object('uid', uid, 'repository_uid', repository_uid, 'commit_id', commit_id,
-                                                 'path', path, 'blob_id', blob_id, 'position', position)
+                                                 'path', path, 'blob_id', blob_id, 'position', position,
+                                                 'line_start', line_start, 'line_end', line_end, 'preview', preview)
                               ORDER BY uid COLLATE "C") FILTER (WHERE match_rank <= $3::int), '[]'::jsonb) AS matches
     FROM ranked`;
+}
+
+/** One domain's seals exclude each other, whichever process runs them: its readers resolve one publication at a time. */
+async function lockDomain(transaction: OuterTransaction, domain: string): Promise<void> {
+  await withSpan('db.pinned-text.lockDomain', { 'db.system': 'postgres' }, async () =>
+    await transaction.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`pinned-text-domain:${domain}`]));
 }
 
 /** One revision's staging and sealing exclude each other, whichever process runs them. */
@@ -142,7 +179,7 @@ function blobKeyOf(member: Extract<PinnedTextMember, { readonly blob: PinnedText
 }
 
 /** The composite identity of a payload, as one string: the key two inputs of a plan are deduplicated by. */
-function payloadKeyOf(blob: PinnedTextBlobKey): string {
+export function payloadKeyOf(blob: PinnedTextBlobKey): string {
   return [blob.repository, blob.blob, blob.objectFormat, blob.indexFormat].join('\u0000');
 }
 
@@ -172,6 +209,40 @@ async function missingPinnedTextPayloads(owner: DatabaseOwner, blobs: readonly P
     const known = new Set(held.rows.map(row => [row.repository_uid, row.blob_id, row.object_format, row.index_format].join('\u0000')));
     return unique.filter(blob => !known.has(payloadKeyOf(blob)));
   });
+}
+
+/**
+ * Records many blobs' texts or terminal exclusions in one statement: a cold build writes its batch once, not once per
+ * blob. An existing row stands, because a payload is immutable.
+ */
+async function putPinnedTextPayloads(owner: DatabaseOwner, entries: readonly { readonly blob: PinnedTextBlobKey; readonly payload: PinnedTextPayload }[]): Promise<void> {
+  if (entries.length === 0) return;
+  const rows = entries.map(({ blob, payload }) => {
+    const key = {
+      repository: requireText(blob.repository, 'repository identity'),
+      blob: requireText(blob.blob, 'blob id'),
+      objectFormat: requireText(blob.objectFormat, 'object format'),
+      indexFormat: requireText(blob.indexFormat, 'index format'),
+    };
+    if ('content' in payload) {
+      const bytes = Buffer.byteLength(payload.content, 'utf8');
+      if (bytes > PINNED_TEXT_MAX_CONTENT_BYTES) {
+        throw new Error(`the blob ${key.blob} of repository ${key.repository} holds ${bytes} bytes of text, above the ${PINNED_TEXT_MAX_CONTENT_BYTES}-byte bound: record the omission rather than a truncated payload`);
+      }
+      return { ...key, outcome: 'indexed', content: payload.content, reason: null };
+    }
+    if (payload.reason === '') throw new Error(`the blob ${key.blob} of repository ${key.repository} records an exclusion without a reason`);
+    return { ...key, outcome: 'excluded', content: null, reason: payload.reason };
+  });
+  await withSpan('db.pinned-text.putPayloads', { 'db.system': 'postgres', 'pinned-text.blobs': rows.length }, async () => await owner.run(async (transaction) => await transaction.query(
+    `INSERT INTO pinned_text_payload (repository_uid, blob_id, object_format, index_format, outcome, content, reason)
+     SELECT r.repository, r.blob, r.object_format, r.index_format, r.outcome, r.content, r.reason
+     FROM jsonb_to_recordset($1::jsonb) AS r(repository text, blob text, object_format text, index_format text,
+                                            outcome text, content text, reason text)
+     ON CONFLICT (repository_uid, blob_id, object_format, index_format) DO NOTHING`,
+    [JSON.stringify(rows.map(row => ({ repository: row.repository, blob: row.blob, object_format: row.objectFormat,
+      index_format: row.indexFormat, outcome: row.outcome, content: row.content, reason: row.reason })))],
+  )));
 }
 
 /** Records one blob's text or its terminal exclusion; an existing row stands, because a payload is immutable. */
@@ -231,15 +302,26 @@ async function stagePinnedText(owner: DatabaseOwner, publication: PinnedTextPubl
     await owner.transaction('write', async (transaction) => {
       await lockRevision(transaction, revision);
       await transaction.query(
-        `INSERT INTO pinned_text_publication (domain, pins, source_revision, state) VALUES ($1, $2, $3, 'staging')
+        `INSERT INTO pinned_text_publication (domain, pins, source_revision, state, created_at)
+         VALUES ($1, $2, $3, 'staging', coalesce($4::timestamptz, clock_timestamp()))
          ON CONFLICT (domain, pins, source_revision) DO NOTHING`,
-        [domain, pins, revision],
+        [domain, pins, revision, publication.requestedAt?.toISOString() ?? null],
       );
       const held = await transaction.query<{ state: string }>(
         'SELECT state FROM pinned_text_publication WHERE domain = $1 AND pins = $2 AND source_revision = $3',
         [domain, pins, revision],
       );
       if (held.rows[0]?.state !== 'staging') throw new Error(`the source revision ${revision} is sealed: a rebuilt snapshot seals a new revision`);
+      const conflicts = await transaction.query<{ uid: string }>(
+        `SELECT r.uid FROM jsonb_to_recordset($2::jsonb) AS r(uid text, repository_uid text, commit_id text, path text,
+          blob_id text, object_format text, index_format text, omission text)
+         JOIN pinned_text_snapshot_member m ON m.source_revision = $1 AND m.uid = r.uid
+         WHERE (m.repository_uid, m.commit_id, m.path, m.blob_id, m.object_format, m.index_format, m.omission)
+           IS DISTINCT FROM (r.repository_uid, r.commit_id, r.path, r.blob_id, r.object_format, r.index_format, r.omission)
+         LIMIT 1`,
+        [revision, JSON.stringify(rows)],
+      );
+      if (conflicts.rows.length > 0) throw new Error(`conflicting pinned text membership for uid ${conflicts.rows[0]!.uid} in revision ${revision}`);
       // One INSERT for the snapshot, as the payload plan above already reads its keys: a rewrite of a 2 000-file snapshot
       // is one statement, not 2 000 round trips under the revision's lock.
       await transaction.query(
@@ -263,10 +345,10 @@ async function sealPinnedText(owner: DatabaseOwner, publication: PinnedTextPubli
     await owner.transaction('write', async (transaction) => {
       await lockRevision(transaction, revision);
       const sealed = await transaction.query(
-        `UPDATE pinned_text_publication SET state = 'ready', ready_at = clock_timestamp()
+        `UPDATE pinned_text_publication SET state = 'ready', ready_at = coalesce($4::timestamptz, clock_timestamp())
          WHERE domain = $1 AND pins = $2 AND source_revision = $3 AND state = 'staging'
          RETURNING source_revision`,
-        [domain, pins, revision],
+        [domain, pins, revision, publication.requestedAt?.toISOString() ?? null],
       );
       if (sealed.rows.length === 0) {
         const held = await transaction.query<{ state: string }>(
@@ -339,34 +421,158 @@ async function sweepPinnedText(owner: DatabaseOwner, options: { readonly retainS
  * Searches one sealed publication's text for `needle`, as written: no case sensitivity of its own, no word
  * boundaries, no lexemes. The trigram index narrows candidates and the literal `strpos` of the same fold decides.
  */
-async function searchPinnedText(owner: DatabaseOwner, publication: PinnedTextPublication, needle: string, limit: number): Promise<PinnedTextSearch> {
+/** The distinct terminal reasons one revision's members recorded, as a read of the same snapshot sees them. */
+async function memberOmissionsIn(transaction: OuterTransaction, revision: string): Promise<readonly string[]> {
+  return await withSpan('db.pinned-text.memberOmissions', { 'db.system': 'postgres' }, async () => {
+    const held = await transaction.query<{ omission: string }>(
+      'SELECT DISTINCT omission COLLATE "C" AS omission FROM pinned_text_snapshot_member WHERE source_revision = $1::text AND omission IS NOT NULL ORDER BY omission',
+      [requireText(revision, 'source revision')],
+    );
+    return held.rows.map(row => row.omission);
+  });
+}
+
+/**
+ * Runs a caller's read-only work in one snapshot of the store: a build rechecks the membership it was asked for before it
+ * writes anything, and that check is the caller's own read (the graph's selectors), not a statement of this adapter.
+ */
+async function snapshotOfWork<T>(owner: DatabaseOwner, work: (transaction: OuterTransaction) => Promise<T>): Promise<T> {
+  return await owner.transaction('snapshot', async transaction => await withSpan('db.pinned-text.snapshot', { 'db.system': 'postgres' }, async () => await work(transaction)));
+}
+
+/** One file the reader may be served: the exact tuple the publication's member must equal (ADR 0042, read gate). */
+export interface PinnedTextAdmissible {
+  readonly uid: string;
+  readonly path: string;
+  readonly blob: string;
+  readonly commit: string;
+}
+
+/** One publication's state, as a read of the same snapshot sees it. */
+export type PinnedTextState = 'absent' | 'staging' | 'ready';
+
+async function stateOfIn(transaction: OuterTransaction, publication: PinnedTextPublication): Promise<PinnedTextState> {
+  const domain = requireText(publication.domain, 'domain');
+  const pins = requireText(publication.pins, 'pin set');
+  const revision = requireText(publication.sourceRevision, 'source revision');
+  const state = await withSpan('db.pinned-text.state', { 'db.system': 'postgres' }, async () => {
+    const held = await transaction.query<{ state: string }>(
+      'SELECT state FROM pinned_text_publication WHERE domain = $1 AND pins = $2 AND source_revision = $3',
+      [domain, pins, revision],
+    );
+    return held.rows[0]?.state;
+  });
+  return state === 'ready' ? 'ready' : state === 'staging' ? 'staging' : 'absent';
+}
+
+/**
+ * Searches one sealed publication in the caller's own transaction, so the graph's read snapshot and the index are read
+ * as one view: a publication sealed after that snapshot began is not seen, and a cursor can never resolve rows the
+ * snapshot does not hold.
+ */
+async function searchPinnedTextIn(
+  transaction: OuterTransaction, publication: PinnedTextPublication, needle: string, limit: number,
+  admissible?: readonly PinnedTextAdmissible[],
+): Promise<PinnedTextSearch> {
   const domain = requireText(publication.domain, 'domain');
   const pins = requireText(publication.pins, 'pin set');
   const revision = requireText(publication.sourceRevision, 'source revision');
   if (needle === '') throw new Error('an empty needle is not a search of the pinned text');
   if (!Number.isInteger(limit) || limit < 1) throw new Error(`a pinned-text page holds at least one match, not ${String(limit)}`);
+  if (await stateOfIn(transaction, publication) !== 'ready') {
+    throw new Error(`the pinned text publication of domain ${domain} / pins ${pins} / revision ${revision} is not sealed: its coverage is unavailable, not empty`);
+  }
+  const restricted = admissible !== undefined;
+  const found = await withSpan('db.pinned-text.match', { 'db.system': 'postgres', 'pinned-text.admissible': admissible?.length ?? -1 }, async () =>
+    await transaction.query<{ candidates: number; total: number; matches: readonly RawPinnedTextMatch[] }>(
+      searchSql(restricted),
+      restricted
+        ? [revision, needle, limit, JSON.stringify(admissible!.map(entry => ({ uid: entry.uid, path: entry.path, blob_id: entry.blob, commit_id: entry.commit })))]
+        : [revision, needle, limit],
+    ));
+  const row = found.rows[0];
+  return {
+    candidates: row?.candidates ?? 0,
+    total: row?.total ?? 0,
+    matches: (row?.matches ?? []).map(match => ({
+      uid: match.uid, repository: match.repository_uid, commit: match.commit_id,
+      path: match.path, blob: match.blob_id, position: match.position,
+      lineStart: match.line_start ?? 1, lineEnd: match.line_end ?? 1, preview: match.preview ?? '',
+    })),
+  };
+}
+
+async function searchPinnedText(owner: DatabaseOwner, publication: PinnedTextPublication, needle: string, limit: number): Promise<PinnedTextSearch> {
   return await withSpan('db.pinned-text.search', { 'db.system': 'postgres' }, async () =>
-    await owner.transaction('snapshot', async (transaction) => {
-      const state = await transaction.query<{ state: string }>(
-        'SELECT state FROM pinned_text_publication WHERE domain = $1 AND pins = $2 AND source_revision = $3',
+    await owner.transaction('snapshot', async transaction => await searchPinnedTextIn(transaction, publication, needle, limit)));
+}
+
+/**
+ * The outcome the cache holds for each of `blobs`, by payload key: `'indexed'` for a payload whose text is stored, or the
+ * terminal reason an earlier build excluded it. A build stages from this rather than only from what it read in this pass,
+ * so a payload shared with an earlier revision is staged without a second read.
+ */
+async function payloadOutcomes(owner: DatabaseOwner, blobs: readonly PinnedTextBlobKey[]): Promise<ReadonlyMap<string, 'indexed' | string>> {
+  if (blobs.length === 0) return new Map();
+  const unique = [...new Map(blobs.map(blob => [payloadKeyOf(blob), blob])).values()];
+  const held = await withSpan('db.pinned-text.payloadOutcomes', { 'db.system': 'postgres', 'pinned-text.blobs': unique.length }, async () => await owner.run(async (transaction) => await transaction.query<{ repository_uid: string; blob_id: string; object_format: string; index_format: string; outcome: string; reason: string | null }>(
+    `SELECT b.repository_uid, b.blob_id, b.object_format, b.index_format, b.outcome, b.reason
+     FROM pinned_text_payload b
+     JOIN jsonb_to_recordset($1::jsonb) AS k(repository_uid text, blob_id text, object_format text, index_format text)
+       ON k.repository_uid = b.repository_uid AND k.blob_id = b.blob_id
+      AND k.object_format = b.object_format AND k.index_format = b.index_format`,
+    [JSON.stringify(unique.map(blob => ({ repository_uid: blob.repository, blob_id: blob.blob, object_format: blob.objectFormat, index_format: blob.indexFormat })))],
+  )));
+  return new Map(held.rows.map(row => [
+    [row.repository_uid, row.blob_id, row.object_format, row.index_format].join('\u0000'),
+    row.outcome === 'indexed' ? 'indexed' as const : row.reason ?? 'PINNED_TEXT_SOURCE_UNAVAILABLE',
+  ]));
+}
+
+/**
+ * Seals a staged publication unless a newer ready publication in the same domain already serves that reader
+ * population: a job that a later revision overtook while it read must not replace what a reader can already resolve
+ * (ADR 0042, "Build and publish": a stale job cannot replace a newer ready publication). The superseded staging row and
+ * its members are dropped, because nothing will seal them.
+ */
+async function sealUnlessSuperseded(owner: DatabaseOwner, publication: PinnedTextPublication, requestedAt: Date): Promise<'sealed' | 'superseded'> {
+  if (!Number.isFinite(requestedAt.getTime())) throw new Error(`a seal must name the moment its revision was requested, not ${String(requestedAt)}`);
+  const domain = requireText(publication.domain, 'domain');
+  const pins = requireText(publication.pins, 'pin set');
+  const revision = requireText(publication.sourceRevision, 'source revision');
+  return await withSpan('db.pinned-text.sealFenced', { 'db.system': 'postgres' }, async () =>
+    await owner.transaction('write', async (transaction) => {
+      // The domain, not only the revision, is serialized: two builds of one reader population must not decide in
+      // parallel which of their revisions a reader can resolve (ADR 0042, "Build and publish").
+      await lockDomain(transaction, domain);
+      await lockRevision(transaction, revision);
+      const held = await transaction.query<{ state: string; created_at: string }>(
+        'SELECT state, created_at::text AS created_at FROM pinned_text_publication WHERE domain = $1 AND pins = $2 AND source_revision = $3',
         [domain, pins, revision],
       );
-      if (state.rows[0]?.state !== 'ready') {
-        throw new Error(`the pinned text publication of domain ${domain} / pins ${pins} / revision ${revision} is not sealed: its coverage is unavailable, not empty`);
-      }
-      const found = await transaction.query<{ candidates: number; total: number; matches: readonly RawPinnedTextMatch[] }>(
-        searchSql(),
-        [revision, needle, limit],
+      const row = held.rows[0];
+      if (row === undefined) throw new Error(`no pinned text publication of domain ${domain} / pins ${pins} / revision ${revision} is staged`);
+      if (row.state === 'ready') return 'sealed' as const;
+      // A publication requested after this revision may serve a newer scope: this job cannot prove it is the newer one,
+      // so it drops its staging rather than sealing a revision a reader may never ask for. Both moments are request
+      // readings of the same precision, so a publication asked for at the same instant is not "newer" than this one.
+      const newer = await transaction.query(
+        `SELECT 1 FROM pinned_text_publication p
+          WHERE p.domain = $1 AND p.state = 'ready' AND p.source_revision <> $2 AND p.ready_at > $3::timestamptz`,
+        [domain, revision, requestedAt.toISOString()],
       );
-      const row = found.rows[0];
-      return {
-        candidates: row?.candidates ?? 0,
-        total: row?.total ?? 0,
-        matches: (row?.matches ?? []).map(match => ({
-          uid: match.uid, repository: match.repository_uid, commit: match.commit_id,
-          path: match.path, blob: match.blob_id, position: match.position,
-        })),
-      };
+      if (newer.rows.length > 0) {
+        await transaction.query('DELETE FROM pinned_text_publication WHERE domain = $1 AND pins = $2 AND source_revision = $3', [domain, pins, revision]);
+        return 'superseded' as const;
+      }
+      const sealed = await transaction.query(
+        `UPDATE pinned_text_publication SET state = 'ready', ready_at = coalesce($4::timestamptz, clock_timestamp())
+         WHERE domain = $1 AND pins = $2 AND source_revision = $3 AND state = 'staging'
+         RETURNING source_revision`,
+        [domain, pins, revision, publication.requestedAt?.toISOString() ?? null],
+      );
+      if (sealed.rows.length === 0) throw new Error(`the pinned text publication of domain ${domain} / pins ${pins} / revision ${revision} is already sealed`);
+      return 'sealed' as const;
     }));
 }
 
@@ -381,9 +587,22 @@ export const pinnedTextIndex = {
   maxContentBytes: PINNED_TEXT_MAX_CONTENT_BYTES,
   /** The blobs of `blobs` this cache does not hold: the caller reads exactly these, so nothing is read twice. */
   missingPayloads: missingPinnedTextPayloads,
+  /** The outcome this cache already holds for these blobs, by payload key: its text or its terminal reason. */
+  payloadOutcomes,
+  /** A caller's read in one snapshot of the store. */
+  snapshot: snapshotOfWork,
   putPayload: putPinnedTextPayload,
+  /** Many payloads in one statement: a build writes its read batch once. */
+  putPayloads: putPinnedTextPayloads,
   stage: stagePinnedText,
   seal: sealPinnedText,
+  /** Seals a staged revision unless a newer ready publication already serves its domain. */
+  sealUnlessSuperseded,
   sweep: sweepPinnedText,
   search: searchPinnedText,
+  /** The same search in the caller's snapshot, so a graph read and the index it resolves are one view. */
+  searchIn: searchPinnedTextIn,
+  stateIn: stateOfIn,
+  /** The terminal reasons a revision's members recorded (binary, over the bound, policy, unreadable). */
+  memberOmissionsIn,
 } as const;

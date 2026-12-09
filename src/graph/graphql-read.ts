@@ -74,6 +74,8 @@ interface DevelopmentMatch {
   readonly labelAssertion: string | null;
   readonly matchAssertion: string;
   readonly match: { readonly field: string; readonly value: string };
+  /** The match's rank: 0 exact label/path, 1 prefix, 2 substring label, 3 synonym, 4 body. */
+  readonly rank?: number;
 }
 
 function developmentAssertion(row: StoredAssertion) {
@@ -1185,7 +1187,7 @@ export class ReadContext {
       UNION ALL
       SELECT subject_id, property, id, value, 3 AS rank FROM aliases`;
     const taskResult = `SELECT n.id::text, n.uid::text, n.kind, coalesce(l.label, n.uid::text) AS label, l.id AS label_assertion,
-        hit.id AS match_assertion, hit.property AS match_field,
+        hit.id AS match_assertion, hit.property AS match_field, hit.rank AS match_rank,
         left(split_part(hit.value, chr(10), 1 + length(prefix.text) - length(replace(prefix.text, chr(10), ''))), 240) AS match_value,
         1 + length(prefix.text) - length(replace(prefix.text, chr(10), '')) AS match_line,
         count(*) OVER()::int AS total
@@ -1197,7 +1199,7 @@ export class ReadContext {
       ORDER BY hit.rank, n.kind COLLATE "C", n.uid LIMIT ${bound}${pageOffset}`;
     const { rows } = await withSpan('graph.development.search', {}, async () => await this.tx.query<{
       id: string; uid: string; kind: string; label: string; label_assertion: string | null;
-      match_assertion: string; match_field: string; match_value: string; total?: number; match_line?: number;
+      match_assertion: string; match_field: string; match_value: string; total?: number; match_line?: number; match_rank?: number;
     }>(`WITH active_vertices AS MATERIALIZED (
       SELECT n.id, n.uid, en.name AS kind FROM node n JOIN entity en ON en.id=n.entity_id
       JOIN (${this.activeSet('vertex', names)}) active ON active.subject_id=n.id
@@ -1235,17 +1237,19 @@ export class ReadContext {
       SELECT n.id, n.uid, n.kind, coalesce(l.label, n.uid::text) AS label, l.id AS label_assertion,
         CASE WHEN preferred_label THEN l.id ELSE s.id END AS match_assertion,
         CASE WHEN preferred_label THEN l.property ELSE s.property END AS match_field,
+        CASE WHEN preferred_label THEN 2 ELSE 3 END AS match_rank,
         CASE WHEN preferred_label THEN l.label ELSE s.value END AS match_value
       FROM active_vertices n LEFT JOIN labels l ON l.subject_id=n.id LEFT JOIN aliases s ON s.subject_id=n.id
       CROSS JOIN LATERAL (SELECT l.matches AND (s.id IS NULL OR l.original_subject_id=n.id) AS preferred_label) match
       WHERE l.matches OR s.id IS NOT NULL
     )
-    SELECT id::text, uid::text, kind, label, label_assertion, match_assertion, match_field, match_value FROM hits
+    SELECT id::text, uid::text, kind, label, label_assertion, match_assertion, match_field, match_value, match_rank FROM hits
     ORDER BY kind COLLATE "C", label COLLATE "C", uid LIMIT ${bound}` : taskResult}`, sql.params));
     return rows.map(row => ({
       node: { id: row.id, uid: row.uid, kind: row.kind }, label: row.label,
       labelAssertion: row.label_assertion, matchAssertion: row.match_assertion,
       match: { field: row.match_field, value: row.match_value },
+      ...(row.match_rank == null ? {} : { rank: row.match_rank }),
       total: row.total, line: row.match_line,
     }));
   }
