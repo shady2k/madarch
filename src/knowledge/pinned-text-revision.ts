@@ -107,6 +107,8 @@ export interface PinnedTextCandidate {
   readonly blob: string | null;
   readonly mode: string | null;
   readonly form: 'text' | 'binary' | null;
+  /** The blob's size the graph states, or null when it states none: a blob past the bound is excluded unread. */
+  readonly bytes: number | null;
   readonly removed: boolean;
 }
 
@@ -124,6 +126,9 @@ export function pinnedTextRepositorySnapshot(
     const head = { uid: file.uid, repository: pin.repository, commit: pin.commit, path: file.path };
     if (!visibleSourcePath(file.path, exclusions)) return [{ ...head, omission: 'PINNED_TEXT_POLICY_EXCLUDED' }];
     if (file.form === 'binary') return [{ ...head, omission: 'PINNED_TEXT_BINARY' }];
+    // The size the graph states decides before any read: a blob past the bound is never handed to the plugin, whose own
+    // message bound is smaller than such a blob.
+    if (file.bytes !== null && file.bytes > PINNED_TEXT_MAX_BYTES) return [{ ...head, omission: 'PINNED_TEXT_OVER_LIMIT' }];
     return [{ ...head, blob: file.blob }];
   });
 }

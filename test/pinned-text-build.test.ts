@@ -24,8 +24,8 @@ const SCOPE: PinnedTextScope = {
 
 const POLICY = { text: 'kind=code.file\npath=path\nblob=blob\nmode=mode\nremovedAt=removedAt\nmax-bytes=1048576\nindex-format=utf8-folded-v1\nexclude=**/node_modules/**,**/dist/**', exclusions: ['**/node_modules/**', '**/dist/**'] };
 
-const file = (path: string, blob: string, form: 'text' | 'binary' | null = 'text', mode = '100644'): PinnedFileFact =>
-  ({ uid: `uid:${path}`, path, blob, mode, form, removed: false });
+const file = (path: string, blob: string, form: 'text' | 'binary' | null = 'text', mode = '100644', bytes: number | null = null): PinnedFileFact =>
+  ({ uid: `uid:${path}`, path, blob, mode, form, bytes, removed: false });
 
 /** A corpus fixture: one repository at one pin, its files and its policy. */
 function corpusOf(files: readonly PinnedFileFact[], commit = 'commit-a', policy = POLICY): PinnedTextCorpusSource {
@@ -127,18 +127,24 @@ test('a changed blob is the only one read again, and a renamed path is a new rev
 test('an oversized or binary blob is a named omission, and an unreadable one seals as unavailable on the last attempt', async () => {
   const owner = await createTestDatabaseOwner();
   try {
-    const files = [file('big.txt', 'blob-big'), file('logo.png', 'blob-png', 'binary'), file('gone.txt', 'blob-gone'), file('README.md', 'blob-readme')];
+    // The size the graph states excludes a blob unread; a blob without one is read and refused at the same bound.
+    const files = [file('big.txt', 'blob-big', 'text', '100644', 2 * 1024 * 1024), file('logo.png', 'blob-png', 'binary'),
+      file('gone.txt', 'blob-gone'), file('README.md', 'blob-readme'), file('unknown.bin', 'blob-unknown')];
     const corpus = corpusOf(files);
     const job = await plan(owner, corpus);
     const fixture = reader({ 'blob-readme': 'readable\n' }, {
       'blob-big': { text: '', bytes: 2 * 1024 * 1024, binary: false, lines: 0, complete: false, next: { line: 1, column: 1 } },
       'blob-png': { text: '', bytes: 12, binary: true, lines: 0, complete: true, next: null },
+      'blob-unknown': { text: '', bytes: 3 * 1024 * 1024, binary: false, lines: 0, complete: false, next: { line: 1, column: 1 } },
     });
     const failing = { ...fixture, readBlob: async (ask: { readonly blob: string }) => { if (ask.blob === 'blob-gone') throw new Error('the blob is gone'); return await fixture.readBlob(ask); } };
 
     // Before the queue's last attempt the job fails, so the queue retries it.
     await expect(buildPinnedTextRevision(owner, job, { readBlob: failing.readBlob, corpus, terminalOnFailure: false })).rejects.toThrow('gone');
-    // On the last attempt the three unreadable or unsearchable files are terminal reasons and the revision seals.
+    // The blob the graph states past the bound is never read; the one it states binary is never read either.
+    expect(fixture.reads).not.toContain('blob-big');
+    expect(fixture.reads).not.toContain('blob-png');
+    // On the last attempt the unreadable or unsearchable files are terminal reasons and the revision seals.
     expect(await buildPinnedTextRevision(owner, job, { readBlob: failing.readBlob, corpus, terminalOnFailure: true })).toBe('sealed');
 
     const found = await owner.transaction('snapshot', async transaction => await readPinnedTextIn(transaction, SCOPE, 'readable', 10, corpus));
@@ -146,7 +152,7 @@ test('an oversized or binary blob is a named omission, and an unreadable one sea
     expect(found.excludedReasons).toEqual(['PINNED_TEXT_BINARY', 'PINNED_TEXT_OVER_LIMIT', 'PINNED_TEXT_SOURCE_UNAVAILABLE']);
     expect(found.matches.map(match => match.path)).toEqual(['README.md']);
     // Nothing of an excluded file is ever found, whatever the needle.
-    for (const needle of ['big', 'png', 'gone']) {
+    for (const needle of ['big', 'png', 'gone', 'unknown']) {
       expect((await owner.transaction('snapshot', async transaction => await readPinnedTextIn(transaction, SCOPE, needle, 10, corpus))).total).toBe(0);
     }
   } finally { await owner.close(); }

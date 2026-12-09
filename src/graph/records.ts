@@ -376,6 +376,8 @@ export interface PinnedFileFact {
   readonly blob: string | null;
   readonly mode: string | null;
   readonly form: 'text' | 'binary' | null;
+  /** The bytes the blob holds, as the graph states them: the bound a blob is excluded at before it is read. */
+  readonly bytes: number | null;
   readonly removed: boolean;
 }
 
@@ -415,7 +417,7 @@ export async function pinnedTextCorpusIn(
       files.set(name, fileRows.filter(row => ids.has(row.id)).map(row => ({
         uid: String(row.uid), path: String(row.values['path']), blob: text(row.values['blob']),
         mode: text(row.values['mode']), form: row.values['form'] === 'text' || row.values['form'] === 'binary' ? row.values['form'] : null,
-        removed: row.values['removedAt'] != null,
+        bytes: number(row.values['bytes']), removed: row.values['removedAt'] != null,
       })));
     }
     return { pins, files };

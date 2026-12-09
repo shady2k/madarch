@@ -125,7 +125,8 @@ test('the index finds what git grep finds, at the same lines, and names its excl
     const corpus = await owner.transaction('snapshot', async transaction => await pinnedTextCorpusIn(transaction, [REPO], manifest));
     // The pin the graph states is HEAD, and the corpus is the tree at it: the renamed file stands under docs/.
     expect(corpus.pins).toEqual([{ repository: REPO, commit }]);
-    expect([...corpus.files.get(REPO)!].map(file => file.path).sort()).toEqual(['assets/logo.bin', 'big.txt', 'docs/README.md', 'src/payments.ts']);
+    expect([...corpus.files.get(REPO)!].map(file => [file.path, file.bytes !== null && file.bytes > MAX_BYTES]).sort())
+      .toEqual([['assets/logo.bin', false], ['big.txt', true], ['docs/README.md', false], ['src/payments.ts', false]]);
     const pins = [{ repository: REPO, commit }];
     const files = pinnedTextRepositorySnapshot(pins[0]!, corpus.files.get(REPO)!, role.exclusions);
     const job: PinnedTextBuildJob = {
