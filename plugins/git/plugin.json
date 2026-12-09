@@ -37,7 +37,9 @@
         "vertices": [
           "code.commit"
         ],
-        "edges": []
+        "edges": [
+          "code.as-is"
+        ]
       }
     },
     {
