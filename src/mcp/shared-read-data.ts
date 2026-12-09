@@ -200,8 +200,8 @@ export interface SourceTextPort {
   }): Promise<PinnedTextReadAnswer>;
 }
 
-/** The most rows one search unions before it stops counting exactly (ADR 0042, "Read gate"). */
-const SEARCH_UNION_BOUND = 2_000;
+/** The most rows one search reads from either source: the bound on the work, not only on the answer. */
+const SEARCH_SQL_BOUND = 2_000;
 
 /** A source match's rank: an exact path first, a prefix next, the file's own body last (ADR 0042, search ordering). */
 function sourceRank(query: string, path: string): number {
@@ -212,7 +212,97 @@ function sourceRank(query: string, path: string): number {
   return 4;
 }
 
-type SearchRow = { readonly rank: number; readonly kind: string; readonly uid: string; readonly row: unknown };
+/** One row of the union: its rank, the order's own keys, and the row a page shows. */
+export interface SearchUnionRow {
+  readonly rank: number;
+  readonly kind: string;
+  readonly uid: string;
+  readonly row: unknown;
+}
+
+export interface SearchUnionInput {
+  /** The graph's rows in its own order, one per entity, already rendered. */
+  readonly graph: readonly SearchUnionRow[];
+  /** The graph's count before its page (the contract's `total` for the graph side). */
+  readonly graphTotal: number;
+  /** The source's answer, when the caller's kinds reach it; undefined when the host has no index wired. */
+  readonly text?: PinnedTextReadAnswer;
+  readonly query: string;
+  readonly fileKind: string;
+  readonly fileSelector: string;
+}
+
+export interface SearchUnionResult {
+  /** The whole union in the contract's order, before any page: a page is a slice of this. */
+  readonly rows: readonly SearchUnionRow[];
+  readonly total: number;
+  readonly coverage: { readonly graph: 'complete' | 'partial'; readonly sourceText: 'complete' | 'partial' | 'unavailable'; readonly excludedReasons: readonly string[] };
+}
+
+/**
+ * The union of the graph's rows and the pinned index's matches (ADR 0042, "Read gate"): one row per UID, the better
+ * match kept — the graph's provenance wins a tie — and one order over both. `total` counts the union before any page.
+ *
+ * The union is exact only when both sources answered every row within the read bound. A source that cannot be covered
+ * inside that bound is not merged at all (its truncated rows would land anywhere in the order): the graph's own, exact
+ * results stand, and the answer says the text search could not be covered rather than presenting an inexact count.
+ */
+export function searchUnion(input: SearchUnionInput): SearchUnionResult {
+  const rows = new Map<string, SearchUnionRow>();
+  for (const row of input.graph) rows.set(row.uid, row);
+  const text = input.text;
+  const sourced = text !== undefined && text.coverage !== 'unavailable';
+  const covered = sourced && input.graphTotal <= input.graph.length && text.total <= text.matches.length;
+  if (!sourced) {
+    return {
+      rows: [...rows.values()].sort(byRow),
+      total: input.graphTotal,
+      coverage: {
+        graph: input.graphTotal <= input.graph.length ? 'complete' : 'partial',
+        sourceText: 'unavailable',
+        excludedReasons: text === undefined ? ['PINNED_TEXT_INDEX_UNAVAILABLE'] : text.excludedReasons,
+      },
+    };
+  }
+  if (!covered) {
+    // The bound could not cover the source: keep the graph's exact results and state that the text was not searched.
+    return {
+      rows: [...rows.values()].sort(byRow),
+      total: input.graphTotal,
+      coverage: {
+        graph: input.graphTotal <= input.graph.length ? 'complete' : 'partial',
+        sourceText: 'unavailable',
+        excludedReasons: [...new Set([...text.excludedReasons, 'PINNED_TEXT_QUERY_UNINDEXABLE'])].sort(byCodePoint),
+      },
+    };
+  }
+  for (const match of text.matches) {
+    const rank = sourceRank(input.query, match.path);
+    const held = rows.get(match.uid);
+    if (held !== undefined && held.rank <= rank) continue;
+    rows.set(match.uid, {
+      rank, kind: input.fileKind, uid: match.uid,
+      row: {
+        ref: { uid: match.uid }, kind: input.fileKind, label: clip(match.path),
+        match: { field: input.fileSelector, preview: match.preview, lineStart: match.lineStart, lineEnd: match.lineEnd },
+        textFields: [{ field: input.fileSelector }],
+      },
+    });
+  }
+  return {
+    rows: [...rows.values()].sort(byRow),
+    total: rows.size,
+    coverage: {
+      graph: 'complete',
+      sourceText: text.coverage,
+      excludedReasons: text.excludedReasons,
+    },
+  };
+}
+
+function byRow(left: SearchUnionRow, right: SearchUnionRow): number {
+  return left.rank - right.rank || byCodePoint(left.kind, right.kind) || byCodePoint(left.uid, right.uid);
+}
 
 export async function search(
   read: ReadContext, manifest: KindsManifest, contract: GraphContract, args: SharedReadInput<'search_entities'>, page: ReadPage,
@@ -221,72 +311,53 @@ export async function search(
   const { selection, extra } = selectedKinds(args.kinds, contract.vertex.map(kind => kind.name).sort(byCodePoint));
   const limit = args.limit ?? 20;
   const { offset } = page.position;
-  const bound = Math.min(offset + limit + 1, SEARCH_UNION_BOUND);
+  // The page's last needed row is read from both sources; the bound limits the statements' own work.
+  if (offset + limit + 1 > SEARCH_SQL_BOUND) {
+    return page.failure(readError('CURSOR_INVALID', 'This page lies beyond the window one search reads.',
+      'Narrow the query instead of paging deeper than the search reads.', '/cursor'));
+  }
   const fileKind = resolveFileText(manifest).kind;
   // The caller's kinds reach the index as they reach the graph: a search of other kinds has no file text to look at.
   const sourceApplicable = selection.includes(fileKind);
-  // The union is paged here, not in either source: both sides are asked for the rows that can reach this page. The page
-  // argument also keeps the graph's own statement to the kinds that hold records, as a search of a sparse catalogue must.
-  const found = await read.developmentMatches(args.query, selection, bound, { offset: 0 });
+  // The page argument keeps the graph's statement to the kinds that hold records, as a sparse catalogue's search must.
+  const found = await read.developmentMatches(args.query, selection, SEARCH_SQL_BOUND, { offset: 0 });
   const graphTotal = found[0]?.total ?? 0;
   const text = sourceText === undefined || transaction === undefined
     ? undefined
     : sourceApplicable
-      ? await sourceText({ transaction, manifest, needle: args.query, limit: bound, kinds: selection })
+      ? await sourceText({ transaction, manifest, needle: args.query, limit: SEARCH_SQL_BOUND, kinds: selection })
       : { coverage: 'complete' as const, excludedReasons: [], total: 0, matches: [] };
   const kinds = new Map(read.published.kinds.map(kind => [kind.name, kind]));
-  const rows = new Map<string, SearchRow>();
-  for (const hit of found) {
+  const graphRows = found.map((hit): SearchUnionRow => {
     const selector = sourceSelector(manifest, hit.node.kind);
     const textFields = kinds.get(hit.node.kind)?.fields.filter(field => field.type === 'text').map(field => ({ field: field.name })) ?? [];
     if (selector !== undefined) textFields.push({ field: selector });
     textFields.sort((a, b) => byCodePoint(a.field, b.field));
-    rows.set(hit.node.uid, {
+    return {
       rank: hit.rank ?? 4, kind: hit.node.kind, uid: hit.node.uid,
       row: {
         ref: { uid: hit.node.uid }, kind: hit.node.kind, label: clip(hit.label),
         match: { field: hit.match.field, preview: hit.match.value, lineStart: hit.line, lineEnd: hit.line, assertionUid: hit.matchAssertion },
         textFields,
       },
-    });
+    };
+  });
+  const union = searchUnion({
+    graph: graphRows, graphTotal, text, query: args.query,
+    fileKind, fileSelector: sourceSelector(manifest, fileKind) ?? 'source',
+  });
+  const pageRows = union.rows.slice(offset, offset + limit);
+  // A page the read bound could not reach is refused rather than answered from the rows the bound happened to keep:
+  // only the graph can leave rows unread here, and its own count says so.
+  if (union.coverage.graph === 'partial' && offset + limit > union.rows.length) {
+    return page.failure(readError('CURSOR_INVALID', 'This page lies beyond the window one search reads.',
+      'Narrow the query instead of paging deeper than the search reads.', '/cursor'));
   }
-  const fileSelector = sourceSelector(manifest, fileKind) ?? 'source';
-  for (const match of text?.matches ?? []) {
-    // A file the graph already matched keeps the graph's own provenance; the source only adds a body match it lacks.
-    if (rows.has(match.uid)) continue;
-    rows.set(match.uid, {
-      rank: sourceRank(args.query, match.path), kind: fileKind, uid: match.uid,
-      row: {
-        ref: { uid: match.uid }, kind: fileKind, label: clip(match.path),
-        match: { field: fileSelector, preview: match.preview, lineStart: match.lineStart, lineEnd: match.lineEnd },
-        textFields: [{ field: fileSelector }],
-      },
-    });
-  }
-  const ordered = [...rows.values()].sort((left, right) => left.rank - right.rank ||
-    byCodePoint(left.kind, right.kind) || byCodePoint(left.uid, right.uid));
-  // `total` is the distinct visible matches of the stated coverage. With no source to union it is the graph's own count;
-  // with both sides in the union it is exact while both answered every row, and beyond the union bound the answer is
-  // marked partial rather than presented as an exact source count.
-  const sourced = text !== undefined && text.coverage !== 'unavailable';
-  const exact = sourced && graphTotal <= found.length && text!.total <= text!.matches.length;
-  const total = sourced ? (exact ? rows.size : ordered.length) : graphTotal;
-  const sourceCoverage = text === undefined
-    ? { sourceText: 'unavailable' as const, excludedReasons: ['PINNED_TEXT_INDEX_UNAVAILABLE'] }
-    : text.coverage === 'unavailable'
-      ? { sourceText: 'unavailable' as const, excludedReasons: text.excludedReasons }
-      : { sourceText: exact ? text.coverage : 'partial' as const,
-        excludedReasons: exact ? text.excludedReasons : [...new Set([...text.excludedReasons, 'PINNED_TEXT_QUERY_UNINDEXABLE'])].sort(byCodePoint) };
-  const pageRows = ordered.slice(offset, offset + limit);
   return page.items(pageRows, result => ({
-    hits: result.map(row => row.row), total,
-    coverage: {
-      graph: !sourced || graphTotal <= found.length ? 'complete' : 'partial',
-      sourceText: text === undefined || text.coverage === 'unavailable' ? 'unavailable' : sourceCoverage.sourceText,
-      excludedReasons: sourceCoverage.excludedReasons,
-    },
+    hits: result.map(row => row.row), total: union.total, coverage: union.coverage,
   }), {
-    next: ordered.length > offset + limit, extra,
+    next: union.rows.length > offset + limit,
+    extra,
     fixHint: 'Use a narrower search or look up the entity by UID.',
   });
 }
