@@ -176,17 +176,14 @@ test('the owner starts a fresh product, serves it, plans and runs the code fill,
       await Bun.sleep(250);
     }
     if (detail?.state !== 'succeeded') {
-      // The summary names the units and their outcomes, never why a plugin refused: the daemon's own log does, and a CI
-      // runner is the only place this case runs confined, so its tail travels with the failure.
+      // The run's own records name what refused: a unit's outcome carries the reason the machine wrote for it, and a
+      // waiting unit carries the completion of the one it waited on. A CI runner is the only place this case runs
+      // confined, so the records travel with the failure whole, and the daemon's log stays behind as context.
+      const units = (detail?.units ?? []) as { unitId?: string; generation?: number; status?: string; completion?: unknown; wait?: unknown }[];
+      const failed = units.filter((unit) => ['failed', 'skipped', 'blocked'].includes(String(unit.status)));
       let daemon = '';
-      // A failed unit names only its dependants in the run's events: the plugin host's own words stand in the log the
-      // fill role writes beside the server's, and a whole-log read keeps them, while the tail is the server's traffic.
-      try {
-        const whole = readFileSync(join(home, 'products', '.madarch-daemon.log'), 'utf8');
-        const named = whole.split('\n').filter((line) => /plugin|sandbox|disk|code\.repository|unit|refus|fail/i.test(line));
-        daemon = `${named.slice(-40).join('\n')}\n--- the tail ---\n${whole.slice(-2000)}`;
-      } catch { daemon = '(no daemon log)'; }
-      throw new Error(`the fill ended ${String(detail?.state)}: ${JSON.stringify(detail?.summary?.error ?? detail?.error ?? detail?.events?.slice(-2) ?? detail)}${daemon === '' ? '' : `\n--- the daemon's log ---\n${daemon}`}`);
+      try { daemon = readFileSync(join(home, 'products', '.madarch-daemon.log'), 'utf8').slice(-3000); } catch { daemon = '(no daemon log)'; }
+      throw new Error(`the fill ended ${String(detail?.state)}\n--- the units that did not finish ---\n${JSON.stringify(failed, null, 1)}\n--- the run's own facts ---\n${JSON.stringify({ events: detail?.events?.slice(-3), problems: detail?.problems, summary: detail?.summary }, null, 1)}\n--- the daemon's log, last 3000 characters ---\n${daemon}`);
     }
   });
 
