@@ -37,6 +37,14 @@ export interface PinnedTextReadMatch {
   readonly preview: string;
 }
 
+/** What the caller restricted the search to: the kinds it asked for, and the kind whose text the index holds. */
+export interface PinnedTextReadOptions {
+  /** The caller's kind selection, when it named one: a search that excludes the file kind has no source scope at all. */
+  readonly kinds?: readonly string[];
+  /** The catalogue's file kind, whose text the pinned index holds. */
+  readonly fileKind: string;
+}
+
 /** What a scope's search answers: its honest coverage, its matches and — when unbuilt — the build to ask for. */
 export interface PinnedTextReadAnswer {
   readonly coverage: 'complete' | 'partial' | 'unavailable';
@@ -87,8 +95,13 @@ async function resolveSnapshotIn(
  */
 export async function readPinnedTextIn(
   transaction: OuterTransaction, scope: PinnedTextScope, needle: string, limit: number,
-  corpus: PinnedTextCorpusSource = graphPinnedTextCorpus,
+  corpus: PinnedTextCorpusSource = graphPinnedTextCorpus, options?: PinnedTextReadOptions,
 ): Promise<PinnedTextReadAnswer> {
+  // The caller's kind filter decides before the projection is read: a search that names other kinds has an empty, and
+  // complete, source scope — it neither matches a file nor asks for a revision to be built.
+  if (options !== undefined && options.kinds !== undefined && !options.kinds.includes(options.fileKind)) {
+    return { coverage: 'complete', excludedReasons: [], total: 0, matches: [] };
+  }
   const resolved = await resolveSnapshotIn(transaction, scope, corpus);
   if ('unavailable' in resolved) {
     return { coverage: 'unavailable', excludedReasons: ['PINNED_TEXT_INDEX_UNAVAILABLE'], total: 0, matches: [] };

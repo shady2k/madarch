@@ -195,6 +195,8 @@ export interface SourceTextPort {
     readonly manifest: KindsManifest;
     readonly needle: string;
     readonly limit: number;
+    /** The caller's kind selection: the index holds the file kind's text and nothing else. */
+    readonly kinds: readonly string[];
   }): Promise<PinnedTextReadAnswer>;
 }
 
@@ -220,13 +222,18 @@ export async function search(
   const limit = args.limit ?? 20;
   const { offset } = page.position;
   const bound = Math.min(offset + limit + 1, SEARCH_UNION_BOUND);
+  const fileKind = resolveFileText(manifest).kind;
+  // The caller's kinds reach the index as they reach the graph: a search of other kinds has no file text to look at.
+  const sourceApplicable = selection.includes(fileKind);
   // The union is paged here, not in either source: both sides are asked for the rows that can reach this page. The page
   // argument also keeps the graph's own statement to the kinds that hold records, as a search of a sparse catalogue must.
   const found = await read.developmentMatches(args.query, selection, bound, { offset: 0 });
   const graphTotal = found[0]?.total ?? 0;
   const text = sourceText === undefined || transaction === undefined
     ? undefined
-    : await sourceText({ transaction, manifest, needle: args.query, limit: bound });
+    : sourceApplicable
+      ? await sourceText({ transaction, manifest, needle: args.query, limit: bound, kinds: selection })
+      : { coverage: 'complete' as const, excludedReasons: [], total: 0, matches: [] };
   const kinds = new Map(read.published.kinds.map(kind => [kind.name, kind]));
   const rows = new Map<string, SearchRow>();
   for (const hit of found) {
@@ -243,7 +250,6 @@ export async function search(
       },
     });
   }
-  const fileKind = resolveFileText(manifest).kind;
   const fileSelector = sourceSelector(manifest, fileKind) ?? 'source';
   for (const match of text?.matches ?? []) {
     // A file the graph already matched keeps the graph's own provenance; the source only adds a body match it lacks.

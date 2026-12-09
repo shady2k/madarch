@@ -1044,7 +1044,8 @@ export class KnowledgeProduct {
       publishedPins: true,
       // The pinned text index of exactly this read's repositories, read in the read's own snapshot; a revision it cannot
       // resolve is asked of the fill role after that snapshot closes, and answered as lagging coverage until it lands.
-      sourceText: async ask => await readPinnedTextIn(ask.transaction, this.pinnedTextScope(), ask.needle, ask.limit),
+      sourceText: async ask => await readPinnedTextIn(ask.transaction, this.pinnedTextScope(), ask.needle, ask.limit,
+        undefined, { kinds: ask.kinds, fileKind: resolveFileText(ask.manifest).kind }),
       onSourceTextMissing: async build => {
         const queue = await this.fileTextQueue();
         await declarePinnedTextIndexQueue(queue);

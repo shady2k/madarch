@@ -256,6 +256,28 @@ test('a revision requested at the same moment as an already ready publication is
   } finally { await owner.close(); }
 }, 120_000);
 
+test('a kind selection without the file kind is a complete empty source scope, and asks for no build', async () => {
+  const owner = await createTestDatabaseOwner();
+  try {
+    let read = 0;
+    const corpus: PinnedTextCorpusSource = async (transaction, repositories) => {
+      read += 1;
+      return await corpusOf([file('README.md', 'blob-readme')])(transaction, repositories);
+    };
+    // The projection is not even resolved: a search of other kinds has no file text in its scope.
+    expect(await owner.transaction('snapshot', async transaction =>
+      await readPinnedTextIn(transaction, SCOPE, 'alpha', 10, corpus, { kinds: ['unknown.kind'], fileKind: 'code.file' })))
+      .toEqual({ coverage: 'complete', excludedReasons: [], total: 0, matches: [] });
+    expect(read).toBe(0);
+    // The same scope with the file kind named is unbuilt, so it is honestly lagging and names its build.
+    const lagging = await owner.transaction('snapshot', async transaction =>
+      await readPinnedTextIn(transaction, SCOPE, 'alpha', 10, corpus, { kinds: ['code.file'], fileKind: 'code.file' }));
+    expect(lagging.coverage).toBe('unavailable');
+    expect(lagging.build).toBeDefined();
+    expect(read).toBe(1);
+  } finally { await owner.close(); }
+}, 120_000);
+
 test('a read resolves only the exact sealed scope: an unbuilt revision is lagging, a moved file is not served', async () => {
   const owner = await createTestDatabaseOwner();
   try {
