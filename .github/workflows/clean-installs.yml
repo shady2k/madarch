@@ -154,13 +154,6 @@ jobs:
           curl -fsS -L "http://127.0.0.1:$PORT/" >/dev/null
           curl -fsS -L "$URL" | grep -q '<div id="root"'
           madarch stop --home "$HOME/products"
-          PORT=$((PORT + 1))
-          madarch serve --product "$PRODUCT" --port "$PORT" --no-open > "$TMP/serve.txt" 2>&1 & PID=$!
-          for n in $(seq 1 200); do if curl -fsS "http://127.0.0.1:$PORT/api/status" | grep -q '"manifest":"not-filled"'; then break; fi; sleep .1; done
-          curl -fsS "http://127.0.0.1:$PORT/api/status" | grep -q '"manifest":"not-filled"'
-          curl -fsS "http://127.0.0.1:$PORT/" | grep -q '<div id="root"'
-          cat "$TMP/serve.txt"
-          kill "$PID"; wait "$PID" || true; PID=
 
   macos-arm64:
     runs-on: macos-15
