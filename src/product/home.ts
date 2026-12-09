@@ -49,5 +49,9 @@ export function productsHome(env: DraftEnv, given?: string, home = homeFromEnv(e
 
 /** A word a person can paste into a shell: quoted when a space or a quote would split it, and never altered otherwise. */
 export function shellWord(word: string): string {
-  return /[\s'"\\$`!*?()[\]{}<>|&;#~]/.test(word) ? `'${word.replaceAll("'", "'\\''")}'` : word;
+  const unsafe = [...word].some((character) => {
+    const code = character.codePointAt(0) ?? 0;
+    return code <= 32 || code >= 127 || "'\"\\$`!*?()[]{}<>|&;#~".includes(character);
+  });
+  return unsafe ? `'${word.replaceAll("'", "'\\''")}'` : word;
 }

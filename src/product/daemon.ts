@@ -312,9 +312,12 @@ async function stopProcess(state: DaemonState, reads: ChildReadings = childReadi
 }
 
 /** The address a client reaches a server bound to `host` at: a wildcard bind answers on loopback, every other on itself. */
+/** The address a client tells apart from the bind: a wildcard bind answers on loopback, every other on itself. */
+const reachableAddress = (host: string | undefined): string => host === undefined || host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host;
+/** The same address as a URL names it, an IPv6 address in brackets. */
 const reachableHost = (host: string | undefined): string => {
-  const reachable = host === undefined || host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host;
-  return reachable.includes(':') ? `[${reachable}]` : reachable;
+  const address = reachableAddress(host);
+  return address.includes(':') ? `[${address}]` : address;
 };
 
 /** A free port on 127.0.0.1, or undefined when none can be had. */
@@ -326,7 +329,7 @@ type AddressLook = (port: number, host?: string) => Promise<boolean>;
 /** Whether something already listens on the port: a TCP connect is answered, or refused. */
 function portOccupied(port: number, host = '127.0.0.1'): Promise<boolean> {
   return new Promise((answer) => {
-    const socket = netConnect({ port, host: reachableHost(host).replace(/^\[|\]$/g, '') });
+    const socket = netConnect({ port, host: reachableAddress(host) });
     const done = (occupied: boolean) => { socket.destroy(); answer(occupied); };
     socket.once('connect', () => done(true));
     socket.once('error', () => done(false));
