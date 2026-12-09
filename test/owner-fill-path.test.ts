@@ -72,17 +72,19 @@ test('the owner starts a fresh product, serves it, plans and runs the code fill,
   writeFileSync(join(app, 'package.json'), JSON.stringify({ name: 'app', private: true, scripts: { build: 'true' } }));
   mkdirSync(home, { recursive: true });
 
-  await step('1 init makes the code repository a fresh product of the home', async () => {
-    // The one server serves the products of its home, so the product this case follows stands in the home: the code
-    // checkout is copied there and becomes the product's own repository (ALX-3153; `serve --product` is gone).
-    const checkout = join(home, 'code');
-    cpSync(code, checkout, { recursive: true });
-    const made = run(['init', checkout, '--template', 'everything', '--no-open', '--json', '--port', String(await freePort())]);
+  await step('1 init makes a fresh product of the home whose own repository is the code', async () => {
+    // The one server serves the products of its home (ALX-3153: `serve --product` is gone), so the product this case
+    // follows is a product of the home, and the code is its own repository: the files are copied in and committed, the
+    // way a person starts a product around a small code base.
+    const made = run(['init', '--template', 'everything', '--no-open', '--json', '--port', String(await freePort())]);
     if (made.status !== 0) throw new Error(`init exited ${String(made.status)}: ${made.stderr || made.stdout}`);
     const facts = JSON.parse(made.stdout.trim().split('\n').at(-1)!) as { folder?: string; url?: string };
     if (facts.folder === undefined) throw new Error(`init printed no folder: ${made.stdout}`);
-    // The folder `init` reports is the product: it is where the home serves it, whatever name it took.
     folder = facts.folder;
+    cpSync(join(code, 'README.md'), join(folder, 'README.md'));
+    cpSync(join(code, 'src'), join(folder, 'src'), { recursive: true });
+    git(folder, ['add', '-A']);
+    git(folder, ['commit', '--quiet', '-m', 'The code']);
   });
   if (folder === '') { expect(failures).toEqual([]); return; }
 
