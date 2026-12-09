@@ -86,9 +86,13 @@ afterAll(async () => {
 function dataOf(answer: UnitToolAnswer): {
   hits: readonly { ref: { uid: string }; kind: string; label: string; match: { field: string }; textFields?: readonly { field: string }[] }[];
   total: number; coverage: { graph: string; sourceText: string; excludedReasons?: readonly string[] };
-  _meta?: { nextCursor?: string };
 } {
   return (answer.answer as { data: never }).data;
+}
+
+/** The page's own meta, where the continuation lives. */
+function metaOf(answer: UnitToolAnswer): { readonly nextCursor?: string } {
+  return (answer.answer as { _meta?: { nextCursor?: string } })._meta ?? {};
 }
 
 /** One git grep at the pinned commit, as repository paths. */
@@ -180,7 +184,7 @@ test('search_entities answers lagging, the role builds through the queue after a
 
       // 6. A continuation is bound to the projection it was read against: the publication moving makes it stale.
       const first = await read('search_entities', { query: 'payout', limit: 1 });
-      const cursor = dataOf(first)._meta?.nextCursor;
+      const cursor = metaOf(first).nextCursor;
       expect(cursor).toBeDefined();
       // The projection moves (a sweep or a newer revision would do this): the continuation may not shift onto it.
       await owner.transaction('write', async transaction => {
