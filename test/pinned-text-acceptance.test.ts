@@ -112,6 +112,7 @@ test('the index finds what git grep finds, at the same lines, and names its excl
     const home = join(ROOT, 'home');
     const contract = await readPinnedGraphContract(product);
     await prepareStore(owner, { contract });
+    const t0 = performance.now();
     const filled = await runFill({
       product, database: owner, home, runId: 'pinned-acceptance', steps: ['plugin-turns'],
       targets: { kinds: ['code.repository', 'code.directory', 'code.file', 'code.commit'], pluginsOnly: true },
@@ -119,6 +120,8 @@ test('the index finds what git grep finds, at the same lines, and names its excl
     });
     if (!filled.ok) throw new Error(`${product}:1: the fill refused: ${filled.reason}`);
     expect(filled.state).toBe('succeeded');
+    console.info('phase fill', Math.round(performance.now() - t0));
+    const t1 = performance.now();
 
 
     const manifest = await owner.transaction('snapshot', async transaction => await readPublishedManifest(transaction));
