@@ -1,0 +1,136 @@
+/**
+ * The pinned text index on a real repository and a real product store (ADR 0042, "Required acceptance"; task
+ * madarch-64o5.100, step 2).
+ *
+ * The fixture is the training repository connected to a product and filled by the deterministic repository plugins, so
+ * the pins, the file membership and the blobs are the ones a product really has. The index is built through the plugin
+ * host — the same `readBlobThroughPlugin` the fill role runs — and its answers are compared with `git grep -F -i` at the
+ * pinned commit over the same eligible corpus: the same files, and the same first line where the needle appears.
+ */
+import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createTestDatabaseOwner } from './test-database.js';
+import { commitProduct, generateTrainingRepository, makeProduct } from './knowledge-fixture.js';
+import { useExtractedGlossary } from './extracted-glossary-fixture.js';
+import { useFixturePlugins } from './enabled-plugins-fixture.js';
+import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
+import { readProduct } from '../src/product/manifest.js';
+import { readPublishedManifest } from '../src/graph/manifest-publication.js';
+import { pinnedTextCorpusIn } from '../src/graph/records.js';
+import { resolveFileText } from '../src/knowledge/file-text-kind.js';
+import {
+  pinnedTextPinsText, pinnedTextPolicy, pinnedTextRepositorySnapshot, pinnedTextSourceRevision,
+} from '../src/knowledge/pinned-text-revision.js';
+import { buildPinnedTextRevision, type PinnedTextBuildJob } from '../src/knowledge/pinned-text-build.js';
+import { readPinnedTextIn } from '../src/knowledge/pinned-text-read.js';
+import { visibleSourcePath } from '../src/knowledge/product-pinned-source.js';
+import { closeFileTextSessions, readBlobThroughPlugin } from '../src/plugin/file-reads.js';
+import { sandboxSetupProblem } from '../src/plugin/sandbox.js';
+
+const PROJECT = join(import.meta.dir, '..');
+const ROOT = mkdtempSync(join(tmpdir(), 'madarch-pinned-acceptance-'));
+const PRODUCTS_HOME = join(ROOT, 'products');
+let product = '';
+let repository = '';
+let name = '';
+let commit = '';
+let sandboxProblem: string | undefined;
+
+const git = (folder: string, ...args: readonly string[]): string =>
+  execFileSync('git', args, { cwd: folder, maxBuffer: 64 * 1024 * 1024, encoding: 'utf8' });
+
+beforeAll(async () => {
+  const problem = await sandboxSetupProblem();
+  if (problem !== undefined) { sandboxProblem = problem.message; return; }
+  mkdirSync(PRODUCTS_HOME, { recursive: true });
+  repository = generateTrainingRepository(join(ROOT, 'repository'));
+  product = makeProduct(PRODUCTS_HOME, 'pinned-search', repository);
+  useExtractedGlossary(product);
+  useFixturePlugins(product, ['disk', 'git']);
+  commitProduct(product, 'Declare the repository plugins this fill runs');
+  // The deterministic repository fill, as a person runs it: it records the tree, the pin and every file's blob.
+  execFileSync(process.execPath, ['scripts/madarch.ts', 'fill-stages', '--product', product, '--home', PRODUCTS_HOME, '--json'], {
+    cwd: PROJECT, env: { ...process.env, MADARCH_HOME: ROOT }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const read = readProduct(product);
+  if (!read.ok) throw new Error(`${read.file}:${read.line}: ${read.message}`);
+  name = read.product.name;
+  commit = git(repository, 'rev-parse', 'HEAD').trim();
+}, 600_000);
+
+afterAll(async () => {
+  await closeFileTextSessions();
+  rmSync(ROOT, { recursive: true, force: true });
+});
+
+/** The files `git grep -F -i` finds the needle in, at the pinned commit, restricted to the eligible corpus. */
+async function grepFiles(needle: string, exclusions: readonly string[], sizeBound: number): Promise<readonly string[]> {
+  const listed = git(repository, 'grep', '-F', '-i', '-l', '-z', '-e', needle, commit).split('\0').filter(path => path !== '');
+  const eligible: string[] = [];
+  for (const path of listed) {
+    if (!visibleSourcePath(path, exclusions)) continue;
+    const bytes = Number(git(repository, 'cat-file', '-s', `${commit}:${path}`).trim());
+    // A blob past the bound is an explicit exclusion of the index; `git grep` found it, so the two corpora differ there.
+    if (bytes > sizeBound) continue;
+    // A blob that is not text is no file the index reads: the same rule the plugin host applies.
+    const raw = execFileSync('git', ['cat-file', 'blob', `${commit}:${path}`], { cwd: repository, maxBuffer: 64 * 1024 * 1024 });
+    try {
+      const text = new TextDecoder('utf-8', { fatal: true }).decode(raw);
+      if (text.includes('\u0000')) continue;
+    } catch { continue; }
+    eligible.push(path);
+  }
+  return eligible.sort();
+}
+
+test('the index finds the files git grep finds, at the same lines, on a real repository and store', async () => {
+  if (sandboxProblem !== undefined) return;
+  const store = productStoreFolder(product, knowledgeRootOf(PRODUCTS_HOME));
+  const owner = await createTestDatabaseOwner({ store: storeDatabasePath(store), btreeGist: true });
+  try {
+    const manifest = await owner.transaction('snapshot', async transaction => await readPublishedManifest(transaction));
+    if (manifest === undefined) throw new Error('the filled store holds no published catalogue');
+    const role = resolveFileText(manifest);
+    const corpus = await owner.transaction('snapshot', async transaction => await pinnedTextCorpusIn(transaction, [name], manifest));
+    const pins = corpus.pins.map(pin => ({ repository: pin.repository, commit: pin.commit! }));
+    expect(pins).toEqual([{ repository: name, commit }]);
+    const files = pins.flatMap(pin => pinnedTextRepositorySnapshot(pin, corpus.files.get(pin.repository) ?? [], role.exclusions));
+    const roots = { [name]: join(product, 'repos', name) };
+    const job: PinnedTextBuildJob = {
+      domain: `acceptance:${name}`, pins, pinsText: pinnedTextPinsText(pins), requestedAt: Date.now(),
+      revision: pinnedTextSourceRevision(pins, pinnedTextPolicy(role), files), product, roots, files,
+    };
+    const reads: string[] = [];
+    const readBlob = async (ask: Parameters<typeof readBlobThroughPlugin>[0]) => {
+      reads.push(ask.blob);
+      return await readBlobThroughPlugin({ ...ask, from: 1 }, { store });
+    };
+    expect(await buildPinnedTextRevision(owner, job, { readBlob })).toBe('sealed');
+    expect(reads.length).toBeGreaterThan(0);
+
+    const scope = { domain: job.domain, product, roots, repositories: [name] };
+    const searched = async (needle: string) => await owner.transaction('snapshot', async transaction =>
+      await readPinnedTextIn(transaction, scope, needle, 500));
+
+    for (const needle of ['PaymentService', 'payout']) {
+      const found = await searched(needle);
+      expect(found.coverage).toBe('complete');
+      const expected = await grepFiles(needle, role.exclusions, 1024 * 1024);
+      expect([needle, [...found.matches.map(match => match.path)].sort()]).toEqual([needle, [...expected]]);
+      // The same first line: `git grep -n` names the line of every match; the index names the line the needle starts on.
+      const numbered = git(repository, 'grep', '-n', '-F', '-i', '-e', needle, commit, '--', ...expected.slice(0, 3)).split('\n').filter(line => line !== '');
+      for (const line of numbered) {
+        const [path, number] = [line.slice(0, line.indexOf(':')), Number(line.slice(line.indexOf(':') + 1, line.indexOf(':', line.indexOf(':') + 1)))];
+        const match = found.matches.find(candidate => candidate.path === path);
+        expect([path, match?.lineStart]).toEqual([path, number]);
+      }
+    }
+    // An unchanged refresh reads nothing: the same revision is already sealed.
+    const before = reads.length;
+    expect(await buildPinnedTextRevision(owner, job, { readBlob })).toBe('sealed');
+    expect(reads.length).toBe(before);
+  } finally { await owner.close(); }
+}, 600_000);
