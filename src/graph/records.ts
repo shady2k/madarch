@@ -422,17 +422,6 @@ export async function pinnedTextCorpusIn(
   });
 }
 
-/** The pinned corpus of one store's repositories, in a snapshot of its own. */
-export async function pinnedTextCorpus(
-  owner: DatabaseOwner, repositories: readonly string[], manifest?: KindsManifest,
-): Promise<{ readonly pins: readonly PinnedRepositoryCommit[]; readonly files: ReadonlyMap<string, readonly PinnedFileFact[]> }> {
-  return await owner.transaction('snapshot', async tx => {
-    const { readPublishedManifest } = await import('./manifest-publication.js');
-    const published = manifest ?? await readPublishedManifest(tx);
-    if (published === undefined) raise('a pinned-text corpus read requires the published manifest');
-    return await pinnedTextCorpusIn(tx, repositories, published);
-  });
-}
 /**
  * Every repository the store holds, read through the `repository` role the product binds. A product that binds no such
  * role and declares no `code.repository` kind holds no repository vertex at all, so the read answers none instead of

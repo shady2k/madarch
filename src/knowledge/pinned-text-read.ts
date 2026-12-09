@@ -9,7 +9,7 @@
  * answers `unavailable` with `PINNED_TEXT_INDEX_UNAVAILABLE`, and a revision that lost a file to a failed read answers
  * `partial` with the terminal reasons its members recorded.
  */
-import type { OuterTransaction } from '../adapters/database-owner.js';
+import type { OuterTransaction } from '../history-types.js';
 import { pinnedTextIndex, type PinnedTextPublication, type PinnedTextState } from '../adapters/pinned-text-index.js';
 import { graphPinnedTextCorpus, type PinnedTextBuildJob, type PinnedTextCorpusSource } from './pinned-text-build.js';
 import {

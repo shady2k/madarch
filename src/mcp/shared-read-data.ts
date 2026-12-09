@@ -6,7 +6,7 @@ import { evidenceSupportRoles } from '../graph/evidence-support.js';
 import { gitBlobIdOf } from '../knowledge/product-pinned-source.js';
 import type { GraphContract } from '../graph/contract.js';
 import type { EntityValue, ReadContext } from '../graph/graphql-read.js';
-import type { OuterTransaction } from '../adapters/database-owner.js';
+import type { OuterTransaction } from '../history-types.js';
 import type { PinnedTextReadAnswer } from '../knowledge/pinned-text-read.js';
 import type { SharedReadInput } from './read-arguments.js';
 import { ReadPage, readError } from './read-response.js';

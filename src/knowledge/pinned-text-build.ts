@@ -17,7 +17,7 @@
  * with its terminal reason (binary, over the size bound, excluded by the policy, or unreadable after the queue's own
  * last attempt).
  */
-import type { DatabaseOwner, OuterTransaction } from '../adapters/database-owner.js';
+import type { OuterTransaction } from '../history-types.js';
 import { payloadKeyOf, pinnedTextIndex, type PinnedTextBlobKey, type PinnedTextMember, type PinnedTextPayload, type PinnedTextPublication } from '../adapters/pinned-text-index.js';
 import type { ClaimedJob, QueueService } from '../fill/queue.js';
 import { readPublishedManifest } from '../graph/manifest-publication.js';
@@ -64,6 +64,9 @@ export interface PinnedTextBuildJob {
   readonly roots: Readonly<Record<string, string>>;
   readonly files: readonly PinnedTextJobFile[];
 }
+
+/** The store this module asks, named by the adapter's own port so no connection is opened or named here. */
+type PinnedTextStore = Parameters<typeof pinnedTextIndex.stage>[0];
 
 /** What reads one blob: the plugin host's own reader, handed in so this module holds no sandbox. */
 export interface PinnedTextBlobReader {
@@ -200,7 +203,7 @@ async function currentSnapshotIn(
  * ready publication took the domain while this one read (the staging is dropped), and `sealed` otherwise.
  */
 export async function buildPinnedTextRevision(
-  owner: DatabaseOwner, job: PinnedTextBuildJob, options: PinnedTextBuildOptions,
+  owner: PinnedTextStore, job: PinnedTextBuildJob, options: PinnedTextBuildOptions,
 ): Promise<'sealed' | 'superseded' | 'stale'> {
   const publication = pinnedTextPublicationOf(job);
   // A revision is content-addressed: a build asked again for one already sealed has nothing to read or write.
@@ -245,7 +248,7 @@ export async function buildPinnedTextRevision(
  * retry; its dead letter is the queue's own record, and the reader keeps answering honest unavailable coverage.
  */
 export async function servePinnedTextIndexes(
-  queue: QueueService, owner: DatabaseOwner, options: PinnedTextBuildOptions,
+  queue: QueueService, owner: PinnedTextStore, options: PinnedTextBuildOptions,
 ): Promise<number> {
   const jobs = await claimPinnedTextIndexes(queue);
   for (const job of jobs) {

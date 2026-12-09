@@ -11,7 +11,7 @@ import { entities, evidenceSupport, graphText, overview, search, sourceSelector,
 import type { UnitToolAnswer } from './types.js';
 import type { PinnedTextBuildJob } from '../knowledge/pinned-text-build.js';
 import type { PinnedTextReadAnswer } from '../knowledge/pinned-text-read.js';
-import type { OuterTransaction } from '../adapters/database-owner.js';
+import type { OuterTransaction } from '../history-types.js';
 
 type PinnedRequest = Parameters<AgentSourceReads['readText']>[0] & { readonly commit?: string };
 

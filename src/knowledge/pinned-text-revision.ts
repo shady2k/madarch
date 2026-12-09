@@ -57,14 +57,6 @@ export interface PinnedTextExcludedFile {
 
 export type PinnedTextSnapshotFile = PinnedTextFile | PinnedTextExcludedFile;
 
-export interface PinnedTextSnapshot {
-  readonly pins: readonly PinnedTextPin[];
-  /** The exact pin set, as a publication names it: `repo@commit` in code point order. */
-  readonly pinsText: string;
-  readonly revision: string;
-  readonly files: readonly PinnedTextSnapshotFile[];
-}
-
 /** Whether a member is a file (it carries a blob) rather than a terminal exclusion. */
 export function isPinnedTextFile(file: PinnedTextSnapshotFile): file is PinnedTextFile {
   return 'blob' in file;
