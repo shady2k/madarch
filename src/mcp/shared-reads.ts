@@ -43,7 +43,7 @@ interface SharedGraphSource {
    * publication is never continued against another (ADR 0042, "Read gate": a coverage/publication change invalidates a
    * continuation with `CURSOR_STALE`).
    */
-  readonly sourceTextStamp?: (transaction: OuterTransaction) => Promise<string>;
+  readonly sourceTextStamp?: (transaction: OuterTransaction, manifest: KindsManifest) => Promise<string>;
   /** Asks for a revision this read could not resolve: the host enqueues the build after the snapshot, never inside it. */
   readonly onSourceTextMissing?: (build: PinnedTextBuildJob) => Promise<void>;
 }
@@ -196,7 +196,7 @@ export function sharedGraphRead(source: SharedGraphSource) {
         const asksFileText = tool === 'search_entities' &&
           (requestedKinds === undefined || requestedKinds.includes(resolveFileText(manifest).kind));
         const projection = asksFileText && source.sourceTextStamp !== undefined
-          ? `|text:${await source.sourceTextStamp(transaction)}` : '';
+          ? `|text:${await source.sourceTextStamp(transaction, manifest)}` : '';
         const page = new ReadPage(secret, catalogueRevision, `${catalogueRevision}:${revision}${projection}`, at,
           [name, source.folder, source.scope], normalized(args, tool), cursor, source.note ? READ_NOTE_BYTES : 0);
         if (tool === 'graph_overview') return await overview(manifest, contract, args as SharedReadInput<'graph_overview'>, page, countKinds);

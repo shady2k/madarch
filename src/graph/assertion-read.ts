@@ -29,6 +29,8 @@ export interface AssertionSqlSelector {
    * opinions, evidence and disputes needs (0039 item 25).
    */
   readonly currentValues?: boolean;
+  /** Emit only the authoritative value in each language when a caller needs no other stream or its flags. */
+  readonly selectedOnly?: boolean;
   /** A value or activity read can omit the assertions' evidence attachments. */
   readonly includeEvidence?: boolean;
   /** The narrowed rows carry the unit filter themselves, so the selection reads one flag instead of a subplan. */
@@ -78,6 +80,7 @@ export function assertionSelectionSql(raw: string, selector: AssertionSqlSelecto
   // never picked and never output, so the picks read only the candidates and the history's sort stays out of their way.
   // The flags a history read states (diagnostics) keep every row, so this narrowing applies to current values alone.
   const narrowedRows = selector.currentValues === true && selector.diagnostics !== true;
+  const selectedOnly = selector.selectedOnly === true && narrowedRows;
   // Keep raw columns in a composite so window bookkeeping never changes the public row.
   // Candidate flags partition each rank; key-wide flags preserve identity semantics for repeated raw rows.
   return `WITH RECURSIVE context_path AS (
@@ -109,7 +112,7 @@ export function assertionSelectionSql(raw: string, selector: AssertionSqlSelecto
       ORDER BY ((raw_row).id=ANY(${array(selector.resolvedAssertionIds ?? [],'text')})) DESC,
         ${currentState ? '' : '(raw_row).valid_from DESC,'}(raw_row).recorded_sequence::bigint DESC,(raw_row).id COLLATE "C" DESC)=1 AS selection_pick
     FROM active
-  ), flags AS (
+  )${selectedOnly ? `SELECT (raw_row).*,true AS active,true AS selected FROM selected WHERE selection_pick` : `, flags AS (
     SELECT selected.*,
       bool_or(active_pick) OVER identity AS active_flag,
       bool_or(selection_pick) OVER identity AS selected_flag,
@@ -124,7 +127,7 @@ export function assertionSelectionSql(raw: string, selector: AssertionSqlSelecto
       NOT ${validNotEnded} AS diagnostic_valid_after,
       eligible_flag AS diagnostic_eligible,
       stream_flag AS diagnostic_stream` : ''}
-    FROM flags`;
+    FROM flags`}`;
 }
 
 /** Current existence of known fill control subjects, reached through their assertion attachments. */
@@ -403,12 +406,13 @@ export async function loadAssertionsBatch(executor: SqlExecutor, requests: reado
         ${sort === 'edge' ? 'edge_from.uid::text AS edge_from, edge_to.uid::text AS edge_to' : 'NULL::text AS edge_from, NULL::text AS edge_to'},
         a.property,a.context_id,a.language,a.operation,a.valid_from,a.valid_to,a.recorded_at,a.recorded_sequence::text,
         ${unitFlag()} AS unit_ok,
-        (SELECT source_node.uid::text FROM edge source_edge JOIN entity source_kind ON source_kind.id=source_edge.entity_id JOIN node source_node ON source_node.id=source_edge.to_node WHERE source_edge.from_node=a.assertion_id AND source_kind.name='system.assertion-source') AS source
+        (SELECT source_node.uid::text FROM edge source_edge JOIN node source_node ON source_node.id=source_edge.to_node
+         WHERE source_edge.from_node=a.assertion_id AND source_edge.entity_id=(SELECT id FROM entity WHERE name='system.assertion-source')) AS source
         FROM ${assertionFrom} JOIN node assertion_node ON assertion_node.id=a.assertion_id
         WHERE ${guard} AND subject_kind.name=${kindParameter} AND a.property=ANY(${propertiesParameter}::text[])
           ${subjectsParameter === undefined ? '' : `AND (${subject})=ANY(${subjectsParameter}::bigint[])`}
           ${originalsParameter === undefined ? '' : `AND subject.id=ANY(${originalsParameter}::bigint[])`}
-        ORDER BY array_position(${propertiesParameter}::text[],a.property),a.recorded_sequence) assertion_rows`);
+        ${selector?.selectedOnly ? '' : `ORDER BY array_position(${propertiesParameter}::text[],a.property),a.recorded_sequence`}) assertion_rows`);
       }
     }
     if (statements.length === 0) {

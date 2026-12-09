@@ -386,17 +386,14 @@ async function templatesFor(tx: import('../sql-driver.js').SqlExecutor, prepared
   return read;
 }
 
-/** Page templates are read only for resolvers that return them or name a template. */
-function requestsTemplates(document: DocumentNode): boolean {
-  let needed = false;
+function selectsField(document: DocumentNode, names: readonly string[]): boolean {
+  let found = false;
   visit(document, {
     Field(field) {
-      if (field.name.value === 'bootstrap' || field.name.value === 'templateFindings' || field.name.value === 'template') {
-        needed = true;
-      }
+      if (names.includes(field.name.value)) found = true;
     },
   });
-  return needed;
+  return found;
 }
 
 async function withSerialReads<T>(tx: OuterTransaction, read: (serial: OuterTransaction) => Promise<T>, signal?: AbortSignal): Promise<T> {
@@ -517,7 +514,13 @@ export async function executeGraphql(owner: DatabaseOwner, product: GraphqlProdu
   const refusal = new AbortController();
   const work = owner.transaction('snapshot', tx => withSerialReads(tx, async serial => {
     await withSpan('db.query', { 'db.system': 'postgres' }, async (span) => {
-      const sql = "SELECT set_config('statement_timeout', $1, true)";
+      // Heap size excludes out-of-line text. A catalog-wide search can read substantial TOAST data
+      // from a nominally small table, so let PostgreSQL plan parallel scans for this snapshot.
+      const parallelSearch = selectsField(document, ['search', 'searchGroups']);
+      const sql = `SELECT set_config('statement_timeout', $1, true)${parallelSearch ? `,
+        set_config('min_parallel_table_scan_size', '0', true),
+        set_config('parallel_setup_cost', '0', true),
+        set_config('parallel_tuple_cost', '0', true)` : ''}`;
       span.setAttribute('db.sql.bytes', Buffer.byteLength(sql));
       const result = await tx.query(sql, [String(deadlineMs)]);
       span.setAttribute('db.rows', result.rows.length);
@@ -543,7 +546,7 @@ export async function executeGraphql(owner: DatabaseOwner, product: GraphqlProdu
         see = prepare(published ?? missingManifest(product.folder), document, operation);
       }
       // Template fields follow the same graph snapshot as the rest of the operation (ALX-2181).
-      templates = requestsTemplates(document)
+      templates = selectsField(document, ['bootstrap', 'templateFindings', 'template'])
         ? await templatesFor(tx, see) : { templates: templatesOf([], new Map()), files: [], findings: [] };
     } catch (error) {
       // A statement timeout is the operation's wherever it is raised: a read the page makes before its fields answers

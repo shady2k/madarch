@@ -59,6 +59,7 @@ export interface AssertionRecordSelector {
    * /`activeSources` may ask for it; a reader of opinions or evidence stays on the default history read.
    */
   readonly currentValues?: boolean;
+  readonly selectedOnly?: boolean;
   readonly includeEvidence?: boolean;
   /** Keep matching identities before reading their assertion fields and evidence. */
   readonly matchIdentity?: (identity: Pick<AssertionRecord, 'uid' | 'key'>) => boolean;
@@ -77,7 +78,7 @@ function requestedSubjects(requests: readonly AssertionRecordRequest[], identiti
 }
 
 /** A batch reads identities once, then applies item 25 entirely in SQL. */
-export async function readKindsAssertions(tx: SqlExecutor, requests: readonly AssertionRecordRequest[], selector: AssertionRecordSelector = {}): Promise<AssertionRecord[][]> {
+export async function readKindsAssertions(tx: SqlExecutor, requests: readonly AssertionRecordRequest[], selector: AssertionRecordSelector = {}, projection?: 'values'): Promise<AssertionRecord[][]> {
   return await withSpan('graph.records.batch', {}, async () => {
     const suppliedIdentities = requests.every(request => request.identities !== undefined);
     // Fill snapshots can cheaply confirm the merge set is empty before reading known run records.
@@ -172,7 +173,7 @@ export async function readKindsAssertions(tx: SqlExecutor, requests: readonly As
       snapshot = result.rows[0];
       return { rows: result.rows.filter(row => row.id !== null) };
     } };
-    const load = async (resolvedAssertionIds: readonly string[], executor: SqlExecutor = tx) => await loadAssertionsBatch(executor, requests.map((request,index) => ({ sort: request.sort, kind: request.kind, properties: [...new Set(['$exists', ...request.fields])], ...(request.repositoryKinds === undefined ? {} : { repositoryKinds: request.repositoryKinds }), subjectIds: identities[index]!.map(row => Number(row.id)), unprojectedProperties: selector.contract?.vertex.find(kind => kind.name === request.kind)?.key ?? [] })), { ...selector, projectMergedSubjects: hasMerges, resolvedAssertionIds });
+    const load = async (resolvedAssertionIds: readonly string[], executor: SqlExecutor = tx) => await loadAssertionsBatch(executor, requests.map((request,index) => ({ sort: request.sort, kind: request.kind, properties: [...new Set(['$exists', ...request.fields])], ...(request.repositoryKinds === undefined ? {} : { repositoryKinds: request.repositoryKinds }), subjectIds: identities[index]!.map(row => Number(row.id)), unprojectedProperties: selector.contract?.vertex.find(kind => kind.name === request.kind)?.key ?? [] })), { ...selector, projectMergedSubjects: hasMerges, resolvedAssertionIds }, projection);
     let loaded: StoredAssertion[][] | undefined;
     if (suppliedIdentities) loaded = await load([], suppliedIdentityExecutor);
     const now = disputable && (!suppliedIdentities || snapshot?.anchored) ? new Date(snapshot?.now ?? (await tx.query<{ now: string | Date }>(`SELECT ${currentInstant()} AS now`)).rows[0]!.now).toISOString() : undefined;
@@ -272,7 +273,7 @@ export async function readKindSubjectsByValue(tx: SqlExecutor, kind: string, fie
 type SemanticRecord = Omit<AssertionRecord, 'key'>;
 
 interface SemanticRequest { readonly role: string; readonly fields: readonly string[]; readonly edgeRole?: string; readonly subjectIds?: readonly number[] }
-async function semanticRecordBatch(tx: SqlExecutor, requests: readonly SemanticRequest[], published?: KindsManifest): Promise<SemanticRecord[][]> {
+async function semanticRecordBatch(tx: SqlExecutor, requests: readonly SemanticRequest[], published?: KindsManifest, projection?: 'values'): Promise<SemanticRecord[][]> {
   const { readPublishedManifest } = await import('./manifest-publication.js');
   const { graphContractOf } = await import('../fill/stages/plugin-contract.js');
   const manifest = published ?? await readPublishedManifest(tx);
@@ -297,7 +298,7 @@ async function semanticRecordBatch(tx: SqlExecutor, requests: readonly SemanticR
   // One semantic record is its current value: the caller reads `values` or the rows that are `selected`, never the
   // history a filled store keeps for a page's opinions, so the read asks for the rows of a current-value answer alone
   // and the statement sorts what it will return rather than a whole kind's history (ALX-2081).
-  const batches = await readKindsAssertions(tx, plans.map(plan => plan.request), { contract, currentValues: true, includeEvidence: false });
+  const batches = await readKindsAssertions(tx, plans.map(plan => plan.request), { contract, currentValues: true, selectedOnly: projection === 'values', includeEvidence: false }, projection);
   return plans.map(({ role, edgeRole, binding, edge, mappings, keys }, index) => batches[index]!.map(row => {
     const values: Record<string,unknown> = {};
     for (const [semantic, actual] of Object.entries(mappings)) {
@@ -399,14 +400,14 @@ export async function pinnedTextCorpusIn(
 ): Promise<{ readonly pins: readonly PinnedRepositoryCommit[]; readonly files: ReadonlyMap<string, readonly PinnedFileFact[]> }> {
   return await withSpan('records.pinnedCorpus', { 'graph.repositories': repositories.length }, async () => {
     const [held = [], fileRows = [], fileParents = [], asIsEdges = [], commits = []] = await semanticRecordBatch(tx, [
-      { role: 'repository', fields: repoFields },
-      { role: 'file', fields: fileFields },
+      { role: 'repository', fields: ['name'] },
+      { role: 'file', fields: ['path', 'blob', 'mode', 'form', 'bytes'] },
       // The file's own repository edge, exactly as exact read resolves it: a file is a member only when the graph names
       // one parent repository for it, never by containment alone (ADR 0042 read gate; exact read's `taskFile`).
       { role: 'file', fields: [], edgeRole: 'repository' },
       { role: 'repository', fields: [], edgeRole: 'asIs' },
       { role: 'commit', fields: ['hash'] },
-    ], manifest);
+    ], manifest, 'values');
     const parents = new Map<string, string[]>();
     for (const edge of fileParents) {
       if (edge.from === undefined || edge.to === undefined) continue;

@@ -42,6 +42,7 @@ let folder = '';
 let owner: DatabaseOwner;
 let manifest: ReturnType<typeof readKinds> extends { present: true; manifest: infer M } ? M : never;
 let contract: ReturnType<typeof graphContractOf>;
+let searchManifest: KindsManifest;
 let repositoryId = '';
 let repository2Id = '';
 let repository3Id = '';
@@ -134,10 +135,32 @@ labels:
   en: {one: Source, many: Sources}
   ru: {one: Источник, many: Источники}
 `);
+  const metricFile = join(folder, 'madarch/kinds/demo/core/demo.metric.yaml');
+  writeFileSync(metricFile, `id: demo.metric
+purpose: structure
+definition: A numbered observation.
+description: {en: A numbered observation., ru: Нумерованное наблюдение.}
+sources: [https://example.test/standard]
+acquisition: [document]
+relation-constraints: {out: [], in: []}
+template-policy: page
+source: graph
+fields:
+  - {name: number, type: integer, producers: [agent]}
+key: [number]
+labels:
+  en: {one: Metric, many: Metrics}
+  ru: {one: Метрика, many: Метрики}
+`);
   const read = readKinds(folder);
   if (!read.present) throw new Error('the fixture product holds no manifest');
   if (read.manifest.findings.length > 0) throw new Error(read.manifest.findings.map((one) => `${one.file}:${String(one.line)}: ${one.message}`).join('\n'));
-  manifest = read.manifest as never;
+  // The numeric kind belongs to the search fixture only. Keep the published catalogue of the other tests intact.
+  searchManifest = read.manifest;
+  const kinds = new Map(read.manifest.kinds);
+  kinds.delete('demo.metric');
+  manifest = { ...read.manifest, kinds } as never;
+  rmSync(metricFile);
   // Every declared edge kind has its table (owner's rule): the manifest's own declaration is the contract.
   const schemaManifest = { ...read.manifest, kinds: new Map(read.manifest.kinds) };
   schemaManifest.kinds.set('demo.empty', { ...read.manifest.kinds.get('demo.repository')!, name: 'demo.empty' });
@@ -893,6 +916,72 @@ test('search transfers only requested SQL rows while keeping exact distinct tota
   expect(searchParameters).not.toContain('demo.empty');
 });
 
+
+test('search ranks title and body matches across kinds and keeps the full matched field', async () => {
+  const needle = 'multi-field-needle';
+  const long = 'x'.repeat(2500) + needle;
+  await owner.transaction('write', async (tx) => {
+    await bindTestWriteCapability(tx, contract);
+    await publishGraphDrafts(tx, contract, {
+      vertices: [
+        { kind: 'demo.repository', key: { name: needle }, values: { description: long }, producer: 'search', producerVersion: '1' },
+        { kind: 'demo.repository', key: { name: 'body-only-repository' }, values: { description: 'superseded-candidate' }, producer: 'search', producerVersion: '1' },
+        { kind: 'demo.file', key: { path: 'body-only.ts' }, keyEdges: { repository: { kind: 'demo.repository', key: { name: needle } } }, values: { language: needle }, producer: 'search', producerVersion: '1' },
+        { kind: 'demo.metric', key: { number: 42 }, values: {}, producer: 'search', producerVersion: '1' },
+      ], edges: [], removals: [],
+    }, 1, { author: 'search@1' });
+    await publishGraphDrafts(tx, contract, {
+      vertices: [{ kind: 'demo.repository', key: { name: 'body-only-repository' }, values: { description: long }, producer: 'search', producerVersion: '1' }],
+      edges: [], removals: [],
+    }, 1, { author: 'search@1' });
+  });
+
+  const answer = await executeGraphql(owner, { manifest: searchManifest, folder }, { query: `{
+    flat: search(text: "${needle}", kinds: ["demo.repository", "demo.file"], first: 2) {
+      totalCount pageInfo { hasNextPage } edges { node { kind label } }
+    }
+    grouped: searchGroups(text: "${needle}", kinds: ["demo.repository", "demo.file"], perKind: 2) {
+      kind count results { matched }
+    }
+    numeric: search(text: "42", kinds: ["demo.metric"], first: 2) { totalCount }
+    metrics: allDemoMetric { totalCount }
+    stale: search(text: "superseded-candidate", kinds: ["demo.repository"]) { totalCount }
+    wildcard: search(text: "multi-field-ne_dle", kinds: ["demo.repository", "demo.file"]) { totalCount }
+  }` });
+  const body = answer.body as MessageBody;
+  expect(body.errors).toBeUndefined();
+  const data = body.data as Record<string, unknown>;
+  expect(data['flat']).toEqual({
+    totalCount: 3, pageInfo: { hasNextPage: true }, edges: [
+      { node: { kind: 'demo.repository', label: needle } },
+      { node: { kind: 'demo.file', label: 'body-only.ts' } },
+    ],
+  });
+  expect(data['grouped']).toEqual([
+    { kind: 'demo.repository', count: 2, results: [{ matched: needle }, { matched: long }] },
+    { kind: 'demo.file', count: 1, results: [{ matched: needle }] },
+  ]);
+  expect(data['numeric']).toEqual({ totalCount: 0 });
+  expect(data['metrics']).toEqual({ totalCount: 1 });
+  expect(data['stale']).toEqual({ totalCount: 0 });
+  expect(data['wildcard']).toEqual({ totalCount: 3 });
+
+  await owner.transaction('snapshot', async (tx) => {
+    const read = ReadContext.forDevelopment(tx, searchManifest, publishedManifestOf(searchManifest), folder, 'en');
+    const kinds = ['demo.repository', 'demo.file', 'demo.metric'];
+    const first = await read.developmentMatches(needle, kinds, 2, { offset: 0 });
+    expect(first).toMatchObject([
+      { node: { kind: 'demo.repository' }, match: { field: 'name', value: needle }, total: 3 },
+      { node: { kind: 'demo.file' }, match: { field: 'language', value: needle }, total: 3 },
+    ]);
+    const next = await read.developmentMatches(needle, kinds, 2, { offset: 2 });
+    expect(next).toMatchObject([
+      { node: { kind: 'demo.repository' }, match: { field: 'description', value: long.slice(0, 240) }, total: 3 },
+    ]);
+    expect(await read.developmentMatches('superseded-candidate', kinds, 2, { offset: 0 })).toEqual([]);
+    expect(await read.developmentMatches('42', ['demo.metric'], 2, { offset: 0 })).toEqual([]);
+  });
+});
 
 test('search uses the declared evidence content field rather than conventional property names', async () => {
   const held = manifest as KindsManifest;

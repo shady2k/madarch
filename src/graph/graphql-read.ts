@@ -19,7 +19,7 @@ import { z } from 'zod';
 import { fits, GraphRefusal } from './validation.js';
 import type { OuterTransaction } from '../adapters/database-owner.js';
 import { assertionValueTableName, type FieldType, type VertexContract } from '../graph/contract.js';
-import { activeExistenceSql, activeSubjectsSql, assertionRevision, assertionSelectionSql, loadAssertions, loadAssertionsBatch, type StoredAssertion } from './assertion-read.js';
+import { activeExistenceSql, activeSubjectsSql, assertionRevision, assertionSelectionSql, loadAssertions, loadAssertionsBatch, vertexAssertionCandidatesSql, type StoredAssertion } from './assertion-read.js';
 import type { DevelopmentLinkProof } from './door-contract.js';
 import { listDisputeSlots, loadResolutionAssertion, scopedDisputeAnchorsSql, type DisputeSlot, type DisputeSlotScope } from './dispute-read.js';
 import { contextLayers } from './context.js';
@@ -1115,6 +1115,26 @@ export class ReadContext {
     }));
   }
 
+  /** The typed value tables can nominate candidates without deciding which opinion wins. */
+  private searchCandidatesSql(
+    fields: readonly { kind: string; property: string; is_key: boolean }[],
+    sql: Sql,
+    predicate: (index: number) => string,
+  ): string {
+    const matches = fields.map((field, index) => `SELECT v.assertion_id, v.value::text AS value,
+      ${sql.param(field.kind, '::text')} AS kind, ${sql.param(field.property, '::text')} AS property, ${field.is_key} AS is_key
+      FROM "${assertionValueTableName(field.kind, 'vertex', field.property)}" v WHERE ${predicate(index)}`);
+    const subject = this.hasMerges
+      ? `CASE WHEN m.is_key THEN link.to_node ELSE graph_assertion_target(link.to_node,m.assertion_id,${this.contexts[0]},${sql.param(this.validAt, '::timestamptz')},${sql.param(this.recordedAt, '::timestamptz')}) END`
+      : 'link.to_node';
+    return `SELECT m.*, ${subject} AS subject_id
+      FROM (${matches.join(' UNION ALL ')}) m
+      CROSS JOIN LATERAL (
+        SELECT e.to_node FROM assertion_vertex_subject attachment
+        JOIN edge e ON e.id=attachment.subject_edge_id WHERE attachment.assertion_id=m.assertion_id OFFSET 0
+      ) link`;
+  }
+
   private developmentNames(kind: PublishedKind): { labels: readonly PublishedField[]; synonyms?: PublishedField } {
     const declared = this.manifest.kinds.get(kind.name);
     const naming = declared?.naming;
@@ -1178,6 +1198,27 @@ export class ReadContext {
         FROM preferred p JOIN "${table}" v USING (assertion_id)
         WHERE p.kind=${sql.param(field.kind, '::text')} AND p.property=${sql.param(field.property, '::text')}`;
     });
+    const matching = page === undefined ? undefined : this.searchCandidatesSql(fields, sql, index => {
+      if (fields[index]!.priority !== null) return contains('v.value::text');
+      return `EXISTS (
+        SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(v.value::jsonb)='array' THEN v.value::jsonb END) synonym(value)
+        WHERE ${contains('synonym.value')}
+      )`;
+    });
+    const active = matching === undefined || this.hasMerges
+      ? `JOIN (${this.activeSet('vertex', names)}) active ON active.subject_id=n.id` : '';
+    const narrow = matching === undefined || this.hasMerges ? '' : 'JOIN active_vertices candidate ON candidate.id=n.id';
+    const attachments = narrow === ''
+      ? `JOIN edge subject_edge ON subject_edge.to_node=n.id AND subject_edge.entity_id=(SELECT id FROM entity WHERE name='system.assertion-subject')
+         JOIN assertion_vertex_subject attachment ON attachment.subject_edge_id=subject_edge.id
+         JOIN assertion a ON a.assertion_id=attachment.assertion_id AND a.property=f.property`
+      : `CROSS JOIN LATERAL (
+          SELECT header.* FROM edge subject_edge
+          JOIN assertion_vertex_subject attachment ON attachment.subject_edge_id=subject_edge.id
+          JOIN assertion header ON header.assertion_id=attachment.assertion_id
+          WHERE subject_edge.to_node=n.id AND subject_edge.entity_id=(SELECT id FROM entity WHERE name='system.assertion-subject')
+            AND header.property=f.property OFFSET 0
+        ) a`;
     const bound = sql.param(limit, '::int');
     const pageOffset = page === undefined ? '' : ` OFFSET ${sql.param(page.offset, '::int')}`;
     const taskMatches = `SELECT subject_id, property, id, label AS value,
@@ -1200,10 +1241,14 @@ export class ReadContext {
     const { rows } = await withSpan('graph.development.search', {}, async () => await this.tx.query<{
       id: string; uid: string; kind: string; label: string; label_assertion: string | null;
       match_assertion: string; match_field: string; match_value: string; total?: number; match_line?: number; match_rank?: number;
-    }>(`WITH active_vertices AS MATERIALIZED (
+    }>(`WITH ${matching === undefined ? '' : `candidates AS MATERIALIZED (
+      SELECT DISTINCT subject_id FROM (${matching}) matching
+    ), `}active_vertices AS MATERIALIZED (
       SELECT n.id, n.uid, en.name AS kind FROM node n JOIN entity en ON en.id=n.entity_id
-      JOIN (${this.activeSet('vertex', names)}) active ON active.subject_id=n.id
+      ${matching === undefined ? '' : 'JOIN candidates ON candidates.subject_id=n.id'}
+      ${active}
       WHERE en.name=ANY(${kinds})${this.canonicalAlias('n')}
+        ${active === '' ? `AND ${this.active('vertex', 'n', names)}` : ''}
     ), projected AS MATERIALIZED (
       SELECT 0 AS request_index, a.assertion_id, statement.uid::text AS id, n.id AS original_subject_id, ${subject} AS subject_id,
         f.kind, f.priority, a.property, a.context_id, a.language, a.operation, a.valid_from, a.valid_to, a.recorded_at, a.recorded_sequence,
@@ -1211,9 +1256,8 @@ export class ReadContext {
         CASE WHEN NOT f.localized OR a.language=${lang} THEN 0 WHEN a.language=${fallback} THEN 1 ELSE 2 END AS language_rank
       FROM jsonb_to_recordset(${properties}) AS f(kind text, property text, priority int, is_key boolean, localized boolean)
       JOIN entity en ON en.name=f.kind JOIN node n ON n.entity_id=en.id
-      JOIN edge subject_edge ON subject_edge.to_node=n.id AND subject_edge.entity_id=(SELECT id FROM entity WHERE name='system.assertion-subject')
-      JOIN assertion_vertex_subject attachment ON attachment.subject_edge_id=subject_edge.id
-      JOIN assertion a ON a.assertion_id=attachment.assertion_id AND a.property=f.property
+      ${narrow}
+      ${attachments}
       JOIN node statement ON statement.id=a.assertion_id
       JOIN edge source ON source.from_node=a.assertion_id AND source.entity_id=(SELECT id FROM entity WHERE name='system.assertion-source')
       WHERE a.context_id=ANY(${context}) AND a.recorded_at<=${recorded}
@@ -2368,66 +2412,115 @@ export class ReadContext {
     return new Set(rows.map(({ name }) => name));
   }
 
-  /** Search over labels and text fields, one union of every kind's text; the total is before the cursor. */
-  /** The entities whose label or text holds the words asked: their node, their kind, the matched value and how well. */
-  private async searchHits(text: string, wanted: ReadonlySet<string> | undefined, lang: string | undefined, limit: number, grouped = false): Promise<{ nodeId: string; uid: string; key: Readonly<Record<string, unknown>>; kind: string; value: string; rank: number; total: number }[]> {
+  /** Search over labels and text fields. The count precedes the result bound. */
+  private async searchHits(text: string, wanted: ReadonlySet<string> | undefined, lang: string | undefined, limit: number, grouped = false): Promise<{ nodeId: string; uid: string; key: Readonly<Record<string, unknown>>; kind: string; field: string; assertionId: string; rank: number; total: number }[]> {
     if (text.trim() === '') return [];
     const kinds = this.published.kinds.filter(({ name }) =>
       wanted === undefined || wanted.has(name) || wanted.has(kindTypeNameOf(name)));
     if (kinds.length === 0) return [];
-    // An unfilled product declares many kinds without vertices. Exclude them before generating field expressions.
-    // The probe checks stored identities. The search below still applies the read snapshot's visibility.
     const present = await this.kindsWithRecords(kinds.map(({ name }) => name));
+    const fields = kinds.flatMap(kind => {
+      if (!present.has(kind.name)) return [];
+      const declaration = this.manifest.kinds.get(kind.name);
+      // Immutable content belongs to the source-text reader.
+      return kind.fields.filter(field => field.type === 'text' && field.name !== declaration?.evidence?.contentField)
+        .map(field => ({ kind: kind.name, property: field.name, is_key: kind.key.includes(field.name), title: field.name === declaration?.title }));
+    });
+    if (fields.length === 0) return [];
+    const names = new Set(fields.map(field => field.kind));
     const sql = new Sql();
-    const pattern = sql.param(`%${text}%`, '::text');
-    let prefix: string | undefined;
-    const parts: string[] = [];
-    const names = new Set<string>();
-    for (const kind of kinds) {
-      if (!present.has(kind.name)) continue;
-      // Immutable content is evidence, not a search index; the declaration names its content field.
-      const contentField = this.manifest.kinds.get(kind.name)?.evidence?.contentField;
-      const searched = kind.fields.filter((field) => field.type === 'text' && field.name !== contentField);
-      if (searched.length === 0) continue;
-      names.add(kind.name);
-      const kindParam = sql.param(kind.name, '::text');
-      const title = this.manifest.kinds.get(kind.name)?.title;
-      for (const field of searched) {
-        const expr = this.fieldExpr(kind, field, 'n', sql, lang);
-        // A label match ranks above a text match: the entity whose own name holds the words is what a reader means.
-        const rank = field.name === title ? `CASE WHEN (${expr}) ILIKE ${prefix ??= sql.param(`${text}%`, '::text')} THEN 0 ELSE 1 END` : '3';
-        // Filtering the CTE row by kind lets PostgreSQL skip this field's subquery for other kinds' vertices.
-        parts.push(`SELECT n.id::text AS node_id, n.uid::text AS uid, n.key, n.search_kind AS entity, ${kindParam} AS kind,
-            (${expr})::text AS value, ${rank} AS rank
-          FROM active_vertices n
-          WHERE n.search_kind = ${kindParam} AND (${expr})::text ILIKE ${pattern}`);
-      }
-    }
-    if (parts.length === 0) return [];
-    const kindNames = sql.param([...names], '::text[]');
+    const prefix = fields.some(field => field.title) ? sql.param(`${text}%`, '::text') : undefined;
+    const titles = prefix === undefined ? undefined : sql.param(JSON.stringify(Object.fromEntries(
+      fields.filter(field => field.title).map(field => [field.kind, field.property]),
+    )), '::jsonb');
+    // A literal ASCII needle can use PostgreSQL's substring search on the same lowered text.
+    // Preserve ILIKE's pattern and escape rules for all other input.
+    const literal = Array.from(text).every(character => character <= '\x7f' && !'%_\\'.includes(character));
+    const predicate = literal
+      ? `strpos(lower(v.value), lower(${sql.param(text, '::text')})) > 0`
+      : `v.value ILIKE ${sql.param(`%${text}%`, '::text')}`;
+    const matching = this.searchCandidatesSql(fields, sql, () => predicate);
+    const languages = [lang ?? this.lang, this.fallbackLang];
+    const primary = sql.param(languages[0], '::text');
+    const fallback = sql.param(languages[1], '::text');
+    const instant = sql.param(this.recordedAt, '::timestamptz');
+    const contexts = sql.param(this.contexts, '::bigint[]');
+    const headers = this.hasMerges
+      ? `FROM (${vertexAssertionCandidatesSql('SELECT DISTINCT subject_id AS id FROM candidate_fields')}) candidate
+         JOIN assertion a USING (assertion_id)
+         JOIN assertion_vertex_subject attachment USING (assertion_id)
+         JOIN edge link ON link.id=attachment.subject_edge_id
+         JOIN node original_node ON original_node.id=link.to_node
+         JOIN entity original_kind ON original_kind.id=original_node.entity_id
+         JOIN (SELECT DISTINCT kind,property,is_key FROM candidate_fields) field
+           ON field.kind=original_kind.name AND field.property=a.property`
+      : `FROM candidate_fields field
+         CROSS JOIN LATERAL (
+           SELECT header.*, link.to_node FROM edge link
+           JOIN assertion_vertex_subject attachment ON attachment.subject_edge_id=link.id
+           JOIN assertion header ON header.assertion_id=attachment.assertion_id
+           WHERE link.to_node=field.subject_id AND link.entity_id=(SELECT id FROM entity WHERE name='system.assertion-subject')
+             AND header.property=field.property OFFSET 0
+         ) a`;
+    const original = this.hasMerges ? 'link.to_node' : 'a.to_node';
+    const subject = this.hasMerges
+      ? `CASE WHEN field.is_key THEN ${original} ELSE graph_assertion_target(${original},a.assertion_id,${this.contexts[0]},${sql.param(this.validAt, '::timestamptz')},${instant}) END`
+      : original;
+    const selection = assertionSelectionSql(`
+      SELECT p.* FROM projected p JOIN candidate_fields f
+        ON p.subject_id=f.subject_id AND p.property=f.property AND p.is_key=f.is_key`, {
+      validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts,
+      contextRecordedThrough: this.contextRecordedThrough, projectMergedSubjects: this.hasMerges,
+      resolvedAssertionIds: this.resolutionAssertionIds, currentValues: true, selectedOnly: true,
+    }, value => sql.param(value, ''));
+    const rank = prefix === undefined ? '3' : `CASE WHEN m.property=${titles}->>m.kind
+      THEN CASE WHEN m.value ILIKE ${prefix} THEN 0 ELSE 1 END ELSE 3 END`;
     const bound = sql.param(limit, '::int');
     const answer = await withSpan('db.query', { 'db.system': 'postgres' }, async (span) => {
       // Existence assertions and merges stay within their kind, so only the selected kinds can affect this read.
       const statementSql = `WITH hits AS (
-         WITH active_vertices AS MATERIALIZED (
-           SELECT n.*, en.name AS search_kind FROM node n JOIN entity en ON en.id = n.entity_id
-           WHERE en.name = ANY(${kindNames}) AND ${this.active('vertex', 'n', names)}
+         WITH matching AS MATERIALIZED (${matching}),
+         candidate_fields AS MATERIALIZED (
+           SELECT DISTINCT subject_id, kind, property, is_key FROM matching
+         ), projected AS MATERIALIZED (
+           SELECT 0 AS request_index, a.assertion_id, statement.uid::text AS id, ${original} AS original_subject_id,
+             ${subject} AS subject_id, field.is_key, a.property, a.context_id, a.language, a.operation,
+             a.valid_from, a.valid_to, a.recorded_at, a.recorded_sequence, source.to_node AS source,
+             CASE a.language WHEN ${primary} THEN 0 WHEN ${fallback} THEN 1 ELSE 2 END AS language_rank
+           ${headers}
+           JOIN node statement ON statement.id=a.assertion_id
+           JOIN edge source ON source.from_node=a.assertion_id AND source.entity_id=(SELECT id FROM entity WHERE name='system.assertion-source')
+           WHERE a.context_id=ANY(${contexts}) AND a.recorded_at<=${instant}
+             AND (a.language IS NULL OR a.language IN (${primary}, ${fallback}))
+         ), preferred AS MATERIALIZED (
+           SELECT DISTINCT ON (subject_id, property) subject_id, property, assertion_id
+           FROM (${selection}) selected WHERE selected.selected
+           ORDER BY subject_id, property, language_rank, valid_from DESC, recorded_sequence DESC, id COLLATE "C" DESC
+         ), matching_hits AS MATERIALIZED (
+           SELECT m.* FROM preferred p JOIN matching m USING (subject_id,property,assertion_id)
+         ), active_vertices AS MATERIALIZED (
+           SELECT n.id,n.uid,n.key FROM (SELECT DISTINCT subject_id FROM matching_hits) held
+           JOIN node n ON n.id=held.subject_id
+           WHERE ${this.active('vertex', 'n', names)}
          )
-         ${parts.join(' UNION ALL ')}
+         SELECT n.id AS node_id, n.uid, n.key, m.kind, m.property, m.assertion_id, m.value, ${rank} AS rank
+         FROM matching_hits m JOIN active_vertices n ON n.id=m.subject_id
        ),
-       matched AS (
-         SELECT hits.*, row_number() OVER (PARTITION BY node_id ORDER BY rank, length(value), value COLLATE "C") AS match_row
-         FROM hits
+       competing AS MATERIALIZED (
+         SELECT node_id FROM hits GROUP BY node_id HAVING count(*) > 1
        ), unique_hits AS (
-         SELECT node_id, uid, key, kind, value, rank FROM matched WHERE match_row = 1
+         SELECT h.* FROM hits h WHERE NOT EXISTS (SELECT 1 FROM competing WHERE competing.node_id=h.node_id)
+         UNION ALL
+         (SELECT DISTINCT ON (h.node_id) h.* FROM hits h JOIN competing USING (node_id)
+          ORDER BY h.node_id, rank, length(value), value COLLATE "C")
        ), counted AS (
          SELECT unique_hits.*, count(*) OVER (${grouped ? 'PARTITION BY kind' : ''})::int AS total,
-                row_number() OVER (${grouped ? 'PARTITION BY kind' : ''} ORDER BY rank, ${grouped ? '' : 'length(value), '}node_id::bigint) AS result_row
+                row_number() OVER (${grouped ? 'PARTITION BY kind' : ''} ORDER BY rank, ${grouped ? '' : 'length(value), '}node_id) AS result_row
          FROM unique_hits
        )
-       SELECT node_id, uid, key, kind, value, rank, total FROM counted
+       SELECT node_id::text, uid::text, key, kind, property, assertion_id::text, rank, total FROM counted
        WHERE result_row <= ${bound}
-       ORDER BY rank, ${grouped ? '' : 'length(value), '}node_id::bigint`;
+       ORDER BY rank, ${grouped ? '' : 'length(value), '}counted.node_id`;
       span.setAttribute('db.sql.bytes', Buffer.byteLength(statementSql));
       const answer = await this.tx.query<Record<string, unknown>>(statementSql, sql.params);
       span.setAttribute('db.rows', answer.rows.length);
@@ -2438,10 +2531,29 @@ export class ReadContext {
       uid: String(row['uid']),
       key: (row['key'] ?? {}) as Readonly<Record<string, unknown>>,
       kind: String(row['kind']),
-      value: String(row['value'] ?? ''),
+      field: String(row['property']),
+      assertionId: String(row['assertion_id']),
       rank: Number(row['rank'] ?? 3),
       total: Number(row['total'] ?? 0),
     }));
+  }
+
+  /** Only the rows displayed by the grouped search need their full matched text. */
+  private async searchValues(hits: readonly { kind: string; field: string; assertionId: string }[]): Promise<Map<string, string>> {
+    const fields = new Map<string, string[]>();
+    for (const hit of hits) {
+      const table = assertionValueTableName(hit.kind, 'vertex', hit.field);
+      const ids = fields.get(table) ?? [];
+      ids.push(hit.assertionId);
+      fields.set(table, ids);
+    }
+    if (fields.size === 0) return new Map();
+    const sql = new Sql();
+    const query = Array.from(fields, ([table, ids]) =>
+      `SELECT assertion_id::text, value::text FROM "${table}" WHERE assertion_id=ANY(${sql.param(ids, '::bigint[]')})`).join(' UNION ALL ');
+    const { rows } = await withSpan('graph.search.values', {}, () =>
+      this.tx.query<{ assertion_id: string; value: string }>(query, sql.params));
+    return new Map(rows.map(row => [row.assertion_id, row.value]));
   }
 
   private async search(args: Record<string, unknown>, lang: string | undefined): Promise<unknown> {
@@ -2476,23 +2588,35 @@ export class ReadContext {
       held.rows.set(hit.nodeId, row);
       groups.set(hit.kind, held);
     }
-    const out: { kind: string; label: string; count: number; best: number; results: unknown[] }[] = [];
+    const retained: {
+      kind: string; count: number; best: number;
+      results: { node: EntityValue; label: string; hit: (typeof hits)[number]; best: number }[];
+    }[] = [];
     for (const [kind, group] of groups) {
       // The rows a reader meets first: the label matches, and among them the shorter label (a path's own file before a
       // folder that holds it), then the answer's own order. Labels are read for the candidates, not for the whole kind.
       const candidates = [...group.rows.values()].sort((left, right) => left.best - right.best || Number(left.hit.nodeId) - Number(right.hit.nodeId)).slice(0, Math.max(perKind * 4, 40));
-      const named: { node: EntityValue; label: string; line: string; matched: string; best: number }[] = [];
+      const named: (typeof retained)[number]['results'] = [];
       for (const row of candidates) {
         const node = this.entityFromRow({ node_id: row.hit.nodeId, uid: row.hit.uid, key: row.hit.key, entity: row.hit.kind }, lang);
         if (node === undefined) continue;
         const label = await this.labelOf(node);
-        named.push({ node, label, line: searchLine(label, row.hit.value), matched: row.hit.value, best: row.best });
+        named.push({ node, label, hit: row.hit, best: row.best });
       }
       named.sort((left, right) => left.best - right.best || left.label.length - right.label.length || byCodePoint(left.label, right.label));
-      const results: unknown[] = named.slice(0, perKind).map((row) => ({ node: row.node, line: row.line, matched: row.matched }));
+      const results = named.slice(0, perKind);
       if (results.length === 0) continue;
-      out.push({ kind, label: this.kindWord(kind, lang), count: group.rows.values().next().value?.hit.total ?? 0, best: named[0]?.best ?? 3, results });
+      retained.push({ kind, count: group.rows.values().next().value?.hit.total ?? 0, best: results[0]!.best, results });
     }
+    const values = await this.searchValues(retained.flatMap(group => group.results.map(row => row.hit)));
+    const out: { kind: string; label: string; count: number; best: number; results: unknown[] }[] = retained.map(group => ({
+      kind: group.kind, label: this.kindWord(group.kind, lang), count: group.count, best: group.best,
+      results: group.results.map(row => {
+        const matched = values.get(row.hit.assertionId);
+        if (matched === undefined) throw new Error(`${import.meta.path}: the matched assertion ${row.hit.assertionId} has no text value`);
+        return { node: row.node, line: searchLine(row.label, matched), matched };
+      }),
+    }));
     // The catalogue's own kinds answer too: a reader who types a kind's word means the kind, not only its records.
     const catalogue = await this.catalogueSearchGroup(text, wanted, lang, perKind);
     if (catalogue !== undefined) out.push(catalogue);
