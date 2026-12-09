@@ -18,7 +18,6 @@
  * last attempt).
  */
 import type { OuterTransaction } from '../history-types.js';
-import { SQL_TRANSACTION_KINDS } from '../sql-driver.js';
 import { payloadKeyOf, pinnedTextIndex, type PinnedTextBlobKey, type PinnedTextMember, type PinnedTextPayload, type PinnedTextPublication } from '../adapters/pinned-text-index.js';
 import type { ClaimedJob, QueueService } from '../fill/queue.js';
 import { readPublishedManifest } from '../graph/manifest-publication.js';
@@ -208,9 +207,9 @@ export async function buildPinnedTextRevision(
 ): Promise<'sealed' | 'superseded' | 'stale'> {
   const publication = pinnedTextPublicationOf(job);
   // A revision is content-addressed: a build asked again for one already sealed has nothing to read or write.
-  if (await owner.transaction(SQL_TRANSACTION_KINDS.snapshot, async transaction => await pinnedTextIndex.stateIn(transaction, publication)) === 'ready') return 'sealed';
+  if (await pinnedTextIndex.snapshot(owner, async transaction => await pinnedTextIndex.stateIn(transaction, publication)) === 'ready') return 'sealed';
   const corpus = options.corpus ?? graphPinnedTextCorpus;
-  const current = await owner.transaction(SQL_TRANSACTION_KINDS.snapshot, async transaction => await currentSnapshotIn(transaction, corpus, job));
+  const current = await pinnedTextIndex.snapshot(owner, async transaction => await currentSnapshotIn(transaction, corpus, job));
   if (current.revision !== job.revision) return 'stale';
 
   const files = job.files.filter((file): file is Extract<PinnedTextJobFile, { readonly blob: string }> => 'blob' in file);

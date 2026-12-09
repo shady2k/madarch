@@ -381,6 +381,14 @@ async function memberOmissionsIn(transaction: OuterTransaction, revision: string
   });
 }
 
+/**
+ * Runs a caller's read-only work in one snapshot of the store: a build rechecks the membership it was asked for before it
+ * writes anything, and that check is the caller's own read (the graph's selectors), not a statement of this adapter.
+ */
+async function snapshotOfWork<T>(owner: DatabaseOwner, work: (transaction: OuterTransaction) => Promise<T>): Promise<T> {
+  return await owner.transaction('snapshot', async transaction => await withSpan('db.pinned-text.snapshot', { 'db.system': 'postgres' }, async () => await work(transaction)));
+}
+
 /** One publication's state, as a read of the same snapshot sees it. */
 export type PinnedTextState = 'absent' | 'staging' | 'ready';
 
@@ -441,14 +449,14 @@ async function searchPinnedText(owner: DatabaseOwner, publication: PinnedTextPub
 async function payloadOutcomes(owner: DatabaseOwner, blobs: readonly PinnedTextBlobKey[]): Promise<ReadonlyMap<string, 'indexed' | string>> {
   if (blobs.length === 0) return new Map();
   const unique = [...new Map(blobs.map(blob => [payloadKeyOf(blob), blob])).values()];
-  const held = await owner.run(async (transaction) => await transaction.query<{ repository_uid: string; blob_id: string; object_format: string; index_format: string; outcome: string; reason: string | null }>(
+  const held = await withSpan('db.pinned-text.payloadOutcomes', { 'db.system': 'postgres', 'pinned-text.blobs': unique.length }, async () => await owner.run(async (transaction) => await transaction.query<{ repository_uid: string; blob_id: string; object_format: string; index_format: string; outcome: string; reason: string | null }>(
     `SELECT b.repository_uid, b.blob_id, b.object_format, b.index_format, b.outcome, b.reason
      FROM pinned_text_payload b
      JOIN jsonb_to_recordset($1::jsonb) AS k(repository_uid text, blob_id text, object_format text, index_format text)
        ON k.repository_uid = b.repository_uid AND k.blob_id = b.blob_id
       AND k.object_format = b.object_format AND k.index_format = b.index_format`,
     [JSON.stringify(unique.map(blob => ({ repository_uid: blob.repository, blob_id: blob.blob, object_format: blob.objectFormat, index_format: blob.indexFormat })))],
-  ));
+  )));
   return new Map(held.rows.map(row => [
     [row.repository_uid, row.blob_id, row.object_format, row.index_format].join('\u0000'),
     row.outcome === 'indexed' ? 'indexed' as const : row.reason ?? 'PINNED_TEXT_SOURCE_UNAVAILABLE',
@@ -511,6 +519,8 @@ export const pinnedTextIndex = {
   missingPayloads: missingPinnedTextPayloads,
   /** The outcome this cache already holds for these blobs, by payload key: its text or its terminal reason. */
   payloadOutcomes,
+  /** A caller's read in one snapshot of the store. */
+  snapshot: snapshotOfWork,
   putPayload: putPinnedTextPayload,
   stage: stagePinnedText,
   seal: sealPinnedText,
