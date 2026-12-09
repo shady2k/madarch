@@ -611,6 +611,6 @@
     "test/shared-search-union.test.ts": 8879,
     "test/fill-role-isolation.test.ts": 11786,
     "test/pinned-text-pin.test.ts": 162678,
-    "test/daemon-fill-failure.test.ts": 76150
+    "test/daemon-fill-failure.test.ts": 13112
   }
 }

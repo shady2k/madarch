@@ -725,17 +725,6 @@
       "defect": "The file proves that a repository's as-is pin has one owner: it bakes a real repository, a real store and the deterministic repository plugins, and each of its two cases pays a narrow plugin fill to its end (a fill of a small fixture costs about 19 s on a runner, and this box measured its three fills at 35-60 s each). Two fills of one product's file facts leave exactly one active code.as-is edge, at the later commit; a fill of the commit kind publishes the pin in the repository turn and not twice. The committed single-file evidence is this box's measurement of the file.",
       "replacement": "The fills are the case's subject: the previous pin is retracted only when the repository's own turn runs a second time, so no part of the fixture can be dropped and the store or the plugin turns cannot be faked without losing the behaviour the case holds. It stays a required job of the slow-files matrix (scripts/slow-matrix.ts reads `cases`), which is the file's blocking coverage while the shards leave listed files out.",
       "exit": "Remove this entry only after a green complete-file runner measurement of test/pinned-text-pin.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage."
-    },
-    {
-      "path": "test/daemon-fill-failure.test.ts",
-      "cases": 3,
-      "seconds": 76.15,
-      "reason": "green-slow",
-      "result": "green",
-      "owner": "madarch-5j6wv",
-      "defect": "The file passed all three cases in 76 150 ms on alx3393-fill-fail with Bun 1.4.2. The cases prepare two real PostgreSQL stores and exercise Git catalogue planning, the fill-runs HTTP response and recovery through the daemon.",
-      "replacement": "Reduce cold store setup while retaining the real planner, stored run, HTTP response and fresh daemon reader. Keep the three cases in the required slow-files job until the file fits a blocking shard.",
-      "exit": "Return the file to a blocking shard after two fresh green single-file runs at or below 15 seconds and verified shard coverage."
     }
   ]
 }
