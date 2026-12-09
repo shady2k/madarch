@@ -199,6 +199,37 @@ test('a job the graph overtook seals nothing and a superseded revision is droppe
   } finally { await owner.close(); }
 }, 120_000);
 
+/** One publication's request moment and ready moment, as the store holds them. */
+async function publicationTimes(owner: Awaited<ReturnType<typeof createTestDatabaseOwner>>, revision: string): Promise<{ readonly created: string; readonly ready: string | null }> {
+  const held = await owner.run(tx => tx.query<{ created_at: string; ready_at: string | null }>(
+    'SELECT created_at::text AS created_at, ready_at::text AS ready_at FROM pinned_text_publication WHERE source_revision = $1', [revision]));
+  return { created: held.rows[0]!.created_at, ready: held.rows[0]!.ready_at };
+}
+
+test('a revision requested at the same moment as an already ready publication is sealed, not dropped as superseded', async () => {
+  const owner = await createTestDatabaseOwner();
+  try {
+    // Both jobs were requested inside one millisecond: the moment a reader's search asked, which the queue keeps in
+    // milliseconds. The first publication's ready moment is that same moment, so it is not *newer* than the second.
+    const requestedAt = Date.now();
+    const first = await plan(owner, corpusOf([file('README.md', 'blob-one')]));
+    expect(await buildPinnedTextRevision(owner, { ...first, requestedAt },
+      { readBlob: reader({ 'blob-one': 'one\n' }).readBlob, corpus: corpusOf([file('README.md', 'blob-one')]) })).toBe('sealed');
+    // The store's own record names the request moment, not a later clock reading of the seal.
+    expect(await publicationTimes(owner, first.revision)).toEqual({ created: expect.any(String), ready: expect.stringContaining(new Date(requestedAt).toISOString().slice(0, 19)) });
+
+    const second = await plan(owner, corpusOf([file('README.md', 'blob-two')]));
+    expect(await buildPinnedTextRevision(owner, { ...second, requestedAt },
+      { readBlob: reader({ 'blob-two': 'two\n' }).readBlob, corpus: corpusOf([file('README.md', 'blob-two')]) })).toBe('sealed');
+    expect((await publicationTimes(owner, second.revision)).ready).not.toBeNull();
+
+    // A revision requested before that publication became ready is still dropped: it may have been overtaken.
+    const older = await plan(owner, corpusOf([file('README.md', 'blob-three')]));
+    expect(await buildPinnedTextRevision(owner, { ...older, requestedAt: requestedAt - 1 },
+      { readBlob: reader({ 'blob-three': 'three\n' }).readBlob, corpus: corpusOf([file('README.md', 'blob-three')]) })).toBe('superseded');
+  } finally { await owner.close(); }
+}, 120_000);
+
 test('a read resolves only the exact sealed scope: an unbuilt revision is lagging, a moved file is not served', async () => {
   const owner = await createTestDatabaseOwner();
   try {
