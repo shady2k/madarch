@@ -140,7 +140,11 @@ export interface AgentSubmissionHost {
    * Commits one validated batch through the graph's one writer, under this unit's run and lease, and answers the receipt
    * it stands under. `duplicate` is true when the same payload already stands: nothing was written and nothing moved.
    */
-  readonly commit: (operation: PluginFactsOperation) => Promise<{ readonly receipt: string; readonly written: number; readonly duplicate: boolean; readonly deferredRetractions?: number }>;
+  readonly commit: (operation: PluginFactsOperation) => Promise<{
+    readonly receipt: string; readonly written: number; readonly duplicate: boolean; readonly deferredRetractions?: number;
+    /** The canonical uids of the vertices and edges the batch names, in the order the operation lists them (ALX-3329). */
+    readonly uids?: readonly string[];
+  }>;
   /** Called once per NEWLY committed batch, never for a duplicate: the checkpoint the loop breaker of S2 records. */
   readonly onFactBatchCommitted?: () => void;
   /** Asked before a call does anything: an authority that was cut takes no new work. */
@@ -165,6 +169,8 @@ type BatchItem = {
   readonly index: number;
   readonly key: string;
   readonly status: 'accepted' | 'duplicate' | 'held' | 'rejected';
+  /** The canonical identity of an accepted or repeated row, stated once the graph holds it (ALX-3329). */
+  readonly uid?: string;
   readonly code?: string;
   readonly reason?: string;
   readonly fixHint?: string;
@@ -228,6 +234,8 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
   let dropped: RejectedEntry[] = [];
   type AcceptedEntry = { readonly where: string; readonly payload: string };
   const firstAt = new Map<string, AcceptedEntry>();
+  /** The canonical uid the commit answered for each accepted identity, so a replay states the same row's uid. */
+  const identityUids = new Map<string, string>();
   const statedBatches = new Map<string, { receipt: string | null; written: number; leftOut: readonly RejectedEntry[] }>();
   // Cache only text that exists. A missing target can still be supplied later in this turn.
   const verifiedLocators = new Set<string>();
@@ -409,6 +417,19 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
       receipt = result.receipt;
       written = result.written;
       duplicate = result.duplicate;
+      // The writer named the uids inside its own transaction, vertices before edges: the rows of this call read the
+      // canonical identity back, so a later command names the same subject without a second read (ALX-3329).
+      if (result.uids !== undefined) {
+        const subjects: readonly (readonly [FactList, unknown])[] = [
+          ...keptVertices.map(entry => ['vertices', entry] as const),
+          ...keptEdges.map(entry => ['edges', entry] as const),
+        ];
+        for (const [position, [name, entry]] of subjects.entries()) {
+          const uid = result.uids[position];
+          const identity = identityOf(name, entry);
+          if (uid !== undefined && identity !== undefined) identityUids.set(identity, uid);
+        }
+      }
       if (!result.duplicate) host.onFactBatchCommitted?.();
       for (const vertex of keptVertices) vertices.push(vertex);
       for (const edge of keptEdges) edges.push(edge);
@@ -492,6 +513,7 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
     const items: BatchItem[] = rows.map(({ list, index, identity }) => {
       const identityKey = identity ?? String(index);
       const key = Buffer.byteLength(identityKey) <= 200 ? identityKey : `sha256:${createHash('sha256').update(identityKey).digest('hex')}`;
+      const uid = identity === undefined ? undefined : identityUids.get(identity);
       const where = `${list}[${index}]`;
       const refused = rejected.get(where);
       if (refused !== undefined || result.isError) {
@@ -508,9 +530,11 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
         }
         return { index, key, status: 'rejected', code, reason: detail[0]!, fixHint: detail[1]!, path: refused?.path ?? `/${batchPaths[list]}/${index}` };
       }
-      if (answer.duplicate === true || (identity !== undefined && previouslyStated.has(identity))) return { index, key, status: 'duplicate' };
+      if (answer.duplicate === true || (identity !== undefined && previouslyStated.has(identity))) {
+        return { index, key, status: 'duplicate', ...(uid === undefined ? {} : { uid }) };
+      }
       if (identity !== undefined) previouslyStated.add(identity);
-      return { index, key, status: list === 'removals' || list === 'edgeRemovals' ? 'held' : 'accepted' };
+      return { index, key, status: list === 'removals' || list === 'edgeRemovals' ? 'held' : 'accepted', ...(uid === undefined ? {} : { uid }) };
     });
     if (omissions.length > 0) {
       const failedRows = new Set(omissions.map(item => item.identity ?? item.where));

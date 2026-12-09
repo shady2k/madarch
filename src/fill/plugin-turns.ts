@@ -60,7 +60,9 @@ import { SYSTEM_QUESTION } from '../graph/system-contract.js';
 import { installsAgentQuestions, type AgentQuestionScope } from '../graph/agent-journal.js';
 import { AgentJournalRecorder } from './agent-journal.js';
 import type { RunBudgetPause } from './run-budget-pause.js';
-import type { PluginContractDeclaration, PluginEdgeRange, PluginEdgeResult, PluginEvidence } from '../plugin/protocol.js';
+import type { PluginContractDeclaration, PluginEdgeRange, PluginEntityRef, PluginEvidence } from '../plugin/protocol.js';
+import { PluginEdgeResult } from '../plugin/protocol.js';
+import { Value } from 'typebox/value';
 import { readUnitOperationFacts, type OperationPrecondition } from '../graph/operation-host.js';
 
 /** The store one turn reads and writes, as the graph's own reads name it: the process's one owner, never a second. */
@@ -441,20 +443,83 @@ async function producerOwnFacts(wiring: Pick<PluginTurnWiring, 'owner' | 'manife
 }
 
 /**
+ * How many parent roles a recorded key-edge chain may name before the check stops trusting it: a catalogue's chains are
+ * short (`code.field` -> `code.symbol` -> `code.file` -> `code.repository`), and a chain deeper than this is no scope a
+ * question can be proven to stand in (ALX-3329).
+ */
+const recordedKeyEdgeDepth = 8;
+
+/** The nearest ancestor one recorded key-edge chain names by `matches`, walked to its ends within the bounded depth. */
+function nearestRecordedAncestor(
+  keyEdges: Readonly<Record<string, PluginEntityRef>>, matches: (parent: PluginEntityRef) => boolean, depth = 0,
+): PluginEntityRef | undefined {
+  if (depth > recordedKeyEdgeDepth) return undefined;
+  const parents = Object.keys(keyEdges).sort(byCodePoint).flatMap(role => {
+    const parent = keyEdges[role];
+    return parent === undefined ? [] : [parent];
+  });
+  const direct = parents.find(matches);
+  if (direct !== undefined) return direct;
+  for (const parent of parents) {
+    const found = nearestRecordedAncestor(parent.keyEdges ?? {}, matches, depth + 1);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
+/**
  * The repository a file stands in as a RECORDED input names it: read from the key edges the row itself carries, never
  * from a second look at the graph, so an earlier-version snapshot keeps the identity and the time it recorded while the
- * run's pin set still decides whether it is an input of this run (ALX-2113).
+ * run's pin set still decides whether it is an input of this run (ALX-2113). The chain is followed to its ends: a symbol
+ * or a field names its file through a parent role, and the file names its repository (ALX-3329).
  */
-export function recordedRepositoryOf(manifest: KindsManifest, keyEdges: Readonly<Record<string, import('../plugin/protocol.js').PluginEntityRef>>): string | undefined {
+export function recordedRepositoryOf(manifest: KindsManifest, keyEdges: Readonly<Record<string, PluginEntityRef>>): string | undefined {
   const binding = manifest.semanticBindings?.get('repository');
   const field = binding?.fields['name'];
   if (binding === undefined || field === undefined) return undefined;
-  for (const role of Object.keys(keyEdges).sort(byCodePoint)) {
-    const parent = keyEdges[role];
-    const name = parent?.kind === binding.kind ? parent.key[field] : undefined;
-    if (typeof name === 'string') return name;
-  }
-  return undefined;
+  const name = nearestRecordedAncestor(keyEdges, parent => parent.kind === binding.kind)?.key[field];
+  return typeof name === 'string' ? name : undefined;
+}
+
+/**
+ * Whether a question about this visible entity stands inside the unit's read scope (ALX-3329): the repository the entity
+ * was recorded under is one of this run's pins, and the file it was read from is visible and inside the selected paths.
+ * The entity's own key-edge chain decides, so a derivative of an unpinned repository, of an excluded file or of a file
+ * outside `wiring.paths` is no target of a question — a check of the direct parents alone let those through.
+ */
+export function questionTargetInScope(input: {
+  readonly manifest: KindsManifest;
+  readonly fileText: FileTextRole;
+  readonly pins: readonly { readonly id: string }[];
+  readonly withinPaths: (path: string) => boolean;
+  readonly candidate: PluginEntityRef;
+}): boolean {
+  const { manifest, fileText, pins, withinPaths, candidate } = input;
+  const keyEdges = candidate.keyEdges ?? {};
+  const file = candidate.kind === fileText.kind ? candidate : nearestRecordedAncestor(keyEdges, parent => parent.kind === fileText.kind);
+  const repository = recordedRepositoryOf(manifest, keyEdges)
+    ?? (file === undefined ? undefined : fileRepositoryOf(fileText, file.keyEdges ?? {}));
+  if (repository === undefined) return candidate.kind !== fileText.kind;
+  const path = file?.key[fileText.path];
+  return pins.some(pin => pin.id === repository) &&
+    (typeof path !== 'string' || (visibleSourcePath(path, fileText.exclusions) && withinPaths(path)));
+}
+
+/** One recorded edge's identity: its kind, the identities of its ends and its discriminator. */
+function edgeIdentityOf(edge: Pick<PluginEdgeResult, 'kind' | 'from' | 'to' | 'discriminator'>): string {
+  return canonicalJson([edge.kind, canonicalEntity(edge.from), canonicalEntity(edge.to), edge.discriminator ?? '']);
+}
+
+/**
+ * The retained facts the withdrawal rows of one `retract_facts` call name, in the order the call names them: a row whose
+ * ends did not resolve to a complete entity identity — a UID this view does not hold, a hidden entity, a malformed row —
+ * names no retained fact and is left out, so the call's valid rows still stand instead of the whole batch failing with an
+ * internal error (ALX-3329).
+ */
+export function retainedWithdrawals(
+  rows: readonly unknown[], retained: ReadonlyMap<string, PluginEdgeResult>,
+): readonly (PluginEdgeResult | undefined)[] {
+  return rows.map(row => Value.Check(PluginEdgeResult, row) ? retained.get(edgeIdentityOf(row)) : undefined);
 }
 
 /**
@@ -1176,18 +1241,24 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
     vertices: [...checked.unit.vertices], edges: operation.edges, removals: operation.removals, edgeRemovals: operation.edgeRemovals,
   }, recordedSource);
   const applyFacts = async (tx: import('../history-types.js').OuterTransaction, checked: { unit: CheckedOperation }, operation: import('../plugin/protocol.js').PluginFactsOperation): Promise<number> => await applyPluginFacts(tx, wiring.contract, draftsOf(checked, operation), 1, { author: `${unit.plugin.id}@${unit.lock.version}` });
+  /** The subjects one group's drafts name, the retirements only where the caller asks for them. */
+  const subjectsOf = (drafts: ReturnType<typeof draftsOf>, retractions: boolean): WriteSubject[] => [
+    ...drafts.vertices.map(vertex => ({ sort: 'vertex' as const, kind: vertex.kind, key: vertex.key, ...(vertex.keyEdges === undefined ? {} : { keyEdges: vertex.keyEdges }) })),
+    ...(drafts.edges ?? []).map(edge => ({ sort: 'edge' as const, kind: edge.kind, from: edge.from, to: edge.to, ...(edge.discriminator === undefined ? {} : { discriminator: edge.discriminator }) })),
+    ...(retractions ? drafts.edgeRemovals ?? [] : []).map(removal => ({ sort: 'edge' as const, kind: removal.kind, from: removal.from, to: removal.to, ...(removal.discriminator === undefined ? {} : { discriminator: removal.discriminator }) })),
+  ];
   /**
    * The subjects one group's drafts write, as their identities name them (ALX-3169): the answer a later group's terms
    * are re-read for. Naming them derives identities and reads nothing.
    */
-  const writtenSubjects = async (tx: import('../history-types.js').OuterTransaction, drafts: ReturnType<typeof draftsOf>): Promise<string[]> => {
-    const subjects: WriteSubject[] = [
-      ...drafts.vertices.map(vertex => ({ sort: 'vertex' as const, kind: vertex.kind, key: vertex.key, ...(vertex.keyEdges === undefined ? {} : { keyEdges: vertex.keyEdges }) })),
-      ...(drafts.edges ?? []).map(edge => ({ sort: 'edge' as const, kind: edge.kind, from: edge.from, to: edge.to, ...(edge.discriminator === undefined ? {} : { discriminator: edge.discriminator }) })),
-      ...(drafts.edgeRemovals ?? []).map(removal => ({ sort: 'edge' as const, kind: removal.kind, from: removal.from, to: removal.to, ...(removal.discriminator === undefined ? {} : { discriminator: removal.discriminator }) })),
-    ];
-    return await Promise.all(subjects.map(subject => subjectUid(tx, wiring.contract, subject, 1)));
-  };
+  const writtenSubjects = async (tx: import('../history-types.js').OuterTransaction, drafts: ReturnType<typeof draftsOf>): Promise<string[]> =>
+    await Promise.all(subjectsOf(drafts, true).map(subject => subjectUid(tx, wiring.contract, subject, 1)));
+  /**
+   * The uids of the vertices and edges one group writes, in the order the answer names them (ALX-3329): a receipt states
+   * the canonical identity of every row it accepted, so the agent names the subject again without a second read.
+   */
+  const writtenFactUids = async (tx: import('../history-types.js').OuterTransaction, drafts: ReturnType<typeof draftsOf>): Promise<string[]> =>
+    await Promise.all(subjectsOf(drafts, false).map(subject => subjectUid(tx, wiring.contract, subject, 1)));
   /** What one admitted operation stated: the counters its answer reports. */
   const countWrites = (checked: { unit: CheckedOperation }, operation: import('../plugin/protocol.js').PluginFactsOperation): void => {
     const edgeRemovals = operation.edgeRemovals?.length ?? 0;
@@ -1239,11 +1310,11 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
           const removals = operation.removals ?? [];
           const options = [
             ...removals.map(ref => retainedVertexRevisions.get(canonicalEntity(ref))),
-            ...(operation.edgeRemovals ?? []).map(edge => retainedEdgeRevisions.get(edgeIdentity(edge))),
+            ...(operation.edgeRemovals ?? []).map(edge => retainedEdgeRevisions.get(edgeIdentityOf(edge))),
           ];
           if (options.some(precondition => precondition === undefined)) throw new SubmissionRefused('the retraction no longer has a retained producer revision');
           const preconditions = options.filter(precondition => precondition !== undefined);
-          const answer = await execute<{ written: number; agentRetirements?: RecordedOperationSource; groups?: readonly { key: string; status: 'deferred'; blockers: readonly import('../graph/write.js').RetirementBlocker[] }[] }>(id, receipt, operation, async (tx) => {
+          const answer = await execute<{ written: number; uids?: readonly string[]; agentRetirements?: RecordedOperationSource; groups?: readonly { key: string; status: 'deferred'; blockers: readonly import('../graph/write.js').RetirementBlocker[] }[] }>(id, receipt, operation, async (tx) => {
             if (signal?.aborted === true || breaker?.stop() !== undefined) throw new SubmissionRefused('this unit’s authority was revoked before the batch could be admitted');
             wrote = true;
             if (deferRetirements) {
@@ -1257,14 +1328,15 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
                 return { written, agentRetirements: recordedSource, groups: [{ key: AGENT_RETIREMENTS_GROUP, status: 'deferred', blockers }] };
               }
             }
-            return { written: await applyFacts(tx, checked, operation) };
+            const written = await applyFacts(tx, checked, operation);
+            return { written, uids: await writtenFactUids(tx, draftsOf(checked, operation)) };
           }, preconditions, true);
           if (answer.agentRetirements !== undefined) {
             agentDeferred.set(receipt, { operationKey: receipt, groupKey: AGENT_RETIREMENTS_GROUP });
           } else {
             countWrites(checked, operation);
           }
-          return { receipt, written: answer?.written ?? 0, duplicate: !wrote,
+          return { receipt, written: answer?.written ?? 0, duplicate: !wrote, ...(answer?.uids === undefined ? {} : { uids: answer.uids }),
             ...(answer.agentRetirements === undefined ? {} : { deferredRetractions: removals.length }) };
         },
       });
@@ -1278,15 +1350,13 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   const retained = submission === undefined || wiring.sourceUid === undefined || wiring.finalReconciliation !== true
     ? undefined : await reconciliationGraph.ownFacts!({ unitId: id, scope: {} });
   const retainedVertices = new Map(retained?.vertices.map(vertex => [canonicalEntity(vertex), vertex]));
-  const edgeIdentity = (edge: Pick<PluginEdgeResult, 'kind' | 'from' | 'to' | 'discriminator'>) =>
-    canonicalJson([edge.kind, canonicalEntity(edge.from), canonicalEntity(edge.to), edge.discriminator ?? '']);
-  const retainedEdges = new Map(retained?.edges.map(edge => [edgeIdentity(edge), edge]));
+  const retainedEdges = new Map(retained?.edges.map(edge => [edgeIdentityOf(edge), edge]));
   const retainedVertexRevisions = new Map<string, OperationPrecondition>();
   const retainedEdgeRevisions = new Map<string, OperationPrecondition>();
   for (const revision of retained?.revisions ?? []) {
     const { subject } = revision;
     if (subject.sort === 'vertex') retainedVertexRevisions.set(canonicalEntity(subject), revision);
-    else retainedEdgeRevisions.set(edgeIdentity(subject), revision);
+    else retainedEdgeRevisions.set(edgeIdentityOf(subject), revision);
   }
   const unavailableTarget = (path: string) => ({ error: {
     code: 'TARGET_UNAVAILABLE', message: 'The target is unavailable in this view.',
@@ -1360,10 +1430,9 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
           const held = ref === undefined ? undefined : retainedVertices.get(canonicalEntity(ref));
           return held === undefined ? null : { ...ref, ...(held.evidence === undefined ? {} : { evidence: held.evidence }) };
         }));
-        const edges = await Promise.all((input.relations ?? []).map(async row => {
-          const edge = await edgeRow(row) as PluginEdgeResult | null;
-          return edge?.from === undefined || edge.to === undefined ? null : retainedEdges.get(edgeIdentity(edge)) ?? null;
-        }));
+        // A withdrawal the view cannot resolve names no retained fact and stands rejected beside its neighbours: the
+        // command's valid rows are held, never lost with a whole batch that failed on one unresolved end (ALX-3329).
+        const edges = retainedWithdrawals(await Promise.all((input.relations ?? []).map(edgeRow)), retainedEdges);
         return await submission.retract(vertices, edges);
       }
       if (name === 'report_problem') {
@@ -1381,13 +1450,10 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
           allows(candidate) {
             access.assertAllowed();
             if (signal?.aborted === true || breaker?.stop() !== undefined) return false;
-            const keyEdges = sdkReference(candidate).keyEdges ?? {};
-            const repository = recordedRepositoryOf(wiring.manifest, keyEdges)
-              ?? (candidate.kind === fileText.kind ? fileRepositoryOf(fileText, keyEdges) : undefined);
-            if (repository === undefined) return candidate.kind !== fileText.kind;
-            const path = candidate.key[fileText.path];
-            return codePins.some(pin => pin.id === repository) &&
-              (typeof path !== 'string' || visibleSourcePath(path, fileText.exclusions) && targets.withinPaths(path));
+            return questionTargetInScope({
+              manifest: wiring.manifest, fileText, pins: codePins, withinPaths: targets.withinPaths,
+              candidate: sdkReference(candidate),
+            });
           },
         };
         const result = await wiring.openTextQuestion!(held.uid, input.question!, scope);

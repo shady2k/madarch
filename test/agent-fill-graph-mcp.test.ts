@@ -166,7 +166,10 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       if (written.data?.items?.[0]?.status !== 'accepted') throw new Error('The corrected citation was not accepted: ' + JSON.stringify(written));
       const targets = await tool('get_entities', { targets: [{ kind: 'domain', key: domains[0].key }], include: ['evidence'] });
       if (!JSON.stringify(targets).includes('src/identity/login.ts')) throw new Error('The admitted citation cannot be read: ' + JSON.stringify(targets));
-      const targetUid = written.data.items[0].uid ?? targets.data.entities[0].ref.uid;
+      // The receipt states the canonical uid of the row it accepted, so the agent names it without a second read.
+      const targetUid = written.data.items[0].uid;
+      if (typeof targetUid !== 'string') throw new Error('The accepted entity row stated no uid: ' + JSON.stringify(written));
+      if (targetUid !== targets.data.entities[0].ref.uid) throw new Error('The receipt uid is not the entity uid: ' + JSON.stringify({ targetUid, targets }));
       const extra = await tool('open_question', { target: { uid: targetUid }, question: 'Confirm this area?', answer: 'unexpected' });
       if (extra.error?.code !== 'INVALID_ARGUMENT') throw new Error('A question accepted an answer');
       const fileQuestion = (await tool('open_question', { target: { uid: first.id }, question: 'Can you confirm the file scope?' })).data;

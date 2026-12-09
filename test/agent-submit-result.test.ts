@@ -448,6 +448,29 @@ describe('task-oriented batch receipts', () => {
     expect(committed).toHaveLength(2);
   });
 
+  test('an accepted row states the canonical uid the writer named, a replay restates it and a rejected row never does', async () => {
+    // The writer names the uids inside its own transaction, vertices before edges (ALX-3329): the receipt reads them back
+    // in the order the rows were kept, so a later command names the same subject without a second read.
+    const { submission } = setup({ commit: async operation => ({
+      receipt: 'receipt-0', written: (operation.vertices?.length ?? 0) + (operation.edges?.length ?? 0), duplicate: false,
+      uids: [...(operation.vertices ?? []).map((_one, index) => `vertex-uid-${String(index)}`),
+        ...(operation.edges ?? []).map((_one, index) => `edge-uid-${String(index)}`)],
+    }) });
+    const valid = { ...vertex, key: { id: 'b' } };
+    const wrong = { ...vertex, evidence: { ...vertex.evidence, lineEnd: 999 } };
+    const first = await submission.putBatch('vertices', [wrong, valid]);
+    // The rejected row states no uid: it names no identity the graph holds, and the writer never named it.
+    expect(first).toMatchObject({ items: [
+      { index: 0, status: 'rejected' },
+      { index: 1, status: 'accepted', uid: 'vertex-uid-0' },
+    ] });
+    expect((first as { items: readonly { uid?: string }[] }).items[0]?.uid).toBeUndefined();
+    expect(await submission.putBatch('vertices', [valid])).toMatchObject({ items: [{ status: 'duplicate', uid: 'vertex-uid-0' }] });
+    const relation = { ...edgeRemoval, evidence: vertex.evidence };
+    expect(await submission.putBatch('edges', [relation])).toMatchObject({ items: [{ status: 'accepted', uid: 'edge-uid-0' }] });
+    expect(await submission.putBatch('edges', [relation])).toMatchObject({ items: [{ status: 'duplicate', uid: 'edge-uid-0' }] });
+  });
+
   test('a failed atomic writer produces no accepted status and hides its internal message', async () => {
     const { submission } = setup({ commit: async () => { throw new SubmissionRefused('/private/store/writer.ts:16: write refused'); } });
     const answer = await submission.putBatch('vertices', [vertex]);
