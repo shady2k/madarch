@@ -368,3 +368,144 @@ describe('the submission holds the bound of one message and nothing smaller', ()
     expect(committed).toHaveLength(0);
   });
 });
+
+describe('task-oriented finalization', () => {
+  test('replays the same final receipt and refuses a different final marker', async () => {
+    const { submission, committed } = setup();
+    expect(await submission.retract([removal], [])).toMatchObject({ items: [{ status: 'held' }] });
+    expect(committed).toHaveLength(0);
+    const first = await submission.finish({ status: 'complete' });
+    expect(first).toMatchObject({ requestedStatus: 'complete', effectiveStatus: 'complete', retractions: { applied: 1, dropped: 0 }, receipt: 'receipt-0' });
+    expect(await submission.finish({ status: 'complete' })).toEqual(first);
+    expect(await submission.finish({ status: 'partial', cause: 'input unread' })).toMatchObject({ error: { code: 'UNIT_FINALIZED' } });
+    expect(committed).toHaveLength(1);
+  });
+
+  test('an unread place makes complete partial and discards held retractions', async () => {
+    const { submission, committed } = setup();
+    await submission.submit({ removals: [removal] });
+    await submission.submit({ problems: [{ path: 'docs/a.md', line: 1, message: 'unreadable' }] });
+    const answer = await submission.finish({ status: 'complete' });
+    expect(answer).toMatchObject({ requestedStatus: 'complete', effectiveStatus: 'partial', retractions: { applied: 0, dropped: 1 } });
+    expect(committed).toHaveLength(0);
+    expect(submission.read().end).toMatchObject({ state: 'partial' });
+  });
+
+  test('a stopped attempt cannot apply a held retraction', async () => {
+    let stopped = false;
+    const { submission, committed } = setup({ isToolAuthorityRevoked: () => stopped });
+    expect(await submission.retract([removal], [])).toMatchObject({ items: [{ status: 'held' }] });
+    stopped = true;
+    expect(await submission.finish({ status: 'complete' })).toMatchObject({ error: { code: 'TURN_CUT' } });
+    expect(submission.read().end).toBeUndefined();
+    expect(committed).toHaveLength(0);
+  });
+
+  test('a concurrent finish cannot overtake a pending batch', async () => {
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const { submission } = setup({ commit: async () => {
+      entered.resolve();
+      await release.promise;
+      return { receipt: 'receipt-0', written: 1, duplicate: false };
+    } });
+    const batch = submission.putBatch('vertices', [vertex]);
+    await entered.promise;
+    const finished = submission.finish({ status: 'complete' });
+    expect(submission.read().end).toBeUndefined();
+    release.resolve();
+    expect(await batch).toMatchObject({ items: [{ status: 'accepted' }] });
+    expect(await finished).toMatchObject({ effectiveStatus: 'complete', acceptedCount: 1 });
+  });
+
+  test('inapplicable requires a valid line citation and permits correction', async () => {
+    const { submission } = setup();
+    const request = { status: 'inapplicable' as const, searched: 'the repository' };
+    const citation = { target: evidenceTarget, path: 'docs/a.md', lineStart: 1, lineEnd: 1 };
+    expect(await submission.finish({ ...request, evidence: [{ ...citation, lineEnd: 999 }] }))
+      .toMatchObject({ error: { code: 'EVIDENCE_INVALID', path: '/evidence/0' } });
+    expect(await submission.finish({ ...request, evidence: [{ ...citation, lineStart: 2 }] }))
+      .toMatchObject({ error: { code: 'EVIDENCE_INVALID', path: '/evidence/0' } });
+    expect(submission.read().end).toBeUndefined();
+    expect(await submission.finish({ ...request, evidence: [citation] }))
+      .toMatchObject({ requestedStatus: 'inapplicable', effectiveStatus: 'inapplicable' });
+  });
+});
+
+describe('task-oriented batch receipts', () => {
+  test('names every row, then admits a correction and recognizes its replay', async () => {
+    const { submission, committed } = setup();
+    const valid = { ...vertex, key: { id: 'b' } };
+    const wrong = { ...vertex, evidence: { ...vertex.evidence, lineEnd: 999 } };
+    const first = await submission.putBatch('vertices', [wrong, valid]);
+    expect(first).toMatchObject({ receipt: 'receipt-0', items: [
+      { index: 0, status: 'rejected', code: 'EVIDENCE_INVALID', path: '/entities/0' },
+      { index: 1, status: 'accepted' },
+    ] });
+    expect(await submission.putBatch('vertices', [vertex])).toMatchObject({ items: [{ index: 0, status: 'accepted' }] });
+    expect(await submission.putBatch('vertices', [vertex])).toMatchObject({ items: [{ index: 0, status: 'duplicate' }] });
+    expect(await submission.finish({ status: 'complete' })).toMatchObject({ effectiveStatus: 'complete', rejectedCount: 0 });
+    expect(committed).toHaveLength(2);
+  });
+
+  test('a failed atomic writer produces no accepted status and hides its internal message', async () => {
+    const { submission } = setup({ commit: async () => { throw new SubmissionRefused('/private/store/writer.ts:16: write refused'); } });
+    const answer = await submission.putBatch('vertices', [vertex]);
+    expect(answer).toMatchObject({ error: { code: 'NOT_COMMITTED', items: [
+      { index: 0, status: 'rejected', code: 'NOT_COMMITTED' },
+    ] } });
+    expect(JSON.stringify(answer)).not.toContain('/private/store');
+    expect(submission.read().vertices).toHaveLength(0);
+  });
+});
+
+test('resolved problems deduplicate and participate in final coverage', async () => {
+  const { submission } = setup();
+  const location = { path: 'docs/a.md', line: 1 };
+  expect(await submission.reportProblem({ ...location, message: ' ' })).toMatchObject({ error: { code: 'INVALID_ARGUMENT' } });
+  expect(await submission.reportProblem({ ...location, message: ' unreadable ' })).toEqual({ status: 'accepted' });
+  expect(await submission.reportProblem({ ...location, message: 'unreadable' })).toEqual({ status: 'duplicate' });
+  expect(submission.read().problems).toHaveLength(1);
+  expect(await submission.finish({ status: 'complete' })).toMatchObject({ effectiveStatus: 'partial' });
+  expect(await submission.reportProblem({ ...location, message: 'another problem' })).toMatchObject({ error: { code: 'UNIT_FINALIZED' } });
+});
+
+test('a row with required relations is atomic, rejects an invalid relation, and replays its original receipt', async () => {
+  const { submission, committed } = setup();
+  const relation = { ...edgeRemoval, evidence: vertex.evidence };
+  const row = { vertex, requiredRelations: [relation] };
+  const malformed = { vertex: { ...vertex, key: { id: 'c' } }, requiredRelations: [null] };
+  const result = await submission.putEntities([malformed, row]);
+  expect(result).toMatchObject({ receipt: 'receipt-0', items: [
+    { index: 0, status: 'rejected', path: '/entities/0/requiredRelations/0' },
+    { index: 1, status: 'accepted' },
+  ] });
+  expect(committed).toEqual([{ vertices: [vertex], edges: [relation] }]);
+  expect(await submission.putEntities([row])).toMatchObject({ items: [{ status: 'duplicate' }] });
+  expect(await submission.putEntities([{ ...row, requiredRelations: [{ ...relation, to: { kind: 'summary', key: { id: 'd' } } }] }]))
+    .toMatchObject({ error: { items: [{ status: 'rejected', code: 'CONFLICT' }] } });
+  expect(committed).toHaveLength(1);
+});
+
+test('a rolled-back fact remains an omission until corrected and cannot authorize a held retraction', async () => {
+  const reports: PluginFactsOperation[] = [];
+  let writable = false;
+  const failed = () => setup({ commit: async operation => {
+    reports.push(operation);
+    if (!writable) throw new SubmissionRefused('writer refused the batch');
+    return { receipt: 'corrected', written: 1, duplicate: false };
+  } });
+  const { submission } = failed();
+  await submission.retract([removal], []);
+  expect(await submission.putEntities([{ vertex }])).toMatchObject({ error: { code: 'NOT_COMMITTED' } });
+  expect(await submission.finish({ status: 'complete' })).toMatchObject({
+    effectiveStatus: 'partial', retractions: { applied: 0, dropped: 1 },
+  });
+  expect(reports).toEqual([{ vertices: [vertex] }]);
+
+  const retry = failed().submission;
+  expect(await retry.putEntities([{ vertex }])).toMatchObject({ error: { code: 'NOT_COMMITTED' } });
+  writable = true;
+  expect(await retry.putEntities([{ vertex }])).toMatchObject({ items: [{ status: 'accepted' }] });
+  expect(await retry.finish({ status: 'complete' })).toMatchObject({ effectiveStatus: 'complete', rejectedCount: 0 });
+});

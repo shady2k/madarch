@@ -63,6 +63,22 @@ Residual risk: client/SDK protocol negotiation and bundled-runtime compatibility
 
 Required acceptance: in a Nomad box, on a real Git repository and product store, compare matching file/line locations to `git grep -F -i` at the named commit on the same eligible corpus (ASCII comparison; check Unicode folding separately). Include the reproduced second-line `beta` match, a renamed README, a changed and an unchanged blob, a phrase, punctuation, two-character needles and Unicode case-fold expansion. Show candidate plans and actual build/rebuild bytes, runtime and text reads on a real product; demonstrate zero unchanged-blob reads on a no-change refresh, and no cross-repo reuse by bare blob id. Test an in-flight/failed/stale build, a replay, a policy change, two contexts/pins and two products including the same path/blob, hidden/binary/oversized files, contested membership, an empty out-of-range page with an exact total, and a cursor stale on projection-only publication. Test that hidden text changes neither hit nor observable coverage/counts, and that previews open at the exact lines through `read_text`. Add deterministic architecture checks against another cache writer/direct Git path and a new search registration; retain the old binary against the same store without losing facts. This is a static self-review; packaging, live performance and independent implementation review are not yet verified.
 
+### Publish mandatory relations with a new entity
+
+The owner approved this extension on 2026-12-08 (ALX-3260). The generated
+`put_entities` row can include the mandatory non-key relations that the
+effective unit plan grants. A row may occupy either endpoint. The catalogue's
+minimum on that endpoint must be at least one. The other endpoint names an
+existing visible entity. Required identity edges use `keyEdges`, and ordinary
+relations use `put_relations`.
+
+The existing operation host admits the vertex and its mandatory relations in
+one transaction and returns the row's acceptance after commit. A separate
+vertex write can fail when the installed catalogue requires one of these
+relations. For example, a module with a mandatory folder relation must publish
+both together. PostgreSQL still enforces the declared cardinality and rejects
+an operation that would violate it.
+
 ### Cutover and reversibility
 
 For a fill, tools, dispatch, prompts, tests and the built-in plugin artifact change together in one release slice: remove `submit_result`, `graph_schema`, and `graph_text` from that session, with no fallback tool alias, wire translator for old calls, or mixed session. Do not alter retained operation bodies or receipts. In-flight old attempts finish under the old binary before replacement, or are stopped and retried under the new session using normal fencing; never switch tools inside a live attempt. Keep the last working binary/plugin lock/catalogue pack together for rollback; rolling back does not delete graph facts or questions.

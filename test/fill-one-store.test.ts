@@ -55,6 +55,28 @@ afterAll(() => {
   rmSync(ROOT, { recursive: true, force: true });
 });
 
+test('the fill CLI reports the same unit bound as a queued fill', async () => {
+  const home = join(ROOT, 'capped-products');
+  const command = Bun.spawn([
+    process.execPath, 'scripts/madarch.ts', 'fill',
+    '--product', product, '--home', home, '--workers', '16', '--max-units=1', '--retries=0', '--json',
+  ], {
+    cwd: PROJECT,
+    // The scratch fixture uses the bundled disk and git plugins on hosts with or without cgroup delegation.
+    env: { ...process.env, MADARCH_PLUGIN_SANDBOX: 'off' },
+    stdout: 'pipe',
+    stderr: 'pipe',
+  });
+  const [exit, output, stderr] = await Promise.all([
+    command.exited, new Response(command.stdout).text(), new Response(command.stderr).text(),
+  ]);
+  if (output.trim() === '') throw new Error(stderr);
+  const answer = JSON.parse(output.trim().split('\n').at(-1)!) as { state: string; message: string; units: number };
+  expect(exit).toBe(1);
+  expect(answer).toMatchObject({ state: 'completed_partial', units: 1 });
+  expect(answer.message).toContain('its plan stopped at the bound of 1 units: 1 planned');
+}, 120_000);
+
 /** One store's owner, closed by the caller. */
 async function openStore(path: string): Promise<DatabaseOwner> {
   const owner = await createTestDatabaseOwner({ store: path, btreeGist: true });

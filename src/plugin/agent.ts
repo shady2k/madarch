@@ -88,7 +88,7 @@ export interface PluginAgentOptions {
   /** Host-owned meter for this plugin unit; task text cannot choose its kind or field. */
   readonly meter?: AgentMeter;
   /**
-   * What the unit's `submit_result` tool holds (ALX-2178, PR 1, sections 3 and 4): the facts the one writer committed
+   * What the unit's submission holds (ALX-2178, PR 1, sections 3 and 4): the facts the one writer committed
    * batch by batch, the places it could not take, and the final marker the agent stated. The bridge reads the agent's
    * answer from here and from nothing else; the chat text is no channel for facts.
    */
@@ -390,15 +390,15 @@ export class PluginAgentBridge {
         const unusable = (reason: string): UnitBoundStop => stop === undefined
           ? new UnitBoundStop('answer', `${WHERE}: ${reason}`)
           : new UnitBoundStop('tokens', `${stop.message}; ${reason}`);
-        // The facts and the final marker come from the unit's `submit_result` tool alone (ALX-2178, PR 1, section 4):
+        // The facts and the final marker come from the unit's fill commands (ALX-2178, PR 1, section 4):
         // the chat text is no channel for either, so a remark the agent writes beside its work can no longer cost the
         // whole turn, and no batch and no `end_turn` is read as proof of coverage.
         const submitted = this.options.readSubmission?.();
         if (submitted === undefined) throw unusable('this host gives the unit no submission, so no answer of its agent can be taken');
         if (submitted.end === undefined) {
           throw unusable(submitted.vertices.length + submitted.edges.length === 0
-            ? 'the agent submitted no facts and no final marker: a unit states them through submit_result, and the chat text is not read'
-            : 'the agent submitted facts and no final marker: a batch and an end of the turn prove no coverage, so the unit states its end through submit_result');
+            ? 'the agent submitted no facts and no final marker: state the unit’s end through finish_fill'
+            : 'the agent submitted facts and no final marker: a batch and an end of the turn prove no coverage, so state the unit’s end through finish_fill');
         }
         const result: unknown = {
           unitId,

@@ -48,7 +48,7 @@ const DECISIONS = [
 ];
 
 /** The answer one decision turn gives: a complete submission that states nothing, so the fill goes on. */
-const ANSWER = { vertices: [], end: { state: 'complete' } };
+const ANSWER = { status: 'complete' };
 const ANSWER_TEXT = 'Finished the decision search.';
 /** The thought the peer streams before it stands at its barrier: 400 code points, four a token. */
 const THOUGHT = 'x'.repeat(400);
@@ -81,7 +81,7 @@ let servers = [];
 const submit = async (body) => {
   const server = servers.find((one) => typeof one.url === 'string');
   if (server === undefined) throw new Error('the session was given no MCP server: ' + JSON.stringify(servers));
-  return await mcpPost(server, { jsonrpc: '2.0', id: ++sequence, method: 'tools/call', params: { name: 'submit_result', arguments: body } });
+  return await mcpPost(server, { jsonrpc: '2.0', id: ++sequence, method: 'tools/call', params: { name: 'finish_fill', arguments: body } });
 };
 createInterface({ input: process.stdin }).on('line', async (line) => {
   const m = JSON.parse(line);

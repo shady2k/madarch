@@ -228,7 +228,7 @@ test('a retry that crosses the token cap publishes the facts its generation alre
   const f = fixture('budget');
   const script = join(f.root, 'agent-script.json');
   writeFileSync(script, JSON.stringify({ steps: [
-    { call: { tool: 'submit_result', arguments: { end: { state: 'complete' } } } },
+    { call: { tool: 'finish_fill', arguments: { status: 'complete' } } },
     { end: { usage: { inputTokens: 30, outputTokens: 12, totalTokens: 42 } } },
   ] }));
   const { owner, run } = await open(f);

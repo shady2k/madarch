@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mcpHttpPeer } from './mcp-fixtures.js';
 import { readRunObservedUsage } from '../src/adapters/agent-usage.js';
 import { readFolderManifestText, writeFolderManifest } from './catalog-folder-fixture.js';
@@ -11,7 +12,6 @@ import { parseDocument, stringify } from 'yaml';
 import { prepareStore } from '../src/adapters/prepare-store.js';
 import { connectAcpAgent } from '../src/fill/acp.js';
 import { runFill } from '../src/fill/run.js';
-import { createHash } from 'node:crypto';
 import { readKindAssertions } from '../src/graph/records.js';
 import { fillPlanView } from '../src/knowledge/fill-plan.js';
 import { kindClosure } from '../src/knowledge/starter-templates.js';
@@ -42,7 +42,6 @@ const FAKE = `import { createInterface } from 'node:readline';
 ${mcpHttpPeer}
 import { appendFileSync, existsSync } from 'node:fs';
 const gate = process.argv[2];
-import { createHash } from 'node:crypto';
 const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\\n');
 let sequence = 0;
 let servers = [];
@@ -75,15 +74,18 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
         return;
       }
     }
-    const read = [];
-    for (const file of files) read.push(await tool('graph_query', { query: '{ source(repository: "app", path: ' + JSON.stringify(file.path) + ') { text } }' }));
-    const readable = read.every((answer) => typeof answer.data?.source?.text === 'string');
-    const result = readable
-      ? { vertices: files.map((file, at) => ({ kind: 'doc.decision', key: { legacy_id: file.id }, values: { title: file.title, body: file.body }, evidence: { target: { kind: 'code.blob', key: { digest: createHash('sha256').update(read[at].data.source.text).digest('hex') } }, path: file.path, lineStart: 1, lineEnd: 3 } })), end: { state: 'complete' } }
-      : { vertices: [], end: { state: 'partial', cause: 'a decision file could not be read: ' + JSON.stringify(read) } };
-    // The chat text is no channel for facts: the batch and the final marker go through the typed tool, and its answer
-    // is the one thing that says whether the unit's facts stand.
-    await tool('submit_result', result);
+    const rows = [];
+    for (const file of files) {
+      const target = { kind: 'code.file', key: { path: file.path }, keyEdges: { 'code.file-repository': { kind: 'code.repository', key: { name: 'app' } } } };
+      const read = await tool('read_text', { target, field: 'source', lineStart: 1, lineEnd: 3 });
+      if (read.data?.evidenceBase !== undefined) rows.push({
+        key: { legacy_id: file.id }, values: { title: file.title, body: file.body },
+        evidence: { ...read.data.evidenceBase, lineStart: 1, lineEnd: 3 },
+      });
+    }
+    if (rows.length > 0) await tool('put_entities', { entities: rows });
+    await tool('finish_fill', rows.length === files.length ? { status: 'complete' }
+      : { status: 'partial', cause: 'A decision file had no readable citation.' });
     send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Submitted the decisions of ' + String(files.length) + ' files.' } } } });
     send({ id: m.id, result: { stopReason: 'end_turn', usage: { totalTokens: 120, inputTokens: 100, outputTokens: 20 } } });
   }

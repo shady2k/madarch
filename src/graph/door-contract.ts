@@ -150,6 +150,36 @@ function alternatives(schemas: z.ZodType[]): z.ZodType {
   return schemas.length === 0 ? z.never() : schemas.length === 1 ? schemas[0]! : z.union(schemas);
 }
 
+function catalogueField(contract: GraphContract, field: FieldContract): z.ZodType {
+  let schema: z.ZodType;
+    switch (field.type) {
+      case 'text': schema = z.string(); break;
+      case 'integer': schema = z.int32({ error: field.type }); break;
+      case 'bigint': schema = z.union([z.int().min(Number.MIN_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER), z.string().refine(value => fits(field, value), 'signed 64-bit integer').meta({ pattern: bigintPattern })]); break;
+      case 'boolean': schema = z.boolean(); break;
+      case 'timestamp': schema = instant; break;
+      case 'json': schema = z.json(); break;
+    }
+  schema = schema.refine(value => {
+    try { validateFieldValue(contract, field, value); return true; } catch { return false; }
+  }, field.valueType ?? field.type);
+  const typeId = field.valueType === undefined ? undefined : contract.valueTypes?.[field.valueType]?.schema.$id;
+  // Zod emits the storage shape. Value constraints apply in addition to that shape.
+  const constraints = [
+    ...(typeof typeId === 'string' ? [{ $ref: typeId }] : []),
+    ...(field.schema === undefined ? [] : [field.schema]),
+  ];
+  if (constraints.length > 0) schema = schema.meta({ allOf: constraints });
+  return field.nullable === true ? schema.nullable() : schema;
+}
+
+/** Strict field names and the same value constraints used by the graph writer. */
+export function catalogueFields(contract: GraphContract, declared: readonly FieldContract[], required: boolean): z.ZodType {
+  return z.strictObject(Object.fromEntries(declared.map(field => [
+    field.name, required && field.nullable !== true ? catalogueField(contract, field) : catalogueField(contract, field).optional(),
+  ])));
+}
+
 export function catalogueRequests(contract: GraphContract) {
   const keys = new Map<string, z.ZodType>();
   const keyOf = (kind: VertexContract): z.ZodType => {
@@ -159,33 +189,8 @@ export function catalogueRequests(contract: GraphContract) {
     keys.set(kind.name, key);
     return key;
   };
-  const fieldType = (field: FieldContract): z.ZodType => {
-    let schema: z.ZodType;
-      switch (field.type) {
-        case 'text': schema = z.string(); break;
-        case 'integer': schema = z.int32({ error: field.type }); break;
-        case 'bigint': schema = z.union([z.int().min(Number.MIN_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER), z.string().refine(value => fits(field, value), 'signed 64-bit integer').meta({ pattern: bigintPattern })]); break;
-        case 'boolean': schema = z.boolean(); break;
-        case 'timestamp': schema = instant; break;
-        case 'json': schema = z.json(); break;
-      }
-    schema = schema.refine(value => {
-      try { validateFieldValue(contract, field, value); return true; } catch { return false; }
-    }, field.valueType ?? field.type);
-    const typeId = field.valueType === undefined ? undefined : contract.valueTypes?.[field.valueType]?.schema.$id;
-    // Zod emits the storage shape. Value constraints apply in addition to that shape.
-    const constraints = [
-      ...(typeof typeId === 'string' ? [{ $ref: typeId }] : []),
-      ...(field.schema === undefined ? [] : [field.schema]),
-    ];
-    if (constraints.length > 0) schema = schema.meta({ allOf: constraints });
-    return field.nullable === true ? schema.nullable() : schema;
-  };
   function fields(declared: readonly FieldContract[], required: boolean): z.ZodType {
-    return fieldsSchema(declared, required);
-  }
-  function fieldsSchema(declared: readonly FieldContract[], required: boolean): z.ZodType {
-    return z.strictObject(Object.fromEntries(declared.map(field => [field.name, required && field.nullable !== true ? fieldType(field) : fieldType(field).optional()])));
+    return catalogueFields(contract, declared, required);
   }
   // Endpoint identities can lead back to one another through key edges. Keep one
   // lazy schema per kind so JSON Schema can refer to the same node on every path.
@@ -254,7 +259,7 @@ export function catalogueRequests(contract: GraphContract) {
       const held = vertices.find(vertex => vertex.kind === kind);
       if (held === undefined) throw new GraphRefusal('/kind', 'declared kind', kind);
       if (fields === undefined) return held.authored(action);
-      return z.strictObject({ uid: text.optional(), values: action === 'create' && fields.some(field => field.nullable !== true) ? fieldsSchema(fields, true) : fieldsSchema(fields, action === 'create').optional(), words, ifRevision: text.optional(), recordUnchanged: z.boolean().optional() });
+      return z.strictObject({ uid: text.optional(), values: action === 'create' && fields.some(field => field.nullable !== true) ? catalogueFields(contract, fields, true) : catalogueFields(contract, fields, action === 'create').optional(), words, ifRevision: text.optional(), recordUnchanged: z.boolean().optional() });
     },
     kinds: z.enum(contract.vertex.map(kind => kind.name)),
   };

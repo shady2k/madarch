@@ -13,9 +13,9 @@ import type { AgentGraphSource } from '../src/graph/agent-reads.js';
 import type { GraphContract } from '../src/graph/contract.js';
 import { startAgentGraphMcp } from '../src/fill/agent-graph.js';
 import { productSession } from '../src/mcp/authored.js';
-import { AGENT_GRAPH_TOOLS, OPEN_QUESTION_TOOL, SUBMIT_RESULT_TOOL } from '../src/mcp/registry/fill.js';
+import { AGENT_GRAPH_TOOLS } from '../src/mcp/registry/fill.js';
 import { VERDICT_TOOL } from '../src/mcp/verdicts.js';
-import { fillProfile, productProfile, verdictsProfile } from '../src/mcp/registry.js';
+import { fillProfile, productProfile, verdictsProfile, type FillCommandPort } from '../src/mcp/registry.js';
 import type { McpToolDefinition, UnitToolAnswer } from '../src/mcp/types.js';
 
 type AgentGraphServerOptions = NonNullable<Parameters<typeof startAgentGraphMcp>[1]>;
@@ -48,11 +48,7 @@ async function servedFillTools(options: AgentGraphServerOptions): Promise<readon
     await client.connect(transport);
     const { tools } = await client.listTools();
     expect(client.getInstructions()).toContain(`Tools: ${tools.map((tool) => tool.name).join(', ')}.`);
-    if (options.submit !== undefined) {
-      expect(await client.callTool({ name: 'submit_result', arguments: {} })).toMatchObject({
-        isError: false, content: [{ type: 'text', text: '{"accepted":true}' }],
-      });
-    }
+    await expect(client.callTool({ name: 'submit_result' })).rejects.toThrow('is no tool of this server');
     await expect(client.callTool({ name: 'unregistered' })).rejects.toThrow('is no tool of this server');
     return tools.map((tool) => tool.name);
   } finally {
@@ -61,25 +57,26 @@ async function servedFillTools(options: AgentGraphServerOptions): Promise<readon
   }
 }
 
+const sharedReads = ['graph_overview', 'search_entities', 'get_entities', 'read_text'];
+const commandPort = (overrides: Partial<FillCommandPort> = {}): FillCommandPort => ({
+  contract, revision: 'fixture', relations: [], canRetract: false, canAsk: false,
+  execute: async () => ({}), ...overrides,
+});
+
 test('the fill profile the registry builds is the tool list the fill server serves, with and without its conditional tools', async () => {
-  const submit = (): Promise<UnitToolAnswer> => answered({ accepted: true });
-  const ask = (): Promise<UnitToolAnswer> => answered({ uid: 'question-uid' });
-  const reads = AGENT_GRAPH_TOOLS.map((tool) => tool.name);
   const cases: readonly { readonly options: AgentGraphServerOptions; readonly expected: readonly string[] }[] = [
-    { options: {}, expected: [...reads] },
-    { options: { submit }, expected: [...reads, SUBMIT_RESULT_TOOL.name] },
-    { options: { openQuestion: async () => 'question-uid' }, expected: [...reads, OPEN_QUESTION_TOOL.name] },
-    { options: { submit, openQuestion: async () => 'question-uid' }, expected: [...reads, SUBMIT_RESULT_TOOL.name, OPEN_QUESTION_TOOL.name] },
+    { options: {}, expected: AGENT_GRAPH_TOOLS.map(tool => tool.name) },
+    { options: { commands: commandPort() }, expected: [...sharedReads, 'report_problem', 'finish_fill'] },
+    { options: { commands: commandPort({ canAsk: true, canRetract: true }) },
+      expected: [...sharedReads, 'retract_facts', 'open_question', 'report_problem', 'finish_fill'] },
   ];
-  for (const held of cases) {
-    const profile = fillProfile({
-      graphRead: (tool) => answered({ read: tool }),
-      ...(held.options.submit === undefined ? {} : { submit: held.options.submit }),
-      ...(held.options.openQuestion === undefined ? {} : { openQuestion: ask }),
+  for (const { options, expected } of cases) {
+    const profile = fillProfile({ graphRead: (tool) => answered({ read: tool }),
+      ...(options.commands === undefined ? {} : { commands: options.commands }),
     });
-    expect(namesOf(profile.tools)).toEqual(held.expected);
-    expect(await servedFillTools(held.options)).toEqual(held.expected);
-    expect(profile.instructions).toContain(`Tools: ${held.expected.join(', ')}.`);
+    expect(namesOf(profile.tools)).toEqual(expected);
+    expect(await servedFillTools(options)).toEqual(expected);
+    expect(profile.instructions).toContain(`Tools: ${expected.join(', ')}.`);
   }
 });
 
@@ -168,14 +165,13 @@ test('the verdicts profile holds one definition, and the judge calls that defini
 test('a registered tool is answered through the registry dispatch, never by a list of its own', async () => {
   const seen: string[] = [];
   const profile = fillProfile({
-    graphRead: (tool) => { seen.push(tool); return answered({ read: tool }); },
-    submit: () => { seen.push(SUBMIT_RESULT_TOOL.name); return answered({ submitted: true }); },
-    openQuestion: () => { seen.push(OPEN_QUESTION_TOOL.name); return answered({ uid: 'question-uid' }); },
+    graphRead: () => answered({}),
+    sharedRead: (tool) => { seen.push(tool); return answered({ read: tool }); },
+    commands: commandPort({ execute: async name => { seen.push(name); return { submitted: true }; } }),
   });
-  expect(await profile.call('graph_query', {})).toMatchObject({ answer: { read: 'graph_query' } });
-  expect(await profile.call(SUBMIT_RESULT_TOOL.name, {})).toMatchObject({ answer: { submitted: true } });
-  expect(await profile.call(OPEN_QUESTION_TOOL.name, {})).toMatchObject({ answer: { uid: 'question-uid' } });
-  expect(seen).toEqual(['graph_query', SUBMIT_RESULT_TOOL.name, OPEN_QUESTION_TOOL.name]);
+  expect(await profile.call('search_entities', {})).toMatchObject({ answer: { read: 'search_entities' } });
+  expect(await profile.call('finish_fill', { status: 'complete' })).toMatchObject({ answer: { data: { submitted: true } } });
+  expect(seen).toEqual(['search_entities', 'finish_fill']);
   const unnamed = await profile.call('put_entity', {});
   expect(unnamed.isError).toBe(true);
   expect(JSON.stringify(unnamed.answer)).toContain('is no tool of this fill profile');
@@ -184,13 +180,14 @@ test('a registered tool is answered through the registry dispatch, never by a li
 test('instructions list exactly the profile’s tools and name no other engine tool', () => {
   const profiles = [
     fillProfile({ graphRead: () => answered({}) }),
-    fillProfile({ graphRead: () => answered({}), submit: () => answered({}), openQuestion: () => answered({}) }),
+    fillProfile({ graphRead: () => answered({}), commands: commandPort({ canAsk: true }) }),
     productProfile(contract, undefined, { door: async () => answered({}) }),
     productProfile(contract, 'published-catalogue', { door: async () => answered({}) }),
     verdictsProfile({ verdicts: () => answered({}) }),
   ];
   const everyEngineTool = [
     'graph_schema', 'graph_query', 'graph_text', 'submit_result', 'open_question', 'render_diagram',
+    ...sharedReads, 'put_entities', 'put_relations', 'retract_facts', 'report_problem', 'finish_fill',
     'put_entity', 'put_edge', 'retract', 'graph_resolve_dispute', 'graph_merge_duplicates', 'graph_unmerge',
     'impact', 'owner', 'dependencies', 'search', 'verdicts',
   ];
@@ -249,33 +246,30 @@ test('concurrent fill submissions run in order and receive their own receipts', 
   const release = Promise.withResolvers<void>();
   const order: unknown[] = [];
   const started = startAgentGraphMcp({} as AgentGraphSource, {
-    async submit(input) {
+    commands: commandPort({ async execute(_name, input) {
       order.push(input);
       if (order.length === 1) {
         entered.resolve();
         await release.promise;
       }
-      return { answer: input, isError: false };
-    },
+      return input as Record<string, unknown>;
+    } }),
   });
   const client = new Client({ name: 'concurrent-fixture', version: '1' });
   try {
     await client.connect(new StreamableHTTPClientTransport(new URL(started.server.url), {
       requestInit: { headers: started.server.headers },
     }));
-    const submit = (receipt: number) => client.callTool({ name: 'submit_result', arguments: { receipt } });
+    const submit = (receipt: number) => client.callTool({ name: 'finish_fill', arguments: { status: 'partial', cause: String(receipt) } });
     const first = submit(1);
     await entered.promise;
     const second = submit(2);
     await client.ping();
-    expect(order).toEqual([{ receipt: 1 }]);
+    expect(order).toEqual([{ status: 'partial', cause: '1' }]);
     release.resolve();
     const results = await Promise.all([first, second]);
-    expect(order).toEqual([{ receipt: 1 }, { receipt: 2 }]);
-    expect(results.map((result) => result.content)).toEqual([
-      [{ type: 'text', text: '{"receipt":1}' }],
-      [{ type: 'text', text: '{"receipt":2}' }],
-    ]);
+    expect(order).toEqual([{ status: 'partial', cause: '1' }, { status: 'partial', cause: '2' }]);
+    expect(results.map(result => JSON.parse((result.content as { text: string }[])[0]!.text).data)).toEqual(order);
   } finally {
     release.resolve();
     await client.close();
@@ -290,19 +284,19 @@ test('cancelling a fill turn closes its HTTP session and drops queued calls', as
   const submitted: unknown[] = [];
   const started = startAgentGraphMcp({} as AgentGraphSource, {
     signal: turn.signal,
-    async submit(input) {
+    commands: commandPort({ async execute(_name, input) {
       submitted.push(input);
       entered.resolve();
       await release.promise;
-      return { answer: input, isError: false };
-    },
+      return input as Record<string, unknown>;
+    } }),
   });
   const client = new Client({ name: 'cancel-fixture', version: '1' });
   try {
     await client.connect(new StreamableHTTPClientTransport(new URL(started.server.url), {
       requestInit: { headers: started.server.headers },
     }));
-    const submit = (batch: number) => client.callTool({ name: 'submit_result', arguments: { batch } }, undefined, { timeout: 10_000 })
+    const submit = (batch: number) => client.callTool({ name: 'finish_fill', arguments: { status: 'partial', cause: String(batch) } }, undefined, { timeout: 10_000 })
       .then(() => 'answered', () => 'closed');
     const first = submit(1);
     await entered.promise;
@@ -312,7 +306,7 @@ test('cancelling a fill turn closes its HTTP session and drops queued calls', as
     release.resolve();
     await started.close();
     expect(await Promise.all([first, queued])).toEqual(['closed', 'closed']);
-    expect(submitted).toEqual([{ batch: 1 }]);
+    expect(submitted).toEqual([{ status: 'partial', cause: '1' }]);
   } finally {
     release.resolve();
     await client.close();
@@ -346,4 +340,82 @@ test('an SDK stdio client initializes, reads and receives a refusal from the pro
   } finally {
     await client.close();
   }
+});
+
+test('a task fill lists unit-specific schemas and dispatches only tools the unit holds', async () => {
+  const revision = 'fixture-revision';
+  const fixtureCatalogue: GraphContract = {
+    ...contract,
+    vertex: [...contract.vertex, ...Array.from({ length: 504 }, (_, index) => ({
+      ...contract.vertex[0]!, name: `unused.${index}`, table: `k_unused_${index}`,
+    }))],
+  };
+  const seen: string[] = [];
+  const server = startAgentGraphMcp({} as AgentGraphSource, {
+    commands: {
+      contract: fixtureCatalogue, revision, primary: { kind: 'sample', fields: ['count'] },
+      relations: [{ kind: 'relates', fields: ['weight'] }], canRetract: false, canAsk: true,
+      execute: async name => { seen.push(name); return { status: 'opened', uid: 'f24f13bd-7336-4e7f-8c50-97a6db1b97a7' }; },
+    },
+  });
+  const client = new Client({ name: 'task-fill-fixture', version: '1' });
+  const transport = new StreamableHTTPClientTransport(new URL(server.server.url), {
+    requestInit: { headers: server.server.headers ?? {} },
+  });
+  try {
+    await client.connect(transport);
+    const { tools } = await client.listTools();
+    const names = tools.map(tool => tool.name);
+    expect(names).toEqual([
+      'graph_overview', 'search_entities', 'get_entities', 'read_text',
+      'put_entities', 'put_relations', 'open_question', 'report_problem', 'finish_fill',
+    ]);
+    expect(client.getInstructions()).toContain(`Tools: ${names.join(', ')}.`);
+    const put = tools.find(tool => tool.name === 'put_entities')!;
+    const serialized = JSON.stringify(put.inputSchema);
+    expect(serialized).toContain('"name"');
+    expect(serialized).toContain('"count"');
+    expect(serialized).not.toContain('"optional"');
+    expect(serialized).not.toContain('unused.');
+    expect(Buffer.byteLength(JSON.stringify(tools))).toBeLessThan(24 * 1024);
+
+    const invalid = await client.callTool({ name: 'open_question', arguments: { target: { uid: 'invalid' }, question: 'Any source?' } });
+    expect(invalid).toMatchObject({ isError: true });
+    expect(seen).toEqual([]);
+    const valid = await client.callTool({ name: 'open_question', arguments: {
+      target: { uid: 'b6b1e90d-68c9-4f50-9dab-0acd830d65ca' }, question: 'Any source?',
+    } });
+    expect(valid).toMatchObject({ isError: false, content: [{ type: 'text', text: JSON.stringify({
+      data: { status: 'opened', uid: 'f24f13bd-7336-4e7f-8c50-97a6db1b97a7' }, _meta: { catalogueRevision: revision, truncated: false },
+    }) }] });
+    expect(seen).toEqual(['open_question']);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+}, 30_000);
+
+test('entity discovery admits only granted mandatory non-key roles, in either direction', () => {
+  const [optional, keyEdge] = contract.edge;
+  const primary = { kind: 'sample', fields: ['count'] };
+  const edge = { ...optional!, fields: [] };
+  const restricted = {
+    ...contract,
+    edge: [
+      optional!,
+      { ...edge, name: 'fixture.outward', cardinality: { from: 'many', to: 'one' } as const },
+      { ...edge, name: 'fixture.inward', from: ['link'], to: ['sample'], cardinality: { from: 'some', to: 'many' } as const },
+      { ...edge, name: 'fixture.ungranted', cardinality: { from: 'many', to: 'one' } as const },
+      keyEdge!,
+    ],
+  };
+  const relations = restricted.edge.filter(grant => grant.name !== 'fixture.ungranted').map(grant => ({ kind: grant.name, fields: [] }));
+  const profile = fillProfile({ graphRead: () => answered({}), commands: commandPort({ contract: restricted, primary, relations }) });
+  const schema = JSON.stringify(profile.definitions.find(tool => tool.name === 'put_entities')?.inputSchema);
+  expect(schema).toContain('requiredRelations');
+  expect(schema).toContain('"kind":{"type":"string","const":"fixture.outward"}');
+  expect(schema).toContain('"side":{"type":"string","const":"from"}');
+  expect(schema).toContain('"kind":{"type":"string","const":"fixture.inward"}');
+  expect(schema).toContain('"side":{"type":"string","const":"to"}');
+  for (const excluded of [optional!.name, keyEdge!.name, 'fixture.ungranted']) expect(schema).not.toContain(excluded);
 });

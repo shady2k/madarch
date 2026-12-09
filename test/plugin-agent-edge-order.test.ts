@@ -70,8 +70,9 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     const sessionId = m.params.sessionId;
     const read = async (path) => {
       if (process.argv[2] !== 'graph') return await ask('fs/read_text_file', { sessionId, path: '/repo/' + path });
-      const answer = await tool('graph_query', { query: '{ source(repository: "repo", path: ' + JSON.stringify(path) + ') { text } }' });
-      return { result: { content: answer.data?.source?.text }, error: answer.errors };
+      const target = { kind: 'code.file', key: { path }, keyEdges: { 'code.file-repository': { kind: 'code.repository', key: { name: 'repo' } } } };
+      const answer = await tool('read_text', { target, field: 'source' });
+      return { result: { content: answer.data?.text }, error: answer.error };
     };
     const a = await read('docs/a.md');
     const b = await read('docs/b.md');
@@ -100,12 +101,16 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     const edges = contract.edges.filter((edge) => edge.kind.startsWith('probe.')).map((edge) => ({ kind: edge.kind, from: { kind: edge.from, key: keyOf(edge.from) }, to: { kind: edge.to, key: keyOf(edge.to) }, evidence: vertex.evidence }));
     const result = ok ? { vertices: [vertex], edges, end: { state: 'complete' } } : { end: { state: 'partial', cause: JSON.stringify({ kind, a, b, outside, write }) } };
     send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'usage_update', used: 31, size: 1000 } } });
-    const submitted = await tool('submit_result', result);
+    const submitted = result.vertices?.length
+      ? await tool('put_entities', { entities: result.vertices.map(({ kind, ...row }) => row) }) : undefined;
+    if (result.edges?.length) await tool('put_relations', { relations: result.edges });
+    const { state, ...end } = result.end;
+    await tool('finish_fill', { status: state, ...end });
     if (process.argv[2] === 'third-party-questions') {
-      if (!submitted.receipt) throw new Error('fixture submission was refused: ' + JSON.stringify(submitted));
+      if (!submitted?.data?.receipt) throw new Error('fixture submission was refused: ' + JSON.stringify(submitted));
       const listed = await mcp('tools/list', {});
       const tools = listed.result?.tools?.map(tool => tool.name) ?? [];
-      if (!tools.includes('submit_result') || tools.includes('open_question')) {
+      if (!tools.includes('finish_fill') || tools.includes('open_question')) {
         throw new Error('wrong tools for a third-party plugin: ' + JSON.stringify(tools));
       }
     }
