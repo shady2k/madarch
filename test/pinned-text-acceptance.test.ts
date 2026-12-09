@@ -69,7 +69,9 @@ afterAll(async () => {
 
 /** The files `git grep -F -i` finds the needle in, at the pinned commit, restricted to the eligible corpus. */
 async function grepFiles(needle: string, exclusions: readonly string[], sizeBound: number): Promise<readonly string[]> {
-  const listed = git(repository, 'grep', '-F', '-i', '-l', '-z', '-e', needle, commit).split('\0').filter(path => path !== '');
+  // A tree-ish argument makes git prefix every path with the revision, which is not a path of the corpus.
+  const listed = git(repository, 'grep', '-F', '-i', '-l', '-z', '-e', needle, commit).split('\0')
+    .filter(entry => entry !== '').map(entry => (entry.startsWith(`${commit}:`) ? entry.slice(commit.length + 1) : entry));
   const eligible: string[] = [];
   for (const path of listed) {
     if (!visibleSourcePath(path, exclusions)) continue;
@@ -124,7 +126,8 @@ test('the index finds the files git grep finds, at the same lines, on a real rep
       // The same first line: `git grep -n` names the line of every match; the index names the line the needle starts on.
       const numbered = git(repository, 'grep', '-n', '-F', '-i', '-e', needle, commit, '--', ...expected.slice(0, 3)).split('\n').filter(line => line !== '');
       for (const line of numbered) {
-        const [path, number] = [line.slice(0, line.indexOf(':')), Number(line.slice(line.indexOf(':') + 1, line.indexOf(':', line.indexOf(':') + 1)))];
+        const held = line.startsWith(`${commit}:`) ? line.slice(commit.length + 1) : line;
+        const [path, number] = [held.slice(0, held.indexOf(':')), Number(held.slice(held.indexOf(':') + 1, held.indexOf(':', held.indexOf(':') + 1)))];
         const match = found.matches.find(candidate => candidate.path === path);
         expect([path, match?.lineStart]).toEqual([path, number]);
       }
