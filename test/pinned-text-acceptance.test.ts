@@ -67,10 +67,20 @@ afterAll(async () => {
   rmSync(ROOT, { recursive: true, force: true });
 });
 
+/** One git grep at the pinned commit: no match is an empty answer, not a failure of the command. */
+function grepOrEmpty(options: readonly string[], needle: string, paths: readonly string[] = []): string {
+  try {
+    return git(repository, 'grep', '-F', '-i', ...options, '-e', needle, commit, '--', ...paths);
+  } catch (error) {
+    if ((error as { status?: number }).status === 1) return '';
+    throw error;
+  }
+}
+
 /** The files `git grep -F -i` finds the needle in, at the pinned commit, restricted to the eligible corpus. */
 async function grepFiles(needle: string, exclusions: readonly string[], sizeBound: number): Promise<readonly string[]> {
   // A tree-ish argument makes git prefix every path with the revision, which is not a path of the corpus.
-  const listed = git(repository, 'grep', '-F', '-i', '-l', '-z', '-e', needle, commit).split('\0')
+  const listed = grepOrEmpty(['-l', '-z'], needle).split('\0')
     .filter(entry => entry !== '').map(entry => (entry.startsWith(`${commit}:`) ? entry.slice(commit.length + 1) : entry));
   const eligible: string[] = [];
   for (const path of listed) {
@@ -124,7 +134,7 @@ test('the index finds the files git grep finds, at the same lines, on a real rep
       const expected = await grepFiles(needle, role.exclusions, 1024 * 1024);
       expect([needle, [...found.matches.map(match => match.path)].sort()]).toEqual([needle, [...expected]]);
       // The same first line: `git grep -n` names the line of every match; the index names the line the needle starts on.
-      const numbered = git(repository, 'grep', '-n', '-F', '-i', '-e', needle, commit, '--', ...expected.slice(0, 3)).split('\n').filter(line => line !== '');
+      const numbered = grepOrEmpty(['-n'], needle, expected.slice(0, 3)).split('\n').filter(line => line !== '');
       // One row per file names the first line the needle starts on; `git grep -n` lists every matching line.
       const first = new Map<string, number>();
       for (const line of numbered) {
