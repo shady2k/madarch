@@ -163,7 +163,7 @@ async function foreground(fix: Fixture): Promise<{ base: string; child: ReturnTy
   for (;;) {
     const answered = await fetch(`${base}/api/status`).then((response) => response.ok, () => false);
     if (answered) return { base, child };
-    if (Date.now() > deadline) throw new Error(`the foreground server answered nothing at ${base}: ${await new Response(child.stderr).text().catch(() => '')}`);
+    if (Date.now() > deadline) throw new Error(`the foreground server answered nothing at ${base} within 60 s`);
     await Bun.sleep(100);
   }
 }

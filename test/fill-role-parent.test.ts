@@ -200,7 +200,9 @@ function productOf(home_: string, name: string): string {
 async function serve(product: string): Promise<{ pid: number; url: string; child: () => Row | undefined; kill: () => void }> {
   const app = builtApp(work);
   const port = await freePort();
-  const server = Bun.spawn(['bun', CLI, 'daemon-serve', '--home', home, '--port', String(port)], {
+  // `MADARCH_HOME` is the madarch home whose `products` folder holds the products, so the server is given the home the
+  // products were made under, not a second name for it.
+  const server = Bun.spawn(['bun', CLI, 'daemon-serve', '--port', String(port)], {
     stdin: 'ignore', stdout: 'ignore', stderr: 'pipe',
     env: { ...process.env, MADARCH_HOME: home, MADARCH_APP_DIST: join(app, 'dist'), MADARCH_BROWSER: '', NO_COLOR: '1' },
   });
@@ -210,7 +212,7 @@ async function serve(product: string): Promise<{ pid: number; url: string; child
   for (;;) {
     const answered = await fetch(`${url}/api/status`).then((response) => response.ok, () => false);
     if (answered) break;
-    if (Date.now() > deadline) throw new Error(`the server printed no answer at ${url}; it said: ${await new Response(server.stderr).text().catch(() => '')}`);
+    if (Date.now() > deadline) throw new Error(`the server printed no answer at ${url} within 60 s`);
     await Bun.sleep(50);
   }
   return {

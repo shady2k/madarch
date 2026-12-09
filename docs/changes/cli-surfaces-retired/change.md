@@ -14,7 +14,8 @@ and the branch's temporary git bundle with them:
   `status`), which `madarch init` already starts and every other command already reaches. Its command
   entry, help line, flag table, dispatch and the foreground serving path it alone used go with it:
   `serveWiki`, `ServeOptions`, `ServeResult` and the port probe. The module keeps the machine's
-  browser opener, which `init` and a start still ask after they print the address.
+  browser opener, which `init` asks after it prints the address; `start` prints the server's address and
+  asks nothing.
 - `madarch demo` — the demo repository and the `prepareDemo` module (`src/product/demo.ts`), its
   tests, and the help and documentation lines that offered it. The products home's `init`, `repo
   add` and `bootstrap` remain the ways a product and its code arrive.
@@ -55,9 +56,11 @@ Stories:
   revision when it next runs; `scripts/build-binary.ts` no longer stages the bundle at all.
 - The UI aliases, `knip` and the reachability report (ALX-3183), and the MCP registry's own path
   (`src/mcp/` already imports `../knowledge/units.js`).
-- A behaviour of any command that stays: `init`, `start`, `stop`, `status`, `list`, `repo add`,
+- A behaviour of a command that this change does not touch: `init`, `stop`, `list`, `repo add`,
   `bootstrap`, `clone`, `rename`, `remote`, `fill`, `trace`, `reset`, `version`, `upgrade`, `entity`,
-  `mcp` and `plugin` are untouched.
+  `mcp` and `plugin` keep theirs. `start` gains one: `--host` binds the server beyond loopback (and the
+  status, the stop message and the probe name the address it bound, while a wildcard bind is named on
+  loopback, where it answers).
 
 ## Rationale
 A second surface is a second answer to one question, and each of these was one: two servers for one
@@ -99,7 +102,11 @@ None.
 
 ## Acceptance evidence
 
-The address the one server binds is `start`'s own flag (ALX-3301, R4): `--host` names it, `127.0.0.1` by default, it reaches the daemon's child, the state the record keeps, the address the status prints and the refused reasons in the walk; the guide's "Open the wiki" tells a person how to reach the wiki from another machine.
+The address the one server binds is `start`'s own flag (ALX-3301, R4): `--host` names it, `127.0.0.1` by
+default, it reaches the daemon's child, the record the home keeps, the address `status` and `stop` print, the
+look for a held port and the readiness probe; a bind beyond loopback says it answers the network without a
+password, and a wildcard bind is reported on loopback, where it answers. The guide's "Open the wiki" tells a
+person how to reach the wiki from another machine.
 In box `alx3157-r3` (2 vCPU, 4 GiB, agent-linux-01), one check at a time because a second agent's
 `bun run check` in the same box made earlyoom stop `check:architecture` twice: `bunx tsc --noEmit`,
 `bun run check:architecture` (327 violations found, 327 listed — the writer move and the own wiki each

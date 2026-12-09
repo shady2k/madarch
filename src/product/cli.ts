@@ -36,7 +36,7 @@ import { machineOpener, type Opener, type ServeEnv } from '../product-wiki/serve
 import type { LifecycleOutcome, RepoConnectMode } from './lifecycle.js';
 import { readProduct } from './manifest.js';
 import { runGit } from './git.js';
-import { productsHome, type DraftEnv } from './home.js';
+import { productsHome, shellWord, type DraftEnv } from './home.js';
 import { readSlowRequests, readTraceReport, renderTraceReport } from '../obs/trace-report.js';
 import { readFillProgress, type FillProgress } from '../obs/progress.js';
 
@@ -495,7 +495,7 @@ function list(home: string | undefined, json = false): number {
   else {
     // The hint is a command a person copies: it keeps the home this listing was read from, so the server it opens is
     // the one that holds these products (madarch start's own default home is the account's).
-    const opens = home === undefined ? 'madarch start' : `madarch start --home ${displayPath(resolve(home))}`;
+    const opens = home === undefined ? 'madarch start' : `madarch start --home ${shellWord(displayPath(resolve(home)))}`;
     console.log('Products:');
     for (const product of listed.products) console.log(`  • ${product.name} (${product.id}) — ${displayPath(product.folder)} (open with: ${opens})`);
   }

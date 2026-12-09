@@ -312,18 +312,21 @@ async function stopProcess(state: DaemonState, reads: ChildReadings = childReadi
 }
 
 /** The address a client reaches a server bound to `host` at: a wildcard bind answers on loopback, every other on itself. */
-const reachableHost = (host: string | undefined): string => host === undefined || host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host;
+const reachableHost = (host: string | undefined): string => {
+  const reachable = host === undefined || host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host;
+  return reachable.includes(':') ? `[${reachable}]` : reachable;
+};
 
 /** A free port on 127.0.0.1, or undefined when none can be had. */
 type FreePortPicker = () => Promise<number | undefined>;
 
 /** The look at whether another process holds an address; a test injects one to hold the chosen port for the child's bind alone. */
-type AddressLook = (port: number) => Promise<boolean>;
+type AddressLook = (port: number, host?: string) => Promise<boolean>;
 
 /** Whether something already listens on the port: a TCP connect is answered, or refused. */
-function portOccupied(port: number): Promise<boolean> {
+function portOccupied(port: number, host = '127.0.0.1'): Promise<boolean> {
   return new Promise((answer) => {
-    const socket = netConnect({ port, host: '127.0.0.1' });
+    const socket = netConnect({ port, host: reachableHost(host).replace(/^\[|\]$/g, '') });
     const done = (occupied: boolean) => { socket.destroy(); answer(occupied); };
     socket.once('connect', () => done(true));
     socket.once('error', () => done(false));
@@ -607,7 +610,7 @@ export async function answersAsDaemon(port: number, token: string, host = '127.0
  * is never read as taken.
  */
 async function startChild(home: string, port: number, appDist: string, reads: ChildReadings, addressHeld: AddressLook, print: (line: string) => void, host = '127.0.0.1'): Promise<{ ok: true; pid: number; port: number } | { ok: false; taken: boolean; message: string }> {
-  if (await addressHeld(port)) {
+  if (await addressHeld(port, host)) {
     return { ok: false, taken: true, message: `the daemon did not start: port ${port} on 127.0.0.1 is already held by another process — name another --port, or stop what holds this one` };
   }
   let log: number;
@@ -728,6 +731,9 @@ export async function startDaemon(options: { home?: string; port?: number; host?
   if (!started.ok) { console.error(started.message); return 1; }
   console.log(started.reused ? `already running: ${started.url} (pid ${started.pid})` : `started: ${started.url} (pid ${started.pid})`);
   if (started.note !== undefined) console.log(started.note);
+  // A server bound beyond loopback answers the network without asking for a password: the whole products home is open.
+  const bound = options.host?.trim();
+  if (bound !== undefined && bound !== '' && !['127.0.0.1', 'localhost', '::1'].includes(bound)) console.log('Warning: this wiki is reachable from the network without a password.');
   return 0;
 }
 
@@ -834,7 +840,7 @@ export function daemonStatus(options: { home?: string }): number {
   }
   const listed = listProducts({ home });
   const names = listed.outcome === 'listed' ? listed.products.map((product) => product.name) : [];
-  console.log(`running: http://127.0.0.1:${state.port}`);
+  console.log(`running: http://${reachableHost(state.host)}:${state.port}`);
   console.log(`pid: ${state.pid}`);
   console.log(`uptime: ${Math.max(0, Math.floor((Date.now() - state.startedAt) / 1000))}s`);
   console.log(`products: ${names.join(', ') || '(none)'}`);

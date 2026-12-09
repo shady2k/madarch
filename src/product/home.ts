@@ -46,3 +46,8 @@ export function productsHome(env: DraftEnv, given?: string, home = homeFromEnv(e
   if (named !== undefined && named !== '') return named;
   return join(madarchHome(env, home), 'products');
 }
+
+/** A word a person can paste into a shell: quoted when a space or a quote would split it, and never altered otherwise. */
+export function shellWord(word: string): string {
+  return /[\s'"\\$`!*?()[\]{}<>|&;#~]/.test(word) ? `'${word.replaceAll("'", "'\\''")}'` : word;
+}

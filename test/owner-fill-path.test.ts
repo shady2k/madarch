@@ -6,9 +6,9 @@
 import { afterAll, expect, test } from 'bun:test';
 import { createServer } from 'node:net';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compilePatterns } from '../plugins/disk/glob.js';
 import { readKinds } from '../src/product/manifest/kinds.js';
@@ -72,19 +72,23 @@ test('the owner starts a fresh product, serves it, plans and runs the code fill,
   writeFileSync(join(app, 'package.json'), JSON.stringify({ name: 'app', private: true, scripts: { build: 'true' } }));
   mkdirSync(home, { recursive: true });
 
-  await step('1 init makes a fresh product of the home whose own repository is the code', async () => {
-    // The one server serves the products of its home (ALX-3153: `serve --product` is gone), so the product this case
-    // follows is a product of the home, and the code is its own repository: the files are copied in and committed, the
-    // way a person starts a product around a small code base.
-    const made = run(['init', '--template', 'everything', '--no-open', '--json', '--port', String(await freePort())]);
+  await step('1 init makes a fresh product of the home whose code is the repository', async () => {
+    // The one server serves the products of its home (ALX-3153: `serve --product` is gone). The product `init` makes is
+    // a draft of that home, and the checkout is its declared repository: the same tree, file for file, read through the
+    // link `repos/code`.
+    const made = run(['init', code, '--template', 'everything', '--no-open', '--json', '--port', String(await freePort())]);
     if (made.status !== 0) throw new Error(`init exited ${String(made.status)}: ${made.stderr || made.stdout}`);
-    const facts = JSON.parse(made.stdout.trim().split('\n').at(-1)!) as { folder?: string; url?: string };
+    const facts = JSON.parse(made.stdout.trim().split('\n').at(-1)!) as { folder?: string; url?: string; linked?: string };
     if (facts.folder === undefined) throw new Error(`init printed no folder: ${made.stdout}`);
     folder = facts.folder;
-    cpSync(join(code, 'README.md'), join(folder, 'README.md'));
-    cpSync(join(code, 'src'), join(folder, 'src'), { recursive: true });
-    git(folder, ['add', '-A']);
-    git(folder, ['commit', '--quiet', '-m', 'The code']);
+    if (facts.linked === undefined) throw new Error(`init did not keep the code repository as the product's source: ${made.stdout}`);
+    const productsHomeOf = join(home, 'products');
+    if (dirname(folder) !== productsHomeOf) throw new Error(`init made the product at ${folder}, outside the products home ${productsHomeOf}`);
+    // The product reads the checkout itself: the same two files name the same bytes.
+    const linked = join(folder, 'repos', 'code');
+    for (const relative of ['README.md', join('src', 'main.ts'), join('src', 'lib', 'util.ts')]) {
+      if (readFileSync(join(linked, relative), 'utf8') !== readFileSync(join(code, relative), 'utf8')) throw new Error(`the product's linked repository does not hold ${relative}`);
+    }
   });
   if (folder === '') { expect(failures).toEqual([]); return; }
 
