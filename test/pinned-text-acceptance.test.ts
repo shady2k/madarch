@@ -51,7 +51,9 @@ const git = (folder: string, ...args: readonly string[]): string =>
 
 beforeAll(async () => {
   if (!ACCEPTANCE) return;
-  const problem = await sandboxSetupProblem();
+  // A sandbox, or the operator's deliberate unconfined run, as the product's own settings may choose: what the case must
+  // never do is pass without reading a byte.
+  const problem = process.env['MADARCH_PLUGIN_SANDBOX'] === 'off' ? undefined : await sandboxSetupProblem();
   // An acceptance with the switch on and no sandbox is a failure: the case would otherwise pass without reading a byte.
   if (problem !== undefined) throw new Error(`MADARCH_PINNED_TEXT_ACCEPTANCE is set and this machine cannot isolate a plugin: ${problem.message}`);
   repository = join(ROOT, 'repo');
