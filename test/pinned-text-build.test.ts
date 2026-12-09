@@ -203,8 +203,13 @@ test('a job the graph overtook seals nothing and a superseded revision is droppe
     expect(stale.reads).toEqual([]);
 
     // A newer ready publication takes the domain before the older job seals: the older staging is dropped, not sealed.
-    const older = await plan(owner, corpusOf([file('README.md', 'blob-one')]));
-    const newer = await plan(owner, corpusOf([file('README.md', 'blob-two')]));
+    // The seal writes the request moment its job carries as the publication's ready moment, and a plan reads that
+    // moment from the clock in milliseconds, so two plans of one millisecond name one instant — and a publication
+    // requested at the same instant is not newer than the job sealing (the next case). Name the two moments here, one
+    // millisecond apart, so this case holds the ordering it is about rather than the clock's resolution.
+    const requestedAt = Date.now();
+    const older = { ...await plan(owner, corpusOf([file('README.md', 'blob-one')])), requestedAt };
+    const newer = { ...await plan(owner, corpusOf([file('README.md', 'blob-two')])), requestedAt: requestedAt + 1 };
     expect(await buildPinnedTextRevision(owner, newer, { readBlob: reader({ 'blob-two': 'two\n' }).readBlob, corpus: corpusOf([file('README.md', 'blob-two')]) })).toBe('sealed');
     expect(await buildPinnedTextRevision(owner, older, { readBlob: reader({ 'blob-one': 'one\n' }).readBlob, corpus: corpusOf([file('README.md', 'blob-one')]) })).toBe('superseded');
     const held = await owner.run(tx => tx.query<{ count: number }>(
