@@ -199,11 +199,12 @@ test('a job the graph overtook seals nothing and a superseded revision is droppe
   } finally { await owner.close(); }
 }, 120_000);
 
-/** One publication's request moment and ready moment, as the store holds them. */
-async function publicationTimes(owner: Awaited<ReturnType<typeof createTestDatabaseOwner>>, revision: string): Promise<{ readonly created: string; readonly ready: string | null }> {
-  const held = await owner.run(tx => tx.query<{ created_at: string; ready_at: string | null }>(
-    'SELECT created_at::text AS created_at, ready_at::text AS ready_at FROM pinned_text_publication WHERE source_revision = $1', [revision]));
-  return { created: held.rows[0]!.created_at, ready: held.rows[0]!.ready_at };
+/** One publication's request moment and ready moment, in epoch milliseconds, as the store holds them. */
+async function publicationTimes(owner: Awaited<ReturnType<typeof createTestDatabaseOwner>>, revision: string): Promise<{ readonly created: number; readonly ready: number | null }> {
+  const held = await owner.run(tx => tx.query<{ created: number; ready: number | null }>(
+    `SELECT (extract(epoch FROM created_at) * 1000)::bigint AS created, (extract(epoch FROM ready_at) * 1000)::bigint AS ready
+     FROM pinned_text_publication WHERE source_revision = $1`, [revision]));
+  return { created: held.rows[0]!.created, ready: held.rows[0]!.ready };
 }
 
 test('a revision requested at the same moment as an already ready publication is sealed, not dropped as superseded', async () => {
@@ -216,7 +217,7 @@ test('a revision requested at the same moment as an already ready publication is
     expect(await buildPinnedTextRevision(owner, { ...first, requestedAt },
       { readBlob: reader({ 'blob-one': 'one\n' }).readBlob, corpus: corpusOf([file('README.md', 'blob-one')]) })).toBe('sealed');
     // The store's own record names the request moment, not a later clock reading of the seal.
-    expect(await publicationTimes(owner, first.revision)).toEqual({ created: expect.any(String), ready: expect.stringContaining(new Date(requestedAt).toISOString().slice(0, 19)) });
+    expect(await publicationTimes(owner, first.revision)).toEqual({ created: requestedAt, ready: requestedAt });
 
     const second = await plan(owner, corpusOf([file('README.md', 'blob-two')]));
     expect(await buildPinnedTextRevision(owner, { ...second, requestedAt },

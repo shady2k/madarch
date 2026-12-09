@@ -33,8 +33,10 @@ import type { FileTextResult } from './file-text-shape.js';
 
 const WHERE = 'src/knowledge/pinned-text-build.ts';
 
-/** The queue a pinned text revision is built on: the store's one queue, beside the fills and the file reads. */
-export const PINNED_TEXT_QUEUE = 'pinned-text-index';
+/** The queue a pinned text revision is built on: the store's one queue, beside the fills and the file reads. Its
+ * declaration lives in `src/adapters/queue-definition.ts`, the one source central store preparation installs. */
+import { PINNED_TEXT_QUEUE, PINNED_TEXT_QUEUE_DECLARATION } from '../adapters/queue-definition.js';
+export { PINNED_TEXT_QUEUE, PINNED_TEXT_QUEUE_DECLARATION };
 
 /** How many blobs one pass reads before it stages what it has: bounded work, bounded memory, a queue that can be swept. */
 export const PINNED_TEXT_READ_BATCH = 16;
@@ -117,7 +119,7 @@ export interface PinnedTextBuildOptions {
 
 /** Declares the build queue: one revision is one job, and a build that dies is retried once before it is dead-lettered. */
 export async function declarePinnedTextIndexQueue(queue: QueueService): Promise<void> {
-  await queue.declare({ name: PINNED_TEXT_QUEUE, leaseSeconds: 900, retries: 1, retryDelaySeconds: 30, retryBackoff: false, singletons: true });
+  await queue.declare(PINNED_TEXT_QUEUE_DECLARATION);
 }
 
 /** Asks for one revision's build; nothing is created while an unfinished job already carries that revision. */
@@ -133,7 +135,7 @@ export async function claimPinnedTextIndexes(queue: QueueService, limit = 1): Pr
 
 /** The publication a job publishes. */
 export function pinnedTextPublicationOf(job: PinnedTextBuildJob): PinnedTextPublication {
-  return { domain: job.domain, pins: job.pinsText, sourceRevision: job.revision };
+  return { domain: job.domain, pins: job.pinsText, sourceRevision: job.revision, requestedAt: new Date(job.requestedAt) };
 }
 
 /** The blob key one file names in the cache. */

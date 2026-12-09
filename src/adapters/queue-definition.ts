@@ -8,6 +8,9 @@ import { sha256Hex } from '../graph/digest.js';
 
 export const DEFAULT_QUEUE_SCHEMA = 'pgboss';
 export const MANUAL_GRAPH_QUEUE: QueueDeclaration = { name: 'manual-graph-operations', leaseSeconds: 120, retries: 1, retryDelaySeconds: 0, retryBackoff: false, singletons: true };
+/** The queue a pinned text revision is built on: one revision is one job, so the build deduplicates by its revision. */
+export const PINNED_TEXT_QUEUE = 'pinned-text-index';
+export const PINNED_TEXT_QUEUE_DECLARATION: QueueDeclaration = { name: PINNED_TEXT_QUEUE, leaseSeconds: 900, retries: 1, retryDelaySeconds: 30, retryBackoff: false, singletons: true };
 export const QUEUE_SCHEMA_PARTS = ['pg-boss:12.38.0'];
 export const QUEUE_SCHEMA_STAMP = sha256Hex(new TextEncoder().encode(QUEUE_SCHEMA_PARTS.join('\n')));
 

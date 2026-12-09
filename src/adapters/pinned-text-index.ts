@@ -19,11 +19,19 @@ import type { DatabaseOwner, OuterTransaction } from './database-owner.js';
  * `pinned_text_payload_content_bounded` check stands the same number. */
 const PINNED_TEXT_MAX_CONTENT_BYTES = 1024 * 1024;
 
-/** One publication a reader resolves: a context/visibility domain, an exact pin set, and the source revision built. */
+/**
+ * One publication a reader resolves: a context/visibility domain, an exact pin set, and the source revision built.
+ *
+ * `requestedAt` is the moment a reader's search asked for this revision, kept by the queue job. It is what the
+ * publication's own timestamps record, so ordering two publications compares two request moments of the same
+ * precision — never a request reading against a later reading of the server's clock, whose microseconds would make a
+ * publication sealed *before* a request look newer than it.
+ */
 export interface PinnedTextPublication {
   readonly domain: string;
   readonly pins: string;
   readonly sourceRevision: string;
+  readonly requestedAt?: Date;
 }
 
 /** One blob of one repository: the cache key of a payload. `objectFormat` is Git's object format, `indexFormat` ours. */
@@ -252,9 +260,10 @@ async function stagePinnedText(owner: DatabaseOwner, publication: PinnedTextPubl
     await owner.transaction('write', async (transaction) => {
       await lockRevision(transaction, revision);
       await transaction.query(
-        `INSERT INTO pinned_text_publication (domain, pins, source_revision, state) VALUES ($1, $2, $3, 'staging')
+        `INSERT INTO pinned_text_publication (domain, pins, source_revision, state, created_at)
+         VALUES ($1, $2, $3, 'staging', coalesce($4::timestamptz, clock_timestamp()))
          ON CONFLICT (domain, pins, source_revision) DO NOTHING`,
-        [domain, pins, revision],
+        [domain, pins, revision, publication.requestedAt?.toISOString() ?? null],
       );
       const held = await transaction.query<{ state: string }>(
         'SELECT state FROM pinned_text_publication WHERE domain = $1 AND pins = $2 AND source_revision = $3',
@@ -294,10 +303,10 @@ async function sealPinnedText(owner: DatabaseOwner, publication: PinnedTextPubli
     await owner.transaction('write', async (transaction) => {
       await lockRevision(transaction, revision);
       const sealed = await transaction.query(
-        `UPDATE pinned_text_publication SET state = 'ready', ready_at = clock_timestamp()
+        `UPDATE pinned_text_publication SET state = 'ready', ready_at = coalesce($4::timestamptz, clock_timestamp())
          WHERE domain = $1 AND pins = $2 AND source_revision = $3 AND state = 'staging'
          RETURNING source_revision`,
-        [domain, pins, revision],
+        [domain, pins, revision, publication.requestedAt?.toISOString() ?? null],
       );
       if (sealed.rows.length === 0) {
         const held = await transaction.query<{ state: string }>(
@@ -485,8 +494,9 @@ async function sealUnlessSuperseded(owner: DatabaseOwner, publication: PinnedTex
       const row = held.rows[0];
       if (row === undefined) throw new Error(`no pinned text publication of domain ${domain} / pins ${pins} / revision ${revision} is staged`);
       if (row.state === 'ready') return 'sealed' as const;
-      // A publication that became ready after this revision was requested may serve a newer scope: this job cannot prove
-      // it is the newer one, so it drops its staging rather than sealing a revision a reader may never ask for.
+      // A publication requested after this revision may serve a newer scope: this job cannot prove it is the newer one,
+      // so it drops its staging rather than sealing a revision a reader may never ask for. Both moments are request
+      // readings of the same precision, so a publication asked for at the same instant is not "newer" than this one.
       const newer = await transaction.query(
         `SELECT 1 FROM pinned_text_publication p
           WHERE p.domain = $1 AND p.state = 'ready' AND p.source_revision <> $2 AND p.ready_at > $3::timestamptz`,
@@ -497,10 +507,10 @@ async function sealUnlessSuperseded(owner: DatabaseOwner, publication: PinnedTex
         return 'superseded' as const;
       }
       const sealed = await transaction.query(
-        `UPDATE pinned_text_publication SET state = 'ready', ready_at = clock_timestamp()
+        `UPDATE pinned_text_publication SET state = 'ready', ready_at = coalesce($4::timestamptz, clock_timestamp())
          WHERE domain = $1 AND pins = $2 AND source_revision = $3 AND state = 'staging'
          RETURNING source_revision`,
-        [domain, pins, revision],
+        [domain, pins, revision, publication.requestedAt?.toISOString() ?? null],
       );
       if (sealed.rows.length === 0) throw new Error(`the pinned text publication of domain ${domain} / pins ${pins} / revision ${revision} is already sealed`);
       return 'sealed' as const;
