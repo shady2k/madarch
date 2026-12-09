@@ -8,8 +8,10 @@ import { readPinnedGraphContract, readPinnedPluginInstallations } from './prepar
 import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from './store.js';
 import { readProduct } from './manifest.js';
 import { openFillDatabase, fillProgressOf, type FillActivity, type FillOrchestratorService, type FillProduct, type FillProgressAnswer, type FillRunControl, type FillRunControlAnswer, type FillRunRequest, type FillRunResult, type RefusedFillRun } from '../fill/orchestrator-host.js';
-import type { RunStatus } from '../fill/orchestrator.js';
-import type { FillStateDatabase } from '../graph/fill-state.js';
+import { failAndSettleRun, RUN_ORPHAN_AFTER_MS, type RunStatus } from '../fill/orchestrator.js';
+import { isFinalUnitState } from '../fill/fsm.js';
+import { openRunOwnership } from '../fill/run-jobs.js';
+import { readLiveRun, readRunIn, readRunUnitsIn, type FillStateDatabase } from '../graph/fill-state.js';
 import { withManifestContract } from '../graph/manifest-contract.js';
 import type { ValidatedManifests } from '../graph/manifest-publication.js';
 import type { ChangeListener } from '../graph/change-notifications.js';
@@ -125,6 +127,32 @@ export function daemonFills(home: string, options: { readonly log?: (line: strin
     if (held?.service === undefined) return undefined;
     return await work(held.service);
   };
+  /** The startup watch and the chain reader both revisit interrupted planning, even if no new fill is asked for. */
+  const recoverPlanning = async (held: HeldStore, product: FillProduct): Promise<void> => {
+    if (held.running === true) return;
+    const run = await readLiveRun(held.fillState, product.name);
+    const cutoff = Date.now() - RUN_ORPHAN_AFTER_MS;
+    if (run === null || (run.state !== 'created' && run.state !== 'planning') || run.updatedAt > cutoff) return;
+    const ownership = await openRunOwnership(held.owner, product.folder);
+    if (ownership === null) return;
+    try {
+      await failAndSettleRun({ database: held.fillState, product: product.name, clock: Date.now }, {
+        runId: run.runId,
+        detail: 'the process that ran it ended',
+        eligible: async tx => {
+          if (held.running === true) return false;
+          const current = await readRunIn(tx, run.runId);
+          if (current === null || (current.state !== 'created' && current.state !== 'planning') || current.updatedAt > cutoff) return false;
+          const units = await readRunUnitsIn(tx, run.runId);
+          if (units.some(unit => unit.updatedAt > cutoff)) return false;
+          const unitIds = units.filter(unit => !isFinalUnitState(unit.state)).map(unit => unit.unitId);
+          return (await ownership.stateIn(tx, run.runId, unitIds)) !== 'unfinished';
+        },
+      });
+    } finally {
+      await ownership.close();
+    }
+  };
   /** One run of one held store: the previous run's service stops, the fill runs, and a success finishes the store. */
   const runInStore = async (held: HeldStore, request: FillRunRequest, unconfined: boolean): Promise<FillRunResult | RefusedFillRun> => {
     // The next run of this store replaces the service the last one left: one service over the store's one owner.
@@ -134,6 +162,8 @@ export function daemonFills(home: string, options: { readonly log?: (line: strin
       await previous.stop();
     }
     const { runFill } = await import('../fill/run.js');
+    const { configuredPluginAgent } = await import('../knowledge/agents.js');
+    const pluginAgent = configuredPluginAgent(held.storeFolder, process.env);
     const result = await runFill({
       product: request.product.folder,
       database: held.owner,
@@ -145,6 +175,7 @@ export function daemonFills(home: string, options: { readonly log?: (line: strin
       home: held.storeFolder,
       store: held.storeFolder,
       keepService: true,
+      ...(pluginAgent === undefined ? {} : { pluginAgent }),
       ...(unconfined ? { unconfined: true } : {}),
       ...(request.workers === undefined ? {} : { workers: request.workers }),
       ...(request.maxPasses === undefined ? {} : { maxPasses: request.maxPasses }),
@@ -253,12 +284,14 @@ export function daemonFills(home: string, options: { readonly log?: (line: strin
       if (held === undefined) return false;
       const read = readProduct(resolve(folder));
       if (!read.ok) throw new Error(`the filled state of ${folder} cannot name its product: ${read.file}:${String(read.line)}: ${read.message}`);
+      await recoverPlanning(held, { name: read.product.name, folder });
       const { hasSuccessfulFill } = await import('../graph/fill-state.js');
       return await hasSuccessfulFill(held.fillState, read.product.name);
     },
     async activity(request: { readonly product: FillProduct }): Promise<FillActivity> {
       const held = await opened(request.product.folder);
       if (held === undefined) return { state: 'idle', activeRunId: null, activeRunState: null };
+      await recoverPlanning(held, request.product);
       if (held.service !== undefined) return await held.service.activity({ product: request.product });
       const { readChain, readRun } = await import('../graph/fill-state.js');
       const chain = await readChain(held.fillState, request.product.name);

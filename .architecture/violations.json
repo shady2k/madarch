@@ -361,11 +361,6 @@
   },
   {
     "rule": "extraction-boundary",
-    "file": "src/product/fill-wizard.ts",
-    "symbol": "node:fs/promises"
-  },
-  {
-    "rule": "extraction-boundary",
     "file": "src/product/identity.ts",
     "symbol": "node:fs"
   },
