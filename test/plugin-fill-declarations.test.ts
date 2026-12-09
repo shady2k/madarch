@@ -658,9 +658,16 @@ test('ALX-3124: the agent task names every required key-edge role of the kind it
   expect(task['relations']).toEqual([]);
 });
 
-test('ALX-3124: the agent prompt states the required parent roles a vertex carries', () => {
+test('ALX-3329: the agent prompt keeps only the role and the policy, and the call shape comes from the tool schema', () => {
+  // The parent roles a vertex carries are named by the unit's task (the case above) and by the registry's own schema of
+  // the command (`test/mcp-registry.test.ts`); the prompt states neither, so it cannot age apart from the manifest it
+  // describes. A prompt that lists one field of one kind would have to list every command of every unit (ALX-3329).
   const prompt = readFileSync(new URL('../plugins/agent-fill/prompt.md', import.meta.url), 'utf8');
-  expect(prompt).toContain('keyEdges');
-  expect(prompt).toContain('doc.term-subject');
-  expect(prompt).toContain('the graph refuses a vertex without it');
+  for (const restated of ['keyEdges', 'doc.term-subject', 'requiredRelations', 'put_entities', 'submit_result', 'evidenceBase']) {
+    expect(prompt).not.toContain(restated);
+  }
+  // The role and the policy are what it does state.
+  expect(prompt).toContain("You fill one unit of a product's knowledge graph.");
+  expect(prompt).toContain('Publish only what exact evidence supports.');
+  expect(prompt).toContain('Chat messages are commentary.');
 });

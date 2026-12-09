@@ -610,6 +610,7 @@
     "test/shared-read-evidence.test.ts": 23430,
     "test/e2e/script-arguments.test.ts": 17676,
     "test/pinned-text-index.test.ts": 16881,
-    "test/e2e/slow-matrix.test.ts": 7637
+    "test/e2e/slow-matrix.test.ts": 7637,
+    "test/fill-command-scope.test.ts": 9457
   }
 }

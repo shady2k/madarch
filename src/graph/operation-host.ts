@@ -1,6 +1,6 @@
 /** Immediate checked writes and graph receipts, decision 0039 item 24. */
 import { AGENT_USAGE, AGENT_USAGE_RUN, AGENT_USAGE_UNIT } from './system-contract.js';
-import { publishAgentJournal, publishAgentJournalAttempt, publishAgentQuestion, installsAgentQuestions, type AgentQuestionReason, type AgentQuestionScope, type AgentJournalEntry } from './agent-journal.js';
+import { publishAgentJournal, publishAgentJournalAttempt, publishAgentQuestion, installsAgentQuestions, type AgentQuestionReason, type AgentQuestionScope, type TextQuestionResult, type AgentJournalAttemptDraft, type AgentJournalEntry } from './agent-journal.js';
 // The journal's kind names and grant are contract data (madarch-56a80): reading them at this module's own
 // initialization must not reach the journal's writer and the fill it pulls in.
 import { AGENT_JOURNAL_ATTEMPT, AGENT_JOURNAL_ATTEMPT_OPERATION, AGENT_JOURNAL_PERMISSIONS } from './agent-journal-contract.js';
@@ -91,6 +91,7 @@ export interface OperationHost {
   fail(reason:string,apply?:(tx:OuterTransaction,context:OperationWriteContext)=>Promise<void>):Promise<boolean>;
   execute<Result>(request:OperationRequest,apply:(tx:OuterTransaction,context:OperationWriteContext)=>Promise<Result>):Promise<Result>;
   openAgentQuestion(targetUid: string, reason: AgentQuestionReason, questionScope: AgentQuestionScope): Promise<string | undefined>;
+  openTextQuestion(targetUid: string, text: string, questionScope: AgentQuestionScope): Promise<TextQuestionResult | undefined>;
   writeAgentUsage(records: readonly AgentUsageRecord[]): Promise<void>;
   /**
    * The turn's normalized journal, as a best effort of its own (madarch-47vw.1, rule 3): it is admitted only while the
@@ -460,6 +461,34 @@ function writeContext(tx:OuterTransaction,options:OperationHostOptions,operation
 
 export function createOperationHost(options:OperationHostOptions):OperationHost {
   const context=options.context??1;
+  async function admitQuestion<Result>(
+    questionScope: AgentQuestionScope,
+    publish: (tx: OuterTransaction, binding: WriteCapability, attempt: AgentJournalAttemptDraft) => Promise<Result | undefined>,
+  ): Promise<Result | undefined> {
+    if (!installsAgentQuestions(options.contract, questionScope.kind, questionScope.textField)) return undefined;
+    return await options.owner.transaction('write', async tx => {
+      await acquireGraphWriteLock(tx);
+      if (!await options.queue.isActive(options.job, tx)) throw new AttemptStaleError(`${WHERE}: ATTEMPT_STALE open question`);
+      const scope = await operationPreflight(tx, options);
+      if (scope.runId === null || scope.unitId === null) return undefined;
+      const [run, unit] = await selectedFieldBatch(tx, [
+        { kind: 'system.run', id: scope.runId, properties: ['state', 'run_name'] },
+        { kind: 'system.unit', id: scope.unitId, properties: ['state', 'generation', 'unit_name'] },
+      ], context);
+      if (run!.state !== 'running' || unit!.state !== 'running') return undefined;
+      const binding = { ...options.capability, unitUid: options.unitUid, permissions: AGENT_JOURNAL_PERMISSIONS };
+      bindWriteCapability(tx, binding);
+      const result = await publish(tx, binding, {
+        attempt: { unitGeneration: Number(unit!.generation ?? 0), job: options.job.id, jobAttempt: options.job.attempt },
+        scope: { unitUid: options.unitUid, unitName: String(unit!.unit_name),
+          ...(typeof run!.run_name === 'string' ? { runName: run!.run_name } : {}) },
+      });
+      if (result === undefined) return undefined;
+      await tx.query('SET CONSTRAINTS ALL IMMEDIATE');
+      if (!await options.queue.fence(options.job, tx)) throw new AttemptStaleError(`${WHERE}: ATTEMPT_STALE open question`);
+      return result;
+    });
+  }
   return {
   async writeAgentUsage(records) {
     await withSpan('fill.agent-usage.publish', { 'madarch.unit': options.unitUid }, async () => {
@@ -487,30 +516,13 @@ export function createOperationHost(options:OperationHostOptions):OperationHost 
       });
     });
   },
-  async openAgentQuestion(targetUid, reason, questionScope) {
-    if (!installsAgentQuestions(options.contract, questionScope.kind, questionScope.textField)) return undefined;
-    return await options.owner.transaction('write', async tx => {
-      await acquireGraphWriteLock(tx);
-      if (!await options.queue.isActive(options.job, tx)) throw new AttemptStaleError(`${WHERE}: ATTEMPT_STALE open question`);
-      const scope = await operationPreflight(tx, options);
-      if (scope.runId === null || scope.unitId === null) return undefined;
-      const [run, unit] = await selectedFieldBatch(tx, [
-        { kind: 'system.run', id: scope.runId, properties: ['state', 'run_name'] },
-        { kind: 'system.unit', id: scope.unitId, properties: ['state', 'generation', 'unit_name'] },
-      ], context);
-      if (run!.state !== 'running' || unit!.state !== 'running') return undefined;
-      const binding = { ...options.capability, unitUid: options.unitUid, permissions: AGENT_JOURNAL_PERMISSIONS };
-      bindWriteCapability(tx, binding);
-      const uid = await publishAgentQuestion(tx, options.contract, binding, {
-        attempt: { unitGeneration: Number(unit!.generation ?? 0), job: options.job.id, jobAttempt: options.job.attempt },
-        scope: { unitUid: options.unitUid, unitName: String(unit!.unit_name),
-          ...(typeof run!.run_name === 'string' ? { runName: run!.run_name } : {}) },
-      }, { targetUid, reason, scope: questionScope });
-      if (uid === undefined) return undefined;
-      await tx.query('SET CONSTRAINTS ALL IMMEDIATE');
-      if (!await options.queue.fence(options.job, tx)) throw new AttemptStaleError(`${WHERE}: ATTEMPT_STALE open question`);
-      return uid;
-    });
+  openAgentQuestion(targetUid, reason, scope) {
+    return admitQuestion(scope, (tx, binding, attempt) =>
+      publishAgentQuestion(tx, options.contract, binding, attempt, { targetUid, reason, scope }));
+  },
+  openTextQuestion(targetUid, text, scope) {
+    return admitQuestion(scope, (tx, binding, attempt) =>
+      publishAgentQuestion(tx, options.contract, binding, attempt, { targetUid, text, scope }));
   },
   async writeAgentJournal(journal) {
     if (journal.entries.length === 0 && journal.dropped === 0) return;
@@ -818,7 +830,8 @@ export async function replayDeferredOperation(options:DeferredReplayOptions,ref:
     // answer deferred the vertex retractions, the replay uses that same immutable batch.
     const agentRetirements = ref.groupKey === AGENT_RETIREMENTS_GROUP && (batch.removals?.length ?? 0) > 0 ? answers?.agentRetirements : undefined;
     const group = agentRetirements === undefined ? batch.groups?.find(one=>one.key===ref.groupKey)
-      : { key: ref.groupKey, operation: { removals: batch.removals }, preconditions: [] };
+      : { key: ref.groupKey, operation: { removals: batch.removals },
+          preconditions: recorded.preconditions.filter(condition => 'subject' in condition && condition.subject.sort === 'vertex') };
     if(group===undefined)throw new Error(`${WHERE}:${REPLAY_LINE.NO_GROUP}: TARGET_MISSING group ${ref.groupKey} of receipt ${ref.operationKey}`);
     if(answers?.groups?.find(one=>one.key===ref.groupKey)?.status!=='deferred')throw new Error(`${WHERE}:${REPLAY_LINE.NOT_DEFERRED}: SOURCE_FORBIDDEN group ${ref.groupKey} of receipt ${ref.operationKey} is not recorded deferred`);
     // The confirmed set is the winning attempt's own record: a receipt an earlier, failed attempt of the same generation

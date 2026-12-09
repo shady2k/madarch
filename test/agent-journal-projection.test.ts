@@ -2,6 +2,8 @@ import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createPgBossQueue } from '../src/adapters/pg-boss-queue.js';
+import { prepareQueueSchema } from '../src/adapters/schemas/queue.js';
 import type { DatabaseOwner } from '../src/adapters/database-owner.js';
 import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import { publishAgentJournal, type AgentJournalEntry } from '../src/graph/agent-journal.js';
@@ -11,7 +13,7 @@ import { pinContext } from '../src/graph/context.js';
 import { executeGraphql } from '../src/graph/graphql-execute.js';
 import { startupBinding } from '../src/graph/manifest-publication.js';
 import { withManifestContract } from '../src/graph/manifest-contract.js';
-import { initializeOperationScope } from '../src/graph/operation-host.js';
+import { createOperationHost, initializeOperationScope } from '../src/graph/operation-host.js';
 import { newUid } from '../src/graph/uid.js';
 import { bindWriteCapability, publishGraphDrafts, writeAssertion } from '../src/graph/write.js';
 import { parseKinds, type KindsManifest } from '../src/product/manifest/kinds.js';
@@ -504,3 +506,50 @@ test('300 distinct file targets use the indexed assertion attachments after a me
   expect(large.plans.some(node => node['Relation Name'] === 'edge' &&
     node['Index Cond']?.includes('to_node') && node['Actual Loops'] === paths.length)).toBe(true);
 });
+
+test('free question text is the identity across units, and duplicate lookups bypass the attempt quota', async () => {
+  const queue = await createPgBossQueue({ owner, supervise: false });
+  const declaration = { name: 'agent-question', leaseSeconds: 60, retries: 0, retryDelaySeconds: 0, retryBackoff: false };
+  await prepareQueueSchema(owner, { declarations: [declaration] });
+  await queue.declare(declaration);
+  const openAttempt = async () => {
+    const runUid = newUid(), unitUid = newUid();
+    await queue.enqueue({ queue: declaration.name, data: { unitUid } });
+    const [job] = await queue.claim({ queue: declaration.name });
+    const { binding } = await owner.transaction('write', tx => startupBinding(tx, contract, source.producer));
+    await owner.transaction('write', tx => initializeOperationScope(tx, contract, binding, runUid, unitUid));
+    const host = createOperationHost({ owner, queue, job: job!, contract, capability: binding, runUid, unitUid });
+    return { host, job: job! };
+  };
+  const attempt = await openAttempt();
+  const otherAttempt = await openAttempt();
+  const scope = { kind: 'demo.page', agentId: 'fixture-agent', textField: 'question', allows: () => true };
+  const ask = (text: string, held = attempt, allows = scope.allows) =>
+    held.host.openTextQuestion(firstPage, text, { ...scope, allows });
+  const first = await ask('Can I cite café?');
+  expect(first?.status).toBe('opened');
+  if (first === undefined || !('uid' in first)) throw new Error('The question was not written');
+  await owner.transaction('write', async tx => {
+    await startupBinding(tx, contract, answerer.producer);
+    await publishGraphDrafts(tx, contract, {
+      vertices: [{ kind: 'question', uid: first.uid, key: {}, ...answerer, values: { answer: 'Yes.', resolved_at: '2026-01-01T00:00:00Z' } }],
+      removals: [],
+    });
+  });
+  expect(await ask('  Can I cite café? ', otherAttempt)).toEqual({ status: 'exists', uid: first.uid });
+  expect(await ask('Can I cite café?', otherAttempt, () => false)).toBeUndefined();
+  expect(await ask('é'.repeat(513), otherAttempt)).toEqual({ status: 'invalid' });
+  expect(await ask(' \u0007 ', otherAttempt)).toEqual({ status: 'invalid' });
+  for (let index = 0; index < 9; index++) {
+    expect(await ask(`What is evidence number ${index}?`)).toMatchObject({ status: 'opened' });
+  }
+  expect(await ask('Another question?')).toEqual({ status: 'quota' });
+  expect(await ask('Can I cite café?')).toEqual({ status: 'exists', uid: first.uid });
+  await queue.complete(declaration.name, attempt.job);
+  await expect(ask('Can I cite café?')).rejects.toThrow('ATTEMPT_STALE');
+  await queue.stop();
+  const read = await journal(firstPage);
+  expect(read.page.questions.find(question => question.id === first.uid)).toMatchObject({
+    text: 'Can I cite café?', answer: 'Yes.', resolvedAt: '2026-01-01T00:00:00.000Z',
+  });
+}, 120_000);

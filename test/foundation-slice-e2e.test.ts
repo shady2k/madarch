@@ -182,29 +182,27 @@ const folderRef = (path) => ({ kind: 'code.directory', key: { path }, keyEdges: 
 const edgeOf = (task, from, to) => (task.relations ?? []).find((relation) => relation.from === from && relation.to === to);
 
 const answerFor = async (task) => {
-  const folders = await tool('graph_query', { query: '{ allCodeDirectory(where: {path: {_like: "src%"}}, orderBy: [{field: path}]) { edges { node { path } } } }' });
-  const folderPaths = (folders.data?.allCodeDirectory?.edges ?? []).map((edge) => edge.node.path).filter((path) => /^src\/[^/]+$/.test(path));
-  // A file's text is not a field of the file: it is the content of the immutable blob the file's code.blob-about edge
-  // reaches (decision 0037), read by graph_text.
-  const files = await tool('graph_query', { query: '{ allCodeFile(where: {path: {_in: ["README.md", "src/orders/create-order.ts", "src/orders/pricing.ts", "src/identity/login.ts", "src/shared/money.ts"]}}, orderBy: [{field: path}]) { edges { node { path lines blob codeBlobAboutOf(first: 1) { edges { node { node { ... on KindCodeBlob { digest } } } } } } } } }' });
-  if (files.data?.allCodeFile === undefined) return { vertices: [], edges: [], end: { state: 'partial', cause: 'the files of the repository are not readable through the graph: ' + JSON.stringify(files).slice(0, 300) } };
-  const held = new Map((files.data.allCodeFile.edges ?? []).map((edge) => [edge.node.path, edge.node]));
-  // A value the agent states stands on a blob of the graph, at the lines it was read at: the immutable target the host
-  // checks its digest against (decision 0037).
-  const noEvidence = { vertices: [], edges: [], end: { state: 'partial', cause: 'the graph holds no blob id of a file, so no value the agent states has evidence (decision 0037)' } };
-  const digestOf = (path) => held.get(path)?.codeBlobAboutOf?.edges?.[0]?.node?.node?.digest;
-  const evidenceOf = (path, line) => {
-    const digest = digestOf(path);
-    if (typeof digest !== 'string') return undefined;
-    return { target: { kind: 'code.blob', key: { digest } }, path, lineStart: line, lineEnd: line };
-  };
+  const folders = await tool('search_entities', { kinds: ['code.directory'], query: 'src/' });
+  const found = await tool('get_entities', { targets: (folders.data?.hits ?? []).map(hit => hit.ref), include: ['fields'] });
+  const folderPaths = (found.data?.entities ?? []).map(entity => entity.identity.key.path).filter(path => /^src\/[^/]+$/.test(path)).sort();
+  const held = new Map();
   const textOf = async (path, lineStart, lineEnd) => {
-    const digest = digestOf(path);
-    if (typeof digest !== 'string') return '';
-    const read = await tool('graph_text', { kind: 'code.blob', key: { digest }, field: 'content', ...(lineStart === undefined ? {} : { lineStart }), ...(lineEnd === undefined ? {} : { lineEnd }) });
-    return String(read?.text ?? '');
+    const target = { kind: 'code.file', key: { path }, keyEdges: { 'code.file-repository': { kind: 'code.repository', key: { name: 'app' } } } };
+    const read = await tool('read_text', { target, field: 'source', lineStart, lineEnd });
+    held.set(path, read.data?.evidenceBase);
+    return read.data?.text ?? '';
   };
-  if (evidenceOf('README.md', 1) === undefined) return noEvidence;
+  const evidenceOf = (path, line) => {
+    const base = held.get(path);
+    return base === undefined ? undefined : { ...base, lineStart: line, lineEnd: line };
+  };
+  await textOf('README.md');
+  for (const path of ['src/orders/create-order.ts', 'src/orders/pricing.ts', 'src/identity/login.ts', 'src/shared/money.ts']) {
+    await textOf(path);
+  }
+  if (evidenceOf('README.md', 1) === undefined) return {
+    vertices: [], edges: [], end: { state: 'partial', cause: 'The README has no admitted citation.' },
+  };
   if (task.kind === 'code.module') {
     const relation = edgeOf(task, 'code.module', 'code.directory');
     // The module turn owns the realisation edge too: the catalogue declares component.implemented-by from the component
@@ -220,20 +218,17 @@ const answerFor = async (task) => {
       key: { name: path.split('/').pop() },
       values: { responsibility: 'The module held in ' + path + ', one folder of the repository.' },
       evidence: evidenceOf('README.md', 1),
+      ...(relation === undefined ? {} : {
+        requiredRelations: [{ kind: relation.kind, side: 'from', target: folderRef(path) }],
+      }),
     })).filter((vertex) => vertex.evidence !== undefined);
-    const folderEdges = relation === undefined ? [] : vertices.map((vertex) => ({
-      kind: relation.kind,
-      from: { kind: 'code.module', key: vertex.key },
-      to: folderRef(folderPaths.find((path) => path.split('/').pop() === vertex.key.name)),
-      evidence: evidenceOf('README.md', 1),
-    }));
     const realised = implemented === undefined ? [] : vertices.filter((vertex) => parts.has(vertex.key.name)).map((vertex) => ({
       kind: implemented.kind,
       from: { kind: 'c4.component', key: { name: capitalised(vertex.key.name) }, keyEdges: { container: { kind: 'code.service', key: { name: SERVICE } } } },
       to: { kind: 'code.module', key: vertex.key },
       evidence: evidenceOf('README.md', 1),
     }));
-    return { vertices, edges: [...folderEdges, ...realised], end: { state: 'complete' } };
+    return { vertices, edges: realised, end: { state: 'complete' } };
   }
   if (task.kind === 'code.service') {
     return { vertices: [{ kind: task.kind, key: { name: SERVICE }, values: { purpose: 'The application the product runs.' }, evidence: evidenceOf('README.md', 1) }], edges: [], end: { state: 'complete' } };
@@ -289,7 +284,10 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   }
   // The facts and the final marker go through the unit's typed tool (ALX-2178, PR 1, sections 3 and 4): the chat text
   // is no channel for either, so nothing the agent narrates can change what its unit answered.
-  const submitted = await tool('submit_result', answer);
+  if (answer.vertices?.length) await tool('put_entities', { entities: answer.vertices.map(({ kind, ...row }) => row) });
+  if (answer.edges?.length) await tool('put_relations', { relations: answer.edges });
+  const { state, ...end } = answer.end;
+  const submitted = await tool('finish_fill', { status: state, ...end });
   appendFileSync(recordPath, JSON.stringify({ prompt, task, servers, tools, calls, answer, submitted }) + '\n');
   send({ method: 'session/update', params: { sessionId: message.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Submitted ' + String(answer.vertices?.length ?? 0) + ' vertices and ' + String(answer.edges?.length ?? 0) + ' edges; the tool answered ' + JSON.stringify(submitted).slice(0, 300) } } } });
   send({ id: message.id, result: { stopReason: 'end_turn', usage: { inputTokens: 200, outputTokens: 100, cachedWriteTokens: 0, cachedReadTokens: 0, totalTokens: 300 } } });
@@ -890,12 +888,16 @@ run('the foundation slice on a product the test builds itself', () => {
       // path of this machine.
       if (turn.prompt.includes(root)) problems.push(`the prompt of ${turn.task.kind} names a path of this machine`);
       for (const leaked of ['Files available', 'Output contract', '**/*']) if (turn.prompt.includes(leaked)) problems.push(`the prompt of ${turn.task.kind} carries ${JSON.stringify(leaked)}`);
-      if (JSON.stringify([...(turn.tools ?? [])]) !== JSON.stringify(['graph_schema', 'graph_query', 'graph_text', 'submit_result'])) problems.push(`the session of ${turn.task.kind} offers ${JSON.stringify(turn.tools)}, and madarch's unit server offers graph_schema, graph_query, graph_text and submit_result`);
-      if (!turn.calls.some((call) => call.tool === 'graph_query' && call.answer.includes('src/orders'))) problems.push(`the turn of ${turn.task.kind} read no folder of the repository from the graph`);
+      const tools = turn.tools ?? [];
+      if (!['graph_overview', 'search_entities', 'get_entities', 'read_text', 'put_entities', 'report_problem', 'finish_fill'].every(name => tools.includes(name)) ||
+        tools.some(name => ['graph_schema', 'graph_query', 'graph_text', 'submit_result'].includes(name))) {
+        problems.push(`the session of ${turn.task.kind} offered ${JSON.stringify(tools)}`);
+      }
+      if (!turn.calls.some((call) => call.tool === 'get_entities' && call.answer.includes('src/orders'))) problems.push(`the turn of ${turn.task.kind} read no folder of the repository from the graph`);
       if (turn.calls.some((call) => call.isError)) problems.push(`a read of ${turn.task.kind} was refused: ${JSON.stringify(turn.calls.filter((call) => call.isError).map((call) => call.answer).slice(0, 2))}`);
     }
     // The README's text is read from the graph, not from a working copy: the component turn names its lines.
-    const readme = componentTurn?.calls.find((call) => call.tool === 'graph_text');
+    const readme = componentTurn?.calls.find((call) => call.tool === 'read_text');
     if (readme === undefined) problems.push('the component turn read no text from the graph, and the README is what names the parts');
     else if (readme.isError) problems.push(`the README's text read was refused: ${readme.answer.slice(0, 600)}`);
     expect(problems).toEqual([]);

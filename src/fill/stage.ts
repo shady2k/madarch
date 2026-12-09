@@ -261,7 +261,7 @@ export interface StageContext {
   readonly operationSourceUid?: string;
   readonly operationUnitUid?: string;
   readonly operationAttempt?: { readonly generation: number; readonly attempt: number };
-  readonly openAgentQuestion?: import('../graph/operation-host.js').OperationHost['openAgentQuestion'];
+  readonly openTextQuestion?: import('../graph/operation-host.js').OperationHost['openTextQuestion'];
   readonly writeAgentUsage?: (records: readonly import('../graph/agent-usage.js').AgentUsageRecord[]) => Promise<void>;
   /** The turn's normalized journal, admitted as a best effort of its own (madarch-47vw.1). */
   readonly writeAgentJournal?: (journal: { readonly entries: readonly import('../graph/agent-journal.js').AgentJournalEntry[]; readonly dropped: number }) => Promise<void>;
