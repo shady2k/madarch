@@ -70,7 +70,9 @@ beforeAll(async () => {
   product = join(ROOT, 'home', 'pinned-search');
   mkdirSync(join(product, 'repos'), { recursive: true });
   symlinkSync(repository, join(product, 'repos', REPO));
-  writeFileSync(join(product, 'workspace.yaml'), `schemaVersion: 1\nid: 8a1c6f2e-4f2b-4b8a-9f7e-1a2b3c4d5e6f\nname: pinned-search\nrepos:\n  - name: ${REPO}\n    url: file://${repository}\n`);
+  // `linked` is the manifest's own declaration that this repository is the checkout it links: without it the host
+  // refuses to read a blob through a folder the product does not hold.
+  writeFileSync(join(product, 'workspace.yaml'), `schemaVersion: 1\nid: 8a1c6f2e-4f2b-4b8a-9f7e-1a2b3c4d5e6f\nname: pinned-search\nrepos:\n  - name: ${REPO}\n    url: file://${repository}\n    linked: true\n`);
   seedRepositoryPlugins(product);
   restrictRepositoryDeclarations(product);
   git(product, 'init', '--quiet');
@@ -119,15 +121,13 @@ test('the index finds what git grep finds, at the same lines, and names its excl
     const home = join(ROOT, 'home');
     const contract = await readPinnedGraphContract(product);
     await prepareStore(owner, { contract });
-    const t0 = performance.now();
     const filled = await runFill({
       product, database: owner, home, runId: 'pinned-acceptance', steps: ['plugin-turns'],
       prepareContract: async held => { await prepareStore(owner, { contract: held }); },
     });
     if (!filled.ok) throw new Error(`${product}:1: the fill refused: ${filled.reason}`);
     expect(filled.state).toBe('succeeded');
-    console.info('phase fill', Math.round(performance.now() - t0));
-    const t1 = performance.now();
+
 
 
     const manifest = await owner.transaction('snapshot', async transaction => await readPublishedManifest(transaction));
