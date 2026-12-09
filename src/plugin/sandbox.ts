@@ -378,7 +378,11 @@ export async function startSandbox(spec: SandboxSpec): Promise<SandboxProcess> {
   });
   try {
     if (child.pid === undefined) throw new Error('the supervisor answered no pid');
-    // The sync pipe stays closed until the shell has written the cgroup and bubblewrap stands ready to exec.
+    // The parent moves the supervisor into the group too, and first: a shell that enters the group with its own write is
+    // refused with EIO on a runner whose cgroup tree allows the move only to the process that made the group, and the
+    // shell's own write stays as the fallback for the trees where it is the shell that may write.
+    try { group.add(child.pid); } catch { /* the shell's own write may still stand */ }
+    // The sync pipe stays closed until the cgroup holds the supervisor and bubblewrap stands ready to exec.
     group.contains(child.pid);
   } catch (error) {
     // A supervisor that never stood in its cgroup either died, was never scheduled, or could not write its pid. Its
