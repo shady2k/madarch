@@ -304,7 +304,7 @@ describe('the update after commits to a default branch', () => {
     }
   });
 
-  test('no run before the wizard chose an agent, and the reason names the home', async () => {
+  test('no run without a product agent, and the reason names the home', async () => {
     const world = fixture();
     try {
       const lines: string[] = [];
@@ -322,10 +322,10 @@ describe('the update after commits to a default branch', () => {
       await watch.outset();
       world.commit(world.codeRepo, 'index.ts', 'export const one = 1;\nexport const five = 5;\n', 'a commit nobody asked madarch to handle');
       await watch.pass();
-      await until(() => lines.some((line) => line.includes('the wizard was not run')), 'the line that says no agent is chosen');
+      await until(() => lines.some((line) => line.includes('choose an agent in the product settings')), 'the line that says no agent is chosen');
       expect(run.asked).toEqual([]);
-      expect(lines.filter((line) => line.includes('the wizard was not run')).length).toBe(1);
-      expect(lines.some((line) => line.includes('the wizard was not run') && line.includes(world.home))).toBe(true);
+      expect(lines.filter((line) => line.includes('choose an agent in the product settings')).length).toBe(1);
+      expect(lines.some((line) => line.includes('choose an agent in the product settings') && line.includes(world.home))).toBe(true);
       watch.stop();
     } finally {
       world.remove();

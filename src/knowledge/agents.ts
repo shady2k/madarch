@@ -130,8 +130,8 @@ export function readAgentSettings(file: string): Record<string, unknown> {
   return body as Record<string, unknown>;
 }
 
-/** Resolves saved writing-role options only when a fill is pressed. No saved agent means no agent turns. */
-export function configuredPluginAgent(storeFolder: string, env: DraftEnv): PluginAgentOptions | undefined {
+/** Reads the writing-role choice used by plugin fills, including the settings saved by earlier releases. */
+export function savedWritingAgent(storeFolder: string): ({ readonly agent: string } & AgentPreferences) | undefined {
   const file = path.join(storeFolder, 'writer.json');
   const body = readAgentSettings(file);
   const roles = body['roles'];
@@ -142,7 +142,18 @@ export function configuredPluginAgent(storeFolder: string, env: DraftEnv): Plugi
   const pair = selected as Record<string, unknown>;
   if (typeof pair['agent'] !== 'string') throw new Error(`${file}:1: writing has no agent id`);
   for (const key of ['model', 'reasoning']) if (pair[key] !== undefined && typeof pair[key] !== 'string') throw new Error(`${file}:1: writing.${key} is not a string`);
-  return pluginAgentOptions(pair['agent'], env, path.join(storeFolder, 'agent-runs'), { ...(typeof pair['model'] === 'string' ? { model: pair['model'] } : {}), ...(typeof pair['reasoning'] === 'string' ? { reasoning: pair['reasoning'] } : {}) });
+  // One wording for one refusal: the press (`pluginAgentOptions`) and the fill's own end message say "unknown agent",
+  // and `test/knowledge-agents-offers.test.ts` and `test/fill-run-recovery.test.ts` hold those words.
+  if (adapterOf(pair['agent']) === undefined) throw new Error(`${file}:1: unknown agent ${JSON.stringify(pair['agent'])} in writing: madarch offers ${WRITER_AGENTS.join(', ')}`);
+  return { agent: pair['agent'], ...(typeof pair['model'] === 'string' ? { model: pair['model'] } : {}), ...(typeof pair['reasoning'] === 'string' ? { reasoning: pair['reasoning'] } : {}) };
+}
+
+/** Resolves the saved writing agent to the adapter options for a fill. */
+export function configuredPluginAgent(storeFolder: string, env: DraftEnv): PluginAgentOptions | undefined {
+  const pair = savedWritingAgent(storeFolder);
+  if (pair === undefined) return undefined;
+  const { agent, ...preferences } = pair;
+  return pluginAgentOptions(agent, env, path.join(storeFolder, 'agent-runs'), preferences);
 }
 
 /** Resolves the selected adapter for one pressed fill; constructing options starts no process. */

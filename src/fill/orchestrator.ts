@@ -2767,7 +2767,7 @@ export async function failAndSettleRun(
   const cause = options.cause ?? 'process-ended';
   const outcome = await controlWrite(orchestrator, options.runId, async (tx, events) => {
     const run = await readRunIn(tx, options.runId);
-    if (!run || isFinalRunState(run.state)) return { run, transitioned: false, lapsed: false };
+    if (!run || isFinalRunState(run.state) || run.state === 'paused') return { run, transitioned: false, lapsed: false };
     if (options.eligible !== undefined && !(await options.eligible(tx))) return { run, transitioned: false, lapsed: true };
     for (const unit of await readRunUnitsIn(tx, options.runId)) {
       if (isFinalUnitState(unit.state)) continue;

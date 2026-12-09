@@ -17,6 +17,7 @@ import { dirname } from 'node:path';
 import { createDatabaseOwner, type DatabaseOwner } from '../adapters/database-owner.js';
 import type { OuterTransaction } from '../history-types.js';
 import { byCodePoint } from '../model/order.js';
+import { errorText } from '../model/error-text.js';
 import { withSpan } from '../obs/trace.js';
 import { readProduct } from '../product/manifest.js';
 import { FILL_UNIT_QUEUE, unitJobAttemptSeconds } from './queue-limits.js';
@@ -30,6 +31,7 @@ import {
   cancelRun,
   createOrchestrator,
   driveRun,
+  failAndSettleRun,
   stopHeartbeat,
   beginRunHeartbeat,
   type RunClaim,
@@ -376,58 +378,80 @@ export function createFillOrchestratorService(options: FillOrchestratorServiceOp
       const orchestrator = built;
       activeRuns.set(request.runId, orchestrator);
       beginRunHeartbeat(orchestrator, request.runId, request.claim);
+      const claim = request.claim;
+      const eligible = claim === undefined ? undefined : (tx: OuterTransaction) => claim.queueService.fence(claim.job, tx);
+      let needsFailureSettlement = false;
+      const failRun = async (detail: string) => {
+        needsFailureSettlement = false;
+        await failAndSettleRun(orchestrator, {
+          runId: request.runId, detail, ...(eligible === undefined ? {} : { eligible }),
+        });
+      };
       // The claim's heartbeat lasts as long as this attempt drives the run: an attempt that returned — settled,
       // refused or given up — leaves a claim that is no longer this process's to keep alive (ALX-2024).
       try {
-      if (request.resume === true) {
-        const budget = request.resumeBudget;
-        const observed = budget === undefined ? undefined : await budget.observe();
-        await resumeRun(orchestrator, {
+        if (request.resume === true) {
+          const budget = request.resumeBudget;
+          const observed = budget === undefined ? undefined : await budget.observe();
+          await resumeRun(orchestrator, {
+            runId: request.runId,
+            ...(budget?.revision === undefined ? {} : { revision: budget.revision }),
+            ...(budget === undefined || observed === undefined ? {} : { budget: { addTokens: budget.addTokens, observed } }),
+            // The claim this process drives the run with is the same fence `startRun` checks (review ALX-2214): a lease that
+            // lapsed between reading the spend and the resume's transaction adds no budget and lifts no pause.
+            ...(eligible === undefined ? {} : { eligible }),
+          });
+        }
+        const started = await withSpan('fill.start', { 'madarch.run': request.runId }, async () => await startRun(orchestrator, {
           runId: request.runId,
-          ...(budget?.revision === undefined ? {} : { revision: budget.revision }),
-          ...(budget === undefined || observed === undefined ? {} : { budget: { addTokens: budget.addTokens, observed } }),
-          // The claim this process drives the run with is the same fence `startRun` checks (review ALX-2214): a lease that
-          // lapsed between reading the spend and the resume's transaction adds no budget and lifts no pause.
-          ...(request.claim === undefined ? {} : { eligible: async (tx: OuterTransaction) => await request.claim!.queueService.fence(request.claim!.job, tx) }),
+          ...(request.claim === undefined ? {} : { claim: request.claim }),
+          // A run this process drives without a `fill-runs` job of its own — `madarch fill` and the daemon's inline press —
+          // takes the chain from another run only when the product's queue holds no attempt for it: the queue's claim is
+          // the proof a run that published nothing for the recovery window is still driven (ALX-2024, ALX-2026 finding 5).
+          ...(request.claim === undefined
+            ? { heldByQueue: async (transaction?: OuterTransaction) => await fillRunHeldElsewhere((await open()).owner, request.product.folder, transaction) }
+            : {}),
+        }));
+        if (!started.ok) return { ok: false, code: started.code, reason: started.reason };
+        needsFailureSettlement = true;
+        const planned = await withSpan('fill.plan', { 'madarch.run': request.runId }, async (span) => {
+          const held = await planRun(orchestrator, { runId: request.runId });
+          span.setAttribute('madarch.outcome', held.outcome);
+          return held;
         });
-      }
-      const started = await withSpan('fill.start', { 'madarch.run': request.runId }, async () => await startRun(orchestrator, {
-        runId: request.runId,
-        ...(request.claim === undefined ? {} : { claim: request.claim }),
-        // A run this process drives without a `fill-runs` job of its own — `madarch fill` and the daemon's inline press —
-        // takes the chain from another run only when the product's queue holds no attempt for it: the queue's claim is
-        // the proof a run that published nothing for the recovery window is still driven (ALX-2024, ALX-2026 finding 5).
-        ...(request.claim === undefined
-          ? { heldByQueue: async (transaction?: OuterTransaction) => await fillRunHeldElsewhere((await open()).owner, request.product.folder, transaction) }
-          : {}),
-      }));
-      if (!started.ok) return { ok: false, code: started.code, reason: started.reason };
-      const planned = await withSpan('fill.plan', { 'madarch.run': request.runId }, async (span) => {
-        const held = await planRun(orchestrator, { runId: request.runId });
-        span.setAttribute('madarch.outcome', held.outcome);
-        return held;
-      });
-      if (planned.outcome === 'refused') return { ok: false, code: planned.code, reason: planned.reason };
-      const driven = await withSpan('fill.drive', { 'madarch.run': request.runId, 'madarch.workers': request.workers ?? options.workers ?? 1 }, async () => await driveFor(orchestrator, {
-        runId: request.runId,
-        workers: request.workers ?? options.workers ?? 1,
-        ...(request.claim === undefined ? {} : { eligible: (tx: OuterTransaction) => request.claim!.queueService.fence(request.claim!.job, tx) }),
-        ...(request.maxPasses === undefined && options.maxPasses === undefined ? {} : { maxPasses: request.maxPasses ?? options.maxPasses }),
-      }));
-      const status = await runStatus(orchestrator, request.runId);
-      if (!driven.settled && driven.refused.length > 0) return { ok: false, code: driven.refused[0]!.code, reason: driven.refused[0]!.reason };
-      const reused = [...new Set([...(planned.outcome === 'planned' ? planned.reused : []), ...driven.reused])].sort(byCodePoint);
-      const foundNothing = [...new Set([...(planned.outcome === 'planned' ? planned.foundNothing : []), ...driven.foundNothing])].sort(byCodePoint);
-      return {
-        ok: true, runId: driven.run.runId, state: driven.run.state, settled: driven.settled, passes: driven.passes, work: driven.work,
-        retryWaitMs: driven.retryWaitMs,
-        ...(driven.stoppedBecause === undefined ? {} : { stoppedBecause: driven.stoppedBecause }),
-        units: (status?.units ?? []).map((unit) => ({ unitId: unit.unitId, stageId: unit.stageId, state: unit.state, generation: unit.generation, attempts: unit.attempts })),
-        reused, foundNothing,
-      };
+        if (planned.outcome === 'refused') {
+          await failRun(`${planned.code}: ${planned.reason}`);
+          return { ok: false, code: planned.code, reason: planned.reason };
+        }
+        const driven = await withSpan('fill.drive', { 'madarch.run': request.runId, 'madarch.workers': request.workers ?? options.workers ?? 1 }, async () => await driveFor(orchestrator, {
+          runId: request.runId,
+          workers: request.workers ?? options.workers ?? 1,
+          ...(eligible === undefined ? {} : { eligible }),
+          ...(request.maxPasses === undefined && options.maxPasses === undefined ? {} : { maxPasses: request.maxPasses ?? options.maxPasses }),
+        }));
+        const status = await runStatus(orchestrator, request.runId);
+        const refusal = driven.refused[0];
+        if (!driven.settled && refusal !== undefined) {
+          if (refusal.code !== 'fill-orchestrator/claim-lapsed') await failRun(`${refusal.code}: ${refusal.reason}`);
+          return { ok: false, code: refusal.code, reason: refusal.reason };
+        }
+        const reused = [...new Set([...(planned.outcome === 'planned' ? planned.reused : []), ...driven.reused])].sort(byCodePoint);
+        const foundNothing = [...new Set([...(planned.outcome === 'planned' ? planned.foundNothing : []), ...driven.foundNothing])].sort(byCodePoint);
+        return {
+          ok: true, runId: driven.run.runId, state: driven.run.state, settled: driven.settled, passes: driven.passes, work: driven.work,
+          retryWaitMs: driven.retryWaitMs,
+          ...(driven.stoppedBecause === undefined ? {} : { stoppedBecause: driven.stoppedBecause }),
+          units: (status?.units ?? []).map((unit) => ({ unitId: unit.unitId, stageId: unit.stageId, state: unit.state, generation: unit.generation, attempts: unit.attempts })),
+          reused, foundNothing,
+        };
       } catch (error) {
-        if (runControlClaimLapsed(error) === undefined) throw error;
-        return { ok: false, code: 'fill-orchestrator/claim-lapsed', reason: String(error) };
+        if (runControlClaimLapsed(error) !== undefined) return { ok: false, code: 'fill-orchestrator/claim-lapsed', reason: String(error) };
+        if (needsFailureSettlement) {
+          const detail = errorText(error).trim() || 'the fill threw without an error message';
+          try { await failRun(detail); }
+          catch (cleanupError) { throw new AggregateError([error, cleanupError], detail, { cause: error }); }
+        }
+        throw error;
       } finally {
         if (activeRuns.get(request.runId) === orchestrator) activeRuns.delete(request.runId);
         stopHeartbeat(orchestrator);

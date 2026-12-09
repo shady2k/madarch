@@ -99,8 +99,7 @@ beforeAll(async () => {
   const filled = await fills.run({ product: { name: 'shop', folder: product }, runId: 'first-fill' });
   if (!filled.ok) throw new Error(`the first fill was refused: ${filled.code}: ${filled.reason}`);
   first = filled;
-  // The gate reads the person's own home for the wizard's agent choice, which a test does not set: it names its own,
-  // and the gate itself is `test/fill-updates.test.ts`'s subject.
+  // This fixture runs deterministic plugins and drives updates without an agent.
   watch = daemonUpdateWatch(home, fills, { debounceMs: 40, intervalMs: 0, log: (line) => lines.push(line), enabled: () => true });
   await watch.outset();
   // Only the linked default branch advances. The stored run still pins the product's original commit.

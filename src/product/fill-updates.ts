@@ -43,7 +43,6 @@ import { byCodePoint } from '../model/order.js';
 import { here } from '../model/raise.js';
 import type { FillProduct } from '../fill/orchestrator-host.js';
 import { listProducts } from './list.js';
-import { readChosenAgent } from './fill-wizard.js';
 
 /** One repository of one product, as the watcher names it in its lines. */
 interface WatchedRepository {
@@ -125,12 +124,8 @@ export interface UpdateWatchOptions {
   readonly log?: (line: string) => void;
   /** Recorded time; the real clock unless a test passes its own. */
   readonly clock?: () => number;
-  /**
-   * Whether the person enabled automatic updates in this home — the wizard's own
-   * choice. It reads the chosen agent by default; a test that does not care
-   * passes `() => true`.
-   */
-  readonly enabled?: () => Promise<boolean> | boolean;
+  /** Whether the product has an agent for automatic fills. */
+  readonly enabled: (product: FillProduct) => Promise<boolean> | boolean;
   /**
    * Registers one file watcher and answers its undo. The platform's own watcher
    * by default; a test that drives its passes itself passes a recorder here, so
@@ -375,9 +370,6 @@ export function createUpdateWatch(options: UpdateWatchOptions): UpdateWatch {
   const intervalMs = options.intervalMs ?? DEFAULT_INTERVAL_MS;
   const clock = options.clock ?? Date.now;
   const log = (line: string): void => options.log?.(`${here()}: ${line}`);
-  // The agent the wizard chose stands in the person's own home (`fill-wizard.ts`'s default, `homeFromEnv()`), not in
-  // the products home this watcher lists: the home passed here is where the products stand.
-  const enabled = options.enabled ?? (async () => (await readChosenAgent()) !== undefined);
   const watchPath = options.watchPath ?? ((path: string, onChange: () => void) => {
     const watcher = watch(path, { persistent: false }, () => onChange());
     watcher.on('error', (error: Error) => log(`the watcher on ${path} failed, and the interval reads the refs until it works again: ${error.message}`));
@@ -512,81 +504,74 @@ export function createUpdateWatch(options: UpdateWatchOptions): UpdateWatch {
     const early = [...waiting.values()].filter((entry) => now - entry.since < debounceMs);
     if (early.length > 0) scheduleDue(Math.min(...early.map((entry) => entry.since + debounceMs - now)) + 1);
     const dueNow = [...waiting.values()].filter((entry) => now - entry.since >= debounceMs);
-    if (dueNow.length > 0) {
-      let mayRun = false;
-      let readFailed = false;
+    // One run covers every repository of the product. Its id names the newest moved head.
+    const byProduct = new Map<string, PendingUpdate>();
+    for (const entry of dueNow) {
+      const held = byProduct.get(entry.product);
+      const newer = held === undefined || entry.since > held.since || (entry.since === held.since && byCodePoint(entry.repository, held.repository) < 0);
+      if (newer) byProduct.set(entry.product, entry);
+    }
+    for (const entry of [...byProduct.values()].sort((left, right) => byCodePoint(left.product, right.product))) {
+      const product = listed.products.find((candidate) => candidate.name === entry.product)!;
+      const disabled = `disabled:${entry.product}`;
+      const unreadable = `enabled-unreadable:${entry.product}`;
+      let enabled: boolean;
       try {
-        mayRun = await enabled();
+        enabled = await options.enabled({ name: product.name, folder: product.folder });
+        said.delete(unreadable);
       } catch (error) {
-        // A settings file this machine cannot read is no answer about the person's choice: nothing is started, the
-        // commits keep waiting, and the reason is said once rather than a pass an hour.
-        readFailed = true;
-        say('enabled-unreadable', `no update runs by itself until this home's agent choice can be read, and a commit waits for it: ${(error as Error).message}`);
+        say(unreadable, `the update of ${JSON.stringify(product.name)} waits until its agent choice can be read: ${(error as Error).message}`);
+        continue;
       }
-      if (mayRun) {
-        // A choice that reads again says why a commit waited the next time it does not read.
-        said.delete('disabled');
-        said.delete('enabled-unreadable');
-      }
-      if (!mayRun && readFailed) {
-        // The commits keep waiting: they are asked for again once the choice reads.
-      } else if (!mayRun) {
-        say('disabled', `no update runs by itself in this home: the wizard was not run, so no agent is chosen and nothing says what a run may spend — choose an agent in the wizard and updates follow commits to the default branch (${home})`);
-        for (const entry of dueNow) waiting.delete(seenKey(entry.product, entry.repository));
-      } else {
-        // One run per product covers every repository the product pins: the commit its id names is the newest the
-        // product's moved branches hold.
-        const byProduct = new Map<string, PendingUpdate>();
-        for (const entry of dueNow) {
-          const held = byProduct.get(entry.product);
-          const newer = held === undefined || entry.since > held.since || (entry.since === held.since && byCodePoint(entry.repository, held.repository) < 0);
-          if (newer) byProduct.set(entry.product, entry);
+      if (!enabled) {
+        say(disabled, `no update runs by itself for ${JSON.stringify(product.name)} in ${home}: choose an agent in the product settings to enable updates`);
+        for (const candidate of dueNow) {
+          if (candidate.product === entry.product) waiting.delete(seenKey(candidate.product, candidate.repository));
         }
-        for (const entry of [...byProduct.values()].sort((left, right) => byCodePoint(left.product, right.product))) {
-          const product = listed.products.find((candidate) => candidate.name === entry.product)!;
-          const request: UpdateRunRequest = {
-            product: { name: product.name, folder: product.folder },
-            runId: updateRunId(entry.product, entry.commit),
-            commit: entry.commit,
-            repository: entry.repository,
-            branch: entry.branch,
-          };
-          let answer: UpdateRunAnswer;
-          try {
-            answer = await options.start(request);
-          } catch (error) {
-            // A start that throws is a refusal this pass reports: the watcher keeps watching the other products, and
-            // the commit is dropped with the reason so that nothing loops on it.
-            answer = { started: false, code: 'fill-updates/start-failed', reason: (error as Error).message };
-          }
-          report.asked.push({ request, answer });
-          if (answer.started) {
-            for (const candidate of [...waiting.values()]) {
-              if (candidate.product !== entry.product) continue;
-              waiting.delete(seenKey(candidate.product, candidate.repository));
-              handled[seenKey(candidate.product, candidate.repository)] = { branch: candidate.branch, commit: candidate.commit };
-            }
-            said.delete(`deferred:${entry.product}`);
-            log(`the update of the product ${JSON.stringify(entry.product)} started as ${request.runId} at ${entry.branch} ${entry.commit}`);
-            continue;
-          }
-          if ('deferred' in answer && answer.deferred === true) {
-            // The product fills now: the commit stays waiting, and the next pass asks again.
-            say(`deferred:${entry.product}`, `the update of the product ${JSON.stringify(entry.product)} waits for the fill in progress: ${answer.reason}`);
-            // The fill that held it is asked about again on the debounce's own bound: the commit follows it within one
-            // quiet period of the fill ending, not at the next minute.
-            scheduleDue(debounceMs);
-            continue;
-          }
-          const refusal = answer as { readonly started: false; readonly code: string; readonly reason: string };
-          for (const candidate of [...waiting.values()]) {
-            if (candidate.product !== entry.product) continue;
-            waiting.delete(seenKey(candidate.product, candidate.repository));
-            handled[seenKey(candidate.product, candidate.repository)] = { branch: candidate.branch, commit: candidate.commit };
-          }
-          log(`the update of the product ${JSON.stringify(entry.product)} at ${entry.commit} was not started: ${refusal.code}: ${refusal.reason}`);
-        }
+        continue;
       }
+      said.delete(disabled);
+      const request: UpdateRunRequest = {
+        product: { name: product.name, folder: product.folder },
+        runId: updateRunId(entry.product, entry.commit),
+        commit: entry.commit,
+        repository: entry.repository,
+        branch: entry.branch,
+      };
+      let answer: UpdateRunAnswer;
+      try {
+        answer = await options.start(request);
+      } catch (error) {
+        // A start that throws is a refusal this pass reports: the watcher keeps watching the other products, and
+        // the commit is dropped with the reason so that nothing loops on it.
+        answer = { started: false, code: 'fill-updates/start-failed', reason: (error as Error).message };
+      }
+      report.asked.push({ request, answer });
+      if (answer.started) {
+        for (const candidate of [...waiting.values()]) {
+          if (candidate.product !== entry.product) continue;
+          waiting.delete(seenKey(candidate.product, candidate.repository));
+          handled[seenKey(candidate.product, candidate.repository)] = { branch: candidate.branch, commit: candidate.commit };
+        }
+        said.delete(`deferred:${entry.product}`);
+        log(`the update of the product ${JSON.stringify(entry.product)} started as ${request.runId} at ${entry.branch} ${entry.commit}`);
+        continue;
+      }
+      if ('deferred' in answer && answer.deferred === true) {
+        // The product fills now: the commit stays waiting, and the next pass asks again.
+        say(`deferred:${entry.product}`, `the update of the product ${JSON.stringify(entry.product)} waits for the fill in progress: ${answer.reason}`);
+        // The fill that held it is asked about again on the debounce's own bound: the commit follows it within one
+        // quiet period of the fill ending, not at the next minute.
+        scheduleDue(debounceMs);
+        continue;
+      }
+      const refusal = answer as { readonly started: false; readonly code: string; readonly reason: string };
+      for (const candidate of [...waiting.values()]) {
+        if (candidate.product !== entry.product) continue;
+        waiting.delete(seenKey(candidate.product, candidate.repository));
+        handled[seenKey(candidate.product, candidate.repository)] = { branch: candidate.branch, commit: candidate.commit };
+      }
+      log(`the update of the product ${JSON.stringify(entry.product)} at ${entry.commit} was not started: ${refusal.code}: ${refusal.reason}`);
     }
     report.waiting.push(...waiting.values());
     // The heads are kept only where a commit was handled: a watcher that restarts asks for a commit that waited,

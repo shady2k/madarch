@@ -25,9 +25,9 @@ import { listProducts } from './list.js';
 import { ensureBuilt } from '../product-wiki/app.js';
 import type { ServeEnv } from '../product-wiki/serve.js';
 import type { DaemonFills } from './daemon-fills.js';
-import { knowledgeRootOf } from './store.js';
+import { knowledgeRootOf, productStoreFolder } from './store.js';
 import { runningServersUnder, stopDatabasesUnder, stopDatabasesUnderSync } from '../adapters/postgres-cluster.js';
-import { createUpdateWatch, type UpdateWatch } from './fill-updates.js';
+import { createUpdateWatch, type UpdateWatch, type UpdateWatchOptions } from './fill-updates.js';
 import { selfCommand } from './self-command.js';
 import { runningVersion } from './version.js';
 import { here } from '../model/raise.js';
@@ -881,13 +881,16 @@ export function daemonStatus(options: { home?: string }): number {
  * pass. The run is named after its product and commit, so one commit never starts two
  * runs, and its progress is what the fill progress answers.
  */
-export function daemonUpdateWatch(home: string, fills: Pick<DaemonFills, 'activity' | 'run' | 'filled'>, options: { readonly debounceMs?: number; readonly intervalMs?: number; readonly log?: (line: string) => void; readonly enabled?: () => Promise<boolean> | boolean } = {}): UpdateWatch {
+export function daemonUpdateWatch(home: string, fills: Pick<DaemonFills, 'activity' | 'run' | 'filled'>, options: { readonly debounceMs?: number; readonly intervalMs?: number; readonly log?: (line: string) => void; readonly enabled?: UpdateWatchOptions['enabled'] } = {}): UpdateWatch {
   return createUpdateWatch({
     home,
     filled: async (product) => await fills.filled(product.folder),
     ...(options.debounceMs === undefined ? {} : { debounceMs: options.debounceMs }),
     ...(options.intervalMs === undefined ? {} : { intervalMs: options.intervalMs }),
-    ...(options.enabled === undefined ? {} : { enabled: options.enabled }),
+    enabled: options.enabled ?? (async (product) => {
+      const { savedWritingAgent } = await import('../knowledge/agents.js');
+      return savedWritingAgent(productStoreFolder(product.folder, knowledgeRootOf(home))) !== undefined;
+    }),
     log: options.log ?? ((line: string) => console.log(`updates: ${line}`)),
     start: async (request) => {
       // A product that fills now is asked nothing: the store's chain says so before any run record is written, so a
