@@ -10,12 +10,12 @@
  */
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createTestDatabaseOwner } from './test-database.js';
-import { makeProduct } from './knowledge-fixture.js';
 import { restrictRepositoryDeclarations } from './repository-contract-fixture.js';
+import { seedRepositoryPlugins } from './enabled-plugins-fixture.js';
 import { gitEnv } from './git-env.js';
 import { prepareStore } from '../src/adapters/prepare-store.js';
 import { runFill } from '../src/fill/run.js';
@@ -65,11 +65,17 @@ beforeAll(async () => {
   git(repository, 'commit', '--quiet', '-m', 'Move the README under docs');
   commit = git(repository, 'rev-parse', 'HEAD').trim();
 
-  product = makeProduct(join(ROOT, 'home'), 'pinned-search', repository, REPO);
-  // The product keeps only the repository producers: the fill is a repository pass, not a catalogue-wide plan.
+  // The product carries only the repository producers, as the fill a repository pass needs: the plan stays small and the
+  // declaration check sees no plugin whose kinds the restricted catalogue dropped.
+  product = join(ROOT, 'home', 'pinned-search');
+  mkdirSync(join(product, 'repos'), { recursive: true });
+  symlinkSync(repository, join(product, 'repos', REPO));
+  writeFileSync(join(product, 'workspace.yaml'), `schemaVersion: 1\nid: 8a1c6f2e-4f2b-4b8a-9f7e-1a2b3c4d5e6f\nname: pinned-search\nrepos:\n  - name: ${REPO}\n    url: file://${repository}\n`);
+  seedRepositoryPlugins(product);
   restrictRepositoryDeclarations(product);
+  git(product, 'init', '--quiet');
   git(product, 'add', '-A');
-  git(product, 'commit', '--quiet', '--allow-empty', '-m', 'Run only the repository plugins');
+  git(product, 'commit', '--quiet', '-m', 'Run only the repository plugins');
 }, 300_000);
 
 afterAll(async () => {
