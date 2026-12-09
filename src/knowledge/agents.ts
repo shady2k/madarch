@@ -142,7 +142,9 @@ export function savedWritingAgent(storeFolder: string): ({ readonly agent: strin
   const pair = selected as Record<string, unknown>;
   if (typeof pair['agent'] !== 'string') throw new Error(`${file}:1: writing has no agent id`);
   for (const key of ['model', 'reasoning']) if (pair[key] !== undefined && typeof pair[key] !== 'string') throw new Error(`${file}:1: writing.${key} is not a string`);
-  if (adapterOf(pair['agent']) === undefined) throw new Error(`${file}:1: writing names ${JSON.stringify(pair['agent'])}, which is not an agent madarch offers`);
+  // One wording for one refusal: the press (`pluginAgentOptions`) and the fill's own end message say "unknown agent",
+  // and `test/knowledge-agents-offers.test.ts` and `test/fill-run-recovery.test.ts` hold those words.
+  if (adapterOf(pair['agent']) === undefined) throw new Error(`${file}:1: unknown agent ${JSON.stringify(pair['agent'])} in writing: madarch offers ${WRITER_AGENTS.join(', ')}`);
   return { agent: pair['agent'], ...(typeof pair['model'] === 'string' ? { model: pair['model'] } : {}), ...(typeof pair['reasoning'] === 'string' ? { reasoning: pair['reasoning'] } : {}) };
 }
 

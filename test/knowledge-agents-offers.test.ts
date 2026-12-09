@@ -19,7 +19,7 @@ test('pressed agent fills resolve only a saved choice, never start an adapter wh
     writeFileSync(file, JSON.stringify({ editorialRequestsPerPage: 2 }));
     expect(configuredPluginAgent(folder, { PATH: '' })).toBeUndefined();
     writeFileSync(file, JSON.stringify({ roles: { writing: { agent: 'unknown' } } }));
-    expect(() => configuredPluginAgent(folder, { PATH: '' })).toThrow('"unknown", which is not an agent madarch offers');
+    expect(() => configuredPluginAgent(folder, { PATH: '' })).toThrow('unknown agent');
     const adapter = join(folder, 'codex-acp');
     writeFileSync(adapter, '#!/bin/sh\nexit 99\n');
     chmodSync(adapter, 0o700);
