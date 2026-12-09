@@ -8,7 +8,6 @@
 export interface HomeProduct {
   readonly name: string;
   readonly folder: string;
-  readonly own?: boolean;
 }
 
 const WORDS = {

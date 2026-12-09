@@ -867,6 +867,26 @@ describe('the architecture check', () => {
     const clean = [help, 'export const COMMANDS: Record<string, unknown> = {', ...CLOSED_COMMANDS.map(entry), '};'];
     writeModule(root, 'src/product/cli.ts', clean);
     expect(architectureProblemLines(await architectureCheck({ root, rules: ['one-command-list'] }))).toEqual([]);
+
+    // The line answers some words before the registry — a program of its own must start outside any product — and a
+    // retired name dispatched there is the same second surface: the list holds the commands, both doors into them.
+    const dispatcher = (word: string): string[] => [
+      ...clean,
+      '',
+      'export async function run(args: string[]): Promise<number> {',
+      `  if (args[0] === ${JSON.stringify(word)}) return 1;`,
+      "  if (args[0] === '--version') return 2;",
+      '  return 0;',
+      '}',
+    ];
+    writeModule(root, 'src/product/cli.ts', dispatcher('serve'));
+    const dispatched = await architectureCheck({ root, rules: ['one-command-list'] });
+    expect(dispatched.found.map(({ rule, symbol }) => ({ rule, symbol }))).toEqual([{ rule: 'one-command-list', symbol: 'serve' }]);
+    expect(architectureProblemLines(dispatched)[0]).toContain('"serve"');
+
+    // A word the list keeps may stand in either door: the dispatcher beside the registry is no second command.
+    writeModule(root, 'src/product/cli.ts', dispatcher('mcp'));
+    expect(architectureProblemLines(await architectureCheck({ root, rules: ['one-command-list'] }))).toEqual([]);
   });
 
   test(
