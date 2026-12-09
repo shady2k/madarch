@@ -34,6 +34,8 @@ interface SharedGraphSource {
     readonly manifest: KindsManifest;
     readonly needle: string;
     readonly limit: number;
+    /** The caller's kind selection: the index holds the file kind's text and nothing else. */
+    readonly kinds: readonly string[];
   }) => Promise<PinnedTextReadAnswer>;
   /** Asks for a revision this read could not resolve: the host enqueues the build after the snapshot, never inside it. */
   readonly onSourceTextMissing?: (build: PinnedTextBuildJob) => Promise<void>;
