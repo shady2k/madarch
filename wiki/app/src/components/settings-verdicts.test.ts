@@ -32,20 +32,31 @@ const REPORT = {
 
 const ROWS = { ...REPORT, total: 1, rows: [{ id: 'row-1', role: 'node', kind: 'example.thing', label: 'a.ts', verdict: 'invalid', reason: 'no-path' }] };
 
-/** The answers of one run: the report, then the rows, or a promise held open until the read is aborted. */
-function answers(read: 'rows' | 'abort'): void {
+/**
+ * The answers of one run: the report, then the rows. In `abort` the rows are asked for and held open until the read is
+ * abandoned, as a page that leaves while the second read travels — the exact shape that left an uncaught rejection.
+ */
+function answers(read: 'rows' | 'abort'): { asked: string[]; rowsAsked: Promise<void> } {
+  const asked: string[] = [];
+  let started: () => void = () => undefined;
+  const rowsAsked = new Promise<void>((resolve) => { started = resolve; });
   globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input), 'http://localhost');
-    if (url.pathname.endsWith('/api/graph-verdicts') && url.searchParams.has('peek')) {
+    asked.push(url.search);
+    if (url.searchParams.has('peek')) {
       return Promise.resolve(new Response(JSON.stringify(REPORT), { headers: { 'content-type': 'application/json' } }));
     }
+    started();
     if (read === 'abort') {
       return new Promise<Response>((_resolve, reject) => {
-        init?.signal?.addEventListener('abort', () => reject(new DOMException('signal is aborted without reason', 'AbortError')));
+        const abort = (): void => reject(new DOMException('signal is aborted without reason', 'AbortError'));
+        if (init?.signal?.aborted === true) { abort(); return; }
+        init?.signal?.addEventListener('abort', abort);
       });
     }
     return Promise.resolve(new Response(JSON.stringify(ROWS), { headers: { 'content-type': 'application/json' } }));
   }) as unknown as typeof fetch;
+  return { asked, rowsAsked };
 }
 
 test('the report and its rows answer as one view', async () => {
@@ -57,11 +68,14 @@ test('the report and its rows answer as one view', async () => {
 });
 
 test('a page that leaves between the report and its rows answers a cancellation, never a rejection', async () => {
-  answers('abort');
+  const { asked, rowsAsked } = answers('abort');
   const controller = new AbortController();
   const pending = readVerdicts('', 0, controller.signal);
+  // The page leaves while the *second* read travels: that is the read whose rejection no handler watched.
+  await rowsAsked;
   controller.abort();
   expect(await pending).toEqual({ cancelled: true });
+  expect(asked).toHaveLength(2);
 });
 
 test('a read that fails while the page stands answers the failure in the reader\'s words', async () => {

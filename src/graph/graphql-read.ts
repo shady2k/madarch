@@ -3953,11 +3953,13 @@ export class ReadContext {
    * One kind's label as one SQL expression: the first of its label fields that states a value. Every entity has a label,
    * so a template that draws a kind's records can search and sort the column it shows as the record's name without
    * naming a field of that kind — `label` is the name the entity answers to, not a field of one declaration (ALX-3426).
+   * The label is read as text whatever the field's type is: the manifest names the page-title field and does not require a
+   * text one, and a number a reader sees as the name is compared and ordered as the words it shows (ALX-3426 review).
    */
   private labelExpr(kind: PublishedKind, valueOf: (field: PublishedField) => string): string | undefined {
     const fields = this.labelFields(kind);
     if (fields.length === 0) return undefined;
-    const stated = fields.map(field => `NULLIF(${valueOf(field)}, '')`);
+    const stated = fields.map(field => `NULLIF((${valueOf(field)})::text, '')`);
     return stated.length === 1 ? stated[0]! : `COALESCE(${stated.join(', ')})`;
   }
 
