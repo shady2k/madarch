@@ -12,6 +12,7 @@ import type { UnitToolAnswer } from './types.js';
 import type { PinnedTextBuildJob } from '../knowledge/pinned-text-build.js';
 import type { PinnedTextReadAnswer } from '../knowledge/pinned-text-read.js';
 import type { OuterTransaction } from '../history-types.js';
+import { resolveFileText } from '../knowledge/file-text-kind.js';
 
 type PinnedRequest = Parameters<AgentSourceReads['readText']>[0] & { readonly commit?: string };
 
@@ -189,8 +190,12 @@ export function sharedGraphRead(source: SharedGraphSource) {
       const { cursor, ...args } = parsed(tool, input);
       const answer = await sharedReadSnapshot(source.owner, source.folder, manifests, async ({ catalogueRevision, revision, at, manifest, contract, countKinds, atTime, transaction }) => {
         // The continuation is bound to the text projection as well as to the graph: a page read against one publication
-        // cannot be continued against another, and a projection that moved is `CURSOR_STALE`, never a shift.
-        const projection = tool === 'search_entities' && source.sourceTextStamp !== undefined
+        // cannot be continued against another, and a projection that moved is `CURSOR_STALE`, never a shift. A search
+        // whose kinds exclude the file kind has no source scope at all, so it neither reads nor binds the projection.
+        const requestedKinds = (args as { kinds?: readonly string[] }).kinds;
+        const asksFileText = tool === 'search_entities' &&
+          (requestedKinds === undefined || requestedKinds.includes(resolveFileText(manifest).kind));
+        const projection = asksFileText && source.sourceTextStamp !== undefined
           ? `|text:${await source.sourceTextStamp(transaction)}` : '';
         const page = new ReadPage(secret, catalogueRevision, `${catalogueRevision}:${revision}${projection}`, at,
           [name, source.folder, source.scope], normalized(args, tool), cursor, source.note ? READ_NOTE_BYTES : 0);

@@ -123,16 +123,18 @@ test('search_entities answers lagging, the role builds through the queue after a
     expect(filled.state).toBe('succeeded');
 
     const read = await wiki.sharedMcpRead();
-    // 1. The reader's first search: no projection is built, so the answer is honestly lagging and asks for the revision.
+    // A search of other kinds never touches the projection: no job is queued for it (review item 1).
+    const otherKindsFirst = dataOf(await read('search_entities', { query: 'payout', kinds: ['unknown.kind'], limit: 20 }));
+    expect(otherKindsFirst.coverage.sourceText).toBe('complete');
+    expect(otherKindsFirst.hits).toEqual([]);
+    const queued = await owner.run(tx => tx.query<{ count: number }>(
+      `SELECT count(*)::int AS count FROM pgboss.job WHERE name = $1 AND state < 'completed'`, [PINNED_TEXT_QUEUE]));
+    expect(queued.rows[0]?.count).toBe(0);
+    // 1. The reader's first search of the file kind: no projection is built, so the answer is lagging and asks for the
+    // revision through the store's queue.
     const lagging = dataOf(await read('search_entities', { query: 'payout', limit: 20 }));
     expect(lagging.coverage.sourceText).toBe('unavailable');
     expect(lagging.coverage.excludedReasons ?? []).toContain('PINNED_TEXT_INDEX_LAGGING');
-    // The caller's kinds reach the index: a search of other kinds answers a complete, empty source scope and asks for
-    // nothing (review item 1).
-    const otherKinds = dataOf(await read('search_entities', { query: 'payout', kinds: ['unknown.kind'], limit: 20 }));
-    expect(otherKinds.coverage.sourceText).toBe('complete');
-    expect(otherKinds.hits).toEqual([]);
-
     // 2. A worker claims the job and dies: the claim stands, unsettled, until its lease is gone.
     const dead = await openFillRunQueue(owner);
     try {
