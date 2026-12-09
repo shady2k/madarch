@@ -17,6 +17,8 @@ import {
 import { readPinnedTextIn, type PinnedTextScope } from '../src/knowledge/pinned-text-read.js';
 import { pinnedTextSourceRevision } from '../src/knowledge/pinned-text-revision.js';
 import { pinnedTextIndex } from '../src/adapters/pinned-text-index.js';
+import { openFillRunQueue } from '../src/fill/run-jobs.js';
+import { askPinnedTextIndex, declarePinnedTextIndexQueue, PINNED_TEXT_QUEUE } from '../src/knowledge/pinned-text-build.js';
 
 const SCOPE: PinnedTextScope = {
   domain: 'fill:fixture', product: '/fixture/product', roots: { shop: '/fixture/product/repos/shop' }, repositories: ['shop'],
@@ -197,6 +199,29 @@ test('a job the graph overtook seals nothing and a superseded revision is droppe
     const found = await owner.transaction('snapshot', async transaction => await readPinnedTextIn(transaction, SCOPE, 'two', 10, corpusOf([file('README.md', 'blob-two')])));
     expect(found.matches.map(match => match.path)).toEqual(['README.md']);
   } finally { await owner.close(); }
+}, 120_000);
+
+test('central store preparation installs the build queue, and the fill role opens it and enqueues', async () => {
+  const owner = await createTestDatabaseOwner();
+  const queue = await openFillRunQueue(owner);
+  try {
+    // The store preparation installs the queue with the build's own settings: the fill role's client then opens the
+    // store at all, and its `declare` of the same declaration is accepted rather than refused.
+    const prepared = await owner.run(tx => tx.query<{ name: string; policy: string; expire_seconds: number; retry_limit: number }>(
+      'SELECT name, policy, expire_seconds, retry_limit FROM pgboss.queue WHERE name = $1', [PINNED_TEXT_QUEUE]));
+    expect(prepared.rows).toEqual([{ name: PINNED_TEXT_QUEUE, policy: 'exclusive', expire_seconds: 900, retry_limit: 1 }]);
+    await declarePinnedTextIndexQueue(queue);
+    // One revision is one unfinished job: a second search of the same revision creates nothing.
+    const job: PinnedTextBuildJob = {
+      domain: 'preparation:fixture', pins: [], pinsText: '', revision: 'revision-prepared',
+      requestedAt: Date.now(), product: '/fixture/product', roots: {}, files: [],
+    };
+    expect(await askPinnedTextIndex(queue, job)).not.toBeNull();
+    expect(await askPinnedTextIndex(queue, job)).toBeNull();
+  } finally {
+    await queue.stop();
+    await owner.close();
+  }
 }, 120_000);
 
 /** One publication's request moment and ready moment, in epoch milliseconds, as the store holds them. */
