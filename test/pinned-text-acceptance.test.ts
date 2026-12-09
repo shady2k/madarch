@@ -125,9 +125,14 @@ test('the index finds the files git grep finds, at the same lines, on a real rep
       expect([needle, [...found.matches.map(match => match.path)].sort()]).toEqual([needle, [...expected]]);
       // The same first line: `git grep -n` names the line of every match; the index names the line the needle starts on.
       const numbered = git(repository, 'grep', '-n', '-F', '-i', '-e', needle, commit, '--', ...expected.slice(0, 3)).split('\n').filter(line => line !== '');
+      // One row per file names the first line the needle starts on; `git grep -n` lists every matching line.
+      const first = new Map<string, number>();
       for (const line of numbered) {
         const held = line.startsWith(`${commit}:`) ? line.slice(commit.length + 1) : line;
         const [path, number] = [held.slice(0, held.indexOf(':')), Number(held.slice(held.indexOf(':') + 1, held.indexOf(':', held.indexOf(':') + 1)))];
+        if (!first.has(path) || number < first.get(path)!) first.set(path, number);
+      }
+      for (const [path, number] of first) {
         const match = found.matches.find(candidate => candidate.path === path);
         expect([path, match?.lineStart]).toEqual([path, number]);
       }
