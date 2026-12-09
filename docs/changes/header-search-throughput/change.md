@@ -38,7 +38,7 @@ all, and a read a reader leaves leaves a rejection in the console. The fix resto
 capabilities already state, within a time a person waits for, and adds no requirement.
 
 ## Preserved contracts
-- product-wiki/shell: the header's search still answers the same entities, grouped by the same kinds, with the same ranking (a label match above a text match, then the shorter value, then the node id), counts and paging; only the time it takes and the handling of a read the reader left change.
+- product-wiki/shell: the header's search still answers the same entities, grouped by the same kinds, with the same ranking, counts, paging, and full matched values for clients requesting them. The header renders the result line supplied by GraphQL.
 
 ## Where it is seen
 Kind: internal
@@ -56,15 +56,58 @@ Reason: the answers, their grouping, their ranking and their paging stay as they
 None.
 
 ## Design and decisions
-The graph search stops evaluating the field expression per row: the candidate assertions of the searched
-kinds and fields are projected once and matched once, as `developmentMatches` already does for the MCP,
-and the value a row shows is read from that projection. The body read in `wiki/app/src/client.ts` is
-guarded like the connection itself.
+
+The typed value tables nominate candidate subject and field pairs. The GraphQL search selects the
+authoritative assertion for each pair from all its eligible opinions, including opinions that do
+not match the query. A pair becomes a hit only when its selected assertion was among the matching
+values. This preserves retractions, context fences, resolution priority, language fallback, and
+merge projection. Rank, deduplication, counts, and the result bounds run over those hits. Grouping compares full text
+only when an entity has competing matches and fetches the matched values of the displayed rows
+in one batch. The literal
+ASCII search uses PostgreSQL's substring operator on lowercased text. Patterns and escapes still use
+`ILIKE`.
+
+A broad text search can read substantial out-of-line values from small-looking tables. Within the
+GraphQL snapshot, the planner can parallelize those scans without changing the server configuration.
+The header requests the existing result line for display. GraphQL clients can still request the full
+`matched` field, subject to the existing response budget. On the stand the earlier header selection
+for `product.ts` would serialize 2,120,712 bytes against a 2,097,152-byte budget.
+
+Shared MCP uses the same typed tables to nominate vertices and retains each candidate's own label,
+even when another field matched. The pinned-text gate uses the manifest already held in the read
+snapshot and reads the pin and membership properties it consumes. It resolves the same sealed
+publication and then uses the same pinned-text index. Broad dispute reads start with the anchor
+index and intersect with the requested subjects. No storage migration is needed.
+
+The body read in `wiki/app/src/client.ts` is guarded like the connection itself.
 
 ## Acceptance evidence
-Pending, and recorded on the tracker task: the stand's `EXPLAIN (ANALYZE)` numbers before and after the
-change, the header search and `search_entities` timings, `wiki/app/src/client-abort.test.ts`, and the
-graph read's own search cases.
+
+The unmodified demo API returned `TIMEOUT` for `product.ts` in 30.03 s. A read-only
+`EXPLAIN (ANALYZE, BUFFERS)` of its SQL also exceeded both the 35-second and 65-second bounds. Restricting the original
+query to the file kind let the plan complete in 3,632 ms and return the same file hit for comparison.
+On the stand's database, the GraphQL probe returned the same file hit in 7 ms under
+`EXPLAIN (ANALYZE, BUFFERS)`. The unfiltered search SQL returned 113 candidates in 934 ms for
+`product.ts` and 1,146 ms for `product-pinned-source`. Each dropdown hydrated 14 displayed rows.
+
+Chromium, using the Vite production build and the stand's read-only database, displayed all 14 rows
+on each of two trials per query. Time from input to displayed rows was 1,643 and 1,333 ms for
+`product.ts`, and 1,658 and 1,140 ms for `product-pinned-source`. There were no search errors or
+console errors.
+
+The old graph-only MCP statement took 1,091 ms under `EXPLAIN (ANALYZE, BUFFERS)`. The new one
+took 12 ms. The shared MCP stdio probe returned five rows out of the same 16 matches for
+`sourceText`, with `coverage.sourceText: complete`. The three calls took 1,998, 1,704, and 1,689 ms
+and returned identical hits. A separate direct handler sample took 2,064 ms, and a repeat of the
+stdio probe took 2,897, 2,168, and 2,053 ms. The pinned-corpus selection still dominates the
+request, with 31,359 assertion rows and 1,155 ms of SQL execution in the captured plan. These
+measurements show that the end-to-end MCP bound is not yet consistent. The stand remained on
+its original binary throughout. The browser and stdio probes used the candidate implementation
+with a read-only connection.
+
+The box passed 107 targeted backend tests, the ten toolbar and client tests, the wiki static
+check, and the Vite production build. A mutation that ranked title hits below body hits failed
+the new ranking test on result order.
 
 ## DONE WHEN
 On the stand's 15,505-entity graph `searchGroups("product.ts")` and

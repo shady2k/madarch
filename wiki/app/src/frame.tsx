@@ -380,7 +380,7 @@ function SearchBox({ base, open }: { readonly base: string; readonly open: OpenP
   const ask = (value: string): void => {
     if (timer.current !== null) clearTimeout(timer.current);
     timer.current = setTimeout(() => {
-      void askSearch(base, value, undefined, 3, (i18n.resolvedLanguage ?? 'en').startsWith('ru') ? 'ru' : 'en').then((result) => {
+      void askSearch(base, value, undefined, 3, (i18n.resolvedLanguage ?? 'en').startsWith('ru') ? 'ru' : 'en', { previewOnly: true }).then((result) => {
         if (!alive.current) return;
         if (result.failure !== undefined) { setFailed(result.failure); setGroups(undefined); setShown(true); return; }
         setFailed(undefined);
