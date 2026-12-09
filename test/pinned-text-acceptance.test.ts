@@ -112,7 +112,6 @@ test('the index finds what git grep finds, at the same lines, and names its excl
     const home = join(ROOT, 'home');
     const contract = await readPinnedGraphContract(product);
     await prepareStore(owner, { contract });
-    const t0 = performance.now();
     const filled = await runFill({
       product, database: owner, home, runId: 'pinned-acceptance', steps: ['plugin-turns'],
       targets: { kinds: ['code.repository', 'code.directory', 'code.file', 'code.commit'], pluginsOnly: true },
@@ -120,8 +119,7 @@ test('the index finds what git grep finds, at the same lines, and names its excl
     });
     if (!filled.ok) throw new Error(`${product}:1: the fill refused: ${filled.reason}`);
     expect(filled.state).toBe('succeeded');
-    console.info('phase fill', Math.round(performance.now() - t0));
-    const t1 = performance.now();
+
 
     const manifest = await owner.transaction('snapshot', async transaction => await readPublishedManifest(transaction));
     if (manifest === undefined) throw new Error('the filled store holds no published catalogue');
@@ -144,10 +142,9 @@ test('the index finds what git grep finds, at the same lines, and names its excl
       // The machine store the release's plugin dependencies are restored from, as a role's read names it.
       return await readBlobThroughPlugin({ ...ask, from: 1 }, { store: pluginStore });
     };
-    console.info('phase plan', Math.round(performance.now() - t1));
-    const t2 = performance.now();
+
     expect(await buildPinnedTextRevision(owner, job, { readBlob })).toBe('sealed');
-    console.info('phase build', Math.round(performance.now() - t2));
+
     // The two text files only: the binary and the over-limit blob are exclusions, never reads.
     expect(reads.length).toBe(2);
 
@@ -195,10 +192,9 @@ test('the index finds what git grep finds, at the same lines, and names its excl
 
     // An unchanged refresh reads nothing: the same revision is already sealed.
     const before = reads.length;
-    console.info('phase plan', Math.round(performance.now() - t1));
-    const t2 = performance.now();
+
     expect(await buildPinnedTextRevision(owner, job, { readBlob })).toBe('sealed');
-    console.info('phase build', Math.round(performance.now() - t2));
+
     expect(reads.length).toBe(before);
   } finally { await owner.close(); }
 }, 300_000);
