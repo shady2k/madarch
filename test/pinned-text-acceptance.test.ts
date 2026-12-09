@@ -114,6 +114,7 @@ test('the index finds what git grep finds, at the same lines, and names its excl
     await prepareStore(owner, { contract });
     const filled = await runFill({
       product, database: owner, home, runId: 'pinned-acceptance', steps: ['plugin-turns'],
+      targets: { kinds: ['code.repository', 'code.directory', 'code.file', 'code.commit'], pluginsOnly: true },
       prepareContract: async held => { await prepareStore(owner, { contract: held }); },
     });
     if (!filled.ok) throw new Error(`${product}:1: the fill refused: ${filled.reason}`);
