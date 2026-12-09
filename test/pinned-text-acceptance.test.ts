@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createTestDatabaseOwner } from './test-database.js';
 import { makeProduct } from './knowledge-fixture.js';
-import { useFixturePlugins } from './enabled-plugins-fixture.js';
+import { restrictRepositoryDeclarations } from './repository-contract-fixture.js';
 import { gitEnv } from './git-env.js';
 import { prepareStore } from '../src/adapters/prepare-store.js';
 import { runFill } from '../src/fill/run.js';
@@ -66,7 +66,8 @@ beforeAll(async () => {
   commit = git(repository, 'rev-parse', 'HEAD').trim();
 
   product = makeProduct(join(ROOT, 'home'), 'pinned-search', repository, REPO);
-  useFixturePlugins(product, ['disk', 'git']);
+  // The product keeps only the repository producers: the fill is a repository pass, not a catalogue-wide plan.
+  restrictRepositoryDeclarations(product);
   git(product, 'add', '-A');
   git(product, 'commit', '--quiet', '--allow-empty', '-m', 'Run only the repository plugins');
 }, 300_000);
@@ -115,7 +116,6 @@ test('the index finds what git grep finds, at the same lines, and names its excl
     const t0 = performance.now();
     const filled = await runFill({
       product, database: owner, home, runId: 'pinned-acceptance', steps: ['plugin-turns'],
-      targets: { kinds: ['code.repository', 'code.directory', 'code.file', 'code.commit'], pluginsOnly: true },
       prepareContract: async held => { await prepareStore(owner, { contract: held }); },
     });
     if (!filled.ok) throw new Error(`${product}:1: the fill refused: ${filled.reason}`);
