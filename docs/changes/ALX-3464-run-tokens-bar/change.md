@@ -40,7 +40,7 @@ same figures in the kit's own form.
 
 ## Preserved contracts
 - product-wiki/logs: the run page states the input, output, cache-write and cache-read tokens the agent reported, says plainly that tokens were not reported when no turn did, keeps the badges «оценка» and «часть ходов без данных», and still names the context window beside the exchange
-- product-wiki/reading-typography: the figure takes its colours, type and spacing from the design tokens, reads in the light and the dark theme, wraps at a phone's width, and a number too small to scan stays readable in the tooltip the kit draws over it
+- product-wiki/reading-typography: the figure takes its colours, type and spacing from the design tokens, reads in the light and the dark theme, wraps at a phone's width, and a number too small to scan stays readable in the tooltip the kit draws over it — opened by a mouse resting on the row and by a keyboard reader focusing it
 
 ## Coverage
 - product-wiki/logs: test
@@ -54,9 +54,11 @@ Mockup: docs/prototypes/segmented-token-bar.md
 
 1. A reader opens the page of a run whose agent reported `74 304` input, `2 302` output, `0` cache write and
    `1 064 832` cache read: «Токены» stands above one bar, the total reads `1,14 млн`, and the legend reads
-   `● Вход 74,3 тыс. · ● Выход 2,3 тыс. · ○ Запись кэша 0 · ● Чтение кэша 1,06 млн`. Resting on a part or on
-   its row opens the kit's tooltip with the full number and its share (`Выход: 2 302 (0,2%)`), and the other
-   parts step back; the total's own tooltip reads `Всего: 1 141 438 токенов`. The same figure reads in the dark theme.
+   `● Вход 74,3 тыс. · ● Выход 2,3 тыс. · ○ Запись кэша 0 · ● Чтение кэша 1,06 млн`. Resting anywhere on a row —
+   its dot, its word or its number — opens the kit's tooltip with the full number and its share
+   (`2 302 · 0,2%`), and the other parts step back; the same tooltip opens when the row takes keyboard focus, which
+   Tab reaches, and the total is a Tab stop too, its tooltip reading `Всего: 1 141 438 токенов`. The parts of the bar
+   itself are no Tab stops, so a keyboard reader is not walked through them. The same figure reads in the dark theme.
 2. A reader opens a run that has just started and spent `232` input tokens: the total reads `232`, the badge
    `оценка` stands beside it, the bar holds one softer part, and the other three rows are quiet.
 3. A reader opens a run whose agent reported nothing: one quiet line reads «Токены: не сообщены», with no
@@ -72,8 +74,11 @@ None.
 its badges, a track whose parts are as wide as their values (flex-grow on a zero basis, at least 4 px each so a
 small part stays visible), a legend that keeps every category in the caller's order, and the kit's own `Tooltip`
 over the total, every part and every row — the full number and the part's share, which is the one thing a share
-of a bar cannot state. It publishes no `className` or `style`, as `ui/card.tsx` does, so a page cannot restyle a
-figure. The kit's review surface `/p/kit` shows its four states and the figure at a phone's width.
+of a bar cannot state. The total and each legend row are focusable triggers, as `ui/offline-action.tsx` makes a
+disabled control one, so the exact numbers are no mouse-only answer; the parts of the bar are not, because a
+narrow strip is no target and the legend states the same numbers. It publishes no `className` or `style`, as
+`ui/card.tsx` does, so a page cannot restyle a figure. The kit's review surface `/p/kit` shows its four states and
+the figure at a phone's width.
 
 `wiki/app/src/components/format.ts` adds `formatCompactNumber` and `formatExactNumber` on `Intl`, so the units
 and the digit groups are the reader's own language rather than words the app writes; `formatShare` writes a

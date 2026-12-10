@@ -80,8 +80,10 @@ export function SegmentedBar({ label, total, totalTitle, badges = [], segments, 
         <span className="text-small font-medium text-secondary">{label}</span>
         <span className="flex flex-wrap items-center gap-2">
           <Tooltip>
+            {/* A keyboard reader reaches the whole with Tab: the focusable total states the compact number in its name
+                and opens the tooltip with the full one, so the figure is no mouse-only answer. */}
             <TooltipTrigger asChild>
-              <span className="text-small font-semibold tabular-nums text-ink" aria-label={totalTitle ?? total}>{total}</span>
+              <span data-part="total" tabIndex={totalTitle === undefined ? undefined : 0} className="text-small font-semibold tabular-nums text-ink" aria-label={totalTitle === undefined ? total : `${total} · ${totalTitle}`}>{total}</span>
             </TooltipTrigger>
             {totalTitle === undefined ? null : <TooltipContent>{totalTitle}</TooltipContent>}
           </Tooltip>
@@ -112,23 +114,28 @@ export function SegmentedBar({ label, total, totalTitle, badges = [], segments, 
       <ul className="m-0 mt-2 flex list-none flex-wrap items-baseline gap-x-4 gap-y-1 p-0" data-part="legend">
         {segments.map((segment) => {
           const zero = segment.value <= 0;
+          const share = formatShare(segment.value, whole, i18n.language);
+          // The row is the tooltip's trigger as a whole, as `ui/offline-action.tsx` makes a disabled control one: a
+          // keyboard reader reaches it with Tab — the tooltip opens on focus and the description carries the exact
+          // number and the share — and resting anywhere on the row, its dot or its word alike, opens it too.
           return (
-            <li
-              key={segment.key}
-              data-part="legend-item"
-              data-segment={segment.key}
-              data-zero={zero ? 'true' : 'false'}
-              className={cn('inline-flex items-center gap-1.5 whitespace-nowrap text-meta', quiet(segment.key))}
-              onPointerEnter={() => setHovered(segment.key)}
-              onPointerLeave={() => setHovered(null)}
-            >
-              <span aria-hidden="true" className={cn('size-2 shrink-0 rounded-full', zero && 'opacity-30')} style={{ background: `var(--chart-cat-${String(segment.paletteIndex)})` }} />
-              <span className={zero ? 'text-muted' : 'text-secondary'}>{segment.label}</span>
+            <li key={segment.key} data-part="legend-item" data-segment={segment.key} data-zero={zero ? 'true' : 'false'} className={cn('whitespace-nowrap text-meta', quiet(segment.key))}>
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <span className={cn('font-medium tabular-nums', zero ? 'text-muted' : 'text-ink')}>{segment.formattedValue}</span>
+                  <span
+                    tabIndex={0}
+                    className="inline-flex items-center gap-1.5"
+                    onPointerEnter={() => setHovered(segment.key)}
+                    onPointerLeave={() => setHovered(null)}
+                    onFocus={() => setHovered(segment.key)}
+                    onBlur={() => setHovered(null)}
+                  >
+                    <span aria-hidden="true" className={cn('size-2 shrink-0 rounded-full', zero && 'opacity-30')} style={{ background: `var(--chart-cat-${String(segment.paletteIndex)})` }} />
+                    <span data-part="legend-label" className={zero ? 'text-muted' : 'text-secondary'}>{segment.label}</span>
+                    <span data-part="legend-value" className={cn('font-medium tabular-nums', zero ? 'text-muted' : 'text-ink')}>{segment.formattedValue}</span>
+                  </span>
                 </TooltipTrigger>
-                <TooltipContent>{zero ? segment.exactValue : `${segment.exactValue} · ${formatShare(segment.value, whole, i18n.language)}`}</TooltipContent>
+                <TooltipContent>{zero ? segment.exactValue : `${segment.exactValue} · ${share}`}</TooltipContent>
               </Tooltip>
             </li>
           );

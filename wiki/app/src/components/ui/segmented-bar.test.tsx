@@ -37,7 +37,7 @@ const USAGE: readonly import('./segmented-bar.js').SegmentedBarSegment[] = [
 async function render(props: import('./segmented-bar.js').SegmentedBarProps): Promise<HTMLElement> {
   const container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
   const element = createElement(bar.SegmentedBar, props) as ReactElement;
-  await act(async () => { root!.render(createElement(TooltipProvider, null, element)); });
+  await act(async () => { root!.render(createElement(TooltipProvider, { delayDuration: 0, children: element })); });
   return container;
 }
 
@@ -118,4 +118,54 @@ test('the bar names itself for a screen reader, and carries the page\'s own test
   const named = container.querySelector('[role="img"]');
   expect(named?.getAttribute('aria-label')).toBe('Токены по категориям: вход 74 304');
   expect(container.firstElementChild?.getAttribute('data-testid')).toBe('fill-run-tokens');
+});
+
+/** The tooltip the kit draws for a trigger, as the reader sees it: it stands in the page's own portal, not in the bar. */
+function openTooltip(): HTMLElement | null {
+  return document.body.querySelector<HTMLElement>('[role="tooltip"]');
+}
+
+test('a keyboard reader reaches the whole and every row, and a row\'s tooltip states the exact numbers', async () => {
+  // A provider whose total is not the parts' sum (340 against 440), as the run page's own exchange records it.
+  const parts: readonly import('./segmented-bar.js').SegmentedBarSegment[] = [
+    { key: 'input', label: 'Вход', value: 300, formattedValue: '300', exactValue: '300', paletteIndex: 1 },
+    { key: 'output', label: 'Выход', value: 40, formattedValue: '40', exactValue: '40', paletteIndex: 2 },
+    { key: 'cacheWrite', label: 'Запись кэша', value: 25, formattedValue: '25', exactValue: '25', paletteIndex: 3 },
+    { key: 'cacheRead', label: 'Чтение кэша', value: 75, formattedValue: '75', exactValue: '75', paletteIndex: 4 },
+  ];
+  const container = await render({ label: 'Токены', total: '340', totalTitle: 'Всего: 340 токенов', segments: parts, summaryLabel: 'Токены по категориям' });
+  // The whole is one Tab stop, and its name keeps the compact number a reader sees.
+  const total = container.querySelector<HTMLElement>('[data-part="total"]');
+  expect(total?.tabIndex).toBe(0);
+  expect(total?.getAttribute('aria-label')).toBe('340 · Всего: 340 токенов');
+  // Every row is one Tab stop, and the parts of the bar are none: a keyboard reader is not walked through the strips.
+  const rows = [...container.querySelectorAll<HTMLElement>('[data-part="legend-item"] [tabindex="0"]')];
+  expect(rows).toHaveLength(4);
+  expect(strips(container).some((strip) => strip.hasAttribute('tabindex'))).toBe(false);
+  // Focusing the first row opens its tooltip, which states the exact number and the share of the parts' sum — 68,2% of
+  // 440, never of the 340 the header holds.
+  await act(async () => { rows[0]?.focus(); });
+  expect(openTooltip()?.textContent).toBe('300 · 68,2%');
+  expect(rows[0]?.getAttribute('data-state')).toBe('instant-open');
+});
+
+test('resting on a row\'s own word, not only on its number, opens the same tooltip', async () => {
+  const container = await render({ label: 'Токены', total: '1,14 млн', totalTitle: 'Всего: 1 141 438 токенов', segments: USAGE, summaryLabel: 'Токены по категориям' });
+  const row = container.querySelector<HTMLElement>('[data-part="legend-item"][data-segment="output"]');
+  const word = row?.querySelector<HTMLElement>('[data-part="legend-label"]');
+  await act(async () => { word?.dispatchEvent(new Event('pointermove', { bubbles: true })); });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
+  expect(openTooltip()?.textContent).toBe('2 302 · 0,2%');
+});
+
+test('Escape closes the tooltip a focused row opened, and the row keeps its focus', async () => {
+  const container = await render({ label: 'Токены', total: '1,14 млн', totalTitle: 'Всего: 1 141 438 токенов', segments: USAGE, summaryLabel: 'Токены по категориям' });
+  const row = container.querySelector<HTMLElement>('[data-part="legend-item"][data-segment="cacheRead"] [tabindex="0"]');
+  await act(async () => { row?.focus(); });
+  expect(openTooltip()?.textContent).toBe('1 064 832 · 93,3%');
+  // Escape is the kit's own dismissal, not a handler of the bar: the tooltip closes and the row is still where the
+  // reader left the keyboard.
+  await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+  expect(openTooltip()).toBeNull();
+  expect(document.activeElement).toBe(row);
 });
