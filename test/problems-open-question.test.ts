@@ -65,8 +65,9 @@ describe('the agent question of the Problems page', () => {
       text: { code: 'agentQuestion' },
       // The agent's own words, as it wrote them: never a translated sentence and never a raw uid.
       sentence: 'I opened a question on the product entity.',
-      // «Где стоит» — the question's own page, «о чём» — the entity page it asks about.
-      place: { label: 'madarch', href: '/e/question/q1', key: 'q1' },
+      // «Где стоит» — the question's own page, where the person answers it, named by the question itself;
+      // «о чём» — the entity page it asks about.
+      place: { label: 'I opened a question on the product entity.', href: '/e/question/q1', key: 'q1' },
       entity: { label: 'madarch', href: '/e/product/e1', key: 'product:madarch' },
     });
     // The count «Ждёт вас» shows is this listing's open total, and the rule is one of its categories.
