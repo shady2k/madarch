@@ -14,6 +14,8 @@ import { activateGraphProducer, producerIdentityOf, requirePublicationBinding, t
 import { selectAssertions } from './assertion-selection.js';
 import { catalogueRequests, parseRequest } from './door-contract.js';
 import { fits, GraphRefusal } from './validation.js';
+import { entityId, EntityIdRefusal, resolveEntityId } from './entity-id.js';
+import { originalRequestOf, requestBytes, type PersonRequest, RequestRefusal } from './person-request.js';
 
 export type AuthoredAction = 'list' | 'read' | 'create' | 'edit' | 'delete' | 'schema';
 export interface AuthoredArguments {
@@ -35,6 +37,12 @@ export interface AuthoredResult {
   readonly fields: readonly FieldContract[];
   readonly entities?: readonly AuthoredEntity[];
   readonly entity?: AuthoredEntity;
+  /**
+   * The person's original request that created the entity a read names (Q1.5): kept verbatim with who wrote it and when,
+   * apart from the entity's own fields, which hold the editable interpretation. Absent for a list, and for an entity a
+   * plugin, an agent or a migration created without words.
+   */
+  readonly request?: PersonRequest;
 }
 export class AuthoredRefusal extends Error {
   readonly field: string | undefined;
@@ -56,14 +64,6 @@ function validate(fields: readonly FieldContract[], values: Readonly<Record<stri
     const valid = fits(field, value);
     if (!valid) throw new AuthoredRefusal(400, `field ${JSON.stringify(field.name)}: expected ${field.type}`);
   }
-}
-
-/** The shortest prefix is computed against every uid, including withdrawn entities whose identity persists. */
-export function shortestUid(uid: string, all: readonly string[]): string {
-  const hex = uid.replaceAll('-', '');
-  let length = 1;
-  while (length < hex.length && all.some((other) => other !== uid && other.replaceAll('-', '').startsWith(hex.slice(0, length)))) length++;
-  return hex.slice(0, length);
 }
 
 export async function authoredEntity(tx: OuterTransaction, manifest: KindsManifest, prefix: string, person: ProducerBinding | undefined, action: AuthoredAction, kind: string, args: AuthoredArguments = {}): Promise<AuthoredResult> {
@@ -103,6 +103,9 @@ export async function authoredEntity(tx: OuterTransaction, manifest: KindsManife
     }
     bindWriteCapability(tx, { ...admitted, permissions: [...admitted.permissions, { kind: 'system.operation', properties: ['words'], assert: true, retractOwn: false }] });
     if (args.words !== undefined) {
+      // The words are the person's request: they are kept as the bytes they are, so text the encoding cannot carry exactly
+      // is refused here rather than stored as something the person did not write (Q1.5).
+      try { requestBytes(args.words); } catch (error) { if (error instanceof RequestRefusal) throw new AuthoredRefusal(400, error.reason); throw error; }
       const operation = await tx.query<{ id: string }>('SELECT id::text AS id FROM node WHERE uid=$1::uuid', [admitted.operationUid]);
       await writeAssertion(tx, contract, { sort: 'vertex', kind: 'system.operation', subjectId: operation.rows[0]!.id, property: 'words', operation: 'assert', value: args.words });
     }
@@ -128,20 +131,22 @@ export async function authoredEntity(tx: OuterTransaction, manifest: KindsManife
       const selected = selectAssertions(assertions.filter((row) => row.property === field.name), { validAt: selectedAt, recordedAt: selectedAt, contexts: [1] });
       values[field.name] = selected.selected?.value ?? null;
     }
-    return { uid: node.uid, revision: assertionRevision(assertions), id: `${prefix}-${shortestUid(node.uid, all)}`, values,
+    return { uid: node.uid, revision: assertionRevision(assertions), id: entityId(prefix, node.uid, all), values,
       assertions: assertions.map((row) => ({ ...row, recordedSequence: String(row.recordedSequence) })) };
   }
   if (action === 'list') return { ...result, entities: await Promise.all(nodes.map(view)) };
   let node: typeof nodes[number] | undefined;
   if (action !== 'create') {
-    const input = args.uid?.startsWith(`${prefix}-`) === true ? args.uid.slice(prefix.length + 1) : args.uid;
-    const wanted = input?.replaceAll('-', '').toLowerCase();
-    if (wanted === undefined || ![...wanted].every((point) => '0123456789abcdef'.includes(point)) || wanted.length === 0) throw new AuthoredRefusal(400, 'uid: expected an entity id or its unambiguous prefix');
-    const matches = identities.filter((held) => held.uid.replaceAll('-', '').startsWith(wanted));
-    if (matches.length !== 1) throw new AuthoredRefusal(matches.length === 0 ? 404 : 409, `uid ${JSON.stringify(args.uid)}: ${matches.length === 0 ? 'entity not found' : `ambiguous prefix: ${matches.map((held) => `${prefix}-${held.uid.replaceAll('-', '')}`).sort(byCodePoint).join(', ')}`}`);
-    node = matches[0]!;
+    // A typed reference names one identity or is refused with its candidates: the shortest-prefix rule the id is shown by
+    // is also the rule it is read back by (Q1.1).
+    let named: string;
+    try { named = resolveEntityId(prefix, args.uid ?? '', all); } catch (error) {
+      if (error instanceof EntityIdRefusal) throw new AuthoredRefusal(error.status, error.reason);
+      throw error;
+    }
+    node = identities.find((held) => held.uid === named)!;
     if (node.removed) throw new AuthoredRefusal(404, `uid ${JSON.stringify(args.uid)}: entity was deleted (entity not found)`);
-    if (action === 'read') return { ...result, entity: await view(node) };
+    if (action === 'read') return { ...result, entity: await view(node), request: await originalRequestOf(tx, kind, node.uid) };
   }
   if (action === 'delete') {
     const entity = await view(node!);

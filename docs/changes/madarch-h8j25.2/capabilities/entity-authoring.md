@@ -1,0 +1,69 @@
+# Entity authoring
+
+Capability: entity-authoring
+
+## Purpose
+A person authors an entity through its kind's declaration and reads it back: the person creates, edits, reads and
+withdraws one entity of a kind the product lets people author, and the engine answers with the entity's fields and the
+record it was made from. The identity a person reads is the entity's own, made where the entity was created, and the
+words a person wrote to ask for it stay beside the interpretation, unchanged by every later edit.
+
+## Requirement: identity — Every entity has one identity, made on the machine that creates it, shown as its shortest unambiguous prefix
+When a person creates, reads or withdraws an entity of a kind their product lets them author, the engine shall name that
+entity by one identity: a random 128-bit value made on the machine that created it, with no counter, number authority or
+server consulted, so an entity created offline and alone carries an identity as good as any other. The machine-local node
+id the store keeps shall never leave the store or stand in an answer.
+
+A person shall see and type that identity as the shortest prefix of its hexadecimal digits that no other identity of the
+product shares, written after the product's prefix and a hyphen, as git abbreviates a commit. The prefix shall be
+computed over every identity of the product, including the identities of withdrawn entities, whose identity persists, and
+shall grow by one digit whenever another identity shares it, so an abbreviation that named one entity never starts naming
+another. A reference shall be read in the product's form or as the bare hexadecimal digits a person copies, in either
+case, and shall name exactly one entity. A prefix more than one identity shares shall be refused, and the refusal shall
+name every candidate; the engine shall never choose one of them. A reference that names nothing shall be refused as not
+found, and a reference that is not hexadecimal shall be refused as malformed.
+
+### Scenario: two-creators-never-meet
+- Given: two creators that make entities with no shared state between them, at one frozen instant of the clock
+- When: each creates entities under its own identity
+- Then: every identity is unique across both creators, each is 128 random bits, and none depends on a counter or on the clock to differ from the other's
+
+### Scenario: prefix-grows-on-collision
+- Given: two entities whose hexadecimal digits begin alike, and a third that shares more of them
+- When: each entity's identity is written as its shortest unambiguous prefix
+- Then: the prefix reaches the first digit where the two differ, stays at its shortest length for an entity no other identity shares, and lengthens again when a withdrawn entity's persisted identity shares it
+
+### Scenario: ambiguous-prefix-refused
+- Given: two entities whose identities begin with the same digits
+- When: a person reads an entity by that prefix
+- Then: the read is refused as ambiguous and the refusal names both candidate ids in code-point order, while a full id, a full uid or a longer prefix names exactly one entity
+
+## Requirement: original-request — A person's request is kept verbatim beside the interpretation it was read into
+When a person writes words with a create or an edit, the engine shall record those words on the operation of that write,
+once, and shall keep them as the UTF-8 bytes they are: the same code points, the same whitespace and the same line
+endings, never normalized, trimmed or re-encoded. The record shall carry the words, their bytes, the sha-256 of those
+bytes, the principal that wrote them and the time the store recorded them, all read back from the assertions the write
+made, and the item's own declared fields shall hold the editable interpretation beside it. An edit of the interpretation
+shall be an operation of its own and shall never change the request that created the item; a clarification shall append
+another operation with words of its own.
+
+A read of one entity shall answer that record beside the entity's fields, and shall answer no request for an entity a
+plugin, an agent or a migration created without words. Text that UTF-8 cannot store exactly — an unpaired surrogate, which
+every encoder replaces — shall be refused before it reaches the store, naming the character that breaks it, and nothing
+shall be written. A record whose words were changed after they were recorded shall be refused rather than shown as the
+person's request.
+
+### Scenario: request-survives-interpretation-edits
+- Given: an entity created with words that carry a mixed script, an emoji, carriage returns and runs of spaces at both ends
+- When: the entity's fields are edited twice, once by the same person with words of their own
+- Then: the request read back holds the same code points and the same bytes, and the same digest, author and time as before the edits, and the request is still the one the item was created with
+
+### Scenario: no-request-without-words
+- Given: an entity created without words, and an entity created with words and edited later
+- When: each is read
+- Then: the first answers no request, and the second answers the words it was created with, not the words of the edit
+
+### Scenario: unrepresentable-words-refused
+- Given: words that hold an unpaired surrogate
+- When: a person creates an entity with them
+- Then: the write is refused as malformed with the character named, no entity is created, and the bytes never reach the store as a replacement character

@@ -1,0 +1,82 @@
+/**
+ * The id a person reads and types (Q1.1, docs/vision/tracker-decisions-2026-11-08.md): an entity's identity is the
+ * random 128-bit uid the store made on whichever machine created it, and a person sees its shortest unambiguous prefix
+ * with the product's prefix, as git abbreviates a commit. One identity, no second surrogate: the machine-local node id
+ * of the store never leaves it.
+ *
+ * A reference a person typed names one entity or nothing: a prefix more than one identity shares is refused with the
+ * candidates named, never guessed. The prefix is computed over every identity of the product, including withdrawn
+ * entities, whose identity persists, so an abbreviation that was unambiguous never starts naming another entity.
+ */
+import { byCodePoint } from '../model/order.js';
+
+const WHERE = `${import.meta.path}:1`;
+
+/** What a typed reference could not be: a reference is a hex prefix, and it names one identity. */
+export type EntityIdStatus = 400 | 404 | 409;
+
+/**
+ * A reference that names no entity, more than one, or is not a reference at all. `reason` is the refusal as a caller
+ * states it in its own place; `candidates` are the ids a prefix this short also names, in code-point order.
+ */
+export class EntityIdRefusal extends Error {
+  constructor(readonly status: EntityIdStatus, readonly reason: string, readonly candidates: readonly string[] = []) {
+    super(`${WHERE}: ${reason}`);
+  }
+}
+
+/** The hex digits of an identity: the uid with its hyphens taken out, as a person's reference is compared. */
+function hexOf(uid: string): string {
+  return uid.replaceAll('-', '').toLowerCase();
+}
+
+/**
+ * The shortest prefix of `uid` that no other identity of `all` shares. It is a prefix of the uid itself, so a reader
+ * lengthening it by hand always narrows the answer, and it never shortens below one digit.
+ */
+export function shortestUid(uid: string, all: readonly string[]): string {
+  const hex = hexOf(uid);
+  let length = 1;
+  while (length < hex.length && all.some((other) => other !== uid && hexOf(other).startsWith(hex.slice(0, length)))) length++;
+  return hex.slice(0, length);
+}
+
+/** The id a person prints and types for one identity: `<product>-<shortest prefix>`, which `referenceHex` reads back. */
+export function entityId(prefix: string, uid: string, all: readonly string[]): string {
+  return `${prefix}-${shortestUid(uid, all)}`;
+}
+
+/**
+ * The hex digits the reference names, or undefined when it is not a reference: the product's own `product-abc` form and
+ * the bare `abc` a person copies from a message are both read, in either case.
+ */
+export function referenceHex(prefix: string, reference: string): string | undefined {
+  const own = prefix === '' ? reference : reference.startsWith(`${prefix}-`) ? reference.slice(prefix.length + 1) : reference;
+  // A full uid carries the same digits as its id, so a person may paste either: the hyphens are not part of the identity.
+  const hex = own.replaceAll('-', '').toLowerCase();
+  if (hex.length === 0 || ![...hex].every((point) => '0123456789abcdef'.includes(point))) return undefined;
+  return hex;
+}
+
+/**
+ * The one identity `reference` names among `all`, by its full id, its full uid or any prefix of its hex digits. An
+ * ambiguous prefix refuses with its candidates instead of picking one (Q1.1), and a reference that names nothing is a
+ * not-found, never an empty answer a caller could read as "no such work".
+ */
+export function resolveEntityId(prefix: string, reference: string, all: readonly string[]): string {
+  const hex = referenceHex(prefix, reference);
+  if (hex === undefined) throw new EntityIdRefusal(400, 'uid: expected an entity id or its unambiguous prefix');
+  const matches = all.filter((uid) => hexOf(uid).startsWith(hex));
+  const wanted = [...matches].sort(byCodePoint);
+  if (matches.length === 0) throw new EntityIdRefusal(404, `uid ${JSON.stringify(reference)}: entity not found`);
+  if (matches.length > 1) {
+    const candidates = entityIdsOf(prefix, wanted);
+    throw new EntityIdRefusal(409, `uid ${JSON.stringify(reference)}: ambiguous prefix: ${candidates.join(', ')}`, candidates);
+  }
+  return matches[0]!;
+}
+
+/** The ids a refusal names: the whole uid after the product's prefix, so a person can paste one back and resolve it. */
+function entityIdsOf(prefix: string, uids: readonly string[]): string[] {
+  return uids.map((uid) => `${prefix}-${hexOf(uid)}`);
+}
