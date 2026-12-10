@@ -941,11 +941,17 @@ async function planStageUnitsSpanned(
             // it, so this run plans generation N+1 on top of the publication instead of reusing it.
             const scheduling = stage.unitScheduling?.(scope.id, scope.scope);
             // A published root is inherited only where the run that recorded it settled the work it left: a generation
-            // whose confirmed deferred groups nothing replayed, or whose run never finalized, is work this run plans
-            // again instead of carrying a promise no barrier will keep (decision 0027, ALX-2108). This is the crossing of
-            // runs alone — inside one run a unit whose groups wait for its barrier is not invalidated for waiting. Only a
-            // stage that uses deferred finalization has such work; every other stage's publications are settled as they
-            // stand (ALX-2113).
+            // whose confirmed deferred groups nothing replayed is work this run plans again instead of carrying a promise
+            // no barrier will keep (decision 0027, ALX-2108). This is the crossing of runs alone — inside one run a unit
+            // whose groups wait for its barrier is not invalidated for waiting. Only a stage that uses deferred
+            // finalization has such work; every other stage's publications are settled as they stand (ALX-2113).
+            //
+            // The promise is the confirmed set and nothing else (madarch-aljjs): a publication that confirmed no group
+            // owes no barrier, so the recording run's own barrier outcome — a run that ended partially, its barrier
+            // skipped because another root failed — is no reason to redo work whose cache key stands. Before this, one
+            // partial run made every deterministic disk and git partition run again on the next fill (fill-
+            // 20261207T211503081Z: five units replaced with "the run that recorded it did not finalize its deferred work",
+            // and the disk plugin re-read all 3 889 files).
             const settled = scheduling?.reuseAcrossRuns === false || stage.finalizesDeferred === undefined
               ? undefined
               : standing.get(unitId)?.generation === answer.generation
@@ -955,10 +961,8 @@ async function planStageUnitsSpanned(
               ? { fresh: false as const, cause: 'the unit must recheck its applicability in this run', digest }
               : scheduling?.reuseAcrossRuns === false
               ? { fresh: false as const, cause: `the unit is not carried between runs: the work it finishes belongs to the run that recorded it`, digest }
-              : settled !== undefined && (settled.open.length > 0 || !settled.finalized)
-                ? { fresh: false as const, cause: settled.open.length > 0
-                  ? `the run that recorded it left ${String(settled.open.length)} confirmed deferred group${settled.open.length === 1 ? '' : 's'} nothing replayed: ${settled.open.map((group) => `${group.operationKey}/${group.groupKey}`).join(', ')}`
-                  : `the run that recorded it did not finalize its deferred work`, digest }
+              : settled !== undefined && settled.open.length > 0
+                ? { fresh: false as const, cause: `the run that recorded it left ${String(settled.open.length)} confirmed deferred group${settled.open.length === 1 ? '' : 's'} nothing replayed: ${settled.open.map((group) => `${group.operationKey}/${group.groupKey}`).join(', ')}`, digest }
                 : await generationFresh(orchestrator, answer, { digest, versions: stageCacheVersions(stage) });
             if (verdict.fresh) {
               const inheritedEvent = await writeOrchestration(database, async tx => {

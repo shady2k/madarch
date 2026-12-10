@@ -20,6 +20,7 @@ import { newUid } from '../graph/uid.js';
 import { graphContractOf } from '../fill/stages/plugin-contract.js';
 import { planManifestFill } from '../plugin/fill-declarations.js';
 import type { PluginAgentOptions } from '../plugin/agent.js';
+import type { PluginLockEntry } from '../plugin/lock.js';
 import type { FillProduct, ProductFillWiring } from '../fill/orchestrator-host.js';
 import type { UnitRef } from '../fill/orchestrator.js';
 import {readConfirmedRoots,readOpenDeferred,readRunConfiguration,readRunPauseSetting,readSplitParents} from '../graph/fill-orchestration.js';
@@ -215,6 +216,10 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
     assertPluginTurnsEnabled(plan.order, files.has(WORKFLOWS_FILE) ? firstFillStagesOfFiles(files, folder) : engineFirstFillStages(), fillStageConfigurationFrom(files, folder));
   }
   const locks = new Map(lockRead.ok ? lockRead.entries.map((entry) => [entry.id, entry] as const) : []);
+  // The plugins whose turn drives an agent: their units stand on every pin the run reads, because an agent turn may read
+  // the product's own files as its roots, where a deterministic plugin enumerates the linked repositories (madarch-aljjs).
+  const agentPlugins = new Set([...(kindsRead.present ? kindsRead.manifest.plugins?.values() ?? [] : [])].filter((plugin) => plugin.declaration?.agent !== undefined).map((plugin) => plugin.id));
+  const unitInputs = { locks, agents: agentPlugins };
   // Each plugin declares its own bounds; a caller may supply a budget for this run.
   const budget = options.budget;
   const declaredBounds = [...(kindsRead.present ? kindsRead.manifest.plugins?.values() ?? [] : [])].filter((plugin) => plugin.bounds !== undefined).sort((left, right) => byCodePoint(left.id, right.id));
@@ -339,7 +344,7 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
     source: (): SnapshotSource => snapshots,
     // A plugin's answer publishes as the graph's claims inside the publication's own transaction (decision 0035, item 6).
 
-    inputs: (ref) => inputsOf(registry, pins(), ref, pathSelection),
+    inputs: (ref) => inputsOf(registry, pins(), ref, pathSelection, unitInputs),
   };
   return { product, registry, wiring, kinds, unread: () => unread };
 }
@@ -493,14 +498,27 @@ function checkoutFolderOf(identity: ProductIdentity, name: string): string {
  * generation and keep edges that name symbols the new publication no longer
  * holds, so a resolution unit's input is the run's pins: a run on another commit
  * re-resolves the files its plan names.
+ *
+ * A plugin turn's unit names its kind, not a repository (`plugin-turns/disk:code.file`, and a partition's sealed
+ * scope), so it reads every repository the run pins for its plugins. Its inputs are therefore two: the code
+ * repositories' pins — what the plugins enumerate — and the lock of the one plugin the unit belongs to. The product's
+ * own checkout stands in the pins so the manifests are read, and no producer of code reads it (the stage's version 12,
+ * ALX-1937); a commit to the product's own files, or another plugin's lock, is therefore no reason to re-read the
+ * partitions that did not move (madarch-aljjs). An agent turn may read the product's own files as its roots, so it
+ * stands on every pin of the run instead.
  */
-async function inputsOf(registry: StageRegistry, pins: readonly RepositoryPin[], ref: UnitRef, pathSelection: string | undefined): Promise<Readonly<Record<string, string>>> {
+async function inputsOf(registry: StageRegistry, pins: readonly RepositoryPin[], ref: UnitRef, pathSelection: string | undefined, plugins: { readonly locks: ReadonlyMap<string, PluginLockEntry>; readonly agents: ReadonlySet<string> }): Promise<Readonly<Record<string, string>>> {
   const inputs: Record<string, string> = { stages: declaredStagesDigest(registry) };
   if (ref.stageId === PLUGIN_TURN_STAGE_ID && pathSelection !== undefined) inputs['path-selection'] = pathSelection;
   const path = pathOfScope(pins, ref.scope);
   if (path !== undefined) {
     const repository = repositoryOfScope(pins, ref.scope) ?? '';
     inputs['entry'] = blobOf(pins, repository, path);
+  } else if (ref.stageId === PLUGIN_TURN_STAGE_ID) {
+    const plugin = pluginOfUnit(ref.stageUnitId);
+    const lock = plugin === undefined ? undefined : plugins.locks.get(plugin);
+    if (lock !== undefined) inputs['plugin'] = `${lock.id}@${lock.version}+${lock.closure}`;
+    inputs['repositories'] = onePinDigest(plugin !== undefined && plugins.agents.has(plugin) ? pins : codeRepositoryPins(pins), repositoryOfScope(pins, ref.scope));
   } else {
     // A unit whose scope names no path reads one repository whole: the digest of
     // *that* repository's pin, so a commit in one repository of a product with
@@ -508,6 +526,17 @@ async function inputsOf(registry: StageRegistry, pins: readonly RepositoryPin[],
     inputs['pins'] = onePinDigest(pins, repositoryOfScope(pins, ref.scope));
   }
   return inputs;
+}
+
+/**
+ * The plugin one plugin turn's unit belongs to, from the unit's planned name: `<plugin>:<kind>`, with a vertex selection
+ * after `@` and a split's seal after `#`. A name that is no plugin's answers nothing, and such a unit then stands on the
+ * code repositories alone.
+ */
+function pluginOfUnit(stageUnitId: string): string | undefined {
+  const unit = stageUnitId.split('#')[0] ?? '';
+  const cut = unit.indexOf(':');
+  return cut <= 0 ? undefined : unit.slice(0, cut);
 }
 
 /**

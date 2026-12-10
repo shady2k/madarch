@@ -19,7 +19,7 @@ import { createTestDatabaseOwner } from './test-database.js';
 export const digestOf = (content: string) => createHash('sha256').update(content).digest('hex');
 
 const field = (name: string) => ({ name, type: 'text', meaning: name, example: name, required: true });
-type Mode = 'files' | 'multi' | 'unselected-write' | 'undeclared-read' | 'system-git' | 'applicability' | 'profile-applicability' | 'incomplete-partition';
+type Mode = 'files' | 'multi' | 'unselected-write' | 'undeclared-read' | 'system-git' | 'applicability' | 'profile-applicability' | 'incomplete-partition' | 'partitioned-repository';
 
 /** Authored source records are captured into a locked ordinary source plugin, never a native Git stage. */
 export function fixture(mode: Mode) {
@@ -27,10 +27,17 @@ export function fixture(mode: Mode) {
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   const repo = join(root, 'repo'); mkdirSync(repo);
   writeFileSync(join(repo, 'source.md'), 'Authored source.\n');
+  // A partitioned repository: the producer enumerates one partition per file of the pinned repository, so the partitions
+  // of an unchanged repository are the same work on a later fill (madarch-aljjs).
   const files = mode === 'files' ? Array.from({ length: 2603 }, (_, index) => {
     const path = `source-${String(index).padStart(4, '0')}.txt`;
     writeFileSync(join(repo, path), `Authored file ${index}.\n`);
     return { path, content: readFileSync(join(repo, path), 'utf8'), description: `Description of authored file ${index}.` };
+  }) : mode === 'partitioned-repository' ? ['one', 'two', 'three'].map((name) => {
+    const path = `docs/${name}.md`;
+    mkdirSync(join(repo, 'docs'), { recursive: true });
+    writeFileSync(join(repo, path), `Authored page ${name}.\n`);
+    return { path, content: readFileSync(join(repo, path), 'utf8'), description: `Description of page ${name}.` };
   }) : [{ path: 'source.md', content: readFileSync(join(repo, 'source.md'), 'utf8'), description: 'Authored source.' }];
   const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: 'pipe' });
   git(repo, 'init', '-q', '-b', 'main'); git(repo, 'add', '-A');
@@ -42,6 +49,8 @@ export function fixture(mode: Mode) {
   const hasAgent = mode === 'applicability' || mode === 'profile-applicability';
   const entries = mode === 'incomplete-partition'
     ? [['code.file', [], ['path', 'text']], ['Partitioned', ['code.file'], ['id', 'text']]] as const
+    : mode === 'partitioned-repository'
+    ? [['File', [], ['path', 'text']]] as const
     : mode === 'system-git'
     ? [['X', [], ['id', 'text']], ['Y', [], ['id', 'text']], ['Healthy', [], ['id', 'text']]] as const
     : mode === 'multi' || mode === 'undeclared-read'
@@ -53,6 +62,8 @@ export function fixture(mode: Mode) {
   const produces = entries.filter(([kind]) => (mode !== 'system-git' || kind !== 'Healthy') && (!hasAgent || kind === 'X'))
     .map(([kind, reads]) => kind === 'Partitioned'
       ? { kind, fields: '*', reads: [{ kind: 'code.file', version: 'earlier', producer: 'scenarios' }], partition: 'key' }
+      : mode === 'partitioned-repository'
+      ? { kind, fields: '*', reads, partition: 'key' }
       : { kind, fields: '*', reads });
   // A plugin that runs a tool is a core plugin and names the one source it owns (decision 0038): this one reads git.
   writeFileSync(join(plugin, 'plugin.json'), JSON.stringify({ name: 'scenarios', version: '1.0.0', entry: 'main.js', runtime: { name: 'bun', version: Bun.version }, produces, ...(mode === 'system-git' ? { tier: 'core', capabilities: ['git'], tools: [{ name: 'git', source: 'system', minimumVersion: '2.31' }] } : {}) }));

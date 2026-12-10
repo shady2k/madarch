@@ -49,7 +49,10 @@ export function pluginTurnStageDeclaration(pluginConcurrency: number): StageDecl
     // 16: the root keeps enumeration coverage after a split, and path selections are separate reuse inputs.
     // 17: ordinary dependency reads see standing facts across incremental publications.
     // 18: applicability is qualified by the pinned producer and its declaration.
-    version: 18,
+    // 19: a plugin turn's named inputs name the run's code repositories and the unit's own plugin lock, so a commit to
+    // the product's own files, or another plugin's lock, no longer re-plans the deterministic partitions it did not move
+    // (madarch-aljjs).
+    version: 19,
     consumes: { required: [], optional: [] },
     produces: [{ kind: 'plugin-claim', schemaVersion: 1, scope: PRODUCT_FACT_SCOPE }],
     after: [],
