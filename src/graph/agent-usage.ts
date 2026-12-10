@@ -25,11 +25,11 @@ export interface AgentUsageLine extends AgentUsageAccuracy {
   readonly plugin: string;
   readonly inputTokens: number;
   readonly outputTokens: number;
-  /** The tokens the agent wrote into its cache: counted by a token cap (owner's decision, 2026-11-15). */
+  /** The tokens the agent wrote into its cache. */
   readonly cachedWriteTokens: number;
-  /** The tokens the agent read back from its cache: shown, never counted by a token cap. */
+  /** The tokens the agent read back from its cache, included in the run's explicit token cap. */
   readonly cachedReadTokens: number;
-  /** The tokens the agent reported for the line: the largest of its total and the sum of its parts. */
+  /** The sum of the turns' reported totals, with counts or estimates used where no total was reported. */
   readonly totalTokens: number;
   readonly cost: readonly { readonly currency: string; readonly amount: number }[];
   readonly turns: number;

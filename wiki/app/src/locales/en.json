@@ -330,6 +330,7 @@
       "abstained": "No producer gave any fact: that is its own answer that the data is absent, not a failure of the run.",
       "inapplicable": "There was nothing to search: the selected kinds have no applicable place, and no fact is expected.",
       "stopped": "A person stopped the run. Everything it already wrote stays in the graph.",
+      "tokenCap": "Run token limit reached. Recorded usage: {{spent}} of {{limit}} tokens.",
       "dependency-blocked": "The work of {{producer}} did not finish, so the kind that depends on it stayed unfilled: {{outcome}}.",
       "failed": "The work on this kind did not finish: {{outcome}}.",
       "unknown": "The run did not end completely, and it recorded no cause.",

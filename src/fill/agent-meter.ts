@@ -34,9 +34,8 @@ export interface AgentUsageStop {
 }
 
 /**
- * The tokens a token bound counts: input, output and cache writes, in the owner's decision of 2026-11-15 — never cache
- * reads, which an agent re-sends every step and which cost nothing to produce — and never the report's own `totalTokens`,
- * which mixes the three with the cache reads: a cache-only report spends nothing against the cap, whatever its total.
+ * The tokens counted by a plugin's manifest bound and by the run's soft pause: input, output and cache writes.
+ * The explicit run cap uses the reported total instead.
  */
 export function cappedTokensOf(tokens: { readonly inputTokens: number; readonly outputTokens: number; readonly cachedWriteTokens: number }): number {
   return tokens.inputTokens + tokens.outputTokens + tokens.cachedWriteTokens;
@@ -89,9 +88,8 @@ function sortedAmounts(cost: ReadonlyMap<string, number>): AgentUsageAmount[] {
 }
 
 /**
- * The one counter the plugin runs of a fill run share: the catalogue's token cap bounds the whole run, so every meter
- * of that run spends from this one, and the bound that is crossed is the run's own. (The fill's settings declare no
- * cost cap: a cost bound is the product's, per plugin, in its manifest.)
+ * The explicit token cap shared by all plugin runs in a fill. It counts the provider's total, including cache reads,
+ * and provisionally counts streamed text until a usage report replaces that estimate.
  */
 export class AgentRunBudget {
   /** The tokens the run spent so far, as the meters reported them. */
@@ -399,8 +397,7 @@ export class AgentMeter {
 
   /**
    * The bound this run has already spent past, if it has: no prompt is asked under it (owner's decision, 2026-11-15).
-   * The numbers are the counted ones — input, output and cache writes — and the shared budget carries what this unit's
-   * earlier plugin runs spent, so it is read first.
+   * The shared budget includes what other plugin runs spent, so it is read first.
    */
   overBudget(): AgentUsageStop | undefined {
     if (this.#stop !== undefined) return this.#stop;
@@ -526,7 +523,7 @@ export class AgentMeter {
     const increment = cappedTokensOf(tokens);
     this.#options.onSpend?.(increment, !estimated);
     // A late report still spends against the shared cap after the turn has been stopped.
-    this.#checkBounds(turn, this.#options.budget?.spend(increment), estimated);
+    this.#checkBounds(turn, this.#options.budget?.spend(tokens.totalTokens), estimated);
   }
 
   #checkBounds(turn: Turn, shared?: { readonly bound: 'tokens'; readonly spent: number; readonly limit: number; readonly currency: null }, estimated = false): void {
@@ -573,7 +570,8 @@ export class AgentMeter {
     const boundWords = scope === 'plugin'
       ? `${limitWords} bound the product's manifest declares for one run of the plugin`
       : `${limitWords} cap the fill's settings declare for the whole run`;
-    const spentWords = crossed.bound === 'tokens' ? `${tokensText(crossed.spent)} tokens (input, output and cache writes; cache reads are not counted)` : `${String(crossed.spent)} ${String(crossed.currency)}`;
+    const tokenBasis = scope === 'run' ? 'including cache reads' : 'input, output and cache writes; cache reads are not counted';
+    const spentWords = crossed.bound === 'tokens' ? `${tokensText(crossed.spent)} tokens (${tokenBasis})` : `${String(crossed.spent)} ${String(crossed.currency)}`;
     return {
       scope,
       bound: crossed.bound,

@@ -12,8 +12,10 @@ import { parseDocument, stringify } from 'yaml';
 import { prepareStore } from '../src/adapters/prepare-store.js';
 import { connectAcpAgent } from '../src/fill/acp.js';
 import { runFill } from '../src/fill/run.js';
+import { readProgress } from '../src/graph/fill-orchestration.js';
 import { readKindAssertions } from '../src/graph/records.js';
 import { fillPlanView } from '../src/knowledge/fill-plan.js';
+import { KnowledgeProduct } from '../src/knowledge/product.js';
 import { kindClosure } from '../src/knowledge/starter-templates.js';
 import { readTraceSpans } from '../src/obs/trace-report.js';
 import { traceFiles } from '../src/obs/trace.js';
@@ -87,7 +89,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     await tool('finish_fill', rows.length === files.length ? { status: 'complete' }
       : { status: 'partial', cause: 'A decision file had no readable citation.' });
     send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Submitted the decisions of ' + String(files.length) + ' files.' } } } });
-    send({ id: m.id, result: { stopReason: 'end_turn', usage: { totalTokens: 120, inputTokens: 100, outputTokens: 20 } } });
+    send({ id: m.id, result: { stopReason: 'end_turn', usage: { totalTokens: 720, inputTokens: 100, outputTokens: 20, cachedReadTokens: 600 } } });
   }
 });
 `;
@@ -259,7 +261,7 @@ describe.skipIf(sandboxProblem !== undefined)('the agent fills a kind the manife
       }
       // The run keeps what the agent spent, and the cap the press held it to.
       const usage = await readRunObservedUsage(owner, run.runId);
-      expect(usage.rows).toMatchObject([{ kind: 'doc.decision', field: '', totalTokens: 120, reported: true, attempt: 1, turn: 1, final: true }]);
+      expect(usage.rows).toMatchObject([{ kind: 'doc.decision', field: '', totalTokens: 720, cachedReadTokens: 600, stopped: null, reported: true, attempt: 1, turn: 1, final: true }]);
       const trace = traceFiles(store).find((file) => file.runId === run.runId);
       if (trace === undefined) throw new Error('the run left no trace');
       const root = readTraceSpans(trace.file).find((span) => span.name === 'fill.run');
@@ -287,6 +289,50 @@ describe.skipIf(sandboxProblem !== undefined)('the agent fills a kind the manife
       }
     } finally { await reader.close(); }
   }, 300_000);
+
+  test('a turn over the run cap because of cache reads ends for the token bound without retrying', async () => {
+    const f = fixture();
+    const script = join(f.root, 'usage.json');
+    const usage = { inputTokens: 18_631, outputTokens: 11_921, cachedReadTokens: 1_218_879, totalTokens: 1_249_431 };
+    writeFileSync(script, JSON.stringify({ steps: [{ end: { stopReason: 'end_turn', usage } }] }));
+    const store = productStoreFolder(f.product, knowledgeRootOf(f.home));
+    const owner = await createDatabaseOwner({ store: storeDatabasePath(store), btreeGist: true });
+    try {
+      const run = await runFill({
+        product: f.product, targets: { kinds: ['doc.decision'], requested: ['doc.decision'] }, tokenCap: 300_000,
+        database: owner, prepareContract: async (contract) => { await prepareStore(owner, { contract }); },
+        home: f.home, store, steps: ['plugin-turns'],
+        pluginAgent: {
+          adapter: {
+            id: 'fixture-acp', command: process.execPath,
+            args: [join(import.meta.dir, 'fixtures/acp-fake-agent/acp-fake-agent.ts'), '--scenario', 'script', '--script', script],
+          },
+          connect: connectAcpAgent,
+        },
+      });
+      if (!run.ok) throw new Error(JSON.stringify(run));
+      const unitId = 'plugin-turns/agent-fill:doc.decision';
+      expect(run.state).toBe('completed_partial');
+      expect(run.units.find(unit => unit.unitId === unitId)).toMatchObject({ state: 'failed', attempts: 1 });
+      const failure = (await readProgress(owner, run.runId)).find(event => event.kind === 'unit-failed' && event.unitId === unitId);
+      expect(failure?.summary).toContain('was stopped by its tokens bound');
+      expect(failure?.summary).toContain('1,249,431 tokens');
+      expect(failure?.summary).toContain('300,000-token cap');
+      expect((await readRunObservedUsage(owner, run.runId)).rows).toMatchObject([
+        { ...usage, stopped: 'tokens', stoppedScope: 'run', turns: 1, reported: true },
+      ]);
+      const release = await retainTestStorePreparationOwner();
+      const product = new KnowledgeProduct({ productFolder: f.product, storeRoot: knowledgeRootOf(f.home) });
+      try {
+        expect((await product.fillRuns(run.runId))[0]).toMatchObject({
+          tokenCap: 300_000,
+          agentUsage: { ...usage, stops: [{ bound: 'tokens', scope: 'run' }] },
+        });
+      } finally {
+        try { await product.close(); } finally { await release(); }
+      }
+    } finally { await owner.close(); }
+  }, 180_000);
 
   test('a product whose agent plugin is removed skips the fields it leaves without a producer, and fills the rest', async () => {
     // The agent plugin is missing from the manifest: the fields it would fill have no producer at all. A product without

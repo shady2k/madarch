@@ -527,6 +527,7 @@ interface FillRunHeader {
   readonly updatedAt: string;
   /** The run's own last movement, in milliseconds: the revision a pause, resume or partial press is made against. */
   readonly revision?: number;
+  readonly tokenCap?: number;
   /** The spend a paused run pauses after next, and why it paused (the soft budget's own words) — absent when neither stands. */
   readonly pauseAfterTokens?: number;
   readonly pauseReason?: string;
@@ -574,6 +575,7 @@ export interface FillRunDetail extends FillRunHeader {
     readonly totalTokens: number;
     readonly accuracy: 'reported' | 'estimated' | 'unknown';
     readonly incomplete: boolean;
+    readonly stops?: readonly { readonly bound: 'tokens' | 'cost'; readonly scope: 'run' | 'plugin' }[];
   } | null;
   /** Each agent unit's exchange: filled for a run the page named, and empty in a listing. */
   readonly agentExchanges?: readonly AgentExchangeView[];

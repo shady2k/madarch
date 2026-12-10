@@ -215,7 +215,7 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
   if (kindsRead.present) {
     const plan = planManifestFill(kindsRead.manifest, folder, options.targets?.kinds, true, options.targets?.requested, options.targets?.pluginsOnly === true);
     // An agent fill needs no cap (owner's decision, 2026-11-30): the run works until it has an answer, and the one
-    // hard bound it can be pressed with is the CLI's explicit smoke `--token-cap`.
+    // hard bound it can be pressed with is an explicit smoke-run token cap.
     assertPluginTurnsEnabled(plan.order, files.has(WORKFLOWS_FILE) ? firstFillStagesOfFiles(files, folder) : engineFirstFillStages(), fillStageConfigurationFrom(files, folder));
   }
   const locks = new Map(lockRead.ok ? lockRead.entries.map((entry) => [entry.id, entry] as const) : []);

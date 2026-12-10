@@ -3113,9 +3113,11 @@ export class KnowledgeProduct {
   }
 
   private runSummaryOf(record: RunRecord, configuration: Awaited<ReturnType<typeof readRunConfiguration>>, usage?: AgentUsageReport | null, run?: TraceRunSummaryValue): FillRunView {
+    const tokenCap = configuration?.snapshot.press?.tokenCap;
     return {
       runId: record.runId,
       state: record.state,
+      ...(tokenCap === undefined ? {} : { tokenCap }),
       ...(configuration === null ? {} : { selection: configuration.snapshot.targets ?? null }),
       startedAt: new Date(record.createdAt).toISOString(),
       ...(['succeeded', 'completed_partial', 'cancelled', 'blocked', 'failed'].includes(record.state) ? { finishedAt: new Date(record.updatedAt).toISOString() } : {}),
