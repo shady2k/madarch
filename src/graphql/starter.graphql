@@ -8254,6 +8254,51 @@ type KindMlModelEdge {
   node: KindMlModel!
 }
 
+type KindNativeTask implements Entity {
+  id: ID!
+  kind: String!
+  label: String!
+  template: String!
+  revision: String
+  contested: [String!]!
+  details: [Detail!]!
+  trail: [Entity!]!
+  origin: String
+  related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
+  ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
+  relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
+  title: String
+  titleAssertions: [Assertion!]!
+  blocks(first: Int, after: String): BlocksConnection!
+  blocksOf(first: Int, after: String): BlocksConnection!
+  correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
+  grounds(first: Int, after: String): GroundsConnection!
+  groundsOf(first: Int, after: String): GroundsConnection!
+  linksTo(first: Int, after: String): LinksToConnection!
+  linksToOf(first: Int, after: String): LinksToConnection!
+  mentions(first: Int, after: String): MentionsConnection!
+  mentionsOf(first: Int, after: String): MentionsConnection!
+  ownedBy(where: OwnedByEdgeWhere, orderBy: [OwnedByEdgeOrder!], first: Int, after: String): OwnedByConnection!
+  ownedByOf(where: OwnedByEdgeWhere, orderBy: [OwnedByEdgeOrder!], first: Int, after: String): OwnedByConnection!
+  parent(first: Int, after: String): ParentConnection!
+  parentOf(first: Int, after: String): ParentConnection!
+  questionAboutOf(first: Int, after: String): QuestionAboutConnection!
+}
+
+type KindNativeTaskConnection {
+  edges: [KindNativeTaskEdge!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+  relationLabel: String
+}
+
+type KindNativeTaskEdge {
+  cursor: String!
+  node: KindNativeTask!
+}
+
 type KindNodePool implements Entity {
   id: ID!
   kind: String!
@@ -13090,6 +13135,8 @@ type Query {
   allMilestoneAggregate(where: KindMilestoneWhere, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): Aggregate!
   allMlModel(first: Int, after: String, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): KindMlModelConnection!
   allMlModelAggregate(where: JSON, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): Aggregate!
+  allNativeTask(where: KindNativeTaskWhere, orderBy: [KindNativeTaskOrder!], first: Int, after: String, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): KindNativeTaskConnection!
+  allNativeTaskAggregate(where: KindNativeTaskWhere, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): Aggregate!
   allNodePool(first: Int, after: String, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): KindNodePoolConnection!
   allNodePoolAggregate(where: JSON, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): Aggregate!
   allOperation(where: KindOperationWhere, orderBy: [KindOperationOrder!], first: Int, after: String, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): KindOperationConnection!
@@ -20633,6 +20680,30 @@ input KindMilestoneWhere {
   criterion: KindMilestoneCriterionFilter
 }
 
+input KindNativeTaskOrder {
+  field: KindNativeTaskOrderField!
+  direction: OrderDirection
+  nulls: NullsOrder
+}
+
+input KindNativeTaskTitleFilter {
+  _eq: String
+  _neq: String
+  _in: [String!]
+  _nin: [String!]
+  _contains: String
+  _like: String
+  _lt: String
+  _lte: String
+  _gt: String
+  _gte: String
+  _is_null: Boolean
+}
+
+input KindNativeTaskWhere {
+  title: KindNativeTaskTitleFilter
+}
+
 input KindOperationLabelFieldFilter {
   _eq: String
   _neq: String
@@ -26427,6 +26498,10 @@ enum KindMilestoneOrderField {
   targetDate
   status
   criterion
+}
+
+enum KindNativeTaskOrderField {
+  title
 }
 
 enum KindOperationOrderField {

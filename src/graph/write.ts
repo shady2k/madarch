@@ -191,17 +191,22 @@ async function entityId(executor:SqlExecutor,kind:string,sort:'node'|'edge'):Pro
  if(!row)throw new Error(`${WHERE}:35: UNKNOWN_KIND ${kind}`);cache.kinds.set(key,row.id);return row.id;
  });
 }
-async function identity(executor:SqlExecutor,kind:string,uid:string,key:Readonly<Record<string,unknown>>,scope:string,context:number):Promise<{nodeId:string;uid:string;created:boolean;revived:boolean}>{
+export class UidBirthCollision extends Error {
+ constructor(readonly uid: string) { super(`${WHERE}:195: UID_BIRTH_COLLISION ${uid}`); }
+}
+async function identity(executor:SqlExecutor,kind:string,uid:string,key:Readonly<Record<string,unknown>>,scope:string,context:number,fresh=false):Promise<{nodeId:string;uid:string;created:boolean;revived:boolean}>{
  return await withSpan('graph.write.identity',{},async()=>{
  const cache=await immutableLookups(executor),known=cache.vertices.get(uid);
  if(known!==undefined){
+  if(fresh)throw new UidBirthCollision(uid);
   if(known.kind!==kind||!sameValue(known.key,key)||known.scope!==scope)throw new Error(`${WHERE}:42: UID_IDENTITY_CONFLICT ${uid}`);
   const rows=(await executor.query<{id:string;uid:string}>('SELECT id::text,uid::text FROM node WHERE id=$1::bigint FOR UPDATE',[known.id])).rows;
   if(rows.length!==1||rows[0]!.id!==known.id||rows[0]!.uid!==uid)throw new Error(`${WHERE}:111: UID_IDENTITY_CONFLICT cached identity ${uid}`);
   return {nodeId:known.id,uid,created:false,revived:false};
  }
  const kindId=await entityId(executor,kind,'node');
- const made=await executor.query<{id:string;kind:string;key:unknown;scope:string}>(`INSERT INTO node(entity_id,uid,key,identity_scope,context_id) VALUES($1::bigint,$2::uuid,$3::jsonb,$4::uuid,$5) ON CONFLICT DO NOTHING RETURNING id::text AS id,$6::text AS kind,key,identity_scope::text AS scope`,[kindId,uid,JSON.stringify(key),scope,context,kind]);
+ const made=await executor.query<{id:string;kind:string;key:unknown;scope:string}>(`INSERT INTO node(entity_id,uid,key,identity_scope,context_id) VALUES($1::bigint,$2::uuid,$3::jsonb,$4::uuid,$5) ON CONFLICT (uid) DO NOTHING RETURNING id::text AS id,$6::text AS kind,key,identity_scope::text AS scope`,[kindId,uid,JSON.stringify(key),scope,context,kind]);
+ if(fresh&&made.rows.length===0)throw new UidBirthCollision(uid);
  const row=made.rows[0]??(await executor.query<{id:string;kind:string;key:unknown;scope:string}>(`SELECT n.id::text AS id,k.name AS kind,n.key,n.identity_scope::text AS scope FROM node n JOIN entity k ON k.id=n.entity_id WHERE n.uid=$1::uuid FOR UPDATE OF n`,[uid])).rows[0];
  if(!row||row.kind!==kind||!sameValue(row.key,key)||row.scope!==scope)throw new Error(`${WHERE}:42: UID_IDENTITY_CONFLICT ${uid}`);
  await executor.query('SELECT id FROM node WHERE id=$1::bigint FOR UPDATE',[row.id]);
@@ -401,18 +406,19 @@ async function resolveEdgeRemovals(executor:SqlExecutor,contract:GraphContract,r
  const byOrd=new Map(found.map(row=>[Number(row.ord),{id:row.id}]));
  return removals.map((_draft,index)=>byOrd.get(index));
 }
-export async function ensureVertex(executor:SqlExecutor,declared:GraphContract,draft:Pick<VertexDraft,'kind'|'key'|'keyEdges'|'uid'>,context=1):Promise<{nodeId:string;uid:string;created:boolean;revived:boolean}>{
+export async function ensureVertex(executor:SqlExecutor,declared:GraphContract,draft:Pick<VertexDraft,'kind'|'key'|'keyEdges'|'uid'>,context=1,intent:'ensure'|'birth'='ensure'):Promise<{nodeId:string;uid:string;created:boolean;revived:boolean}>{
  const prepared=preparePublicationContract(declared);
- return await ensureCheckedVertex(executor,prepared,draft,context);
+ return await ensureCheckedVertex(executor,prepared,draft,context,intent==='birth');
 }
-async function ensureCheckedVertex(executor:SqlExecutor,prepared:PreparedContract,draft:Pick<VertexDraft,'kind'|'key'|'keyEdges'|'uid'>,context:number):Promise<{nodeId:string;uid:string;created:boolean;revived:boolean}>{
+async function ensureCheckedVertex(executor:SqlExecutor,prepared:PreparedContract,draft:Pick<VertexDraft,'kind'|'key'|'keyEdges'|'uid'>,context:number,fresh:boolean):Promise<{nodeId:string;uid:string;created:boolean;revived:boolean}>{
  return await withSpan('graph.vertex.ensure',{'graph.kind':draft.kind},async()=>{
  const {contract,version}=prepared;const binding=requireWriteCapability(executor);checkBindingRevision(binding,version,context);const kind=contract.vertex.find(k=>k.name===draft.kind);if(!kind)throw new Error(`${WHERE}:79: UNKNOWN_KIND ${draft.kind}`);
  permitted(binding,contract,kind.name,'$exists');
+ if(fresh&&(draft.uid===undefined||!isCanonicalUuid(draft.uid)||kind.key.length>0||(kind.keyEdges?.length??0)>0||kind.identity!==undefined))throw new Error(`${WHERE}:417: INVALID_UID_BIRTH ${draft.kind}: birth requires a canonical UID and a keyless kind`);
  const uid=await refUid(executor,contract,draft,context);const key:Record<string,unknown>={};
  for(const name of kind.key){const field=kind.fields.find(f=>f.name===name)!;key[name]=validate(field,draft.key[name]);validateFieldValue(contract,field,key[name]);}
  const keyEdges=await Promise.all((kind.keyEdges??[]).map(async role=>({role,parent:await endpoint(executor,contract,draft.keyEdges![role.role]!,context)})));
- const made=await identity(executor,kind.name,uid,key,kind.identity?.namespace??(keyEdges.length===1?keyEdges[0]!.parent.uid:keyEdges.length?keyUid('madarch.parent-scope',keyEdges.flatMap(edge=>[edge.role.role,edge.parent.uid])):binding.productUid),context);
+ const made=await identity(executor,kind.name,uid,key,kind.identity?.namespace??(keyEdges.length===1?keyEdges[0]!.parent.uid:keyEdges.length?keyUid('madarch.parent-scope',keyEdges.flatMap(edge=>[edge.role.role,edge.parent.uid])):binding.productUid),context,fresh);
  for(const {role,parent} of keyEdges){const edge=contract.edge.find(e=>e.name===role.edge);if(!edge)throw new Error(`${WHERE}:85: UNKNOWN_KEY_EDGE ${role.edge}`);const from=role.direction==='from'?made.nodeId:parent.id;const to=role.direction==='from'?parent.id:made.nodeId;await putEdge(executor,edge.name,from,to,'',context);}
  const cache=await immutableLookups(executor),node=cache.vertices.get(uid)!;
  cache.vertices.set(uid,{...node,parents:keyEdges.map(({role,parent})=>({kind:draft.keyEdges![role.role]!.kind,uid:parent.uid,edge:role.edge,direction:role.direction}))});
@@ -769,6 +775,11 @@ async function insertBatchAssertions(executor:SqlExecutor,prepared:PreparedContr
  for(const row of streamRows){const key=streamKey(row.sort,row.subject,row.property,row.language);const held=streams.get(key)??[];held.push(row);streams.set(key,held);}
  // Immutable support checks include all history, not just the current source stream.
  const immutableTables=new Map<string,{kind:string;property:string;ids:string[]}>();
+ const words = assertions.filter(input => input.sort === 'vertex' && input.kind === 'system.operation' && input.property === 'words');
+ if (words.length > 0) {
+  const kind = 'system.operation';
+  immutableTables.set(assertionValueTableName(kind, 'vertex', 'words'), { kind, property: 'words', ids: [...new Set(words.map(input => input.subjectId))] });
+ }
  const supportIds=new Map<string,Set<string>>();
  for(const input of assertions)if(input.sort==='vertex'&&contract.vertex.find(kind=>kind.name===input.kind)?.evidence?.immutable){const ids=supportIds.get(input.kind)??new Set<string>();ids.add(input.subjectId);supportIds.set(input.kind,ids);}
  for(const input of assertions)for(const evidence of input.evidence??[]){const uid=evidence.target.uid??await refUid(executor,contract,evidence.target,context);const target=nodes.get(uid)!;const ids=supportIds.get(target.kind)??new Set<string>();ids.add(target.id);supportIds.set(target.kind,ids);}
@@ -788,6 +799,11 @@ async function insertBatchAssertions(executor:SqlExecutor,prepared:PreparedContr
  let sequence=streamRows.reduce((max,row)=>BigInt(row.recorded_sequence)>max?BigInt(row.recorded_sequence):max,0n);
  for(const input of assertions){
   const kind=input.sort==='vertex'?contract.vertex.find(kind=>kind.name===input.kind):undefined;
+  if(kind?.name==='system.operation'&&input.property==='words'){
+   const key=JSON.stringify([input.subjectId,input.property]);
+   if(input.operation==='retract'||immutableValues.has(key))throw new Error(`${WHERE}:804: IMMUTABLE_OPERATION_WORDS ${nodeIds.get(input.subjectId)!.uid}: operation words can only be stated once`);
+   immutableValues.set(key,[input.value]);
+  }
   if(kind?.evidence?.immutable){
    if(input.operation==='retract'||(input.property==='$exists'&&input.value!==true))throw new Error(`${WHERE}:128: IMMUTABLE_EVIDENCE immutable support cannot be retired`);
    const key=JSON.stringify([input.subjectId,input.property]);const values=immutableValues.get(key)??[];
