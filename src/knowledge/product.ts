@@ -58,6 +58,7 @@ import { readResolvedPinnedText, resolvePinnedText, type PinnedTextResolution, t
 import { declarePinnedTextIndexQueue, graphPinnedTextCorpus, requestPinnedTextBuild } from './pinned-text-build.js';
 import { startKnowledgeFill } from './fill-run.js';
 import { prepareFillRunListEntry, readFillRunDetail, usageReportOf } from './fill-runs.js';
+import { questionProjection } from './question-projection.js';
 import { cappedTokensOf } from '../fill/agent-meter.js';
 import { FINAL_RUN_STATES, runPhaseOf, type RunState } from '../fill/fsm.js';
 import { askRunControl, askRunStop, readFillEnd, readProgressNotices, readRunBounds, readRunConfiguration, readRunPauseSetting, readRunPublicationCount, recordRunPauseSetting, type RunBounds, writeCancelledEndIfUnfinished, writeFillEndIfAbsent, writeFillEndIfPausedOrAbsent } from '../graph/fill-orchestration.js';
@@ -3141,8 +3142,13 @@ export class KnowledgeProduct {
     const storeRun = await this.storeRunOf(owner, product.name);
     const usage = usageReportOf(await readRunObservedUsage(owner, runId));
     const summary = (await this.runViewOf(runId, undefined, { record: run, storeRun, usage }))!;
+    // The questions the run's own attempts opened, with the kind and fields the product binds (ALX-3472).
+    const manifest = await this.manifestRead(product.folder);
+    const question = manifest.present ? questionProjection(manifest.manifest) : undefined;
     const detail = (await readFillRunDetail(owner, runId, {
       now: (this.options.now?.() ?? new Date()).getTime(), summary, detail: true, record: run, product: this.options.productFolder,
+      ...(question === undefined ? {} : { question }),
+      ...(manifest.present ? { contract: graphContractOf(manifest.manifest) } : {}),
     }))!;
     return [{ ...detail, agentExchanges: readRunAgentExchanges(join(this.storeFolder(), 'traces'), runId).units }];
   }

@@ -157,7 +157,7 @@ export interface ProblemText {
  * sends a code and its values, and a code outside this list does not compile (madarch-64o5.92).
  */
 export const PROBLEM_TEXT_CODES = [
-  'brokenLinkEmpty', 'brokenLinkNoDocument', 'brokenLinkNoEntity', 'brokenLinkNoPath', 'brokenLinkNoSection',
+  'agentQuestion', 'brokenLinkEmpty', 'brokenLinkNoDocument', 'brokenLinkNoEntity', 'brokenLinkNoPath', 'brokenLinkNoSection',
   'checkFinding', 'configDeclaredSecret', 'configDevValue', 'configSecret', 'consistencyFinding',
   'cycleFiles', 'cycleModules', 'deadExport', 'debt', 'dependencyDeclaredUnused', 'dependencyUsedUndeclared',
   'documentAmbiguous', 'documentContradiction', 'documentStale', 'documentUndocumented', 'documentUndocumentedWhy',

@@ -959,6 +959,10 @@ problems:
     wiki.unreadable-file: { predicate: wiki, kind: unreadable-file, sonar: bug, severity: major, section: wiki, action: task, enabled: true, label: { en: "Unreadable file", ru: "Файл не читается" } }
     wiki.unplaced: { predicate: wiki, kind: unplaced, sonar: code-smell, severity: minor, section: wiki, action: task, enabled: true, label: { en: "Unplaced finding", ru: "Находка без места" } }
     wiki.manifest: { predicate: wiki, kind: manifest, sonar: bug, severity: major, section: wiki, action: task, enabled: true, label: { en: "Manifest finding", ru: "Замечание к манифесту" } }
+    # A question an agent opened through `open_question` waits for a person: the row stands while its answer field is
+    # empty and closes once a person answers it (ALX-3472). A question the loop writes from a Markdown file carries that
+    # file and is read on its own page, so only the graph's own question is a person's wait.
+    wiki.open-question: { predicate: wiki, kind: open-question, sonar: code-smell, severity: major, section: wiki, action: task, enabled: true, label: { en: "Agent question without an answer", ru: "Вопрос агента без ответа" } }
 catalog:
   subgroup-kind-bound: 12
   attributes: [version, coverage, rto, rpo, token-count, translation-state, severity, level, type, status, count, size, duration, score, sunset-date, error-budget]

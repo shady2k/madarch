@@ -6,7 +6,9 @@ import { createPgBossQueue } from '../src/adapters/pg-boss-queue.js';
 import { prepareQueueSchema } from '../src/adapters/schemas/queue.js';
 import type { DatabaseOwner } from '../src/adapters/database-owner.js';
 import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
-import { publishAgentJournal, type AgentJournalEntry } from '../src/graph/agent-journal.js';
+import { AGENT_JOURNAL_ATTEMPT, AGENT_JOURNAL_QUESTION_ATTEMPT, publishAgentJournal, type AgentJournalEntry } from '../src/graph/agent-journal.js';
+import { readRunQuestionsIn } from '../src/graph/agent-journal-read.js';
+import { readSubjectsByValueIn } from '../src/graph/fill-state.js';
 import { loadAssertions } from '../src/graph/assertion-read.js';
 import { assertionValueTableName, type EdgeDraft } from '../src/graph/contract.js';
 import { pinContext } from '../src/graph/context.js';
@@ -230,6 +232,38 @@ test('a new graph and an upgraded store both expose an empty journal and indepen
   const read = (await journal(questionOnly)).page;
   expect(read.attempts).toEqual([]);
   expect(read.questions).toEqual([{ id: openQuestion, text: 'Can you check this?', answer: null, resolvedAt: null, answerAuthor: null }]);
+});
+
+/**
+ * A run's page names the questions its own agent attempts opened (ALX-3472): the link a run keeps is its attempt's own
+ * edge, so a run reads its questions and never another run's, and a person's answer is the answer a later reader sees.
+ */
+test('a run reads the questions its own agent attempts opened, with the answer once a person gave one', async () => {
+  await record('run-with-question', 'first', 'a value');
+  const attempts = await owner.transaction('snapshot', async tx => await readSubjectsByValueIn(tx, AGENT_JOURNAL_ATTEMPT, 'run_name', 'run-with-question'));
+  expect(attempts).toHaveLength(1);
+  const attemptUid = attempts[0]!.uid;
+  const link = (uid: string) => ({
+    kind: AGENT_JOURNAL_QUESTION_ATTEMPT,
+    from: { kind: 'question', uid, key: {} },
+    to: { kind: AGENT_JOURNAL_ATTEMPT, uid: attemptUid, key: {} },
+    ...source,
+  });
+  await owner.transaction('write', async tx => {
+    await startupBinding(tx, contract, source.producer);
+    await publishGraphDrafts(tx, contract, {
+      vertices: [], removals: [],
+      edges: [link(openQuestion), link(answeredQuestion)],
+    });
+  });
+  const question = { kind: 'question', text: 'question', answer: 'answer' } as const;
+  const read = await owner.transaction('snapshot', async tx => await readRunQuestionsIn(tx, 'run-with-question', question, contract));
+  expect(read.map(row => [row.uid, row.text, row.answer, row.unit])).toEqual([
+    [openQuestion, 'Can you check this?', null, 'write-page'],
+    [answeredQuestion, 'Which value is correct?', 'Use the second value.', 'write-page'],
+  ]);
+  // Another run of the same store opened no question of its own: the read never borrows one by its kind.
+  expect(await owner.transaction('snapshot', async tx => await readRunQuestionsIn(tx, 'run-without-question', question, contract))).toEqual([]);
 });
 
 test('page facts select runs, first provenance beats confirmation, and normalized entries and Q&A use fixed batches', async () => {
