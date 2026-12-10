@@ -83,6 +83,11 @@ interface Loaded {
   /** The address the answer was asked for: a page whose address moved keeps its last data until the next answer stands. */
   readonly address: string;
   readonly reader: string;
+  /**
+   * The entity the answer stands for (ALX-3440, defect 1): the page keeps the context it drew, so its sections name the
+   * subject of the answer that stands and never the address in front.
+   */
+  readonly subject?: string;
   /** What the composition refused, when it still names the page: the page says it above its sections (madarch-64o5.134). */
   readonly findings?: PageComposition['findings'];
 }
@@ -334,7 +339,8 @@ export function App(): ReactElement {
     }
     setFailure(null);
     setLastDataAt(Date.now());
-    setLoaded({ composition, variables, data: splitResponse(composition, answer.data ?? {}), address: asked, reader });
+    const subject = address.home ? bootstrap?.home?.id : address.page.id;
+    setLoaded({ composition, variables, data: splitResponse(composition, answer.data ?? {}), address: asked, reader, ...(subject === undefined ? {} : { subject }) });
   }, [address, base, bootstrap, language, loadBootstrap, reader, role]);
 
   // One page view, one operation: the page is composed from the bootstrap and the address, then asked once.
@@ -353,11 +359,15 @@ export function App(): ReactElement {
       return;
     }
     const composition = composePage(bootstrap, { ...address.page, lang: language, role });
+    // The address this page answers for, its subject included: a held page names its own entity, never the address in front
+    // (ALX-3440, defect 1).
+    const subject = address.home ? bootstrap?.home?.id : address.page.id;
+    const held = { ...(subject === undefined ? {} : { subject }) };
     // A template the product's files could not be read as is: the page still stands, and names what its template's
     // findings are instead of being replaced by them (madarch-64o5.134).
     if (composition.findings.length > 0) {
       setFailure(null);
-      setLoaded({ composition, variables: composition.variables, data: {}, address: route, reader, findings: composition.findings });
+      setLoaded({ composition, variables: composition.variables, data: {}, address: route, reader, findings: composition.findings, ...held });
       return;
     }
     // A page whose sections ask the graph nothing (`fill`, `run`) is drawn from the command reads alone: it sends no
@@ -365,7 +375,7 @@ export function App(): ReactElement {
     if (composition.operation === '') {
       setFailure(null);
       setBusy(false);
-      setLoaded({ composition, variables: composition.variables, data: {}, address: route, reader });
+      setLoaded({ composition, variables: composition.variables, data: {}, address: route, reader, ...held });
       return;
     }
     void ask(composition, composition.variables, route);
@@ -439,9 +449,13 @@ export function App(): ReactElement {
   // The catalogue's selection mode, as the address in front holds it (ALX-3148, items 2 and 3): the page's own state, so
   // the frame follows it on every address move rather than through the variables the page was first composed with.
   const choosing = address.page.template === 'catalogue' && address.page.params?.['select'] === '1';
-  // A page whose answer walks while another page stands (ALX-3148, item 1): the frame holds the page it shows — so a quick
-  // answer never flickers — and states a longer wait with the strip, which is also what quiets the page under it.
-  const walking = loaded !== null && (loaded.address !== route || loaded.reader !== reader) && !connection.offline;
+  // A page whose answer walks while another page stands (ALX-3148, item 1): the frame holds the page it shows — its data
+  // and the context it was drawn with, so a quick answer never flickers and the page never turns half over (ALX-3440,
+  // defect 1) — and states a longer wait with the strip. The wait is the answer's own life: it begins when the page asks
+  // the graph and ends with the answer, a failure included, so a page an answer could not replace is never left under a
+  // strip that says it is still on its way (ALX-3440, defect 2).
+  const answeredHere = loaded !== null && loaded.address === route && loaded.reader === reader;
+  const walking = loaded !== null && busy && !answeredHere && !connection.offline;
   const [waited, setWaited] = useState(false);
   useEffect(() => {
     if (!walking) { setWaited(false); return; }
@@ -479,7 +493,7 @@ export function App(): ReactElement {
   // This machine's plugin isolation is read here, once, beside the role: a page that offers the isolation choice reads
   // it from the runtime instead of asking the settings route for itself.
   const machine = savedRole.data === null ? undefined : { pluginIsolation: savedRole.data.pluginIsolation ?? null, pluginsUnconfined: savedRole.data.pluginsUnconfined, reload: savedRole.reload };
-  const runtime: PageRuntime = { base, language, busy, variables: loaded?.variables ?? {}, product: productName, navigation, pageName, role, open, reload, quiet, subject: address.home ? bootstrap?.home?.id : address.page.id, diagramRevision, onRole: applyRole, changedKinds, choosing, waiting: walking && waited, ...(loaded?.findings === undefined ? {} : { findings: loaded.findings }), ...(machine === undefined ? {} : { machine }) };
+  const runtime: PageRuntime = { base, language, busy, variables: loaded?.variables ?? {}, product: productName, navigation, pageName, role, open, reload, quiet, subject: loaded?.subject ?? (address.home ? bootstrap?.home?.id : address.page.id), diagramRevision, onRole: applyRole, changedKinds, choosing, ...(loaded?.findings === undefined ? {} : { findings: loaded.findings }), ...(machine === undefined ? {} : { machine }) };
   const here = `/${path.split('?')[0] ?? ''}`;
   const tasks = { home: address.home, frame: section };
   // The groups the reader's role lists first (decision 0031), as the product's manifest declares them.

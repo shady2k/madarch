@@ -2738,33 +2738,44 @@ main [data-testid="catalogue-kinds"] tbody tr:hover { background: var(--surface-
 /* The page's action stands at the end of its heading's line. */
 .page-action { margin-inline-start: auto; }
 
-/* The frame's loading rule (ALX-3148, item 1 — the owner's Variant A): a page whose answer walks stands where it is, so a
-   quick answer never flickers; past the hold the strip at the top edge of the work area states the wait, and the page under
-   it quiets. A cold open shows the spinner alone. No grey bars anywhere: the shapes a page takes are not a loading mark. */
-/* The page article the frame draws carries the mark: `.page-article` is a class the article does not have, and the
-   attribute is what page.tsx states when the answer in front walks. */
-[data-testid='page'][data-waiting='true'] { opacity: 0.55; transition: opacity 160ms ease-out; }
+/* The frame's loading rule (ALX-3148, item 1 — the owner's Variant A, in the designer's numbers of ALX-3435): a page whose
+   answer walks stands where it is, so a quick answer never flickers; past the hold the strip at the top edge of the work area
+   states the wait, and it is the only mark over the page — nothing dims the page under it, because the translucent page the
+   frame keeps is the offline state's (`stalePageContent`) alone, and a page that dimmed on the 301st millisecond would
+   flicker where the strip arrived. A cold open shows the spinner alone. No grey bars anywhere: the shapes a page takes are
+   not a loading mark. */
 .page-loading-strip {
   position: absolute;
   inset-inline: 0;
   top: 0;
-  z-index: 40;
+  z-index: 20;
   height: 2px;
   border-radius: 0;
-  background: color-mix(in srgb, var(--border) 55%, transparent);
+  background: transparent;
+  pointer-events: none;
+  animation: page-loading-strip-in 150ms ease-out;
 }
-/* Radix marks an indeterminate progress with a value it does not hold: the bar sweeps the strip and states no share. */
+/* Radix marks an indeterminate progress with a value it does not hold: the runner sweeps the strip and states no share. */
 .page-loading-strip [data-state='indeterminate'] {
-  width: 40%;
-  border-radius: 0;
-  background: var(--text-secondary);
-  opacity: 0.85;
+  width: 35%;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--text) 70%, transparent);
+  opacity: 1;
   transition: none;
-  animation: page-loading-sweep 1.1s ease-in-out infinite;
+  animation: page-loading-sweep 1.2s ease-in-out infinite;
 }
 @keyframes page-loading-sweep { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@keyframes page-loading-strip-in { from { opacity: 0; } to { opacity: 1; } }
 .page-loading-sample { position: relative; height: 48px; border: 1px solid var(--border); border-radius: 8px; }
-.page-loading-cold { display: grid; place-items: center; min-height: clamp(220px, 42vh, 480px); }
+/* The cold open's mark sits at the optical centre of the work area: the window less the frame's chrome, a little high. */
+.page-loading-cold {
+  display: flex;
+  min-height: calc(100dvh - 11rem);
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  padding-bottom: 3rem;
+}
 .page-loading-spinner {
   width: 24px;
   height: 24px;
@@ -2774,7 +2785,7 @@ main [data-testid="catalogue-kinds"] tbody tr:hover { background: var(--surface-
   animation: diagram-loader-turn 0.9s linear infinite;
 }
 @media (prefers-reduced-motion: reduce) {
-  [data-testid='page'][data-waiting='true'] { transition: none; }
-  .page-loading-strip [data-state='indeterminate'] { animation: none; width: 100%; transform: none; }
+  .page-loading-strip { animation: none; }
+  .page-loading-strip [data-state='indeterminate'] { animation: none; width: 100%; transform: none; background: color-mix(in srgb, var(--text) 40%, transparent); }
   .page-loading-spinner { animation: none; }
 }
