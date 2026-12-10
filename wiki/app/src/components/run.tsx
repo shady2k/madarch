@@ -272,7 +272,7 @@ export function runStopOf(run: FillRunDetail): RunStop {
   // A person's stop is the whole answer: the run did not fail, and nothing about its producers explains it.
   if (run.phase === 'stopped') return { kind: 'stopped' };
   // A dependant that waits on a producer states that producer's own completion, from the generation it checked.
-  const waiting = run.units.find((unit) => unit.wait?.cause === 'producer' || unit.wait?.cause === 'root');
+  const waiting = run.units.find((unit) => unit.wait?.cause === 'producer' || unit.wait?.cause === 'root' || unit.wait?.cause === 'missing-parent');
   if (waiting !== undefined) {
     return { kind: 'dependency-blocked', waiting: waiting.unitId, ...(waiting.wait!.completion === undefined ? { wait: waiting.wait! } : { producer: waiting.wait!.completion, wait: waiting.wait! }) };
   }
@@ -337,6 +337,7 @@ const STOP_ALARMING: readonly RunStopKind[] = ['partial-facts', 'partial', 'abst
  * completion, still names the unit and leaves the numbers to its own rows.
  */
 export function waitWords(wait: FillRunWait, labelOf: (kind: string) => string | undefined, pluginName: (name: string) => string | undefined, t: TFunction): string {
+  if (wait.cause === 'missing-parent') return t('knowledge.fillRun.missingParent', { kind: labelOf(wait.parentKind ?? '') ?? wait.parentKind ?? '' });
   if (wait.completion !== undefined) {
     return t('knowledge.fillRun.unitWaits', { producer: producerWords(wait.completion, labelOf, pluginName, t), outcome: completionWords(wait.completion, t) });
   }

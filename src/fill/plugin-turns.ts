@@ -1968,7 +1968,8 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
       const toId = (dependency: { plugin: string; kind: string }) => pluginTurnUnitId(dependency.plugin, dependency.kind, selectedVertex(wiring, dependency.kind));
       const after = plan.hardPredecessors(unit.plugin.id, unit.kind.name).map(toId).sort(byCodePoint);
       const afterSettled = [...new Set([...plan.unitPredecessors(unit.plugin.id, unit.kind.name).map(toId), ...(refreshes.get(id) ?? [])])].filter(dependency => !after.includes(dependency)).sort(byCodePoint);
-      return { after, ...(afterSettled?.length ? { afterSettled } : {}), group: unit.plugin.id, concurrency: plan.concurrency.get(unit.plugin.id) ?? 1 };
+      const requiredParents = plan.keyParents(unit.kind.name).map(kind => ({ kind, producers: plan.parentPredecessors(unit.plugin.id, unit.kind.name).filter(dependency => dependency.parent === kind).map(toId).sort(byCodePoint) }));
+      return { after, ...(afterSettled?.length ? { afterSettled } : {}), ...(requiredParents.length ? { requiredParents } : {}), group: unit.plugin.id, concurrency: plan.concurrency.get(unit.plugin.id) ?? 1 };
     },
     async plan() {
       const plan = declarationPlan;

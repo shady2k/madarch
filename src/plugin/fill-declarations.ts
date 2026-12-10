@@ -258,6 +258,7 @@ export function planFillDeclarations(input: FillDeclarationInput) {
   const vertexOutputs = new Map<string, Map<string, readonly string[]>>();
   const edgeUnits = new Map<string, string>();
   const optionalEdges = new Map<string, Set<string>>();
+  const parentOnlyEdges = new Map<string, Map<string, string>>();
   const readVersions = new Map<string, Map<string, readonly FillRead[]>>();
   const fieldRefinements = new Map<string, Map<string, Set<string>>>();
   const refinements = new Map<string, Set<string>>();
@@ -363,6 +364,7 @@ export function planFillDeclarations(input: FillDeclarationInput) {
   }
   for (const [id, { plugin: name, kind }] of unitInfo) {
     const edges = unitEdges.get(id)!;
+    const hardReasonEdges = new Set(edges);
     const reads = readVersions.get(name)!.get(kind) ?? [];
     const optional = new Set(reads.flatMap(read => typeof read !== 'string' && 'optional' in read ? [read.kind] : []));
     const required = new Set([...(edgeUnits.has(id) ? [] : kinds.get(kind)?.keyParents ?? []),
@@ -373,6 +375,8 @@ export function planFillDeclarations(input: FillDeclarationInput) {
     const reader = entries.find((entry) => entry.plugin.manifest.name === name && entry.kind === kind)!;
     const optionalDependencies = new Set<string>();
     optionalEdges.set(id, optionalDependencies);
+    const parentDependencies = new Map<string, string>();
+    parentOnlyEdges.set(id, parentDependencies);
     for (const readKind of new Set([...required, ...optional])) {
       const earlier = reads.filter(isEarlierRead).filter(read => read.kind === readKind);
       const needsLatest = earlier.length === 0 || reads.includes(readKind) || optional.has(readKind);
@@ -383,7 +387,12 @@ export function planFillDeclarations(input: FillDeclarationInput) {
       if (needsLatest) for (const [producer, outputs] of vertexOutputs) {
         // A unit that reads its own kind reads what stands before its turn: it never waits for itself.
         if (producer === name && readKind === kind) continue;
-        if (outputs.has(readKind)) targets.add(unitId(producer, readKind));
+        if (outputs.has(readKind)) {
+          const dependency = unitId(producer, readKind);
+          targets.add(dependency);
+          const parentOnly = kinds.get(kind)?.keyParents?.includes(readKind) && !reads.some(read => typeof read === 'string' ? read === readKind : 'version' in read && read.kind === readKind);
+          if (parentOnly && required.has(readKind) && !hardReasonEdges.has(dependency)) parentDependencies.set(dependency, readKind);
+        }
       }
       for (const read of earlier) {
         if (vertexOutputs.get(read.producer)?.has(readKind)) edges.add(unitId(read.producer, readKind));
@@ -468,6 +477,8 @@ export function planFillDeclarations(input: FillDeclarationInput) {
   return {
     unitPredecessors,
     hardPredecessors: (plugin: string, kind: string) => [...(hardEdges.get(unitId(plugin, kind)) ?? [])].filter(active).map(id => unitInfo.get(id)!),
+    parentPredecessors: (plugin: string, kind: string) => [...(parentOnlyEdges.get(unitId(plugin, kind)) ?? [])].filter(([id]) => active(id)).map(([id, parent]) => ({ ...unitInfo.get(id)!, parent })),
+    keyParents: (kind: string) => kinds.get(kind)?.keyParents ?? [],
     readsFor, readVersions,
     reads: new Map([...readVersions].map(([name, output]) => [name, new Map([...output].map(([kind, reads]) => [kind, [...new Set(reads.map((read) => typeof read === 'string' ? read : read.kind))]]))])),
     // A protected prerequisite stands in the closure but runs no turn: it is not a kind this plan fills.
@@ -731,7 +742,7 @@ export function planManifestFill(manifest: KindsManifest, folder: string, select
   }
   const skipped: FillPlanSkip[] = hasAgent ? [] : [...unavailable].filter((kind) => !errors.some((error) => error.kind === kind)).sort(byCodePoint)
     .map((kind) => fillPlanSkip(unavailable, kind, input));
-  const plannedKinds = declared.map(kind => nothingToFill.has(kind.name) || deferredAgentKinds.has(kind.name) ? { ...kind, producerRequired: false } : kind);
+  const plannedKinds = declared.map(kind => nothingToFill.has(kind.name) || deferredAgentKinds.has(kind.name) || unavailable.has(kind.name) ? { ...kind, producerRequired: false } : kind);
   const plan = planFillDeclarations({
     kinds: plannedKinds,
     plugins: executable,

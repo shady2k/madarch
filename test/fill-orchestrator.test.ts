@@ -2175,6 +2175,24 @@ describe('immediate operation transactions (decision 0039)', () => {
     expect((await readUnit(opened.owner, 'plugin-turns/consumer'))?.state).toBe('blocked');
   }, 60_000);
 
+  test.each([false, true])('required parent availability after abstention: existing=%s', async (existing) => {
+    const stage = writingStage('plugin-turns', { units: ['producer', 'consumer'], concurrency: 2 });
+    stage.unitScheduling = id => ({ after: id === 'consumer' ? ['producer'] : [], ...(id === 'consumer' ? { requiredParents: [{ kind: existing ? 'system.unit' : 'fixture.absent', producers: ['producer'] }] } : {}), group: id, concurrency: 1 });
+    const { world: opened, runId } = await plannedWorld({ registry: new StageRegistry().register(stage) });
+    expect((await admitUnits(opened.orchestrator, { runId })).admittedNow).toBe(1);
+    expect((await workOnce(opened.orchestrator, { worker: 'worker-1' })).result).toBe('published');
+    await writeOrchestration(opened.owner, tx => advanceUnitIn(tx, { unitId: 'plugin-turns/producer', event: { type: 'invalidate', at: NOW + 1, replacement: 2, cause: 'producer abstains' } }));
+    expect((await writeOrchestration(opened.owner, tx => replaceStaleGenerationIn(tx, { unitId: 'plugin-turns/producer', runId, inputsDigest: 'abstained', retries: 0, at: NOW + 2 }))).ok).toBe(true);
+    await opened.owner.transaction('write', async tx => {
+      const uid = await readUnitGraphUidIn(tx, 'plugin-turns/producer', 2);
+      if (uid === undefined) throw new Error('replacement fixture unit is absent');
+      await putFillVertexIn(tx, 'system.unit', uid, { state: 'published', producer: 'fixture', produced_kind: 'fixture.A', outcome: 'abstained', produced: 0 });
+    });
+    const result = await admitUnits(opened.orchestrator, { runId });
+    expect(result.admittedNow).toBe(existing ? 1 : 0);
+    expect((await readUnit(opened.owner, 'plugin-turns/consumer'))?.state).toBe(existing ? 'ready' : 'blocked');
+  }, 60_000);
+
   test('a stop written through the run state machine cancels its units', async () => {
     const { world: opened, runId } = await plannedWorld({ registry: new StageRegistry().register(writingStage('snapshot', { units: ['src'] })) });
     expect((await cancelRun(opened.orchestrator, { runId, cause: 'the person stopped the run' })).run.state).toBe('cancelled');

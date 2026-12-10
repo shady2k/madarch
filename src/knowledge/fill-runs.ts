@@ -220,6 +220,10 @@ export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId:
     if (sentence !== undefined) {
       const cause = blockCauseOf(sentence);
       if (cause.kind === 'child') return { cause: cause.kind };
+      if (cause.kind === 'missing-parent') {
+        const completion = cause.unitId === undefined ? undefined : completionOf(cause.unitId, cause.generation);
+        return { cause: cause.kind, parentKind: cause.parentKind, ...(cause.unitId === undefined ? {} : { unitId: cause.unitId }), ...(cause.generation === undefined ? {} : { generation: cause.generation }), ...(completion === undefined ? {} : { completion: producerView(completion) }) };
+      }
       if (cause.kind === 'producer' || cause.kind === 'root') {
         const completion = completionOf(cause.unitId, cause.generation);
         return {
