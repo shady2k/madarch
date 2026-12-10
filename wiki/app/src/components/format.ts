@@ -89,3 +89,18 @@ export function momentWords(iso: string, language: string): string {
   if (Number.isNaN(at.getTime())) return iso;
   return new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' }).format(at);
 }
+
+/**
+ * A count as a reader scans it, from a thousand up: `74,3 тыс.`, `1,14 млн`, and a smaller one as it is (ALX-3464).
+ * `Intl` does the shortening and the spacing in the reader's language, so the interface never writes a unit word.
+ */
+export function formatCompactNumber(value: number, language: string): string {
+  if (!Number.isFinite(value)) return '';
+  return new Intl.NumberFormat(language, { notation: 'compact', maximumSignificantDigits: 3 }).format(value);
+}
+
+/** The same count in full, with the reader's own digit groups: `1 141 438` in Russian, `1,141,438` in English. */
+export function formatExactNumber(value: number, language: string): string {
+  if (!Number.isFinite(value)) return '';
+  return new Intl.NumberFormat(language).format(value);
+}

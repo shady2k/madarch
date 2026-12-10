@@ -53,6 +53,8 @@ import {
   SearchContainer, SearchGroupTitle, SearchResultLink, SearchResults,
 } from './components/ui/search-results.js';
 import { SegmentedChoice } from './components/ui/segmented-choice.js';
+import { SegmentedBar, type SegmentedBarSegment } from './components/ui/segmented-bar.js';
+import { formatCompactNumber, formatExactNumber } from './components/format.js';
 
 import {
   ShellAnswersCount, ShellAnswersLink, ShellAnswersWords, ShellBreadcrumb, ShellBreadcrumbSeparator, ShellIconLink,
@@ -121,6 +123,29 @@ const DAYS: readonly ChartDay[] = Array.from({ length: 90 }, (_, index) => {
 const EMPTY_TREE: readonly ChartNode[] = [{ label: 'nothing yet' }];
 /** The aggregate a section's `bars`, `treemap` or `timeline` display draws: a label, its value and where it leads. */
 const FACT_ROWS = [{ label: 'components', value: 42 }, { label: 'sections', value: 27 }, { label: 'templates', value: 18 }, { label: 'views', value: 9 }];
+
+/** What the four token categories are called, in the order the kit's segmented bar keeps them (ALX-3464). */
+const TOKEN_PARTS: readonly { readonly key: string; readonly name: string; readonly paletteIndex: SegmentedBarSegment['paletteIndex'] }[] = [
+  { key: 'input', name: 'tokensInput', paletteIndex: 1 },
+  { key: 'output', name: 'tokensOutput', paletteIndex: 2 },
+  { key: 'cacheWrite', name: 'tokensCacheWrite', paletteIndex: 3 },
+  { key: 'cacheRead', name: 'tokensCacheRead', paletteIndex: 4 },
+];
+
+/** The bar's sample figure: one run's four token categories, written for the reader beside it. */
+function tokenSample(t: TFunction, language: string, values: readonly number[]): SegmentedBarSegment[] {
+  return TOKEN_PARTS.map((part, at) => {
+    const value = values[at] ?? 0;
+    return {
+      key: part.key,
+      label: t(`knowledge.fillRun.${part.name}`),
+      value,
+      formattedValue: formatCompactNumber(value, language),
+      exactValue: formatExactNumber(value, language),
+      paletteIndex: part.paletteIndex,
+    };
+  });
+}
 
 /** Fold a hierarchy's children to a budget: the biggest stay, the rest become one entry named by the caller. */
 function folded(nodes: readonly ChartNode[], budget: number, label: (count: number) => string): ChartNode[] {
@@ -222,6 +247,49 @@ export function KitPage(): ReactElement {
         </KitState>
         <KitState label={state('componentToggle')}><Toggle aria-label={state('action')} pressed={toggled} onPressedChange={setToggled}>{state('action')}</Toggle></KitState>
         <KitState label={state('componentProgress')}><KitProgressSample><Progress value={45} aria-label={state('loading')} prominent /><Progress value={null} aria-label={state('indeterminate')} prominent /></KitProgressSample></KitState>
+      </KitSection>
+
+      {/* One quantity split into its categories, where a figure would be too much (ALX-3464): a reported run, an
+          estimate under way, a run that has spent nothing yet, and a run whose turns reported no tokens at all. */}
+      <KitSection title={state('componentSegmentedBar')} description={state('segmentedBarNote')}>
+        <KitFigureState label={state('complete')}>
+          <SegmentedBar
+            label={t('knowledge.fillRun.tokensLabel')}
+            total={formatCompactNumber(1_141_438, language)}
+            totalTitle={formatExactNumber(1_141_438, language)}
+            segments={tokenSample(t, language, [74_304, 2_302, 0, 1_064_832])}
+            summaryLabel={t('knowledge.fillRun.tokensLabel')}
+            testId="kit-segmented-bar"
+          />
+        </KitFigureState>
+        <KitFigureState label={state('segmentedBarEstimated')}>
+          <SegmentedBar
+            label={t('knowledge.fillRun.tokensLabel')}
+            total={formatCompactNumber(232, language)}
+            totalTitle={formatExactNumber(232, language)}
+            badges={[t('knowledge.fillRun.tokensEstimated')]}
+            segments={tokenSample(t, language, [232, 0, 0, 0])}
+            estimated
+            summaryLabel={t('knowledge.fillRun.tokensLabel')}
+          />
+        </KitFigureState>
+        <KitFigureState label={state('empty')}>
+          <SegmentedBar
+            label={t('knowledge.fillRun.tokensLabel')}
+            total={formatCompactNumber(0, language)}
+            segments={tokenSample(t, language, [0, 0, 0, 0])}
+            summaryLabel={t('knowledge.fillRun.tokensLabel')}
+          />
+        </KitFigureState>
+        <KitFigureState label={t('knowledge.fillRun.tokensUnknown')}>
+          <SegmentedBar
+            label={t('knowledge.fillRun.tokensLabel')}
+            total=""
+            segments={[]}
+            emptyText={t('knowledge.fillRun.tokensUnknown')}
+            summaryLabel={t('knowledge.fillRun.tokensUnknown')}
+          />
+        </KitFigureState>
       </KitSection>
 
       {/* The frame's loading rule, named by the kit (ALX-3148, item 1): the page stands, the strip states a wait past the

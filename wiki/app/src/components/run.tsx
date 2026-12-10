@@ -16,6 +16,8 @@ import { Card, CardContent, CardHeader, CardTitle } from './ui/card.js';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './ui/dialog.js';
 import { Disclosure, DisclosureSummary } from './ui/disclosure.js';
 import { Progress } from './ui/progress.js';
+import { SegmentedBar, type SegmentedBarProps, type SegmentedBarSegment } from './ui/segmented-bar.js';
+import { formatCompactNumber, formatExactNumber } from './format.js';
 import { Skeleton } from './ui/skeleton.js';
 import { FieldLabel, ListItem, Metadata, Paragraph, PlainList, Stack, Text, TextLink } from './ui/typography.js';
 import { TechnicalText } from './ui/technical-text.js';
@@ -367,6 +369,70 @@ function shortMoment(iso: string, language: string): string {
   return new Intl.DateTimeFormat(language, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(date);
 }
 
+/** The four token categories a figure reports, in the order the bar and its legend keep (ALX-3464). */
+const TOKEN_CATEGORIES: readonly { readonly key: string; readonly name: string; readonly paletteIndex: SegmentedBarSegment['paletteIndex'] }[] = [
+  { key: 'input', name: 'tokensInput', paletteIndex: 1 },
+  { key: 'output', name: 'tokensOutput', paletteIndex: 2 },
+  { key: 'cacheWrite', name: 'tokensCacheWrite', paletteIndex: 3 },
+  { key: 'cacheRead', name: 'tokensCacheRead', paletteIndex: 4 },
+];
+
+/** The token figure of a run or of one exchange, as far as the bar reads it: a turn may report some of it or none. */
+interface TokenUsage {
+  readonly inputTokens?: number;
+  readonly outputTokens?: number;
+  readonly cachedWriteTokens?: number;
+  readonly cachedReadTokens?: number;
+  readonly totalTokens?: number;
+  readonly accuracy?: string;
+  readonly incomplete?: boolean;
+  readonly reported?: boolean;
+}
+
+/**
+ * A run's or an exchange's tokens as the kit's segmented bar (ALX-3464): the four categories as parts, the whole as a
+ * compact total, and each number in full in the title a mouse rests on. The parts are as wide as the four reported
+ * categories are to each other — not as the figure's own total, which some providers send apart from its parts — and a
+ * category holding nothing leaves the bar while keeping its row in the legend.
+ */
+function tokenBar(usage: TokenUsage | null, language: string, t: TFunction, testId: string): ReactElement {
+  const silent = usage === null || usage.reported === false || usage.accuracy === 'unknown';
+  const reported: Readonly<Record<string, number | undefined>> = {
+    input: usage?.inputTokens, output: usage?.outputTokens, cacheWrite: usage?.cachedWriteTokens, cacheRead: usage?.cachedReadTokens,
+  };
+  const count = (key: string): number => {
+    const value = reported[key];
+    return typeof value === 'number' && Number.isFinite(value) ? value : 0;
+  };
+  const segments: SegmentedBarSegment[] = TOKEN_CATEGORIES.map((category) => ({
+    key: category.key,
+    label: t(`knowledge.fillRun.${category.name}`),
+    value: count(category.key),
+    formattedValue: formatCompactNumber(count(category.key), language),
+    exactValue: formatExactNumber(count(category.key), language),
+    paletteIndex: category.paletteIndex,
+  }));
+  const total = formatExactNumber(usage?.totalTokens ?? 0, language);
+  const badges = silent
+    ? []
+    : [
+      ...(usage?.accuracy === 'estimated' ? [t('knowledge.fillRun.tokensEstimated')] : []),
+      ...(usage?.incomplete === true ? [t('knowledge.fillRun.tokensIncomplete')] : []),
+    ];
+  const figure: SegmentedBarProps = {
+    label: t('knowledge.fillRun.tokensLabel'),
+    total: formatCompactNumber(usage?.totalTokens ?? 0, language),
+    totalTitle: total,
+    badges,
+    segments,
+    estimated: !silent && usage?.accuracy === 'estimated',
+    emptyText: silent ? t('knowledge.fillRun.tokensUnknown') : undefined,
+    summaryLabel: silent ? t('knowledge.fillRun.tokensUnknown') : t('knowledge.fillRun.tokensSummary', { total, categories: segments.map((segment) => `${segment.label} ${segment.exactValue}`).join(', ') }),
+    testId,
+  };
+  return <SegmentedBar {...figure} />;
+}
+
 /** One line of the run journal: what happened, and for a failure the cause's own words, the next action and the row. */
 interface JournalLine {
   readonly at: string;
@@ -572,13 +638,6 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
   // The run's own headline is what it wrote in entities, never the engine's work units (madarch-64o5.106).
   const resultWords = run.units.length === 0 ? emptyWords : terminal ? runResultWords(run, agentOf, labelOf, t) : t('knowledge.fillRun.active');
   const agentUsage = run.agentUsage;
-  const tokens = agentUsage === null || agentUsage.accuracy === 'unknown'
-    ? t('knowledge.fillRun.tokensUnknown')
-    : [
-      t('knowledge.fillRun.tokens', { input: agentUsage.inputTokens, output: agentUsage.outputTokens, cacheWrite: agentUsage.cachedWriteTokens, cacheRead: agentUsage.cachedReadTokens, total: agentUsage.totalTokens }),
-      ...(agentUsage.accuracy === 'estimated' ? [t('knowledge.fillRun.tokensEstimated')] : []),
-      ...(agentUsage.incomplete ? [t('knowledge.fillRun.tokensIncomplete')] : []),
-    ].join(' · ');
   const finished = run.finishedAt === null ? null : shortMoment(run.finishedAt, language);
   const liveRun = run;
   // How the run ended, said from its producers' own records: an inapplicable search and a partial answer end a run
@@ -670,7 +729,7 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
           <Paragraph small space={{ top: 3 }} data-testid="fill-run-time">
             {t('knowledge.fillRun.elapsed', { seconds: seconds(elapsed) })}{terminal ? null : <>{t('common.separator')}{run.remainingMs === null ? t('knowledge.fillRun.remainingUnknown') : t('knowledge.fillRun.remaining', { seconds: seconds(run.remainingMs) })}</>}
           </Paragraph>
-          <Paragraph small data-testid="fill-run-tokens">{tokens}</Paragraph>
+          {tokenBar(agentUsage, language, t, 'fill-run-tokens')}
           <Paragraph small data-testid="fill-run-records">{t('knowledge.fillRun.records', { count: run.records })}</Paragraph>
           {run.phase !== 'paused' ? null : (
             <Paragraph small data-testid="fill-run-paused-reason">
@@ -898,10 +957,8 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
                                 : <TechnicalText data-testid="agent-answer">{answered}</TechnicalText>}
                             {exchange.returned !== null && exchange.returned.cut ? <Metadata>{t('knowledge.fillRun.agents.cut')} · {t('knowledge.fillRun.agents.bytes', { count: exchange.returned.bytes })}</Metadata> : null}
                           </Stack>
-                          <Metadata data-testid="agent-tokens">
-                            {usage === null || !usage.reported ? t('knowledge.fillRun.tokensUnknown') : t('knowledge.fillRun.tokens', { input: usage.inputTokens ?? 0, output: usage.outputTokens ?? 0, cacheWrite: usage.cachedWriteTokens ?? 0, cacheRead: usage.cachedReadTokens ?? 0, total: usage.totalTokens ?? 0 })}
-                            {usage?.context === undefined ? null : <> · {t('knowledge.fillRun.agents.context', { used: usage.context.used, size: usage.context.size })}</>}
-                          </Metadata>
+                          {tokenBar(usage, language, t, 'agent-tokens')}
+                          {usage?.context === undefined ? null : <Metadata>{t('knowledge.fillRun.agents.context', { used: usage.context.used, size: usage.context.size })}</Metadata>}
                           {exchange.failure === null ? null : <Paragraph small data-testid="agent-failure">{t('knowledge.fillRun.agents.failure')}: {exchange.failure}</Paragraph>}
                           <Disclosure data-testid="agent-raw">
                             <DisclosureSummary>{t('knowledge.fillRun.agents.raw')}</DisclosureSummary>

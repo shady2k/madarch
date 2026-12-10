@@ -536,9 +536,14 @@ test('the run summary states the tokens a live fill spent: the reported and the 
   const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
   try {
     const tokens = page.container.querySelector('[data-testid="fill-run-tokens"]');
-    // Every category is stated, the cache reads beside the tokens a cap counts — and the figure is the spend of a run
-    // still under way, never the zero the owner read.
-    expect(tokens?.textContent).toBe('Токены: 220 вход · 20 выход · 14 запись кэша · 60 чтение кэша · 314 всего · оценка · часть ходов без данных');
+    // The figure is the spend of a run still under way, never the zero the owner read: the whole beside the bar, and
+    // every category in the legend (ALX-3464). An estimate and a record with turns missing are badges, not a sentence.
+    expect(tokens?.querySelector('[data-total]')?.textContent).toBe('314');
+    expect(tokens?.textContent).toContain('оценка');
+    expect(tokens?.textContent).toContain('часть ходов без данных');
+    expect([...tokens!.querySelectorAll('[data-legend]')].map((item) => item.textContent)).toEqual(['Вход220', 'Выход20', 'Запись кэша14', 'Чтение кэша60']);
+    // Each category is a part of the bar, as wide as its own count.
+    expect([...tokens!.querySelectorAll('[data-segment]')].map((part) => (part as HTMLElement).style.flexGrow)).toEqual(['220', '20', '14', '60']);
     expect(page.container.querySelector('[data-testid="fill-run-page"]')?.getAttribute('data-state')).toBe('running');
   } finally { await page.close(); }
 });
@@ -1670,7 +1675,11 @@ test('the run page shows each agent unit in detail: what it was given, did, retu
     expect(card?.querySelector('[data-testid="agent-opened"]')?.textContent).toContain('repo: docs/a.md');
     // What it returned, what it cost, and the raw record behind the words.
     expect(card?.querySelector('[data-testid="agent-answer"]')?.textContent).toContain('"state":"complete"');
-    expect(card?.querySelector('[data-testid="agent-tokens"]')?.textContent).toContain('Токены: 300 вход · 40 выход · 25 запись кэша · 75 чтение кэша · 340 всего');
+    const cost = card?.querySelector('[data-testid="agent-tokens"]');
+    // The whole is the figure's own total while the parts are the four reported categories — the two differ here, and
+    // the bar normalizes on the parts (ALX-3464).
+    expect(cost?.querySelector('[data-total]')?.textContent).toBe('340');
+    expect([...cost!.querySelectorAll('[data-legend]')].map((item) => item.textContent)).toEqual(['Вход300', 'Выход40', 'Запись кэша25', 'Чтение кэша75']);
     expect(card?.querySelector('[data-testid="agent-raw"]')?.textContent).toContain('Сырой JSON');
     expect(card?.querySelector('[data-testid="agent-failure"]')).toBeNull();
   } finally {
