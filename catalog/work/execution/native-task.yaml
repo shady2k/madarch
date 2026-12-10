@@ -29,3 +29,5 @@ labels:
 description:
   en: A native task records work requested in the product and keeps its identity when it is renamed.
   ru: Нативная задача описывает работу в продукте и сохраняет свой идентификатор при переименовании.
+derives-from:
+- system.product

@@ -70,8 +70,10 @@ test('adding one kind to the full starter publishes only its own field, relation
       }
     }
     // Whole catalogue dependencies, concrete edge endpoints, a declared relation, and the six work kinds at both
-    // ends of work.depends-on. Parent and blocks each connect six kinds, including native tasks.
-    expect(expectedPairs.size).toBe(814 + 258 + 1 + 36);
+    // ends of work.depends-on. Parent and blocks each connect six kinds, including native tasks. The dependency count
+    // moves from 814 to 815 because catalog/work/execution/native-task.yaml declares system.product, which is the one
+    // pair the new kind adds: no other kind gains or loses a prerequisite.
+    expect(expectedPairs.size).toBe(815 + 258 + 1 + 36);
     expect(new Set(before.edges.map(one => JSON.stringify([one.kind, one.from.key['name'], one.to.key['name'], one.discriminator ?? ''])))).toEqual(expectedPairs);
     expect(before.edges).toHaveLength(expectedPairs.size);
 

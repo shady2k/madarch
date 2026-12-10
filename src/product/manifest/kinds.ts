@@ -1812,7 +1812,7 @@ export function parseKinds(input: string | { root: unknown; at: (path: (string |
       catalogEntries.set(name, { ...catalogEntry, ...(typeof purpose === 'string' ? { purpose } : {}), ...(audience === undefined ? {} : { audience }) });
     }
     const policy = typeof decl['template-policy'] === 'string' ? decl['template-policy'] : 'page';
-    if (policy === 'none' && decl['source'] === undefined && decl['fields'] === undefined && decl['key'] === undefined && decl['key-edges'] === undefined) continue;
+    if (policy === 'none' && decl['source'] === undefined && decl['fields'] === undefined && decl['key'] === undefined && decl['key-edges'] === undefined && decl['uid-birth'] === undefined) continue;
     if (policy === 'none') {
       if (base !== undefined) {
         if (raw['fields'] !== undefined) catalogProblem(['fields'], 'a system extension with template-policy none cannot add graph fields before activation');

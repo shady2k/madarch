@@ -307,6 +307,13 @@ describe('every field of a catalog row is required, and a wrong one is refused n
     expectRefused(withKind(SMALL, 'test.kind', { source: 'markdown' }), 'kind "test.kind": a kind with template-policy none may declare only source graph');
     expectRefused(withKind(SMALL, 'test.kind', { source: 'graph', member: '{ relation: c4.uses, direction: out }' }), 'kind "test.kind": "member" belongs to a kind that shows a page, and "template-policy" is "none"');
   });
+
+  test('a stub that declares uid-birth is read, so a malformed value is a finding with its line and not silence', () => {
+    // A kind with template-policy none and no source, fields, key or key edges is a stub the reader leaves unread
+    // (decision 0039). Declaring uid-birth makes it a kind the reader must judge, so `uid-birth: clock` names the
+    // kind and the line where it is written instead of leaving a birth rule nothing ever checks (decision 0044).
+    expect(read1(withKind(SMALL, 'test.kind', { 'uid-birth': 'clock' }))).toContainEqual(expect.stringContaining('kind "test.kind": "uid-birth" is "random" for a person-authored graph kind with no scalar key, key edges or shared identity'));
+  });
 });
 
 describe('the navigation names every group by a short label', () => {
