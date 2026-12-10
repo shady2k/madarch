@@ -46,6 +46,18 @@ edges:
     behaviour: acyclic
     labels: { en: { out: blocks, in: blocked by }, ru: { out: блокирует, in: заблокирована } }
     cardinality: { from: { min: 0, max: null }, to: { min: 0, max: null } }
+semantic-bindings:
+  work-queue:
+    kind: task
+    fields: {urgency: priority, position: queue_position, state: status}
+    values:
+      urgency: {valueSet: priority}
+    edges:
+      hierarchy: {kind: parent, direction: from}
+      prerequisite: {kind: blocks, direction: to}
+  work-queue-group:
+    kind: feature
+    fields: {urgency: priority}
 values:
   priority:
     labels: { en: Priority, ru: Приоритет }

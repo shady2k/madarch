@@ -1,6 +1,8 @@
 /** Queue reads share a graph snapshot. Every reservation decision shares the graph writer's lock. */
 import type { DatabaseOwner, OuterTransaction } from '../adapters/database-owner.js';
 import { graphContractOf } from '../fill/stages/plugin-contract.js';
+import { semanticBinding } from '../knowledge/semantic-bindings.js';
+import { withSpan } from '../obs/trace.js';
 import { byCodePoint } from '../model/order.js';
 import type { KindsManifest } from '../product/manifest/kinds.js';
 import type { GraphContract, KeyValueDraft } from './contract.js';
@@ -50,28 +52,49 @@ function append(rows: Map<number, number[]>, id: number, value: number): void {
   else list.push(value);
 }
 
-function workRequests(contract: GraphContract): AssertionRecordRequest[] {
-  const relations = contract.edge.filter(edge => edge.name === 'parent' || edge.name === 'blocks');
-  const kinds = new Set(['task', 'feature', ...relations.flatMap(edge => [...edge.from, ...edge.to])]);
-  return [
+function queueDefinition(manifest: KindsManifest) {
+  const queue = semanticBinding(manifest, 'work-queue');
+  const group = semanticBinding(manifest, 'work-queue-group');
+  const { urgency, position, state } = queue.fields;
+  const hierarchy = queue.edges?.['hierarchy'];
+  const prerequisite = queue.edges?.['prerequisite'];
+  const levelSet = queue.values?.['urgency']?.['valueSet'];
+  if (urgency === undefined || position === undefined || state === undefined ||
+      hierarchy?.direction !== 'from' || prerequisite === undefined || group.fields['urgency'] === undefined ||
+      typeof levelSet !== 'string' || manifest.values?.has(levelSet) !== true) {
+    throw new Error(`${manifest.file}:${queue.line}: work-queue requires urgency, position, state, hierarchy, prerequisite, group urgency and a declared urgency value set`);
+  }
+  if (manifest.edges?.get(hierarchy.kind)?.behaviour !== 'hierarchy' ||
+      manifest.edges.get(prerequisite.kind)?.behaviour !== 'acyclic') {
+    throw new Error(`${manifest.file}:${queue.line}: work-queue links must declare hierarchy and acyclic behaviour respectively`);
+  }
+  return {
+    queueKind: queue.kind, groupKind: group.kind, groupUrgency: group.fields['urgency'],
+    urgency, position, state, hierarchy, prerequisite, levels: manifest.values.get(levelSet)!.entries,
+  };
+}
+
+async function readWork(tx: OuterTransaction, contract: GraphContract, manifest: KindsManifest) {
+  const definition = queueDefinition(manifest);
+  const { queueKind, groupKind, groupUrgency, urgency, position, state, hierarchy, prerequisite } = definition;
+  const relations = contract.edge.filter(edge => edge.name === hierarchy.kind || edge.name === prerequisite.kind);
+  const kinds = new Set([queueKind, groupKind, ...relations.flatMap(edge => [...edge.from, ...edge.to])]);
+  const requests: AssertionRecordRequest[] = [
     ...contract.vertex.filter(kind => kinds.has(kind.name)).map(kind => {
-      const fields = new Set([kind.statusWorkflow?.field ?? 'status', 'priority', 'queue_position']);
+      const fields = new Set([kind.statusWorkflow?.field ?? state, kind.name === groupKind ? groupUrgency : urgency, position]);
       return { sort: 'vertex' as const, kind: kind.name, fields: kind.fields.filter(field => fields.has(field.name)).map(field => field.name) };
     }),
     ...relations.map(edge => ({ sort: 'edge' as const, kind: edge.name, fields: [] })),
   ];
-}
 
-async function readWork(tx: OuterTransaction, contract: GraphContract, manifest: KindsManifest) {
-  const requests = workRequests(contract);
   const records = await readKindsAssertions(tx, requests, {
     contract, currentStatement: true, currentValues: true, includeEvidence: false, selectedOnly: true,
   }, 'values');
-  const reservations = (await tx.query<Reservation>(`
+  const reservations = (await withSpan('work.queue.reservations', {}, () => tx.query<Reservation>(`
     SELECT member_uid::text AS member, holder_uid::text AS holder
     FROM work_reservation WHERE released_at IS NULL
-  `)).rows;
-  const levels = new Map(manifest.values?.get('priority')?.entries.map((entry, index) => [entry.value, entry.order ?? index]));
+  `))).rows;
+  const levels = new Map(definition.levels.map((entry, index) => [entry.value, entry.order ?? index]));
   const items = new Map<number, WorkItem>();
   const parents = new Map<number, number>();
   const children = new Map<number, number[]>();
@@ -80,19 +103,22 @@ async function readWork(tx: OuterTransaction, contract: GraphContract, manifest:
     const workflow = contract.vertex.find(kind => kind.name === request.kind)?.statusWorkflow;
     for (const row of records[index]!) {
       if (request.sort === 'edge') {
-        if (request.kind === 'parent') {
+        if (request.kind === hierarchy.kind) {
           parents.set(row.from!, row.to!);
           append(children, row.to!, row.from!);
-        } else append(blockers, row.to!, row.from!);
+        } else {
+          const [dependent, blocker] = prerequisite.direction === 'to' ? [row.to!, row.from!] : [row.from!, row.to!];
+          append(blockers, dependent, blocker);
+        }
         continue;
       }
-      const level = row.values['priority'];
+      const level = row.values[request.kind === groupKind ? groupUrgency : urgency];
       const order = typeof level === 'string' ? levels.get(level) : undefined;
-      const position = row.values['queue_position'];
+      const queuePosition = row.values[position];
       items.set(row.id, {
         id: row.id, uid: row.uid, key: row.key as WorkItem['key'], kind: request.kind,
-        statusField: workflow?.field, status: row.values[workflow?.field ?? 'status'],
-        queuePosition: typeof position === 'number' ? position : null,
+        statusField: workflow?.field, status: row.values[workflow?.field ?? state],
+        queuePosition: typeof queuePosition === 'number' ? queuePosition : null,
         priority: { value: order === undefined ? null : level as string, order: order ?? Infinity },
         featureId: undefined,
       });
@@ -101,9 +127,9 @@ async function readWork(tx: OuterTransaction, contract: GraphContract, manifest:
 
   const byUid = new Map([...items.values()].map(item => [item.uid, item]));
   const reserved = new Set(reservations.map(row => row.member));
-  const featurePriorities = new Map([...items.values()].filter(item => item.kind === 'feature').map(item => [item.id, item.priority]));
+  const featurePriorities = new Map([...items.values()].filter(item => item.kind === groupKind).map(item => [item.id, item.priority]));
   for (const item of items.values()) {
-    const feature = (item.kind === 'feature' ? item.id : undefined) ?? [...ancestors(item.id, parents)].find(id => featurePriorities.has(id));
+    const feature = (item.kind === groupKind ? item.id : undefined) ?? [...ancestors(item.id, parents)].find(id => featurePriorities.has(id));
     if (feature !== undefined) {
       item.featureId = feature;
       item.priority = featurePriorities.get(feature)!;
@@ -230,13 +256,13 @@ export async function claimWork(
 
     const reservationId = newUid();
     const memberUids = members.map(member => member.uid);
-    const inserted = await tx.query(`
+    const inserted = await withSpan('work.queue.claim', {}, () => tx.query(`
       INSERT INTO work_reservation (reservation_uid, root_uid, member_uid, holder_uid, override_reason)
       SELECT $1::uuid, $2::uuid, member, $3::uuid, CASE WHEN member = $2::uuid THEN $5::text END
       FROM unnest($4::uuid[]) AS members(member)
       ON CONFLICT (member_uid) WHERE released_at IS NULL DO NOTHING
       RETURNING member_uid
-    `, [reservationId, uid, holder, memberUids, reason ?? null]);
+    `, [reservationId, uid, holder, memberUids, reason ?? null]));
     if (inserted.rows.length !== memberUids.length) throw refusal(uid, 'the task or its subtree is already reserved');
     await setStatus(tx, contract, actor, members, 'in_progress');
     return { reservationId, members: memberUids, ...(reason === undefined ? {} : { override: { holder, root: uid, reason } }) };
@@ -249,11 +275,11 @@ export async function releaseWork(owner: DatabaseOwner, manifest: KindsManifest,
     const holder = authenticate(tx, contract, actor);
     await acquireGraphWriteLock(tx);
     if (!isCanonicalUuid(reservationId)) throw refusal(reservationId, 'invalid reservation identity');
-    const released = await tx.query<{ uid: string }>(`
+    const released = await withSpan('work.queue.release', {}, () => tx.query<{ uid: string }>(`
       UPDATE work_reservation SET released_at = statement_timestamp()
       WHERE reservation_uid = $1::uuid AND holder_uid = $2::uuid AND released_at IS NULL
       RETURNING member_uid::text AS uid
-    `, [reservationId, holder]);
+    `, [reservationId, holder]));
     if (released.rows.length === 0) throw refusal(reservationId, 'no active reservation held by this person');
     const { byUid } = await readWork(tx, contract, manifest);
     const uids = released.rows.map(row => row.uid).sort(byCodePoint);

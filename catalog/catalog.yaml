@@ -4560,6 +4560,17 @@ edges:
   on-parent-delete: restrict
 
 semantic-bindings:
+  work-queue:
+    kind: task
+    fields: {urgency: priority, position: queue_position, state: status}
+    values:
+      urgency: {valueSet: priority}
+    edges:
+      hierarchy: {kind: parent, direction: from}
+      prerequisite: {kind: blocks, direction: to}
+  work-queue-group:
+    kind: feature
+    fields: {urgency: priority}
   agent-instructions:
     kind: constitution
     fields: {mainText: body, rankList: precedence, effectiveState: status}
