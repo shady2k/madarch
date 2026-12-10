@@ -103,7 +103,7 @@ in the current wiki page list; missing data shall never create a blank link. A s
 ## Requirement: shell — The reading shell holds the navigation, the document and the panel place
 When a product's wiki is served, its pages shall be shown in a reading shell: a left navigation holding the product's name and its documents grouped by kind — the kind a page's path names, pages outside a kind by themselves — with the current page marked visually and by its accessibility attributes, and every page of the wiki one click away from it; each group heading shall link to a generic page at `/g/` followed by the URI-encoded group identity, keyed by the existing `PageMeta.kind ?? groupOf(path)` identity, whose heading uses the matching registry entry's current-locale `labels` value when the optional pair is present; if absent, the manifest's own name is shown unchanged, never the other locale; the stage navigator and document-kind labels follow the same rule (a stage uses its own `id` only when it has no display name or label); and whose links list only that group's live pages in code point order; the sidebar brand `madarch вики` shall link to Product overview; a document breadcrumb shall link its first `Продукт` segment to Product overview and its group segment to that group page, providing the in-app way back without a separate Back button; the document in the centre as the main element; and a place for a right context panel, closed by default and empty until content fills it. A focus mode shall hide both panels and bring them back, and on a narrow screen the navigation shall open from a menu without narrowing the document's column. Language selection shall live in a globe menu in the top bar; the globe button shall have a localized accessible name and tooltip, and the menu shall mark the current language as checked.
 
-The sidebar carries an Architecture entry in the life-cycle order — after the decisions, before the research kinds — with the model's views' count; the entry stands even where the product holds no model. The shell shall fill the window at any window height: its sidebar and top bar stay while only the document work area scrolls. No tab strip or bottom status strip shall be rendered. On a document page, the top bar shall not repeat that page's title; the page title belongs to the document content. The document surface shall be flush across the work area, from the sidebar edge to the window edge, with no inset page or raised frame. The chrome reads as the mockup lays it: the brand as the product's own mark, a product block naming the product with its "Product space" line and an initial square about 36 px, the product block has no disclosure chevron or switcher affordance, no trailing chevron on the product overview row, the sidebar's group heading in small muted uppercase, and a breadcrumb whose parent sits muted around a spaced slash without repeating the document title.
+The sidebar carries an Architecture entry in the life-cycle order — after the decisions, before the research kinds — with the model's views' count; the entry stands even where the product holds no model. The shell shall fill the window at any window height: its sidebar and top bar stay while only the document work area scrolls. No tab strip or bottom status strip shall be rendered. A page whose answer walks shall hold the page the reader is looking at for about 300 ms, so an answer that arrives quickly never flickers; a wait longer than that hold shall be stated by a thin indeterminate strip along the top edge of the work area, the held page quieted beneath it, and a cold open — no page yet — by one calm spinner in the centre of the work area. Neither mark shall draw grey skeleton bars or the word «Загрузка…» beside it. On a document page, the top bar shall not repeat that page's title; the page title belongs to the document content. The document surface shall be flush across the work area, from the sidebar edge to the window edge, with no inset page or raised frame. The chrome reads as the mockup lays it: the brand as the product's own mark, a product block naming the product with its "Product space" line and an initial square about 36 px, the product block has no disclosure chevron or switcher affordance, no trailing chevron on the product overview row, the sidebar's group heading in small muted uppercase, and a breadcrumb whose parent sits muted around a spaced slash without repeating the document title.
 
 ### Scenario: group-page-and-group-navigation
 - Given: a served product whose pages carry more than one group identity, including two pages in one group
@@ -145,6 +145,11 @@ The sidebar carries an Architecture entry in the life-cycle order — after the 
 - When: the shell is read while the column scrolls
 - Then: the sidebar and top bar stay fixed while only the document column scrolls, with no tab strip or bottom status strip
 
+### Scenario: page-loading-rule
+- Given: a page of the wiki standing, and a press that opens another address whose answer arrives after the hold, then the same press answered within it, and a cold open of a fresh window
+- When: each of the three is read while its answer walks
+- Then: for the first 300 ms of the first the page the reader left still stands, with no strip and no flicker; past the hold a 2 px indeterminate strip stands at the top edge of the work area and the held page is quieted under it; the second press replaces the page with no mark at all; the cold open shows one calm spinner in the centre of the work area; and none of them draws a grey skeleton bar or the word «Загрузка…»
+
 ### Scenario: no-dead-reader-chrome
 - Given: a document page is open in the served wiki
 - When: the reader inspects the shell and document
@@ -158,6 +163,8 @@ The sidebar carries an Architecture entry in the life-cycle order — after the 
 The app's styles shall take their values from one tokens module the editor of madarch-j0a reuses: font families, a type scale, spacing, colours, a light theme and a dark theme that follows the system setting. It shall ship the fonts it names — Inter for text and a monospace face — under the SIL Open Font Licence with Cyrillic, licences recorded beside the files, with a fallback stack for macOS, Linux and Windows. Document text and home groups shall share one fluid measure: 48 px inline padding on desktop, 32 px on tablet and 20 px on phone, with a 960 px maximum text width centered only when the work area has room. Its body line height shall be 1.4 to 1.6, its heading scale shall keep a steady vertical rhythm, its quotes, code blocks, lists and tables shall read comfortably, and no element shall overflow the text area. The column measure: the earlier research value (36em/62 chars; the mockup's 740px) is superseded by the owner's fluid-width direction of 2026-10-11 (note-width.md).
 
 The document typography reads like the mockup: the body rides the mockup's 18 px, heading weights sit medium with the mockup's normal tracking, and the eyebrow and the lead sit as the mockup places them. The shared design tokens define calm, neutral surfaces, radii and three restrained shadow levels in both themes. The work area has no inset or raised page frame; home groups use the shared measure, rounded hairline borders and no inner rules. The shell uses tokens consistently, keeps hover and focus visible, and honors reduced motion.
+
+A control that offers a closed set of choices shall stand in one row where the row holds its choices and in further rows where it does not, each row at the group's own control height: a page shall never widen for a control that can wrap, and no choice shall be drawn outside the reader's reach.
 
 ### Scenario: layered-surfaces-and-accessible-states
 - Given: the wiki is shown in light or dark theme, including with reduced motion requested
@@ -176,6 +183,11 @@ The document typography reads like the mockup: the body rides the mockup's 18 px
 - Given: a page of the wiki on Linux, where no system font matches Inter
 - When: the page's rendered text is inspected
 - Then: the page's text renders in the shipped Inter and its code in the shipped monospace face, not in a fallback the system chose
+
+### Scenario: control-wraps-instead-of-widening-the-page
+- Given: a Russian wiki whose product settings page offers eleven reader roles in one control, in a 1425 px window
+- When: that page is read, and again at 1150, 900 and 390 px
+- Then: the control stands in as many rows as the width needs — two at 1425 px, six at 390 px — every segment keeps the group's control height, every role is readable without scrolling sideways, and the page's main element and its scrolling work area report the same scrolled and visible width
 
 ## Requirement: front-matter — A page shows the set's document it is, linked both ways, with the set's check on it
 When a page's text carries the set's document form — the identity line, the
@@ -565,7 +577,10 @@ sidebar, top bar, document tab, document-kind eyebrow, home overview, status,
 loading and error states, tooltips and accessible labels. Counts and relative
 file-change times shall follow the selected language through `Intl.PluralRules`
 and `Intl.RelativeTimeFormat`. The document's changed-time label shall use the
-file's real modification time, never placeholder content.
+file's real modification time, never placeholder content. A line with an absent
+value to name — a facet's group whose value the graph does not hold — shall say
+so in the reader's language through the catalogue, never stand empty beside its
+count.
 
 Kind, group and stage names that come from the product registry are displayed using that entry's label for the selected locale when its optional paired labels are present. When the pair is absent, the wiki displays the manifest's own name unchanged (or a stage's own id when it has no name); it never substitutes the other locale. These registry labels do not translate the product's authored document content.
 
@@ -594,6 +609,11 @@ Kind, group and stage names that come from the product registry are displayed us
 - Given: the English and Russian JSON catalogues
 - When: their message keys are compared
 - Then: each key exists in both catalogues
+
+### Scenario: an-empty-value-says-so
+- Given: a Russian wiki and then an English one, whose records table groups a facet by a field the graph holds no value for, with 1 380 such records
+- When: the facet line is read
+- Then: the group states that the value is not stated in the reader's language — «значение не указано (1 380)» and «value not stated (1,380)» — instead of printing only its count, and a press of it still narrows the table by the absent value
 
 ## Requirement: describe-guide — The engineer's guide carries the describing step
 The engineer's guide to starting a product from the repositories they

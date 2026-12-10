@@ -37,11 +37,15 @@ import { fetchFillRuns } from '../client.js';
 import { fieldLabel, filledBy, planKindOf } from './plan-words.js';
 import { PluginNames } from './plugin-names.js';
 import { CATALOGUE_KIND } from '../../../../src/page-contract/index.js';
-import { ADDRESS_EVENT, catalogueFiltersOf, entityAddress, prepareAddress, withCatalogueSlice } from '../address.js';
+import { ADDRESS_EVENT, catalogueChoiceOf, catalogueFiltersOf, entityAddress, prepareAddress, withCatalogueSlice } from '../address.js';
 import { catalogueAreas, OTHER_AREA, type Area, type CatalogueIndex, type IndexKind } from './catalogue-areas.js';
 import type { SectionContext } from './types.js';
 
 const lower = (text: string, language: string): string => text.toLocaleLowerCase(language);
+
+/** The kinds two lists name, whatever order they were pressed in. */
+const sameKinds = (held: ReadonlySet<string>, keys: readonly string[]): boolean =>
+  held.size === keys.length && keys.every((key) => held.has(key));
 
 function kindLabel(index: CatalogueIndex | null, kind: string): string | undefined {
   return index?.kinds.find((one) => one.key === kind)?.many;
@@ -148,10 +152,16 @@ export function CatalogueSection({ context }: { readonly context: SectionContext
     setOnlyRecords((held) => (held === here.records ? held : here.records));
   }, [context.variables]);
 
-  // The address moved under the page without its route moving — a Back, a menu press that clears the slice, a filter's own
-  // press — and the slice it now holds is the page's (ALX-3122). The answer stands: the filters never ask the graph again.
+  // The address moved under the page without its route moving — a Back, a reload's neighbour, a menu press that clears the
+  // slice, a kind's press, a filter's own press — and everything the page's state owns follows it (ALX-3148, item 2): the
+  // selection mode and the kinds it names beside the filters. The answer stands: none of these is a read.
   useEffect(() => {
     const follow = (): void => {
+      const choice = catalogueChoiceOf(searchOf());
+      lastSelect.current = choice.select;
+      lastKinds.current = choice.kinds.join(',');
+      setSelecting((held) => (held === choice.select ? held : choice.select));
+      setSelected((held) => (sameKinds(held, choice.kinds) ? held : new Set(choice.kinds)));
       const here = catalogueFiltersOf(searchOf());
       setSearch((held) => (held === here.q ? held : here.q));
       setArea((held) => (held === here.area ? held : here.area));

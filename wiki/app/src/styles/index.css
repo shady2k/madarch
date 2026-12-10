@@ -2311,7 +2311,10 @@ a.graph-diagram-element-label:hover {
 .diagram-toolbar-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-inline-start: auto; }
 .diagram-toolbar .ui-button { height: var(--control-page); padding-inline: 10px; }
 .diagram-toolbar .dg-seg-options { --dg-seg-control: var(--control-page); }
-.diagram-toolbar .dg-seg-options > button { height: 100%; }
+/* A toolbar's `.ui-button` names a fixed height; a segment of a group that wraps takes the height of its row instead
+   (ALX-3404), which the group's own `min-height` decides, so the fixed height is cancelled rather than left at `100%`
+   of a container whose height is no longer definite (ALX-3428). */
+.diagram-toolbar .dg-seg-options > button { height: auto; }
 
 /* A segmented choice: no caption above it, the group takes the row's control height, and the chosen segment is a filled
    plate with a strong outline (ALX-3062). The group wraps its segments onto as many rows as the width needs instead of
@@ -2321,7 +2324,7 @@ a.graph-diagram-element-label:hover {
 .dg-seg { display: flex; min-width: 0; max-width: 100%; align-items: center; gap: 6px; }
 .dg-seg-label { font-size: var(--fs-small); font-weight: 500; color: var(--text-muted); }
 .dg-seg-options { --dg-seg-control: var(--control-card); display: flex; min-width: 0; max-width: 100%; flex-wrap: wrap; align-items: stretch; min-height: var(--dg-seg-control); padding: 2px; }
-.dg-seg-options > button { height: 100%; min-height: calc(var(--dg-seg-control) - 6px); padding: 0 10px; font-size: var(--fs-small); font-weight: 500; line-height: 1; white-space: nowrap; }
+.dg-seg-options > button { min-height: calc(var(--dg-seg-control) - 6px); padding: 0 10px; font-size: var(--fs-small); font-weight: 500; line-height: 1; white-space: nowrap; }
 .dg-seg-options > button[data-state='on'] { border: 1px solid var(--border-strong); background: var(--surface-active); font-weight: 600; }
 .dg-seg-options > button[data-state='on']:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 .dg-seg-options > button:focus-visible:not([data-state='on']) { outline: 2px solid var(--text); outline-offset: 1px; }
@@ -2382,7 +2385,7 @@ a.graph-diagram-element-label:hover {
   background: var(--surface-subtle);
 }
 .file-text-head .dg-seg-options { --dg-seg-control: var(--control-compact); }
-.file-text-head .dg-seg-options > button { height: 100%; }
+.file-text-head .dg-seg-options > button { height: auto; }
 .file-text-head .ui-button { height: var(--control-compact); padding-inline: 8px; }
 .file-text-body { padding: 20px 24px; font-size: var(--fs-prose); line-height: var(--fs-prose-line); }
 .file-text-body-source { padding: 0; font-family: var(--font-mono); font-size: var(--fs-code); line-height: 1.55; }
@@ -2734,3 +2737,44 @@ main [data-testid="catalogue-kinds"] tbody tr:hover { background: var(--surface-
 }
 /* The page's action stands at the end of its heading's line. */
 .page-action { margin-inline-start: auto; }
+
+/* The frame's loading rule (ALX-3148, item 1 — the owner's Variant A): a page whose answer walks stands where it is, so a
+   quick answer never flickers; past the hold the strip at the top edge of the work area states the wait, and the page under
+   it quiets. A cold open shows the spinner alone. No grey bars anywhere: the shapes a page takes are not a loading mark. */
+/* The page article the frame draws carries the mark: `.page-article` is a class the article does not have, and the
+   attribute is what page.tsx states when the answer in front walks. */
+[data-testid='page'][data-waiting='true'] { opacity: 0.55; transition: opacity 160ms ease-out; }
+.page-loading-strip {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  z-index: 40;
+  height: 2px;
+  border-radius: 0;
+  background: color-mix(in srgb, var(--border) 55%, transparent);
+}
+/* Radix marks an indeterminate progress with a value it does not hold: the bar sweeps the strip and states no share. */
+.page-loading-strip [data-state='indeterminate'] {
+  width: 40%;
+  border-radius: 0;
+  background: var(--text-secondary);
+  opacity: 0.85;
+  transition: none;
+  animation: page-loading-sweep 1.1s ease-in-out infinite;
+}
+@keyframes page-loading-sweep { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+.page-loading-sample { position: relative; height: 48px; border: 1px solid var(--border); border-radius: 8px; }
+.page-loading-cold { display: grid; place-items: center; min-height: clamp(220px, 42vh, 480px); }
+.page-loading-spinner {
+  width: 24px;
+  height: 24px;
+  border: 2px solid var(--border);
+  border-top-color: var(--text-secondary);
+  border-radius: 50%;
+  animation: diagram-loader-turn 0.9s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-testid='page'][data-waiting='true'] { transition: none; }
+  .page-loading-strip [data-state='indeterminate'] { animation: none; width: 100%; transform: none; }
+  .page-loading-spinner { animation: none; }
+}

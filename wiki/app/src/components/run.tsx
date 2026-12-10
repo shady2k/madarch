@@ -8,6 +8,7 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
+import { CheckIcon, MinusIcon } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from './ui/alert.js';
 import { Badge } from './ui/badge.js';
 import { Button } from './ui/button.js';
@@ -23,15 +24,18 @@ import {
   type FillPlanView, type FillRunCompletion, type FillRunDetail, type FillRunGroup, type FillRunWait,
 } from './command.js';
 import { Input } from './ui/input.js';
-import { logsAddress, RUNS_PAGE } from '../address.js';
+import { logsAddress, prepareAddress, RUNS_PAGE } from '../address.js';
 import { InlineCode } from './ui/inline-content.js';
 import { OfflineAction } from './ui/offline-action.js';
 import { useConnection } from '../connection.js';
 import { kindName } from './plan-words.js';
+import { runRefusalWords } from '../run-refusal.js';
 import type { SectionContext } from './types.js';
 
 const LIVE = ['queued', 'running', 'paused'];
 const STOPPABLE = ['queued', 'running', 'paused'];
+/** The phases a group's own work has ended in, whatever the run around it is still doing (ALX-3448, item 4). */
+const GROUP_SETTLED = ['done', 'failed', 'skipped', 'cancelled', 'stopped'];
 
 /** The words a run's own event kinds take; the events' trace text is never shown. */
 const EVENT_WORDS: Readonly<Record<string, string>> = {
@@ -113,6 +117,8 @@ export interface GroupResult {
   readonly phase: string;
   /** The producer's own stated reason, when it stated one. */
   readonly reason?: string;
+  /** The code of the engine's refusal the reason's sentence names, when it is one (ALX-3148, item 5). */
+  readonly refusal?: { readonly code: string };
   /** The producer's own answer: completed, unchanged, empty, inapplicable, abstained or failed. */
   readonly outcome?: string;
   /** What the group's agent opened, how many files it was handed, and how many tool calls it made. */
@@ -125,13 +131,16 @@ export function groupResultOf(run: FillRunDetail, group: FillRunGroup, agentOf: 
   const counted = (run.entities ?? []).find((one) => one.plugin === group.plugin && one.kind === group.kind);
   const outcomes = (run.outcomes ?? []).filter((one) => one.plugin === group.plugin && one.kind === group.kind);
   const exchange = (run.agentExchanges ?? []).find((one) => one.unit === `${group.plugin}:${group.kind}` || one.unit.startsWith(`${group.plugin}:${group.kind}@`) || one.unit.startsWith(`${group.plugin}:${group.kind}#`));
-  const reason = outcomes.find((one) => one.reason !== undefined)?.reason;
+  const stated = outcomes.find((one) => one.reason !== undefined);
+  const reason = stated?.reason;
+  const refusal = stated?.refusal;
   return {
     created: counted?.created ?? 0, updated: counted?.updated ?? 0,
     // The plan names which plugins run an agent, but it is read apart from the run and may be absent: the agent's own
     // exchange names its producer too.
     agent: agentOf(group.plugin) || exchange !== undefined, phase: group.phase,
     ...(reason === undefined ? {} : { reason }),
+    ...(refusal === undefined ? {} : { refusal }),
     ...(outcomes.at(-1) === undefined ? {} : { outcome: outcomes.at(-1)!.outcome }),
     ...(exchange === undefined ? {} : { opened: exchange.opened.length, files: exchange.given.filesTotal, calls: exchange.steps.filter((step) => step.kind === 'tool-call').length }),
   };
@@ -160,10 +169,14 @@ export function groupResultWords(result: GroupResult, kind: string, t: TFunction
   return t(result.agent ? 'knowledge.fillRun.result.nothingAgent' : 'knowledge.fillRun.result.nothingPlugin');
 }
 
-/** Why a group that wrote nothing wrote nothing, as the page states it beside its result. */
+/** Why a group that wrote nothing wrote nothing, as the page states it beside its result. A cause the engine recorded
+ * with a refusal's code is worded in the reader's language, the way the run's own answer words it: the engine's sentence,
+ * with the local path and the closure's hash it names, never stands in the open (ALX-3148, item 5). */
 export function groupCauseWords(result: GroupResult, t: TFunction): string | null {
   if (result.created > 0 || result.updated > 0) return null;
-  if (result.reason !== undefined && result.reason.trim() !== '') return t('knowledge.fillRun.result.reason', { reason: result.reason });
+  if (result.reason !== undefined && result.reason.trim() !== '') {
+    return runRefusalWords(result.refusal?.code, t) ?? t('knowledge.fillRun.result.reason', { reason: result.reason });
+  }
   // Only a producer that looked and found nothing says what it opened: a group that failed, was stopped, was skipped, was
   // never reached, or changed nothing is not one of them.
   if (result.outcome === 'unchanged' || result.phase !== 'done') return null;
@@ -318,6 +331,33 @@ export function waitWords(wait: FillRunWait, labelOf: (kind: string) => string |
   const unit = wait.unitId === undefined ? '' : wait.generation === undefined ? wait.unitId : `${wait.unitId} (${t('knowledge.fillRun.generation', { generation: wait.generation })})`;
   if (wait.cause === 'child') return t('knowledge.fillRun.unitWaitsChild');
   return t(wait.cause === 'root' ? 'knowledge.fillRun.unitWaitsRoot' : 'knowledge.fillRun.unitWaitsUnknown', { unit });
+}
+
+/**
+ * A producer's own reason as one sentence: a coded refusal is worded in the reader's language, and any other sentence
+ * stands as the engine wrote it (ALX-3148, item 5).
+ */
+function inlineReasonOf(reason: string, refusal: { readonly code: string } | undefined, t: TFunction): string {
+  return runRefusalWords(refusal?.code, t) ?? t('knowledge.fillRun.stopReason', { reason });
+}
+
+/**
+ * A producer's own reason as the page states it: a coded refusal is worded first, and the engine's sentence — with the
+ * local path and the closure's 64-character hash it names — stands behind the disclosure (ALX-3148, item 5). Any other
+ * sentence keeps the place it always had.
+ */
+function refusalReasonOf(reason: string, refusal: { readonly code: string } | undefined, t: TFunction): ReactElement {
+  const words = runRefusalWords(refusal?.code, t);
+  if (words === undefined) return <Paragraph small tone="muted" data-testid="fill-run-stop-reason">{t('knowledge.fillRun.stopReason', { reason })}</Paragraph>;
+  return (
+    <Stack grid gap={1} data-testid="fill-run-stop-refusal-block">
+      <Paragraph data-testid="fill-run-stop-refusal">{words}</Paragraph>
+      <Disclosure data-testid="fill-run-stop-raw">
+        <DisclosureSummary>{t('knowledge.fillRun.stopReasonRaw')}</DisclosureSummary>
+        <TechnicalText>{reason}</TechnicalText>
+      </Disclosure>
+    </Stack>
+  );
 }
 
 /** A final run's ending as the reader reads it: day, month, hour and minute, never a second year line. */
@@ -559,9 +599,9 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
     <Paragraph small data-testid="fill-run-stop-answer">{t('knowledge.fillRun.stopAnswer', { producer: producerWords(stop.producer, labelOf, pluginName, t), outcome: completionWords(stop.producer, t) })}</Paragraph>
   );
   const stopNext = stop === null || stop.kind === 'none' ? null : t(`knowledge.fillRun.next.${STOP_NEXT[stop.kind]}`);
-  const stopReason = stop?.producer?.reason === undefined || stop.producer.reason.trim() === '' ? null : (
-    <Paragraph small tone="muted" data-testid="fill-run-stop-reason">{t('knowledge.fillRun.stopReason', { reason: stop.producer.reason })}</Paragraph>
-  );
+  // A producer's own reason, in the reader's words where the engine recorded a coded refusal (ALX-3148, item 5): the
+  // sentence it carries names a local path and the closure's 64-character hash, so it stands behind the disclosure.
+  const stopReason = stop?.producer === undefined || stop.producer.reason === undefined || stop.producer.reason.trim() === '' ? null : refusalReasonOf(stop.producer.reason, stop.producer.refusal, t);
   // The producer's rows are narrowed by the unit's own name and its section: two partitions of one producer are two rows.
   const stopProducer = stop?.producer === undefined ? null : (
     <Paragraph small space={{ top: 2 }}>
@@ -580,8 +620,14 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
       <TechnicalText>{waiting.blockedBecause}</TechnicalText>
     </Disclosure>
   );
+  // The repeat leads to the preparation of the run's own kinds (ALX-3148, item 6): the same selection is checked there, the
+  // agent and its settings are kept, and «Изменить состав» opens the catalogue with these kinds checked when the person
+  // wants a different one. A run that saved no public kinds — a CLI run, an older record whose order holds only the
+  // engine's own `system.*` kinds — has nothing to prepare: its repeat opens the catalogue, where the kinds are picked,
+  // never the preparation's empty state, which leads nowhere (ALX-3448, item 3).
+  const retryKinds = planKindsOf(run);
   const stopRetry = stop === null || !STOP_RETRY.includes(stop.kind) ? null : (
-    <Button variant="default" size="sm" space={{ top: 2 }} data-testid="fill-run-retry" onClick={() => context.open('/p/catalogue?select=1')}>{t('knowledge.fillRun.next.retryAction')}</Button>
+    <Button variant="default" size="sm" space={{ top: 2 }} data-testid="fill-run-retry" onClick={() => context.open(retryKinds.length > 0 ? prepareAddress(retryKinds) : '/p/catalogue?select=1')}>{t('knowledge.fillRun.next.retryAction')}</Button>
   );
 
   return (
@@ -668,20 +714,60 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
               if (kind === undefined) return null;
               const area = groupLabelOf(group.kind);
               const result = groupResultOf(liveRun, group, agentOf);
-              const settled = group.state === 'published' || terminal;
+              // A group's own phase decides whether it is settled: a kind that failed, was skipped, was stopped or was
+              // cancelled ended even while the run itself goes on with another branch, and a run that has not finished
+              // is no reason to draw a live bar for work that is over (ALX-3448, item 4).
+              const settled = group.state === 'published' || GROUP_SETTLED.includes(group.phase) || terminal;
               const words = groupResultWords(result, kind, t);
               const because = groupCauseWords(result, t);
+              // A row states its own status on the line that names the kind, and holds one line under it at most (ALX-3435):
+              // a kind the run is working on carries the bar and the done-of-total counter of its own work, a settled kind
+              // states what it wrote in words, and a kind that wrote nothing keeps a compact status and no bar at all.
+              const working = !settled;
+              const waits = group.phase === 'waiting' || group.phase === 'queued';
+              const broken = group.phase === 'failed';
+              const ended = group.phase === 'skipped' || group.phase === 'cancelled' || group.phase === 'stopped';
+              const wrote = result.created > 0 || result.updated > 0;
+              const unchanged = result.outcome === 'unchanged';
+              const phase = t(`knowledge.fillRun.phase.${group.phase}`, { defaultValue: group.phase });
               return (
-                <ListItem key={`${group.kind}:${group.plugin}`} space={{ bottom: 3 }} data-testid="fill-run-group" data-created={result.created} data-updated={result.updated}>
-                  <Paragraph>
-                    {area === undefined || area === kind ? null : <Text muted>{area}{t('common.separator')}</Text>}
-                    {kind}{t('common.separator')}{pluginName(group.plugin) === undefined ? <InlineCode>{group.plugin}</InlineCode> : pluginName(group.plugin)}
-                  </Paragraph>
-                  <Paragraph small tone="muted" data-testid="fill-run-group-result">
-                    {settled && words !== null ? <>{words}{t('common.separator')}</> : null}{t(`knowledge.fillRun.phase.${group.phase}`, { defaultValue: group.phase })}
-                  </Paragraph>
-                  {because === null ? null : <Paragraph small tone="muted" data-testid="fill-run-group-cause">{because}</Paragraph>}
-                  {group.total > 0 ? <Progress value={group.done} max={group.total} aria-label={kind} /> : null}
+                <ListItem key={`${group.kind}:${group.plugin}`} variant="divided" density="roomy" data-testid="fill-run-group" data-created={result.created} data-updated={result.updated} data-state={working ? 'working' : 'settled'}>
+                  {/* Text, never Paragraph: the page's `main p` margin is what glued a row's bar to the kind below it. */}
+                  <Stack grid gap={1.5}>
+                    <Stack row wrap align="baseline" justify="between" gap={2} data-testid="fill-run-group-head">
+                      <Stack row wrap align="baseline" shrinkable>
+                        {area === undefined || area === kind ? null : <Text muted>{area}{t('common.separator')}</Text>}
+                        <Text emphasis>{kind}</Text>
+                        <Text muted>{t('common.separator')}</Text>
+                        {pluginName(group.plugin) === undefined ? <InlineCode>{group.plugin}</InlineCode> : <Text muted>{pluginName(group.plugin)}</Text>}
+                      </Stack>
+                      {working && !waits ? (
+                        <Text small secondary fixed tabular data-testid="fill-run-group-status">
+                          {t('knowledge.fillRun.groupCount', { done: group.done, total: group.total })}
+                        </Text>
+                      ) : waits || broken || ended ? (
+                        broken
+                          ? <Badge variant="solid" data-testid="fill-run-group-status">{phase}</Badge>
+                          : ended ? <Badge variant="outline" data-testid="fill-run-group-status">{phase}</Badge> : <Text small muted fixed data-testid="fill-run-group-status">{phase}</Text>
+                      ) : (
+                        // The mark and the word share one line: the ink's own tone for a write, the quiet one for a step
+                        // that wrote nothing.
+                        <Text small fixed muted={!wrote} data-testid="fill-run-group-status">
+                          {wrote || unchanged ? <CheckIcon size={14} aria-hidden="true" /> : <MinusIcon size={14} aria-hidden="true" />}
+                          {' '}
+                          <Text small secondary={wrote} muted={!wrote}>{t('knowledge.fillRun.phase.done')}</Text>
+                        </Text>
+                      )}
+                    </Stack>
+                    {working && !waits ? (
+                      group.total > 0 ? (
+                        <Progress thin value={group.done === 0 ? null : group.done} max={group.total} aria-label={kind} data-testid="fill-run-group-progress" />
+                      ) : null
+                    ) : waits || broken || ended || words === null ? null : (
+                      <Text small emphasis={wrote} muted={!wrote} data-testid="fill-run-group-result">{words}</Text>
+                    )}
+                    {because === null ? null : <Text small muted data-testid="fill-run-group-cause">{because}</Text>}
+                  </Stack>
                 </ListItem>
               );
             })}
@@ -707,7 +793,7 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
                     {unit.wait === undefined ? null : (
                       <Paragraph small tone="muted" data-testid="fill-run-unit-waits">
                         {waitWords(unit.wait, labelOf, pluginName, t)}
-                        {unit.wait.completion?.reason === undefined || unit.wait.completion.reason.trim() === '' ? null : <> {t('knowledge.fillRun.stopReason', { reason: unit.wait.completion.reason })}</>}
+                        {unit.wait.completion?.reason === undefined || unit.wait.completion.reason.trim() === '' ? null : <> {inlineReasonOf(unit.wait.completion.reason, unit.wait.completion.refusal, t)}</>}
                       </Paragraph>
                     )}
                     {unit.wait?.unitId === undefined ? null : (

@@ -118,7 +118,7 @@ export function purposeTree(navigation: Navigation, role: string): PurposeNode[]
  * The product's sidebar: its name and the sections every reader opens, the purposes or the groups of the kinds the graph
  * holds, and the footer's two places. Rows of kinds with pages the agent has still to write wear «+N» while a fill runs.
  */
-export function FrameNavigation({ navigation, base, path, open, tasks, role, problemsOpen = null, productName = null, pending, leads = [], changed }: {
+export function FrameNavigation({ navigation, base, path, open, tasks, role, problemsOpen = null, productName = null, grown, leads = [], changed }: {
   readonly navigation: Navigation | null;
   readonly base: string;
   /** The address in front, without the base and the query. */
@@ -131,8 +131,8 @@ export function FrameNavigation({ navigation, base, path, open, tasks, role, pro
   readonly problemsOpen?: number | null;
   /** The product's own name from `/api/product`, when the graph holds no product label yet. */
   readonly productName?: string | null;
-  /** The pages of each kind a live fill has still to write, for the sidebar's «+N». */
-  readonly pending?: Readonly<Record<string, number>>;
+  /** What a live fill has written of each kind so far, for the sidebar's «+K» (ALX-3148, item 7). */
+  readonly grown?: Readonly<Record<string, number>>;
   /** The groups the reader's role leads, in the role's own order (the bootstrap's `roleLeads`). */
   readonly leads?: readonly string[];
   /** Kinds a unit publication just changed: their rows wear a short highlight. */
@@ -153,7 +153,7 @@ export function FrameNavigation({ navigation, base, path, open, tasks, role, pro
   const here = (address: string): boolean => path === address.split('?')[0];
   const link = (address: string) => ({ href: base + address, onClick: follow(address), onAuxClick: (event: MouseEvent<HTMLAnchorElement>) => { if (event.button === 1) { event.preventDefault(); open(address, { newTab: true }); } } });
   const kindAddress = (kind: NavigationKind): string => kind.entryId === null ? PAGE_ADDRESSES.catalogue : kindRecordsAddress(kind.entryId);
-  const left = (kind: NavigationKind): number => pending?.[kind.kind] ?? 0;
+  const grownOf = (kind: NavigationKind): number => grown?.[kind.kind] ?? 0;
   const kindLink = (kind: NavigationKind, depth: 0 | 1 | 2): ReactElement => {
     const address = kindAddress(kind);
     return (
@@ -161,7 +161,7 @@ export function FrameNavigation({ navigation, base, path, open, tasks, role, pro
         <NavigationLabel>{kind.many}</NavigationLabel>
         <NavigationCount data-testid="nav-count">
           {kind.count}
-          {left(kind) > 0 ? <NavigationPending title={t('knowledge.pendingCount', { count: left(kind) })} data-testid="nav-pending">{`+${String(left(kind))}`}</NavigationPending> : null}
+          {grownOf(kind) > 0 ? <NavigationPending title={t('knowledge.pendingCount', { count: grownOf(kind) })} data-testid="nav-pending">{`+${String(grownOf(kind))}`}</NavigationPending> : null}
         </NavigationCount>
       </NavigationLink>
     );

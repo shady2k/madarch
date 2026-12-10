@@ -25,7 +25,7 @@ function kind(name: string, over: Partial<NavigationKind> = {}): NavigationKind 
 type Navigation = Parameters<typeof FrameNavigation>[0]['navigation'];
 type NavigationKind = NonNullable<Navigation>['kinds'][number];
 
-async function render(navigation: Navigation, over: { readonly role?: string; readonly pending?: Record<string, number>; readonly leads?: readonly string[] } = {}): Promise<{ container: HTMLElement; opened: string[]; close: () => Promise<void> }> {
+async function render(navigation: Navigation, over: { readonly role?: string; readonly grown?: Record<string, number>; readonly leads?: readonly string[] } = {}): Promise<{ container: HTMLElement; opened: string[]; close: () => Promise<void> }> {
   const container = document.createElement('div');
   document.body.append(container);
   const root = createRoot(container);
@@ -39,7 +39,7 @@ async function render(navigation: Navigation, over: { readonly role?: string; re
       tasks: { home: true, frame: null },
       role: over.role ?? 'everything',
       productName: 'Shop',
-      pending: over.pending,
+      grown: over.grown,
       leads: over.leads ?? [],
       changed: new Set<string>(),
     }));
@@ -105,7 +105,7 @@ test('without purposes the manifest\'s groups stand open as it says, filled kind
       kind('empty.zero', { count: 0, group: 'empty' }),
     ],
   };
-  const page = await render(navigation, { pending: { 'code.full': 3 } });
+  const page = await render(navigation, { grown: { 'code.full': 3 } });
   try {
     const groups = [...page.container.querySelectorAll('[data-nav-group]')];
     // The filled group stands first, the empty one after it; the manifest opens `code` and leaves `empty` closed.
@@ -115,7 +115,25 @@ test('without purposes the manifest\'s groups stand open as it says, filled kind
     // The filled kind stands before the empty one, which is listed too, in the manifest's order within each set.
     expect(rows.map((row) => row.querySelector('[data-testid="nav-count"]')?.textContent)).toEqual(['2+3', '0']);
     expect(rows[1]?.getAttribute('data-empty')).toBe('true');
-    expect(page.container.querySelector('[data-testid="nav-pending"]')?.getAttribute('title')).toBe('3 more being written');
+    // The number is what this fill wrote of the kind, said as a figure of the run — never the engine's units left to work.
+    expect(page.container.querySelector('[data-testid="nav-pending"]')?.getAttribute('title')).toBe('3 written by this fill');
+  } finally {
+    await page.close();
+  }
+});
+
+test('a kind the fill wrote nothing of yet draws no number, so the sidebar never counts the engine\'s units', async () => {
+  const navigation = {
+    product: 'Shop',
+    groups: [{ name: 'code', labels: { en: 'Code', ru: 'Код' }, short: null, open: true, parent: null }],
+    purposes: [],
+    kinds: [kind('code.full', { count: 2 }), kind('code.other', { count: 0 })],
+  };
+  // The run left two units of `code.full` to work and wrote nothing of `code.other`: neither kind grows, so no row states
+  // a number — the quiet mark a running kind wears is the activity, not a figure the fill never reached.
+  const page = await render(navigation, { grown: {} });
+  try {
+    expect(page.container.querySelector('[data-testid="nav-pending"]')).toBeNull();
   } finally {
     await page.close();
   }

@@ -599,6 +599,34 @@ test('a facet whose value the graph does not hold names it in the reader\'s lang
   }
 });
 
+test('a facet group whose key is empty or absent is named the same way', async () => {
+  // The label belongs to the absence of a value, not to one shape of it: a group the graph groups by an empty string,
+  // or one whose key the answer omits, left the reader with the same bare count (ALX-3404). The graph's own answer for
+  // a field it holds no value for is a JSON `null`, which the case above pins; these are the two other shapes a
+  // grouping's key can arrive in, and they take the same words.
+  const sections = [section('records', 'table', { path: 'instances', facets: [{ field: 'class', label: { en: 'Class' }, path: 'facets.groupBy' }], columns: [{ label: { en: 'Path' }, path: 'node.label' }] }, { query: 'instances(where: $records_where, first: $records_first, after: $records_after)' })];
+  const data = { records: { instances: { totalCount: 18, pageInfo: { hasNextPage: false, endCursor: null }, edges: [{ node: entity('1', 'a.ts') }] }, facets: { groupBy: [{ key: '', count: 7 }, { key: undefined, count: 9 }, { key: 'code', count: 2 }] } } };
+  const count = (n: number): string => new Intl.NumberFormat('en').format(n);
+  const page = await renderPage(sections, data);
+  try {
+    const emptyString = page.container.querySelector('[data-testid="table-facet-class-"]') as HTMLButtonElement;
+    const absent = page.container.querySelector('[data-testid="table-facet-class-undefined"]') as HTMLButtonElement;
+    expect(emptyString.textContent).toBe(`value not stated (${count(7)})`);
+    expect(absent.textContent).toBe(`value not stated (${count(9)})`);
+    expect((page.container.querySelector('[data-testid="table-facet-class-code"]') as HTMLButtonElement).textContent).toBe(`code (${count(2)})`);
+    // A group whose key the answer omits is not a pressed filter: no filter is active, so nothing was chosen by the reader.
+    expect(emptyString.getAttribute('aria-pressed')).toBe('false');
+    expect(absent.getAttribute('aria-pressed')).toBe('false');
+    await act(async () => { emptyString.click(); });
+    expect(page.reloads).toEqual([{ records_where: { class: { _eq: '' } } }]);
+    // The chosen group is the one pressed; the others are not, whatever shape their key has.
+    expect((page.container.querySelector('[data-testid="table-facet-class-"]') as HTMLButtonElement).getAttribute('aria-pressed')).toBe('true');
+    expect((page.container.querySelector('[data-testid="table-facet-class-code"]') as HTMLButtonElement).getAttribute('aria-pressed')).toBe('false');
+  } finally {
+    await page.close();
+  }
+});
+
 test('an empty text section says the description is not written yet', async () => {
   const page = await renderPage([section('body', 'text', { path: 'body' })], { body: { body: '' } });
   try {
@@ -685,6 +713,26 @@ test('a failed picture says what happened in the reader\'s language and names th
   } finally {
     (globalThis as { fetch: typeof fetch }).fetch = real;
     await page.close();
+  }
+});
+
+test('the dependency graph says nothing in the catalogue\'s selection mode, its title with it (ALX-3148, item 3)', async () => {
+  const held = [section('dependencies', 'dependencies', {}, { title: { en: 'Dependency graph', ru: 'Граф зависимостей' } })];
+  const data = { dependencies: { kinds: [{ id: 'k1', name: 'data.table', label: 'Table', area: 'code' }] } };
+  const choosing = await renderPage(held, data, { choosing: true });
+  try {
+    // The panel that presses «К настройке запуска» owns the foot of the window: no graph and no heading stand under it.
+    expect(choosing.container.querySelector('[data-section="dependencies"]')).toBeNull();
+    expect(choosing.container.textContent).not.toContain('Dependency graph');
+  } finally {
+    await choosing.close();
+  }
+  const reading = await renderPage(held, data, { choosing: false });
+  try {
+    expect(reading.container.querySelector('[data-section="dependencies"]')).not.toBeNull();
+    expect(reading.container.textContent).toContain('Dependency graph');
+  } finally {
+    await reading.close();
   }
 });
 

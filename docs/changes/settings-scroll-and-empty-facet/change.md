@@ -20,7 +20,7 @@ fits its column at every width and every segment stays readable.
 An empty facet in «Файлы → Язык / Класс» was drawn as «(1 380)» — a count with nothing before it. The
 language of a file and its class are not known for those 1 380 records, and the reader could not tell that
 from the line. The empty value now carries a label of its own in both catalogues: «значение не указано
-(1 380)» and «value not stated (1 380)».
+(1 380)» and «value not stated (1,380)».
 
 ## Out of scope
 
@@ -28,14 +28,23 @@ from the line. The empty value now carries a label of its own in both catalogues
   overflowed and the segmented choice's own rules, not the page's sections.
 - The facet counts, their order and what a press of a facet asks the graph: only the words printed before a
   count change, and an empty value is still the `_eq: null` the graph already accepted.
-- The catalogue's and the preparation panel's segmented choices: they take the new wrapping rule as it
-  stands, and no template, query or declaration changes.
+- The segmented choices elsewhere — a diagram's toolbar, a file's head, the problems filter and the kit page —
+  take the new wrapping rule as it stands: their own control heights still come through `--dg-seg-control`, and
+  no template, query or declaration changes.
 
 ## Changes to requirements
 
-None. `product-wiki/reading-typography` already states that no element shall overflow the text area; the
-code met it again rather than the requirement moving. The words of an empty facet stand inside the records
-table the templates declare, and no accepted requirement names their form.
+- `product-wiki/reading-typography` gains one sentence — a control that offers a closed set of choices stands in
+  one row where the row holds its choices and in further rows where it does not, each row at the group's own
+  control height, so a page never widens for a control that can wrap — and its scenario
+  `control-wraps-instead-of-widening-the-page`. The requirement already forbade an element overflowing the text
+  area; the sentence says what that means for a control that can wrap, which the requirement did not name.
+- `product-wiki/internationalization` gains one sentence — a line with an absent value to name, a facet's group
+  whose value the graph does not hold, says so in the reader's language through the catalogue, never standing
+  empty beside its count — and its scenario `an-empty-value-says-so`. The catalogue already owned every
+  app-owned string; the facet's absent value stood outside what the requirement named.
+
+Both sentences stand in this change's `capabilities/product-wiki.md`, and `## Coverage` names a check for each.
 
 ## Preserved contracts
 
@@ -88,6 +97,20 @@ row of 1176 px inside 1018 px to two rows of 56 px; at 1150, 900 and 390 px the 
 «value not stated (1,380)» in English. `bun run check` is green, and
 `bun test src/page.test.tsx src/styles/segmented-choice.test.ts src/i18n.test.ts` passes 76 cases in
 `wiki/app`.
+
+The review of ALX-3429 then found three things, fixed in the same branch (ALX-3428): a group whose key the answer
+omits is no longer drawn as a pressed filter (`table.tsx`, `active !== undefined && active._eq === value`), the
+label takes the shape the bars already use (`formatValue(...) || t('knowledge.tableFacetEmpty')`), and the
+leftover `height: 100%` on a segment is gone — `auto` in the two toolbars that name a fixed `.ui-button` height,
+which computed to the same height before and keeps a wrapped row from stretching a segment. Those three do not
+move what the two measurements above read: the present words of the label and the group's height are unchanged.
+
+Mutation on that branch: StrykerJS 9 over `table.tsx:400-411` against `bun test src/page.test.tsx` killed 17 of
+22 mutants (77.27 %), 13 of the 14 on the change's own lines; the survivors are three cases of the facet press
+that this change did not touch (filed as `madarch-wiki-facet-press-untested-2qqzm`) and one equivalent mutant
+(`formatValue`'s kind argument, which no value reads differently). A bounded manual mutation of the eleven rules
+of `index.css` this change writes or deletes was killed ten times; the survivor is restoring the deleted
+narrow-width override, which the base rule already makes no difference for.
 
 ## DONE WHEN
 

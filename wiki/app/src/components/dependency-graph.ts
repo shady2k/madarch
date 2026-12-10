@@ -38,6 +38,15 @@ const LABEL_LENGTH = 64;
 const LINK_LENGTH = 128;
 const MERMAID_LABEL_ESCAPES = new Set(['#', '"', '<', '>', '&', '%', '`']);
 
+/**
+ * The engine's own kinds, `system.*`: the graph's bookkeeping, never a kind the product declares. They are left out of every
+ * picture here, their edges with them, so the one place a reader's dependency graph is cut is this projection (ALX-3148,
+ * item 3) — the answer `catalogueDependencies` still states what the graph holds.
+ */
+const ENGINE_KIND_PREFIX = 'system.';
+
+const isEngineKind = (name: unknown): boolean => typeof name === 'string' && name.startsWith(ENGINE_KIND_PREFIX);
+
 /** Mermaid recognizes numeric escapes in quoted text. Keep the label on one line and within the diagram budget. */
 function quoted(label: string): string {
   const escaped = [...label].map((character) => {
@@ -48,9 +57,9 @@ function quoted(label: string): string {
   return `"${escaped}"`;
 }
 
-/** One kind, when the answer holds the fields the graph needs. */
+/** One kind, when the answer holds the fields the graph needs and the kind is the product's own. */
 function linkNode(node: LinkNode | undefined): GraphNode | undefined {
-  if (typeof node?.name !== 'string' || node.name === '') return undefined;
+  if (typeof node?.name !== 'string' || node.name === '' || isEngineKind(node.name)) return undefined;
   return {
     id: typeof node.id === 'string' ? node.id : node.name,
     name: node.name,
@@ -90,6 +99,8 @@ export function focusedGraph(data: DependenciesAnswer): Graph {
 export function catalogueAreas(data: DependenciesAnswer): ReadonlyMap<string, readonly Graph[]> {
   const areas = new Map<string, NonNullable<DependenciesAnswer['kinds']>[number][]>();
   for (const kind of data.kinds ?? []) {
+    // The engine's own kinds name no area of the product and draw no picture: a group left with none of them is no group.
+    if (typeof kind.name !== 'string' || isEngineKind(kind.name)) continue;
     const area = typeof kind.area === 'string' ? kind.area : '';
     const kinds = areas.get(area) ?? [];
     kinds.push(kind);

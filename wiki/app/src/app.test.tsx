@@ -334,6 +334,82 @@ test('a filter typed into the catalogue keeps its table, its focus and asks the 
   }
 });
 
+test('a checkbox in the catalogue writes the address, keeps the page and asks it nothing, and the graph steps aside (ALX-3148, items 2 and 3)', async () => {
+  cataloguePage = 'graph';
+  window.history.pushState({}, '', '/p/catalogue');
+  const page = await render();
+  try {
+    const asked = pageReads().length;
+    const steps = window.history.length;
+    expect(page.container.querySelector('[data-section="dependencies"]')).not.toBeNull();
+    // «Выбрать виды» is the page's own mode: the address states it through `replaceState`, the page keeps standing, and the
+    // dependency graph says nothing under the panel that presses «К настройке запуска».
+    await act(async () => { page.container.querySelector<HTMLButtonElement>('[data-testid="catalogue-select"]')?.click(); });
+    await settle();
+    expect(window.location.search).toBe('?select=1');
+    expect(window.history.length).toBe(steps);
+    expect(pageReads()).toHaveLength(asked);
+    expect(page.container.querySelector('[data-section="dependencies"]')).toBeNull();
+    const row = page.container.querySelector<HTMLButtonElement>('[data-testid="master-detail-row"][data-group="code"]');
+    await act(async () => { row?.click(); });
+    await settle();
+    const table = page.container.querySelector('[data-testid="catalogue-kinds"]');
+    expect(table).not.toBeNull();
+    // A press on a kind's checkbox is the page's state too: the address carries the kinds, the catalogue stays mounted, its
+    // GraphQL answer stands, and nothing of the frame says the page moved.
+    await act(async () => { page.container.querySelector<HTMLButtonElement>('[data-testid="catalogue-kind-check-a.b"]')?.click(); });
+    await settle();
+    expect(new URLSearchParams(window.location.search).get('kinds')).toBe('a.b');
+    expect(window.history.length).toBe(steps);
+    expect(page.container.querySelector('[data-testid="catalogue-kinds"]')).toBe(table);
+    expect(pageReads()).toHaveLength(asked);
+    expect(page.container.querySelector('[data-testid="page-loading"]')).toBeNull();
+    // A Back to the mode without kinds is the same page at another state, read from the address, and no read of its own: the
+    // rows stay mounted and the checkbox is unchecked again.
+    await act(async () => {
+      window.history.replaceState({}, '', '/p/catalogue?select=1&area=code');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await settle();
+    expect(new URLSearchParams(window.location.search).get('kinds')).toBeNull();
+    expect(page.container.querySelector('[data-testid="catalogue-kinds"]')).toBe(table);
+    expect(page.container.querySelector('[data-testid="catalogue-kind-check-a.b"]')?.getAttribute('data-state')).toBe('unchecked');
+    expect(pageReads()).toHaveLength(asked);
+    // Leaving the mode brings the graph back where it stands.
+    await act(async () => { page.container.querySelector<HTMLButtonElement>('[data-testid="catalogue-exit"]')?.click(); });
+    await settle();
+    expect(new URLSearchParams(window.location.search).get('select')).toBeNull();
+    expect(page.container.querySelector('[data-section="dependencies"]')).not.toBeNull();
+    expect(pageReads()).toHaveLength(asked);
+  } finally {
+    await page.close();
+    window.history.pushState({}, '', '/');
+  }
+});
+
+test('a deep link into the catalogue\'s selection mode composes the page with the kinds it names (ALX-3148, item 2)', async () => {
+  cataloguePage = 'graph';
+  window.history.pushState({}, '', '/p/catalogue?select=1&kinds=a.b');
+  const page = await render();
+  try {
+    // The address is the page the answer was composed for: the mode and the kinds stand in the operation's variables. The
+    // page's own command reads (its fill plan, the runs beside it) are no page read of this case.
+    const read = pageReads().find((one) => one.query.includes('s_catalogue'));
+    expect(read?.variables['select']).toBe('1');
+    expect(read?.variables['kinds']).toBe('a.b');
+    expect(page.container.querySelector('[data-testid="catalogue-bottom"]')).not.toBeNull();
+    expect(page.container.querySelector('[data-section="dependencies"]')).toBeNull();
+    const row = page.container.querySelector<HTMLButtonElement>('[data-testid="master-detail-row"][data-group="code"]');
+    await act(async () => { row?.click(); });
+    await settle();
+    // The kind the address names stands checked: the page read its own composed answer, and the address kept it.
+    expect(page.container.querySelector('[data-testid="catalogue-kind-check-a.b"]')?.getAttribute('data-state')).toBe('checked');
+  } finally {
+    await page.close();
+    window.history.pushState({}, '', '/');
+  }
+});
+
 test('one page view is one operation, after one bootstrap', async () => {
   expect(window.location.pathname).toBe('/');
   window.history.pushState({}, '', `/e/catalogue/${ID}`);
@@ -725,16 +801,22 @@ test('a direct repository page shows loading until its GraphQL content is ready'
   }) as typeof fetch;
 
   const page = await render();
-  const loading = () => page.container.querySelector('[data-testid="page-loading"] [role="status"]');
+  const loading = () => page.container.querySelector('[data-testid="page-loading"]');
   const answer = (data: unknown) => Response.json({ data });
+  const drawn = (): string => page.container.querySelector('[data-testid="wiki-main"]')?.textContent ?? '';
   try {
-    expect(loading()?.textContent).toBe('Loading…');
+    // The first read of a fresh window is the frame's cold open: one calm spinner, no shapes and no «Загрузка…» (ALX-3148).
+    expect(loading()).not.toBeNull();
+    expect(loading()?.textContent).toBe('');
+    expect(page.container.querySelectorAll('[data-testid="wiki-main"] .ui-skeleton')).toHaveLength(0);
+    expect(drawn()).not.toContain('Loading…');
     await act(async () => { pendingBootstrap.resolve(answer({
       bootstrap: { ...bootstrap, templates, recordTemplates: [{ kind: repositoryKind, template: 'code-repository' }] },
       navigation,
     })); });
     await settle();
-    expect(loading()?.textContent).toBe('Loading…');
+    expect(loading()).not.toBeNull();
+    expect(drawn()).not.toContain('Loading…');
 
     const file = { id: 'file-id', kind: fileKind, label: 'src/main.ts', path: 'src/main.ts', language: 'TypeScript', lines: 12, bytes: 42, commitCount: 1, lastChange: '2026-11-12T06:53:01.000Z' };
     await act(async () => { pendingPage.resolve(answer({
@@ -757,7 +839,7 @@ test('a direct repository page shows loading until its GraphQL content is ready'
   }
 });
 
-test('a page whose answer is on its way shows its shapes, and the home stands while a fill runs', async () => {
+test('a page whose answer is on its way shows the frame\'s one cold mark, and the home stands while a fill runs', async () => {
   window.history.pushState({}, '', `/e/catalogue/${ID}`);
   const pending: ((value: Response) => void)[] = [];
   globalThis.fetch = (async (url: string, init?: { body?: string }) => {
@@ -778,8 +860,11 @@ test('a page whose answer is on its way shows its shapes, and the home stands wh
   const page = await render();
   try {
     expect(pending).toHaveLength(1);
-    // The frame and the bar stand; the body holds the page's shapes, never a blank page while a fill runs.
+    // The frame and the bar stand; the body holds the frame's one cold mark — a spinner — and no shapes of the page and no
+    // «Загрузка…» beside it (ALX-3148, item 1).
     expect(page.container.querySelector('[data-testid="page-loading"]')).not.toBeNull();
+    expect(page.container.querySelectorAll('[data-testid="wiki-main"] .ui-skeleton')).toHaveLength(0);
+    expect(page.container.querySelector('[data-testid="wiki-main"]')?.textContent).not.toContain('Loading…');
     expect((page.container.querySelector('[data-testid="wiki-main"]')?.children.length ?? 0)).toBeGreaterThan(0);
     expect(page.container.querySelectorAll('[data-testid="fill-entry"], [data-testid="run-indicator"]')).toHaveLength(1);
     expect(page.container.querySelectorAll('[data-testid="run-indicator"]')).toHaveLength(1);
@@ -835,7 +920,7 @@ for (const obsoleteError of [false, true]) {
   });
 }
 
-test('a page that just moved shows its shapes, never the body of the page the reader left', async () => {
+test('a slow page holds the page the reader looks at, and the strip states the wait past the hold (ALX-3148, item 1)', async () => {
   window.history.pushState({}, '', `/e/catalogue/${ID}`);
   const pending: ((value: Response) => void)[] = [];
   globalThis.fetch = (async (url: string, init?: { body?: string }) => {
@@ -865,13 +950,30 @@ test('a page that just moved shows its shapes, never the body of the page the re
     });
     await settle();
     expect(pending).toHaveLength(2);
-    // The answer of the address in front is still walking: its shapes stand, and the page the reader left is gone.
-    expect(page.container.querySelector('[data-testid="page-loading"]')).not.toBeNull();
-    expect(page.container.querySelector('[data-testid="page"]')).toBeNull();
-    expect(page.container.querySelector('h1')?.textContent).not.toBe('A kind');
+    // The answer of the address in front is still walking, and the page the reader looks at stands where it was (ALX-3148,
+    // item 1): no shapes, no «Загрузка…», and no strip before the hold has passed.
+    expect(page.container.querySelector('[data-testid="page"]')).not.toBeNull();
+    expect(page.container.querySelector('h1')?.textContent).toBe('A kind');
+    expect(page.container.querySelector('[data-testid="page-loading"]')).toBeNull();
+    expect(page.container.querySelector('[data-testid="page-loading-strip"]')).toBeNull();
+    // No loading mark states a word, and no shape of a page stands anywhere in the work area.
+    expect(page.container.querySelector('[data-testid="page-loading"]')).toBeNull();
+    expect(page.container.querySelector('[data-testid="page-loading-strip"]')).toBeNull();
+    expect(page.container.querySelectorAll('[data-testid="wiki-main"] .ui-skeleton')).toHaveLength(0);
+    // A hundred milliseconds in, the page still stands and nothing of the frame says a wait.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 100)); });
+    expect(page.container.querySelector('h1')?.textContent).toBe('A kind');
+    expect(page.container.querySelector('[data-testid="page-loading-strip"]')).toBeNull();
+    // Past the hold, the strip states the wait at the top edge of the work area, and the held page is quieted under it.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 260)); });
+    expect(page.container.querySelector('[data-testid="page-loading-strip"]')).not.toBeNull();
+    expect(page.container.querySelector('[data-testid="page"]')?.getAttribute('data-waiting')).toBe('true');
     await act(async () => { pending[1]?.(new Response(JSON.stringify({ data: { s_header: { id: 'moved', kind: 'catalogue', label: 'The page moved to' } } }))); });
     await settle();
+    // The answer stands: the strip and the quiet go with the wait, and the page in front is the one the address names.
     expect(page.container.querySelector('h1')?.textContent).toBe('The page moved to');
+    expect(page.container.querySelector('[data-testid="page-loading-strip"]')).toBeNull();
+    expect(page.container.querySelector('[data-testid="page"]')?.getAttribute('data-waiting')).toBe('false');
   } finally {
     await page.close();
   }
@@ -928,7 +1030,9 @@ test('a change notice never re-asks the page the reader left while the page in f
     await act(async () => { for (const source of CaseSource.all) source.emit(JSON.stringify({ revision: '2', catalogue: 'c1', fact: 'f2', run: 'r1', facts: 1 })); });
     await settle();
     expect(pageOperations()).toBe(2);
-    expect(page.container.querySelector('[data-testid="page-loading"]')).not.toBeNull();
+    // The page the reader looks at stands while the next answer walks (ALX-3148, item 1): no shapes, no «Загрузка…».
+    expect(page.container.querySelector('[data-testid="page-loading"]')).toBeNull();
+    expect(page.container.querySelector('h1')?.textContent).toBe('A kind');
     await act(async () => { pending[1]?.(new Response(JSON.stringify({ data: { s_header: { id: 'moved', kind: 'a.b', label: 'The page in front' } } }))); });
     await settle();
     expect(page.container.querySelector('h1')?.textContent).toBe('The page in front');
@@ -955,7 +1059,10 @@ test('the failure of a page the reader left says nothing on the page in front (A
     });
     await settle();
     expect(page.container.querySelector('[data-testid="wiki-error"]')).toBeNull();
+    // No page ever stood for the refused address, so the frame's cold mark stands for the address in front: one spinner, and
+    // no shapes and no «Загрузка…» beside it (ALX-3148, item 1).
     expect(page.container.querySelector('[data-testid="page-loading"]')).not.toBeNull();
+    expect(page.container.querySelector('[data-testid="wiki-main"]')?.textContent).not.toContain('Loading…');
     await act(async () => { pending[1]?.(new Response(JSON.stringify({ data: { s_header: { id: 'next', kind: 'a.b', label: 'The next page' } } }))); });
     await settle();
     expect(page.container.querySelector('h1')?.textContent).toBe('The next page');
