@@ -7,10 +7,12 @@ Kind: behavior
 
 ## Intent
 The tracker's first two guarantees (Q1.1 and Q1.5 of `docs/vision/tracker-decisions-2026-11-08.md`) reach the code that
-writes and reads an entity. Today an entity's uid is already a random 128-bit value made on the machine that created it,
-and the words a person wrote are already recorded on the operation of their write — but the rule that turns a uid into the
-id a person prints and types lives as one expression inside the authoring function, and nothing reads the words back: an
-item's page cannot show the request it came from.
+writes and reads an entity. The store already gives every entity one identity, and the words a person wrote are already
+recorded on the operation of their write — but the rule that turns an identity into the id a person prints and types lives
+as one expression inside the authoring function, and nothing reads the words back: an item's page cannot show the request
+it came from. This change states that rule and that record, and nothing about which value an identity is made from: a
+person-created entity is still named by the engine's hash of its kind and natural key, and an id made at birth that a
+rename keeps is a separate decision about the graph's identity model, not this change.
 
 This change gives both a named owner. `src/graph/entity-id.ts` holds the one rule for the id a person reads: the shortest
 prefix of the uid no other identity of the product shares, with the product's prefix, and the same rule read back — a
@@ -21,6 +23,10 @@ beside its fields, and text UTF-8 cannot store exactly is refused at the write i
 person did not write.
 
 ## Out of scope
+- The identity a person-created entity is born with: today it is `keyUid`'s hash of the kind and natural key, so a rename
+  of a title that is the key changes the identity. An id made at birth that a rename keeps needs the natural-key lookup
+  `ensureVertex` gets from a derived uid to be redesigned; it is a decision about the graph's identity model and is
+  stated elsewhere.
 - The queue, priorities, reservations and the surfaces of the tracker (`madarch work`, the wiki pages, MCP): this change
   states the identity and the request record they will read.
 - Statuses and transitions, and the link rules: they are another task of the same stage.
@@ -89,4 +95,5 @@ base commit `d6c81d00b` in the same checkout, so its failure is not this change'
 ## DONE WHEN
 A read of an entity answers its id as the shortest prefix no other identity shares and the person's request — words,
 bytes, digest, author and time — unchanged by every later edit of the interpretation; a prefix two identities share is
-refused with both named; and text UTF-8 cannot store as written is refused before it reaches the store.
+refused with both named; and text UTF-8 cannot store as written is refused before it reaches the store. The identity an
+entity is born with is unchanged by this change.

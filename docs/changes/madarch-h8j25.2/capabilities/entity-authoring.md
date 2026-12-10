@@ -5,14 +5,17 @@ Capability: entity-authoring
 ## Purpose
 A person authors an entity through its kind's declaration and reads it back: the person creates, edits, reads and
 withdraws one entity of a kind the product lets people author, and the engine answers with the entity's fields and the
-record it was made from. The identity a person reads is the entity's own, made where the entity was created, and the
-words a person wrote to ask for it stay beside the interpretation, unchanged by every later edit.
+record it was made from. The identity a person reads is the entity's own, and the words a person wrote to ask for it stay
+beside the interpretation, unchanged by every later edit.
 
-## Requirement: identity — Every entity has one identity, made on the machine that creates it, shown as its shortest unambiguous prefix
+## Requirement: identity — Every entity has one identity, read and typed as its shortest unambiguous prefix
 When a person creates, reads or withdraws an entity of a kind their product lets them author, the engine shall name that
-entity by one identity: a random 128-bit value made on the machine that created it, with no counter, number authority or
-server consulted, so an entity created offline and alone carries an identity as good as any other. The machine-local node
-id the store keeps shall never leave the store or stand in an answer.
+entity by the one identity the store holds for it — an identity made without a central number authority or a shared
+counter, so an entity created offline and alone carries an identity as good as any other. The machine-local node id the
+store keeps shall never leave the store or stand in an answer. Which value the store makes an identity from is the
+graph's own model and not this rule: a keyless entity's is a random 128-bit value, and a person-created entity's is still
+the engine's hash of its kind and natural key, so its identity follows its key today. An id made at birth that a rename
+keeps is a separate decision about that model and is not stated here.
 
 A person shall see and type that identity as the shortest prefix of its hexadecimal digits that no other identity of the
 product shares, written after the product's prefix and a hyphen, as git abbreviates a commit. The prefix shall be
@@ -25,8 +28,8 @@ found, and a reference that is not hexadecimal shall be refused as malformed.
 
 ### Scenario: two-creators-never-meet
 - Given: two creators that make entities with no shared state between them, at one frozen instant of the clock
-- When: each creates entities under its own identity
-- Then: every identity is unique across both creators, each is 128 random bits, and none depends on a counter or on the clock to differ from the other's
+- When: each creates entities with an identity the store makes for it
+- Then: every identity is unique across both creators, every one is 128 bits, and none depends on the clock to differ from the other's
 
 ### Scenario: prefix-grows-on-collision
 - Given: two entities whose hexadecimal digits begin alike, and a third that shares more of them

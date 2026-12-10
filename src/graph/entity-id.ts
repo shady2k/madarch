@@ -1,8 +1,14 @@
 /**
- * The id a person reads and types (Q1.1, docs/vision/tracker-decisions-2026-11-08.md): an entity's identity is the
- * random 128-bit uid the store made on whichever machine created it, and a person sees its shortest unambiguous prefix
- * with the product's prefix, as git abbreviates a commit. One identity, no second surrogate: the machine-local node id
- * of the store never leaves it.
+ * The id a person reads and types (Q1.1, docs/vision/tracker-decisions-2026-11-08.md): whatever identity the store gives
+ * an entity, a person sees its shortest unambiguous prefix with the product's prefix, as git abbreviates a commit, and
+ * types that prefix back to name the entity. One identity, no second surrogate: the machine-local node id of the store
+ * never leaves it.
+ *
+ * This module owns the printing and the reading of that id, nothing else. The identity itself is the store's: a keyless
+ * entity's is the 128-bit UUIDv7 `uid.ts`'s `newUid()` makes, and an entity a person creates is still named by `keyUid`
+ * over its kind and its natural key, so its identity follows its key — a rename of a title that is the key still changes
+ * it. An id made at birth that a rename keeps is a decision about the graph's identity model, not about this rule, and
+ * it is not part of what this module states.
  *
  * A reference a person typed names one entity or nothing: a prefix more than one identity shares is refused with the
  * candidates named, never guessed. The prefix is computed over every identity of the product, including withdrawn

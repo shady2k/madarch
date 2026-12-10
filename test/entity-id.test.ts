@@ -1,8 +1,10 @@
 /**
- * The tracker's identity (Q1.1, docs/vision/tracker-decisions-2026-11-08.md): one identity per entity, made offline by
- * whoever creates it, shown and read back as its shortest unambiguous prefix. The cases below are the ones the owner's
- * agreement names: two creators that never meet make different ids, a prefix grows when another identity shares it, and
- * a prefix that names two entities is refused with both named.
+ * The tracker's identity (Q1.1, docs/vision/tracker-decisions-2026-11-08.md): an entity has one identity, shown and read
+ * back as its shortest unambiguous prefix. The cases below are the ones the owner's agreement names — two creators that
+ * never meet make different ids, a prefix grows when another identity shares it, and a prefix that names two entities is
+ * refused with both named — over the identities the store makes today: `newUid()`'s UUIDv7 for a keyless entity, and
+ * plain uids for the reading rule itself. An entity a person creates is still named by `keyUid` over its natural key,
+ * and `src/graph/entity-id.ts` says so.
  */
 import { afterEach, describe, expect, test } from 'bun:test';
 import { setSystemTime } from 'bun:test';
@@ -11,23 +13,28 @@ import { isCanonicalUuid, newUid } from '../src/graph/uid.js';
 
 afterEach(() => { setSystemTime(); });
 
-describe('an id needs no authority', () => {
-  test('two creators that never meet make different ids, even in the same instant', () => {
-    // One clock for both creators: a shared counter or the clock alone would give the second creator the first one's id.
-    setSystemTime(new Date('2026-12-10T12:00:00.000Z'));
+describe('the identity the store makes for a keyless entity', () => {
+  test('two creators that never meet make different ids with the clock frozen', () => {
+    // Both creators see the same clock, so every id carries the same clock half: the 512 ids are told apart by the random
+    // tail alone, never by a counter and never by the clock.
+    const at = new Date('2026-12-10T12:00:00.000Z');
+    setSystemTime(at);
     const first = Array.from({ length: 256 }, () => newUid());
-    setSystemTime(new Date('2026-12-10T12:00:00.000Z'));
+    setSystemTime(at);
     const second = Array.from({ length: 256 }, () => newUid());
     expect(new Set([...first, ...second]).size).toBe(512);
+    expect(new Set([...first, ...second].map((uid) => uid.slice(0, 13))).size).toBe(1);
     for (const uid of [...first, ...second]) expect(isCanonicalUuid(uid)).toBe(true);
   });
 
-  test('an id is 128 random bits, not a number a machine hands out', () => {
+  test('every id is a 128-bit UUIDv7: the clock in its first 48 bits, the rest random', () => {
+    // `newUid()` is a UUIDv7, not 128 random bits: the version nibble is 7, the variant follows RFC 4122, and the first
+    // 48 bits carry the clock. What has to hold of each value is its size, its version and variant, and its distinctness.
     const held = new Set<string>();
     for (let made = 0; made < 1000; made++) {
       const uid = newUid();
-      // 128 bits: thirty-two hex digits, every one of them.
-      expect(uid.replaceAll('-', '')).toMatch(/^[0-9a-f]{32}$/u);
+      expect(uid).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u);
+      expect(uid.replaceAll('-', '')).toHaveLength(32);
       held.add(uid);
     }
     expect(held.size).toBe(1000);
@@ -99,5 +106,12 @@ describe('reading an id back', () => {
 
   test('the id a person is shown resolves to the entity it was shown for', () => {
     for (const uid of all) expect(resolveEntityId('madarch', entityId('madarch', uid, all), all)).toBe(uid);
+    // The same round trip over identities the store made, whose shortest prefix is a digit or two, not the hex of a uid.
+    const made = Array.from({ length: 200 }, () => newUid());
+    for (const uid of made) {
+      const id = entityId('madarch', uid, made);
+      expect(id.length).toBeLessThan('madarch-'.length + uid.replaceAll('-', '').length);
+      expect(resolveEntityId('madarch', id, made)).toBe(uid);
+    }
   });
 });
