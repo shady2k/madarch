@@ -159,6 +159,8 @@ The app's styles shall take their values from one tokens module the editor of ma
 
 The document typography reads like the mockup: the body rides the mockup's 18 px, heading weights sit medium with the mockup's normal tracking, and the eyebrow and the lead sit as the mockup places them. The shared design tokens define calm, neutral surfaces, radii and three restrained shadow levels in both themes. The work area has no inset or raised page frame; home groups use the shared measure, rounded hairline borders and no inner rules. The shell uses tokens consistently, keeps hover and focus visible, and honors reduced motion.
 
+A control that offers a closed set of choices shall stand in one row where the row holds its choices and in further rows where it does not, each row at the group's own control height: a page shall never widen for a control that can wrap, and no choice shall be drawn outside the reader's reach.
+
 ### Scenario: layered-surfaces-and-accessible-states
 - Given: the wiki is shown in light or dark theme, including with reduced motion requested
 - When: its navigation, document, cards, controls, code and menus are read or focused
@@ -176,6 +178,11 @@ The document typography reads like the mockup: the body rides the mockup's 18 px
 - Given: a page of the wiki on Linux, where no system font matches Inter
 - When: the page's rendered text is inspected
 - Then: the page's text renders in the shipped Inter and its code in the shipped monospace face, not in a fallback the system chose
+
+### Scenario: control-wraps-instead-of-widening-the-page
+- Given: a Russian wiki whose product settings page offers eleven reader roles in one control, in a 1425 px window
+- When: that page is read, and again at 1150, 900 and 390 px
+- Then: the control stands in as many rows as the width needs — two at 1425 px, six at 390 px — every segment keeps the group's control height, every role is readable without scrolling sideways, and the page's main element and its scrolling work area report the same scrolled and visible width
 
 ## Requirement: front-matter — A page shows the set's document it is, linked both ways, with the set's check on it
 When a page's text carries the set's document form — the identity line, the
@@ -565,7 +572,10 @@ sidebar, top bar, document tab, document-kind eyebrow, home overview, status,
 loading and error states, tooltips and accessible labels. Counts and relative
 file-change times shall follow the selected language through `Intl.PluralRules`
 and `Intl.RelativeTimeFormat`. The document's changed-time label shall use the
-file's real modification time, never placeholder content.
+file's real modification time, never placeholder content. A line with an absent
+value to name — a facet's group whose value the graph does not hold — shall say
+so in the reader's language through the catalogue, never stand empty beside its
+count.
 
 Kind, group and stage names that come from the product registry are displayed using that entry's label for the selected locale when its optional paired labels are present. When the pair is absent, the wiki displays the manifest's own name unchanged (or a stage's own id when it has no name); it never substitutes the other locale. These registry labels do not translate the product's authored document content.
 
@@ -594,6 +604,11 @@ Kind, group and stage names that come from the product registry are displayed us
 - Given: the English and Russian JSON catalogues
 - When: their message keys are compared
 - Then: each key exists in both catalogues
+
+### Scenario: an-empty-value-says-so
+- Given: a Russian wiki and then an English one, whose records table groups a facet by a field the graph holds no value for, with 1 380 such records
+- When: the facet line is read
+- Then: the group states that the value is not stated in the reader's language — «значение не указано (1 380)» and «value not stated (1,380)» — instead of printing only its count, and a press of it still narrows the table by the absent value
 
 ## Requirement: describe-guide — The engineer's guide carries the describing step
 The engineer's guide to starting a product from the repositories they
