@@ -17,7 +17,12 @@ The dictionary of one publishing transaction is now read once, in one batched re
 `clock_timestamp()`, and the transaction reads its catalogue once. A write that states a naming field of its kind is
 taken into the unit's copy — its label, synonyms and domain replace what the read answered, and a label it renamed
 takes back the words it no longer carries — so the hints of the write that follows are the ones the graph would answer
-after it. Nothing is kept across transactions: the next unit, and every other process, reads its own.
+after it. A field a write names is the field's new value: a nullable field it clears is cleared, an emptied label keeps
+none of the entity's words, and an entity the graph no longer names stays in the copy with the domain and synonyms it
+holds, so a label stated later in the unit answers them. The copy is exact only for the writes that go through the
+dictionary, so a retraction or a plugin's facts — which change what the graph holds without stating a name — drop it,
+and the next write of the unit reads the graph again. Nothing is kept across transactions: the next unit, and every
+other process, reads its own.
 
 Measured on one publication unit through `put_entity`, a fixture of two naming kinds (box alx3150-b, 2026-12-10):
 
@@ -42,8 +47,9 @@ The dictionary does not depend on the write: it answers the graph as the publish
 it once for the transaction is the same answer bought once instead of M times, and the read is one request for every
 naming kind instead of one request per kind. Merging the label of a write that follows the read keeps the write's own
 self-suggestion and answers a renamed label by its new words, which invalidating the unit's copy would cost a read to
-learn. Nothing is kept across transactions, so another process's publication is never answered from a dictionary that
-stood before it.
+learn. A write the copy cannot merge — a retraction, a plugin's facts — drops it, because another source's opinion may
+take the words over and a merge would answer what the graph no longer holds. Nothing is kept across transactions, so
+another process's publication is never answered from a dictionary that stood before it.
 
 ## Preserved contracts
 

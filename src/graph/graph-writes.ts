@@ -261,7 +261,7 @@ async function manifestOf(tx: OuterTransaction): Promise<KindsManifest> {
     return manifest;
   })();
   catalogues.set(tx, reading);
-  try { return await reading; } catch (error) { catalogues.delete(tx); throw error; }
+  try { return await reading; } catch (error) { if (catalogues.get(tx) === reading) catalogues.delete(tx); throw error; }
 }
 
 /** The values of the fields a write reads as authored prose: the rest are immutable bytes and the engine's words. */
@@ -329,6 +329,9 @@ interface MentionDictionary {
  * states a naming field of its kind — a new label, a renamed one, new synonyms — is taken into the unit's copy by
  * `rememberNames`, which replaces the words that entity no longer carries. So a write whose value names a label the
  * same unit wrote a moment earlier is answered, and a label the unit renamed is answered by its new words alone.
+ * A write of the transaction that does not go through `writeHints` — a retraction or a plugin's facts — cannot merge
+ * into that copy, because it may change what the graph holds for an entity this unit never stated: it drops the copy,
+ * and the next write of the unit reads the graph again.
  * Nothing is kept across transactions: the next unit, and every other process, reads its own.
  */
 const dictionaries = new WeakMap<OuterTransaction, MentionDictionary>();
@@ -379,7 +382,9 @@ function dropNames(dictionary: MentionDictionary, uid: string, keep: readonly st
  */
 function rememberNames(dictionary: MentionDictionary, naming: NamingKind, uid: string, stated: Record<string, unknown>): void {
   const held = dictionary.named.get(uid);
-  const text = (field: string): string | undefined => typeof stated[field] === 'string' ? stated[field] as string : undefined;
+  // A field the write names is the field's new value, so a nullable field cleared by `null` is cleared: only a field the
+  // write leaves out stands as the read answered it.
+  const text = (field: string): string | undefined => !(field in stated) ? undefined : typeof stated[field] === 'string' ? stated[field] as string : '';
   const synonyms = (): readonly string[] | undefined => {
     if (naming.synonyms === undefined || !(naming.synonyms in stated)) return undefined;
     const value = stated[naming.synonyms];
@@ -395,10 +400,13 @@ function rememberNames(dictionary: MentionDictionary, naming: NamingKind, uid: s
     synonyms: words ?? held?.synonyms ?? [],
   };
   const names = namesOf(named);
-  dropNames(dictionary, uid, names);
-  if (named.label.length === 0) dictionary.named.delete(uid);
+  // The entity stays in the dictionary with what the graph holds of it, label or no label, so a later write of the same
+  // unit that states its label again answers the domain and the synonyms this unit did not repeat. An entity the graph
+  // no longer names suggests nobody: an empty label keeps none of its words, synonyms included.
+  dictionary.named.set(uid, named);
+  if (named.label.length === 0) dropNames(dictionary, uid, []);
   else {
-    dictionary.named.set(uid, named);
+    dropNames(dictionary, uid, names);
     addNames(dictionary, uid, named);
   }
 }
@@ -426,15 +434,17 @@ async function mentionDictionary(tx: OuterTransaction, manifest: KindsManifest, 
     for (const [index, one] of naming.entries()) {
       for (const record of records[index] ?? []) {
         const label = record.values[one.labelField];
-        if (typeof label !== 'string' || label.length === 0) continue;
         const domain = one.domain === undefined ? '' : record.values[one.domain];
         const synonyms = one.synonyms === undefined ? [] : record.values[one.synonyms];
         const named: Named = {
-          kind: one.kindName, label, domain: typeof domain === 'string' ? domain : '',
+          kind: one.kindName, label: typeof label === 'string' ? label : '', domain: typeof domain === 'string' ? domain : '',
           synonyms: Array.isArray(synonyms) ? synonyms.filter((name): name is string => typeof name === 'string') : [],
         };
+        // What the graph holds of the entity stays in the dictionary even when it holds no label, so a write of the unit
+        // that states the label later answers the domain and the synonyms the graph holds; an entity without a label
+        // suggests nobody, so only a named one joins the words.
         dictionary.named.set(record.uid, named);
-        addNames(dictionary, record.uid, named);
+        if (named.label.length > 0) addNames(dictionary, record.uid, named);
       }
     }
     return dictionary;
@@ -573,6 +583,9 @@ export async function retractAssertion(tx: OuterTransaction, source: WriteSource
       if (held['fields'] !== undefined && (fields === undefined || fields.length !== (held['fields'] as unknown[]).length)) throw new WriteRefusal('retract.entity.fields is a list of field names', 'fields');
       const draft = entityRetraction(vertex, key, fields, source, uid, keyEdgesOf(held['keyEdges']));
       const written = await publishGraphDrafts(tx, contract, { vertices: [], removals: [draft] }, 1, { author, ...(input.words === undefined ? {} : { words: input.words }), withdrawal: { entity: String(held['kind']), ...(fields === undefined ? {} : { fields }), evidence } });
+      // A retraction changes what the graph holds, and it does not go through `writeHints`: the dictionary of this
+      // transaction stands no more, because another source's opinion of the entity may have taken the words over.
+      if (written > 0) dictionaries.delete(tx);
       return { kind: held['kind'], retracted: written > 0 };
     }
     if (input.edge === null || typeof input.edge !== 'object' || Array.isArray(input.edge)) throw new WriteRefusal('retract.edge is {kind, from, to, discriminator?}', 'edge');
@@ -635,7 +648,11 @@ export function recordedOperationDrafts(operation: import('../plugin/protocol.js
 }
 
 export async function applyPluginFacts(tx: OuterTransaction, contract: GraphContract, facts: Parameters<typeof publishGraphDrafts>[2], context = 1, metadata?: Parameters<typeof publishGraphDrafts>[4]): Promise<number> {
-  return await publishGraphDrafts(tx, contract, facts, context, metadata);
+  const written = await publishGraphDrafts(tx, contract, facts, context, metadata);
+  // A unit's facts change what the graph holds without going through `writeHints`: the dictionary of this transaction
+  // stands no more. Its removals matter here even when nothing was written, because they name what the unit gave up.
+  if (facts.vertices.length > 0 || facts.removals.length > 0) dictionaries.delete(tx);
+  return written;
 }
 
 /** The host's problem action records the protected finding and its explicitly bound product task atomically. */
@@ -671,5 +688,8 @@ export async function putProblemTaskAssertion(tx: OuterTransaction, source: Writ
   const task = entityDraft(contract, { kind: binding.kind, key, values: taskValues }, source, [{ target: snapshot }]).draft;
   const written = await publishGraphDrafts(tx, contract, { vertices: [task], edges: [{ kind: binding.edges['problems'].kind, from: { kind: binding.kind, key }, to: problem, producer, producerVersion }], removals: [] });
   const uid = (await resolveEntityRef(tx, contract, task, 1)).uid;
+  // The problem, its snapshot and its task change what the graph holds without going through `writeHints`: the dictionary
+  // of this transaction stands no more.
+  if (written + writtenProblem + writtenSnapshot > 0) dictionaries.delete(tx);
   return { kind: binding.kind, key, uid, written: written + writtenProblem + writtenSnapshot };
 }
