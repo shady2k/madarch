@@ -26,7 +26,10 @@
  */
 import { basename, join, resolve } from 'node:path';
 import { withSpanSync } from '../obs/trace.js';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { isMap, parseDocument } from 'yaml';
+import { CATALOG_FILES } from '../knowledge/catalog-assets.js';
+import { byCodePoint } from '../model/order.js';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 
@@ -831,4 +834,60 @@ export function manifestWithRepo(text: string, repo: { name: string; url?: strin
   const item = repoItemLines(repo, indent === null ? 2 : indent).map((line) => `${line}${cr}`);
   lines.splice(last + 1, 0, ...item);
   return lines.join('\n');
+}
+
+// ---- the catalogue a product already had -------------------------------------
+
+/** What one run of `madarch catalogue update` did: the facts it prints, the errors it names, and how it ended. */
+export interface CatalogueUpdateResult {
+  readonly prints: readonly string[];
+  readonly errors: readonly string[];
+  /** 0 done, 2 refused, 1 failed. */
+  readonly exit: 0 | 1 | 2;
+}
+
+/** The rules the engine's starter catalogue declares, by id, as that catalogue writes them. */
+export function starterRules(catalogue: string = CATALOG_FILES['catalog.yaml']!): Readonly<Record<string, unknown>> {
+  const parsed = parseDocument(catalogue).toJS() as { problems?: { rules?: Record<string, unknown> } } | null;
+  return parsed?.problems?.rules ?? {};
+}
+
+/**
+ * `madarch catalogue update` (ALX-3472; the review's second finding): the Problems page runs the rules the product's own
+ * manifest declares, so a rule the engine's starter catalogue gained reaches a product that already existed only when
+ * that product's `madarch/catalog.yaml` declares it. This writes the starter rules the product does not declare, and
+ * nothing else: a rule the product states — plain or switched off — stands as the product wrote it, and the kinds, edges,
+ * thresholds and words around it are untouched. The product's file keeps its formatting: the document that is written is
+ * the one that was read, with the missing rules added in the starter's own flow style on one line each.
+ *
+ * A product with no manifest has nothing to update (it is a draft), and a manifest the YAML reader refuses is reported as
+ * the file it is, never rewritten.
+ */
+export function updateProductCatalogue(options: { readonly productFolder: string; readonly catalogue?: string }): CatalogueUpdateResult {
+  const path = join(options.productFolder, 'madarch/catalog.yaml');
+  if (!existsSync(path)) return { prints: [], errors: [`${path}: the product has no manifest, so there is no catalogue to update`], exit: 2 };
+  const source = withSpanSync('fs.read', { 'file.path': path }, (span) => {
+    const text = readFileSync(path, 'utf8');
+    span.setAttribute('file.bytes', Buffer.byteLength(text));
+    return text;
+  });
+  const document = parseDocument(source);
+  if (document.errors.length > 0) return { prints: [], errors: [`${path}: ${document.errors[0]!.message}`], exit: 2 };
+  const rules = starterRules(options.catalogue);
+  const declared = document.getIn(['problems', 'rules']);
+  const held = isMap(declared) ? new Set(declared.items.map(item => String(item.key))) : new Set<string>();
+  const missing = Object.keys(rules).filter(id => !held.has(id)).sort(byCodePoint);
+  if (missing.length === 0) return { prints: ['madarch/catalog.yaml: every starter rule is declared; nothing changed'], errors: [], exit: 0 };
+  for (const id of missing) {
+    // The starter writes a rule as one flow line, and so does the update.
+    const node = document.createNode(rules[id]);
+    if (isMap(node)) node.flow = true;
+    document.setIn(['problems', 'rules', id], node);
+  }
+  const written = document.toString({ lineWidth: 0 });
+  withSpanSync('fs.write', { 'file.path': path }, (span) => {
+    writeFileSync(path, written, 'utf8');
+    span.setAttribute('file.bytes', Buffer.byteLength(written));
+  });
+  return { prints: missing.map(id => `madarch/catalog.yaml: declares ${id} now`), errors: [], exit: 0 };
 }

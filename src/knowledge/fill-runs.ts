@@ -11,7 +11,7 @@ import { engineDisplay } from '../server/engine-location.js';
 import { blockCauseOf, skipCauseOf } from '../fill/wait-cause.js';
 import { producerSucceeded } from '../fill/producer-outcomes.js';
 import { refusalOf } from './refusal-code.js';
-import { readRunQuestionsIn, type RunQuestion } from '../graph/agent-journal-read.js';
+import { readRunQuestions, type AskedQuestion } from '../graph/questions.js';
 import type { QuestionProjection } from './question-projection.js';
 import type { GraphContract } from '../graph/contract.js';
 
@@ -176,7 +176,7 @@ export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId:
   if (detail === undefined) return { ...summary, ...totals };
   const { publications } = facts;
   // The questions this run's own attempts opened (ALX-3472), read with the detail alone: a listing pays for none of them.
-  const questions = question === undefined ? undefined : await owner.transaction('snapshot', async executor => await readRunQuestionsIn(executor, runId, question, options.contract));
+  const questions = question === undefined ? undefined : await owner.transaction('snapshot', async executor => await readRunQuestions(executor, runId, question, options.contract));
 
   const [events, outcomes, counts] = detail;
   // The journal uses the same display paths as the Logs page.
@@ -295,7 +295,7 @@ export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId:
     events: events.map((event) => ({ seq: event.seq, at: new Date(event.at).toISOString(), stage: event.stage, unitId: event.unitId, type: event.kind, summary: shown(event.summary) })),
     records: publications.facts,
     outcomes: outcomes.map(producerView),
-    ...(questions === undefined ? {} : { questions: questions satisfies readonly RunQuestion[] }),
+    ...(questions === undefined ? {} : { questions: questions satisfies readonly (AskedQuestion & { readonly unit: string })[] }),
     entities: counts.producers,
     entityTotals: counts.totals,
   };

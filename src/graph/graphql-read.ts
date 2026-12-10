@@ -2355,6 +2355,7 @@ export class ReadContext {
     const question = binding === undefined || questionText === undefined ||
       !this.published.edges.some(edge => edge.name === 'question-about') ? undefined : {
         kind: binding.kind, text: questionText, answer: binding.fields['answerText'], resolvedAt: binding.fields['resolvedAt'],
+        about: 'question-about',
       };
     const declaredContract = this.declaredContract;
     const pageRelations = new Set(declaredContract.edge.filter(edge => edge.capability !== 'system' &&
@@ -2365,6 +2366,7 @@ export class ReadContext {
         contextRecordedThrough: this.contextRecordedThrough, projectMergedSubjects: this.hasMerges,
         resolvedAssertionIds: this.resolutionAssertionIds, includeEvidence: false },
       question,
+      questionEdge: 'question-about',
       relations: this.published.edges.filter(edge => pageRelations.has(edge.name)),
       vertexKinds: this.readContract.vertex.map(kind => kind.name),
       activeQuestionEdge: question === undefined ? 'FALSE' : this.active('edge', 'e', new Set(['question-about'])),

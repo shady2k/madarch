@@ -373,7 +373,7 @@ describe('the rule set as data', () => {
       'security.sql-input',
     ]);
     expect(STARTER_PROBLEM_RULES.filter((rule) => rule.section === 'documents').length).toBe(4);
-    expect(STARTER_PROBLEM_RULES.filter((rule) => rule.section === 'wiki').length).toBe(6);
+    expect(STARTER_PROBLEM_RULES.filter((rule) => rule.section === 'wiki').length).toBe(7);
     for (const rule of STARTER_PROBLEM_RULES) if (rule.section !== 'wiki') expect(rule.action).toBe('task');
   });
 

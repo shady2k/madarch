@@ -99,7 +99,7 @@ function commandHelp(command: string): string {
       'Example: madarch fill --entity doc.term   (the glossary terms, with the files they read)',
     ].join('\n');
   }
-  const positionals = command === 'repo' ? ' add <name> <url>' : spec.positionals.length === 0 ? '' : ` ${spec.positionals.map((word) => word.endsWith('?') ? `[${word.slice(0, -1)}]` : `<${word}>`).join(' ')}`;
+  const positionals = command === 'repo' ? ' add <name> <url>' : command === 'catalogue' ? ' update' : spec.positionals.length === 0 ? '' : ` ${spec.positionals.map((word) => word.endsWith('?') ? `[${word.slice(0, -1)}]` : `<${word}>`).join(' ')}`;
   const flags: string[] = [];
   if (spec.flags.home) flags.push('  --home <folder>       Products home');
   if (spec.flags.product) flags.push('  --product <folder>    Product folder');
@@ -168,6 +168,9 @@ export const COMMANDS: Record<string, CommandSpec> = {
   rename: { positionals: ['name'], flags: { home: false, product: true, port: false, open: false, branch: false, yes: false } },
   remote: { positionals: ['url'], flags: { home: false, product: true, port: false, open: false, branch: false, yes: false } },
   repo: { positionals: ['verb', 'name', 'url'], flags: { home: false, product: true, port: false, open: false, branch: true, yes: false, source: true, mode: true } },
+  // Writes the starter rules a product's manifest does not declare (ALX-3472): a rule the engine gained reaches a
+  // product that already existed only through the product's own file, and this is that path made explicit.
+  catalogue: { positionals: ['verb'], flags: { home: false, product: true, port: false, open: false, branch: false, yes: false } },
   bootstrap: { positionals: [], flags: { home: false, product: true, port: false, open: false, branch: false, yes: false } },
   clone: { positionals: ['url'], flags: { home: true, product: false, port: false, open: false, branch: false, yes: false } },
   version: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
@@ -816,6 +819,15 @@ function productHomeOf(named: string | undefined): string {
       else if (process.stdin.isTTY && process.stdout.isTTY) mode = await askRepoMode();
     }
     return report(await lifecycleRepo(parsed, mode, source), parsed.json);
+  }
+  if (command === 'catalogue') {
+    const verb = parsed.words[0];
+    if (verb !== 'update') {
+      console.error(`usage: madarch catalogue update [--product <folder>]\n\n  update  Write the starter rules the product's manifest does not declare`);
+      return 2;
+    }
+    const { catalogueUpdateCommand } = await import('./lifecycle.js');
+    return report(catalogueUpdateCommand({ folder: parsed.product, cwd: process.cwd() }), parsed.json);
   }
   if (command === 'clone') return runClone(parsed);
 

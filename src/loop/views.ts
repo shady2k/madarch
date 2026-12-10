@@ -13,6 +13,7 @@ import { KINDS_FILE, type FindingKind, type KindsManifest } from '../product/man
 import { entityAddress, sourceAddress, type BrokenWhy, type Resolution } from '../knowledge/resolve.js';
 import { entityPageAddress } from '../knowledge/addresses.js';
 import { questionProjection } from '../knowledge/question-projection.js';
+import type { WaitingQuestions } from '../graph/questions.js';
 import { DOMAINS_FOLDER, PRODUCT_PATH } from '../knowledge/units.js';
 import type { Author } from './entities.js';
 import type { LoopGraph } from './graph.js';
@@ -67,6 +68,11 @@ export interface Problem {
   readonly words?: Readonly<Record<'en' | 'ru', string>>;
   /** The task a person already opened from this problem: the page links to it instead of opening a second. */
   readonly task?: ProblemLink;
+  /**
+   * The question a person answers here (ALX-3472): its kind and its stable id, written through the one authored path.
+   * A row with an answer offers the form; a row without one offers none.
+   */
+  readonly answer?: { readonly kind: string; readonly uid: string };
 }
 
 export interface ProblemListing {
@@ -114,6 +120,11 @@ export interface ProblemInput {
   readonly dismissed?: ReadonlySet<string>;
   /** The code and document sections, already judged; the wiki finds its own. */
   readonly extraProblems?: readonly Problem[];
+  /**
+   * The questions an agent opened and no person answered yet, as `src/graph/questions.ts` reads them (ALX-3472): the one
+   * projection every question surface takes its slice of. A caller without a store hands none.
+   */
+  readonly agentQuestions?: WaitingQuestions;
 }
 
 const isPage = (page: IndexedPage): boolean => page.file === PRODUCT_PATH || page.file.startsWith(`${DOMAINS_FOLDER}/`);
@@ -152,6 +163,7 @@ function wikiProblem(
     text: ProblemText; file: string; line: number | null; target: string | null; page: string | null; pageTitle: string | null;
     statement: string | null; sentence: string | null; closed: boolean; by: Author | null; at: string | null;
     source?: string; place?: ProblemLink; entity?: ProblemLink | null; evidence?: readonly ProblemLink[];
+    answer?: { readonly kind: string; readonly uid: string };
     textKey?: string; textArgs?: Record<string, string | number>;
     words?: Readonly<Record<'en' | 'ru', string>>;
   },
@@ -176,6 +188,7 @@ function wikiProblem(
     ...(fields.source === undefined ? {} : { source: fields.source }),
     place, entity,
     evidence: fields.evidence ?? [],
+    ...(fields.answer === undefined ? {} : { answer: fields.answer }),
     by: fields.by, at: fields.at,
     ...((fields.file === '' || rule.action === 'none') ? {} : { scope: { type: 'file', path: fields.file } }),
   };
@@ -185,56 +198,42 @@ function wikiProblem(
 const none = { page: null, pageTitle: null, statement: null, sentence: null, target: null, by: null, at: null, file: '', line: null, closed: false } as const;
 
 /**
- * The questions an agent opened through `open_question` that no person has answered (ALX-3472). A question is open while
- * its answer field stands empty and is closed once a person's answer stands: the same field the journal reads, so the
- * listing and the page never say different things about one question. A question the loop writes from a Markdown file
- * carries that file's path; the graph's own question carries none, and only those are a person's wait, because a
- * file-backed one is written by the loop and read on its own page.
+ * The rows of the questions an agent opened through `open_question` and no person answered yet (ALX-3472). The questions
+ * themselves are read once, in `src/graph/questions.ts`, and the product hands their slice here: ownership is the
+ * attempt's own edge, the waiting state the product's answer field, so the listing, a run's page and a page's journal
+ * never disagree about one question. The row carries the question and its entity, and what a person answers: the
+ * question's own kind and id, which the page writes the answer through.
  */
-async function openQuestions(input: ProblemInput, notes: ProblemNote[]): Promise<Problem[]> {
+function waitingQuestionProblems(input: ProblemInput, notes: ProblemNote[]): Problem[] {
+  const waiting = input.agentQuestions;
   const projection = questionProjection(input.manifest);
-  const answer = projection?.answer;
-  if (projection === undefined || answer === undefined) return [];
-  const asked: { readonly uid: string; readonly text: string; readonly written: unknown }[] = [];
-  let after: string | undefined;
-  do {
-    const page = await input.graph.list(projection.kind, { limit: 500, ...(after === undefined ? {} : { after }) });
-    for (const question of page.rows) {
-      // A question of the loop's own is written from a file, and its own page is where the loop reads it.
-      if (projection.file !== undefined && question.properties[projection.file] !== undefined) continue;
-      const text = question.properties[projection.text];
-      if (question.uid === undefined || typeof text !== 'string' || text.trim() === '') continue;
-      asked.push({ uid: question.uid, text, written: question.properties[answer] });
-    }
-    after = page.next ?? undefined;
-  } while (after !== undefined);
-  if (asked.length === 0) return [];
-  // The entity a question asks about, as the edge names it: a place a reader opens, never a bare key.
-  const targets = new Map<string, ProblemLink>();
-  if (projection.about !== undefined) {
-    if (input.graph.relationEdges === undefined) {
-      notes.push({ message: `the questions are read without the entities they ask about: this reader holds no ${projection.about} edges`, textKey: 'questionTargetsUnread', textArgs: { edge: projection.about } });
-    } else {
-      const edges = await input.graph.relationEdges(projection.about, 200_000);
-      if (edges.total !== edges.rows.length) notes.push({ message: `the questions read the first ${String(edges.rows.length)} of ${String(edges.total)} ${projection.about} edges: some questions name no entity`, textKey: 'questionTargetsTruncated', textArgs: { shown: edges.rows.length, total: edges.total, edge: projection.about } });
-      for (const edge of edges.rows) {
-        if (targets.has(edge.from.uid)) continue;
-        targets.set(edge.from.uid, { label: edge.to.label === '' ? edge.to.key : edge.to.label, href: entityPageAddress(edge.to.kind, edge.to.uid), key: edge.to.key });
-      }
-    }
+  if (waiting === undefined || projection === undefined) return [];
+  if (waiting.truncated) {
+    notes.push({ message: `the Problems listing shows the first ${String(waiting.open.length)} questions an agent opened without an answer: the rest are not shown`, textKey: 'questionsTruncated', textArgs: { shown: waiting.open.length } });
   }
   const problems: Problem[] = [];
-  for (const question of asked) {
-    const target = targets.get(question.uid) ?? null;
-    const page = entityPageAddress(projection.kind, question.uid);
+  // An answered question is a closed row: the page lists none of them, and the rule counts them where it counts its own.
+  for (const question of waiting.closedRows) {
+    const closed = wikiProblem('open-question', question.uid, {
+      ...none, closed: true, sentence: question.text, text: { code: 'agentQuestion' },
+      place: { label: question.text, href: entityPageAddress(question.kind, question.uid), key: question.uid },
+      entity: null,
+      answer: { kind: question.kind, uid: question.uid },
+    }, input.settings, notes);
+    if (closed !== undefined) problems.push(closed);
+  }
+  for (const question of waiting.open) {
+    const target = question.about === null ? null : {
+      label: question.about.label, href: entityPageAddress(question.about.kind, question.about.uid), key: question.about.key,
+    } satisfies ProblemLink;
     const problem = wikiProblem('open-question', question.uid, {
-      ...none, closed: typeof question.written === 'string' && question.written.trim() !== '',
+      ...none,
       // The agent's words are quoted as it wrote them; the row's sentence says what to do about them.
       sentence: question.text, text: { code: 'agentQuestion' },
-      // The place is the question's own page, where the person answers it; its label is the question itself, so the
-      // collapsed row links to what it names. The entity is the one the question asks about, on its own page.
-      place: { label: question.text, href: page, key: question.uid },
+      // The place is the question's own page; the entity is the one it asks about, on its page.
+      place: { label: question.text, href: entityPageAddress(question.kind, question.uid), key: question.uid },
       entity: target,
+      answer: { kind: question.kind, uid: question.uid },
     }, input.settings, notes);
     if (problem !== undefined) problems.push(problem);
   }
@@ -310,7 +309,7 @@ export async function listProblems(input: ProblemInput): Promise<ProblemListing>
   }
   // The questions an agent opened and nobody answered yet (ALX-3472): a fill that abstained left one on an entity, and
   // the person who can answer it finds the agent's own words here, beside the run's card that asked it.
-  for (const problem of await openQuestions(input, notes)) out.push(problem);
+  for (const problem of waitingQuestionProblems(input, notes)) out.push(problem);
   out.push(...(input.extraProblems ?? []));
   const dismissed = input.dismissed ?? new Set<string>();
   // A rule the manifest switched off is not on the page, whichever section judged it; a problem whose rule the

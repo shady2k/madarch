@@ -170,6 +170,7 @@
     "relationsMoreUnstated": "Showing {{shown}} relations. The graph names no whole count, so more may exist.",
     "fillRun": {
       "questions": "Questions this run opened",
+      "questionsLead": "The agent asked what it could not settle alone: answer it on the Problems page, where the question waits for you, and the row closes there.",
       "agentWords": "The agent's words, as written",
       "answerQuestion": "Answer this question",
       "openQuestion": "Open the question",
@@ -1622,6 +1623,7 @@
     "questionsTitle": "Questions",
     "problemsTitle": "Problems",
     "questionsIntro": "What the agent could not settle from the code and the documents: two sources that disagree, a word used two ways, behaviour no document describes. Answer one; the next refresh edits the pages it touches and the question shows as closed by that rewrite.",
+    "agentWords": "The agent's words, as written",
     "noQuestions": "No questions yet. The agent asks one when it finds two sources that disagree or a term that means two things.",
     "questionsMissing": "The questions could not be read",
     "unreadableFiles": "Question files that could not be read",
@@ -1852,7 +1854,7 @@
     "problemPageNext": "Show more",
     "problemCount": "{{count}} open of {{total}} problems",
     "ruleMeaning": {
-      "wiki.open-question": "The agent asked what it could not settle from the product: answer it on the page of the entity it asks about.",
+      "wiki.open-question": "The agent asked what it could not settle from the product: answer the question here, and the row closes.",
       "dependency.cycle": "Two or more modules import each other, so neither can be understood or changed alone.",
       "security.sql-input": "A value a request can set reaches a SQL statement without being bound.",
       "security.export-route": "A route answers outside the group that checks who is asking.",
@@ -1896,8 +1898,14 @@
       "documents": "Needs a document change",
       "wiki": "Needs a wiki change"
     },
+    "answerPrompt": "Your answer",
+    "answerEmpty": "Write the answer first",
+    "answerSaving": "Saving",
+    "answerSave": "Save the answer",
+    "answerMissing": "The question is gone: reload the page",
+    "problemAnswered": "Your answer is saved: the question no longer waits",
     "problemText": {
-      "agentQuestion": "The agent's question above is in its own words, untranslated. The entity it asks about is named beside it: open it and answer there.",
+      "agentQuestion": "The agent's question above is in its own words, untranslated. The entity it asks about is named beside it: answer the question here, in the answer field.",
       "cycleFiles": "{{names}} import one another in a cycle of files: every change to one reaches the others.",
       "cycleModules": "{{names}} import one another in a cycle of modules: every change to one reaches the others.",
       "sqlInput": "{{inputs}} reach {{build}}, which builds SQL text by joining strings, and {{sink}} runs that text as it is: the value is never a bound parameter.",
@@ -2540,6 +2548,7 @@
     "noRunFacts": "The selected run has no fact changes on this page.",
     "questions": "Questions and answers",
     "noQuestions": "No questions about this page.",
+    "agentWords": "The agent's words, as written",
     "open": "Open",
     "answered": "Answered",
     "answerBy": "Answered by {{author}}",

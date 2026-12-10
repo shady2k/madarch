@@ -1884,6 +1884,34 @@ test('a person\'s stop is its own end, quietly stated', async () => {
 });
 
 /**
+ * A run that published its entities and ended for no cause still asked a person something (ALX-3472; the review's fifth
+ * finding): the question card is the run's own, so it stands on the page whether or not an explanation of the end exists.
+ */
+test('a run with no cause to explain still shows the questions it opened', async () => {
+  runAnswer = {
+    ...RUN, state: 'succeeded', phase: 'succeeded', final: true, finishedAt: new Date().toISOString(), remainingMs: 0, publishedUnits: 1, records: 3,
+    selected: ['demo.beta'], order: ['demo.beta'],
+    groups: [{ kind: 'demo.beta', group: 'docs', plugin: 'agent-fill', done: 1, total: 1, state: 'published', phase: 'done' }],
+    units: [{ unitId: 'plugin-turns/agent-fill:demo.beta', stage: 'plugin-turns', scope: 'demo.beta', status: 'published', phase: 'done', generation: 1, attempts: 1 }],
+    entities: [{ plugin: 'agent-fill', kind: 'demo.beta', created: 3, updated: 0 }], entityTotals: [{ kind: 'demo.beta', created: 3, updated: 0 }],
+    outcomes: [{ unitId: 'plugin-turns/agent-fill:demo.beta', generation: 1, kind: 'demo.beta', plugin: 'agent-fill', outcome: 'completed', end: 'complete', produced: 3 }],
+    questions: [{ kind: 'question', uid: 'question-2', text: 'Should the glossary keep this term?', answer: 'Yes, kept.', unit: 'plugin-turns/agent-fill:demo.beta' }],
+    events: [],
+  };
+  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
+  try {
+    // No explanation of the end stands, and the question does not depend on one.
+    expect(page.container.querySelector('[data-testid="fill-run-final"]')).toBeNull();
+    expect(page.container.querySelector('[data-testid="fill-run-note"]')).toBeNull();
+    const questions = page.container.querySelector('[data-testid="fill-run-questions-card"]');
+    expect(questions?.querySelector('[data-testid="fill-run-questions-title"]')?.textContent).toBe('Вопросы этого запуска');
+    expect(questions?.querySelector('[data-testid="fill-run-question"]')?.getAttribute('data-answered')).toBe('yes');
+    expect(questions?.querySelector('[data-testid="fill-run-question-answer"]')?.textContent).toBe('Yes, kept.');
+    expect(questions?.querySelector('[data-testid="fill-run-question-link"]')?.textContent).toBe('Открыть вопрос');
+  } finally { await page.close(); }
+});
+
+/**
  * A dependant waits on the producer the run recorded, and that producer's own completion says why (ADR 0042, U1): the kind
  * and the plugin are named, the producer's answer is quoted, its rows are one press away, and the engine sentence stays in
  * the secondary layer where a person who wants the machine's words opens it — never in the journal as the cause.
@@ -1916,13 +1944,14 @@ test('a blocked dependant names the producer it waits on, its outcome and its ow
     expect(stop).toContain('Работа «Термины (Агент)» не завершилась');
     expect(stop).toContain('фактов нет: данных не нашлось');
     expect(page.container.querySelector('[data-testid="fill-run-stop-reason"]')?.textContent).toContain('таких документов в продукте нет');
-    // The question stands beside the cause, in the agent's own words, labelled as its words, and links to its page.
-    const questions = page.container.querySelector('[data-testid="fill-run-questions"]');
+    // The run's questions stand on the page in the agent's own words, labelled as its words, and lead to the page where
+    // a person answers them (the answer form is the Problems row's, ALX-3472).
+    const questions = page.container.querySelector('[data-testid="fill-run-questions-card"]');
     expect(questions?.querySelector('[data-testid="fill-run-questions-title"]')?.textContent).toBe('Вопросы этого запуска');
     expect(questions?.querySelector('[data-testid="fill-run-question-text"]')?.textContent).toContain('I opened a question on the product entity');
     expect(questions?.textContent).toContain('Слова агента, как он их написал');
     expect(questions?.querySelector('[data-testid="fill-run-question"]')?.getAttribute('data-answered')).toBe('no');
-    expect(questions?.querySelector('[data-testid="fill-run-question-link"]')?.getAttribute('href')).toContain('/e/question/question-1');
+    expect(questions?.querySelector('[data-testid="fill-run-question-link"]')?.getAttribute('href')).toContain('/p/problems');
     expect(questions?.querySelector('[data-testid="fill-run-question-link"]')?.textContent).toBe('Ответить на вопрос');
     // The waiting unit says the same thing beside the producer it waits on, and its rows are linked by the full unit id.
     const waits = page.container.querySelector('[data-testid="fill-run-unit-waits"]')?.textContent ?? '';

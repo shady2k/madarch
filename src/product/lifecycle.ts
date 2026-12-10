@@ -37,6 +37,7 @@ import {
 } from './manifest.js';
 import { byCodePoint } from '../model/order.js';
 import { createDraft, productsHome, type DraftEnv } from './draft.js';
+import { updateProductCatalogue } from './manifest.js';
 import { shellWord } from './home.js';
 
 // ---- the operations: the product, named, given a remote, and bootstrapped --
@@ -524,6 +525,19 @@ function productFolder(
       `no product was found above ${resolve(cwd)}: run the command in a product folder ` +
       'or in a checkout under its repos/, or name the product with --product <folder>',
   };
+}
+
+/**
+ * `madarch catalogue update` (ALX-3472): the product's manifest gains the starter rules it does not declare, so a rule
+ * the engine gained reaches a product that existed before it. The product's own rules, kinds, thresholds and formatting
+ * are left as they are, and a product with no manifest is refused with its path.
+ */
+export function catalogueUpdateCommand(options: { folder?: string; cwd: string }): LifecycleOutcome {
+  const place = productFolder(options.folder, options.cwd);
+  if ('refused' in place) return refused2([], place.refused);
+  const updated = updateProductCatalogue({ productFolder: place.folder });
+  return updated.exit === 0 ? done([`folder: ${place.folder}`, ...updated.prints])
+    : { prints: [`folder: ${place.folder}`], errors: [...updated.errors], exit: updated.exit === 2 ? 2 : 1 };
 }
 
 /** The state lines one bootstrap's reports print: what was cloned, what stood and was left as it is, what failed. */

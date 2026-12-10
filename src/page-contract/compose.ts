@@ -179,7 +179,7 @@ const journalOperation = `query PageJournal($id: ID!, $lang: String, $run: Strin
       entries { position kind state tool label path }
       changes { id field language relation operation before after }
     }
-    questions { id kind text response answerAuthor { label } }
+    questions { id kind text response answerAuthor { label } askedByAgent }
   }
 }`;
 

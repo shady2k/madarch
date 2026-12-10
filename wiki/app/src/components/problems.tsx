@@ -1,9 +1,11 @@
 /**
  * The Problems page (decision 0036, section 7; the old portal's page): the open findings the server computes from the
  * graph and the fill, grouped by rule, each saying what it needs, where it stands and — opened — its sentence, its
- * evidence and the two actions the retained routes offer: «Не проблема» and «Создать задачу». The server sends a
- * sentence code and its values, and the page says it in the reader's language (madarch-64o5.92); every action is a kit
- * Button (madarch-64o5.93). The sidebar's «Ждёт вас» count reads the same listing's open total.
+ * evidence and the actions the retained routes offer: «Не проблема», «Создать задачу», and — for the question an agent
+ * asked — the answer itself, written through the one authored path so the row closes and «Ждёт вас» falls by one
+ * (ALX-3472). The server sends a sentence code and its values, and the page says it in the reader's language
+ * (madarch-64o5.92); every action is a kit Button (madarch-64o5.93). The sidebar's «Ждёт вас» count reads the same
+ * listing's open total.
  */
 import { useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -16,7 +18,9 @@ import { InlineCode } from './ui/inline-content.js';
 import { SegmentedChoice } from './ui/segmented-choice.js';
 import { Textarea } from './ui/textarea.js';
 import { FieldLabel, ListItem, Paragraph, PlainList, Stack, Text, TextLink } from './ui/typography.js';
-import { dismissProblem, isOffline, makeProblemTask, readProblems, useChangeStream, useCommandRead, type Problem, type ProblemLink, type ProblemListing } from './command.js';
+import { dismissProblem, isOffline, makeProblemTask, readProblems, useChangeStream, useCommandRead, writeAuthored, type Problem, type ProblemLink, type ProblemListing } from './command.js';
+import { postQuery } from '../client.js';
+import { offlineWords } from './command.js';
 import type { SectionContext } from './types.js';
 
 const message = (failure: unknown): string | null => isOffline(failure) ? null : failure instanceof Error ? failure.message : String(failure);
@@ -35,6 +39,60 @@ function Place({ link, base, open }: { readonly link: ProblemLink; readonly base
  */
 function sentenceOf(problem: Problem, say: (key: string, values: Record<string, string | number>) => string): string {
   return say(`loop.problemText.${problem.text.code}`, problem.text.args ?? {});
+}
+
+/**
+ * The question this row waits on an answer for (ALX-3472): the person writes the answer here and the row closes, because
+ * the answer is the field the listing reads it by. The write is the one authored path a person's edit takes everywhere —
+ * the question's own revision is read first, so a page left open never overwrites another person's answer — and the
+ * listing is read again after it, so «Ждёт вас» falls by one at once.
+ */
+function AnswerForm({ problem, base, refresh }: {
+  readonly problem: Problem & { readonly answer: { readonly kind: string; readonly uid: string } };
+  readonly base: string;
+  readonly refresh: () => void;
+}): ReactElement {
+  const { t } = useTranslation();
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const save = (): void => {
+    if (busy || text.trim() === '') return;
+    setBusy(true);
+    setError(null);
+    postQuery<{ entity: { revision?: string } | null }>(base, `query QuestionRevision($id: ID!) { entity(id: $id) { revision } }`, { id: problem.answer.uid }).then(
+      async (answer) => {
+        if (answer.offline === true) { setBusy(false); setError(offlineWords()); return; }
+        const revision = answer.data?.entity?.revision;
+        if (revision == null || answer.errors.length > 0) { setBusy(false); setError(answer.errors[0]?.message ?? t('loop.answerMissing')); return; }
+        try {
+          await writeAuthored(base, problem.answer.kind, { method: 'PATCH', uid: problem.answer.uid, revision, values: { answer: text.trim() } });
+          setBusy(false);
+          setDone(t('loop.problemAnswered'));
+          setText('');
+          refresh();
+        } catch (failure) {
+          setBusy(false);
+          setError(isOffline(failure) ? offlineWords() : failure instanceof Error ? failure.message : String(failure));
+        }
+      },
+      (failure: unknown) => { setBusy(false); setError(isOffline(failure) ? offlineWords() : failure instanceof Error ? failure.message : String(failure)); },
+    );
+  };
+  return (
+    <Stack space={{ top: 2 }} data-testid="problem-answer">
+      <FieldLabel block small htmlFor={`answer-${problem.id}`}>{t('loop.answerPrompt')}
+        <Textarea id={`answer-${problem.id}`} space={{ top: 1 }} rows={2} value={text} disabled={busy} onInput={(event) => setText(event.currentTarget.value)} data-testid="problem-answer-text" />
+      </FieldLabel>
+      <Stack row gap={2} space={{ top: 1 }}>
+        <Button size="default" data-testid="problem-answer-save" disabled={busy || text.trim() === ''}
+          disabledReason={busy ? t('common.actionInProgress') : t('loop.answerEmpty')} onClick={save}>{t(busy ? 'loop.answerSaving' : 'loop.answerSave')}</Button>
+        {done === null ? null : <Text small muted data-testid="problem-answer-done">{done}</Text>}
+        {error === null ? null : <Text small role="alert" data-testid="problem-answer-error">{error}</Text>}
+      </Stack>
+    </Stack>
+  );
 }
 
 /** One problem: what it is and where in its summary; opened, its sentence, evidence and the two actions. */
@@ -100,6 +158,7 @@ function ProblemRow({ problem, base, open, refresh, say }: {
             {t('loop.problemEvidence')} {problem.evidence.map((link, at) => <Text key={`${String(at)}:${link.label}`}>{at > 0 ? ' → ' : ''}<Place link={link} base={base} open={open} /></Text>)}
           </Paragraph>
         )}
+        {problem.answer === undefined ? null : <AnswerForm problem={problem as Problem & { readonly answer: { readonly kind: string; readonly uid: string } }} base={base} refresh={refresh} />}
         {problem.task === undefined ? null : (
           <Paragraph small space={{ top: 1 }} data-testid="problem-task">
             {t('loop.problemHasTask')} <Place link={problem.task} base={base} open={open} />
