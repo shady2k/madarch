@@ -23,7 +23,21 @@ createInterface({ input: process.stdin }).on('line', (line) => {
 });
 `);
   chmodSync(command, 0o700);
-  const options = pluginAgentOptions(id, { PATH: root, HOME: home, SUBSCRIPTION_REGION: 'fixture-region' }, join(root, 'runs'));
+  const inherited = JSON.stringify({ model_provider: 'fixture', features: { code_mode: { enabled: true, direct_only_tool_namespaces: ['other'] } } });
+  const options = pluginAgentOptions(id, {
+    PATH: root, HOME: home, SUBSCRIPTION_REGION: 'fixture-region', CODEX_CONFIG: inherited,
+  }, join(root, 'runs'));
+  const config = options.environment?.['CODEX_CONFIG'];
+  if (id === 'codex') {
+    expect(JSON.parse(config!)).toEqual({
+      model_provider: 'fixture', features: {
+        shell_tool: false, unified_exec: false,
+        code_mode: { enabled: true, direct_only_tool_namespaces: ['other', 'mcp__madarch', 'madarch'] },
+      },
+    });
+  } else {
+    expect(config).toBe(inherited);
+  }
   let connection: Awaited<ReturnType<typeof options.connect>> | undefined;
   try {
     connection = await options.connect(options.adapter, { cwd: root, env: options.environment, timeoutMs: 2000, sessionTimeoutMs: 2000 });

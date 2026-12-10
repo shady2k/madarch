@@ -156,6 +156,27 @@ export function configuredPluginAgent(storeFolder: string, env: DraftEnv): Plugi
   return pluginAgentOptions(agent, env, path.join(storeFolder, 'agent-runs'), preferences);
 }
 
+/** The Codex fill uses its ACP graph connection. Keep that server visible even for models using Code Mode. */
+function codexFillEnvironment(env: Readonly<Record<string, string>>): Readonly<Record<string, string>> {
+  const config = env['CODEX_CONFIG'] ? JSON.parse(env['CODEX_CONFIG']) : {};
+  const features = config?.features;
+  const codeMode = features?.code_mode;
+  const modeSettings = typeof codeMode === 'boolean' ? { enabled: codeMode } : codeMode;
+  const direct = modeSettings?.direct_only_tool_namespaces;
+  return {
+    ...env,
+    CODEX_CONFIG: JSON.stringify({
+      ...config, features: {
+        ...features, shell_tool: false, unified_exec: false,
+        code_mode: {
+          ...modeSettings,
+          direct_only_tool_namespaces: [...new Set([...(Array.isArray(direct) ? direct : []), 'mcp__madarch', 'madarch'])],
+        },
+      },
+    }),
+  };
+}
+
 /** Resolves the selected adapter for one pressed fill; constructing options starts no process. */
 export function pluginAgentOptions(id: string, env: DraftEnv, workFolder: string, preferences: AgentPreferences = {}, repositories: Readonly<Record<string, string>> = {}): PluginAgentOptions {
   const entry = adapterOf(id);
@@ -166,7 +187,8 @@ export function pluginAgentOptions(id: string, env: DraftEnv, workFolder: string
   withSpanSync('fs.mkdir', { 'file.path': workFolder }, () => mkdirSync(workFolder, { recursive: true }));
   const prepared = acpLaunchOf(entry, env, workFolder, { ...process.env, ...env, PATH: searchPathOf(entry, env) }, launch.args);
   return {
-    adapter: { id, command, args: prepared.args, ...(entry.usageAccounting === undefined ? {} : { usageAccounting: entry.usageAccounting }) }, environment: prepared.env, cwd: workFolder, repositories, preferences,
+    adapter: { id, command, args: prepared.args, ...(entry.usageAccounting === undefined ? {} : { usageAccounting: entry.usageAccounting }) }, environment: id === 'codex' ? codexFillEnvironment(prepared.env) : prepared.env,
+    cwd: workFolder, repositories, preferences,
     connect: connectAcpAgent,
   };
 }

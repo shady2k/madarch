@@ -1551,7 +1551,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       outputs,
       fileText,
       evidenceContracts: wiring.contract.vertex,
-      ...(agentGraph === undefined ? {} : { mcpServers: [agentGraph.server] }),
+      ...(agentGraph === undefined ? {} : { mcpServers: [agentGraph.server], workspaceGuide: agentGraph.workspaceGuide }),
       ...(submission === undefined ? {} : { readSubmission: () => submission.read() }),
       ...(graphReads === undefined ? {} : { graphReads }),
       ...(meter === undefined ? {} : { meter }),

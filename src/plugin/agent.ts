@@ -1,5 +1,5 @@
 /** Host-side ACP agent bridge: graph-only reads, explicit writes and validated extraction results. */
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Value } from 'typebox/value';
@@ -80,6 +80,7 @@ export interface PluginAgentOptions {
    * whose reads the agent makes itself instead of being handed a list of files.
    */
   readonly mcpServers?: readonly AcpMcpServer[];
+  readonly workspaceGuide?: string;
   /** Starts the host-supervised adapter process. */
   readonly connect: (spec: AcpAgentSpec, options: ConnectAcpOptions) => Promise<PluginAgentConnection>;
   /** A catalogue agent's contract, derived by the host from the product's bound kinds. */
@@ -187,7 +188,7 @@ export class PluginAgentBridge {
       // without the file callbacks, and a panel that counts reads must not call that "no file opened" (ALX-3124).
       if (this.options.graphReads !== undefined) {
         this.options.graphReads.tell = (read) => exchange?.fileOpen({
-          graph: { kind: read.kind, key: read.key, field: read.field },
+          ...read.source, graph: { kind: read.kind, key: read.key, field: read.field, ...(read.label === undefined ? {} : { label: read.label }) },
           line: read.lineStart, limit: Math.max(1, read.lineEnd - read.lineStart + 1), bytes: read.bytes,
         });
       }
@@ -219,6 +220,17 @@ export class PluginAgentBridge {
           withSpanSync('fs.mkdir', { 'file.path': folder }, () => mkdirSync(folder, { recursive: true, mode: 0o700 }));
         } else {
           workspace = mkdtempSync(join(tmpdir(), 'madarch-agent-session-'));
+        }
+        if (this.options.workspaceGuide !== undefined && this.options.mcpServers?.length) {
+          // Replace the host's previous guide atomically when resuming a session with a read-only copy.
+          const staging = mkdtempSync(join(workspace, '.madarch-guide-'));
+          try {
+            const file = join(staging, 'AGENTS.md');
+            writeFileSync(file, this.options.workspaceGuide, { mode: 0o400 });
+            renameSync(file, join(workspace, 'AGENTS.md'));
+          } finally {
+            rmSync(staging, { recursive: true, force: true });
+          }
         }
         const sessionOptions = { cwd: workspace, ...(this.options.mcpServers === undefined ? {} : { mcpServers: this.options.mcpServers }) };
         const connectOptions: ConnectAcpOptions = {

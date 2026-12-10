@@ -52,11 +52,13 @@ const STEP_KINDS: Readonly<Record<string, AgentExchangeStep['kind']>> = {
   message: 'message', 'tool-call': 'tool-call', 'tool-call-update': 'tool-call-update', plan: 'plan', other: 'other',
 };
 
-/** One `graph_text` read the agent made: the entity, the field, the line range and the bytes of the text it took. */
+/** One MCP text read the agent made, including the source location when it read pinned file bytes. */
 export interface AgentGraphTextRead {
   readonly kind: string;
   readonly key: string;
   readonly field: string;
+  readonly label?: string;
+  readonly source?: { readonly repository: string; readonly path: string };
   readonly lineStart: number;
   readonly lineEnd: number;
   readonly bytes: number;
@@ -77,11 +79,11 @@ export interface AgentGraphReadSink {
  */
 export interface AgentExchangeOpen {
   readonly at: string;
-  /** The repository and path of a file read through the file callbacks; absent for a graph text read. */
+  /** The repository and path of a file read through MCP or the file callbacks. */
   readonly repository?: string;
   readonly path?: string;
-  /** The graph entity and field a `graph_text` read took; absent for a file callback read. */
-  readonly graph?: { readonly kind: string; readonly key: string; readonly field: string };
+  /** The graph entity and field an MCP text read took. */
+  readonly graph?: { readonly kind: string; readonly key: string; readonly field: string; readonly label?: string };
   readonly line?: number;
   readonly limit?: number;
   readonly bytes: number;

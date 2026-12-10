@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { AcpSession, ConnectAcpOptions } from '../src/fill/acp.js';
 import { PluginAgentBridge, type PluginAgentOptions } from '../src/plugin/agent.js';
@@ -153,6 +154,19 @@ describe('plugin agent graph bridge', () => {
     }, { environment: { TOKEN: 'allowed' } });
     expect((await bridge.run('unit', {})).unitId).toBe('unit');
     expect(state.closed).toBe(1);
+  });
+
+  test('writes the attached profile guide read-only in the ACP working directory', async () => {
+    const workspaceGuide = '# Fill session workspace\nThe repository is reached through MCP.\n';
+    const task = { kind: 'unique-fixture-kind' };
+    const { bridge } = setup(async (options) => {
+      const guide = join(options.cwd, 'AGENTS.md');
+      expect(readFileSync(guide, 'utf8')).toBe(workspaceGuide);
+      expect(readFileSync(guide, 'utf8')).not.toContain(task.kind);
+      expect(statSync(guide).mode & 0o222).toBe(0);
+      return { end: { state: 'complete' } };
+    }, { workspaceGuide, mcpServers: [{ name: 'madarch', url: 'http://127.0.0.1:1/mcp' }] }, {});
+    await bridge.run('unit', task);
   });
 
   test('omitting acpReadFiles skips the graph file listing and provides no ACP file handlers', async () => {

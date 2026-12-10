@@ -16,6 +16,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { connectAcpAgent } from '../src/fill/acp.js';
+import { readRunAgentExchanges } from '../src/fill/agent-exchange.js';
 import { runFill } from '../src/fill/run.js';
 import { answerPluginGraphQuery, createPluginGraphCache, pluginGraphAnswerer, pluginTurnAuthority, type PluginTurnWiring } from '../src/fill/plugin-turns.js';
 import { answerMembership } from '../src/fill/read-record.js';
@@ -43,6 +44,11 @@ const FILES: Readonly<Record<string, string>> = {
   'src/orders/create-order.ts': "export function createOrder(sku: string): string {\n  return `order:${sku}`;\n}\n",
   'src/orders/refund.ts': "export function refund(order: string): boolean {\n  return order !== '';\n}\n",
   'src/identity/login.ts': "export function login(user: string): string {\n  return `session:${user}`;\n}\n",
+  'handbook/archive/releases.md': '# Old release notes\n',
+  'handbook/overview.md': '# The product overview\n',
+  ...Object.fromEntries(Array.from({ length: 12 }, (_, index) => [
+    `handbook/assets-${index}/overview.png`, '\0fixture image',
+  ])),
   'README.md': '# Orders and identity\n\nThe fixture product keeps orders and the people who place them.\n',
 };
 
@@ -56,13 +62,15 @@ const JOURNAL_QUERY = '{ allSystemAgentJournalEntry(first: 100) { totalCount edg
 
 const FAKE = `import { createInterface } from 'node:readline';
 ${mcpHttpPeer}
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 const recordPath = process.argv[2];
 const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\\n');
 let sequence = 0;
 const pending = new Map();
 const ask = (method, params) => new Promise((resolve) => { const id = 'fake-' + ++sequence; pending.set(id, resolve); send({ id, method, params }); });
 let servers = [];
+let guide;
 let clientCapabilities;
 const post = async (body) => {
   const server = servers.find((one) => typeof one.url === 'string');
@@ -73,7 +81,7 @@ const calls = [];
 const tool = async (name, args) => {
   const answer = await post({ jsonrpc: '2.0', id: ++sequence, method: 'tools/call', params: { name, arguments: args } });
   const text = ((answer.result ?? {}).content ?? []).map((block) => block.text ?? '').join('');
-  calls.push({ tool: name, arguments: args, isError: answer.result?.isError === true, answer: text.slice(0, 4000) });
+  calls.push({ tool: name, arguments: args, isError: answer.result?.isError === true, answer: text.slice(0, 4000), bytes: Buffer.byteLength(text) });
   return JSON.parse(text);
 };
 const capitalised = (word) => word.slice(0, 1).toUpperCase() + word.slice(1);
@@ -87,6 +95,9 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   }
   if (m.method === 'session/new') {
     servers = m.params.mcpServers ?? [];
+    const guidePath = join(m.params.cwd, 'AGENTS.md');
+    try { guide = { text: readFileSync(guidePath, 'utf8'), writable: Boolean(statSync(guidePath).mode & 0o222) }; }
+    catch { guide = null; }
     send({ id: m.id, result: { sessionId: 'graph-session', models: { currentModelId: 'fixture-model', availableModels: [{ modelId: 'fixture-model', name: 'Fixture model' }] } } });
     return;
   }
@@ -111,7 +122,11 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     source = await tool('read_text', { target: fileOf(first.path), field: 'source', lineStart: 1, lineEnd: 2 });
     const content = source.data;
     first.id = content.ref.uid;
-    const second = await tool('read_text', { target: fileOf('src/identity/login.ts'), field: 'source', lineStart: 1, lineEnd: 2 });
+    const wideRead = await tool('read_text', { target: fileOf('src/identity/login.ts'), field: 'source', lineStart: 1, lineEnd: 120 });
+    const second = wideRead.error ? await tool('read_text', { target: fileOf('src/identity/login.ts'), field: 'source', lineStart: 1, lineEnd: 2 }) : wideRead;
+    await tool('graph_overview', {});
+    await tool('search_entities', { query: 'handbook', limit: 10 });
+    await tool('search_entities', { query: 'handbook', mode: 'paths', pathSuffix: '.MD' });
     const areas = [
       { path: 'src/identity', repository: 'app', read: second.data },
       { path: 'src/orders', repository: 'app', read: content },
@@ -213,7 +228,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   if (answer.edges?.length) await tool('put_relations', { relations: answer.edges });
   const { state, ...end } = answer.end;
   const submitted = await tool('finish_fill', { status: state, ...end });
-  appendFileSync(recordPath, JSON.stringify({ prompt, task, servers, tools, calls, answer, submitted, source, journal, clientCapabilities, fileRead }) + '\\n');
+  appendFileSync(recordPath, JSON.stringify({ prompt, task, servers, tools, calls, answer, submitted, source, journal, clientCapabilities, fileRead, guide }) + '\\n');
   send({ method: 'session/update', params: { sessionId: m.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Submitted ' + String(answer.vertices?.length ?? 0) + ' vertices and ' + String(answer.edges?.length ?? 0) + ' edges: ' + JSON.stringify(submitted).slice(0, 200) } } } });
   // What one turn spent, as an agent that re-sends its prompt from the cache reports it: the cache reads are huge,
   // and the tokens a cap counts — input, output and cache writes — are the 460 beside them (owner's decision,
@@ -288,6 +303,7 @@ describe('the agent fill reads the graph through madarch\'s MCP server', () => {
     });
     try {
       const run = await runFill({
+        runId: 'fixture-graph-agent',
         sink: (event) => { if (event.kind === 'unit-failed' || event.kind === 'unit-blocked') console.error(event.summary); },
         product: f.product, targets: { kinds: ['domain', 'code.module'], requested: ['domain', 'code.module'] },
         tokenCap: 200_000, database: owner,
@@ -306,8 +322,9 @@ describe('the agent fill reads the graph through madarch\'s MCP server', () => {
       // What the agent was given: the kind and what it means, and nothing of the graph.
       const turns = readFileSync(f.record, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as {
         prompt: string; task: { kind: string; what: string; fields: { name: string; meaning: string }[]; relations: { kind: string }[] };
-        tools: string[]; calls: { tool: string; arguments: unknown; isError: boolean; answer: string }[]; answer: { vertices: unknown[]; edges: unknown[]; end: { state: string } };
+        tools: string[]; calls: { tool: string; arguments: unknown; isError: boolean; answer: string; bytes: number }[]; answer: { vertices: unknown[]; edges: unknown[]; end: { state: string } };
         source: unknown;
+        guide: { text: string; writable: boolean } | null;
         clientCapabilities: unknown;
         fileRead?: { error?: { message: string }; result?: unknown };
         journal?: { targetUid: string; opened: { uid: string }; data: { allQuestion: { totalCount: number } } };
@@ -315,11 +332,37 @@ describe('the agent fill reads the graph through madarch\'s MCP server', () => {
       const domainTurn = turns.find((turn) => turn.task.kind === 'domain');
       const moduleTurn = turns.find((turn) => turn.task.kind === 'code.module');
       if (domainTurn === undefined || moduleTurn === undefined) throw new Error(`the fill ran no turn for both kinds: ${JSON.stringify(turns.map((turn) => turn.task.kind))}`);
+      const calls = domainTurn.calls;
+      const overview = calls.filter(call => call.tool === 'graph_overview')[1]!;
+      const shortest = calls.filter(call => call.tool === 'search_entities').at(-1)!;
+      console.info('Fill discovery fixture', {
+        promptBytes: Buffer.byteLength(domainTurn.prompt), overview: overview.bytes,
+        searches: calls.filter(call => call.tool === 'search_entities').map(call => call.bytes),
+        reads: calls.filter(call => call.tool === 'read_text').map(call => ({ bytes: call.bytes, failed: call.isError })),
+        calls: calls.length,
+      });
+      const exchanges = readRunAgentExchanges(join(f.home, 'traces'), 'fixture-graph-agent').units;
+      expect({
+        compactOverview: overview.bytes <= 8_192,
+        finalReadCursor: JSON.parse(calls[2]!.answer)._meta?.nextCursor ?? null,
+        pathSearch: JSON.parse(shortest.answer).data?.hits.map((hit: { label: string }) => hit.label),
+        clampedRead: JSON.parse(calls[2]!.answer).data?.range,
+        opened: exchanges.find(exchange => exchange.unit.endsWith(':domain'))?.opened.map(open => open.path ?? null),
+      }).toEqual({
+        compactOverview: true, finalReadCursor: null, pathSearch: ['handbook/overview.md', 'handbook/archive/releases.md'],
+        clampedRead: { lineStart: 1, lineEnd: 3 }, opened: ['src/orders/create-order.ts', 'src/identity/login.ts'],
+      });
       expect(domainTurn.fileRead?.result).toBeUndefined();
       expect(JSON.stringify(domainTurn.fileRead?.error)).toContain('code is read through the session\'s MCP server');
       for (const turn of [domainTurn, moduleTurn]) {
         expect(turn.clientCapabilities).toMatchObject({ fs: { readTextFile: false, writeTextFile: false }, terminal: false });
         // English only, no path and no list of files: the prompt is the role, the tools and the task.
+        expect(turn.guide?.writable).toBe(false);
+        expect(turn.guide?.text.trim().split('\n')).toHaveLength(5);
+        expect(turn.guide?.text).toContain('no repository checkout');
+        expect(turn.guide?.text).toContain('madarch MCP server');
+        expect(turn.guide?.text).toContain(`Tools: ${turn.tools.join(', ')}.`);
+        expect(turn.guide?.text).not.toContain(turn.task.kind);
         expect(turn.prompt).not.toContain('Files available');
         expect(turn.prompt).not.toContain('Output contract');
         expect(turn.prompt).not.toContain('**/*');

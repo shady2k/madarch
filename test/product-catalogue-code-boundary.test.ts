@@ -406,9 +406,11 @@ for (const linked of [true, false]) test(`the managed press gives its agent the 
   expect(turns.length, `${import.meta.path}:1: the agent's record holds ${String(turns.length)} turns`).toBe(1);
   const [turn] = turns as [AgentRecord];
   expect(turn.failed).toBeUndefined();
-  // The agent's session is madarch's graph server and nothing of the product's checkout: an empty folder of its own.
+  // The agent's session is madarch's graph server and nothing of the product's checkout: a folder of its own. The one
+  // entry the host writes there is its short AGENTS.md guide, which says the folder holds no checkout and names the
+  // server the turn reads through (madarch-mxdca); no file of the product's own checkout joins it (ALX-3487).
   expect(turn.servers.map(server => server[0])).toEqual(['madarch']);
-  expect(turn.cwd).toEqual([]);
+  expect(turn.cwd).toEqual(['AGENTS.md']);
   expect(turn.prompt).not.toContain(productFolder);
   expect(turn.tools.filter(tool => tool !== 'put_relations')).toEqual(['graph_overview', 'search_entities', 'get_entities', 'read_text', 'put_entities', 'open_question', 'report_problem', 'finish_fill']);
   // The graph the agent reads holds the linked repository's code and no repository of the product's own checkout.
