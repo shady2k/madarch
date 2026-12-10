@@ -59,6 +59,7 @@ import { declarePinnedTextIndexQueue, graphPinnedTextCorpus, requestPinnedTextBu
 import { startKnowledgeFill } from './fill-run.js';
 import { prepareFillRunListEntry, readFillRunDetail, usageReportOf } from './fill-runs.js';
 import { questionProjection } from './question-projection.js';
+import { readWaitingQuestions } from '../graph/questions.js';
 import { cappedTokensOf } from '../fill/agent-meter.js';
 import { FINAL_RUN_STATES, runPhaseOf, type RunState } from '../fill/fsm.js';
 import { askRunControl, askRunStop, readFillEnd, readProgressNotices, readRunBounds, readRunConfiguration, readRunPauseSetting, readRunPublicationCount, recordRunPauseSetting, type RunBounds, writeCancelledEndIfUnfinished, writeFillEndIfAbsent, writeFillEndIfPausedOrAbsent } from '../graph/fill-orchestration.js';
@@ -194,6 +195,12 @@ const WATCH_RETRY_MS = 2_000;
  * The store's connections the Problems listing may hold at once (ALX-2081). The pool holds eight; a listing that took
  * all of them made every page wait for a connection and answer TIMEOUT, so it is given two.
  */
+/**
+ * How many questions an agent opened and no person answered the Problems page lists: the rows it shows, never the count
+ * it makes (ALX-3472). The questions beyond it are said as a note, never silently dropped.
+ */
+const WAITING_QUESTIONS_SHOWN = 500;
+
 const PROBLEMS_CONNECTIONS = 2;
 
 interface ProblemRead {
@@ -3575,6 +3582,7 @@ export class KnowledgeProduct {
     const graph = new GraphReader(owner, () => this.validAt(), undefined, undefined, kinds.declared, kinds.generated, kinds.edges, graphContractOf(manifest), manifest);
     if (base !== undefined) return await linkProblemTasks(base, graph, manifest);
     const repository = this.singleRepository();
+    const question = questionProjection(manifest);
     const dismissals = await graphProblemDismissals(graph);
     const dismissed = new Set(dismissals.map((item) => item.id));
     // A product with no statement links needs no resolver inputs. Load them on its first link.
@@ -3596,6 +3604,9 @@ export class KnowledgeProduct {
       resolve: async url => (await (resolver ??= openResolver())).resolve(url), findings: manifest.findings,
       ...(this.writer.plan === undefined ? {} : { unplaced: this.writer.plan.unplaced }),
       dismissed,
+      // The questions an agent opened and no person answered yet, from the one question projection (ALX-3472): the same
+      // ownership and answer field a run's page and a page's journal read.
+      ...(question === undefined ? {} : { agentQuestions: await owner.transaction('snapshot', async executor => await readWaitingQuestions(executor, question, { contract: graphContractOf(manifest), limit: WAITING_QUESTIONS_SHOWN })) }),
     });
   }
 

@@ -25,7 +25,7 @@ import {
   type FillPlanView, type FillRunCompletion, type FillRunDetail, type FillRunGroup, type FillRunWait,
 } from './command.js';
 import { Input } from './ui/input.js';
-import { entityAddress, logsAddress, prepareAddress, RUNS_PAGE } from '../address.js';
+import { logsAddress, PAGE_ADDRESSES, prepareAddress, RUNS_PAGE } from '../address.js';
 import { InlineCode } from './ui/inline-content.js';
 import { OfflineAction } from './ui/offline-action.js';
 import { useConnection } from '../connection.js';
@@ -702,35 +702,35 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
       <TechnicalText>{waiting.blockedBecause}</TechnicalText>
     </Disclosure>
   );
-  // The questions this run's own agents opened stand beside the cause they abstained for (ALX-3472): the agent's words
-  // are quoted as it wrote them, labelled as its own, and each links to the question's page where a person answers it.
+  // The questions this run's own agents opened stand on the run's page whether or not the run ended for a cause
+  // (ALX-3472): a run that published its entities can still have asked a person something, so the card is the run's own
+  // and never a part of the explanation. The agent's words are quoted as it wrote them, labelled as its own, and each
+  // row links to the Problems page, where the person answers the question and the row closes.
   const runQuestions = run.questions === undefined || run.questions.length === 0 ? null : (
-    <Stack grid gap={1} space={{ top: 2 }} data-testid="fill-run-questions">
-      <Text emphasis data-testid="fill-run-questions-title">{t('knowledge.fillRun.questions')}</Text>
-      <PlainList flush data-testid="fill-run-question-list">
-        {run.questions.map((question) => {
-          const address = entityAddress(question.kind, question.uid);
-          return (
+    <Card data-testid="fill-run-questions-card">
+      <CardHeader>
+        <CardTitle data-testid="fill-run-questions-title">{t('knowledge.fillRun.questions')}</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <Paragraph small tone="muted" data-testid="fill-run-questions-lead">{t('knowledge.fillRun.questionsLead')}</Paragraph>
+        <PlainList flush data-testid="fill-run-question-list">
+          {run.questions.map((question) => (
             <ListItem key={question.uid} small data-testid="fill-run-question" data-answered={question.answer === null ? 'no' : 'yes'}>
               <Metadata>{t('knowledge.fillRun.agentWords')}{t('common.separator')}</Metadata>
               <Text data-testid="fill-run-question-text">{t('common.quoted', { text: question.text })}</Text>{' '}
               <TextLink
-                href={context.base + address}
-                onClick={(event) => { event.preventDefault(); context.open(address); }}
+                href={context.base + PAGE_ADDRESSES.problems}
+                onClick={(event) => { event.preventDefault(); context.open(PAGE_ADDRESSES.problems); }}
                 data-testid="fill-run-question-link"
               >{t(question.answer === null ? 'knowledge.fillRun.answerQuestion' : 'knowledge.fillRun.openQuestion')}</TextLink>
               {question.answer === null ? null : <Paragraph small tone="muted" data-testid="fill-run-question-answer">{question.answer}</Paragraph>}
             </ListItem>
-          );
-        })}
-      </PlainList>
-    </Stack>
+          ))}
+        </PlainList>
+      </CardContent>
+    </Card>
   );
-  // The repeat leads to the preparation of the run's own kinds (ALX-3148, item 6): the same selection is checked there, the
-  // agent and its settings are kept, and «Изменить состав» opens the catalogue with these kinds checked when the person
-  // wants a different one. A run that saved no public kinds — a CLI run, an older record whose order holds only the
-  // engine's own `system.*` kinds — has nothing to prepare: its repeat opens the catalogue, where the kinds are picked,
-  // never the preparation's empty state, which leads nowhere (ALX-3448, item 3).
+
   const retryKinds = planKindsOf(run);
   const stopRetry = stop === null || !STOP_RETRY.includes(stop.kind) ? null : (
     <Button variant="default" size="sm" space={{ top: 2 }} data-testid="fill-run-retry" onClick={() => context.open(retryKinds.length > 0 ? prepareAddress(retryKinds) : '/p/catalogue?select=1')}>{t('knowledge.fillRun.next.retryAction')}</Button>
@@ -752,7 +752,6 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
                 <Paragraph data-testid="fill-run-stop">{stopWords}</Paragraph>
                 {stopAnswer}
                 {stopReason}
-                {runQuestions}
                 {stopProducer}
                 {stopNext === null ? null : <Paragraph>{stopNext}</Paragraph>}
                 {stopTechnical}
@@ -765,7 +764,6 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
               <Paragraph data-testid="fill-run-stop">{stopWords}</Paragraph>
               {stopAnswer}
               {stopReason}
-              {runQuestions}
               {stopProducer}
               {stopNext === null ? null : <Paragraph small tone="muted">{stopNext}</Paragraph>}
               {stopRetry}
@@ -812,6 +810,8 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
           {failure === null ? null : <Paragraph role="alert" small space={{ top: 2 }}>{failure}</Paragraph>}
         </CardContent>
       </Card>
+
+      {runQuestions}
 
       <Card data-testid="fill-run-groups">
         <CardHeader><CardTitle>{t('knowledge.fillRun.resultTitle')}</CardTitle></CardHeader>

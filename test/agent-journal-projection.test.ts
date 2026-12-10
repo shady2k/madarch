@@ -7,7 +7,7 @@ import { prepareQueueSchema } from '../src/adapters/schemas/queue.js';
 import type { DatabaseOwner } from '../src/adapters/database-owner.js';
 import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import { AGENT_JOURNAL_ATTEMPT, AGENT_JOURNAL_QUESTION_ATTEMPT, publishAgentJournal, type AgentJournalEntry } from '../src/graph/agent-journal.js';
-import { readRunQuestionsIn } from '../src/graph/agent-journal-read.js';
+import { readRunQuestions, readWaitingQuestions } from '../src/graph/questions.js';
 import { readSubjectsByValueIn } from '../src/graph/fill-state.js';
 import { loadAssertions } from '../src/graph/assertion-read.js';
 import { assertionValueTableName, type EdgeDraft } from '../src/graph/contract.js';
@@ -163,7 +163,7 @@ const selection = `query Journal($id: ID!, $run: String, $context: Int, $validAt
   pageJournal(id: $id, run: $run, context: $context, validAt: $validAt) {
     runs selectedRun
     attempts { unit number dropped entries { position kind label tool path } changes { field language operation before after } }
-    questions { id text answer: response resolvedAt answerAuthor { label } }
+    questions { id text answer: response resolvedAt answerAuthor { label } askedByAgent }
   }
 }`;
 
@@ -231,7 +231,7 @@ test('a new graph and an upgraded store both expose an empty journal and indepen
 
   const read = (await journal(questionOnly)).page;
   expect(read.attempts).toEqual([]);
-  expect(read.questions).toEqual([{ id: openQuestion, text: 'Can you check this?', answer: null, resolvedAt: null, answerAuthor: null }]);
+  expect(read.questions).toEqual([{ id: openQuestion, text: 'Can you check this?', answer: null, resolvedAt: null, answerAuthor: null, askedByAgent: false }]);
 });
 
 /**
@@ -257,13 +257,53 @@ test('a run reads the questions its own agent attempts opened, with the answer o
     });
   });
   const question = { kind: 'question', text: 'question', answer: 'answer' } as const;
-  const read = await owner.transaction('snapshot', async tx => await readRunQuestionsIn(tx, 'run-with-question', question, contract));
-  expect(read.map(row => [row.uid, row.text, row.answer, row.unit])).toEqual([
-    [openQuestion, 'Can you check this?', null, 'write-page'],
+  const read = await owner.transaction('snapshot', async tx => await readRunQuestions(tx, 'run-with-question', question, contract));
+  // The rows come in uid order, never in the order the fixture made them.
+  const rows = read.map(row => [row.uid, row.text, row.answer, row.unit]).sort((left, right) => String(left[0]) < String(right[0]) ? -1 : 1);
+  expect(rows).toEqual([
     [answeredQuestion, 'Which value is correct?', 'Use the second value.', 'write-page'],
-  ]);
+    [openQuestion, 'Can you check this?', null, 'write-page'],
+  ].sort((left, right) => String(left[0]) < String(right[0]) ? -1 : 1));
   // Another run of the same store opened no question of its own: the read never borrows one by its kind.
-  expect(await owner.transaction('snapshot', async tx => await readRunQuestionsIn(tx, 'run-without-question', question, contract))).toEqual([]);
+  expect(await owner.transaction('snapshot', async tx => await readRunQuestions(tx, 'run-without-question', question, contract))).toEqual([]);
+});
+
+/**
+ * A question is an agent's by the edge its attempt keeps, never by what its rows do or do not carry (ALX-3472; the
+ * review's first finding): the two questions the fixture publishes carry no file of their own and are still nobody's
+ * agent question until an attempt names them, and the Problems listing counts and lists exactly those an attempt asked.
+ */
+test('a question is an agent\'s by its attempt link, never by the absence of a file', async () => {
+  const question = { kind: 'question', text: 'question', answer: 'answer', about: 'question-about' } as const;
+  const beforeLink = await owner.transaction('snapshot', async tx => await readWaitingQuestions(tx, question, { contract, limit: 50 }));
+  expect(beforeLink).toEqual({ open: [], closedRows: [], truncated: false });
+
+  await record('run-with-question', 'first', 'a value');
+  const attempts = await owner.transaction('snapshot', async tx => await readSubjectsByValueIn(tx, AGENT_JOURNAL_ATTEMPT, 'run_name', 'run-with-question'));
+  const attemptUid = attempts[0]!.uid;
+  await owner.transaction('write', async tx => {
+    await startupBinding(tx, contract, source.producer);
+    await publishGraphDrafts(tx, contract, {
+      vertices: [], removals: [],
+      edges: [openQuestion, answeredQuestion].map(uid => ({
+        kind: AGENT_JOURNAL_QUESTION_ATTEMPT,
+        from: { kind: 'question', uid, key: {} },
+        to: { kind: AGENT_JOURNAL_ATTEMPT, uid: attemptUid, key: {} },
+        ...source,
+      })),
+    });
+  });
+
+  const waiting = await owner.transaction('snapshot', async tx => await readWaitingQuestions(tx, question, { contract, limit: 50 }));
+  // The unanswered one is the row, the answered one is only counted, and the entity it asks about is a page, never a uid.
+  expect(waiting.open.map(row => [row.uid, row.text, row.asked])).toEqual([[openQuestion, 'Can you check this?', { run: 'run-with-question', unit: 'write-page' }]]);
+  expect(waiting.open[0]?.about).toEqual({ kind: 'demo.page', uid: questionOnly, key: 'question-only', label: 'question-only' });
+  expect(waiting.closedRows.map(row => [row.uid, row.answer, row.about])).toEqual([[answeredQuestion, 'Use the second value.', null]]);
+  expect(waiting.truncated).toBe(false);
+
+  // The same fact reaches a page's journal: the question an attempt names is the agent's there too.
+  const page = (await journal(questionOnly)).page;
+  expect(page.questions).toMatchObject([{ id: openQuestion, askedByAgent: true }]);
 });
 
 test('page facts select runs, first provenance beats confirmation, and normalized entries and Q&A use fixed batches', async () => {

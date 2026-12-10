@@ -24,8 +24,7 @@ the journal already reads, and a run follows the attempt's own link edge.
 - Why `doc.term` was skipped when `domain` abstained, and what a run records about a required parent that produced
   nothing: the Architect's decision on the optional dependency boundary of the graph and the dev card that implements
   it (siblings of this task), not this change.
-- The question's own answering surface: this change links the question's page where the person answers; it does not
-  add a form there.
+- Building question rows a person did not ask about through the loop's Markdown files: those keep their own page.
 - Why the `Домены` agent spent 1.14M tokens, and the agent's abstention policy.
 - Whether the agent's words should ever be translated: they are shown as written, and nothing here translates them.
 
@@ -39,7 +38,8 @@ ones its own attempts opened — the journal's link edge from the question to th
 question another run asked, and the page never walks the whole question kind for one run.
 
 ## Changes to requirements
-- product-wiki/agent-questions: add — a question an agent opens through `open_question` stands in the Problems listing as a rule of its own in the wiki section, open while no person's answer stands and closed once one does, quoting the agent's words as written and naming the entity it is about, with the question's page linked wherever the person answers it, counted in the open total «Ждёт вас» shows; and a run's page names the questions its own attempts opened beside the cause, with the same words, the same link and the person's answer once one stands.
+- product-wiki/agent-questions: add — a question an agent opens through `open_question` stands in the Problems listing as a rule of its own in the wiki section, open while no person's answer stands and closed once one does, quoting the agent's words as written, naming the entity it is about and answering on the row itself through the one authored path; ownership is one fact read in one place — the attempt's own edge — which the page journal, a run's page and the listing each take their slice of; and a run's page names the questions its own attempts opened whether or not it ended for a cause, with a link to the page where a person answers and the person's answer once one stands.
+- product-repository/catalogue-update: add — `madarch catalogue update` writes the starter rules an existing product's `madarch/catalog.yaml` does not declare and nothing else, keeping the product's own rules, thresholds and formatting, refusing a folder with no manifest and reporting a catalogue that cannot be parsed.
 
 ## Preserved contracts
 - product-wiki/logs: the engine's own sentences stay behind the technical disclosure, the agent's text stands as written and marked quoted, and a run's page still says its next action in the reader's language.
@@ -49,6 +49,7 @@ question another run asked, and the page never walks the whole question kind for
 
 ## Coverage
 - product-wiki/agent-questions: test, mutation
+- product-repository/catalogue-update: test, mutation
 - product-wiki/logs: test
 - product-wiki/pages: test
 - product-wiki/internationalization: test
@@ -64,40 +65,45 @@ Mockup: docs/prototypes/agent-question-in-problems.md
    «Вопрос агента без ответа», quoting the agent's own words, naming the entity the question is about, and the open
    count includes it.
 2. The person presses «Где» on that row: the question's page opens, where the answer is written.
-3. Once the answer stands, the row is closed and the open count falls by one.
-4. A person opens the run that asked the question: «Вопросы этого запуска» stands beside the cause the run ended for,
-   with the agent's words marked as the agent's and a working link to the question.
-5. A person opens a run that asked nothing: no questions card stands on the page.
+3. The person types the answer into the row's field and presses «Сохранить ответ»: it is written through the authored
+   path, the row closes, and the open count falls by one.
+4. A person runs `madarch catalogue update` in a product made before the rule existed: its `madarch/catalog.yaml` gains
+   the rule, and «Проблемы» then shows the row it could not show before.
+5. A person opens the run that asked the question: «Вопросы этого запуска» stands on the page — beside the cause when
+   there is one, and on its own when the run published its entities and ended for no cause — with the agent's words
+   marked as the agent's and a working link to the page where the person answers.
+6. A person opens a run that asked nothing: no questions card stands on the page.
 
 ## Blocking questions
 None.
 
 ## Design and decisions
-The product's question binding is read once, in `src/knowledge/question-projection.ts`, through the engine's own kind
-name (`SYSTEM_QUESTION`), so no engine module spells the product's word for a kind or a field of it.
 
-The listing (`src/loop/views.ts`, `listProblems`) reads the question kind's page and keeps the questions that carry no
-file of their own — a question the loop writes from Markdown carries one, and it stays on its own page — quoting the
-text field and closing the row on the answer field. The entity each question is about comes from the binding's own
-`about` edge, read once for all questions; a question whose entity cannot be read names its own words as the place
-instead, and a reader that holds no edge read says so in a note rather than showing a page without entities.
+**One projection** (`src/graph/questions.ts`) answers every question shape from one place: the product's binding
+(`src/knowledge/question-projection.ts`, read through `SYSTEM_QUESTION`), the words and the answer field, and ownership
+— the edge a question's agent attempt keeps (`system.agent-journal-question-attempt`), read once at the question end.
+A question no attempt names is no agent's, whatever rows it carries or lacks. The page journal (`readPageQuestions`),
+a run's page (`readRunQuestions`) and the Problems listing (`readWaitingQuestions`) take their slices of it; the
+Problems listing reads the question kind in one statement — no page with a count per page — and meets the `about` edge
+at the question end for the rows it shows alone, so a counter never pays for addresses it does not print.
 
-The rule is the catalogue's (`wiki.open-question`, the wiki section, `code-smell`/`major`, the `wiki` predicate): the
-listing drops a rule the product does not declare, so a product that wants no such row switches it off, and the page
-words it from its locales like every other rule.
+**The answer is written where the row stands** (`wiki/app/src/components/problems.tsx`): the row carries the question's
+kind and id (`Problem.answer`), the form reads the question's revision from the graph and writes the answer through
+`/api/authored` — the one authored path a person's edit takes — then reads the listing again, so the row closes and
+«Ждёт вас» falls by one. The run's page links there instead of to a vertex page with no form.
 
-A run's page (`src/knowledge/fill-runs.ts`, `readFillRunDetail`) reads the questions through
-`readRunQuestionsIn` (`src/graph/agent-journal-read.ts`): the attempts whose `run_name` is this run, their own
-`system.agent-journal-question-attempt` links, and the question records those links name, read against the product's
-graph contract because a product kind's properties are disputable. A listing reads none of it.
+**The rule reaches existing products** by an explicit path (`updateProductCatalogue` in `src/product/manifest.ts`, the
+command `madarch catalogue update`): the product's own catalogue gains the starter rules it does not declare, written in
+the same style, with its own rules, thresholds and formatting untouched. A new product gets the rule with its starter
+set; an existing one gets it by running the command, and the record says so.
 
-The app (`wiki/app/src/components/run.tsx`) draws the card from the run's own answer, and the Problems page draws the
-row from the listing it already reads; no page asks the graph for a question twice.
+**A run shows its questions whatever its end**: the card is the run's own (`wiki/app/src/components/run.tsx`), not part
+of the explanation, so a run that published its entities and ended for no cause still shows what it asked.
 
 ## Acceptance evidence
 At this change's commit, in a box on the cluster (image `madarch-3`, bun 1.4.2, the login user `debian`): `bun run
 check` clean — `tsc --noEmit`, the architecture check (327 violations, all listed in `.architecture/violations.json`,
-none gained), the UI-architecture check (0), the catalogue, workflows, slow-tests, quarantine, tests and SQL-budget
+none gained), the UI-architecture check (0), the locale gate, the catalogue, workflows, slow-tests, quarantine, tests and SQL-budget
 checks; `bun test test/problems-open-question.test.ts` (4 cases) and `bun test test/agent-journal-projection.test.ts`
 (12 cases, one of them this change's); and in `wiki/app`: `bun install --frozen-lockfile`, `bun run check` and
 `bun test` (457 cases in 59 files, all pass).
@@ -106,8 +112,9 @@ The same two test files fail against the base commit's own sources and the base 
 the run-page case of `command-pages.test.tsx`), which is how the change is proved to be what makes them pass.
 
 One case of `test/agent-journal-projection.test.ts` (`300 distinct file targets use the indexed assertion
-attachments after a merge`) fails inside the two-file run on this box's 2 vCPU and passes alone in 16.2 s: the load of
-the machine, not this change, and it names no part of this diff.
+attachments after a merge`) hits its own 30-second read deadline on a loaded box; it fails the same way at the base
+commit `ba35269c6` on the same box, and passes alone on a quieter one in 16.2 s — the load of the machine, not this
+change, and it names no part of this diff.
 
 ## DONE WHEN
 A question an agent opened through `open_question` stands in the Problems listing as its own rule with the agent's

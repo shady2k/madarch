@@ -4,27 +4,12 @@ import type { SqlExecutor } from '../sql-driver.js';
 import type { PublishedEdge, PublishedKind } from '../graphql/manifest.js';
 import { visibleSourcePath } from '../knowledge/product-pinned-source.js';
 import { activeExistenceSql, loadAssertions, loadAssertionsBatch, type AssertionReadRequest, type AssertionSqlSelector, type StoredAssertion } from './assertion-read.js';
-import { assertionValueTableName, type GraphContract } from './contract.js';
-import { edgeRowsIn, readRecordsIn, readSubjectsByValueIn } from './fill-state.js';
-import { byCodePoint } from '../model/order.js';
-import type { QuestionProjection } from '../knowledge/question-projection.js';
+import { assertionValueTableName } from './contract.js';
+import { readPageQuestions } from './questions.js';
 import {
   AGENT_JOURNAL_ATTEMPT, AGENT_JOURNAL_ATTEMPT_OPERATION, AGENT_JOURNAL_ENTRY,
-  AGENT_JOURNAL_ENTRY_ASSERTION, AGENT_JOURNAL_ENTRY_ATTEMPT, AGENT_JOURNAL_QUESTION_ATTEMPT,
+  AGENT_JOURNAL_ENTRY_ASSERTION, AGENT_JOURNAL_ENTRY_ATTEMPT,
 } from './agent-journal.js';
-
-/** One question a run's own agent attempts opened, as its page links it (ALX-3472). */
-export interface RunQuestion {
-  /** The question vertex's kind and stable uid: the app addresses its page by the kind and the id. */
-  readonly kind: string;
-  readonly uid: string;
-  /** The agent's own words, exactly as it wrote them. */
-  readonly text: string;
-  /** The person's answer, once one stands; null while the question waits. */
-  readonly answer: string | null;
-  /** The unit whose attempt asked it, as the run names it. */
-  readonly unit: string;
-}
 
 interface Snapshot extends AssertionSqlSelector {
   readonly validAt: string;
@@ -36,6 +21,8 @@ interface JournalSnapshot {
   readonly tx: SqlExecutor;
   readonly snapshot: Snapshot;
   readonly activeQuestionEdge: string;
+  /** The edge kind a question names its page by (`question-about`), as the published schema declared it. */
+  readonly questionEdge: string;
   readonly file: {
     readonly kind: PublishedKind;
     readonly blob: string;
@@ -265,31 +252,23 @@ async function readEntries(options: JournalSnapshot, ids: readonly number[], lan
     .sort((left, right) => left.position - right.position);
 }
 
+/**
+ * The page's questions, read through the one projection (`src/graph/questions.ts`): the words as their producer wrote
+ * them, the person's answer, and the fact whether an agent asked the question, on the same attempt edge the run's page
+ * and the Problems listing read.
+ */
 async function readQuestions(options: JournalSnapshot, page: number, members: readonly number[], languages: readonly (string | null)[]) {
   const { tx, snapshot, question } = options;
   if (question === undefined) return [];
-  const { rows } = await journalQuery<{ id: string; uid: string }>(tx, 'questions', `
-    SELECT DISTINCT q.id::text, q.uid::text
-    FROM unnest($1::bigint[]) member(id)
-    JOIN edge e ON e.to_node=member.id AND e.entity_id=(SELECT id FROM entity WHERE name='question-about')
-    JOIN node q ON q.id=e.from_node AND q.entity_id=(SELECT id FROM entity WHERE name=$6)
-    WHERE graph_edge_endpoint(e.id,e.to_node,'to',$2::bigint,$3::timestamptz,$4::timestamptz)=$5::bigint
-      AND ${options.activeQuestionEdge}
-    ORDER BY q.uid::text`,
-  [members, snapshot.contexts[0], snapshot.validAt, snapshot.recordedAt, page, question.kind]);
-  const names = ['$exists', question.text, question.answer, question.resolvedAt].filter(name => name !== undefined);
-  const fields = selectedFields(await loadAssertions(tx, 'vertex', question.kind, names,
-    rows.map(row => Number(row.id)), { ...snapshot, projectMergedSubjects: false, currentValues: true }));
-  return (await Promise.all(rows.map(async row => {
-    const held = fields.get(Number(row.id));
-    const text = field(held, question.text, languages)?.value;
-    if (field(held, '$exists')?.value !== true || typeof text !== 'string') return null;
-    const answer = question.answer === undefined ? undefined : field(held, question.answer, languages);
-    const resolvedAt = question.resolvedAt === undefined ? undefined : field(held, question.resolvedAt)?.value;
-    const answered = typeof answer?.value === 'string' && answer.value !== '';
-    return { id: row.uid, kind: question.kind, text, response: answered ? answer.value : null, resolvedAt: answered ? resolvedAt ?? null : null,
-      answerAuthor: answered && answer.author != null ? await options.author(answer.author) : null };
-  }))).filter(row => row !== null);
+  const rows = await readPageQuestions(tx, {
+    question: { kind: question.kind, text: question.text, answer: question.answer, resolvedAt: question.resolvedAt, about: options.questionEdge },
+    snapshot, page, members, languages, activeEdge: options.activeQuestionEdge,
+  });
+  return await Promise.all(rows.map(async row => ({
+    id: row.id, kind: row.kind, text: row.text, response: row.response, resolvedAt: row.resolvedAt,
+    answerAuthor: row.response !== null && row.answerAssertion?.author != null ? await options.author(row.answerAssertion.author) : null,
+    askedByAgent: row.askedByAgent,
+  })));
 }
 
 async function visibleRelationTargets(
@@ -390,31 +369,6 @@ async function pageRelations(options: JournalSnapshot, page: number, members: re
     const ids = byKind.get(edge.name);
     return ids === undefined ? [] : [{ sort: 'edge', kind: edge.name, subjectIds: ids, properties: ['$exists', ...edge.fields.map(field => field.name)] }];
   });
-}
-
-/**
- * The questions one run's own attempts opened (ALX-3472): a run's page names them beside the cause that stopped it, so the
- * person who can answer reads the agent's words there instead of a technical sentence. The link a run's attempt keeps is
- * its own edge (`system.agent-journal-question-attempt`), so this read never walks the whole question kind and never
- * borrows another run's question.
- */
-export async function readRunQuestionsIn(executor: SqlExecutor, runId: string, question: QuestionProjection, contract?: GraphContract): Promise<RunQuestion[]> {
-  const attempts = await readSubjectsByValueIn(executor, AGENT_JOURNAL_ATTEMPT, 'run_name', runId);
-  if (attempts.length === 0) return [];
-  const links = await edgeRowsIn(executor, AGENT_JOURNAL_QUESTION_ATTEMPT, 'to', attempts.map(attempt => attempt.id));
-  if (links.length === 0) return [];
-  const named = await readRecordsIn(executor, 'vertex', AGENT_JOURNAL_ATTEMPT, ['unit_name'], attempts.map(attempt => attempt.id));
-  const unitOf = new Map(named.map(record => [record.id, typeof record.values['unit_name'] === 'string' ? record.values['unit_name'] : '']));
-  const fields = ['$exists', question.text, ...(question.answer === undefined ? [] : [question.answer])];
-  const records = await readRecordsIn(executor, 'vertex', question.kind, fields, [...new Set(links.map(link => link.from))], contract);
-  const attemptOf = new Map(links.map(link => [link.from, link.to]));
-  return records.flatMap((record): RunQuestion[] => {
-    const text = record.values[question.text];
-    if (record.values['$exists'] !== true || typeof text !== 'string' || text === '') return [];
-    const written = question.answer === undefined ? undefined : record.values[question.answer];
-    const attempt = attemptOf.get(record.id);
-    return [{ kind: question.kind, uid: record.uid, text, answer: typeof written === 'string' && written !== '' ? written : null, unit: attempt === undefined ? '' : unitOf.get(attempt) ?? '' }];
-  }).sort((left, right) => byCodePoint(left.uid, right.uid));
 }
 
 export async function readPageJournal(

@@ -1146,24 +1146,41 @@ in the product's Problems listing — the open total the navigation's «Ждёт
 
 The Problems listing shall show such a question as a rule of its own, in the wiki section, open while the question
 carries no person's answer and closed once one stands, and shall quote the agent's words exactly as the agent wrote
-them, name the entity the question is about and link the question's page where a person answers it, every word the
-engine itself says being said in the reader's language. A question the loop writes from a Markdown file carries that
-file and is read on its own page, never as a row of this rule.
+them, name the entity the question is about and offer the answer there: the row carries the answer field, written
+through the one authored path a person's edit takes everywhere (the question's own revision read first), so saving the
+answer closes the row and «Ждёт вас» counts one fewer at once. Every word the engine itself says is said in the
+reader's language. A question the loop writes from a Markdown file carries that file and is read on its own page, never
+as a row of this rule.
 
-A run's page shall name the questions the run's own agent attempts opened, beside the cause that stopped or blocked
-the run, each with the agent's words, a link to its page and the person's answer once one stands, and shall never show
-another run's question. Text the agent wrote shall stand as it was written and be marked as the agent's words; it
-shall never be translated on the fly.
+The ownership of a question shall be one fact read in one place: a question is an agent's by the edge its attempt keeps
+(`system.agent-journal-question-attempt`), never by what its rows carry or lack, and the page journal, a run's page and
+the Problems listing shall take their slices of that one projection rather than each deciding for itself.
+
+A run's page shall name the questions the run's own agent attempts opened, each with the agent's words, the person's
+answer once one stands and a link to the page where the person answers, and shall never show another run's question.
+The run's questions shall stand on the run's page whether or not the run ended for a cause: a run that published its
+entities can still have asked a person something. Text the agent wrote shall stand as it was written and be marked as
+the agent's words; it shall never be translated on the fly.
 
 ### Scenario: problems-row
 - Given: a product whose agent opened a question on an entity through `open_question`, and no person answered it
 - When: the Problems listing is read
-- Then: it holds one row of the agent-question rule quoting the agent's own words, naming the entity the question is about, linking the question's page, and the open total counts it
+- Then: it holds one row of the agent-question rule quoting the agent's own words, naming the entity the question is about, offering the answer field, and the open total counts it
+
+### Scenario: answer-closes-the-row
+- Given: the Problems page open on that row and a person's answer typed into it
+- When: the person saves the answer
+- Then: the answer is written through the authored path with the question's own revision, the listing is read again, and the row is closed while «Ждёт вас» counts one fewer
 
 ### Scenario: answered-question-closed
 - Given: the same question once a person has answered it
 - When: the Problems listing is read
 - Then: the row stands closed and the open total no longer counts it
+
+### Scenario: ownership-is-the-attempt-link
+- Given: two questions of the product's kind that carry no file of their own — one an attempt named, one it did not
+- When: the Problems listing, the page journal and a run's page read their slices
+- Then: only the one an attempt named is an agent's question, and all three reads say so from the same edge
 
 ### Scenario: loop-question-stays-on-its-page
 - Given: a question the loop writes from a Markdown file under the product's questions folder
@@ -1171,6 +1188,6 @@ shall never be translated on the fly.
 - Then: no agent-question row names it, and the question stays on its own page
 
 ### Scenario: run-card
-- Given: a run whose agent unit abstained and opened one question, and a second run that opened none
+- Given: a run whose agent unit abstained and opened one question, a second run that opened none, and a third that published its entities and ended for no cause with one question open
 - When: each run's page is read
-- Then: the first names the question beside the cause the run stopped for, with the link to its page and the agent's words marked as the agent's, and the second shows no question at all
+- Then: the first and the third name the question with the link to the page where a person answers it and the agent's words marked as the agent's, and the second shows no question at all
