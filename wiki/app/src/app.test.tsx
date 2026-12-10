@@ -8,7 +8,16 @@ import { readFileSync } from 'node:fs';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { parse } from 'yaml';
 
-GlobalRegistrator.register({ url: 'http://localhost/' });
+/**
+ * The addresses the frame asked its ERD frame for (ALX-3440, defect 1). The frame is a document of its own, so the page test
+ * names that document here: an empty answer would leave the pane without the data it reads.
+ */
+const diagramReads: string[] = [];
+GlobalRegistrator.register({ url: 'http://localhost/', settings: { fetch: { interceptor: { async beforeAsyncRequest({ request, window }) {
+  if (new URL(request.url).pathname !== '/render/diagram') return;
+  diagramReads.push(request.url);
+  return new window.Response('<!doctype html><html><body><script type="application/json" id="madarch-erd-data">{"state":"ready","constraints":[]}</script></body></html>', { headers: { 'content-type': 'text/html' } });
+} } } } });
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const { act, createElement } = await import('react');
 const { createRoot } = await import('react-dom/client');
@@ -57,6 +66,30 @@ sections:
 
 const ID = '00000000-0000-0000-0000-00000000dead';
 const SEARCH_TEMPLATE = readFileSync(new URL('../../../catalog/templates/pages/search.yaml', import.meta.url), 'utf8');
+/** A table's page with a projected ERD: the picture names the page's subject (ALX-3440, defect 1). */
+const ERD_TEMPLATE = `template: erd-probe
+sections:
+  - id: header
+    component: header
+    query: |
+      id
+      kind
+      label
+    params:
+      titlePath: label
+      kindPath: kind
+  - id: diagram
+    component: diagram
+    'on': root
+    query: |
+      relationProjection(id: $id, mode: NEIGHBORS, first: $diagram_first) {
+        edges { node { rowType ownerId edgeId fromId toId entity { id kind label } } }
+        pageInfo { hasNextPage endCursor }
+      }
+    params:
+      renderer: archify
+      variant: erd
+`;
 
 const bootstrap = {
   structureRevision: 'r1',
@@ -151,6 +184,7 @@ function answerFor(query: string, variables: Record<string, unknown>): unknown {
 
 beforeEach(async () => {
   requests.length = 0;
+  diagramReads.length = 0;
   cataloguePage = undefined;
   readerRole = 'everything';
   previousLanguage = i18n.language;
@@ -985,6 +1019,119 @@ test('a slow page holds the page the reader looks at, and the strip states the w
     expect(page.container.querySelector('h1')?.textContent).toBe('The page moved to');
     expect(page.container.querySelector('[data-testid="page-loading-strip"]')).toBeNull();
     expect(page.container.querySelector('[data-testid="page"]')?.hasAttribute('data-waiting')).toBe(false);
+  } finally {
+    await page.close();
+  }
+});
+
+/**
+ * Defect 1 of the review of ALX-3441 (ALX-3440): the frame holds the answer that stands — its data and its context. The
+ * ERD names the page's entity through `runtime.subject`, both as the pane's key and as the query's entity, so a subject
+ * taken from the address in front reset the picture the reader had open and asked for the next page's entity under the page
+ * that still stood.
+ */
+test('a page that stands is held with its own context, not the address in front (ALX-3440, defect 1)', async () => {
+  window.history.pushState({}, '', '/e/a.b/table-a');
+  const pending: ((value: Response) => void)[] = [];
+  const erd = {
+    ...bootstrap,
+    templates: [...bootstrap.templates, { name: 'erd-probe', body: ERD_TEMPLATE }],
+    recordTemplates: [{ kind: 'a.b', template: 'erd-probe' }],
+  };
+  const json = (value: unknown): Response => new Response(JSON.stringify(value), { status: 200, headers: { 'content-type': 'application/json' } });
+  globalThis.fetch = (async (url: string, init?: { body?: string }) => {
+    const path = String(url);
+    if (!path.endsWith('/graphql')) return json(commandAnswerFor(path));
+    const body = JSON.parse(init?.body ?? '{}') as { query: string; variables?: Record<string, unknown> };
+    if (body.query.includes('bootstrap')) return json({ data: { bootstrap: erd, navigation } });
+    if (body.query.includes('products')) return json({ data: { products: { current: 'shop', products: [] } } });
+    return await new Promise<Response>((resolve) => { pending.push(resolve); });
+  }) as typeof fetch;
+  const page = await render();
+  const frameOf = (): string => page.container.querySelector('[data-testid="archify-pane"] iframe')?.getAttribute('src') ?? '';
+  try {
+    await act(async () => { pending[0]?.(json({ data: { s_header: { id: 'table-a', kind: 'a.b', label: 'Table A' } } })); });
+    await settle();
+    expect(page.container.querySelector('h1')?.textContent).toBe('Table A');
+    expect(frameOf()).toContain('entity=table-a');
+    // The reader opens table B, whose answer walks: the page that stands is still A, and so is the picture it drew.
+    await act(async () => {
+      window.history.pushState({}, '', '/e/a.b/table-b');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await settle();
+    expect(pending).toHaveLength(2);
+    expect(page.container.querySelector('h1')?.textContent).toBe('Table A');
+    expect(frameOf()).toContain('entity=table-a');
+    expect(diagramReads.some((one) => one.includes('entity=table-b'))).toBe(false);
+    // B's answer lands: the page turns over as one, the picture with it.
+    await act(async () => { pending[1]?.(json({ data: { s_header: { id: 'table-b', kind: 'a.b', label: 'Table B' } } })); });
+    await settle();
+    expect(page.container.querySelector('h1')?.textContent).toBe('Table B');
+    expect(frameOf()).toContain('entity=table-b');
+  } finally {
+    await page.close();
+  }
+});
+
+/**
+ * Defect 2 of the same review (ALX-3440): the strip lives exactly while the answer walks. A failure for the address in
+ * front is a terminal answer, so the page that stands is no longer on its way anywhere and nothing may say it is.
+ */
+test('a slow answer that fails takes the strip with it (ALX-3440, defect 2)', async () => {
+  window.history.pushState({}, '', `/e/a.b/${ID}`);
+  const pending: ((value: Response) => void)[] = [];
+  globalThis.fetch = heldGraph(pending);
+  const page = await render();
+  try {
+    await act(async () => { pending[0]?.(new Response(JSON.stringify(answerFor('query page', {})))); });
+    await settle();
+    expect(page.container.querySelector('h1')?.textContent).toBe('A kind');
+    await act(async () => {
+      window.history.pushState({}, '', '/e/a.b/00000000-0000-0000-0000-00000000beef');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await settle();
+    expect(pending).toHaveLength(2);
+    // The answer is late, so the strip states the wait over the page that stands.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 350)); });
+    expect(page.container.querySelector('[data-testid="page-loading-strip"]')).not.toBeNull();
+    // The answer lands as a failure: the wait is over, and the strip goes with it.
+    await act(async () => { pending[1]?.(new Response(JSON.stringify({ errors: [{ message: 'the graph refused this table' }] }))); });
+    await settle();
+    expect(page.container.querySelector('[data-testid="wiki-error"]')?.textContent).toContain('the graph refused this table');
+    expect(page.container.querySelector('[data-testid="page-loading-strip"]')).toBeNull();
+    // A wait that ended cannot arm itself again: longer than a hold after the failure, the strip stays away.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 350)); });
+    expect(page.container.querySelector('[data-testid="page-loading-strip"]')).toBeNull();
+    expect(page.container.querySelector('h1')?.textContent).toBe('A kind');
+  } finally {
+    await page.close();
+  }
+});
+
+test('a fast answer that fails never lets the strip stand over the error (ALX-3440, defect 2)', async () => {
+  window.history.pushState({}, '', `/e/a.b/${ID}`);
+  const pending: ((value: Response) => void)[] = [];
+  globalThis.fetch = heldGraph(pending);
+  const page = await render();
+  try {
+    await act(async () => { pending[0]?.(new Response(JSON.stringify(answerFor('query page', {})))); });
+    await settle();
+    await act(async () => {
+      window.history.pushState({}, '', '/e/a.b/00000000-0000-0000-0000-00000000beef');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await settle();
+    // The answer fails inside the hold: no mark of a wait was ever drawn.
+    await act(async () => { pending[1]?.(new Response(JSON.stringify({ errors: [{ message: 'the graph refused this table' }] }))); });
+    await settle();
+    expect(page.container.querySelector('[data-testid="wiki-error"]')?.textContent).toContain('the graph refused this table');
+    expect(page.container.querySelector('[data-testid="page-loading-strip"]')).toBeNull();
+    // The hold's timer never arms itself after the failure: the strip does not appear later either.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 350)); });
+    expect(page.container.querySelector('[data-testid="page-loading-strip"]')).toBeNull();
+    expect(page.container.querySelector('h1')?.textContent).toBe('A kind');
   } finally {
     await page.close();
   }
