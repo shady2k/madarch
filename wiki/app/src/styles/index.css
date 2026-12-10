@@ -2741,7 +2741,9 @@ main [data-testid="catalogue-kinds"] tbody tr:hover { background: var(--surface-
 /* The frame's loading rule (ALX-3148, item 1 — the owner's Variant A): a page whose answer walks stands where it is, so a
    quick answer never flickers; past the hold the strip at the top edge of the work area states the wait, and the page under
    it quiets. A cold open shows the spinner alone. No grey bars anywhere: the shapes a page takes are not a loading mark. */
-.page-article[data-waiting='true'] { opacity: 0.55; transition: opacity 160ms ease-out; }
+/* The page article the frame draws carries the mark: `.page-article` is a class the article does not have, and the
+   attribute is what page.tsx states when the answer in front walks. */
+[data-testid='page'][data-waiting='true'] { opacity: 0.55; transition: opacity 160ms ease-out; }
 .page-loading-strip {
   position: absolute;
   inset-inline: 0;
@@ -2772,7 +2774,7 @@ main [data-testid="catalogue-kinds"] tbody tr:hover { background: var(--surface-
   animation: diagram-loader-turn 0.9s linear infinite;
 }
 @media (prefers-reduced-motion: reduce) {
-  .page-article[data-waiting='true'] { transition: none; }
+  [data-testid='page'][data-waiting='true'] { transition: none; }
   .page-loading-strip [data-state='indeterminate'] { animation: none; width: 100%; transform: none; }
   .page-loading-spinner { animation: none; }
 }
