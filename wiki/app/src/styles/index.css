@@ -2737,3 +2737,44 @@ main [data-testid="catalogue-kinds"] tbody tr:hover { background: var(--surface-
 }
 /* The page's action stands at the end of its heading's line. */
 .page-action { margin-inline-start: auto; }
+
+/* The frame's loading rule (ALX-3148, item 1 — the owner's Variant A): a page whose answer walks stands where it is, so a
+   quick answer never flickers; past the hold the strip at the top edge of the work area states the wait, and the page under
+   it quiets. A cold open shows the spinner alone. No grey bars anywhere: the shapes a page takes are not a loading mark. */
+/* The page article the frame draws carries the mark: `.page-article` is a class the article does not have, and the
+   attribute is what page.tsx states when the answer in front walks. */
+[data-testid='page'][data-waiting='true'] { opacity: 0.55; transition: opacity 160ms ease-out; }
+.page-loading-strip {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  z-index: 40;
+  height: 2px;
+  border-radius: 0;
+  background: color-mix(in srgb, var(--border) 55%, transparent);
+}
+/* Radix marks an indeterminate progress with a value it does not hold: the bar sweeps the strip and states no share. */
+.page-loading-strip [data-state='indeterminate'] {
+  width: 40%;
+  border-radius: 0;
+  background: var(--text-secondary);
+  opacity: 0.85;
+  transition: none;
+  animation: page-loading-sweep 1.1s ease-in-out infinite;
+}
+@keyframes page-loading-sweep { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+.page-loading-sample { position: relative; height: 48px; border: 1px solid var(--border); border-radius: 8px; }
+.page-loading-cold { display: grid; place-items: center; min-height: clamp(220px, 42vh, 480px); }
+.page-loading-spinner {
+  width: 24px;
+  height: 24px;
+  border: 2px solid var(--border);
+  border-top-color: var(--text-secondary);
+  border-radius: 50%;
+  animation: diagram-loader-turn 0.9s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-testid='page'][data-waiting='true'] { transition: none; }
+  .page-loading-strip [data-state='indeterminate'] { animation: none; width: 100%; transform: none; }
+  .page-loading-spinner { animation: none; }
+}

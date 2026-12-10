@@ -716,6 +716,26 @@ test('a failed picture says what happened in the reader\'s language and names th
   }
 });
 
+test('the dependency graph says nothing in the catalogue\'s selection mode, its title with it (ALX-3148, item 3)', async () => {
+  const held = [section('dependencies', 'dependencies', {}, { title: { en: 'Dependency graph', ru: 'Граф зависимостей' } })];
+  const data = { dependencies: { kinds: [{ id: 'k1', name: 'data.table', label: 'Table', area: 'code' }] } };
+  const choosing = await renderPage(held, data, { choosing: true });
+  try {
+    // The panel that presses «К настройке запуска» owns the foot of the window: no graph and no heading stand under it.
+    expect(choosing.container.querySelector('[data-section="dependencies"]')).toBeNull();
+    expect(choosing.container.textContent).not.toContain('Dependency graph');
+  } finally {
+    await choosing.close();
+  }
+  const reading = await renderPage(held, data, { choosing: false });
+  try {
+    expect(reading.container.querySelector('[data-section="dependencies"]')).not.toBeNull();
+    expect(reading.container.textContent).toContain('Dependency graph');
+  } finally {
+    await reading.close();
+  }
+});
+
 test('a pressed node opens the page the server named for it', () => {
   expect(linkOfNode({ n1: '/e/a.b/1' }, { id: 'n1' })).toBe('/e/a.b/1');
   expect(linkOfNode({ n1: '/e/a.b/1' }, { id: 'other', modelRef: 'n1' })).toBe('/e/a.b/1');

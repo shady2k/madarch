@@ -2,7 +2,7 @@
 import { expect, test } from 'bun:test';
 import { entityHref } from './components/connection.js';
 import { basePathOf } from './client.js';
-import { entityAddress, entityJournalAddress, parseAddress, routeOf, withCatalogueSlice } from './address.js';
+import { catalogueChoiceOf, entityAddress, entityJournalAddress, parseAddress, routeOf, withCatalogueSlice } from './address.js';
 
 test('a products home keeps the base out of the page address', () => {
   expect(basePathOf('/products/shop/e/k/1')).toBe('/products/shop');
@@ -73,11 +73,12 @@ test('the journal view binds an explicit empty run without selecting the latest'
   expect(page).toMatchObject({ id: 'its/id', view: 'journal', lang: 'ru', params: { run: '' } });
 });
 
-test('a page is composed for its route, never for the catalogue\'s own filter slice (ALX-3122)', () => {
+test('a page is composed for its route, never for the catalogue\'s own slice (ALX-3122, ALX-3148)', () => {
   // The catalogue's slice is the page's state: written into the address, and no part of what the page is asked.
   expect(routeOf('/p/catalogue')).toBe('/p/catalogue');
   expect(routeOf('/p/catalogue?q=As&area=code&taken=in&fill=plugins&records=1')).toBe('/p/catalogue');
-  expect(routeOf('/p/catalogue?select=1&kinds=demo.alpha&q=As')).toBe('/p/catalogue?kinds=demo.alpha&select=1');
+  // The selection mode and the kinds it names are the page's own state too: a press on a checkbox is no page load.
+  expect(routeOf('/p/catalogue?select=1&kinds=demo.alpha&q=As')).toBe('/p/catalogue');
   // A parameter another page's template declares, a run's id and a reader's own two are part of its route.
   expect(routeOf('/p/run?run=7')).toBe('/p/run?run=7');
   expect(routeOf('/p/search?text=fill')).toBe('/p/search?text=fill');
@@ -94,4 +95,14 @@ test('a filter press writes over the address in front, keeping the path and ever
   // The slice's own parameters are replaced, never doubled.
   expect(withCatalogueSlice('/p/catalogue?q=old&area=code&kinds=demo.alpha', { q: 'new' })).toBe('/p/catalogue?q=new');
   expect(routeOf('/p/catalogue?lang=ru&q=A')).toBe('/p/catalogue?lang=ru');
+});
+
+test('the catalogue\'s selection mode and the kinds it names are read from the address (ALX-3148, item 2)', () => {
+  // A deep link names the mode and the kinds it checks; the frame hands them to the page's composition, and the page keeps
+  // its own state afterwards, so the address is where a Back, a reload and a press of the reader's are read from.
+  expect(catalogueChoiceOf('?select=1&kinds=demo.beta,demo.alpha')).toEqual({ select: true, kinds: ['demo.alpha', 'demo.beta'] });
+  expect(catalogueChoiceOf('select=1')).toEqual({ select: true, kinds: [] });
+  expect(catalogueChoiceOf('?kinds=demo.alpha')).toEqual({ select: false, kinds: ['demo.alpha'] });
+  expect(catalogueChoiceOf('?select=1&kinds=')).toEqual({ select: true, kinds: [] });
+  expect(catalogueChoiceOf('')).toEqual({ select: false, kinds: [] });
 });

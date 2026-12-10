@@ -9,7 +9,8 @@ import { Button, type ButtonProps } from './button.js';
 export function ShellSidebar({ loading, ...props }: HTMLAttributes<HTMLElement> & { loading?: boolean }) { return <aside className={cn('app-nav hidden w-[240px] wide:w-[260px] shrink-0 border-r border-line bg-chrome md:flex', loading && 'flex-col gap-3 px-[14px] py-[18px] wide:px-[18px]')} {...props} />; }
 export function ShellMain(props: HTMLAttributes<HTMLDivElement>) { return <div className="shell-main flex min-h-0 min-w-0 flex-1 flex-col" {...props} />; }
 export function ShellFixed(props: HTMLAttributes<HTMLDivElement>) { return <div className="shell-fixed z-30 shrink-0" {...props} />; }
-export function ShellRow(props: HTMLAttributes<HTMLDivElement>) { return <div className="shell-row flex min-h-0 flex-1 overflow-hidden" {...props} />; }
+/** The work area: the row below the frame's fixed chrome holds the column that scrolls, and the frame's own marks over it. */
+export function ShellRow(props: HTMLAttributes<HTMLDivElement>) { return <div className="shell-row relative flex min-h-0 flex-1 overflow-hidden" {...props} />; }
 export const ShellScroll = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement>>(function ShellScroll(props, ref) { return <div ref={ref} className="shell-scroll min-h-0 min-w-0 flex-1 overflow-auto" {...props} />; });
 export function ShellDocument(props: HTMLAttributes<HTMLDivElement>) { return <div className="shell-document w-full" {...props} />; }
 export function ShellContent(props: HTMLAttributes<HTMLElement>) { return <main {...props} />; }

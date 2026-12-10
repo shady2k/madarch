@@ -77,6 +77,16 @@ export interface PageRuntime {
   readonly role: string;
   /** Kinds a unit publication just changed: a page that shows them may highlight them. */
   readonly changedKinds?: ReadonlySet<string>;
+  /**
+   * The catalogue's selection mode, as the address in front holds it (ALX-3148, items 2 and 3): the mode is the page's own
+   * state, so the frame states it here on every address move and a section that the mode silences follows it.
+   */
+  readonly choosing?: boolean;
+  /**
+   * The frame holds the page it shows while the answer for the address in front walks (ALX-3148, item 1): the page stays, and
+   * quiets once the strip states that the wait has passed the hold.
+   */
+  readonly waiting?: boolean;
   /** The template findings the page's template answered: listed above the page's sections, not drawn instead of them. */
   readonly findings?: PageComposition['findings'];
 }
@@ -97,6 +107,9 @@ export function PageView({ composition, data, runtime }: { readonly composition:
     // A picture its template stands only while the links exist takes its title with it: a column with no foreign key, no
     // reference and no index shows neither a frame nor a heading over one (ALX-3114).
     if (section.component === 'diagram') return diagramDrawsNothing(section.params, data[section.id]);
+    // The catalogue's dependency graph speaks of the whole catalogue: in selection mode it stands under the panel that presses
+    // «К настройке запуска», so the section says nothing at all, its title with it (ALX-3148, item 3).
+    if (section.component === 'dependencies') return runtime.choosing === true;
     if (section.component !== 'relations') return false;
     // A page that read nothing but was cut still holds rows: hiding it would hide the cut with it (ALX-3037).
     const cut = (value: unknown): boolean => totalOf(value) > edgesOf(value).length || nextOf(value).hasNext;
@@ -188,7 +201,7 @@ export function PageView({ composition, data, runtime }: { readonly composition:
   );
   return (
     <PageActionsProvider>
-    <PageArticle data-testid="page">
+    <PageArticle data-testid="page" data-waiting={runtime.waiting === true ? 'true' : 'false'}>
       {journalPlace === 'top' ? journalLink : null}
       {findings.length === 0 ? null : (
         <Alert variant="problem" data-testid="template-findings">

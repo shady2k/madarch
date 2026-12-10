@@ -111,22 +111,34 @@ export const CATALOGUE_FILTER_PARAMS = ['q', 'area', 'taken', 'fill', 'records']
 const CATALOGUE_SLICE_PARAMS = ['select', 'kinds', ...CATALOGUE_FILTER_PARAMS] as const;
 
 /**
+ * The catalogue's own state as an address carries it (ALX-3148, item 2): whether the page stands in selection mode, and the
+ * kinds it names. A press on a checkbox writes the address the way a press on a filter does — the page it stands on keeps
+ * drawing, and the graph is not asked again.
+ */
+export function catalogueChoiceOf(search: string): { readonly select: boolean; readonly kinds: readonly string[] } {
+  const query = new URLSearchParams(search.startsWith('?') ? search : `?${search}`);
+  const kinds = (query.get('kinds') ?? '').split(',').filter((kind) => kind !== '').sort();
+  return { select: query.get('select') === '1', kinds };
+}
+
+/**
  * The event the frame dispatches when a page's address moves without its route moving (a filter's press, a menu press that
  * clears the slice): the answer stands, and a page that keeps its state in the address follows it (ALX-3122).
  */
 export const ADDRESS_EVENT = 'madarch:address';
 
 /**
- * The address a page is composed for (ALX-3122): the catalogue's filter slice is the page's own state, so a change to it
- * alone never re-composes or re-asks the page a reader is filtering. Every other address is its own route: the query
- * parameters a page's template declares, a run's id and a reader's `lang` and `role` stay part of it.
+ * The address a page is composed for (ALX-3122): the catalogue's whole slice — its filters, its selection mode and the kinds
+ * it names — is the page's own state, so a change to it alone never re-composes or re-asks the page a reader is filtering
+ * (ALX-3148, item 2: a press on a checkbox is no page load). Every other address is its own route: the query parameters a
+ * page's template declares, a run's id and a reader's `lang` and `role` stay part of it.
  */
 export function routeOf(path: string): string {
   const at = path.indexOf('?');
   const pathname = at < 0 ? path : path.slice(0, at);
   if (pathname !== PAGE_ADDRESSES.catalogue) return path;
   const query = new URLSearchParams(at < 0 ? '' : path.slice(at + 1));
-  for (const name of CATALOGUE_FILTER_PARAMS) query.delete(name);
+  for (const name of CATALOGUE_SLICE_PARAMS) query.delete(name);
   // The keys are sorted, so two addresses that keep the same slice are one route whatever order their presses wrote.
   const kept = [...query.entries()].sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
   const rest = new URLSearchParams(kept).toString();
