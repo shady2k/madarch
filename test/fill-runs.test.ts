@@ -754,3 +754,39 @@ test('a historical block without a generation names the unit and borrows no othe
   expect((blocked!.wait as Record<string, unknown>).completion).toBeUndefined();
   expect((blocked!.wait as Record<string, unknown>).generation).toBeUndefined();
 });
+
+/**
+ * A completion whose sentence is a closure refusal carries the refusal's code beside it (ALX-3148, item 5): the answer
+ * names the code, so the page words it in the reader's language and the sentence — with the local path and the closure's
+ * 64-character hash — stays in the technical layer. A completion of any other failure carries no code.
+ */
+test('a completion that refused a plugin closure answers its code, and any other failure answers none', async () => {
+  await createRun(owner, { runId: 'refusal', product: 'refusal-product', at: 30_000 });
+  await advanceRun(owner, { runId: 'refusal', event: { type: 'plan', at: 30_001, configuration: 'fixture' } });
+  await advanceRun(owner, { runId: 'refusal', event: { type: 'start', at: 30_002, stages: 1 } });
+  await createUnit(owner, { unitId: 'plugin-turns/disk:B', product: 'refusal-product', runId: 'refusal', stageId: 'plugin-turns', scopeKey: 'B', inputsDigest: 'fixture', retries: 0, at: 30_003 });
+  await createUnit(owner, { unitId: 'plugin-turns/disk:C', product: 'refusal-product', runId: 'refusal', stageId: 'plugin-turns', scopeKey: 'C', inputsDigest: 'fixture', retries: 0, at: 30_003 });
+  const hash = 'a3f1c9d2b7e45f8061a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708';
+  const refused = `plugin-turns/disk:B raised: src/plugin/snapshot.ts:1: the plugin closure ${hash} is not one a madarch release carries: it needs approval. Until a person approves this hash the plugin runs only as validation (madarch plugin check), publishing nothing`;
+  const raised = 'plugin-turns/disk:C raised: Error: ENOENT: no such file or directory, open \'/work/product/docs/a.md\'';
+  const completion = async (unitId: string, reason: string) => {
+    await owner.transaction('write', async (tx) => {
+      const runUid = await readRunGraphUidIn(tx, 'refusal');
+      const unitUid = await readUnitGraphUidIn(tx, unitId, 1);
+      if (runUid === undefined || unitUid === undefined) throw new Error('fixture unit is absent');
+      await putFillVertexIn(tx, 'system.unit', unitUid, {
+        unit_name: unitId, generation: 1, product_name: 'refusal-product', stage_name: 'plugin-turns',
+        produced_kind: 'demo.beta', producer: 'disk', state: 'failed', outcome: 'failed', produced: 0, reason,
+      }, [fillEdge('system.unit-run', 'system.unit', unitUid, 'system.run', runUid)]);
+    });
+  };
+  await completion('plugin-turns/disk:B', refused);
+  await completion('plugin-turns/disk:C', raised);
+  const detail = await readFillRunDetail(owner, 'refusal', { now: 30_010, detail: true }) as unknown as {
+    readonly outcomes: readonly Record<string, unknown>[];
+  };
+  const outcomes = new Map(detail.outcomes.map((outcome) => [String(outcome['unitId']), outcome]));
+  expect(outcomes.get('plugin-turns/disk:B')).toMatchObject({ outcome: 'failed', reason: refused, refusal: { code: 'needs-approval' } });
+  expect(outcomes.get('plugin-turns/disk:C')).toMatchObject({ outcome: 'failed', reason: raised });
+  expect(outcomes.get('plugin-turns/disk:C')).not.toHaveProperty('refusal');
+});

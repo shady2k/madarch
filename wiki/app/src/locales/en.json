@@ -207,6 +207,7 @@
       "live": "Filling…",
       "noRun": "The address names no run.",
       "resultTitle": "Result by kind",
+      "groupCount": "done {{done}} / {{total}}",
       "result": {
         "nothing": "Nothing created",
         "nothingAgent": "Nothing created: the agent found no entities",
@@ -331,6 +332,12 @@
     "producer": "{{kind}} ({{plugin}})",
     "stopAnswer": "{{producer}}: {{outcome}}.",
     "stopReason": "The producer's own reason: “{{reason}}”",
+    "stopReasonRaw": "The engine's own sentence, as it was recorded",
+    "refusal": {
+      "needs-approval": "This set of plugin files is not the one madarch's release carries, so it needs a person's approval; until then the plugin runs only as a check and writes nothing. A stand that is rebuilt whole keeps the two in step.",
+      "closure-changed": "The plugin's files changed while the run was reading them, so the run did not execute them. Save the plugin's folder, then repeat the fill.",
+      "closure-lock": "The plugin's files are not the ones madarch/plugins.lock records, and a run executes exactly the set the lock names. Refresh the lock, then repeat the fill."
+    },
     "stopProducerLink": "The producer's own rows: {{kind}} · {{plugin}}",
     "unitWaitsChild": "Waits for child work that did not finish.",
     "unitWaitsRoot": "Waits for the root unit {{unit}}; this run recorded no completion of it.",
@@ -856,7 +863,7 @@
     "findingsHelp": "The page reads as it is. These are places where a statement points to a document, file or function that is not in the graph or the documents right now; they are marked in the text. The agent puts them right when it updates the pages; Refresh checks the links again meanwhile.",
     "findingsDetails": "Details for an engineer",
     "findingsHide": "Hide the details",
-    "pendingCount": "{{count}} more being written",
+    "pendingCount": "{{count}} written by this fill",
     "fillPhaseCode": "Reading the last commit's code",
     "fillPhasePoints": "Reading the code of the chosen points",
     "fillPhaseHistory_one": "Reading the history: {{count}} commit",
@@ -2411,6 +2418,20 @@
     "summary": "{{shown}} entries shown of {{scanned}} read",
     "truncated": "The files were read from their ends: older lines are not in this answer.",
     "cut": "the detail was cut at the record's bound",
+    "evidence": {
+      "ms": "{{value}} ms",
+      "vertices": "vertices {{value}}",
+      "edges": "edges {{value}}",
+      "files": "files {{value}}",
+      "bytes": "bytes {{value}}"
+    },
+    "detail": {
+      "error": "Error and stack",
+      "answer": "The agent's answer",
+      "exchange": "The agent's exchange",
+      "output": "The plugin's output",
+      "text": "The whole text"
+    },
     "openRun": "Open the run",
     "readFailed": "The logs could not be read: {{message}}",
     "dateTime": {

@@ -469,6 +469,11 @@ export interface FillRunOutcome {
   /** The places the turn could not read: an answer with a problem is no clean answer. */
   readonly problems?: number;
   readonly reason?: string;
+  /**
+   * The code of the engine's refusal the reason's sentence names, when it is one (ALX-3148): the page words the code in
+   * the reader's language and keeps the sentence — with its local path and the closure's hash — in the technical layer.
+   */
+  readonly refusal?: { readonly code: string };
 }
 
 /**

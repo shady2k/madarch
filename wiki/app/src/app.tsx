@@ -18,7 +18,7 @@ import { adoptProductLanguage, normalizeLanguage, setWikiLanguage } from './i18n
 import { frameWord, FrameNavigation, FrameToolbar, PhoneNavigation } from './frame.js';
 import { pageTitleOf } from './components/header.js';
 import { PageTabs } from './components/page-tabs.js';
-import { pendingByKind, useLiveRun } from './components/run-indicator.js';
+import { grownByKind, useLiveRun } from './components/run-indicator.js';
 import { activateTab, activeAddress, addressInTab, closeTab, followWindow, openPage, recallTabs, rememberTabs, sessionStorageOrNull, titleTab, type TabsState } from './tabs.js';
 import { KitPage } from './kit-page.js';
 import { ADDRESS_EVENT, parseAddress, routeOf, type FramePage } from './address.js';
@@ -119,9 +119,9 @@ export function App(): ReactElement {
   const identity = useCommandRead<{ readonly id: string; readonly name: string }>('product', (signal) => readProduct(base, signal));
   // The products this server serves, for the top bar's switcher and the «?» of madarch's own docs.
   const products = useCommandRead<ProductsAnswer>('products', (signal) => fetchProducts(base, signal));
-  // The live fill run: read once, for the top bar's indicator and the sidebar's «still being written» counts.
+  // The live fill run: read once, for the top bar's indicator and the sidebar's «written by this run» counts.
   const liveRun = useLiveRun(base);
-  const pending = useMemo(() => pendingByKind(liveRun.run), [liveRun.run]);
+  const grown = useMemo(() => grownByKind(liveRun.run), [liveRun.run]);
   const savedRole = useCommandRead<ReaderSettingsAnswer>('reader-settings', (signal) => readReaderSettings(base, signal));
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [lastDataAt, setLastDataAt] = useState<number | null>(null);
@@ -481,7 +481,7 @@ export function App(): ReactElement {
       leads={leads}
       problemsOpen={problems.data?.open ?? null}
       productName={productName}
-      pending={pending}
+      grown={grown}
       changed={changedKinds}
     />
   );
