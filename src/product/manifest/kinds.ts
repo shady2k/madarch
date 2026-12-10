@@ -2444,7 +2444,7 @@ export function parseKinds(input: string | { root: unknown; at: (path: (string |
         findings.push({ file, line, message: `edge "${body['name']}": a protected name requires extends: system:<same name> (0039 item 9)` }); return;
       }
       const extra = Object.keys(body).filter((key) => !['name', 'from', 'to', 'repeats', 'discriminator', 'discriminator-owner', 'fields', 'capability', 'labels', 'cardinality', 'contract-uid', 'on-parent-delete', 'behaviour'].includes(key));
-      if (extra.length > 0) { findings.push({ file, line: at(['edges', index, extra[0]!]), message: `"${extra[0]}" is not a field of an edge: the fields are name, from, to, repeats, discriminator, discriminator-owner, fields, capability, labels and cardinality` }); return; }
+      if (extra.length > 0) { findings.push({ file, line: at(['edges', index, extra[0]!]), message: `"${extra[0]}" is not a field of an edge: the fields are name, from, to, repeats, discriminator, discriminator-owner, fields, capability, labels, cardinality and behaviour` }); return; }
       // Every edge kind declares the words it reads as at both ends in each interface language (owner's decision,
       // 2026-11-15): relation words are product data, and no renderer derives them from the key.
       const labels: Record<string, { out: string; in: string }> = {};

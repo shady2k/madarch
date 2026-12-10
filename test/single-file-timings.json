@@ -620,6 +620,6 @@
     "test/shared-mcp-snapshot.test.ts": 9444,
     "test/problems-open-question.test.ts": 3225,
     "test/catalogue-update.test.ts": 16425,
-    "test/work-rules.test.ts": 18788
+    "test/work-rules.test.ts": 26811
   }
 }
