@@ -350,10 +350,36 @@ function namesOf(named: Named): string[] {
   return [...new Set([named.label, ...named.synonyms])].filter(name => name.length > 0);
 }
 
+/** One entity's candidate, the row every name of it offers. */
+function candidateOf(uid: string, named: Named): MentionCandidate {
+  return { uid, kind: named.kind, label: named.label, domain: named.domain };
+}
+
+/**
+ * An entity joins the dictionary under every name it carries, without sorting: the loader appends every entity of the
+ * read and sorts each name's list once when the read is done (ALX-3444). Sorting inside the loop costs a name shared by
+ * N entities N(N-1)/2 comparisons, which is the whole catalogue for a common synonym.
+ */
+function indexNames(dictionary: MentionDictionary, uid: string, named: Named): void {
+  const names = namesOf(named);
+  const candidate = candidateOf(uid, named);
+  for (const name of names) {
+    const list = dictionary.candidates.get(name) ?? [];
+    list.push(candidate);
+    dictionary.candidates.set(name, list);
+  }
+  dictionary.names.set(uid, names);
+}
+
+/** The read's lists in code-point order of kind and uid, once, after every entity of the read joined (ALX-3444). */
+function orderNames(dictionary: MentionDictionary): void {
+  for (const list of dictionary.candidates.values()) list.sort(candidateOrder);
+}
+
 /** An entity joins the dictionary under every name it carries, in code-point order of its kind and uid. */
 function addNames(dictionary: MentionDictionary, uid: string, named: Named): void {
   const names = namesOf(named);
-  const candidate: MentionCandidate = { uid, kind: named.kind, label: named.label, domain: named.domain };
+  const candidate = candidateOf(uid, named);
   for (const name of names) {
     const list = (dictionary.candidates.get(name) ?? []).filter(entry => entry.uid !== uid);
     list.push(candidate);
@@ -444,9 +470,10 @@ async function mentionDictionary(tx: OuterTransaction, manifest: KindsManifest, 
         // that states the label later answers the domain and the synonyms the graph holds; an entity without a label
         // suggests nobody, so only a named one joins the words.
         dictionary.named.set(record.uid, named);
-        if (named.label.length > 0) addNames(dictionary, record.uid, named);
+        if (named.label.length > 0) indexNames(dictionary, record.uid, named);
       }
     }
+    orderNames(dictionary);
     return dictionary;
   });
   dictionaries.set(tx, dictionary);
