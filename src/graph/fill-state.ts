@@ -87,8 +87,11 @@ export const fillStateSelection = { currentStatement: true, currentValues: true,
 async function readGraphRecords(tx: SqlExecutor, sort: 'vertex' | 'edge', kind: string, fields: readonly string[], subjectUids?: readonly string[]): Promise<AssertionRecord[]> {
   return await withSpan('graph.fill.records', {}, async () => await readAssertions(tx,sort,kind,fields,{...fillStateSelection,...(subjectUids===undefined?{}:{subjectUids})}));
 }
-/** The records of subjects already named, read without a pass over their kind. */
-export async function readRecordsIn(tx: SqlExecutor, sort: 'vertex' | 'edge', kind: string, fields: readonly string[], ids: readonly number[]): Promise<AssertionRecord[]> {
+/**
+ * The records of subjects already named, read without a pass over their kind. A product kind's own properties are
+ * disputable, and their read names the contract the reader holds (ALX-3472): a caller that reads one passes it.
+ */
+export async function readRecordsIn(tx: SqlExecutor, sort: 'vertex' | 'edge', kind: string, fields: readonly string[], ids: readonly number[], contract?: GraphContract): Promise<AssertionRecord[]> {
   if (ids.length === 0) return [];
   return await withSpan('graph.fill.records', {}, async () => {
     const identities: Identity[] = [];
@@ -100,7 +103,7 @@ export async function readRecordsIn(tx: SqlExecutor, sort: 'vertex' | 'edge', ki
       const held = (await tx.query<{id:string;uid:string;from_node:string;to_node:string;discriminator:string}>(`SELECT id::text AS id,uid::text AS uid,from_node::text AS from_node,to_node::text AS to_node,discriminator FROM edge WHERE id=ANY($1::bigint[])`, [ids])).rows;
       for (const row of held) identities.push({ id: Number(row.id), uid: row.uid, key: {}, from_node: Number(row.from_node), to_node: Number(row.to_node), discriminator: row.discriminator });
     }
-    return await readAssertions(tx,sort,kind,fields,{...fillStateSelection,identities});
+    return await readAssertions(tx,sort,kind,fields,{...fillStateSelection,identities, ...(contract === undefined ? {} : { contract })});
   });
 }
 /**

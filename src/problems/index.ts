@@ -36,6 +36,8 @@ export interface CollectInput {
   readonly repository?: ProblemInput['repository'];
   readonly unplaced?: readonly Unplaced[];
   readonly dismissed?: ReadonlySet<string>;
+  /** The agent's unanswered questions, from the one question projection: the listing's rows of them (ALX-3472). */
+  readonly agentQuestions?: ProblemInput['agentQuestions'];
 }
 
 /** One draft as the page's row, with its stable id. */
@@ -151,6 +153,7 @@ export async function collectProblems(input: CollectInput): Promise<ProblemListi
     ...(input.repository === undefined ? {} : { repository: input.repository }),
     ...(input.unplaced === undefined ? {} : { unplaced: input.unplaced }),
     ...(input.dismissed === undefined ? {} : { dismissed: input.dismissed }),
+    ...(input.agentQuestions === undefined ? {} : { agentQuestions: input.agentQuestions }),
     extraProblems: drafts.concat(evidence.drafts).map(problemOf),
   });
   return { ...listing, notes: [...notes, ...listing.notes].map((note) => readerNote(note, input.productFolder)) };

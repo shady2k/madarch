@@ -11,6 +11,9 @@ import { pageOpinionKinds } from '../knowledge/markdown.js';
 import { declaredKindReads } from '../fill/stages/plugin-contract.js';
 import { KINDS_FILE, type FindingKind, type KindsManifest } from '../product/manifest/kinds.js';
 import { entityAddress, sourceAddress, type BrokenWhy, type Resolution } from '../knowledge/resolve.js';
+import { entityPageAddress } from '../knowledge/addresses.js';
+import { questionProjection } from '../knowledge/question-projection.js';
+import type { WaitingQuestions } from '../graph/questions.js';
 import { DOMAINS_FOLDER, PRODUCT_PATH } from '../knowledge/units.js';
 import type { Author } from './entities.js';
 import type { LoopGraph } from './graph.js';
@@ -22,7 +25,7 @@ import { problemId, type ProblemLink, type ProblemNote, type ProblemSection, typ
 // ---- problems ---------------------------------------------------------------------------------
 
 /** The kind of a wiki finding; the code and the documents carry kinds of their own. */
-type ProblemKind = 'correction' | 'ground-removed' | 'broken-link' | 'unreadable-file' | 'unplaced' | 'manifest';
+type ProblemKind = 'correction' | 'ground-removed' | 'broken-link' | 'unreadable-file' | 'unplaced' | 'manifest' | 'open-question';
 
 export interface Problem {
   /** The problem's stable id: its rule and the place it names, never its position in the list. */
@@ -65,6 +68,11 @@ export interface Problem {
   readonly words?: Readonly<Record<'en' | 'ru', string>>;
   /** The task a person already opened from this problem: the page links to it instead of opening a second. */
   readonly task?: ProblemLink;
+  /**
+   * The question a person answers here (ALX-3472): its kind and its stable id, written through the one authored path.
+   * A row with an answer offers the form; a row without one offers none.
+   */
+  readonly answer?: { readonly kind: string; readonly uid: string };
 }
 
 export interface ProblemListing {
@@ -112,6 +120,11 @@ export interface ProblemInput {
   readonly dismissed?: ReadonlySet<string>;
   /** The code and document sections, already judged; the wiki finds its own. */
   readonly extraProblems?: readonly Problem[];
+  /**
+   * The questions an agent opened and no person answered yet, as `src/graph/questions.ts` reads them (ALX-3472): the one
+   * projection every question surface takes its slice of. A caller without a store hands none.
+   */
+  readonly agentQuestions?: WaitingQuestions;
 }
 
 const isPage = (page: IndexedPage): boolean => page.file === PRODUCT_PATH || page.file.startsWith(`${DOMAINS_FOLDER}/`);
@@ -150,6 +163,7 @@ function wikiProblem(
     text: ProblemText; file: string; line: number | null; target: string | null; page: string | null; pageTitle: string | null;
     statement: string | null; sentence: string | null; closed: boolean; by: Author | null; at: string | null;
     source?: string; place?: ProblemLink; entity?: ProblemLink | null; evidence?: readonly ProblemLink[];
+    answer?: { readonly kind: string; readonly uid: string };
     textKey?: string; textArgs?: Record<string, string | number>;
     words?: Readonly<Record<'en' | 'ru', string>>;
   },
@@ -174,9 +188,56 @@ function wikiProblem(
     ...(fields.source === undefined ? {} : { source: fields.source }),
     place, entity,
     evidence: fields.evidence ?? [],
+    ...(fields.answer === undefined ? {} : { answer: fields.answer }),
     by: fields.by, at: fields.at,
     ...((fields.file === '' || rule.action === 'none') ? {} : { scope: { type: 'file', path: fields.file } }),
   };
+}
+
+/** The fields a finding does not name, for the row builders that fill only the ones they know. */
+const none = { page: null, pageTitle: null, statement: null, sentence: null, target: null, by: null, at: null, file: '', line: null, closed: false } as const;
+
+/**
+ * The rows of the questions an agent opened through `open_question` and no person answered yet (ALX-3472). The questions
+ * themselves are read once, in `src/graph/questions.ts`, and the product hands their slice here: ownership is the
+ * attempt's own edge, the waiting state the product's answer field, so the listing, a run's page and a page's journal
+ * never disagree about one question. The row carries the question and its entity, and what a person answers: the
+ * question's own kind and id, which the page writes the answer through.
+ */
+function waitingQuestionProblems(input: ProblemInput, notes: ProblemNote[]): Problem[] {
+  const waiting = input.agentQuestions;
+  const projection = questionProjection(input.manifest);
+  if (waiting === undefined || projection === undefined) return [];
+  if (waiting.truncated) {
+    notes.push({ message: `the Problems listing shows the first ${String(waiting.open.length)} questions an agent opened without an answer: the rest are not shown`, textKey: 'questionsTruncated', textArgs: { shown: waiting.open.length } });
+  }
+  const problems: Problem[] = [];
+  // An answered question is a closed row: the page lists none of them, and the rule counts them where it counts its own.
+  for (const question of waiting.closedRows) {
+    const closed = wikiProblem('open-question', question.uid, {
+      ...none, closed: true, sentence: question.text, text: { code: 'agentQuestion' },
+      place: { label: question.text, href: entityPageAddress(question.kind, question.uid), key: question.uid },
+      entity: null,
+      answer: { kind: question.kind, uid: question.uid },
+    }, input.settings, notes);
+    if (closed !== undefined) problems.push(closed);
+  }
+  for (const question of waiting.open) {
+    const target = question.about === null ? null : {
+      label: question.about.label, href: entityPageAddress(question.about.kind, question.about.uid), key: question.about.key,
+    } satisfies ProblemLink;
+    const problem = wikiProblem('open-question', question.uid, {
+      ...none,
+      // The agent's words are quoted as it wrote them; the row's sentence says what to do about them.
+      sentence: question.text, text: { code: 'agentQuestion' },
+      // The place is the question's own page; the entity is the one it asks about, on its page.
+      place: { label: question.text, href: entityPageAddress(question.kind, question.uid), key: question.uid },
+      entity: target,
+      answer: { kind: question.kind, uid: question.uid },
+    }, input.settings, notes);
+    if (problem !== undefined) problems.push(problem);
+  }
+  return problems;
 }
 
 export async function listProblems(input: ProblemInput): Promise<ProblemListing> {
@@ -186,7 +247,6 @@ export async function listProblems(input: ProblemInput): Promise<ProblemListing>
   const read = await graphKnowledgePages(input.graph, pageOpinionKinds(input.manifest, declaredKindReads(input.manifest)));
   const pages = read.pages.filter(isPage);
   const byId = new Map(pages.map((page) => [page.id, page] as const));
-  const none = { page: null, pageTitle: null, statement: null, sentence: null, target: null, by: null, at: null, line: null, closed: false } as const;
   // Every finding is kept: two passages of one table row stand on the same line, and one message would hide the other
   // (the twelfth review). Only an exact repeat — the same kind, message and place — is dropped.
   const seenFinding = new Set<string>();
@@ -247,13 +307,16 @@ export async function listProblems(input: ProblemInput): Promise<ProblemListing>
       }, input.settings, notes));
     }
   }
+  // The questions an agent opened and nobody answered yet (ALX-3472): a fill that abstained left one on an entity, and
+  // the person who can answer it finds the agent's own words here, beside the run's card that asked it.
+  for (const problem of waitingQuestionProblems(input, notes)) out.push(problem);
   out.push(...(input.extraProblems ?? []));
   const dismissed = input.dismissed ?? new Set<string>();
   // A rule the manifest switched off is not on the page, whichever section judged it; a problem whose rule the
   // manifest does not declare at all is a note of its section, never a row the page cannot explain.
   const declared = input.settings.rules;
   const kept = out.filter((problem) => !dismissed.has(problem.id) && declared[problem.rule] !== undefined && declared[problem.rule]?.enabled !== false);
-  const order: Record<string, number> = { correction: 0, 'ground-removed': 1, 'broken-link': 2, unplaced: 3, 'unreadable-file': 4, manifest: 5 };
+  const order: Record<string, number> = { correction: 0, 'open-question': 1, 'ground-removed': 2, 'broken-link': 3, unplaced: 4, 'unreadable-file': 5, manifest: 6 };
   kept.sort((a, b) => Number(a.closed) - Number(b.closed) || (order[a.kind] ?? 9) - (order[b.kind] ?? 9) || byCodePoint(a.file, b.file) || (a.line ?? 0) - (b.line ?? 0) || byCodePoint(a.target ?? '', b.target ?? '') || byCodePoint(a.rule, b.rule));
   const sections = { code: 0, documents: 0, wiki: 0 } as Record<ProblemSection, number>;
   for (const problem of kept) sections[problem.section] += 1;

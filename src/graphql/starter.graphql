@@ -2482,6 +2482,7 @@ type JournalQuestion {
   response: String
   resolvedAt: DateTime
   answerAuthor: Entity
+  askedByAgent: Boolean!
 }
 
 type KindAccounting implements Entity {

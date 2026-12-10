@@ -5,6 +5,7 @@ import type { PublishedEdge, PublishedKind } from '../graphql/manifest.js';
 import { visibleSourcePath } from '../knowledge/product-pinned-source.js';
 import { activeExistenceSql, loadAssertions, loadAssertionsBatch, type AssertionReadRequest, type AssertionSqlSelector, type StoredAssertion } from './assertion-read.js';
 import { assertionValueTableName } from './contract.js';
+import { readPageQuestions } from './questions.js';
 import {
   AGENT_JOURNAL_ATTEMPT, AGENT_JOURNAL_ATTEMPT_OPERATION, AGENT_JOURNAL_ENTRY,
   AGENT_JOURNAL_ENTRY_ASSERTION, AGENT_JOURNAL_ENTRY_ATTEMPT,
@@ -20,6 +21,8 @@ interface JournalSnapshot {
   readonly tx: SqlExecutor;
   readonly snapshot: Snapshot;
   readonly activeQuestionEdge: string;
+  /** The edge kind a question names its page by (`question-about`), as the published schema declared it. */
+  readonly questionEdge: string;
   readonly file: {
     readonly kind: PublishedKind;
     readonly blob: string;
@@ -249,31 +252,23 @@ async function readEntries(options: JournalSnapshot, ids: readonly number[], lan
     .sort((left, right) => left.position - right.position);
 }
 
+/**
+ * The page's questions, read through the one projection (`src/graph/questions.ts`): the words as their producer wrote
+ * them, the person's answer, and the fact whether an agent asked the question, on the same attempt edge the run's page
+ * and the Problems listing read.
+ */
 async function readQuestions(options: JournalSnapshot, page: number, members: readonly number[], languages: readonly (string | null)[]) {
   const { tx, snapshot, question } = options;
   if (question === undefined) return [];
-  const { rows } = await journalQuery<{ id: string; uid: string }>(tx, 'questions', `
-    SELECT DISTINCT q.id::text, q.uid::text
-    FROM unnest($1::bigint[]) member(id)
-    JOIN edge e ON e.to_node=member.id AND e.entity_id=(SELECT id FROM entity WHERE name='question-about')
-    JOIN node q ON q.id=e.from_node AND q.entity_id=(SELECT id FROM entity WHERE name=$6)
-    WHERE graph_edge_endpoint(e.id,e.to_node,'to',$2::bigint,$3::timestamptz,$4::timestamptz)=$5::bigint
-      AND ${options.activeQuestionEdge}
-    ORDER BY q.uid::text`,
-  [members, snapshot.contexts[0], snapshot.validAt, snapshot.recordedAt, page, question.kind]);
-  const names = ['$exists', question.text, question.answer, question.resolvedAt].filter(name => name !== undefined);
-  const fields = selectedFields(await loadAssertions(tx, 'vertex', question.kind, names,
-    rows.map(row => Number(row.id)), { ...snapshot, projectMergedSubjects: false, currentValues: true }));
-  return (await Promise.all(rows.map(async row => {
-    const held = fields.get(Number(row.id));
-    const text = field(held, question.text, languages)?.value;
-    if (field(held, '$exists')?.value !== true || typeof text !== 'string') return null;
-    const answer = question.answer === undefined ? undefined : field(held, question.answer, languages);
-    const resolvedAt = question.resolvedAt === undefined ? undefined : field(held, question.resolvedAt)?.value;
-    const answered = typeof answer?.value === 'string' && answer.value !== '';
-    return { id: row.uid, kind: question.kind, text, response: answered ? answer.value : null, resolvedAt: answered ? resolvedAt ?? null : null,
-      answerAuthor: answered && answer.author != null ? await options.author(answer.author) : null };
-  }))).filter(row => row !== null);
+  const rows = await readPageQuestions(tx, {
+    question: { kind: question.kind, text: question.text, answer: question.answer, resolvedAt: question.resolvedAt, about: options.questionEdge },
+    snapshot, page, members, languages, activeEdge: options.activeQuestionEdge,
+  });
+  return await Promise.all(rows.map(async row => ({
+    id: row.id, kind: row.kind, text: row.text, response: row.response, resolvedAt: row.resolvedAt,
+    answerAuthor: row.response !== null && row.answerAssertion?.author != null ? await options.author(row.answerAssertion.author) : null,
+    askedByAgent: row.askedByAgent,
+  })));
 }
 
 async function visibleRelationTargets(

@@ -100,6 +100,8 @@ const JOURNAL_TYPES: readonly TypeDef[] = [
   { name: 'JournalQuestion', fields: [
     { name: 'id', type: 'ID!' }, { name: 'kind', type: 'String!' }, { name: 'text', type: 'String!' }, { name: 'response', type: 'String' },
     { name: 'resolvedAt', type: 'DateTime' }, { name: 'answerAuthor', type: 'Entity' },
+    // Whether an agent asked it through `open_question` (ALX-3472): the page labels the agent's words as the agent's.
+    { name: 'askedByAgent', type: 'Boolean!' },
   ] },
 ];
 

@@ -44,6 +44,8 @@ interface Journal {
     readonly text: string;
     readonly response: string | null;
     readonly answerAuthor: { readonly label: string } | null;
+    /** Whether an agent asked it through `open_question`: its words are labelled as the agent's (ALX-3472). */
+    readonly askedByAgent: boolean;
   }[];
 }
 
@@ -97,6 +99,7 @@ export function AgentJournalSection({ context, entity }: {
                   <InlineGroup>
                     <TextLink href={href} {...follow(context.open, href)}>{question.text}</TextLink>
                     <Badge>{t(question.response === null ? 'journal.open' : 'journal.answered')}</Badge>
+                    {question.askedByAgent ? <Metadata data-journal="agent-question">{t('journal.agentWords')}</Metadata> : null}
                   </InlineGroup>
                   {question.response === null ? null : <Paragraph data-journal="response">{question.response}</Paragraph>}
                   {question.answerAuthor === null ? null : <Metadata>{t('journal.answerBy', { author: question.answerAuthor.label })}</Metadata>}

@@ -285,6 +285,11 @@ export interface Problem {
   readonly at: string | null;
   /** The task a person already opened from this problem: the page links to it instead of offering a second. */
   readonly task?: ProblemLink;
+  /**
+   * The question this row waits on a person's answer for (ALX-3472): its kind and stable id, written through the one
+   * authored path. A row without one offers no answer form.
+   */
+  readonly answer?: { readonly kind: string; readonly uid: string };
 }
 
 /** One press of «Создать задачу»: the task the problem has, and whether this press made it or found it. */
@@ -577,6 +582,17 @@ export interface FillRunDetail extends FillRunHeader {
     readonly wallMs: number;
     readonly steps: readonly { readonly step: string; readonly wallMs: number }[];
   };
+  /**
+   * The questions the run's own agent attempts opened (ALX-3472): the agent's own words, the question's kind and id —
+   * which together address its page — and the person's answer once one stands.
+   */
+  readonly questions?: readonly {
+    readonly kind: string;
+    readonly uid: string;
+    readonly text: string;
+    readonly answer: string | null;
+    readonly unit: string;
+  }[];
 }
 
 // ---- the client -------------------------------------------------------------------------------------------------
