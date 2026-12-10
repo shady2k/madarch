@@ -621,11 +621,11 @@ test('ALX-3124: a key-edge parent that is no derives-from prerequisite still fil
   expect(plan.outputs.get('agent')?.has('team')).toBe(true);
   expect(plan.unitPredecessors('agent', 'note')).toEqual([{ plugin: 'agent', kind: 'team' }]);
 
-  // Without the agent the fill holds no producer for either kind, and names both instead of running a note no team holds.
+  // Without the agent only the requested kind is missing a producer.
   const noAgent = { ...manifest, plugins: new Map() };
   const still = planManifestFill(noAgent, '/product', ['note'], false, ['note']);
-  expect(still.skipped.map((entry) => entry.kind)).toEqual(['note', 'team']);
-  expect(still.skipped.find((entry) => entry.kind === 'note')?.reason).toBe('its prerequisite "team" has no producer in the manifest');
+  expect(still.skipped.map((entry) => entry.kind)).toEqual(['note']);
+  expect(still.skipped.find((entry) => entry.kind === 'note')?.reason).toBe('no producer in the manifest');
 });
 
 test('ALX-3124: a conceptual ancestor the fill writes nothing of brings no required parent', () => {
@@ -689,4 +689,22 @@ test('ALX-3329: the agent prompt keeps only the role and the policy, and the cal
   expect(prompt).toContain("You fill one unit of a product's knowledge graph.");
   expect(prompt).toContain('Publish only what exact evidence supports.');
   expect(prompt).toContain('Chat messages are commentary.');
+});
+
+test('a key parent without a producer leaves the dependent scheduled for graph admission', () => {
+  const manifest = { ...manifestOf([kind('Parent'), {
+    ...kind('Child'), keyEdges: [{ role: 'parent', edge: 'belongs-to', direction: 'from', onDelete: 'restrict' }],
+  } as ReturnType<typeof kind>, kind('Unrelated')], [
+    plugin('child', [output('Child')]), plugin('other-agent', [output('Unrelated')], true),
+  ]), edges: new Map([['belongs-to', { from: ['Child'], to: ['Parent'] }]]) as unknown as KindsManifest['edges'] };
+  const plan = planManifestFill(manifest, '/product', ['Child']);
+  expect(plan.errors).toEqual([]);
+  expect(plan.outputs.get('child')?.has('Child')).toBe(true);
+  const parent = manifest.kinds.get('Parent')!;
+  const invalid = { ...manifest, kinds: new Map(manifest.kinds).set('Parent', {
+    ...parent, agent: { plugin: 'absent', fields: '*' as const },
+  }) };
+  expect(planManifestFill(invalid, '/product', ['Child']).errors).toEqual([
+    expect.objectContaining({ kind: 'Parent', plugin: 'absent' }),
+  ]);
 });
