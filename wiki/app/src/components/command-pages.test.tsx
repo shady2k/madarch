@@ -554,7 +554,11 @@ test('the run summary states the tokens a live fill spent: the reported and the 
   } finally { await page.close(); }
 });
 
-test('the run card explains a token cap stop with the total spent and the cap', async () => {
+test.each([
+  { language: 'ru', sentence: 'Достигнут лимит токенов запуска', numbers: '1 249 431 из 300 000', next: 'Поднимите предел токенов запуска' },
+  { language: 'en', sentence: 'Run token limit reached', numbers: '1,249,431 of 300,000', next: "Raise the run's token cap" },
+] as const)('the $language run card explains a token cap stop with the total spent and the cap', async ({ language, sentence, numbers, next }) => {
+  await setWikiLanguage(language);
   runAnswer = {
     ...RUN,
     state: 'completed_partial',
@@ -567,11 +571,15 @@ test('the run card explains a token cap stop with the total spent and the cap', 
       stops: [{ kind: 'demo.beta', field: '', model: 'fixture-model', scope: 'run', bound: 'tokens' }],
     },
   };
-  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
+  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' }, NAVIGATION, { language });
   try {
     const stop = page.container.querySelector('[data-testid="fill-run-stop"]')?.textContent?.replace(/\s/gu, ' ');
-    expect(stop).toContain('Достигнут лимит токенов запуска');
-    expect(stop).toContain('1 249 431 из 300 000');
+    expect(stop).toContain(sentence);
+    expect(stop).toContain(numbers);
+    // The cap is the cause to change, so the next step names the cap rather than a blind retry (ALX-3528, minor 1).
+    expect(page.container.textContent).toContain(next);
+    // An end a person can act on offers the same retry a stopped run offers (ALX-3528, minor 3).
+    expect(page.container.querySelector('[data-testid="fill-run-retry"]')).not.toBeNull();
   } finally { await page.close(); }
 });
 

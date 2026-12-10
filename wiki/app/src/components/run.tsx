@@ -321,7 +321,8 @@ const STOP_NEXT: Readonly<Record<Exclude<RunStopKind, 'none'>, string>> = {
   abstained: 'abstained',
   inapplicable: 'inapplicable',
   stopped: 'stopped',
-  'token-cap': 'retry',
+  // A cap is not a failure to fix and retry blindly: raising it is the act the run needs, and the words say so.
+  'token-cap': 'cap',
   'dependency-blocked': 'dependency',
   failed: 'failed',
 };
@@ -676,13 +677,12 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
   const liveRun = run;
   // How the run ended, said from its producers' own records: an inapplicable search and a partial answer end a run
   // `succeeded`, so the explanation is built from the completions rather than from the phase (ADR 0042, U1).
-  const amount = new Intl.NumberFormat(language);
   const stopWords = stop === null || stop.kind === 'none'
     ? null
     // A producer's own words say how it ended; where the run holds no completion for it, the page says that instead of
     // leaving a template with a hole in it.
     : stop.kind === 'token-cap' && run.tokenCap !== undefined && agentUsage !== null
-      ? t('knowledge.fillRun.stop.tokenCap', { spent: amount.format(agentUsage.totalTokens), limit: amount.format(run.tokenCap) })
+      ? t('knowledge.fillRun.stop.tokenCap', { spent: formatExactNumber(agentUsage.totalTokens, language), limit: formatExactNumber(run.tokenCap, language) })
     : stop.wait?.cause === 'missing-parent'
       ? waitWords(stop.wait, labelOf, pluginName, t)
       : stop.producer === undefined && stop.kind === 'failed'
