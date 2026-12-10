@@ -8,7 +8,7 @@
  * (a compact number) and in the `title` a mouse rests on (the full one). A category worth zero keeps its row in the
  * legend and leaves the bar, so the legend does not jump when a run's first tokens arrive.
  */
-import type { ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import { cn } from '@/lib/utils.js';
 import { Badge } from './badge.js';
 import { spaceClasses, type SpaceAround } from './spacing.js';
@@ -63,11 +63,14 @@ export interface SegmentedBarProps {
 }
 
 export function SegmentedBar({ label, total, totalTitle, badges = [], segments, estimated = false, emptyText, summaryLabel, space, testId }: SegmentedBarProps): ReactElement {
+  // The category the reader rests on: the others step back, so a part holding a fraction of the whole can be found.
+  const [rested, setRested] = useState<string | null>(null);
   if (emptyText !== undefined) {
     return <p className={cn('m-0 text-small text-muted', spaceClasses(space))} data-testid={testId}>{emptyText}</p>;
   }
   // A part is drawn only when it holds something: an empty part would leave a gap in the track with nothing in it.
   const drawn = segments.filter((segment) => segment.value > 0);
+  const steppedBack = (key: string): boolean => rested !== null && rested !== key;
   return (
     <div className={cn('w-full min-w-0 max-w-2xl', spaceClasses(space))} role="group" aria-label={summaryLabel} data-testid={testId}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
@@ -81,9 +84,11 @@ export function SegmentedBar({ label, total, totalTitle, badges = [], segments, 
         {drawn.map((segment) => (
           <span
             key={segment.key}
-            className={cn('h-full min-w-[4px] basis-0 rounded-full transition-[flex-grow,opacity] duration-200 motion-reduce:transition-none', estimated ? 'opacity-85' : 'opacity-100')}
-            style={{ flexGrow: segment.value, background: PALETTE[segment.paletteIndex] }}
+            className="h-full min-w-[4px] basis-0 rounded-full transition-[flex-grow,opacity] duration-200 motion-reduce:transition-none"
+            style={{ flexGrow: segment.value, background: PALETTE[segment.paletteIndex], opacity: steppedBack(segment.key) ? 0.3 : estimated ? 0.85 : 1 }}
             title={`${segment.label}: ${segment.exactValue}`}
+            onMouseEnter={() => setRested(segment.key)}
+            onMouseLeave={() => setRested(null)}
             data-segment={segment.key}
             data-value={segment.value}
           />
@@ -91,7 +96,14 @@ export function SegmentedBar({ label, total, totalTitle, badges = [], segments, 
       </div>
       <ul className="m-0 mt-2 flex list-none flex-wrap items-baseline gap-x-4 gap-y-1 p-0">
         {segments.map((segment) => (
-          <li key={segment.key} className="inline-flex items-center gap-1.5 whitespace-nowrap text-meta" title={`${segment.label}: ${segment.exactValue}`} data-legend={segment.key}>
+          <li
+            key={segment.key}
+            className={cn('inline-flex items-center gap-1.5 whitespace-nowrap text-meta transition-opacity duration-200 motion-reduce:transition-none', steppedBack(segment.key) && 'opacity-40')}
+            title={`${segment.label}: ${segment.exactValue}`}
+            onMouseEnter={() => setRested(segment.key)}
+            onMouseLeave={() => setRested(null)}
+            data-legend={segment.key}
+          >
             <span className={cn('size-2 shrink-0 rounded-full', segment.value <= 0 && 'opacity-30')} style={{ background: PALETTE[segment.paletteIndex] }} aria-hidden="true" />
             <span className={segment.value > 0 ? 'text-secondary' : 'text-muted'}>{segment.label}</span>
             <span className={cn('tabular-nums', segment.value > 0 ? 'font-medium text-ink' : 'text-muted')}>{segment.formattedValue}</span>

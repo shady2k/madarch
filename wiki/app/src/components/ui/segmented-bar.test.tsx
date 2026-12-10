@@ -85,11 +85,26 @@ test('the figure states the whole, its badges and every category with the number
 
 test('a preliminary estimate is drawn softer than a reported figure', async () => {
   const reported = await render(figure());
-  expect((reported.querySelector('[data-segment="input"]') as HTMLElement).className).toContain('opacity-100');
+  expect((reported.querySelector('[data-segment="input"]') as HTMLElement).style.opacity).toBe('1');
   await act(async () => { root!.unmount(); });
   document.body.innerHTML = '';
   const estimate = await render(figure({ estimated: true }));
-  expect((estimate.querySelector('[data-segment="input"]') as HTMLElement).className).toContain('opacity-85');
+  expect((estimate.querySelector('[data-segment="input"]') as HTMLElement).style.opacity).toBe('0.85');
+});
+
+test('resting on a category steps the others back, so a part holding a fraction of the whole can be found', async () => {
+  const container = await render(figure());
+  const partOf = (key: string): HTMLElement => container.querySelector(`[data-segment="${key}"]`) as HTMLElement;
+  const legendOf = (key: string): HTMLElement => container.querySelector(`[data-legend="${key}"]`) as HTMLElement;
+  expect(partOf('cacheRead').style.opacity).toBe('1');
+  await act(async () => { legendOf('output').dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); });
+  // The rested category keeps its own weight while the other parts and rows step back.
+  expect(partOf('output').style.opacity).toBe('1');
+  expect(partOf('cacheRead').style.opacity).toBe('0.3');
+  expect(legendOf('cacheRead').className).toContain('opacity-40');
+  expect(legendOf('output').className).not.toContain('opacity-40');
+  await act(async () => { legendOf('output').dispatchEvent(new MouseEvent('mouseout', { bubbles: true })); });
+  expect(partOf('cacheRead').style.opacity).toBe('1');
 });
 
 test('a figure whose categories are all zero keeps its legend and leaves the bar empty', async () => {
