@@ -8,6 +8,7 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
+import { CheckIcon, MinusIcon } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from './ui/alert.js';
 import { Badge } from './ui/badge.js';
 import { Button } from './ui/button.js';
@@ -703,26 +704,54 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
               const settled = group.state === 'published' || terminal;
               const words = groupResultWords(result, kind, t);
               const because = groupCauseWords(result, t);
-              // A group the run is working on states its progress in its own row: the bar and the done-of-total counter stand
-              // only while it works. A settled group states its result in words, and one that settled with nothing written
-              // keeps a compact status and no bar at all — a full bar is no news of work that never started (ALX-3148, #4).
+              // A row states its own status on the line that names the kind, and holds one line under it at most (ALX-3435):
+              // a kind the run is working on carries the bar and the done-of-total counter of its own work, a settled kind
+              // states what it wrote in words, and a kind that wrote nothing keeps a compact status and no bar at all.
               const working = !settled;
+              const waits = group.phase === 'waiting' || group.phase === 'queued';
+              const broken = group.phase === 'failed';
+              const ended = group.phase === 'skipped' || group.phase === 'cancelled' || group.phase === 'stopped';
+              const wrote = result.created > 0 || result.updated > 0;
+              const unchanged = result.outcome === 'unchanged';
+              const phase = t(`knowledge.fillRun.phase.${group.phase}`, { defaultValue: group.phase });
               return (
                 <ListItem key={`${group.kind}:${group.plugin}`} variant="divided" density="roomy" data-testid="fill-run-group" data-created={result.created} data-updated={result.updated} data-state={working ? 'working' : 'settled'}>
-                  <Paragraph>
-                    {area === undefined || area === kind ? null : <Text muted>{area}{t('common.separator')}</Text>}
-                    {kind}{t('common.separator')}{pluginName(group.plugin) === undefined ? <InlineCode>{group.plugin}</InlineCode> : pluginName(group.plugin)}
-                  </Paragraph>
-                  <Paragraph small tone="muted" data-testid="fill-run-group-result">
-                    {settled && words !== null ? <>{words}{t('common.separator')}</> : null}{t(`knowledge.fillRun.phase.${group.phase}`, { defaultValue: group.phase })}
-                  </Paragraph>
-                  {because === null ? null : <Paragraph small tone="muted" data-testid="fill-run-group-cause">{because}</Paragraph>}
-                  {working && group.total > 0 ? (
-                    <Stack grid gap={1} space={{ top: 1 }} data-testid="fill-run-group-progress">
-                      <Progress value={group.done} max={group.total} aria-label={kind} />
-                      <Metadata data-testid="fill-run-group-count">{t('knowledge.fillRun.groupCount', { done: group.done, total: group.total })}</Metadata>
+                  {/* Text, never Paragraph: the page's `main p` margin is what glued a row's bar to the kind below it. */}
+                  <Stack grid gap={1.5}>
+                    <Stack row wrap align="baseline" justify="between" gap={2} data-testid="fill-run-group-head">
+                      <Stack row wrap align="baseline" shrinkable>
+                        {area === undefined || area === kind ? null : <Text muted>{area}{t('common.separator')}</Text>}
+                        <Text emphasis>{kind}</Text>
+                        <Text muted>{t('common.separator')}</Text>
+                        {pluginName(group.plugin) === undefined ? <InlineCode>{group.plugin}</InlineCode> : <Text muted>{pluginName(group.plugin)}</Text>}
+                      </Stack>
+                      {working && !waits ? (
+                        <Text small secondary fixed tabular data-testid="fill-run-group-status">
+                          {t('knowledge.fillRun.groupCount', { done: group.done, total: group.total })}
+                        </Text>
+                      ) : waits || broken || ended ? (
+                        broken
+                          ? <Badge variant="solid" data-testid="fill-run-group-status">{phase}</Badge>
+                          : ended ? <Badge variant="outline" data-testid="fill-run-group-status">{phase}</Badge> : <Text small muted fixed data-testid="fill-run-group-status">{phase}</Text>
+                      ) : (
+                        // The mark and the word share one line: the ink's own tone for a write, the quiet one for a step
+                        // that wrote nothing.
+                        <Text small fixed muted={!wrote} data-testid="fill-run-group-status">
+                          {wrote || unchanged ? <CheckIcon size={14} aria-hidden="true" /> : <MinusIcon size={14} aria-hidden="true" />}
+                          {' '}
+                          <Text small secondary={wrote} muted={!wrote}>{t('knowledge.fillRun.phase.done')}</Text>
+                        </Text>
+                      )}
                     </Stack>
-                  ) : null}
+                    {working && !waits ? (
+                      group.total > 0 ? (
+                        <Progress thin value={group.done === 0 ? null : group.done} max={group.total} aria-label={kind} data-testid="fill-run-group-progress" />
+                      ) : null
+                    ) : waits || broken || ended || words === null ? null : (
+                      <Text small emphasis={wrote} muted={!wrote} data-testid="fill-run-group-result">{words}</Text>
+                    )}
+                    {because === null ? null : <Text small muted data-testid="fill-run-group-cause">{because}</Text>}
+                  </Stack>
                 </ListItem>
               );
             })}

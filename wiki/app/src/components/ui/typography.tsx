@@ -178,7 +178,7 @@ export function Stack({ layout, unstyled = false, row = false, grid = false, wra
 }
 /** A run of text: its tone, its size (`small`), and how it stands in its row — a block of its own, a monospaced path, a
  * value that may break anywhere, or the part that takes the free width. */
-export function Text({ muted = false, emphasis = false, secondary = false, small = false, block = false, mono = false, breakAll = false, breakWords = false, grow = false, shrinkable = false, pushed = false, space, className, ...props }: HTMLAttributes<HTMLSpanElement> & {
+export function Text({ muted = false, emphasis = false, secondary = false, small = false, block = false, mono = false, breakAll = false, breakWords = false, grow = false, shrinkable = false, fixed = false, tabular = false, pushed = false, space, className, ...props }: HTMLAttributes<HTMLSpanElement> & {
   readonly muted?: boolean;
   readonly emphasis?: boolean;
   /** Secondary text uses the small size as well as the secondary tone. */
@@ -190,6 +190,10 @@ export function Text({ muted = false, emphasis = false, secondary = false, small
   readonly breakWords?: boolean;
   readonly grow?: boolean;
   readonly shrinkable?: boolean;
+  /** A value that keeps its width in its row instead of being squeezed by the words beside it. */
+  readonly fixed?: boolean;
+  /** Digits of one width, so a changing count does not move the words around it. */
+  readonly tabular?: boolean;
   readonly pushed?: boolean;
   readonly space?: SpaceAround;
 }) {
@@ -204,6 +208,8 @@ export function Text({ muted = false, emphasis = false, secondary = false, small
     breakWords && 'break-words',
     grow && 'min-w-0 flex-1',
     shrinkable && 'min-w-0',
+    fixed && 'shrink-0',
+    tabular && 'tabular-nums',
     pushed && 'ml-auto',
     spaceClasses(space),
     className,

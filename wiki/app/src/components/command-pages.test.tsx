@@ -375,7 +375,7 @@ test('a failed run states its failure, never that its agent found nothing', asyn
   try {
     // The run did not finish, so its title says that; the group's own line says its phase, never that it searched.
     expect(page.container.querySelector('[data-testid="fill-run-result-title"]')?.textContent).toBe('Запуск завершился ошибкой.');
-    expect(page.container.querySelector('[data-testid="fill-run-group-result"]')?.textContent).toBe('Ошибка');
+    expect(page.container.querySelector('[data-testid="fill-run-group-status"]')?.textContent).toBe('Ошибка');
     expect(page.container.querySelector('[data-testid="fill-run-group-cause"]')).toBeNull();
     const text = page.container.textContent ?? '';
     expect(text).not.toContain('Ничего не создано');
@@ -394,7 +394,7 @@ test('a stopped run states that it was stopped, never that its agent found nothi
   const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
   try {
     expect(page.container.querySelector('[data-testid="fill-run-result-title"]')?.textContent).toBe('Запуск остановлен.');
-    expect(page.container.querySelector('[data-testid="fill-run-group-result"]')?.textContent).toBe('Отменено');
+    expect(page.container.querySelector('[data-testid="fill-run-group-status"]')?.textContent).toBe('Отменено');
     expect(page.container.querySelector('[data-testid="fill-run-group-cause"]')).toBeNull();
     expect(page.container.textContent).not.toContain('Ничего не создано');
   } finally { await page.close(); }
@@ -418,8 +418,9 @@ test('a skipped group states its skip, never that its producer found nothing', a
   try {
     expect(page.container.querySelector('[data-testid="fill-run-result-title"]')?.textContent).toBe('Файлы: создано 3');
     const lines = [...page.container.querySelectorAll('[data-testid="fill-run-group-result"]')].map((one) => one.textContent ?? '');
-    expect(lines[0]).toBe('Файлы: создано 3 · Готово');
-    expect(lines[1]).toBe('Пропущено');
+    expect(lines[0]).toBe('Файлы: создано 3');
+    const statuses = [...page.container.querySelectorAll('[data-testid="fill-run-group-status"]')].map((one) => one.textContent ?? '');
+    expect(statuses[1]).toBe('Пропущено');
     expect(page.container.querySelector('[data-testid="fill-run-group-cause"]')).toBeNull();
     expect(page.container.textContent).not.toContain('Ничего не создано');
   } finally { await page.close(); }
@@ -437,7 +438,7 @@ test('a group still waiting when its run ended states its wait, never that it fo
   const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
   try {
     // The run is over, so the group's line is settled, but the group never searched: it only states its own phase.
-    expect(page.container.querySelector('[data-testid="fill-run-group-result"]')?.textContent).toBe('Ожидает');
+    expect(page.container.querySelector('[data-testid="fill-run-group-status"]')?.textContent).toBe('Ожидает');
     expect(page.container.querySelector('[data-testid="fill-run-group-cause"]')).toBeNull();
     expect(page.container.textContent).not.toContain('Ничего не создано');
   } finally { await page.close(); }
@@ -1549,7 +1550,7 @@ test('the run page shows progress per kind and plugin, a readable log, and contr
     expect(text).not.toContain('Сценарии');
     // A live run states its progress by the work in flight, never by a count of the engine's units.
     expect(page.container.querySelector('[data-testid="fill-run-result-title"]')?.textContent).toBe('Заполняется…');
-    expect(page.container.querySelector('[data-testid="fill-run-group-result"]')?.textContent).toBe('Выполняется');
+    expect(page.container.querySelector('[data-testid="fill-run-group-status"]')?.textContent).toBe('готово 2 / 3');
     expect(text).not.toContain('единиц');
     expect(text).not.toContain('demo.alpha');
     // The log is the words of the run's events, never its trace: no machine path and no forty-character id.
@@ -1964,15 +1965,25 @@ test('a skipped unit names the failed unit it waits on, and an older record keep
   } finally { await page.close(); }
 });
 
-test('a kind the run is working on states its own bar and its done-of-total count', async () => {
+test('a kind the run is working on states its done-of-total count in the row header and its own thin bar', async () => {
   const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
   try {
     const group = page.container.querySelector('[data-testid="fill-run-group"]');
     expect(group?.getAttribute('data-state')).toBe('working');
-    const progress = group?.querySelector('[data-testid="fill-run-group-progress"]');
-    expect(progress?.querySelector('[role="progressbar"]')).not.toBeNull();
-    // The count is the group's own done and total, so the bar is read against the work it belongs to.
-    expect(progress?.querySelector('[data-testid="fill-run-group-count"]')?.textContent).toBe('готово 2 / 3');
+    // The header is one line: the kind and its plugin on the left, the live count on the right (ALX-3435).
+    const head = group?.querySelector('[data-testid="fill-run-group-head"]');
+    const status = head?.querySelector('[data-testid="fill-run-group-status"]');
+    expect(status?.textContent).toBe('готово 2 / 3');
+    // Digits of a changing count keep their place, so the row does not jitter while it works.
+    expect(status?.className).toContain('tabular-nums');
+    // The bar is the live kind's own, thinner than the run's bar, and it stands under the header, never in it.
+    const bar = group?.querySelector('[data-testid="fill-run-group-progress"]');
+    expect(bar?.getAttribute('role')).toBe('progressbar');
+    expect(bar?.getAttribute('aria-valuenow')).toBe('2');
+    expect(bar?.className).toContain('h-1.5');
+    expect(head?.contains(bar ?? null)).toBe(false);
+    // No paragraph in the row: the page's `main p` margin is what glued a bar to the kind below it.
+    expect(group?.querySelector('p')).toBeNull();
   } finally { await page.close(); }
 });
 
@@ -1990,7 +2001,84 @@ test('a kind that settled with nothing written keeps a compact status and no ful
     // Nothing was written of this kind: the row says it in words and draws no bar for work that never started.
     expect(group?.querySelector('[role="progressbar"]')).toBeNull();
     expect(group?.querySelector('[data-testid="fill-run-group-progress"]')).toBeNull();
-    expect(page.container.querySelector('[data-testid="fill-run-group-result"]')?.textContent).toContain('Ничего не создано');
+    // The status is compact and quiet: a minus for a kind that found nothing, and the word beside it in a muted tone.
+    const status = group?.querySelector('[data-testid="fill-run-group-status"]');
+    expect(status?.textContent?.trim()).toBe('Готово');
+    // The mark takes the tone of the word beside it, so neither is louder than a step that wrote nothing.
+    expect(status?.querySelector('svg.lucide-minus')).not.toBeNull();
+    expect(status?.className).toContain('text-muted');
+    const result = group?.querySelector('[data-testid="fill-run-group-result"]');
+    expect(result?.textContent).toContain('Ничего не создано');
+    expect(result?.className).toContain('text-muted');
+    expect(group?.querySelector('p')).toBeNull();
+  } finally { await page.close(); }
+});
+
+test('a kind that settled with a result states the count in the main tone and draws no full bar', async () => {
+  runAnswer = {
+    ...RUN, state: 'succeeded', phase: 'succeeded', final: true, finishedAt: new Date().toISOString(), remainingMs: 0, records: 4,
+    groups: [{ kind: 'demo.alpha', group: 'code', plugin: 'disk', done: 3, total: 3, state: 'published', phase: 'done' }],
+    units: [{ unitId: 'disk:demo.alpha', stage: 'disk:demo.alpha', scope: 'file', status: 'published', phase: 'done', generation: 1, attempts: 1 }],
+    entities: [{ plugin: 'disk', kind: 'demo.alpha', created: 3, updated: 1 }], entityTotals: [{ kind: 'demo.alpha', created: 3, updated: 1 }],
+    outcomes: [{ unitId: 'disk:demo.alpha', generation: 1, kind: 'demo.alpha', plugin: 'disk', outcome: 'completed', produced: 4 }],
+  };
+  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
+  try {
+    const group = page.container.querySelector('[data-testid="fill-run-group"]');
+    expect(group?.querySelector('[role="progressbar"]')).toBeNull();
+    // What the run wrote stands on its own line in the main tone, so a real result is told apart from a step that wrote
+    // nothing at a glance.
+    const result = group?.querySelector('[data-testid="fill-run-group-result"]');
+    expect(result?.textContent).toBe('Файлы: создано 3, изменено 1');
+    expect(result?.className).toContain('font-medium');
+    expect(result?.className).not.toContain('text-muted');
+    // The status says it finished, with the drawn check that carries the ink's own tone.
+    const status = group?.querySelector('[data-testid="fill-run-group-status"]');
+    expect(status?.textContent?.trim()).toBe('Готово');
+    expect(status?.querySelector('svg.lucide-check')).not.toBeNull();
+    // The mark stands in the ink's own tone while the word beside it stays secondary.
+    expect(status?.className).not.toContain('text-muted');
+    expect(status?.querySelector('span.text-secondary')?.textContent).toBe('Готово');
+  } finally { await page.close(); }
+});
+
+test('a kind that waits keeps one compact line, no bar and no result line', async () => {
+  runAnswer = {
+    ...RUN, state: 'failed', phase: 'failed', final: true, finishedAt: new Date().toISOString(), remainingMs: null,
+    groups: [{ kind: 'demo.alpha', group: 'code', plugin: 'disk', done: 0, total: 2, state: 'waiting', phase: 'waiting' }],
+    entities: [], entityTotals: [], outcomes: [],
+  };
+  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
+  try {
+    const group = page.container.querySelector('[data-testid="fill-run-group"]');
+    expect(group?.querySelector('[role="progressbar"]')).toBeNull();
+    expect(group?.querySelector('[data-testid="fill-run-group-result"]')).toBeNull();
+    const status = group?.querySelector('[data-testid="fill-run-group-status"]');
+    expect(status?.textContent).toBe('Ожидает');
+    expect(status?.className).toContain('text-muted');
+  } finally { await page.close(); }
+});
+
+test('a failed kind wears the solid badge and a skipped one the outline badge', async () => {
+  runAnswer = {
+    ...RUN, state: 'failed', phase: 'failed', final: true, finishedAt: new Date().toISOString(), remainingMs: null,
+    selected: ['demo.alpha', 'demo.beta'], order: ['demo.alpha', 'demo.beta'],
+    groups: [
+      { kind: 'demo.alpha', group: 'code', plugin: 'disk', done: 0, total: 1, state: 'failed', phase: 'failed' },
+      { kind: 'demo.beta', group: 'docs', plugin: 'agent-fill', done: 0, total: 1, state: 'skipped', phase: 'skipped' },
+    ],
+    entities: [], entityTotals: [], outcomes: [],
+  };
+  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
+  try {
+    const statuses = [...page.container.querySelectorAll('[data-testid="fill-run-group-status"]')];
+    expect(statuses[0]?.textContent).toBe('Ошибка');
+    // An error is filled in and a skip is outlined: the weight of the badge tells the two apart without a colour.
+    expect(statuses[0]?.className).toContain('bg-ink');
+    expect(statuses[1]?.textContent).toBe('Пропущено');
+    expect(statuses[1]?.className).toContain('border-line');
+    expect(statuses[1]?.className).not.toContain('bg-ink');
+    for (const group of page.container.querySelectorAll('[data-testid="fill-run-group"]')) expect(group.querySelector('[role="progressbar"]')).toBeNull();
   } finally { await page.close(); }
 });
 
