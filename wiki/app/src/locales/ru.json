@@ -17,6 +17,8 @@
     "lastPage": "Вы на последней странице.",
     "pageLoading": "Страница загружается",
     "loading": "Загрузка…",
+    "saving": "Сохранение…",
+    "actionInProgress": "Дождитесь завершения текущего действия.",
     "separator": " · ",
     "listSeparator": ", ",
     "numberSuffix": ". ",

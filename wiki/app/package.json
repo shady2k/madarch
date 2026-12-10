@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build && bun ../../scripts/build-wiki-archify.ts",
-    "check": "tsc --noEmit && bun ../../scripts/check-ui-architecture.ts",
+    "check": "tsc --noEmit && bun ../../scripts/check-ui-architecture.ts && bun ../../scripts/check-i18n-coverage.ts",
     "test": "bun test"
   },
   "dependencies": {

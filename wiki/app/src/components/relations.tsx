@@ -174,7 +174,7 @@ function DirectedRelations({ context, sources }: { readonly context: SectionCont
     {typeof params['sourcePath'] === 'string' ? <TableCell>{(() => {
       // The same contract as a section's `provenancePath` (madarch-47vw.39): the value the template names is read as
       // readable provenance, so an address is drawn only when the graph states one, and never invented here.
-      const parts = provenanceParts(at(row, params['sourcePath']), context.base, (key, options) => t(key, options));
+      const parts = provenanceParts(at(row, params['sourcePath']), context.base, t);
       return parts.length > 0 ? <Provenance parts={parts} context={context} /> : unspecified;
     })()}</TableCell> : null}
   </TableRow>)}</TableBody></Table>
