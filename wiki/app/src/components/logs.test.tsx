@@ -389,3 +389,55 @@ test('the live tail adds what each answer read, so the shown count never exceeds
     container.remove();
   }
 });
+
+/**
+ * Overlapping answers are read once (the review of ALX-3478, finding 3): the first page read three entries and kept the
+ * two newest, so it states «2 из 3». A tail answer asks again for the entries after the newest one and reads those same two
+ * — it adds no row, and no entry to the count either: the page still says «2 из 3», never «2 из 5». Loading the older entry
+ * the cut held brings it to «3 из 3», never to the sum of what each answer read.
+ */
+const THIRD_ENTRY = {
+  id: 'fill-a:fill-a.log.jsonl:1',
+  at: Date.parse('2026-11-15T09:41:02.000Z'),
+  level: 'info', source: 'fill', run: 'fill-a', unit: null, message: 'the oldest line', code: null, arguments: {},
+  quoted: false, file: null, line: null, path: null, detail: null, cut: false, fields: {},
+};
+
+test('overlapping answers add no entry to the read count twice (ALX-3478)', async () => {
+  await setWikiLanguage('ru');
+  const kept = [ANSWER.entries[3]!, ANSWER.entries[4]!];
+  globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+    const asked = typeof init?.body === 'string' ? JSON.parse(init.body) as { variables?: Record<string, unknown> } : {};
+    const variables = asked.variables ?? {};
+    const body = variables['before'] !== null && variables['before'] !== undefined
+      // «Старые»: the entry the first answer cut, beside the two it kept.
+      ? { ...ANSWER, entries: [THIRD_ENTRY, ...kept], scanned: 3, more: false }
+      // The tail: the same two entries the page already holds, read again.
+      : variables['from'] !== null && variables['from'] !== undefined
+        ? { ...ANSWER, entries: kept, scanned: 3, more: false }
+        : { ...ANSWER, entries: kept, scanned: 3, more: true };
+    return new Response(JSON.stringify({ data: { logs: body } }), { headers: { 'content-type': 'application/json' } });
+  }) as typeof fetch;
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => { root.render(createElement(LogsSection, { context: context() })); });
+  await settle(10);
+  try {
+    expect(container.querySelectorAll('[data-testid="log-row"]').length).toBe(2);
+    expect(container.querySelector('[data-testid="log-summary"]')?.textContent).toBe('Показано 2 записей из 3 прочитанных');
+    // A tail answer repeats the two entries the page holds: no row, and no entry counted twice.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1_200)); });
+    await settle(4);
+    expect(container.querySelectorAll('[data-testid="log-row"]').length).toBe(2);
+    expect(container.querySelector('[data-testid="log-summary"]')?.textContent).toBe('Показано 2 записей из 3 прочитанных');
+    // The cut entry is loaded: the page shows every entry its answers read, and no count is added twice.
+    await act(async () => { (container.querySelector('[data-testid="log-older"]') as HTMLElement).click(); });
+    await settle(6);
+    expect(container.querySelectorAll('[data-testid="log-row"]').length).toBe(3);
+    expect(container.querySelector('[data-testid="log-summary"]')?.textContent).toBe('Показано 3 записей из 3 прочитанных');
+  } finally {
+    await act(async () => { root.unmount(); });
+    container.remove();
+  }
+});
