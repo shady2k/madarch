@@ -1413,11 +1413,14 @@ export async function admitUnits(orchestrator: FillOrchestrator, options: { read
     }
     const stage = stageOf(orchestrator, unit.stageId);
     const scheduling = stage.unitScheduling?.(plans.get(unit.unitId)!.stageUnitId, plans.get(unit.unitId)!.scope);
+    const strictDependencies = new Set(scheduling?.after);
+    const parentDependencies = new Set(scheduling?.requiredParents?.flatMap(parent => parent.producers));
+    const gatedDependencies = new Set([...strictDependencies, ...parentDependencies]);
     if (scheduling !== undefined) {
       // Reject known waits in dependency order; unknown states and plugin outcomes need the locked failure check.
       let dependenciesKnown = true;
       let waiting = false;
-      for (const dependency of scheduling.after) {
+      for (const dependency of gatedDependencies) {
         const dependencyId = unitIdFor(unit.stageId, dependency);
         const state = statesByUnit.get(dependencyId);
         const previous = unitsById.get(dependencyId);
@@ -1476,7 +1479,7 @@ export async function admitUnits(orchestrator: FillOrchestrator, options: { read
         }
       } else if (scheduling !== undefined) {
         const parentOutcomes = new Map<string, { unitId: string; generation: number; outcome: string }>();
-        for (const dependency of scheduling.after) {
+        for (const dependency of gatedDependencies) {
           const dependencyId = unitIdFor(unit.stageId, dependency);
           const previous=await readUnitIn(executor,dependencyId);
           const state=previous?.state;
@@ -1487,11 +1490,11 @@ export async function admitUnits(orchestrator: FillOrchestrator, options: { read
           // The ordinary dependency answers an outcome: a partial turn that published its facts is a `completed` one, and
           // its dependants run (owner's rule, 2026-11-15). Only the finalizing barrier and a deferred replay read the
           // completion's terminal state, where a partial answer is not enough.
-          const parent = scheduling.requiredParents?.find(entry => entry.producers.includes(dependency));
-          if (parent !== undefined && state === 'published' && latest !== undefined) {
+          const parent = parentDependencies.has(dependency);
+          if (parent && state === 'published' && latest !== undefined) {
             parentOutcomes.set(dependency, { unitId: dependencyId, generation, outcome: latest.outcome });
           }
-          if (['failed', 'blocked', 'cancelled'].includes(state ?? '') || (state === 'published' && unit.stageId === 'plugin-turns' && (latest === undefined || (!producerSucceeded(latest.outcome) && !(parent !== undefined && latest.outcome === 'abstained'))))) {
+          if (['failed', 'blocked', 'cancelled'].includes(state ?? '') || (state === 'published' && unit.stageId === 'plugin-turns' && (latest === undefined || (!producerSucceeded(latest.outcome) && !(parent && !strictDependencies.has(dependency) && latest.outcome === 'abstained'))))) {
             // Planned units cannot block directly: admit without enqueueing, then take the ordinary block step.
             const admitted = await advanceUnitIn(executor, { unitId: unit.unitId, event: { type: 'admit', at, generation: unit.generation } });
             if (!admitted.ok) return { admitted: false as const, why: 'refused' as const, refusal: admitted.refusal };

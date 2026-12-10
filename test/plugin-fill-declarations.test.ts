@@ -729,3 +729,25 @@ test('one required role groups all alternative parent kinds', () => {
     { kinds: ['A', 'C'], producers: [] }, { kinds: ['D'], producers: [] },
   ]);
 });
+
+test('key parent producers include support owners and retain independent earlier read requirements', () => {
+  const plan = planFillDeclarations({
+    kinds: [kind('A', ['left', 'right']), kind('Source'), { ...kind('B'), keyParentRoles: [['A']] }],
+    plugins: [
+      plugin('left', [output('A', ['left'])]),
+      plugin('right', [output('A', ['right'])]),
+      plugin('support', [output('Source', '*', { support: { vertices: ['A'], edges: [] } })]),
+      plugin('child', [output('B', '*', { reads: [{ kind: 'A', version: 'earlier', producer: 'left' }] })]),
+    ],
+    selectedKinds: ['B'],
+  });
+  expect(plan.hardPredecessors('child', 'B')).toEqual([{ plugin: 'left', kind: 'A' }]);
+  expect(plan.parentPredecessors('child', 'B')).toEqual([
+    { plugin: 'left', kind: 'A', parent: 'A' },
+    { plugin: 'right', kind: 'A', parent: 'A' },
+    { plugin: 'support', kind: 'Source', parent: 'A' },
+  ]);
+  expect(plan.unitPredecessors('child', 'B')).toEqual([
+    { plugin: 'left', kind: 'A' }, { plugin: 'right', kind: 'A' }, { plugin: 'support', kind: 'Source' },
+  ]);
+});

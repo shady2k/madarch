@@ -258,7 +258,7 @@ export function planFillDeclarations(input: FillDeclarationInput) {
   const vertexOutputs = new Map<string, Map<string, readonly string[]>>();
   const edgeUnits = new Map<string, string>();
   const optionalEdges = new Map<string, Set<string>>();
-  const parentOnlyEdges = new Map<string, Map<string, string>>();
+  const parentEdges = new Map<string, { id: string; parent: string }[]>();
   const readVersions = new Map<string, Map<string, readonly FillRead[]>>();
   const fieldRefinements = new Map<string, Map<string, Set<string>>>();
   const refinements = new Map<string, Set<string>>();
@@ -362,37 +362,40 @@ export function planFillDeclarations(input: FillDeclarationInput) {
       if (typeof read !== 'string' && 'version' in read && !vertexOutputs.get(read.producer)?.has(kind) && supportOwners(kind, entry, read.producer).length === 0) refuse(entry.plugin, path, `earlier read of ${kind} names producer ${read.producer} without an enabled output of that kind`);
     }
   }
+  const parentProviders = new Map<string, Set<string>>();
+  for (const entry of entries) {
+    if (entry.declaration.edgeOnly !== undefined) continue;
+    const id = unitId(entry.plugin.manifest.name, entry.kind);
+    for (const parent of [entry.kind, ...(entry.declaration.support?.vertices ?? [])]) {
+      const producers = parentProviders.get(parent) ?? new Set<string>();
+      producers.add(id);
+      parentProviders.set(parent, producers);
+    }
+  }
   for (const [id, { plugin: name, kind }] of unitInfo) {
     const edges = unitEdges.get(id)!;
-    const hardReasonEdges = new Set(edges);
     const reads = readVersions.get(name)!.get(kind) ?? [];
     const optional = new Set(reads.flatMap(read => typeof read !== 'string' && 'optional' in read ? [read.kind] : []));
-    const required = new Set([...(edgeUnits.has(id) ? [] : keyParentsOf(kinds.get(kind))),
-      ...reads.flatMap(read => typeof read === 'string' ? [read] : 'version' in read ? [read.kind] : [])]);
-    if (!edgeUnits.has(id)) for (const predecessor of kinds.get(kind)?.derivesFrom ?? []) {
-      if (!reads.some(read => isEarlierRead(read) && read.kind === predecessor)) optional.add(predecessor);
-    }
+    const required = new Set(reads.flatMap(read => typeof read === 'string' ? [read] : isEarlierRead(read) ? [read.kind] : []));
+    const parentKinds = edgeUnits.has(id) ? [] : keyParentsOf(kinds.get(kind));
+    parentEdges.set(id, [...new Set(parentKinds)].flatMap(parent =>
+      [...(parentProviders.get(parent) ?? [])].filter(producer => producer !== id).map(producer => ({ id: producer, parent }))));
+    const ordering = edgeUnits.has(id) ? [] : (kinds.get(kind)?.derivesFrom ?? [])
+      .filter(predecessor => !reads.some(read => isEarlierRead(read) && read.kind === predecessor));
     const reader = entries.find((entry) => entry.plugin.manifest.name === name && entry.kind === kind)!;
     const optionalDependencies = new Set<string>();
     optionalEdges.set(id, optionalDependencies);
-    const parentDependencies = new Map<string, string>();
-    parentOnlyEdges.set(id, parentDependencies);
-    for (const readKind of new Set([...required, ...optional])) {
+    for (const readKind of new Set([...required, ...optional, ...ordering])) {
       const earlier = reads.filter(isEarlierRead).filter(read => read.kind === readKind);
       const needsLatest = earlier.length === 0 || reads.includes(readKind) || optional.has(readKind);
       const targets = required.has(readKind) ? edges : optionalDependencies;
-      if (needsLatest && required.has(readKind) && ![...vertexOutputs.values()].some((output) => output.has(readKind))) {
+      if (needsLatest && required.has(readKind) && ![...vertexOutputs.values()].some(output => output.has(readKind))) {
         for (const owner of supportOwners(readKind, reader)) edges.add(unitId(owner.plugin.manifest.name, owner.kind));
       }
       if (needsLatest) for (const [producer, outputs] of vertexOutputs) {
         // A unit that reads its own kind reads what stands before its turn: it never waits for itself.
         if (producer === name && readKind === kind) continue;
-        if (outputs.has(readKind)) {
-          const dependency = unitId(producer, readKind);
-          targets.add(dependency);
-          const parentOnly = keyParentsOf(kinds.get(kind)).includes(readKind) && !reads.some(read => typeof read === 'string' ? read === readKind : 'version' in read && read.kind === readKind);
-          if (parentOnly && required.has(readKind) && !hardReasonEdges.has(dependency)) parentDependencies.set(dependency, readKind);
-        }
+        if (outputs.has(readKind)) targets.add(unitId(producer, readKind));
       }
       for (const read of earlier) {
         if (vertexOutputs.get(read.producer)?.has(readKind)) edges.add(unitId(read.producer, readKind));
@@ -425,12 +428,16 @@ export function planFillDeclarations(input: FillDeclarationInput) {
     for (const [id, unit] of unitInfo) if (active(id)) {
       collect(unit.kind);
       for (const dependency of unitEdges.get(id)!) collect(unitInfo.get(dependency)!.kind);
+      for (const parent of parentEdges.get(id) ?? []) collect(unitInfo.get(parent.id)!.kind);
     }
   } while (selected.size !== selectedCount);
   // A kind that declares no field has nothing for a producer to state: it needs none, and it is no silence.
   for (const name of selected) if (kinds.get(name)?.producerRequired !== false && (kinds.get(name)?.fields.length ?? 0) > 0 && ![...vertexOutputs.values()].some((output) => output.has(name)) && !entries.some((entry) => selected.has(entry.kind) && entry.declaration.support?.vertices.includes(name))) kindRefusal(kinds.get(name)!, `selected kind ${name} has no enabled producer; enable its producer`);
   // Preserve hard dependency reasons before adding ordering edges to the cycle-check topology.
   const hardEdges = new Map([...unitEdges].map(([id, edges]) => [id, new Set(edges)]));
+  for (const [id, parents] of parentEdges) {
+    for (const parent of parents) unitEdges.get(id)!.add(parent.id);
+  }
   // An optional read sees a producer that already runs in this fill without pulling its kind into a selective fill.
   for (const [id, dependencies] of optionalEdges) if (active(id)) {
     for (const dependency of dependencies) if (active(dependency)) unitEdges.get(id)!.add(dependency);
@@ -477,7 +484,9 @@ export function planFillDeclarations(input: FillDeclarationInput) {
   return {
     unitPredecessors,
     hardPredecessors: (plugin: string, kind: string) => [...(hardEdges.get(unitId(plugin, kind)) ?? [])].filter(active).map(id => unitInfo.get(id)!),
-    parentPredecessors: (plugin: string, kind: string) => [...(parentOnlyEdges.get(unitId(plugin, kind)) ?? [])].filter(([id]) => active(id)).map(([id, parent]) => ({ ...unitInfo.get(id)!, parent })),
+    parentPredecessors: (plugin: string, kind: string) => (parentEdges.get(unitId(plugin, kind)) ?? [])
+      .filter(({ id }) => active(id)).map(({ id, parent }) => ({ ...unitInfo.get(id)!, parent }))
+      .sort((a, b) => byCodePoint(a.plugin, b.plugin) || byCodePoint(a.kind, b.kind) || byCodePoint(a.parent, b.parent)),
     keyParentRoles: (kind: string) => kinds.get(kind)?.keyParentRoles ?? [],
     readsFor, readVersions,
     reads: new Map([...readVersions].map(([name, output]) => [name, new Map([...output].map(([kind, reads]) => [kind, [...new Set(reads.map((read) => typeof read === 'string' ? read : read.kind))]]))])),

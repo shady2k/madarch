@@ -1967,13 +1967,15 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
       const plan = declarationPlan;
       const toId = (dependency: { plugin: string; kind: string }) => pluginTurnUnitId(dependency.plugin, dependency.kind, selectedVertex(wiring, dependency.kind));
       const after = plan.hardPredecessors(unit.plugin.id, unit.kind.name).map(toId).sort(byCodePoint);
-      const afterSettled = [...new Set([...plan.unitPredecessors(unit.plugin.id, unit.kind.name).map(toId), ...(refreshes.get(id) ?? [])])].filter(dependency => !after.includes(dependency)).sort(byCodePoint);
       const requiredParents = edgeOnlyOutput(unit) === undefined ? plan.keyParentRoles(unit.kind.name).map(kinds => ({
         kinds,
         producers: [...new Set(plan.parentPredecessors(unit.plugin.id, unit.kind.name)
           .filter(dependency => kinds.includes(dependency.parent)).map(toId))].sort(byCodePoint),
       })) : [];
-      return { after, ...(afterSettled?.length ? { afterSettled } : {}), ...(requiredParents.length ? { requiredParents } : {}), group: unit.plugin.id, concurrency: plan.concurrency.get(unit.plugin.id) ?? 1 };
+      const gated = new Set([...after, ...requiredParents.flatMap(parent => parent.producers)]);
+      const afterSettled = [...new Set([...plan.unitPredecessors(unit.plugin.id, unit.kind.name).map(toId), ...(refreshes.get(id) ?? [])])]
+        .filter(dependency => !gated.has(dependency)).sort(byCodePoint);
+      return { after, ...(afterSettled.length ? { afterSettled } : {}), ...(requiredParents.length ? { requiredParents } : {}), group: unit.plugin.id, concurrency: plan.concurrency.get(unit.plugin.id) ?? 1 };
     },
     async requiredParentAvailable(tx, kinds) {
       const file = resolveFileText(wiring.manifest).kind;
