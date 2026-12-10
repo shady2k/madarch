@@ -9,6 +9,7 @@ import { producerSucceeded, producerClean } from './producer-outcomes.js';
 import { failedUnitSkipCause, missingParentReason, producerBlockReason } from './wait-cause.js';
 import { ClosureRefusal } from '../plugin/closure-refusal.js';
 import { ContractRefusal } from '../plugin/results.js';
+import { activeParentExistsIn } from '../graph/plugin-turns.js';
 import { readProducerOutcomes, readProducerOutcomesIn } from '../graph/producer-outcomes.js';
 import type { SqlExecutor } from '../sql-driver.js';
 import { byCodePoint } from '../model/order.js';
@@ -1410,7 +1411,8 @@ export async function admitUnits(orchestrator: FillOrchestrator, options: { read
       waitingForSlot.push(unit.unitId);
       continue;
     }
-    const scheduling = stageOf(orchestrator, unit.stageId).unitScheduling?.(plans.get(unit.unitId)!.stageUnitId, plans.get(unit.unitId)!.scope);
+    const stage = stageOf(orchestrator, unit.stageId);
+    const scheduling = stage.unitScheduling?.(plans.get(unit.unitId)!.stageUnitId, plans.get(unit.unitId)!.scope);
     if (scheduling !== undefined) {
       // Reject known waits in dependency order; unknown states and plugin outcomes need the locked failure check.
       let dependenciesKnown = true;
@@ -1473,7 +1475,7 @@ export async function admitUnits(orchestrator: FillOrchestrator, options: { read
           return { admitted: false as const, why: 'dependency-failed' as const, reason: readiness.reason };
         }
       } else if (scheduling !== undefined) {
-        const parentOutcomes = new Map<string, { unitId: string; generation: number; outcome: string }[]>();
+        const parentOutcomes = new Map<string, { unitId: string; generation: number; outcome: string }>();
         for (const dependency of scheduling.after) {
           const dependencyId = unitIdFor(unit.stageId, dependency);
           const previous=await readUnitIn(executor,dependencyId);
@@ -1487,9 +1489,7 @@ export async function admitUnits(orchestrator: FillOrchestrator, options: { read
           // completion's terminal state, where a partial answer is not enough.
           const parent = scheduling.requiredParents?.find(entry => entry.producers.includes(dependency));
           if (parent !== undefined && state === 'published' && latest !== undefined) {
-            const entries = parentOutcomes.get(parent.kind) ?? [];
-            entries.push({ unitId: dependencyId, generation, outcome: latest.outcome });
-            parentOutcomes.set(parent.kind, entries);
+            parentOutcomes.set(dependency, { unitId: dependencyId, generation, outcome: latest.outcome });
           }
           if (['failed', 'blocked', 'cancelled'].includes(state ?? '') || (state === 'published' && unit.stageId === 'plugin-turns' && (latest === undefined || (!producerSucceeded(latest.outcome) && !(parent !== undefined && latest.outcome === 'abstained'))))) {
             // Planned units cannot block directly: admit without enqueueing, then take the ordinary block step.
@@ -1512,9 +1512,12 @@ export async function admitUnits(orchestrator: FillOrchestrator, options: { read
           if (previous === null || (!isFinalUnitState(previous.state) && previous.state !== 'blocked')) return { admitted: false as const, why: 'dependencies' as const };
         }
         for (const parent of scheduling.requiredParents ?? []) {
-          const found = await withSpan('graph.fill.requiredParent', {}, async () => await executor.query<{ present: boolean }>(`SELECT EXISTS (SELECT 1 FROM node n JOIN entity k ON k.id=n.entity_id WHERE k.name=$1 AND graph_vertex_active(n.id,k.name,1) LIMIT 1) AS present`, [parent.kind]));
-          if (!found.rows[0]?.present) {
-            const reason = missingParentReason(parent.kind, parentOutcomes.get(parent.kind));
+          const found = await (stage.requiredParentAvailable?.(executor, parent.kinds) ?? activeParentExistsIn(executor, parent.kinds));
+          if (!found) {
+            const reason = missingParentReason(parent.kinds.join(' / '), parent.producers.flatMap(producer => {
+              const outcome = parentOutcomes.get(producer);
+              return outcome === undefined ? [] : [outcome];
+            }));
             const admitted = await advanceUnitIn(executor, { unitId: unit.unitId, event: { type: 'admit', at, generation: unit.generation } });
             if (!admitted.ok) return { admitted: false as const, why: 'refused' as const, refusal: admitted.refusal };
             const stopped = await advanceUnitIn(executor, { unitId: unit.unitId, event: { type: 'block', at, generation: unit.generation, fence: unit.context.fence, reason } });

@@ -203,6 +203,7 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
   };
   const pins = (): readonly RepositoryPin[] => pinned ?? readPins();
   const snapshots = createGitSnapshotSource(pins);
+  const pinnedCodeRepositories = () => codeRepositoryPins(pins()).map(pin => pin.id);
   const pluginGraphCache = createPluginGraphCache();
   const pathSelection = options.paths === undefined ? undefined : JSON.stringify([...new Set(options.paths)].sort(byCodePoint));
   // The product's own declaration files as the commit this run pins holds them: the fill reads the tree it stores, never
@@ -271,7 +272,7 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
       // The product's plugins and the graph their turns read (decision 0035, items 15 and 20): the lock names the exact
       // version and closure, the manifest names the kinds and documents, and the store is where the file units stand.
       ...(kindsRead.present
-        ? { plugins: (pluginWiring={ ...(options.pluginAgent === undefined ? {} : { agent: options.pluginAgent }), productFolder: folder, expectedCodeRepositories: read.product ? identity.repos.length : 1, manifest: kindsRead.manifest, locks, owner: options.database, snapshots, ...(options.store === undefined ? {} : { traces: resolve(options.store, 'traces'), store: resolve(options.store) }), ...(options.prepareRepositoryInputs === undefined ? {} : { prepareRepositoryInputs: options.prepareRepositoryInputs }), contract, ...(options.paths === undefined ? {} : { paths: options.paths }), ...(options.releaseHashes === undefined ? {} : { releaseHashes: options.releaseHashes }), ...(options.targets === undefined ? {} : { targets: options.targets }), ...(kindsRead.manifest.journal?.debug === true ? { debug: true } : {}), ...(process.env['MADARCH_PLUGIN_CGROUP'] === undefined ? {} : { cgroupParent: process.env['MADARCH_PLUGIN_CGROUP'] }), ...(options.unconfined === true ? { unconfined: true } : {}), ...(agentUsage === undefined ? {} : { agentUsage }), ...(pause === undefined ? {} : { pause }) }) }
+        ? { plugins: (pluginWiring={ ...(options.pluginAgent === undefined ? {} : { agent: options.pluginAgent }), productFolder: folder, get pinnedRepositories() { return pinnedCodeRepositories(); }, expectedCodeRepositories: read.product ? identity.repos.length : 1, manifest: kindsRead.manifest, locks, owner: options.database, snapshots, ...(options.store === undefined ? {} : { traces: resolve(options.store, 'traces'), store: resolve(options.store) }), ...(options.prepareRepositoryInputs === undefined ? {} : { prepareRepositoryInputs: options.prepareRepositoryInputs }), contract, ...(options.paths === undefined ? {} : { paths: options.paths }), ...(options.releaseHashes === undefined ? {} : { releaseHashes: options.releaseHashes }), ...(options.targets === undefined ? {} : { targets: options.targets }), ...(kindsRead.manifest.journal?.debug === true ? { debug: true } : {}), ...(process.env['MADARCH_PLUGIN_CGROUP'] === undefined ? {} : { cgroupParent: process.env['MADARCH_PLUGIN_CGROUP'] }), ...(options.unconfined === true ? { unconfined: true } : {}), ...(agentUsage === undefined ? {} : { agentUsage }), ...(pause === undefined ? {} : { pause }) }) }
         : {}),
     });
     span.setAttribute('madarch.stages', held.all().length);
@@ -337,7 +338,7 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
       // manifests are read, and it reaches no producer of code, so its stale graph files never become an `imports`
       // input (ALX-2113). The old facts of a renamed or unlinked repository stay in its producer's scope, which is where
       // `git`/`imports` retire them.
-      const answerer = kindsRead.present ? pluginGraphAnswerer({ owner, manifest: kindsRead.manifest, contract, pinnedRepositories: codeRepositoryPins(pins()).map((pin) => pin.id) }, pluginGraphCache) : undefined;
+      const answerer = kindsRead.present ? pluginGraphAnswerer({ owner, manifest: kindsRead.manifest, contract, pinnedRepositories: pinnedCodeRepositories() }, pluginGraphCache) : undefined;
       return { query: async (text) => {
         if (answerer === undefined) throw new Error('src/product/fill-stages.ts:1: plugin graph reads require the product kind declarations');
         return await answerPluginGraphQuery(answerer, text);

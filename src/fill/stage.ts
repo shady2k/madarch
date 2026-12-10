@@ -1,5 +1,6 @@
 /** Fill stage contracts: declared work, tracked reads, trusted immediate operations and outcomes. */
 import { type TSchema } from 'typebox';
+import type { SqlExecutor } from '../sql-driver.js';
 import type { AcpMcpServer } from './acp.js';
 
 /** How much of the product one capability or fact kind is about. */
@@ -379,7 +380,9 @@ export interface FillStage {
    * left out, a unit is inherited exactly as decision 0026's cache key says.
    * `afterSettled` waits for a dependency in the current plan to finish, regardless of its outcome.
    */
-  unitScheduling?(id: string, scope?: string): { readonly after: readonly string[]; readonly afterSettled?: readonly string[]; readonly requiredParents?: readonly { readonly kind: string; readonly producers: readonly string[] }[]; readonly group: string; readonly concurrency: number; readonly reuseAcrossRuns?: boolean };
+  unitScheduling?(id: string, scope?: string): { readonly after: readonly string[]; readonly afterSettled?: readonly string[]; readonly requiredParents?: readonly { readonly kinds: readonly string[]; readonly producers: readonly string[] }[]; readonly group: string; readonly concurrency: number; readonly reuseAcrossRuns?: boolean };
+  /** Check one role in the same graph view and transaction as the unit's admission. */
+  requiredParentAvailable?(tx: SqlExecutor, kinds: readonly string[]): Promise<boolean>;
   /**
    * Whether the stage is one of decision 0033's static stages: its units read one
    * file's bytes and bounded graph queries through `StageContext.static`, and its

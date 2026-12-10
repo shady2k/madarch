@@ -2177,7 +2177,7 @@ describe('immediate operation transactions (decision 0039)', () => {
 
   test.each(['absent', 'active', 'retired', 'other-context'])('required parent availability after abstention: %s', async (state) => {
     const stage = writingStage('plugin-turns', { units: ['producer', 'consumer'], concurrency: 2 });
-    stage.unitScheduling = id => ({ after: id === 'consumer' ? ['producer'] : [], ...(id === 'consumer' ? { requiredParents: [{ kind: 'fixture.A', producers: ['producer'] }] } : {}), group: id, concurrency: 1 });
+    stage.unitScheduling = id => ({ after: id === 'consumer' ? ['producer'] : [], ...(id === 'consumer' ? { requiredParents: [{ kinds: ['fixture.A'], producers: ['producer'] }] } : {}), group: id, concurrency: 1 });
     const { world: opened, runId } = await plannedWorld({ registry: new StageRegistry().register(stage) });
     const { startupBinding } = await import('../src/graph/manifest-publication.js');
     const { prepareGraphSchema } = await import('../src/adapters/schemas/graph.js');
@@ -2227,7 +2227,7 @@ describe('immediate operation transactions (decision 0039)', () => {
 
   test('a failed required parent producer is reported as a failure, not missing data', async () => {
     const stage = writingStage('plugin-turns', { units: ['producer', 'consumer'], concurrency: 2 });
-    stage.unitScheduling = id => ({ after: id === 'consumer' ? ['producer'] : [], ...(id === 'consumer' ? { requiredParents: [{ kind: 'fixture.A', producers: ['producer'] }] } : {}), group: id, concurrency: 1 });
+    stage.unitScheduling = id => ({ after: id === 'consumer' ? ['producer'] : [], ...(id === 'consumer' ? { requiredParents: [{ kinds: ['fixture.A'], producers: ['producer'] }] } : {}), group: id, concurrency: 1 });
     stage.execute = async unit => { if (unit.id === 'producer') throw new Error('producer failure'); return { outcome: 'draft' }; };
     const { world: opened, runId } = await plannedWorld({ registry: new StageRegistry().register(stage), limits: { retries: 0 } });
     expect((await admitUnits(opened.orchestrator, { runId })).admittedNow).toBe(1);
@@ -2241,7 +2241,7 @@ describe('immediate operation transactions (decision 0039)', () => {
 
   test('missing parent records all abstaining producer generations', async () => {
     const stage = writingStage('plugin-turns', { units: ['first', 'second', 'consumer'], concurrency: 3 });
-    stage.unitScheduling = id => ({ after: id === 'consumer' ? ['first', 'second'] : [], ...(id === 'consumer' ? { requiredParents: [{ kind: 'fixture.A', producers: ['first', 'second'] }] } : {}), group: id, concurrency: 1 });
+    stage.unitScheduling = id => ({ after: id === 'consumer' ? ['first', 'second'] : [], ...(id === 'consumer' ? { requiredParents: [{ kinds: ['fixture.A'], producers: ['first', 'second'] }] } : {}), group: id, concurrency: 1 });
     const { world: opened, runId } = await plannedWorld({ registry: new StageRegistry().register(stage) });
     expect((await admitUnits(opened.orchestrator, { runId })).admittedNow).toBe(2);
     for (const name of ['first', 'second']) {

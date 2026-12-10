@@ -154,11 +154,17 @@ export interface GraphFileRow {
  * how a `git`/`imports` turn reconciles and retires what it stated there: a listing answers what this run may fill, never
  * what an older run left behind. A read that names no set lists every active file, as a conformance probe asks it.
  */
-export async function graphFiles(owner: DatabaseOwner, contract: GraphContract, options: {
+interface GraphFileSelection {
   readonly repositories?: readonly string[];
   readonly matchesPath?: (path: string) => boolean;
-} = {}): Promise<GraphFileRow[]> {
-  return await withSpan('graph.pluginFiles', {}, async () => await owner.transaction('snapshot', async tx => {
+}
+
+export async function graphFiles(owner: DatabaseOwner, contract: GraphContract, options: GraphFileSelection = {}): Promise<GraphFileRow[]> {
+  return await owner.transaction('snapshot', tx => graphFilesIn(tx, contract, options));
+}
+
+export async function graphFilesIn(tx: SqlExecutor, contract: GraphContract, options: GraphFileSelection): Promise<GraphFileRow[]> {
+  return await withSpan('graph.pluginFiles', {}, async () => {
     const { readPublishedManifest } = await import('./manifest-publication.js');
     const manifest = await readPublishedManifest(tx);
     if (manifest === undefined) throw new Error(`${import.meta.path}:53: file listing requires the published contract`);
@@ -216,7 +222,17 @@ export async function graphFiles(owner: DatabaseOwner, contract: GraphContract, 
     const references = await referencesOf(tx, contract, fileRole.kind, listed.map(entry => entry.file.id), {}, { scoped: options.matchesPath !== undefined });
     const rows: GraphFileRow[] = listed.filter(entry => pinned === undefined || pinned.has(entry.name)).map(entry => ({ repository: entry.name, path: entry.path, reference: sdkReference(references.get(entry.file.id)!) }));
     return rows.sort((a,b)=>a.repository<b.repository?-1:a.repository>b.repository?1:a.path<b.path?-1:a.path>b.path?1:0);
-  }));
+  });
+}
+
+/** Whether at least one allowed kind has an active parent in the current root graph. */
+export async function activeParentExistsIn(tx: SqlExecutor, kinds: readonly string[]): Promise<boolean> {
+  if (kinds.length === 0) return false;
+  return await withSpan('graph.fill.requiredParent', {}, async () =>
+    (await tx.query<{ present: boolean }>(`SELECT EXISTS (
+      SELECT 1 FROM node n JOIN entity k ON k.id=n.entity_id
+      WHERE k.name=ANY($1::text[]) AND graph_vertex_active(n.id,k.name,1)
+    ) AS present`, [kinds])).rows[0]!.present);
 }
 
 /** One entity a producer holds: its natural key values, and the file its open opinion was read in. */

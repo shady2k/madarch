@@ -24,7 +24,7 @@ import { visibleSourcePath } from '../knowledge/product-pinned-source.js';
 import { homeKind, kindsInDependencyOrder, matchesAny, type KindDecl, type KindsManifest, type PluginDecl } from '../product/manifest/kinds.js';
 import { productEntityOf } from '../product/manifest.js';
 import type { GraphContract } from '../graph/contract.js';
-import { graphFiles, producerEdgeKeys, producerEntities, producerRepositoryEvidence, successfulPluginSnapshots, pluginSnapshotVertices, pluginGraphValue, pluginGraphValues, type GraphValueAnswer, pluginPartitionOutcome, sdkReference, type PluginSnapshot } from '../graph/plugin-turns.js';
+import { activeParentExistsIn, graphFiles, graphFilesIn, producerEdgeKeys, producerEntities, producerRepositoryEvidence, successfulPluginSnapshots, pluginSnapshotVertices, pluginGraphValue, pluginGraphValues, type GraphValueAnswer, pluginPartitionOutcome, sdkReference, type PluginSnapshot } from '../graph/plugin-turns.js';
 import { removedEdgeEnds, unevidencedAssertions, type EvidenceDeclaration } from '../graph/index.js';
 import { generatedTableName, graphContractVersion } from '../graph/contract.js';
 import { AGENT_RETIREMENTS_GROUP, admitRetirements, applyPluginFacts, blockedRetirementsByGroup, recordedOperationDrafts, subjectUid, wireEvidence, type RecordedOperationSource, type WriteSubject } from '../graph/graph-writes.js';
@@ -1968,8 +1968,19 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
       const toId = (dependency: { plugin: string; kind: string }) => pluginTurnUnitId(dependency.plugin, dependency.kind, selectedVertex(wiring, dependency.kind));
       const after = plan.hardPredecessors(unit.plugin.id, unit.kind.name).map(toId).sort(byCodePoint);
       const afterSettled = [...new Set([...plan.unitPredecessors(unit.plugin.id, unit.kind.name).map(toId), ...(refreshes.get(id) ?? [])])].filter(dependency => !after.includes(dependency)).sort(byCodePoint);
-      const requiredParents = plan.keyParents(unit.kind.name).map(kind => ({ kind, producers: plan.parentPredecessors(unit.plugin.id, unit.kind.name).filter(dependency => dependency.parent === kind).map(toId).sort(byCodePoint) }));
+      const requiredParents = edgeOnlyOutput(unit) === undefined ? plan.keyParentRoles(unit.kind.name).map(kinds => ({
+        kinds,
+        producers: [...new Set(plan.parentPredecessors(unit.plugin.id, unit.kind.name)
+          .filter(dependency => kinds.includes(dependency.parent)).map(toId))].sort(byCodePoint),
+      })) : [];
       return { after, ...(afterSettled?.length ? { afterSettled } : {}), ...(requiredParents.length ? { requiredParents } : {}), group: unit.plugin.id, concurrency: plan.concurrency.get(unit.plugin.id) ?? 1 };
+    },
+    async requiredParentAvailable(tx, kinds) {
+      const file = resolveFileText(wiring.manifest).kind;
+      if (await activeParentExistsIn(tx, kinds.filter(kind => kind !== file))) return true;
+      if (!kinds.includes(file)) return false;
+      const repositories = wiring.pinnedRepositories;
+      return (await graphFilesIn(tx, wiring.contract, repositories === undefined ? {} : { repositories })).length > 0;
     },
     async plan() {
       const plan = declarationPlan;

@@ -708,3 +708,24 @@ test('a key parent without a producer leaves the dependent scheduled for graph a
     expect.objectContaining({ kind: 'Parent', plugin: 'absent' }),
   ]);
 });
+
+test('one required role groups all alternative parent kinds', () => {
+  const original = manifestOf([kind('A'), kind('B'), kind('C'), kind('D')], [plugin('child', [output('B')])]);
+  const manifest = {
+    ...original,
+    kinds: new Map(original.kinds).set('B', { ...original.kinds.get('B')!, keyEdges: [
+      { role: 'primary', edge: 'primary-link', direction: 'from', onDelete: 'restrict', line: 1 },
+      { role: 'secondary', edge: 'secondary-link', direction: 'from', onDelete: 'restrict', line: 1 },
+    ] }),
+    edges: new Map([
+      ['primary-link', { from: ['B'], to: ['A', 'C'] }],
+      ['secondary-link', { from: ['B'], to: ['D'] }],
+    ]) as unknown as KindsManifest['edges'],
+  };
+  const wiring = { manifest, productFolder: '/product', targets: { kinds: ['B'] },
+    locks: new Map([['child', { id: 'child', version: '1.0.0', closure: 'a'.repeat(64), path: 'plugins/child', line: 1 }]]),
+  } as unknown as PluginTurnWiring;
+  expect(createPluginTurnStage(wiring).unitScheduling!('child:B').requiredParents).toEqual([
+    { kinds: ['A', 'C'], producers: [] }, { kinds: ['D'], producers: [] },
+  ]);
+});
