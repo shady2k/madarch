@@ -38,8 +38,15 @@ export interface LogViewerEntry {
   readonly raw?: string;
   /** The whole text: a stack, a plugin's raw output, an answer. */
   readonly detail: string | null;
+  /** What the detail is, in the reader's words (an error's stack, an agent's answer), when the page names it. */
+  readonly detailLabel?: string;
   /** The entry's own context, already free of secrets. */
   readonly fields?: Readonly<Record<string, string>>;
+  /**
+   * The evidence the record states beside its sentence (ALX-3148, item 8): the unit or plugin it belongs to, how long it
+   * took and what it wrote. The sentence stays the row's own text; this stands after it, in the reader's words.
+   */
+  readonly evidence?: string;
 }
 
 /** What the viewer's filters ask for; the page answers them by reading again. */
@@ -150,7 +157,8 @@ function highlighted(text: string, query: string): ReactElement {
 /** The whole row as one text, for the copy control: its time, its level, its source and its words, then its detail. */
 export function logRowText(entry: LogViewerEntry, level: string, locale: string): string {
   const said = entry.raw === undefined || entry.raw === entry.message ? entry.message : `${entry.message}\n${entry.raw}`;
-  const head = `${logTimeOf(entry.at, locale)} ${level} ${entry.source}${entry.unit === null ? '' : ` ${entry.unit}`}: ${said}`;
+  const evidence = entry.evidence === undefined || entry.evidence === '' ? '' : ` [${entry.evidence}]`;
+  const head = `${logTimeOf(entry.at, locale)} ${level} ${entry.source}${entry.unit === null ? '' : ` ${entry.unit}`}${evidence}: ${said}`;
   return entry.detail === null ? head : `${head}\n${entry.detail}`;
 }
 
@@ -262,6 +270,9 @@ export function LogViewer({ entries, filters, onFilters, sources, runs, labels, 
                     {entry.quoted === true
                       ? <q className="min-w-0 flex-1 truncate text-secondary" data-testid="log-message" data-quoted="true">{highlighted(entry.message, filters.query)}</q>
                       : <span className="min-w-0 flex-1 truncate" data-testid="log-message" data-quoted="false">{highlighted(entry.message, filters.query)}</span>}
+                    {entry.evidence === undefined || entry.evidence === '' ? null : (
+                      <Metadata className="max-w-[22rem] shrink-0 truncate" data-testid="log-evidence">{entry.evidence}</Metadata>
+                    )}
                     <Button size="icon-sm" variant="ghost" aria-label={labels.copy} data-testid="log-copy" onClick={(event) => { event.stopPropagation(); void copy(entry); }}>
                       <CopyIcon aria-hidden="true" size={13} />
                     </Button>
@@ -283,7 +294,12 @@ export function LogViewer({ entries, filters, onFilters, sources, runs, labels, 
           </Stack>
           <TechnicalText className="m-0 max-h-40 overflow-auto whitespace-pre-wrap break-all" data-testid="log-detail-message">{shown.message}</TechnicalText>
           {shown.raw === undefined || shown.raw === shown.message ? null : <TechnicalText className="m-0 max-h-40 overflow-auto whitespace-pre-wrap break-all text-muted" data-testid="log-detail-raw-message">{shown.raw}</TechnicalText>}
-          {shown.detail === null ? null : <TechnicalText className="m-0 max-h-56 overflow-auto whitespace-pre-wrap break-all" data-testid="log-detail-raw">{shown.detail}</TechnicalText>}
+          {shown.detail === null ? null : shown.detailLabel === undefined ? <TechnicalText className="m-0 max-h-56 overflow-auto whitespace-pre-wrap break-all" data-testid="log-detail-raw">{shown.detail}</TechnicalText> : (
+            <Stack className="grid gap-1">
+              <Metadata data-testid="log-detail-label">{shown.detailLabel}</Metadata>
+              <TechnicalText className="m-0 max-h-56 overflow-auto whitespace-pre-wrap break-all" data-testid="log-detail-raw">{shown.detail}</TechnicalText>
+            </Stack>
+          )}
           {shown.fields === undefined || Object.keys(shown.fields).length === 0 ? null : (
             <Stack className="grid gap-1" data-testid="log-detail-context">
               <Metadata>{labels.context}</Metadata>

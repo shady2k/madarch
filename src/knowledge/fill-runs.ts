@@ -9,6 +9,7 @@ import type { FillRunView } from './model.js';
 import { SKIPPED_UNIT_PHASE, type UnitState, isFinalRunPhase, isFinalUnitPhase, runPhaseOf, unitPhaseOf } from '../fill/fsm.js';
 import { engineDisplay } from '../server/engine-location.js';
 import { blockCauseOf, skipCauseOf } from '../fill/wait-cause.js';
+import { refusalOf } from './refusal-code.js';
 
 
 export interface FillRunDetailOptions {
@@ -199,13 +200,19 @@ export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId:
     if (generation !== undefined) return held.get(generation);
     return held.size === 1 ? [...held.values()][0] : undefined;
   };
-  const producerView = (outcome: (typeof outcomes)[number]) => ({
-    unitId: outcome.unitId, generation: outcome.generation, kind: outcome.kind, plugin: outcome.plugin,
-    outcome: outcome.outcome, produced: outcome.produced,
-    ...(outcome.end === undefined ? {} : { end: outcome.end }),
-    ...(outcome.problems === undefined ? {} : { problems: outcome.problems }),
-    ...(outcome.reason === undefined ? {} : { reason: outcome.reason }),
-  });
+  const producerView = (outcome: (typeof outcomes)[number]) => {
+    // A refusal the engine recorded keeps its code beside its sentence (ALX-3148, item 5): the page words the code, and
+    // the sentence — with the local path and the closure's hash — stands behind the disclosure.
+    const refusal = refusalOf(outcome.reason);
+    return {
+      unitId: outcome.unitId, generation: outcome.generation, kind: outcome.kind, plugin: outcome.plugin,
+      outcome: outcome.outcome, produced: outcome.produced,
+      ...(outcome.end === undefined ? {} : { end: outcome.end }),
+      ...(outcome.problems === undefined ? {} : { problems: outcome.problems }),
+      ...(outcome.reason === undefined ? {} : { reason: outcome.reason }),
+      ...(refusal === undefined ? {} : { refusal }),
+    };
+  };
   /** What a blocked or a skipped unit waits on: the unit the sentence names, the generation it checked, and that answer. */
   const waitOf = (unit: { readonly unitId: string; readonly generation: number; readonly state: string; readonly context: { readonly skippedBecause?: string | null } }) => {
     if (unit.state !== 'blocked' && unit.state !== 'skipped') return undefined;

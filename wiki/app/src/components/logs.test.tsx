@@ -287,3 +287,63 @@ test('a row draws one time in the reader’s clock, and the moment filter is the
     await close?.();
   }
 });
+
+/**
+ * One row of the journal states the evidence its record carries (ALX-3148, item 8): the plugin and the unit it belongs to,
+ * how long it took and what it wrote, beside a sentence a person can read — so two hundred identical phrases stop being
+ * two hundred rows of nothing. A row with no such record keeps its plain sentence.
+ */
+test('a journal row states the plugin, the unit, its duration and its counters', async () => {
+  await setWikiLanguage('ru');
+  const page = await render({
+    answer: {
+      ...ANSWER,
+      entries: [
+        // A unit the disk plugin extracted: the record's own fields name the unit, the time it took and what it wrote.
+        { id: 'fill-a:fill-a.log.jsonl:0', at: Date.parse('2026-11-15T09:41:03.000Z'), level: 'info', source: 'fill', run: 'fill-a', unit: 'disk:code.file', message: 'unit extracted', code: 'unit-extracted', arguments: {}, quoted: false, file: null, line: null, path: null, detail: null, cut: false, fields: { unitId: 'disk:code.file', bytes: '1048576', ms: '120', vertices: '3', edges: '2' } },
+        // A plugin that introduced itself: the record names the plugin and what its contract declares.
+        { id: 'fill-a:fill-a.log.jsonl:1', at: Date.parse('2026-11-15T09:41:02.000Z'), level: 'info', source: 'fill', run: 'fill-a', unit: null, message: 'plugin introduced', code: 'plugin-introduced', arguments: {}, quoted: false, file: null, line: null, path: null, detail: null, cut: false, fields: { name: 'disk', version: '1.0.0', vertices: '4', edges: '1' } },
+        // A refusal: the row keeps the error level, its sentence and the stack behind the details.
+        { id: 'fill-a:fill-a.log.jsonl:2', at: Date.parse('2026-11-15T09:41:04.000Z'), level: 'error', source: 'fill', run: 'fill-a', unit: 'disk:code.file', message: 'unit not extracted: the closure needs approval', code: 'unit-not-extracted', arguments: { detail: 'the closure needs approval' }, quoted: false, file: 'snapshot.ts', line: 1, path: null, detail: 'Error: the closure needs approval\n    at startPluginProcess (src/plugin/snapshot.ts:210:11)', cut: false, fields: { unitId: 'disk:code.file', code: 'needs-approval' } },
+      ],
+      scanned: 3,
+    },
+  });
+  try {
+    const rows = [...page.container.querySelectorAll('[data-testid="log-row"]')];
+    expect(rows).toHaveLength(3);
+    const extracted = rows[0]?.querySelector('[data-testid="log-evidence"]')?.textContent ?? '';
+    expect(extracted).toContain('disk:code.file');
+    expect(extracted).toContain('120 мс');
+    expect(extracted).toContain('вершин 3');
+    expect(extracted).toContain('рёбер 2');
+    // The sentence stays the row's own text; the evidence never replaces it.
+    expect(rows[0]?.querySelector('[data-testid="log-message"]')?.textContent).toBe('Единица извлечена.');
+    const introduced = rows[1]?.querySelector('[data-testid="log-evidence"]')?.textContent ?? '';
+    expect(introduced).toContain('disk');
+    expect(introduced).toContain('вершин 4');
+    // The refusal's row states its unit too, and opening it names what the whole text is.
+    expect(rows[2]?.querySelector('[data-testid="log-evidence"]')?.textContent).toContain('disk:code.file');
+    await act(async () => { (rows[2] as HTMLElement).click(); });
+    await settle(2);
+    const detail = page.container.querySelector('[data-testid="log-detail"]');
+    expect(detail?.querySelector('[data-testid="log-detail-label"]')?.textContent).toBe('Ошибка и стек');
+    expect(detail?.querySelector('[data-testid="log-detail-raw"]')?.textContent).toContain('at startPluginProcess');
+  } finally {
+    await page.close();
+  }
+});
+
+test('the header sentence and the run link stand apart, never glued into one word', async () => {
+  await setWikiLanguage('ru');
+  const page = await render();
+  try {
+    await choose(page, 'log-run', 'fill-a');
+    const link = page.container.querySelector('[data-testid="logs-run-link"]');
+    expect(link?.textContent?.startsWith(' ')).toBe(true);
+    expect(link?.textContent).toBe(' Открыть запуск');
+    expect(page.container.textContent).not.toContain('запусков.Открыть запуск');
+  } finally {
+    await page.close();
+  }
+});

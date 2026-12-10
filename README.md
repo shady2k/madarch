@@ -39,6 +39,9 @@ Or install from the release script: `curl -fsSL https://raw.githubusercontent.co
   install madarch, create the product's repository, add your existing
   repositories, push, clone as a second engineer, open the wiki, start the
   work with your agent.
+- [Rebuild a stand](docs/guides/rebuild-a-stand.md): what a rebuild of a
+  served product is — the binary and the product's starter set together — and
+  why a swapped binary alone refuses a plugin's closure.
 - `AGENTS.md`: the way this repository itself is worked — the skill set's
   tracker, gates and checks.
 - `docs/system/index.md`: the capability specifications, one file per

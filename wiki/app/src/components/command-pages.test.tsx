@@ -1963,3 +1963,82 @@ test('a skipped unit names the failed unit it waits on, and an older record keep
     expect(units).not.toContain('generation 1 failed');
   } finally { await page.close(); }
 });
+
+test('a kind the run is working on states its own bar and its done-of-total count', async () => {
+  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
+  try {
+    const group = page.container.querySelector('[data-testid="fill-run-group"]');
+    expect(group?.getAttribute('data-state')).toBe('working');
+    const progress = group?.querySelector('[data-testid="fill-run-group-progress"]');
+    expect(progress?.querySelector('[role="progressbar"]')).not.toBeNull();
+    // The count is the group's own done and total, so the bar is read against the work it belongs to.
+    expect(progress?.querySelector('[data-testid="fill-run-group-count"]')?.textContent).toBe('готово 2 / 3');
+  } finally { await page.close(); }
+});
+
+test('a kind that settled with nothing written keeps a compact status and no full bar', async () => {
+  runAnswer = {
+    ...RUN, state: 'succeeded', phase: 'succeeded', final: true, finishedAt: new Date().toISOString(), remainingMs: 0,
+    groups: [{ kind: 'demo.alpha', group: 'code', plugin: 'disk', done: 3, total: 3, state: 'published', phase: 'done' }],
+    units: [{ unitId: 'disk:demo.alpha', stage: 'disk:demo.alpha', scope: 'file', status: 'published', phase: 'done', generation: 1, attempts: 1 }],
+    entities: [], entityTotals: [],
+  };
+  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
+  try {
+    const group = page.container.querySelector('[data-testid="fill-run-group"]');
+    expect(group?.getAttribute('data-state')).toBe('settled');
+    // Nothing was written of this kind: the row says it in words and draws no bar for work that never started.
+    expect(group?.querySelector('[role="progressbar"]')).toBeNull();
+    expect(group?.querySelector('[data-testid="fill-run-group-progress"]')).toBeNull();
+    expect(page.container.querySelector('[data-testid="fill-run-group-result"]')?.textContent).toContain('Ничего не создано');
+  } finally { await page.close(); }
+});
+
+test('a refusal of a plugin closure is worded, and the engine sentence with its path and hash stands behind the details', async () => {
+  const hash = 'a3f1c9d2b7e45f8061a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708';
+  const reason = `the unit disk:demo.alpha raised: src/plugin/snapshot.ts:1: the plugin closure ${hash} is not one a madarch release carries: it needs approval. Until a person approves this hash the plugin runs only as validation (madarch plugin check), publishing nothing`;
+  runAnswer = {
+    ...RUN, state: 'failed', phase: 'failed', final: true, finishedAt: new Date().toISOString(), remainingMs: null,
+    groups: [{ kind: 'demo.alpha', group: 'code', plugin: 'disk', done: 0, total: 1, state: 'failed', phase: 'failed' }],
+    units: [{ unitId: 'disk:demo.alpha', stage: 'disk:demo.alpha', scope: 'file', status: 'failed', phase: 'failed', generation: 1, attempts: 1 }],
+    entities: [], entityTotals: [],
+    outcomes: [{ unitId: 'disk:demo.alpha', generation: 1, kind: 'demo.alpha', plugin: 'disk', outcome: 'failed', produced: 0, reason, refusal: { code: 'needs-approval' } }],
+    events: [],
+  };
+  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
+  try {
+    const refusal = page.container.querySelector('[data-testid="fill-run-stop-refusal"]')?.textContent ?? '';
+    expect(refusal).toContain('нужно согласие человека');
+    // The first line a person reads names no local path and no closure hash.
+    expect(refusal).not.toContain(hash);
+    expect(refusal).not.toContain('src/plugin/snapshot.ts');
+    expect(page.container.querySelector('[data-testid="fill-run-stop-reason"]')).toBeNull();
+    // The engine's own sentence is the evidence behind the disclosure, with the hash it names.
+    const raw = page.container.querySelector('[data-testid="fill-run-stop-raw"]');
+    expect(raw?.textContent).toContain('Собственная фраза ядра');
+    expect(raw?.textContent).toContain(hash);
+    expect(raw?.textContent).toContain('src/plugin/snapshot.ts:1');
+  } finally { await page.close(); }
+});
+
+test('the repeat of a fill leads to the preparation with the run\'s own kinds, not to an empty catalogue', async () => {
+  runAnswer = {
+    ...RUN, state: 'completed_partial', phase: 'partial', final: true, finishedAt: new Date().toISOString(), remainingMs: null,
+    selected: ['demo.alpha', 'demo.gamma'], order: ['demo.alpha', 'demo.gamma'],
+    groups: [{ kind: 'demo.alpha', group: 'code', plugin: 'disk', done: 1, total: 2, state: 'failed', phase: 'failed' }],
+    units: [{ unitId: 'disk:demo.alpha', stage: 'disk:demo.alpha', scope: 'file', status: 'failed', phase: 'failed', generation: 1, attempts: 1 }],
+    entities: [], entityTotals: [],
+    outcomes: [{ unitId: 'disk:demo.alpha', generation: 1, kind: 'demo.alpha', plugin: 'disk', outcome: 'failed', produced: 0 }],
+    events: [],
+  };
+  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
+  try {
+    const retry = page.container.querySelector('[data-testid="fill-run-retry"]') as HTMLElement | null;
+    expect(retry).not.toBeNull();
+    await act(async () => { retry!.click(); });
+    await settle();
+    // The preparation opens with the run's own selection checked, and its «Изменить состав» leads to the catalogue with
+    // those kinds checked — the selection is never re-picked from an empty catalogue.
+    expect(page.opened).toEqual(['/p/prepare?kinds=demo.alpha%2Cdemo.gamma']);
+  } finally { await page.close(); }
+});

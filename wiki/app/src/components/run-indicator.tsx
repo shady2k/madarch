@@ -36,15 +36,19 @@ export function useLiveRun(base: string): LiveRun {
   return { live, run: live ? detail.data?.run ?? null : null };
 }
 
-/** What the fill kind the run has left: the units of each kind it is still to write, for the sidebar's own counts. */
-export function pendingByKind(run: FillRunDetail | null): Readonly<Record<string, number>> | undefined {
+/**
+ * What the fill wrote of each kind so far, for the sidebar's «+K» (ALX-3148, item 7). The count is the run's own distinct
+ * entities of that kind — what a reader sees grow in the tree — and never the engine's units left to work: a kind with
+ * nothing written of it yet has no entry, so the sidebar draws no number and keeps the quiet activity mark the changed
+ * kind already wears.
+ */
+export function grownByKind(run: FillRunDetail | null): Readonly<Record<string, number>> | undefined {
   if (run === null) return undefined;
-  const pending: Record<string, number> = {};
-  for (const group of run.groups) {
-    const left = Math.max(0, group.total - group.done);
-    if (left > 0) pending[group.kind] = (pending[group.kind] ?? 0) + left;
-  }
-  return pending;
+  const grown: Record<string, number> = {};
+  const counted = new Map<string, number>();
+  for (const one of run.entityTotals ?? []) counted.set(one.kind, (counted.get(one.kind) ?? 0) + one.created);
+  for (const [kind, count] of counted) if (count > 0) grown[kind] = count;
+  return grown;
 }
 
 /** The top bar's indicator: how far the live run is, as one press to the runs page. */

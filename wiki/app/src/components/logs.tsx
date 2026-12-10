@@ -6,6 +6,7 @@
  */
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import { Alert, AlertDescription } from './ui/alert.js';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card.js';
 import { LogViewer, type LogViewerEntry, type LogViewerFilters, type LogViewerLabels } from './ui/log-viewer.js';
@@ -18,6 +19,45 @@ import type { SectionContext } from './types.js';
 const TAIL_MS = 1_000;
 /** How many entries one page asks for. */
 const PAGE = 200;
+
+/** The counters a record states, in the reader's words and in the order they are read. */
+const EVIDENCE_COUNTERS: readonly { readonly field: string; readonly key: string }[] = [
+  { field: 'vertices', key: 'logs.evidence.vertices' },
+  { field: 'edges', key: 'logs.evidence.edges' },
+  { field: 'files', key: 'logs.evidence.files' },
+  { field: 'bytes', key: 'logs.evidence.bytes' },
+];
+
+/**
+ * The evidence one row states beside its sentence (ALX-3148, item 8): the plugin or the unit the record belongs to, how
+ * long it took, and what it wrote — every figure the record itself carries. Undefined when it carries none of them, so a
+ * plain sentence keeps its row as it was.
+ */
+function evidenceOf(entry: LogEntryView, t: TFunction): string | undefined {
+  const parts: string[] = [];
+  const plugin = entry.fields['name'];
+  if (plugin !== undefined && plugin !== '') parts.push(plugin);
+  if (entry.unit !== null && entry.unit !== '' && entry.unit !== plugin) parts.push(entry.unit);
+  const ms = entry.fields['ms'];
+  if (ms !== undefined && ms !== '') parts.push(t('logs.evidence.ms', { value: ms }));
+  for (const counter of EVIDENCE_COUNTERS) {
+    const value = entry.fields[counter.field];
+    if (value !== undefined && value !== '') parts.push(t(counter.key, { value }));
+  }
+  return parts.length === 0 ? undefined : parts.join(' · ');
+}
+
+/**
+ * What the whole text of a row is, in the reader's words: an error's stack, what an agent answered, a plugin's own
+ * output (ALX-3148, item 8) — a reader opens the text knowing what it holds.
+ */
+function detailLabelOf(entry: LogEntryView, t: TFunction): string | undefined {
+  if (entry.detail === null) return undefined;
+  if (entry.level === 'error') return t('logs.detail.error');
+  if (entry.source === 'agent') return entry.code === 'agent-returned' ? t('logs.detail.answer') : t('logs.detail.exchange');
+  if (entry.source === 'plugin') return t('logs.detail.output');
+  return t('logs.detail.text');
+}
 
 /** The moment a `datetime-local` value names, in epoch milliseconds. */
 function momentOf(value: string): number | undefined {
@@ -140,6 +180,9 @@ function LogsView({ base, initialRun, open, locale, title }: { readonly base: st
     // The engine sends an event's code and its arguments: the page words it. Any other text — a plugin's standard
     // error, the store's log, an engine message no locale covers — stands as it was written and is drawn as a quotation.
     const worded = entry.code == null ? '' : t(`logs.event.${entry.code}`, { ...entry.arguments, defaultValue: '' });
+    // The evidence and what its whole text is, read once: both are the page's own words over the record's fields.
+    const evidence = evidenceOf(entry, t);
+    const detailLabel = detailLabelOf(entry, t);
     return {
       id: entry.id,
       at: entry.at === null ? null : new Date(entry.at).toISOString(),
@@ -151,6 +194,8 @@ function LogsView({ base, initialRun, open, locale, title }: { readonly base: st
       ...(worded === '' || worded === entry.message ? {} : { raw: entry.message }),
       quoted: entry.quoted === true,
       detail: entry.detail,
+      ...(detailLabel === undefined ? {} : { detailLabel }),
+      ...(evidence === undefined ? {} : { evidence }),
       fields: {
         ...(entry.file === null ? {} : { file: entry.line === null ? entry.file : `${entry.file}:${String(entry.line)}` }),
         ...(entry.path === null ? {} : { path: entry.path }),
@@ -169,7 +214,7 @@ function LogsView({ base, initialRun, open, locale, title }: { readonly base: st
         <CardContent>
           <Metadata>{t('logs.intro')}</Metadata>
           {failure === null ? null : <Alert variant="problem" data-testid="logs-failure"><AlertDescription>{t('logs.readFailed', { message: failure })}</AlertDescription></Alert>}
-          {filters.run === '' ? null : <Metadata data-testid="logs-run-link"><TextLink href={base + runAddress(filters.run)} onClick={(event) => {
+          {filters.run === '' ? null : <Metadata data-testid="logs-run-link">{' '}<TextLink href={base + runAddress(filters.run)} onClick={(event) => {
             event.preventDefault();
             if (open === undefined) window.location.assign(base + runAddress(filters.run));
             else open(runAddress(filters.run));
