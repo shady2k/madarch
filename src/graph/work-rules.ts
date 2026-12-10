@@ -1,5 +1,6 @@
 /** Work rules run on admitted assertions, under the graph write lock. */
 import type { SqlExecutor } from '../sql-driver.js';
+import { withSpan } from '../obs/trace.js';
 import { loadAssertionsBatch } from './assertion-read.js';
 import type { GraphContract, StatusWorkflow } from './contract.js';
 import { fieldPath, GraphRefusal } from './validation.js';
@@ -61,7 +62,7 @@ export async function checkWorkRules(executor: SqlExecutor, contract: GraphContr
   if (proposed.size === 0) return;
   const kinds = [...new Set([...proposed.values()].map(input => input.kind))];
   const ids = [...proposed.keys()];
-  const rows = (await executor.query<{ id: string; kind: string; from: string; to: string }>(`
+  const rows = (await withSpan('graph.write.workLinks', { 'db.system': 'postgres' }, () => executor.query<{ id: string; kind: string; from: string; to: string }>(`
     WITH candidates AS MATERIALIZED (
       SELECT e.id, k.name AS kind, e.from_node, e.to_node
       FROM edge e JOIN entity k ON k.id=e.entity_id WHERE k.name=ANY($1::text[])
@@ -74,7 +75,7 @@ export async function checkWorkRules(executor: SqlExecutor, contract: GraphContr
     SELECT id::text, kind, from_node::text AS "from", to_node::text AS "to"
     FROM candidates WHERE id=ANY($2::bigint[]) OR id IN (SELECT id FROM active)
     ORDER BY kind COLLATE "C", candidates.id
-  `, [kinds, ids, context])).rows;
+  `, [kinds, ids, context]))).rows;
   for (const name of kinds) {
     const kind = policies.get(name)!;
     const outgoing = new Map<string, typeof rows>();
