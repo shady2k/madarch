@@ -17,6 +17,8 @@
     "lastPage": "You are on the last page.",
     "pageLoading": "Page is loading",
     "loading": "Loading…",
+    "saving": "Saving…",
+    "actionInProgress": "Wait for the current action to finish.",
     "separator": " · ",
     "listSeparator": ", ",
     "numberSuffix": ". ",
