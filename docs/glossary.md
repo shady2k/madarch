@@ -287,6 +287,12 @@ without changing the graph.
 
 ## The system's own parts
 
+**Command program** (`madarch`):
+The command-line entry point that declares commands and dispatches them to the engine.
+
+**Graph read command** (`madarch graph`):
+A command that reads schema, matching entities, an entity by UID or entity text through the shared graph read port.
+
 **Ready (daemon)**:
 The daemon has run the plugin sandbox probe, stopped database servers left
 by a crash, checked product manifests, and opened its listener. No public
