@@ -448,8 +448,8 @@ export function planFillDeclarations(input: FillDeclarationInput) {
       hardEdges.get(id)!.add(dependency);
     }
   }
-  for (const [id, dependencies] of orderingEdges) if (active(id)) {
-    for (const dependency of dependencies) if (active(dependency)) unitEdges.get(id)!.add(dependency);
+  for (const [id, dependencies] of orderingEdges) {
+    for (const dependency of dependencies) unitEdges.get(id)!.add(dependency);
   }
   const sortedUnits: string[] = [];
   const visiting: string[] = [];

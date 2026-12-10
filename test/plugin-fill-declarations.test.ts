@@ -762,3 +762,11 @@ test('an optional read requires success only when its producer is in the plan', 
   expect(plan(['B']).unitPredecessors('second', 'B')).toEqual([]);
   expect(plan(['A', 'B']).hardPredecessors('second', 'B')).toEqual([{ plugin: 'first', kind: 'A' }]);
 });
+
+test('a cycle between ordering and an explicit read is refused outside the current selection', () => {
+  expect(() => planFillDeclarations({
+    kinds: [kind('A', ['title'], ['B']), kind('B'), kind('C')],
+    plugins: [plugin('first', [output('A')]), plugin('second', [output('B', '*', { reads: ['A'] })]), plugin('third', [output('C')])],
+    selectedKinds: ['C'],
+  })).toThrow('fill declarations form a cycle');
+});
