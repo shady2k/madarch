@@ -365,8 +365,11 @@ export function planFillDeclarations(input: FillDeclarationInput) {
     const edges = unitEdges.get(id)!;
     const reads = readVersions.get(name)!.get(kind) ?? [];
     const optional = new Set(reads.flatMap(read => typeof read !== 'string' && 'optional' in read ? [read.kind] : []));
-    const required = new Set([...(edgeUnits.has(id) ? [] : prerequisitesOf(kinds.get(kind))),
+    const required = new Set([...(edgeUnits.has(id) ? [] : kinds.get(kind)?.keyParents ?? []),
       ...reads.flatMap(read => typeof read === 'string' ? [read] : 'version' in read ? [read.kind] : [])]);
+    if (!edgeUnits.has(id)) for (const predecessor of kinds.get(kind)?.derivesFrom ?? []) {
+      if (!reads.some(read => isEarlierRead(read) && read.kind === predecessor)) optional.add(predecessor);
+    }
     const reader = entries.find((entry) => entry.plugin.manifest.name === name && entry.kind === kind)!;
     const optionalDependencies = new Set<string>();
     optionalEdges.set(id, optionalDependencies);
@@ -417,6 +420,8 @@ export function planFillDeclarations(input: FillDeclarationInput) {
   } while (selected.size !== selectedCount);
   // A kind that declares no field has nothing for a producer to state: it needs none, and it is no silence.
   for (const name of selected) if (kinds.get(name)?.producerRequired !== false && (kinds.get(name)?.fields.length ?? 0) > 0 && ![...vertexOutputs.values()].some((output) => output.has(name)) && !entries.some((entry) => selected.has(entry.kind) && entry.declaration.support?.vertices.includes(name))) kindRefusal(kinds.get(name)!, `selected kind ${name} has no enabled producer; enable its producer`);
+  // Preserve hard dependency reasons before adding ordering edges to the cycle-check topology.
+  const hardEdges = new Map([...unitEdges].map(([id, edges]) => [id, new Set(edges)]));
   // An optional read sees a producer that already runs in this fill without pulling its kind into a selective fill.
   for (const [id, dependencies] of optionalEdges) if (active(id)) {
     for (const dependency of dependencies) if (active(dependency)) unitEdges.get(id)!.add(dependency);
@@ -461,7 +466,9 @@ export function planFillDeclarations(input: FillDeclarationInput) {
   const predecessors = new Map(order.map((name) => [name, [...new Set([...(outputs.get(name)?.keys() ?? [])].flatMap((kind) => unitPredecessors(name, kind).map((unit) => unit.plugin)))].filter((other) => other !== name).sort(byCodePoint)]));
   const readsFor = (plugin: string, kind: string): readonly FillRead[] => readVersions.get(plugin)?.get(kind) ?? [];
   return {
-    unitPredecessors, readsFor, readVersions,
+    unitPredecessors,
+    hardPredecessors: (plugin: string, kind: string) => [...(hardEdges.get(unitId(plugin, kind)) ?? [])].filter(active).map(id => unitInfo.get(id)!),
+    readsFor, readVersions,
     reads: new Map([...readVersions].map(([name, output]) => [name, new Map([...output].map(([kind, reads]) => [kind, [...new Set(reads.map((read) => typeof read === 'string' ? read : read.kind))]]))])),
     // A protected prerequisite stands in the closure but runs no turn: it is not a kind this plan fills.
     selectedKinds: [...selected].filter((name) => kinds.get(name)?.engineProtected !== true),
@@ -555,7 +562,7 @@ function fillPlanUnproducibleError(unavailable: ReadonlySet<string>, kind: strin
 /** Why one kind no producer fills is left out: its own fields, or the prerequisite or input that is missing. */
 function fillPlanSkip(unavailable: ReadonlySet<string>, kind: string, input: FillDeclarationInput): FillPlanSkip {
   const declaration = input.kinds.find((entry) => entry.name === kind);
-  const blockedParent = prerequisitesOf(declaration).find((parent) => unavailable.has(parent));
+  const blockedParent = declaration?.keyParents?.find((parent) => unavailable.has(parent));
   if (blockedParent !== undefined) return { kind, fields: [], reason: `its prerequisite "${blockedParent}" has no producer in the manifest`, code: 'prerequisite-unproduced', subject: blockedParent };
   const blockedInput = effectiveReadsOf(input, kind).map((read) => typeof read === 'string' ? read : read.kind).find((read) => read !== kind && unavailable.has(read));
   if (blockedInput !== undefined) return { kind, fields: [], reason: `its input "${blockedInput}" has no producer in the manifest`, code: 'input-unproduced', subject: blockedInput };
@@ -704,7 +711,7 @@ export function planManifestFill(manifest: KindsManifest, folder: string, select
       if (unavailable.has(name)) continue;
       // The declaration is the source: a catalogue-only kind derives from its prerequisites exactly as a kind of the
       // manifest does, and its dependants must see the same refusal.
-      const needs = [...prerequisitesOf(declared.find((kind) => kind.name === name)),
+      const needs = [...(declared.find((kind) => kind.name === name)?.keyParents ?? []),
         ...effectiveReadsOf(input, name, askedKinds).map((read) => typeof read === 'string' ? read : read.kind).filter((read) => read !== name)];
       if (needs.some((dependency) => unavailable.has(dependency))) {
         unavailable.add(name);

@@ -1965,8 +1965,9 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
       if (id.startsWith(MISSING_KIND_UNIT)) return { after: [], group: id, concurrency: 1 };
       const unit = unitOf(wiring, id);
       const plan = declarationPlan;
-      const after = plan.unitPredecessors(unit.plugin.id, unit.kind.name).map((dependency) => pluginTurnUnitId(dependency.plugin, dependency.kind, selectedVertex(wiring, dependency.kind)));
-      const afterSettled = refreshes.get(id)?.filter(dependency => !after.includes(dependency));
+      const toId = (dependency: { plugin: string; kind: string }) => pluginTurnUnitId(dependency.plugin, dependency.kind, selectedVertex(wiring, dependency.kind));
+      const after = plan.hardPredecessors(unit.plugin.id, unit.kind.name).map(toId).sort(byCodePoint);
+      const afterSettled = [...new Set([...plan.unitPredecessors(unit.plugin.id, unit.kind.name).map(toId), ...(refreshes.get(id) ?? [])])].filter(dependency => !after.includes(dependency)).sort(byCodePoint);
       return { after, ...(afterSettled?.length ? { afterSettled } : {}), group: unit.plugin.id, concurrency: plan.concurrency.get(unit.plugin.id) ?? 1 };
     },
     async plan() {

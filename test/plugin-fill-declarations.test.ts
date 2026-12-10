@@ -36,6 +36,18 @@ test('vertex selection scopes the target unit but not its ordinary prerequisites
   expect(stage.unitScheduling!('summary:Summary@Summary:one').after).toEqual(['index:File']);
 });
 
+test('a conceptual predecessor orders a turn without becoming a success gate', () => {
+  const manifest = manifestOf([kind('A'), kind('B', ['description'], ['A'])], [
+    plugin('first', [output('A')]), plugin('second', [output('B')]),
+  ]);
+  const wiring = { manifest, productFolder: '/product', targets: { kinds: ['B'] },
+    locks: new Map(['first', 'second'].map((id) => [id, { id, version: '1.0.0', closure: 'a'.repeat(64), path: `plugins/${id}`, line: 1 }])),
+  } as unknown as PluginTurnWiring;
+  const schedule = createPluginTurnStage(wiring).unitScheduling!('second:B');
+  expect(schedule.after).toEqual([]);
+  expect(schedule.afterSettled).toEqual(['first:A']);
+});
+
 test('person-authored prerequisites remain selected without scheduling a producer', () => {
   const original = manifestOf([kind('Product', ['title']), kind('File', ['title'], ['Product'])], [plugin('index')]);
   const product = original.kinds.get('Product')!;
@@ -239,7 +251,7 @@ test('manifest planning reports kinds no output at all names, without scheduling
   expect(plan.errors).toEqual([]);
   expect(plan.skipped).toEqual([
     { kind: 'File', fields: ['description', 'title'], reason: 'no producer in the manifest', code: 'no-producer' },
-    { kind: 'Summary', fields: [], reason: 'its prerequisite "File" has no producer in the manifest', code: 'prerequisite-unproduced', subject: 'File' },
+    { kind: 'Summary', fields: [], reason: 'its input "File" has no producer in the manifest', code: 'input-unproduced', subject: 'File' },
   ]);
 });
 
