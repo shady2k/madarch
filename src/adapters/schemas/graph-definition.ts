@@ -67,6 +67,18 @@ export const SCHEMA: readonly string[] = [
     key jsonb NOT NULL DEFAULT '{}'::jsonb,
     identity_scope uuid NOT NULL, context_id bigint NOT NULL DEFAULT 1 REFERENCES context(id)
   )`,
+  `CREATE TABLE IF NOT EXISTS work_reservation (
+    reservation_uid uuid NOT NULL,
+    root_uid uuid NOT NULL REFERENCES node(uid),
+    member_uid uuid NOT NULL REFERENCES node(uid),
+    holder_uid uuid NOT NULL REFERENCES node(uid),
+    override_reason text CHECK (override_reason IS NULL OR (root_uid = member_uid AND btrim(override_reason) <> '')),
+    claimed_at timestamptz NOT NULL DEFAULT statement_timestamp(),
+    released_at timestamptz,
+    PRIMARY KEY (reservation_uid, member_uid)
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS work_reservation_active_member
+    ON work_reservation(member_uid) WHERE released_at IS NULL`,
   `CREATE INDEX IF NOT EXISTS node_entity ON node(entity_id,id)`,
   `CREATE INDEX IF NOT EXISTS node_entity_key_hash ON node(entity_id,jsonb_hash_extended(key,0))`,
   `CREATE TABLE IF NOT EXISTS edge (
