@@ -510,8 +510,8 @@ export class KnowledgeProduct {
   /** The store's wake for the pages that are open (ALX-2181): one listener per product, closed with it. */
   private changeListener: ChangeListener | undefined;
   private changeWatch: Promise<void> | undefined;
-  /** A wake that arrived while one was applied: at most one repeat waits behind it. */
-  private changeDirty: readonly ChangeScope[] | undefined;
+  /** A wake that arrived while one was applied: at most one repeat waits behind it, with the kinds it stated. */
+  private changeDirty: { readonly scopes: readonly ChangeScope[]; readonly kinds?: readonly string[] } | undefined;
   private changeApplying = false;
   /** The store's wake is asked for again after a store that was not ready (ALX-2181): a page stays open meanwhile. */
   private changeRetry: ReturnType<typeof setTimeout> | undefined;
@@ -1311,7 +1311,7 @@ export class KnowledgeProduct {
     try {
       const store = this.storeFolder();
       const endpoint = clusterEndpoint(clusterPaths(storeDatabasePath(store)).socketDir);
-      listener = await listenForGraphChanges({ ...endpoint, user: CLUSTER_USER, database: 'madarch', application_name: 'madarch-wiki-watch' }, (scopes) => { this.applyStoreChange(scopes); }, {
+      listener = await listenForGraphChanges({ ...endpoint, user: CLUSTER_USER, database: 'madarch', application_name: 'madarch-wiki-watch' }, (scopes, kinds) => { this.applyStoreChange(scopes, kinds); }, {
         onListening: async () => { await this.resyncStoreRevisions(true); },
       });
     } catch (error) {
@@ -1348,45 +1348,51 @@ export class KnowledgeProduct {
   }
 
   /**
-   * One wake, applied once (ALX-2181): the notification names the scopes a committed publication moved, and the revision
-   * the store now stands at is read once. A wake that arrives while one is applied waits behind it as one repeat, so a
-   * burst of commits costs at most two reads of the store's one stamp.
+   * One wake, applied once (ALX-2181): the notification names the scopes a committed publication moved and the kinds it
+   * wrote, and the revision the store now stands at is read once. A wake that arrives while one is applied waits behind
+   * it as one repeat, so a burst of commits costs at most two reads of the store's one stamp; the repeat keeps the kinds
+   * of every wake it waited behind, and one wake that stated none leaves the repeat's list unstated (ALX-3478).
    */
-  private applyStoreChange(scopes: readonly ChangeScope[]): void {
+  private applyStoreChange(scopes: readonly ChangeScope[], kinds?: readonly string[]): void {
     if (this.closed) return;
-    const merged = new Set<ChangeScope>([...(this.changeDirty ?? []), ...scopes]);
-    if (this.changeApplying) { this.changeDirty = [...merged]; return; }
+    const waiting = this.changeDirty;
+    const merged = new Set<ChangeScope>([...(waiting?.scopes ?? []), ...scopes]);
+    // Every kind the waits behind stated, and none at all when one of them stated none: a shortened list is no list.
+    const stated = waiting === undefined ? kinds : waiting.kinds === undefined || kinds === undefined ? undefined : [...new Set([...waiting.kinds, ...kinds])];
+    if (this.changeApplying) { this.changeDirty = { scopes: [...merged], ...(stated === undefined ? {} : { kinds: stated }) }; return; }
     this.changeDirty = undefined;
     this.changeApplying = true;
-    void this.wakeStore(merged)
+    void this.wakeStore(merged, stated)
       .catch(() => undefined)
       .finally(() => {
         this.changeApplying = false;
         const again = this.changeDirty;
         this.changeDirty = undefined;
-        if (again !== undefined && again.length > 0 && !this.closed) this.applyStoreChange(again);
+        if (again !== undefined && again.scopes.length > 0 && !this.closed) this.applyStoreChange(again.scopes, again.kinds);
       });
   }
 
   /**
    * The wake's own work, and nothing beside it: one read of the store's stamp, the invalidation a movement causes, and —
-   * only for a fact movement — the unit publications committed after the cursor this process already told. The run's
-   * history, the repositories' pins and the templates are read by the requests that show them, never here; a product
+   * only for a fact movement — the unit publications committed after the cursor this process already told. The kinds the
+   * notice names are the ones the store's own wake stated for this movement, so a page may read them as the whole list
+   * (ALX-3478); a movement the wake stated no kinds for is told without them, and a page reads every kind it shows. The
+   * run's history, the repositories' pins and the templates are read by the requests that show them, never here; a product
    * with no page open reads nothing at all, and its next request catches up in `followStoreFill`.
    */
-  private async wakeStore(scopes: ReadonlySet<ChangeScope>): Promise<void> {
+  private async wakeStore(scopes: ReadonlySet<ChangeScope>, kinds?: readonly string[]): Promise<void> {
     const owner = this.reader?.owner;
     if (this.closed || this.listeners.size === 0 || owner === undefined) return;
     const stamp = await readStoreStamp(owner).catch(() => undefined);
     if (stamp === undefined || stamp === this.storeStamp) return;
     this.adoptStoreStamp(owner, stamp);
-    let factTold = false;
+    let facts: number | undefined;
     if (scopes.has('fact')) {
       const product = this.product();
       const runId = 'message' in product ? null : await readActiveRunId(owner, product.name).catch(() => null);
-      factTold = runId === null ? false : await this.announceUnitPublications(runId).catch(() => false);
+      facts = runId === null ? undefined : await this.announceUnitPublications(runId).catch(() => undefined);
     }
-    this.notifyScopes([...scopes].filter((scope) => !(factTold && scope === 'fact')));
+    this.notifyScopes([...scopes], { ...(kinds === undefined || kinds.length === 0 ? {} : { kinds }), ...(facts === undefined || facts === 0 ? {} : { facts }) });
   }
 
   /**
@@ -2923,32 +2929,31 @@ export class KnowledgeProduct {
   }
 
   /**
-   * One notice for the unit publications the store's run has committed since this process last told its readers
-   * (madarch-64o5.91): the kinds the units published and the facts they wrote, read from the run's own progress after
-   * the cursor this process already answered (ALX-2181 — a run's hundredth publication costs the events since the
-   * ninety-ninth, never the ninety-nine before it). Answers whether a notice was sent.
+   * The facts the unit publications the store's run committed since this process last told its readers wrote
+   * (madarch-64o5.91), read from the run's own progress after the cursor this process already answered (ALX-2181 — a
+   * run's hundredth publication costs the events since the ninety-ninth, never the ninety-nine before it). The kinds the
+   * publications wrote are the store's own wake to state, every one of them (ALX-3478): a unit's id names the unit's kind,
+   * never the kinds its facts changed, so a list of unit kinds is no account of a movement. Undefined when no unit
+   * publication was announced.
    */
-  private async announceUnitPublications(runId: string): Promise<boolean> {
+  private async announceUnitPublications(runId: string): Promise<number | undefined> {
     const owner = this.reader?.owner;
-    if (owner === undefined) return false;
+    if (owner === undefined) return undefined;
     const cursor = this.progressNotice?.runId === runId ? this.progressNotice : undefined;
     const seen = cursor?.seq ?? 0;
     const { events, last } = await readProgressNotices(owner, runId, seen, cursor?.afterStamp);
-    const kinds: string[] = [];
     let facts = 0;
+    let announced = false;
     for (const event of events) {
       if (event.seq <= seen) continue;
-      const kind = kindOfUnit(event.unitId);
-      if (kind === undefined) continue;
-      if (!kinds.includes(kind)) kinds.push(kind);
+      if (kindOfUnit(event.unitId) === undefined) continue;
+      announced = true;
       const published = event.summary.match(/published\s+(\d+)\s+facts?/u)?.[1];
       if (published !== undefined) facts += Number(published);
     }
-    if (this.progressNotice?.runId === runId && this.progressNotice.seq >= last) return false;
+    if (this.progressNotice?.runId === runId && this.progressNotice.seq >= last) return undefined;
     this.progressNotice = { runId, seq: last };
-    if (kinds.length === 0) return false;
-    this.notifyScopes(['fact'], { kinds: kinds.sort(byCodePoint), ...(facts === 0 ? {} : { facts }) });
-    return true;
+    return announced ? facts : undefined;
   }
 
   /**
@@ -2992,7 +2997,13 @@ export class KnowledgeProduct {
     // including one committed after the run transition. An unchanged poll has no new events to read.
     if (named !== null && (moved || this.progressNotice?.runId !== named.runId)) {
       if (restoring) this.progressNotice = { runId: named.runId, seq: 0, afterStamp: memo.snapshot.stamp };
-      else await this.announceUnitPublications(named.runId).catch(() => undefined);
+      else {
+        // A movement this request finds and the store's wake did not state is told without a list of kinds (ALX-3478):
+        // a page that reads none re-reads every kind it shows. Silence would lose the movement, and a shortened list is
+        // never sent — the kinds of a movement are the store's own to state, whole.
+        const facts = await this.announceUnitPublications(named.runId).catch(() => undefined);
+        if (facts !== undefined) this.notifyScopes(['fact'], facts === 0 ? {} : { facts });
+      }
     }
     // A run that starts, pauses or ends moves the run's own revision: the run page, the frame's indicator and the
     // sidebar's pending counts read again, once per transition, and the catalogue is not re-read (ALX-2181).

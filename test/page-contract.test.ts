@@ -9,7 +9,7 @@ import { Kind, buildSchema, executeSync, getNamedType, parse, validate, visit, t
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  COMPONENT_NAMES, composePage, parametersSchema, readTemplate, resolveTemplate, splitResponse, titleIn,
+  COMPONENT_NAMES, composePage, diagramInputsOf, parametersSchema, readTemplate, resolveTemplate, splitResponse, titleIn,
   type Bootstrap, type TemplateFile,
 } from '../src/page-contract/index.js';
 import { validateNode } from '../src/page-contract/validate.js';
@@ -954,4 +954,26 @@ describe('a page that leaves out inherited sections', () => {
     // relation), never a nested list the page had to cut.
     expect(records.query ?? (bootstrap.templates.find((one) => one.name === 'catalogue-code-database')?.body ?? '')).toContain('totalCount');
   });
+});
+
+/**
+ * The names a page's pictures are drawn from (the review of ALX-3478, finding 2): a diagram's own query and the graph's
+ * contract, never a mention of a kind anywhere on the page. The ERD of a database reads its tables and columns through the
+ * projection's types and its edges; the relations block beside it excludes `code.trigger-table`, and a trigger published
+ * later is no input of the picture — while the same name stated whole in a diagram's own query is one.
+ */
+test('a page\'s picture inputs are the diagram queries\' own names, whole and by the graph contract', () => {
+  const composition = {
+    template: 'probe', operation: '', variables: {}, findings: [],
+    sections: [
+      { id: 'mentions', alias: 's_mentions', component: 'relations', on: 'root', replace: false, line: 1, params: {}, query: 'outgoing(excludeEdges: ["quill.sheet-list"]) { edges { node { edge label to { id kind label } } } totalCount }' },
+      { id: 'diagram', alias: 's_diagram', component: 'diagram', on: 'root', replace: false, line: 1, params: {},
+        query: 'relationProjection(id: $id, mode: MEMBERS, members: {edge: "quill.file-box", direction: OUT}, link: "quill.file-link") { edges { node { entity { id kind label ... on KindQuillFile { name } } } } }' },
+    ],
+  } as unknown as Parameters<typeof diagramInputsOf>[0];
+  const inputs = diagramInputsOf(composition, ['quill.file', 'quill.sheet']);
+  // The picture's own kind, stated as the type the schema derives for it, and the edges it reads, stated whole.
+  expect([...inputs].sort()).toEqual(['quill.file', 'quill.file-box', 'quill.file-link']);
+  // A kind another section only excludes is no input, however often the page states its name.
+  expect(inputs.has('quill.sheet')).toBe(false);
 });

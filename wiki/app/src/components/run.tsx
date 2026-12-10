@@ -123,6 +123,8 @@ export interface GroupResult {
   readonly refusal?: { readonly code: string };
   /** The producer's own answer: completed, unchanged, empty, inapplicable, abstained or failed. */
   readonly outcome?: string;
+  /** The facts the unit's own answer says it produced: what it found, whether the run wrote them anew or already held them. */
+  readonly produced?: number;
   /** What the group's agent opened, how many files it was handed, and how many tool calls it made. */
   readonly opened?: number;
   readonly files?: number;
@@ -143,7 +145,7 @@ export function groupResultOf(run: FillRunDetail, group: FillRunGroup, agentOf: 
     agent: agentOf(group.plugin) || exchange !== undefined, phase: group.phase,
     ...(reason === undefined ? {} : { reason }),
     ...(refusal === undefined ? {} : { refusal }),
-    ...(outcomes.at(-1) === undefined ? {} : { outcome: outcomes.at(-1)!.outcome }),
+    ...(outcomes.at(-1) === undefined ? {} : { outcome: outcomes.at(-1)!.outcome, produced: outcomes.at(-1)!.produced }),
     ...(exchange === undefined ? {} : { opened: exchange.opened.length, files: exchange.given.filesTotal, calls: exchange.steps.filter((step) => step.kind === 'tool-call').length }),
   };
 }
@@ -166,7 +168,10 @@ export function writtenWords(kind: string, created: number, updated: number, t: 
  */
 export function groupResultWords(result: GroupResult, kind: string, t: TFunction): string | null {
   if (result.created > 0 || result.updated > 0) return writtenWords(kind, result.created, result.updated, t);
-  if (result.outcome === 'unchanged') return t('knowledge.fillRun.result.unchanged');
+  // A repeat of the same fill found the entities and found them already written (madarch-repeat-fill-unchanged-words-
+  // 7wc96): the unit's own answer states the facts it produced, so a run that changed nothing is not a run that found
+  // nothing, and «плагин не нашёл ни одной сущности» is said only by a unit that ended with nothing to write.
+  if (result.outcome === 'unchanged' || (result.produced ?? 0) > 0) return t('knowledge.fillRun.result.unchanged');
   if (result.phase !== 'done') return null;
   return t(result.agent ? 'knowledge.fillRun.result.nothingAgent' : 'knowledge.fillRun.result.nothingPlugin');
 }
@@ -181,7 +186,7 @@ export function groupCauseWords(result: GroupResult, t: TFunction): string | nul
   }
   // Only a producer that looked and found nothing says what it opened: a group that failed, was stopped, was skipped, was
   // never reached, or changed nothing is not one of them.
-  if (result.outcome === 'unchanged' || result.phase !== 'done') return null;
+  if (result.outcome === 'unchanged' || (result.produced ?? 0) > 0 || result.phase !== 'done') return null;
   if (!result.agent) return null;
   if (result.calls === 0 && (result.opened ?? 0) === 0) return t('knowledge.fillRun.result.agentOpenedNone');
   if ((result.opened ?? 0) === 0 && (result.files ?? 0) > 0) return t('knowledge.fillRun.result.agentOpenedZero', { files: result.files });
@@ -212,7 +217,12 @@ export function runResultWords(run: FillRunDetail, agentOf: (plugin: string) => 
   // producers looked and found nothing.
   if (run.phase === 'failed' || run.phase === 'stopped') return t(`knowledge.fillRun.final.${run.phase}`);
   const outcomes = run.outcomes ?? [];
-  if (outcomes.length > 0 && outcomes.every((one) => one.outcome === 'unchanged')) return t('knowledge.fillRun.result.unchanged');
+  // A movement that wrote nothing is told as one when any unit's own answer says it read the product and found its
+  // entities already written (madarch-repeat-fill-unchanged-words-7wc96): a mixed repeat — one unit that found everything
+  // recorded, another that found nothing to write — changed nothing either, and «плагин не нашёл ни одной сущности» would
+  // contradict the row of the unit that did find them (the review of ALX-3478, finding 4). Only a run whose every unit
+  // found nothing says that.
+  if (outcomes.some((one) => one.outcome === 'unchanged' || (one.produced ?? 0) > 0)) return t('knowledge.fillRun.result.unchanged');
   const producers = new Set(run.groups.filter((group) => group.total > 0).map((group) => groupResultOf(run, group, agentOf).agent ? 'agent' : 'plugin'));
   if (producers.size === 1) return t(producers.has('agent') ? 'knowledge.fillRun.result.nothingAgent' : 'knowledge.fillRun.result.nothingPlugin');
   return t('knowledge.fillRun.result.nothing');

@@ -8,11 +8,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { EVERY_ROLE, composePage, splitResponse, type Bootstrap, type PageComposition } from '../../../src/page-contract/index.js';
+import { EVERY_ROLE, composePage, diagramInputsOf, splitResponse, type Bootstrap, type PageComposition } from '../../../src/page-contract/index.js';
 import { basePathOf, codesOf, fetchProducts, postQuery, readBootstrap, readNavigation, type Navigation, type ProductsAnswer, type PublicationState } from './client.js';
 import { reportOffline, reportOnline, setConnectionProbe, useConnection } from './connection.js';
 import { ConnectionBanner } from './components/connection-banner.js';
-import { readProblemsCount, readProduct, readReaderSettings, saveReaderRole, useChangeStream, useCommandRead, type ChangeNotice, type ChangeScope, type ProblemsCount, type ReaderSettingsAnswer } from './components/command.js';
+import { readProblemsCount, readProduct, readReaderSettings, saveReaderRole, kindsOnPage, useChangeStream, useCommandRead, type ChangeNotice, type ChangeScope, type ProblemsCount, type ReaderSettingsAnswer } from './components/command.js';
 import { MissingManifest } from './components/missing-manifest.js';
 import { adoptProductLanguage, normalizeLanguage, setWikiLanguage } from './i18n.js';
 import { frameWord, FrameNavigation, FrameToolbar, PhoneNavigation } from './frame.js';
@@ -93,6 +93,32 @@ interface Loaded {
 }
 
 /**
+ * The kinds and edges the page in front draws in its pictures: the kinds its answer holds, and the contract names the
+ * queries of its diagram sections state — the ERD of a database draws its tables and their columns through the edges its
+ * own query names, which the page's answer need not hold (ALX-3461). Only a diagram's own query is read, by the syntax
+ * tree: a kind another section names in a relation it excludes is no input of a picture (the review of ALX-3478,
+ * finding 2). A notice that moved no name in this set moved nothing a picture shows.
+ */
+function pageKindsOf(loaded: Loaded | null, declared: readonly string[]): ReadonlySet<string> {
+  if (loaded === null) return new Set();
+  const kinds = new Set(kindsOnPage(loaded.data));
+  for (const name of diagramInputsOf(loaded.composition, declared)) kinds.add(name);
+  return kinds;
+}
+
+/**
+ * The page's own state that a page composed again keeps (ALX-3461): the variables the page in front held for this very
+ * address and reader, kept to the ones the new composition's operation declares. A template's own variables are the
+ * page's starting state, never a reset of what the reader set — a filter the reader pressed, the sort, the page.
+ */
+function carriedOf(composition: PageComposition, loaded: Loaded | null, route: string, reader: string): Record<string, unknown> {
+  if (loaded === null || loaded.address !== route || loaded.reader !== reader) return {};
+  const carried: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries(loaded.variables)) if (composition.operation.includes(`$${name}`)) carried[name] = value;
+  return carried;
+}
+
+/**
  * A failure the frame states: the whole frame's (`address` undefined), or the page's own — an answer for an address the
  * reader has left is not a failure of the page in front, and it must not hide that page's shapes (ALX-2621, finding 1).
  */
@@ -129,6 +155,13 @@ export function App(): ReactElement {
   const grown = useMemo(() => grownByKind(liveRun.run), [liveRun.run]);
   const savedRole = useCommandRead<ReaderSettingsAnswer>('reader-settings', (signal) => readReaderSettings(base, signal));
   const [loaded, setLoaded] = useState<Loaded | null>(null);
+  // The page in front as the last answer left it, for the handlers that decide whether a notice moves it (ALX-3461): the
+  // state the page holds and the kinds its answer shows.
+  const loadedNow = useRef<Loaded | null>(null);
+  loadedNow.current = loaded;
+  const kindsShown = useMemo(() => pageKindsOf(loaded, navigation === null ? [] : navigation.kinds.map((one) => one.kind)), [loaded, navigation]);
+  const pageKinds = useRef<ReadonlySet<string>>(kindsShown);
+  pageKinds.current = kindsShown;
   const [lastDataAt, setLastDataAt] = useState<number | null>(null);
   const [diagramRevision, setDiagramRevision] = useState<string>();
   const [changedKinds, setChangedKinds] = useState<ReadonlySet<string>>(new Set());
@@ -378,7 +411,7 @@ export function App(): ReactElement {
       setLoaded({ composition, variables: composition.variables, data: {}, address: route, reader, ...held });
       return;
     }
-    void ask(composition, composition.variables, route);
+    void ask(composition, { ...composition.variables, ...carriedOf(composition, loadedNow.current, route, reader) }, route);
     return () => { pageRequest.current += 1; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [compositionKey]);
@@ -411,12 +444,20 @@ export function App(): ReactElement {
     const moved: readonly ChangeScope[] = notice.moved ?? (notice.structure === true ? ['catalogue', 'fact', 'run'] : ['fact']);
     // A notice that names no scope and no kinds is a revision that moved while the stream was away: read everything.
     const everything = notice.structure === true || (notice.moved === undefined && notice.kinds === undefined);
-    if (everything || moved.includes('catalogue') || moved.includes('fact')) setDiagramRevision(notice.revision);
+    const kinds = notice.kinds;
+    // The picture a page draws is the graph read at the kinds and edges it shows (ALX-3461): a notice that moved none of
+    // them moved nothing the picture holds, so the diagram is not asked again for it. That holds only for a list proven
+    // whole: the store names every kind a commit writes on the notice's own fact revision, and a list that names kinds
+    // without that revision (ALX-3478, finding 1), a notice that names none, a manifest notice, and a page whose answer
+    // names nothing are read conservatively — those redraw.
+    const shows = pageKinds.current;
+    const whole = kinds !== undefined && kinds.length > 0 && notice.fact !== undefined;
+    const pictureMoved = !whole || shows.size === 0 || kinds.some((kind) => shows.has(kind));
+    if (everything || moved.includes('catalogue') || (moved.includes('fact') && pictureMoved)) setDiagramRevision(notice.revision);
     if (everything || moved.includes('catalogue')) {
       void loadBootstrap();
       return;
     }
-    const kinds = notice.kinds;
     if (moved.includes('fact') && kinds !== undefined && kinds.length > 0) {
       setChangedKinds((held) => new Set([...held, ...kinds]));
       if (highlightTimer.current !== undefined) clearTimeout(highlightTimer.current);

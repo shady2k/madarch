@@ -79,6 +79,33 @@ function askedOf(): { readonly run: string; readonly query: string; readonly lev
   }
 }
 
+/** What the page holds: the last answer's own lists, the rows it shows, and how many entries it has read at all. */
+interface HeldLogs {
+  readonly answer: LogsAnswer;
+  readonly entries: readonly LogEntryView[];
+  readonly scanned: number;
+}
+
+/**
+ * One answer merged into what the page holds (ALX-3478, finding 3): its rows once — a repeat of the same window, or a page
+ * read again, adds no row twice — and its own `scanned`, which counts the entries its window read, cut ones included. Two
+ * answers that overlap read the same entries, so the page states the greatest number it has read, never the sum: the count
+ * is of entries read once, and the rows shown are never more than they.
+ */
+function mergedLogs(held: HeldLogs | null, answer: LogsAnswer, at: 'start' | 'end'): HeldLogs {
+  const kept = held?.entries ?? [];
+  const known = new Set(kept.map((entry) => entry.id));
+  const added = answer.entries.filter((entry) => !known.has(entry.id));
+  const entries = at === 'end' ? [...kept, ...added] : [...added, ...kept];
+  return {
+    // A tail answer asks only for the entries after the newest one, so the page's `more` stays the page's own; a truncation
+    // any answer reports stands.
+    answer: { ...answer, more: at === 'end' ? held?.answer.more ?? answer.more : answer.more, truncated: held?.answer.truncated === true || answer.truncated },
+    entries,
+    scanned: Math.max(held?.scanned ?? 0, answer.scanned, entries.length),
+  };
+}
+
 /** One page of the logs, with the kit's viewer. */
 function LogsView({ base, initialRun, open, locale, title }: { readonly base: string; readonly initialRun: string; readonly open?: (path: string) => void; readonly locale: string; readonly title: boolean }): ReactElement {
   const { t } = useTranslation();
@@ -87,8 +114,7 @@ function LogsView({ base, initialRun, open, locale, title }: { readonly base: st
     return { source: '', level: asked.level, run: initialRun === '' ? asked.run : initialRun, from: '', to: '', query: asked.query };
   });
   const [live, setLive] = useState(true);
-  const [answer, setAnswer] = useState<LogsAnswer | null>(null);
-  const [entries, setEntries] = useState<readonly LogEntryView[]>([]);
+  const [held, setHeld] = useState<HeldLogs | null>(null);
   const [loading, setLoading] = useState(true);
   const [failure, setFailure] = useState<string | null>(null);
   const [query, setQuery] = useState(() => askedOf().query);
@@ -118,7 +144,7 @@ function LogsView({ base, initialRun, open, locale, title }: { readonly base: st
     setFailure(null);
     const controller = new AbortController();
     logsOf(base, asked(), controller.signal).then(
-      (held) => { if (generation.current === mine) { setAnswer(held); setEntries(held.entries); setLoading(false); } },
+      (answer) => { if (generation.current === mine) { setHeld(mergedLogs(null, answer, 'end')); setLoading(false); } },
       (error: unknown) => { if (generation.current === mine) { setFailure(error instanceof Error ? error.message : String(error)); setLoading(false); } },
     );
     return () => { controller.abort(); };
@@ -128,36 +154,30 @@ function LogsView({ base, initialRun, open, locale, title }: { readonly base: st
     if (!live) return;
     const controller = new AbortController();
     const timer = setInterval(() => {
-      const newest = entries.reduce<number | undefined>((held, entry) => (entry.at === null ? held : held === undefined || entry.at > held ? entry.at : held), undefined);
+      const newest = (held?.entries ?? []).reduce<number | undefined>((newestHeld, entry) => (entry.at === null ? newestHeld : newestHeld === undefined || entry.at > newestHeld ? entry.at : newestHeld), undefined);
       if (newest === undefined) return;
       const mine = generation.current;
       logsOf(base, asked(undefined, newest), controller.signal).then(
-        (held) => {
-          if (generation.current !== mine || held.entries.length === 0) return;
-          setEntries((current) => {
-            const known = new Set(current.map((entry) => entry.id));
-            return [...current, ...held.entries.filter((entry) => !known.has(entry.id))];
-          });
-          setAnswer((current) => (current === null ? held : { ...current, scanned: held.scanned, truncated: held.truncated, more: current.more }));
+        (answer) => {
+          if (generation.current !== mine || answer.entries.length === 0) return;
+          // Each answer adds the entries it read and the count it read them at, once: two answers of one window (a slow
+          // request answered twice) state the same entries, and the page counts them once (ALX-3478, finding 3).
+          setHeld((current) => mergedLogs(current, answer, 'end'));
         },
         () => undefined,
       );
     }, TAIL_MS);
     return () => { clearInterval(timer); controller.abort(); };
-  }, [live, base, filters.source, filters.level, filters.run, filters.from, filters.to, query, entries.length]);
+  }, [live, base, filters.source, filters.level, filters.run, filters.from, filters.to, query, held?.entries.length]);
   const older = (): void => {
-    const first = entries.find((entry) => entry.at !== null);
+    const first = (held?.entries ?? []).find((entry) => entry.at !== null);
     if (first?.at === null || first?.at === undefined) return;
     const mine = generation.current;
     setLoading(true);
     logsOf(base, asked(first.at)).then(
-      (held) => {
+      (answer) => {
         if (generation.current !== mine) return;
-        setEntries((current) => {
-          const known = new Set(current.map((entry) => entry.id));
-          return [...held.entries.filter((entry) => !known.has(entry.id)), ...current];
-        });
-        setAnswer((current) => (current === null ? held : { ...current, more: held.more, scanned: current.scanned + held.scanned, truncated: current.truncated || held.truncated }));
+        setHeld((current) => mergedLogs(current, answer, 'start'));
         setLoading(false);
       },
       (error: unknown) => { if (generation.current === mine) { setFailure(error instanceof Error ? error.message : String(error)); setLoading(false); } },
@@ -204,9 +224,10 @@ function LogsView({ base, initialRun, open, locale, title }: { readonly base: st
       },
     };
   };
-  const sources = (answer?.sources ?? []).map((source) => ({ value: source, label: t(`logs.source.${source}`, { defaultValue: source }) }));
-  const runs = (answer?.runs ?? []).map((run) => ({ value: run, label: run }));
-  const shown = answer === null ? 0 : entries.length;
+  const sources = (held?.answer.sources ?? []).map((source) => ({ value: source, label: t(`logs.source.${source}`, { defaultValue: source }) }));
+  const runs = (held?.answer.runs ?? []).map((run) => ({ value: run, label: run }));
+  const entries = held?.entries ?? [];
+  const shown = entries.length;
   return (
     <Stack layout="page" data-testid="logs-page">
       <Card>
@@ -229,9 +250,9 @@ function LogsView({ base, initialRun, open, locale, title }: { readonly base: st
             live={live}
             onLive={setLive}
             loading={loading}
-            more={answer?.more === true}
+            more={held?.answer.more === true}
             onOlder={older}
-            summary={`${t('logs.summary', { shown, scanned: answer?.scanned ?? 0 })}${answer?.truncated === true ? ` · ${t('logs.truncated')}` : ''}`}
+            summary={`${t('logs.summary', { shown, scanned: held?.scanned ?? 0 })}${held?.answer.truncated === true ? ` · ${t('logs.truncated')}` : ''}`}
             locale={locale}
           />
         </CardContent>

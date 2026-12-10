@@ -8,8 +8,8 @@
  * The server validates template diagnostics with this module; the app composes each page with it, so
  * a page's shape has one implementation.
  */
-import { Kind, parse, print, type DefinitionNode, type FieldNode, type SelectionNode, type SelectionSetNode } from 'graphql';
-import { MANIFEST_KIND, entityTypeNameOf } from '../graphql/names.js';
+import { Kind, parse, print, visit, type DefinitionNode, type DocumentNode, type FieldNode, type SelectionNode, type SelectionSetNode } from 'graphql';
+import { MANIFEST_KIND, entityTypeNameOf, kindTypeNameOf } from '../graphql/names.js';
 import { byCodePoint } from '../model/order.js';
 import { EVERY_ROLE, sectionShownFor, readTemplate, resolveTemplate, type JournalLinkPlace, type PageSection, type TemplateFile, type TemplateVariable } from './template.js';
 import type { TemplateFinding } from './validate.js';
@@ -228,6 +228,40 @@ function variablesUsed(text: string): Set<string> {
   const used = new Set<string>();
   for (const match of text.matchAll(/\$([A-Za-z_][A-Za-z0-9_]*)/gu)) used.add(match[1]!);
   return used;
+}
+
+/**
+ * The contract names one page's pictures are drawn from (ALX-3478): the kinds its diagram sections' own queries ask for —
+ * by name (`kinds: ["code.table"]`) or by the schema's type (`... on KindCodeTable`) — and the edges they read
+ * (`link: "code.foreign-key"`), read from the syntax tree, never from the text. Only a diagram section's query counts: a
+ * name another section states in a relation it excludes is no input of a picture, and a name that is only a part of a
+ * longer one (`code.trigger` inside `code.trigger-table`) names nothing.
+ */
+export function diagramInputsOf(composition: PageComposition, declared: readonly string[]): ReadonlySet<string> {
+  const names = new Set<string>();
+  for (const section of composition.sections) {
+    if (section.component !== 'diagram' || section.query === undefined) continue;
+    let document: DocumentNode;
+    try {
+      document = parse(`{ ${section.query} }`);
+    } catch {
+      // A query its own composition could not read is no picture here: the page's answer's own kinds stay the judge.
+      continue;
+    }
+    const stated: string[] = [];
+    const types: string[] = [];
+    visit(document, {
+      StringValue(node) { stated.push(node.value); },
+      NamedType(node) { types.push(node.name.value); },
+    });
+    // A kind is named by its own name or by the type the schema derives from it; the declared kinds are the vocabulary,
+    // so no name is guessed from the text.
+    for (const kind of declared) if (stated.includes(kind) || types.includes(kindTypeNameOf(kind))) names.add(kind);
+    // An edge a picture reads is a contract name of its own: a new foreign key moves an ERD without touching a table's
+    // fields, and a projection reads its members and their owner through edges named beside the kinds.
+    for (const name of stated) names.add(name);
+  }
+  return names;
 }
 
 /**
