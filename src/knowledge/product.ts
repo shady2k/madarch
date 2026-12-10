@@ -2997,7 +2997,13 @@ export class KnowledgeProduct {
     // including one committed after the run transition. An unchanged poll has no new events to read.
     if (named !== null && (moved || this.progressNotice?.runId !== named.runId)) {
       if (restoring) this.progressNotice = { runId: named.runId, seq: 0, afterStamp: memo.snapshot.stamp };
-      else await this.announceUnitPublications(named.runId).catch(() => undefined);
+      else {
+        // A movement this request finds and the store's wake did not state is told without a list of kinds (ALX-3478):
+        // a page that reads none re-reads every kind it shows. Silence would lose the movement, and a shortened list is
+        // never sent — the kinds of a movement are the store's own to state, whole.
+        const facts = await this.announceUnitPublications(named.runId).catch(() => undefined);
+        if (facts !== undefined) this.notifyScopes(['fact'], facts === 0 ? {} : { facts });
+      }
     }
     // A run that starts, pauses or ends moves the run's own revision: the run page, the frame's indicator and the
     // sidebar's pending counts read again, once per transition, and the catalogue is not re-read (ALX-2181).

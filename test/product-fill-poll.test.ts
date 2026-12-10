@@ -6,9 +6,10 @@ import { createDraft } from '../src/product/draft.js';
 import { KnowledgeProduct } from '../src/knowledge/product.js';
 import { createKnowledgePart } from '../src/server/knowledge.js';
 import { createDatabaseOwner, type DatabaseOwner } from '../src/adapters/database-owner.js';
-import { createRun, advanceRun, lockFillScope, putFillVertexIn, readUnitGraphUidIn } from '../src/graph/fill-state.js';
+import { createRun, advanceRun, advanceChainIn, readChainRecordIn, lockFillScope, putFillVertexIn, readUnitGraphUidIn } from '../src/graph/fill-state.js';
 import { createUnit } from './fill-unit-fixture.js';
-import { appendProgress, recordRunBoundsIn, writeFillEnd, writeOrchestration } from '../src/graph/fill-orchestration.js';
+import { appendProgress, appendProgressIn, recordRunBoundsIn, writeFillEnd, writeOrchestration } from '../src/graph/fill-orchestration.js';
+import { publishGraphDrafts } from '../src/graph/write.js';
 import { publishValidatedManifests, validateProductManifests, readPublishedManifest } from '../src/graph/manifest-publication.js';
 import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import { AGENT_USAGE, withAssertionContract } from '../src/graph/system-contract.js';
@@ -21,6 +22,63 @@ import { gitEnv } from './git-env.js';
 import { SAMPLE_IDENTITY } from './knowledge-fixture.js';
 import type { ChangeNotice } from '../src/knowledge/model.js';
 import { writeUsageFixture } from './agent-usage-fixture.js';
+import { bindTestWriteCapability } from './write-capability-fixture.js';
+
+/**
+ * The kinds this file's own commits write (ALX-3478): kinds the starter product declares, whose every field is optional
+ * and whose identity is random, so a case states a movement of facts without stating a value.
+ */
+const FIRST_FACT = 'code.cycle';
+const SECOND_FACT = 'responsibility';
+const THIRD_FACT = 'screen';
+
+/**
+ * One commit of a fill's unit (ALX-3478): the facts the unit wrote and the progress rows that say how many facts it
+ * published, committed together — the store's own wake then names every kind that one movement wrote.
+ */
+async function publishUnitCommit(runId: string, facts: readonly string[], events: readonly { readonly at: number; readonly unitId: string; readonly summary: string }[]): Promise<void> {
+  await database.transaction('write', async tx => {
+    await bindTestWriteCapability(tx, database.graphContract);
+    await publishGraphDrafts(tx, database.graphContract, {
+      vertices: facts.map(kind => ({ kind, key: {}, values: {}, producer: 'fixture', producerVersion: '1' })),
+      removals: [],
+    });
+    for (const event of events) {
+      await appendProgressIn(tx, { runId, at: event.at, stage: '', unitId: event.unitId, generation: null, kind: 'unit-published', summary: event.summary });
+    }
+  });
+}
+
+/**
+ * Follows a run on the product's chain, as pressing a fill does (ALX-2181): the store's wake reads a fact movement
+ * through the run the chain follows, so a case about that wake needs the run named there.
+ */
+async function followRunOnChain(runId: string, at: number): Promise<void> {
+  await database.transaction('write', async tx => {
+    const chain = await readChainRecordIn(tx, 'poll');
+    await advanceChainIn(tx, { product: 'poll', event: chain?.state === 'quiescent' ? { type: 'wake', at, runId } : { type: 'start', at, runId } });
+  });
+}
+
+/**
+ * Ends the chain's following of a run whose work is done, so a later case reads the newest run as the fill does. A chain
+ * no run follows is left as it stands, so a case that failed before its own end still leaves the next one its own run.
+ */
+async function settleChain(at: number): Promise<void> {
+  await database.transaction('write', async tx => {
+    const chain = await readChainRecordIn(tx, 'poll');
+    if (chain?.state !== 'active') return;
+    await advanceChainIn(tx, { product: 'poll', event: { type: 'settle', at, evidence: { runnable: 0, inFlight: 0, waiting: 0 } } });
+  });
+}
+
+/** Leaves behind the wakes the run's own transitions raised, so a case reads the notice of its own movement alone. */
+async function settledWakes(notices: ChangeNotice[]): Promise<void> {
+  await until(() => notices.some(notice => notice.run !== undefined));
+  // The last of those wakes is collected within the listener's own window before the case's commit raises the next one.
+  await Bun.sleep(150);
+  notices.length = 0;
+}
 
 const spend: AgentUsageRecord = {
   run: 'first', unit: 'kind:note', plugin: 'fixture', pluginVersion: '1', kind: 'note', field: '',
@@ -69,8 +127,11 @@ test('unchanged active and settled status polls read no assertions, while run, u
     return status;
   }
   try {
+    // A page that shows the fill opens the store's observation, which is what names a movement's kinds (ALX-3478).
+    await reader.changes.watch();
     await reader.status();
     await createRun(database, { runId: 'first', product: 'poll', at: 100 });
+    await followRunOnChain('first', 100);
     expect((await reader.status()).fill.run).toMatchObject({ runId: 'first', state: 'created' });
     await unchangedPoll();
     await writeUsageFixture(owner, [spend]);
@@ -78,21 +139,33 @@ test('unchanged active and settled status polls read no assertions, while run, u
     expect((await unchangedPoll()).fill.run?.agentUsage.totalTokens).toBe(100);
     await advanceRun(database, { runId: 'first', event: { type: 'plan', at: 101, configuration: 'fixture' } });
     expect((await reader.status()).fill.run?.state).toBe('planning');
-    notices.length = 0;
-    await appendProgress(database, { runId: 'first', at: 102, stage: '', unitId: 'kind:note', generation: null, kind: 'unit-published', summary: 'published 3 facts' });
-    await reader.status();
-    expect(notices).toContainEqual(expect.objectContaining({ kinds: ['note'], facts: 3 }));
+    await settledWakes(notices);
+    // One commit: the fact the unit wrote and the progress row that says it published three facts. The notice is the
+    // store's own wake, and its list is every kind that commit wrote — never the unit ids of the progress rows, whose
+    // names are the units' kinds and no account of what their facts changed (ALX-3478).
+    await publishUnitCommit('first', [FIRST_FACT], [{ at: 102, unitId: 'kind:note', summary: 'published 3 facts' }]);
+    expect(await until(() => notices.some(notice => notice.facts !== undefined))).toBe(true);
+    const factual = notices.filter(notice => notice.facts !== undefined);
+    expect(factual).toHaveLength(1);
+    expect(factual[0]).toMatchObject({ facts: 3 });
+    expect(factual[0]?.kinds).toEqual(expect.arrayContaining([FIRST_FACT, 'system.progress', 'system.progress-run']));
+    // The progress rows' unit ids name kinds of their own; the store's list never carries those as the movement's kinds.
+    expect(factual[0]?.kinds).not.toContain('note');
     await unchangedPoll();
     await advanceRun(database, { runId: 'first', event: { type: 'start', at: 103, stages: 1 } });
     await advanceRun(database, { runId: 'first', event: { type: 'complete', at: 104, evidence: { runnable: 0, inFlight: 0, waiting: 0, coverageMet: true } } });
     await writeFillEnd(database, { runId: 'first', state: 'succeeded' });
+    await settleChain(104);
     expect((await reader.status()).filled).toBe(true);
     await unchangedPoll();
     await createRun(database, { runId: 'second', product: 'poll', at: 200 });
     expect(await reader.runView()).toMatchObject({ runId: 'second', state: 'created' });
     expect((await reader.status()).fill.run?.runId).toBe('second');
     await unchangedPoll();
-  } finally { unsubscribe(); }
+  } finally {
+    unsubscribe();
+    await settleChain(104);
+  }
 }, 60_000);
 
 test('optional producer outcome read failure does not fail status or poison its next poll', async () => {
@@ -311,17 +384,54 @@ test('the unit publications of one wake are one notice, naming every kind it mov
   const notices: ChangeNotice[] = [];
   const unsubscribe = reader.changes.subscribe(notice => notices.push(notice));
   try {
+    await reader.changes.watch();
     await createRun(database, { runId: 'merged-kinds', product: 'poll', at: 3_000 });
+    await followRunOnChain('merged-kinds', 3_000);
     await advanceRun(database, { runId: 'merged-kinds', event: { type: 'plan', at: 3_001, configuration: 'fixture' } });
     await advanceRun(database, { runId: 'merged-kinds', event: { type: 'start', at: 3_002, stages: 1 } });
     await reader.status();
-    notices.length = 0;
-    await appendProgress(database, { runId: 'merged-kinds', at: 3_003, stage: '', unitId: 'kind:alpha', generation: null, kind: 'unit-published', summary: 'published 2 facts' });
-    await appendProgress(database, { runId: 'merged-kinds', at: 3_004, stage: '', unitId: 'kind:beta', generation: null, kind: 'unit-published', summary: 'published 1 fact' });
+    await settledWakes(notices);
+    // Two facts of two kinds and two unit publications in one commit: the store states one wake for all of them, and the
+    // list it hands over is every kind the commit wrote, not the first of them (ALX-3478).
+    await publishUnitCommit('merged-kinds', [SECOND_FACT, THIRD_FACT], [
+      { at: 3_003, unitId: 'kind:alpha', summary: 'published 2 facts' },
+      { at: 3_004, unitId: 'kind:beta', summary: 'published 1 fact' },
+    ]);
+    expect(await until(() => notices.some(notice => notice.facts !== undefined))).toBe(true);
+    const factual = notices.filter(notice => notice.facts !== undefined);
+    expect(factual).toHaveLength(1);
+    expect(factual[0]).toMatchObject({ facts: 3 });
+    // Both kinds the commit wrote, never the first of them, and never the units' own names instead.
+    expect(factual[0]?.kinds).toEqual(expect.arrayContaining([SECOND_FACT, THIRD_FACT, 'system.progress', 'system.progress-run']));
+    expect(factual[0]?.kinds).not.toContain('alpha');
+    expect(factual[0]?.kinds).not.toContain('beta');
+  } finally {
+    unsubscribe();
+    await settleChain(3_005);
+  }
+}, 60_000);
+
+/**
+ * The boundary of the wake (ALX-3478): a movement the store's own wake did not state is told without a list of kinds,
+ * because a page that reads no list re-reads every kind it shows. Silence would lose the movement, and a shortened list
+ * is what the review refused.
+ */
+test('a movement the request finds and no wake stated is told without a list of kinds', async () => {
+  const notices: ChangeNotice[] = [];
+  const unsubscribe = reader.changes.subscribe(notice => notices.push(notice));
+  const held = reader as unknown as { changeListener?: unknown };
+  try {
+    // No observation stands on the store, so no wake reaches this process: the request's own reconciliation is what
+    // finds the unit publication, and it is what must tell the page.
+    expect(await until(() => held.changeListener === undefined, 2_000)).toBe(true);
     await reader.status();
-    const facts = notices.filter(notice => notice.kinds !== undefined);
-    expect(facts).toHaveLength(1);
-    expect(facts[0]).toMatchObject({ kinds: ['alpha', 'beta'], facts: 3 });
+    notices.length = 0;
+    await appendProgress(database, { runId: 'merged-kinds', at: 3_006, stage: '', unitId: 'kind:gamma', generation: null, kind: 'unit-published', summary: 'published 3 facts' });
+    await reader.status();
+    const factual = notices.filter(notice => notice.facts !== undefined);
+    expect(factual).toHaveLength(1);
+    expect(factual[0]).toMatchObject({ facts: 3 });
+    expect(factual[0]?.kinds).toBeUndefined();
   } finally { unsubscribe(); }
 }, 60_000);
 
