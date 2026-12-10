@@ -2235,3 +2235,56 @@ test('a refusal code the page does not know keeps the engine sentence it always 
     expect(page.container.querySelector('[data-testid="fill-run-group-cause"]')?.textContent).toContain('a failure this build does not word');
   } finally { await page.close(); }
 });
+
+/**
+ * A deterministic repeat of the same fill (madarch-repeat-fill-unchanged-words-7wc96): its plugin read the product, found
+ * the entities and found them already written, so the page says nothing changed. «Плагин не нашёл ни одной сущности» is
+ * the right sentence only for a unit that ended with nothing to write, and the run's own projection separates the two: a
+ * unit states the facts it produced where the group's entity counts state what the run wrote.
+ */
+function repeatRun(outcomes: readonly Record<string, unknown>[]): unknown {
+  return {
+    ...RUN, state: 'succeeded', phase: 'succeeded', final: true, finishedAt: new Date().toISOString(), remainingMs: 0, publishedUnits: 2, records: 12_164,
+    selected: ['demo.alpha', 'demo.gamma'], order: ['disk'],
+    groups: [
+      { kind: 'demo.alpha', group: 'code', plugin: 'disk', done: 1, total: 1, state: 'published', phase: 'done' },
+      { kind: 'demo.gamma', group: 'docs', plugin: 'disk', done: 1, total: 1, state: 'published', phase: 'done' },
+    ],
+    units: [
+      { unitId: 'disk:demo.alpha', stage: 'disk:demo.alpha', scope: 'file', status: 'published', phase: 'done', generation: 1, attempts: 1 },
+      { unitId: 'disk:demo.gamma', stage: 'disk:demo.gamma', scope: 'scenario', status: 'published', phase: 'done', generation: 1, attempts: 1 },
+    ],
+    entities: [{ plugin: 'disk', kind: 'demo.alpha', created: 0, updated: 0 }, { plugin: 'disk', kind: 'demo.gamma', created: 0, updated: 0 }],
+    entityTotals: [{ kind: 'demo.alpha', created: 0, updated: 0 }, { kind: 'demo.gamma', created: 0, updated: 0 }],
+    outcomes,
+  };
+}
+
+test('a repeat fill whose plugin found the entities already written says nothing changed', async () => {
+  runAnswer = repeatRun([
+    { unitId: 'disk:demo.alpha', generation: 1, kind: 'demo.alpha', plugin: 'disk', outcome: 'completed', produced: 12_000 },
+    { unitId: 'disk:demo.gamma', generation: 1, kind: 'demo.gamma', plugin: 'disk', outcome: 'completed', produced: 164 },
+  ]);
+  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
+  try {
+    expect(page.container.querySelector('[data-testid="fill-run-result-title"]')?.textContent).toBe('Ничего не изменено: всё уже было записано');
+    const rows = [...page.container.querySelectorAll('[data-testid="fill-run-group-result"]')].map((row) => row.textContent ?? '');
+    expect(rows).toHaveLength(2);
+    for (const row of rows) expect(row).toBe('Ничего не изменено: всё уже было записано');
+    expect(page.container.textContent).not.toContain('не нашёл ни одной сущности');
+  } finally { await page.close(); }
+});
+
+test('a repeat fill whose unit found nothing still says the plugin found nothing', async () => {
+  runAnswer = repeatRun([
+    { unitId: 'disk:demo.alpha', generation: 1, kind: 'demo.alpha', plugin: 'disk', outcome: 'empty', produced: 0 },
+    { unitId: 'disk:demo.gamma', generation: 1, kind: 'demo.gamma', plugin: 'disk', outcome: 'empty', produced: 0 },
+  ]);
+  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
+  try {
+    expect(page.container.querySelector('[data-testid="fill-run-result-title"]')?.textContent).toBe('Ничего не создано: плагин не нашёл ни одной сущности');
+    const rows = [...page.container.querySelectorAll('[data-testid="fill-run-group-result"]')].map((row) => row.textContent ?? '');
+    expect(rows).toHaveLength(2);
+    for (const row of rows) expect(row).toBe('Ничего не создано: плагин не нашёл ни одной сущности');
+  } finally { await page.close(); }
+});
