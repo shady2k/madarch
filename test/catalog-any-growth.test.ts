@@ -51,6 +51,9 @@ test('adding one kind to the full starter publishes only its own field, relation
     const folder = fullStarter(root);
     const before = validated(folder);
     expectUniversalDeclarations(before);
+    expect(before.manifest.kinds.get('native-task')).toMatchObject({ origin: 'person', uidBirth: 'random', key: [] });
+    expect(before.manifest.kinds.get('native-task')?.keyEdges).toBeUndefined();
+    expect(before.manifest.kinds.get('task')?.key).toEqual(['tracker', 'key']);
     const expectedPairs = new Set<string>();
     for (const [name, edge] of before.manifest.edges ?? []) {
       for (const from of edge.from) for (const to of edge.to) {
@@ -67,9 +70,10 @@ test('adding one kind to the full starter publishes only its own field, relation
       }
     }
     // Whole catalogue dependencies, concrete edge endpoints, a declared relation, and the six work kinds at both
-    // ends of work.depends-on. The endpoints count carries the 50 pairs the declared parent and blocks links add over
-    // the five work kinds (5 x 5 each, madarch-lk4r.3).
-    expect(expectedPairs.size).toBe(814 + 236 + 1 + 36);
+    // ends of work.depends-on. Parent and blocks each connect six kinds, including native tasks. The dependency count
+    // moves from 814 to 815 because catalog/work/execution/native-task.yaml declares system.product, which is the one
+    // pair the new kind adds: no other kind gains or loses a prerequisite.
+    expect(expectedPairs.size).toBe(815 + 258 + 1 + 36);
     expect(new Set(before.edges.map(one => JSON.stringify([one.kind, one.from.key['name'], one.to.key['name'], one.discriminator ?? ''])))).toEqual(expectedPairs);
     expect(before.edges).toHaveLength(expectedPairs.size);
 

@@ -1,0 +1,33 @@
+id: practice.native-task
+purpose: operations
+audience: [developer, product, product-lead, tester]
+definition: A native task is work authored in the product and identified from the time it is created.
+sources:
+- https://support.atlassian.com/jira-software-cloud/docs/create-a-work-item-and-a-subtask/
+acquisition:
+- conversation
+relation-constraints:
+  out: [parent, blocks]
+  in: [parent, blocks]
+template-policy: none
+source: graph
+origin: person
+uid-birth: random
+key: []
+title: title
+fields:
+- name: title
+  type: text
+  producers: [person]
+labels:
+  en:
+    one: Native task
+    many: Native tasks
+  ru:
+    one: Нативная задача
+    many: Нативные задачи
+description:
+  en: A native task records work requested in the product and keeps its identity when it is renamed.
+  ru: Нативная задача описывает работу в продукте и сохраняет свой идентификатор при переименовании.
+derives-from:
+- system.product

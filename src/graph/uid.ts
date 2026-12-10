@@ -32,3 +32,8 @@ export function newUid(): string {
   bytes[6]=(bytes[6]!&15)|112;bytes[8]=(bytes[8]!&63)|128;
   return uuid(bytes);
 }
+
+/** A keyless authored birth with all 128 bits drawn from the platform RNG. */
+export function randomBirthUid(): string {
+  return uuid(randomBytes(16));
+}
