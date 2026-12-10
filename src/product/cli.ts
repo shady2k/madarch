@@ -150,7 +150,7 @@ interface CommandSpec {
   /** The positional words it takes, in order; a trailing ? marks an optional word. */
   positionals: readonly string[];
   /** The flags it takes, beside the ones they both share. */
-  flags: { home: boolean; product: boolean; port: boolean; open: boolean; branch: boolean; yes: boolean; source?: boolean; mode?: boolean; host?: boolean; run?: boolean; workers?: boolean; store?: boolean; probe?: boolean; agent?: boolean; entity?: boolean; vertex?: boolean; template?: boolean; slow?: boolean; json?: boolean; maxUnits?: boolean; retries?: boolean };
+  flags: { home: boolean; product: boolean; port: boolean; open: boolean; branch: boolean; yes: boolean; source?: boolean; mode?: boolean; host?: boolean; run?: boolean; workers?: boolean; store?: boolean; probe?: boolean; agent?: boolean; tokenCap?: boolean; entity?: boolean; vertex?: boolean; template?: boolean; slow?: boolean; json?: boolean; maxUnits?: boolean; retries?: boolean };
 }
 
 /** The specs the subcommands answer to, whole. */
@@ -161,7 +161,7 @@ export const COMMANDS: Record<string, CommandSpec> = {
   'daemon-serve': { positionals: [], flags: { home: true, product: false, port: true, open: false, branch: false, yes: false, host: true } },
   // One product's knowledge store, filled by the one orchestrator (decision 0033, item 1): the same fill the
   // wiki's button starts, over the store the wiki reads. It serves nothing and takes no agent.
-  fill: { positionals: [], flags: { json: true, home: true, product: true, port: false, open: false, branch: false, yes: false, workers: true, probe: true, agent: true, entity: true, vertex: true, maxUnits: true, retries: true } },
+  fill: { positionals: [], flags: { json: true, home: true, product: true, port: false, open: false, branch: false, yes: false, workers: true, probe: true, agent: true, tokenCap: true, entity: true, vertex: true, maxUnits: true, retries: true } },
   // Where the time went, read from a run's trace and nothing else (madarch-8bdc.2.5, item 2).
   trace: { positionals: [], flags: { home: true, product: false, port: false, open: false, branch: false, yes: false, store: true, run: true, slow: true } },
   init: { positionals: ['folder?'], flags: { json: true, home: true, product: false, port: true, open: true, branch: false, yes: false, template: true } },
@@ -212,29 +212,29 @@ interface Parsed {
   json: boolean;
 }
 
-const OPTIONS = [
-  ['home', '--home <folder>'],
-  ['product', '--product <folder>'],
-  ['port', '--port <n>'],
-  ['host', '--host <address>'],
-  ['open', '--no-open'],
-  ['branch', '--branch <name>'],
-  ['source', '--source <path>'],
-  ['mode', '--mode <mode>'],
-  ['run', '--run <id>'],
-  ['workers', '--workers <n>'],
-  ['store', '--store <folder>'],
-  ['probe', '--probe-acp'],
-  ['agent', '--agent <id>'],
-  ['entity', '--token-cap <n>'],
-  ['maxUnits', '--max-units <n>'],
-  ['retries', '--retries <n>'],
-  ['entity', '--entity <kind>'],
-  ['vertex', '--vertex <uid>'],
-  ['template', '--template <id>'],
-  ['yes', '--yes'],
-  ['json', '--json'],
-] as const satisfies ReadonlyArray<readonly [keyof CommandSpec['flags'], string]>;
+const OPTIONS = {
+  home: '--home <folder>',
+  product: '--product <folder>',
+  port: '--port <n>',
+  host: '--host <address>',
+  open: '--no-open',
+  branch: '--branch <name>',
+  source: '--source <path>',
+  mode: '--mode <mode>',
+  run: '--run <id>',
+  workers: '--workers <n>',
+  store: '--store <folder>',
+  probe: '--probe-acp',
+  agent: '--agent <id>',
+  tokenCap: '--token-cap <n>',
+  maxUnits: '--max-units <n>',
+  retries: '--retries <n>',
+  entity: '--entity <kind>',
+  vertex: '--vertex <uid>',
+  template: '--template <id>',
+  yes: '--yes',
+  json: '--json',
+} satisfies Partial<Record<keyof CommandSpec['flags'], string>>;
 
 const NO_VALUE = new Map([
   ['--yes', 'it answers the prompt the command would ask'],
@@ -327,7 +327,8 @@ function configureProductCommand(
 ): void {
   const child = program.command(name).helpOption(false).allowUnknownOption().allowExcessArguments();
   for (const word of spec.positionals) child.argument(word.endsWith('?') ? `[${word.slice(0, -1)}]` : `<${word}>`);
-  const options = OPTIONS.filter(([key]) => spec.flags[key]).map(([, syntax]) => new Option(syntax));
+  const options = (Object.keys(OPTIONS) as (keyof typeof OPTIONS)[])
+    .filter(key => spec.flags[key]).map(key => new Option(OPTIONS[key]));
   const flags = options.filter(option => option.long !== '--json')
     .map(option => option.long === '--no-open' ? option.long : `${option.long} <value>`).join(', ');
   const repeatable = new Set(['--entity', '--no-open', '--json']);
