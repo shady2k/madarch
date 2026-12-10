@@ -10,10 +10,14 @@ acquisition:
 - conversation
 relation-constraints:
   out:
+  - parent
+  - blocks
   - hasPart
   - work.depends-on
   - stage.contains
   in:
+  - parent
+  - blocks
   - partOf
   - work.depends-on
   - stage.contains

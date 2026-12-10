@@ -50,7 +50,7 @@ export function manifestContractOf(manifest: KindsManifest): GraphContract {
     const fields: FieldContract[] = declaredKindFields(kind, manifest).map(fieldContractOf);
     // A kind that declares no field still has a table, and it holds the label its page is named by.
     if (fields.length === 0 && base === undefined) fields.push({ name: kind.title ?? 'label', type: 'text', nullable: true });
-    vertex.push({ ...base, ...(kind.duplicateSubjectEdge===undefined?{}:{duplicateSubjectEdge:kind.duplicateSubjectEdge}), ...(kind.semantics==='term'?{duplicateSubjectRequired:true}:{}), ...(kind.evidence === undefined ? {} : { evidence: kind.evidence }), ...(kind.contractUid === undefined ? {} : { contractUid: kind.contractUid }), ...(kind.identity === undefined ? {} : { identity: kind.identity }), name: kind.name, table: generatedTableName(kind.name, 'vertex'), fields, key: keyFields, ...(kind.keyEdges === undefined ? {} : { keyEdges: kind.keyEdges }), capability: kind.systemBase === undefined ? (capability === '' ? 'agent' : capability) : base!.capability });
+    vertex.push({ ...base, ...(kind.statusWorkflow === undefined ? {} : { statusWorkflow: kind.statusWorkflow }), ...(kind.duplicateSubjectEdge===undefined?{}:{duplicateSubjectEdge:kind.duplicateSubjectEdge}), ...(kind.semantics==='term'?{duplicateSubjectRequired:true}:{}), ...(kind.evidence === undefined ? {} : { evidence: kind.evidence }), ...(kind.contractUid === undefined ? {} : { contractUid: kind.contractUid }), ...(kind.identity === undefined ? {} : { identity: kind.identity }), name: kind.name, table: generatedTableName(kind.name, 'vertex'), fields, key: keyFields, ...(kind.keyEdges === undefined ? {} : { keyEdges: kind.keyEdges }), capability: kind.systemBase === undefined ? (capability === '' ? 'agent' : capability) : base!.capability });
   }
   const { fallback } = productPageTemplate(manifest);
   if (fallback !== undefined && !vertex.some(kind => kind.name === fallback.name)) vertex.push(fallback);
@@ -79,6 +79,7 @@ function edgeContractsOf(manifest: KindsManifest): EdgeContract[] {
       ...edge.systemBase, ...(edge.contractUid === undefined ? {} : { contractUid: edge.contractUid }), name: edge.name,
       ...(edge.systemBase === undefined ? { table: generatedTableName(edge.name, 'edge') } : edge.systemBase.table === undefined ? {} : { table: edge.systemBase.table }),
       cardinality: edge.cardinality,
+      ...(edge.behaviour === undefined ? {} : { behaviour: edge.behaviour }),
       labels: edge.labels,
       from: edge.from,
       to: edge.to,

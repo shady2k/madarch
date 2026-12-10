@@ -77,7 +77,18 @@ export interface EdgeCardinality { readonly from: Cardinality; readonly to: Card
 export interface EdgeWords { readonly [language: string]: { readonly out: string; readonly in: string }; readonly en: { readonly out: string; readonly in: string }; readonly ru: { readonly out: string; readonly in: string } }
 export interface KeyEdgeContract { readonly role: string; readonly edge: string; readonly direction: 'from' | 'to'; readonly onDelete: 'restrict' | 'cascade' }
 
+export interface StatusWorkflow {
+  readonly file: string;
+  readonly line: number;
+  readonly field: string;
+  readonly statuses: readonly string[];
+  readonly transitions: readonly { readonly from: string; readonly to: string }[];
+}
+
+export type LinkBehaviour = 'hierarchy' | 'acyclic';
+
 export interface VertexContract {
+  readonly statusWorkflow?: StatusWorkflow;
   /** Declared identity boundary for homonyms, independent of a resolver's chosen signals. */
   readonly duplicateSubjectEdge?:string;
   readonly duplicateSubjectRequired?:boolean;
@@ -107,6 +118,7 @@ export interface VertexContract {
 }
 
 export interface EdgeContract {
+  readonly behaviour?: LinkBehaviour;
   readonly contractUid?: string;
   readonly cardinality: EdgeCardinality;
   readonly labels: EdgeWords;
@@ -232,5 +244,10 @@ export const EMPTY_CONTRACT: GraphContract = { vertex: [], edge: [], dictionary:
 /** Immutable canonical contract revision bound by the authenticated operation host. */
 export function graphContractVersion(contract:GraphContract):string{
  const canonical=(value:unknown):unknown=>Array.isArray(value)?value.map(canonical):value!==null&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical((value as Record<string,unknown>)[key])])):value;
- return createHash('sha256').update(JSON.stringify(canonical(contract))).digest('hex');
+ const vertex = contract.vertex.map(kind => {
+  if (kind.statusWorkflow === undefined) return kind;
+  const { file: _file, line: _line, ...workflow } = kind.statusWorkflow;
+  return { ...kind, statusWorkflow: workflow };
+ });
+ return createHash('sha256').update(JSON.stringify(canonical({ ...contract, vertex }))).digest('hex');
 }

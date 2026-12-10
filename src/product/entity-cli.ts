@@ -6,6 +6,7 @@ import { knowledgeRootOf } from './store.js';
 import { whereAmI } from './lifecycle.js';
 import { withStorePreparation } from './store-preparation.js';
 import { stripEngineLocation } from '../server/engine-location.js';
+import { GraphRefusal } from '../graph/validation.js';
 
 const HELP = [
   'usage: madarch entity <create|show|update|delete|list|schema> <kind> [uid] [options]',
@@ -150,7 +151,7 @@ export async function entityCommand(args: readonly string[], options: {
     const rawMessage = error instanceof Error ? error.message : String(error);
     const message = reasonWithoutEngineLocation(rawMessage, productFolder);
     const guidance = await entityGuidance(product);
-    if (json) stdout.write(`${JSON.stringify({ error: { message, ...(error instanceof Error && 'field' in error ? { field: error.field } : /^field "([^"]+)"/u.test(message) ? { field: message.match(/^field "([^"]+)"/u)![1] } : {}), ...(error instanceof Error && 'conflict' in error && error.conflict !== undefined ? { conflict: error.conflict } : {}) }, guidance, help: 'madarch entity --help' })}\n`);
+    if (json) stdout.write(`${JSON.stringify({ error: { message, ...(error instanceof GraphRefusal ? error.toJSON() : {}), ...(error instanceof Error && 'field' in error ? { field: error.field } : /^field "([^"]+)"/u.test(message) ? { field: message.match(/^field "([^"]+)"/u)![1] } : {}), ...(error instanceof Error && 'conflict' in error && error.conflict !== undefined ? { conflict: error.conflict } : {}) }, guidance, help: 'madarch entity --help' })}\n`);
     else stderr.write(`${message}\n${JSON.stringify(guidance)}\nRun madarch entity --help for examples and options.\n`);
     return 2;
   } finally { await product?.close(); }

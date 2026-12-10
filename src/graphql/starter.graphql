@@ -107,6 +107,25 @@ type BacklinkEdge {
   node: Backlink!
 }
 
+type BlocksConnection {
+  edges: [BlocksConnectionEdge!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+  relationLabel: String
+}
+
+type BlocksConnectionEdge {
+  cursor: String!
+  node: BlocksEdge!
+}
+
+type BlocksEdge {
+  id: ID!
+  discriminator: String!
+  assertions: [Assertion!]!
+  node: Entity!
+}
+
 type Bootstrap {
   structureRevision: String!
   language: String!
@@ -6612,6 +6631,8 @@ type KindEpic implements Entity {
   priorityAssertions: [Assertion!]!
   queuePosition: Int
   queuePositionAssertions: [Assertion!]!
+  blocks(first: Int, after: String): BlocksConnection!
+  blocksOf(first: Int, after: String): BlocksConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
   epicContains(first: Int, after: String): EpicContainsConnection!
   epicContainsOf(first: Int, after: String): EpicContainsConnection!
@@ -6623,6 +6644,8 @@ type KindEpic implements Entity {
   mentionsOf(first: Int, after: String): MentionsConnection!
   ownedBy(where: OwnedByEdgeWhere, orderBy: [OwnedByEdgeOrder!], first: Int, after: String): OwnedByConnection!
   ownedByOf(where: OwnedByEdgeWhere, orderBy: [OwnedByEdgeOrder!], first: Int, after: String): OwnedByConnection!
+  parent(first: Int, after: String): ParentConnection!
+  parentOf(first: Int, after: String): ParentConnection!
   questionAboutOf(first: Int, after: String): QuestionAboutConnection!
   workDependsOn(where: WorkDependsOnEdgeWhere, orderBy: [WorkDependsOnEdgeOrder!], first: Int, after: String): WorkDependsOnConnection!
   workDependsOnOf(where: WorkDependsOnEdgeWhere, orderBy: [WorkDependsOnEdgeOrder!], first: Int, after: String): WorkDependsOnConnection!
@@ -6755,6 +6778,8 @@ type KindFeature implements Entity {
   priorityAssertions: [Assertion!]!
   queuePosition: Int
   queuePositionAssertions: [Assertion!]!
+  blocks(first: Int, after: String): BlocksConnection!
+  blocksOf(first: Int, after: String): BlocksConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
   featureContains(first: Int, after: String): FeatureContainsConnection!
   featureContainsOf(first: Int, after: String): FeatureContainsConnection!
@@ -6766,6 +6791,8 @@ type KindFeature implements Entity {
   mentionsOf(first: Int, after: String): MentionsConnection!
   ownedBy(where: OwnedByEdgeWhere, orderBy: [OwnedByEdgeOrder!], first: Int, after: String): OwnedByConnection!
   ownedByOf(where: OwnedByEdgeWhere, orderBy: [OwnedByEdgeOrder!], first: Int, after: String): OwnedByConnection!
+  parent(first: Int, after: String): ParentConnection!
+  parentOf(first: Int, after: String): ParentConnection!
   questionAboutOf(first: Int, after: String): QuestionAboutConnection!
   workDependsOn(where: WorkDependsOnEdgeWhere, orderBy: [WorkDependsOnEdgeOrder!], first: Int, after: String): WorkDependsOnConnection!
   workDependsOnOf(where: WorkDependsOnEdgeWhere, orderBy: [WorkDependsOnEdgeOrder!], first: Int, after: String): WorkDependsOnConnection!
@@ -8158,6 +8185,8 @@ type KindMilestone implements Entity {
   statusAssertions: [Assertion!]!
   criterion: String
   criterionAssertions: [Assertion!]!
+  blocks(first: Int, after: String): BlocksConnection!
+  blocksOf(first: Int, after: String): BlocksConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
   grounds(first: Int, after: String): GroundsConnection!
   groundsOf(first: Int, after: String): GroundsConnection!
@@ -8167,6 +8196,8 @@ type KindMilestone implements Entity {
   mentionsOf(first: Int, after: String): MentionsConnection!
   ownedBy(where: OwnedByEdgeWhere, orderBy: [OwnedByEdgeOrder!], first: Int, after: String): OwnedByConnection!
   ownedByOf(where: OwnedByEdgeWhere, orderBy: [OwnedByEdgeOrder!], first: Int, after: String): OwnedByConnection!
+  parent(first: Int, after: String): ParentConnection!
+  parentOf(first: Int, after: String): ParentConnection!
   questionAboutOf(first: Int, after: String): QuestionAboutConnection!
   workDependsOn(where: WorkDependsOnEdgeWhere, orderBy: [WorkDependsOnEdgeOrder!], first: Int, after: String): WorkDependsOnConnection!
   workDependsOnOf(where: WorkDependsOnEdgeWhere, orderBy: [WorkDependsOnEdgeOrder!], first: Int, after: String): WorkDependsOnConnection!
@@ -9573,6 +9604,8 @@ type KindStage implements Entity {
   acceptanceCriterionAssertions: [Assertion!]!
   status: String
   statusAssertions: [Assertion!]!
+  blocks(first: Int, after: String): BlocksConnection!
+  blocksOf(first: Int, after: String): BlocksConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
   grounds(first: Int, after: String): GroundsConnection!
   groundsOf(first: Int, after: String): GroundsConnection!
@@ -9582,6 +9615,8 @@ type KindStage implements Entity {
   mentionsOf(first: Int, after: String): MentionsConnection!
   ownedBy(where: OwnedByEdgeWhere, orderBy: [OwnedByEdgeOrder!], first: Int, after: String): OwnedByConnection!
   ownedByOf(where: OwnedByEdgeWhere, orderBy: [OwnedByEdgeOrder!], first: Int, after: String): OwnedByConnection!
+  parent(first: Int, after: String): ParentConnection!
+  parentOf(first: Int, after: String): ParentConnection!
   questionAboutOf(first: Int, after: String): QuestionAboutConnection!
   stageContains(first: Int, after: String): StageContainsConnection!
   stageContainsOf(first: Int, after: String): StageContainsConnection!
@@ -11143,6 +11178,8 @@ type KindTask implements Entity {
   labelsAssertions: [Assertion!]!
   queuePosition: Int
   queuePositionAssertions: [Assertion!]!
+  blocks(first: Int, after: String): BlocksConnection!
+  blocksOf(first: Int, after: String): BlocksConnection!
   codeTestQuarantineTaskOf(first: Int, after: String): CodeTestQuarantineTaskConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
   fixedByOf(first: Int, after: String): FixedByConnection!
@@ -11154,6 +11191,8 @@ type KindTask implements Entity {
   mentionsOf(first: Int, after: String): MentionsConnection!
   ownedBy(where: OwnedByEdgeWhere, orderBy: [OwnedByEdgeOrder!], first: Int, after: String): OwnedByConnection!
   ownedByOf(where: OwnedByEdgeWhere, orderBy: [OwnedByEdgeOrder!], first: Int, after: String): OwnedByConnection!
+  parent(first: Int, after: String): ParentConnection!
+  parentOf(first: Int, after: String): ParentConnection!
   questionAboutOf(first: Int, after: String): QuestionAboutConnection!
   taskContains(first: Int, after: String): TaskContainsConnection!
   taskContainsOf(first: Int, after: String): TaskContainsConnection!
@@ -11921,6 +11960,25 @@ type PageJournal {
 type PageTemplate {
   name: String!
   body: String!
+}
+
+type ParentConnection {
+  edges: [ParentConnectionEdge!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+  relationLabel: String
+}
+
+type ParentConnectionEdge {
+  cursor: String!
+  node: ParentEdge!
+}
+
+type ParentEdge {
+  id: ID!
+  discriminator: String!
+  assertions: [Assertion!]!
+  node: Entity!
 }
 
 type ProcessEventProcessConnection {
