@@ -395,10 +395,13 @@ export function TableSection({ context }: { readonly context: SectionContext }):
             <FilterField>{localized(facet.label, language) ?? field}</FilterField>
             {groups.map((group, at2) => {
               const value = group.key;
-              const pressed = active?._eq === value;
+              // A group whose key the answer omits is not a pressed filter: with no filter active, nothing was chosen by the
+              // reader (`undefined === undefined` would otherwise read as chosen).
+              const pressed = active !== undefined && active._eq === value;
               // A group whose value the graph does not hold names what it is instead of printing nothing before the count
-              // (ALX-3404): «(1 380)» under «Язык» said no more than the number.
-              const named = value === null || value === undefined || value === '' ? t('knowledge.tableFacetEmpty') : formatValue(value, 'text', language);
+              // (ALX-3404): «(1 380)» under «Язык» said no more than the number. `formatValue` keeps returning nothing for
+              // an absent value, so the label stands where that nothing would — the shape `bars.tsx` already uses.
+              const named = formatValue(value, 'text', language) || t('knowledge.tableFacetEmpty');
               return (
                 <Button key={String(at2)} variant={pressed ? 'default' : 'ghost'} size="sm" aria-pressed={pressed} data-testid={`table-facet-${field}-${String(value)}`} onClick={() => {
                   const next = { ...where };

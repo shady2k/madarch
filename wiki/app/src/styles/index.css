@@ -2311,7 +2311,10 @@ a.graph-diagram-element-label:hover {
 .diagram-toolbar-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-inline-start: auto; }
 .diagram-toolbar .ui-button { height: var(--control-page); padding-inline: 10px; }
 .diagram-toolbar .dg-seg-options { --dg-seg-control: var(--control-page); }
-.diagram-toolbar .dg-seg-options > button { height: 100%; }
+/* A toolbar's `.ui-button` names a fixed height; a segment of a group that wraps takes the height of its row instead
+   (ALX-3404), which the group's own `min-height` decides, so the fixed height is cancelled rather than left at `100%`
+   of a container whose height is no longer definite (ALX-3428). */
+.diagram-toolbar .dg-seg-options > button { height: auto; }
 
 /* A segmented choice: no caption above it, the group takes the row's control height, and the chosen segment is a filled
    plate with a strong outline (ALX-3062). The group wraps its segments onto as many rows as the width needs instead of
@@ -2321,7 +2324,7 @@ a.graph-diagram-element-label:hover {
 .dg-seg { display: flex; min-width: 0; max-width: 100%; align-items: center; gap: 6px; }
 .dg-seg-label { font-size: var(--fs-small); font-weight: 500; color: var(--text-muted); }
 .dg-seg-options { --dg-seg-control: var(--control-card); display: flex; min-width: 0; max-width: 100%; flex-wrap: wrap; align-items: stretch; min-height: var(--dg-seg-control); padding: 2px; }
-.dg-seg-options > button { height: 100%; min-height: calc(var(--dg-seg-control) - 6px); padding: 0 10px; font-size: var(--fs-small); font-weight: 500; line-height: 1; white-space: nowrap; }
+.dg-seg-options > button { min-height: calc(var(--dg-seg-control) - 6px); padding: 0 10px; font-size: var(--fs-small); font-weight: 500; line-height: 1; white-space: nowrap; }
 .dg-seg-options > button[data-state='on'] { border: 1px solid var(--border-strong); background: var(--surface-active); font-weight: 600; }
 .dg-seg-options > button[data-state='on']:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 .dg-seg-options > button:focus-visible:not([data-state='on']) { outline: 2px solid var(--text); outline-offset: 1px; }
@@ -2382,7 +2385,7 @@ a.graph-diagram-element-label:hover {
   background: var(--surface-subtle);
 }
 .file-text-head .dg-seg-options { --dg-seg-control: var(--control-compact); }
-.file-text-head .dg-seg-options > button { height: 100%; }
+.file-text-head .dg-seg-options > button { height: auto; }
 .file-text-head .ui-button { height: var(--control-compact); padding-inline: 8px; }
 .file-text-body { padding: 20px 24px; font-size: var(--fs-prose); line-height: var(--fs-prose-line); }
 .file-text-body-source { padding: 0; font-family: var(--font-mono); font-size: var(--fs-code); line-height: 1.55; }

@@ -40,4 +40,18 @@ describe('the segmented choice', () => {
     expect(rule('.diagram-toolbar .dg-seg-options')).toContain('--dg-seg-control: var(--control-page)');
     expect(rule('.file-text-head .dg-seg-options')).toContain('--dg-seg-control: var(--control-compact)');
   });
+
+  test('no rule of the group or its toolbars fixes a segment\'s height', () => {
+    // A fixed height on a segment is what a wrapping group cannot keep: the two toolbars' `.ui-button` names one, so the
+    // segment's own rule there states `auto` and the row's height comes from the group (ALX-3428).
+    const fixedHeight = (selector: string): string | null => {
+      const held = /(?:^|;)\s*height:\s*([^;]+)/u.exec(rule(selector))?.[1]?.trim();
+      return held === undefined || held === 'auto' ? null : held;
+    };
+    for (const selector of ['.dg-seg-options', '.diagram-toolbar .dg-seg-options', '.file-text-head .dg-seg-options', '.dg-seg-options > button', '.diagram-toolbar .dg-seg-options > button', '.file-text-head .dg-seg-options > button']) {
+      expect({ selector, fixedHeight: fixedHeight(selector) }).toEqual({ selector, fixedHeight: null });
+    }
+    expect(rule('.diagram-toolbar .dg-seg-options > button')).toContain('height: auto');
+    expect(rule('.file-text-head .dg-seg-options > button')).toContain('height: auto');
+  });
 });
