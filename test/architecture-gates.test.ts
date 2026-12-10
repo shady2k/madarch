@@ -706,6 +706,18 @@ describe('gate 6: one command list and one route list', () => {
     expect(found.some((violation) => violation.symbol === 'declared bootstrap')).toBe(true);
   });
 
+  test('Commander registration and aliases cannot bypass the closed list', () => {
+    const home = fixture({ 'src/product/cli.ts': [
+      'export const COMMANDS = { graph: {} };',
+      'function configureProductCommand(program: Command, name: string) { program.command(name); }',
+      "program.command('graph');",
+      "program.addCommand(new Command('new'));",
+      "program.alias('old');",
+    ].join('\n') });
+    expect(commandListViolations(home).filter(finding => finding.symbol?.startsWith('Commander'))
+      .map(finding => finding.line).sort((a, b) => a - b)).toEqual([3, 4, 5]);
+  });
+
   test('a route table entry that spells its path is an alias and is refused', async () => {
     // The server registers every route through the one `route(method, path, handler)` helper, so a path spelled as
     // the helper's second argument is an alias (the helper is the shape the rule reads, its body unread).

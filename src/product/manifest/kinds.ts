@@ -351,6 +351,7 @@ export interface KindDecl {
   readonly evidence?: { readonly immutable: true; readonly digestField?: string; readonly contentField?: string; readonly digestAlgorithm?: 'sha256' };
   readonly templatePolicy?: 'page' | 'member' | 'none';
   readonly contractUid?: string;
+  readonly uidBirth?: 'random';
   readonly identity?: { readonly namespace: string; readonly origin: readonly string[] };
   readonly keyEdges?: readonly KeyEdgeContract[];
   purpose?: string;
@@ -757,7 +758,7 @@ const BINDING_PATTERN = /^([a-z][a-z0-9-]*)@(\d+)\.([a-z][a-z0-9_]*)$/u;
  * the check read this one list: a field added here is listed by the finding and expected by the test alike.
  */
 export const KIND_FIELDS: readonly string[] = [
-  'contract-uid', 'identity', 'evidence', 'purpose', 'order', 'audience', 'facts', 'source', 'folder', 'file', 'import-folder', 'import-file', 'title', 'naming', 'duplicate-subject-edge', 'attributes', 'relations', 'labels', 'group', 'origin', 'description',
+  'contract-uid', 'identity', 'uid-birth', 'evidence', 'purpose', 'order', 'audience', 'facts', 'source', 'folder', 'file', 'import-folder', 'import-file', 'title', 'naming', 'duplicate-subject-edge', 'attributes', 'relations', 'labels', 'group', 'origin', 'description',
   'identifier', 'terms', 'headings', 'semantics', 'structure', 'details', 'member', 'card', 'history', 'findings', 'reference-set', 'reference-set-entry',
   'views', 'er', 'sequence', 'system', 'definition-block', 'listing', 'nav', 'fields', 'key', 'key-edges', 'capability', 'derives-from', 'applicability', 'profile-markers', 'profile-technologies', 'agent', 'classes', 'exclude', 'page-template', 'file-text',
   // the catalog's row of the kind (decision 0033, items 8 to 10): read when the manifest declares a catalog
@@ -1811,7 +1812,7 @@ export function parseKinds(input: string | { root: unknown; at: (path: (string |
       catalogEntries.set(name, { ...catalogEntry, ...(typeof purpose === 'string' ? { purpose } : {}), ...(audience === undefined ? {} : { audience }) });
     }
     const policy = typeof decl['template-policy'] === 'string' ? decl['template-policy'] : 'page';
-    if (policy === 'none' && decl['source'] === undefined && decl['fields'] === undefined && decl['key'] === undefined && decl['key-edges'] === undefined) continue;
+    if (policy === 'none' && decl['source'] === undefined && decl['fields'] === undefined && decl['key'] === undefined && decl['key-edges'] === undefined && decl['uid-birth'] === undefined) continue;
     if (policy === 'none') {
       if (base !== undefined) {
         if (raw['fields'] !== undefined) catalogProblem(['fields'], 'a system extension with template-policy none cannot add graph fields before activation');
@@ -2148,6 +2149,10 @@ export function parseKinds(input: string | { root: unknown; at: (path: (string |
     const key = decl['key'];
     if (key !== undefined && (!Array.isArray(key) || key.some((entry) => typeof entry !== 'string' || !fields.some((field) => field.name === entry)))) problem(['key'], '"key" is a list of the field names the kind\'s natural key holds');
     if (Array.isArray(key) && new Set(key).size !== key.length) problem(['key'], 'scalar key fields are ordered and unique (0039 item 28)');
+    const uidBirth = decl['uid-birth'];
+    if (uidBirth !== undefined && (uidBirth !== 'random' || source !== 'graph' || origin !== 'person' || (Array.isArray(key) && key.length > 0) || keyEdges.length > 0 || identity !== undefined)) {
+      problem(['uid-birth'], '"uid-birth" is "random" for a person-authored graph kind with no scalar key, key edges or shared identity');
+    }
     const valueSetRoles = (field: 'reference-set' | 'reference-set-entry' | 'page-template' | 'file-text', required: readonly string[]): Readonly<Record<string, string>> | undefined => {
       const raw = decl[field];
       if (raw === undefined) return undefined;
@@ -2362,6 +2367,7 @@ export function parseKinds(input: string | { root: unknown; at: (path: (string |
       ...(audience === undefined ? {} : { audience }),
       ...(facts.length === 0 ? {} : { facts }),
       ...(isUuid(contractUid) ? { contractUid } : {}),
+      ...(uidBirth === 'random' ? { uidBirth } : {}),
       ...(isRecord(identity) && isUuid(identity['namespace']) && Array.isArray(identity['origin']) ? { identity: { namespace: identity['namespace'], origin: identity['origin'] as string[] } } : {}),
       ...(keyEdges.length === 0 ? {} : { keyEdges }),
       ...(Array.isArray(key) && key.every((entry) => typeof entry === 'string') ? { key: key as string[] } : {}),

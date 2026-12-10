@@ -1,8 +1,9 @@
 /** Manifest-driven authoring of graph entities; all mutations go through the graph writer. */
+import { randomBirthUid } from './uid.js';
 import type { WriteCapability } from './write.js';
 import type { OuterTransaction } from '../adapters/database-owner.js';
 import { graphContractVersion, type FieldContract, type KeyValueDraft } from '../graph/contract.js';
-import { acquireGraphWriteLock, bindWriteCapability, ensureVertex, publishGraphDrafts, removeEntity, requireWriteCapability, writeAssertion } from '../graph/write.js';
+import { acquireGraphWriteLock, bindWriteCapability, ensureVertex, publishGraphDrafts, removeEntity, requireWriteCapability, UidBirthCollision, writeAssertion } from '../graph/write.js';
 import { withAssertionContract } from './system-contract.js';
 import { graphContractOf } from '../fill/stages/plugin-contract.js';
 import { writeContractOf } from './graph-writes.js';
@@ -54,6 +55,20 @@ export class AuthoredRefusal extends Error {
   }
 }
 
+const UID_BIRTH_ATTEMPTS = 4;
+
+async function createAuthoredIdentity(tx: OuterTransaction, contract: ReturnType<typeof withAssertionContract>, kind: string, key: Record<string, KeyValueDraft>, random: boolean) {
+  if (!random) return await ensureVertex(tx, contract, { kind, key }, 1);
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await ensureVertex(tx, contract, { kind, key, uid: randomBirthUid() }, 1, 'birth');
+    } catch (error) {
+      if (!(error instanceof UidBirthCollision)) throw error;
+      if (attempt === UID_BIRTH_ATTEMPTS) throw new AuthoredRefusal(409, `uid: could not allocate an unused identity after ${attempt} attempts (${error.message})`);
+    }
+  }
+}
+
 function validate(fields: readonly FieldContract[], values: Readonly<Record<string, unknown>>, required: boolean): void {
   for (const name of Object.keys(values)) if (!fields.some((field) => field.name === name)) throw new AuthoredRefusal(400, `field ${JSON.stringify(name)}: not declared by this kind`);
   for (const field of fields) {
@@ -91,6 +106,9 @@ export async function authoredEntity(tx: OuterTransaction, manifest: KindsManife
   }
   const result = { kind, fields: vertex.fields };
   if (action === 'schema') return { ...result, fields: authorable };
+  if (action === 'create' && declaration.uidBirth === 'random' && args.uid !== undefined) {
+    throw new AuthoredRefusal(400, 'uid: a new identity is assigned at birth');
+  }
   const identity = person === undefined ? undefined : producerIdentityOf(person);
   let admitted: WriteCapability | undefined;
   if (action !== 'list' && action !== 'read') {
@@ -120,8 +138,8 @@ export async function authoredEntity(tx: OuterTransaction, manifest: KindsManife
     }
     });
   }
-  // A revision checked before the writer's lock could race another graph mutation.
-  if (action === 'edit' || action === 'delete') await acquireGraphWriteLock(tx);
+  // Check revisions and abbreviate a newly allocated UID against identities visible under the writer's lock.
+  if (action !== 'list' && action !== 'read') await acquireGraphWriteLock(tx);
   const now = new Date().toISOString();
   const active = activeExistenceSql('vertex', 'n', [kind], { validAt: now, recordedAt: now, contexts: [1] });
   const identities = (await tx.query<{ node_id: string; uid: string; key: Record<string, KeyValueDraft>; removed: boolean }>(
@@ -182,7 +200,7 @@ export async function authoredEntity(tx: OuterTransaction, manifest: KindsManife
   if (node === undefined) {
     const key = Object.fromEntries(vertex.key.map((name) => [name, values[name]])) as Record<string, KeyValueDraft>;
     await authorize();
-    const made = await ensureVertex(tx, contract, { kind, key }, 1);
+    const made = await createAuthoredIdentity(tx, contract, kind, key, declaration.uidBirth === 'random');
     if (!made.created && !made.revived) throw new AuthoredRefusal(409, 'key: an entity with these key values already exists');
     node = { node_id: made.nodeId, uid: made.uid, key, removed: false };
     all.push(node.uid);

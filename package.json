@@ -33,6 +33,7 @@
     "@opentelemetry/sdk-trace-base": "2.2.0",
     "ajv": "8.17.1",
     "ajv-formats": "3.0.1",
+    "commander": "15.0.0",
     "decode-named-character-reference": "1.2.0",
     "hono": "4.13.23",
     "libpg-query": "18.2.1",

@@ -1,6 +1,6 @@
 # 0042. Task-oriented graph MCP, with separate read and write authority
 
-Status: proposed for implementation (architecture handoff)
+Status: superseded by 0045
 Date: 2026-12-08
 Work: ALX-3151; O2 `madarch-stm0`, O5 `madarch-q3ak`; source-text index `madarch-64o5.100`
 Extends: [0035](0035-extraction-plugins.md), [0036](0036-one-page-mechanism-over-graphql.md), [0037](0037-file-text-from-git-by-blob-id.md), [0039](0039-core-graph-model.md), [0040](0040-engine-concepts-one-vertex-kind.md)

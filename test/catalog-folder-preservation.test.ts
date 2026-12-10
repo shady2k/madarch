@@ -28,6 +28,8 @@ test('everything copies each whole declaration and preserves every baseline kind
       "product-profile": ["https://backstage.io/docs/features/software-catalog/system-model/", "https://github.com/github-linguist/linguist"],
       "c4.component": ["https://c4model.com/abstractions/components"],
       "doc.term": ["https://www.w3.org/TR/skos-reference/", "https://www.iso.org/standard/79077.html"],
+      // The native work item was added after the baseline was captured (decision 0044), so its row names its own source.
+      "native-task": ["https://support.atlassian.com/jira-software-cloud/docs/create-a-work-item-and-a-subtask/"],
     };
     expect(Object.fromEntries([...read.manifest.catalog.kinds].map(([name, row]) => [name, row.sources]))).toEqual(expectedSources);
     expect(read.manifest.findings.filter((finding) => !finding.message.startsWith('"documents.expect" names the kind'))).toEqual([]);
