@@ -33,15 +33,24 @@ export async function checkWorkRules(executor: SqlExecutor, contract: GraphContr
     return rule?.field === input.property ? [{ rule, input }] : [];
   });
   if (transitions.length > 0) {
-    const prior = await loadAssertionsBatch(executor, transitions.map(({ rule, input }) => ({
-      sort: 'vertex', kind: input.kind, subjectIds: [Number(input.subjectId)], properties: [rule.field],
+    const byKind = new Map<string, { field: string; subjects: Set<number> }>();
+    for (const { rule, input } of transitions) {
+      const group = byKind.get(input.kind) ?? { field: rule.field, subjects: new Set<number>() };
+      group.subjects.add(Number(input.subjectId));
+      byKind.set(input.kind, group);
+    }
+    const rows = await loadAssertionsBatch(executor, [...byKind].map(([kind, { field, subjects }]) => ({
+      sort: 'vertex', kind, subjectIds: [...subjects], properties: [field],
     })), { contexts: [context], currentStatement: true, currentValues: true, selectedOnly: true, includeEvidence: false }, 'values');
+    const prior = new Map(rows.flat().filter(row => row.selected && row.language === null).map(row => [row.subjectId, row.value]));
+    const retired = new Set(inputs.filter(input => input.sort === 'vertex' && input.property === '$exists' &&
+      input.operation === 'retract').map(input => input.subjectId));
     const seen = new Set<string>();
-    for (const [index, { rule, input }] of transitions.entries()) {
-      const from = prior[index]!.find(row => row.selected && row.language === null)?.value ?? null;
+    for (const { rule, input } of transitions) {
+      const from = prior.get(Number(input.subjectId)) ?? null;
       const to = input.operation === 'retract' ? null : input.value;
       if (input.operation === 'retract') {
-        if (inputs.some(other => other.sort === 'vertex' && other.subjectId === input.subjectId && other.property === '$exists' && other.operation === 'retract')) continue;
+        if (retired.has(input.subjectId)) continue;
         refuseTransition(rule, input.kind, from, to, 'the status can be withdrawn only with the entity');
       }
       if (input.language != null || input.validFrom !== undefined || input.validTo != null) {
@@ -57,14 +66,19 @@ export async function checkWorkRules(executor: SqlExecutor, contract: GraphContr
   }
 
   const policies = new Map(contract.edge.flatMap(kind => kind.behaviour === undefined ? [] : [[kind.name, kind] as const]));
-  const proposed = new Map(inputs.filter(input => input.sort === 'edge' && input.property === '$exists' &&
-    input.operation === 'assert' && policies.has(input.kind)).map(input => [input.subjectId, input]));
+  const proposed = new Map<string, AssertionInput[]>();
+  const kinds = new Set<string>();
+  for (const input of inputs) {
+    if (input.sort !== 'edge' || input.property !== '$exists' || input.operation !== 'assert' || !policies.has(input.kind)) continue;
+    const claims = proposed.get(input.subjectId) ?? [];
+    claims.push(input);
+    proposed.set(input.subjectId, claims);
+    kinds.add(input.kind);
+  }
   if (proposed.size === 0) return;
-  const kinds = [...new Set([...proposed.values()].map(input => input.kind))];
-  const ids = [...proposed.keys()];
-  const rows = (await withSpan('graph.write.workLinks', { 'db.system': 'postgres' }, () => executor.query<{ id: string; kind: string; from: string; to: string }>(`
+  const rows = (await withSpan('graph.write.workLinks', { 'db.system': 'postgres' }, () => executor.query<{ id: string; uid: string; kind: string; from: string; to: string }>(`
     WITH candidates AS MATERIALIZED (
-      SELECT e.id, k.name AS kind, e.from_node, e.to_node
+      SELECT e.id, e.uid, k.name AS kind, e.from_node, e.to_node
       FROM edge e JOIN entity k ON k.id=e.entity_id WHERE k.name=ANY($1::text[])
     ), grouped AS (
       SELECT kind, array_agg(id) AS ids FROM candidates GROUP BY kind
@@ -72,16 +86,16 @@ export async function checkWorkRules(executor: SqlExecutor, contract: GraphContr
       SELECT held.id FROM grouped
       CROSS JOIN LATERAL graph_edge_active_ids_batch(grouped.kind,$3::bigint,grouped.ids,statement_timestamp(),NULL::bigint) held(id)
     )
-    SELECT id::text, kind, from_node::text AS "from", to_node::text AS "to"
+    SELECT id::text, uid::text, kind, from_node::text AS "from", to_node::text AS "to"
     FROM candidates WHERE id=ANY($2::bigint[]) OR id IN (SELECT id FROM active)
     ORDER BY kind COLLATE "C", candidates.id
-  `, [kinds, ids, context]))).rows;
+  `, [[...kinds], [...proposed.keys()], context]))).rows;
   for (const name of kinds) {
     const kind = policies.get(name)!;
     const outgoing = new Map<string, typeof rows>();
     const incoming = new Map<string, typeof rows>();
-    const refuse = (reason: string, id: string): never => {
-      throw new GraphRefusal('/edges', `relation "${kind.name}": ${reason}`, id);
+    const refuse = (reason: string, uid: string): never => {
+      throw new GraphRefusal('/edges', `relation "${kind.name}": ${reason}`, uid);
     };
     for (const edge of rows) {
       if (edge.kind !== kind.name) continue;
@@ -93,20 +107,20 @@ export async function checkWorkRules(executor: SqlExecutor, contract: GraphContr
       incoming.set(edge.to, to);
     }
     for (const edge of rows) {
-      const input = proposed.get(edge.id);
-      if (edge.kind !== kind.name || input === undefined) continue;
-      if (input.language != null || input.validFrom !== undefined || input.validTo != null || input.value !== true) {
-        refuse('a link assertion must be immediate, language independent and true', edge.id);
+      const claims = proposed.get(edge.id);
+      if (edge.kind !== kind.name || claims === undefined) continue;
+      if (claims.some(input => input.language != null || input.validFrom !== undefined || input.validTo != null || input.value !== true)) {
+        refuse('a link assertion must be immediate, language independent and true', edge.uid);
       }
       if ((kind.behaviour === 'hierarchy' || kind.cardinality.to === 'one' || kind.cardinality.to === 'optional') &&
-        outgoing.get(edge.from)!.length > 1) refuse('source may hold at most one outgoing link', edge.id);
+        outgoing.get(edge.from)!.length > 1) refuse('source may hold at most one outgoing link', edge.uid);
       if ((kind.cardinality.from === 'one' || kind.cardinality.from === 'optional') &&
-        incoming.get(edge.to)!.length > 1) refuse('target may hold at most one incoming link', edge.id);
+        incoming.get(edge.to)!.length > 1) refuse('target may hold at most one incoming link', edge.uid);
       const seen = new Set<string>();
       const pending = [edge.to];
       while (pending.length > 0) {
         const node = pending.pop()!;
-        if (node === edge.from) refuse('link would create a cycle', edge.id);
+        if (node === edge.from) refuse('link would create a cycle', edge.uid);
         if (seen.has(node)) continue;
         seen.add(node);
         for (const step of outgoing.get(node) ?? []) pending.push(step.to);
