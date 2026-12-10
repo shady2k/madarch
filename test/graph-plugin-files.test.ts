@@ -429,7 +429,7 @@ test('same-context files outside the run pins cannot satisfy a required parent r
     await publish({ vertices: [], edges: [membership('legacy.ts', 'unlinked')], removals: [] });
     const check = async (pinnedRepositories: readonly string[]) => {
       const stage = createPluginTurnStage({ manifest, owner, contract, pinnedRepositories } as PluginTurnWiring);
-      return await owner.transaction('snapshot', tx => stage.requiredParentAvailable?.(tx, ['fixture.file']));
+      return await owner.transaction('snapshot', tx => stage.requiredParentAvailable!(tx, ['fixture.file']));
     };
     expect(await check(['linked'])).toBe(false);
     expect(await check(['unlinked'])).toBe(true);

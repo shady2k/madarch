@@ -348,6 +348,16 @@ export type StageExecutionResult =
 export const STAGE_ID_PATTERN = /^[A-Za-z][A-Za-z0-9._-]*$/;
 
 /** A stage of the fill, as one module declares it (decision 0027). */
+export interface FillUnitScheduling {
+  readonly after: readonly string[];
+  readonly afterSettled?: readonly string[];
+  /** Each role requires one visible parent. Its producers must settle without a failure. */
+  readonly requiredParents?: readonly { readonly kinds: readonly string[]; readonly producers: readonly string[] }[];
+  readonly group: string;
+  readonly concurrency: number;
+  readonly reuseAcrossRuns?: boolean;
+}
+
 export interface FillStage {
   /** The stage's id, unique in the registry. */
   id: string;
@@ -380,7 +390,7 @@ export interface FillStage {
    * left out, a unit is inherited exactly as decision 0026's cache key says.
    * `afterSettled` waits for a dependency in the current plan to finish, regardless of its outcome.
    */
-  unitScheduling?(id: string, scope?: string): { readonly after: readonly string[]; readonly afterSettled?: readonly string[]; readonly requiredParents?: readonly { readonly kinds: readonly string[]; readonly producers: readonly string[] }[]; readonly group: string; readonly concurrency: number; readonly reuseAcrossRuns?: boolean };
+  unitScheduling?(id: string, scope?: string): FillUnitScheduling;
   /** Check one role in the same graph view and transaction as the unit's admission. */
   requiredParentAvailable?(tx: SqlExecutor, kinds: readonly string[]): Promise<boolean>;
   /**

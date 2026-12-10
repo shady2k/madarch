@@ -53,7 +53,7 @@ test('every kind with key-edges plans its parent and runs the parent first', () 
   for (const kind of dependants) {
     const declaration = kinds.find((entry) => entry.name === kind.name)!;
     const plan = planFillDeclarations({ kinds, plugins: [agent], selectedKinds: [kind.name], agentSelected: true });
-    for (const parent of declaration.keyParents ?? []) {
+    for (const parent of declaration.keyParentRoles?.flat() ?? []) {
       const parentKinds = kinds.find((entry) => entry.name === parent);
       if (parentKinds === undefined) { problems.push(`${kind.name}: its required parent ${parent} is not a declared kind`); continue; }
       // A protected engine kind is written by the engine at start and runs no turn of its own (`system.product`).

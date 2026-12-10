@@ -2175,9 +2175,16 @@ describe('immediate operation transactions (decision 0039)', () => {
     expect((await readUnit(opened.owner, 'plugin-turns/consumer'))?.state).toBe('blocked');
   }, 60_000);
 
-  test.each(['absent', 'active', 'retired', 'other-context'])('required parent availability after abstention: %s', async (state) => {
+  test.each(['absent', 'active', 'active-with-missing-role', 'active-with-strict-read', 'retired', 'other-context'])('required parent availability after abstention: %s', async (state) => {
     const stage = writingStage('plugin-turns', { units: ['producer', 'consumer'], concurrency: 2 });
-    stage.unitScheduling = id => ({ after: [], ...(id === 'consumer' ? { requiredParents: [{ kinds: ['fixture.A'], producers: ['producer'] }] } : {}), group: id, concurrency: 1 });
+    stage.unitScheduling = id => ({
+      after: id === 'consumer' && state === 'active-with-strict-read' ? ['producer'] : [],
+      ...(id === 'consumer' ? { requiredParents: [
+        { kinds: ['fixture.A', 'fixture.Alternative'], producers: ['producer'] },
+        ...(state === 'active-with-missing-role' ? [{ kinds: ['fixture.OtherRole'], producers: [] }] : []),
+      ] } : {}),
+      group: id, concurrency: 1,
+    });
     const { world: opened, runId } = await plannedWorld({ registry: new StageRegistry().register(stage) });
     const { startupBinding } = await import('../src/graph/manifest-publication.js');
     const { prepareGraphSchema } = await import('../src/adapters/schemas/graph.js');

@@ -24,7 +24,7 @@ import { visibleSourcePath } from '../knowledge/product-pinned-source.js';
 import { homeKind, kindsInDependencyOrder, matchesAny, type KindDecl, type KindsManifest, type PluginDecl } from '../product/manifest/kinds.js';
 import { productEntityOf } from '../product/manifest.js';
 import type { GraphContract } from '../graph/contract.js';
-import { activeParentExistsIn, graphFiles, graphFilesIn, producerEdgeKeys, producerEntities, producerRepositoryEvidence, successfulPluginSnapshots, pluginSnapshotVertices, pluginGraphValue, pluginGraphValues, type GraphValueAnswer, pluginPartitionOutcome, sdkReference, type PluginSnapshot } from '../graph/plugin-turns.js';
+import { activeFileParentExistsIn, activeParentExistsIn, graphFiles, producerEdgeKeys, producerEntities, producerRepositoryEvidence, successfulPluginSnapshots, pluginSnapshotVertices, pluginGraphValue, pluginGraphValues, type GraphValueAnswer, pluginPartitionOutcome, sdkReference, type PluginSnapshot } from '../graph/plugin-turns.js';
 import { removedEdgeEnds, unevidencedAssertions, type EvidenceDeclaration } from '../graph/index.js';
 import { generatedTableName, graphContractVersion } from '../graph/contract.js';
 import { AGENT_RETIREMENTS_GROUP, admitRetirements, applyPluginFacts, blockedRetirementsByGroup, recordedOperationDrafts, subjectUid, wireEvidence, type RecordedOperationSource, type WriteSubject } from '../graph/graph-writes.js';
@@ -1981,8 +1981,7 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
       const file = resolveFileText(wiring.manifest).kind;
       if (await activeParentExistsIn(tx, kinds.filter(kind => kind !== file))) return true;
       if (!kinds.includes(file)) return false;
-      const repositories = wiring.pinnedRepositories;
-      return (await graphFilesIn(tx, wiring.contract, repositories === undefined ? {} : { repositories })).length > 0;
+      return await activeFileParentExistsIn(tx, wiring.contract, wiring.pinnedRepositories);
     },
     async plan() {
       const plan = declarationPlan;

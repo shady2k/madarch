@@ -714,8 +714,8 @@ test('one required role groups all alternative parent kinds', () => {
   const manifest = {
     ...original,
     kinds: new Map(original.kinds).set('B', { ...original.kinds.get('B')!, keyEdges: [
-      { role: 'primary', edge: 'primary-link', direction: 'from', onDelete: 'restrict', line: 1 },
-      { role: 'secondary', edge: 'secondary-link', direction: 'from', onDelete: 'restrict', line: 1 },
+      { role: 'primary', edge: 'primary-link', direction: 'from', onDelete: 'restrict' },
+      { role: 'secondary', edge: 'secondary-link', direction: 'from', onDelete: 'restrict' },
     ] }),
     edges: new Map([
       ['primary-link', { from: ['B'], to: ['A', 'C'] }],
