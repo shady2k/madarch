@@ -19,7 +19,7 @@ import { withManifestContract } from './manifest-contract.js';
 import { readPublishedManifest } from './manifest-publication.js';
 import { semanticBinding } from '../knowledge/semantic-bindings.js';
 import { resolveEntityRef, publishGraphDrafts, fieldScansMentions, type GraphDrafts } from './write.js';
-import { readKindAssertions } from './records.js';
+import { readKindAssertions, readKindsAssertions } from './records.js';
 import { newUid } from './uid.js';
 import { scanMentionHints, type MentionCandidate, type MentionHint } from './mentions.js';
 import type { OuterTransaction } from '../history-types.js';
@@ -245,11 +245,23 @@ export interface WriteAnswer {
   readonly retracted?: boolean;
 }
 
-/** The published manifest one write is checked against, read inside the write's own transaction. */
+/**
+ * The published manifest one write is checked against, read inside the write's own transaction — once for that
+ * transaction, whatever number of writes it publishes (ALX-3434): the catalogue a transaction writes under cannot
+ * change under it, and reading it per write was one kind read per write.
+ */
+const catalogues = new WeakMap<OuterTransaction, Promise<KindsManifest>>();
+
 async function manifestOf(tx: OuterTransaction): Promise<KindsManifest> {
-  const manifest = await readPublishedManifest(tx);
-  if (manifest === undefined) throw new WriteRefusal('the graph holds no published manifest: open the product once so its catalogue is published');
-  return manifest;
+  const held = catalogues.get(tx);
+  if (held !== undefined) return await held;
+  const reading = (async () => {
+    const manifest = await readPublishedManifest(tx);
+    if (manifest === undefined) throw new WriteRefusal('the graph holds no published manifest: open the product once so its catalogue is published');
+    return manifest;
+  })();
+  catalogues.set(tx, reading);
+  try { return await reading; } catch (error) { if (catalogues.get(tx) === reading) catalogues.delete(tx); throw error; }
 }
 
 /** The values of the fields a write reads as authored prose: the rest are immutable bytes and the engine's words. */
@@ -259,44 +271,228 @@ function authoredOnly(contract: GraphContract, kindName: string, values: unknown
   return Object.fromEntries(Object.entries(values as Record<string, unknown>).filter(([field]) => fieldScansMentions(kind, field)));
 }
 
+/** One kind whose declared naming fields the mention dictionary is built from. */
+interface NamingKind {
+  readonly kindName: string;
+  readonly labelField: string;
+  readonly synonyms: string | undefined;
+  readonly domain: string | undefined;
+  /** The fields a write of this kind states when it changes what the dictionary answers. */
+  readonly namingFields: readonly string[];
+}
+
 /**
- * Names come only from the manifest's declared page-title field, never a guessed field name, and only from authored
- * text: an immutable evidence payload and an engine field suggest nothing (madarch-47vw.9).
+ * The kinds a dictionary is built from: the manifest's declared page-title field, never a guessed field name, and only
+ * where the kind's contract holds that field as text.
  */
-async function writeHints(tx: OuterTransaction, manifest: KindsManifest, contract: GraphContract, kindName: string, values: unknown): Promise<MentionHint[]> {
-  const dictionary = new Map<string, MentionCandidate[]>();
-  const cutoff = (await withSpan('graph.graph-writes.writeHints', { 'db.system': 'postgres' }, async () => await tx.query<{ now: string }>('SELECT clock_timestamp()::text AS now'))).rows[0]!.now;
+function namingKinds(manifest: KindsManifest, contract: GraphContract): NamingKind[] {
+  const vertices = new Map(contract.vertex.map(vertex => [vertex.name, vertex]));
+  const naming: NamingKind[] = [];
   for (const kind of manifest.kinds.values()) {
-    const vertex = contract.vertex.find(candidate => candidate.name === kind.name);
+    const vertex = vertices.get(kind.name);
     const labelField = kind.naming === undefined ? kind.title : kind.naming.label;
     if (vertex === undefined || !vertex.fields.some(field => field.name === labelField && field.type === 'text')) continue;
-    const namingFields = [...new Set([labelField, kind.naming?.synonyms, kind.naming?.domain].filter((field): field is string => field !== undefined))];
-    const records = await readKindAssertions(tx, 'vertex', kind.name, namingFields, { contract, validAt: cutoff, recordedAt: cutoff });
-    for (const record of records) {
-      const values = record.values;
-      const label = values[labelField];
-      if (typeof label !== 'string' || label.length === 0) continue;
-      const domain = kind.naming?.domain === undefined ? '' : values[kind.naming.domain];
-      const synonyms = kind.naming?.synonyms === undefined ? [] : values[kind.naming.synonyms];
-      const candidate = { uid: record.uid, kind: kind.name, label, domain: typeof domain === 'string' ? domain : '' };
-      const names = new Set([label, ...(Array.isArray(synonyms) ? synonyms as string[] : [])]);
-      for (const name of names) {
-        if (name.length === 0) continue;
-        const candidates = dictionary.get(name) ?? [];
-        candidates.push(candidate);
-        dictionary.set(name, candidates);
+    naming.push({
+      kindName: kind.name, labelField, synonyms: kind.naming?.synonyms, domain: kind.naming?.domain,
+      namingFields: [...new Set([labelField, kind.naming?.synonyms, kind.naming?.domain].filter((field): field is string => field !== undefined))],
+    });
+  }
+  return naming;
+}
+
+/** What one entity is called, as the dictionary suggests it: its label, its domain and its synonyms. */
+interface Named {
+  readonly kind: string;
+  readonly label: string;
+  readonly domain: string;
+  readonly synonyms: readonly string[];
+}
+
+/**
+ * One publication unit's dictionary: the names of every entity of every naming kind as one read of the graph answered
+ * them at `cutoff`, plus the names the unit's own writes stated after that read.
+ */
+interface MentionDictionary {
+  readonly cutoff: string;
+  readonly candidates: Map<string, MentionCandidate[]>;
+  readonly named: Map<string, Named>;
+  /** The names each entity contributes, so a rename in this unit takes back the words it no longer carries. */
+  readonly names: Map<string, readonly string[]>;
+}
+
+/**
+ * The dictionary is read once per publishing transaction and reused by every write that transaction publishes
+ * (ALX-3434): reading each naming kind again on every write grew with the number of writes, and the writes of one
+ * publication unit answer from the graph as one moment of that unit.
+ *
+ * The boundary is the write itself. The read answers for everything written before `cutoff`; a write after it that
+ * states a naming field of its kind — a new label, a renamed one, new synonyms — is taken into the unit's copy by
+ * `rememberNames`, which replaces the words that entity no longer carries. So a write whose value names a label the
+ * same unit wrote a moment earlier is answered, and a label the unit renamed is answered by its new words alone.
+ * A write of the transaction that does not go through `writeHints` — a retraction or a plugin's facts — cannot merge
+ * into that copy, because it may change what the graph holds for an entity this unit never stated: it drops the copy,
+ * and the next write of the unit reads the graph again.
+ * Nothing is kept across transactions: the next unit, and every other process, reads its own.
+ */
+const dictionaries = new WeakMap<OuterTransaction, MentionDictionary>();
+
+function candidateOrder(left: MentionCandidate, right: MentionCandidate): number {
+  const leftKey = Array.from(`${left.kind}\0${left.uid}`, char => char.codePointAt(0)!);
+  const rightKey = Array.from(`${right.kind}\0${right.uid}`, char => char.codePointAt(0)!);
+  for (let index = 0; index < Math.min(leftKey.length, rightKey.length); index++) {
+    if (leftKey[index] !== rightKey[index]) return leftKey[index]! - rightKey[index]!;
+  }
+  return leftKey.length - rightKey.length;
+}
+
+/** The words an entity is found by: its label and its synonyms, in the order the catalogue declares them. */
+function namesOf(named: Named): string[] {
+  return [...new Set([named.label, ...named.synonyms])].filter(name => name.length > 0);
+}
+
+/** One entity's candidate, the row every name of it offers. */
+function candidateOf(uid: string, named: Named): MentionCandidate {
+  return { uid, kind: named.kind, label: named.label, domain: named.domain };
+}
+
+/**
+ * An entity joins the dictionary under every name it carries, without sorting: the loader appends every entity of the
+ * read and sorts each name's list once when the read is done (ALX-3444). Sorting inside the loop costs a name shared by
+ * N entities N(N-1)/2 comparisons, which is the whole catalogue for a common synonym.
+ */
+function indexNames(dictionary: MentionDictionary, uid: string, named: Named): void {
+  const names = namesOf(named);
+  const candidate = candidateOf(uid, named);
+  for (const name of names) {
+    const list = dictionary.candidates.get(name) ?? [];
+    list.push(candidate);
+    dictionary.candidates.set(name, list);
+  }
+  dictionary.names.set(uid, names);
+}
+
+/** The read's lists in code-point order of kind and uid, once, after every entity of the read joined (ALX-3444). */
+function orderNames(dictionary: MentionDictionary): void {
+  for (const list of dictionary.candidates.values()) list.sort(candidateOrder);
+}
+
+/** An entity joins the dictionary under every name it carries, in code-point order of its kind and uid. */
+function addNames(dictionary: MentionDictionary, uid: string, named: Named): void {
+  const names = namesOf(named);
+  const candidate = candidateOf(uid, named);
+  for (const name of names) {
+    const list = (dictionary.candidates.get(name) ?? []).filter(entry => entry.uid !== uid);
+    list.push(candidate);
+    list.sort(candidateOrder);
+    dictionary.candidates.set(name, list);
+  }
+  dictionary.names.set(uid, names);
+}
+
+/** An entity leaves the dictionary, or keeps only the names it still carries. */
+function dropNames(dictionary: MentionDictionary, uid: string, keep: readonly string[]): void {
+  const held = new Set(keep);
+  for (const name of dictionary.names.get(uid) ?? []) {
+    if (held.has(name)) continue;
+    const list = (dictionary.candidates.get(name) ?? []).filter(entry => entry.uid !== uid);
+    if (list.length === 0) dictionary.candidates.delete(name);
+    else dictionary.candidates.set(name, list);
+  }
+  if (keep.length === 0) dictionary.names.delete(uid);
+}
+
+/**
+ * A write after the read states what its entity is now called: the fields it names replace the ones the read answered,
+ * the fields it leaves out stand, and a field it clears takes its words back. The entity is then in the dictionary
+ * under exactly the words the graph would answer after this write, and no words it has given up.
+ */
+function rememberNames(dictionary: MentionDictionary, naming: NamingKind, uid: string, stated: Record<string, unknown>): void {
+  const held = dictionary.named.get(uid);
+  // A field the write names is the field's new value, so a nullable field cleared by `null` is cleared: only a field the
+  // write leaves out stands as the read answered it.
+  const text = (field: string): string | undefined => !(field in stated) ? undefined : typeof stated[field] === 'string' ? stated[field] as string : '';
+  const synonyms = (): readonly string[] | undefined => {
+    if (naming.synonyms === undefined || !(naming.synonyms in stated)) return undefined;
+    const value = stated[naming.synonyms];
+    return Array.isArray(value) ? value.filter((one): one is string => typeof one === 'string') : [];
+  };
+  const label = text(naming.labelField);
+  const domain = naming.domain === undefined ? undefined : text(naming.domain);
+  const words = synonyms();
+  const named: Named = {
+    kind: naming.kindName,
+    label: label ?? held?.label ?? '',
+    domain: domain ?? held?.domain ?? '',
+    synonyms: words ?? held?.synonyms ?? [],
+  };
+  const names = namesOf(named);
+  // The entity stays in the dictionary with what the graph holds of it, label or no label, so a later write of the same
+  // unit that states its label again answers the domain and the synonyms this unit did not repeat. An entity the graph
+  // no longer names suggests nobody: an empty label keeps none of its words, synonyms included.
+  dictionary.named.set(uid, named);
+  if (named.label.length === 0) dropNames(dictionary, uid, []);
+  else {
+    dropNames(dictionary, uid, names);
+    addNames(dictionary, uid, named);
+  }
+}
+
+/**
+ * The dictionary a transaction publishes from: one cutoff, one batched read of every naming kind. A read per kind was
+ * one `graph.records.kind` each and grew with every write; the batch answers them all in one request, whatever number
+ * of kinds the manifest declares and whatever number of entities the unit writes. `built` is false where the unit has
+ * already read its dictionary, so the caller knows this write came after the read.
+ */
+async function mentionDictionary(tx: OuterTransaction, manifest: KindsManifest, contract: GraphContract): Promise<{ dictionary: MentionDictionary; built: boolean }> {
+  const held = dictionaries.get(tx);
+  if (held !== undefined) return { dictionary: held, built: false };
+  const naming = namingKinds(manifest, contract);
+  // The unit's whole read stands under one span, so a fill's trace says what the dictionary cost and how often it was
+  // built: once for the unit, never once for a write.
+  const dictionary = await withSpan('graph.graph-writes.writeHints', { 'db.system': 'postgres', 'graph.kinds': naming.length }, async () => {
+    const cutoff = (await tx.query<{ now: string }>('SELECT clock_timestamp()::text AS now')).rows[0]!.now;
+    const records = naming.length === 0 ? [] : await readKindsAssertions(
+      tx,
+      naming.map(one => ({ sort: 'vertex' as const, kind: one.kindName, fields: one.namingFields })),
+      { contract, validAt: cutoff, recordedAt: cutoff },
+    );
+    const dictionary: MentionDictionary = { cutoff, candidates: new Map(), named: new Map(), names: new Map() };
+    for (const [index, one] of naming.entries()) {
+      for (const record of records[index] ?? []) {
+        const label = record.values[one.labelField];
+        const domain = one.domain === undefined ? '' : record.values[one.domain];
+        const synonyms = one.synonyms === undefined ? [] : record.values[one.synonyms];
+        const named: Named = {
+          kind: one.kindName, label: typeof label === 'string' ? label : '', domain: typeof domain === 'string' ? domain : '',
+          synonyms: Array.isArray(synonyms) ? synonyms.filter((name): name is string => typeof name === 'string') : [],
+        };
+        // What the graph holds of the entity stays in the dictionary even when it holds no label, so a write of the unit
+        // that states the label later answers the domain and the synonyms the graph holds; an entity without a label
+        // suggests nobody, so only a named one joins the words.
+        dictionary.named.set(record.uid, named);
+        if (named.label.length > 0) indexNames(dictionary, record.uid, named);
       }
     }
-  }
-  for (const candidates of dictionary.values()) candidates.sort((left, right) => {
-    const leftKey = Array.from(`${left.kind}\0${left.uid}`, char => char.codePointAt(0)!);
-    const rightKey = Array.from(`${right.kind}\0${right.uid}`, char => char.codePointAt(0)!);
-    for (let index = 0; index < Math.min(leftKey.length, rightKey.length); index++) {
-      if (leftKey[index] !== rightKey[index]) return leftKey[index]! - rightKey[index]!;
-    }
-    return leftKey.length - rightKey.length;
+    orderNames(dictionary);
+    return dictionary;
   });
-  return scanMentionHints(authoredOnly(contract, kindName, values), '', dictionary);
+  dictionaries.set(tx, dictionary);
+  return { dictionary, built: true };
+}
+
+/**
+ * Names come only from the manifest's declared page-title field, never a guessed field name, and only from authored
+ * text: an immutable evidence payload and an engine field suggest nothing (madarch-47vw.9). `stated` is what the write
+ * says of its entity — its key and its values — so a write that states a naming field is one the dictionary answers
+ * after, not before.
+ */
+async function writeHints(tx: OuterTransaction, manifest: KindsManifest, contract: GraphContract, kindName: string, stated: Record<string, unknown>, written?: string): Promise<MentionHint[]> {
+  const naming = namingKinds(manifest, contract).find(one => one.kindName === kindName);
+  const { dictionary, built } = await mentionDictionary(tx, manifest, contract);
+  // A write that came after the read states what its entity is called now; the read already answered for anything
+  // written before it, this write included.
+  if (naming !== undefined && written !== undefined && !built) rememberNames(dictionary, naming, written, stated);
+  return scanMentionHints(authoredOnly(contract, kindName, stated), '', dictionary.candidates);
 }
 
 /** Puts the agent's opinion of an entity's fields, creating the entity when its key names none. */
@@ -345,7 +541,7 @@ export async function putEntityAssertion(tx: OuterTransaction, source: WriteSour
     const { draft } = entityDraft(contract, { kind: input.kind, key, keyEdges: input.keyEdges, values: input.values, ...(writeUid === undefined ? {} : { uid: writeUid }) }, source, evidence);
     const written = await publishGraphDrafts(tx, contract, { vertices: [draft], edges: (input.edges ?? []).map(edge => edgeDraft(contract, edge, source, evidence)), removals: [] }, 1, { author: `${source.producer}@${source.version}`, ...(input.words === undefined ? {} : { words: input.words }) });
     const uid = (await resolveEntityRef(tx, contract, draft, 1)).uid;
-    return { kind: input.kind, key: draft.key as Record<string, unknown>, ...(uid === undefined ? {} : { uid }), written, hints: await writeHints(tx, manifest, contract, input.kind, { ...draft.key, ...draft.values }) };
+    return { kind: input.kind, key: draft.key as Record<string, unknown>, ...(uid === undefined ? {} : { uid }), written, hints: await writeHints(tx, manifest, contract, input.kind, { ...draft.key, ...draft.values }, uid) };
 }
 
 /** One end of an edge, named by {kind, key} or {kind, id}. */
@@ -414,6 +610,9 @@ export async function retractAssertion(tx: OuterTransaction, source: WriteSource
       if (held['fields'] !== undefined && (fields === undefined || fields.length !== (held['fields'] as unknown[]).length)) throw new WriteRefusal('retract.entity.fields is a list of field names', 'fields');
       const draft = entityRetraction(vertex, key, fields, source, uid, keyEdgesOf(held['keyEdges']));
       const written = await publishGraphDrafts(tx, contract, { vertices: [], removals: [draft] }, 1, { author, ...(input.words === undefined ? {} : { words: input.words }), withdrawal: { entity: String(held['kind']), ...(fields === undefined ? {} : { fields }), evidence } });
+      // A retraction changes what the graph holds, and it does not go through `writeHints`: the dictionary of this
+      // transaction stands no more, because another source's opinion of the entity may have taken the words over.
+      if (written > 0) dictionaries.delete(tx);
       return { kind: held['kind'], retracted: written > 0 };
     }
     if (input.edge === null || typeof input.edge !== 'object' || Array.isArray(input.edge)) throw new WriteRefusal('retract.edge is {kind, from, to, discriminator?}', 'edge');
@@ -476,7 +675,11 @@ export function recordedOperationDrafts(operation: import('../plugin/protocol.js
 }
 
 export async function applyPluginFacts(tx: OuterTransaction, contract: GraphContract, facts: Parameters<typeof publishGraphDrafts>[2], context = 1, metadata?: Parameters<typeof publishGraphDrafts>[4]): Promise<number> {
-  return await publishGraphDrafts(tx, contract, facts, context, metadata);
+  const written = await publishGraphDrafts(tx, contract, facts, context, metadata);
+  // A unit's facts change what the graph holds without going through `writeHints`: the dictionary of this transaction
+  // stands no more. Its removals matter here even when nothing was written, because they name what the unit gave up.
+  if (facts.vertices.length > 0 || facts.removals.length > 0) dictionaries.delete(tx);
+  return written;
 }
 
 /** The host's problem action records the protected finding and its explicitly bound product task atomically. */
@@ -512,5 +715,8 @@ export async function putProblemTaskAssertion(tx: OuterTransaction, source: Writ
   const task = entityDraft(contract, { kind: binding.kind, key, values: taskValues }, source, [{ target: snapshot }]).draft;
   const written = await publishGraphDrafts(tx, contract, { vertices: [task], edges: [{ kind: binding.edges['problems'].kind, from: { kind: binding.kind, key }, to: problem, producer, producerVersion }], removals: [] });
   const uid = (await resolveEntityRef(tx, contract, task, 1)).uid;
+  // The problem, its snapshot and its task change what the graph holds without going through `writeHints`: the dictionary
+  // of this transaction stands no more.
+  if (written + writtenProblem + writtenSnapshot > 0) dictionaries.delete(tx);
   return { kind: binding.kind, key, uid, written: written + writtenProblem + writtenSnapshot };
 }
