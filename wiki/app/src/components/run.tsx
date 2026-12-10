@@ -173,6 +173,7 @@ export function groupResultWords(result: GroupResult, kind: string, t: TFunction
   // nothing, and «плагин не нашёл ни одной сущности» is said only by a unit that ended with nothing to write.
   if (result.outcome === 'unchanged' || (result.produced ?? 0) > 0) return t('knowledge.fillRun.result.unchanged');
   if (result.phase !== 'done') return null;
+  if (result.outcome === 'inapplicable') return t('knowledge.fillRun.completion.inapplicable');
   return t(result.agent ? 'knowledge.fillRun.result.nothingAgent' : 'knowledge.fillRun.result.nothingPlugin');
 }
 

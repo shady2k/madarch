@@ -6,7 +6,7 @@ Tasks: madarch-cwu3w
 Kind: behavior
 
 ## Intent
-A conceptual predecessor orders a turn without requiring its success. A declared key-edge parent remains required and is checked against the active graph before admission. A missing parent is recorded with its kind and causal producer generation where known.
+A conceptual predecessor orders a turn without requiring its success. A declared key-edge parent remains required and is checked against the active graph before admission. A missing parent is recorded with its kind and causal producer generation where known. A role with neither an active parent nor a producer with applicable inputs in the run makes the unit inapplicable, while a role with such a producer still gates admission.
 
 ## Out of scope
 The problems listing and direct question links are covered by ALX-3472. A live incident walk is stage acceptance, not this change's local test.

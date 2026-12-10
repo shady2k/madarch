@@ -9,6 +9,7 @@ import type { FillRunView } from './model.js';
 import { SKIPPED_UNIT_PHASE, type UnitState, isFinalRunPhase, isFinalUnitPhase, runPhaseOf, unitPhaseOf } from '../fill/fsm.js';
 import { engineDisplay } from '../server/engine-location.js';
 import { blockCauseOf, skipCauseOf } from '../fill/wait-cause.js';
+import { producerSucceeded } from '../fill/producer-outcomes.js';
 import { refusalOf } from './refusal-code.js';
 
 
@@ -247,8 +248,27 @@ export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId:
       ...(completion === undefined ? {} : { completion: producerView(completion) }),
     };
   };
+  const partialReason = () => {
+    const stopped = new Map<string, string>();
+    for (const event of events) {
+      if (event.unitId !== '' && (event.kind === 'unit-failed' || event.kind === 'unit-blocked')) {
+        stopped.set(JSON.stringify([event.unitId, event.generation]), event.summary);
+      }
+    }
+    const reasons = facts.history.filter(unit => unit.state !== 'stale').flatMap(unit => {
+      const key = JSON.stringify([unit.unitId, unit.generation]);
+      const outcome = completionOf(unit.unitId, unit.generation);
+      const reason = unit.state === 'published'
+        ? outcome !== undefined && !producerSucceeded(outcome.outcome) ? outcome.reason || outcome.outcome : undefined
+        : stopped.get(key) ?? unit.context.skippedBecause;
+      return reason == null ? [] : [`${unit.unitId}: ${reason}`];
+    });
+    const completion = events.findLast(event => event.kind === 'run-completed-partial')?.summary;
+    return shown([completion, ...reasons].filter(Boolean).join('; ') || 'The run ended with incomplete coverage.');
+  };
   return {
     ...summary,
+    ...(run.state === 'completed_partial' ? { error: partialReason() } : {}),
     units: facts.history.map((unit) => {
       const wait = waitOf(unit);
       return {

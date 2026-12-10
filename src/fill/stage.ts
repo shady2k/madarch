@@ -256,6 +256,8 @@ export type ReplayDeferredResult =
 
 /** What a stage's `execute` runs in: never a database, never a file path. */
 export interface StageContext {
+  /** A required role with no producer in this run and no active parent when the unit starts. */
+  readonly inapplicableParentKinds?: readonly string[];
   /** Whether THIS run's plan holds the stage's finalizing barrier, read from the plan rows of the run. */
   readonly finalizerPlanned?: boolean;
   readonly completeOutcome?: (outcome:import('./producer-outcomes.js').ProducerOutcomeDraft)=>void;

@@ -1348,6 +1348,31 @@ function admissionDependencies(scheduling: FillUnitScheduling) {
   return { strict, parents, gated: new Set([...strict, ...parents]) };
 }
 
+async function plannedParentRolesIn(
+  tx: SqlExecutor, runId: string, stageId: string,
+  roles: NonNullable<FillUnitScheduling['requiredParents']>,
+  plannedUnits?: ReadonlyMap<string, UnitPlanRecord>,
+) {
+  const notInPlans = [...new Set(roles.flatMap(role => role.producers.map(producer => unitIdFor(stageId, producer))))]
+    .filter(unitId => !plannedUnits?.has(unitId));
+  const selected = new Set<string>();
+  if (notInPlans.length > 0) {
+    for (const producer of await readUnitsNamedIn(tx, notInPlans)) {
+      if (producer.runId === runId) selected.add(producer.unitId);
+    }
+    if (notInPlans.some(unitId => !selected.has(unitId))) {
+      for (const producer of await readRunInheritedUnitsIn(tx, runId)) selected.add(producer.unitId);
+    }
+  }
+  return roles.map(role => ({
+    kinds: role.kinds,
+    producers: role.producers.filter(producer => {
+      const id = unitIdFor(stageId, producer);
+      return plannedUnits?.has(id) || selected.has(id);
+    }),
+  }));
+}
+
 export async function admitUnits(orchestrator: FillOrchestrator, options: { readonly runId: string }, state?: RunStateReader): Promise<AdmissionOutcome> {
   const database = orchestrator.database;
   const at = orchestrator.clock();
@@ -1464,6 +1489,15 @@ export async function admitUnits(orchestrator: FillOrchestrator, options: { read
       const currentPlans: ReadonlyMap<string, UnitPlanRecord> = unaffected ? plans : new Map((await readRunPlansIn(executor, run.runId)).map((plan) => [plan.unitId, plan] as const));
       const currentPlan: UnitPlanRecord | undefined = currentPlans.get(unit.unitId);
       const scheduling = currentPlan === undefined ? undefined : stageOf(orchestrator, unit.stageId).unitScheduling?.(currentPlan.stageUnitId, currentPlan.scope);
+      const blockBeforeEnqueue = async (reason: string) => {
+        // Planned units cannot block directly: admit without enqueueing, then take the ordinary block step.
+        const admitted = await advanceUnitIn(executor, { unitId: unit.unitId, event: { type: 'admit', at, generation: unit.generation } });
+        if (!admitted.ok) return { admitted: false as const, why: 'refused' as const, refusal: admitted.refusal };
+        const stopped = await advanceUnitIn(executor, { unitId: unit.unitId, event: { type: 'block', at, generation: unit.generation, fence: unit.context.fence, reason } });
+        if (!stopped.ok) return { admitted: false as const, why: 'refused' as const, refusal: stopped.refusal };
+        admissionEvent = await appendProgressIn(executor, { runId: run.runId, at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-blocked', summary: reason });
+        return { admitted: false as const, why: 'dependency-failed' as const, reason };
+      };
       if (scheduling !== undefined && scheduling.reuseAcrossRuns === false) {
         // A unit its stage does not carry between runs is the run's barrier: its dependencies are the roots of THIS
         // run's plan or the published generations it recorded as inherited, answered by their recorded completion.
@@ -1472,17 +1506,11 @@ export async function admitUnits(orchestrator: FillOrchestrator, options: { read
         // The generations the barrier confirmed are recorded with its own row: the sweep reads them back to tell when a
         // root moved on to another generation, which is work this answer never covered.
         if (readiness.state === 'ready') await recordConfirmedRootsIn(executor, { unitId: unit.unitId, generation: unit.generation, roots: readiness.roots });
-        if (readiness.state === 'blocked') {
-          // Planned units cannot block directly: admit without enqueueing, then take the ordinary block step.
-          const admitted = await advanceUnitIn(executor, { unitId: unit.unitId, event: { type: 'admit', at, generation: unit.generation } });
-          if (!admitted.ok) return { admitted: false as const, why: 'refused' as const, refusal: admitted.refusal };
-          const blocked = await advanceUnitIn(executor, { unitId: unit.unitId, event: { type: 'block', at, generation: unit.generation, fence: unit.context.fence, reason: readiness.reason } });
-          if (!blocked.ok) return { admitted: false as const, why: 'refused' as const, refusal: blocked.refusal };
-          admissionEvent = await appendProgressIn(executor, { runId: run.runId, at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-blocked', summary: readiness.reason });
-          return { admitted: false as const, why: 'dependency-failed' as const, reason: readiness.reason };
-        }
+        if (readiness.state === 'blocked') return await blockBeforeEnqueue(readiness.reason);
       } else if (scheduling !== undefined) {
-        const { strict, parents, gated } = admissionDependencies(scheduling);
+        const roles = await plannedParentRolesIn(executor, run.runId, unit.stageId, scheduling.requiredParents ?? [], currentPlans);
+        const { strict, parents, gated } = admissionDependencies({ ...scheduling, requiredParents: roles });
+        let failedParent: string | undefined;
         const parentOutcomes = new Map<string, { unitId: string; generation: number; outcome: string }>();
         for (const dependency of gated) {
           const dependencyId = unitIdFor(unit.stageId, dependency);
@@ -1496,20 +1524,18 @@ export async function admitUnits(orchestrator: FillOrchestrator, options: { read
           // its dependants run (owner's rule, 2026-11-15). Only the finalizing barrier and a deferred replay read the
           // completion's terminal state, where a partial answer is not enough.
           const parent = parents.has(dependency);
-          if (parent && state === 'published' && latest !== undefined) {
-            parentOutcomes.set(dependency, { unitId: dependencyId, generation, outcome: latest.outcome });
+          const failed = state === 'failed' || state === 'blocked' || state === 'cancelled'
+            || (state === 'published' && unit.stageId === 'plugin-turns'
+              && (latest === undefined || (!producerSucceeded(latest.outcome) && !(parent && !strict.has(dependency) && latest.outcome === 'abstained'))));
+          const outcome = latest?.outcome ?? state ?? 'unknown';
+          if (parent && (failed || (state === 'published' && latest !== undefined))) {
+            parentOutcomes.set(dependency, { unitId: dependencyId, generation, outcome });
           }
-          if (['failed', 'blocked', 'cancelled'].includes(state ?? '') || (state === 'published' && unit.stageId === 'plugin-turns' && (latest === undefined || (!producerSucceeded(latest.outcome) && !(parent && !strict.has(dependency) && latest.outcome === 'abstained'))))) {
-            // Planned units cannot block directly: admit without enqueueing, then take the ordinary block step.
-            const admitted = await advanceUnitIn(executor, { unitId: unit.unitId, event: { type: 'admit', at, generation: unit.generation } });
-            if (!admitted.ok) return { admitted: false as const, why: 'refused' as const, refusal: admitted.refusal };
-            // The sentence names the generation dependency evaluation checked: a later generation of the same producer
-            // must never be read back as the cause of this block (ADR 0042, U1).
-            const reason = producerBlockReason(dependencyId, generation, latest?.outcome ?? state ?? 'unknown');
-            const blocked = await advanceUnitIn(executor, { unitId: unit.unitId, event: { type: 'block', at, generation: unit.generation, fence: unit.context.fence, reason } });
-            if (!blocked.ok) return { admitted: false as const, why: 'refused' as const, refusal: blocked.refusal };
-            admissionEvent = await appendProgressIn(executor, { runId: run.runId, at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-blocked', summary: reason });
-            return { admitted: false as const, why: 'dependency-failed' as const, reason };
+          if (failed) {
+            const reason = producerBlockReason(dependencyId, generation, outcome);
+            if (strict.has(dependency)) return await blockBeforeEnqueue(reason);
+            failedParent ??= reason;
+            continue;
           }
           if (state !== 'published') return { admitted: false as const, why: 'dependencies' as const };
         }
@@ -1519,21 +1545,18 @@ export async function admitUnits(orchestrator: FillOrchestrator, options: { read
           const previous = await readUnitIn(executor, dependencyId);
           if (previous === null || (!isFinalUnitState(previous.state) && previous.state !== 'blocked')) return { admitted: false as const, why: 'dependencies' as const };
         }
-        for (const parent of scheduling.requiredParents ?? []) {
+        for (const parent of roles) {
+          if (parent.producers.length === 0) continue;
           const found = await (stage.requiredParentAvailable?.(executor, parent.kinds) ?? activeParentExistsIn(executor, parent.kinds));
           if (!found) {
             const reason = missingParentReason(parent.kinds, parent.producers.flatMap(producer => {
               const outcome = parentOutcomes.get(producer);
               return outcome === undefined ? [] : [outcome];
             }));
-            const admitted = await advanceUnitIn(executor, { unitId: unit.unitId, event: { type: 'admit', at, generation: unit.generation } });
-            if (!admitted.ok) return { admitted: false as const, why: 'refused' as const, refusal: admitted.refusal };
-            const stopped = await advanceUnitIn(executor, { unitId: unit.unitId, event: { type: 'block', at, generation: unit.generation, fence: unit.context.fence, reason } });
-            if (!stopped.ok) return { admitted: false as const, why: 'refused' as const, refusal: stopped.refusal };
-            admissionEvent = await appendProgressIn(executor, { runId: run.runId, at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-blocked', summary: reason });
-            return { admitted: false as const, why: 'dependency-failed' as const, reason };
+            return await blockBeforeEnqueue(reason);
           }
         }
+        if (failedParent !== undefined) return await blockBeforeEnqueue(failedParent);
       }
       const states=unaffected ? snapshot!.units : await readRunUnitsIn(executor,run.runId);
       if (scheduling !== undefined) {
@@ -1996,6 +2019,7 @@ async function attemptUnitPhases(
   const unit = request.unit;
   const stage = stageOf(orchestrator, unit.stageId);
   let plan!: UnitPlanRecord;
+  let inapplicableParentKinds: readonly string[] | undefined;
   const at = orchestrator.clock();
   // The queue's own answer first, before this attempt takes anything: a claim the queue already handed to
   // another worker must not leave a lease, a start or a spent retry behind it.
@@ -2013,6 +2037,18 @@ async function attemptUnitPhases(
           const recorded = await unitPlanIn(tx, unit.unitId, unit.generation);
           if (recorded === null) raise(`no plan for ${unit.unitId}/${unit.generation}`);
           plan = recorded;
+          const roles = stage.unitScheduling?.(plan.stageUnitId, plan.scope)?.requiredParents;
+          if (roles !== undefined && roles.length > 0) {
+            // Recheck against the pinned graph on each attempt, including a retry after the first job was lost.
+            for (const role of await plannedParentRolesIn(tx, unit.runId, unit.stageId, roles)) {
+              if (role.producers.length > 0) continue;
+              const found = await (stage.requiredParentAvailable?.(tx, role.kinds) ?? activeParentExistsIn(tx, role.kinds));
+              if (!found) {
+                inapplicableParentKinds = role.kinds;
+                break;
+              }
+            }
+          }
           startEvents = await appendProgressBatchIn(tx, [
             { runId: unit.runId, at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-started', summary: `${unit.unitId} runs queue attempt ${request.job.attempt} for ${request.worker}` },
             { runId: unit.runId, at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-started', summary: `${unit.unitId} attempt ${request.job.attempt} runs under fence ${fence}` },
@@ -2166,6 +2202,7 @@ async function attemptUnitPhases(
         : (await readUnit(database, unitIdFor(unit.stageId, stage.finalizesDeferred)))?.runId === unit.runId;
       context = {
         ...(finalizerPlanned === undefined ? {} : { finalizerPlanned }),
+        ...(inapplicableParentKinds === undefined ? {} : { inapplicableParentKinds }),
         ...{operationSourceUid:immediate.sourceUid,operationUnitUid:immediate.unitUid,executeOperation:<Result>(key:string,request:unknown,apply:(tx:import('../history-types.js').OuterTransaction,context:import('../graph/operation-host.js').OperationWriteContext)=>Promise<Result>,preconditions?:readonly import('../graph/operation-host.js').OperationPrecondition[],agentSubmission?:true)=>immediate.host.execute({key,request,...(preconditions===undefined?{}:{preconditions}),...(agentSubmission===undefined?{}:{agentSubmission})},apply)},
         // The barrier's own attempt replays what earlier units deferred: it hands over the reference alone, and the
         // host reads the group's body and the producer's capability from the receipt under its lock.

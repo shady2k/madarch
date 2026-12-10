@@ -159,14 +159,21 @@ test('real plugin turns settle ordering dependencies and admit required roles ag
     expect(first.outcomes).toContainEqual(expect.objectContaining({ kind: 'Parent', outcome: 'abstained' }));
     expect(first.units.find(one => one.unitId === turnId('Ordering'))?.status).toBe('published');
     expect(await rows('Ordering')).toEqual([expect.objectContaining({ text: 'turn ran' })]);
+    expect(first).toMatchObject({
+      state: 'completed_partial',
+      error: expect.stringContaining('plugin-turns/scenarios:Required'),
+    });
     expect(await blocked(first, 'Required')).toMatchObject({
       cause: 'missing-parent', parentKind: 'Alternative', parentKinds: ['Alternative', 'Parent'],
       producers: [{ unitId: turnId('Parent'), generation: 1, outcome: 'abstained' }],
     });
     const foreign = await detailOf('FileChild', 'key-parents-foreign');
-    expect(await blocked(foreign, 'FileChild')).toMatchObject({
-      cause: 'missing-parent', parentKind: 'File', producers: [],
-    });
+    expect(foreign.state).toBe('succeeded');
+    expect(foreign.units.find(unit => unit.unitId === turnId('FileChild'))).not.toHaveProperty('wait');
+    expect(foreign.outcomes).toContainEqual(expect.objectContaining({
+      kind: 'FileChild', outcome: 'inapplicable', reason: 'Required parent role is not applicable: File',
+    }));
+    expect(await rows('FileChild')).toEqual([]);
     const empty = await detailOf('EmptyChild', 'key-parents-empty');
     expect(await blocked(empty, 'EmptyChild')).toMatchObject({
       cause: 'missing-parent', parentKind: 'A is missing',

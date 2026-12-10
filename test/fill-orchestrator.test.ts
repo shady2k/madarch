@@ -2210,8 +2210,9 @@ describe('immediate operation transactions (decision 0039)', () => {
       await putFillVertexIn(tx, 'system.unit', uid, { state: 'published', producer: 'fixture', produced_kind: 'fixture.A', outcome: 'abstained', produced: 0 });
     });
     const result = await admitUnits(opened.orchestrator, { runId });
-    expect(result.admittedNow).toBe(state === 'active' ? 1 : 0);
-    expect((await readUnit(opened.owner, 'plugin-turns/consumer'))?.state).toBe(state === 'active' ? 'ready' : 'blocked');
+    const admitted = state === 'active' || state === 'active-with-missing-role';
+    expect(result.admittedNow).toBe(admitted ? 1 : 0);
+    expect((await readUnit(opened.owner, 'plugin-turns/consumer'))?.state).toBe(admitted ? 'ready' : 'blocked');
   }, 60_000);
 
   test('an ordering-only dependent runs after its predecessor abstains', async () => {
@@ -2232,7 +2233,7 @@ describe('immediate operation transactions (decision 0039)', () => {
     expect((await readUnit(opened.owner, 'plugin-turns/consumer'))?.state).toBe('published');
   }, 60_000);
 
-  test('a failed required parent producer is reported as a failure, not missing data', async () => {
+  test('a missing required role names the producer that failed', async () => {
     const stage = writingStage('plugin-turns', { units: ['producer', 'consumer'], concurrency: 2 });
     stage.unitScheduling = id => ({ after: [], ...(id === 'consumer' ? { requiredParents: [{ kinds: ['fixture.A'], producers: ['producer'] }] } : {}), group: id, concurrency: 1 });
     stage.execute = async unit => { if (unit.id === 'producer') throw new Error('producer failure'); return { outcome: 'draft' }; };
@@ -2243,7 +2244,12 @@ describe('immediate operation transactions (decision 0039)', () => {
     expect(admission.admittedNow).toBe(0);
     expect((await readUnit(opened.owner, 'plugin-turns/consumer'))?.state).toBe('blocked');
     const events = await readProgress(opened.owner, runId);
-    expect(events.find(event => event.unitId === 'plugin-turns/consumer' && event.kind === 'unit-blocked')?.summary).toContain('required producer plugin-turns/producer generation 1 did not complete successfully (failed)');
+    const reason = events.find(event => event.unitId === 'plugin-turns/consumer' && event.kind === 'unit-blocked')?.summary;
+    const { blockCauseOf } = await import('../src/fill/wait-cause.js');
+    expect(blockCauseOf(reason ?? '')).toEqual({
+      kind: 'missing-parent', parentKind: 'fixture.A',
+      producers: [{ unitId: 'plugin-turns/producer', generation: 1, outcome: 'failed' }],
+    });
   }, 60_000);
 
   test('missing parent records all abstaining producer generations', async () => {
