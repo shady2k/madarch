@@ -15,7 +15,7 @@ import { selectAssertions } from './assertion-selection.js';
 import { catalogueRequests, parseRequest } from './door-contract.js';
 import { fits, GraphRefusal } from './validation.js';
 import { entityId, EntityIdRefusal, resolveEntityId } from './entity-id.js';
-import { originalRequestOf, requestBytes, type PersonRequest, RequestRefusal } from './person-request.js';
+import { personWordsOf, requestBytes, type PersonRequest, RequestRefusal } from './person-request.js';
 
 export type AuthoredAction = 'list' | 'read' | 'create' | 'edit' | 'delete' | 'schema';
 export interface AuthoredArguments {
@@ -43,6 +43,8 @@ export interface AuthoredResult {
    * plugin, an agent or a migration created without words.
    */
   readonly request?: PersonRequest;
+  /** The words of every later operation that wrote the entity, in the order the store recorded them, absent when there are none. */
+  readonly clarifications?: readonly PersonRequest[];
 }
 export class AuthoredRefusal extends Error {
   readonly field: string | undefined;
@@ -64,6 +66,13 @@ function validate(fields: readonly FieldContract[], values: Readonly<Record<stri
     const valid = fits(field, value);
     if (!valid) throw new AuthoredRefusal(400, `field ${JSON.stringify(field.name)}: expected ${field.type}`);
   }
+}
+
+/** The operation that made an entity's first existence assertion: the one that created it, and none when the history holds none. */
+function creatingOperationOf(assertions: readonly StoredAssertion[]): string | undefined {
+  return assertions
+    .filter((row) => row.property === '$exists' && row.operation === 'assert')
+    .sort((left, right) => left.recordedSequence < right.recordedSequence ? -1 : left.recordedSequence > right.recordedSequence ? 1 : 0)[0]?.operationUid;
 }
 
 export async function authoredEntity(tx: OuterTransaction, manifest: KindsManifest, prefix: string, person: ProducerBinding | undefined, action: AuthoredAction, kind: string, args: AuthoredArguments = {}): Promise<AuthoredResult> {
@@ -123,8 +132,8 @@ export async function authoredEntity(tx: OuterTransaction, manifest: KindsManife
   async function history(node: typeof nodes[number]): Promise<StoredAssertion[]> {
     return await withSpan('graph.authored.history', {}, async () => await loadAssertions(tx, 'vertex', kind, ['$exists', ...vertex!.fields.map((field) => field.name)], [Number(node.node_id)]));
   }
-  async function view(node: typeof nodes[number]): Promise<AuthoredEntity> {
-    const assertions = await history(node);
+  async function view(node: typeof nodes[number], loaded?: StoredAssertion[]): Promise<AuthoredEntity> {
+    const assertions = loaded ?? await history(node);
     const values: Record<string, unknown> = {};
     for (const field of vertex!.fields) {
       const selectedAt = new Date().toISOString();
@@ -134,7 +143,7 @@ export async function authoredEntity(tx: OuterTransaction, manifest: KindsManife
     return { uid: node.uid, revision: assertionRevision(assertions), id: entityId(prefix, node.uid, all), values,
       assertions: assertions.map((row) => ({ ...row, recordedSequence: String(row.recordedSequence) })) };
   }
-  if (action === 'list') return { ...result, entities: await Promise.all(nodes.map(view)) };
+  if (action === 'list') return { ...result, entities: await Promise.all(nodes.map((held) => view(held))) };
   let node: typeof nodes[number] | undefined;
   if (action !== 'create') {
     // A typed reference names one identity or is refused with its candidates: the shortest-prefix rule the id is shown by
@@ -146,7 +155,13 @@ export async function authoredEntity(tx: OuterTransaction, manifest: KindsManife
     }
     node = identities.find((held) => held.uid === named)!;
     if (node.removed) throw new AuthoredRefusal(404, `uid ${JSON.stringify(args.uid)}: entity was deleted (entity not found)`);
-    if (action === 'read') return { ...result, entity: await view(node), request: await originalRequestOf(tx, kind, node.uid) };
+    if (action === 'read') {
+      // One read of the entity's history answers the entity, the request that created it and the clarifications added later:
+      // nothing here reads the node or its existence assertions a second time (Q1.5).
+      const assertions = await history(node);
+      const words = await personWordsOf(tx, { kind, createdBy: creatingOperationOf(assertions), operations: assertions.map((row) => row.operationUid) }, graphContractOf(manifest));
+      return { ...result, entity: await view(node, assertions), ...(words.request === undefined ? {} : { request: words.request }), ...(words.clarifications.length === 0 ? {} : { clarifications: words.clarifications }) };
+    }
   }
   if (action === 'delete') {
     const entity = await view(node!);

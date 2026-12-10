@@ -79,6 +79,17 @@ test('entity CLI parses exactly the fields advertised by the authored door', asy
     expect(read.code).toBe(0);
     expect(read.body.fields.map((field: { name: string }) => field.name)).toContain('installation');
     expect(read.body.entity.values.count).toBe(4);
+    // Words travel with the create and come back as the request record on the read (Q1.5). The record is JSON as it is:
+    // the words' own buffer never reaches the printed answer, which is what a `--json` caller parses.
+    const words = 'Печь уже стоит\r\nи просит хлеба 🍞  ';
+    const said = await run(['create', 'person', '--name', 'said', '--words', words]);
+    expect(said.code).toBe(0);
+    const shown = await run(['show', 'person', said.body.entity.uid]);
+    expect(shown.code).toBe(0);
+    expect(shown.body.request.text).toBe(words);
+    expect(shown.body.request.byteLength).toBe(new TextEncoder().encode(words).byteLength);
+    expect(shown.body.request.bytes).toBeUndefined();
+    expect(shown.body.clarifications).toBeUndefined();
   } finally {
     authored.mockRestore(); status.mockRestore(); close.mockRestore();
     await owner.close();

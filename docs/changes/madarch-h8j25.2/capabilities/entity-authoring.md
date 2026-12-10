@@ -39,22 +39,28 @@ found, and a reference that is not hexadecimal shall be refused as malformed.
 ### Scenario: ambiguous-prefix-refused
 - Given: two entities whose identities begin with the same digits
 - When: a person reads an entity by that prefix
-- Then: the read is refused as ambiguous and the refusal names both candidate ids in code-point order, while a full id, a full uid or a longer prefix names exactly one entity
+- Then: the read is refused as ambiguous and the refusal names both candidate ids in code-point order, while a full id, a full uid or a longer prefix names exactly one entity, and a caller that names no product is answered without the hyphen
 
-## Requirement: original-request — A person's request is kept verbatim beside the interpretation it was read into
+## Requirement: original-request — A person's request is kept verbatim beside the interpretation it was read into, and its clarifications beside it
 When a person writes words with a create or an edit, the engine shall record those words on the operation of that write,
 once, and shall keep them as the UTF-8 bytes they are: the same code points, the same whitespace and the same line
-endings, never normalized, trimmed or re-encoded. The record shall carry the words, their bytes, the sha-256 of those
-bytes, the principal that wrote them and the time the store recorded them, all read back from the assertions the write
-made, and the item's own declared fields shall hold the editable interpretation beside it. An edit of the interpretation
-shall be an operation of its own and shall never change the request that created the item; a clarification shall append
-another operation with words of its own.
+endings, never normalized, trimmed or re-encoded. The record shall carry the words, the sha-256 of their bytes, their
+length, the principal that wrote them and the time the store recorded them, all read back from the assertions the write
+made, and it shall be JSON as the caller receives it: no buffer shall travel in it. The item's own declared fields shall
+hold the editable interpretation beside it.
 
-A read of one entity shall answer that record beside the entity's fields, and shall answer no request for an entity a
-plugin, an agent or a migration created without words. Text that UTF-8 cannot store exactly — an unpaired surrogate, which
-every encoder replaces — shall be refused before it reaches the store, naming the character that breaks it, and nothing
-shall be written. A record whose words were changed after they were recorded shall be refused rather than shown as the
-person's request.
+An edit of the interpretation shall be an operation of its own and shall never change the request that created the item; a
+clarification shall append another operation with words of its own, and shall never rewrite words already recorded. The
+engine shall refuse a second statement of one operation's words and the withdrawal of them, naming the operation and the
+reason, and nothing of the refused write shall stand.
+
+A read of one entity shall answer the request beside the entity's fields and, beside it, the clarifications in the order
+the store recorded them, each with its words, its sha-256, its length, its author and its time. It shall answer no request
+for an entity a plugin, an agent or a migration created without words, and the clarifications of such an entity shall be
+answered as they stand. Text the store cannot keep exactly — an unpaired surrogate, which every encoder replaces, and
+U+0000, which PostgreSQL text cannot hold — shall be refused before it reaches the store, naming the character that breaks
+it, and nothing shall be written. A record whose words were stated twice or withdrawn shall be refused rather than shown
+as the person's request.
 
 ### Scenario: request-survives-interpretation-edits
 - Given: an entity created with words that carry a mixed script, an emoji, carriage returns and runs of spaces at both ends
@@ -66,7 +72,17 @@ person's request.
 - When: each is read
 - Then: the first answers no request, and the second answers the words it was created with, not the words of the edit
 
+### Scenario: clarifications-append
+- Given: an entity created with words of its own, and two later edits that each carry words
+- When: the entity is read
+- Then: the request still holds the words of the creating operation, and the two clarifications come back after it in the order the store recorded them, each with its own author, time and operation
+
+### Scenario: request-words-never-rewritten
+- Given: an entity whose creating operation states the person's words
+- When: a write states different words on that operation, or withdraws them
+- Then: the write is refused with the operation and the reason named, nothing of it stands, and a read answers the words the person wrote
+
 ### Scenario: unrepresentable-words-refused
-- Given: words that hold an unpaired surrogate
+- Given: words that hold an unpaired surrogate, and words that hold a U+0000
 - When: a person creates an entity with them
-- Then: the write is refused as malformed with the character named, no entity is created, and the bytes never reach the store as a replacement character
+- Then: each write is refused as malformed with the character named, no entity is created, and the text never reaches the store as a replacement character or a driver error

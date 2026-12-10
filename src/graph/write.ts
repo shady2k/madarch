@@ -767,6 +767,21 @@ async function insertBatchAssertions(executor:SqlExecutor,prepared:PreparedContr
  const streamKey=(sort:string,subject:string,property:string,language:string|null)=>JSON.stringify([sort,subject,property,language]);
  const streamRows=streamParts.length?(await executor.query<StreamRow>(streamParts.join(' UNION ALL '),[JSON.stringify(assertions.map(input=>({sort:input.sort,kind:input.kind,subject:input.subjectId,property:input.property,language:input.language??null}))),context])).rows:[];
  for(const row of streamRows){const key=streamKey(row.sort,row.subject,row.property,row.language);const held=streams.get(key)??[];held.push(row);streams.set(key,held);}
+ // The person's request is what they said (Q1.5): the words of an operation are stated once and never withdrawn, so a
+ // second statement of them or a retraction of them is refused here rather than applied. A clarification is another
+ // operation carrying its own words, never an edit of the words already recorded. The read covers every source, not only
+ // this capability's stream, because the words a person wrote are not this source's to rewrite.
+ const requestWords=assertions.filter(input=>input.sort==='vertex'&&input.kind==='system.operation'&&input.property==='words'&&input.operation==='assert');
+ if(assertions.some(input=>input.kind==='system.operation'&&input.property==='words'&&input.operation==='retract'))
+  throw new Error(`${WHERE}:192: IMMUTABLE_REQUEST system.operation.words cannot be withdrawn; a clarification is another operation carrying its own words`);
+ if(requestWords.length>0){
+  const subjects=[...new Set(requestWords.map(input=>input.subjectId))];
+  const stated=(await executor.query<{subject:string;many:string}>(`SELECT se.to_node::text AS subject,count(*)::text AS many FROM assertion a JOIN assertion_vertex_subject s ON s.assertion_id=a.assertion_id JOIN edge se ON se.id=s.subject_edge_id WHERE se.to_node=ANY($1::bigint[]) AND se.entity_id=${entities.get('edge:system.assertion-subject')}::bigint AND a.property='words' AND a.context_id=$2::bigint GROUP BY se.to_node`,[subjects,context])).rows;
+  const twice=new Set(requestWords.filter((input,index)=>requestWords.findIndex(held=>held.subjectId===input.subjectId&&held.operation==='assert')!==index).map(input=>input.subjectId));
+  for(const subject of subjects)
+   if(stated.some(row=>row.subject===subject)||twice.has(subject))
+    throw new Error(`${WHERE}:192: IMMUTABLE_REQUEST system.operation.words is stated once; a clarification is another operation carrying its own words`);
+ }
  // Immutable support checks include all history, not just the current source stream.
  const immutableTables=new Map<string,{kind:string;property:string;ids:string[]}>();
  const supportIds=new Map<string,Set<string>>();
