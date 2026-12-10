@@ -91,6 +91,30 @@ sections:
       variant: erd
 `;
 
+/** A page whose picture draws a kind the page's own answer does not hold: the ERD of a database draws its tables. */
+const QUILL_TEMPLATE = `template: quill
+sections:
+  - id: header
+    component: header
+    query: |
+      id
+      kind
+      label
+    params:
+      titlePath: label
+      kindPath: kind
+  - id: diagram
+    component: diagram
+    'on': root
+    query: |
+      relationProjection(id: $id, mode: MEMBERS, members: {edge: "code.table-database", direction: OUT}) {
+        edges { node { rowType ownerId edgeId fromId toId entity { id kind label } } }
+      }
+    params:
+      renderer: archify
+      variant: erd
+`;
+
 const bootstrap = {
   structureRevision: 'r1',
   home: null,
@@ -116,6 +140,8 @@ const pageReads = (): { query: string; variables: Record<string, unknown> }[] =>
 let readerRole = 'everything';
 let previousLanguage: string;
 let cataloguePage: 'kind' | 'graph' | undefined;
+/** The catalogue's own template the fixture publishes: the kind's entry page, or its files records page. */
+let catalogueTemplateName = 'catalogue-entity';
 
 const catalogueTemplates = ['entity', 'catalogue', 'catalogue-entity', 'catalogue-code-file'].map((name) => ({
   name, body: readFileSync(new URL(`../../../catalog/templates/pages/${name}.yaml`, import.meta.url), 'utf8'),
@@ -143,7 +169,7 @@ const catalogueIndex = {
 function answerFor(query: string, variables: Record<string, unknown>): unknown {
   if (query.includes('bootstrap')) return { data: {
     bootstrap: cataloguePage === undefined ? bootstrap : {
-      ...bootstrap, catalogueTemplate: 'catalogue-entity', templates: [...bootstrap.templates, ...catalogueTemplates],
+      ...bootstrap, catalogueTemplate: catalogueTemplateName, templates: [...bootstrap.templates, ...catalogueTemplates],
     },
     navigation: cataloguePage === 'kind' ? {
       ...navigation,
@@ -172,6 +198,8 @@ function answerFor(query: string, variables: Record<string, unknown>): unknown {
       } : {}),
       ...(cataloguePage === 'graph' ? { s_catalogue: catalogueIndex, s_dependencies: { kinds: largeCatalogue } } : {}),
       s_records: {
+        facetsLanguage: { groupBy: [{ key: 'typescript', count: 2 }] },
+        facetsClass: { groupBy: [{ key: 'source', count: 2 }] },
         instances: {
           totalCount: 3,
           pageInfo: { hasNextPage: after === undefined, endCursor: 'cursor-2' },
@@ -186,6 +214,7 @@ beforeEach(async () => {
   requests.length = 0;
   diagramReads.length = 0;
   cataloguePage = undefined;
+  catalogueTemplateName = 'catalogue-entity';
   readerRole = 'everything';
   previousLanguage = i18n.language;
   await i18n.changeLanguage('en');
@@ -1486,6 +1515,126 @@ sections:
     // reads the run again, and no request stands beside it.
     expect(requests.filter((one) => one.query.trim() === '')).toHaveLength(0);
     expect(pageReads()).toHaveLength(0);
+  } finally {
+    await page.close();
+  }
+});
+
+/** The opening notice names the revisions the page already read: it is not a change, and the next one is. */
+async function openStream(notice: Record<string, unknown> = { revision: '1', catalogue: 'c1', fact: 'f1', run: 'r1' }): Promise<void> {
+  await act(async () => { for (const source of CaseSource.all) source.emit(JSON.stringify(notice)); });
+  await settle();
+}
+
+/**
+ * A notice that reads the frame again (ALX-3461): the catalogue moved, so the frame's bootstrap is read again and the page
+ * is composed once more. The page is the one the reader stands on, so its own state — the filter it holds, its sort, its
+ * page — is the reader's, and the template's variables never reset it: the files table keeps its `records_where` while the
+ * field states the same words.
+ */
+test('a notice that reads the frame again keeps the files table\'s own filter (ALX-3461)', async () => {
+  CaseSource.all.length = 0;
+  catalogueTemplateName = 'catalogue-code-file';
+  cataloguePage = 'kind';
+  window.history.pushState({}, '', `/e/catalogue/${ID}?view=records`);
+  (globalThis as { EventSource?: unknown }).EventSource = CaseSource as unknown as typeof EventSource;
+  const page = await render();
+  try {
+    const facet = page.container.querySelector<HTMLButtonElement>('[data-testid="table-facet-language-typescript"]');
+    expect(facet).not.toBeNull();
+    await act(async () => { facet?.click(); });
+    await settle();
+    expect(pageReads().at(-1)?.variables['records_where']).toEqual({ language: { _eq: 'typescript' } });
+    await openStream();
+    // The catalogue moved: the frame reads its bootstrap and the page is composed again, with the page's own filter.
+    await act(async () => { for (const source of CaseSource.all) source.emit(JSON.stringify({ revision: '2', structure: true })); });
+    await settle();
+    expect(pageReads().at(-1)?.variables['records_where']).toEqual({ language: { _eq: 'typescript' } });
+    expect(page.container.querySelector('[data-testid="table-facet-language-typescript"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(page.container.querySelector('[data-testid="table-clear"]')).not.toBeNull();
+  } finally {
+    await page.close();
+  }
+});
+
+/**
+ * The kinds a page draws are the ones its sections' queries name too (ALX-3461): the ERD of a database draws the tables and
+ * columns of the schema, which the page's own answer may never hold. A notice that moved one of them redraws the picture,
+ * and one that moved a kind the page's sections never name does not.
+ */
+test('a diagram redraws for a kind its section names, even when the page holds none of it (ALX-3461)', async () => {
+  CaseSource.all.length = 0;
+  window.history.pushState({}, '', '/e/a.b/table-a');
+  const tables = { kind: 'code.table', one: 'Table', many: 'Tables', definition: null, taken: true, authored: false, group: 'code', nav: null, count: 2, entryId: 'e1', purpose: null, audience: null };
+  const quill = {
+    ...bootstrap,
+    templates: [...bootstrap.templates, { name: 'quill', body: QUILL_TEMPLATE }],
+    recordTemplates: [{ kind: 'a.b', template: 'quill' }],
+  };
+  const nav = { ...navigation, kinds: [...navigation.kinds, tables] };
+  const json = (value: unknown): Response => new Response(JSON.stringify(value), { status: 200, headers: { 'content-type': 'application/json' } });
+  globalThis.fetch = (async (url: string, init?: { body?: string }) => {
+    const path = String(url);
+    if (!path.endsWith('/graphql')) return json(commandAnswerFor(path));
+    const body = JSON.parse(init?.body ?? '{}') as { query: string; variables?: Record<string, unknown> };
+    if (body.query.includes('bootstrap')) return json({ data: { bootstrap: quill, navigation: nav } });
+    if (body.query.includes('products')) return json({ data: { products: { current: 'shop', products: [] } } });
+    if (body.query.includes('navigation')) return json({ data: { navigation: nav } });
+    // The page's own sections read a header alone: no table of the schema stands in its answer.
+    return json({ data: { s_header: { id: 'table-a', kind: 'a.b', label: 'Table A' } } });
+  }) as typeof fetch;
+  (globalThis as { EventSource?: unknown }).EventSource = CaseSource as unknown as typeof EventSource;
+  const page = await render();
+  try {
+    expect(diagramReads).toHaveLength(1);
+    await openStream();
+    await act(async () => { for (const source of CaseSource.all) source.emit(JSON.stringify({ revision: '2', catalogue: 'c1', fact: 'f2', run: 'r1', kinds: ['code.table'], facts: 3 })); });
+    await settle();
+    expect(diagramReads).toHaveLength(2);
+    await act(async () => { for (const source of CaseSource.all) source.emit(JSON.stringify({ revision: '3', catalogue: 'c1', fact: 'f3', run: 'r1', kinds: ['code.file'], facts: 5 })); });
+    await settle();
+    expect(diagramReads).toHaveLength(2);
+  } finally {
+    await page.close();
+  }
+});
+
+/**
+ * The picture a page draws (ALX-3461): an ERD is composed from the graph's own revision, so a notice that moved a kind the
+ * page does not show redraws nothing — a file's change is no reason to ask the database's diagram again, about 249 KB a
+ * time. A notice that moved a kind the page shows does redraw it.
+ */
+test('a notice of a kind the page does not show redraws no diagram (ALX-3461)', async () => {
+  CaseSource.all.length = 0;
+  window.history.pushState({}, '', '/e/a.b/table-a');
+  const erd = {
+    ...bootstrap,
+    templates: [...bootstrap.templates, { name: 'erd-probe', body: ERD_TEMPLATE }],
+    recordTemplates: [{ kind: 'a.b', template: 'erd-probe' }],
+  };
+  const json = (value: unknown): Response => new Response(JSON.stringify(value), { status: 200, headers: { 'content-type': 'application/json' } });
+  globalThis.fetch = (async (url: string, init?: { body?: string }) => {
+    const path = String(url);
+    if (!path.endsWith('/graphql')) return json(commandAnswerFor(path));
+    const body = JSON.parse(init?.body ?? '{}') as { query: string; variables?: Record<string, unknown> };
+    if (body.query.includes('bootstrap')) return json({ data: { bootstrap: erd, navigation } });
+    if (body.query.includes('products')) return json({ data: { products: { current: 'shop', products: [] } } });
+    if (body.query.includes('navigation')) return json({ data: { navigation } });
+    return json({ data: { s_header: { id: 'table-a', kind: 'a.b', label: 'Table A' } } });
+  }) as typeof fetch;
+  (globalThis as { EventSource?: unknown }).EventSource = CaseSource as unknown as typeof EventSource;
+  const page = await render();
+  try {
+    expect(diagramReads).toHaveLength(1);
+    await openStream();
+    // A file moved: the page holds no such kind, so the picture it draws did not change.
+    await act(async () => { for (const source of CaseSource.all) source.emit(JSON.stringify({ revision: '2', catalogue: 'c1', fact: 'f2', run: 'r1', kinds: ['other.kind'], facts: 4 })); });
+    await settle();
+    expect(diagramReads).toHaveLength(1);
+    // A table of this very page moved: the picture is drawn again.
+    await act(async () => { for (const source of CaseSource.all) source.emit(JSON.stringify({ revision: '3', catalogue: 'c1', fact: 'f3', run: 'r1', kinds: ['a.b'], facts: 2 })); });
+    await settle();
+    expect(diagramReads).toHaveLength(2);
   } finally {
     await page.close();
   }

@@ -800,6 +800,28 @@ export interface ChangeNotice {
   readonly moved?: readonly ChangeScope[];
 }
 
+/**
+ * The kinds a page's answer holds: every entity kind its data names. A notice that moved other kinds moved nothing the
+ * page draws (ALX-3461): the ERD of a database is not composed again because a file changed, and a page whose answer
+ * names no kind is read conservatively by the caller.
+ */
+export function kindsOnPage(data: unknown): ReadonlySet<string> {
+  const kinds = new Set<string>();
+  const walk = (value: unknown): void => {
+    if (Array.isArray(value)) {
+      for (const one of value) walk(one);
+      return;
+    }
+    if (typeof value !== 'object' || value === null) return;
+    for (const [name, one] of Object.entries(value as Record<string, unknown>)) {
+      if (name === 'kind' && typeof one === 'string' && one !== '') kinds.add(one);
+      else walk(one);
+    }
+  };
+  walk(data);
+  return kinds;
+}
+
 /** What one command read holds: its answer, the message of a failed read, and the way to read it again. */
 export interface CommandRead<T> {
   readonly data: T | null;
