@@ -645,12 +645,12 @@ describe('the bounds a press puts on a run (madarch-huq3.2)', () => {
 });
 
 describe('admission within the slots, by priority', () => {
-  test('waiting dependencies and full producer groups do not open one admission transaction per candidate', async () => {
+  test.each(['after', 'afterSettled'] as const)('waiting %s dependencies and full producer groups do not open one admission transaction per candidate', async (dependency) => {
     const producers = ['root', ...Array.from({ length: 20 }, (_, index) => `producer-${index}`)];
     const consumers = Array.from({ length: 20 }, (_, index) => `consumer-${index}`);
     const stage = writingStage('graph', { units: [...producers, ...consumers], concurrency: 100 });
     stage.unitScheduling = (id) => ({
-      after: consumers.includes(id) ? ['root'] : [],
+      after: [], [dependency]: consumers.includes(id) ? ['root'] : [],
       group: consumers.includes(id) ? 'consumers' : 'producers', concurrency: 1,
     });
     const lent = await createTestDatabaseOwner();

@@ -1427,7 +1427,12 @@ export async function admitUnits(orchestrator: FillOrchestrator, options: { read
         }
         if (state !== 'published') { waiting = true; break; }
       }
-      if (waiting || (dependenciesKnown && (heldByGroup.get(groupKey(unit.stageId, scheduling.group)) ?? 0) >= scheduling.concurrency)) {
+      const waitingForSettlement = dependenciesKnown && (scheduling.afterSettled ?? []).some(dependency => {
+        const id = unitIdFor(unit.stageId, dependency);
+        const state = statesByUnit.get(id);
+        return plans.has(id) && state !== undefined && !isFinalUnitState(state) && state !== 'blocked';
+      });
+      if (waiting || waitingForSettlement || (dependenciesKnown && (heldByGroup.get(groupKey(unit.stageId, scheduling.group)) ?? 0) >= scheduling.concurrency)) {
         waitingForSlot.push(unit.unitId);
         continue;
       }
