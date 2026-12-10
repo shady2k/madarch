@@ -10,10 +10,16 @@
  * back to what the run holds.
  */
 
-/** What a block or a skip of a unit waits on, as its recorded sentence names it. */
+interface ParentProducerCause {
+  readonly unitId: string;
+  readonly generation: number;
+  readonly outcome: string;
+}
+
+/** What a block or a skip of a unit waits on. */
 export type BlockCause =
   | { readonly kind: 'producer'; readonly unitId: string; readonly generation?: number; readonly outcome: string }
-  | { readonly kind: 'missing-parent'; readonly parentKind: string; readonly producers: readonly { readonly unitId: string; readonly generation: number; readonly outcome: string }[] }
+  | { readonly kind: 'missing-parent'; readonly parentKind: string; readonly parentKinds?: readonly string[]; readonly producers: readonly ParentProducerCause[] }
   | { readonly kind: 'root'; readonly unitId: string; readonly generation?: number }
   | { readonly kind: 'child'; readonly which: 'blocked' | 'failed' }
   | { readonly kind: 'other' };
@@ -70,44 +76,58 @@ function rootCause(reason: string): BlockCause {
   return generation === undefined ? { kind: 'root', unitId } : { kind: 'root', unitId, generation };
 }
 
-/** Which unit a recorded block sentence waits on — the producer a completion belongs to, a barrier's root, a child, or none. */
-export function missingParentReason(parentKind: string, producers: readonly { unitId: string; generation: number; outcome: string }[] = []): string {
-  const details = producers.map(p => `${p.unitId} generation ${p.generation} (${p.outcome})`).join(', ');
-  return `Required parent ${JSON.stringify(parentKind)} is missing${details ? `; producers: ${details}` : ''}.`;
+const MISSING_PARENT = 'missing required parent ';
+
+/** Store the evaluated parent role and producer generations in the existing block reason. */
+export function missingParentReason(kinds: string | readonly string[], producers: readonly ParentProducerCause[] = []): string {
+  return MISSING_PARENT + JSON.stringify({ parentKinds: typeof kinds === 'string' ? [kinds] : kinds, producers });
+}
+
+function isParentProducer(value: unknown): value is ParentProducerCause {
+  return value !== null && typeof value === 'object'
+    && 'unitId' in value && typeof value.unitId === 'string' && value.unitId.length > 0
+    && 'generation' in value && typeof value.generation === 'number' && Number.isSafeInteger(value.generation) && value.generation > 0
+    && 'outcome' in value && typeof value.outcome === 'string' && value.outcome.length > 0;
+}
+
+function missingParentCause(text: string): BlockCause {
+  try {
+    const value: unknown = JSON.parse(text);
+    if (value === null || typeof value !== 'object') return { kind: 'other' };
+    if ('parentKinds' in value && Array.isArray(value.parentKinds) && value.parentKinds.length > 0
+      && value.parentKinds.every(kind => typeof kind === 'string' && kind.length > 0)
+      && 'producers' in value && Array.isArray(value.producers) && value.producers.every(isParentProducer)) {
+      const parentKinds: string[] = value.parentKinds;
+      return { kind: 'missing-parent', parentKind: parentKinds[0]!,
+        ...(parentKinds.length > 1 ? { parentKinds } : {}), producers: value.producers };
+    }
+    if ('parentKind' in value && typeof value.parentKind === 'string') {
+      if (isParentProducer(value)) {
+        const { parentKind, unitId, generation, outcome } = value;
+        return { kind: 'missing-parent', parentKind, producers: [{ unitId, generation, outcome }] };
+      }
+      if (!('unitId' in value)) return { kind: 'missing-parent', parentKind: value.parentKind, producers: [] };
+    }
+  } catch { /* An unrecognized record retains the fallback. */ }
+  return { kind: 'other' };
 }
 
 export function blockCauseOf(reason: string): BlockCause {
-  if (reason.startsWith('Required parent ') && reason.endsWith('.')) {
-    const text = reason.slice('Required parent '.length, -1);
-    const marker = ' is missing';
-    const end = text.indexOf(marker);
-    if (end > 0) try {
-      const parentKind: unknown = JSON.parse(text.slice(0, end));
-      const rest = text.slice(end + marker.length);
-      if (typeof parentKind !== 'string' || (rest !== '' && !rest.startsWith('; producers: '))) return { kind: 'other' };
-      const producers: { unitId: string; generation: number; outcome: string }[] = [];
-      for (const part of rest === '' ? [] : rest.slice('; producers: '.length).split(', ')) {
-        const outcomeAt = part.lastIndexOf(' (');
-        if (outcomeAt < 0 || !part.endsWith(')')) return { kind: 'other' };
-        const named = unitAndGeneration(part.slice(0, outcomeAt));
-        const outcome = part.slice(outcomeAt + 2, -1);
-        if (named?.generation === undefined || outcome === '') return { kind: 'other' };
-        producers.push({ unitId: named.unitId, generation: named.generation, outcome });
-      }
-      return { kind: 'missing-parent', parentKind, producers };
-    } catch { return { kind: 'other' }; }
-  }
-  if (reason.startsWith('missing required parent ')) {
-    try {
-      const value: unknown = JSON.parse(reason.slice('missing required parent '.length));
-      if (value !== null && typeof value === 'object' && 'parentKind' in value && typeof value.parentKind === 'string') {
-        const v = value as { parentKind: string; unitId?: unknown; generation?: unknown; outcome?: unknown };
-        if (v.unitId === undefined) return { kind: 'missing-parent', parentKind: v.parentKind, producers: [] };
-        if (typeof v.unitId === 'string' && typeof v.generation === 'number' && Number.isSafeInteger(v.generation) && v.generation > 0 && typeof v.outcome === 'string') return { kind: 'missing-parent', parentKind: v.parentKind, producers: [{ unitId: v.unitId, generation: v.generation, outcome: v.outcome }] };
-      }
-    } catch { /* Historical or malformed reasons retain the fallback. */ }
-    return { kind: 'other' };
-  }
+  if (reason.startsWith(MISSING_PARENT)) return missingParentCause(reason.slice(MISSING_PARENT.length));
+  const legacy = /^Required parent ("(?:[^"\\]|\\.)*") is missing(?:; producers: (.+))?\.$/u.exec(reason);
+  if (legacy !== null) try {
+    const parentKind: string = JSON.parse(legacy[1]!);
+    const producers: ParentProducerCause[] = [];
+    for (const part of legacy[2]?.split(', ') ?? []) {
+      const outcomeAt = part.lastIndexOf(' (');
+      if (outcomeAt < 0 || !part.endsWith(')')) return { kind: 'other' };
+      const named = unitAndGeneration(part.slice(0, outcomeAt));
+      const outcome = part.slice(outcomeAt + 2, -1);
+      if (named?.generation === undefined || outcome === '') return { kind: 'other' };
+      producers.push({ unitId: named.unitId, generation: named.generation, outcome });
+    }
+    return { kind: 'missing-parent', parentKind, producers };
+  } catch { return { kind: 'other' }; }
   if (reason.startsWith(PRODUCER) && reason.endsWith(')')) {
     const then = reason.indexOf(PRODUCER_THEN, PRODUCER.length);
     if (then > PRODUCER.length) {

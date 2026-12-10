@@ -351,6 +351,7 @@
     },
     "stopProducerLink": "The producer's own rows: {{kind}} · {{plugin}}",
     "missingParent": "The required parent of kind {{kind}} is missing.",
+    "missingParentAlternatives": "A required parent is missing. Any of these kinds can satisfy the role: {{kinds}}.",
     "unitWaitsChild": "Waits for child work that did not finish.",
     "unitWaitsRoot": "Waits for the root unit {{unit}}; this run recorded no completion of it.",
     "unitWaitsUnknown": "Waits for {{unit}}; this run recorded no completion of that producer.",

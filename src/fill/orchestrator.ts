@@ -1517,7 +1517,7 @@ export async function admitUnits(orchestrator: FillOrchestrator, options: { read
         for (const parent of scheduling.requiredParents ?? []) {
           const found = await (stage.requiredParentAvailable?.(executor, parent.kinds) ?? activeParentExistsIn(executor, parent.kinds));
           if (!found) {
-            const reason = missingParentReason(parent.kinds.join(' / '), parent.producers.flatMap(producer => {
+            const reason = missingParentReason(parent.kinds, parent.producers.flatMap(producer => {
               const outcome = parentOutcomes.get(producer);
               return outcome === undefined ? [] : [outcome];
             }));

@@ -12,10 +12,10 @@ test('a producer block names the unit, the generation it checked and the outcome
   expect(blockCauseOf(sentence)).toEqual({ kind: 'producer', unitId: 'plugin-turns/agent:B', generation: 2, outcome: 'abstained' });
 });
 
-test('a missing parent names all evaluated producers and their generations in a readable sentence', () => {
+test('a missing parent records all evaluated producers and their generations', () => {
   const producers = [{ unitId: 'plugin-turns/a:A', generation: 2, outcome: 'abstained' }, { unitId: 'plugin-turns/b:A', generation: 3, outcome: 'empty' }];
   const reason = missingParentReason('A', producers);
-  expect(reason).toBe('Required parent "A" is missing; producers: plugin-turns/a:A generation 2 (abstained), plugin-turns/b:A generation 3 (empty).');
+  expect(blockCauseOf('Required parent "A" is missing; producers: plugin-turns/a:A generation 2 (abstained), plugin-turns/b:A generation 3 (empty).')).toEqual({ kind: 'missing-parent', parentKind: 'A', producers });
   expect(blockCauseOf(reason)).toEqual({ kind: 'missing-parent', parentKind: 'A', producers });
   expect(blockCauseOf(missingParentReason('A'))).toEqual({ kind: 'missing-parent', parentKind: 'A', producers: [] });
 });
@@ -48,4 +48,16 @@ test('a sentence that names something else is no cause at all', () => {
   expect(blockCauseOf('required producer did not complete successfully (x)')).toEqual({ kind: 'other' });
   expect(blockCauseOf('required producer a generation two did not complete successfully (x)')).toEqual({ kind: 'other' });
   expect(blockCauseOf('unit  failed')).toEqual({ kind: 'other' });
+});
+
+test('a missing parent round-trips kind and producer names containing sentence markers', () => {
+  const parentKind = 'A is missing';
+  const producers = [{ unitId: 'plugin-turns/a:A is missing', generation: 2, outcome: 'empty' }];
+  expect(blockCauseOf(missingParentReason(parentKind, producers))).toEqual({ kind: 'missing-parent', parentKind, producers });
+});
+
+test('a missing role preserves each declared alternative', () => {
+  expect(blockCauseOf(missingParentReason(['A', 'C']))).toEqual({
+    kind: 'missing-parent', parentKind: 'A', parentKinds: ['A', 'C'], producers: [],
+  });
 });

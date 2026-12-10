@@ -337,7 +337,12 @@ const STOP_ALARMING: readonly RunStopKind[] = ['partial-facts', 'partial', 'abst
  * completion, still names the unit and leaves the numbers to its own rows.
  */
 export function waitWords(wait: FillRunWait, labelOf: (kind: string) => string | undefined, pluginName: (name: string) => string | undefined, t: TFunction): string {
-  if (wait.cause === 'missing-parent') return t('knowledge.fillRun.missingParent', { kind: labelOf(wait.parentKind ?? '') ?? wait.parentKind ?? '' });
+  if (wait.cause === 'missing-parent') {
+    if (wait.parentKinds !== undefined) {
+      return t('knowledge.fillRun.missingParentAlternatives', { kinds: wait.parentKinds.map(kind => labelOf(kind) ?? kind).join(', ') });
+    }
+    return t('knowledge.fillRun.missingParent', { kind: labelOf(wait.parentKind ?? '') ?? wait.parentKind ?? '' });
+  }
   if (wait.completion !== undefined) {
     return t('knowledge.fillRun.unitWaits', { producer: producerWords(wait.completion, labelOf, pluginName, t), outcome: completionWords(wait.completion, t) });
   }
@@ -670,7 +675,9 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
     ? null
     // A producer's own words say how it ended; where the run holds no completion for it, the page says that instead of
     // leaving a template with a hole in it.
-    : stop.producer === undefined && stop.kind === 'failed'
+    : stop.wait?.cause === 'missing-parent'
+      ? waitWords(stop.wait, labelOf, pluginName, t)
+      : stop.producer === undefined && stop.kind === 'failed'
       ? t('knowledge.fillRun.stop.failed-no-completion')
       : stop.producer === undefined && stop.kind === 'dependency-blocked'
         ? t('knowledge.fillRun.stop.dependency-blocked-unnamed')

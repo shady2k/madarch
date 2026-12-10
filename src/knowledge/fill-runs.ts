@@ -226,7 +226,7 @@ export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId:
           return { ...producer, ...(completion === undefined ? {} : { completion: producerView(completion) }) };
         });
         const first = producers[0];
-        return { cause: cause.kind, parentKind: cause.parentKind, producers, ...(first === undefined ? {} : { unitId: first.unitId, generation: first.generation, ...(first.completion === undefined ? {} : { completion: first.completion }) }) };
+        return { cause: cause.kind, parentKind: cause.parentKind, ...(cause.parentKinds === undefined ? {} : { parentKinds: cause.parentKinds }), producers, ...(first === undefined ? {} : { unitId: first.unitId, generation: first.generation, ...(first.completion === undefined ? {} : { completion: first.completion }) }) };
       }
       if (cause.kind === 'producer' || cause.kind === 'root') {
         const completion = completionOf(cause.unitId, cause.generation);
