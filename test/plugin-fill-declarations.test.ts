@@ -751,3 +751,14 @@ test('key parent producers include support owners and retain independent earlier
     { plugin: 'left', kind: 'A' }, { plugin: 'right', kind: 'A' }, { plugin: 'support', kind: 'Source' },
   ]);
 });
+
+test('an optional read requires success only when its producer is in the plan', () => {
+  const catalogue = [kind('A'), kind('B')];
+  const plugins = [
+    plugin('first', [output('A')]),
+    plugin('second', [output('B', '*', { reads: [{ kind: 'A', optional: true }] })]),
+  ];
+  const plan = (selectedKinds: string[]) => planFillDeclarations({ kinds: catalogue, plugins, selectedKinds });
+  expect(plan(['B']).unitPredecessors('second', 'B')).toEqual([]);
+  expect(plan(['A', 'B']).hardPredecessors('second', 'B')).toEqual([{ plugin: 'first', kind: 'A' }]);
+});

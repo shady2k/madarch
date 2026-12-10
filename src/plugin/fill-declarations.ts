@@ -258,6 +258,7 @@ export function planFillDeclarations(input: FillDeclarationInput) {
   const vertexOutputs = new Map<string, Map<string, readonly string[]>>();
   const edgeUnits = new Map<string, string>();
   const optionalEdges = new Map<string, Set<string>>();
+  const orderingEdges = new Map<string, Set<string>>();
   const parentEdges = new Map<string, { id: string; parent: string }[]>();
   const readVersions = new Map<string, Map<string, readonly FillRead[]>>();
   const fieldRefinements = new Map<string, Map<string, Set<string>>>();
@@ -384,11 +385,13 @@ export function planFillDeclarations(input: FillDeclarationInput) {
       .filter(predecessor => !reads.some(read => isEarlierRead(read) && read.kind === predecessor));
     const reader = entries.find((entry) => entry.plugin.manifest.name === name && entry.kind === kind)!;
     const optionalDependencies = new Set<string>();
+    const orderingDependencies = new Set<string>();
     optionalEdges.set(id, optionalDependencies);
+    orderingEdges.set(id, orderingDependencies);
     for (const readKind of new Set([...required, ...optional, ...ordering])) {
       const earlier = reads.filter(isEarlierRead).filter(read => read.kind === readKind);
       const needsLatest = earlier.length === 0 || reads.includes(readKind) || optional.has(readKind);
-      const targets = required.has(readKind) ? edges : optionalDependencies;
+      const targets = required.has(readKind) ? edges : optional.has(readKind) ? optionalDependencies : orderingDependencies;
       if (needsLatest && required.has(readKind) && ![...vertexOutputs.values()].some(output => output.has(readKind))) {
         for (const owner of supportOwners(readKind, reader)) edges.add(unitId(owner.plugin.manifest.name, owner.kind));
       }
@@ -440,6 +443,12 @@ export function planFillDeclarations(input: FillDeclarationInput) {
   }
   // An optional read sees a producer that already runs in this fill without pulling its kind into a selective fill.
   for (const [id, dependencies] of optionalEdges) if (active(id)) {
+    for (const dependency of dependencies) if (active(dependency)) {
+      unitEdges.get(id)!.add(dependency);
+      hardEdges.get(id)!.add(dependency);
+    }
+  }
+  for (const [id, dependencies] of orderingEdges) if (active(id)) {
     for (const dependency of dependencies) if (active(dependency)) unitEdges.get(id)!.add(dependency);
   }
   const sortedUnits: string[] = [];
