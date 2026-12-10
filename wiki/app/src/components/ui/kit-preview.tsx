@@ -47,6 +47,11 @@ export function KitDrawingSample({ caption, children }: { caption: ReactNode; ch
   return <figure>{children}<figcaption>{caption}</figcaption></figure>;
 }
 
+/** The work area a loading mark stands over: the strip rides its top edge, as it does above the column that scrolls. */
+export function KitWorkAreaSample({ children }: { children: ReactNode }) {
+  return <div className="page-loading-sample">{children}</div>;
+}
+
 /** Fixed presentation of the kit's progress and menu examples. */
 export function KitProgressSample({ children }: { children: ReactNode }) {
   return <div className="grid w-80 max-w-full gap-3">{children}</div>;

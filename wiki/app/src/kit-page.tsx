@@ -40,12 +40,13 @@ import { FilterBar, FilterField, FilterResults, PaginationBar, PaginationSummary
 import { InlineCode, Strong } from './components/ui/inline-content.js';
 import { Input } from './components/ui/input.js';
 import { LogViewer, type LogViewerEntry, type LogViewerFilters, type LogViewerLabels } from './components/ui/log-viewer.js';
-import { KitDrawingSample, KitFigureState, KitNarrow, KitProgressSample, KitMenuSample, KitMenuSampleItem, KitPageLayout, KitSection, KitState } from './components/ui/kit-preview.js';
+import { KitDrawingSample, KitFigureState, KitNarrow, KitProgressSample, KitMenuSample, KitMenuSampleItem, KitPageLayout, KitSection, KitState, KitWorkAreaSample } from './components/ui/kit-preview.js';
 import {
   NavigationCount, NavigationGroup, NavigationGroupTrigger, NavigationLabel, NavigationLink, NavigationPending,
   NavigationSubheading,
 } from './components/ui/navigation.js';
 import { Progress } from './components/ui/progress.js';
+import { PageLoading, PageLoadingStrip } from './components/ui/page-loading.js';
 import { RadioGroup, RadioGroupItem } from './components/ui/radio-group.js';
 import { Blockquote, ReadingContent } from './components/ui/reading-content.js';
 import {
@@ -221,6 +222,15 @@ export function KitPage(): ReactElement {
         </KitState>
         <KitState label={state('componentToggle')}><Toggle aria-label={state('action')} pressed={toggled} onPressedChange={setToggled}>{state('action')}</Toggle></KitState>
         <KitState label={state('componentProgress')}><KitProgressSample><Progress value={45} aria-label={state('loading')} prominent /><Progress value={null} aria-label={state('indeterminate')} prominent /></KitProgressSample></KitState>
+      </KitSection>
+
+      {/* The frame's loading rule, named by the kit (ALX-3148, item 1): the page stands, the strip states a wait past the
+          hold, and a cold open shows the spinner alone. */}
+      <KitSection title={state('componentPageLoading')} description={state('pageLoadingRule')}>
+        <KitFigureState label={state('pageLoadingStrip')}>
+          <KitWorkAreaSample><PageLoadingStrip active label={state('componentPageLoading')} /></KitWorkAreaSample>
+        </KitFigureState>
+        <KitState label={state('pageLoadingCold')}><PageLoading label={state('pageLoadingCold')} /></KitState>
       </KitSection>
 
       <KitSection title={state('componentBadgeAlertCardSkeleton')}>

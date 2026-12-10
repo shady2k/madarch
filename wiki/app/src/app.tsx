@@ -29,9 +29,9 @@ import {
   ShellContent, ShellDocument, ShellError, ShellFixed, ShellMain, ShellNavigationLoading, ShellRow, ShellScroll, ShellSidebar,
   ShellToolbarLoading,
 } from './components/ui/shell.js';
-import { Skeleton } from './components/ui/skeleton.js';
+import { PageLoading, PageLoadingStrip, LOADING_HOLD_MS } from './components/ui/page-loading.js';
 import { PageBreadcrumb } from './components/ui/breadcrumb.js';
-import { PageSection, Paragraph, Stack, STACK_LAYOUT } from './components/ui/typography.js';
+import { Paragraph, Stack, STACK_LAYOUT } from './components/ui/typography.js';
 import { TooltipProvider } from './components/ui/tooltip.js';
 import { RoleFirstVisit } from './components/role-first.js';
 import { STALE_STRUCTURE } from './stale.js';
@@ -137,13 +137,15 @@ export function App(): ReactElement {
   const alive = useRef(true);
   const pageRequest = useRef(0);
 
-  // The address the page is composed for (ALX-3122): the catalogue's filter slice is the page's own state, written into the
-  // address bar for a reload and a Back, and a press of a filter never re-composes or re-asks the page it filters.
+  // The address the page is composed for (ALX-3122): the catalogue's own state — its filters, its selection mode and the
+  // kinds it names — is written into the address bar for a reload and a Back, and a press of it never re-composes or re-asks
+  // the page a reader is filtering. The address in front is the whole address, so a deep link still binds the variables it
+  // names; the route is what the page is *asked* for, and the slice above is no part of it (ALX-3148, item 2).
   const route = useMemo(() => routeOf(path), [path]);
   const address = useMemo(() => {
-    const url = new URL(route, window.location.origin);
+    const url = new URL(path, window.location.origin);
     return parseAddress(url.pathname, url.search, '');
-  }, [route]);
+  }, [path]);
 
   /** The tabs as the press left them: the handlers read the latest, and the bar is drawn from the state. */
   const applyTabs = useCallback((next: TabsState): void => {
@@ -434,6 +436,18 @@ export function App(): ReactElement {
   const applyRole = useCallback((next: string): void => { setRole(next); keepRole(next); }, []);
   const chooseRole = useCallback((next: string): void => { applyRole(next); void saveReaderRole(base, next).catch(() => undefined); }, [applyRole, base]);
   const section: FramePage | null = address.frame;
+  // The catalogue's selection mode, as the address in front holds it (ALX-3148, items 2 and 3): the page's own state, so
+  // the frame follows it on every address move rather than through the variables the page was first composed with.
+  const choosing = address.page.template === 'catalogue' && address.page.params?.['select'] === '1';
+  // A page whose answer walks while another page stands (ALX-3148, item 1): the frame holds the page it shows — so a quick
+  // answer never flickers — and states a longer wait with the strip, which is also what quiets the page under it.
+  const walking = loaded !== null && (loaded.address !== route || loaded.reader !== reader) && !connection.offline;
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    if (!walking) { setWaited(false); return; }
+    const timer = setTimeout(() => { setWaited(true); }, LOADING_HOLD_MS);
+    return () => { clearTimeout(timer); };
+  }, [walking, route, reader]);
   // The page's own name when the address names a frame page or a template page; an entity's page trails its kind.
   const pageName = address.home ? t('knowledge.home') : section !== null ? frameWord(section, t) : templateTask(address.page.template, t);
   // The failure the page in front states: the whole frame's, or the one an answer for this very address named. An answer
@@ -465,7 +479,7 @@ export function App(): ReactElement {
   // This machine's plugin isolation is read here, once, beside the role: a page that offers the isolation choice reads
   // it from the runtime instead of asking the settings route for itself.
   const machine = savedRole.data === null ? undefined : { pluginIsolation: savedRole.data.pluginIsolation ?? null, pluginsUnconfined: savedRole.data.pluginsUnconfined, reload: savedRole.reload };
-  const runtime: PageRuntime = { base, language, busy, variables: loaded?.variables ?? {}, product: productName, navigation, pageName, role, open, reload, quiet, subject: address.home ? bootstrap?.home?.id : address.page.id, diagramRevision, onRole: applyRole, changedKinds, ...(loaded?.findings === undefined ? {} : { findings: loaded.findings }), ...(machine === undefined ? {} : { machine }) };
+  const runtime: PageRuntime = { base, language, busy, variables: loaded?.variables ?? {}, product: productName, navigation, pageName, role, open, reload, quiet, subject: address.home ? bootstrap?.home?.id : address.page.id, diagramRevision, onRole: applyRole, changedKinds, choosing, waiting: walking && waited, ...(loaded?.findings === undefined ? {} : { findings: loaded.findings }), ...(machine === undefined ? {} : { machine }) };
   const here = `/${path.split('?')[0] ?? ''}`;
   const tasks = { home: address.home, frame: section };
   // The groups the reader's role lists first (decision 0031), as the product's manifest declares them.
@@ -519,7 +533,7 @@ export function App(): ReactElement {
           <ShellScroll data-testid="shell-content">
             <ShellDocument>
               <ShellContent>
-                <PageLoading />
+                <PageLoading label={t('common.pageLoading')} />
               </ShellContent>
             </ShellDocument>
           </ShellScroll>
@@ -558,6 +572,7 @@ export function App(): ReactElement {
             <PageTabs tabs={tabs.tabs} active={tabs.active} activate={activate} close={close} />
           </ShellFixed>
           <ShellRow>
+            <PageLoadingStrip active={walking && waited} label={t('common.pageLoading')} />
             <ShellScroll data-testid="shell-content">
               <ShellDocument>
                 <ShellContent data-testid="wiki-main">
@@ -571,11 +586,12 @@ export function App(): ReactElement {
                   <Stack layout={connection.offline ? 'stalePageContent' : 'pageContent'} data-testid="page-content" data-stale={connection.offline ? 'true' : 'false'}>
                     {section === null ? null : <PageBreadcrumb label={t('knowledge.breadcrumb')} items={[{ label: frameWord(section, t) }]} />}
                     {page}
-                    {/* The body is the answer of the address in front: a page that just moved shows its shapes while its
-                        answer walks, never the page the reader left (ALX-2610, flow C). A server that cannot be reached is
-                        the frame's own calm state, which keeps the last page the reader saw, dimmed and dated. */}
-                    {loaded === null || ((loaded.address !== route || loaded.reader !== reader) && !connection.offline)
-                      ? (page === null && shownFailure === null ? <PageLoading /> : null)
+                    {/* The body is the answer of the address in front; while that answer walks, the frame keeps the page it shows —
+                        the owner's rule of ALX-3148, item 1, which supersedes ALX-2610's flow C — and quiets it once the strip
+                        states the wait. A server that cannot be reached is the frame's own calm state, which keeps the last page
+                        the reader saw, dimmed and dated. */}
+                    {loaded === null
+                      ? (page === null && shownFailure === null ? <PageLoading label={t('common.pageLoading')} /> : null)
                       : <PageView composition={loaded.composition} data={loaded.data} runtime={runtime} />}
                   </Stack>
                 </ShellContent>
@@ -585,22 +601,6 @@ export function App(): ReactElement {
         </ShellMain>
       </Stack>
     </TooltipProvider>
-  );
-}
-
-/**
- * A template page whose answer is on its way: the shapes its sections will take stand in the body, never a blank page while
- * a fill or a slow read holds the answer (madarch-64o5.136).
- */
-function PageLoading(): ReactElement {
-  const { t } = useTranslation();
-  return (
-    <PageSection data-testid="page-loading">
-      <Paragraph role="status">{t('common.loading')}</Paragraph>
-      <Skeleton shape="heading" />
-      <Skeleton shape="line" />
-      <Skeleton shape="short-line" />
-    </PageSection>
   );
 }
 
