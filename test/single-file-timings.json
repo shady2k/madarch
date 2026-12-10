@@ -618,6 +618,7 @@
     "test/i18n-coverage.test.ts": 14928,
     "test/shared-mcp-reads.test.ts": 13440,
     "test/shared-mcp-snapshot.test.ts": 9444,
-    "test/problems-open-question.test.ts": 3225
+    "test/problems-open-question.test.ts": 3225,
+    "test/catalogue-update.test.ts": 16425
   }
 }
