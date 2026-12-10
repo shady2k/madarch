@@ -6,6 +6,16 @@
   "note": "A real fill pass of a small, already trimmed fixture costs 18.6-19.5 s on a runner (sample B's two status-work case fills; main's median for that fixture was 19.3 s before 0039), so a file that needs two or three passes sits at or above the 30 s bound in most samples; test/agent-fill-e2e.test.ts is the one two-pass file that fitted once (24.18 s), which is why its entry rests on its median and its shard sample. The three samples of one tree also vary by up to 40% (owner-fill-path 66.10 s against 108.39 s), which is why a file at 32.72 s is not treated as an exit candidate. Each staying entry names the passes it pays and why they are its subject. The box numbers these entries carried before measured the 0039 candidate, where one fill cost 155.6 s against main's 19.3 s; those numbers are superseded by the runner samples above.",
   "files": [
     {
+      "path": "test/live-agent-usage.test.ts",
+      "seconds": 83.08,
+      "reason": "green-slow",
+      "result": "green",
+      "owner": "madarch-rcyu",
+      "defect": "The case drives a whole agent fill through the plugin's own turns and the ACP boundary, so it pays the same per-unit agent cost as test/agent-fill-e2e.test.ts: two agent units, each starting the adapter and its MCP server, then a held turn. The file now holds two cases, both reading the product's own run answer over HTTP: one reads the estimate a first turn charged while it stands at its barrier before it answers, and one reads the spend an adapter reported while a second held unit keeps the fill open. Measured single-file on box alx1936-meter-fix (agent-linux-01, 2 vCPU, 4 GiB, image madarch-3), one file at a time: 40.44 s and 38.26 s of case time and 83.08 s the whole file, which is this entry's committed timing in test/single-file-timings.json. The one-time cost is the fill, not the fixture's setup: its plan assertion alone is 7 s.",
+      "replacement": "The page read itself is covered by the fast case in test/agent-meter.test.ts (a turn that reports no usage states its estimate in its span, about 90 ms), so this file can drop to the meter, a recorded ACP transcript and one trace read once the agent fill's per-unit cost falls under the speed-up stream madarch-64o5.176; until then the file keeps the end-to-end question: the product's own run read states the charged tokens while the fill is active.",
+      "exit": "Remove this entry only after a green complete-file runner measurement of test/live-agent-usage.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage."
+    },
+    {
       "path": "test/agent-fill-e2e.test.ts",
       "cases": 2,
       "seconds": 35.76,
@@ -13,7 +23,7 @@
       "result": "green",
       "owner": "madarch-64o5.176",
       "defect": "The two cases drive a whole agent fill through the api role and the plugin's own turns, and both agent fills are the case's subject: 24.1 s and 9.6 s of its 33.7 s of case time in sample B. After the speed-up stream landed (F1+F2, F3, F5-catalogue, F5-fill and F4) the complete file is green on the runner in three samples of the F4 tree: 24.18 s, 36.96 s and 35.76 s (runs 46044618928, 46045922097 and 46046625374), median 35.76 s, which is the number this entry records. Its earlier runner measurement was 31.283 s alone and 38.304 s in shard 1 (run 45809866011). Two further required runs of main measured the complete file 26.76 s and 27.38 s alone (46099717218 and 46102135712), inside the bound; the return attempt then measured it 35 185 ms in shard 1 of run 46105327705, above the bound, which is why the file stays listed and keeps its named required job (docs/changes/madarch-64o5.176-final-returns/measurement.md). Its first F4 sample, 24.18 s, shows that two passes can fit the bound, so the entry rests on the median and the shard sample, not on an impossibility; four later required runs measured it in its own job at 26.75 s, 39.19 s, 34.05 s and 38.47 s with both cases (46107475379, 46108016522, 46108461893, 46108978562).",
-      "replacement": "No safe reduction is left: each case is an agent fill with its own turns, and one pass of an already trimmed fixture costs 18.6-19.5 s on the runner, so two passes sit at or above the bound — one F4 sample measured both passes in 24.18 s, so the cost varies around it and no fixture is smaller. Dropping a scenario is what the entry refuses: both agent fill scenarios stay and the entry keeps its two cases. Stays a named required job in the slow-files matrix until a green complete-file runner measurement at or below 30 s exits it; the shards exclude it, so the matrix job is its required coverage.",
+      "replacement": "No safe reduction is left: each case is an agent fill with its own turns, and one pass of an already trimmed fixture costs 18.6-19.5 s on the runner, so two passes sit at or above the bound \u2014 one F4 sample measured both passes in 24.18 s, so the cost varies around it and no fixture is smaller. Dropping a scenario is what the entry refuses: both agent fill scenarios stay and the entry keeps its two cases. Stays a named required job in the slow-files matrix until a green complete-file runner measurement at or below 30 s exits it; the shards exclude it, so the matrix job is its required coverage.",
       "exit": "Remove this entry only after a green complete-file runner measurement of test/agent-fill-e2e.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the required job that runs this file stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
     },
     {
@@ -105,7 +115,7 @@
       "result": "green",
       "owner": "madarch-x9a7.1",
       "defect": "The three cases check supports and retractions through an ordered real-fill sequence: first fill, invalidate and unchanged replay, then a committed edit and invalidation, with operation cursors. The GitHub runner measurement confirms the full file is green.",
-      "replacement": "Use one ordered first-fill → invalidate/unchanged → committed edit/invalidate sequence with operation cursors, preserving the listed supports and retractions.",
+      "replacement": "Use one ordered first-fill \u2192 invalidate/unchanged \u2192 committed edit/invalidate sequence with operation cursors, preserving the listed supports and retractions.",
       "exit": "Remove this entry only after a green complete-file runner measurement of test/disk-support-ownership.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the required job that runs this file stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
     },
     {
@@ -127,6 +137,17 @@
       "defect": "All five cases pass under confinement. The HTTP status case opens one server over the built-in starter products. The confined ALX-2285 single-file run measured 51.544 seconds.",
       "replacement": "Keep the template, catalogue and release lock assertions. Profile server preparation while retaining the real HTTP status check for each template.",
       "exit": "Rewrite test/draft-templates.test.ts to cover the behavior above, pass the rewritten file and its affected cases in the blocking suite, then remove this entry after a green single-file run at or below 30 seconds."
+    },
+    {
+      "path": "test/producer-lifecycle.test.ts",
+      "cases": 1,
+      "seconds": 35.77,
+      "reason": "green-slow",
+      "result": "green",
+      "owner": "madarch-huq3.2",
+      "defect": "The file drives one producer's whole lifecycle through the plugin SDK's real process, which is eight fills of its own product: bad, cached, partial, good, bad-again, inapplicable, bad-before-failed and failed, each settling its run and reading the outcomes, plus one KnowledgeProduct status read at the end. The fills are its subject and none of them is incidental, so the file pays eight fill costs: the committed single-file evidence on main is 29 288 ms, right at the bound. The required run of PR #553 (48129816035, job test) measured it 30 471 ms in shard 4 and 35 765 ms alone in the gate's own confirmation run, both more than 30 s. The change of that pull request does not pay for it: on box alx3151-stand (agent-linux-02, 4 vCPU, 8 GiB, idle, bun 1.4.2, the version CI runs) the same file, measured interleaved in two rounds, took 141.0 s (first, cold) and 122.5 s on main 61f9d36c9 and 123.5 s and 121.7 s on the head 297dc3b7e, so the warm samples differ by 0.8 s and the slower one is main's.",
+      "replacement": "The file's subject is the lifecycle itself \u2014 publish, abstain (empty), partial, retire and inapplicable, a failed check, retention of an earlier run's outcomes, and the scoped replacement and omission that keep another producer's opinion \u2014 and each fill is one of those states, so a fill cannot be dropped without dropping the case it proves. What can move is its repetition of the fixture's cost: the product's plugin, its lock and its manifest are rewritten and committed before every fill, and a later change can seed the five plugin variants once and select them from the lock, keeping one fill per state. Until that change the file keeps the end-to-end question and pays eight fills.",
+      "exit": "Remove this entry only after a green complete-file runner measurement of test/producer-lifecycle.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage."
     },
     {
       "path": "test/fill-already-running.test.ts",
@@ -159,17 +180,6 @@
       "exit": "Rewrite test/fill-orchestrator.test.ts to cover the behavior above, pass the rewritten file and its affected cases in the blocking suite, then remove this entry after a green single-file run at or below 30 seconds."
     },
     {
-      "path": "test/fill-partition-inheritance.test.ts",
-      "cases": 2,
-      "seconds": 36.78,
-      "reason": "green-slow",
-      "result": "green",
-      "owner": "madarch-aljjs",
-      "defect": "The file's subject is inheritance, so it pays two fills of a partitioned repository: one fill publishes the partitions, the next one over the same commit must inherit them and write nothing. One real fill pass of an already trimmed fixture costs 18.6-19.5 s on a runner, so two passes sit above the 30 s bound by the same rule the note states for test/agent-fill-e2e.test.ts. Measured whole file on box alx3150-t (agent-linux-01, 4 vCPU, 8 GiB, image madarch-3, bun 1.4.2): 36.78 s, of which the inheritance case is 19.09 s of case time and the input-contract case 2.34 s; the rest is the fixture's own module setup. This is the number test/single-file-timings.json holds; the first runner sample of the required job replaces it.",
-      "replacement": "No safe reduction is left without dropping the subject: the inheritance case needs a published generation to inherit, so the file cannot go below two fills, and the contract case asserts the named inputs of exactly the unit that case inherits, so the two stay together.",
-      "exit": "Remove this entry only after a green complete-file runner measurement of test/fill-partition-inheritance.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the required job that runs this file stays until then."
-    },
-    {
       "path": "test/fill-role-language.test.ts",
       "seconds": 277.9,
       "reason": "red-defect",
@@ -190,24 +200,13 @@
       "exit": "Rewrite test/fill-role-parent.test.ts to cover the behavior above, pass the rewritten file and its affected cases in the blocking suite, then remove this entry after a green single-file run at or below 30 seconds."
     },
     {
-      "path": "test/fill-role-service.test.ts",
-      "cases": 1,
-      "seconds": 146.444,
-      "reason": "green-slow",
-      "result": "green",
-      "owner": "madarch-47vw.7",
-      "defect": "The one case pays a real product fill to its end: the store's preparation, the planning and plugin turns of the repository fixture, the seal the wiki validates, and both ends of the supervised fill role. In box alx2078-review-fix (agent-linux-01, 2 vCPU, 4 GiB) the complete file measured 146 444 ms alone, of which the queued fill took about 103 s; the project's own runner note records about 19 s for one small-fixture fill, so the file cannot share a blocking shard with the supervision cases.",
-      "replacement": "Keep the ladder, the healthy-uptime reset, a refused start and both stop cases in the millisecond-scale test/fill-role-supervision.test.ts, and keep only the one queued fill through the replacement here, so a slower fixture never grows the blocking shards.",
-      "exit": "Remove this entry only after a green complete-file runner measurement of test/fill-role-service.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the required job that runs this file stays until then."
-    },
-    {
       "path": "test/fill-run-recovery.test.ts",
       "cases": 14,
       "seconds": 705.8,
       "reason": "green-slow",
       "result": "green",
       "owner": "madarch-47vw.7",
-      "defect": "The fourteen cases drive the real queued fill path — one live KnowledgeProduct, the product's fill-runs and fill-units queues, and the fill role — and several run complete plugin fills (a refusal and then a fresh fill on the same product, a role retry after a lapsed claim, a fill whose claim is beaten across its setup and its settlement). Measured 2026-11-28 on box alx2077-review-fix (agent-linux-01, 2 vCPU, 4 GiB, image madarch-3, bun 1.4.2): 705 755 ms single file, of which the claim-beat case is 177.2 s, the lapsed-claim retry 117.4 s, the public refusal 108.7 s, the re-delivered attempt 107.6 s and the retried claim 69.8 s; the file's own cleanup, closing every fixture's store, is 36 s of it. The cost is the fill's own plugin turns and PostgreSQL work, not this fixture's setup.",
+      "defect": "The fourteen cases drive the real queued fill path \u2014 one live KnowledgeProduct, the product's fill-runs and fill-units queues, and the fill role \u2014 and several run complete plugin fills (a refusal and then a fresh fill on the same product, a role retry after a lapsed claim, a fill whose claim is beaten across its setup and its settlement). Measured 2026-11-28 on box alx2077-review-fix (agent-linux-01, 2 vCPU, 4 GiB, image madarch-3, bun 1.4.2): 705 755 ms single file, of which the claim-beat case is 177.2 s, the lapsed-claim retry 117.4 s, the public refusal 108.7 s, the re-delivered attempt 107.6 s and the retried claim 69.8 s; the file's own cleanup, closing every fixture's store, is 36 s of it. The cost is the fill's own plugin turns and PostgreSQL work, not this fixture's setup.",
       "replacement": "The cost is the fill implementation the two cases prove, not their setup: the refused fill's units, the seed plan and the succeeding fill each run the product's disk and git plugins against one small repository. A cheaper seed that still distinguishes a live unit claim is the only candidate; the public refusal and the fresh fill after it must stay on the real role.",
       "exit": "Remove this entry only after a green complete-file runner measurement of test/fill-run-recovery.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-slow-matrix coverage; the required job that runs this file stays until then."
     },
@@ -299,8 +298,8 @@
       "reason": "green-slow",
       "result": "green",
       "owner": "madarch-47vw.9",
-      "defect": "The mention boundary after a fill is only observable through a real confined plugins-only fill: on box alx2082-review-fix (agent-linux-01, 2 vCPU, 4 GiB, one file inside scripts/plugin-sandbox-cgroup.sh's delegated cgroup) this one case ran 36.5 s and the whole file 40.059 s green on the reviewed tree — the disk turns read a two-file repository and publish their blobs, and the db-schema turn then reads those published files and states their table.",
-      "replacement": "The cost is the 0039 fill's own per-unit bookkeeping — the disk units, the blob writes and the db-schema turn — not this fixture's setup, and a case cannot shorten it without weakening what it proves: the downstream stage has to run after the document with the literal example is published.",
+      "defect": "The mention boundary after a fill is only observable through a real confined plugins-only fill: on box alx2082-review-fix (agent-linux-01, 2 vCPU, 4 GiB, one file inside scripts/plugin-sandbox-cgroup.sh's delegated cgroup) this one case ran 36.5 s and the whole file 40.059 s green on the reviewed tree \u2014 the disk turns read a two-file repository and publish their blobs, and the db-schema turn then reads those published files and states their table.",
+      "replacement": "The cost is the 0039 fill's own per-unit bookkeeping \u2014 the disk units, the blob writes and the db-schema turn \u2014 not this fixture's setup, and a case cannot shorten it without weakening what it proves: the downstream stage has to run after the document with the literal example is published.",
       "exit": "Remove this entry only after a green complete-file runner measurement of test/graph-mentions-fill.test.ts at or below 30 seconds, confirmed on a fresh run."
     },
     {
@@ -406,16 +405,6 @@
       "exit": "Rewrite test/knowledge-reset.test.ts to cover the behavior above, pass the rewritten file and its affected cases in the blocking suite, then remove this entry after a green single-file run at or below 30 seconds."
     },
     {
-      "path": "test/live-agent-usage.test.ts",
-      "seconds": 83.08,
-      "reason": "green-slow",
-      "result": "green",
-      "owner": "madarch-rcyu",
-      "defect": "The case drives a whole agent fill through the plugin's own turns and the ACP boundary, so it pays the same per-unit agent cost as test/agent-fill-e2e.test.ts: two agent units, each starting the adapter and its MCP server, then a held turn. The file now holds two cases, both reading the product's own run answer over HTTP: one reads the estimate a first turn charged while it stands at its barrier before it answers, and one reads the spend an adapter reported while a second held unit keeps the fill open. Measured single-file on box alx1936-meter-fix (agent-linux-01, 2 vCPU, 4 GiB, image madarch-3), one file at a time: 40.44 s and 38.26 s of case time and 83.08 s the whole file, which is this entry's committed timing in test/single-file-timings.json. The one-time cost is the fill, not the fixture's setup: its plan assertion alone is 7 s.",
-      "replacement": "The page read itself is covered by the fast case in test/agent-meter.test.ts (a turn that reports no usage states its estimate in its span, about 90 ms), so this file can drop to the meter, a recorded ACP transcript and one trace read once the agent fill's per-unit cost falls under the speed-up stream madarch-64o5.176; until then the file keeps the end-to-end question: the product's own run read states the charged tokens while the fill is active.",
-      "exit": "Remove this entry only after a green complete-file runner measurement of test/live-agent-usage.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage."
-    },
-    {
       "path": "test/madarch-init-e2e.test.ts",
       "seconds": 37.8,
       "reason": "red-defect",
@@ -424,17 +413,6 @@
       "defect": "The init setup expects exit zero after product creation, but receives one because the new daemon never answers its selected port, preventing the first-fill assertions.",
       "replacement": "Start a fixture-backed daemon with an explicit readiness handshake, then assert init creates the selected template, connects the existing checkout and exposes a fill that can publish every offered entity.",
       "exit": "Rewrite test/madarch-init-e2e.test.ts to cover the behavior above, pass the rewritten file and its affected cases in the blocking suite, then remove this entry after a green single-file run at or below 30 seconds."
-    },
-    {
-      "path": "test/manifest-publication.test.ts",
-      "cases": 42,
-      "seconds": 32.463,
-      "reason": "green-slow",
-      "result": "green",
-      "owner": "madarch-mmzn",
-      "defect": "All 42 cases pass and each publishes a catalogue of its own, so the file's cost is its own publication work: 34 fresh database owners (a clone of the run server's contract template, about 27 ms each on box alx1717-manifest-slow, 2 vCPU, 4 GiB, arm64), four contract templates (about 280 ms each, 1.1 s together) and the publication calls, which every case makes and several make twice or three times to prove that a repeat writes nothing. Its own case time was 12 976 ms of the file's 14 410 ms there, and no part of the fixture is incidental: its git fixture is 2.7 ms and an owner open and close is about 45 ms. The cost is the runner's shape rather than a repeated setup: the file's committed single-file evidence was 27 064 ms, job 142752743479 of PR #441 measured the complete file 32 463 ms alone and 30 785 ms in shard 3, and the 1.70x wall-clock variance the shards document puts a 27 s file over the 30 s bound on some runs. The same fixture on box alx1717-manifest-slow measures 12.66-12.77 s on 32951f6d2 and 12.69 s on its base 3d3317746, so PR #441 did not slow it: it sat at the bound before that change.",
-      "replacement": "The 42 cases are the publication contract itself — the bounded counter, the five invalidation kinds, the two rollbacks, the two aborts, the queued-publication ordering, the watcher, the identity and the startup binding cases — and each one publishes its own catalogue to prove its own fact, so dropping or merging a case is the weakening the entry refuses. The harness around them is already small (34 owner opens and four template preparations), and a case cannot become cheaper without a publication it does not make. Stays a named required job in the slow-files matrix until a green complete-file runner measurement at or below 15 s exits it; the shards exclude it, so the matrix job is its required coverage.",
-      "exit": "Remove this entry only after a green complete-file runner measurement of test/manifest-publication.test.ts at or below 15 seconds, confirmed on a fresh run, with verified required-shard coverage; the slow-files matrix job that runs this file stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
     },
     {
       "path": "test/ordinary-plugin-partition.test.ts",
@@ -468,17 +446,6 @@
       "defect": "The one case passes on a runner and has the owner start a fresh product, serve it, plan and run the code fill and read the result in a browser-like walk; its case time is 62.6 s. After the speed-up stream the complete file is green on the runner in three samples of the F4 tree: 82.00 s, 66.10 s and 108.39 s (runs 46044618928, 46045922097 and 46046625374), median 82.00 s, which is the number this entry records; the samples show the runner's own spread on one tree. Its earlier runner measurement was 120.851 s (run 45758277151).",
       "replacement": "The real CLI, serve and pressed fill processes are the case, and the walk cannot be shortened without dropping a step it asserts. Stays a named required job in the slow-files matrix until a green complete-file runner measurement at or below 30 s exits it; the shards exclude it, so the matrix job is its required coverage.",
       "exit": "Remove this entry only after a green complete-file runner measurement of test/owner-fill-path.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the required job that runs this file stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
-    },
-    {
-      "path": "test/pinned-text-pin.test.ts",
-      "seconds": 162.678,
-      "reason": "green-slow",
-      "result": "green",
-      "owner": "madarch-64o5.100",
-      "cases": 2,
-      "defect": "The file proves that a repository's as-is pin has one owner: it bakes a real repository, a real store and the deterministic repository plugins, and each of its two cases pays a narrow plugin fill to its end (a fill of a small fixture costs about 19 s on a runner, and this box measured its three fills at 35-60 s each). Two fills of one product's file facts leave exactly one active code.as-is edge, at the later commit; a fill of the commit kind publishes the pin in the repository turn and not twice. The committed single-file evidence is this box's measurement of the file.",
-      "replacement": "The fills are the case's subject: the previous pin is retracted only when the repository's own turn runs a second time, so no part of the fixture can be dropped and the store or the plugin turns cannot be faked without losing the behaviour the case holds. It stays a required job of the slow-files matrix (scripts/slow-matrix.ts reads `cases`), which is the file's blocking coverage while the shards leave listed files out.",
-      "exit": "Remove this entry only after a green complete-file runner measurement of test/pinned-text-pin.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage."
     },
     {
       "path": "test/plugin-agent-edge-order.test.ts",
@@ -522,17 +489,6 @@
       "exit": "Rewrite test/plugin-declaration-change.test.ts to cover the behavior above, pass the rewritten file and its affected cases in the blocking suite, then remove this entry after a green single-file run at or below 30 seconds."
     },
     {
-      "path": "test/plugin-fill-files.test.ts",
-      "cases": 1,
-      "seconds": 99.371,
-      "reason": "green-slow",
-      "result": "green",
-      "owner": "madarch-q3ak.3",
-      "defect": "The fixture publishes and verifies 2,603 file facts, pinned content and assertion evidence. CI confirmed 55.28 s alone on 7d0dab943. On the same Nomad box and cgroup-wrapped single-file runner the test passed in 99.371 s on ffde5256e and 96.978 s on main bc73fc8ee.",
-      "replacement": "Keep the complete 2,603-file scenario in the required slow-files CI matrix, including its no-agent and evidence assertions. The shards exclude listed files.",
-      "exit": "Move this file back to required shard coverage after two fresh green single-file measurements at or below the 15-second exit threshold, then remove this entry and its required matrix row together."
-    },
-    {
       "path": "test/plugin-host.test.ts",
       "seconds": 240.0,
       "reason": "red-defect",
@@ -573,6 +529,17 @@
       "exit": "Rewrite test/postgres-cluster-owner.test.ts to cover the behavior above, pass the rewritten file and its affected cases in the blocking suite, then remove this entry after a green single-file run at or below 30 seconds."
     },
     {
+      "path": "test/plugin-fill-files.test.ts",
+      "cases": 1,
+      "seconds": 99.371,
+      "reason": "green-slow",
+      "result": "green",
+      "owner": "madarch-q3ak.3",
+      "defect": "The fixture publishes and verifies 2,603 file facts, pinned content and assertion evidence. CI confirmed 55.28 s alone on 7d0dab943. On the same Nomad box and cgroup-wrapped single-file runner the test passed in 99.371 s on ffde5256e and 96.978 s on main bc73fc8ee.",
+      "replacement": "Keep the complete 2,603-file scenario in the required slow-files CI matrix, including its no-agent and evidence assertions. The shards exclude listed files.",
+      "exit": "Move this file back to required shard coverage after two fresh green single-file measurements at or below the 15-second exit threshold, then remove this entry and its required matrix row together."
+    },
+    {
       "path": "test/problem-task.test.ts",
       "seconds": 64.1,
       "reason": "red-defect",
@@ -581,28 +548,6 @@
       "defect": "Manual problem creation cases time out and the Problems-page case raises PostgreSQL operator does not exist: text ->> unknown instead of creating or reopening its graph task.",
       "replacement": "Read typed graph assertions rather than applying JSON extraction to text, and assert idempotent problem/task identities, concurrent author retention, safe fingerprints and atomic missing-binding refusal.",
       "exit": "Rewrite test/problem-task.test.ts to cover the behavior above, pass the rewritten file and its affected cases in the blocking suite, then remove this entry after a green single-file run at or below 30 seconds."
-    },
-    {
-      "path": "test/producer-lifecycle.test.ts",
-      "cases": 1,
-      "seconds": 35.77,
-      "reason": "green-slow",
-      "result": "green",
-      "owner": "madarch-huq3.2",
-      "defect": "The file drives one producer's whole lifecycle through the plugin SDK's real process, which is eight fills of its own product: bad, cached, partial, good, bad-again, inapplicable, bad-before-failed and failed, each settling its run and reading the outcomes, plus one KnowledgeProduct status read at the end. The fills are its subject and none of them is incidental, so the file pays eight fill costs: the committed single-file evidence on main is 29 288 ms, right at the bound. The required run of PR #553 (48129816035, job test) measured it 30 471 ms in shard 4 and 35 765 ms alone in the gate's own confirmation run, both more than 30 s. The change of that pull request does not pay for it: on box alx3151-stand (agent-linux-02, 4 vCPU, 8 GiB, idle, bun 1.4.2, the version CI runs) the same file, measured interleaved in two rounds, took 141.0 s (first, cold) and 122.5 s on main 61f9d36c9 and 123.5 s and 121.7 s on the head 297dc3b7e, so the warm samples differ by 0.8 s and the slower one is main's.",
-      "replacement": "The file's subject is the lifecycle itself — publish, abstain (empty), partial, retire and inapplicable, a failed check, retention of an earlier run's outcomes, and the scoped replacement and omission that keep another producer's opinion — and each fill is one of those states, so a fill cannot be dropped without dropping the case it proves. What can move is its repetition of the fixture's cost: the product's plugin, its lock and its manifest are rewritten and committed before every fill, and a later change can seed the five plugin variants once and select them from the lock, keeping one fill per state. Until that change the file keeps the end-to-end question and pays eight fills.",
-      "exit": "Remove this entry only after a green complete-file runner measurement of test/producer-lifecycle.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage."
-    },
-    {
-      "path": "test/product-catalogue-code-boundary.test.ts",
-      "cases": 5,
-      "seconds": 432.63,
-      "reason": "green-slow",
-      "result": "green",
-      "owner": "madarch-64o5.208",
-      "defect": "The five cases each press a real fill through the plugin turns on their own fixture product and read the store it leaves. Two of them are the managed press with a fake ACP adapter (ALX-1937, ALX-2067 finding 7): the product is served as the reader opens it, `/api/fill-selected` is asked for a kind an agent fills, and the adapter writes what it read from the session's graph server and from madarch's file callback. On box alx1937 (4 vCPU, 8 GiB, image madarch-3, plugins unconfined because the box delegates no cgroup) the five cases took 28.1 s, 43.9 s, 35.7 s, 185.2 s and 143.1 s, 432.63 s for the whole file against the 30 s bound. The file is green: 5 pass, 0 fail, in the run that produced this measurement.",
-      "replacement": "The cost is the fill, and the two managed presses also pay the served product's catalogue publication and the agent's unit; both are the subject, so neither is cut. It stays a named required job in the slow-files matrix until a green complete-file runner measurement at or below 30 s exits it; the shards exclude it.",
-      "exit": "Remove this entry only after a green complete-file runner measurement of test/product-catalogue-code-boundary.test.ts at or below 30 seconds, confirmed on a fresh run, with its five cases still blocking in CI."
     },
     {
       "path": "test/product-cli-script.test.ts",
@@ -736,6 +681,60 @@
       "defect": "The step-report and span-coverage fill cases raise cannot CREATE INDEX node because it has pending trigger events before checking trace output or uncovered wall-clock fraction.",
       "replacement": "Prepare schema outside transactions with pending assertion triggers, run one fixture fill and assert named steps, wall clock, peak RSS, slowest spans and less than five percent uncovered root time.",
       "exit": "Rewrite test/trace-report.test.ts to cover the behavior above, pass the rewritten file and its affected cases in the blocking suite, then remove this entry after a green single-file run at or below 30 seconds."
+    },
+    {
+      "path": "test/fill-role-service.test.ts",
+      "cases": 1,
+      "seconds": 146.444,
+      "reason": "green-slow",
+      "result": "green",
+      "owner": "madarch-47vw.7",
+      "defect": "The one case pays a real product fill to its end: the store's preparation, the planning and plugin turns of the repository fixture, the seal the wiki validates, and both ends of the supervised fill role. In box alx2078-review-fix (agent-linux-01, 2 vCPU, 4 GiB) the complete file measured 146 444 ms alone, of which the queued fill took about 103 s; the project's own runner note records about 19 s for one small-fixture fill, so the file cannot share a blocking shard with the supervision cases.",
+      "replacement": "Keep the ladder, the healthy-uptime reset, a refused start and both stop cases in the millisecond-scale test/fill-role-supervision.test.ts, and keep only the one queued fill through the replacement here, so a slower fixture never grows the blocking shards.",
+      "exit": "Remove this entry only after a green complete-file runner measurement of test/fill-role-service.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the required job that runs this file stays until then."
+    },
+    {
+      "path": "test/product-catalogue-code-boundary.test.ts",
+      "cases": 5,
+      "seconds": 432.63,
+      "reason": "green-slow",
+      "result": "green",
+      "owner": "madarch-64o5.208",
+      "defect": "The five cases each press a real fill through the plugin turns on their own fixture product and read the store it leaves. Two of them are the managed press with a fake ACP adapter (ALX-1937, ALX-2067 finding 7): the product is served as the reader opens it, `/api/fill-selected` is asked for a kind an agent fills, and the adapter writes what it read from the session's graph server and from madarch's file callback. On box alx1937 (4 vCPU, 8 GiB, image madarch-3, plugins unconfined because the box delegates no cgroup) the five cases took 28.1 s, 43.9 s, 35.7 s, 185.2 s and 143.1 s, 432.63 s for the whole file against the 30 s bound. The file is green: 5 pass, 0 fail, in the run that produced this measurement.",
+      "replacement": "The cost is the fill, and the two managed presses also pay the served product's catalogue publication and the agent's unit; both are the subject, so neither is cut. It stays a named required job in the slow-files matrix until a green complete-file runner measurement at or below 30 s exits it; the shards exclude it.",
+      "exit": "Remove this entry only after a green complete-file runner measurement of test/product-catalogue-code-boundary.test.ts at or below 30 seconds, confirmed on a fresh run, with its five cases still blocking in CI."
+    },
+    {
+      "path": "test/manifest-publication.test.ts",
+      "cases": 42,
+      "seconds": 32.463,
+      "reason": "green-slow",
+      "result": "green",
+      "owner": "madarch-mmzn",
+      "defect": "All 42 cases pass and each publishes a catalogue of its own, so the file's cost is its own publication work: 34 fresh database owners (a clone of the run server's contract template, about 27 ms each on box alx1717-manifest-slow, 2 vCPU, 4 GiB, arm64), four contract templates (about 280 ms each, 1.1 s together) and the publication calls, which every case makes and several make twice or three times to prove that a repeat writes nothing. Its own case time was 12 976 ms of the file's 14 410 ms there, and no part of the fixture is incidental: its git fixture is 2.7 ms and an owner open and close is about 45 ms. The cost is the runner's shape rather than a repeated setup: the file's committed single-file evidence was 27 064 ms, job 142752743479 of PR #441 measured the complete file 32 463 ms alone and 30 785 ms in shard 3, and the 1.70x wall-clock variance the shards document puts a 27 s file over the 30 s bound on some runs. The same fixture on box alx1717-manifest-slow measures 12.66-12.77 s on 32951f6d2 and 12.69 s on its base 3d3317746, so PR #441 did not slow it: it sat at the bound before that change.",
+      "replacement": "The 42 cases are the publication contract itself \u2014 the bounded counter, the five invalidation kinds, the two rollbacks, the two aborts, the queued-publication ordering, the watcher, the identity and the startup binding cases \u2014 and each one publishes its own catalogue to prove its own fact, so dropping or merging a case is the weakening the entry refuses. The harness around them is already small (34 owner opens and four template preparations), and a case cannot become cheaper without a publication it does not make. Stays a named required job in the slow-files matrix until a green complete-file runner measurement at or below 15 s exits it; the shards exclude it, so the matrix job is its required coverage.",
+      "exit": "Remove this entry only after a green complete-file runner measurement of test/manifest-publication.test.ts at or below 15 seconds, confirmed on a fresh run, with verified required-shard coverage; the slow-files matrix job that runs this file stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
+    },
+    {
+      "path": "test/pinned-text-pin.test.ts",
+      "seconds": 162.678,
+      "reason": "green-slow",
+      "result": "green",
+      "owner": "madarch-64o5.100",
+      "cases": 2,
+      "defect": "The file proves that a repository's as-is pin has one owner: it bakes a real repository, a real store and the deterministic repository plugins, and each of its two cases pays a narrow plugin fill to its end (a fill of a small fixture costs about 19 s on a runner, and this box measured its three fills at 35-60 s each). Two fills of one product's file facts leave exactly one active code.as-is edge, at the later commit; a fill of the commit kind publishes the pin in the repository turn and not twice. The committed single-file evidence is this box's measurement of the file.",
+      "replacement": "The fills are the case's subject: the previous pin is retracted only when the repository's own turn runs a second time, so no part of the fixture can be dropped and the store or the plugin turns cannot be faked without losing the behaviour the case holds. It stays a required job of the slow-files matrix (scripts/slow-matrix.ts reads `cases`), which is the file's blocking coverage while the shards leave listed files out.",
+      "exit": "Remove this entry only after a green complete-file runner measurement of test/pinned-text-pin.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage."
+    },
+    {      "path": "test/fill-partition-inheritance.test.ts",
+      "cases": 2,
+      "seconds": 36.78,
+      "reason": "green-slow",
+      "result": "green",
+      "owner": "madarch-aljjs",
+      "defect": "The file's subject is inheritance, so it pays two fills of a partitioned repository: one fill publishes the partitions, the next one over the same commit must inherit them and write nothing. One real fill pass of an already trimmed fixture costs 18.6-19.5 s on a runner, so two passes sit above the 30 s bound by the same rule the note states for test/agent-fill-e2e.test.ts. Measured whole file on box alx3150-t (agent-linux-01, 4 vCPU, 8 GiB, image madarch-3, bun 1.4.2): 36.78 s, of which the inheritance case is 19.09 s of case time and the input-contract case 2.34 s; the rest is the fixture's own module setup. This is the number test/single-file-timings.json holds; the first runner sample of the required job replaces it.",
+      "replacement": "No safe reduction is left without dropping the subject: the inheritance case needs a published generation to inherit, so the file cannot go below two fills, and the contract case asserts the named inputs of exactly the unit that case inherits, so the two stay together.",
+      "exit": "Remove this entry only after a green complete-file runner measurement of test/fill-partition-inheritance.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the required job that runs this file stays until then."
     }
   ]
 }
