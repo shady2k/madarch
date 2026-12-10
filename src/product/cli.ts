@@ -90,7 +90,7 @@ function commandHelp(command: string): string {
       '  --vertex <entity id>  Rewrite only this one entity, such as doc.term:Fill',
       '  --workers <n>         Units the run holds in hand at once (16 by default)',
       '  --agent <id>          Fill every field no plugin fills with this agent; a fill that needs one and has none stops before a unit runs',
-      '  --token-cap <n>       Stop this smoke run hard at n tokens; a normal fill takes no cap (the wiki setting "pause after … tokens" is the soft one)',
+      '  --token-cap <n>       Stop this smoke run when observed usage exceeds n tokens, including cache reads; a turn may report usage only when it ends',
       '  --max-units <n>       Plan at most n units, every stage together; a plan that stops at the bound ends the run partial and names it',
       '  --retries <n>         Attempts one generation of a unit gets (2 by default); 0 gives exactly one',
       '  --json                Print one object of machine-readable facts',

@@ -140,6 +140,7 @@ function projectFillRun(run: RunRecord, options: FillRunDetailOptions, facts: Ru
     groups,
     ...(options.summary === undefined ? {} : { summary: options.summary }),
     publishedUnits: publications.units,
+    ...(options.summary?.tokenCap === undefined ? {} : { tokenCap: options.summary.tokenCap }),
     agentUsage: options.summary?.agentUsage ?? options.agentUsage ?? null,
   };
   const failedUnits = units.reduce((count, unit) => count + (unitPhaseOf(unit.state) === 'failed' ? unit.count : 0), 0);

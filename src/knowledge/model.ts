@@ -46,6 +46,8 @@ export interface FillStepView {
 export interface FillRunView {
   readonly runId: string;
   readonly state: string;
+  /** The explicit token cap recorded when this run was pressed. */
+  readonly tokenCap?: number;
   /** Null denotes a whole fill. A selective fill stores its dependency order and may also store the original request. */
   readonly selection?: { readonly kinds: readonly string[]; readonly requested?: readonly string[]; readonly vertex?: string } | null;
   /** Persisted creation time, and last transition time only once the run ended. */

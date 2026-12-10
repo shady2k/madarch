@@ -230,10 +230,8 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   const submitted = await tool('finish_fill', { status: state, ...end });
   appendFileSync(recordPath, JSON.stringify({ prompt, task, servers, tools, calls, answer, submitted, source, journal, clientCapabilities, fileRead, guide }) + '\\n');
   send({ method: 'session/update', params: { sessionId: m.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Submitted ' + String(answer.vertices?.length ?? 0) + ' vertices and ' + String(answer.edges?.length ?? 0) + ' edges: ' + JSON.stringify(submitted).slice(0, 200) } } } });
-  // What one turn spent, as an agent that re-sends its prompt from the cache reports it: the cache reads are huge,
-  // and the tokens a cap counts — input, output and cache writes — are the 460 beside them (owner's decision,
-  // 2026-11-15).
-  send({ id: m.id, result: { stopReason: 'end_turn', usage: { inputTokens: 300, outputTokens: 150, cachedWriteTokens: 10, cachedReadTokens: 1_000_000, totalTokens: 1_000_460 } } });
+  const cachedReadTokens = process.argv[3] === 'cache-heavy' ? 1_000_000 : 0;
+  send({ id: m.id, result: { stopReason: 'end_turn', usage: { inputTokens: 300, outputTokens: 150, cachedWriteTokens: 10, cachedReadTokens, totalTokens: 460 + cachedReadTokens } } });
 });
 `;
 
@@ -518,11 +516,8 @@ describe('the agent fill reads the graph through madarch\'s MCP server', () => {
     }
   }, 300_000);
 
-  test('a turn that reports a million cache reads spends only its input, output and cache writes, and a result past the cap is kept', async () => {
-    // The owner's real run (madarch-64o5.112): Claude Code reported 1 000 639 tokens, of which almost all were cache
-    // reads re-sent every step, and the finished result was thrown away. Here the same report meets a 300-token cap: the
-    // domain turn spends the 460 the cap counts, its answer is kept and published, and the next unit is not prompted at
-    // all — it ends with the cap's reason, once, and is not retried.
+  test('a result past the run cap is kept, and the next unit asks for no prompt', async () => {
+    // The cap counts the whole provider report, including cache reads. Already admitted facts stand.
     const f = fixture();
     const declarations = readKinds(f.product);
     if (!declarations.present) return;
@@ -530,11 +525,11 @@ describe('the agent fill reads the graph through madarch\'s MCP server', () => {
     try {
       const run = await runFill({
         product: f.product, targets: { kinds: ['domain', 'code.module'], requested: ['domain', 'code.module'] },
-        tokenCap: 300, database: owner,
+        tokenCap: 300_000, database: owner,
         prepareContract: async (contract) => { await prepareTestStore(owner, { contract }); },
         home: f.home, steps: ['plugin-turns'], workers: 1,
         unconfined: true,
-        pluginAgent: { adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake, f.record] }, connect: connectAcpAgent },
+        pluginAgent: { adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake, f.record, 'cache-heavy'] }, connect: connectAcpAgent },
       });
       expect(run.ok).toBe(true);
       if (!run.ok) return;
@@ -554,7 +549,7 @@ describe('the agent fill reads the graph through madarch\'s MCP server', () => {
       expect(events.some((event) => event.kind === 'unit-progress' && event.summary.includes('went over its bound after producing'))).toBe(true);
       const failed = events.find((event) => event.kind === 'unit-failed' && event.unitId === units.find((unit) => unit.state === 'failed')?.unitId);
       expect(failed?.summary).toContain('was stopped by its tokens bound and is not retried');
-      expect(failed?.summary).toContain('cache reads are not counted');
+      expect(failed?.summary).toContain('1,000,460 tokens (including cache reads)');
       // Only one turn asked the model anything: the second unit ended before its prompt.
       const turns = readFileSync(f.record, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as { task: { kind: string } });
       expect(turns.map((turn) => turn.task.kind)).toHaveLength(1);
