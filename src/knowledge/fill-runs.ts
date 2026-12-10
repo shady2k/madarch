@@ -221,8 +221,12 @@ export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId:
       const cause = blockCauseOf(sentence);
       if (cause.kind === 'child') return { cause: cause.kind };
       if (cause.kind === 'missing-parent') {
-        const completion = cause.unitId === undefined ? undefined : completionOf(cause.unitId, cause.generation);
-        return { cause: cause.kind, parentKind: cause.parentKind, ...(cause.unitId === undefined ? {} : { unitId: cause.unitId }), ...(cause.generation === undefined ? {} : { generation: cause.generation }), ...(completion === undefined ? {} : { completion: producerView(completion) }) };
+        const producers = cause.producers.map(producer => {
+          const completion = completionOf(producer.unitId, producer.generation);
+          return { ...producer, ...(completion === undefined ? {} : { completion: producerView(completion) }) };
+        });
+        const first = producers[0];
+        return { cause: cause.kind, parentKind: cause.parentKind, producers, ...(first === undefined ? {} : { unitId: first.unitId, generation: first.generation, ...(first.completion === undefined ? {} : { completion: first.completion }) }) };
       }
       if (cause.kind === 'producer' || cause.kind === 'root') {
         const completion = completionOf(cause.unitId, cause.generation);

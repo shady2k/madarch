@@ -1509,8 +1509,7 @@ export async function admitUnits(orchestrator: FillOrchestrator, options: { read
         for (const parent of scheduling.requiredParents ?? []) {
           const found = await withSpan('graph.fill.requiredParent', {}, async () => await executor.query<{ present: boolean }>(`SELECT EXISTS (SELECT 1 FROM node n JOIN entity k ON k.id=n.entity_id WHERE k.name=$1 AND graph_vertex_active(n.id,k.name,1) LIMIT 1) AS present`, [parent.kind]));
           if (!found.rows[0]?.present) {
-            const producer = parentOutcomes.get(parent.kind)?.find(entry => entry.outcome === 'abstained') ?? parentOutcomes.get(parent.kind)?.[0];
-            const reason = missingParentReason(parent.kind, producer);
+            const reason = missingParentReason(parent.kind, parentOutcomes.get(parent.kind));
             const admitted = await advanceUnitIn(executor, { unitId: unit.unitId, event: { type: 'admit', at, generation: unit.generation } });
             if (!admitted.ok) return { admitted: false as const, why: 'refused' as const, refusal: admitted.refusal };
             const stopped = await advanceUnitIn(executor, { unitId: unit.unitId, event: { type: 'block', at, generation: unit.generation, fence: unit.context.fence, reason } });

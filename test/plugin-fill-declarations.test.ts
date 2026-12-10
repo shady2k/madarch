@@ -48,6 +48,13 @@ test('a conceptual predecessor orders a turn without becoming a success gate', (
   expect(schedule.afterSettled).toEqual(['first:A']);
 });
 
+test('a conceptual predecessor without a producer does not prevent its dependent being planned', () => {
+  const manifest = manifestOf([kind('A'), kind('B', ['description'], ['A'])], [plugin('second', [output('B')])]);
+  const plan = planManifestFill(manifest, '/product', ['B']);
+  expect(plan.outputs.get('second')?.has('B')).toBe(true);
+  expect(plan.unitPredecessors('second', 'B')).toEqual([]);
+});
+
 test('person-authored prerequisites remain selected without scheduling a producer', () => {
   const original = manifestOf([kind('Product', ['title']), kind('File', ['title'], ['Product'])], [plugin('index')]);
   const product = original.kinds.get('Product')!;

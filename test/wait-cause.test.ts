@@ -4,12 +4,20 @@
  * dependency check read, and a sentence an older build wrote without one is still read.
  */
 import { expect, test } from 'bun:test';
-import { blockCauseOf, failedUnitSkipCause, producerBlockReason, skipCauseOf } from '../src/fill/wait-cause.js';
+import { blockCauseOf, failedUnitSkipCause, missingParentReason, producerBlockReason, skipCauseOf } from '../src/fill/wait-cause.js';
 
 test('a producer block names the unit, the generation it checked and the outcome it ended with', () => {
   const sentence = producerBlockReason('plugin-turns/agent:B', 2, 'abstained');
   expect(sentence).toBe('required producer plugin-turns/agent:B generation 2 did not complete successfully (abstained)');
   expect(blockCauseOf(sentence)).toEqual({ kind: 'producer', unitId: 'plugin-turns/agent:B', generation: 2, outcome: 'abstained' });
+});
+
+test('a missing parent names all evaluated producers and their generations in a readable sentence', () => {
+  const producers = [{ unitId: 'plugin-turns/a:A', generation: 2, outcome: 'abstained' }, { unitId: 'plugin-turns/b:A', generation: 3, outcome: 'empty' }];
+  const reason = missingParentReason('A', producers);
+  expect(reason).toBe('Required parent "A" is missing; producers: plugin-turns/a:A generation 2 (abstained), plugin-turns/b:A generation 3 (empty).');
+  expect(blockCauseOf(reason)).toEqual({ kind: 'missing-parent', parentKind: 'A', producers });
+  expect(blockCauseOf(missingParentReason('A'))).toEqual({ kind: 'missing-parent', parentKind: 'A', producers: [] });
 });
 
 test('a block an older build wrote without a generation is still read, with the generation left unknown', () => {

@@ -13,7 +13,7 @@
 /** What a block or a skip of a unit waits on, as its recorded sentence names it. */
 export type BlockCause =
   | { readonly kind: 'producer'; readonly unitId: string; readonly generation?: number; readonly outcome: string }
-  | { readonly kind: 'missing-parent'; readonly parentKind: string; readonly unitId?: string; readonly generation?: number; readonly outcome?: string }
+  | { readonly kind: 'missing-parent'; readonly parentKind: string; readonly producers: readonly { readonly unitId: string; readonly generation: number; readonly outcome: string }[] }
   | { readonly kind: 'root'; readonly unitId: string; readonly generation?: number }
   | { readonly kind: 'child'; readonly which: 'blocked' | 'failed' }
   | { readonly kind: 'other' };
@@ -71,18 +71,39 @@ function rootCause(reason: string): BlockCause {
 }
 
 /** Which unit a recorded block sentence waits on — the producer a completion belongs to, a barrier's root, a child, or none. */
-export function missingParentReason(parentKind: string, producer?: { unitId: string; generation: number; outcome: string }): string {
-  return `missing required parent ${JSON.stringify({ parentKind, ...producer })}`;
+export function missingParentReason(parentKind: string, producers: readonly { unitId: string; generation: number; outcome: string }[] = []): string {
+  const details = producers.map(p => `${p.unitId} generation ${p.generation} (${p.outcome})`).join(', ');
+  return `Required parent ${JSON.stringify(parentKind)} is missing${details ? `; producers: ${details}` : ''}.`;
 }
 
 export function blockCauseOf(reason: string): BlockCause {
+  if (reason.startsWith('Required parent ') && reason.endsWith('.')) {
+    const text = reason.slice('Required parent '.length, -1);
+    const marker = ' is missing';
+    const end = text.indexOf(marker);
+    if (end > 0) try {
+      const parentKind: unknown = JSON.parse(text.slice(0, end));
+      const rest = text.slice(end + marker.length);
+      if (typeof parentKind !== 'string' || (rest !== '' && !rest.startsWith('; producers: '))) return { kind: 'other' };
+      const producers: { unitId: string; generation: number; outcome: string }[] = [];
+      for (const part of rest === '' ? [] : rest.slice('; producers: '.length).split(', ')) {
+        const outcomeAt = part.lastIndexOf(' (');
+        if (outcomeAt < 0 || !part.endsWith(')')) return { kind: 'other' };
+        const named = unitAndGeneration(part.slice(0, outcomeAt));
+        const outcome = part.slice(outcomeAt + 2, -1);
+        if (named?.generation === undefined || outcome === '') return { kind: 'other' };
+        producers.push({ unitId: named.unitId, generation: named.generation, outcome });
+      }
+      return { kind: 'missing-parent', parentKind, producers };
+    } catch { return { kind: 'other' }; }
+  }
   if (reason.startsWith('missing required parent ')) {
     try {
       const value: unknown = JSON.parse(reason.slice('missing required parent '.length));
       if (value !== null && typeof value === 'object' && 'parentKind' in value && typeof value.parentKind === 'string') {
         const v = value as { parentKind: string; unitId?: unknown; generation?: unknown; outcome?: unknown };
-        if (v.unitId === undefined) return { kind: 'missing-parent', parentKind: v.parentKind };
-        if (typeof v.unitId === 'string' && typeof v.generation === 'number' && Number.isSafeInteger(v.generation) && v.generation > 0 && typeof v.outcome === 'string') return { kind: 'missing-parent', parentKind: v.parentKind, unitId: v.unitId, generation: v.generation, outcome: v.outcome };
+        if (v.unitId === undefined) return { kind: 'missing-parent', parentKind: v.parentKind, producers: [] };
+        if (typeof v.unitId === 'string' && typeof v.generation === 'number' && Number.isSafeInteger(v.generation) && v.generation > 0 && typeof v.outcome === 'string') return { kind: 'missing-parent', parentKind: v.parentKind, producers: [{ unitId: v.unitId, generation: v.generation, outcome: v.outcome }] };
       }
     } catch { /* Historical or malformed reasons retain the fallback. */ }
     return { kind: 'other' };

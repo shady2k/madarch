@@ -2175,10 +2175,23 @@ describe('immediate operation transactions (decision 0039)', () => {
     expect((await readUnit(opened.owner, 'plugin-turns/consumer'))?.state).toBe('blocked');
   }, 60_000);
 
-  test.each([false, true])('required parent availability after abstention: existing=%s', async (existing) => {
+  test.each(['absent', 'active', 'retired'])('required parent availability after abstention: %s', async (state) => {
     const stage = writingStage('plugin-turns', { units: ['producer', 'consumer'], concurrency: 2 });
-    stage.unitScheduling = id => ({ after: id === 'consumer' ? ['producer'] : [], ...(id === 'consumer' ? { requiredParents: [{ kind: existing ? 'system.unit' : 'fixture.absent', producers: ['producer'] }] } : {}), group: id, concurrency: 1 });
+    stage.unitScheduling = id => ({ after: id === 'consumer' ? ['producer'] : [], ...(id === 'consumer' ? { requiredParents: [{ kind: 'fixture.A', producers: ['producer'] }] } : {}), group: id, concurrency: 1 });
     const { world: opened, runId } = await plannedWorld({ registry: new StageRegistry().register(stage) });
+    const { startupBinding } = await import('../src/graph/manifest-publication.js');
+    const { prepareGraphSchema } = await import('../src/adapters/schemas/graph.js');
+    const { generatedTableName } = await import('../src/graph/contract.js');
+    const { bindWriteCapability, publishGraphDrafts } = await import('../src/graph/write.js');
+    const contract = { vertex: [{ name: 'fixture.A', table: generatedTableName('fixture.A', 'vertex'), key: ['name'], fields: [{ name: 'name', type: 'text' as const }], capability: 'fixture' }], edge: [], dictionary: [] };
+    await prepareGraphSchema(opened.owner, contract);
+    const write = async (remove: boolean) => await opened.owner.transaction('write', async tx => {
+      const installed = await startupBinding(tx, contract, 'fixture-parent');
+      bindWriteCapability(tx, { ...installed.binding, permissions: [{ kind: 'fixture.A', properties: ['*'], assert: true, retractOwn: true }] });
+      await publishGraphDrafts(tx, installed.contract, { vertices: remove ? [] : [{ kind: 'fixture.A', key: { name: 'prior' }, producer: 'fixture', producerVersion: '1' }], removals: remove ? [{ kind: 'fixture.A', key: { name: 'prior' }, producer: 'fixture' }] : [] });
+    });
+    if (state !== 'absent') await write(false);
+    if (state === 'retired') await write(true);
     expect((await admitUnits(opened.orchestrator, { runId })).admittedNow).toBe(1);
     expect((await workOnce(opened.orchestrator, { worker: 'worker-1' })).result).toBe('published');
     await writeOrchestration(opened.owner, tx => advanceUnitIn(tx, { unitId: 'plugin-turns/producer', event: { type: 'invalidate', at: NOW + 1, replacement: 2, cause: 'producer abstains' } }));
@@ -2189,8 +2202,8 @@ describe('immediate operation transactions (decision 0039)', () => {
       await putFillVertexIn(tx, 'system.unit', uid, { state: 'published', producer: 'fixture', produced_kind: 'fixture.A', outcome: 'abstained', produced: 0 });
     });
     const result = await admitUnits(opened.orchestrator, { runId });
-    expect(result.admittedNow).toBe(existing ? 1 : 0);
-    expect((await readUnit(opened.owner, 'plugin-turns/consumer'))?.state).toBe(existing ? 'ready' : 'blocked');
+    expect(result.admittedNow).toBe(state === 'active' ? 1 : 0);
+    expect((await readUnit(opened.owner, 'plugin-turns/consumer'))?.state).toBe(state === 'active' ? 'ready' : 'blocked');
   }, 60_000);
 
   test('a stop written through the run state machine cancels its units', async () => {
