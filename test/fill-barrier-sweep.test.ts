@@ -4,11 +4,12 @@
  * barrier must run again — otherwise the work generation 2 defers has no finalizer at all.
  */
 import { expect, test } from 'bun:test';
-import { deferredSettlementKey, readConfirmedRoots, readDeferredSettlements } from '../src/graph/fill-orchestration.js';
+import { deferredSettlementKey, readConfirmedRoots, readDeferredSettlements, readProgress } from '../src/graph/fill-orchestration.js';
 import { readRun, readUnit } from '../src/graph/fill-state.js';
 import { readUnitGeneration } from './fill-operation-fixture.js';
-import { admitUnits, invalidateStaleUnits, planRun, startRun, workOnce } from '../src/fill/orchestrator.js';
+import { admitUnits, driveRun, invalidateStaleUnits, planRun, startRun, workOnce } from '../src/fill/orchestrator.js';
 import { BARRIER, barrierWorld, seamsStage } from './fill-barrier-fixture.js';
+import { FINALIZE_RETIREMENTS_UNIT } from '../src/fill/plugin-turns.js';
 
 test('a published barrier runs again when a root it confirmed moved on to another generation', async () => {
   const inputs = { value: 'same' };
@@ -84,6 +85,38 @@ test('a clean barrier generation the sweep replaced never settles the root a new
     // Generation 1's own completion is still a clean answer this run holds — which is exactly what a settlement that asks
     // "did some barrier of this run finalize" would read — while the generation in force is the failed one.
     expect(await readConfirmedRoots(orchestrator.database, BARRIER, 1)).toEqual([{ unitId: 'seams/a', generation: 1 }, { unitId: 'seams/b', generation: 1 }]);
+  } finally {
+    await opened.close();
+  }
+}, 60_000);
+
+test('a root published by a run whose barrier never ran is inherited where it confirmed nothing', async () => {
+  // The shape the owner's stand had (madarch-aljjs): a run ended partially because one root failed, so its finalizing
+  // barrier was skipped. The root that published confirmed no deferred group and owes no barrier, so a later run on the
+  // same inputs inherits it — a publication that left no promise is not redone because the recording run's own barrier
+  // never ran (decision 0027, ALX-2108).
+  const inputs = { value: 'same' };
+  // The stage declares the finalizing barrier its plan names, so a run's planning asks what the publication settled —
+  // which is the read this case is about (madarch-aljjs).
+  const stage = { ...seamsStage({ roots: ['a', 'b'], fail: ['b'] }), finalizesDeferred: FINALIZE_RETIREMENTS_UNIT };
+  const opened = await barrierWorld(stage, inputs);
+  const { orchestrator } = opened;
+  try {
+    expect((await startRun(orchestrator, { runId: 'run-1' })).ok).toBe(true);
+    expect((await planRun(orchestrator, { runId: 'run-1' })).outcome).toBe('planned');
+    expect((await driveRun(orchestrator, { runId: 'run-1' })).settled).toBe(true);
+    expect((await readUnit(orchestrator.database, 'seams/a'))?.state).toBe('published');
+    expect((await readProgress(orchestrator.database, 'run-1')).filter((event) => event.kind === 'run-completed-partial')).toHaveLength(1);
+    // The barrier never named the root generation: nothing finalized it, and nothing was deferred for it either.
+    expect((await readDeferredSettlements(orchestrator.database, [{ unitId: 'seams/a', generation: 1 }])).get(deferredSettlementKey('seams/a', 1)))
+      .toEqual({ open: [], finalized: false });
+
+    expect((await startRun(orchestrator, { runId: 'run-2' })).ok).toBe(true);
+    const plan = await planRun(orchestrator, { runId: 'run-2' });
+    if (plan.outcome !== 'planned') throw new Error(`the second run was not planned: ${JSON.stringify(plan)}`);
+    expect(plan.reused).toEqual(['seams/a']);
+    expect(plan.units.map((unit) => unit.unitId).sort()).toEqual(['seams/b', BARRIER]);
+    expect((await readProgress(orchestrator.database, 'run-2')).filter((event) => event.kind === 'unit-stale')).toEqual([]);
   } finally {
     await opened.close();
   }

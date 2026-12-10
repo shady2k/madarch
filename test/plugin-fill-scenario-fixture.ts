@@ -5,6 +5,8 @@ import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFile
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { stringify } from 'yaml';
+import type { DatabaseOwner } from '../src/adapters/database-owner.js';
+import type { GraphContract } from '../src/graph/contract.js';
 import { prepareStore } from '../src/adapters/prepare-store.js';
 import { runFill, type RunFillOptions } from '../src/fill/run.js';
 import { startupBinding } from '../src/graph/manifest-publication.js';
@@ -19,18 +21,26 @@ import { createTestDatabaseOwner } from './test-database.js';
 export const digestOf = (content: string) => createHash('sha256').update(content).digest('hex');
 
 const field = (name: string) => ({ name, type: 'text', meaning: name, example: name, required: true });
-type Mode = 'files' | 'multi' | 'unselected-write' | 'undeclared-read' | 'system-git' | 'applicability' | 'profile-applicability' | 'incomplete-partition';
+type Mode = 'files' | 'multi' | 'unselected-write' | 'undeclared-read' | 'system-git' | 'applicability' | 'profile-applicability' | 'incomplete-partition' | 'partitioned-repository';
 
 /** Authored source records are captured into a locked ordinary source plugin, never a native Git stage. */
 export function fixture(mode: Mode) {
   const root = mkdtempSync(join(tmpdir(), 'madarch-fill-scenarios-'));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   const repo = join(root, 'repo'); mkdirSync(repo);
-  writeFileSync(join(repo, 'source.md'), 'Authored source.\n');
+  // The partitioned producer enumerates the pinned tree whole, so its repository holds the pages it reads and nothing else.
+  if (mode !== 'partitioned-repository') writeFileSync(join(repo, 'source.md'), 'Authored source.\n');
+  // A partitioned repository: the producer enumerates one partition per file of the pinned repository, so the partitions
+  // of an unchanged repository are the same work on a later fill (madarch-aljjs).
   const files = mode === 'files' ? Array.from({ length: 2603 }, (_, index) => {
     const path = `source-${String(index).padStart(4, '0')}.txt`;
     writeFileSync(join(repo, path), `Authored file ${index}.\n`);
     return { path, content: readFileSync(join(repo, path), 'utf8'), description: `Description of authored file ${index}.` };
+  }) : mode === 'partitioned-repository' ? ['one', 'two', 'three'].map((name) => {
+    const path = `docs/${name}.md`;
+    mkdirSync(join(repo, 'docs'), { recursive: true });
+    writeFileSync(join(repo, path), `Authored page ${name}.\n`);
+    return { path, content: readFileSync(join(repo, path), 'utf8'), description: `Description of page ${name}.` };
   }) : [{ path: 'source.md', content: readFileSync(join(repo, 'source.md'), 'utf8'), description: 'Authored source.' }];
   const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: 'pipe' });
   git(repo, 'init', '-q', '-b', 'main'); git(repo, 'add', '-A');
@@ -42,6 +52,8 @@ export function fixture(mode: Mode) {
   const hasAgent = mode === 'applicability' || mode === 'profile-applicability';
   const entries = mode === 'incomplete-partition'
     ? [['code.file', [], ['path', 'text']], ['Partitioned', ['code.file'], ['id', 'text']]] as const
+    : mode === 'partitioned-repository'
+    ? [['File', [], ['path', 'text']]] as const
     : mode === 'system-git'
     ? [['X', [], ['id', 'text']], ['Y', [], ['id', 'text']], ['Healthy', [], ['id', 'text']]] as const
     : mode === 'multi' || mode === 'undeclared-read'
@@ -53,11 +65,18 @@ export function fixture(mode: Mode) {
   const produces = entries.filter(([kind]) => (mode !== 'system-git' || kind !== 'Healthy') && (!hasAgent || kind === 'X'))
     .map(([kind, reads]) => kind === 'Partitioned'
       ? { kind, fields: '*', reads: [{ kind: 'code.file', version: 'earlier', producer: 'scenarios' }], partition: 'key' }
+      : mode === 'partitioned-repository'
+      ? { kind, fields: '*', reads, partition: 'key' }
       : { kind, fields: '*', reads });
   // A plugin that runs a tool is a core plugin and names the one source it owns (decision 0038): this one reads git.
-  writeFileSync(join(plugin, 'plugin.json'), JSON.stringify({ name: 'scenarios', version: '1.0.0', entry: 'main.js', runtime: { name: 'bun', version: Bun.version }, produces, ...(mode === 'system-git' ? { tier: 'core', capabilities: ['git'], tools: [{ name: 'git', source: 'system', minimumVersion: '2.31' }] } : {}) }));
+  // The partitioned producer reads the pinned tree itself, as the shipped disk plugin does, so a later pin is a tree it
+  // enumerates anew rather than a list this fixture captured when it was written (madarch-aljjs).
+  const readsGit = mode === 'system-git' || mode === 'partitioned-repository';
+  writeFileSync(join(plugin, 'plugin.json'), JSON.stringify({ name: 'scenarios', version: '1.0.0', entry: 'main.js', runtime: { name: 'bun', version: Bun.version }, produces, ...(readsGit ? { tier: 'core', capabilities: ['git'], tools: [{ name: 'git', source: 'system', minimumVersion: '2.31' }] } : {}) }));
   const scenarioContract = { vertices: contract.vertices.filter(vertex => produces.some(output => output.kind === vertex.kind)), edges: [] };
-  writeFileSync(join(plugin, 'contract.json'), JSON.stringify({ id: 'scenarios', version: '1.0.0', outputs: scenarioContract, rights: { network: 'none', graph: true, graphReads: ['value', 'ownFacts'] } }));
+  // The partitioned producer reads the pinned tree through the repository input the host mounts for a plugin that declares
+  // the filesystem right (decision 0038), as the shipped disk plugin does (madarch-aljjs).
+  writeFileSync(join(plugin, 'contract.json'), JSON.stringify({ id: 'scenarios', version: '1.0.0', outputs: scenarioContract, rights: { network: 'none', graph: true, graphReads: ['value', 'ownFacts'], ...(mode === 'partitioned-repository' ? { filesystem: true } : {}) } }));
   writeFileSync(join(plugin, 'main.js'), readFileSync(new URL('./fixtures/plugin-declaration-scenarios/main.js', import.meta.url), 'utf8'));
   writeFileSync(join(plugin, 'scenario.js'), `export const contract=${JSON.stringify(scenarioContract)}; export const mode=${JSON.stringify(mode)}; export const firstCommit=${JSON.stringify(firstCommit)}; export const files=${JSON.stringify(files.map(file => ({ ...file, digest: digestOf(file.content) })))}; export const sourceDigest=${JSON.stringify(digestOf('Authored source.\n'))};\n`);
   const kinds = Object.fromEntries(entries.map(([kind, reads, fields]) => [kind, { source: 'graph', 'derives-from': reads, key: [fields[0]], fields: fields.map(name => ({ name, type: 'text' })), ...(hasAgent && kind === 'B' ? { applicability: { dependencies: mode === 'profile-applicability' ? ['X', 'Y'] : ['X'], markers: [] } } : {}) }]));
@@ -94,20 +113,16 @@ await definePlugin({ name: 'probe-agent', version: '1.0.0', contract: ${JSON.str
   const releases = plugins.map(({ id, path }) => ({ id, path, version: '1.0.0', closure: closureOf(join(product, path)).hash }));
   writeFileSync(join(product, 'madarch/plugins.lock'), stringify({ plugins: releases }));
   git(product, 'add', '-A'); git(product, '-c', 'user.name=Fixture', '-c', 'user.email=f@example.invalid', 'commit', '-qm', mode);
-  const advance = () => {
-    appendFileSync(join(repo, 'marker.md'), 'A later pinned source.\n');
+  const advance = (path = 'marker.md', content = 'A later pinned source.\n') => {
+    appendFileSync(join(repo, path), content);
     git(repo, 'add', '-A');
     git(repo, '-c', 'user.name=Fixture', '-c', 'user.email=f@example.invalid', 'commit', '-qm', 'add marker');
   };
-  return { product, home, files, advance, releaseHashes: releases.map(entry => entry.closure) };
+  return { product, home, repo, files, advance, releaseHashes: releases.map(entry => entry.closure) };
 }
 
-export async function open(f: ReturnType<typeof fixture>) {
-  const owner = await createTestDatabaseOwner({ btreeGist: true });
-  const contract = await readPinnedGraphContract(f.product);
-  await prepareStore(owner, { contract });
-  // Capture the authored bytes as fixture input, not as extra plugin-produced outputs.
-  const contents = [...new Set([...f.files.map(file => file.content), 'Authored source.\n'])];
+/** The authored bytes as fixture input, not as extra plugin-produced outputs: the immutable snapshot a fact's evidence names. */
+export async function publishSnapshot(owner: DatabaseOwner, contract: GraphContract, contents: readonly string[]): Promise<void> {
   await owner.transaction('write', async tx => {
     const installed = await startupBinding(tx, contract, 'scenario-input');
     await publishGraphDrafts(tx, installed.contract, { vertices: contents.map(content => ({
@@ -115,6 +130,13 @@ export async function open(f: ReturnType<typeof fixture>) {
       producer: 'scenario-input', producerVersion: '1',
     })), removals: [] });
   });
+}
+
+export async function open(f: ReturnType<typeof fixture>) {
+  const owner = await createTestDatabaseOwner({ btreeGist: true });
+  const contract = await readPinnedGraphContract(f.product);
+  await prepareStore(owner, { contract });
+  await publishSnapshot(owner, contract, [...new Set([...f.files.map(file => file.content), 'Authored source.\n'])]);
   const run = async (target: string | readonly string[], runId: string, options: Pick<RunFillOptions, 'limits' | 'sink' | 'pluginAgent' | 'paths'> = {}) => await runFill({ product: f.product, database: owner, home: f.home, releaseHashes: f.releaseHashes,
     steps: ['plugin-turns'], targets: { kinds: typeof target === 'string' ? [target] : target }, runId,
     ...options,

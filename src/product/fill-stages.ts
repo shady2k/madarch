@@ -15,11 +15,14 @@ import { assertPluginTurnsEnabled, readFillManifests, fillStageConfigurationFrom
 import { createOneGraphSchema } from '../graph/one-graph.js';
 import { withAssertionContract } from '../graph/system-contract.js';
 import { createOperationHost,replayDeferredOperation,resolveOperationScope,setProductOperationRunState } from '../graph/operation-host.js';
-import { EMPTY_CONTRACT } from '../graph/contract.js';
+import { EMPTY_CONTRACT, type GraphContract } from '../graph/contract.js';
+import { homeKind, type KindDecl, type KindsManifest } from './manifest/kinds.js';
+import { resolveFileText } from '../knowledge/file-text-kind.js';
 import { newUid } from '../graph/uid.js';
 import { graphContractOf } from '../fill/stages/plugin-contract.js';
 import { planManifestFill } from '../plugin/fill-declarations.js';
 import type { PluginAgentOptions } from '../plugin/agent.js';
+import type { PluginLockEntry } from '../plugin/lock.js';
 import type { FillProduct, ProductFillWiring } from '../fill/orchestrator-host.js';
 import type { UnitRef } from '../fill/orchestrator.js';
 import {readConfirmedRoots,readOpenDeferred,readRunConfiguration,readRunPauseSetting,readSplitParents} from '../graph/fill-orchestration.js';
@@ -215,6 +218,10 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
     assertPluginTurnsEnabled(plan.order, files.has(WORKFLOWS_FILE) ? firstFillStagesOfFiles(files, folder) : engineFirstFillStages(), fillStageConfigurationFrom(files, folder));
   }
   const locks = new Map(lockRead.ok ? lockRead.entries.map((entry) => [entry.id, entry] as const) : []);
+  // The plugins whose turn drives an agent: their units stand on every pin the run reads, because an agent turn may read
+  // the product's own files as its roots, where a deterministic plugin enumerates the linked repositories (madarch-aljjs).
+  const agentPlugins = new Set([...(kindsRead.present ? kindsRead.manifest.plugins?.values() ?? [] : [])].filter((plugin) => plugin.declaration?.agent !== undefined).map((plugin) => plugin.id));
+  const unitInputs = { locks, agents: agentPlugins };
   // Each plugin declares its own bounds; a caller may supply a budget for this run.
   const budget = options.budget;
   const declaredBounds = [...(kindsRead.present ? kindsRead.manifest.plugins?.values() ?? [] : [])].filter((plugin) => plugin.bounds !== undefined).sort((left, right) => byCodePoint(left.id, right.id));
@@ -339,7 +346,7 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
     source: (): SnapshotSource => snapshots,
     // A plugin's answer publishes as the graph's claims inside the publication's own transaction (decision 0035, item 6).
 
-    inputs: (ref) => inputsOf(registry, pins(), ref, pathSelection),
+    inputs: (ref) => inputsOf(registry, pins(), ref, pathSelection, unitInputs, kindsRead.present ? { manifest: kindsRead.manifest, contract } : undefined),
   };
   return { product, registry, wiring, kinds, unread: () => unread };
 }
@@ -493,14 +500,32 @@ function checkoutFolderOf(identity: ProductIdentity, name: string): string {
  * generation and keep edges that name symbols the new publication no longer
  * holds, so a resolution unit's input is the run's pins: a run on another commit
  * re-resolves the files its plan names.
+ *
+ * A plugin turn's unit names its kind, not a repository (`plugin-turns/disk:code.file`, and a partition's sealed
+ * scope), so it reads every repository the run pins for its plugins. Its inputs are therefore two: the code
+ * repositories' pins — what the plugins enumerate — and the lock of the one plugin the unit belongs to. The product's
+ * own checkout stands in the pins so the manifests are read, and no producer of code reads it (the stage's version 12,
+ * ALX-1937); a commit to the product's own files, or another plugin's lock, is therefore no reason to re-read the
+ * partitions that did not move (madarch-aljjs). An agent turn may read the product's own files as its roots, so it
+ * stands on every pin of the run instead.
  */
-async function inputsOf(registry: StageRegistry, pins: readonly RepositoryPin[], ref: UnitRef, pathSelection: string | undefined): Promise<Readonly<Record<string, string>>> {
+async function inputsOf(registry: StageRegistry, pins: readonly RepositoryPin[], ref: UnitRef, pathSelection: string | undefined, plugins: { readonly locks: ReadonlyMap<string, PluginLockEntry>; readonly agents: ReadonlySet<string> }, declarations: RequestDeclarations | undefined): Promise<Readonly<Record<string, string>>> {
   const inputs: Record<string, string> = { stages: declaredStagesDigest(registry) };
   if (ref.stageId === PLUGIN_TURN_STAGE_ID && pathSelection !== undefined) inputs['path-selection'] = pathSelection;
   const path = pathOfScope(pins, ref.scope);
   if (path !== undefined) {
     const repository = repositoryOfScope(pins, ref.scope) ?? '';
     inputs['entry'] = blobOf(pins, repository, path);
+  } else if (ref.stageId === PLUGIN_TURN_STAGE_ID) {
+    const plugin = pluginOfUnit(ref.stageUnitId);
+    const lock = plugin === undefined ? undefined : plugins.locks.get(plugin);
+    if (lock !== undefined) inputs['plugin'] = `${lock.id}@${lock.version}+${lock.closure}`;
+    inputs['repositories'] = onePinDigest(plugin !== undefined && plugins.agents.has(plugin) ? pins : codeRepositoryPins(pins), repositoryOfScope(pins, ref.scope));
+    // The repositories and the lock name *what* the plugin reads; the product's own declarations name *how* it reads them,
+    // and a request is built from both, so a declaration that shapes the request moves the unit's key (madarch-aljjs,
+    // the review of ALX-3450).
+    const kind = kindOfUnit(ref.stageUnitId);
+    if (declarations !== undefined && kind !== undefined) inputs['declarations'] = requestDeclarationsDigest(declarations, kind);
   } else {
     // A unit whose scope names no path reads one repository whole: the digest of
     // *that* repository's pin, so a commit in one repository of a product with
@@ -508,6 +533,30 @@ async function inputsOf(registry: StageRegistry, pins: readonly RepositoryPin[],
     inputs['pins'] = onePinDigest(pins, repositoryOfScope(pins, ref.scope));
   }
   return inputs;
+}
+
+/**
+ * The plugin one plugin turn's unit belongs to, from the unit's planned name: `<plugin>:<kind>`, with a vertex selection
+ * after `@` and a split's seal after `#`. A name that is no plugin's answers nothing, and such a unit then stands on the
+ * code repositories alone.
+ */
+function pluginOfUnit(stageUnitId: string): string | undefined {
+  const unit = stageUnitId.split('#')[0] ?? '';
+  const cut = unit.indexOf(':');
+  return cut <= 0 ? undefined : unit.slice(0, cut);
+}
+
+/**
+ * The kind one plugin turn's unit belongs to, from the unit's planned name: `<plugin>:<kind>`, with a vertex selection
+ * after `@` and a split's seal after `#`. A name that is no kind's answers nothing, and such a unit stands on no
+ * declaration of the product's.
+ */
+function kindOfUnit(stageUnitId: string): string | undefined {
+  const unit = stageUnitId.split('#')[0] ?? '';
+  const cut = unit.indexOf(':');
+  if (cut <= 0) return undefined;
+  const kind = unit.slice(cut + 1).split('@')[0] ?? '';
+  return kind === '' ? undefined : kind;
 }
 
 /**
@@ -611,6 +660,57 @@ function pinsDigest(pins: readonly RepositoryPin[]): string {
 function onePinDigest(pins: readonly RepositoryPin[], repository: string | undefined): string {
   if (repository === undefined) return pinsDigest(pins);
   return pinsDigest(pins.filter((pin) => pin.id === repository));
+}
+
+/** The product's declarations one plugin turn's request is built from: the manifest's kinds and the graph contract they make. */
+interface RequestDeclarations {
+  readonly manifest: KindsManifest;
+  readonly contract: GraphContract;
+}
+
+/**
+ * The product's own declarations that shape one plugin turn's request, as one digest — and nothing else (madarch-aljjs,
+ * the review of ALX-3450). The code repositories and the plugin's own lock say *what* a turn reads and runs; the
+ * product's declarations say *how*, and a request is built from both (`src/fill/plugin-turns.ts`, the request of a turn,
+ * and `exclusionsOf` there). So a declaration that shapes a request moves the unit's key, and a page, a label, a view or
+ * another plugin's prompt moves none of them: a commit to the product's own files keeps the inheritance this stage names.
+ *
+ * What of the declarations the request carries:
+ *
+ * - the unit kind's own `exclude` — the paths its producer leaves out — and the catalogue's own exclusions where the kind
+ *   is the file kind; its `classes` (`classRules`), its `terms` (`patterns`) and its declared fields (`contract`);
+ * - the exclusions of every kind keyed by a file path, which an edge's end adds to the same list (`exclusionsOf`);
+ * - the declared vertex kinds and their key-edge roles (`outputKinds`, `declaredKeyEdges`) and the declared edge kinds
+ *   (`edgeOutputs`, filtered by `declaredEdgeKinds`);
+ * - the product's home kind, which the request names as its product entity.
+ */
+function requestDeclarationsDigest(declarations: RequestDeclarations, kindName: string): string {
+  const { manifest, contract } = declarations;
+  const file = resolveFileText(manifest);
+  const kind = manifest.kinds.get(kindName);
+  const exclusionsOf = (declaration: KindDecl): readonly string[] =>
+    declaration.name === file.kind ? [...file.exclusions] : [...(declaration.exclude ?? [])];
+  const home = homeKind(manifest);
+  const answer = {
+    kind: kind === undefined ? null : {
+      name: kind.name,
+      key: [...(kind.key ?? [])],
+      exclude: exclusionsOf(kind),
+      ...(kind.classes === undefined ? {} : { classes: kind.classes }),
+      terms: [...(kind.terms ?? [])],
+      fields: [...(kind.fields ?? [])].sort((left, right) => byCodePoint(left.name, right.name))
+        .map((field) => [field.name, field.binding ?? null]),
+    },
+    pathExclusions: contract.vertex.filter((vertex) => vertex.name !== kindName && vertex.key.includes(file.path))
+      .map((vertex) => [vertex.name, manifest.kinds.get(vertex.name)] as const)
+      .sort((left, right) => byCodePoint(left[0], right[0]))
+      .map(([name, declaration]) => [name, declaration === undefined ? [] : exclusionsOf(declaration)]),
+    kinds: [...contract.vertex].sort((left, right) => byCodePoint(left.name, right.name))
+      .map((vertex) => [vertex.name, (vertex.keyEdges ?? []).map((edge) => edge.role)] as const),
+    edges: [...contract.edge.map((edge) => edge.name)].sort(byCodePoint),
+    home: home?.name ?? null,
+  };
+  return hashFillInput(JSON.stringify(answer));
 }
 
 /** One read-only Git answer, refused by name where git failed: the repository, the folder and git's own words. */

@@ -671,10 +671,11 @@ export async function readOpenDeferred(database:FillStateSnapshotDatabase,option
  *
  * A root that answers with no open group is settled work — the barrier either had nothing to finish for it or finished it
  * — and a root whose barrier never named it, failed or answered partly is not. This is the read a barrier's readiness
- * makes of a root that ended `partial` (it passes where it owes nothing, ALX-2023's owner rule) and the read a run makes
- * before it inherits a published generation into a later one (ALX-2108). Both ask for MANY roots at once (ALX-2113):
- * every read below is batched over the whole set, and a run's completion is read once per barrier generation, never once
- * per candidate root.
+ * makes of a root that ended `partial` (it passes where it owes nothing, ALX-2023's owner rule). The read a run makes
+ * before it inherits a published generation into a later one (ALX-2108) asks the open set alone: a publication that
+ * confirmed nothing owes no barrier, so the recording run's own barrier outcome does not force the work again
+ * (madarch-aljjs). Both ask for MANY roots at once (ALX-2113): every read below is batched over the whole set, and a
+ * run's completion is read once per barrier generation, never once per candidate root.
  */
 export interface DeferredSettlement{
  /** The groups the generation, or a sealed descendant of it, confirmed and no replay closed, in code-point order. */

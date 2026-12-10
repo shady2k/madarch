@@ -34,7 +34,7 @@ test('the plugin turn declares itself once, and the run\'s split bounds are the 
   // different id, capability, barrier unit or default concurrency is a workflow that names a stage no run plans.
   const declaration = pluginTurnStageDeclaration(3);
   expect(declaration.id).toBe('plugin-turns');
-  expect(declaration.version).toBe(18);
+  expect(declaration.version).toBe(19);
   expect(declaration.consumes).toEqual({ required: [], optional: [] });
   expect(declaration.produces).toEqual([{ kind: 'plugin-claim', schemaVersion: 1, scope: 'product' }]);
   expect(declaration.after).toEqual([]);

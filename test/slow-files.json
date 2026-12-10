@@ -725,6 +725,17 @@
       "defect": "The file proves that a repository's as-is pin has one owner: it bakes a real repository, a real store and the deterministic repository plugins, and each of its two cases pays a narrow plugin fill to its end (a fill of a small fixture costs about 19 s on a runner, and this box measured its three fills at 35-60 s each). Two fills of one product's file facts leave exactly one active code.as-is edge, at the later commit; a fill of the commit kind publishes the pin in the repository turn and not twice. The committed single-file evidence is this box's measurement of the file.",
       "replacement": "The fills are the case's subject: the previous pin is retracted only when the repository's own turn runs a second time, so no part of the fixture can be dropped and the store or the plugin turns cannot be faked without losing the behaviour the case holds. It stays a required job of the slow-files matrix (scripts/slow-matrix.ts reads `cases`), which is the file's blocking coverage while the shards leave listed files out.",
       "exit": "Remove this entry only after a green complete-file runner measurement of test/pinned-text-pin.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage."
+    },
+    {
+      "path": "test/fill-partition-inheritance.test.ts",
+      "cases": 2,
+      "seconds": 36.78,
+      "reason": "green-slow",
+      "result": "green",
+      "owner": "madarch-aljjs",
+      "defect": "The file's subject is inheritance, so it pays two fills of a partitioned repository: one fill publishes the partitions, the next one over the same commit must inherit them and write nothing. One real fill pass of an already trimmed fixture costs 18.6-19.5 s on a runner, so two passes sit above the 30 s bound by the same rule the note states for test/agent-fill-e2e.test.ts. Measured whole file on box alx3150-t (agent-linux-01, 4 vCPU, 8 GiB, image madarch-3, bun 1.4.2): 36.78 s, of which the inheritance case is 19.09 s of case time and the input-contract case 2.34 s; the rest is the fixture's own module setup. This is the number test/single-file-timings.json holds; the first runner sample of the required job replaces it.",
+      "replacement": "No safe reduction is left without dropping the subject: the inheritance case needs a published generation to inherit, so the file cannot go below two fills, and the contract case asserts the named inputs of exactly the unit that case inherits, so the two stay together.",
+      "exit": "Remove this entry only after a green complete-file runner measurement of test/fill-partition-inheritance.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the required job that runs this file stays until then."
     }
   ]
 }
