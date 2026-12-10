@@ -2332,7 +2332,7 @@ function dispatcherWord(word: Node | undefined, literal: Node | undefined): stri
  * here, so a retired name cannot return through the second door with the list untouched.
  */
 export const CLOSED_COMMANDS: readonly string[] = [
-  'bootstrap', 'catalogue', 'clone', 'daemon-serve', 'entity', 'fill', 'init', 'list', 'mcp', 'plugin', 'remote',
+  'bootstrap', 'catalogue', 'clone', 'daemon-serve', 'entity', 'fill', 'graph', 'init', 'list', 'mcp', 'plugin', 'remote',
   'rename', 'repo', 'reset', 'start', 'status', 'stop', 'trace', 'upgrade', 'version',
 ];
 
@@ -2374,6 +2374,23 @@ export function commandListViolations(root: string): ArchitectureViolation[] {
     if (command === undefined) continue;
     answered.add(command);
     if (!declared.has(command)) found.push({ rule: 'one-command-list', file, line: module.lineAt(spanOf(node)?.start ?? 1), symbol: command });
+  }
+  for (const node of nodesOf(module.tree)) {
+    if (node['type'] !== 'CallExpression') continue;
+    const callee = node['callee'] as Node | undefined;
+    if (callee?.['type'] !== 'MemberExpression') continue;
+    const method = callee['property'] as Node | undefined;
+    const registration = ['command', 'addCommand', 'alias', 'aliases'].find(name => named(method, name));
+    if (registration === undefined) continue;
+    const argument = (node['arguments'] as { expression: Node }[])[0]?.expression;
+    const scope = enclosing(module, node).find(entry => entry['type'] === 'FunctionDeclaration');
+    // The registry is the source of the name passed to the one Commander registration site.
+    if (registration === 'command' && named(callee['object'], 'program') && named(argument, 'name')
+      && named(scope?.['identifier'], 'configureProductCommand')) continue;
+    found.push({
+      rule: 'one-command-list', file, line: module.lineAt(spanOf(node)?.start ?? 1),
+      symbol: `Commander ${registration}: ${stringValue(argument ?? {}) ?? 'registration outside COMMANDS'}`,
+    });
   }
   for (const command of CLOSED_COMMANDS) {
     // A command the list keeps and the command line no longer answers: the list and the commands are one list.

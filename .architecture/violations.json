@@ -1157,11 +1157,6 @@
   {
     "rule": "no-regex",
     "file": "src/product/cli.ts",
-    "symbol": "/^[1-9][0-9]*$/"
-  },
-  {
-    "rule": "no-regex",
-    "file": "src/product/cli.ts",
     "symbol": "/^\\/[^\\n]*:\\d+:/"
   },
   {

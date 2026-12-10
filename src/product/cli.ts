@@ -4,8 +4,7 @@ import { startupBegin, withStartupRole } from '../obs/log.js';
  * The `madarch` command's parsing and printing (`scripts/madarch.ts` is the
  * entry point; docs/changes/draft-product/capabilities/product-repository.md
  * and the lifecycle commands of feature madarch-525o). This module parses the
- * arguments the way the project's other command scripts parse
- * (`scripts/serve.ts`), calls the draft library or the lifecycle module for
+ * arguments with Commander, calls the draft library or the lifecycle module for
  * the lifecycle, and decides only the exit code and the stream: 0 when the work
  * is done, 2 when an argument, a product folder, a manifest or the products
  * home cannot be used, 1 when a step failed (git refused) — the library's
@@ -20,6 +19,7 @@ import { MANIFESTS_GUIDE } from './guides.js';
 import { commandLanguage, rememberedLanguage, type CommandLanguage } from './command-language.js';
 import { wikiWords } from './wiki-words.js';
 import { stopChildWithin } from './child-stop.js';
+import { Command, CommanderError, Option } from 'commander';
 import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { createInterface } from 'node:readline/promises';
@@ -63,6 +63,7 @@ const SHORT_HELP = [
   '  status    Show it: address, pid, uptime, products',
   '',
   'Tools:',
+  "  graph     Read the product graph: schema, search, show or text",
   "  mcp       Serve this checkout's graph to an agent over the Model Context Protocol",
   '  plugin    Check a plugin in the sandbox, or run it on a repository',
   '',
@@ -122,7 +123,7 @@ function commandHelp(command: string): string {
   if (spec.flags.run) flags.push('  --run <id>            The run to plan (one built from this moment by default)');
   if (spec.flags.workers) flags.push('  --workers <n>         Units the run holds in hand at once (16 by default, 1 through 64)');
   if (spec.flags.yes) flags.push('  --yes                 Confirm without prompting');
-  if (['init', 'list', 'fill'].includes(command)) flags.push('  --json                Print machine-readable facts');
+  if (spec.flags.json) flags.push('  --json                Print machine-readable facts');
   const usage = `madarch ${command}${positionals}${command === 'repo' ? ' [--source <path>] [--mode <link|move|clone>] [--branch <name>] [--product <folder>]' : ''}`;
   return [`usage: ${usage}`, '', ...(flags.length ? ['Options:', ...flags] : []), '', `Example: ${usage.split(' [')[0]}`].join('\n');
 }
@@ -149,7 +150,7 @@ interface CommandSpec {
   /** The positional words it takes, in order; a trailing ? marks an optional word. */
   positionals: readonly string[];
   /** The flags it takes, beside the ones they both share. */
-  flags: { home: boolean; product: boolean; port: boolean; open: boolean; branch: boolean; yes: boolean; source?: boolean; mode?: boolean; host?: boolean; run?: boolean; workers?: boolean; store?: boolean; probe?: boolean; agent?: boolean; entity?: boolean; vertex?: boolean; template?: boolean; slow?: boolean; maxUnits?: boolean; retries?: boolean };
+  flags: { home: boolean; product: boolean; port: boolean; open: boolean; branch: boolean; yes: boolean; source?: boolean; mode?: boolean; host?: boolean; run?: boolean; workers?: boolean; store?: boolean; probe?: boolean; agent?: boolean; entity?: boolean; vertex?: boolean; template?: boolean; slow?: boolean; json?: boolean; maxUnits?: boolean; retries?: boolean };
 }
 
 /** The specs the subcommands answer to, whole. */
@@ -160,11 +161,11 @@ export const COMMANDS: Record<string, CommandSpec> = {
   'daemon-serve': { positionals: [], flags: { home: true, product: false, port: true, open: false, branch: false, yes: false, host: true } },
   // One product's knowledge store, filled by the one orchestrator (decision 0033, item 1): the same fill the
   // wiki's button starts, over the store the wiki reads. It serves nothing and takes no agent.
-  fill: { positionals: [], flags: { home: true, product: true, port: false, open: false, branch: false, yes: false, workers: true, probe: true, agent: true, entity: true, vertex: true, maxUnits: true, retries: true } },
+  fill: { positionals: [], flags: { json: true, home: true, product: true, port: false, open: false, branch: false, yes: false, workers: true, probe: true, agent: true, entity: true, vertex: true, maxUnits: true, retries: true } },
   // Where the time went, read from a run's trace and nothing else (madarch-8bdc.2.5, item 2).
   trace: { positionals: [], flags: { home: true, product: false, port: false, open: false, branch: false, yes: false, store: true, run: true, slow: true } },
-  init: { positionals: ['folder?'], flags: { home: true, product: false, port: true, open: true, branch: false, yes: false, template: true } },
-  list: { positionals: [], flags: { home: true, product: false, port: false, open: false, branch: false, yes: false } },
+  init: { positionals: ['folder?'], flags: { json: true, home: true, product: false, port: true, open: true, branch: false, yes: false, template: true } },
+  list: { positionals: [], flags: { json: true, home: true, product: false, port: false, open: false, branch: false, yes: false } },
   rename: { positionals: ['name'], flags: { home: false, product: true, port: false, open: false, branch: false, yes: false } },
   remote: { positionals: ['url'], flags: { home: false, product: true, port: false, open: false, branch: false, yes: false } },
   repo: { positionals: ['verb', 'name', 'url'], flags: { home: false, product: true, port: false, open: false, branch: true, yes: false, source: true, mode: true } },
@@ -211,279 +212,230 @@ interface Parsed {
   json: boolean;
 }
 
-/** The flags one subcommand takes, for the refusals to name them. */
-function flagNamesFor(flags: CommandSpec['flags']): readonly string[] {
-  return [
-    ...(flags.home ? ['--home'] : []),
-    ...(flags.product ? ['--product'] : []),
-    ...(flags.port ? ['--port'] : []),
-    ...(flags.host ? ['--host'] : []),
-    ...(flags.open ? ['--no-open'] : []),
-    ...(flags.branch ? ['--branch'] : []),
-    ...(flags.source ? ['--source'] : []),
-    ...(flags.mode ? ['--mode'] : []),
-    ...(flags.run ? ['--run'] : []),
-    ...(flags.workers ? ['--workers'] : []),
-    ...(flags.store ? ['--store'] : []),
-    ...(flags.probe ? ['--probe-acp'] : []),
-    ...(flags.agent ? ['--agent'] : []),
-    ...(flags.entity ? ['--token-cap'] : []),
-    ...(flags.maxUnits ? ['--max-units'] : []),
-    ...(flags.retries ? ['--retries'] : []),
-    ...(flags.entity ? ['--entity'] : []),
-    ...(flags.vertex ? ['--vertex'] : []),
-    ...(flags.template ? ['--template'] : []),
-    ...(flags.yes ? ['--yes'] : []),
-  ];
+const OPTIONS = [
+  ['home', '--home <folder>'],
+  ['product', '--product <folder>'],
+  ['port', '--port <n>'],
+  ['host', '--host <address>'],
+  ['open', '--no-open'],
+  ['branch', '--branch <name>'],
+  ['source', '--source <path>'],
+  ['mode', '--mode <mode>'],
+  ['run', '--run <id>'],
+  ['workers', '--workers <n>'],
+  ['store', '--store <folder>'],
+  ['probe', '--probe-acp'],
+  ['agent', '--agent <id>'],
+  ['entity', '--token-cap <n>'],
+  ['maxUnits', '--max-units <n>'],
+  ['retries', '--retries <n>'],
+  ['entity', '--entity <kind>'],
+  ['vertex', '--vertex <uid>'],
+  ['template', '--template <id>'],
+  ['yes', '--yes'],
+  ['json', '--json'],
+] as const satisfies ReadonlyArray<readonly [keyof CommandSpec['flags'], string]>;
+
+const NO_VALUE = new Map([
+  ['--yes', 'it answers the prompt the command would ask'],
+  ['--probe-acp', 'it reports the agents on this machine'],
+  ['--no-open', 'it says whether the browser is opened'],
+]);
+
+class CliRefusal extends Error {
+  constructor(message: string, readonly withHelp = true) { super(message); }
+}
+
+function printRefusal(message: string, withHelp = true): number {
+  console.error(message);
+  if (withHelp) console.error('run madarch --help for help');
+  return 2;
 }
 
 /**
- * The options and words of one subcommand, parsed the way the other commands
- * parse (`--flag value` and `--flag=value` alike): a word that starts with
- * `--` is always a flag, never the value of the flag before it — `--home
- * --no-open` is refused instead of silently naming a folder `--no-open`.
- * Returns the parse, or the number of the exit a refusal needs.
+ * Keep source positions for diagnostics and protect single-dash operands and
+ * the literal `--` from Commander's short-option and end-of-options grammar.
  */
-function parse(spec: CommandSpec, given: readonly string[]): Parsed | number {
-  const parsed: Parsed = { words: [], home: undefined, product: undefined, port: undefined, open: true, branch: undefined, yes: false, source: undefined, mode: undefined, host: undefined, run: undefined, workers: undefined, store: undefined, probe: false, agent: undefined, template: undefined, slow: undefined, json: false };
-  const seen = new Set<string>();
-  const flags = flagNamesFor(spec.flags).map((name) => `${name}${name === '--no-open' ? '' : ' <value>'}`).join(', ');
-  for (let i = 0; i < given.length; i++) {
-    const arg = given[i]!;
-    if (!arg.startsWith('--')) {
-      // A positional word, taken in the order the spec names them; a word
-      // beyond the surface is refused whole, never folded in.
-      if (parsed.words.length >= spec.positionals.length) {
-        console.error(`unexpected argument "${arg}": this subcommand takes ${spec.positionals.length === 0 ? 'no words' : spec.positionals.join(' ')}`);
-        console.error('run madarch --help for help');
-        return 2;
-      }
-      parsed.words = [...parsed.words, arg];
-      continue;
+function productCommandWords(given: readonly string[]) {
+  const positions = new Map<string, number[]>();
+  const indexes = new Map<string, number>();
+  const values = new Map<string, string>();
+  const words = given.map((raw, index) => {
+    const token = `\0${index}`;
+    if (!raw.startsWith('--')) {
+      indexes.set(token, index);
+      values.set(token, raw);
+      return token;
     }
-    const name = arg.includes('=') ? arg.slice(0, arg.indexOf('=')) : arg;
-    if (name === '--json' && !arg.includes('=')) { parsed.json = true; continue; }
-    if (!flagNamesFor(spec.flags).includes(name)) {
-      console.error(`unknown option "${arg}": the options are ${flags}`);
-      console.error('run madarch --help for help');
-      return 2;
-    }
-    // A value flag takes one value: a second occurrence would silently move
-    // the first (a repeated --product can redirect the whole command), so it
-    // is refused the way an unknown option is.
-    // `--entity` is a list and is the one option a command may give more than once (madarch-stm0.6).
-    if (name !== '--no-open' && name !== '--entity' && seen.has(name)) {
-      console.error(`repeated option "${arg}": ${name.slice(2)} is given once`);
-      console.error('run madarch --help for help');
-      return 2;
-    }
-    seen.add(name);
-    // The value, whether given inline or as the next word that is not an
-    // option; the exact form each flag refuses is named with the flag.
-    const valueProblem = (label: string, value: string | undefined): string | undefined => {
-      if (value === undefined) return `${label} needs a value: ${flags}`;
-      const trimmed = value.trim();
-      if (trimmed === '' || trimmed.startsWith('--')) return `${label} needs a value, not ${JSON.stringify(trimmed)}: ${flags}`;
-      return undefined;
-    };
-    const flagValue = (): string | undefined => {
-      const inlineValue = arg.includes('=') ? arg.slice(arg.indexOf('=') + 1) : undefined;
-      if (inlineValue !== undefined) return inlineValue;
-      const next = given[i + 1];
-      if (next !== undefined && !next.startsWith('--')) {
-        i++;
-        return next;
-      }
-      return next === undefined ? undefined : next; // an option there: refused below by valueProblem
-    };
-
-    if (name === '--yes') {
-      if (!spec.flags.yes) return unknownOption(arg, flags);
-      if (arg.includes('=')) {
-        console.error(`the --yes flag takes no value: it answers the prompt the command would ask`);
-        console.error('run madarch --help for help');
-        return 2;
-      }
-      parsed.yes = true;
-      continue;
-    }
-    if (name === '--probe-acp') {
-      if (!spec.flags.probe) return unknownOption(arg, flags);
-      if (arg.includes('=')) {
-        console.error('the --probe-acp flag takes no value: it reports the agents on this machine');
-        console.error('run madarch --help for help');
-        return 2;
-      }
-      parsed.probe = true;
-      continue;
-    }
-    if (name === '--no-open') {
-      if (!spec.flags.open) return unknownOption(arg, flags);
-      if (arg.includes('=')) {
-        console.error(`the --no-open flag takes no value: it says whether the browser is opened`);
-        console.error('run madarch --help for help');
-        return 2;
-      }
-      parsed.open = false;
-      continue;
-    }
-    if (name === '--host') {
-      if (!spec.flags.host) return unknownOption(arg, flags);
-      const value = flagValue();
-      const problem = valueProblem('--host', value);
-      if (problem !== undefined) { console.error(problem); console.error('run madarch --help for help'); return 2; }
-      parsed.host = value!.trim();
-      continue;
-    }
-    if (name === '--store') {
-      if (!spec.flags.store) return unknownOption(arg, flags);
-      const value = flagValue();
-      const problem = valueProblem('--store', value);
-      if (problem !== undefined) { console.error(problem); console.error('run madarch --help for help'); return 2; }
-      parsed.store = value!.trim();
-      continue;
-    }
-    if (name === '--workers') {
-      if (!spec.flags.workers) return unknownOption(arg, flags);
-      const value = flagValue();
-      const n = value === undefined ? Number.NaN : Number(value);
-      if (value === undefined || !Number.isInteger(n) || n < 1 || n > 64) {
-        console.error(`--workers ${JSON.stringify(value ?? '')} is not a whole number from 1 through 64: the fill holds that many units in hand`);
-        console.error('run madarch --help for help');
-        return 2;
-      }
-      parsed.workers = n;
-      continue;
-    }
-    if (name === '--run') {
-      if (!spec.flags.run) return unknownOption(arg, flags);
-      const value = flagValue();
-      const problem = valueProblem('--run', value);
-      if (problem !== undefined) { console.error(problem); console.error('run madarch --help for help'); return 2; }
-      parsed.run = value!.trim();
-      continue;
-    }
-    if (name === '--slow') {
-      // `--slow [ms]`: the threshold is optional; a bare `--slow` takes the default.
-      if (!spec.flags.slow) return unknownOption(arg, flags);
-      const inline = arg.includes('=') ? arg.slice(arg.indexOf('=') + 1) : undefined;
-      const next = inline ?? (given[i + 1] !== undefined && !given[i + 1]!.startsWith('--') ? given[++i] : undefined);
-      parsed.slow = next === undefined ? true : next.trim();
-      continue;
-    }
-    if (name === '--token-cap' && spec === COMMANDS['fill']) {
-      const value = flagValue();
-      if (value === undefined || !/^[1-9][0-9]*$/.test(value) || !Number.isSafeInteger(Number(value))) {
-        console.error('command line:1: --token-cap must be a positive integer');
-        return 2;
-      }
-      parsed.tokenCap = Number(value);
-      continue;
-    }
-    if ((name === '--max-units' || name === '--retries') && spec === COMMANDS['fill']) {
-      const value = flagValue();
-      // The digits are read one by one: the engine parses with a syntax tree, never with a pattern (decision 0033, the
-      // `no-regex` rule), and `1.5`, `two` and `+1` are refused here rather than by `Number`'s own reading of them.
-      const digits = value !== undefined && value !== '' && [...value].every((character) => character >= '0' && character <= '9');
-      const number = digits ? Number(value) : Number.NaN;
-      const least = name === '--max-units' ? 1 : 0;
-      if (!Number.isSafeInteger(number) || number < least) {
-        console.error(`command line:1: ${name} must be ${least === 1 ? 'a positive integer' : 'a whole number, 0 or more'}`);
-        return 2;
-      }
-      if (name === '--max-units') parsed.maxUnits = number; else parsed.retries = number;
-      continue;
-    }
-    if (name === '--agent') {
-      if (!spec.flags.agent) return unknownOption(arg, flags);
-      const value = flagValue();
-      const problem = valueProblem('--agent', value);
-      if (problem !== undefined) { console.error(problem); console.error('run madarch --help for help'); return 2; }
-      parsed.agent = value!.trim();
-      continue;
-    }
-    if (name === '--entity') {
-      if (!spec.flags.entity) return unknownOption(arg, flags);
-      const value = flagValue();
-      const problem = valueProblem('--entity', value);
-      if (problem !== undefined) { console.error(problem); console.error('run madarch --help for help'); return 2; }
-      const kinds = value!.split(',').map((kind) => kind.trim()).filter((kind) => kind !== '');
-      if (kinds.length === 0) {
-        console.error(`--entity ${JSON.stringify(value ?? '')} names no entity: it takes a kind the product's manifest declares, such as doc.term`);
-        console.error('run madarch --help for help');
-        return 2;
-      }
-      parsed.entities = [...(parsed.entities ?? []), ...kinds];
-      continue;
-    }
-    if (name === '--vertex') {
-      if (!spec.flags.vertex) return unknownOption(arg, flags);
-      const value = flagValue();
-      const problem = valueProblem('--vertex', value);
-      if (problem !== undefined) { console.error(problem); console.error('run madarch --help for help'); return 2; }
-      parsed.vertex = value!.trim();
-      continue;
-    }
-    if (name === '--port') {
-      if (!spec.flags.port) return unknownOption(arg, flags);
-      const value = flagValue();
-      const n = value === undefined ? Number.NaN : Number(value);
-      if (value === undefined || !Number.isInteger(n) || n < 0 || n > 65535) {
-        console.error(`--port ${JSON.stringify(value ?? '')} is not a whole port number between 0 and 65535: the address is served at that port`);
-        console.error('run madarch --help for help');
-        return 2;
-      }
-      parsed.port = n;
-      continue;
-    }
-    const label = name;
-    const value = flagValue();
-    const problem = valueProblem(label, value);
-    if (problem !== undefined) {
-      console.error(problem);
-      console.error('run madarch --help for help');
-      return 2;
-    }
-    if (name === '--home') parsed.home = value!.trim();
-    else if (name === '--template') {
-      const id = value!.trim();
-      if (starterTemplateOf(id) === undefined) {
-        console.error(`--template ${JSON.stringify(id)} is not a starter template: choose ${starterTemplateIds().join(', ')}`);
-        console.error('run madarch --help for help');
-        return 2;
-      }
-      parsed.template = id;
-    }
-    else if (name === '--product') parsed.product = value!.trim();
-    else if (name === '--branch') parsed.branch = value!.trim();
-    else if (name === '--source') parsed.source = value!;
-    else if (name === '--mode') {
-      const mode = value!.trim();
-      if (mode !== 'link' && mode !== 'move' && mode !== 'clone') {
-        console.error(`--mode ${JSON.stringify(mode)} is not a repository connection choice: choose link, move or clone`);
-        console.error('run madarch --help for help');
-        return 2;
-      }
-      parsed.mode = mode;
-    }
-  }
-  // The words the surface promises, each taken once: a word the subcommand
-  // needs and did not get is refused as plainly as one it did not expect.
-  const givenWords = parsed.words.length;
-  if (givenWords < spec.positionals.filter((word) => !word.endsWith('?')).length) {
-    const label = spec.positionals[givenWords]!;
-    console.error(`the ${label} is missing: this subcommand takes ${spec.positionals.join(' ')}`);
-    console.error('run madarch --help for help');
-    return 2;
-  }
-  return parsed;
+    const equals = raw.indexOf('=');
+    const flag = equals < 0 ? raw : raw.slice(0, equals);
+    const occurrences = positions.get(flag) ?? [];
+    occurrences.push(index);
+    positions.set(flag, occurrences);
+    const word = equals >= 0 ? `${flag}=${token}` : raw === '--' ? `--${token}` : raw;
+    if (!indexes.has(word)) indexes.set(word, index);
+    if (equals >= 0) values.set(token, raw.slice(equals + 1));
+    return word;
+  });
+  return { words, positions, indexes, values };
 }
 
-/** The refusal one not-accepted option earns: what was given, and what the subcommand takes. */
-function unknownOption(arg: string, flags: string): number {
-  console.error(`unknown option "${arg}": the options are ${flags}`);
-  console.error('run madarch --help for help');
-  return 2;
+function checkedValue(name: string, value: string | undefined, flags: string): string | number | string[] {
+  if (name === '--port' || name === '--workers') {
+    const number = value === undefined ? Number.NaN : Number(value);
+    const port = name === '--port';
+    if (!Number.isInteger(number) || number < (port ? 0 : 1) || number > (port ? 65535 : 64)) {
+      const rule = port ? 'a whole port number between 0 and 65535: the address is served at that port'
+        : 'a whole number from 1 through 64: the fill holds that many units in hand';
+      throw new CliRefusal(`${name} ${JSON.stringify(value ?? '')} is not ${rule}`);
+    }
+    return number;
+  }
+  if (name === '--token-cap' || name === '--max-units' || name === '--retries') {
+    const least = name === '--retries' ? 0 : 1;
+    const digits = value !== undefined && value !== '' && [...value].every(character => character >= '0' && character <= '9');
+    const number = digits ? Number(value) : Number.NaN;
+    if (!Number.isSafeInteger(number) || number < least || (name === '--token-cap' && value?.startsWith('0'))) {
+      throw new CliRefusal(`command line:1: ${name} must be ${least === 1 ? 'a positive integer' : 'a whole number, 0 or more'}`, false);
+    }
+    return number;
+  }
+  const trimmed = value?.trim();
+  if (trimmed === undefined) throw new CliRefusal(`${name} needs a value: ${flags}`);
+  if (trimmed === '' || trimmed.startsWith('--')) {
+    throw new CliRefusal(`${name} needs a value, not ${JSON.stringify(trimmed)}: ${flags}`);
+  }
+  if (name === '--mode' && trimmed !== 'link' && trimmed !== 'move' && trimmed !== 'clone') {
+    throw new CliRefusal(`--mode ${JSON.stringify(trimmed)} is not a repository connection choice: choose link, move or clone`);
+  }
+  if (name === '--template' && starterTemplateOf(trimmed) === undefined) {
+    throw new CliRefusal(`--template ${JSON.stringify(trimmed)} is not a starter template: choose ${starterTemplateIds().join(', ')}`);
+  }
+  if (name === '--entity') {
+    const kinds = trimmed.split(',').map(kind => kind.trim()).filter(kind => kind !== '');
+    if (kinds.length === 0) {
+      throw new CliRefusal(`--entity ${JSON.stringify(value ?? '')} names no entity: it takes a kind the product's manifest declares, such as doc.term`);
+    }
+    return kinds;
+  }
+  return name === '--source' ? value! : trimmed;
+}
+
+function configureProductCommand(
+  program: Command, name: string, spec: CommandSpec, given: readonly string[],
+  input: ReturnType<typeof productCommandWords>, accept: (parsed: Parsed) => void,
+): void {
+  const child = program.command(name).helpOption(false).allowUnknownOption().allowExcessArguments();
+  for (const word of spec.positionals) child.argument(word.endsWith('?') ? `[${word.slice(0, -1)}]` : `<${word}>`);
+  const options = OPTIONS.filter(([key]) => spec.flags[key]).map(([, syntax]) => new Option(syntax));
+  const flags = options.filter(option => option.long !== '--json')
+    .map(option => option.long === '--no-open' ? option.long : `${option.long} <value>`).join(', ');
+  const repeatable = new Set(['--entity', '--no-open', '--json']);
+  let earliest: { index: number; refusal: CliRefusal } | undefined;
+  const refuseAt = (index: number, refusal: CliRefusal) => {
+    if (earliest === undefined || index < earliest.index) earliest = { index, refusal };
+  };
+  const validate = (index: number, flag: string, value: string | undefined) => {
+    try { return checkedValue(flag, value, flags); }
+    catch (error) {
+      if (!(error instanceof CliRefusal)) throw error;
+      refuseAt(index, error);
+      return undefined;
+    }
+  };
+
+  for (const declared of options) {
+    const flag = declared.long!;
+    // Optional at the lexer so an ensuing long option stays separate. The CLI
+    // checks required values at their own position and can name that exact word.
+    const option = declared.required ? new Option(declared.flags.replace('<', '[').replace('>', ']')) : declared;
+    let seen = 0;
+    let index = 0;
+    child.on(`option:${option.name()}`, (value: unknown) => {
+      index = input.positions.get(flag)?.[seen] ?? given.length;
+      seen += 1;
+      if (seen > 1 && !repeatable.has(flag)) {
+        refuseAt(index, new CliRefusal(`repeated option "${given[index]}": ${flag.slice(2)} is given once`));
+      } else if (declared.required && value === null) {
+        validate(index, flag, given[index + 1]);
+      }
+    });
+    if (declared.required) {
+      option.argParser<string | number | string[] | undefined>((value, previous) => {
+        const checked = validate(index, flag, input.values.get(value) ?? value);
+        return Array.isArray(checked) ? [...(Array.isArray(previous) ? previous : []), ...checked] : checked;
+      });
+    }
+    child.addOption(option);
+  }
+
+  function validatedWords(): string[] {
+    const words: string[] = [];
+    for (const token of child.args) {
+      const index = input.indexes.get(token)!;
+      const raw = given[index]!;
+      if (token.startsWith('--')) {
+        const flag = raw.split('=', 1)[0]!;
+        const explanation = NO_VALUE.get(flag);
+        if (explanation !== undefined && options.some(option => option.long === flag)) {
+          const previous = input.positions.get(flag)?.[0] ?? index;
+          refuseAt(index, new CliRefusal(flag !== '--no-open' && previous < index
+            ? `repeated option "${raw}": ${flag.slice(2)} is given once`
+            : `the ${flag} flag takes no value: ${explanation}`));
+        } else {
+          refuseAt(index, new CliRefusal(`unknown option "${raw}": the options are ${flags}`));
+        }
+        break;
+      }
+      if (words.length === spec.positionals.length) {
+        refuseAt(index, new CliRefusal(`unexpected argument "${raw}": this subcommand takes ${spec.positionals.join(' ') || 'no words'}`));
+        break;
+      }
+      words.push(raw);
+    }
+    if (earliest !== undefined) throw earliest.refusal;
+    return words;
+  }
+
+  child.exitOverride(error => {
+    if (error.code === 'commander.missingArgument') {
+      validatedWords();
+      const label = error.message.slice("error: missing required argument '".length, -1);
+      throw new CliRefusal(`the ${label} is missing: this subcommand takes ${spec.positionals.join(' ')}`);
+    }
+    throw error;
+  });
+  child.action(() => {
+    const words = validatedWords();
+    const { probeAcp, entity, ...options } = child.opts<CommanderOptions>();
+    accept({
+      ...options, words,
+      open: options.open ?? true, yes: options.yes ?? false, probe: probeAcp ?? false, json: options.json ?? false,
+      ...(entity === undefined ? {} : { entities: entity }),
+    });
+  });
+}
+
+type CommanderOptions = Omit<Parsed, 'words' | 'open' | 'yes' | 'probe' | 'json' | 'entities'> & {
+  open?: boolean; yes?: boolean; probeAcp?: boolean; json?: boolean; entity?: string[];
+};
+
+function parseProductCommand(args: readonly string[], specs = Object.entries(COMMANDS)): Parsed | number {
+  const given = args.slice(1);
+  const program = new Command('madarch').enablePositionalOptions().helpCommand(false).helpOption(false)
+    .showSuggestionAfterError(false).configureOutput({ outputError: () => {} }).exitOverride();
+  const input = productCommandWords(given);
+  let parsed: Parsed | undefined;
+  for (const [name, spec] of specs) configureProductCommand(program, name, spec, given, input, value => { parsed = value; });
+  try {
+    program.parse([args[0]!, ...input.words], { from: 'user' });
+  } catch (error) {
+    if (error instanceof CliRefusal) return printRefusal(error.message, error.withHelp);
+    if (error instanceof CommanderError) throw new Error(`Unexpected Commander diagnostic: ${error.message}`, { cause: error });
+    throw error;
+  }
+  if (parsed === undefined) throw new Error('The product command did not dispatch');
+  return parsed;
 }
 
 /** The list of the products home, printed one product at a time; 0 listed, 2 when the home cannot be used. */
@@ -607,62 +559,19 @@ async function askRepoMode(): Promise<RepoConnectMode> {
 }
 
 export async function main(args: readonly string[], deps: CliDeps = {}): Promise<number> {
-  if (['daemon-serve', 'fill'].includes(args[0] ?? '') && !args.includes('--help') && !args.includes('-h') && !args.includes('--probe-acp') && !args.includes('--role') && process.env.MADARCH_ROLE !== 'api' && process.env.MADARCH_ROLE !== 'fill' && process.env.MADARCH_STORE_OWNER_URL === undefined) {
-    // Reject unsupported flags before validation or owner activation can touch a product.
-    const parsedOwnerCommand = parse(COMMANDS[args[0]!]!, args.slice(1));
-    if (typeof parsedOwnerCommand === 'number') return parsedOwnerCommand;
-    const homeAt = args.indexOf('--home');
-    const fillHome = productHomeOf(homeAt === -1 ? args.find((arg) => arg.startsWith('--home='))?.slice('--home='.length) : args[homeAt + 1]);
-    if (args[0] === 'fill' && daemonIsRunning({ home: fillHome })) {
-      return await withDaemonStorePreparation(fillHome, async () => await main(args, deps));
-    }
-    return await withStorePreparationOwner(async () => {
-      if (args[0] === 'daemon-serve') {
-        const named = (flag: string): string | undefined => { const at = args.indexOf(flag); return at === -1 ? args.find((arg) => arg.startsWith(`${flag}=`))?.slice(flag.length + 1) : args[at + 1]; };
-        const home = productHomeOf(named('--home'));
-        // The daemon API validates every product before binding, and it prepares the stores of the products it serves:
-        // the launcher repeats neither in the preparation service process.
-        // The launcher must leave the scope root before it spawns the API role.
-        const layout: NodeJS.ProcessEnv = { ...process.env };
-        const { prepareSandboxCgroupForChild, CGROUP_ANSWER } = await import('../plugin/sandbox-delegation.js');
-        const cgroup = await prepareSandboxCgroupForChild(layout);
-        const unpublish = publishStoreOwner(home);
-        const { command, args: childArgs } = selfCommand(['--role', 'api', ...args]);
-        // The role's environment is this one as it stands now — the store owner's address and token are set since the
-        // layout was made — with the layout the launcher made for it.
-        const roleEnv = startupChildEnv({
-          ...process.env,
-          MADARCH_API_PARENT: String(process.pid),
-          ...(layout['MADARCH_PLUGIN_CGROUP'] === undefined ? {} : { MADARCH_PLUGIN_CGROUP: layout['MADARCH_PLUGIN_CGROUP'] }),
-          ...(cgroup === undefined ? {} : { [CGROUP_ANSWER]: cgroup }),
-        });
-        const child = withStartupRole('launcher', () => {
-          const terminal = startupBegin('role.launcher');
-          try { const child = withSpanSync('process.run', { 'process.command': command, 'process.args': childArgs }, () => Bun.spawn([command, ...childArgs], { stdin: 'inherit', stdout: 'inherit', stderr: 'inherit', env: roleEnv })); terminal('ok'); return child; }
-          catch (error) { terminal('error'); throw error; }
-        });
-        // A role that will not leave — one inside a store's start, say — is killed rather than waited for: the child's
-        // output is this process's own, so a descendant of it holding that open would keep a stop from ever ending.
-        const stop = (): void => {
-          // One SIGTERM, sent by the bound itself: a second one would find the role's own handler already spent and
-          // end it mid-shutdown, before it has given its stores up.
-          void stopChildWithin({ pid: child.pid, kill: (signal) => { try { child.kill(signal as NodeJS.Signals); } catch { /* gone */ } }, exited: child.exited }, { what: 'the api role' })
-            .then((outcome) => { if (outcome === 'stuck') process.exitCode = 1; });
-        };
-        process.once('SIGTERM', stop); process.once('SIGINT', stop);
-        try { return await child.exited; }
-        finally { process.off('SIGTERM', stop); process.off('SIGINT', stop); unpublish?.(); }
-      }
-      return await main(args, deps);
-    });
-  }
-
   // The MCP server is a program of its own that happens to be reached through this command: it reads its own flags
   // (`--repo`, `--store`, `--journal`) and must start even in a folder that is no product, so it is dispatched before
   // the command table is consulted.
   if (args[0] === 'entity') {
     const { entityCommand } = await import('./entity-cli.js');
     return await entityCommand(args.slice(1));
+  }
+  if (args[0] === 'graph') {
+    const { graphCommand } = await import('./graph-cli.js');
+    return await graphCommand(args.slice(1), async store => {
+      const { createDatabaseOwner } = await import('../adapters/database-owner.js');
+      return await createDatabaseOwner({ store, connectOnly: true });
+    });
   }
   if (args[0] === 'mcp') {
     const { mcpCommand } = await import('../mcp/cli.js');
@@ -732,13 +641,57 @@ export async function main(args: readonly string[], deps: CliDeps = {}): Promise
   }
 
   const spec = COMMANDS[command]!;
-  if (args.slice(1).includes('--json') && !['init', 'list', 'fill'].includes(command)) {
+  if (args.slice(1).includes('--json') && !spec.flags.json) {
     console.error(`unknown option "--json" for ${command}: machine-readable output is not supported by this command`);
     console.error('run madarch --help for help');
     return 2;
   }
-  const parsed = parse(spec, args.slice(1));
+  const parsed = parseProductCommand(args);
   if (typeof parsed === 'number') return parsed;
+  if (['daemon-serve', 'fill'].includes(args[0] ?? '') && !parsed.probe && !args.includes('--role') && process.env.MADARCH_ROLE !== 'api' && process.env.MADARCH_ROLE !== 'fill' && process.env.MADARCH_STORE_OWNER_URL === undefined) {
+    const fillHome = productHomeOf(parsed.home);
+    if (command === 'fill' && daemonIsRunning({ home: fillHome })) {
+      return await withDaemonStorePreparation(fillHome, async () => await main(args, deps));
+    }
+    return await withStorePreparationOwner(async () => {
+      if (command === 'daemon-serve') {
+        const home = fillHome;
+        // The daemon API validates every product before binding, and it prepares the stores of the products it serves:
+        // the launcher repeats neither in the preparation service process.
+        // The launcher must leave the scope root before it spawns the API role.
+        const layout: NodeJS.ProcessEnv = { ...process.env };
+        const { prepareSandboxCgroupForChild, CGROUP_ANSWER } = await import('../plugin/sandbox-delegation.js');
+        const cgroup = await prepareSandboxCgroupForChild(layout);
+        const unpublish = publishStoreOwner(home);
+        const { command, args: childArgs } = selfCommand(['--role', 'api', ...args]);
+        // The role's environment is this one as it stands now — the store owner's address and token are set since the
+        // layout was made — with the layout the launcher made for it.
+        const roleEnv = startupChildEnv({
+          ...process.env,
+          MADARCH_API_PARENT: String(process.pid),
+          ...(layout['MADARCH_PLUGIN_CGROUP'] === undefined ? {} : { MADARCH_PLUGIN_CGROUP: layout['MADARCH_PLUGIN_CGROUP'] }),
+          ...(cgroup === undefined ? {} : { [CGROUP_ANSWER]: cgroup }),
+        });
+        const child = withStartupRole('launcher', () => {
+          const terminal = startupBegin('role.launcher');
+          try { const child = withSpanSync('process.run', { 'process.command': command, 'process.args': childArgs }, () => Bun.spawn([command, ...childArgs], { stdin: 'inherit', stdout: 'inherit', stderr: 'inherit', env: roleEnv })); terminal('ok'); return child; }
+          catch (error) { terminal('error'); throw error; }
+        });
+        // A role that will not leave — one inside a store's start, say — is killed rather than waited for: the child's
+        // output is this process's own, so a descendant of it holding that open would keep a stop from ever ending.
+        const stop = (): void => {
+          // One SIGTERM, sent by the bound itself: a second one would find the role's own handler already spent and
+          // end it mid-shutdown, before it has given its stores up.
+          void stopChildWithin({ pid: child.pid, kill: (signal) => { try { child.kill(signal as NodeJS.Signals); } catch { /* gone */ } }, exited: child.exited }, { what: 'the api role' })
+            .then((outcome) => { if (outcome === 'stuck') process.exitCode = 1; });
+        };
+        process.once('SIGTERM', stop); process.once('SIGINT', stop);
+        try { return await child.exited; }
+        finally { process.off('SIGTERM', stop); process.off('SIGINT', stop); unpublish?.(); }
+      }
+      return await main(args, deps);
+    });
+  }
   const { home, port } = parsed;
 
   if (command === 'list') return list(home, parsed.json);
@@ -750,7 +703,10 @@ export async function main(args: readonly string[], deps: CliDeps = {}): Promise
 async function fillRoleCommand(rest: readonly string[]): Promise<number> {
   const { createDatabaseOwner } = await import('../adapters/database-owner.js');
   // Only `--home`: the fill role reads no product, serves no port and opens no page — it takes the jobs a server asked for.
-  const parsed = parse({ positionals: [], flags: { home: true, product: false, port: false, open: false, branch: false, yes: false } }, rest);
+  const roleCommand = 'internal-fill-role';
+  const parsed = parseProductCommand([roleCommand, ...rest], [[roleCommand, {
+    positionals: [], flags: { home: true, product: false, port: false, open: false, branch: false, yes: false, json: true },
+  }]]);
   if (typeof parsed === 'number') return parsed;
   const { runFillRole } = await import('../knowledge/fill-role.js');
   // The fill role watches the products home a server serves; `--home` names another one, as every other command does, and
