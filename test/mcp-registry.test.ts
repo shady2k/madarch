@@ -201,6 +201,98 @@ test('instructions list exactly the profile’s tools and name no other engine t
   }
 });
 
+test('independent HTTP clients survive another session closing and can reconnect', async () => {
+  const calls: string[] = [];
+  const started = startAgentGraphMcp({} as AgentGraphSource, {
+    commands: commandPort({ execute: async name => { calls.push(name); return { submitted: true }; } }),
+  });
+  const connect = async (name: string) => {
+    const client = new Client({ name, version: '1' });
+    const transport = new StreamableHTTPClientTransport(new URL(started.server.url), {
+      requestInit: { headers: started.server.headers },
+    });
+    await client.connect(transport);
+    return { client, transport };
+  };
+  const clients: Client[] = [];
+  try {
+    const first = await connect('omp');
+    clients.push(first.client);
+    const second = await connect('codex');
+    clients.push(second.client);
+    await second.transport.terminateSession();
+    expect((await first.client.listTools()).tools.some(tool => tool.name === 'finish_fill')).toBe(true);
+    const result = await first.client.callTool({ name: 'finish_fill', arguments: { status: 'complete' } });
+    expect(result.isError).not.toBe(true);
+    expect(calls).toEqual(['finish_fill']);
+    await first.transport.terminateSession();
+    const fresh = await connect('codex-reconnect');
+    clients.push(fresh.client);
+    expect((await fresh.client.listTools()).tools.length).toBeGreaterThan(0);
+  } finally {
+    await Promise.all(clients.map(client => client.close()));
+    await started.close();
+  }
+});
+
+test('missing and empty HTTP session headers follow the SDK method contract', async () => {
+  const started = startAgentGraphMcp({} as AgentGraphSource, {});
+  try {
+    for (const id of [undefined, '']) {
+      for (const [method, accept, status] of [
+        ['GET', 'text/event-stream', 400], ['DELETE', '', 400],
+        ['GET', 'application/json', 406], ['PUT', '', 405],
+      ] as const) {
+        const headers = new Headers(started.server.headers);
+        if (id !== undefined) headers.set('mcp-session-id', id);
+        if (accept) headers.set('accept', accept);
+        const response = await fetch(started.server.url, { method, headers });
+        expect(response.status).toBe(status);
+        expect(response.headers.get('content-type')).toContain('application/json');
+        expect(await response.json()).toMatchObject({ jsonrpc: '2.0', error: { code: -32000 } });
+        if (status === 405) expect(response.headers.get('allow')).toBe('GET, POST, DELETE');
+      }
+    }
+  } finally { await started.close(); }
+});
+
+test('cancelling a turn drops a queued call from a different session', async () => {
+  const turn = new AbortController();
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const submitted: unknown[] = [];
+  const started = startAgentGraphMcp({} as AgentGraphSource, {
+    signal: turn.signal,
+    commands: commandPort({ async execute(_name, input) {
+      submitted.push(input);
+      entered.resolve();
+      await release.promise;
+      return input as Record<string, unknown>;
+    } }),
+  });
+  const first = new Client({ name: 'first', version: '1' });
+  const second = new Client({ name: 'second', version: '1' });
+  try {
+    for (const client of [first, second]) await client.connect(new StreamableHTTPClientTransport(new URL(started.server.url), {
+      requestInit: { headers: started.server.headers },
+    }));
+    const submit = (client: Client, cause: string) => client.callTool({ name: 'finish_fill', arguments: { status: 'partial', cause } }).catch(() => undefined);
+    const running = submit(first, 'first');
+    await entered.promise;
+    const queued = submit(second, 'second');
+    await second.ping();
+    turn.abort();
+    release.resolve();
+    await started.close();
+    await Promise.all([running, queued]);
+    expect(submitted).toEqual([{ status: 'partial', cause: 'first' }]);
+  } finally {
+    release.resolve();
+    await Promise.all([first.close(), second.close()]);
+    await started.close();
+  }
+});
+
 test('fill HTTP bounds and authenticates requests before SDK dispatch', async () => {
   const stopped = new AbortController();
   const started = startAgentGraphMcp({} as AgentGraphSource, { signal: stopped.signal });
