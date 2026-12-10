@@ -15,6 +15,7 @@ import { byCodePoint } from '../model/order.js';
 import { GraphRefusal, fieldPath, validateFields } from './validation.js';
 import { referencesOf } from './plugin-turns.js';
 import { announceGraphChange } from './change-notifications.js';
+import { checkWorkRules } from './work-rules.js';
 export type {EdgeDraft,EdgeRemovalDraft} from './contract.js';
 
 const WHERE=import.meta.path;
@@ -738,6 +739,7 @@ async function insertBatchAssertions(executor:SqlExecutor,prepared:PreparedContr
   if(input.operation==='assert'){validate(field,input.value);validateFieldValue(contract,field,input.value);}else if(input.value!==undefined)throw new Error(`${WHERE}:117: RETRACTION_VALUE`);
   return {...input,uid:newUid(),field,mentions:fieldScansMentions(kind,input.property)?scanMentions(input.value,`/values/${input.property.split('~').join('~0').split('/').join('~1')}`):[]};
  });
+ await checkWorkRules(executor,contract,assertions,context);
  const tables=new Map<string,{kind:string;sort:'vertex'|'edge';property:string;inputs:BatchAssertion[]}>();
  const slots=new Map<string,string>();
  // Retractions are always appended. Only slots that can repeat an assertion need their prior stream.

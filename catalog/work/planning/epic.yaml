@@ -10,11 +10,15 @@ acquisition:
 - conversation
 relation-constraints:
   out:
+  - parent
+  - blocks
   - hasPart
   - refines
   - work.depends-on
   - epic.contains
   in:
+  - parent
+  - blocks
   - partOf
   - realises
   - work.depends-on

@@ -10,6 +10,8 @@ acquisition:
 - conversation
 relation-constraints:
   out:
+  - parent
+  - blocks
   - realises
   - hasPart
   - implements
@@ -17,6 +19,8 @@ relation-constraints:
   - work.depends-on
   - feature.contains
   in:
+  - parent
+  - blocks
   - partOf
   - refines
   - realises

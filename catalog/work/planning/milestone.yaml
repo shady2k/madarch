@@ -10,9 +10,13 @@ acquisition:
 - conversation
 relation-constraints:
   out:
+  - parent
+  - blocks
   - hasPart
   - work.depends-on
   in:
+  - parent
+  - blocks
   - partOf
   - work.depends-on
 template-policy: page
