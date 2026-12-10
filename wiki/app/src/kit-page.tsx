@@ -36,6 +36,7 @@ import {
   DropdownMenuSeparator, DropdownMenuTrigger,
 } from './components/ui/dropdown-menu.js';
 import { FactChart } from './components/ui/fact-chart.js';
+import { formatCompactNumber, formatExactNumber } from './components/format.js';
 import { FilterBar, FilterField, FilterResults, PaginationBar, PaginationSummary } from './components/ui/filter-bar.js';
 import { InlineCode, Strong } from './components/ui/inline-content.js';
 import { Input } from './components/ui/input.js';
@@ -53,6 +54,7 @@ import {
   SearchContainer, SearchGroupTitle, SearchResultLink, SearchResults,
 } from './components/ui/search-results.js';
 import { SegmentedChoice } from './components/ui/segmented-choice.js';
+import { SegmentedBar, type SegmentedBarSegment } from './components/ui/segmented-bar.js';
 
 import {
   ShellAnswersCount, ShellAnswersLink, ShellAnswersWords, ShellBreadcrumb, ShellBreadcrumbSeparator, ShellIconLink,
@@ -137,6 +139,17 @@ function groupsOf(language: string): string[] {
 }
 
 /** The seven weekday names, born on Monday 2026-01-05, in the reader's locale. */
+/** The kit's fixture for the distribution row: four parts whose own sum, never a stated total, decides the widths. */
+const SEGMENTED_PARTS = [
+  { key: 'input', label: 'knowledge.fillRun.tokenCategories.input', paletteIndex: 1 },
+  { key: 'output', label: 'knowledge.fillRun.tokenCategories.output', paletteIndex: 2 },
+  { key: 'cacheWrite', label: 'knowledge.fillRun.tokenCategories.cacheWrite', paletteIndex: 3 },
+  { key: 'cacheRead', label: 'knowledge.fillRun.tokenCategories.cacheRead', paletteIndex: 4 },
+] as const;
+const SEGMENTED_FILLED = [74_304, 2_302, 0, 1_064_832] as const;
+const SEGMENTED_ESTIMATE = [232, 0, 0, 0] as const;
+const SEGMENTED_ZERO = [0, 0, 0, 0] as const;
+
 function weekdaysOf(language: string): string[] {
   return Array.from({ length: 7 }, (_, day) => new Intl.DateTimeFormat(language, { weekday: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(2026, 0, 5 + day))));
 }
@@ -149,6 +162,20 @@ export function KitPage(): ReactElement {
   const stacked = [t('knowledge.fillRun.state.published'), t('knowledge.fillRun.state.failed'), t('knowledge.fillRun.state.blocked')].map((name, at) => ({ name, data: STACKED_VALUES[at]! }));
   const heatmap = { rows: weekdays, cols: ['W45', 'W46', 'W47', 'W48', 'W49'], values: HEATMAP_VALUES };
   const state = (key: string): string => t(`kit.${key}`);
+  const tokenLabel = t('knowledge.fillRun.tokensLabel');
+  const tokenTotal = (value: number): { readonly total: string; readonly totalTitle: string } => ({ total: formatCompactNumber(value, language), totalTitle: t('knowledge.fillRun.tokensTotal', { total: formatExactNumber(value, language) }) });
+  const tokenSegments = (values: readonly number[]): readonly SegmentedBarSegment[] => SEGMENTED_PARTS.map((part, at) => {
+    const value = values[at] ?? 0;
+    return {
+      key: part.key, label: t(part.label), value,
+      formattedValue: formatCompactNumber(value, language), exactValue: formatExactNumber(value, language), paletteIndex: part.paletteIndex,
+    };
+  });
+  const tokenSummary = (values: readonly number[]): string => t('knowledge.fillRun.tokensSummary', {
+    input: formatExactNumber(values[0] ?? 0, language), output: formatExactNumber(values[1] ?? 0, language),
+    cacheWrite: formatExactNumber(values[2] ?? 0, language), cacheRead: formatExactNumber(values[3] ?? 0, language),
+    total: formatExactNumber((values[0] ?? 0) + (values[1] ?? 0) + (values[2] ?? 0) + (values[3] ?? 0), language),
+  });
   const [choice, setChoice] = useState('one');
   const [segment, setSegment] = useState('one');
   const [toggled, setToggled] = useState(false);
@@ -456,6 +483,28 @@ export function KitPage(): ReactElement {
         </KitFigureState>
         <KitFigureState label={state('darkCharts')}>
           <ChartHeatmap title={state('heatmapTitle')} matrix={heatmap} width={560} height={260} note={state('noData')} />
+        </KitFigureState>
+      </KitSection>
+
+      {/* The kit's distribution row (ALX-3474): a label, the whole's total, the parts as one strip, and a compact legend
+          whose zero categories stay in place instead of jumping the row when the first tokens arrive. */}
+      <KitSection title={state('componentSegmentedBar')} description={state('segmentedBarRule')}>
+        <KitFigureState label={state('segmentedFilled')}>
+          <SegmentedBar label={tokenLabel} {...tokenTotal(1_141_438)} segments={tokenSegments(SEGMENTED_FILLED)} summaryLabel={tokenSummary(SEGMENTED_FILLED)} space={{ top: 2 }} />
+        </KitFigureState>
+        <KitFigureState label={state('segmentedEstimated')}>
+          <SegmentedBar label={tokenLabel} {...tokenTotal(232)} badges={[t('knowledge.fillRun.tokensEstimated')]} segments={tokenSegments(SEGMENTED_ESTIMATE)} estimated summaryLabel={tokenSummary(SEGMENTED_ESTIMATE)} space={{ top: 2 }} />
+        </KitFigureState>
+        <KitFigureState label={state('segmentedEmpty')}>
+          <SegmentedBar label={tokenLabel} {...tokenTotal(0)} badges={[t('knowledge.fillRun.tokensEstimated')]} segments={tokenSegments(SEGMENTED_ZERO)} summaryLabel={tokenSummary(SEGMENTED_ZERO)} space={{ top: 2 }} />
+        </KitFigureState>
+        <KitFigureState label={state('segmentedUnknown')}>
+          <SegmentedBar label={tokenLabel} total="" segments={[]} emptyText={t('knowledge.fillRun.tokensUnknown')} summaryLabel={t('knowledge.fillRun.tokensUnknown')} space={{ top: 2 }} />
+        </KitFigureState>
+        <KitFigureState label={state('narrow')}>
+          <KitNarrow>
+            <SegmentedBar label={tokenLabel} {...tokenTotal(1_141_438)} segments={tokenSegments(SEGMENTED_FILLED)} summaryLabel={tokenSummary(SEGMENTED_FILLED)} />
+          </KitNarrow>
         </KitFigureState>
       </KitSection>
 

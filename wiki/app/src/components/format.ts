@@ -29,6 +29,20 @@ export function formatValue(value: unknown, format: string, language: string): s
   return String(value);
 }
 
+/**
+ * A large count as a reader skims it: `74,3 тыс.` / `74.3K`, `1,14 млн` / `1.14M`, and a count below a thousand as it
+ * is (ALX-3474). The compact form is what a summary row states; the exact one stands in a tooltip or an accessible
+ * description, where the reader asked for the whole figure.
+ */
+export function formatCompactNumber(value: number, language: string): string {
+  return new Intl.NumberFormat(language, { notation: 'compact', maximumSignificantDigits: 3 }).format(value);
+}
+
+/** The whole count a tooltip states, grouped the reader's way: `1 141 438` in Russian, `1,141,438` in English. */
+export function formatExactNumber(value: number, language: string): string {
+  return new Intl.NumberFormat(language, { maximumFractionDigits: 0 }).format(value);
+}
+
 /** The date a timestamp reads as, or nothing when the value is not one. */
 export function dateOf(value: unknown, language: string): string | undefined {
   if (typeof value !== 'string' || value === '') return undefined;

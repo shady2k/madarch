@@ -122,6 +122,12 @@ const EXCHANGE = {
   stop: 'end_turn', failure: null,
 };
 
+/** A kit bar's legend as the pairs a reader reads, in the order the rows stand: `Вход=220`. */
+function legendPairs(bar: Element | null | undefined): string[] {
+  return [...(bar?.querySelectorAll('[data-part="legend-item"]') ?? [])]
+    .map((row) => `${row.querySelector('[data-part="legend-label"]')?.textContent ?? ''}=${row.querySelector('[data-part="legend-value"]')?.textContent ?? ''}`);
+}
+
 const requests: { path: string; method: string; body: unknown }[] = [];
 let fillSelectionFailure: { status: number; body: unknown } | null = null;
 let runAnswer: unknown = RUN;
@@ -536,9 +542,14 @@ test('the run summary states the tokens a live fill spent: the reported and the 
   const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
   try {
     const tokens = page.container.querySelector('[data-testid="fill-run-tokens"]');
-    // Every category is stated, the cache reads beside the tokens a cap counts — and the figure is the spend of a run
-    // still under way, never the zero the owner read.
-    expect(tokens?.textContent).toBe('Токены: 220 вход · 20 выход · 14 запись кэша · 60 чтение кэша · 314 всего · оценка · часть ходов без данных');
+    // The header states the run's own total, apart from the categories; the spend of a run still under way wears its
+    // estimate rather than the zero the owner read.
+    expect(tokens?.getAttribute('data-state')).toBe('filled');
+    expect(tokens?.querySelector('[data-part="total"]')?.textContent).toBe('314');
+    // Every category stands beside its own number, in the legend's fixed order: a swap of two values fails here.
+    expect(legendPairs(tokens)).toEqual(['Вход=220', 'Выход=20', 'Запись кэша=14', 'Чтение кэша=60']);
+    expect(tokens?.textContent).toContain('оценка');
+    expect(tokens?.textContent).toContain('часть ходов без данных');
     expect(page.container.querySelector('[data-testid="fill-run-page"]')?.getAttribute('data-state')).toBe('running');
   } finally { await page.close(); }
 });
@@ -550,6 +561,8 @@ test('the run summary says when no turn reported tokens', async () => {
   };
   const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
   try {
+    // A run whose turns stated nothing says it once, and draws no empty bar to read.
+    expect(page.container.querySelector('[data-testid="fill-run-tokens"]')?.getAttribute('data-state')).toBe('unknown');
     expect(page.container.querySelector('[data-testid="fill-run-tokens"]')?.textContent).toBe('Токены: не сообщены');
   } finally { await page.close(); }
 });
@@ -1670,7 +1683,16 @@ test('the run page shows each agent unit in detail: what it was given, did, retu
     expect(card?.querySelector('[data-testid="agent-opened"]')?.textContent).toContain('repo: docs/a.md');
     // What it returned, what it cost, and the raw record behind the words.
     expect(card?.querySelector('[data-testid="agent-answer"]')?.textContent).toContain('"state":"complete"');
-    expect(card?.querySelector('[data-testid="agent-tokens"]')?.textContent).toContain('Токены: 300 вход · 40 выход · 25 запись кэша · 75 чтение кэша · 340 всего');
+    const tokens = card?.querySelector('[data-testid="agent-tokens"]');
+    // The exchange's spend is the same kit row: every category in the legend, the provider's own total in the header —
+    // 340, which its four parts (440) do not sum to — and the context window stated under it.
+    expect(tokens?.textContent).toContain('Токены');
+    const bar = tokens?.querySelector('[data-testid="agent-tokens-bar"]');
+    // The header is the provider's own total, and each category keeps its own number in the legend's order: two values
+    // swapped between categories fail here, as a total moved into a row would.
+    expect(bar?.querySelector('[data-part="total"]')?.textContent).toBe('340');
+    expect(legendPairs(bar)).toEqual(['Вход=300', 'Выход=40', 'Запись кэша=25', 'Чтение кэша=75']);
+    expect(tokens?.textContent).toContain('Контекст: 1200 из 200000');
     expect(card?.querySelector('[data-testid="agent-raw"]')?.textContent).toContain('Сырой JSON');
     expect(card?.querySelector('[data-testid="agent-failure"]')).toBeNull();
   } finally {
