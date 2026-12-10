@@ -615,6 +615,6 @@
     "test/refusal-code.test.ts": 9744,
     "test/stand-rebuild.test.ts": 8864,
     "test/graph-mention-dictionary.test.ts": 9058,
-    "test/i18n-coverage.test.ts": 2983
+    "test/i18n-coverage.test.ts": 14928
   }
 }

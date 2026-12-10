@@ -58,20 +58,28 @@ model: the shapes a page writes decide what is checked.
 | --- | --- |
 | `t('knowledge.source.open')` | the key is a word in both catalogues, or one of its numbered plural forms (`prepare.fieldsN_one`, `_few`, `_many`, `_other`), which i18next asks for by the bare key |
 | `t(option === 'true' ? 'authored.true' : 'authored.false')` | both branches; the value the condition compares is not a key |
-| `t(planLabels[label] ?? 'journal.noDescription')` | both sides of the fallback; the index of a table is not a key |
-| `` t(`settings.roles.${role.role}`) `` | a word under the prefix `settings.roles.`; a template that starts inside its substitution has no prefix and is refused |
+| `t(busy ? 'common.saving' : someVariable)` | both branches, and a branch the check cannot read is refused — a word on the other side never buys a pass |
+| `t(planLabels[label] ?? 'journal.noDescription')` | both sides of the fallback, and every word of a table the file declares (`planLabels`); a table the check cannot see into is refused |
+| `` t(`settings.roles.${role.role}`) `` | the whole mask of the template's literal parts, `settings.roles.*`; recall the tail too (`` t(`${role}.typo`) `` asks for a mask ending in `.typo`), and a template with no `.` before its first substitution is refused |
 | `t('knowledge.source.failed', { message })` | the first argument only: the options object is values, never keys |
-| `const say = (key, values) => t(key, …)` | a call to `say` is read as the `t` inside it, so another function name does not hide a key |
+| `const say = (key, values) => t(key, …)` | a call to `say` is read with the caller's argument in place of `say`'s parameter, so another function name does not hide a key; the wrapper's own body is no call site |
+| `` const state = (key) => t(`kit.${key}`) `` | `state('colours')` asks for `kit.colours`, and `state(name)` for the mask `kit.*` |
+| `const { t: translate } = useTranslation()`, `const fixed = i18n.getFixedT(null)`, `i18n.t(…)`, `<Trans i18nKey="…" />` | all read as the page asking for a word; a dynamic `i18nKey` is refused |
 | `t(someVariable)` | refused as a call the check cannot read |
 
-The three call sites that choose a word for the catalogue from a value the page read — a problem's sentence from the
-code the engine sent, the evidence figures from `EVIDENCE_COUNTERS`, and a provenance sentence passed to
-`provenanceParts` — stand in `UNREADABLE_EXCEPTIONS` with the keys or prefixes they can ask for, and those are checked
-like any other. The list is a fence, not a baseline: a new unreadable call fails the build until it is read there.
+One call site chooses a word for the catalogue from a value the page read — the evidence figures of
+`EVIDENCE_COUNTERS` in `components/logs.tsx` — and stands in `UNREADABLE_EXCEPTIONS` with the keys it can ask for, and
+those are checked like any other. An exception names one place, `file:line: callee(argument)`: the same call moved a line
+later is refused again, and an entry no refused call stands for any more is itself a finding, so the list cannot outlive
+what it stood for. `components/relations.tsx` now hands `t` to `provenanceParts` directly, so no exception is needed
+there.
 
-`scripts/check-i18n-coverage.ts` walks the sources and reports `file:line: the key <key> is missing from <language>.json`;
-`MADARCH_I18N_CHECK_ROOT` points it at a fixture repository, which is how the test runs the check end to end. `wiki/app`'s
-`check` runs it beside `tsc` and the UI-kit check, and CI runs that command for the app
+`scripts/check-i18n-coverage.ts` walks the sources in code-point order and reports
+`file:line: the key <key> is missing from <language>.json`, `no word of the mask <mask>` for a template, and
+`the key of <call> cannot be read statically`; a root with no `wiki/app/src`, or with no interface file in it, fails
+rather than reporting that nothing asks for words. `MADARCH_I18N_CHECK_ROOT` points it at a fixture repository, which is
+how the test runs the check end to end. `wiki/app`'s `check` runs it beside `tsc` and the UI-kit check, the root's
+`bun run check` runs it as `check:i18n` beside `check:ui`, and CI runs the app's command for the app
 (`.github/workflows/ci.yml`, the `wiki/app` step).
 
 The gate lives beside `check:ui` rather than inside `check:architecture` on purpose: an architecture rule's finding is
@@ -80,20 +88,26 @@ it is a page printing a key.
 
 ## Acceptance evidence
 
-On this change's tree, on the agent host, with the repository's local guard for heavy runs:
+On this change's tree, read in box `alx3463` (`agent-linux-02`, 6 vCPU, 12 GiB, image `madarch-3`, bun 1.4.2):
 
-- `tsc --noEmit` clean; `bun scripts/check-architecture.ts` green (327 findings, 327 listed, no new and no resolved entry);
-  `check:ui` 0 violations; `check:tests` 0 violations; `check:catalog` no finding; `check:slow-tests` no finding, with the
-  file's own measurement recorded in `test/single-file-timings.json` (2 983 ms).
+- the root's `bun run check` green, now including `check:i18n` beside `check:ui`: `tsc --noEmit` clean;
+  `check:architecture` 327 findings, 327 listed, no new and none resolved; `check:ui` 0 violations; `check:i18n` 124
+  interface files asking only for words both catalogues hold; `check:tests` 0 violations; `check:catalog`,
+  `check:workflows`, `check:quarantine` and `check:slow-tests` no finding; `check:sql-budget` 10 pass.
 - `wiki/app`'s `bun run check` green: `tsc --noEmit`, the UI-kit check (0 violations, 0 pages written by the app against a
   frozen 0) and the locale gate (124 interface files ask only for words both catalogues hold).
-- `test/i18n-coverage.test.ts` 14 cases green, `bun test` of the app's `src/i18n.test.ts` and
+- `test/i18n-coverage.test.ts` 26 cases green, each shape of a call and each refusal among them; its single-file
+  measurement, written by `bun run test --only test/i18n-coverage.test.ts --timings=test/single-file-timings.json
+  --update-timings`, is 14 928 ms in `test/single-file-timings.json`; `bun test` of the app's `src/i18n.test.ts` and
   `src/i18n-product-language.test.ts` 11 cases green.
+- the review's four ways past the gate were read again on this tree and each now fails the check, with a case of its own
+  in the test: a word on one branch of a fallback no longer buys a pass for the other
+  (`t(busy ? 'common.saving' : someVariable)` is refused), a wrapper's call site is read with its own literal
+  (`state('absent')` asks for `kit.absent`), a suffix after a substitution is part of the mask
+  (`` t(`settings.roles.${role}.typo`) `` is refused), and a root with no interface sources fails instead of reporting
+  that nothing asks for words.
 
-A box could not be placed for the reading (both eligible nodes were full: `agent-linux-01` with no CPU free,
-`agent-linux-02` with 4.9 GiB of memory and its volumes taken by other runs' boxes), so the checks above ran on the agent
-host under the repository's own `MADARCH_ALLOW_LOCAL_HEAVY` guard, which the host refuses otherwise. The full sharded
-`bun test` is CI's, as usual.
+The full sharded `bun test` is CI's, as usual.
 
 ## DONE WHEN
 
