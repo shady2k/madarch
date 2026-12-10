@@ -1,3 +1,5 @@
+import { readStatusWorkflow } from './status-workflow.js';
+import type { LinkBehaviour, StatusWorkflow } from '../../graph/contract.js';
 /**
  * The product's entity kinds (decision 0029, "Manifests and templates live in
  * the product repository"): `madarch/catalog.yaml` and `madarch/kinds/` in the product repository
@@ -257,6 +259,7 @@ export interface PluginDecl {
 
 /** One edge kind the manifest declares: its ends, its repeat rule and its typed attributes. */
 export interface EdgeDecl {
+  readonly behaviour?: LinkBehaviour;
   readonly systemBase?: EdgeContract;
   readonly contractUid?: string;
   readonly onParentDelete?: 'restrict' | 'cascade';
@@ -407,6 +410,7 @@ export interface KindDecl {
   labels?: Readonly<Record<string, KindLabel>>;
   /** The properties a page of this kind shows, in this order: keys of the manifest's `properties` map. */
   details?: readonly string[];
+  statusWorkflow?: StatusWorkflow;
   /**
    * A ground on one of this kind's entities shows a card of the entity — its facts, what it is related to and the way
    * to its page — rather than the code it was read from (`card: true`).
@@ -1165,6 +1169,10 @@ export function readKindsFolderFrom(files: KindsFileSource, productFolder: strin
     }
   };
   const mapped = manifest.findings.map(remap);
+  for (const kind of manifest.kinds.values()) {
+    const workflow = kind.statusWorkflow;
+    if (workflow !== undefined) kind.statusWorkflow = { ...workflow, file: location(workflow.line).file };
+  }
   const catalogMapped = manifest.catalog?.findings.map(remap);
   remapLines(manifest.kinds);
   remapLines(manifest.groups);
@@ -1716,6 +1724,7 @@ export function parseKinds(input: string | { root: unknown; at: (path: (string |
   // A kind's missing translation is a finding, but not a reason to leave its page out: the kinds a product has not
   // translated yet still show, marked as untranslated. These findings join the manifest's at the end of the read.
   const wordsFound: Finding[] = [];
+  let invalidWorkRules = false;
   // Every name the manifest declares, sound or not: the mapping resolves a kind against the declaration, and the
   // catalog's own finding is the one a refused kind carries (one defect, one problem on the Problems page).
   for (const [name, value] of Object.entries(declared as Record<string, unknown>)) {
@@ -1921,12 +1930,30 @@ export function parseKinds(input: string | { root: unknown; at: (path: (string |
     const listing = oneOf('listing', LISTING_FORMS);
     const nav = oneOf('nav', NAV_TRAITS);
     const details: string[] = [];
+    let statusWorkflow: StatusWorkflow | undefined;
+    let workflowIndex = -1;
     const rawDetails = decl['details'];
     if (rawDetails !== undefined) {
-      if (!Array.isArray(rawDetails) || rawDetails.some((entry) => typeof entry !== 'string' || entry.trim() === '')) problem(['details'], '"details" is a list of the property names the page shows, in their order');
-      else for (const name of rawDetails as string[]) {
-        if (!properties.has(name)) problem(['details'], `"details" names the property ${JSON.stringify(name)}, and "properties" does not declare it`);
-        else details.push(name);
+      if (!Array.isArray(rawDetails)) problem(['details'], '"details" lists page properties and may declare a status workflow');
+      else for (const [index, entry] of rawDetails.entries()) {
+        const path = ['details', index];
+        let property: unknown = entry;
+        if (typeof entry !== 'string') {
+          const report = (suffix: (string | number)[], message: string): void => {
+            invalidWorkRules = true;
+            problem([...path, ...suffix], message);
+          };
+          const workflow = readStatusWorkflow(entry, file, at(['kinds', name, ...path]), report);
+          if (workflow === undefined) continue;
+          if (statusWorkflow !== undefined) { report([], 'a kind declares one status workflow'); continue; }
+          statusWorkflow = workflow;
+          workflowIndex = index;
+          property = workflow.field;
+        }
+        if (typeof property !== 'string' || !properties.has(property)) {
+          if (typeof entry !== 'string') invalidWorkRules = true;
+          problem(path, `"details" names the property ${JSON.stringify(property)}, and "properties" does not declare it`);
+        } else details.push(property);
       }
     }
     let member: MemberDecl | undefined;
@@ -2283,6 +2310,12 @@ export function parseKinds(input: string | { root: unknown; at: (path: (string |
       if (policy === 'page' && decl['member'] !== undefined) catalogProblem(['member'], '\'template-policy\' is "page", and the kind declares "member": a member\'s row is the policy "member"');
       if (policy === 'member' && decl['member'] === undefined) catalogProblem(['template-policy'], '"template-policy" is "member", and the kind declares no "member": a member\'s row names the relation to the parent whose page it stands on');
     }
+    if (statusWorkflow !== undefined && (source !== 'graph' || base !== undefined ||
+      !fields.some(field => field.name === statusWorkflow!.field && field.type === 'text') ||
+      (Array.isArray(key) && key.includes(statusWorkflow.field)))) {
+      invalidWorkRules = true;
+      problem(['details', workflowIndex, 'field'], 'a status workflow requires a mutable text field of a graph kind');
+    }
     if (findings.length > before) continue;
     kinds.set(name, {
       name,
@@ -2307,6 +2340,7 @@ export function parseKinds(input: string | { root: unknown; at: (path: (string |
       ...(typeof decl['duplicate-subject-edge']==='string'?{duplicateSubjectEdge:decl['duplicate-subject-edge']}:{}),
       ...(Array.isArray(attributes) ? { attributes: attributes as string[] } : {}),
       ...(details.length > 0 ? { details } : {}),
+      ...(statusWorkflow === undefined ? {} : { statusWorkflow }),
       ...(card === true ? { card: true as const } : {}),
       ...(isHistoryShape(history) ? { history } : {}),
       ...(findingsKind === true ? { findings: true } : {}),
@@ -2385,7 +2419,7 @@ export function parseKinds(input: string | { root: unknown; at: (path: (string |
         };
         if (base === undefined) { problem(['extends'], 'a system extension names the same engine-owned edge as its declaration'); return; }
         const before = findings.length;
-        for (const property of ['from', 'to', 'cardinality', 'repeats', 'discriminator', 'discriminator-owner', 'capability', 'contract-uid', 'on-parent-delete']) {
+        for (const property of ['from', 'to', 'cardinality', 'repeats', 'discriminator', 'discriminator-owner', 'capability', 'contract-uid', 'on-parent-delete', 'behaviour']) {
           if (body[property] !== undefined) problem([property], `a system extension cannot replace its inherited ${property}`);
         }
         const additions = body['fields'];
@@ -2409,7 +2443,7 @@ export function parseKinds(input: string | { root: unknown; at: (path: (string |
       if (base === undefined && (protectedGraphKinds.has(body['name']) || protectedGraphEdges.has(body['name']))) {
         findings.push({ file, line, message: `edge "${body['name']}": a protected name requires extends: system:<same name> (0039 item 9)` }); return;
       }
-      const extra = Object.keys(body).filter((key) => !['name', 'from', 'to', 'repeats', 'discriminator', 'discriminator-owner', 'fields', 'capability', 'labels', 'cardinality', 'contract-uid', 'on-parent-delete'].includes(key));
+      const extra = Object.keys(body).filter((key) => !['name', 'from', 'to', 'repeats', 'discriminator', 'discriminator-owner', 'fields', 'capability', 'labels', 'cardinality', 'contract-uid', 'on-parent-delete', 'behaviour'].includes(key));
       if (extra.length > 0) { findings.push({ file, line: at(['edges', index, extra[0]!]), message: `"${extra[0]}" is not a field of an edge: the fields are name, from, to, repeats, discriminator, discriminator-owner, fields, capability, labels and cardinality` }); return; }
       // Every edge kind declares the words it reads as at both ends in each interface language (owner's decision,
       // 2026-11-15): relation words are product data, and no renderer derives them from the key.
@@ -2442,6 +2476,18 @@ export function parseKinds(input: string | { root: unknown; at: (path: (string |
       // Bounds are per vertex at the named side; the storage contract names the opposite endpoint.
       const multiplicity = (value: { min: number; max: number | null }): 'one' | 'optional' | 'many' | 'some' => value.max === null ? value.min === 1 ? 'some' : 'many' : value.min === 1 ? 'one' : 'optional';
       const cardinality: EdgeCardinality = { from: multiplicity(rawCardinality['to']), to: multiplicity(rawCardinality['from']) };
+      const behaviour = body['behaviour'];
+      if (behaviour !== undefined) {
+        const refuse = (reason: string): void => {
+          invalidWorkRules = true;
+          findings.push({ file, line: at(['edges', index, 'behaviour']), message: `edge "${body!['name']}": ${reason}` });
+        };
+        if (behaviour !== 'hierarchy' && behaviour !== 'acyclic') { refuse(`unknown link behaviour ${JSON.stringify(behaviour)}`); return; }
+        if (behaviour === 'hierarchy' && (rawCardinality['from'].max !== 1 || body['repeats'] === true)) {
+          refuse('hierarchy requires at most one outgoing link and no repeats');
+          return;
+        }
+      }
       const onParentDelete = body['on-parent-delete'];
       if (onParentDelete !== undefined && onParentDelete !== 'restrict' && onParentDelete !== 'cascade') { findings.push({ file, line: at(['edges', index, 'on-parent-delete']), message: '"on-parent-delete" is restrict or cascade' }); return; }
       if (edges.has(body['name']) || kinds.has(body['name'])) { findings.push({ file, line, message: `edge "${body['name']}": kind names are unique` }); return; }
@@ -2493,8 +2539,16 @@ export function parseKinds(input: string | { root: unknown; at: (path: (string |
         discriminatorOwner = { edge: rawOwner['edge'], side: rawOwner['side'] };
       }
       const capability = typeof body['capability'] === 'string' ? body['capability'] : undefined;
-      edges.set(body['name'], { ...(base === undefined ? {} : { systemBase: base }), ...(isUuid(contractUid) ? { contractUid } : {}), ...(onParentDelete === undefined ? {} : { onParentDelete }), cardinality: cardinality as unknown as EdgeCardinality, name: body['name'], from: body['from'] as string[], to: body['to'] as string[], repeats, ...(discriminator === undefined ? {} : { discriminator }), ...(discriminatorOwner === undefined ? {} : { discriminatorOwner }), fields, labels: labels as unknown as EdgeWords, ...(capability === undefined ? {} : { capability }), line });
+      edges.set(body['name'], { ...(base === undefined ? {} : { systemBase: base }), ...(isUuid(contractUid) ? { contractUid } : {}), ...(onParentDelete === undefined ? {} : { onParentDelete }), cardinality: cardinality as unknown as EdgeCardinality, ...(behaviour === undefined ? {} : { behaviour }), name: body['name'], from: body['from'] as string[], to: body['to'] as string[], repeats, ...(discriminator === undefined ? {} : { discriminator }), ...(discriminatorOwner === undefined ? {} : { discriminatorOwner }), fields, labels: labels as unknown as EdgeWords, ...(capability === undefined ? {} : { capability }), line });
     });
+  }
+  for (const kind of kinds.values()) {
+    if (kind.statusWorkflow === undefined) continue;
+    for (const relation of kind.relations) {
+      if (edges.has(relation.type) || protectedGraphEdges.has(relation.type)) continue;
+      invalidWorkRules = true;
+      findings.push({ file, line: relation.line, message: `kind "${kind.name}": unknown relation type "${relation.type}"` });
+    }
   }
   // 0039 item 28: parent identity declarations are required relations and form a DAG.
   const keyParents = new Map<string, string[]>();
@@ -2758,6 +2812,7 @@ export function parseKinds(input: string | { root: unknown; at: (path: (string |
       if (debug === true) journal = { debug: true };
     }
   }
+  if (invalidWorkRules) return nothing(file, findings);
   return { file, ...(rawSemanticBindings === undefined ? {} : { semanticBindings }), valueTypes, roles, ...(rawPurposes === undefined ? {} : { purposes }), properties, ...(valueSets.size === 0 ? {} : { values: valueSets }), kinds, ...(edges.size === 0 ? {} : { edges }), ...(plugins.size === 0 ? {} : { plugins }), groups, excludeDocuments, ignoreBlocks: ignoredBlocks, expect: wanted, ...(problems === undefined ? {} : { problems }), ...(catalogSchema === undefined ? {} : { catalog: { schema: catalogSchema, kinds: catalogEntries, findings: catalogFound } }), findings, ...(language === undefined ? {} : { language }), ...(diagram === undefined ? {} : { diagram }), ...(journal === undefined ? {} : { journal }) };
 }
 

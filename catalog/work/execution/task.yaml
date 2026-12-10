@@ -10,6 +10,8 @@ acquisition:
 - conversation
 relation-constraints:
   out:
+  - parent
+  - blocks
   - work.depends-on
   - hasPart
   - refines
@@ -17,6 +19,8 @@ relation-constraints:
   - ownedBy
   - task.contains
   in:
+  - parent
+  - blocks
   - partOf
   - hasPart
   - work.depends-on
@@ -26,7 +30,17 @@ source: graph
 title: title
 origin: person
 details:
-- status
+- field: status
+  statuses: [open, in_progress, blocked, closed]
+  transitions:
+  - { from: open, to: in_progress }
+  - { from: open, to: blocked }
+  - { from: open, to: closed }
+  - { from: in_progress, to: blocked }
+  - { from: in_progress, to: closed }
+  - { from: blocked, to: in_progress }
+  - { from: blocked, to: closed }
+  - { from: closed, to: open }
 - question
 - answer
 - problem

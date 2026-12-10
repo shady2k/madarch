@@ -139,7 +139,7 @@ function kindData(name: string, raw: Record<string, unknown>): CatalogKindData {
     ...(descriptions?.en === undefined || descriptions.ru === undefined ? {} : { describe: [descriptions.en, descriptions.ru] }),
     ...(fields === undefined ? {} : { fields }), ...(key === undefined ? {} : { key }),
     ...(derivesFrom === undefined ? {} : { derivesFrom }), ...(definitionBlock === undefined ? {} : { definitionBlock }),
-    ...(details === undefined ? {} : { details }), ...(card === undefined ? {} : { card }),
+    ...(Array.isArray(details) ? { details: details.map(detail => typeof detail === 'string' ? detail : detail.field) } : {}), ...(card === undefined ? {} : { card }),
     ...(history === undefined ? {} : { history }), ...(views === undefined ? {} : { views }),
     ...(er === undefined ? {} : { er }), ...(sequence === undefined ? {} : { sequence }),
     ...(system === undefined ? {} : { system }), ...(listing === undefined ? {} : { listing }),

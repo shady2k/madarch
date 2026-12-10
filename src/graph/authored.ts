@@ -2,7 +2,7 @@
 import type { WriteCapability } from './write.js';
 import type { OuterTransaction } from '../adapters/database-owner.js';
 import { graphContractVersion, type FieldContract, type KeyValueDraft } from '../graph/contract.js';
-import { bindWriteCapability, ensureVertex, publishGraphDrafts, removeEntity, requireWriteCapability, writeAssertion } from '../graph/write.js';
+import { acquireGraphWriteLock, bindWriteCapability, ensureVertex, publishGraphDrafts, removeEntity, requireWriteCapability, writeAssertion } from '../graph/write.js';
 import { withAssertionContract } from './system-contract.js';
 import { graphContractOf } from '../fill/stages/plugin-contract.js';
 import { writeContractOf } from './graph-writes.js';
@@ -108,6 +108,8 @@ export async function authoredEntity(tx: OuterTransaction, manifest: KindsManife
     }
     });
   }
+  // A revision checked before the writer's lock could race another graph mutation.
+  if (action === 'edit' || action === 'delete') await acquireGraphWriteLock(tx);
   const now = new Date().toISOString();
   const active = activeExistenceSql('vertex', 'n', [kind], { validAt: now, recordedAt: now, contexts: [1] });
   const identities = (await tx.query<{ node_id: string; uid: string; key: Record<string, KeyValueDraft>; removed: boolean }>(
