@@ -374,11 +374,24 @@ function refusalReasonOf(reason: string, refusal: { readonly code: string } | un
 
 /** The four categories an agent's usage reports, in the order the bar and its legend keep them. */
 const TOKEN_PARTS = [
-  { key: 'input', label: 'knowledge.fillRun.tokenCategories.input', paletteIndex: 1 },
-  { key: 'output', label: 'knowledge.fillRun.tokenCategories.output', paletteIndex: 2 },
-  { key: 'cacheWrite', label: 'knowledge.fillRun.tokenCategories.cacheWrite', paletteIndex: 3 },
-  { key: 'cacheRead', label: 'knowledge.fillRun.tokenCategories.cacheRead', paletteIndex: 4 },
+  { key: 'input', paletteIndex: 1 },
+  { key: 'output', paletteIndex: 2 },
+  { key: 'cacheWrite', paletteIndex: 3 },
+  { key: 'cacheRead', paletteIndex: 4 },
 ] as const;
+
+type TokenCategory = (typeof TOKEN_PARTS)[number]['key'];
+
+/** The catalogued words of one token category, each named here so the interface's word check reads them. */
+function tokenCategoryWords(t: TFunction, key: TokenCategory): string {
+  switch (key) {
+    case 'input': return t('knowledge.fillRun.tokenCategories.input');
+    case 'output': return t('knowledge.fillRun.tokenCategories.output');
+    case 'cacheWrite': return t('knowledge.fillRun.tokenCategories.cacheWrite');
+    case 'cacheRead': return t('knowledge.fillRun.tokenCategories.cacheRead');
+  }
+}
+
 
 /** The four token counts an agent reports; a report's own `total` is not always their sum. */
 interface TokenCounts {
@@ -406,7 +419,7 @@ function tokenBar(
   const segments: readonly SegmentedBarSegment[] = TOKEN_PARTS.map((part) => {
     const value = usage[part.key];
     return {
-      key: part.key, label: t(part.label), value,
+      key: part.key, label: tokenCategoryWords(t, part.key), value,
       formattedValue: formatCompactNumber(value, language), exactValue: exact(value), paletteIndex: part.paletteIndex,
     };
   });
