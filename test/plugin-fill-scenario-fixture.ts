@@ -93,7 +93,13 @@ export function fixture(mode: Mode) {
   // enumerates anew rather than a list this fixture captured when it was written (madarch-aljjs).
   const readsGit = mode === 'system-git' || mode === 'partitioned-repository';
   writeFileSync(join(plugin, 'plugin.json'), JSON.stringify({ name: 'scenarios', version: '1.0.0', entry: 'main.js', runtime: { name: 'bun', version: Bun.version }, produces, ...(readsGit ? { tier: 'core', capabilities: ['git'], tools: [{ name: 'git', source: 'system', minimumVersion: '2.31' }] } : {}) }));
-  const scenarioContract = { vertices: contract.vertices.filter(vertex => produces.some(output => output.kind === vertex.kind)), edges: [] };
+  const roleLabels = { en: { out: 'belongs to', in: 'contains' }, ru: { out: 'принадлежит', in: 'содержит' } };
+  const scenarioContract = {
+    vertices: contract.vertices.filter(vertex => produces.some(output => output.kind === vertex.kind)),
+    edges: roles.filter(role => produces.some(output => output.kind === role.child)).map(role => ({
+      kind: role.edge, from: role.child, to: role.parents, cardinality: { from: 'many', to: 'one' }, labels: roleLabels, fields: [],
+    })),
+  };
   // The partitioned producer reads the pinned tree through the repository input the host mounts for a plugin that declares
   // the filesystem right (decision 0038), as the shipped disk plugin does (madarch-aljjs).
   writeFileSync(join(plugin, 'contract.json'), JSON.stringify({ id: 'scenarios', version: '1.0.0', outputs: scenarioContract, rights: { network: 'none', graph: true, graphReads: ['value', 'ownFacts'], ...(mode === 'partitioned-repository' ? { filesystem: true } : {}) } }));
@@ -135,7 +141,7 @@ await definePlugin({ name: 'probe-agent', version: '1.0.0', contract: ${JSON.str
   const edges = roles.map(role => ({
     name: role.edge, from: [role.child], to: role.parents, 'on-parent-delete': 'restrict',
     cardinality: { from: { min: 1, max: 1 }, to: { min: 0, max: null } },
-    labels: { en: { out: 'belongs to', in: 'contains' }, ru: { out: 'принадлежит', in: 'содержит' } },
+    labels: roleLabels,
   }));
   writeFolderManifest(product, stringify({ language: 'en', kinds: { ...kinds, ...profile }, plugins, ...(edges.length === 0 ? {} : { edges }) }));
   const releases = plugins.map(({ id, path }) => ({ id, path, version: '1.0.0', closure: closureOf(join(product, path)).hash }));

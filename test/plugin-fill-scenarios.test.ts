@@ -176,8 +176,11 @@ test('real plugin turns settle ordering dependencies and admit required roles ag
     await seed([{ kind: 'Alternative', key: { id: 'existing' }, ...fact }]);
     f.advance();
     const standing = await detailOf('Required', 'key-parents-standing');
+    expect(await rows('Alternative')).toEqual([expect.objectContaining({ id: 'existing' })]);
+    if (!standing.units.some(unit => unit.unitId === turnId('Required') && unit.status === 'published')) {
+      throw new Error(JSON.stringify({ state: standing.state, units: standing.units, outcomes: standing.outcomes }));
+    }
     expect(await rows('Required')).toEqual([expect.objectContaining({ text: 'turn ran' })]);
     expect(standing.outcomes).toContainEqual(expect.objectContaining({ kind: 'Parent', outcome: 'abstained' }));
-    expect(standing.units.find(one => one.unitId === turnId('Required'))?.status).toBe('published');
   } finally { await owner.close(); }
 }, 180_000);
