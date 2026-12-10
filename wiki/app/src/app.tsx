@@ -479,7 +479,7 @@ export function App(): ReactElement {
   // This machine's plugin isolation is read here, once, beside the role: a page that offers the isolation choice reads
   // it from the runtime instead of asking the settings route for itself.
   const machine = savedRole.data === null ? undefined : { pluginIsolation: savedRole.data.pluginIsolation ?? null, pluginsUnconfined: savedRole.data.pluginsUnconfined, reload: savedRole.reload };
-  const runtime: PageRuntime = { base, language, busy, variables: loaded?.variables ?? {}, product: productName, navigation, pageName, role, open, reload, quiet, subject: address.home ? bootstrap?.home?.id : address.page.id, diagramRevision, onRole: applyRole, changedKinds, choosing, waiting: walking && waited, ...(loaded?.findings === undefined ? {} : { findings: loaded.findings }), ...(machine === undefined ? {} : { machine }) };
+  const runtime: PageRuntime = { base, language, busy, variables: loaded?.variables ?? {}, product: productName, navigation, pageName, role, open, reload, quiet, subject: address.home ? bootstrap?.home?.id : address.page.id, diagramRevision, onRole: applyRole, changedKinds, choosing, ...(loaded?.findings === undefined ? {} : { findings: loaded.findings }), ...(machine === undefined ? {} : { machine }) };
   const here = `/${path.split('?')[0] ?? ''}`;
   const tasks = { home: address.home, frame: section };
   // The groups the reader's role lists first (decision 0031), as the product's manifest declares them.

@@ -806,8 +806,11 @@ test('a direct repository page shows loading until its GraphQL content is ready'
   const drawn = (): string => page.container.querySelector('[data-testid="wiki-main"]')?.textContent ?? '';
   try {
     // The first read of a fresh window is the frame's cold open: one calm spinner, no shapes and no «Загрузка…» (ALX-3148).
+    // The mark draws no word a reader can see: the frame's word is the mark's own for a screen reader, hidden from the page.
     expect(loading()).not.toBeNull();
-    expect(loading()?.textContent).toBe('');
+    expect(loading()?.querySelector('.page-loading-spinner')).not.toBeNull();
+    const seen = (loading()?.textContent ?? '').replace(loading()?.querySelector('.ui-visually-hidden')?.textContent ?? '', '');
+    expect(seen).toBe('');
     expect(page.container.querySelectorAll('[data-testid="wiki-main"] .ui-skeleton')).toHaveLength(0);
     expect(drawn()).not.toContain('Loading…');
     await act(async () => { pendingBootstrap.resolve(answer({
@@ -964,16 +967,24 @@ test('a slow page holds the page the reader looks at, and the strip states the w
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 100)); });
     expect(page.container.querySelector('h1')?.textContent).toBe('A kind');
     expect(page.container.querySelector('[data-testid="page-loading-strip"]')).toBeNull();
-    // Past the hold, the strip states the wait at the top edge of the work area, and the held page is quieted under it.
+    // Past the hold, the strip states the wait at the top edge of the work area, and the page the reader keeps stands
+    // undimmed under it: the verdict keeps the translucent page for the offline state alone, so nothing shifts under the
+    // strip when it arrives (ALX-3435, ALX-3440).
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 260)); });
-    expect(page.container.querySelector('[data-testid="page-loading-strip"]')).not.toBeNull();
-    expect(page.container.querySelector('[data-testid="page"]')?.getAttribute('data-waiting')).toBe('true');
+    const strip = page.container.querySelector('[data-testid="page-loading-strip"]');
+    expect(strip).not.toBeNull();
+    // The strip is the kit's indeterminate progress, and its runner is the element the stylesheet dresses
+    // (ALX-3440): the numbers of the verdict reach the element that sweeps, not an ancestor of it.
+    expect(strip?.getAttribute('role')).toBe('progressbar');
+    expect(strip?.querySelector("[data-state='indeterminate']")).not.toBeNull();
+    expect(page.container.querySelector('h1')?.textContent).toBe('A kind');
+    expect(page.container.querySelector('[data-testid="page"]')?.hasAttribute('data-waiting')).toBe(false);
     await act(async () => { pending[1]?.(new Response(JSON.stringify({ data: { s_header: { id: 'moved', kind: 'catalogue', label: 'The page moved to' } } }))); });
     await settle();
-    // The answer stands: the strip and the quiet go with the wait, and the page in front is the one the address names.
+    // The answer stands: the strip goes with the wait, and the page in front is the one the address names.
     expect(page.container.querySelector('h1')?.textContent).toBe('The page moved to');
     expect(page.container.querySelector('[data-testid="page-loading-strip"]')).toBeNull();
-    expect(page.container.querySelector('[data-testid="page"]')?.getAttribute('data-waiting')).toBe('false');
+    expect(page.container.querySelector('[data-testid="page"]')?.hasAttribute('data-waiting')).toBe(false);
   } finally {
     await page.close();
   }

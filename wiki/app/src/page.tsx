@@ -82,11 +82,6 @@ export interface PageRuntime {
    * state, so the frame states it here on every address move and a section that the mode silences follows it.
    */
   readonly choosing?: boolean;
-  /**
-   * The frame holds the page it shows while the answer for the address in front walks (ALX-3148, item 1): the page stays, and
-   * quiets once the strip states that the wait has passed the hold.
-   */
-  readonly waiting?: boolean;
   /** The template findings the page's template answered: listed above the page's sections, not drawn instead of them. */
   readonly findings?: PageComposition['findings'];
 }
@@ -201,7 +196,7 @@ export function PageView({ composition, data, runtime }: { readonly composition:
   );
   return (
     <PageActionsProvider>
-    <PageArticle data-testid="page" data-waiting={runtime.waiting === true ? 'true' : 'false'}>
+    <PageArticle data-testid="page">
       {journalPlace === 'top' ? journalLink : null}
       {findings.length === 0 ? null : (
         <Alert variant="problem" data-testid="template-findings">
