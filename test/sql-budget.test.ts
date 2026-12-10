@@ -18,8 +18,9 @@ import { compareSqlBudgets, readSqlBudgetFile, readSqlBudgets, sqlBudgetProblemL
 import { withSpan } from '../src/obs/trace.js';
 import { createTestDatabaseOwner, type TestDatabaseOwner } from './test-database.js';
 import {
-  SOURCE_READ_COUNTERS, applicabilityFixture, budgetFixtures, measureApplicability, measureFillPhases, measureSnapshotCaptures, phaseMeasurer,
-  type ApplicabilityFixture, type BudgetFixtures, type PhaseMeasure, type PhaseMeasurer,
+  MENTION_DICTIONARY_SIZES, SOURCE_READ_COUNTERS, applicabilityFixture, budgetFixtures, measureApplicability, measureFillPhases,
+  measureMentionDictionary, measureSnapshotCaptures, mentionDictionaryFixture, phaseMeasurer,
+  type ApplicabilityFixture, type BudgetFixtures, type MentionDictionaryFixture, type PhaseMeasure, type PhaseMeasurer,
 } from './sql-budget-fixture.js';
 
 let owner: TestDatabaseOwner | undefined;
@@ -27,6 +28,8 @@ let measurer: PhaseMeasurer | undefined;
 let fixtures: BudgetFixtures | undefined;
 let applicability: ApplicabilityFixture | undefined;
 let applicabilityMeasurer: PhaseMeasurer | undefined;
+let mentions: MentionDictionaryFixture | undefined;
+let mentionsMeasurer: PhaseMeasurer | undefined;
 
 beforeAll(async () => {
   owner = await createTestDatabaseOwner({ btreeGist: true });
@@ -34,6 +37,8 @@ beforeAll(async () => {
   measurer = phaseMeasurer(owner);
   applicability = await applicabilityFixture();
   applicabilityMeasurer = phaseMeasurer(applicability.owner);
+  mentions = await mentionDictionaryFixture();
+  mentionsMeasurer = phaseMeasurer(mentions.owner);
   // A cold process pays a one-time setup its later reads do not: the budgets hold the steady state.
   await everyPhase();
 }, 240_000);
@@ -41,16 +46,22 @@ beforeAll(async () => {
 afterAll(async () => {
   await owner?.close();
   await applicability?.close();
+  await mentions?.close();
 });
 
 /** Every measured phase of this file, on the fixtures that were opened. */
 async function everyPhase(): Promise<PhaseMeasure[]> {
   if (owner === undefined || measurer === undefined || fixtures === undefined) throw new Error(`${import.meta.path}:1: the fill fixture did not open`);
   if (applicability === undefined || applicabilityMeasurer === undefined) throw new Error(`${import.meta.path}:1: the applicability fixture did not open`);
+  if (mentions === undefined || mentionsMeasurer === undefined) throw new Error(`${import.meta.path}:1: the mention dictionary fixture did not open`);
+  const dictionary: PhaseMeasure[] = [];
+  // One tally measures one phase at a time: the sizes are measured one after the other, never together.
+  for (const size of MENTION_DICTIONARY_SIZES) dictionary.push(await measureMentionDictionary(mentions, mentionsMeasurer, size));
   return [
     ...await measureFillPhases(owner, measurer, fixtures),
     ...await measureSnapshotCaptures(owner, measurer, fixtures),
     (await measureApplicability(applicability, applicabilityMeasurer)).phase,
+    ...dictionary,
   ];
 }
 

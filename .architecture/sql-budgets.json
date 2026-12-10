@@ -71,6 +71,16 @@
       "statements": 3,
       "unit": "rows",
       "note": "The same read on a repository of two hundred files of the same kind and parent: three rows again (ALX-3215). A read that hydrates the kind answers the same path with the catalogue's rows, so a returned hydration breaks this entry first."
+    },
+    {
+      "counter": "graph.write.mention-dictionary@2",
+      "statements": 34,
+      "note": "One publication unit writing two entities of two naming kinds through put_entity (ALX-3434, measured 2026-12-10 on box alx3150-b): the write lock, the immutable catalogue, the unit's mention dictionary and the writes' own batches. The dictionary is one clock and one batched read of every naming kind for the whole unit — graph.graph-writes.writeHints once and graph.records.batch four times, with no graph.records.kind read of a naming kind at all. Before this change every write read each naming kind again and the published catalogue again."
+    },
+    {
+      "counter": "graph.write.mention-dictionary@8",
+      "statements": 109,
+      "note": "The same publication unit writing eight entities: the 75 statements above the two-entity measurement are the six further writes themselves (32 insertBatchAssertions statements, 16 publishBatch, 16 endpoint reads and the catalogue restatements of each write), never the dictionary. The dictionary costs the same at eight entities as at two, one clock and one batched read, so a writer that reads a naming kind per write raises this entry by its kinds and by the number of writes."
     }
   ]
 }

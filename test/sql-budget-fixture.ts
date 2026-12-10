@@ -19,7 +19,7 @@ import type { GraphContract } from '../src/graph/contract.js';
 import type { DatabaseOwner } from '../src/adapters/database-owner.js';
 import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import { withManifestContract } from '../src/graph/manifest-contract.js';
-import { publishGraphDrafts } from '../src/graph/write.js';
+import { bindWriteCapability, publishGraphDrafts, type WriteCapability } from '../src/graph/write.js';
 import { publishValidatedManifests, startupBinding, validateProductManifests } from '../src/graph/manifest-publication.js';
 import { graphFileBlobIn } from './source-lookup-fixture.js';
 import { readKinds } from '../src/product/manifest/kinds.js';
@@ -36,6 +36,8 @@ import { captureRunSnapshots } from '../src/fill/plugin-turns.js';
 import type { SnapshotSource } from '../src/plugin/repository-snapshot.js';
 import { countStatements, type StatementTally } from './sql-statements.js';
 import type { SqlBudgetUnit } from '../scripts/check/sql-budget/budget.js';
+import { putEntityAssertion } from '../src/graph/graph-writes.js';
+import { bindTestWriteCapability } from './write-capability-fixture.js';
 
 /**
  * The sizes a successful read is measured at (ALX-3186, item 5): a repository of one file, and one of two hundred
@@ -53,11 +55,24 @@ export type SourceReadSize = typeof SOURCE_READ_SIZES[number];
 export const SOURCE_READ_ROW_COUNTERS: readonly string[] = SOURCE_READ_SIZES.map(size => `source.read.one-file.rows@${String(size)}`);
 export const SOURCE_READ_COUNTERS: readonly string[] = ['source.read.one-file', ...SOURCE_READ_ROW_COUNTERS];
 
+/**
+ * The sizes one publication unit's mention dictionary is measured at (ALX-3434): entities of two naming kinds, written
+ * in one transaction. The dictionary is one batched read whatever number of entities the unit writes, so a write that
+ * reads a kind again for every write raises these numbers and the difference between them.
+ */
+export const MENTION_DICTIONARY_SIZES = [2, 8] as const;
+export type MentionDictionarySize = typeof MENTION_DICTIONARY_SIZES[number];
+export const MENTION_DICTIONARY_COUNTERS: readonly [string, string] = [
+  `graph.write.mention-dictionary@${String(MENTION_DICTIONARY_SIZES[0])}`,
+  `graph.write.mention-dictionary@${String(MENTION_DICTIONARY_SIZES[1])}`,
+];
+
 /** The counters `test/sql-budget.test.ts` measures: its file names these as skipped while the source read is measured. */
 export const FILL_COUNTERS = [
   'fill.planning.read@12', 'fill.planning.read@48', 'fill.turn-read.units@12', 'fill.turn-read.units@48',
   'fill.snapshot.capture@12', 'fill.snapshot.capture@48', 'fill.snapshot.capture.rows@12', 'fill.snapshot.capture.rows@48',
   'fill.publication.unit-plan', 'fill.applicability.read',
+  MENTION_DICTIONARY_COUNTERS[0], MENTION_DICTIONARY_COUNTERS[1],
 ] as const;
 
 /** The scopes one snapshot counter captures: the distinct predecessors a turn reads, not every unit of the run. */
@@ -437,4 +452,105 @@ export async function measureSourceReadRows(fixture: SourceReadSizeFixture, meas
     if (answer !== SOURCE_READ_BLOB) throw new Error(`${import.meta.path}:1: the fixture's file was read as ${JSON.stringify(answer)} and not as its blob`);
   });
   return { ...read, statements: read.rows, unit: 'rows' };
+}
+
+/** A small catalogue of two naming kinds and the immutable payload a write's evidence cites. */
+const MENTION_KINDS = `kinds:
+  budget-term:
+    source: graph
+    origin: person
+    title: title
+    naming: {label: title, domain: domain}
+    fields:
+      - {name: title, type: text, producers: [person]}
+      - {name: domain, type: text, nullable: true, producers: [person]}
+      - {name: body, type: text, nullable: true, producers: [person]}
+    key: []
+  budget-area:
+    source: graph
+    origin: person
+    title: name
+    naming: {label: name, domain: field}
+    fields:
+      - {name: name, type: text, producers: [person]}
+      - {name: field, type: text, nullable: true, producers: [person]}
+    key: [name]
+  budget-snapshot:
+    source: graph
+    origin: person
+    title: title
+    evidence: {immutable: true, digestField: digest, contentField: content, digestAlgorithm: sha256}
+    fields:
+      - {name: title, type: text, producers: [person]}
+      - {name: digest, type: text, producers: [person]}
+      - {name: content, type: text, producers: [person]}
+    key: [digest]
+`;
+
+/** A product whose catalogue names entities of two kinds, and the evidence its measured writes cite. */
+export interface MentionDictionaryFixture {
+  readonly owner: TestDatabaseOwner;
+  readonly contract: GraphContract;
+  /** The producer's grant, bound again in each measured transaction: the measurement holds the writes, not the binding. */
+  readonly binding: WriteCapability;
+  readonly evidence: readonly { readonly target: { readonly kind: string; readonly key: Record<string, unknown> }; readonly locator: { readonly path: string } }[];
+  close(): Promise<void>;
+}
+
+/**
+ * A store with two naming kinds published, and one immutable payload to cite (ALX-3434). The dictionary a write builds
+ * reads the naming kinds of the product's own manifest, so the measurement needs a published catalogue rather than a
+ * contract alone.
+ */
+export async function mentionDictionaryFixture(): Promise<MentionDictionaryFixture> {
+  const root = mkdtempSync(join(tmpdir(), 'madarch-sql-budget-mentions-'));
+  mkdirSync(join(root, 'madarch'), { recursive: true });
+  writeFolderManifest(root, MENTION_KINDS);
+  const git = (...args: readonly string[]): string => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  git('init', '-q');
+  git('add', '.');
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.org', 'commit', '-qm', 'the fixture catalogue');
+  const validated = validateProductManifests(root);
+  if (!validated.ok || validated.value === undefined) throw new Error(`${root}/madarch/catalog.yaml:1: the fixture's manifest was refused: ${JSON.stringify(validated)}`);
+  const contract = withManifestContract(graphContractOf(validated.value.manifest));
+  const owner = await createTestDatabaseOwner({ graphContract: contract });
+  await publishValidatedManifests(owner, validated.value, contract);
+  const content = 'the mention dictionary fixture cited this conversation';
+  const digest = sha256Hex(new TextEncoder().encode(content));
+  const binding = await owner.transaction('write', async (tx) => {
+    const bound = await bindTestWriteCapability(tx, contract);
+    await publishGraphDrafts(tx, contract, {
+      vertices: [{ kind: 'budget-snapshot', key: { digest }, values: { title: 'Evidence', content }, producer: bound.sourceUid, producerVersion: '1' }],
+      removals: [],
+    });
+    return bound;
+  });
+  return {
+    owner, contract, binding, evidence: [{ target: { kind: 'budget-snapshot', key: { digest } }, locator: { path: 'conversation.txt' } }],
+    close: async () => { await owner.close(); rmSync(root, { recursive: true, force: true }); },
+  };
+}
+
+/** How many dictionary units this process measured: the names of one measurement stand apart from the next one's. */
+let generation = 0;
+
+/**
+ * One publication unit writing `size` entities of the two naming kinds in one transaction, the statement count a writer
+ * that reads the catalogue's labels once for the unit holds however many entities it writes.
+ */
+export async function measureMentionDictionary(fixture: MentionDictionaryFixture, measurer: PhaseMeasurer, size: MentionDictionarySize): Promise<PhaseMeasure> {
+  // Each measurement writes its own names: a repeated one inserts as fresh a unit as the first, so three measurements of
+  // one fixture state the same count instead of a restatement that writes nothing.
+  generation += 1;
+  return await measurer.measure(`graph.write.mention-dictionary@${String(size)}`, async () => {
+    await fixture.owner.transaction('write', async (tx) => {
+      bindWriteCapability(tx, fixture.binding);
+      const writer = { producer: fixture.binding.sourceUid, version: '1' };
+      for (let index = 0; index < size; index++) {
+        const one = `unit-${String(size)}-${String(generation)}-entity-${String(index)}`;
+        if (index % 2 === 0) await putEntityAssertion(tx, writer, { kind: 'budget-term', values: { title: one, domain: 'Fixtures' }, evidence: fixture.evidence });
+        else await putEntityAssertion(tx, writer, { kind: 'budget-area', key: { name: one }, values: { field: 'Fixtures' }, evidence: fixture.evidence });
+      }
+    });
+  });
 }
