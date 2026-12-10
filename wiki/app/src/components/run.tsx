@@ -215,8 +215,12 @@ export function runResultWords(run: FillRunDetail, agentOf: (plugin: string) => 
   // producers looked and found nothing.
   if (run.phase === 'failed' || run.phase === 'stopped') return t(`knowledge.fillRun.final.${run.phase}`);
   const outcomes = run.outcomes ?? [];
-  // Every unit's own answer says it read the product and found its entities already written.
-  if (outcomes.length > 0 && outcomes.every((one) => one.outcome === 'unchanged' || (one.produced ?? 0) > 0)) return t('knowledge.fillRun.result.unchanged');
+  // A movement that wrote nothing is told as one when any unit's own answer says it read the product and found its
+  // entities already written (madarch-repeat-fill-unchanged-words-7wc96): a mixed repeat — one unit that found everything
+  // recorded, another that found nothing to write — changed nothing either, and «плагин не нашёл ни одной сущности» would
+  // contradict the row of the unit that did find them (the review of ALX-3478, finding 4). Only a run whose every unit
+  // found nothing says that.
+  if (outcomes.some((one) => one.outcome === 'unchanged' || (one.produced ?? 0) > 0)) return t('knowledge.fillRun.result.unchanged');
   const producers = new Set(run.groups.filter((group) => group.total > 0).map((group) => groupResultOf(run, group, agentOf).agent ? 'agent' : 'plugin'));
   if (producers.size === 1) return t(producers.has('agent') ? 'knowledge.fillRun.result.nothingAgent' : 'knowledge.fillRun.result.nothingPlugin');
   return t('knowledge.fillRun.result.nothing');

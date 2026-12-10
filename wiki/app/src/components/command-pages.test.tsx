@@ -2288,3 +2288,22 @@ test('a repeat fill whose unit found nothing still says the plugin found nothing
     for (const row of rows) expect(row).toBe('Ничего не создано: плагин не нашёл ни одной сущности');
   } finally { await page.close(); }
 });
+
+/**
+ * A mixed repeat (the review of ALX-3478, finding 4): one unit found its entities already written, the other found nothing
+ * to write at all, and neither wrote anything. The rows are each unit's own truth, and the title cannot contradict them: a
+ * run that changed nothing says so, and only a run whose every unit found nothing says the plugin found none.
+ */
+test('a repeat fill that mixes both empty answers keeps its title honest', async () => {
+  runAnswer = repeatRun([
+    { unitId: 'disk:demo.alpha', generation: 1, kind: 'demo.alpha', plugin: 'disk', outcome: 'completed', produced: 12_000 },
+    { unitId: 'disk:demo.gamma', generation: 1, kind: 'demo.gamma', plugin: 'disk', outcome: 'empty', produced: 0 },
+  ]);
+  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
+  try {
+    // Nothing was created or updated, and one unit found what it read: the run states that nothing changed.
+    expect(page.container.querySelector('[data-testid="fill-run-result-title"]')?.textContent).toBe('Ничего не изменено: всё уже было записано');
+    const rows = [...page.container.querySelectorAll('[data-testid="fill-run-group-result"]')].map((row) => row.textContent ?? '');
+    expect(rows).toEqual(['Ничего не изменено: всё уже было записано', 'Ничего не создано: плагин не нашёл ни одной сущности']);
+  } finally { await page.close(); }
+});
