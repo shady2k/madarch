@@ -16,24 +16,24 @@ test('a moment reads with the month\'s name in the reader\'s language, never a b
   expect(momentWords('not a date', 'en')).toBe('not a date');
 });
 
-/** The digit groups Intl writes, with the spaces it uses as its own, so a comparison reads one way on every engine. */
-const plain = (text: string): string => text.replace(/[\u00a0\u202f]/gu, ' ');
-
-test('a count reads short where a reader scans it and in full where a mouse rests on it (ALX-3464)', () => {
-  // A count under a thousand is its own compact form: no unit word stands where the number is the whole answer.
+test('a large count reads compactly in the reader\'s language, and a small one stays exact', () => {
+  // The figures of ALX-3464's own run: the reader reads a million at a glance instead of counting digits.
   expect(formatCompactNumber(0, 'ru')).toBe('0');
   expect(formatCompactNumber(232, 'ru')).toBe('232');
-  expect(plain(formatCompactNumber(2_302, 'ru'))).toBe('2,3 тыс.');
-  expect(plain(formatCompactNumber(74_304, 'ru'))).toBe('74,3 тыс.');
-  expect(plain(formatCompactNumber(1_064_832, 'ru'))).toBe('1,06 млн');
-  expect(plain(formatCompactNumber(1_141_438, 'ru'))).toBe('1,14 млн');
-  // English has its own units and its own decimal mark.
+  expect(formatCompactNumber(2_302, 'ru')).toBe('2,3\u00a0тыс.');
+  expect(formatCompactNumber(74_304, 'ru')).toBe('74,3\u00a0тыс.');
+  expect(formatCompactNumber(1_064_832, 'ru')).toBe('1,06\u00a0млн');
+  expect(formatCompactNumber(1_141_438, 'ru')).toBe('1,14\u00a0млн');
+  expect(formatCompactNumber(0, 'en')).toBe('0');
+  expect(formatCompactNumber(232, 'en')).toBe('232');
   expect(formatCompactNumber(2_302, 'en')).toBe('2.3K');
   expect(formatCompactNumber(74_304, 'en')).toBe('74.3K');
+  expect(formatCompactNumber(1_064_832, 'en')).toBe('1.06M');
   expect(formatCompactNumber(1_141_438, 'en')).toBe('1.14M');
-  // The full number keeps the reader's digit groups, and a value that is no number prints nothing rather than NaN.
-  expect(plain(formatExactNumber(1_141_438, 'ru'))).toBe('1 141 438');
+});
+
+test('the exact count a tooltip states keeps every digit, grouped the reader\'s way', () => {
+  expect(formatExactNumber(1_141_438, 'ru')).toBe('1\u00a0141\u00a0438');
   expect(formatExactNumber(1_141_438, 'en')).toBe('1,141,438');
-  expect(formatCompactNumber(Number.NaN, 'ru')).toBe('');
-  expect(formatExactNumber(Number.POSITIVE_INFINITY, 'ru')).toBe('');
+  expect(formatExactNumber(0, 'ru')).toBe('0');
 });

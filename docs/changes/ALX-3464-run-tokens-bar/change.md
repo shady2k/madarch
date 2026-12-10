@@ -2,7 +2,7 @@
 
 Change: ALX-3464-run-tokens-bar
 Base: 84f7ca34b81e207b88d3672a812713b07401b6ee
-Tasks: madarch-run-token-segmented-bar-o2d72
+Tasks: madarch-segmented-token-bar-i8k6i, madarch-run-token-segmented-bar-o2d72
 Kind: no-behavior
 
 ## Intent
@@ -40,7 +40,7 @@ same figures in the kit's own form.
 
 ## Preserved contracts
 - product-wiki/logs: the run page states the input, output, cache-write and cache-read tokens the agent reported, says plainly that tokens were not reported when no turn did, keeps the badges «оценка» and «часть ходов без данных», and still names the context window beside the exchange
-- product-wiki/reading-typography: the figure takes its colours, type and spacing from the design tokens, reads in the light and the dark theme, wraps at a phone's width, and a number too small to scan stays readable on the element's title
+- product-wiki/reading-typography: the figure takes its colours, type and spacing from the design tokens, reads in the light and the dark theme, wraps at a phone's width, and a number too small to scan stays readable in the tooltip the kit draws over it
 
 ## Coverage
 - product-wiki/logs: test
@@ -54,8 +54,9 @@ Mockup: docs/prototypes/segmented-token-bar.md
 
 1. A reader opens the page of a run whose agent reported `74 304` input, `2 302` output, `0` cache write and
    `1 064 832` cache read: «Токены» stands above one bar, the total reads `1,14 млн`, and the legend reads
-   `● Вход 74,3 тыс. · ● Выход 2,3 тыс. · ○ Запись кэша 0 · ● Чтение кэша 1,06 млн`, with the full number on
-   each row's title. Resting on the bar shows the same row in the dark theme.
+   `● Вход 74,3 тыс. · ● Выход 2,3 тыс. · ○ Запись кэша 0 · ● Чтение кэша 1,06 млн`. Resting on a part or on
+   its row opens the kit's tooltip with the full number and its share (`Выход: 2 302 (0,2%)`), and the other
+   parts step back; the total's own tooltip reads `Всего: 1 141 438 токенов`. The same figure reads in the dark theme.
 2. A reader opens a run that has just started and spent `232` input tokens: the total reads `232`, the badge
    `оценка` stands beside it, the bar holds one softer part, and the other three rows are quiet.
 3. A reader opens a run whose agent reported nothing: one quiet line reads «Токены: не сообщены», with no
@@ -69,12 +70,14 @@ None.
 ## Design and decisions
 `wiki/app/src/components/ui/segmented-bar.tsx` adds the kit's primitive: a label with the compact total and
 its badges, a track whose parts are as wide as their values (flex-grow on a zero basis, at least 4 px each so a
-small part stays visible), and a legend that keeps every category in the caller's order. It publishes no
-`className` or `style`, as `ui/card.tsx` does, so a page cannot restyle a figure. The kit's review surface
-`/p/kit` shows its four states.
+small part stays visible), a legend that keeps every category in the caller's order, and the kit's own `Tooltip`
+over the total, every part and every row — the full number and the part's share, which is the one thing a share
+of a bar cannot state. It publishes no `className` or `style`, as `ui/card.tsx` does, so a page cannot restyle a
+figure. The kit's review surface `/p/kit` shows its four states and the figure at a phone's width.
 
 `wiki/app/src/components/format.ts` adds `formatCompactNumber` and `formatExactNumber` on `Intl`, so the units
-and the digit groups are the reader's own language rather than words the app writes.
+and the digit groups are the reader's own language rather than words the app writes; `formatShare` writes a
+part's share of the parts' sum (`6,5%`, and `< 0,1%` for a part too small to print).
 
 `run.tsx` builds the figure from the four reported categories and the figure's own total, and uses it for both
 places the run page states tokens — the summary card and the agent exchange — with the exchange's context
@@ -82,7 +85,7 @@ window left as its own quiet line.
 
 ## Acceptance evidence
 The change's tests: `wiki/app` — `bun run check` (TypeScript and the app's UI architecture), `bun test` (60
-files, 463 cases) and `bun run build` in box `alx3463`; at the repository root `bun run check` (TypeScript, the
+files, 465 cases) and `bun run build` in box `alx3463`; at the repository root `bun run check` (TypeScript, the
 architecture check of decision 0033 and its SQL budgets) in the same box. The live display on the stand is the
 stage's, not this change's.
 

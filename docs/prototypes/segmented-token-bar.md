@@ -16,7 +16,8 @@ Measure: the summary card's content width, capped at 672 px; the same figure at 
   the bar and keeps its row in the legend, its dot and its number quiet.
 - A part holding 0,2 % of the spend is still drawn: every part is at least 4 px wide, so «Выход» is visible and
   hoverable beside the cache reads.
-- Each row's title carries the full number (`Вход: 74 304`), and the total's title carries `1 141 438`.
+- Resting on a row or on its part opens the kit's tooltip with the full number and the share (`Вход: 74 304 (6,5%)`);
+  the total's tooltip reads `Всего: 1 141 438 токенов`.
 - The colours are the kit's categorical steps: `--chart-cat-1` input, `-2` output, `-3` cache write, `-4` cache read,
   light and dark.
 

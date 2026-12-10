@@ -1,114 +1,138 @@
 /**
- * The kit's segmented bar (ALX-3464; the owner's remark of 2026-12-10): one quantity split into its categories —
- * a filling run's tokens, for instance — as a thin bar with a compact legend, instead of a sentence of numbers.
+ * The kit's segmented bar (ALX-3474): one row that shows how a whole divides into its parts — the row's label, the
+ * whole's own total, and the parts as one strip with a compact legend, drawn in the kit's categorical palette. It is
+ * built from flex boxes and the kit's class names only, never an `<svg>`: a page shows a distribution without a private
+ * renderer (Gate 8, `ui-kit-only` in scripts/check/architecture/ui.ts).
  *
- * It draws with flex and the design tokens alone: no SVG and no figure library, so it fits a summary card where a
- * chart would be too much. Every colour is one of the kit's `--chart-cat-*` categorical steps, so a category is told
- * apart by hue in the light and the dark scheme alike. Each category's value is written twice: as the reader scans it
- * (a compact number) and in the `title` a mouse rests on (the full one). A category worth zero keeps its row in the
- * legend and leaves the bar, so the legend does not jump when a run's first tokens arrive.
+ * A part's width is its share of the parts' own sum, never of the header's total: a provider's total may count
+ * something its parts do not hold, and the strip must still fill the row. A part of zero draws no strip, and a part too
+ * small to take its proportional width keeps `min-width: 4px`, so 0.2% beside 93% stays visible.
  */
 import { useState, type ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils.js';
 import { Badge } from './badge.js';
 import { spaceClasses, type SpaceAround } from './spacing.js';
+import { Tooltip, TooltipContent, TooltipTrigger } from './tooltip.js';
 
-/** One of the kit's seven categorical steps (`styles/tokens.css`), named by the index the caller gives. */
-export type SegmentPaletteIndex = 1 | 2 | 3 | 4 | 5 | 6 | 7;
+/** One of the kit's categorical colours (`--chart-cat-1` … `--chart-cat-7` in tokens.css). */
+export type SegmentedBarPalette = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
-const PALETTE: Record<SegmentPaletteIndex, string> = {
-  1: 'var(--chart-cat-1)',
-  2: 'var(--chart-cat-2)',
-  3: 'var(--chart-cat-3)',
-  4: 'var(--chart-cat-4)',
-  5: 'var(--chart-cat-5)',
-  6: 'var(--chart-cat-6)',
-  7: 'var(--chart-cat-7)',
-};
-
+/** One part of the whole: its category, the number it holds, and how that number is written. */
 export interface SegmentedBarSegment {
   readonly key: string;
+  /** The category's name in the reader's words: `Вход`. */
   readonly label: string;
-  /** The quantity itself: the bar's parts are as wide as these are to each other. */
   readonly value: number;
-  /** The same number as the reader scans it: `74,3 тыс.`. */
+  /** The value as the row and its legend write it: `74,3 тыс.` */
   readonly formattedValue: string;
-  /** The same number in full, for the title a mouse rests on: `74 304`. */
+  /** The value as a tooltip and a screen reader state it: `74 304` */
   readonly exactValue: string;
-  readonly paletteIndex: SegmentPaletteIndex;
+  readonly paletteIndex: SegmentedBarPalette;
 }
 
-/**
- * A bar publishes no `className` or `style`: it is the kit's own shape, and its colour is a categorical step, never a
- * page's choice (the same contract `ui/card.tsx` keeps).
- */
 export interface SegmentedBarProps {
-  /** The quantity's name, above the bar: `Токены`. */
+  /** The row's own name: `Токены`. */
   readonly label: string;
-  /** The whole as a compact number: `1,14 млн`. */
+  /** The whole, as the header states it: `1,14 млн`. */
   readonly total: string;
-  /** The whole in full, for the title a mouse rests on. */
+  /** The whole in full, for the header's tooltip: `Всего: 1 141 438 токенов`. */
   readonly totalTitle?: string;
-  /** What the whole is worth saying about it, in a badge: `оценка`, `часть ходов без данных`. */
+  /** Quiet marks beside the total, in the kit's outline badge: `оценка`, `часть ходов без данных`. */
   readonly badges?: readonly string[];
+  /** The parts, in the order the row and its legend keep them, zeros included. */
   readonly segments: readonly SegmentedBarSegment[];
-  /** The figure is a preliminary estimate: its parts are drawn a touch softer than a reported one. */
+  /** A part that is the stream's own estimate is drawn softly, never as a report. */
   readonly estimated?: boolean;
-  /** When set, the bar has nothing to draw and says this instead of an empty track. */
+  /** When the whole is not known at all, the row says this once and draws no bar. */
   readonly emptyText?: string;
-  /** What a screen reader hears for the whole figure. */
+  /** What a screen reader hears in place of the bar. */
   readonly summaryLabel: string;
   readonly space?: SpaceAround;
-  readonly testId?: string;
+  readonly 'data-testid'?: string;
 }
 
-export function SegmentedBar({ label, total, totalTitle, badges = [], segments, estimated = false, emptyText, summaryLabel, space, testId }: SegmentedBarProps): ReactElement {
-  // The category the reader rests on: the others step back, so a part holding a fraction of the whole can be found.
-  const [rested, setRested] = useState<string | null>(null);
-  if (emptyText !== undefined) {
-    return <p className={cn('m-0 text-small text-muted', spaceClasses(space))} data-testid={testId}>{emptyText}</p>;
-  }
-  // A part is drawn only when it holds something: an empty part would leave a gap in the track with nothing in it.
+/** A part's share of the parts' sum, as a tooltip states it: `6,5%`, and `< 0,1%` for a part too small to print. */
+export function formatShare(value: number, sum: number, language: string): string {
+  const percent = new Intl.NumberFormat(language, { maximumFractionDigits: 1 });
+  if (!(sum > 0) || !(value > 0)) return `${percent.format(0)}%`;
+  const share = (value / sum) * 100;
+  return share < 0.1 ? `< ${percent.format(0.1)}%` : `${percent.format(Math.min(100, share))}%`;
+}
+
+export function SegmentedBar({ label, total, totalTitle, badges = [], segments, estimated = false, emptyText, summaryLabel, space, 'data-testid': testId }: SegmentedBarProps): ReactElement {
+  const { i18n } = useTranslation();
+  const [hovered, setHovered] = useState<string | null>(null);
+  const whole = segments.reduce((sum, segment) => sum + (segment.value > 0 ? segment.value : 0), 0);
   const drawn = segments.filter((segment) => segment.value > 0);
-  const steppedBack = (key: string): boolean => rested !== null && rested !== key;
+  const quiet = (key: string): string => hovered === null || hovered === key ? 'opacity-100' : 'opacity-35';
+  const root = cn('w-full max-w-2xl', spaceClasses(space));
+  if (emptyText !== undefined) {
+    return (
+      <div className={root} data-testid={testId} data-state="unknown">
+        <p className="m-0 text-small text-muted">{emptyText}</p>
+      </div>
+    );
+  }
   return (
-    <div className={cn('w-full min-w-0 max-w-2xl', spaceClasses(space))} role="group" aria-label={summaryLabel} data-testid={testId}>
+    <div className={root} data-testid={testId} data-state={whole > 0 ? 'filled' : 'empty'}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <span className="text-small font-medium text-secondary">{label}</span>
-        <span className="flex flex-wrap items-baseline gap-1.5">
-          <span className="text-small font-semibold tabular-nums text-ink" title={totalTitle} data-total>{total}</span>
+        <span className="flex flex-wrap items-center gap-2">
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span className="text-small font-semibold tabular-nums text-ink" aria-label={totalTitle ?? total}>{total}</span>
+            </TooltipTrigger>
+            {totalTitle === undefined ? null : <TooltipContent>{totalTitle}</TooltipContent>}
+          </Tooltip>
           {badges.map((badge) => <Badge key={badge} variant="outline">{badge}</Badge>)}
         </span>
       </div>
-      <div className="mt-1.5 flex h-2 w-full gap-[2px] overflow-hidden rounded-full bg-[var(--surface-active)]" aria-hidden="true" data-track>
+      <div role="img" aria-label={summaryLabel} data-part="track" className="mt-1.5 flex h-2 w-full gap-[2px] overflow-hidden rounded-full bg-[var(--surface-active)]">
         {drawn.map((segment) => (
-          <span
-            key={segment.key}
-            className="h-full min-w-[4px] basis-0 rounded-full transition-[flex-grow,opacity] duration-200 motion-reduce:transition-none"
-            style={{ flexGrow: segment.value, background: PALETTE[segment.paletteIndex], opacity: steppedBack(segment.key) ? 0.3 : estimated ? 0.85 : 1 }}
-            title={`${segment.label}: ${segment.exactValue}`}
-            onMouseEnter={() => setRested(segment.key)}
-            onMouseLeave={() => setRested(null)}
-            data-segment={segment.key}
-            data-value={segment.value}
-          />
+          <Tooltip key={segment.key}>
+            <TooltipTrigger asChild>
+              <span
+                data-part="strip"
+                data-segment={segment.key}
+                className="h-full transition-[flex-grow,opacity] duration-200 motion-reduce:transition-none"
+                style={{
+                  flexGrow: segment.value, flexShrink: 1, flexBasis: 0, minWidth: '4px',
+                  background: `var(--chart-cat-${String(segment.paletteIndex)})`,
+                  opacity: hovered === null || hovered === segment.key ? (estimated ? 0.85 : 1) : 0.35,
+                }}
+                onPointerEnter={() => setHovered(segment.key)}
+                onPointerLeave={() => setHovered(null)}
+              />
+            </TooltipTrigger>
+            <TooltipContent>{`${segment.label}: ${segment.exactValue} (${formatShare(segment.value, whole, i18n.language)})`}</TooltipContent>
+          </Tooltip>
         ))}
       </div>
-      <ul className="m-0 mt-2 flex list-none flex-wrap items-baseline gap-x-4 gap-y-1 p-0">
-        {segments.map((segment) => (
-          <li
-            key={segment.key}
-            className={cn('inline-flex items-center gap-1.5 whitespace-nowrap text-meta transition-opacity duration-200 motion-reduce:transition-none', steppedBack(segment.key) && 'opacity-40')}
-            title={`${segment.label}: ${segment.exactValue}`}
-            onMouseEnter={() => setRested(segment.key)}
-            onMouseLeave={() => setRested(null)}
-            data-legend={segment.key}
-          >
-            <span className={cn('size-2 shrink-0 rounded-full', segment.value <= 0 && 'opacity-30')} style={{ background: PALETTE[segment.paletteIndex] }} aria-hidden="true" />
-            <span className={segment.value > 0 ? 'text-secondary' : 'text-muted'}>{segment.label}</span>
-            <span className={cn('tabular-nums', segment.value > 0 ? 'font-medium text-ink' : 'text-muted')}>{segment.formattedValue}</span>
-          </li>
-        ))}
+      <ul className="m-0 mt-2 flex list-none flex-wrap items-baseline gap-x-4 gap-y-1 p-0" data-part="legend">
+        {segments.map((segment) => {
+          const zero = segment.value <= 0;
+          return (
+            <li
+              key={segment.key}
+              data-part="legend-item"
+              data-segment={segment.key}
+              data-zero={zero ? 'true' : 'false'}
+              className={cn('inline-flex items-center gap-1.5 whitespace-nowrap text-meta', quiet(segment.key))}
+              onPointerEnter={() => setHovered(segment.key)}
+              onPointerLeave={() => setHovered(null)}
+            >
+              <span aria-hidden="true" className={cn('size-2 shrink-0 rounded-full', zero && 'opacity-30')} style={{ background: `var(--chart-cat-${String(segment.paletteIndex)})` }} />
+              <span className={zero ? 'text-muted' : 'text-secondary'}>{segment.label}</span>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span className={cn('font-medium tabular-nums', zero ? 'text-muted' : 'text-ink')}>{segment.formattedValue}</span>
+                </TooltipTrigger>
+                <TooltipContent>{zero ? segment.exactValue : `${segment.exactValue} · ${formatShare(segment.value, whole, i18n.language)}`}</TooltipContent>
+              </Tooltip>
+            </li>
+          );
+        })}
       </ul>
     </div>
   );

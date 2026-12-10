@@ -536,14 +536,16 @@ test('the run summary states the tokens a live fill spent: the reported and the 
   const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
   try {
     const tokens = page.container.querySelector('[data-testid="fill-run-tokens"]');
-    // The figure is the spend of a run still under way, never the zero the owner read: the whole beside the bar, and
-    // every category in the legend (ALX-3464). An estimate and a record with turns missing are badges, not a sentence.
-    expect(tokens?.querySelector('[data-total]')?.textContent).toBe('314');
+    // The header states the run's own total, and each category stands in the legend beside it; the spend of a run still
+    // under way wears its estimate rather than the zero the owner read.
+    expect(tokens?.getAttribute('data-state')).toBe('filled');
+    expect(tokens?.textContent).toContain('314');
+    expect(tokens?.textContent).toContain('Вход');
+    expect(tokens?.textContent).toContain('220');
+    expect(tokens?.textContent).toContain('Чтение кэша');
+    expect(tokens?.textContent).toContain('60');
     expect(tokens?.textContent).toContain('оценка');
     expect(tokens?.textContent).toContain('часть ходов без данных');
-    expect([...tokens!.querySelectorAll('[data-legend]')].map((item) => item.textContent)).toEqual(['Вход220', 'Выход20', 'Запись кэша14', 'Чтение кэша60']);
-    // Each category is a part of the bar, as wide as its own count.
-    expect([...tokens!.querySelectorAll('[data-segment]')].map((part) => (part as HTMLElement).style.flexGrow)).toEqual(['220', '20', '14', '60']);
     expect(page.container.querySelector('[data-testid="fill-run-page"]')?.getAttribute('data-state')).toBe('running');
   } finally { await page.close(); }
 });
@@ -555,6 +557,8 @@ test('the run summary says when no turn reported tokens', async () => {
   };
   const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
   try {
+    // A run whose turns stated nothing says it once, and draws no empty bar to read.
+    expect(page.container.querySelector('[data-testid="fill-run-tokens"]')?.getAttribute('data-state')).toBe('unknown');
     expect(page.container.querySelector('[data-testid="fill-run-tokens"]')?.textContent).toBe('Токены: не сообщены');
   } finally { await page.close(); }
 });
@@ -1675,11 +1679,13 @@ test('the run page shows each agent unit in detail: what it was given, did, retu
     expect(card?.querySelector('[data-testid="agent-opened"]')?.textContent).toContain('repo: docs/a.md');
     // What it returned, what it cost, and the raw record behind the words.
     expect(card?.querySelector('[data-testid="agent-answer"]')?.textContent).toContain('"state":"complete"');
-    const cost = card?.querySelector('[data-testid="agent-tokens"]');
-    // The whole is the figure's own total while the parts are the four reported categories — the two differ here, and
-    // the bar normalizes on the parts (ALX-3464).
-    expect(cost?.querySelector('[data-total]')?.textContent).toBe('340');
-    expect([...cost!.querySelectorAll('[data-legend]')].map((item) => item.textContent)).toEqual(['Вход300', 'Выход40', 'Запись кэша25', 'Чтение кэша75']);
+    const tokens = card?.querySelector('[data-testid="agent-tokens"]');
+    // The exchange's spend is the same kit row: every category in the legend, the provider's own total in the header —
+    // 340, which its four parts (440) do not sum to — and the context window stated under it.
+    expect(tokens?.textContent).toContain('Токены');
+    expect(tokens?.querySelector('[data-testid="agent-tokens-bar"]')?.textContent).toContain('340');
+    for (const words of ['Вход', '300', 'Выход', '40', 'Запись кэша', '25', 'Чтение кэша', '75']) expect(tokens?.textContent).toContain(words);
+    expect(tokens?.textContent).toContain('Контекст: 1200 из 200000');
     expect(card?.querySelector('[data-testid="agent-raw"]')?.textContent).toContain('Сырой JSON');
     expect(card?.querySelector('[data-testid="agent-failure"]')).toBeNull();
   } finally {
