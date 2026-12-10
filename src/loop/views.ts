@@ -231,7 +231,9 @@ async function openQuestions(input: ProblemInput, notes: ProblemNote[]): Promise
       ...none, closed: typeof question.written === 'string' && question.written.trim() !== '',
       // The agent's words are quoted as it wrote them; the row's sentence says what to do about them.
       sentence: question.text, text: { code: 'agentQuestion' },
-      place: { label: target?.label ?? question.text, href: page, key: question.uid },
+      // The place is the question's own page, where the person answers it; its label is the question itself, so the
+      // collapsed row links to what it names. The entity is the one the question asks about, on its own page.
+      place: { label: question.text, href: page, key: question.uid },
       entity: target,
     }, input.settings, notes);
     if (problem !== undefined) problems.push(problem);
