@@ -624,6 +624,7 @@
     "test/person-request.test.ts": 15278,
     "test/work-rules.test.ts": 26811,
     "test/product-cli-parity.test.ts": 10153,
-    "test/graph-cli.test.ts": 21579
+    "test/graph-cli.test.ts": 21579,
+    "test/work-queue.test.ts": 10902
   }
 }

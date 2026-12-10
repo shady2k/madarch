@@ -28,6 +28,19 @@ relation-constraints:
   - feature.contains
 template-policy: page
 source: graph
+details:
+- field: status
+  statuses: [open, in_progress, blocked, closed]
+  transitions:
+  - { from: open, to: in_progress }
+  - { from: open, to: blocked }
+  - { from: open, to: closed }
+  - { from: in_progress, to: open }
+  - { from: in_progress, to: blocked }
+  - { from: in_progress, to: closed }
+  - { from: blocked, to: in_progress }
+  - { from: blocked, to: closed }
+  - { from: closed, to: open }
 fields:
 - name: name
   type: text
