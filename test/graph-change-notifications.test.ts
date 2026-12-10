@@ -6,7 +6,7 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { createDatabaseOwner, type DatabaseOwner } from '../src/adapters/database-owner.js';
 import { clusterQuery, type RunningCluster } from '../src/adapters/postgres-cluster.js';
-import { announceGraphChange, changePayloadOf, changeScopesOf, listenForGraphChanges, scopesOfPayload, type ChangeListener, type ChangeScope } from '../src/graph/change-notifications.js';
+import { announceGraphChange, CHANGE_CHANNEL, changePayloadOf, changeScopesOf, listenForGraphChanges, noticeOfPayload, type ChangeListener, type ChangeScope } from '../src/graph/change-notifications.js';
 import { testStoreServer } from './test-database.js';
 
 let cluster: RunningCluster;
@@ -25,20 +25,26 @@ afterAll(async () => {
 });
 
 /** The calls the listener made: read in order, each one waited for under a bound of its own. */
+/** One wake the listener handed over: the scopes it named, and the kinds when it stated them. */
+interface Wake {
+  readonly scopes: readonly ChangeScope[];
+  readonly kinds?: readonly string[];
+}
+
 class WakeRecorder {
-  private readonly calls: ChangeScope[][] = [];
-  private readonly waiting: ((scopes: readonly ChangeScope[]) => void)[] = [];
+  private readonly calls: Wake[] = [];
+  private readonly waiting: ((wake: Wake) => void)[] = [];
   private heard = 0;
 
-  record = (scopes: readonly ChangeScope[]): void => {
-    this.calls.push([...scopes]);
+  record = (scopes: readonly ChangeScope[], kinds?: readonly string[]): void => {
+    this.calls.push({ scopes: [...scopes], ...(kinds === undefined ? {} : { kinds: [...kinds] }) });
     this.flush();
   };
 
   /** The next call this case has not read yet, or a failure naming that none arrived within five seconds. */
-  next = (): Promise<readonly ChangeScope[]> => new Promise<readonly ChangeScope[]>((resolve, reject) => {
+  next = (): Promise<Wake> => new Promise<Wake>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('no change notice arrived within 5 000 ms')), 5_000);
-    this.waiting.push((scopes) => { clearTimeout(timer); resolve(scopes); });
+    this.waiting.push((wake) => { clearTimeout(timer); resolve(wake); });
     this.flush();
   });
 
@@ -90,9 +96,12 @@ test('a publication is classified by the scopes its kinds move, by code point', 
   // is still the product's facts moving.
   expect(changeScopesOf(['system.operation'])).toEqual(['fact']);
   expect(changeScopesOf([])).toEqual(['fact']);
-  expect(scopesOfPayload(changePayloadOf(['run', 'fact']))).toEqual(['fact', 'run']);
-  expect(scopesOfPayload('not json')).toEqual([]);
-  expect(scopesOfPayload('{"scopes":["other"]}')).toEqual([]);
+  expect(noticeOfPayload(changePayloadOf(['run', 'fact']))?.scopes).toEqual(['fact', 'run']);
+  expect(noticeOfPayload('not json')).toBeUndefined();
+  expect(noticeOfPayload('{"scopes":["other"]}')).toBeUndefined();
+  // A payload states its kinds whole or states none: a short one is what the channel's limit left of it.
+  expect(noticeOfPayload(changePayloadOf(['fact'], ['quill.sheet', 'quill.file']))).toEqual({ scopes: ['fact'], kinds: ['quill.file', 'quill.sheet'] });
+  expect(noticeOfPayload(changePayloadOf(['fact']))).toEqual({ scopes: ['fact'] });
 });
 
 test('a notification is delivered after the commit that raised it and never after a rollback', async () => {
@@ -101,7 +110,7 @@ test('a notification is delivered after the commit that raised it and never afte
   const listener = await listen(recorder);
   try {
     await publish(owner, ['note']);
-    expect(await recorder.next()).toEqual(['fact']);
+    expect((await recorder.next()).scopes).toEqual(['fact']);
     const before = recorder.count;
     await expect(owner.transaction('write', async (tx) => { await announceGraphChange(tx, ['manifest.kind']); throw new Error('fixture rollback'); })).rejects.toThrow('fixture rollback');
     // The rollback discards the notification with the transaction it was raised in.
@@ -118,10 +127,27 @@ test('a burst of commits reaches the listener once, with the union of its scopes
   const listener = await listen(recorder, { coalesceMs: 1_500 });
   try {
     await Promise.all([publish(owner, ['note']), publish(owner, ['system.run']), publish(owner, ['manifest.kind'])]);
-    expect([...(await recorder.next())].sort()).toEqual(['catalogue', 'fact', 'run']);
+    expect([...(await recorder.next()).scopes].sort()).toEqual(['catalogue', 'fact', 'run']);
     await Bun.sleep(200);
     // Three commits inside one coalescing window: one read of the store's state, not three.
     expect(recorder.count).toBe(1);
+  } finally { await listener.close(); }
+}, 60_000);
+
+test('a burst hands over every kind it wrote, and none when one of its payloads stated none (ALX-3478)', async () => {
+  const owner = await openCase();
+  const recorder = new WakeRecorder();
+  const listener = await listen(recorder, { coalesceMs: 1_500 });
+  try {
+    await Promise.all([publish(owner, ['quill.sheet']), publish(owner, ['quill.file'])]);
+    // Every kind the burst wrote, in the order the reader compares them: the list a page reads as the whole movement.
+    expect((await recorder.next()).kinds).toEqual(['quill.file', 'quill.sheet']);
+    // A payload that stated no kinds is one the channel's limit shortened, or one written by an older writer: the reader
+    // reads every kind the movement touched rather than a list that promises less than it holds.
+    await owner.transaction('write', async (tx) => { await tx.query('SELECT pg_notify($1, $2)', [CHANGE_CHANNEL, JSON.stringify({ scopes: ['fact'] })]); });
+    const shortened = await recorder.next();
+    expect(shortened.scopes).toEqual(['fact']);
+    expect(shortened.kinds).toBeUndefined();
   } finally { await listener.close(); }
 }, 60_000);
 
@@ -139,7 +165,7 @@ test('the listener reports every connection it stands up, so a commit missed whi
     expect(listened).toBe(2);
     // The re-opened connection hears the next commit: the wake after a failure is not a wake this listener lost for good.
     await publish(owner, ['note']);
-    expect(await recorder.next()).toEqual(['fact']);
+    expect((await recorder.next()).scopes).toEqual(['fact']);
   } finally { await listener.close(); }
 }, 60_000);
 

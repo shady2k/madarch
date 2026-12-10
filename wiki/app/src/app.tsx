@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { EVERY_ROLE, composePage, splitResponse, type Bootstrap, type PageComposition } from '../../../src/page-contract/index.js';
+import { EVERY_ROLE, composePage, diagramInputsOf, splitResponse, type Bootstrap, type PageComposition } from '../../../src/page-contract/index.js';
 import { basePathOf, codesOf, fetchProducts, postQuery, readBootstrap, readNavigation, type Navigation, type ProductsAnswer, type PublicationState } from './client.js';
 import { reportOffline, reportOnline, setConnectionProbe, useConnection } from './connection.js';
 import { ConnectionBanner } from './components/connection-banner.js';
@@ -93,17 +93,16 @@ interface Loaded {
 }
 
 /**
- * The kinds the page in front draws: the kinds its answer holds, and the kinds its sections' own queries name — the ERD of
- * a database draws its tables and their columns, which the page's answer need not hold (ALX-3461). A notice that moved no
- * kind in this set moved nothing the page draws.
+ * The kinds and edges the page in front draws in its pictures: the kinds its answer holds, and the contract names the
+ * queries of its diagram sections state — the ERD of a database draws its tables and their columns through the edges its
+ * own query names, which the page's answer need not hold (ALX-3461). Only a diagram's own query is read, by the syntax
+ * tree: a kind another section names in a relation it excludes is no input of a picture (the review of ALX-3478,
+ * finding 2). A notice that moved no name in this set moved nothing a picture shows.
  */
 function pageKindsOf(loaded: Loaded | null, declared: readonly string[]): ReadonlySet<string> {
   if (loaded === null) return new Set();
   const kinds = new Set(kindsOnPage(loaded.data));
-  // A section's query names the kinds it reads through its edges and its types (`code.table-database`, `KindCodeTable`);
-  // the declared kinds are the vocabulary, so no name is guessed from the text.
-  const text = [loaded.composition.operation, ...loaded.composition.sections.map((section) => section.query ?? '')].join('\n');
-  for (const kind of declared) if (text.includes(kind)) kinds.add(kind);
+  for (const name of diagramInputsOf(loaded.composition, declared)) kinds.add(name);
   return kinds;
 }
 
@@ -446,11 +445,14 @@ export function App(): ReactElement {
     // A notice that names no scope and no kinds is a revision that moved while the stream was away: read everything.
     const everything = notice.structure === true || (notice.moved === undefined && notice.kinds === undefined);
     const kinds = notice.kinds;
-    // The picture a page draws is the graph read at the kinds it shows (ALX-3461): a notice that moved other kinds moved
-    // nothing the picture holds, so the diagram is not asked again for it. A notice that names no kinds, a manifest notice
-    // and a page whose answer names no kind are read conservatively: those redraw.
+    // The picture a page draws is the graph read at the kinds and edges it shows (ALX-3461): a notice that moved none of
+    // them moved nothing the picture holds, so the diagram is not asked again for it. That holds only for a list proven
+    // whole: the store names every kind a commit writes on the notice's own fact revision, and a list that names kinds
+    // without that revision (ALX-3478, finding 1), a notice that names none, a manifest notice, and a page whose answer
+    // names nothing are read conservatively — those redraw.
     const shows = pageKinds.current;
-    const pictureMoved = kinds === undefined || kinds.length === 0 || shows.size === 0 || kinds.some((kind) => shows.has(kind));
+    const whole = kinds !== undefined && kinds.length > 0 && notice.fact !== undefined;
+    const pictureMoved = !whole || shows.size === 0 || kinds.some((kind) => shows.has(kind));
     if (everything || moved.includes('catalogue') || (moved.includes('fact') && pictureMoved)) setDiagramRevision(notice.revision);
     if (everything || moved.includes('catalogue')) {
       void loadBootstrap();

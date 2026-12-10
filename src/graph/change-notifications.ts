@@ -66,20 +66,29 @@ export function changePayloadOf(scopes: readonly ChangeScope[], kinds?: readonly
   return Buffer.byteLength(payload) < 8_000 ? payload : JSON.stringify(base);
 }
 
-/** The scopes one payload names, or none when it is not this channel's payload. */
-export function scopesOfPayload(payload: string, includesKind?: (kind: string) => boolean): readonly ChangeScope[] {
+/**
+ * What one payload states: the scopes it moves and, when the payload had room, every kind the commit wrote. A payload
+ * that names no kinds was too long for the channel's limit, so its reader reads every kind the movement touched
+ * (ALX-3478): the list is a promise of completeness, and a shortened one states nothing.
+ */
+export function noticeOfPayload(payload: string, includesKind?: (kind: string) => boolean): { readonly scopes: readonly ChangeScope[]; readonly kinds?: readonly string[] } | undefined {
   let held: unknown;
   try {
     held = JSON.parse(payload) as unknown;
   } catch {
-    return [];
+    return undefined;
   }
-  if (typeof held !== 'object' || held === null) return [];
+  if (typeof held !== 'object' || held === null) return undefined;
   const { scopes: listed, kinds } = held as { scopes?: unknown; kinds?: unknown };
-  if (!Array.isArray(listed)) return [];
-  if (includesKind !== undefined && !listed.includes('catalogue') && Array.isArray(kinds)
-      && !kinds.some(kind => typeof kind === 'string' && includesKind(kind))) return [];
-  return CHANGE_SCOPES.filter((scope) => listed.includes(scope));
+  if (!Array.isArray(listed)) return undefined;
+  const named = Array.isArray(kinds) ? kinds.filter((kind): kind is string => typeof kind === 'string') : undefined;
+  if (includesKind !== undefined && !listed.includes('catalogue') && named !== undefined
+      && !named.some((kind) => includesKind(kind))) return undefined;
+  const scopes = CHANGE_SCOPES.filter((scope) => listed.includes(scope));
+  if (scopes.length === 0) return undefined;
+  // A payload whose kinds are absent, or shorter than it stated, offers no whole list: its reader reads every kind.
+  const whole = Array.isArray(kinds) && named !== undefined && named.length === kinds.length;
+  return { scopes, ...(whole ? { kinds: [...named].sort((left, right) => (left < right ? -1 : left > right ? 1 : 0)) } : {}) };
 }
 
 /**
@@ -125,16 +134,21 @@ const RECONNECT_MS = [250, 500, 1_000, 2_000, 4_000] as const;
 
 /**
  * Listens on one store's database for the writer's wake (ALX-2181). A burst of commits is handed over once, with the
- * union of the scopes it named: the payload is a signal, so ten publications of the same shape still cost one read of
- * the revisions. The connection is re-opened after a failure while the listener stands, and never after `close`.
+ * union of the scopes and the kinds it named: the payload is a signal, so ten publications of the same shape still cost
+ * one read of the revisions. The kinds are every kind the burst wrote (ALX-3478), and a burst whose payload named no
+ * kinds is handed over without them — a reader then reads every kind, never a shortened list. The connection is re-opened
+ * after a failure while the listener stands, and never after `close`.
  */
-export async function listenForGraphChanges(connection: PoolConfig, onChange: (scopes: readonly ChangeScope[]) => void, options: ChangeWatchOptions = {}): Promise<ChangeListener> {
+export async function listenForGraphChanges(connection: PoolConfig, onChange: (scopes: readonly ChangeScope[], kinds?: readonly string[]) => void, options: ChangeWatchOptions = {}): Promise<ChangeListener> {
   const { Client } = await import('pg');
   const coalesceMs = options.coalesceMs ?? 75;
   let closed = false;
   let client: PgClient | undefined;
   let connecting: Promise<void> | undefined;
   const pending = new Set<ChangeScope>();
+  const pendingKinds = new Set<string>();
+  /** Whether every payload of this burst named its kinds: one that did not leaves the burst's list unstated. */
+  let kindsStated = true;
   let flushTimer: ReturnType<typeof setTimeout> | undefined;
   let attempts = 0;
   let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
@@ -143,16 +157,21 @@ export async function listenForGraphChanges(connection: PoolConfig, onChange: (s
     flushTimer = undefined;
     if (closed || pending.size === 0) return;
     const scopes = [...pending].sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
+    const kinds = kindsStated ? [...pendingKinds].sort((left, right) => (left < right ? -1 : left > right ? 1 : 0)) : undefined;
     pending.clear();
+    pendingKinds.clear();
+    kindsStated = true;
     try {
-      onChange(scopes);
+      onChange(scopes, kinds);
     } catch (error) {
       options.onError?.(error instanceof Error ? error : new Error(String(error)));
     }
   };
 
-  const collect = (scopes: readonly ChangeScope[]): void => {
-    for (const scope of scopes) pending.add(scope);
+  const collect = (notice: { readonly scopes: readonly ChangeScope[]; readonly kinds?: readonly string[] }): void => {
+    for (const scope of notice.scopes) pending.add(scope);
+    if (notice.kinds === undefined) kindsStated = false;
+    else for (const kind of notice.kinds) pendingKinds.add(kind);
     if (pending.size === 0 || flushTimer !== undefined) return;
     flushTimer = setTimeout(flush, coalesceMs);
     flushTimer.unref?.();
@@ -163,7 +182,9 @@ export async function listenForGraphChanges(connection: PoolConfig, onChange: (s
     const held = new Client({ ...connection });
     client = held;
     held.on('notification', (message) => {
-      if (message.channel === CHANGE_CHANNEL && message.payload !== undefined) collect(scopesOfPayload(message.payload, options.includesKind));
+      if (message.channel !== CHANGE_CHANNEL || message.payload === undefined) return;
+      const notice = noticeOfPayload(message.payload, options.includesKind);
+      if (notice !== undefined) collect(notice);
     });
     held.on('error', (error: Error) => {
       if (closed) return;

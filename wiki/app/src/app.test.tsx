@@ -91,7 +91,10 @@ sections:
       variant: erd
 `;
 
-/** A page whose picture draws a kind the page's own answer does not hold: the ERD of a database draws its tables. */
+/**
+ * A page whose picture draws a kind the page's own answer does not hold: the ERD of a database draws its tables. Its
+ * relations section states an edge the picture never reads, inside the relations it excludes (the review of ALX-3478).
+ */
 const QUILL_TEMPLATE = `template: quill
 sections:
   - id: header
@@ -103,12 +106,24 @@ sections:
     params:
       titlePath: label
       kindPath: kind
+  - id: mentions
+    component: relations
+    'on': root
+    query: |
+      outgoing(excludeEdges: ["quill.sheet-list"]) {
+        edges { node { edge label to { id kind label } } }
+        totalCount
+      }
+    params:
+      path: .
+      layout: list
+      omitEmpty: true
   - id: diagram
     component: diagram
     'on': root
     query: |
-      relationProjection(id: $id, mode: MEMBERS, members: {edge: "code.table-database", direction: OUT}) {
-        edges { node { rowType ownerId edgeId fromId toId entity { id kind label } } }
+      relationProjection(id: $id, mode: MEMBERS, members: {edge: "quill.file-box", direction: OUT}) {
+        edges { node { rowType ownerId edgeId fromId toId entity { id kind label ... on KindQuillFile { name } } } }
       }
     params:
       renderer: archify
@@ -1565,13 +1580,13 @@ test('a notice that reads the frame again keeps the files table\'s own filter (A
 test('a diagram redraws for a kind its section names, even when the page holds none of it (ALX-3461)', async () => {
   CaseSource.all.length = 0;
   window.history.pushState({}, '', '/e/a.b/table-a');
-  const tables = { kind: 'code.table', one: 'Table', many: 'Tables', definition: null, taken: true, authored: false, group: 'code', nav: null, count: 2, entryId: 'e1', purpose: null, audience: null };
+  const sheets = { kind: 'quill.file', one: 'Quill file', many: 'Quill files', definition: null, taken: true, authored: false, group: 'code', nav: null, count: 2, entryId: 'e1', purpose: null, audience: null };
   const quill = {
     ...bootstrap,
     templates: [...bootstrap.templates, { name: 'quill', body: QUILL_TEMPLATE }],
     recordTemplates: [{ kind: 'a.b', template: 'quill' }],
   };
-  const nav = { ...navigation, kinds: [...navigation.kinds, tables] };
+  const nav = { ...navigation, kinds: [...navigation.kinds, sheets] };
   const json = (value: unknown): Response => new Response(JSON.stringify(value), { status: 200, headers: { 'content-type': 'application/json' } });
   globalThis.fetch = (async (url: string, init?: { body?: string }) => {
     const path = String(url);
@@ -1588,11 +1603,98 @@ test('a diagram redraws for a kind its section names, even when the page holds n
   try {
     expect(diagramReads).toHaveLength(1);
     await openStream();
-    await act(async () => { for (const source of CaseSource.all) source.emit(JSON.stringify({ revision: '2', catalogue: 'c1', fact: 'f2', run: 'r1', kinds: ['code.table'], facts: 3 })); });
+    await act(async () => { for (const source of CaseSource.all) source.emit(JSON.stringify({ revision: '2', catalogue: 'c1', fact: 'f2', run: 'r1', kinds: ['quill.file'], facts: 3 })); });
     await settle();
     expect(diagramReads).toHaveLength(2);
-    await act(async () => { for (const source of CaseSource.all) source.emit(JSON.stringify({ revision: '3', catalogue: 'c1', fact: 'f3', run: 'r1', kinds: ['code.file'], facts: 5 })); });
+    await act(async () => { for (const source of CaseSource.all) source.emit(JSON.stringify({ revision: '3', catalogue: 'c1', fact: 'f3', run: 'r1', kinds: ['quill.other'], facts: 5 })); });
     await settle();
+    expect(diagramReads).toHaveLength(2);
+  } finally {
+    await page.close();
+  }
+});
+
+/**
+ * A kind the page states only inside a relation its sections exclude is no input of its picture (the review of ALX-3478,
+ * finding 2): the mentions block of a database excludes `code.trigger-table`, and a page that names `code.trigger` there
+ * reads nothing of it — so a trigger's publication asks no ERD again. The picture's own query is what its dependencies are
+ * read from, whole names only: `quill.sheet` is no name of `quill.sheet-list`.
+ */
+test('a kind named only in an excluded relation redraws no diagram (ALX-3478)', async () => {
+  CaseSource.all.length = 0;
+  window.history.pushState({}, '', '/e/a.b/table-a');
+  // The product declares the kind the mentions block excludes, so the page states its name — and still reads nothing of it.
+  const sheet = { kind: 'quill.sheet', one: 'Quill sheet', many: 'Quill sheets', definition: null, taken: true, authored: false, group: 'code', nav: null, count: 1, entryId: 'e2', purpose: null, audience: null };
+  const nav = { ...navigation, kinds: [...navigation.kinds, sheet] };
+  const quill = {
+    ...bootstrap,
+    templates: [...bootstrap.templates, { name: 'quill', body: QUILL_TEMPLATE }],
+    recordTemplates: [{ kind: 'a.b', template: 'quill' }],
+  };
+  const json = (value: unknown): Response => new Response(JSON.stringify(value), { status: 200, headers: { 'content-type': 'application/json' } });
+  globalThis.fetch = (async (url: string, init?: { body?: string }) => {
+    const path = String(url);
+    if (!path.endsWith('/graphql')) return json(commandAnswerFor(path));
+    const body = JSON.parse(init?.body ?? '{}') as { query: string };
+    if (body.query.includes('bootstrap')) return json({ data: { bootstrap: quill, navigation: nav } });
+    if (body.query.includes('products')) return json({ data: { products: { current: 'shop', products: [] } } });
+    if (body.query.includes('navigation')) return json({ data: { navigation: nav } });
+    return json({ data: { s_header: { id: 'table-a', kind: 'a.b', label: 'Table A' } } });
+  }) as typeof fetch;
+  (globalThis as { EventSource?: unknown }).EventSource = CaseSource as unknown as typeof EventSource;
+  const page = await render();
+  try {
+    expect(diagramReads).toHaveLength(1);
+    await openStream();
+    await act(async () => { for (const source of CaseSource.all) source.emit(JSON.stringify({ revision: '2', catalogue: 'c1', fact: 'f2', run: 'r1', kinds: ['quill.sheet'], facts: 4 })); });
+    await settle();
+    expect(diagramReads).toHaveLength(1);
+  } finally {
+    await page.close();
+  }
+});
+
+/**
+ * A list of kinds is the whole movement only when the notice states the fact revision it read them at (the review of
+ * ALX-3478, finding 1): a notice that names kinds without it may have moved facts it does not name, so the page — whose own
+ * data is read again for it — does not leave its picture on the older graph. The test joins both halves: a partial list and a
+ * page read again, and the picture is drawn once more.
+ */
+test('a notice whose kinds are not the whole movement redraws the diagram (ALX-3478)', async () => {
+  CaseSource.all.length = 0;
+  window.history.pushState({}, '', '/e/a.b/table-a');
+  let header = 'Table A';
+  let reads = 0;
+  const erd = {
+    ...bootstrap,
+    templates: [...bootstrap.templates, { name: 'erd-probe', body: ERD_TEMPLATE }],
+    recordTemplates: [{ kind: 'a.b', template: 'erd-probe' }],
+  };
+  const json = (value: unknown): Response => new Response(JSON.stringify(value), { status: 200, headers: { 'content-type': 'application/json' } });
+  globalThis.fetch = (async (url: string, init?: { body?: string }) => {
+    const path = String(url);
+    if (!path.endsWith('/graphql')) return json(commandAnswerFor(path));
+    const body = JSON.parse(init?.body ?? '{}') as { query: string };
+    if (body.query.includes('bootstrap')) return json({ data: { bootstrap: erd, navigation } });
+    if (body.query.includes('products')) return json({ data: { products: { current: 'shop', products: [] } } });
+    if (body.query.includes('navigation')) return json({ data: { navigation } });
+    reads += 1;
+    return json({ data: { s_header: { id: 'table-a', kind: 'a.b', label: header } } });
+  }) as typeof fetch;
+  (globalThis as { EventSource?: unknown }).EventSource = CaseSource as unknown as typeof EventSource;
+  const page = await render();
+  try {
+    expect(diagramReads).toHaveLength(1);
+    await openStream();
+    // The movement changed a column of the page's own schema, and named only another kind: the notice states no fact
+    // revision, so nothing proves the list whole.
+    const before = reads;
+    header = 'Table A with its column';
+    await act(async () => { for (const source of CaseSource.all) source.emit(JSON.stringify({ revision: '2', kinds: ['quill.file'], facts: 3 })); });
+    await settle();
+    // The page's own data is read again, and the picture is drawn with it: a list that does not account for the movement
+    // leaves nothing proven, so the picture is never left on the older graph.
+    expect(reads).toBeGreaterThan(before);
     expect(diagramReads).toHaveLength(2);
   } finally {
     await page.close();
