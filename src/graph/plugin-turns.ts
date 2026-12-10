@@ -6,6 +6,7 @@
  * plugin asks for them by name and never builds a statement itself.
  */
 import type { SqlExecutor } from '../sql-driver.js';
+import type { KindsManifest } from '../product/manifest/kinds.js';
 import { resolveFileText } from '../knowledge/file-text-kind.js';
 import { visibleSourcePath } from '../knowledge/product-pinned-source.js';
 import { activeExistenceSql, loadAssertions, type StoredAssertion } from './assertion-read.js';
@@ -154,69 +155,115 @@ export interface GraphFileRow {
  * how a `git`/`imports` turn reconciles and retires what it stated there: a listing answers what this run may fill, never
  * what an older run left behind. A read that names no set lists every active file, as a conformance probe asks it.
  */
-export async function graphFiles(owner: DatabaseOwner, contract: GraphContract, options: {
+interface GraphFileSelection {
   readonly repositories?: readonly string[];
   readonly matchesPath?: (path: string) => boolean;
-} = {}): Promise<GraphFileRow[]> {
+}
+
+async function fileListingManifest(tx: SqlExecutor): Promise<KindsManifest> {
+  const { readPublishedManifest } = await import('./manifest-publication.js');
+  const manifest = await readPublishedManifest(tx);
+  if (manifest === undefined) throw new Error(`${import.meta.path}:53: file listing requires the published contract`);
+  return manifest;
+}
+
+export async function graphFiles(owner: DatabaseOwner, contract: GraphContract, options: GraphFileSelection = {}): Promise<GraphFileRow[]> {
   return await withSpan('graph.pluginFiles', {}, async () => await owner.transaction('snapshot', async tx => {
-    const { readPublishedManifest } = await import('./manifest-publication.js');
-    const manifest = await readPublishedManifest(tx);
-    if (manifest === undefined) throw new Error(`${import.meta.path}:53: file listing requires the published contract`);
-    const fileRole = resolveFileText(manifest);
-    const { kind, path: pathField, membership: parent, repositories: repositoryRoles } = fileRole;
-    const fileDecl = contract.vertex.find(declaration => declaration.name === kind);
-    if (fileDecl === undefined || parent === undefined || repositoryRoles.size === 0) return [];
-    const fieldsOf = (vertex: VertexContract, field: string) => {
-      if (!vertex.fields.some(declaration => declaration.name === field)) throw new Error(`${manifest.file}:1: file listing names undeclared field ${vertex.name}.${field}`);
-      return vertex.key.includes(field) ? [] : [field];
-    };
-    const fields = fieldsOf(fileDecl, pathField);
-    const selection = { contract, currentValues: true, includeEvidence: false } as const;
-    const scalar = (row: import('./records.js').AssertionRecord, field: string): unknown => Object.hasOwn(row.key, field) ? row.key[field] : row.values[field];
-    const matchesPath = (path: unknown): boolean => typeof path !== 'string'
-      || (visibleSourcePath(path, fileRole.exclusions) && options.matchesPath?.(path) !== false);
-    // When path is a key, discard nonmatching identities before loading their assertions. A catalogue may also bind
-    // path to a value, in which case the value must be read before it can be matched.
-    const files = (await readKindAssertions(tx, 'vertex', kind, fields, {
-      ...selection,
-      ...(fields.length > 0 ? {} : { matchIdentity: row => matchesPath(row.key[pathField]) }),
-    })).filter(file => matchesPath(scalar(file, pathField)));
-    if (files.length === 0) return [];
-    const repositoryRequests = contract.vertex.flatMap(vertex => {
-      const field = repositoryRoles.get(vertex.name);
-      return field === undefined ? [] : [{ sort: 'vertex' as const, kind: vertex.name, fields: fieldsOf(vertex, field) }];
-    });
-    const scoped = options.matchesPath !== undefined;
-    const [links, ...repositories] = await readKindsAssertions(tx, [{
-      sort: 'edge', kind: parent.edge, fields: [],
-      ...(scoped ? { edgeEndpoints: { direction: parent.direction, ids: files.map(file => file.id) } } : {}),
-    }, ...repositoryRequests], selection);
-    const linksByFile = new Map<number, import('./records.js').AssertionRecord[]>();
-    for (const edge of links!) {
-      const fileId = parent.direction === 'from' ? edge.from : edge.to;
-      if (fileId === undefined) continue;
-      const held = linksByFile.get(fileId);
-      if (held === undefined) linksByFile.set(fileId, [edge]); else held.push(edge);
-    }
-    const repositoriesById = new Map(repositories.flatMap((rows, index) =>
-      rows.map(row => [row.id, { row, nameField: repositoryRoles.get(repositoryRequests[index]!.kind)! }] as const)));
-    const listed: { file: import('./records.js').AssertionRecord; path: string; name: string }[] = [];
-    for (const file of files) {
-      const linksOfFile = linksByFile.get(file.id) ?? [];
-      if (linksOfFile.length === 0) continue;
-      if (linksOfFile.length !== 1) throw new Error(`${manifest.file}:${parent.line}: file ${file.uid} has ambiguous repository membership`);
-      const repositoryId = (parent.direction === 'from' ? linksOfFile[0]!.to : linksOfFile[0]!.from)!;
-      const repository = repositoriesById.get(repositoryId);
-      if (repository === undefined) throw new Error(`${manifest.file}:${parent.line}: file ${file.uid} repository endpoint is not an active ${[...repositoryRoles.keys()].join(' or ')}`);
-      const path = scalar(file, pathField), name = scalar(repository.row, repository.nameField);
-      if (typeof path !== 'string' || typeof name !== 'string') throw new Error(`${manifest.file}:1: file path and repository name bindings require text values`);
-      listed.push({ file, path, name });
-    }
+    const manifest = await fileListingManifest(tx);
+    const listed = await listedGraphFiles(tx, contract, manifest, options);
+    const references = await referencesOf(tx, contract, resolveFileText(manifest).kind, listed.map(entry => entry.id), {}, { scoped: options.matchesPath !== undefined });
     const pinned = options.repositories === undefined ? undefined : new Set(options.repositories);
-    const references = await referencesOf(tx, contract, fileRole.kind, listed.map(entry => entry.file.id), {}, { scoped: options.matchesPath !== undefined });
-    const rows: GraphFileRow[] = listed.filter(entry => pinned === undefined || pinned.has(entry.name)).map(entry => ({ repository: entry.name, path: entry.path, reference: sdkReference(references.get(entry.file.id)!) }));
+    const rows = listed.filter(entry => pinned === undefined || pinned.has(entry.name))
+      .map(entry => ({ repository: entry.name, path: entry.path, reference: sdkReference(references.get(entry.id)!) }));
     return rows.sort((a,b)=>a.repository<b.repository?-1:a.repository>b.repository?1:a.path<b.path?-1:a.path>b.path?1:0);
   }));
+}
+
+async function listedGraphFiles(tx: SqlExecutor, contract: GraphContract, manifest: KindsManifest, options: GraphFileSelection, subjectIds?: readonly number[]) {
+  const fileRole = resolveFileText(manifest);
+  const { kind, path: pathField, membership: parent, repositories: repositoryRoles } = fileRole;
+  const fileDecl = contract.vertex.find(declaration => declaration.name === kind);
+  if (fileDecl === undefined || parent === undefined || repositoryRoles.size === 0) return [];
+  const fieldsOf = (vertex: VertexContract, field: string) => {
+    if (!vertex.fields.some(declaration => declaration.name === field)) throw new Error(`${manifest.file}:1: file listing names undeclared field ${vertex.name}.${field}`);
+    return vertex.key.includes(field) ? [] : [field];
+  };
+  const fields = fieldsOf(fileDecl, pathField);
+  const selection = { contract, currentValues: true, includeEvidence: false } as const;
+  const scalar = (row: import('./records.js').AssertionRecord, field: string): unknown => Object.hasOwn(row.key, field) ? row.key[field] : row.values[field];
+  const matchesPath = (path: unknown): boolean => typeof path !== 'string'
+    || (visibleSourcePath(path, fileRole.exclusions) && options.matchesPath?.(path) !== false);
+  // When path is a key, discard nonmatching identities before loading their assertions. A catalogue may also bind
+  // path to a value, in which case the value must be read before it can be matched.
+  const files = (await readKindAssertions(tx, 'vertex', kind, fields, {
+    ...selection, subjectIds,
+    ...(fields.length > 0 ? {} : { matchIdentity: row => matchesPath(row.key[pathField]) }),
+  })).filter(file => matchesPath(scalar(file, pathField)));
+  if (files.length === 0) return [];
+  const repositoryRequests = contract.vertex.flatMap(vertex => {
+    const field = repositoryRoles.get(vertex.name);
+    return field === undefined ? [] : [{ sort: 'vertex' as const, kind: vertex.name, fields: fieldsOf(vertex, field) }];
+  });
+  const scoped = subjectIds !== undefined || options.matchesPath !== undefined;
+  const [links, ...repositories] = await readKindsAssertions(tx, [{
+    sort: 'edge', kind: parent.edge, fields: [],
+    ...(scoped ? { edgeEndpoints: { direction: parent.direction, ids: files.map(file => file.id) } } : {}),
+  }, ...repositoryRequests], selection);
+  const linksByFile = new Map<number, import('./records.js').AssertionRecord[]>();
+  for (const edge of links!) {
+    const fileId = parent.direction === 'from' ? edge.from : edge.to;
+    if (fileId === undefined) continue;
+    const held = linksByFile.get(fileId);
+    if (held === undefined) linksByFile.set(fileId, [edge]); else held.push(edge);
+  }
+  const repositoriesById = new Map(repositories.flatMap((rows, index) =>
+    rows.map(row => [row.id, { row, nameField: repositoryRoles.get(repositoryRequests[index]!.kind)! }] as const)));
+  const listed: { id: number; path: string; name: string }[] = [];
+  for (const file of files) {
+    const linksOfFile = linksByFile.get(file.id) ?? [];
+    if (linksOfFile.length === 0) continue;
+    if (linksOfFile.length !== 1) throw new Error(`${manifest.file}:${parent.line}: file ${file.uid} has ambiguous repository membership`);
+    const repositoryId = (parent.direction === 'from' ? linksOfFile[0]!.to : linksOfFile[0]!.from)!;
+    const repository = repositoriesById.get(repositoryId);
+    if (repository === undefined) throw new Error(`${manifest.file}:${parent.line}: file ${file.uid} repository endpoint is not an active ${[...repositoryRoles.keys()].join(' or ')}`);
+    const path = scalar(file, pathField), name = scalar(repository.row, repository.nameField);
+    if (typeof path !== 'string' || typeof name !== 'string') throw new Error(`${manifest.file}:1: file path and repository name bindings require text values`);
+    listed.push({ id: file.id, path, name });
+  }
+  return listed;
+}
+
+/** Test file availability in batches, without hydrating references for the entire file listing. */
+export async function activeFileParentExistsIn(tx: SqlExecutor, contract: GraphContract, repositories: readonly string[] | undefined): Promise<boolean> {
+  return await withSpan('graph.fill.requiredFileParent', {}, async () => {
+    if (repositories?.length === 0) return false;
+    const pinned = repositories === undefined ? undefined : new Set(repositories);
+    const manifest = await fileListingManifest(tx);
+    const file = resolveFileText(manifest);
+    if (file.membership === undefined || file.repositories.size === 0) return false;
+    const pageSize = 128;
+    let after = 0;
+    while (true) {
+      const candidates = (await tx.query<{ id: string }>(`SELECT n.id::text AS id FROM node n
+        WHERE n.entity_id=(SELECT id FROM entity WHERE name=$1) AND n.id>$2 ORDER BY n.id LIMIT $3`,
+      [file.kind, after, pageSize])).rows.map(row => Number(row.id));
+      if (candidates.length === 0) return false;
+      const listed = await listedGraphFiles(tx, contract, manifest, {}, candidates);
+      if (listed.some(entry => pinned === undefined || pinned.has(entry.name))) return true;
+      if (candidates.length < pageSize) return false;
+      after = candidates.at(-1)!;
+    }
+  });
+}
+
+/** Whether at least one allowed kind has an active parent in the current root graph. */
+export async function activeParentExistsIn(tx: SqlExecutor, kinds: readonly string[]): Promise<boolean> {
+  if (kinds.length === 0) return false;
+  return await withSpan('graph.fill.requiredParent', {}, async () =>
+    (await tx.query<{ present: boolean }>(`SELECT EXISTS (
+      SELECT 1 FROM node n JOIN entity k ON k.id=n.entity_id
+      WHERE k.name=ANY($1::text[]) AND graph_vertex_active(n.id,k.name,1)
+    ) AS present`, [kinds])).rows[0]!.present);
 }
 
 /** One entity a producer holds: its natural key values, and the file its open opinion was read in. */

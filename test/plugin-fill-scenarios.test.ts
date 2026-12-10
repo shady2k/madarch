@@ -7,6 +7,9 @@ import { readProducerOutcomes } from '../src/graph/producer-outcomes.js';
 import type { ProgressSink } from '../src/fill/orchestrator.js';
 import { readProgress } from '../src/graph/fill-orchestration.js';
 import { edgeRowsIn } from '../src/graph/fill-state.js';
+import { startupBinding } from '../src/graph/manifest-publication.js';
+import { publishGraphDrafts } from '../src/graph/write.js';
+import { readFillRunDetail } from '../src/knowledge/fill-runs.js';
 import { readKindsAssertions } from '../src/graph/records.js';
 import { fixture, open } from './plugin-fill-scenario-fixture.js';
 
@@ -117,3 +120,74 @@ test.each(['unavailable', 'old'] as const)('system Git %s fails each Git output 
     await owner.close();
   }
 }, 300_000);
+
+test('real plugin turns settle ordering dependencies and admit required roles against the pinned graph', async () => {
+  const f = fixture('key-parents');
+  const { owner, run, rows, contract } = await open(f);
+  const seed = async (vertices: Parameters<typeof publishGraphDrafts>[2]['vertices']) => {
+    await owner.transaction('write', async tx => {
+      const installed = await startupBinding(tx, contract, 'scenario-input');
+      await publishGraphDrafts(tx, installed.contract, { vertices, removals: [] });
+    });
+  };
+  const fact = { producer: 'scenario-input', producerVersion: '1' };
+  try {
+    await seed([
+      { kind: 'Anchor', key: { id: 'existing' }, ...fact },
+      { kind: 'Repository', key: { name: 'unlinked' }, ...fact },
+      { kind: 'File', key: { path: 'foreign.md' }, keyEdges: {
+        'file-repository': { kind: 'Repository', key: { name: 'unlinked' } },
+      }, ...fact },
+    ]);
+    const turnId = (kind: string) => `plugin-turns/scenarios:${kind}`;
+    const detailOf = async (target: string | string[], runId: string) => {
+      const answer = await run(target, runId);
+      if (!answer.ok) throw new Error(JSON.stringify(answer));
+      const detail = await readFillRunDetail(owner, runId, { now: Date.now(), detail: true });
+      if (detail === null || !('units' in detail)) throw new Error(`Run ${runId} has no detail`);
+      return detail;
+    };
+    const blocked = async (detail: Awaited<ReturnType<typeof detailOf>>, child: string) => {
+      const progress = await readProgress(owner, detail.runId);
+      const unit = detail.units.find(one => one.unitId === turnId(child));
+      expect(unit).toMatchObject({ attempts: 0, blockedBecause: expect.any(String) });
+      expect(progress.some(event => event.unitId === turnId(child) && event.kind === 'unit-blocked')).toBe(true);
+      expect(progress.some(event => event.unitId === turnId(child) && event.kind === 'unit-admitted')).toBe(false);
+      return unit!.wait;
+    };
+    const first = await detailOf(['Ordering', 'Required'], 'key-parents-missing');
+    expect(first.outcomes).toContainEqual(expect.objectContaining({ kind: 'Parent', outcome: 'abstained' }));
+    expect(first.units.find(one => one.unitId === turnId('Ordering'))?.status).toBe('published');
+    expect(await rows('Ordering')).toEqual([expect.objectContaining({ text: 'turn ran' })]);
+    expect(first).toMatchObject({
+      state: 'completed_partial',
+      error: expect.stringContaining('plugin-turns/scenarios:Required'),
+    });
+    expect(await blocked(first, 'Required')).toMatchObject({
+      cause: 'missing-parent', parentKind: 'Alternative', parentKinds: ['Alternative', 'Parent'],
+      producers: [{ unitId: turnId('Parent'), generation: 1, outcome: 'abstained' }],
+    });
+    const foreign = await detailOf('FileChild', 'key-parents-foreign');
+    expect(foreign.state).toBe('succeeded');
+    expect(foreign.units.find(unit => unit.unitId === turnId('FileChild'))).not.toHaveProperty('wait');
+    expect(foreign.outcomes).toContainEqual(expect.objectContaining({
+      kind: 'FileChild', outcome: 'inapplicable', reason: 'Required parent role is not applicable: File',
+    }));
+    expect(await rows('FileChild')).toEqual([]);
+    const empty = await detailOf('EmptyChild', 'key-parents-empty');
+    expect(await blocked(empty, 'EmptyChild')).toMatchObject({
+      cause: 'missing-parent', parentKind: 'A is missing',
+      producers: [{ unitId: turnId('A is missing'), generation: 1, outcome: 'empty' }],
+    });
+
+    await seed([{ kind: 'Alternative', key: { id: 'existing' }, ...fact }]);
+    f.advance();
+    const standing = await detailOf('Required', 'key-parents-standing');
+    expect(await rows('Alternative')).toEqual([expect.objectContaining({ id: 'existing' })]);
+    if (!standing.units.some(unit => unit.unitId === turnId('Required') && unit.status === 'published')) {
+      throw new Error(JSON.stringify({ state: standing.state, units: standing.units, outcomes: standing.outcomes }));
+    }
+    expect(await rows('Required')).toEqual([expect.objectContaining({ text: 'turn ran' })]);
+    expect(standing.outcomes).toContainEqual(expect.objectContaining({ kind: 'Parent', outcome: 'abstained' }));
+  } finally { await owner.close(); }
+}, 180_000);

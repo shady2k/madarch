@@ -2346,3 +2346,25 @@ test('a repeat fill that mixes both empty answers keeps its title honest', async
     expect(rows).toEqual(['Ничего не изменено: всё уже было записано', 'Ничего не создано: плагин не нашёл ни одной сущности']);
   } finally { await page.close(); }
 });
+
+test.each([
+  { language: 'ru', recorded: true, sentence: 'Нет обязательного родителя вида «Parent».' },
+  { language: 'ru', recorded: false, sentence: 'Нет обязательного родителя вида «Parent».' },
+  { language: 'en', recorded: true, sentence: 'The required parent of kind Parent is missing.' },
+  { language: 'en', recorded: false, sentence: 'The required parent of kind Parent is missing.' },
+] as const)('the $language run summary names the missing parent with a recorded producer ($recorded)', async ({ language, recorded, sentence }) => {
+  await setWikiLanguage(language);
+  const completion = { unitId: 'plugin-turns/index:Parent', generation: 1, kind: 'Parent', plugin: 'index', outcome: 'empty' as const, end: 'complete' as const, produced: 0 };
+  runAnswer = {
+    ...RUN, state: 'failed', phase: 'failed', final: true,
+    units: [{
+      unitId: 'plugin-turns/index:Child', stage: 'plugin-turns', scope: 'Child', status: 'blocked', phase: 'waiting', generation: 1, attempts: 0,
+      wait: { cause: 'missing-parent', parentKind: 'Parent', ...(recorded ? { unitId: completion.unitId, generation: 1, completion } : {}) },
+    }],
+    outcomes: recorded ? [completion] : [],
+  };
+  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' }, NAVIGATION, { language });
+  try {
+    expect(page.container.querySelector('[data-testid="fill-run-stop"]')?.textContent).toContain(sentence);
+  } finally { await page.close(); }
+});

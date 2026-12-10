@@ -10,9 +10,16 @@
  * back to what the run holds.
  */
 
-/** What a block or a skip of a unit waits on, as its recorded sentence names it. */
+interface ParentProducerCause {
+  readonly unitId: string;
+  readonly generation: number;
+  readonly outcome: string;
+}
+
+/** What a block or a skip of a unit waits on. */
 export type BlockCause =
   | { readonly kind: 'producer'; readonly unitId: string; readonly generation?: number; readonly outcome: string }
+  | { readonly kind: 'missing-parent'; readonly parentKind: string; readonly parentKinds?: readonly string[]; readonly producers: readonly ParentProducerCause[] }
   | { readonly kind: 'root'; readonly unitId: string; readonly generation?: number }
   | { readonly kind: 'child'; readonly which: 'blocked' | 'failed' }
   | { readonly kind: 'other' };
@@ -69,8 +76,71 @@ function rootCause(reason: string): BlockCause {
   return generation === undefined ? { kind: 'root', unitId } : { kind: 'root', unitId, generation };
 }
 
-/** Which unit a recorded block sentence waits on — the producer a completion belongs to, a barrier's root, a child, or none. */
+const MISSING_PARENT = 'missing required parent ';
+
+/** Store the evaluated parent role and producer generations in the existing block reason. */
+export function missingParentReason(kinds: string | readonly string[], producers: readonly ParentProducerCause[] = []): string {
+  return MISSING_PARENT + JSON.stringify({ parentKinds: typeof kinds === 'string' ? [kinds] : kinds, producers });
+}
+
+function isParentProducer(value: unknown): value is ParentProducerCause {
+  if (value === null || typeof value !== 'object') return false;
+  const { unitId, generation, outcome } = value as Partial<ParentProducerCause>;
+  return typeof unitId === 'string' && unitId.length > 0
+    && typeof generation === 'number' && Number.isSafeInteger(generation) && generation > 0
+    && typeof outcome === 'string' && outcome.length > 0;
+}
+
+function missingParentCause(text: string): BlockCause {
+  try {
+    const value: unknown = JSON.parse(text);
+    if (value === null || typeof value !== 'object') return { kind: 'other' };
+    if ('parentKinds' in value && Array.isArray(value.parentKinds) && value.parentKinds.length > 0
+      && value.parentKinds.every(kind => typeof kind === 'string' && kind.length > 0)
+      && 'producers' in value && Array.isArray(value.producers) && value.producers.every(isParentProducer)) {
+      const parentKinds: string[] = value.parentKinds;
+      return { kind: 'missing-parent', parentKind: parentKinds[0]!,
+        ...(parentKinds.length > 1 ? { parentKinds } : {}), producers: value.producers };
+    }
+    if ('parentKind' in value && typeof value.parentKind === 'string') {
+      if (isParentProducer(value)) {
+        const { parentKind, unitId, generation, outcome } = value;
+        return { kind: 'missing-parent', parentKind, producers: [{ unitId, generation, outcome }] };
+      }
+      if (!('unitId' in value)) return { kind: 'missing-parent', parentKind: value.parentKind, producers: [] };
+    }
+  } catch { /* An unrecognized record retains the fallback. */ }
+  return { kind: 'other' };
+}
+
+function legacyParentCause(text: string): BlockCause {
+  if (!text.startsWith('"') || !text.endsWith('.')) return { kind: 'other' };
+  let end = 1;
+  while (end < text.length && text[end] !== '"') end += text[end] === '\\' ? 2 : 1;
+  const missing = ' is missing';
+  if (!text.startsWith(missing, end + 1)) return { kind: 'other' };
+  const rest = text.slice(end + 1 + missing.length, -1);
+  const producerList = '; producers: ';
+  if (rest !== '' && !rest.startsWith(producerList)) return { kind: 'other' };
+  try {
+    const parentKind: string = JSON.parse(text.slice(0, end + 1));
+    const producers: ParentProducerCause[] = [];
+    for (const part of rest === '' ? [] : rest.slice(producerList.length).split(', ')) {
+      const outcomeAt = part.lastIndexOf(' (');
+      if (outcomeAt < 0 || !part.endsWith(')')) return { kind: 'other' };
+      const named = unitAndGeneration(part.slice(0, outcomeAt));
+      const outcome = part.slice(outcomeAt + 2, -1);
+      if (named?.generation === undefined || outcome === '') return { kind: 'other' };
+      producers.push({ unitId: named.unitId, generation: named.generation, outcome });
+    }
+    return { kind: 'missing-parent', parentKind, producers };
+  } catch { return { kind: 'other' }; }
+}
+
 export function blockCauseOf(reason: string): BlockCause {
+  if (reason.startsWith(MISSING_PARENT)) return missingParentCause(reason.slice(MISSING_PARENT.length));
+  const legacy = 'Required parent ';
+  if (reason.startsWith(legacy)) return legacyParentCause(reason.slice(legacy.length));
   if (reason.startsWith(PRODUCER) && reason.endsWith(')')) {
     const then = reason.indexOf(PRODUCER_THEN, PRODUCER.length);
     if (then > PRODUCER.length) {

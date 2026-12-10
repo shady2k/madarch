@@ -18,12 +18,9 @@ export interface FillKindDeclaration {
   readonly line: number;
   readonly derivesFrom?: readonly string[];
   /**
-   * The kinds a required `key-edges` role names: the parent ends of the roles the graph writer refuses to fill a vertex
-   * without (`REQUIRED_PARENT` in `src/graph/write.ts`). They are prerequisites in the fill's own dependency order, and
-   * unlike a conceptual `derives-from` they can never be deferred to a later fill: the dependent kind would have no
-   * parent to name and every one of its facts would be refused (ALX-3124).
+   * Acceptable parent kinds for each required `key-edges` role. Admission requires one active parent per role.
    */
-  readonly keyParents?: readonly string[];
+  readonly keyParentRoles?: readonly (readonly string[])[];
   readonly catalogueOnly?: boolean;
   /** A protected engine kind from the installed contract: a declared prerequisite no product declares or produces. */
   readonly engineProtected?: boolean;
@@ -34,17 +31,20 @@ export interface FillKindDeclaration {
  * The kinds a kind's `key-edges` roles name at their parent end: the edge's own other side, never the kind itself. A role
  * whose edge is unknown names no kind, and the reader of the declaration reports the missing edge where it is declared.
  */
-function keyParentsOf(manifest: KindsManifest, kind: { readonly name: string; readonly keyEdges?: readonly { readonly edge: string; readonly direction: 'from' | 'to' }[] }): string[] {
-  const parents = new Set<string>();
-  for (const role of kind.keyEdges ?? []) {
+function keyParentRolesOf(manifest: KindsManifest, kind: { readonly name: string; readonly keyEdges?: readonly { readonly edge: string; readonly direction: 'from' | 'to' }[] }): string[][] {
+  return (kind.keyEdges ?? []).flatMap(role => {
     const edge = manifest.edges?.get(role.edge);
-    if (edge === undefined) continue;
-    for (const end of role.direction === 'from' ? edge.to : edge.from) if (end !== kind.name) parents.add(end);
-  }
-  return [...parents].sort(byCodePoint);
+    if (edge === undefined) return [];
+    return [[...new Set(role.direction === 'from' ? edge.to : edge.from)].sort(byCodePoint)];
+  });
 }
 
-/** All declared prerequisites, including catalogue-only kinds that have no storage or producer. */
+type KindPrerequisites = Pick<FillKindDeclaration, 'derivesFrom' | 'keyParentRoles'>;
+
+function keyParentsOf(kind: KindPrerequisites | undefined): readonly string[] {
+  return (kind?.keyParentRoles ?? []).flat();
+}
+
 /**
  * A kind's prerequisites, as the fill orders and fills them: its declared `derives-from` kinds and the parents its
  * required `key-edges` roles name. Both a page's "needed for …" and the plan's order read this one list, so a parent a
@@ -53,13 +53,13 @@ function keyParentsOf(manifest: KindsManifest, kind: { readonly name: string; re
 export function prerequisiteKinds(manifest: KindsManifest, kind: string): string[] {
   const declared = manifest.kinds.get(kind) ?? manifest.catalog?.kinds.get(kind);
   if (declared === undefined) return [];
-  return [...new Set([...(declared.derivesFrom ?? []), ...keyParentsOf(manifest, declared)])].sort(byCodePoint);
+  return [...new Set([...(declared.derivesFrom ?? []), ...keyParentRolesOf(manifest, declared).flat().filter(parent => parent !== kind)])].sort(byCodePoint);
 }
 
 export function fillKindsOf(manifest: KindsManifest): FillKindDeclaration[] {
   const declared = new Set([...manifest.kinds.keys(), ...(manifest.catalog?.kinds.keys() ?? [])]);
   return [
-    ...[...manifest.kinds.values()].map((kind) => ({ name: kind.name, fields: kind.profileMarkers === undefined && kind.profileTechnologies === undefined ? (kind.fields ?? []).map((field) => field.name) : [], key: kind.key, file: resolve(manifest.file), line: kind.line, derivesFrom: kind.derivesFrom, keyParents: keyParentsOf(manifest, kind) })),
+    ...[...manifest.kinds.values()].map((kind) => ({ name: kind.name, fields: kind.profileMarkers === undefined && kind.profileTechnologies === undefined ? (kind.fields ?? []).map((field) => field.name) : [], key: kind.key, file: resolve(manifest.file), line: kind.line, derivesFrom: kind.derivesFrom, keyParentRoles: keyParentRolesOf(manifest, kind) })),
     ...[...(manifest.catalog?.kinds.values() ?? [])].filter((kind) => !manifest.kinds.has(kind.name) && kind.templatePolicy === 'none')
       .map((kind) => ({ name: kind.name, fields: [], file: resolve(manifest.file), line: kind.line, derivesFrom: kind.derivesFrom, catalogueOnly: true })),
     // The installed contract's protected kinds are declared prerequisites without fields: the engine writes them, so a
@@ -96,20 +96,20 @@ interface ExpandedOutput {
  * `key-edges` roles name. A key-edge parent can never be deferred, because the graph writer refuses every vertex of the
  * dependent kind without it (ALX-3124).
  */
-function prerequisitesOf(kind: { readonly derivesFrom?: readonly string[]; readonly keyParents?: readonly string[] } | undefined): readonly string[] {
-  return [...new Set([...(kind?.derivesFrom ?? []), ...(kind?.keyParents ?? [])])];
+function prerequisitesOf(kind: KindPrerequisites | undefined): readonly string[] {
+  return [...new Set([...(kind?.derivesFrom ?? []), ...keyParentsOf(kind)])];
 }
 /**
  * Whether the kind `name` rests on `ancestor`: its declared `derives-from` kinds, or a kind its required key-edge roles
  * name (a blob rests on its file, and a turn that fills the file cannot read a blob of the kind it is filling).
  */
-function restsOn(kinds: ReadonlyMap<string, { readonly derivesFrom?: readonly string[]; readonly keyParents?: readonly string[] }>, name: string, ancestor: string): boolean {
+function restsOn(kinds: ReadonlyMap<string, KindPrerequisites>, name: string, ancestor: string): boolean {
   const seen = new Set<string>();
   const walk = (held: string): boolean => {
     if (seen.has(held)) return false;
     seen.add(held);
     const kind = kinds.get(held);
-    for (const parent of [...(kind?.derivesFrom ?? []), ...(kind?.keyParents ?? [])]) {
+    for (const parent of [...(kind?.derivesFrom ?? []), ...keyParentsOf(kind)]) {
       if (parent === ancestor || walk(parent)) return true;
     }
     return false;
@@ -123,7 +123,7 @@ function restsOn(kinds: ReadonlyMap<string, { readonly derivesFrom?: readonly st
  * a repository's turn cannot read its own files back; such a read is left out. A deterministic producer's declared read
  * is never dropped: a read that would close a cycle is the manifest's error, refused by the unit graph.
  */
-function forwardReads<T extends FillRead>(kinds: ReadonlyMap<string, { readonly derivesFrom?: readonly string[]; readonly keyParents?: readonly string[] }>, kind: string, reads: readonly T[], agent: boolean, plugins: readonly FillPluginDeclaration[]): T[] {
+function forwardReads<T extends FillRead>(kinds: ReadonlyMap<string, KindPrerequisites>, kind: string, reads: readonly T[], agent: boolean, plugins: readonly FillPluginDeclaration[]): T[] {
   if (!agent) return [...reads];
   const retained = reads.filter((read) => !restsOn(kinds, typeof read === 'string' ? read : read.kind, kind));
   const readNames = new Set(reads.map((read) => typeof read === 'string' ? read : read.kind));
@@ -258,6 +258,8 @@ export function planFillDeclarations(input: FillDeclarationInput) {
   const vertexOutputs = new Map<string, Map<string, readonly string[]>>();
   const edgeUnits = new Map<string, string>();
   const optionalEdges = new Map<string, Set<string>>();
+  const orderingEdges = new Map<string, Set<string>>();
+  const parentEdges = new Map<string, { id: string; parent: string }[]>();
   const readVersions = new Map<string, Map<string, readonly FillRead[]>>();
   const fieldRefinements = new Map<string, Map<string, Set<string>>>();
   const refinements = new Map<string, Set<string>>();
@@ -361,20 +363,36 @@ export function planFillDeclarations(input: FillDeclarationInput) {
       if (typeof read !== 'string' && 'version' in read && !vertexOutputs.get(read.producer)?.has(kind) && supportOwners(kind, entry, read.producer).length === 0) refuse(entry.plugin, path, `earlier read of ${kind} names producer ${read.producer} without an enabled output of that kind`);
     }
   }
+  const parentProviders = new Map<string, Set<string>>();
+  for (const entry of entries) {
+    if (entry.declaration.edgeOnly !== undefined) continue;
+    const id = unitId(entry.plugin.manifest.name, entry.kind);
+    for (const parent of [entry.kind, ...(entry.declaration.support?.vertices ?? [])]) {
+      const producers = parentProviders.get(parent) ?? new Set<string>();
+      producers.add(id);
+      parentProviders.set(parent, producers);
+    }
+  }
   for (const [id, { plugin: name, kind }] of unitInfo) {
     const edges = unitEdges.get(id)!;
     const reads = readVersions.get(name)!.get(kind) ?? [];
     const optional = new Set(reads.flatMap(read => typeof read !== 'string' && 'optional' in read ? [read.kind] : []));
-    const required = new Set([...(edgeUnits.has(id) ? [] : prerequisitesOf(kinds.get(kind))),
-      ...reads.flatMap(read => typeof read === 'string' ? [read] : 'version' in read ? [read.kind] : [])]);
+    const required = new Set(reads.flatMap(read => typeof read === 'string' ? [read] : isEarlierRead(read) ? [read.kind] : []));
+    const parentKinds = edgeUnits.has(id) ? [] : keyParentsOf(kinds.get(kind));
+    parentEdges.set(id, [...new Set(parentKinds)].flatMap(parent =>
+      [...(parentProviders.get(parent) ?? [])].filter(producer => producer !== id).map(producer => ({ id: producer, parent }))));
+    const ordering = edgeUnits.has(id) ? [] : (kinds.get(kind)?.derivesFrom ?? [])
+      .filter(predecessor => !reads.some(read => isEarlierRead(read) && read.kind === predecessor));
     const reader = entries.find((entry) => entry.plugin.manifest.name === name && entry.kind === kind)!;
     const optionalDependencies = new Set<string>();
+    const orderingDependencies = new Set<string>();
     optionalEdges.set(id, optionalDependencies);
-    for (const readKind of new Set([...required, ...optional])) {
+    orderingEdges.set(id, orderingDependencies);
+    for (const readKind of new Set([...required, ...optional, ...ordering])) {
       const earlier = reads.filter(isEarlierRead).filter(read => read.kind === readKind);
       const needsLatest = earlier.length === 0 || reads.includes(readKind) || optional.has(readKind);
-      const targets = required.has(readKind) ? edges : optionalDependencies;
-      if (needsLatest && required.has(readKind) && ![...vertexOutputs.values()].some((output) => output.has(readKind))) {
+      const targets = required.has(readKind) ? edges : optional.has(readKind) ? optionalDependencies : orderingDependencies;
+      if (needsLatest && required.has(readKind) && ![...vertexOutputs.values()].some(output => output.has(readKind))) {
         for (const owner of supportOwners(readKind, reader)) edges.add(unitId(owner.plugin.manifest.name, owner.kind));
       }
       if (needsLatest) for (const [producer, outputs] of vertexOutputs) {
@@ -413,13 +431,25 @@ export function planFillDeclarations(input: FillDeclarationInput) {
     for (const [id, unit] of unitInfo) if (active(id)) {
       collect(unit.kind);
       for (const dependency of unitEdges.get(id)!) collect(unitInfo.get(dependency)!.kind);
+      for (const parent of parentEdges.get(id) ?? []) collect(unitInfo.get(parent.id)!.kind);
     }
   } while (selected.size !== selectedCount);
   // A kind that declares no field has nothing for a producer to state: it needs none, and it is no silence.
   for (const name of selected) if (kinds.get(name)?.producerRequired !== false && (kinds.get(name)?.fields.length ?? 0) > 0 && ![...vertexOutputs.values()].some((output) => output.has(name)) && !entries.some((entry) => selected.has(entry.kind) && entry.declaration.support?.vertices.includes(name))) kindRefusal(kinds.get(name)!, `selected kind ${name} has no enabled producer; enable its producer`);
+  // Preserve hard dependency reasons before adding ordering edges to the cycle-check topology.
+  const hardEdges = new Map([...unitEdges].map(([id, edges]) => [id, new Set(edges)]));
+  for (const [id, parents] of parentEdges) {
+    for (const parent of parents) unitEdges.get(id)!.add(parent.id);
+  }
   // An optional read sees a producer that already runs in this fill without pulling its kind into a selective fill.
   for (const [id, dependencies] of optionalEdges) if (active(id)) {
-    for (const dependency of dependencies) if (active(dependency)) unitEdges.get(id)!.add(dependency);
+    for (const dependency of dependencies) if (active(dependency)) {
+      unitEdges.get(id)!.add(dependency);
+      hardEdges.get(id)!.add(dependency);
+    }
+  }
+  for (const [id, dependencies] of orderingEdges) {
+    for (const dependency of dependencies) unitEdges.get(id)!.add(dependency);
   }
   const sortedUnits: string[] = [];
   const visiting: string[] = [];
@@ -461,7 +491,13 @@ export function planFillDeclarations(input: FillDeclarationInput) {
   const predecessors = new Map(order.map((name) => [name, [...new Set([...(outputs.get(name)?.keys() ?? [])].flatMap((kind) => unitPredecessors(name, kind).map((unit) => unit.plugin)))].filter((other) => other !== name).sort(byCodePoint)]));
   const readsFor = (plugin: string, kind: string): readonly FillRead[] => readVersions.get(plugin)?.get(kind) ?? [];
   return {
-    unitPredecessors, readsFor, readVersions,
+    unitPredecessors,
+    hardPredecessors: (plugin: string, kind: string) => [...(hardEdges.get(unitId(plugin, kind)) ?? [])].filter(active).map(id => unitInfo.get(id)!),
+    parentPredecessors: (plugin: string, kind: string) => (parentEdges.get(unitId(plugin, kind)) ?? [])
+      .filter(({ id }) => active(id)).map(({ id, parent }) => ({ ...unitInfo.get(id)!, parent }))
+      .sort((a, b) => byCodePoint(a.plugin, b.plugin) || byCodePoint(a.kind, b.kind) || byCodePoint(a.parent, b.parent)),
+    keyParentRoles: (kind: string) => kinds.get(kind)?.keyParentRoles ?? [],
+    readsFor, readVersions,
     reads: new Map([...readVersions].map(([name, output]) => [name, new Map([...output].map(([kind, reads]) => [kind, [...new Set(reads.map((read) => typeof read === 'string' ? read : read.kind))]]))])),
     // A protected prerequisite stands in the closure but runs no turn: it is not a kind this plan fills.
     selectedKinds: [...selected].filter((name) => kinds.get(name)?.engineProtected !== true),
@@ -555,8 +591,6 @@ function fillPlanUnproducibleError(unavailable: ReadonlySet<string>, kind: strin
 /** Why one kind no producer fills is left out: its own fields, or the prerequisite or input that is missing. */
 function fillPlanSkip(unavailable: ReadonlySet<string>, kind: string, input: FillDeclarationInput): FillPlanSkip {
   const declaration = input.kinds.find((entry) => entry.name === kind);
-  const blockedParent = prerequisitesOf(declaration).find((parent) => unavailable.has(parent));
-  if (blockedParent !== undefined) return { kind, fields: [], reason: `its prerequisite "${blockedParent}" has no producer in the manifest`, code: 'prerequisite-unproduced', subject: blockedParent };
   const blockedInput = effectiveReadsOf(input, kind).map((read) => typeof read === 'string' ? read : read.kind).find((read) => read !== kind && unavailable.has(read));
   if (blockedInput !== undefined) return { kind, fields: [], reason: `its input "${blockedInput}" has no producer in the manifest`, code: 'input-unproduced', subject: blockedInput };
   return { kind, fields: [...(declaration?.fields ?? [])].sort(byCodePoint), reason: 'no producer in the manifest', code: 'no-producer' };
@@ -611,8 +645,8 @@ export function planManifestFill(manifest: KindsManifest, folder: string, select
   const declaredKinds = fillKindsOf(manifest);
   const declare = (name: string) => declaredKinds.find((kind) => kind.name === name);
   // A required `key-edges` parent is never deferred to a later fill (ALX-3124): the graph writer refuses every vertex of
-  // the dependent kind without its parent, so a fill that asks for the dependent kind fills the parent too. The agent's
-  // wildcard covers it here, and a parent nothing can produce fails the plan before the run, named.
+  // the dependent kind without its parent, so the fill includes available parent producers. The agent's
+  // wildcard covers parent kinds here. Without a producer, admission checks the graph.
   //
   // Only a kind this run states facts of carries its roles into the fill (ALX-3124, the graph MCP fixture): a parent is
   // required because the dependant's vertex cannot be written without it, so a conceptual `derives-from` ancestor that
@@ -622,7 +656,7 @@ export function planManifestFill(manifest: KindsManifest, folder: string, select
   const collectKeyParents = (name: string, walked = new Set<string>()): void => {
     if (walked.has(name)) return;
     walked.add(name);
-    for (const parent of declare(name)?.keyParents ?? []) {
+    for (const parent of keyParentsOf(declare(name))) {
       requiredKeyParents.add(parent);
       collectKeyParents(parent, walked);
     }
@@ -687,25 +721,26 @@ export function planManifestFill(manifest: KindsManifest, folder: string, select
     return declared.length > 0 && declared.every((field) => (field.producers ?? []).includes('person'));
   };
   const nothingToFill = new Set(hasAgent ? [] : [...selected].filter((name) => authoredOnly(name)));
-  // Unasked conceptual prerequisites keep their agent gaps for a later fill. A declared producer read still
-  // needs a real source now; only the derives-from closure may stand without an extraction turn.
+  const readKinds = new Set([...selected].flatMap(name => effectiveReadsOf(input, name, askedKinds)
+    .map(read => typeof read === 'string' ? read : read.kind)));
+  // A parent pulled in solely for a key role may already exist in the graph. Explicit reads and requested kinds
+  // still need their producers, and a configured producer is validated even for a parent-only kind.
+  const existingParentKinds = new Set([...requiredKeyParents].filter(name => !asked.has(name) && !readKinds.has(name)
+    && !covered.has(name) && missingProducer(manifest, name, [], configuredMissing.get(name)) === undefined));
   const deferredAgentKinds = new Set([...selected].filter(name => !asked.has(name) && !requiredKeyParents.has(name) && !covered.has(name)
     && declarations.some(plugin => plugin.manifest.agent !== undefined && plugin.manifest.produces.some(output => output.kind === '*' || output.kind === name))
-    && ![...selected].some(reader => effectiveReadsOf(input, reader, askedKinds).some(read => (typeof read === 'string' ? read : read.kind) === name))));
-  const unavailable = new Set([...selected].filter((name) => fielded(name) && !covered.has(name) && !nothingToFill.has(name) && !deferredAgentKinds.has(name)));
+    && !readKinds.has(name)));
+  const unavailable = new Set([...selected].filter(name => fielded(name) && !covered.has(name) && !nothingToFill.has(name)
+    && !deferredAgentKinds.has(name) && !existingParentKinds.has(name)));
   for (const name of configuredMissing.keys()) if (selected.has(name)) unavailable.add(name);
-  // A kind that rests on an unproduced kind, or reads one, cannot be filled either: the run reports that kind and lets
-  // the kinds that do not depend on it run. A kind that declares no field propagates the same refusal: it contributes no
-  // turn of its own, and the dependants that do declare fields must not reach around it to the kind nothing produces.
+  // Unavailable inputs propagate through explicit reads. The viability of a key role is decided at admission.
   let changed = true;
   while (changed) {
     changed = false;
     for (const name of selected) {
       if (unavailable.has(name)) continue;
-      // The declaration is the source: a catalogue-only kind derives from its prerequisites exactly as a kind of the
-      // manifest does, and its dependants must see the same refusal.
-      const needs = [...prerequisitesOf(declared.find((kind) => kind.name === name)),
-        ...effectiveReadsOf(input, name, askedKinds).map((read) => typeof read === 'string' ? read : read.kind).filter((read) => read !== name)];
+      const needs = effectiveReadsOf(input, name, askedKinds)
+        .map(read => typeof read === 'string' ? read : read.kind).filter(read => read !== name);
       if (needs.some((dependency) => unavailable.has(dependency))) {
         unavailable.add(name);
         changed = true;
@@ -724,7 +759,7 @@ export function planManifestFill(manifest: KindsManifest, folder: string, select
   }
   const skipped: FillPlanSkip[] = hasAgent ? [] : [...unavailable].filter((kind) => !errors.some((error) => error.kind === kind)).sort(byCodePoint)
     .map((kind) => fillPlanSkip(unavailable, kind, input));
-  const plannedKinds = declared.map(kind => nothingToFill.has(kind.name) || deferredAgentKinds.has(kind.name) ? { ...kind, producerRequired: false } : kind);
+  const plannedKinds = declared.map(kind => nothingToFill.has(kind.name) || deferredAgentKinds.has(kind.name) || existingParentKinds.has(kind.name) || unavailable.has(kind.name) ? { ...kind, producerRequired: false } : kind);
   const plan = planFillDeclarations({
     kinds: plannedKinds,
     plugins: executable,
@@ -764,7 +799,7 @@ export function planManifestFill(manifest: KindsManifest, folder: string, select
     .flatMap((output) => output.support?.vertices ?? [])));
   for (const kind of plan.selectedKinds) {
     if (manifest.kinds.get(kind)?.profileMarkers !== undefined || manifest.kinds.get(kind)?.profileTechnologies !== undefined) continue;
-    if (unavailable.has(kind) || nothingToFill.has(kind) || supported.has(kind)) continue;
+    if (unavailable.has(kind) || nothingToFill.has(kind) || existingParentKinds.has(kind) || supported.has(kind)) continue;
     const authored = authoredFields(kind);
     const empty = [...plan.fieldProducers(kind)].filter(([field, producers]) => producers.length === 0 && !authored.has(field)).map(([field]) => field);
     if (empty.length === 0) continue;

@@ -21,7 +21,7 @@ import { createTestDatabaseOwner } from './test-database.js';
 export const digestOf = (content: string) => createHash('sha256').update(content).digest('hex');
 
 const field = (name: string) => ({ name, type: 'text', meaning: name, example: name, required: true });
-type Mode = 'files' | 'multi' | 'unselected-write' | 'undeclared-read' | 'system-git' | 'applicability' | 'profile-applicability' | 'incomplete-partition' | 'partitioned-repository';
+type Mode = 'files' | 'multi' | 'unselected-write' | 'undeclared-read' | 'system-git' | 'applicability' | 'profile-applicability' | 'incomplete-partition' | 'partitioned-repository' | 'key-parents';
 
 /** Authored source records are captured into a locked ordinary source plugin, never a native Git stage. */
 export function fixture(mode: Mode) {
@@ -50,7 +50,23 @@ export function fixture(mode: Mode) {
   const product = makeProduct(home, 'scenarios', repo, 'repo');
   const plugin = join(product, 'plugins/scenarios'); mkdirSync(plugin, { recursive: true });
   const hasAgent = mode === 'applicability' || mode === 'profile-applicability';
-  const entries = mode === 'incomplete-partition'
+  const roles = mode === 'key-parents' ? [
+    { child: 'Required', edge: 'required-parent', parents: ['Parent', 'Alternative'] },
+    { child: 'Required', edge: 'required-anchor', parents: ['Anchor'] },
+    { child: 'EmptyChild', edge: 'empty-parent', parents: ['A is missing'] },
+    { child: 'FileChild', edge: 'file-parent', parents: ['File'] },
+    { child: 'File', edge: 'file-repository', parents: ['Repository'] },
+  ] : [];
+  const rolesOf = (kind: string) => roles.filter(role => role.child === kind);
+  const unproduced = new Set(mode === 'key-parents' ? ['Alternative', 'Anchor', 'File', 'Repository'] : []);
+  const entries = mode === 'key-parents'
+    ? [
+        ['Parent', [], ['id', 'text']], ['Alternative', [], ['id']], ['Anchor', [], ['id']],
+        ['Ordering', ['Parent'], ['id', 'text']], ['Required', [], ['id', 'text']],
+        ['A is missing', [], ['id', 'text']], ['EmptyChild', [], ['id', 'text']],
+        ['Repository', [], ['name']], ['File', [], ['path', 'blob']], ['FileChild', [], ['id', 'text']],
+      ] as const
+    : mode === 'incomplete-partition'
     ? [['code.file', [], ['path', 'text']], ['Partitioned', ['code.file'], ['id', 'text']]] as const
     : mode === 'partitioned-repository'
     ? [['File', [], ['path', 'text']]] as const
@@ -61,29 +77,42 @@ export function fixture(mode: Mode) {
     : hasAgent
     ? [['X', [], ['id', 'text']], ['B', [], ['id', 'text']], ['Other', [], ['id', 'text']]] as const
     : [['Files', [], ['path', 'content', 'description']], ['Summary', ['Files'], ['id', 'text']]] as const;
-  const contract = { vertices: entries.map(([kind, , fields]) => ({ kind, key: [fields[0]], fields: fields.map(field) })), edges: [] };
-  const produces = entries.filter(([kind]) => (mode !== 'system-git' || kind !== 'Healthy') && (!hasAgent || kind === 'X'))
+  const contract = { vertices: entries.map(([kind, , fields]) => ({ kind, key: [fields[0]], fields: fields.map(field),
+    ...(rolesOf(kind).length === 0 ? {} : { keyEdges: rolesOf(kind).map(role => ({
+      role: role.edge, edge: role.edge, direction: 'from', onDelete: 'restrict',
+    })) }),
+  })), edges: [] };
+  const produces = entries.filter(([kind]) => !unproduced.has(kind) && (mode !== 'system-git' || kind !== 'Healthy') && (!hasAgent || kind === 'X'))
     .map(([kind, reads]) => kind === 'Partitioned'
       ? { kind, fields: '*', reads: [{ kind: 'code.file', version: 'earlier', producer: 'scenarios' }], partition: 'key' }
       : mode === 'partitioned-repository'
       ? { kind, fields: '*', reads, partition: 'key' }
-      : { kind, fields: '*', reads });
+      : { kind, fields: '*', reads: mode === 'key-parents' ? [] : reads });
   // A plugin that runs a tool is a core plugin and names the one source it owns (decision 0038): this one reads git.
   // The partitioned producer reads the pinned tree itself, as the shipped disk plugin does, so a later pin is a tree it
   // enumerates anew rather than a list this fixture captured when it was written (madarch-aljjs).
   const readsGit = mode === 'system-git' || mode === 'partitioned-repository';
   writeFileSync(join(plugin, 'plugin.json'), JSON.stringify({ name: 'scenarios', version: '1.0.0', entry: 'main.js', runtime: { name: 'bun', version: Bun.version }, produces, ...(readsGit ? { tier: 'core', capabilities: ['git'], tools: [{ name: 'git', source: 'system', minimumVersion: '2.31' }] } : {}) }));
-  const scenarioContract = { vertices: contract.vertices.filter(vertex => produces.some(output => output.kind === vertex.kind)), edges: [] };
+  const roleLabels = { en: { out: 'belongs to', in: 'contains' }, ru: { out: 'принадлежит', in: 'содержит' } };
+  const scenarioContract = {
+    vertices: contract.vertices.filter(vertex => produces.some(output => output.kind === vertex.kind)),
+    edges: roles.filter(role => produces.some(output => output.kind === role.child)).map(role => ({
+      kind: role.edge, from: role.child, to: role.parents, cardinality: { from: 'many', to: 'one' }, labels: roleLabels, fields: [],
+    })),
+  };
   // The partitioned producer reads the pinned tree through the repository input the host mounts for a plugin that declares
   // the filesystem right (decision 0038), as the shipped disk plugin does (madarch-aljjs).
   writeFileSync(join(plugin, 'contract.json'), JSON.stringify({ id: 'scenarios', version: '1.0.0', outputs: scenarioContract, rights: { network: 'none', graph: true, graphReads: ['value', 'ownFacts'], ...(mode === 'partitioned-repository' ? { filesystem: true } : {}) } }));
   writeFileSync(join(plugin, 'main.js'), readFileSync(new URL('./fixtures/plugin-declaration-scenarios/main.js', import.meta.url), 'utf8'));
   writeFileSync(join(plugin, 'scenario.js'), `export const contract=${JSON.stringify(scenarioContract)}; export const mode=${JSON.stringify(mode)}; export const firstCommit=${JSON.stringify(firstCommit)}; export const files=${JSON.stringify(files.map(file => ({ ...file, digest: digestOf(file.content) })))}; export const sourceDigest=${JSON.stringify(digestOf('Authored source.\n'))};\n`);
-  const kinds = Object.fromEntries(entries.map(([kind, reads, fields]) => [kind, { source: 'graph', 'derives-from': reads, key: [fields[0]], fields: fields.map(name => ({ name, type: 'text' })), ...(hasAgent && kind === 'B' ? { applicability: { dependencies: mode === 'profile-applicability' ? ['X', 'Y'] : ['X'], markers: [] } } : {}) }]));
+  const kinds = Object.fromEntries(entries.map(([kind, reads, fields]) => [kind, { source: 'graph', 'derives-from': reads, key: [fields[0]],
+    ...(rolesOf(kind).length === 0 ? {} : { 'key-edges': rolesOf(kind).map(role => ({ role: role.edge, edge: role.edge, side: 'from' })) }),
+    ...(mode === 'key-parents' && kind === 'File' ? { 'file-text': { repository: 'file-repository', path: 'path', blob: 'blob' } } : {}),
+    fields: fields.map(name => ({ name, type: 'text', ...(unproduced.has(kind) ? { producers: ['person'] } : {}) })), ...(hasAgent && kind === 'B' ? { applicability: { dependencies: mode === 'profile-applicability' ? ['X', 'Y'] : ['X'], markers: [] } } : {}) }]));
   const profile = mode === 'profile-applicability' ? {
     Y: { source: 'graph', applicability: { dependencies: [], markers: ['marker.md'] } },
   } : {};
-  const plugins = [{ id: 'scenarios', version: 1, path: 'plugins/scenarios', inputs: [...new Set(entries.flatMap(([, reads]) => [...reads]))], outputs: entries.map(([kind]) => kind), closure: ['plugins/scenarios/plugin.json', 'plugins/scenarios/contract.json', 'plugins/scenarios/main.js', 'plugins/scenarios/scenario.js'] }];
+  const plugins = [{ id: 'scenarios', version: 1, path: 'plugins/scenarios', inputs: [...new Set(entries.flatMap(([, reads]) => [...reads]))], outputs: produces.map(({ kind }) => kind), closure: ['plugins/scenarios/plugin.json', 'plugins/scenarios/contract.json', 'plugins/scenarios/main.js', 'plugins/scenarios/scenario.js'] }];
   if (hasAgent) {
     const agent = join(product, 'plugins/probe-agent'); mkdirSync(agent);
     const outputs = { vertices: contract.vertices.filter(vertex => vertex.kind !== 'X'), edges: [] };
@@ -109,7 +138,12 @@ await definePlugin({ name: 'probe-agent', version: '1.0.0', contract: ${JSON.str
     plugins.push({ id: 'healthy', version: 1, path: 'plugins/healthy', inputs: [], outputs: ['Healthy'], closure: ['plugins/healthy/plugin.json', 'plugins/healthy/contract.json', 'plugins/healthy/main.js'] });
   }
   if (mode === 'files') plugins.push({ id: 'agent-fill', version: 1, path: 'plugins/agent-fill', inputs: [], outputs: [], closure: ['plugins/agent-fill/plugin.json', 'plugins/agent-fill/contract.json', 'plugins/agent-fill/main.ts', 'plugins/agent-fill/prompt.md'] });
-  writeFolderManifest(product, stringify({ language: 'en', kinds: { ...kinds, ...profile }, plugins }));
+  const edges = roles.map(role => ({
+    name: role.edge, from: [role.child], to: role.parents, 'on-parent-delete': 'restrict',
+    cardinality: { from: { min: 1, max: 1 }, to: { min: 0, max: null } },
+    labels: roleLabels,
+  }));
+  writeFolderManifest(product, stringify({ language: 'en', kinds: { ...kinds, ...profile }, plugins, ...(edges.length === 0 ? {} : { edges }) }));
   const releases = plugins.map(({ id, path }) => ({ id, path, version: '1.0.0', closure: closureOf(join(product, path)).hash }));
   writeFileSync(join(product, 'madarch/plugins.lock'), stringify({ plugins: releases }));
   git(product, 'add', '-A'); git(product, '-c', 'user.name=Fixture', '-c', 'user.email=f@example.invalid', 'commit', '-qm', mode);

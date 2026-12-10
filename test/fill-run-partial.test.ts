@@ -56,8 +56,11 @@ test('a paused run ends with what it published: the same run, its facts kept, it
   // The pause's own record stays readable after the end: the reason, the bound and the published scope.
   const setting = await readRunPauseSetting(owner, 'partial-run');
   expect(setting.reason).toContain('paused by its budget');
-  const detail = await readFillRunDetail(owner, 'partial-run', { now: 12_000 });
-  expect(detail).toMatchObject({ phase: 'partial', final: true });
+  const detail = await readFillRunDetail(owner, 'partial-run', { now: 12_000, detail: true });
+  expect(detail).toMatchObject({
+    phase: 'partial', final: true,
+    error: expect.stringContaining('partial-run-unfinished: the run ended with what it had published'),
+  });
   expect((detail as { pauseAfterTokens?: number }).pauseAfterTokens).toBe(1_000);
 });
 

@@ -36,6 +36,25 @@ test('vertex selection scopes the target unit but not its ordinary prerequisites
   expect(stage.unitScheduling!('summary:Summary@Summary:one').after).toEqual(['index:File']);
 });
 
+test('a conceptual predecessor orders a turn without becoming a success gate', () => {
+  const manifest = manifestOf([kind('A'), kind('B', ['description'], ['A'])], [
+    plugin('first', [output('A')]), plugin('second', [output('B')]),
+  ]);
+  const wiring = { manifest, productFolder: '/product', targets: { kinds: ['B'] },
+    locks: new Map(['first', 'second'].map((id) => [id, { id, version: '1.0.0', closure: 'a'.repeat(64), path: `plugins/${id}`, line: 1 }])),
+  } as unknown as PluginTurnWiring;
+  const schedule = createPluginTurnStage(wiring).unitScheduling!('second:B');
+  expect(schedule.after).toEqual([]);
+  expect(schedule.afterSettled).toEqual(['first:A']);
+});
+
+test('a conceptual predecessor without a producer does not prevent its dependent being planned', () => {
+  const manifest = manifestOf([kind('A'), kind('B', ['description'], ['A'])], [plugin('second', [output('B')])]);
+  const plan = planManifestFill(manifest, '/product', ['B']);
+  expect(plan.outputs.get('second')?.has('B')).toBe(true);
+  expect(plan.unitPredecessors('second', 'B')).toEqual([]);
+});
+
 test('person-authored prerequisites remain selected without scheduling a producer', () => {
   const original = manifestOf([kind('Product', ['title']), kind('File', ['title'], ['Product'])], [plugin('index')]);
   const product = original.kinds.get('Product')!;
@@ -239,7 +258,7 @@ test('manifest planning reports kinds no output at all names, without scheduling
   expect(plan.errors).toEqual([]);
   expect(plan.skipped).toEqual([
     { kind: 'File', fields: ['description', 'title'], reason: 'no producer in the manifest', code: 'no-producer' },
-    { kind: 'Summary', fields: [], reason: 'its prerequisite "File" has no producer in the manifest', code: 'prerequisite-unproduced', subject: 'File' },
+    { kind: 'Summary', fields: [], reason: 'its input "File" has no producer in the manifest', code: 'input-unproduced', subject: 'File' },
   ]);
 });
 
@@ -602,11 +621,11 @@ test('ALX-3124: a key-edge parent that is no derives-from prerequisite still fil
   expect(plan.outputs.get('agent')?.has('team')).toBe(true);
   expect(plan.unitPredecessors('agent', 'note')).toEqual([{ plugin: 'agent', kind: 'team' }]);
 
-  // Without the agent the fill holds no producer for either kind, and names both instead of running a note no team holds.
+  // Without the agent only the requested kind is missing a producer.
   const noAgent = { ...manifest, plugins: new Map() };
   const still = planManifestFill(noAgent, '/product', ['note'], false, ['note']);
-  expect(still.skipped.map((entry) => entry.kind)).toEqual(['note', 'team']);
-  expect(still.skipped.find((entry) => entry.kind === 'note')?.reason).toBe('its prerequisite "team" has no producer in the manifest');
+  expect(still.skipped.map((entry) => entry.kind)).toEqual(['note']);
+  expect(still.skipped.find((entry) => entry.kind === 'note')?.reason).toBe('no producer in the manifest');
 });
 
 test('ALX-3124: a conceptual ancestor the fill writes nothing of brings no required parent', () => {
@@ -670,4 +689,84 @@ test('ALX-3329: the agent prompt keeps only the role and the policy, and the cal
   expect(prompt).toContain("You fill one unit of a product's knowledge graph.");
   expect(prompt).toContain('Publish only what exact evidence supports.');
   expect(prompt).toContain('Chat messages are commentary.');
+});
+
+test('a key parent without a producer leaves the dependent scheduled for graph admission', () => {
+  const manifest = { ...manifestOf([kind('Parent'), {
+    ...kind('Child'), keyEdges: [{ role: 'parent', edge: 'belongs-to', direction: 'from', onDelete: 'restrict' }],
+  } as ReturnType<typeof kind>, kind('Unrelated')], [
+    plugin('child', [output('Child')]), plugin('other-agent', [output('Unrelated')], true),
+  ]), edges: new Map([['belongs-to', { from: ['Child'], to: ['Parent'] }]]) as unknown as KindsManifest['edges'] };
+  const plan = planManifestFill(manifest, '/product', ['Child']);
+  expect(plan.errors).toEqual([]);
+  expect(plan.outputs.get('child')?.has('Child')).toBe(true);
+  const parent = manifest.kinds.get('Parent')!;
+  const invalid = { ...manifest, kinds: new Map(manifest.kinds).set('Parent', {
+    ...parent, agent: { plugin: 'absent', fields: '*' as const },
+  }) };
+  expect(planManifestFill(invalid, '/product', ['Child']).errors).toEqual([
+    expect.objectContaining({ kind: 'Parent', plugin: 'absent' }),
+  ]);
+});
+
+test('one required role groups all alternative parent kinds', () => {
+  const original = manifestOf([kind('A'), kind('B'), kind('C'), kind('D')], [plugin('child', [output('B')])]);
+  const manifest = {
+    ...original,
+    kinds: new Map(original.kinds).set('B', { ...original.kinds.get('B')!, keyEdges: [
+      { role: 'primary', edge: 'primary-link', direction: 'from', onDelete: 'restrict' },
+      { role: 'secondary', edge: 'secondary-link', direction: 'from', onDelete: 'restrict' },
+    ] }),
+    edges: new Map([
+      ['primary-link', { from: ['B'], to: ['A', 'C'] }],
+      ['secondary-link', { from: ['B'], to: ['D'] }],
+    ]) as unknown as KindsManifest['edges'],
+  };
+  const wiring = { manifest, productFolder: '/product', targets: { kinds: ['B'] },
+    locks: new Map([['child', { id: 'child', version: '1.0.0', closure: 'a'.repeat(64), path: 'plugins/child', line: 1 }]]),
+  } as unknown as PluginTurnWiring;
+  expect(createPluginTurnStage(wiring).unitScheduling!('child:B').requiredParents).toEqual([
+    { kinds: ['A', 'C'], producers: [] }, { kinds: ['D'], producers: [] },
+  ]);
+});
+
+test('key parent producers include support owners and retain independent earlier read requirements', () => {
+  const plan = planFillDeclarations({
+    kinds: [kind('A', ['left', 'right']), kind('Source'), { ...kind('B'), keyParentRoles: [['A']] }],
+    plugins: [
+      plugin('left', [output('A', ['left'])]),
+      plugin('right', [output('A', ['right'])]),
+      plugin('support', [output('Source', '*', { support: { vertices: ['A'], edges: [] } })]),
+      plugin('child', [output('B', '*', { reads: [{ kind: 'A', version: 'earlier', producer: 'left' }] })]),
+    ],
+    selectedKinds: ['B'],
+  });
+  expect(plan.hardPredecessors('child', 'B')).toEqual([{ plugin: 'left', kind: 'A' }]);
+  expect(plan.parentPredecessors('child', 'B')).toEqual([
+    { plugin: 'left', kind: 'A', parent: 'A' },
+    { plugin: 'right', kind: 'A', parent: 'A' },
+    { plugin: 'support', kind: 'Source', parent: 'A' },
+  ]);
+  expect(plan.unitPredecessors('child', 'B')).toEqual([
+    { plugin: 'left', kind: 'A' }, { plugin: 'right', kind: 'A' }, { plugin: 'support', kind: 'Source' },
+  ]);
+});
+
+test('an optional read requires success only when its producer is in the plan', () => {
+  const catalogue = [kind('A'), kind('B')];
+  const plugins = [
+    plugin('first', [output('A')]),
+    plugin('second', [output('B', '*', { reads: [{ kind: 'A', optional: true }] })]),
+  ];
+  const plan = (selectedKinds: string[]) => planFillDeclarations({ kinds: catalogue, plugins, selectedKinds });
+  expect(plan(['B']).unitPredecessors('second', 'B')).toEqual([]);
+  expect(plan(['A', 'B']).hardPredecessors('second', 'B')).toEqual([{ plugin: 'first', kind: 'A' }]);
+});
+
+test('a cycle between ordering and an explicit read is refused outside the current selection', () => {
+  expect(() => planFillDeclarations({
+    kinds: [kind('A', ['title'], ['B']), kind('B'), kind('C')],
+    plugins: [plugin('first', [output('A')]), plugin('second', [output('B', '*', { reads: ['A'] })]), plugin('third', [output('C')])],
+    selectedKinds: ['C'],
+  })).toThrow('fill declarations form a cycle');
 });

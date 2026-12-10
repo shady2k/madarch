@@ -53,6 +53,16 @@ await definePlugin({
   } : {}),
   async extract(unit, context) {
     const evidence = { target: { kind: 'system.content-snapshot', key: { digest: sourceDigest } }, path: 'source.md', lineStart: 1, lineEnd: 1 };
+    if (mode === 'key-parents') {
+      if (unit.kind === 'Parent') return { vertices: [], end: { state: 'partial', cause: 'The fixture abstained' } };
+      if (unit.kind === 'A is missing') return { vertices: [], end: { state: 'complete' } };
+      const keyEdges = unit.kind === 'Required' ? {
+        'required-parent': { kind: 'Alternative', key: { id: 'existing' } },
+        'required-anchor': { kind: 'Anchor', key: { id: 'existing' } },
+      } : undefined;
+      return { vertices: [{ kind: unit.kind, key: { id: 'result' }, values: { text: 'turn ran' },
+        ...(keyEdges === undefined ? {} : { keyEdges }), evidence }], end: { state: 'complete' } };
+    }
     if (mode === 'partitioned-repository') {
       const pin = unit.inputs.repositories[0];
       const path = unit.inputs.keys[0].path;

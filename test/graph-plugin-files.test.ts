@@ -15,7 +15,7 @@ import { graphFileBlobIn } from './source-lookup-fixture.js';
 import { GraphReader } from '../src/knowledge/graph-read.js';
 import { executeGraphql } from '../src/graph/graphql-execute.js';
 import { graphFiles } from '../src/graph/plugin-turns.js';
-import { answerPluginGraphQuery, pluginGraphAnswerer, recordedRepositoryOf } from '../src/fill/plugin-turns.js';
+import { answerPluginGraphQuery, createPluginTurnStage, pluginGraphAnswerer, recordedRepositoryOf, type PluginTurnWiring } from '../src/fill/plugin-turns.js';
 import { closeTrace, currentSpan, openTrace, runInTrace } from '../src/obs/trace.js';
 import { readTraceSpans } from '../src/obs/trace-report.js';
 import { bindTestWriteCapability, TEST_SOURCE_UID } from './write-capability-fixture.js';
@@ -418,5 +418,20 @@ test('published file-text roles select source identity and inventory, and exclud
       expect.objectContaining({ path: 'src/a.ts', repository: 'repo', scope: expect.any(String) }),
       expect.objectContaining({ path: 'src/a.ts', repository: 'archive', scope: expect.any(String) }),
     ]) });
+  } finally { await owner.close(); }
+}, 60_000);
+
+test('same-context files outside the run pins cannot satisfy a required parent role', async () => {
+  const manifest = manifestOf();
+  const { owner, contract, publish } = await fixture(manifest);
+  try {
+    await publish({ vertices: [repositoryDraft('unlinked'), file('legacy.ts', 'unlinked')], removals: [] });
+    await publish({ vertices: [], edges: [membership('legacy.ts', 'unlinked')], removals: [] });
+    const check = async (pinnedRepositories: readonly string[]) => {
+      const stage = createPluginTurnStage({ manifest, owner, contract, pinnedRepositories } as PluginTurnWiring);
+      return await owner.transaction('snapshot', tx => stage.requiredParentAvailable!(tx, ['fixture.file']));
+    };
+    expect(await check(['linked'])).toBe(false);
+    expect(await check(['unlinked'])).toBe(true);
   } finally { await owner.close(); }
 }, 60_000);

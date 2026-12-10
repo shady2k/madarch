@@ -1,5 +1,6 @@
 /** Fill stage contracts: declared work, tracked reads, trusted immediate operations and outcomes. */
 import { type TSchema } from 'typebox';
+import type { OuterTransaction } from '../history-types.js';
 import type { AcpMcpServer } from './acp.js';
 
 /** How much of the product one capability or fact kind is about. */
@@ -255,6 +256,8 @@ export type ReplayDeferredResult =
 
 /** What a stage's `execute` runs in: never a database, never a file path. */
 export interface StageContext {
+  /** A required role with no producer in this run and no active parent when the unit starts. */
+  readonly inapplicableParentKinds?: readonly string[];
   /** Whether THIS run's plan holds the stage's finalizing barrier, read from the plan rows of the run. */
   readonly finalizerPlanned?: boolean;
   readonly completeOutcome?: (outcome:import('./producer-outcomes.js').ProducerOutcomeDraft)=>void;
@@ -347,6 +350,16 @@ export type StageExecutionResult =
 export const STAGE_ID_PATTERN = /^[A-Za-z][A-Za-z0-9._-]*$/;
 
 /** A stage of the fill, as one module declares it (decision 0027). */
+export interface FillUnitScheduling {
+  readonly after: readonly string[];
+  readonly afterSettled?: readonly string[];
+  /** Each role requires one visible parent. Its producers must settle without a failure. */
+  readonly requiredParents?: readonly { readonly kinds: readonly string[]; readonly producers: readonly string[] }[];
+  readonly group: string;
+  readonly concurrency: number;
+  readonly reuseAcrossRuns?: boolean;
+}
+
 export interface FillStage {
   /** The stage's id, unique in the registry. */
   id: string;
@@ -379,7 +392,9 @@ export interface FillStage {
    * left out, a unit is inherited exactly as decision 0026's cache key says.
    * `afterSettled` waits for a dependency in the current plan to finish, regardless of its outcome.
    */
-  unitScheduling?(id: string, scope?: string): { readonly after: readonly string[]; readonly afterSettled?: readonly string[]; readonly group: string; readonly concurrency: number; readonly reuseAcrossRuns?: boolean };
+  unitScheduling?(id: string, scope?: string): FillUnitScheduling;
+  /** Check one role in the same graph view and transaction as the unit's admission. */
+  requiredParentAvailable?(tx: OuterTransaction, kinds: readonly string[]): Promise<boolean>;
   /**
    * Whether the stage is one of decision 0033's static stages: its units read one
    * file's bytes and bounded graph queries through `StageContext.static`, and its

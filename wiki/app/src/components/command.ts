@@ -482,7 +482,9 @@ export interface FillRunOutcome {
  */
 export interface FillRunWait {
   /** A producer a dependant needs, a barrier's root, a failed child, or the unit whose failure left this one unstarted. */
-  readonly cause: 'producer' | 'root' | 'child' | 'failed-unit';
+  readonly cause: 'producer' | 'root' | 'child' | 'failed-unit' | 'missing-parent';
+  readonly parentKind?: string;
+  readonly parentKinds?: readonly string[];
   readonly unitId?: string;
   readonly generation?: number;
   readonly completion?: FillRunCompletion;

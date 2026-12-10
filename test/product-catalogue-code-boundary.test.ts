@@ -29,6 +29,7 @@ import { createDatabaseOwner } from '../src/adapters/database-owner.js';
 import { probePluginSandbox } from '../src/plugin/sandbox-probe.js';
 import { readFolderManifestText, writeFolderManifest } from './catalog-folder-fixture.js';
 import { runFill } from '../src/fill/run.js';
+import { readFillRunDetail } from '../src/knowledge/fill-runs.js';
 import { seedStarterSet } from '../src/knowledge/seed.js';
 import { prepareStore } from '../src/adapters/prepare-store.js';
 import { readPinnedGraphContract } from '../src/product/fill-stages.js';
@@ -144,7 +145,7 @@ async function keysOf(folder: string, home: string, kind: string): Promise<Recor
 }
 
 /** Fills one product's code kinds with the fixture plugins only, through the same runner the wiki's button asks. */
-async function fillCode(product: string, home: string): Promise<void> {
+async function fillCode(product: string, home: string) {
   const store = productStoreFolder(product, knowledgeRootOf(home));
   const owner = await createDatabaseOwner({ store: storeDatabasePath(store), btreeGist: true });
   try {
@@ -157,7 +158,9 @@ async function fillCode(product: string, home: string): Promise<void> {
       prepareContract: async (held) => { await prepareStore(owner, { contract: held }); },
     });
     if (!result.ok) throw new Error(`${import.meta.path}:1: the fill was refused (${result.code}): ${result.reason}`);
-    expect(result.state).toBe('succeeded');
+    const detail = await readFillRunDetail(owner, result.runId, { now: Date.now(), detail: true });
+    expect(result.state, detail !== null && 'error' in detail ? String(detail.error) : undefined).toBe('succeeded');
+    return detail;
   } finally {
     await owner.close().catch(() => undefined);
   }
@@ -216,7 +219,15 @@ test('a product that links no repository has its catalogue and no code entity at
   const served = await startPreparedServer({ productFolder, knowledgeRoot: knowledgeRootOf(base), appFolder: join(builtApp(base), 'dist'), port: 0 });
   servers.push(served);
   expect((await fetch(`${served.url}/api/status`)).status).toBe(200);
-  await fillCode(productFolder, base);
+  const run = await fillCode(productFolder, base);
+  expect(run).toMatchObject({
+    state: 'succeeded',
+    outcomes: expect.arrayContaining([expect.objectContaining({
+      kind: 'code.directory', outcome: 'inapplicable', reason: 'Required parent role is not applicable: code.repository',
+    })]),
+  });
+  if (run === null || !('units' in run)) throw new Error('Missing fill-run detail');
+  expect(run.units.filter(unit => unit.blockedBecause !== undefined)).toEqual([]);
   const kinds = await kindsOf(productFolder, base);
   for (const kind of CATALOGUE_KINDS) expect([kind, (kinds.get(kind) ?? 0) > 0]).toEqual([kind, true]);
   for (const kind of [...CODE_KINDS, 'code.blob']) expect([kind, kinds.get(kind) ?? 0]).toEqual([kind, 0]);
@@ -334,7 +345,7 @@ async function serveReady(folder: string, base: string): Promise<{ url: string; 
 }
 
 /** Presses the fill for one kind with an agent chosen, and waits for the run's own end. */
-async function fillWithAgent(url: string, selected: readonly string[]): Promise<void> {
+async function fillWithAgent(url: string, selected: readonly string[]) {
   const pressed = await fetch(`${url}/api/fill-selected`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected, agent: 'claude-code', tokenCap: 100_000 }) });
   const body = (await pressed.json()) as { runId?: string; order?: string[]; error?: { message?: string } };
   if (pressed.status !== 202 || body.runId === undefined) throw new Error(`${import.meta.path}:1: the press was not accepted (${String(pressed.status)}): ${body.error?.message ?? JSON.stringify(body)}`);
@@ -343,14 +354,18 @@ async function fillWithAgent(url: string, selected: readonly string[]): Promise<
   while (Date.now() < deadline) {
     try {
       const answer = await fetch(`${url}/api/fill-runs?run=${encodeURIComponent(body.runId)}`);
-      const detail = (await answer.json()) as { run?: { state?: string; summary?: { error?: string }; error?: string; units?: { unitId: string; status: string; skippedBecause?: string }[] } };
+      const detail = (await answer.json()) as { run?: {
+        state?: string; summary?: { error?: string }; error?: string;
+        units?: { unitId: string; status: string; skippedBecause?: string; blockedBecause?: string }[];
+        outcomes?: { kind: string; outcome: string; reason?: string }[];
+      } };
       const run = detail.run;
       if (run !== undefined && ['succeeded', 'completed_partial', 'failed', 'blocked', 'cancelled'].includes(run.state ?? '')) {
         if (run.state !== 'succeeded') {
           const units = (run.units ?? []).filter((unit) => unit.status !== 'published').map((unit) => `${unit.unitId}: ${unit.status}${unit.skippedBecause === undefined ? '' : ` (${unit.skippedBecause})`}`);
           throw new Error(`${import.meta.path}:1: the fill ended ${run.state}: ${run.summary?.error ?? run.error ?? 'no reason'}${units.length === 0 ? '' : `; ${units.join('; ')}`}`);
         }
-        return;
+        return run;
       }
       last = `the run stands ${run?.state ?? 'unknown'}`;
     } catch (error) {
@@ -398,7 +413,14 @@ for (const linked of [true, false]) test(`the managed press gives its agent the 
   process.env['PATH'] = `${bin}:${oldPath ?? ''}`;
   try {
     const served = await serveReady(productFolder, base);
-    await fillWithAgent(served.url, ['domain']);
+    const run = await fillWithAgent(served.url, ['domain']);
+    if (!linked) {
+      expect(run.units?.filter(unit => unit.blockedBecause !== undefined)).toEqual([]);
+      expect(run.outcomes).toContainEqual(expect.objectContaining({
+        kind: 'code.file', outcome: 'inapplicable',
+        reason: 'Required parent role is not applicable: code.repository',
+      }));
+    }
   } finally {
     if (oldPath === undefined) delete process.env['PATH']; else process.env['PATH'] = oldPath;
   }

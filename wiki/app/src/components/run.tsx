@@ -173,6 +173,7 @@ export function groupResultWords(result: GroupResult, kind: string, t: TFunction
   // nothing, and «плагин не нашёл ни одной сущности» is said only by a unit that ended with nothing to write.
   if (result.outcome === 'unchanged' || (result.produced ?? 0) > 0) return t('knowledge.fillRun.result.unchanged');
   if (result.phase !== 'done') return null;
+  if (result.outcome === 'inapplicable') return t('knowledge.fillRun.completion.inapplicable');
   return t(result.agent ? 'knowledge.fillRun.result.nothingAgent' : 'knowledge.fillRun.result.nothingPlugin');
 }
 
@@ -272,7 +273,7 @@ export function runStopOf(run: FillRunDetail): RunStop {
   // A person's stop is the whole answer: the run did not fail, and nothing about its producers explains it.
   if (run.phase === 'stopped') return { kind: 'stopped' };
   // A dependant that waits on a producer states that producer's own completion, from the generation it checked.
-  const waiting = run.units.find((unit) => unit.wait?.cause === 'producer' || unit.wait?.cause === 'root');
+  const waiting = run.units.find((unit) => unit.wait?.cause === 'producer' || unit.wait?.cause === 'root' || unit.wait?.cause === 'missing-parent');
   if (waiting !== undefined) {
     return { kind: 'dependency-blocked', waiting: waiting.unitId, ...(waiting.wait!.completion === undefined ? { wait: waiting.wait! } : { producer: waiting.wait!.completion, wait: waiting.wait! }) };
   }
@@ -337,6 +338,12 @@ const STOP_ALARMING: readonly RunStopKind[] = ['partial-facts', 'partial', 'abst
  * completion, still names the unit and leaves the numbers to its own rows.
  */
 export function waitWords(wait: FillRunWait, labelOf: (kind: string) => string | undefined, pluginName: (name: string) => string | undefined, t: TFunction): string {
+  if (wait.cause === 'missing-parent') {
+    if (wait.parentKinds !== undefined) {
+      return t('knowledge.fillRun.missingParentAlternatives', { kinds: wait.parentKinds.map(kind => labelOf(kind) ?? kind).join(', ') });
+    }
+    return t('knowledge.fillRun.missingParent', { kind: labelOf(wait.parentKind ?? '') ?? wait.parentKind ?? '' });
+  }
   if (wait.completion !== undefined) {
     return t('knowledge.fillRun.unitWaits', { producer: producerWords(wait.completion, labelOf, pluginName, t), outcome: completionWords(wait.completion, t) });
   }
@@ -669,7 +676,9 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
     ? null
     // A producer's own words say how it ended; where the run holds no completion for it, the page says that instead of
     // leaving a template with a hole in it.
-    : stop.producer === undefined && stop.kind === 'failed'
+    : stop.wait?.cause === 'missing-parent'
+      ? waitWords(stop.wait, labelOf, pluginName, t)
+      : stop.producer === undefined && stop.kind === 'failed'
       ? t('knowledge.fillRun.stop.failed-no-completion')
       : stop.producer === undefined && stop.kind === 'dependency-blocked'
         ? t('knowledge.fillRun.stop.dependency-blocked-unnamed')

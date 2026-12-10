@@ -24,12 +24,13 @@ import { visibleSourcePath } from '../knowledge/product-pinned-source.js';
 import { homeKind, kindsInDependencyOrder, matchesAny, type KindDecl, type KindsManifest, type PluginDecl } from '../product/manifest/kinds.js';
 import { productEntityOf } from '../product/manifest.js';
 import type { GraphContract } from '../graph/contract.js';
-import { graphFiles, producerEdgeKeys, producerEntities, producerRepositoryEvidence, successfulPluginSnapshots, pluginSnapshotVertices, pluginGraphValue, pluginGraphValues, type GraphValueAnswer, pluginPartitionOutcome, sdkReference, type PluginSnapshot } from '../graph/plugin-turns.js';
+import { activeFileParentExistsIn, activeParentExistsIn, graphFiles, producerEdgeKeys, producerEntities, producerRepositoryEvidence, successfulPluginSnapshots, pluginSnapshotVertices, pluginGraphValue, pluginGraphValues, type GraphValueAnswer, pluginPartitionOutcome, sdkReference, type PluginSnapshot } from '../graph/plugin-turns.js';
 import { removedEdgeEnds, unevidencedAssertions, type EvidenceDeclaration } from '../graph/index.js';
 import { generatedTableName, graphContractVersion } from '../graph/contract.js';
 import { AGENT_RETIREMENTS_GROUP, admitRetirements, applyPluginFacts, blockedRetirementsByGroup, recordedOperationDrafts, subjectUid, wireEvidence, type RecordedOperationSource, type WriteSubject } from '../graph/graph-writes.js';
 import { matchingEdgePair, producerFacts, reconciliationEndpoint, type OwnedEdgePair } from '../graph/producer-facts.js';
 import { pluginManifestLine, pluginRightsOf } from '../plugin/closure.js';
+import { declarationOf, environmentOf } from '../plugin/capabilities.js';
 import { lockedClosureOf } from '../plugin/dependency-store.js';
 import { prepareRepositoryInputs } from '../plugin/repository-input.js';
 import { withSpan, withSpanSync } from '../obs/trace.js';
@@ -1954,6 +1955,12 @@ export function partitionChildren(id: string, runId: string | undefined, partiti
 export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
   const declarationPlan = planManifestFill(wiring.manifest, wiring.productFolder, wiring.targets?.kinds, true, wiring.targets?.requested, wiring.targets?.pluginsOnly === true);
   const refreshes = applicabilityRefreshes(wiring, declarationPlan);
+  // A repository-source turn can still settle its previous publications with no linked repositories. It has no source
+  // in which to produce a new parent, so it is an ordering predecessor for that role, not a parent producer.
+  const withoutSource = new Set(wiring.expectedCodeRepositories === 0
+    ? [...wiring.manifest.plugins ?? []].flatMap(([id, plugin]) =>
+      plugin.declaration !== undefined && environmentOf(declarationOf(plugin.declaration)).repository ? [id] : [])
+    : []);
   return {
     ...pluginTurnStageDeclaration([...(wiring.manifest.plugins?.values() ?? [])].reduce((sum, plugin) => sum + (plugin.declaration?.concurrency ?? 1), 0)),
     unitScheduling(id, scope) {
@@ -1965,9 +1972,23 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
       if (id.startsWith(MISSING_KIND_UNIT)) return { after: [], group: id, concurrency: 1 };
       const unit = unitOf(wiring, id);
       const plan = declarationPlan;
-      const after = plan.unitPredecessors(unit.plugin.id, unit.kind.name).map((dependency) => pluginTurnUnitId(dependency.plugin, dependency.kind, selectedVertex(wiring, dependency.kind)));
-      const afterSettled = refreshes.get(id)?.filter(dependency => !after.includes(dependency));
-      return { after, ...(afterSettled?.length ? { afterSettled } : {}), group: unit.plugin.id, concurrency: plan.concurrency.get(unit.plugin.id) ?? 1 };
+      const toId = (dependency: { plugin: string; kind: string }) => pluginTurnUnitId(dependency.plugin, dependency.kind, selectedVertex(wiring, dependency.kind));
+      const after = plan.hardPredecessors(unit.plugin.id, unit.kind.name).map(toId).sort(byCodePoint);
+      const requiredParents = edgeOnlyOutput(unit) === undefined ? plan.keyParentRoles(unit.kind.name).map(kinds => ({
+        kinds,
+        producers: [...new Set(plan.parentPredecessors(unit.plugin.id, unit.kind.name)
+          .filter(dependency => kinds.includes(dependency.parent) && !withoutSource.has(dependency.plugin)).map(toId))].sort(byCodePoint),
+      })) : [];
+      const gated = new Set([...after, ...requiredParents.flatMap(parent => parent.producers)]);
+      const afterSettled = [...new Set([...plan.unitPredecessors(unit.plugin.id, unit.kind.name).map(toId), ...(refreshes.get(id) ?? [])])]
+        .filter(dependency => !gated.has(dependency)).sort(byCodePoint);
+      return { after, ...(afterSettled.length ? { afterSettled } : {}), ...(requiredParents.length ? { requiredParents } : {}), group: unit.plugin.id, concurrency: plan.concurrency.get(unit.plugin.id) ?? 1 };
+    },
+    async requiredParentAvailable(tx, kinds) {
+      const file = resolveFileText(wiring.manifest).kind;
+      if (await activeParentExistsIn(tx, kinds.filter(kind => kind !== file))) return true;
+      if (!kinds.includes(file)) return false;
+      return await activeFileParentExistsIn(tx, wiring.contract, wiring.pinnedRepositories);
     },
     async plan() {
       const plan = declarationPlan;
@@ -2019,6 +2040,15 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
       }
       if (unit.id === FINALIZE_RETIREMENTS_UNIT) return await finalizeRetirements(wiring, context);
       const selected = unitOf(wiring, unit.id);
+      if (context.inapplicableParentKinds !== undefined) {
+        // Publish an empty boundary for readers and the finalizer without opening the producer or recording a kind-wide mark.
+        context.completeOutcome?.({
+          plugin: selected.plugin.id, kind: selected.kind.name, producerVersion: selected.lock.version,
+          outcome: 'inapplicable', produced: 0, end: 'inapplicable', problems: 0,
+          reason: `Required parent role is not applicable: ${context.inapplicableParentKinds.join(', ')}`,
+        });
+        return { outcome: 'draft' };
+      }
       const partitioned = selected.plugin.declaration?.produces.some((output) => (output.kind === selected.kind.name || output.kind === '*') && output.partition === 'key') === true;
       if (!partitioned) {
         await runPluginTurn(scopedWiring, unit.id, context.completeOutcome ?? (() => { throw new Error(`${import.meta.path}:1: operation outcome authority unavailable`); }), context.progress, context.signal, trackedPluginAnswerer(context.graph), context.runId);
