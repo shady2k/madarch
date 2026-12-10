@@ -1,4 +1,4 @@
-import { sharedGraphRead } from '../mcp/shared-reads.js';
+import { productGraphRead } from './product-graph-read.js';
 import { templatesOf } from '../graph/product-templates.js';
 import { readRunAgentExchanges } from '../fill/agent-exchange.js';
 import { repositoryCounts, repositoryPins } from '../graph/records.js';
@@ -54,8 +54,6 @@ import { applyReset, planReset, type ResetPlan } from './reset.js';
 import type { KnowledgeFillResult, KnowledgeFillRun } from './fill-run.js';
 import { enqueueFillRun, FILL_RUN_QUEUE, openFillRunQueue, openRunOwnership } from '../fill/run-jobs.js';
 import { declareFileTextQueue, readFileTextByBlob } from './file-texts.js';
-import { readResolvedPinnedText, resolvePinnedText, type PinnedTextResolution, type PinnedTextScope } from './pinned-text-read.js';
-import { declarePinnedTextIndexQueue, graphPinnedTextCorpus, requestPinnedTextBuild } from './pinned-text-build.js';
 import { startKnowledgeFill } from './fill-run.js';
 import { prepareFillRunListEntry, readFillRunDetail, usageReportOf } from './fill-runs.js';
 import { questionProjection } from './question-projection.js';
@@ -99,8 +97,7 @@ import { Resolver } from './resolve.js';
 import { graphProblemDismissals } from '../loop/graph.js';
 import { commitFiles, localIdentity, LoopRefusal } from '../loop/answer.js';
 import { pinnedProductSources, sourceRange, sourceTextOf, visibleSourcePath } from './product-pinned-source.js';
-import { snapshotBlobAtPath, type RepositoryPin as PinnedRepositoryPin } from '../plugin/repository-snapshot.js';
-import { CODE_REPOSITORY_FORM } from '../fill/facts.js';
+import type { RepositoryPin as PinnedRepositoryPin } from '../plugin/repository-snapshot.js';
 import type { FileTextResult } from './file-text-shape.js';
 import { planRefresh, type RefreshPlan } from '../loop/plan.js';
 import { type ProblemListing } from '../loop/views.js';
@@ -1046,32 +1043,12 @@ export class KnowledgeProduct {
 
   async sharedMcpRead() {
     const owner = await this.open();
-    return sharedGraphRead({
+    return productGraphRead({
       owner,
       folder: this.folder,
-      publishedPins: true,
-      // The pinned text index of exactly this read's repositories, read in the read's own snapshot; a revision it cannot
-      // resolve is asked of the fill role after that snapshot closes, and answered as lagging coverage until it lands.
-      sourceTextStamp: async (transaction, manifest) => {
-        const resolved = await this.pinnedTextResolution(transaction, manifest);
-        return resolved.stamp;
-      },
-      sourceText: async ask => await readResolvedPinnedText(ask.transaction, await this.pinnedTextResolution(ask.transaction, ask.manifest),
-        ask.needle, ask.limit, { kinds: ask.kinds, fileKind: resolveFileText(ask.manifest).kind }),
-      onSourceTextMissing: async build => {
-        const queue = await this.fileTextQueue();
-        await declarePinnedTextIndexQueue(queue);
-        await requestPinnedTextBuild(queue, build);
-      },
-      readPinned: async ask => {
-        const product = this.product();
-        if (ask.commit === undefined || 'message' in product || !product.repos.some(repo => repo.name === ask.repository)) return undefined;
-        const pin: PinnedRepositoryPin = { id: ask.repository, root: join(product.folder, 'repos', ask.repository), form: CODE_REPOSITORY_FORM, commit: ask.commit };
-        const blob = await snapshotBlobAtPath(pin, ask.path);
-        if (blob !== ask.blob) return undefined;
-        const text = await this.readPinnedBlob(pin, blob, ask);
-        return { ...text, blob };
-      },
+      product: () => this.product(),
+      fileTextQueue: async () => await this.fileTextQueue(),
+      requestMissingIndex: true,
     });
   }
 
@@ -3113,11 +3090,9 @@ export class KnowledgeProduct {
   }
 
   private runSummaryOf(record: RunRecord, configuration: Awaited<ReturnType<typeof readRunConfiguration>>, usage?: AgentUsageReport | null, run?: TraceRunSummaryValue): FillRunView {
-    const tokenCap = configuration?.snapshot.press?.tokenCap;
     return {
       runId: record.runId,
       state: record.state,
-      ...(tokenCap === undefined ? {} : { tokenCap }),
       ...(configuration === null ? {} : { selection: configuration.snapshot.targets ?? null }),
       startedAt: new Date(record.createdAt).toISOString(),
       ...(['succeeded', 'completed_partial', 'cancelled', 'blocked', 'failed'].includes(record.state) ? { finishedAt: new Date(record.updatedAt).toISOString() } : {}),
@@ -3389,31 +3364,7 @@ export class KnowledgeProduct {
     return { ...result, blob, from: range.from, repository: named, path, commit, ...(range.moved ? { moved: true } : {}) };
   }
 
-  /** The store's read queue: the one fill queue, declared for reads too, and closed with the product. */
-  /** The projection one search snapshot resolves, resolved once for both its cursor stamp and its search. */
-  private readonly pinnedTextResolutions = new WeakMap<object, Promise<PinnedTextResolution>>();
-
-  private async pinnedTextResolution(transaction: import('../history-types.js').OuterTransaction, manifest: KindsManifest): Promise<PinnedTextResolution> {
-    let held = this.pinnedTextResolutions.get(transaction);
-    if (held === undefined) {
-      held = resolvePinnedText(transaction, this.pinnedTextScope(), (tx, repositories) => graphPinnedTextCorpus(tx, repositories, manifest));
-      this.pinnedTextResolutions.set(transaction, held);
-    }
-    return await held;
-  }
-
-  /** The pinned text index's scope: the product's own reader population and the repositories its manifest declares. */
-  private pinnedTextScope(): PinnedTextScope {
-    const product = this.product();
-    if ('message' in product) throw new Error(`${this.folder}/.madarch/product.yaml:1: the product cannot be read: ${product.message}`);
-    return {
-      domain: `product:${product.folder}`,
-      product: product.folder,
-      roots: Object.fromEntries(product.repos.map(repo => [repo.name, join(product.folder, 'repos', repo.name)])),
-      repositories: product.repos.map(repo => repo.name).sort(byCodePoint),
-    };
-  }
-
+  /** The store's read queue, closed with the product. */
   private async fileTextQueue(): Promise<Awaited<ReturnType<typeof openFillRunQueue>>> {
     this.fillQueue ??= await openFillRunQueue(await this.open());
     await declareFileTextQueue(this.fillQueue);
