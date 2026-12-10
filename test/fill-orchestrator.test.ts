@@ -2175,7 +2175,7 @@ describe('immediate operation transactions (decision 0039)', () => {
     expect((await readUnit(opened.owner, 'plugin-turns/consumer'))?.state).toBe('blocked');
   }, 60_000);
 
-  test.each(['absent', 'active', 'retired'])('required parent availability after abstention: %s', async (state) => {
+  test.each(['absent', 'active', 'retired', 'other-context'])('required parent availability after abstention: %s', async (state) => {
     const stage = writingStage('plugin-turns', { units: ['producer', 'consumer'], concurrency: 2 });
     stage.unitScheduling = id => ({ after: id === 'consumer' ? ['producer'] : [], ...(id === 'consumer' ? { requiredParents: [{ kind: 'fixture.A', producers: ['producer'] }] } : {}), group: id, concurrency: 1 });
     const { world: opened, runId } = await plannedWorld({ registry: new StageRegistry().register(stage) });
@@ -2185,10 +2185,11 @@ describe('immediate operation transactions (decision 0039)', () => {
     const { bindWriteCapability, publishGraphDrafts } = await import('../src/graph/write.js');
     const contract = { vertex: [{ name: 'fixture.A', table: generatedTableName('fixture.A', 'vertex'), key: ['name'], fields: [{ name: 'name', type: 'text' as const }], capability: 'fixture' }], edge: [], dictionary: [] };
     await prepareGraphSchema(opened.owner, contract);
+    const context = state === 'other-context' ? await opened.owner.transaction('write', async tx => (await tx.query<{ id: string }>("INSERT INTO context(parent,ref) VALUES(1,'other-context') RETURNING id::text AS id")).rows[0]!.id) : '1';
     const write = async (remove: boolean) => await opened.owner.transaction('write', async tx => {
       const installed = await startupBinding(tx, contract, 'fixture-parent');
-      bindWriteCapability(tx, { ...installed.binding, permissions: [{ kind: 'fixture.A', properties: ['*'], assert: true, retractOwn: true }] });
-      await publishGraphDrafts(tx, installed.contract, { vertices: remove ? [] : [{ kind: 'fixture.A', key: { name: 'prior' }, producer: 'fixture', producerVersion: '1' }], removals: remove ? [{ kind: 'fixture.A', key: { name: 'prior' }, producer: 'fixture' }] : [] });
+      bindWriteCapability(tx, { ...installed.binding, context: Number(context), permissions: [{ kind: 'fixture.A', properties: ['*'], assert: true, retractOwn: true }] });
+      await publishGraphDrafts(tx, installed.contract, { vertices: remove ? [] : [{ kind: 'fixture.A', key: { name: 'prior' }, producer: 'fixture', producerVersion: '1' }], removals: remove ? [{ kind: 'fixture.A', key: { name: 'prior' }, producer: 'fixture' }] : [] }, Number(context));
     });
     if (state !== 'absent') await write(false);
     if (state === 'retired') await write(true);
@@ -2204,6 +2205,64 @@ describe('immediate operation transactions (decision 0039)', () => {
     const result = await admitUnits(opened.orchestrator, { runId });
     expect(result.admittedNow).toBe(state === 'active' ? 1 : 0);
     expect((await readUnit(opened.owner, 'plugin-turns/consumer'))?.state).toBe(state === 'active' ? 'ready' : 'blocked');
+  }, 60_000);
+
+  test('an ordering-only dependent runs after its predecessor abstains', async () => {
+    const stage = writingStage('plugin-turns', { units: ['producer', 'consumer'], concurrency: 2 });
+    stage.unitScheduling = id => ({ after: [], ...(id === 'consumer' ? { afterSettled: ['producer'] } : {}), group: id, concurrency: 1 });
+    const { world: opened, runId } = await plannedWorld({ registry: new StageRegistry().register(stage) });
+    expect((await admitUnits(opened.orchestrator, { runId })).admittedNow).toBe(1);
+    expect((await workOnce(opened.orchestrator, { worker: 'worker-1' })).result).toBe('published');
+    await writeOrchestration(opened.owner, tx => advanceUnitIn(tx, { unitId: 'plugin-turns/producer', event: { type: 'invalidate', at: NOW + 1, replacement: 2, cause: 'producer abstains' } }));
+    expect((await writeOrchestration(opened.owner, tx => replaceStaleGenerationIn(tx, { unitId: 'plugin-turns/producer', runId, inputsDigest: 'abstained', retries: 0, at: NOW + 2 }))).ok).toBe(true);
+    await opened.owner.transaction('write', async tx => {
+      const uid = await readUnitGraphUidIn(tx, 'plugin-turns/producer', 2);
+      if (uid === undefined) throw new Error('replacement fixture unit is absent');
+      await putFillVertexIn(tx, 'system.unit', uid, { state: 'published', producer: 'fixture', produced_kind: 'fixture.A', outcome: 'abstained', produced: 0 });
+    });
+    expect((await admitUnits(opened.orchestrator, { runId })).admittedNow).toBe(1);
+    expect((await workOnce(opened.orchestrator, { worker: 'worker-1' })).result).toBe('published');
+    expect((await readUnit(opened.owner, 'plugin-turns/consumer'))?.state).toBe('published');
+  }, 60_000);
+
+  test('a failed required parent producer is reported as a failure, not missing data', async () => {
+    const stage = writingStage('plugin-turns', { units: ['producer', 'consumer'], concurrency: 2 });
+    stage.unitScheduling = id => ({ after: id === 'consumer' ? ['producer'] : [], ...(id === 'consumer' ? { requiredParents: [{ kind: 'fixture.A', producers: ['producer'] }] } : {}), group: id, concurrency: 1 });
+    stage.execute = async unit => { if (unit.id === 'producer') throw new Error('producer failure'); return { outcome: 'draft' }; };
+    const { world: opened, runId } = await plannedWorld({ registry: new StageRegistry().register(stage), limits: { retries: 0 } });
+    expect((await admitUnits(opened.orchestrator, { runId })).admittedNow).toBe(1);
+    await workOnce(opened.orchestrator, { worker: 'worker-1' });
+    const admission = await admitUnits(opened.orchestrator, { runId });
+    expect(admission.admittedNow).toBe(0);
+    expect((await readUnit(opened.owner, 'plugin-turns/consumer'))?.state).toBe('blocked');
+    const events = await readProgress(opened.owner, runId);
+    expect(events.find(event => event.unitId === 'plugin-turns/consumer' && event.kind === 'unit-blocked')?.summary).toContain('required producer plugin-turns/producer generation 1 did not complete successfully (failed)');
+  }, 60_000);
+
+  test('missing parent records all abstaining producer generations', async () => {
+    const stage = writingStage('plugin-turns', { units: ['first', 'second', 'consumer'], concurrency: 3 });
+    stage.unitScheduling = id => ({ after: id === 'consumer' ? ['first', 'second'] : [], ...(id === 'consumer' ? { requiredParents: [{ kind: 'fixture.A', producers: ['first', 'second'] }] } : {}), group: id, concurrency: 1 });
+    const { world: opened, runId } = await plannedWorld({ registry: new StageRegistry().register(stage) });
+    expect((await admitUnits(opened.orchestrator, { runId })).admittedNow).toBe(2);
+    for (const name of ['first', 'second']) {
+      expect((await workOnce(opened.orchestrator, { worker: 'worker-1' })).result).toBe('published');
+      const unitId = `plugin-turns/${name}`;
+      await writeOrchestration(opened.owner, tx => advanceUnitIn(tx, { unitId, event: { type: 'invalidate', at: NOW + 1, replacement: 2, cause: 'producer abstains' } }));
+      expect((await writeOrchestration(opened.owner, tx => replaceStaleGenerationIn(tx, { unitId, runId, inputsDigest: 'abstained', retries: 0, at: NOW + 2 }))).ok).toBe(true);
+      await opened.owner.transaction('write', async tx => {
+        const uid = await readUnitGraphUidIn(tx, unitId, 2);
+        if (uid === undefined) throw new Error('replacement fixture unit is absent');
+        await putFillVertexIn(tx, 'system.unit', uid, { state: 'published', producer: name, produced_kind: 'fixture.A', outcome: 'abstained', produced: 0 });
+      });
+    }
+    expect((await admitUnits(opened.orchestrator, { runId })).admittedNow).toBe(0);
+    const events = await readProgress(opened.owner, runId);
+    const reason = events.find(event => event.unitId === 'plugin-turns/consumer' && event.kind === 'unit-blocked')?.summary;
+    const { blockCauseOf } = await import('../src/fill/wait-cause.js');
+    expect(blockCauseOf(reason ?? '')).toEqual({ kind: 'missing-parent', parentKind: 'fixture.A', producers: [
+      { unitId: 'plugin-turns/first', generation: 2, outcome: 'abstained' },
+      { unitId: 'plugin-turns/second', generation: 2, outcome: 'abstained' },
+    ] });
   }, 60_000);
 
   test('a stop written through the run state machine cancels its units', async () => {
