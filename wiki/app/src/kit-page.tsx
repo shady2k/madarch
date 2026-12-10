@@ -141,11 +141,24 @@ function groupsOf(language: string): string[] {
 /** The seven weekday names, born on Monday 2026-01-05, in the reader's locale. */
 /** The kit's fixture for the distribution row: four parts whose own sum, never a stated total, decides the widths. */
 const SEGMENTED_PARTS = [
-  { key: 'input', label: 'knowledge.fillRun.tokenCategories.input', paletteIndex: 1 },
-  { key: 'output', label: 'knowledge.fillRun.tokenCategories.output', paletteIndex: 2 },
-  { key: 'cacheWrite', label: 'knowledge.fillRun.tokenCategories.cacheWrite', paletteIndex: 3 },
-  { key: 'cacheRead', label: 'knowledge.fillRun.tokenCategories.cacheRead', paletteIndex: 4 },
+  { key: 'input', paletteIndex: 1 },
+  { key: 'output', paletteIndex: 2 },
+  { key: 'cacheWrite', paletteIndex: 3 },
+  { key: 'cacheRead', paletteIndex: 4 },
 ] as const;
+
+type SegmentedCategory = (typeof SEGMENTED_PARTS)[number]['key'];
+
+/** The catalogued words of one token category, each named here so the interface's word check reads them. */
+function tokenCategoryWords(t: TFunction, key: SegmentedCategory): string {
+  switch (key) {
+    case 'input': return t('knowledge.fillRun.tokenCategories.input');
+    case 'output': return t('knowledge.fillRun.tokenCategories.output');
+    case 'cacheWrite': return t('knowledge.fillRun.tokenCategories.cacheWrite');
+    case 'cacheRead': return t('knowledge.fillRun.tokenCategories.cacheRead');
+  }
+}
+
 const SEGMENTED_FILLED = [74_304, 2_302, 0, 1_064_832] as const;
 const SEGMENTED_ESTIMATE = [232, 0, 0, 0] as const;
 const SEGMENTED_ZERO = [0, 0, 0, 0] as const;
@@ -167,7 +180,7 @@ export function KitPage(): ReactElement {
   const tokenSegments = (values: readonly number[]): readonly SegmentedBarSegment[] => SEGMENTED_PARTS.map((part, at) => {
     const value = values[at] ?? 0;
     return {
-      key: part.key, label: t(part.label), value,
+      key: part.key, label: tokenCategoryWords(t, part.key), value,
       formattedValue: formatCompactNumber(value, language), exactValue: formatExactNumber(value, language), paletteIndex: part.paletteIndex,
     };
   });
