@@ -201,6 +201,34 @@ test('instructions list exactly the profile’s tools and name no other engine t
   }
 });
 
+test('independent HTTP clients survive another session closing and can reconnect', async () => {
+  const calls: string[] = [];
+  const started = startAgentGraphMcp({} as AgentGraphSource, {
+    commands: commandPort({ execute: async name => { calls.push(name); return { submitted: true }; } }),
+  });
+  const connect = async (name: string) => {
+    const client = new Client({ name, version: '1' });
+    const transport = new StreamableHTTPClientTransport(new URL(started.server.url), {
+      requestInit: { headers: started.server.headers },
+    });
+    await client.connect(transport);
+    return { client, transport };
+  };
+  try {
+    const first = await connect('omp');
+    const second = await connect('codex');
+    await second.transport.terminateSession();
+    expect((await first.client.listTools()).tools.some(tool => tool.name === 'finish_fill')).toBe(true);
+    const result = await first.client.callTool({ name: 'finish_fill', arguments: { status: 'complete' } });
+    expect(result.isError).not.toBe(true);
+    expect(calls).toEqual(['finish_fill']);
+    await first.transport.terminateSession();
+    const fresh = await connect('codex-reconnect');
+    expect((await fresh.client.listTools()).tools.length).toBeGreaterThan(0);
+    await fresh.client.close();
+  } finally { await started.close(); }
+});
+
 test('fill HTTP bounds and authenticates requests before SDK dispatch', async () => {
   const stopped = new AbortController();
   const started = startAgentGraphMcp({} as AgentGraphSource, { signal: stopped.signal });

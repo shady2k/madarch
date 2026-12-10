@@ -118,16 +118,14 @@ export async function serveMcpStdio(profile: McpProfile<'external'>, options: Se
 }
 
 export function startMcpHttp(profile: McpProfile<'fill'>, options: ServerOptions & { readonly maxBodyBytes: number; readonly signal?: AbortSignal }) {
-  const { server, drain } = createServer(profile, options);
-  const transport = new WebStandardStreamableHTTPServerTransport({
-    sessionIdGenerator: randomUUID,
-    enableJsonResponse: true,
-    maxRequestBodySize: options.maxBodyBytes,
-  });
-  const session = new AbortController();
-  setMaxListeners(0, session.signal);
-  server.onclose = () => session.abort();
-  const connected = withSpan('mcp.http.connect', {}, () => server.connect(transport));
+  let pending = Promise.resolve();
+  const turnOptions: ServerOptions = { ...options, aroundCall: (dispatch, name, args) => {
+    const call = pending.then(() => options.aroundCall === undefined ? dispatch() : options.aroundCall(dispatch, name, args));
+    pending = call.then(() => {}, () => {});
+    return call;
+  } };
+  const sessions = new Map<string, { server: Server; transport: WebStandardStreamableHTTPServerTransport; signal: AbortSignal }>();
+  const active = new Set<{ server: Server; transport: WebStandardStreamableHTTPServerTransport; signal: AbortSignal }>();
   const authorization = `Bearer ${randomUUID()}`;
   const running = Bun.serve({
     hostname: '127.0.0.1',
@@ -142,24 +140,50 @@ export function startMcpHttp(profile: McpProfile<'fill'>, options: ServerOptions
         return new Response('forbidden host or origin', { status: 403 });
       }
       if (url.pathname !== '/mcp') return new Response(null, { status: 404 });
-      await connected;
-      const response = transport.handleRequest(request);
-      if (request.method === 'DELETE' || session.signal.aborted) return await response;
-      // The SDK suppresses replies to cancelled calls. Release pending JSON responses on session shutdown.
+      const id = request.headers.get('mcp-session-id');
+      let current = id === null ? undefined : sessions.get(id);
+      if (id !== null && current === undefined) return Response.json({ jsonrpc: '2.0', error: { code: -32001, message: 'Session not found' }, id: null }, { status: 404 });
+      if (current === undefined) {
+        if (request.method !== 'POST') return new Response('Session required', { status: 400 });
+        const { server } = createServer(profile, turnOptions);
+        const aborter = new AbortController();
+        setMaxListeners(0, aborter.signal);
+        const transport = new WebStandardStreamableHTTPServerTransport({
+          sessionIdGenerator: randomUUID,
+          enableJsonResponse: true,
+          maxRequestBodySize: options.maxBodyBytes,
+          onsessioninitialized: (sessionId) => { sessions.set(sessionId, current!); },
+        });
+        current = { server, transport, signal: aborter.signal };
+        const owned = current;
+        active.add(owned);
+        server.onclose = () => {
+          aborter.abort();
+          active.delete(owned);
+          if (transport.sessionId !== undefined) sessions.delete(transport.sessionId);
+        };
+        await withSpan('mcp.http.connect', {}, () => server.connect(transport));
+      }
+      const response = current.transport.handleRequest(request);
+      if (id === null) {
+        const result = await response;
+        if (current.transport.sessionId === undefined) await current.server.close();
+        return result;
+      }
+      if (request.method === 'DELETE' || current.signal.aborted) return await response;
       const closed = Promise.withResolvers<Response>();
       const release = (): void => closed.resolve(new Response(null, { status: 410 }));
-      session.signal.addEventListener('abort', release, { once: true });
+      current.signal.addEventListener('abort', release, { once: true });
       try { return await Promise.race([response, closed.promise]); }
-      finally { session.signal.removeEventListener('abort', release); }
+      finally { current.signal.removeEventListener('abort', release); }
     },
   });
   let closing: Promise<void> | undefined;
   const close = (): Promise<void> => closing ??= (async () => {
     options.signal?.removeEventListener('abort', abort);
     const stopped = running.stop(true);
-    await connected;
-    await server.close();
-    await drain();
+    await Promise.all([...active].map(({ server }) => server.close()));
+    await pending;
     await stopped;
   })();
   const abort = (): void => { void close(); };
