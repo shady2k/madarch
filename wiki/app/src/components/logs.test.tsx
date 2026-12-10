@@ -347,3 +347,45 @@ test('the header sentence and the run link stand apart, never glued into one wor
     await page.close();
   }
 });
+
+/**
+ * The live tail's summary (madarch-logs-live-tail-shown-of-scanned-m978z): the page states how many entries it shows of
+ * how many it read, and a tail answer that read one more adds that one to the count it already held. An answer's own
+ * `scanned` counts what that answer read, never the whole of what the page holds, so replacing the count with it made
+ * the second number smaller than the first («Показано 6 записей из 1 прочитанных»).
+ */
+const TAIL_ENTRY = {
+  id: 'fill-a:fill-a.log.jsonl:9',
+  at: Date.parse('2026-11-15T09:41:09.000Z'),
+  level: 'info', source: 'fill', run: 'fill-a', unit: null, message: 'a later line', code: null, arguments: {},
+  quoted: false, file: null, line: null, path: null, detail: null, cut: false, fields: {},
+};
+
+test('the live tail adds what each answer read, so the shown count never exceeds the read one', async () => {
+  await setWikiLanguage('ru');
+  // The first page reads five entries; each tail answer reads one more and adds it to the page.
+  let reads = 0;
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = new URL(String(input), 'http://localhost');
+    if (url.pathname !== '/graphql') return new Response('{}', { headers: { 'content-type': 'application/json' } });
+    reads += 1;
+    const body = reads === 1 ? ANSWER : { ...ANSWER, entries: [TAIL_ENTRY], scanned: 1, more: false };
+    return new Response(JSON.stringify({ data: { logs: body } }), { headers: { 'content-type': 'application/json' } });
+  }) as typeof fetch;
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => { root.render(createElement(LogsSection, { context: context() })); });
+  await settle(10);
+  try {
+    expect(container.querySelector('[data-testid="log-summary"]')?.textContent).toBe('Показано 5 записей из 5 прочитанных');
+    // One tail answer: it read one entry, and the page holds six.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1_200)); });
+    await settle(4);
+    expect(container.querySelectorAll('[data-testid="log-row"]').length).toBe(6);
+    expect(container.querySelector('[data-testid="log-summary"]')?.textContent).toBe('Показано 6 записей из 6 прочитанных');
+  } finally {
+    await act(async () => { root.unmount(); });
+    container.remove();
+  }
+});

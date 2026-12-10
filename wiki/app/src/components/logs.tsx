@@ -138,7 +138,10 @@ function LogsView({ base, initialRun, open, locale, title }: { readonly base: st
             const known = new Set(current.map((entry) => entry.id));
             return [...current, ...held.entries.filter((entry) => !known.has(entry.id))];
           });
-          setAnswer((current) => (current === null ? held : { ...current, scanned: held.scanned, truncated: held.truncated, more: current.more }));
+          // An answer's own `scanned` counts what that answer read, so the tail adds it to the page's count: replacing the
+          // count with it left the page stating that it showed more entries than it ever read
+          // (madarch-logs-live-tail-shown-of-scanned-m978z).
+          setAnswer((current) => (current === null ? held : { ...current, scanned: current.scanned + held.scanned, truncated: held.truncated, more: current.more }));
         },
         () => undefined,
       );
