@@ -554,6 +554,27 @@ test('the run summary states the tokens a live fill spent: the reported and the 
   } finally { await page.close(); }
 });
 
+test('the run card explains a token cap stop with the total spent and the cap', async () => {
+  runAnswer = {
+    ...RUN,
+    state: 'completed_partial',
+    phase: 'partial',
+    final: true,
+    tokenCap: 300_000,
+    agentUsage: {
+      inputTokens: 18_631, outputTokens: 11_921, cachedWriteTokens: 0, cachedReadTokens: 1_218_879,
+      totalTokens: 1_249_431, accuracy: 'reported', incomplete: false,
+      stops: [{ kind: 'demo.beta', field: '', model: 'fixture-model', scope: 'run', bound: 'tokens' }],
+    },
+  };
+  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
+  try {
+    const stop = page.container.querySelector('[data-testid="fill-run-stop"]')?.textContent?.replace(/\s/gu, ' ');
+    expect(stop).toContain('Достигнут лимит токенов запуска');
+    expect(stop).toContain('1 249 431 из 300 000');
+  } finally { await page.close(); }
+});
+
 test('the run summary says when no turn reported tokens', async () => {
   runAnswer = {
     ...RUN,

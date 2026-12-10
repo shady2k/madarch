@@ -239,7 +239,7 @@ export function runResultWords(run: FillRunDetail, agentOf: (plugin: string) => 
  * The producers decide the explanation whatever the run's own phase says: an `inapplicable` search and a partial answer
  * that published its facts end a run `succeeded`, and their cause is still what a reader came for.
  */
-export type RunStopKind = 'partial-facts' | 'partial' | 'abstained' | 'inapplicable' | 'stopped' | 'dependency-blocked' | 'failed' | 'none';
+export type RunStopKind = 'partial-facts' | 'partial' | 'abstained' | 'inapplicable' | 'stopped' | 'token-cap' | 'dependency-blocked' | 'failed' | 'none';
 
 /** What the reader is told about how a run ended, and the completion that explains it. */
 export interface RunStop {
@@ -272,6 +272,9 @@ export function runStopOf(run: FillRunDetail): RunStop {
     unitId === undefined ? undefined : outcomes.find((one) => one.unitId === unitId && (generation === undefined || one.generation === generation));
   // A person's stop is the whole answer: the run did not fail, and nothing about its producers explains it.
   if (run.phase === 'stopped') return { kind: 'stopped' };
+  if (run.final && run.tokenCap !== undefined && run.agentUsage?.stops?.some(stop => stop.scope === 'run' && stop.bound === 'tokens') === true) {
+    return { kind: 'token-cap' };
+  }
   // A dependant that waits on a producer states that producer's own completion, from the generation it checked.
   const waiting = run.units.find((unit) => unit.wait?.cause === 'producer' || unit.wait?.cause === 'root' || unit.wait?.cause === 'missing-parent');
   if (waiting !== undefined) {
@@ -318,19 +321,20 @@ const STOP_NEXT: Readonly<Record<Exclude<RunStopKind, 'none'>, string>> = {
   abstained: 'abstained',
   inapplicable: 'inapplicable',
   stopped: 'stopped',
+  'token-cap': 'retry',
   'dependency-blocked': 'dependency',
   failed: 'failed',
 };
 
 /** The ends a person can act on with a new fill now; an empty search and a person's stop offer it, a blocked run does not. */
-const STOP_RETRY: readonly RunStopKind[] = ['partial-facts', 'partial', 'failed', 'dependency-blocked', 'stopped'];
+const STOP_RETRY: readonly RunStopKind[] = ['partial-facts', 'partial', 'failed', 'dependency-blocked', 'stopped', 'token-cap'];
 
 /**
  * The ends that stand as a problem when the run itself did not succeed: the rest are the run's own honest answers, and a
  * run that reached its coverage states them quietly even where a producer ended inapplicable or read only part of its
  * places (ADR 0042, U1).
  */
-const STOP_ALARMING: readonly RunStopKind[] = ['partial-facts', 'partial', 'abstained', 'failed', 'dependency-blocked'];
+const STOP_ALARMING: readonly RunStopKind[] = ['partial-facts', 'partial', 'abstained', 'failed', 'dependency-blocked', 'token-cap'];
 
 /**
  * What a waiting unit waits on, in the reader's words (ADR 0042, U1). The completion answers when the run holds exactly
@@ -672,10 +676,13 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
   const liveRun = run;
   // How the run ended, said from its producers' own records: an inapplicable search and a partial answer end a run
   // `succeeded`, so the explanation is built from the completions rather than from the phase (ADR 0042, U1).
+  const amount = new Intl.NumberFormat(language);
   const stopWords = stop === null || stop.kind === 'none'
     ? null
     // A producer's own words say how it ended; where the run holds no completion for it, the page says that instead of
     // leaving a template with a hole in it.
+    : stop.kind === 'token-cap' && run.tokenCap !== undefined && agentUsage !== null
+      ? t('knowledge.fillRun.stop.tokenCap', { spent: amount.format(agentUsage.totalTokens), limit: amount.format(run.tokenCap) })
     : stop.wait?.cause === 'missing-parent'
       ? waitWords(stop.wait, labelOf, pluginName, t)
       : stop.producer === undefined && stop.kind === 'failed'
