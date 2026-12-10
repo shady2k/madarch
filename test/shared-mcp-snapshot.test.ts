@@ -87,14 +87,22 @@ test('sparse catalogue reads are scoped, counted by visible canonical entity and
       console.info('504-kind read', { name, ms: Math.round(performance.now() - started) });
       // Decode exactly the JSON value an MCP client sees.
       const encoded = JSON.stringify(result.answer);
-      expect(Buffer.byteLength(encoded)).toBeLessThanOrEqual(24_576);
+      expect(Buffer.byteLength(encoded)).toBeLessThanOrEqual(8_192);
       return { ...JSON.parse(encoded), isError: result.isError };
     };
-    const start = await ask('graph_overview', { limit: 2 });
+    const summary = await ask('graph_overview', {});
+    expect(summary.data.kinds).toContainEqual(expect.objectContaining({ kind, count: 3 }));
+    expect(summary.data.kinds.every((item: { count: number }) => item.count > 0)).toBe(true);
+    const clipped = await ask('read_text', { target: survivor, field: 'summary', lineEnd: 120 });
+    expect(clipped.data).toMatchObject({ range: { lineStart: 1, lineEnd: 1 }, text: 'Literal %Needle' });
+    expect(clipped._meta.nextCursor).toBeUndefined();
+    const pastEnd = await ask('read_text', { target: survivor, field: 'summary', lineStart: 2 });
+    expect(pastEnd.error).toMatchObject({ code: 'RANGE_INVALID', path: '/lineStart' });
+    const start = await ask('graph_overview', { includeEmpty: true, limit: 2 });
     const names = graphContractOf(manifest).vertex.map(vertex => vertex.name).sort(byCodePoint);
     expect(start.data.kinds.map(({ kind }: { kind: string }) => kind)).toEqual(names.slice(0, 2));
     expect(start.data.kinds).toContainEqual(expect.objectContaining({ kind, count: 3 }));
-    const following = await ask('graph_overview', { limit: 2, cursor: start._meta.nextCursor });
+    const following = await ask('graph_overview', { includeEmpty: true, limit: 2, cursor: start._meta.nextCursor });
     expect(following.data.kinds.map(({ kind }: { kind: string }) => kind)).toEqual(names.slice(2, 4));
     const search = await ask('search_entities', { query: '%needle', limit: 1 });
     expect(search.data.total).toBe(3);
@@ -141,7 +149,7 @@ test('sparse catalogue reads are scoped, counted by visible canonical entity and
       expect(await otherRead('get_entities', { targets: [targets.data.entities[0].ref] })).toMatchObject({
         isError: true, answer: { error: { code: 'TARGET_UNAVAILABLE' } },
       });
-      expect(await otherRead('graph_overview', { limit: 2, cursor: start._meta.nextCursor })).toMatchObject({
+      expect(await otherRead('graph_overview', { includeEmpty: true, limit: 2, cursor: start._meta.nextCursor })).toMatchObject({
         isError: true, answer: { error: { code: 'CURSOR_INVALID' } },
       });
     } finally {

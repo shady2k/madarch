@@ -1664,6 +1664,23 @@ test('the stop confirmation is disabled while the link is away', async () => {
   }
 });
 
+test('a graph-discovered file is shown by path without an empty attachment count', async () => {
+  runAnswer = { ...RUN, agentExchanges: [{
+    ...EXCHANGE,
+    given: { ...EXCHANGE.given, files: [], filesTotal: 0 },
+    opened: [{ ...EXCHANGE.opened[0], graph: { kind: 'fixture.file', key: 'a-uid', field: 'source' } }],
+  }] };
+  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
+  try {
+    const card = page.container.querySelector('[data-testid="fill-run-agents"]');
+    expect(card?.querySelector('[data-testid="agent-opened"] a')?.textContent).toContain('docs/a.md');
+    expect(card?.querySelector('[data-testid="agent-opened"]')?.textContent).not.toContain('a-uid');
+    expect(card?.textContent).not.toContain('Файлов передано: 0');
+  } finally {
+    await page.close();
+  }
+});
+
 test('the run page shows each agent unit in detail: what it was given, did, returned and cost', async () => {
   runAnswer = { ...RUN, state: 'succeeded', agentExchanges: [EXCHANGE] };
   const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });

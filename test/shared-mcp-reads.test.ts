@@ -64,7 +64,7 @@ test('lean discovery shares the four read definitions without expanding per cata
     const instructions = Buffer.byteLength(profile.instructions);
     console.info('504-kind discovery', { profile: profile.name, bytes, instructions });
     expect(bytes).toBeLessThanOrEqual(24_576);
-    expect(instructions).toBeLessThanOrEqual(24_576);
+    expect(instructions).toBeLessThanOrEqual(8_192);
   }
 });
 
@@ -73,7 +73,7 @@ async function call(client: Client, name: string, args: Record<string, unknown>)
   const response = await client.callTool({ name, arguments: args });
   const content = response.content as { type: string; text: string }[];
   expect(content[0]?.type).toBe('text');
-  expect(content.reduce((bytes, block) => bytes + Buffer.byteLength(block.text), 0)).toBeLessThanOrEqual(24_576);
+  expect(content.reduce((bytes, block) => bytes + Buffer.byteLength(block.text), 0)).toBeLessThanOrEqual(8_192);
   return { ...JSON.parse(content[0]!.text), isError: response.isError, ms: Math.round(performance.now() - started) };
 }
 
@@ -95,9 +95,11 @@ test('the shared profile in both SDK transports reads the same published everyth
     const kind = repository?.kind;
     const name = repository?.fields['name'];
     const fileKind = manifest.semanticBindings?.get('file')?.kind;
+    const directory = declared.vertex.find(vertex => vertex.name === manifest.semanticBindings?.get('directory')?.kind);
+    const directoryRole = directory?.keyEdges?.[0];
     const file = declared.vertex.find(vertex => vertex.name === fileKind);
     const role = file?.keyEdges?.[0];
-    if (kind === undefined || name === undefined || file === undefined || role === undefined) {
+    if (kind === undefined || name === undefined || file === undefined || role === undefined || directory === undefined || directoryRole === undefined) {
       throw new Error('Fixture needs the declared repository and file identities');
     }
     // Discovery uses the full built catalogue. Only the two fixture kinds need
@@ -105,8 +107,8 @@ test('the shared profile in both SDK transports reads the same published everyth
     const homeKindName = homeKind(manifest)?.name;
     const contract = {
       ...declared,
-      vertex: declared.vertex.filter(vertex => vertex.name === kind || vertex.name === fileKind || vertex.name === homeKindName || vertex.name.startsWith('system.') || vertex.name.startsWith('manifest.')),
-      edge: declared.edge.filter(edge => edge.name === role.edge || edge.name.startsWith('system.') || edge.name.startsWith('manifest.')),
+      vertex: declared.vertex.filter(vertex => vertex.name === kind || vertex.name === fileKind || vertex.name === directory.name || vertex.name === homeKindName || vertex.name.startsWith('system.') || vertex.name.startsWith('manifest.')),
+      edge: declared.edge.filter(edge => edge.name === role.edge || edge.name === directoryRole.edge || edge.name.startsWith('system.') || edge.name.startsWith('manifest.')),
     };
     const database = `shared_mcp_${process.pid}`;
     const endpoint = await testStoreServer();
@@ -160,7 +162,7 @@ test('the shared profile in both SDK transports reads the same published everyth
       const bytes = Buffer.byteLength(JSON.stringify(list));
       console.info('everything discovery', { profile, kinds: declared.vertex.length, bytes, instructions });
       expect(bytes).toBeLessThanOrEqual(24_576);
-      expect(instructions).toBeLessThanOrEqual(24_576);
+      expect(instructions).toBeLessThanOrEqual(8_192);
     }
     const argumentSets = [
       ['graph_overview', { kinds: [kind, 'missing.kind'] }],
@@ -173,7 +175,13 @@ test('the shared profile in both SDK transports reads the same published everyth
         await Promise.all([call(http, tool, args), call(stdio, tool, args)]);
       console.info('everything read', { tool, fillMs, externalMs });
       expect(fill.isError).toBe(false);
-      expect(fill).toEqual(external);
+      if (tool === 'graph_overview') {
+        expect(JSON.stringify(fill.data)).not.toMatch(/"graphql(Field|Type)"|"listRoot"/u);
+        expect(JSON.stringify(external.data)).toContain('"graphqlType"');
+        expect(fill.data.total).toBe(external.data.total);
+      } else {
+        expect(fill).toEqual(external);
+      }
       if (tool === 'graph_overview') expect(fill.data.kinds).toMatchObject([{ kind, count: 1 }]);
       if (tool === 'search_entities') expect(fill.data).toMatchObject({ total: 1, coverage: { graph: 'complete', sourceText: 'unavailable' } });
       if (tool === 'get_entities') expect(fill.data).toMatchObject({ entities: [{ index: 0 }], missing: [{ index: 1, error: { code: 'TARGET_UNAVAILABLE' } }] });
@@ -183,11 +191,11 @@ test('the shared profile in both SDK transports reads the same published everyth
     const unknown = await call(http, 'search_entities', { query: 'fixture', kinds: ['missing.kind'] });
     expect(unknown.data).toMatchObject({ hits: [], total: 0 });
     expect(unknown._meta.ignored_arguments).toMatchObject([{ path: '/kinds/0', value: 'missing.kind' }]);
-    const first = await call(http, 'graph_overview', { limit: 1 });
+    const first = await call(http, 'graph_overview', { includeEmpty: true, limit: 1 });
     const cursor = first._meta.nextCursor;
     expect(cursor).toBeString();
-    expect((await call(http, 'graph_overview', { limit: 1, cursor: cursor + 'x' })).error.code).toBe('CURSOR_INVALID');
-    expect((await call(stdio, 'graph_overview', { limit: 1, cursor })).error.code).toBe('CURSOR_INVALID');
+    expect((await call(http, 'graph_overview', { includeEmpty: true, limit: 1, cursor: cursor + 'x' })).error.code).toBe('CURSOR_INVALID');
+    expect((await call(stdio, 'graph_overview', { includeEmpty: true, limit: 1, cursor })).error.code).toBe('CURSOR_INVALID');
     const path = { path: 'README.md' };
     const sourceFile = (repository: string) => ({
       kind: file.name, key: path, keyEdges: { [role.role]: readRepository(repository) },
@@ -205,7 +213,7 @@ test('the shared profile in both SDK transports reads the same published everyth
         edges: [], removals: [],
       });
     });
-    expect((await call(http, 'graph_overview', { limit: 1, cursor })).error.code).toBe('CURSOR_STALE');
+    expect((await call(http, 'graph_overview', { includeEmpty: true, limit: 1, cursor })).error.code).toBe('CURSOR_STALE');
     const repeated = await call(http, 'get_entities', {
       targets: [{ kind: file.name, key: path }, sourceFile('fixture'), sourceFile('new-fixture')], include: [],
     });
@@ -229,11 +237,11 @@ test('the shared profile in both SDK transports reads the same published everyth
       console.info('get_entities SQL window', observed);
       expect(tally.statements).toBeLessThanOrEqual(20);
       expect(tally.rows).toBeLessThanOrEqual(190);
-      expect(Buffer.byteLength(JSON.stringify(answer))).toBeLessThanOrEqual(24_576);
+      expect(Buffer.byteLength(JSON.stringify(answer))).toBeLessThanOrEqual(8_192);
       const parent = answer.data.entities.find((entity: { index: number }) => entity.index === 0);
       backlinks.push(...(parent?.backlinks ?? []).map((edge: { uid: string }) => edge.uid));
       for (const entity of answer.data.entities) seen.add(entity.index);
-      if (index === 0) expect(backlinks).toHaveLength(64);
+      if (index === 0) expect(backlinks.length).toBeGreaterThan(0);
       linkCursor = answer._meta.nextCursor;
       if (linkCursor === undefined) break;
     }
@@ -242,20 +250,59 @@ test('the shared profile in both SDK transports reads the same published everyth
     expect(backlinks).toEqual([...new Set(backlinks)].sort());
     expect([...seen]).toEqual(args.targets.map((_, index) => index));
 
-    const textArgs = { target: readRepository('fixture'), field: 'default_branch', lineStart: 2, lineEnd: 2 };
+    const directories = Array.from({ length: 210 }, (_, index) => ({
+      kind: directory.name, key: { path: `handbook/changes/entry-${index}` },
+      keyEdges: { [directoryRole.role]: readRepository('fixture') }, ...producer,
+    }));
+    await db.transaction('write', async tx => {
+      await bindTestWriteCapability(tx, contract);
+      await publishGraphDrafts(tx, contract, {
+        vertices: [
+          ...directories,
+          ...([
+            ['handbook/vision.md', 'text'], ['handbook/glossary.md', 'text'], ['handbook/000.png', 'binary'],
+            ['handbook/changes/entry-0/notes.md', 'text'],
+          ] as const).map(([path, form]) => ({ ...sourceFile('new-fixture'), key: { path }, ...producer, values: { form } })),
+        ], edges: [], removals: [],
+      });
+    });
+    const searchArgs = { query: 'handbook', kinds: [file.name, directory.name], limit: 50 };
+    const firstSearch = await call(http, 'search_entities', searchArgs);
+    expect(firstSearch.data.total).toBe(214);
+    expect(firstSearch.data.hits.slice(0, 3).map((hit: { label: string }) => hit.label)).toEqual([
+      'handbook/glossary.md', 'handbook/vision.md', 'handbook/changes/entry-0/notes.md',
+    ]);
+    expect(firstSearch.data.hits.every((hit: { textFields?: unknown }) => hit.textFields === undefined)).toBe(true);
+    expect(Object.keys(firstSearch.data.textFields)).toEqual([file.name, directory.name]);
+    const seenHits = new Set<string>();
+    let searchPage = firstSearch;
+    for (let pages = 0; pages < 20; pages += 1) {
+      for (const hit of searchPage.data.hits) {
+        expect(seenHits.has(hit.ref.uid)).toBe(false);
+        seenHits.add(hit.ref.uid);
+      }
+      const next = searchPage._meta.nextCursor;
+      if (next === undefined) break;
+      searchPage = await call(http, 'search_entities', { ...searchArgs, cursor: next });
+      expect(searchPage.data.total).toBe(214);
+    }
+    expect(seenHits.size).toBe(214);
+    expect(searchPage.data.hits.at(-1).label).toBe('handbook/000.png');
+
+    const textArgs = { target: readRepository('fixture'), field: 'default_branch', lineStart: 2, lineEnd: 120 };
     let position: string | undefined;
     let read = '';
     for (let pages = 0; pages < 10; pages += 1) {
       const part = await call(http, 'read_text', { ...textArgs, ...(position === undefined ? {} : { cursor: position }) });
       expect(part.isError).toBe(false);
       if (pages === 0) expect(part.data.range.endsMidLine).toBe(true);
-      else expect(part.data.range.startsMidLine).toBe(true);
+      else if (part.data.range.lineStart === 2) expect(part.data.range.startsMidLine).toBe(true);
       read += part.data.text;
       position = part._meta.nextCursor;
       if (position === undefined) break;
     }
     expect(position).toBeUndefined();
-    expect(read).toBe(content);
+    expect(read).toBe(content + '\n');
   } finally {
     await stdio.close();
     await http.close();

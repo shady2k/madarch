@@ -2,7 +2,7 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { canonicalJsonDigest } from '../model/canonical.js';
 import type { UnitToolAnswer } from './types.js';
 
-export const READ_BYTES = 24_576;
+export const READ_BYTES = 8_192;
 export const READ_NOTE_BYTES = 1024;
 
 type ReadCode = 'INVALID_ARGUMENT' | 'UNKNOWN_KIND' | 'AMBIGUOUS_TARGET' | 'TARGET_UNAVAILABLE'

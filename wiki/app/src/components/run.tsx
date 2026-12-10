@@ -933,7 +933,7 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
                           </Metadata>
                           <Stack grid gap={1}>
                             <Text emphasis>{t('knowledge.fillRun.agents.given')}</Text>
-                            <Metadata>{t('knowledge.fillRun.agents.givenFiles', { count: exchange.given.filesTotal })} · {t('knowledge.fillRun.agents.opened', { count: exchange.opened.length })}</Metadata>
+                            {exchange.given.filesTotal > 0 ? <Metadata>{t('knowledge.fillRun.agents.givenFiles', { count: exchange.given.filesTotal })}</Metadata> : null}
                             <TechnicalText data-testid="agent-prompt">{exchange.given.prompt}</TechnicalText>
                             {exchange.given.cut ? <Metadata>{t('knowledge.fillRun.agents.cut')} · {t('knowledge.fillRun.agents.bytes', { count: exchange.given.bytes })}</Metadata> : null}
                           </Stack>
@@ -946,7 +946,7 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
                                     {open.repository !== undefined && open.path !== undefined ? (
                                       <TextLink href={`${context.base}/api/source?${new URLSearchParams({ repo: open.repository, path: open.path }).toString()}`}>{`${open.repository}: ${open.path}`}</TextLink>
                                     ) : (
-                                      <TechnicalText data-testid="agent-read">{`${open.graph?.kind ?? ''} ${open.graph?.key ?? ''}.${open.graph?.field ?? ''}`}</TechnicalText>
+                                      <TechnicalText data-testid="agent-read">{`${open.graph?.kind ?? ''} ${open.graph?.label ?? open.graph?.key ?? ''}.${open.graph?.field ?? ''}`}</TechnicalText>
                                     )}
                                     <Metadata>{open.line === undefined ? '' : ` · ${t('knowledge.fillRun.agents.line', { line: open.line })}`} · {t('knowledge.fillRun.agents.bytes', { count: open.bytes })}</Metadata>
                                   </ListItem>

@@ -76,6 +76,8 @@ interface DevelopmentMatch {
   readonly match: { readonly field: string; readonly value: string };
   /** The match's rank: 0 exact label/path, 1 prefix, 2 substring label, 3 synonym, 4 body. */
   readonly rank?: number;
+  readonly path?: string;
+  readonly filePriority?: number;
 }
 
 function developmentAssertion(row: StoredAssertion) {
@@ -1168,7 +1170,7 @@ export class ReadContext {
   }
 
   /** Filter and order visible names in SQL. Only the requested page and one overflow row leave PostgreSQL. */
-  async developmentMatches(text: string, wanted: readonly string[] | undefined, limit: number, page?: { readonly offset: number }): Promise<readonly (DevelopmentMatch & { readonly total?: number; readonly line?: number })[]> {
+  async developmentMatches(text: string, wanted: readonly string[] | undefined, limit: number, page?: { readonly offset: number; readonly pathOnly?: boolean; readonly pathSuffix?: string | undefined }): Promise<readonly (DevelopmentMatch & { readonly total?: number; readonly line?: number })[]> {
     await this.developmentSnapshot();
     const available = new Map(this.published.kinds.map(kind => [kind.name, kind]));
     for (const [index, kind] of (wanted ?? []).entries()) {
@@ -1179,21 +1181,33 @@ export class ReadContext {
     const folded = (value: string) => `casefold(${value} COLLATE pg_catalog.pg_unicode_fast)`;
     const position = (value: string) => `strpos(${folded(value)}, ${folded(needle)})`;
     const contains = (value: string) => `${position(value)} > 0`;
+    const suffix = page?.pathOnly === true && page.pathSuffix !== undefined ? sql.param(page.pathSuffix, '::text') : undefined;
+    const matches = (value: string) => suffix === undefined ? contains(value)
+      : `${contains(value)} AND right(${folded(value)}, length(${folded(suffix)}))=${folded(suffix)}`;
     const present = page === undefined ? undefined : await this.kindsWithRecords(wanted ?? [...available.keys()]);
     const file = resolveFileText(this.manifest);
+    const fileBinding = this.manifest.semanticBindings?.get('file');
+    const formField = fileBinding?.kind === file.kind ? fileBinding.fields['form'] : undefined;
     const fields = [...new Set(wanted ?? available.keys())].flatMap(name => {
       const kind = available.get(name)!;
       if (present !== undefined && !present.has(name)) return [];
       const names = this.developmentNames(kind);
       const path = page !== undefined && file.kind === name ? kind.fields.find(field => field.name === file.path) : undefined;
-      const labels = [...new Set([...names.labels, ...(path === undefined ? [] : [path])])];
+      const form = page !== undefined && file.kind === name ? kind.fields.find(field => field.name === formField) : undefined;
+      const declaration = this.manifest.kinds.get(name);
+      const pathFields = page === undefined ? [] : (declaration?.fields ?? [])
+        .filter(field => field.valueType === 'path').map(field => field.name);
+      const paths = kind.fields.filter(field => pathFields.includes(field.name) && kind.key.includes(field.name));
+      const labels = [...new Set([...names.labels, ...paths, ...(path === undefined ? [] : [path])])];
       const synonyms = names.synonyms;
       const fieldOf = (field: PublishedField, priority: number | null) => ({
-        kind: name, property: field.name, priority, is_key: kind.key.includes(field.name), localized: field.type === 'text',
+        kind: name, property: field.name, priority, is_key: kind.key.includes(field.name), is_path: field === path || pathFields.includes(field.name), localized: field.type === 'text',
       });
-      const body = page === undefined ? [] : kind.fields.filter(field => field.type === 'text' &&
+      const formMetadata = form === undefined || labels.includes(form) || synonyms === form ? [] : [fieldOf(form, -2)];
+      if (page?.pathOnly === true) return path === undefined ? [] : [fieldOf(path, 0), ...formMetadata];
+      const body = page === undefined ? [] : kind.fields.filter(field => field.type === 'text' && field !== form &&
         !labels.includes(field) && field.name !== this.manifest.kinds.get(name)?.evidence?.contentField);
-      return [...labels.map(fieldOf), ...(synonyms === undefined ? [] : [fieldOf(synonyms, null)]), ...body.map(field => fieldOf(field, -1))];
+      return [...labels.map(fieldOf), ...(synonyms === undefined ? [] : [fieldOf(synonyms, null)]), ...body.map(field => fieldOf(field, -1)), ...formMetadata];
     });
     if (fields.length === 0) return [];
     const names = new Set(fields.map(field => field.kind));
@@ -1215,12 +1229,13 @@ export class ReadContext {
     const values = fields.map(field => {
       const table = assertionValueTableName(field.kind, 'vertex', field.property);
       const typed = field.priority === null ? 'NULL::text AS label, v.value::jsonb AS synonyms' : "NULLIF(v.value::text, '') AS label, NULL::jsonb AS synonyms";
-      return `SELECT p.subject_id, p.original_subject_id, p.property, p.id, p.priority, ${typed}
+      return `SELECT p.subject_id, p.original_subject_id, p.property, p.id, p.priority, p.is_path, ${typed}
         FROM preferred p JOIN "${table}" v USING (assertion_id)
         WHERE p.kind=${sql.param(field.kind, '::text')} AND p.property=${sql.param(field.property, '::text')}`;
     });
     const matching = page === undefined ? undefined : this.searchCandidatesSql(fields, sql, index => {
-      if (fields[index]!.priority !== null) return contains('v.value::text');
+      if (fields[index]!.priority === -2) return 'FALSE';
+      if (fields[index]!.priority !== null) return matches('v.value::text');
       return `EXISTS (
         SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(v.value::jsonb)='array' THEN v.value::jsonb END) synonym(value)
         WHERE ${contains('synonym.value')}
@@ -1242,14 +1257,21 @@ export class ReadContext {
         ) a`;
     const bound = sql.param(limit, '::int');
     const pageOffset = page === undefined ? '' : ` OFFSET ${sql.param(page.offset, '::int')}`;
-    const taskMatches = `SELECT subject_id, property, id, label AS value,
+    const taskMatches = `SELECT subject_id, property, id, label AS value, is_path,
         CASE WHEN priority = -1 THEN 4 WHEN ${folded('label')}=${folded(needle)} THEN 0
           WHEN ${position('label')}=1 THEN 1 ELSE 2 END AS rank
-        FROM field_values WHERE label IS NOT NULL AND ${contains('label')}
+        FROM field_values WHERE priority >= -1 AND label IS NOT NULL AND ${matches('label')}
       UNION ALL
-      SELECT subject_id, property, id, value, 3 AS rank FROM aliases`;
+      SELECT subject_id, property, id, value, false, 3 AS rank FROM aliases`;
+    const forms = fileBinding?.values?.['form'];
+    const priority = fields.some(field => field.priority === -2) && forms !== undefined
+      ? `CASE form.label WHEN ${sql.param(forms['text'] ?? null, '::text')} THEN 0
+          WHEN ${sql.param(forms['binary'] ?? null, '::text')} THEN 2 ELSE 1 END` : '1';
     const taskResult = `SELECT n.id::text, n.uid::text, n.kind, coalesce(l.label, n.uid::text) AS label, l.id AS label_assertion,
         hit.id AS match_assertion, hit.property AS match_field, hit.rank AS match_rank,
+        CASE WHEN hit.is_path THEN hit.value END AS match_path,
+        CASE WHEN hit.is_path THEN length(hit.value) - length(replace(hit.value, '/', '')) ELSE 0 END AS path_depth,
+        ${priority} AS file_priority,
         left(split_part(hit.value, chr(10), 1 + length(prefix.text) - length(replace(prefix.text, chr(10), ''))), 240) AS match_value,
         1 + length(prefix.text) - length(replace(prefix.text, chr(10), '')) AS match_line,
         count(*) OVER()::int AS total
@@ -1257,11 +1279,13 @@ export class ReadContext {
         SELECT DISTINCT ON(subject_id) * FROM (${taskMatches}) matches
         ORDER BY subject_id, rank, property COLLATE "C", id COLLATE "C"
       ) hit ON hit.subject_id=n.id LEFT JOIN labels l ON l.subject_id=n.id
+      ${priority === '1' ? '' : 'LEFT JOIN field_values form ON form.subject_id=n.id AND form.priority=-2'}
       CROSS JOIN LATERAL (SELECT left(${folded('hit.value')}, greatest(${position('hit.value')} - 1, 0)) AS text) prefix
-      ORDER BY hit.rank, n.kind COLLATE "C", n.uid LIMIT ${bound}${pageOffset}`;
+      ORDER BY hit.rank, file_priority, path_depth,
+        (CASE WHEN hit.is_path THEN hit.value END) COLLATE "C" NULLS FIRST, n.kind COLLATE "C", n.uid LIMIT ${bound}${pageOffset}`;
     const { rows } = await withSpan('graph.development.search', {}, async () => await this.tx.query<{
       id: string; uid: string; kind: string; label: string; label_assertion: string | null;
-      match_assertion: string; match_field: string; match_value: string; total?: number; match_line?: number; match_rank?: number;
+      match_assertion: string; match_field: string; match_value: string; total?: number; match_line?: number; match_rank?: number; match_path?: string | null; file_priority?: number;
     }>(`WITH ${matching === undefined ? '' : `candidates AS MATERIALIZED (
       SELECT DISTINCT subject_id FROM (${matching}) matching
     ), `}active_vertices AS MATERIALIZED (
@@ -1271,10 +1295,10 @@ export class ReadContext {
         AND en.name=ANY(${kinds})${this.canonicalAlias('n')}
     ), projected AS MATERIALIZED (
       SELECT 0 AS request_index, a.assertion_id, statement.uid::text AS id, n.id AS original_subject_id, ${subject} AS subject_id,
-        f.kind, f.priority, a.property, a.context_id, a.language, a.operation, a.valid_from, a.valid_to, a.recorded_at, a.recorded_sequence,
+        f.kind, f.priority, f.is_path, a.property, a.context_id, a.language, a.operation, a.valid_from, a.valid_to, a.recorded_at, a.recorded_sequence,
         source.to_node AS source,
         CASE WHEN NOT f.localized OR a.language=${lang} THEN 0 WHEN a.language=${fallback} THEN 1 ELSE 2 END AS language_rank
-      FROM jsonb_to_recordset(${properties}) AS f(kind text, property text, priority int, is_key boolean, localized boolean)
+      FROM jsonb_to_recordset(${properties}) AS f(kind text, property text, priority int, is_key boolean, is_path boolean, localized boolean)
       JOIN entity en ON en.name=f.kind JOIN node n ON n.entity_id=en.id
       ${narrow}
       ${attachments}
@@ -1283,7 +1307,7 @@ export class ReadContext {
       WHERE a.context_id=ANY(${context}) AND a.recorded_at<=${recorded}
         AND (NOT f.localized OR a.language IS NULL OR a.language IN (${lang}, ${fallback}))
     ), preferred AS MATERIALIZED (
-      SELECT DISTINCT ON (subject_id, property) subject_id, original_subject_id, property, assertion_id, id, kind, priority
+      SELECT DISTINCT ON (subject_id, property) subject_id, original_subject_id, property, assertion_id, id, kind, priority, is_path
       FROM (${selection}) selected WHERE selected.selected
       ORDER BY subject_id, property, language_rank, valid_from DESC, recorded_sequence DESC, id COLLATE "C" DESC
     ), field_values AS MATERIALIZED (
@@ -1314,6 +1338,8 @@ export class ReadContext {
       labelAssertion: row.label_assertion, matchAssertion: row.match_assertion,
       match: { field: row.match_field, value: row.match_value },
       ...(row.match_rank == null ? {} : { rank: row.match_rank }),
+      ...(row.match_path == null ? {} : { path: row.match_path }),
+      ...(row.file_priority === undefined ? {} : { filePriority: row.file_priority }),
       total: row.total, line: row.match_line,
     }));
   }

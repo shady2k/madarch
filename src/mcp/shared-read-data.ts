@@ -31,30 +31,35 @@ export function sourceSelector(manifest: KindsManifest, kind: string): string | 
 export async function overview(
   manifest: KindsManifest, contract: GraphContract, args: SharedReadInput<'graph_overview'>, page: ReadPage,
   countKinds: (names: readonly string[], at: string) => Promise<Map<string, number>>,
+  graphqlNames: boolean,
 ) {
   const byName = new Map(contract.vertex.map(kind => [kind.name, kind]));
   const { selection, extra } = selectedKinds(args.kinds, [...byName.keys()].sort(byCodePoint));
   const counts = await countKinds(selection, page.at);
   const language = manifest.language ?? 'en';
 
-  const pieces = selection.flatMap(name => {
+  const names = args.kinds !== undefined || args.includeEmpty === true
+    ? selection : selection.filter(name => (counts.get(name) ?? 0) > 0);
+  const pieces = names.flatMap(name => {
+    const count = counts.get(name) ?? 0;
     const kind = byName.get(name)!;
     const declaration = manifest.kinds.get(name);
     const label = declaration?.labels?.[language]?.one ?? declaration?.labels?.en?.one ?? name;
     const description = declaration?.descriptions?.[language] ?? declaration?.descriptions?.en ?? declaration?.purpose ?? '';
-    const base = { kind: name, label, description, count: counts.get(name) ?? 0 };
-    const relations = [...contract.edge].sort((a, b) => byCodePoint(a.name, b.name)).flatMap(edge =>
+    const base = { kind: name, label, ...(args.kinds === undefined ? {} : { description }), count };
+    const relations = args.kinds === undefined ? [] : [...contract.edge].sort((a, b) => byCodePoint(a.name, b.name)).flatMap(edge =>
       (['from', 'to'] as const).flatMap(side => {
         if (!edge[side].includes(name) && !edge[side].includes('any')) return [];
         return [{
           kind: edge.name, direction: side === 'from' ? 'out' : 'in',
           ends: edge[side === 'from' ? 'to' : 'from'], cardinality: edge.cardinality,
-          ...(args.kinds === undefined ? {} : { graphqlField: side === 'from' ? fieldNameOf(edge.name) : `${fieldNameOf(edge.name)}Of` }),
+          ...(graphqlNames ? { graphqlField: side === 'from' ? fieldNameOf(edge.name) : `${fieldNameOf(edge.name)}Of` } : {}),
         }];
       }));
     const text = sourceSelector(manifest, name);
     const detail = args.kinds === undefined ? undefined : {
-      key: kind.key, graphqlType: kindTypeNameOf(name), listRoot: `all${typeNameOf(name)}`,
+      key: kind.key,
+      ...(graphqlNames ? { graphqlType: kindTypeNameOf(name), listRoot: `all${typeNameOf(name)}` } : {}),
       ...(text === undefined ? {} : { sourceText: text }),
       ...(kind.evidence === undefined ? {} : { evidence: kind.evidence }),
     };
@@ -62,7 +67,7 @@ export async function overview(
     const append = (section: string, items: readonly unknown[]) => items.map(item => ({ header, section, item }));
     const describing = detail === undefined ? [] : [
       ...append('fields', [...kind.fields].sort((a, b) => byCodePoint(a.name, b.name)).map(field => ({
-        name: field.name, type: field.type, graphqlField: fieldNameOf(field.name),
+        name: field.name, type: field.type, ...(graphqlNames ? { graphqlField: fieldNameOf(field.name) } : {}),
         nullable: field.nullable ?? false, ...(field.schema === undefined ? {} : { constraints: field.schema }),
         ...(field.valueType === undefined ? {} : { valueType: field.valueType }),
       }))),
@@ -78,18 +83,18 @@ export async function overview(
   });
 
   return page.items(pieces.slice(page.position.offset), items => {
-    const kinds = new Map<string, { kind: string; relations: unknown[]; detail?: Record<string, unknown[]> }>();
+    const kinds = new Map<string, { kind: string; relations?: unknown[]; detail?: Record<string, unknown[]> }>();
     for (const { header, section, item } of items) {
       let held = kinds.get(header.kind);
       if (held === undefined) {
-        held = { ...header, relations: [], ...(header.detail === undefined ? {} : { detail: { ...header.detail, fields: [], keyEdges: [], relationFields: [] } }) } as typeof held & { kind: string; relations: unknown[] };
+        held = { ...header, ...(header.detail === undefined ? {} : { relations: [], detail: { ...header.detail, fields: [], keyEdges: [], relationFields: [] } }) } as NonNullable<typeof held>;
         kinds.set(header.kind, held);
       }
-      if (section === 'relations') held.relations.push(item);
+      if (section === 'relations') held.relations?.push(item);
       else if (section !== '') held.detail?.[section]?.push(item);
     }
-    return { kinds: [...kinds.values()] };
-  }, { group: row => row.header.kind, limit: args.limit ?? 50, extra, fixHint: 'Request the catalogue without kind details, or narrow kinds.' });
+    return { kinds: [...kinds.values()], total: names.length };
+  }, { group: row => row.header.kind, limit: args.limit ?? 12, extra, fixHint: 'Request the catalogue without kind details, or narrow kinds.' });
 }
 
 /** The immutable content entity the fill admitted for this exact content, named completely (key edges included). */
@@ -218,6 +223,8 @@ export interface SearchUnionRow {
   readonly kind: string;
   readonly uid: string;
   readonly row: unknown;
+  readonly path?: string;
+  readonly filePriority?: number;
 }
 
 export interface SearchUnionInput {
@@ -281,11 +288,10 @@ export function searchUnion(input: SearchUnionInput): SearchUnionResult {
     const held = rows.get(match.uid);
     if (held !== undefined && held.rank <= rank) continue;
     rows.set(match.uid, {
-      rank, kind: input.fileKind, uid: match.uid,
+      rank, kind: input.fileKind, uid: match.uid, path: match.path, filePriority: 0,
       row: {
         ref: { uid: match.uid }, kind: input.fileKind, label: clip(match.path),
         match: { field: input.fileSelector, preview: match.preview, lineStart: match.lineStart, lineEnd: match.lineEnd },
-        textFields: [{ field: input.fileSelector }],
       },
     });
   }
@@ -301,7 +307,10 @@ export function searchUnion(input: SearchUnionInput): SearchUnionResult {
 }
 
 function byRow(left: SearchUnionRow, right: SearchUnionRow): number {
-  return left.rank - right.rank || byCodePoint(left.kind, right.kind) || byCodePoint(left.uid, right.uid);
+  const depth = (path: string | undefined) => path === undefined ? 0 : path.split('/').length - 1;
+  return left.rank - right.rank || (left.filePriority ?? 1) - (right.filePriority ?? 1) ||
+    depth(left.path) - depth(right.path) || byCodePoint(left.path ?? '', right.path ?? '') ||
+    byCodePoint(left.kind, right.kind) || byCodePoint(left.uid, right.uid);
 }
 
 export async function search(
@@ -309,7 +318,7 @@ export async function search(
   sourceText?: SourceTextPort, transaction?: OuterTransaction,
 ) {
   const { selection, extra } = selectedKinds(args.kinds, contract.vertex.map(kind => kind.name).sort(byCodePoint));
-  const limit = args.limit ?? 20;
+  const limit = args.limit ?? 10;
   const { offset } = page.position;
   // The page's last needed row is read from both sources; the bound limits the statements' own work.
   if (offset + limit + 1 > SEARCH_SQL_BOUND) {
@@ -318,30 +327,30 @@ export async function search(
   }
   const fileKind = resolveFileText(manifest).kind;
   // The caller's kinds reach the index as they reach the graph: a search of other kinds has no file text to look at.
-  const sourceApplicable = selection.includes(fileKind);
+  const pathOnly = args.mode === 'paths';
+  const sourceApplicable = !pathOnly && selection.includes(fileKind);
   // The page argument keeps the graph's statement to the kinds that hold records, as a sparse catalogue's search must.
-  const found = await read.developmentMatches(args.query, selection, SEARCH_SQL_BOUND, { offset: 0 });
+  const found = await read.developmentMatches(args.query, pathOnly ? selection.filter(kind => kind === fileKind) : selection,
+    SEARCH_SQL_BOUND, { offset: 0, ...(pathOnly ? { pathOnly: true, pathSuffix: args.pathSuffix } : {}) });
   const graphTotal = found[0]?.total ?? 0;
-  const text = sourceText === undefined || transaction === undefined
-    ? undefined
-    : sourceApplicable
-      ? await sourceText({ transaction, manifest, needle: args.query, limit: SEARCH_SQL_BOUND, kinds: selection })
-      : { coverage: 'complete' as const, excludedReasons: [], total: 0, matches: [] };
-  const kinds = new Map(read.published.kinds.map(kind => [kind.name, kind]));
-  const graphRows = found.map((hit): SearchUnionRow => {
-    const selector = sourceSelector(manifest, hit.node.kind);
-    const textFields = kinds.get(hit.node.kind)?.fields.filter(field => field.type === 'text').map(field => ({ field: field.name })) ?? [];
-    if (selector !== undefined) textFields.push({ field: selector });
-    textFields.sort((a, b) => byCodePoint(a.field, b.field));
-    return {
-      rank: hit.rank ?? 4, kind: hit.node.kind, uid: hit.node.uid,
-      row: {
-        ref: { uid: hit.node.uid }, kind: hit.node.kind, label: clip(hit.label),
-        match: { field: hit.match.field, preview: hit.match.value, lineStart: hit.line, lineEnd: hit.line, assertionUid: hit.matchAssertion },
-        textFields,
-      },
-    };
-  });
+  const text = pathOnly
+    ? { coverage: 'unavailable' as const, excludedReasons: ['PINNED_TEXT_NOT_REQUESTED'], total: 0, matches: [] }
+    : sourceText === undefined || transaction === undefined
+      ? undefined
+      : sourceApplicable
+        ? await sourceText({ transaction, manifest, needle: args.query, limit: SEARCH_SQL_BOUND, kinds: selection })
+        : { coverage: 'complete' as const, excludedReasons: [], total: 0, matches: [] };
+  const graphRows = found.map((hit): SearchUnionRow => ({
+    rank: hit.rank ?? 4, kind: hit.node.kind, uid: hit.node.uid,
+    ...(hit.path === undefined ? {} : { path: hit.path }),
+    ...(hit.filePriority === undefined ? {} : { filePriority: hit.filePriority }),
+    row: {
+      ref: { uid: hit.node.uid }, kind: hit.node.kind, label: clip(hit.path ?? hit.label),
+      // The path is already in label. Keep provenance without duplicating the string.
+      match: { field: hit.match.field, ...(hit.path === undefined ? { preview: hit.match.value, lineStart: hit.line, lineEnd: hit.line } : {}),
+        assertionUid: hit.matchAssertion },
+    },
+  }));
   const union = searchUnion({
     graph: graphRows, graphTotal, text, query: args.query,
     fileKind, fileSelector: sourceSelector(manifest, fileKind) ?? 'source',
@@ -353,8 +362,16 @@ export async function search(
     return page.failure(readError('CURSOR_INVALID', 'This page lies beyond the window one search reads.',
       'Narrow the query instead of paging deeper than the search reads.', '/cursor'));
   }
+  const kinds = new Map(read.published.kinds.map(kind => [kind.name, kind]));
   return page.items(pageRows, result => ({
-    hits: result.map(row => row.row), total: union.total, coverage: union.coverage,
+    hits: result.map(row => row.row),
+    textFields: Object.fromEntries([...new Set(result.map(row => row.kind))].map(kind => {
+      const selector = sourceSelector(manifest, kind);
+      const fields = kinds.get(kind)?.fields.filter(field => field.type === 'text').map(field => field.name) ?? [];
+      if (selector !== undefined) fields.push(selector);
+      return [kind, fields.sort(byCodePoint)];
+    })),
+    total: union.total, coverage: union.coverage,
   }), {
     next: union.rows.length > offset + limit,
     extra,

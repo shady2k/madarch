@@ -21,6 +21,7 @@ interface SharedGraphSource {
   readonly folder: string;
   readonly scope?: unknown;
   readonly note?: boolean;
+  readonly fill?: boolean;
   readonly publishedPins?: boolean;
   readonly pinnedCommit?: (repository: string) => string | undefined;
   readonly readPinned?: (ask: PinnedRequest) => ReturnType<AgentSourceReads['readText']>;
@@ -59,7 +60,7 @@ function parsed<T extends SharedReadTool>(tool: T, input: unknown): SharedReadIn
 
 function normalized(args: Omit<SharedReadInput<SharedReadTool>, 'cursor'>, tool: SharedReadTool) {
   const selected = args as { include?: string[]; kinds?: string[]; limit?: number; lineStart?: number };
-  const defaults = { graph_overview: 50, search_entities: 20, get_entities: undefined, read_text: undefined };
+  const defaults = { graph_overview: 12, search_entities: 10, get_entities: undefined, read_text: undefined };
   return {
     ...args, limit: selected.limit ?? defaults[tool],
     ...(selected.kinds === undefined ? {} : { kinds: [...selected.kinds].sort(byCodePoint) }),
@@ -72,7 +73,7 @@ const tooLarge = () => readFailure(readError('ITEM_TOO_LARGE', 'One item exceeds
 const sourceUnavailable = () => readFailure(readError('SOURCE_UNAVAILABLE', 'The selected text is unavailable in this view.', 'Check the declared text selectors and use a visible pinned text source.'));
 const rangeInvalid = (lines?: number) => readFailure(readError('RANGE_INVALID',
   lines === undefined ? 'The requested line range is reversed.' : `The text has ${lines} lines.`,
-  lines === undefined ? 'Set lineEnd at or after lineStart.' : `Use an inclusive range within lines 1–${lines}.`, '/lineEnd'));
+  lines === undefined ? 'Set lineEnd at or after lineStart.' : `Set lineStart within lines 1–${lines}.`, lines === undefined ? '/lineEnd' : '/lineStart'));
 
 interface TextChunk {
   readonly text: string;
@@ -91,18 +92,19 @@ function graphChunk(value: string, from: number, column: number, to: number, req
 
 function textPage(
   page: ReadPage, uid: string, kind: string, field: string, chunk: TextChunk, from: number, column: number, requestedEnd: number | undefined, to: number,
-  support?: EvidenceSupport, pinnedSource?: boolean,
+  label: string, support?: EvidenceSupport, pinnedSource?: Pick<PinnedRequest, 'repository' | 'path'>,
 ): UnitToolAnswer {
   const { lines } = chunk;
-  if (from > lines || (requestedEnd !== undefined && requestedEnd > lines)) return rangeInvalid(lines);
+  if (from > lines) return rangeInvalid(lines);
   const data = (text: string, end: number, endsMidLine: boolean) => ({
-    ref: { uid }, kind, field, text,
+    ref: { uid }, kind, field, label, text,
     range: { lineStart: from, lineEnd: end, ...(column === 1 ? {} : { startsMidLine: true }), ...(endsMidLine ? { endsMidLine: true } : {}) },
     lines,
+    ...(pinnedSource === undefined ? {} : { source: { repository: pinnedSource.repository, path: pinnedSource.path } }),
     ...(support === undefined
       ? { evidenceUnavailable: {
           code: 'EVIDENCE_UNRESOLVED',
-          fixHint: pinnedSource === true
+          fixHint: pinnedSource !== undefined
             ? 'This read resolved no admitted immutable content target for the file; cite evidence only from an admitted blob entity.'
             : 'Graph text is not immutable evidence; cite the field\'s own evidence through get_entities with include [\'evidence\'].',
         } }
@@ -113,7 +115,7 @@ function textPage(
         } }),
   });
   const end = Math.min(to, lines);
-  const following = chunk.next ?? (end < (requestedEnd ?? lines) ? { line: end + 1, column: 1 } : null);
+  const following = chunk.next ?? (end < Math.min(requestedEnd ?? lines, lines) ? { line: end + 1, column: 1 } : null);
   function response(text: string, next: TextChunk['next']) {
     const last = next === null ? end : next.column === 1 ? next.line - 1 : next.line;
     return page.success(data(text, last, next !== null && next.column !== 1),
@@ -151,14 +153,14 @@ async function prepareText(
   const from = page.position.offset || start;
   const column = page.position.column ?? 1;
   const to = Math.min(args.lineEnd ?? Number.MAX_SAFE_INTEGER, from + (column === 1 ? 199 : 0));
-  const finish = (chunk: TextChunk, support?: EvidenceSupport, pinnedSource?: boolean) =>
-    textPage(page, held.uid, held.kind, args.field, chunk, from, column, args.lineEnd, to, support, pinnedSource);
+  const finish = (chunk: TextChunk, label: string, support?: EvidenceSupport, pinnedSource?: Pick<PinnedRequest, 'repository' | 'path'>) =>
+    textPage(page, held.uid, held.kind, args.field, chunk, from, column, args.lineEnd, to, Array.from(label.slice(0, 480)).slice(0, 240).join(''), support, pinnedSource);
   if (args.field !== sourceSelector(manifest, held.kind)) {
     const value = await graphText(read, held, args.field);
     if (value === undefined) return readFailure(readError('INVALID_ARGUMENT', 'The kind does not declare that text selector.', 'Use graph_overview to find declared text fields.', '/field'));
     if (value.contested) return readFailure(readError('TEXT_CONFLICT', 'The text has disputed opinions.', "Call get_entities with include ['opinions','evidence'].", '/field'));
     return typeof value.selected?.value === 'string'
-      ? finish(graphChunk(value.selected.value, from, column, to, args.lineEnd), undefined, false)
+      ? finish(graphChunk(value.selected.value, from, column, to, args.lineEnd), await read.taskLabel(held))
       : sourceUnavailable();
   }
   const file = await read.taskFile(held, source.publishedPins === true);
@@ -173,7 +175,7 @@ async function prepareText(
     const found = await source.readPinned!(ask);
     if (found === undefined || found.binary === true || found.blob !== pinned.blob || found.moved === true ||
       typeof found.text !== 'string' || typeof found.lines !== 'number') return sourceUnavailable();
-    const result = finish({ text: found.text, lines: found.lines, next: (found.next ?? null) as TextChunk['next'] }, support, true);
+    const result = finish({ text: found.text, lines: found.lines, next: (found.next ?? null) as TextChunk['next'] }, pinned.path, support, pinned);
     if (!result.isError) await source.onPinnedRead?.(ask);
     return result;
   };
@@ -193,13 +195,13 @@ export function sharedGraphRead(source: SharedGraphSource) {
         // cannot be continued against another, and a projection that moved is `CURSOR_STALE`, never a shift. A search
         // whose kinds exclude the file kind has no source scope at all, so it neither reads nor binds the projection.
         const requestedKinds = (args as { kinds?: readonly string[] }).kinds;
-        const asksFileText = tool === 'search_entities' &&
+        const asksFileText = tool === 'search_entities' && (args as SharedReadInput<'search_entities'>).mode !== 'paths' &&
           (requestedKinds === undefined || requestedKinds.includes(resolveFileText(manifest).kind));
         const projection = asksFileText && source.sourceTextStamp !== undefined
           ? `|text:${await source.sourceTextStamp(transaction, manifest)}` : '';
         const page = new ReadPage(secret, catalogueRevision, `${catalogueRevision}:${revision}${projection}`, at,
           [name, source.folder, source.scope], normalized(args, tool), cursor, source.note ? READ_NOTE_BYTES : 0);
-        if (tool === 'graph_overview') return await overview(manifest, contract, args as SharedReadInput<'graph_overview'>, page, countKinds);
+        if (tool === 'graph_overview') return await overview(manifest, contract, args as SharedReadInput<'graph_overview'>, page, countKinds, source.fill !== true);
         const read = atTime(page.at);
         if (tool === 'search_entities') {
           let build: PinnedTextBuildJob | undefined;

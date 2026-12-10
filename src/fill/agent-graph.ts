@@ -3,6 +3,7 @@
  * Context Protocol, one per tool call, so the agent chooses what it reads instead of being handed a list of files.
  * The reads themselves are the graph store's own (`src/graph/agent-reads.ts`); this module only speaks the protocol.
  */
+import type { AgentGraphReadSink, AgentGraphTextRead } from './agent-exchange.js';
 import { sharedGraphRead } from '../mcp/shared-reads.js';
 import { READ_NOTE_BYTES, readError, readFailure } from '../mcp/read-response.js';
 import { startMcpHttp } from '../mcp/server.js';
@@ -46,12 +47,12 @@ export function startAgentGraphMcp(source: AgentGraphSource, options: {
    * turn's exchange records it as a read, so a panel that counts what the agent read does not say "no file opened" while
    * the agent read documents through the graph (ALX-3124).
    */
-  readonly onTextRead?: (read: { readonly kind: string; readonly key: string; readonly field: string; readonly lineStart: number; readonly lineEnd: number; readonly bytes: number }) => void;
-} = {}): { readonly server: Extract<AcpMcpServer, { url: string }>; close(): Promise<void> } {
+  readonly onTextRead?: AgentGraphReadSink['tell'];
+} = {}): { readonly server: Extract<AcpMcpServer, { url: string }>; readonly workspaceGuide: string; close(): Promise<void> } {
   const shared = options.commands !== undefined || options.readProfile === 'shared';
   const profile = fillProfile({
     ...(shared ? { sharedRead: sharedGraphRead({
-      owner: source.owner, folder: source.folder, scope: source.reads?.identity, note: options.notice !== undefined,
+      owner: source.owner, folder: source.folder, fill: true, scope: source.reads?.identity, note: options.notice !== undefined,
       readPinned: source.reads?.readText, onPinnedRead: source.onSourceRead, pinnedCommit: options.pinnedCommit,
     }) } : {}),
     ...(options.commands === undefined ? {} : { commands: options.commands }),
@@ -62,7 +63,7 @@ export function startAgentGraphMcp(source: AgentGraphSource, options: {
       ? readFailure(readError('TURN_CUT', 'The fill turn reached its tool limit.', 'Start a new authorized fill turn.'))
       : { answer: { error: { code: 'turn-cut', message } }, isError: true };
   }
-  return startMcpHttp(profile, {
+  const http = startMcpHttp(profile, {
     maxBodyBytes: MAX_BODY_BYTES,
     ...(options.signal === undefined ? {} : { signal: options.signal }),
     async aroundCall(dispatch, tool, args) {
@@ -110,20 +111,31 @@ export function startAgentGraphMcp(source: AgentGraphSource, options: {
       if (answer !== undefined && !answer.allowed) options.onTrip?.(answer.stop!);
     },
   });
+  const workspaceGuide = [
+    '# Fill session workspace',
+    'This directory is an isolated session workspace. It contains no repository checkout.',
+    `Read the graph, documents and pinned source through the ${http.server.name} MCP server.`,
+    options.commands === undefined ? 'Use the tools this session advertises.'
+      : 'Publish facts and open questions through the same server when those tools are offered.',
+    `Tools: ${profile.definitions.map(tool => tool.name).join(', ')}.`,
+    '',
+  ].join('\n');
+  return { ...http, workspaceGuide };
 }
 
 /**
  * Tells the turn what one `graph_text` call read: the entity, the field, the line range and the bytes of the text it
  * answered. Any other tool, and an answer that carries no text, is not a read and is left alone.
  */
-export function recordTextRead(tell: NonNullable<Parameters<typeof startAgentGraphMcp>[1]>['onTextRead'], tool: string, answer: unknown): void {
+export function recordTextRead(tell: AgentGraphReadSink['tell'], tool: string, answer: unknown): void {
   if (tell === undefined || answer === null || typeof answer !== 'object') return;
   if (tool === 'read_text') {
     const { data } = answer as { data?: {
-      ref: { uid: string }; kind: string; field: string; text: string; range: { lineStart: number; lineEnd: number };
+      ref: { uid: string }; kind: string; label: string; field: string; text: string; range: { lineStart: number; lineEnd: number };
+      source?: AgentGraphTextRead['source'];
     } };
     if (data !== undefined) tell({ kind: data.kind, key: data.ref.uid, field: data.field,
-      ...data.range, bytes: Buffer.byteLength(data.text, 'utf8') });
+      ...data.range, label: data.label, ...(data.source === undefined ? {} : { source: data.source }), bytes: Buffer.byteLength(data.text, 'utf8') });
     return;
   }
   if (tool !== 'graph_text') return;

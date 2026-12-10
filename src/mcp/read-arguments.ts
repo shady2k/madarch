@@ -13,18 +13,24 @@ export const graphRef: z.ZodType<ReadRef> = z.lazy(() => z.union([
 const cursor = z.string().min(1).max(2048).optional();
 const kinds = (max: number) => z.array(z.string()).min(1).max(max).optional();
 const positive = z.int().positive();
+const literal = z.string().trim().refine(value => [...value].length >= 1 && [...value].length <= 256 && !value.includes('\0'),
+  '1–256 Unicode code points of text').meta({ minLength: 1, maxLength: 256 });
 
 export const sharedReadRequests = {
   graph_overview: {
-    schema: z.strictObject({ kinds: kinds(16), limit: positive.max(100).optional(), cursor }),
-    description: 'Discover graph kinds and their active counts. Name up to 16 kinds for fields, keys, text selectors and relation declarations. Use nextCursor with the same arguments to continue.',
+    schema: z.strictObject({ kinds: kinds(16), includeEmpty: z.boolean().optional(), limit: positive.max(100).optional(), cursor }),
+    description: 'List populated kinds and counts. Set includeEmpty for the full catalogue, or pass kinds for schema details. Continue with nextCursor.',
   },
   search_entities: {
     schema: z.strictObject({
-      query: z.string().trim().refine(query => [...query].length >= 1 && [...query].length <= 256 && !query.includes('\0'), '1–256 Unicode code points of text').meta({ minLength: 1, maxLength: 256 }),
+      query: literal,
+      mode: z.enum(['all', 'paths']).optional(),
+      pathSuffix: literal.optional(),
       kinds: kinds(32), limit: positive.max(50).optional(), cursor,
+    }).refine(args => args.pathSuffix === undefined || args.mode === 'paths', {
+      path: ['pathSuffix'], message: 'pathSuffix requires paths mode.',
     }),
-    description: 'Find entities by literal name, path, alias or graph text, for example {"query":"README"}. Check coverage before treating an empty result as absence. Use a hit’s UID in get_entities or read_text.',
+    description: 'Search names, paths, aliases and text. Use paths mode and optional pathSuffix (e.g. ".md") for file paths. Text selectors are grouped by kind. Check coverage.',
   },
   get_entities: {
     schema: z.strictObject({
@@ -37,7 +43,7 @@ export const sharedReadRequests = {
   },
   read_text: {
     schema: z.strictObject({ target: graphRef, field: z.string().min(1), lineStart: positive.optional(), lineEnd: positive.optional(), cursor }),
-    description: 'Read a declared text field or the pinned source selector from graph_overview. Line bounds are inclusive and start at 1. Follow nextCursor with the same arguments. Cite only when an evidenceBase is returned.',
+    description: 'Read a declared text field or the pinned source selector from graph_overview. Line bounds are inclusive and start at 1. A lineEnd past EOF is clipped to the last line. Follow nextCursor with the same arguments. Cite only when an evidenceBase is returned.',
   },
 };
 

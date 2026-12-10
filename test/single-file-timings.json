@@ -339,7 +339,7 @@
     "test/page-contract.test.ts": 17200,
     "test/pinned-plugin-installations.test.ts": 4729,
     "test/plugin-agent-auth.test.ts": 7100,
-    "test/plugin-agent-bridge.test.ts": 6500,
+    "test/plugin-agent-bridge.test.ts": 3391,
     "test/plugin-agent-edge-order.test.ts": 32720,
     "test/plugin-agent-english.test.ts": 6300,
     "test/plugin-agent-fill.test.ts": 50800,
@@ -615,6 +615,8 @@
     "test/refusal-code.test.ts": 9744,
     "test/stand-rebuild.test.ts": 8864,
     "test/graph-mention-dictionary.test.ts": 9058,
-    "test/i18n-coverage.test.ts": 14928
+    "test/i18n-coverage.test.ts": 14928,
+    "test/shared-mcp-reads.test.ts": 13440,
+    "test/shared-mcp-snapshot.test.ts": 9444
   }
 }
