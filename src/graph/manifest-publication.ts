@@ -508,6 +508,15 @@ async function publishDeclarations(tx: SqlExecutor, validated: ValidatedManifest
     // Read before this phase writes: the evidence-support binding and the evidence kinds' own schema decide every stored
     // resolution's proof, so a publication that changes either is one that must revalidate the store whole.
     const previous = await readPublishedManifest(tx, await publicationReadSelector(tx, contract));
+    for (const edge of previous?.edges?.values() ?? []) {
+      if (edge.behaviour === undefined) continue;
+      const next = validated.manifest.edges?.get(edge.name);
+      const exact = next?.behaviour === edge.behaviour;
+      const stronger = edge.behaviour === 'acyclic' && next?.behaviour === 'hierarchy';
+      if (!exact && !stronger) {
+        throw new Error(`${validated.manifest.file}:${next?.line ?? 1}: edge "${edge.name}": cannot remove its installed ${edge.behaviour} behaviour`);
+      }
+    }
     const previouslySupported = canonicalJson(evidenceSupportRoles(previous?.semanticBindings) ?? null);
     const previouslyEvidenced = evidenceSchema(previous === undefined ? undefined : publicationContractOf(previous));
     const { contract: publicationContract, binding } = await startupBinding(tx, contract, 'manifest', undefined, operationUid);

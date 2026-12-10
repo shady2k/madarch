@@ -58,6 +58,7 @@ export function writeContractOf(manifest: KindsManifest): GraphContract {
       to: edge.to,
       repeats: edge.repeats,
       cardinality: edge.cardinality,
+      ...(edge.behaviour === undefined ? {} : { behaviour: edge.behaviour }),
       labels: edge.labels,
       ...(edge.discriminator === undefined ? {} : { discriminator: edge.discriminator }),
       fields: edge.fields.map((field) => ({ name: field.name, type: field.type, ...(field.nullable === true ? { nullable: true } : {}) })),
