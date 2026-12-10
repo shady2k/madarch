@@ -34,6 +34,8 @@ import type { SectionContext } from './types.js';
 
 const LIVE = ['queued', 'running', 'paused'];
 const STOPPABLE = ['queued', 'running', 'paused'];
+/** The phases a group's own work has ended in, whatever the run around it is still doing (ALX-3448, item 4). */
+const GROUP_SETTLED = ['done', 'failed', 'skipped', 'cancelled', 'stopped'];
 
 /** The words a run's own event kinds take; the events' trace text is never shown. */
 const EVENT_WORDS: Readonly<Record<string, string>> = {
@@ -115,6 +117,8 @@ export interface GroupResult {
   readonly phase: string;
   /** The producer's own stated reason, when it stated one. */
   readonly reason?: string;
+  /** The code of the engine's refusal the reason's sentence names, when it is one (ALX-3148, item 5). */
+  readonly refusal?: { readonly code: string };
   /** The producer's own answer: completed, unchanged, empty, inapplicable, abstained or failed. */
   readonly outcome?: string;
   /** What the group's agent opened, how many files it was handed, and how many tool calls it made. */
@@ -127,13 +131,16 @@ export function groupResultOf(run: FillRunDetail, group: FillRunGroup, agentOf: 
   const counted = (run.entities ?? []).find((one) => one.plugin === group.plugin && one.kind === group.kind);
   const outcomes = (run.outcomes ?? []).filter((one) => one.plugin === group.plugin && one.kind === group.kind);
   const exchange = (run.agentExchanges ?? []).find((one) => one.unit === `${group.plugin}:${group.kind}` || one.unit.startsWith(`${group.plugin}:${group.kind}@`) || one.unit.startsWith(`${group.plugin}:${group.kind}#`));
-  const reason = outcomes.find((one) => one.reason !== undefined)?.reason;
+  const stated = outcomes.find((one) => one.reason !== undefined);
+  const reason = stated?.reason;
+  const refusal = stated?.refusal;
   return {
     created: counted?.created ?? 0, updated: counted?.updated ?? 0,
     // The plan names which plugins run an agent, but it is read apart from the run and may be absent: the agent's own
     // exchange names its producer too.
     agent: agentOf(group.plugin) || exchange !== undefined, phase: group.phase,
     ...(reason === undefined ? {} : { reason }),
+    ...(refusal === undefined ? {} : { refusal }),
     ...(outcomes.at(-1) === undefined ? {} : { outcome: outcomes.at(-1)!.outcome }),
     ...(exchange === undefined ? {} : { opened: exchange.opened.length, files: exchange.given.filesTotal, calls: exchange.steps.filter((step) => step.kind === 'tool-call').length }),
   };
@@ -162,10 +169,14 @@ export function groupResultWords(result: GroupResult, kind: string, t: TFunction
   return t(result.agent ? 'knowledge.fillRun.result.nothingAgent' : 'knowledge.fillRun.result.nothingPlugin');
 }
 
-/** Why a group that wrote nothing wrote nothing, as the page states it beside its result. */
+/** Why a group that wrote nothing wrote nothing, as the page states it beside its result. A cause the engine recorded
+ * with a refusal's code is worded in the reader's language, the way the run's own answer words it: the engine's sentence,
+ * with the local path and the closure's hash it names, never stands in the open (ALX-3148, item 5). */
 export function groupCauseWords(result: GroupResult, t: TFunction): string | null {
   if (result.created > 0 || result.updated > 0) return null;
-  if (result.reason !== undefined && result.reason.trim() !== '') return t('knowledge.fillRun.result.reason', { reason: result.reason });
+  if (result.reason !== undefined && result.reason.trim() !== '') {
+    return runRefusalWords(result.refusal?.code, t) ?? t('knowledge.fillRun.result.reason', { reason: result.reason });
+  }
   // Only a producer that looked and found nothing says what it opened: a group that failed, was stopped, was skipped, was
   // never reached, or changed nothing is not one of them.
   if (result.outcome === 'unchanged' || result.phase !== 'done') return null;
@@ -611,10 +622,12 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
   );
   // The repeat leads to the preparation of the run's own kinds (ALX-3148, item 6): the same selection is checked there, the
   // agent and its settings are kept, and «Изменить состав» opens the catalogue with these kinds checked when the person
-  // wants a different one.
+  // wants a different one. A run that saved no public kinds — a CLI run, an older record whose order holds only the
+  // engine's own `system.*` kinds — has nothing to prepare: its repeat opens the catalogue, where the kinds are picked,
+  // never the preparation's empty state, which leads nowhere (ALX-3448, item 3).
   const retryKinds = planKindsOf(run);
   const stopRetry = stop === null || !STOP_RETRY.includes(stop.kind) ? null : (
-    <Button variant="default" size="sm" space={{ top: 2 }} data-testid="fill-run-retry" onClick={() => context.open(prepareAddress(retryKinds))}>{t('knowledge.fillRun.next.retryAction')}</Button>
+    <Button variant="default" size="sm" space={{ top: 2 }} data-testid="fill-run-retry" onClick={() => context.open(retryKinds.length > 0 ? prepareAddress(retryKinds) : '/p/catalogue?select=1')}>{t('knowledge.fillRun.next.retryAction')}</Button>
   );
 
   return (
@@ -701,7 +714,10 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
               if (kind === undefined) return null;
               const area = groupLabelOf(group.kind);
               const result = groupResultOf(liveRun, group, agentOf);
-              const settled = group.state === 'published' || terminal;
+              // A group's own phase decides whether it is settled: a kind that failed, was skipped, was stopped or was
+              // cancelled ended even while the run itself goes on with another branch, and a run that has not finished
+              // is no reason to draw a live bar for work that is over (ALX-3448, item 4).
+              const settled = group.state === 'published' || GROUP_SETTLED.includes(group.phase) || terminal;
               const words = groupResultWords(result, kind, t);
               const because = groupCauseWords(result, t);
               // A row states its own status on the line that names the kind, and holds one line under it at most (ALX-3435):

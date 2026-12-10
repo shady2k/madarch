@@ -2106,6 +2106,12 @@ test('a refusal of a plugin closure is worded, and the engine sentence with its 
     expect(raw?.textContent).toContain('Собственная фраза ядра');
     expect(raw?.textContent).toContain(hash);
     expect(raw?.textContent).toContain('src/plugin/snapshot.ts:1');
+    // «Результат по видам» words the same refusal: the engine's sentence — the local path and the closure hash — never
+    // reaches that row in the open (ALX-3448, item 1).
+    const cause = page.container.querySelector('[data-testid="fill-run-group-cause"]')?.textContent ?? '';
+    expect(cause).toContain('нужно согласие человека');
+    expect(cause).not.toContain(hash);
+    expect(cause).not.toContain('src/plugin/snapshot.ts');
   } finally { await page.close(); }
 });
 
@@ -2128,5 +2134,104 @@ test('the repeat of a fill leads to the preparation with the run\'s own kinds, n
     // The preparation opens with the run's own selection checked, and its «Изменить состав» leads to the catalogue with
     // those kinds checked — the selection is never re-picked from an empty catalogue.
     expect(page.opened).toEqual(['/p/prepare?kinds=demo.alpha%2Cdemo.gamma']);
+  } finally { await page.close(); }
+});
+
+/**
+ * A run without public kinds of its own — a CLI run, or an older record with no selection whose order holds only the
+ * engine's own `system.*` kinds (ALX-3448, item 3) — has nothing to prepare. The repeat leads to the catalogue where a
+ * person picks the kinds, never to `/p/prepare?kinds=`, whose empty state leads nowhere.
+ */
+test('the repeat of a run with no public kinds leads to the catalogue, never to an empty preparation', async () => {
+  runAnswer = {
+    ...RUN, state: 'completed_partial', phase: 'partial', final: true, finishedAt: new Date().toISOString(), remainingMs: null,
+    selected: null, order: ['system.product', 'system.problem'],
+    groups: [{ kind: 'demo.alpha', group: 'code', plugin: 'disk', done: 1, total: 2, state: 'failed', phase: 'failed' }],
+    units: [{ unitId: 'disk:demo.alpha', stage: 'disk:demo.alpha', scope: 'file', status: 'failed', phase: 'failed', generation: 1, attempts: 1 }],
+    entities: [], entityTotals: [],
+    outcomes: [{ unitId: 'disk:demo.alpha', generation: 1, kind: 'demo.alpha', plugin: 'disk', outcome: 'failed', produced: 0 }],
+    events: [],
+  };
+  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
+  try {
+    const retry = page.container.querySelector('[data-testid="fill-run-retry"]') as HTMLElement | null;
+    expect(retry).not.toBeNull();
+    await act(async () => { retry!.click(); });
+    await settle();
+    expect(page.opened).toEqual(['/p/catalogue?select=1']);
+  } finally { await page.close(); }
+});
+
+/**
+ * A selection that is present but empty is as givingless as none: the preparation of no kinds leads nowhere, so the
+ * repeat still opens the catalogue (ALX-3448, item 3).
+ */
+test('the repeat of a run whose selection is empty leads to the catalogue too', async () => {
+  runAnswer = {
+    ...RUN, state: 'completed_partial', phase: 'partial', final: true, finishedAt: new Date().toISOString(), remainingMs: null,
+    selected: [], order: [],
+    groups: [{ kind: 'demo.alpha', group: 'code', plugin: 'disk', done: 1, total: 2, state: 'failed', phase: 'failed' }],
+    units: [{ unitId: 'disk:demo.alpha', stage: 'disk:demo.alpha', scope: 'file', status: 'failed', phase: 'failed', generation: 1, attempts: 1 }],
+    entities: [], entityTotals: [],
+    outcomes: [{ unitId: 'disk:demo.alpha', generation: 1, kind: 'demo.alpha', plugin: 'disk', outcome: 'failed', produced: 0 }],
+    events: [],
+  };
+  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
+  try {
+    const retry = page.container.querySelector('[data-testid="fill-run-retry"]') as HTMLElement | null;
+    expect(retry).not.toBeNull();
+    await act(async () => { retry!.click(); });
+    await settle();
+    expect(page.opened).toEqual(['/p/catalogue?select=1']);
+  } finally { await page.close(); }
+});
+
+/**
+ * A group that already failed, was skipped or was cancelled is settled even while the run itself goes on with another
+ * branch (ALX-3448, item 4): it keeps its own badge and draws no live bar for work that ended.
+ */
+test('a kind that ended badly while the run goes on is settled, with its badge and no live bar', async () => {
+  runAnswer = {
+    ...RUN,
+    groups: [
+      { kind: 'demo.alpha', group: 'code', plugin: 'disk', done: 1, total: 2, state: 'running', phase: 'running' },
+      { kind: 'demo.gamma', group: 'docs', plugin: 'agent-fill', done: 0, total: 1, state: 'failed', phase: 'failed' },
+    ],
+    units: [{ unitId: 'disk:demo.alpha', stage: 'disk:demo.alpha', scope: 'file', status: 'running', phase: 'running', generation: 1, attempts: 1 }],
+    entities: [], entityTotals: [],
+    outcomes: [{ unitId: 'agent-fill:demo.gamma', generation: 1, kind: 'demo.gamma', plugin: 'agent-fill', outcome: 'failed', produced: 0, reason: 'the agent answer is no JSON' }],
+    events: [],
+  };
+  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
+  try {
+    const groups = [...page.container.querySelectorAll('[data-testid="fill-run-group"]')];
+    expect(groups.map((one) => one.getAttribute('data-state'))).toEqual(['working', 'settled']);
+    // The live kind keeps its count and bar; the ended one states its phase and draws none.
+    expect(groups[0]?.querySelector('[data-testid="fill-run-group-progress"]')).not.toBeNull();
+    expect(groups[1]?.querySelector('[data-testid="fill-run-group-progress"]')).toBeNull();
+    const status = groups[1]?.querySelector('[data-testid="fill-run-group-status"]');
+    expect(status?.textContent).toBe('Ошибка');
+  } finally { await page.close(); }
+});
+
+/**
+ * A code no locale words falls back to the engine's sentence as the page always stated it (ALX-3448, item 2): the page
+ * never invents words for a refusal it does not know, and the top answer is the one that states the cause.
+ */
+test('a refusal code the page does not know keeps the engine sentence it always showed', async () => {
+  runAnswer = {
+    ...RUN, state: 'failed', phase: 'failed', final: true, finishedAt: new Date().toISOString(), remainingMs: null,
+    selected: ['demo.alpha'], order: ['demo.alpha'],
+    groups: [{ kind: 'demo.alpha', group: 'code', plugin: 'disk', done: 0, total: 1, state: 'failed', phase: 'failed' }],
+    units: [{ unitId: 'disk:demo.alpha', stage: 'disk:demo.alpha', scope: 'file', status: 'failed', phase: 'failed', generation: 1, attempts: 1 }],
+    entities: [], entityTotals: [],
+    outcomes: [{ unitId: 'disk:demo.alpha', generation: 1, kind: 'demo.alpha', plugin: 'disk', outcome: 'failed', produced: 0, reason: 'a failure this build does not word', refusal: { code: 'future-refusal' } }],
+    events: [],
+  };
+  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
+  try {
+    expect(page.container.querySelector('[data-testid="fill-run-stop-refusal"]')).toBeNull();
+    expect(page.container.querySelector('[data-testid="fill-run-stop-reason"]')?.textContent).toContain('a failure this build does not word');
+    expect(page.container.querySelector('[data-testid="fill-run-group-cause"]')?.textContent).toContain('a failure this build does not word');
   } finally { await page.close(); }
 });

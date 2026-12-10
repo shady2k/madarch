@@ -24,34 +24,42 @@ function folded(text: string): string {
 }
 
 /**
- * A code the plugin protocol wrapped in parentheses and a colon — `(needs-approval):` — as the sentence carries it, or
- * undefined when it wraps no code this engine names. The letters are read by hand: the engine parses no text with a
- * pattern.
+ * The code the plugin protocol wraps around a unit it did not extract: `the unit x was not extracted (<code>): …`
+ * (`src/fill/plugin-turns.ts`). The envelope is the protocol's own, so only a code it names counts; a sentence that quotes
+ * `(needs-approval):` somewhere in its body — a document, a log, a note — carries no envelope and no code. And when the
+ * envelope is there, its code is the authority: a failure this engine does not word is no closure refusal, whatever its
+ * tail quotes. Undefined when the sentence has no envelope at all.
  */
-function wrappedCode(text: string): string | undefined {
-  for (let at = text.indexOf('('); at >= 0; at = text.indexOf('(', at + 1)) {
-    let end = at + 1;
-    while (end < text.length) {
-      const character = text[end]!;
-      if (!((character >= 'a' && character <= 'z') || character === '-')) break;
-      end += 1;
-    }
-    if (end === at + 1 || text[end] !== ')' || text[end + 1] !== ':') continue;
-    const code = text.slice(at + 1, end);
-    if (REFUSAL_PHRASES.some((held) => held.code === code)) return code;
+const ENVELOPE = ' was not extracted (';
+
+/** The code inside the protocol's envelope, or undefined when the sentence carries none. */
+function envelopeCode(text: string): { readonly code: string } | undefined {
+  const at = text.indexOf(ENVELOPE);
+  if (at < 0) return undefined;
+  const start = at + ENVELOPE.length;
+  let end = start;
+  while (end < text.length) {
+    const character = text[end]!;
+    if (!((character >= 'a' && character <= 'z') || character === '-')) break;
+    end += 1;
   }
-  return undefined;
+  // A marker with no code, or one the protocol does not close with `):`, is no envelope: nothing may be guessed from it.
+  if (end === start || text[end] !== ')' || text[end + 1] !== ':') return undefined;
+  return { code: text.slice(start, end) };
 }
 
 /**
  * The refusal a recorded sentence names, as its code, or undefined when the sentence is no refusal this engine writes.
- * A unit stopped by the plugin protocol wraps the refusal with its code in parentheses (`the unit x was not extracted
- * (needs-approval): …`), and that code is read as it stands before the phrases are tried.
+ * A unit stopped by the plugin protocol carries its code in the envelope (`the unit x was not extracted (needs-approval):
+ * …`), and that code is the authority: a known closure code is read as it stands, any other failure is no closure refusal
+ * at all, and the phrases below are tried only for a record that carries no envelope (ALX-3448, item 2).
  */
 export function refusalCodeOf(reason: string): string | undefined {
   const text = folded(reason);
-  const wrapped = wrappedCode(text);
-  if (wrapped !== undefined) return wrapped;
+  const envelope = envelopeCode(text);
+  if (envelope !== undefined) {
+    return REFUSAL_PHRASES.some((held) => held.code === envelope.code) ? envelope.code : undefined;
+  }
   return REFUSAL_PHRASES.find((held) => held.phrases.some((phrase) => text.includes(phrase)))?.code;
 }
 
