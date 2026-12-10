@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import {
   answers, answersMask, callSites, I18N_CATALOGUES, type I18nLanguage, isInterfaceSource, leafKeys, readCatalogue, scanI18n,
-  type UnreadableException,
+  UNREADABLE_EXCEPTIONS, type UnreadableException,
 } from '../scripts/check/architecture/i18n.js';
 
 const roots: string[] = [];
@@ -132,6 +132,81 @@ describe('the words a call site asks for', () => {
     // A table the check cannot see into is a refusal of that branch, and the word beside it is still checked.
     expect(refused("const a = t(labelsFromSomewhere[label] ?? 'journal.noDescription');"))
       .toEqual(['unreadable-call:t(labelsFromSomewhere[label])']);
+  });
+
+  test('a column of the file\u2019s own table of rows contributes every literal it holds, mapped or looped over', () => {
+    const source = [
+      'const PARTS = [',
+      "  { key: 'input', label: 'knowledge.fillRun.tokenCategories.input', paletteIndex: 1 },",
+      "  { key: 'output', label: 'knowledge.fillRun.tokenCategories.output', paletteIndex: 2 },",
+      '] as const;',
+      'const COUNTERS: readonly { readonly field: string; readonly key: string }[] = [',
+      "  { field: 'edges', key: 'logs.evidence.edges' },",
+      '];',
+      'export const a = (t: TFunction) => PARTS.map((part) => t(part.label));',
+      'export const b = (t: TFunction) => { for (const counter of COUNTERS) { t(counter.key); } };',
+    ].join('\n');
+    expect(keysOf(source)).toEqual([
+      'knowledge.fillRun.tokenCategories.input',
+      'knowledge.fillRun.tokenCategories.output',
+      'logs.evidence.edges',
+    ]);
+  });
+
+  test('a column one element of the table lacks, or states as no literal, is refused rather than half-read', () => {
+    const missing = [
+      'const PARTS = [',
+      "  { key: 'input', label: 'common.saving' },",
+      "  { key: 'output' },",
+      '] as const;',
+      'export const a = (t: TFunction) => PARTS.map((part) => t(part.label));',
+    ].join('\n');
+    expect(refused(missing)).toEqual(['unreadable-call:t(part.label)']);
+    const computed = [
+      'const PARTS = [',
+      "  { key: 'input', label: 'common.saving' },",
+      "  { key: 'output', label: whichLabel() },",
+      '] as const;',
+      'export const a = (t: TFunction) => { for (const part of PARTS) { t(part.label); } };',
+    ].join('\n');
+    expect(refused(computed)).toEqual(['unreadable-call:t(part.label)']);
+  });
+
+  test('a table of rows the check cannot see into is refused: a spread, a non-object element, a shallow property', () => {
+    const spread = [
+      "const BASE = [{ label: 'common.saving' }] as const;",
+      'const PARTS = [...BASE] as const;',
+      'export const a = (t: TFunction) => PARTS.map((part) => t(part.label));',
+    ].join('\n');
+    expect(refused(spread)).toEqual(['unreadable-call:t(part.label)']);
+    const mixed = [
+      "const PARTS = [{ label: 'common.saving' }, 7] as const;",
+      'export const a = (t: TFunction) => PARTS.map((part) => t(part.label));',
+    ].join('\n');
+    expect(refused(mixed)).toEqual(['unreadable-call:t(part.label)']);
+    const shallow = [
+      "const PARTS = [{ label: { nested: 'common.saving' } }] as const;",
+      'export const a = (t: TFunction) => PARTS.map((part) => t(part.label));',
+    ].join('\n');
+    expect(refused(shallow)).toEqual(['unreadable-call:t(part.label)']);
+  });
+
+  test('a column of the table the check reads still has to be a word both catalogues hold', () => {
+    const source = [
+      "const PARTS = [{ label: 'common.saving' }, { label: 'common.absent' }] as const;",
+      'export const a = (t: TFunction) => PARTS.map((part) => t(part.label));',
+    ].join('\n');
+    const words = { en: new Set(['common.saving']), ru: new Set(['common.saving']) } as Record<I18nLanguage, Set<string>>;
+    expect(refused(source, words)).toEqual(['missing-key:common.absent:en', 'missing-key:common.absent:ru']);
+  });
+
+  test('a parameter that merely reuses the name of a loop variable is no read of the table', () => {
+    const source = [
+      "const PARTS = [{ label: 'common.saving' }] as const;",
+      'export const a = (t: TFunction) => PARTS.map((part) => t(part.label));',
+      'export const b = (t: TFunction, part: string) => t(part.label);',
+    ].join('\n');
+    expect(refused(source)).toEqual(['unreadable-call:t(part.label)']);
   });
 
   test('an options object\u2019s strings are values, never keys', () => {
@@ -305,6 +380,18 @@ describe('the check as CI runs it', () => {
     expect(help).toContain('usage: check-i18n-coverage.ts [--list]');
   });
 
+  test('a page reading its own table of rows passes, and the exception list stands empty', () => {
+    const root = fixture({
+      ...cataloguesOf,
+      'wiki/app/src/page.tsx': [
+        "const PARTS = [{ label: 'common.saving' }] as const;",
+        'export const a = (t: (key: string) => string) => PARTS.map((part) => t(part.label));',
+      ].join('\n'),
+    });
+    expect(runCheck(root).status).toBe(0);
+    expect(Object.keys(UNREADABLE_EXCEPTIONS)).toEqual([]);
+  });
+
   test('the app as it stands asks only for words both catalogues hold', () => {
     const result = runCheck(repository);
     expect(result.stderr).toBe('');
@@ -320,5 +407,14 @@ describe('the check as CI runs it', () => {
     const journal = readFileSync(join(repository, 'wiki/app/src/components/agent-journal.tsx'), 'utf8');
     expect(callSites('wiki/app/src/components/agent-journal.tsx', journal).sites.map(site => site.key))
       .toContain('journal.readGraph');
+    // A table of rows is read through its column, with no exception standing for it: the token bar's own four categories
+    // and the logs page's evidence counters are words both catalogues hold.
+    const run = readFileSync(join(repository, 'wiki/app/src/components/run.tsx'), 'utf8');
+    expect(callSites('wiki/app/src/components/run.tsx', run).sites.map(site => site.key))
+      .toContain('knowledge.fillRun.tokenCategories.cacheRead');
+    const logs = readFileSync(join(repository, 'wiki/app/src/components/logs.tsx'), 'utf8');
+    expect(callSites('wiki/app/src/components/logs.tsx', logs).sites.map(site => site.key))
+      .toContain('logs.evidence.bytes');
+    expect(Object.keys(UNREADABLE_EXCEPTIONS)).toEqual([]);
   });
 });
