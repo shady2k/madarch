@@ -14,7 +14,9 @@
  *   - an index into a table of words the file declares (`planLabels[entry.label]`) contributes every word of that table;
  *   - a read of a property the file's own table of rows names (`PARTS.map((part) => t(part.label))`, `for (const part of
  *     PARTS) { t(part.label) }`) contributes every literal that column holds — and, when the array or that column is not a
- *     static literal, refuses the call rather than guessing;
+ *     static literal, refuses the call rather than guessing. The name resolves to its own declaration, so a parameter that
+ *     happens to be called `part` is no read of the table, and a table the file writes to after declaring it (`PARTS.push(
+ *     …)`, `let`) is no table the check stands behind;
  *   - a wrapper over `t` (`const say = (key) => t(\`journal.${key}\`)`) is read at its call sites, with the caller's
  *     argument put in place of its parameter, so `say('missing')` asks for `journal.missing` rather than for a family.
  *
@@ -146,18 +148,6 @@ interface ExpressionReading {
   unreadable: string[];
 }
 
-/**
- * A table of rows a file declares as an array of object literals: what each element names one of its properties. A page
- * reads a word through such a row (`PARTS.map((part) => t(part.label))`), so every literal a column holds is a word the
- * page can print.
- */
-interface RowTable {
-  /** Why the array is no table of static rows, when it is not one; every read through it is then refused. */
-  readonly refusal?: string;
-  /** The literal each element gives a property, one entry per element of the array. */
-  readonly columns: ReadonlyMap<string, readonly (string | undefined)[]>;
-}
-
 /** A function whose body asks `t` for the key handed to it, so a call to it is a call to `t`. */
 interface Forwarder {
   /** The argument the body hands to `t`. */
@@ -172,10 +162,14 @@ interface ReadingContext {
   translators: Set<string>;
   /** Functions the file declares that forward their argument to `t`, by name. */
   forwarders: Map<string, Forwarder>;
-  /** Tables of words the file declares, by the variable that holds them. */
-  tables: Map<string, readonly string[]>;
-  /** Tables of rows the file declares, by the variable that holds them. */
-  rows: Map<string, RowTable>;
+  /** Tables of words the file declares, by the declaration that holds each. */
+  tables: Map<ts.VariableDeclaration, readonly string[]>;
+  /** The table of rows each iterating parameter or loop variable stands for, by its own declaration. */
+  iterants: Map<ts.Declaration, ts.VariableDeclaration>;
+  /** The variables the file writes to after declaring them, so no table of rows stands still. */
+  written: Set<ts.VariableDeclaration>;
+  /** The names of the file, resolved to their own declaration rather than to another of the same name. */
+  checker: ts.TypeChecker;
   /** The `t(...)` calls inside those forwarders: read through the forwarders' call sites. */
   bodies: Set<ts.Node>;
 }
@@ -260,29 +254,52 @@ function propertyName(node: ts.PropertyName): string | undefined {
 }
 
 /**
- * The table of rows an array literal declares, or `undefined` when the expression is no array literal at all. An element
- * that is no object literal, or that spreads its properties, makes the table one the check cannot stand behind, and every
- * read through it is refused rather than half-read. A property whose value is no string literal is kept as a column with
- * no literal for that element, so reading that column is refused while the array's other columns still read.
+ * The rows an array of object literals holds, or `undefined` when the array is no table the check can stand behind: an
+ * element that is no object literal, a spread in the array or in an element, a shorthand or computed property. A property
+ * whose value is no string literal is left to the column read, which refuses just that column.
  */
-function rowTable(node: ts.Expression): RowTable | undefined {
+function rowElements(node: ts.Expression): readonly ts.ObjectLiteralExpression[] | undefined {
   const elements = arrayElements(node);
   if (elements === undefined) return undefined;
-  const columns = new Map<string, (string | undefined)[]>();
-  const refuse = (refusal: string): RowTable => ({ refusal, columns });
-  for (const [at, element] of elements.entries()) {
-    if (!ts.isObjectLiteralExpression(element)) return refuse(`element ${at + 1} of the array is no object literal`);
+  const rows: ts.ObjectLiteralExpression[] = [];
+  for (const element of elements) {
+    if (!ts.isObjectLiteralExpression(element)) return undefined;
     for (const property of element.properties) {
-      if (ts.isSpreadAssignment(property)) return refuse(`element ${at + 1} of the array spreads a value`);
-      if (!ts.isPropertyAssignment(property)) return refuse(`element ${at + 1} of the array holds no plain property`);
-      const name = propertyName(property.name);
-      if (name === undefined) return refuse(`a property of element ${at + 1} of the array carries no name`);
-      const column = columns.get(name) ?? new Array<string | undefined>(elements.length).fill(undefined);
-      columns.set(name, column);
-      column[at] = literalText(property.initializer);
+      if (!ts.isPropertyAssignment(property) || ts.isComputedPropertyName(property.name)) return undefined;
     }
+    rows.push(element);
   }
-  return { columns };
+  return rows;
+}
+
+/** The declaration an identifier names in its own file, so `part` means the `part` the reader of the file means. */
+function declarationOf(node: ts.Node, checker: ts.TypeChecker): ts.Declaration | undefined {
+  const symbol = checker.getSymbolAtLocation(node);
+  const declared = symbol?.declarations ?? [];
+  return declared.find(declaration => declaration.getSourceFile() === node.getSourceFile());
+}
+
+/** The variable an expression reads, when every step of it is a property of a plain name that names a variable. */
+function variableOf(node: ts.Expression, checker: ts.TypeChecker): ts.VariableDeclaration | undefined {
+  const declaration = ts.isIdentifier(node) ? declarationOf(node, checker) : undefined;
+  return declaration !== undefined && ts.isVariableDeclaration(declaration) ? declaration : undefined;
+}
+
+/** The plain name at the root of an assignment's target or of a written array: `parts`, `parts[0]`, `parts[0].label`. */
+function rootIdentifier(node: ts.Expression): ts.Identifier | undefined {
+  let at: ts.Expression = node;
+  while (ts.isPropertyAccessExpression(at) || ts.isElementAccessExpression(at) || ts.isNonNullExpression(at)
+    || ts.isParenthesizedExpression(at)) at = at.expression;
+  return ts.isIdentifier(at) ? at : undefined;
+}
+
+/** The rows a `const` variable declaration holds, when the file never writes to it after declaring it. */
+function rowsOf(declaration: ts.VariableDeclaration, context: ReadingContext): readonly ts.ObjectLiteralExpression[] | undefined {
+  if (context.written.has(declaration)) return undefined;
+  const list = declaration.parent;
+  if (!ts.isVariableDeclarationList(list) || (list.flags & ts.NodeFlags.Const) === 0) return undefined;
+  if (declaration.initializer === undefined) return undefined;
+  return rowElements(declaration.initializer);
 }
 
 /** The first parameter of a function-like node, when it is a plain name. */
@@ -295,12 +312,36 @@ function firstParamName(node: ts.ArrowFunction | ts.FunctionExpression | ts.Func
 /**
  * What a file declares that bears on reading its calls: the names that are `t` (a variable bound to `t`, `i18n.getFixedT`,
  * the destructured `{ t: translate }`, and a callback typed to answer a key with a string), the wrappers that forward
- * their argument to `t`, and the tables of words their calls index into.
+ * their argument to `t`, the tables of words their calls index into, and the table of rows each iterating parameter or loop
+ * variable stands for. A variable the file writes to after declaring it is recorded first: an array that moves is no table
+ * a static check can stand behind.
  */
-function readingContext(parsed: ts.SourceFile): ReadingContext {
+function readingContext(parsed: ts.SourceFile, checker: ts.TypeChecker): ReadingContext {
   const context: ReadingContext = {
-    translators: new Set(), forwarders: new Map(), tables: new Map(), rows: new Map(), bodies: new Set(),
+    translators: new Set(), forwarders: new Map(), tables: new Map(), iterants: new Map(), written: new Set(),
+    checker, bodies: new Set(),
   };
+  const markWritten = (node: ts.Expression | undefined): void => {
+    if (node === undefined) return;
+    const root = rootIdentifier(node);
+    if (root === undefined) return;
+    const declaration = variableOf(root, checker);
+    if (declaration !== undefined) context.written.add(declaration);
+  };
+  const noteWrites = (node: ts.Node): void => {
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) markWritten(node.left);
+    if ((ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node))
+      && (node.operator === ts.SyntaxKind.PlusPlusToken || node.operator === ts.SyntaxKind.MinusMinusToken)) markWritten(node.operand);
+    if (ts.isDeleteExpression(node)) markWritten(node.expression);
+    if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
+      const callee = node.expression;
+      // A mutating method, or any call that takes the value, can leave the array different from its declaration.
+      if (ts.isPropertyAccessExpression(callee) && MUTATORS.has(callee.name.text)) markWritten(callee.expression);
+      for (const argument of node.arguments ?? []) markWritten(argument);
+    }
+    ts.forEachChild(node, noteWrites);
+  };
+  noteWrites(parsed);
   const addForwarder = (name: string, node: ts.ArrowFunction | ts.FunctionExpression | ts.FunctionDeclaration): void => {
     const param = firstParamName(node);
     if (param === undefined) return;
@@ -326,9 +367,7 @@ function readingContext(parsed: ts.SourceFile): ReadingContext {
         }
         if (initializer !== undefined) {
           const words = tableWords(initializer);
-          if (words !== undefined) context.tables.set(name, words);
-          const rows = rowTable(initializer);
-          if (rows !== undefined) context.rows.set(name, rows);
+          if (words !== undefined) context.tables.set(node, words);
         }
       } else if (ts.isObjectBindingPattern(node.name)) {
         for (const element of node.name.elements) {
@@ -346,6 +385,25 @@ function readingContext(parsed: ts.SourceFile): ReadingContext {
       // returns nothing or something else is a plain callback whose parameter merely happens to be named `key`.
       if (first !== undefined && first.name.getText(parsed) === 'key' && returned !== undefined && returned.kind === ts.SyntaxKind.StringKeyword) {
         context.translators.add(node.name.text);
+      }
+    }
+    // The table a page iterates a row of: the callback's first parameter, or the loop variable of a `for...of`.
+    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)
+      && ITERATION_METHODS.has(node.expression.name.text)) {
+      const callback = node.arguments[0];
+      const table = variableOf(node.expression.expression, checker);
+      if (table !== undefined && callback !== undefined && (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback))) {
+        const first = callback.parameters[0];
+        if (first !== undefined && ts.isIdentifier(first.name)) context.iterants.set(first, table);
+      }
+    }
+    if (ts.isForOfStatement(node) && ts.isVariableDeclarationList(node.initializer)) {
+      const declarations = node.initializer.declarations;
+      const declaration = declarations[0];
+      const table = variableOf(node.expression, checker);
+      if (table !== undefined && declarations.length === 1 && declaration !== undefined
+        && declaration.initializer === undefined && ts.isIdentifier(declaration.name)) {
+        context.iterants.set(declaration, table);
       }
     }
     ts.forEachChild(node, visit);
@@ -380,80 +438,36 @@ function isMaskOfSegment(mask: string): boolean {
 
 /** The words of the table a call indexes into, when the file declares the table it indexes. */
 function tableOf(node: ts.Expression, context: ReadingContext): readonly string[] | undefined {
-  if (!ts.isIdentifier(node)) return undefined;
-  return context.tables.get(node.text);
+  const declaration = variableOf(node, context.checker);
+  return declaration === undefined ? undefined : context.tables.get(declaration);
 }
 
-/**
- * The names a page iterates a table of rows under, innermost scope last: `part` in `PARTS.map((part) => ...)`, `counter` in
- * `for (const counter of COUNTERS)`. The value is the table's variable, or `undefined` when the page iterates something the
- * check cannot read — a name bound that way must not fall back to an outer binding of the same name.
- */
-type IterantScopes = readonly ReadonlyMap<string, string | undefined>[];
-
-/** How a call hands a table of rows to a callback: the methods a page maps over such a table with. */
+/** The tables a page iterates a row of: the methods that hand each element of an array to a callback. */
 const ITERATION_METHODS = new Set(['map', 'flatMap', 'forEach']);
 
-/** The variable naming the table an expression iterates, when it is one the file declares as rows. */
-function rowTableOf(node: ts.Expression, context: ReadingContext): string | undefined {
-  if (!ts.isIdentifier(node) || !context.rows.has(node.text)) return undefined;
-  return node.text;
-}
+/** The array methods that leave an array different from the declaration a static check read. */
+const MUTATORS = new Set(['push', 'pop', 'shift', 'unshift', 'splice', 'sort', 'reverse', 'fill', 'copyWithin']);
 
 /**
- * The names a node binds to a table of rows for the expressions under it: a `map`/`flatMap`/`forEach` callback's first
- * parameter, or the loop variable of a `for...of`. A destructured or computed binding is left out, so a read through it
- * stays a refusal.
+ * The words a read of a row's property asks for (`part.label`): the page iterates a table the file declares, and that
+ * column is a string literal in every element of it. `undefined` when it is anything else — a parameter that happens to
+ * carry the name, a column some element lacks or states as no literal, a table the file writes to — so the call is
+ * refused rather than read from half a table.
  */
-function iterantScope(node: ts.Node, context: ReadingContext): Map<string, string | undefined> | undefined {
-  if (ts.isForOfStatement(node) && ts.isVariableDeclarationList(node.initializer)) {
-    const declarations = node.initializer.declarations;
-    const declaration = declarations[0];
-    if (declarations.length !== 1 || declaration === undefined || !ts.isIdentifier(declaration.name)) return undefined;
-    if (declaration.initializer !== undefined) return undefined;
-    return new Map([[declaration.name.text, rowTableOf(node.expression, context)]]);
-  }
-  if (!ts.isCallExpression(node)) return undefined;
-  const callee = node.expression;
-  if (!ts.isPropertyAccessExpression(callee) || !ITERATION_METHODS.has(callee.name.text)) return undefined;
-  const callback = node.arguments[0];
-  if (callback === undefined || !(ts.isArrowFunction(callback) || ts.isFunctionExpression(callback))) return undefined;
-  const first = callback.parameters[0];
-  if (callback.parameters.length === 0 || first === undefined || !ts.isIdentifier(first.name)) return undefined;
-  return new Map([[first.name.text, rowTableOf(callee.expression, context)]]);
-}
-
-/** The table of rows a name stands for in the innermost scope that binds it. */
-function iterantTableOf(name: string, scopes: IterantScopes): string | undefined {
-  for (let at = scopes.length - 1; at >= 0; at -= 1) {
-    const scope = scopes[at]!;
-    if (scope.has(name)) return scope.get(name);
-  }
-  return undefined;
-}
-
-/**
- * The words a read of a row's property asks for (`part.label`), when the page iterates a table the file declares and that
- * column is a string literal in every element. `undefined` when it is anything else, so the call is refused rather than
- * read from half a table.
- */
-function rowReading(
-  node: ts.PropertyAccessExpression,
-  context: ReadingContext,
-  scopes: IterantScopes,
-): ExpressionReading | undefined {
+function rowReading(node: ts.PropertyAccessExpression, context: ReadingContext): ExpressionReading | undefined {
   if (!ts.isIdentifier(node.expression)) return undefined;
-  const tableName = iterantTableOf(node.expression.text, scopes);
-  if (tableName === undefined) return undefined;
-  const table = context.rows.get(tableName);
-  if (table === undefined || table.refusal !== undefined) return undefined;
-  const column = table.columns.get(node.name.text);
-  if (column === undefined || column.length === 0) return undefined;
+  const declaration = declarationOf(node.expression, context.checker);
+  const table = declaration === undefined ? undefined : context.iterants.get(declaration);
+  if (table === undefined) return undefined;
+  const rows = rowsOf(table, context);
+  if (rows === undefined || rows.length === 0) return undefined;
   const keys: I18nWord[] = [];
-  for (const value of column) {
-    // A column some element does not give a literal for is no column the check can stand behind.
-    if (value === undefined) return undefined;
-    keys.push({ key: value, mask: false });
+  for (const row of rows) {
+    const property = row.properties.find(item => ts.isPropertyAssignment(item) && propertyName(item.name) === node.name.text);
+    if (property === undefined || !ts.isPropertyAssignment(property)) return undefined;
+    const literal = literalText(property.initializer);
+    if (literal === undefined || literal === '') return undefined;
+    keys.push({ key: literal, mask: false });
   }
   return { keys, unreadable: [] };
 }
@@ -463,10 +477,9 @@ function readKeyExpression(
   node: ts.Expression,
   context: ReadingContext,
   substitution?: { param: string; actual: ts.Expression },
-  scopes: IterantScopes = [],
 ): ExpressionReading {
   if (substitution !== undefined && ts.isIdentifier(node) && node.text === substitution.param) {
-    return readKeyExpression(substitution.actual, context, undefined, scopes);
+    return readKeyExpression(substitution.actual, context);
   }
   const literal = literalText(node);
   if (literal !== undefined) {
@@ -478,19 +491,19 @@ function readKeyExpression(
     if (!isMaskOfSegment(mask)) return { keys: [], unreadable: [node.getText()] };
     return { keys: [{ key: mask, mask: mask.includes('*') }], unreadable: [] };
   }
-  if (ts.isParenthesizedExpression(node)) return readKeyExpression(node.expression, context, substitution, scopes);
+  if (ts.isParenthesizedExpression(node)) return readKeyExpression(node.expression, context, substitution);
   if (ts.isConditionalExpression(node)) {
     const branches = [
-      readKeyExpression(node.whenTrue, context, substitution, scopes),
-      readKeyExpression(node.whenFalse, context, substitution, scopes),
+      readKeyExpression(node.whenTrue, context, substitution),
+      readKeyExpression(node.whenFalse, context, substitution),
     ];
     return { keys: branches.flatMap(branch => branch.keys), unreadable: branches.flatMap(branch => branch.unreadable) };
   }
   if (ts.isBinaryExpression(node)
     && (node.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken || node.operatorToken.kind === ts.SyntaxKind.BarBarToken)) {
     const sides = [
-      readKeyExpression(node.left, context, substitution, scopes),
-      readKeyExpression(node.right, context, substitution, scopes),
+      readKeyExpression(node.left, context, substitution),
+      readKeyExpression(node.right, context, substitution),
     ];
     return { keys: sides.flatMap(side => side.keys), unreadable: sides.flatMap(side => side.unreadable) };
   }
@@ -503,11 +516,36 @@ function readKeyExpression(
   }
   if (ts.isPropertyAccessExpression(node)) {
     // `part.label`, where `part` iterates the file's own table of rows: every literal that column holds has to exist.
-    const reading = rowReading(node, context, scopes);
+    const reading = rowReading(node, context);
     if (reading !== undefined) return reading;
     return { keys: [], unreadable: [node.getText()] };
   }
   return { keys: [], unreadable: [node.getText()] };
+}
+
+/**
+ * A type checker over this one file, so a name resolves to the declaration the reader of the file means rather than to
+ * another of the same name: the checker is TypeScript's own, and nothing outside the file is loaded.
+ */
+function checkerFor(file: string, parsed: ts.SourceFile): ts.TypeChecker {
+  const host: ts.CompilerHost = {
+    getSourceFile: (name) => (name === file ? parsed : undefined),
+    getDefaultLibFileName: () => 'lib.d.ts',
+    writeFile: () => undefined,
+    getCurrentDirectory: () => '',
+    getCanonicalFileName: (name) => name,
+    useCaseSensitiveFileNames: () => true,
+    getNewLine: () => '\n',
+    fileExists: (name) => name === file,
+    readFile: () => undefined,
+    directoryExists: () => false,
+    getDirectories: () => [],
+  };
+  const program = ts.createProgram([file], {
+    target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.Preserve, moduleResolution: ts.ModuleResolutionKind.Bundler,
+    noLib: true, noResolve: true, noEmit: true, skipLibCheck: true, types: [],
+  }, host);
+  return program.getTypeChecker();
 }
 
 /** Whether a call is the app asking for a word: `t(...)`, `i18n.t(...)`, or a name the file binds to one. */
@@ -524,8 +562,7 @@ function isTranslateCall(node: ts.CallExpression, context: ReadingContext): bool
  */
 export function callSites(file: string, source: string): { sites: I18nCallSite[]; unreadable: UnreadableCall[] } {
   const parsed = ts.createSourceFile(file, source, ts.ScriptTarget.ESNext, true, file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
-  const context = readingContext(parsed);
-  const scopes: ReadonlyMap<string, string | undefined>[] = [];
+  const context = readingContext(parsed, checkerFor(file, parsed));
   const sites: I18nCallSite[] = [];
   const unreadable: UnreadableCall[] = [];
   const report = (line: number, reading: ExpressionReading, callee: string): void => {
@@ -533,17 +570,15 @@ export function callSites(file: string, source: string): { sites: I18nCallSite[]
     for (const text of reading.unreadable) unreadable.push({ line, text, callee });
   };
   const visit = (node: ts.Node): void => {
-    const scope = iterantScope(node, context);
-    if (scope !== undefined) scopes.push(scope);
     if (ts.isCallExpression(node) && node.arguments.length > 0) {
       const line = parsed.getLineAndCharacterOfPosition(node.getStart(parsed)).line + 1;
       const argument = node.arguments[0]!;
       const calleeName = ts.isIdentifier(node.expression) ? node.expression.text : 't';
       const forwarder = ts.isIdentifier(node.expression) ? context.forwarders.get(node.expression.text) : undefined;
       if (forwarder !== undefined) {
-        report(line, readKeyExpression(forwarder.argument, context, { param: forwarder.param, actual: argument }, scopes), calleeName);
+        report(line, readKeyExpression(forwarder.argument, context, { param: forwarder.param, actual: argument }), calleeName);
       } else if (!context.bodies.has(node) && isTranslateCall(node, context)) {
-        report(line, readKeyExpression(argument, context, undefined, scopes), calleeName);
+        report(line, readKeyExpression(argument, context), calleeName);
       }
     }
     if (ts.isJsxAttribute(node) && node.name.getText(parsed) === 'i18nKey') {
@@ -554,7 +589,6 @@ export function callSites(file: string, source: string): { sites: I18nCallSite[]
       else unreadable.push({ line, text: initializer?.getText(parsed) ?? '', callee: 'i18nKey' });
     }
     ts.forEachChild(node, visit);
-    if (scope !== undefined) scopes.pop();
   };
   visit(parsed);
   return { sites, unreadable };

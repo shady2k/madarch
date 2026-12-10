@@ -144,13 +144,15 @@ describe('the words a call site asks for', () => {
       "  { field: 'edges', key: 'logs.evidence.edges' },",
       '];',
       'export const a = (t: TFunction) => PARTS.map((part) => t(part.label));',
-      'export const b = (t: TFunction) => { for (const counter of COUNTERS) { t(counter.key); } };',
+      'export const b = (t: TFunction) => PARTS.flatMap((part) => [t(part.label)]);',
+      'export const c = (t: TFunction) => PARTS.forEach((part) => { t(part.label); });',
+      'export const d = (t: TFunction) => { for (const counter of COUNTERS) { t(counter.key); } };',
     ].join('\n');
-    expect(keysOf(source)).toEqual([
-      'knowledge.fillRun.tokenCategories.input',
-      'knowledge.fillRun.tokenCategories.output',
-      'logs.evidence.edges',
-    ]);
+    // Each iteration method is its own case: dropping one from the set the gate reads fails here.
+    const read = keysOf(source);
+    expect(read.filter(key => key === 'knowledge.fillRun.tokenCategories.input')).toHaveLength(3);
+    expect(read.filter(key => key === 'knowledge.fillRun.tokenCategories.output')).toHaveLength(3);
+    expect(read.filter(key => key === 'logs.evidence.edges')).toHaveLength(1);
   });
 
   test('a column one element of the table lacks, or states as no literal, is refused rather than half-read', () => {
@@ -189,6 +191,65 @@ describe('the words a call site asks for', () => {
       'export const a = (t: TFunction) => PARTS.map((part) => t(part.label));',
     ].join('\n');
     expect(refused(shallow)).toEqual(['unreadable-call:t(part.label)']);
+    const objectSpread = [
+      "const BASE = { label: 'common.saving' } as const;",
+      "const PARTS = [{ ...BASE }, { label: 'common.saving' }] as const;",
+      'export const a = (t: TFunction) => PARTS.map((part) => t(part.label));',
+    ].join('\n');
+    expect(refused(objectSpread)).toEqual(['unreadable-call:t(part.label)']);
+    const shorthand = [
+      "const label = 'common.saving';",
+      'const PARTS = [{ label }, { label }] as const;',
+      'export const a = (t: TFunction) => PARTS.map((part) => t(part.label));',
+    ].join('\n');
+    expect(refused(shorthand)).toEqual(['unreadable-call:t(part.label)']);
+  });
+
+  test('a table the file writes to after declaring it is refused, so no word written later escapes the check', () => {
+    const pushed = [
+      "const PARTS = [{ label: 'common.saving' }];",
+      "PARTS.push({ label: 'common.absent' });",
+      'export const a = (t: TFunction) => PARTS.map((part) => t(part.label));',
+    ].join('\n');
+    expect(refused(pushed)).toEqual(['unreadable-call:t(part.label)']);
+    const assigned = [
+      "const PARTS = [{ label: 'common.saving' }];",
+      "PARTS[0].label = 'common.absent';",
+      'export const a = (t: TFunction) => PARTS.map((part) => t(part.label));',
+    ].join('\n');
+    expect(refused(assigned)).toEqual(['unreadable-call:t(part.label)']);
+    const passed = [
+      "const PARTS = [{ label: 'common.saving' }] as const;",
+      'export const a = (t: TFunction, take: (rows: unknown) => void) => { take(PARTS); return PARTS.map((part) => t(part.label)); };',
+    ].join('\n');
+    expect(refused(passed)).toEqual(['unreadable-call:t(part.label)']);
+    // A `let` is a table that can change: only a `const` stands still.
+    const mutable = [
+      "let PARTS = [{ label: 'common.saving' }];",
+      'export const a = (t: TFunction) => PARTS.map((part) => t(part.label));',
+    ].join('\n');
+    expect(refused(mutable)).toEqual(['unreadable-call:t(part.label)']);
+  });
+
+  test('the name resolves to its own declaration, so another parameter named part is no read of the table', () => {
+    // The table's own name taken by a parameter of the same name: the call reads the parameter, not the module's array.
+    const shadowedTable = [
+      "const PARTS = [{ label: 'common.saving' }] as const;",
+      'export function render(PARTS: readonly { label: string }[], t: TFunction) { return PARTS.map((part) => t(part.label)); }',
+    ].join('\n');
+    expect(refused(shadowedTable)).toEqual(['unreadable-call:t(part.label)']);
+    // A same-named parameter of a callback the gate does not read binds nothing: the outer `part` is not what it reads.
+    const nested = [
+      "const PARTS = [{ label: 'common.saving' }] as const;",
+      'export const a = (t: TFunction, other: readonly { label: string }[]) => PARTS.map((part) => other.filter((part) => t(part.label)));',
+    ].join('\n');
+    expect(refused(nested)).toEqual(['unreadable-call:t(part.label)']);
+    // A table of words is read the same way.
+    const words = [
+      "const planLabels = { read: 'journal.readGraph' };",
+      'export function f(planLabels: Readonly<Record<string, string>>, label: string, t: TFunction) { return t(planLabels[label] ?? \'journal.noDescription\'); }',
+    ].join('\n');
+    expect(refused(words)).toEqual(['unreadable-call:t(planLabels[label])']);
   });
 
   test('a column of the table the check reads still has to be a word both catalogues hold', () => {
@@ -407,14 +468,12 @@ describe('the check as CI runs it', () => {
     const journal = readFileSync(join(repository, 'wiki/app/src/components/agent-journal.tsx'), 'utf8');
     expect(callSites('wiki/app/src/components/agent-journal.tsx', journal).sites.map(site => site.key))
       .toContain('journal.readGraph');
-    // A table of rows is read through its column, with no exception standing for it: the token bar's own four categories
-    // and the logs page's evidence counters are words both catalogues hold.
-    const run = readFileSync(join(repository, 'wiki/app/src/components/run.tsx'), 'utf8');
-    expect(callSites('wiki/app/src/components/run.tsx', run).sites.map(site => site.key))
-      .toContain('knowledge.fillRun.tokenCategories.cacheRead');
-    const logs = readFileSync(join(repository, 'wiki/app/src/components/logs.tsx'), 'utf8');
-    expect(callSites('wiki/app/src/components/logs.tsx', logs).sites.map(site => site.key))
-      .toContain('logs.evidence.bytes');
+    // A table of rows is read through its column with no exception standing for it: both pages that name their words that
+    // way refuse nothing, so the catalogue check above has seen their columns.
+    for (const page of ['components/run.tsx', 'components/logs.tsx', 'kit-page.tsx']) {
+      expect([page, callSites(`wiki/app/src/${page}`, readFileSync(join(repository, 'wiki/app/src', page), 'utf8')).unreadable])
+        .toEqual([page, []]);
+    }
     expect(Object.keys(UNREADABLE_EXCEPTIONS)).toEqual([]);
   });
 });
