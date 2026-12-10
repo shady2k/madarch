@@ -84,10 +84,11 @@ export function missingParentReason(kinds: string | readonly string[], producers
 }
 
 function isParentProducer(value: unknown): value is ParentProducerCause {
-  return value !== null && typeof value === 'object'
-    && 'unitId' in value && typeof value.unitId === 'string' && value.unitId.length > 0
-    && 'generation' in value && typeof value.generation === 'number' && Number.isSafeInteger(value.generation) && value.generation > 0
-    && 'outcome' in value && typeof value.outcome === 'string' && value.outcome.length > 0;
+  if (value === null || typeof value !== 'object') return false;
+  const { unitId, generation, outcome } = value as Partial<ParentProducerCause>;
+  return typeof unitId === 'string' && unitId.length > 0
+    && typeof generation === 'number' && Number.isSafeInteger(generation) && generation > 0
+    && typeof outcome === 'string' && outcome.length > 0;
 }
 
 function missingParentCause(text: string): BlockCause {
@@ -112,13 +113,19 @@ function missingParentCause(text: string): BlockCause {
   return { kind: 'other' };
 }
 
-export function blockCauseOf(reason: string): BlockCause {
-  if (reason.startsWith(MISSING_PARENT)) return missingParentCause(reason.slice(MISSING_PARENT.length));
-  const legacy = /^Required parent ("(?:[^"\\]|\\.)*") is missing(?:; producers: (.+))?\.$/u.exec(reason);
-  if (legacy !== null) try {
-    const parentKind: string = JSON.parse(legacy[1]!);
+function legacyParentCause(text: string): BlockCause {
+  if (!text.startsWith('"') || !text.endsWith('.')) return { kind: 'other' };
+  let end = 1;
+  while (end < text.length && text[end] !== '"') end += text[end] === '\\' ? 2 : 1;
+  const missing = ' is missing';
+  if (!text.startsWith(missing, end + 1)) return { kind: 'other' };
+  const rest = text.slice(end + 1 + missing.length, -1);
+  const producerList = '; producers: ';
+  if (rest !== '' && !rest.startsWith(producerList)) return { kind: 'other' };
+  try {
+    const parentKind: string = JSON.parse(text.slice(0, end + 1));
     const producers: ParentProducerCause[] = [];
-    for (const part of legacy[2]?.split(', ') ?? []) {
+    for (const part of rest === '' ? [] : rest.slice(producerList.length).split(', ')) {
       const outcomeAt = part.lastIndexOf(' (');
       if (outcomeAt < 0 || !part.endsWith(')')) return { kind: 'other' };
       const named = unitAndGeneration(part.slice(0, outcomeAt));
@@ -128,6 +135,12 @@ export function blockCauseOf(reason: string): BlockCause {
     }
     return { kind: 'missing-parent', parentKind, producers };
   } catch { return { kind: 'other' }; }
+}
+
+export function blockCauseOf(reason: string): BlockCause {
+  if (reason.startsWith(MISSING_PARENT)) return missingParentCause(reason.slice(MISSING_PARENT.length));
+  const legacy = 'Required parent ';
+  if (reason.startsWith(legacy)) return legacyParentCause(reason.slice(legacy.length));
   if (reason.startsWith(PRODUCER) && reason.endsWith(')')) {
     const then = reason.indexOf(PRODUCER_THEN, PRODUCER.length);
     if (then > PRODUCER.length) {

@@ -1,6 +1,6 @@
 /** Fill stage contracts: declared work, tracked reads, trusted immediate operations and outcomes. */
 import { type TSchema } from 'typebox';
-import type { SqlExecutor } from '../sql-driver.js';
+import type { OuterTransaction } from '../history-types.js';
 import type { AcpMcpServer } from './acp.js';
 
 /** How much of the product one capability or fact kind is about. */
@@ -392,7 +392,7 @@ export interface FillStage {
    */
   unitScheduling?(id: string, scope?: string): FillUnitScheduling;
   /** Check one role in the same graph view and transaction as the unit's admission. */
-  requiredParentAvailable?(tx: SqlExecutor, kinds: readonly string[]): Promise<boolean>;
+  requiredParentAvailable?(tx: OuterTransaction, kinds: readonly string[]): Promise<boolean>;
   /**
    * Whether the stage is one of decision 0033's static stages: its units read one
    * file's bytes and bounded graph queries through `StageContext.static`, and its

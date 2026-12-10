@@ -235,23 +235,25 @@ async function listedGraphFiles(tx: SqlExecutor, contract: GraphContract, manife
 
 /** Test file availability in batches, without hydrating references for the entire file listing. */
 export async function activeFileParentExistsIn(tx: SqlExecutor, contract: GraphContract, repositories: readonly string[] | undefined): Promise<boolean> {
-  if (repositories?.length === 0) return false;
-  const pinned = repositories === undefined ? undefined : new Set(repositories);
-  const manifest = await fileListingManifest(tx);
-  const file = resolveFileText(manifest);
-  if (file.membership === undefined || file.repositories.size === 0) return false;
-  const pageSize = 128;
-  let after = 0;
-  while (true) {
-    const candidates = (await tx.query<{ id: string }>(`SELECT n.id::text AS id FROM node n
-      WHERE n.entity_id=(SELECT id FROM entity WHERE name=$1) AND n.id>$2 ORDER BY n.id LIMIT $3`,
-    [file.kind, after, pageSize])).rows.map(row => Number(row.id));
-    if (candidates.length === 0) return false;
-    const listed = await listedGraphFiles(tx, contract, manifest, {}, candidates);
-    if (listed.some(entry => pinned === undefined || pinned.has(entry.name))) return true;
-    if (candidates.length < pageSize) return false;
-    after = candidates.at(-1)!;
-  }
+  return await withSpan('graph.fill.requiredFileParent', {}, async () => {
+    if (repositories?.length === 0) return false;
+    const pinned = repositories === undefined ? undefined : new Set(repositories);
+    const manifest = await fileListingManifest(tx);
+    const file = resolveFileText(manifest);
+    if (file.membership === undefined || file.repositories.size === 0) return false;
+    const pageSize = 128;
+    let after = 0;
+    while (true) {
+      const candidates = (await tx.query<{ id: string }>(`SELECT n.id::text AS id FROM node n
+        WHERE n.entity_id=(SELECT id FROM entity WHERE name=$1) AND n.id>$2 ORDER BY n.id LIMIT $3`,
+      [file.kind, after, pageSize])).rows.map(row => Number(row.id));
+      if (candidates.length === 0) return false;
+      const listed = await listedGraphFiles(tx, contract, manifest, {}, candidates);
+      if (listed.some(entry => pinned === undefined || pinned.has(entry.name))) return true;
+      if (candidates.length < pageSize) return false;
+      after = candidates.at(-1)!;
+    }
+  });
 }
 
 /** Whether at least one allowed kind has an active parent in the current root graph. */
