@@ -10,6 +10,9 @@ import { SKIPPED_UNIT_PHASE, type UnitState, isFinalRunPhase, isFinalUnitPhase, 
 import { engineDisplay } from '../server/engine-location.js';
 import { blockCauseOf, skipCauseOf } from '../fill/wait-cause.js';
 import { refusalOf } from './refusal-code.js';
+import { readRunQuestionsIn, type RunQuestion } from '../graph/agent-journal-read.js';
+import type { QuestionProjection } from './question-projection.js';
+import type { GraphContract } from '../graph/contract.js';
 
 
 export interface FillRunDetailOptions {
@@ -30,6 +33,13 @@ export interface FillRunDetailOptions {
    * the record it already holds, so a run's selection is read once and never a second time (ALX-2160).
    */
   readonly record?: RunRecord | null;
+  /**
+   * The question kind and its own field names, when the product binds them: a run's page names the questions its agent
+   * attempts opened beside the cause that stopped it (ALX-3472).
+   */
+  readonly question?: QuestionProjection;
+  /** The graph contract the product's manifest makes: a product kind's own properties are read against it (ALX-3472). */
+  readonly contract?: GraphContract;
 }
 
 function accuracyOf(rows: readonly AgentUsageRecord[]): AgentUsageAccuracy {
@@ -147,6 +157,7 @@ export async function prepareFillRunListEntry(owner: FillStateSnapshotDatabase, 
 export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId: string, options: FillRunDetailOptions) {
   const run = options.record === undefined ? await readRun(owner, runId) : options.record;
   if (run === null) return null;
+  const question = options.question;
   const [facts, pause, detail] = await Promise.all([
     options.detail === true
       ? Promise.all([readRunUnitHistory(owner, runId), readRunPlans(owner, runId, { history: true }), readRunPublicationTotals(owner, runId)]).then(([units, plans, publications]) => {
@@ -163,6 +174,8 @@ export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId:
   const { summary, ...totals } = projectFillRun(run, options, facts, pause);
   if (detail === undefined) return { ...summary, ...totals };
   const { publications } = facts;
+  // The questions this run's own attempts opened (ALX-3472), read with the detail alone: a listing pays for none of them.
+  const questions = question === undefined ? undefined : await owner.transaction('snapshot', async executor => await readRunQuestionsIn(executor, runId, question, options.contract));
 
   const [events, outcomes, counts] = detail;
   // The journal uses the same display paths as the Logs page.
@@ -254,6 +267,7 @@ export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId:
     events: events.map((event) => ({ seq: event.seq, at: new Date(event.at).toISOString(), stage: event.stage, unitId: event.unitId, type: event.kind, summary: shown(event.summary) })),
     records: publications.facts,
     outcomes: outcomes.map(producerView),
+    ...(questions === undefined ? {} : { questions: questions satisfies readonly RunQuestion[] }),
     entities: counts.producers,
     entityTotals: counts.totals,
   };

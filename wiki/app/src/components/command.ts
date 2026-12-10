@@ -575,6 +575,17 @@ export interface FillRunDetail extends FillRunHeader {
     readonly wallMs: number;
     readonly steps: readonly { readonly step: string; readonly wallMs: number }[];
   };
+  /**
+   * The questions the run's own agent attempts opened (ALX-3472): the agent's own words, the question's kind and id —
+   * which together address its page — and the person's answer once one stands.
+   */
+  readonly questions?: readonly {
+    readonly kind: string;
+    readonly uid: string;
+    readonly text: string;
+    readonly answer: string | null;
+    readonly unit: string;
+  }[];
 }
 
 // ---- the client -------------------------------------------------------------------------------------------------

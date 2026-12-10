@@ -1888,6 +1888,8 @@ test('a blocked dependant names the producer it waits on, its outcome and its ow
     ],
     entities: [], entityTotals: [],
     outcomes: [{ unitId: 'plugin-turns/agent-fill:demo.beta', generation: 1, kind: 'demo.beta', plugin: 'agent-fill', outcome: 'abstained', end: 'complete', produced: 0, reason: 'таких документов в продукте нет' }],
+    // The question the abstaining agent opened: its own words, and the page a person answers it on (ALX-3472).
+    questions: [{ kind: 'question', uid: 'question-1', text: 'I opened a question on the product entity', answer: null, unit: 'plugin-turns/agent-fill:demo.beta' }],
     events: [],
   };
   const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
@@ -1897,6 +1899,14 @@ test('a blocked dependant names the producer it waits on, its outcome and its ow
     expect(stop).toContain('Работа «Термины (Агент)» не завершилась');
     expect(stop).toContain('фактов нет: данных не нашлось');
     expect(page.container.querySelector('[data-testid="fill-run-stop-reason"]')?.textContent).toContain('таких документов в продукте нет');
+    // The question stands beside the cause, in the agent's own words, labelled as its words, and links to its page.
+    const questions = page.container.querySelector('[data-testid="fill-run-questions"]');
+    expect(questions?.querySelector('[data-testid="fill-run-questions-title"]')?.textContent).toBe('Вопросы этого запуска');
+    expect(questions?.querySelector('[data-testid="fill-run-question-text"]')?.textContent).toContain('I opened a question on the product entity');
+    expect(questions?.textContent).toContain('Слова агента, как он их написал');
+    expect(questions?.querySelector('[data-testid="fill-run-question"]')?.getAttribute('data-answered')).toBe('no');
+    expect(questions?.querySelector('[data-testid="fill-run-question-link"]')?.getAttribute('href')).toContain('/e/question/question-1');
+    expect(questions?.querySelector('[data-testid="fill-run-question-link"]')?.textContent).toBe('Ответить на вопрос');
     // The waiting unit says the same thing beside the producer it waits on, and its rows are linked by the full unit id.
     const waits = page.container.querySelector('[data-testid="fill-run-unit-waits"]')?.textContent ?? '';
     expect(waits).toContain('Ждёт: Термины (Агент)');

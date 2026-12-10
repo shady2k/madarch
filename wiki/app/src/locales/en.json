@@ -169,6 +169,10 @@
     "tableMoreRelations": "Showing {{shown}} of {{total}}. Additional relations are not available in this table.",
     "relationsMoreUnstated": "Showing {{shown}} relations. The graph names no whole count, so more may exist.",
     "fillRun": {
+      "questions": "Questions this run opened",
+      "agentWords": "The agent's words, as written",
+      "answerQuestion": "Answer this question",
+      "openQuestion": "Open the question",
       "noUnits": "No work was planned",
       "pausedByBudget": "Paused by its spend bound: it pauses after {{tokens}} tokens. What it has already established stays in the graph.",
       "pausedByPerson": "Paused by a person. What it has already established stays in the graph.",
@@ -1663,7 +1667,8 @@
       "broken-link": "A link or ground names nothing",
       "unreadable-file": "A file cannot be read",
       "unplaced": "An answer or correction reaches no page",
-      "manifest": "A manifest finding"
+      "manifest": "A manifest finding",
+      "open-question": "An agent question waits for an answer"
     },
     "because": {
       "correction": "Why:",
@@ -1879,7 +1884,9 @@
       "noWikiRule": "The manifest declares no wiki rule of the kind \"{{kind}}\": the findings it would name are not on the page.",
       "noSingleRepository": "The pages name no single code repository, so grounds that disappeared from the code are not looked for.",
       "noRuleForPredicate": "The manifest declares no rule with the predicate \"{{predicate}}\": the findings it would name are not on the page.",
-      "unresolvableTarget": "The question {{slug}} names {{target}}, and it could not be resolved: {{error}}"
+      "unresolvableTarget": "The question {{slug}} names {{target}}, and it could not be resolved: {{error}}",
+      "questionTargetsUnread": "The questions are read without the entities they ask about: this reader holds no {{edge}} edges.",
+      "questionTargetsTruncated": "The questions read the first {{shown}} of {{total}} {{edge}} edges: some questions name no entity."
     },
     "needs": {
       "code": "Needs a code change",
@@ -1887,6 +1894,7 @@
       "wiki": "Needs a wiki change"
     },
     "problemText": {
+      "agentQuestion": "The agent's question above is in its own words, untranslated. The entity it asks about is named beside it: open it and answer there.",
       "cycleFiles": "{{names}} import one another in a cycle of files: every change to one reaches the others.",
       "cycleModules": "{{names}} import one another in a cycle of modules: every change to one reaches the others.",
       "sqlInput": "{{inputs}} reach {{build}}, which builds SQL text by joining strings, and {{sink}} runs that text as it is: the value is never a bound parameter.",

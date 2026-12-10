@@ -9,7 +9,11 @@ import type { ProblemDismissal } from './problem-files.js';
 import { problemId, type ProblemTaskLink } from '../problems/types.js';
 import { entityPageAddress } from '../knowledge/addresses.js';
 
-export type LoopGraph = Pick<GraphReader, 'list'>;
+/**
+ * What a loop view reads of the graph: a kind's page, and — where the reader has one — an edge kind's rows, which the
+ * questions of the wiki are linked by (`question-about`).
+ */
+export type LoopGraph = Pick<GraphReader, 'list'> & Partial<Pick<GraphReader, 'relationEdges'>>;
 
 async function entities(graph: LoopGraph, kind: string): Promise<GraphEntity[]> {
   const rows: GraphEntity[] = [];
