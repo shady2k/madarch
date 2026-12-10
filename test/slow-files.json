@@ -726,7 +726,8 @@
       "replacement": "The fills are the case's subject: the previous pin is retracted only when the repository's own turn runs a second time, so no part of the fixture can be dropped and the store or the plugin turns cannot be faked without losing the behaviour the case holds. It stays a required job of the slow-files matrix (scripts/slow-matrix.ts reads `cases`), which is the file's blocking coverage while the shards leave listed files out.",
       "exit": "Remove this entry only after a green complete-file runner measurement of test/pinned-text-pin.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage."
     },
-    {      "path": "test/fill-partition-inheritance.test.ts",
+    {
+      "path": "test/fill-partition-inheritance.test.ts",
       "cases": 2,
       "seconds": 36.78,
       "reason": "green-slow",
