@@ -183,7 +183,17 @@ test('the owner starts a fresh product, serves it, plans and runs the code fill,
       const failed = units.filter((unit) => ['failed', 'skipped', 'blocked'].includes(String(unit.status)));
       let daemon = '';
       try { daemon = readFileSync(join(home, 'products', '.madarch-daemon.log'), 'utf8').slice(-3000); } catch { daemon = '(no daemon log)'; }
-      throw new Error(`the fill ended ${String(detail?.state)}\n--- the units that did not finish ---\n${JSON.stringify(failed, null, 1)}\n--- the run's own facts ---\n${JSON.stringify({ events: detail?.events?.slice(-3), problems: detail?.problems, summary: detail?.summary }, null, 1)}\n--- the daemon's log, last 3000 characters ---\n${daemon}`);
+      // A run that fails before it plans a unit has no unit to read, and the journal is written per unit: the end the run
+      // itself wrote — with the words the engine raised and the file and line it came from — is what the product's own
+      // status states, and it travels with the failure too (ALX-3459). Without it a machine that cannot confine a plugin
+      // is read as a plugin's own refusal.
+      let own = '(the product stated no fill state)';
+      try {
+        const answer = await fetch(`${address}api/status`);
+        const stated = (await answer.json()) as { fill?: { state?: string; message?: string; error?: { message?: string; file?: string; line?: number; path?: string } } };
+        own = JSON.stringify({ state: stated.fill?.state, message: stated.fill?.message, error: stated.fill?.error });
+      } catch (error) { own = `(the status could not be read: ${error instanceof Error ? error.message : String(error)})`; }
+      throw new Error(`the fill ended ${String(detail?.state)}\n--- the units that did not finish ---\n${JSON.stringify(failed, null, 1)}\n--- the run's own facts ---\n${JSON.stringify({ events: detail?.events?.slice(-3), problems: detail?.problems, summary: detail?.summary }, null, 1)}\n--- the product's own fill state ---\n${own}\n--- the daemon's log, last 3000 characters ---\n${daemon}`);
     }
   });
 
