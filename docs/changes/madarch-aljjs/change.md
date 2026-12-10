@@ -21,9 +21,15 @@ although nothing it reads had moved.
   commit to the product's own `madarch/plugins.lock` and `plugins/agent-fill/prompt.md` moved the key of plugins that
   never read them.
 
-A plugin turn now names the run's code repositories and its own plugin's lock and closure, an agent turn keeps standing
-on every pin because it may read the product's own files, and the inheritance gate asks the confirmed deferred set
-alone. The plugin stage's version moves to 19 because the input contract of every unit changed.
+A plugin turn now names the run's code repositories, its own plugin's lock and closure, and the product's own
+declarations that shape its request (the kind's exclusions, class rules, document patterns and declared fields, the graph
+contract's kinds, key-edge roles and edge kinds, and the product's home kind — one `declarations` digest), an agent turn
+keeps standing on every pin because it may read the product's own files, and the inheritance gate asks the confirmed
+deferred set alone. The plugin stage's version moves to 19 because the input contract of every unit changed.
+
+The declarations are the second half of the same key: without them a fill that added `docs/private/**` to a kind's
+`exclude` and committed only that declaration inherited the published generation and never applied the exclusion,
+because the code repository, the plugin's lock, the stage version and the unit's name all stood still.
 
 Measured on the fill's own end-to-end fixture (`test/plugin-fill-scenario-fixture.ts`, mode `partitioned-repository`: a
 product, one linked repository, three files → three partitions; box `alx3150-a`, 2026-12-10):
@@ -33,7 +39,7 @@ product, one linked repository, three files → three partitions; box `alx3150-a
 | first fill | 3 partitions, 3 entities created, 8.9 s | 3 partitions, 3 entities created, 9.9 s |
 | repeat, product commit moved, linked repository unchanged (the owner's case) | root replaced (`its named inputs moved`), 4 root starts, 6 partition starts, 6.4 s | root inherited, 0 root starts, 0 partition starts, 2.5 s |
 | repeat, no commit at all | inherited | inherited |
-| linked repository commit moved | root replaced, 6 partition starts | root replaced, 6 partition starts |
+| linked repository commit moved, one page added to the linked repository | root replaced, 3 partitions of a tree read from a list captured beside the plugin | root replaced, 4 partition starts: the producer reads the pinned tree through the git tool its turn declares, so the added page is enumerated |
 
 ## Out of scope
 
@@ -48,7 +54,7 @@ created and 0 updated because nothing was written, not because a count was filte
 
 ## Preserved contracts
 
-- fill-orchestrator/plan: a unit carries a stable id that never contains a run id and the digest of the named inputs its facts stand on, and a unit whose identity and inputs digest are unchanged and whose generation is already published is reused rather than planned again. A plugin turn's named inputs now name exactly what it reads — the run's code repositories and its own plugin's lock and closure — and an agent turn keeps standing on every pin because it may read the product's own files.
+- fill-orchestrator/plan: a unit carries a stable id that never contains a run id and the digest of the named inputs its facts stand on, and a unit whose identity and inputs digest are unchanged and whose generation is already published is reused rather than planned again. A plugin turn's named inputs now name exactly what it reads — the run's code repositories, its own plugin's lock and closure, and the product's declarations that shape its request (`declarations`) — and an agent turn keeps standing on every pin because it may read the product's own files. A page, a label, a view or another plugin's prompt shapes no request and moves none of them.
 - fill-orchestrator/staleness: a published generation whose recorded read moved, or whose named inputs no longer hash the same, is still marked stale and its replacement opened under the new digest; nothing is preserved by widening the key, only by naming it truthfully.
 - fill-orchestrator/completion: a run that failed an unrelated root still ends partially with the publications it settled standing; a generation that confirmed no deferred group owes no replay, so a later run inherits it instead of replacing it for the earlier run's skipped barrier.
 
@@ -77,8 +83,8 @@ None.
 
 ## Design and decisions
 
-The gate asks the generation's confirmed deferred set (`settled.open.length > 0`); `finalized` stays the barrier-readiness answer it was, so a publication that owes no replay is not replaced by a run whose own barrier never ran. A plugin turn's named inputs are `repositories` (`codeRepositoryPins` — the repositories the plugins are handed) and `plugin` (the unit's own lock and closure), with agent turns keeping every pin. The stage version moves with the contract change, as version 12 recorded the same once.
+The gate asks the generation's confirmed deferred set (`settled.open.length > 0`); `finalized` stays the barrier-readiness answer it was, so a publication that owes no replay is not replaced by a run whose own barrier never ran. A plugin turn's named inputs are `repositories` (`codeRepositoryPins` — the repositories the plugins are handed), `plugin` (the unit's own lock and closure) and `declarations` (a digest of the product's declarations the request is built from, `requestDeclarationsDigest` in `src/product/fill-stages.ts`), with agent turns keeping every pin. The stage version moves with the contract change, as version 12 recorded the same once.
 
 ## DONE WHEN
 
-A repeat fill over an unchanged repository starts no plugin unit, records the units as inherited and reports 0 created and 0 updated; the moved-commit case still invalidates; `bun run check` is green and the touched test files pass.
+A repeat fill over an unchanged repository starts no plugin unit, records the units as inherited and reports 0 created and 0 updated; the moved-commit case still invalidates and its partitions follow the tree it moved to; a declaration that shapes a request (`exclude`) invalidates where an unrelated product edit does not; `bun run check` is green and the touched test files pass.
