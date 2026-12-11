@@ -64,8 +64,13 @@ let cancelledPrompt;
 createInterface({ input: process.stdin }).on('line', async (line) => {
   const m = JSON.parse(line);
   if (!m.method) { pending.get(m.id)?.(m); pending.delete(m.id); return; }
-  if (m.method === 'initialize') send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } });
+  if (m.method === 'initialize') send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } });
+  if (m.method === 'session/load') {
+    if (observer !== undefined) await fetch(observer + '/session', { method: 'POST', body: JSON.stringify(m.method) });
+    send({ id: m.id, error: { code: -32603, message: 'Internal error', data: { details: 'Saved session could not be loaded' } } });
+  }
   if (m.method === 'session/new') {
+    if (observer !== undefined) await fetch(observer + '/session', { method: 'POST', body: JSON.stringify(m.method) });
     send({ id: m.id, result: { sessionId: 'fixture-session', models: { currentModelId: 'fixture-model', availableModels: [{ modelId: 'fixture-model', name: 'Fixture model' }] } } });
   }
   if (m.method === 'session/cancel' && cancelledPrompt !== undefined) {
@@ -407,7 +412,7 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
     } finally { await owner.close(); }
   }, 120_000);
 
-  test('the packaged agent pauses on reported spend and publishes a novel kind after 30 reads on resume', async () => {
+  test('the packaged agent resumes with a new session and publishes after 30 reads even when the adapter refuses loads', async () => {
     const f = fixture(true);
     const manifest = parseDocument(readFolderManifestText(f.product));
     manifest.setIn(['plugins'], [{ id: 'agent-fill', version: 1, path: 'plugins/agent-fill', inputs: [], outputs: [], closure: ['plugins/agent-fill/contract.json', 'plugins/agent-fill/main.ts', 'plugins/agent-fill/plugin.json', 'plugins/agent-fill/prompt.md'] }]);
@@ -437,6 +442,7 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
       };
       const agentFor = (scenario: string) => ({
         adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake, 'graph', scenario] },
+        cwd: join(f.home, 'agent'),
         connect: connectAcpAgent,
       });
       const paused = await runFill({ ...options, pauseAfterTokens: 200_000, pluginAgent: agentFor('budget-report') });
@@ -447,6 +453,10 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
       expect(events.some((event) => event.kind === 'run-paused' && event.summary.includes('active work drained'))).toBe(true);
       expect(events.find((event) => event.kind === 'unit-cancelled')?.summary).toContain("run's spend bound");
       expect(await readSummaryOpinions(owner, contract)).toEqual([]);
+      const recovery = join(f.home, 'agent', 'recovery');
+      const checkpoint = readdirSync(recovery, { recursive: true }).map(String).find(file => file.endsWith('.json') && file.includes('sessions'));
+      expect(checkpoint).toBeDefined();
+      expect(JSON.parse(readFileSync(join(recovery, checkpoint!), 'utf8'))).toMatchObject({ sessionId: 'fixture-session', promptStarted: true });
       const run = await runFill({ ...options, runId: paused.runId, resume: { addTokens: 10_000 }, pluginAgent: agentFor('long-research') });
       if (!run.ok) throw new Error(run.reason);
       if (run.state !== 'succeeded') {
@@ -460,7 +470,9 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
         unitId: 'plugin-turns/agent-fill:probe.summary', generation: 2, state: 'published',
       }));
       expect(await readSummaryOpinions(owner, contract)).toEqual([{ title: 'Alpha and Beta', producer: 'agent-fill' }]);
+      expect(observer.observations('session')).toEqual(['session/new', 'session/new']);
       expect(observer.observations('prompt')[0]).toContain('within the first 10 tool calls');
+      expect(observer.observations('prompt')[1]).toContain('Task: {"kind":"probe.summary"');
     } finally { await observer.close(); await owner.close(); }
   }, 120_000);
 

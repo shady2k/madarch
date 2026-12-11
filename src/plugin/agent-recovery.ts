@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { AcpSessionOpenError } from '../fill/acp.js';
 import { UnitBoundStop } from '../fill/unit-bound.js';
 import { withSpanSync } from '../obs/trace.js';
 
@@ -103,14 +104,14 @@ export class AcpRecovery {
     save(this.sessionFile, this.state);
   }
 
-  contextLost(cause: string): never {
+  contextLost(error: AcpSessionOpenError): never {
     if (this.state !== undefined) {
       this.state = { ...this.state, recap: {
-        prompt: this.prompt.slice(0, RECAP_CHARS), answer: this.state.answerTail ?? '', cause: cause.slice(0, RECAP_CHARS),
+        prompt: this.prompt.slice(0, RECAP_CHARS), answer: this.state.answerTail ?? '', cause: error.diagnostic.slice(0, RECAP_CHARS),
       } };
       save(this.sessionFile, this.state);
     }
-    throw new UnitBoundStop('answer', `${this.sessionFile}:1: ACP context could not be restored: ${cause}`);
+    throw error;
   }
 
   clear(): void {
@@ -146,7 +147,8 @@ export class AcpRecovery {
     for (;;) {
       signal.throwIfAborted();
       if (this.state?.recap !== undefined) {
-        throw new UnitBoundStop('answer', `${this.sessionFile}:1: the previous ACP session could not be loaded and has a saved recap`);
+        const diagnostic = `${this.sessionFile}:1: session/load was previously refused. A recap of the failed restore is saved here.`;
+        throw new AcpSessionOpenError(diagnostic, diagnostic);
       }
       const state = read<PluginState>(this.stateFile);
       const park = state?.park;
