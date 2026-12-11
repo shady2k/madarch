@@ -55,7 +55,9 @@ function parsed<T extends SharedReadTool>(tool: T, input: unknown): SharedReadIn
   const issue = result.error.issues[0]!;
   const parts = issue.code === 'unrecognized_keys' ? [...issue.path, issue.keys[0]!] : issue.path;
   const path = parts.map(part => `/${String(part).replaceAll('~', '~0').replaceAll('/', '~1')}`).join('').slice(0, 512);
-  throw new ReadRefusal(readError('INVALID_ARGUMENT', 'The arguments do not match the tool schema.', 'Use tools/list for the required fields and bounds.', path));
+  // The hint names the CLI an agent actually has (madarch-yzsoi): it used to say "use tools/list", which was the MCP
+  // server's call, and a free model followed it into a call madarch no longer answers.
+  throw new ReadRefusal(readError('INVALID_ARGUMENT', 'The arguments do not match the tool schema.', 'Run madarch graph describe --json for the required fields and bounds.', path));
 }
 
 function normalized(args: Omit<SharedReadInput<SharedReadTool>, 'cursor'>, tool: SharedReadTool) {
