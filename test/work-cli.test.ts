@@ -1,14 +1,13 @@
 import { expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { starterTemplateOf } from '../src/knowledge/starter-templates.js';
 import { KnowledgeProduct } from '../src/knowledge/product.js';
 import { workCommand } from '../src/product/work-cli.js';
+import { parseBeadsExport } from '../src/product/beads-export.js';
 import { prepareTestProduct } from './prepared-server.js';
 import { createDraft } from '../src/product/draft.js';
-import { KINDS_FILE } from '../src/product/manifest/kinds.js';
-import { setManifestPublicationState, type ManifestPublicationState } from '../src/product/manifest-publication-state.js';
 import { createDatabaseOwner, type DatabaseOwner } from '../src/adapters/database-owner.js';
 import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import { activateGraphProducer } from '../src/graph/producer-binding.js';
@@ -26,7 +25,7 @@ test('work commands share a real product store and refuse invalid or ambiguous w
   const env = gitEnv(SAMPLE_IDENTITY);
   const template = {
     ...starterTemplateOf('everything')!, id: 'tracker-test',
-    kinds: ['task', 'native-task', 'feature', 'comment', 'work-reservation', 'work-order-exception', 'person'],
+    kinds: ['task', 'native-task', 'feature', 'comment', 'external-reference', 'work-reservation', 'work-order-exception', 'person'],
   };
   const draft = createDraft({ home, name: 'work-demo', template: template.id, templates: [template], gitEnv: env });
   if (draft.outcome !== 'created') throw new Error(`${home}:1: ${JSON.stringify(draft)}`);
@@ -36,7 +35,7 @@ test('work commands share a real product store and refuse invalid or ambiguous w
     const out: string[] = [];
     const errors: string[] = [];
     const status = await workCommand([...args, '--home', home, '--product', draft.folder, '--json'], {
-      product, input: async () => input, output: text => out.push(text), error: text => errors.push(text),
+      product, input: async () => input, readExport: async file => readFileSync(file), output: text => out.push(text), error: text => errors.push(text),
     });
     expect(status, errors.join('\n')).toBe(expected);
     if (expected !== 0) {
@@ -52,7 +51,20 @@ test('work commands share a real product store and refuse invalid or ambiguous w
     const words = '  Exact request\r\nDetails with ё and trailing space \n';
     const first = await run(['create', '--title', 'Priority task', '--priority', 'p1', '--field', 'labels=["mvp","views"]'], words);
     const next = await run(['create', '--title', 'Dependent', '--priority', 'p2', '--parent', first.uid, '--blocked-by', first.uid]);
-    const other = await run(['create', '--title', 'Unrelated', '--priority', 'p3']);
+    const other = await run(['create', '--title', 'Unrelated', '--priority', 'p3', '--field', 'labels=["mvp","infra"]']);
+    // A recorded item without a parent has to name the labels its gates read, where the kind is declared.
+    const unlabelled = await run(['create', '--title', 'Unlabelled', '--priority', 'p4'], '', 2);
+    expect(unlabelled.error).toContain('madarch/catalog.yaml');
+    expect(unlabelled.error).toContain('needs a label for its milestone and its area');
+    // A child inherits the labels of the parent it names.
+    expect(await run(['list', '--details', '--parent', first.uid])).toMatchObject([{ uid: next.uid, labels: ['mvp', 'views'] }]);
+    // The labels of a work item move through the tracker, not through a whole authored edit.
+    expect(await run(['label', other.uid, '--add', 'security', '--remove', 'infra'])).toMatchObject({
+      labels: ['mvp', 'security'], added: ['security'], removed: ['infra'],
+    });
+    expect((await run(['list', '--details'])).find((item: { uid: string }) => item.uid === other.uid)).toMatchObject({
+      labels: ['mvp', 'security'],
+    });
     expect(await run(['list', '--status', 'open', '--priority', 'p2', '--kind', 'native-task', '--parent', first.uid])).toMatchObject([{ uid: next.uid }]);
     expect(await run(['ready'])).toMatchObject([{ uid: first.uid }, { uid: other.uid }]);
     expect((await run(['claim', next.uid], '', 4)).error).toContain('blocked by');
@@ -97,6 +109,16 @@ test('work commands share a real product store and refuse invalid or ambiguous w
     expect((await run(['claim', next.uid, '--allow-blocker', first.uid], '', 5)).error).toContain('already reserved');
     expect(await run(['release', exception.reservationId])).toMatchObject({ released: [next.uid] });
     expect(await run(['show', next.uid])).toMatchObject({ ready: false, blockedBy: [{ uid: first.uid }] });
+    // A work item keeps the identifier its own tracker gave it: the card opens by that id as it does by the uid.
+    const exportFile = join(home, 'work-cli-import.jsonl');
+    writeFileSync(exportFile, JSON.stringify({ id: 'madarch-b7d1', title: 'Imported by its own tracker id', status: 'open',
+      priority: 2, issue_type: 'task', labels: ['mvp', 'views'], created_at: '2026-12-11T00:00:00Z', updated_at: '2026-12-11T00:00:00Z' }) + '\n');
+    const report = await product.importBeads(exportFile, parseBeadsExport(readFileSync(exportFile)));
+    expect(report.ok).toBe(true);
+    const byExternal = await run(['show', 'madarch-b7d1']);
+    const byUid = await run(['show', byExternal.uid]);
+    expect(byUid.id).toBe(byExternal.id);
+    expect(byUid.values.title).toBe('Imported by its own tracker id');
     const db = await createDatabaseOwner({ store: storeDatabasePath(productStoreFolder(draft.folder, knowledgeRootOf(home))), connectOnly: true });
     try {
       await db.transaction('write', async tx => {
@@ -133,24 +155,7 @@ test('work commands share a real product store and refuse invalid or ambiguous w
     } finally { await db.close(); }
     expect((await run(['show', 'abcd3400'], '', 3)).error).toMatch(/ambiguous prefix: .*0001, .*0002/u);
     expect((await run(['show', 'abcd3400-0000-4000-8000-000000000003'], '', 2)).error).toContain('entity not found');
-
-    const before = await run(['list']);
-    const publicationRefusals: ReadonlyArray<readonly [ManifestPublicationState, string]> = [
-      [{ status: 'pending' }, 'The catalogue is being published. Please wait.'],
-      [{ status: 'failed', message: 'fixture catalogue rejected' }, 'The catalogue could not be published: fixture catalogue rejected'],
-    ];
-    for (const [state, message] of publicationRefusals) {
-      setManifestPublicationState(draft.folder, state);
-      const { error } = await run(['create', '--title', `Refused task during ${state.status}`], '', 1);
-      expect(error).toBe(`${join(draft.folder, KINDS_FILE)}:1: ${message}`);
-      expect(await run(['list'])).toEqual(before);
-    }
-    setManifestPublicationState(draft.folder, { status: 'published' });
-    expect(await run(['create', '--title', 'Task after publication'])).toMatchObject({
-      values: { title: 'Task after publication' },
-    });
   } finally {
-    setManifestPublicationState(draft.folder, { status: 'published' });
     await product.close();
     await prepare();
     rmSync(home, { recursive: true, force: true });

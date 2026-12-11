@@ -1,6 +1,8 @@
 #!/bin/sh
 # Connects a checkout to the madarch work gates. Safe to rerun.
-# MADARCH_TRACKER_LEGACY=1 is reserved for preparing the beads export for M2.
+# Since M2 the tracker is the product's PostgreSQL store alone: the beads export
+# is imported once and archived, and no hook reads it (see integration.md,
+# "Tracker layout").
 cd "$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "connect: run this inside a clone of the repository."; exit 2; }
 
 missing=""
@@ -8,11 +10,7 @@ need() { missing="$missing
   - $1"; }
 
 command -v node >/dev/null 2>&1 || need "node (Node.js 20 or newer): the hooks run the checks with it"
-if [ "${MADARCH_TRACKER_LEGACY:-}" = 1 ]; then
-  command -v br >/dev/null 2>&1 || need "br (beads_rust): the legacy export requires it"
-else
-  command -v madarch >/dev/null 2>&1 || need "madarch on PATH: the hooks read madarch work"
-fi
+command -v madarch >/dev/null 2>&1 || need "madarch on PATH: the hooks read madarch work"
 
 PRIVATE="$(git rev-parse --git-path info/private-patterns)"
 USER_PRIVATE="${XDG_CONFIG_HOME:-$HOME/.config}/madarch/private-patterns"
@@ -47,7 +45,6 @@ fi
 # and names this command; connect says what is missing before it writes anything.
 for f in \
   .shady2k/adapter.mjs .shady2k/config.json .shady2k/push.mjs \
-  .shady2k/tracker.mjs .shady2k/tracker-sync.mjs .shady2k/tracker-sync.version .shady2k/trackers/br.mjs \
   .shady2k/argv.mjs .shady2k/regular-file.mjs \
   .shady2k/documents.mjs .shady2k/documents.json .shady2k/document-policy.json \
   .shady2k/checks/check.mjs .shady2k/checks/time-format.mjs \
@@ -56,9 +53,8 @@ for f in \
   .shady2k/checks/check-product.mjs .shady2k/checks/argv.mjs .shady2k/checks/regular-file.mjs \
   .shady2k/adapter.test.mjs .shady2k/documents.test.mjs .shady2k/hooks.test.mjs \
   .shady2k/push.test.mjs \
-  .githooks/privacy-guard.sh .githooks/tracker-home.sh .githooks/pre-commit \
-  .githooks/commit-msg .githooks/pre-push .githooks/post-checkout \
-  .githooks/post-commit .githooks/post-merge .shady2k/connect.sh; do
+  .githooks/privacy-guard.sh .githooks/pre-commit \
+  .githooks/commit-msg .githooks/pre-push .shady2k/connect.sh; do
   [ -f "$f" ] || need "the files the hooks read: $f is missing from this checkout"
 done
 
@@ -69,32 +65,25 @@ fi
 
 fail() { echo "connect: $1; the clone is not connected. Fix it and rerun."; exit 1; }
 
-if [ "${MADARCH_TRACKER_LEGACY:-}" = 1 ]; then
-  # The tracker lives off the branches: one store per machine, a worktree of this
-  # repository detached at refs/tracker/state, kept in step with origin by the
-  # tracker-sync service (integration, "Tracker synchronization"). The main
-  # checkout connects the machine (the store, rebuilt from the ref, and its own
-  # .beads link); any other checkout only links its .beads to that store.
-  # A real .beads folder is never overwritten: it is a second tracker.
-  if [ -e .beads ] && ! [ -L .beads ]; then
-    fail "a real .beads folder stands in $PWD: it would be a second tracker. Move it out of the way (its records belong in the store), then rerun"
+# The tracker is the product's PostgreSQL store. A checkout that carries the
+# product's catalogue (madarch/catalog.yaml) is the product and reads its own
+# store; a code checkout names its product folder once, in this clone's own Git
+# configuration, and the adapter passes it to every madarch work command. The
+# name stays out of the repository: it is this machine's path.
+product="${MADARCH_WORK_PRODUCT:-$(git config --get madarch.workProduct 2>/dev/null)}"
+if [ ! -f madarch/catalog.yaml ]; then
+  if [ -z "$product" ]; then
+    fail "this checkout holds no madarch/catalog.yaml, so it is not the product whose store holds its work.
+  Name that product folder once, then rerun: MADARCH_WORK_PRODUCT=<product folder> sh .shady2k/connect.sh"
   fi
-  store="$(node .shady2k/tracker.mjs store)" || fail "the tracker store's entry point (.shady2k/tracker.mjs) does not run"
-  main_checkout="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
-  if [ "$PWD" = "$main_checkout" ] || ! [ -d "$store/.beads" ]; then
-    # The prefix names a store the first machine makes; a store from the ref keeps its own.
-    node .shady2k/tracker.mjs connect --checkout "$PWD" --prefix madarch || fail "tracker-sync could not connect this machine's store (see above)"
-  else
-    (cd "$store" && node "$OLDPWD/.shady2k/trackers/br.mjs" pointer-install --checkout "$OLDPWD") || fail "could not link .beads to the store $store (see above)"
-  fi
-  # br's own settings are this machine's, beside the store's database, and the
-  # set's recipe carries only the state files: a claim is exclusive here
-  # (br update --claim refuses an item another actor holds).
-  grep -q '^claim_exclusive: true' "$store/.beads/config.yaml" 2>/dev/null || \
-    printf 'claim_exclusive: true\n' >> "$store/.beads/config.yaml" || fail "could not set claim_exclusive in $store/.beads/config.yaml"
-  .githooks/tracker-home.sh >/dev/null || fail "this checkout's .beads does not reach the legacy store ($store)"
-else
-  node .shady2k/adapter.mjs backlog >/dev/null || fail "cannot read madarch work in the connected product"
+  [ -d "$product" ] || fail "the product folder $product named in MADARCH_WORK_PRODUCT or madarch.workProduct does not exist"
+  # The name is kept as this machine's absolute path (madarch-7dihq): every git worktree of
+  # this clone reads it, and the CLI resolves a relative one from the worktree it runs in.
+  product="$(cd "$product" && pwd -P)" || fail "the product folder $product cannot be entered"
+fi
+node .shady2k/adapter.mjs backlog >/dev/null || fail "cannot read the product tracker; check the product folder (and that its catalogue is published: madarch start --home <products home>)"
+if [ -n "$product" ] && [ "$(git config --get madarch.workProduct 2>/dev/null)" != "$product" ]; then
+  git config madarch.workProduct "$product" || fail "could not write madarch.workProduct into this clone's Git configuration"
 fi
 
 if [ -n "$make_main" ]; then
@@ -103,12 +92,9 @@ if [ -n "$make_main" ]; then
 fi
 # core.hooksPath goes last: a write that fails part way leaves the hooks off,
 # so the clone is plainly unconnected, and a rerun completes it.
-git config --unset-all filter.br-portable-path.clean 2>/dev/null
-git config --unset-all filter.br-portable-path.smudge 2>/dev/null
-git config --unset-all filter.br-portable-path.required 2>/dev/null
 git config core.hooksPath .githooks || fail "could not write git config"
 
 # Prove what the hooks read works here.
 [ "$(git config --get core.hooksPath)" = .githooks ] || fail "core.hooksPath did not take effect"
 .githooks/privacy-guard.sh || fail "the privacy guard does not pass on this clone"
-echo "connect: this clone is connected (madarch work hooks, private patterns, main)."
+echo "connect: this clone is connected (madarch work hooks${product:+, product $product}, private patterns, main)."

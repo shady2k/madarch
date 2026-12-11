@@ -8,7 +8,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { claimPlan, normalize, onlyRecords } from './adapter.mjs';
+import { claimPlan, normalize } from './adapter.mjs';
+import { spansOf } from './checks/time-format.mjs';
 
 const leaf = (id, extra = {}) => ({ id, type: 'task', status: 'open', parent: 'stage', blockedBy: [], holder: null, ...extra });
 const done = (id, extra = {}) => leaf(id, { status: 'implemented', integration: { revision: 'r1', evidence: 'x' }, ...extra });
@@ -46,7 +47,7 @@ test('claim: every other prerequisite refuses, and says why', () => {
     [[leaf('p')], /is open; it must be closed, or implemented/],
     [[leaf('p', { status: 'submitted' })], /is submitted/],
     [[leaf('p', { status: 'active' })], /is active/],
-    [[], /not in the tracker export/],
+    [[], /not in the tracker/],
   ];
   for (const [pre, reason] of cases) {
     const plan = claimPlan([stage, ...pre, leaf('a', { blockedBy: ['p'] })], 'a', merged);
@@ -105,12 +106,12 @@ test('claim: only an open, unheld leaf is claimed', () => {
   assert.match(claimPlan([stage, leaf('a', { holder: 'w1' })], 'a', merged).refuse, /already held by w1/);
   assert.match(claimPlan([stage, leaf('a', { status: 'active' })], 'a', merged).refuse, /is active, not open/);
   assert.match(claimPlan([stage, leaf('a', { status: 'implemented' })], 'a', merged).refuse, /is implemented, not open/);
-  assert.match(claimPlan([stage], 'missing', merged).refuse, /not in the tracker export/);
+  assert.match(claimPlan([stage], 'missing', merged).refuse, /not in the tracker/);
 });
 
 const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) =>
   !/^GIT_(INDEX_FILE|DIR|WORK_TREE|PREFIX|COMMON_DIR)$/.test(k)
-  && k !== 'MADARCH_WORK_PRODUCT' && k !== 'MADARCH_LEGACY_BACKLOG_WARNED'));
+  && k !== 'MADARCH_WORK_PRODUCT'));
 
 const at = '2026-12-11T00:00:00Z';
 const workRow = (id, extra = {}) => ({
@@ -162,22 +163,41 @@ test('a submitted task can be reopened after review and a reservation reports ac
   assert.equal(read({ ...task, ...reservation })[0].status, 'open');
 }));
 
-test('the tracker bridge reads the full legacy backlog only for the three transition errors', () => {
-  const root = mkdtempSync(join(tmpdir(), 'madarch-tracker-bridge-'));
+test('imported comments retain the IDs and dates the gate reads', () => workFixture(read => {
+  const imported = workRow('a', {
+    values: { source_created_at: '2026-12-10T00:00:00Z', source_updated_at: '2026-12-10T01:00:00Z' },
+    comments: [
+      { ...workRecord('original', '[shady2k-time v1] claim'), externalReferences: [{ system: 'beads:comment', externalId: '5109' }] },
+      { ...workRecord('void', '[shady2k-time v1] void\ncomment: 5109\nat: 2026-12-11T00:01:00Z\nnote: Superseded\n'), at: '2026-12-11T00:01:00Z' },
+    ],
+  });
+  const issues = read(imported);
+  assert.deepEqual(issues[0].comments.map(record => record.id), ['5109', 'void']);
+  assert.equal(issues[0].createdAt, imported.values.source_created_at);
+  assert.equal(issues[0].updatedAt, imported.values.source_updated_at);
+  const result = spansOf({ issues });
+  assert.ok(result.voided.has('5109'));
+  assert.deepEqual(result.idle, []);
+  assert.deepEqual(result.damaged, []);
+}));
+
+test('the backlog keeps historical task order when new IDs reverse it', () => workFixture(read => {
+  const first = workRow('b', { externalReferences: [{ system: 'beads', externalId: 'madarch-first' }] });
+  const second = workRow('a', { externalReferences: [{ system: 'beads', externalId: 'madarch-second' }] });
+  assert.deepEqual(read(second, first).map(issue => issue.id), [first.id, second.id]);
+}));
+
+test('an unavailable tracker refuses the gate instead of reading the beads export', () => {
+  const root = mkdtempSync(join(tmpdir(), 'madarch-tracker-refusal-'));
   try {
-    const git = (...args) => execFileSync('git', args, { cwd: root, env: cleanEnv(), stdio: 'pipe' });
-    git('init');
-    git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '--allow-empty', '-m', 'Fixture');
     mkdirSync(join(root, '.shady2k'));
     mkdirSync(join(root, '.beads'));
     const adapter = join(root, '.shady2k/adapter.mjs');
     copyFileSync(fileURLToPath(new URL('./adapter.mjs', import.meta.url)), adapter);
+    writeFileSync(join(root, '.beads/issues.jsonl'),
+      JSON.stringify({ id: 'madarch-legacy', title: 'Legacy task', issue_type: 'task', status: 'open', created_at: at, updated_at: at }) + '\n');
     const cli = join(root, 'madarch');
     writeFileSync(cli, `#!/bin/sh
-case "$*" in
-  "work list --details --json"|"work list --json") ;;
-  *) exit 3 ;;
-esac
 printf '%s' "$WORK_STDOUT"
 printf '%s\n' "$WORK_STDERR" >&2
 exit "$WORK_STATUS"
@@ -187,59 +207,31 @@ exit "$WORK_STATUS"
         cwd: root, encoding: 'utf8', env: { ...cleanEnv(), PATH: `${root}:${process.env.PATH}`,
           WORK_STATUS: String(status), WORK_STDERR: stderr, WORK_STDOUT: stdout },
       });
-    const exportPath = join(root, '.beads/issues.jsonl');
-    const legacyId = 'madarch-legacy';
-    const legacy = [
-      { id: 'madarch-stage', title: 'Stage', issue_type: 'epic', status: 'open' },
-      { id: 'madarch-prerequisite', title: 'Prerequisite', issue_type: 'task', status: 'closed' },
-      { id: legacyId, title: 'Legacy task', issue_type: 'task', status: 'in_progress',
-        dependencies: [
-          { issue_id: legacyId, depends_on_id: 'madarch-stage', type: 'parent-child' },
-          { issue_id: legacyId, depends_on_id: 'madarch-prerequisite', type: 'blocks' },
-        ],
-        comments: [{ id: 1, created_at: at, author: 'worker', text: '[shady2k-time v1] claim' }] },
-    ].map(row => JSON.stringify({ created_at: at, updated_at: at, ...row })).join('\n');
-    writeFileSync(exportPath, legacy);
-    writeFileSync(join(root, 'message'), `Bridge smoke\n\nTask: ${legacyId}\n`);
-    // Every shape the CLI has handed this bridge: the old CLI with no work command, the graph
-    // refusing an unpublished manifest at one code location, and the CLI's own location in front of
-    // the graph's one with an empty field path (madarch-7dihq named the location but not the `: `
-    // the empty path leaves).
+    // The commit-link input names a task, so a refusal below is the CLI's own refusal of the
+    // tracker and never a read of a message file the test forgot to write.
+    const message = join(root, 'message');
+    writeFileSync(message, 'note\n\nTask: madarch-legacy\n');
+    // Shapes the CLI has handed this adapter: no work command at all, the graph refusing an
+    // unpublished manifest, and a store whose schema is older than the one the CLI reads.
     for (const stderr of [
-      'unknown subcommand "work": the subcommands are "init" and "version"\nrun madarch --help for help',
+      'unknown subcommand "work": the subcommands are "init" and "version"',
       '/product/madarch/catalog.yaml:1: expected the graph holds no published manifest, got null',
       '/home/dev/repos/madarch/madarch/catalog.yaml:1: /$bunfs/root/madarch-linux-x64:1: : expected the graph holds no published manifest, got null',
-      '/repo/src/product/work-cli.ts:1: /repo/src/graph/door-contract.ts:1: : expected the graph holds no published manifest, got null',
-      '/product/madarch/catalog.yaml:1: /$bunfs/root/madarch-linux-x64:1: : expected the graph holds no published manifest',
-      '/product/madarch/catalog.yaml:1: /$bunfs/root/madarch-linux-x64:1:: expected the graph holds no published manifest, got null',
       '/product/madarch/catalog.yaml:1: database owner "/store/graph (postgres:///store/graph/.pgsock:5432/madarch)": column "missing_field" does not exist',
     ]) {
       const result = run(['backlog'], { stderr });
-      assert.equal(result.status, 0, result.stderr);
-      assert.match(result.stderr, /^[^\n]+:1: warning: [^\n]+M2[^\n]+\n$/);
-      const snapshot = JSON.parse(result.stdout);
-      assert.equal(snapshot.source, exportPath);
-      const [stage, prerequisite, task] = normalize(legacy, exportPath).issues;
-      assert.deepEqual(snapshot.issues, [task, prerequisite, stage]);
-
-      const links = run(['commits', '--message', 'message'], { stderr });
-      assert.equal(links.status, 0, links.stderr);
-      assert.deepEqual(JSON.parse(links.stdout).issues.find(issue => issue.id === legacyId),
-        { id: legacyId, type: 'task', parent: 'madarch-stage' });
-      const claim = run(['claim', legacyId, '--actor', 'worker'], { stderr });
-      assert.equal(claim.status, 2, claim.stderr);
-      assert.ok(claim.stderr.includes(stderr));
-      assert.doesNotMatch(claim.stderr, /warning:/);
+      assert.equal(result.status, 2, result.stderr);
+      assert.ok(result.stderr.includes(stderr), result.stderr);
+      assert.equal(result.stdout, '', 'the beads export is never read');
+      assert.doesNotMatch(result.stderr, /warning:/);
+      const links = run(['commits', '--message', message], { stderr });
+      assert.equal(links.status, 2, links.stderr);
+      assert.ok(links.stderr.includes(stderr), 'the refusal is the CLI text the tracker gave');
+      assert.doesNotMatch(links.stderr, /ENOENT|no such file/);
     }
-
-    writeFileSync(exportPath, 'unreadable as JSON');
     for (const [options, reason] of [
       [{ stderr: '/product/madarch/catalog.yaml:1: database owner "/store/graph": permission denied' }, /permission denied/],
       [{ stderr: '/product/madarch/catalog.yaml:1: no such product' }, /no such product/],
-      // A real refusal of the graph keeps the same code locations but names another expectation, so
-      // reading past the locations must not read past the phrase.
-      [{ stderr: '/product/madarch/catalog.yaml:1: /$bunfs/root/madarch-linux-x64:1: /kinds/term: expected declared kind, got "domain"' },
-        /expected declared kind, got "domain"/],
       [{ stderr: '/product/madarch/catalog.yaml:1: invalid manifest: /kinds is not a mapping' }, /invalid manifest/],
       [{ stderr: 'relation "work_items" does not exist' }, /relation "work_items" does not exist/],
       [{ stdout: 'invalid JSON', status: 0 }, /returned invalid JSON/],
@@ -256,6 +248,35 @@ exit "$WORK_STATUS"
     assert.equal(live.status, 0, live.stderr);
     assert.equal(live.stderr, '');
     assert.deepEqual(JSON.parse(live.stdout).issues.map(issue => issue.id), ['demo-a']);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the product the hooks read is named by this clone: MADARCH_WORK_PRODUCT, then madarch.workProduct', () => {
+  const root = mkdtempSync(join(tmpdir(), 'madarch-tracker-product-'));
+  try {
+    const git = (...args) => execFileSync('git', args, { cwd: root, env: cleanEnv(), stdio: 'pipe' });
+    git('init');
+    mkdirSync(join(root, '.shady2k'));
+    const adapter = join(root, '.shady2k/adapter.mjs');
+    copyFileSync(fileURLToPath(new URL('./adapter.mjs', import.meta.url)), adapter);
+    const cli = join(root, 'madarch');
+    writeFileSync(cli, '#!/bin/sh\nprintf \'%s\\n\' "$*" >> calls\nprintf \'[]\\n\'\n', { mode: 0o755 });
+    const run = (env) => {
+      rmSync(join(root, 'calls'), { force: true });
+      const result = spawnSync(process.execPath, [adapter, 'backlog'], {
+        cwd: root, encoding: 'utf8', env: { ...cleanEnv(), PATH: `${root}:${process.env.PATH}`, ...env },
+      });
+      assert.equal(result.status, 0, result.stderr);
+      return readFileSync(join(root, 'calls'), 'utf8').trim().split('\n').filter(Boolean);
+    };
+    assert.deepEqual(run({}), ['work list --details --json']);
+    git('config', 'madarch.workProduct', '/products/madarch');
+    assert.deepEqual(run({}), ['work list --details --json --product /products/madarch']);
+    assert.deepEqual(run({ MADARCH_WORK_PRODUCT: '/elsewhere/product' }),
+      ['work list --details --json --product /elsewhere/product']);
+    assert.deepEqual(run({ MADARCH_WORK_PRODUCT: '  ' }), ['work list --details --json --product /products/madarch']);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -331,39 +352,4 @@ test('a historical backlog request is refused before reading live inputs', () =>
       return true;
     });
   }
-});
-
-const EXPORT = '.beads/issues.jsonl';
-const row = (id, extra = {}) => JSON.stringify({ id, title: 't', status: 'open', updated_at: '2026-10-13T07:00:00Z', comments: [], ...extra });
-const rec = (id, text) => ({ id, issue_id: 'm-1', author: 'a', text, created_at: '2026-10-13T07:01:00Z' });
-
-test('records only: a commit that adds time records and nothing else is marked', () => {
-  const before = row('m-1') + '\n' + row('m-2') + '\n';
-  const after = row('m-1', { updated_at: '2026-10-13T08:00:00Z', comments: [rec(1, '[shady2k-time v1] receipt\nspan: x')] }) + '\n' + row('m-2') + '\n';
-  assert.equal(onlyRecords([EXPORT], before, after), true);
-});
-
-test('records only: filing, moving or annotating work, or any other path, is not', () => {
-  const before = row('m-1') + '\n';
-  assert.equal(onlyRecords([EXPORT], before, before + row('m-2') + '\n'), false, 'a filed task');
-  assert.equal(onlyRecords([EXPORT], before, row('m-1', { status: 'closed' }) + '\n'), false, 'a closure');
-  assert.equal(onlyRecords([EXPORT], before, row('m-1', { comments: [rec(1, 'submitted: {}')] }) + '\n'), false, 'a submitted record');
-  const withRecord = row('m-1', { comments: [rec(1, '[shady2k-time v1] claim')] }) + '\n';
-  assert.equal(onlyRecords([EXPORT, 'src/x.ts'], before, withRecord), false, 'records riding with code');
-  assert.equal(onlyRecords(['src/x.ts'], before, before), false, 'no tracker change at all');
-});
-
-test('records only: field order is not meaning; a changed or dropped record is not an appended one', () => {
-  const recRow = (comments, extra = {}) => row('m-1', { comments, ...extra });
-  const one = [rec(1, '[shady2k-time v1] claim')];
-  const reordered = JSON.stringify({ comments: [...one, rec(2, '[shady2k-time v1] receipt')], updated_at: 'later', status: 'open', title: 't', id: 'm-1' });
-  assert.equal(onlyRecords([EXPORT], recRow(one) + '\n', reordered + '\n'), true, 'keys in another order, a record appended');
-  assert.equal(onlyRecords([EXPORT], recRow(one) + '\n', recRow([]) + '\n'), false, 'a record dropped');
-  assert.equal(onlyRecords([EXPORT], recRow(one) + '\n', recRow([rec(1, '[shady2k-time v1] claim, edited')]) + '\n'), false, 'a record edited');
-});
-
-test('records only: a commit that adds no record is not records-only', () => {
-  const two = [rec(1, '[shady2k-time v1] claim'), rec(2, '[shady2k-time v1] receipt')];
-  assert.equal(onlyRecords([EXPORT], row('m-1') + '\n', row('m-1', { updated_at: 'later' }) + '\n'), false, 'only the update time');
-  assert.equal(onlyRecords([EXPORT], row('m-1', { comments: two }) + '\n', row('m-1', { comments: [...two].reverse() }) + '\n'), false, 'comments reordered');
 });

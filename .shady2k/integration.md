@@ -56,16 +56,9 @@ are the repository's installation, and each person's plugin and hooks are theirs
 - **Commit task links:** every commit, merges and reverts included, carries one
   or more lines `Task: <id>[, <id>...]`. Parsed by `taskIds()` in
   `.shady2k/adapter.mjs` (case-insensitive `^Task:` lines, ids split on commas and spaces).
-  The adapter also marks a commit that carries only records of what already
-  happened (`recordsOnly`, `onlyRecords()`): one whose single changed path is
-  `.beads/issues.jsonl`, in which every issue keeps its fields (compared with
-  keys sorted, `updated_at` aside) and every comment it had, and adds only
-  `[shady2k-time` comments. A changed or dropped comment is not records-only.
-  `check-commits.mjs` refuses it: the records ride with the landing they
-  describe. Filing, claiming, closing or annotating work is not records-only;
-  merges and the root commit are never marked. For the commit being made the
-  adapter reads the `git commit` process from `ps` and, when it amends, judges
-  the index against `HEAD^`, so records added to a commit that carries code pass.
+  A reference the store does not hold is printed as it stands and the commit
+  check refuses it: work records travel as tracker comments, never as file
+  changes, so a commit carries no records of its own.
 - **Cleanup recovery:** none needed at setup (empty tracker). Before any bulk
   edit, snapshot with `node .shady2k/adapter.mjs backlog > <file>` and keep it with the task.
 
@@ -164,19 +157,19 @@ are the repository's installation, and each person's plugin and hooks are theirs
   record, posted the same way, and every reader then acts as if the voided
   record were not there. `timeRecordsExempt` is empty: at adoption (2026-09-27)
   no work was active, submitted or implemented.
-- **Tracker layout:** work lives in the PostgreSQL store of the product.
-  Use the CLI that matches the checkout. Link the checkout with `madarch init`
-  and run `madarch start` to publish its catalogue. When automatic selection
-  cannot find the product, set `MADARCH_WORK_PRODUCT` for the hooks. The
+- **Tracker layout:** work lives in the PostgreSQL store of the product
+  (`<products home>/.madarch/knowledge/<product id>`), and the store is the only
+  tracker: the beads export was imported once by M2 and archived, and no hook
+  reads it. A checkout that holds the product's catalogue (`madarch/catalog.yaml`)
+  is the product and reads its own store; a code checkout names its product
+  folder once, and the hooks pass it to every `madarch work` command. The name
+  comes from `MADARCH_WORK_PRODUCT`, else from this clone's own Git
+  configuration (`git config madarch.workProduct`, written by
+  `sh .shady2k/connect.sh`). Reads work from either folder; a write (create,
+  claim, comment, close) must name the product, because it is the product's
+  catalogue that declares the kinds and fields the write validates against.
+  Run `madarch start --home <products home>` to publish the catalogue. The
   separate products home is selected through `MADARCH_HOME`.
-- **Legacy export until M2:** the local `.beads` link and the `refs/tracker/state`
-  ref remain available for the import. The adapter consults the export only
-  for requested legacy identifiers missing from the product store. The live
-  backlog gate reads the PostgreSQL store exclusively. The old synchronizer is
-  still available through `node .shady2k/tracker.mjs` for preparing the export.
-  The legacy maintenance hooks and connection procedure run only with
-  `MADARCH_TRACKER_LEGACY=1`. Earlier snapshots can be recovered with
-  `node .shady2k/tracker.mjs export --at <rev> --offline`.
 - **Document gate:** `.shady2k/documents.mjs` exports the documents and tracker
   records into `check-docs.mjs`'s contract and runs it; tests in
   `.shady2k/documents.test.mjs` (`node --test .shady2k/*.test.mjs`).
@@ -218,7 +211,7 @@ are the repository's installation, and each person's plugin and hooks are theirs
     acceptance as `check --phase acceptance --change <id>`. At closure,
     `close-out` writes the proposed capabilities into
     `docs/system/capabilities/` and commits them (the hook runs `close`)
-    **before** `br close` of any of the change's tasks; nothing else stops a
+    **before** `madarch work close` of any of the change's tasks; nothing else stops a
     closure that skipped it. A closed change is history: later work on the
     same capability is a new change with a new `Base:`.
   - **What the hooks do not see:** `commit --amend` of an already committed
@@ -321,15 +314,14 @@ are the repository's installation, and each person's plugin and hooks are theirs
   (pending message) or `--range <a>..<b>` (every commit in a range), piped to
   `node .shady2k/checks/check-commits.mjs -`. Commit-message and pre-push
   task links read `madarch work list --json` from the installed CLI on PATH.
-  The CLI locates the product from the checkout. Set `MADARCH_WORK_PRODUCT`
-  to the product folder when the checkout has no product link, and
-  `MADARCH_HOME` when the product uses a different products home.
-  When a legacy-shaped task id is missing from the product, the adapter checks
-  the local beads export and warns that M2 removes this bridge. If the CLI
-  lacks `work`, the checkout's catalogue is unpublished, or PostgreSQL reports
-  `column "<name>" does not exist`, the gates read the full beads export with
-  one warning per commit until M2 removes the bridge.
-  Other tracker errors refuse the check.
+  The CLI locates the product from the checkout; the adapter passes the product
+  folder when this clone names one (`MADARCH_WORK_PRODUCT`, else
+  `madarch.workProduct`), and `MADARCH_HOME` selects a different products home.
+  A task registered under another tracker's identifier (a beads id such as
+  `madarch-7dihq`) resolves through the external reference the store keeps for
+  it. A tracker that cannot be read — no `work` command, an unpublished
+  catalogue, a store older than the CLI — refuses the check with the CLI's own
+  words. There is no fallback: the beads export is archived and nothing reads it.
 - **Local entry points:** `.githooks/pre-commit` runs the privacy guard,
   the tooling's tests when tooling is staged, and the live backlog gate.
   `.githooks/commit-msg` checks task links and the staged documents.
@@ -351,8 +343,10 @@ are the repository's installation, and each person's plugin and hooks are theirs
   scratch `git init` reinitialised the shared repository as bare (madarch-ry5). Tests:
   `.shady2k/push.test.mjs`, through real pushes to a scratch remote.
 - **Connecting a clone:** run `sh .shady2k/connect.sh` after publishing the
-  connected product's catalogue. The script verifies the CLI, tracker read,
-  Git identity, local `main`, privacy patterns and hook files before setting
+  connected product's catalogue; a code checkout names that product with
+  `MADARCH_WORK_PRODUCT=<product folder>` on the first run, and the script keeps
+  it in this clone's Git configuration. The script verifies the CLI, the tracker
+  read, Git identity, local `main`, privacy patterns and hook files before setting
   `core.hooksPath`. It writes no global Git configuration.
 - **Public repository, privacy:** no personal data and no details of the
   owner's other projects. `.githooks/privacy-guard.sh` refuses staged content
@@ -360,10 +354,7 @@ are the repository's installation, and each person's plugin and hooks are theirs
   `${XDG_CONFIG_HOME:-~/.config}/madarch/private-patterns` (the owner keeps it
   in sync between machines) and per clone at `.git/info/private-patterns`;
   both are read. With neither, it refuses every commit and names the connect
-  command. br
-  writes an absolute `source_repo_path` into every issue; the git clean filter
-  `.shady2k/jsonl-clean.mjs` (declared in `.gitattributes`) commits it as `.`.
-  Agent names use the public handle and a neutral machine name
+  command. Agent names use the public handle and a neutral machine name
   (`claude-<role>:shady2k@mbp:<branch>#<session>`); claim comments name the
   checkout, never an absolute path. Commits are signed with the owner's public
   email (the one on the GitHub profile; owner decision 2026-09-24, madarch-xh6).

@@ -28,7 +28,7 @@ function connectList() {
     .filter((word) => /^\.(shady2k|githooks|beads)\//.test(word));
 }
 
-function clone(legacy = false) {
+function clone() {
   const top = mkdtempSync(join(tmpdir(), 'madarch-hooks-'));
   made.push(top);
   const root = join(top, 'repo');
@@ -36,7 +36,7 @@ function clone(legacy = false) {
   const state = join(top, 'state');
   const remote = join(top, 'remote.git');
   mkdirSync(join(xdg, 'madarch'), { recursive: true });
-  const env = cleanEnv({ XDG_CONFIG_HOME: xdg, XDG_STATE_HOME: state, MADARCH_TRACKER_LEGACY: legacy ? '1' : '' });
+  const env = cleanEnv({ XDG_CONFIG_HOME: xdg, XDG_STATE_HOME: state });
   execFileSync('git', ['init', '-q', '--bare', '-b', 'main', remote], { env });
   const run = (cmd, args) => {
     try { return { code: 0, out: execFileSync(cmd, args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env }) }; }
@@ -145,8 +145,6 @@ test('guard: reads both lists; a match in content or in a file name refuses, cle
   assert.equal(c.guard().code, 1);
 });
 
-const hasBr = (() => { try { execFileSync('br', ['--version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
-
 test('connect: names what is missing and changes nothing', () => {
   const c = clone();
   const r = c.run('sh', ['.shady2k/connect.sh']);
@@ -168,81 +166,61 @@ test('connect: a file a hook reads is missing, so it names it and changes nothin
   assert.equal(c.run('git', ['config', '--get', 'core.hooksPath']).code, 1, 'core.hooksPath must stay unset');
 });
 
-test('connect and pre-commit read the live tracker while leaving .beads alone', () => {
+test('connect names the product this checkout reads, and pre-commit reads it', () => {
   const c = clone();
   c.userList('secret-xyz\n');
+  // A checkout whose manifest carries no catalogue is not the product whose store holds its
+  // work: connect must name that product once, in this clone's own Git configuration.
   mkdirSync(join(c.root, '.beads/issues.jsonl'), { recursive: true });
+  const product = join(dirname(c.root), 'product');
+  mkdirSync(product);
   const bin = join(c.root, '.git/bin');
   mkdirSync(bin);
   const cli = join(bin, 'madarch');
-  writeFileSync(cli, '#!/bin/sh\n[ "$*" = "work list --details --json" ] || exit 2\nprintf "[]\\n"\n');
+  writeFileSync(cli, '#!/bin/sh\n[ "$1 $2 $3" = "work list --details" ] || exit 2\n[ "$4 $5" = "--json --product" ] || exit 2\n[ -d "$6" ] || exit 2\nprintf "[]\\n"\n');
   chmodSync(cli, 0o755);
   c.env.PATH = `${bin}:${c.env.PATH}`;
   delete c.env.MADARCH_WORK_PRODUCT;
   let r = c.run('sh', ['.shady2k/connect.sh']);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /holds no madarch\/catalog\.yaml/);
+  assert.equal(c.run('git', ['config', '--get', 'madarch.workProduct']).code, 1, 'no product is guessed');
+  c.env.MADARCH_WORK_PRODUCT = product;
+  r = c.run('sh', ['.shady2k/connect.sh']);
   assert.equal(r.code, 0, r.out);
+  delete c.env.MADARCH_WORK_PRODUCT;
+  assert.equal(c.run('git', ['config', '--get', 'madarch.workProduct']).out.trim(), product);
   r = c.run('sh', ['.githooks/pre-commit']);
   assert.equal(r.code, 0, r.out);
   assert.equal(lstatSync(join(c.root, '.beads/issues.jsonl')).isDirectory(), true);
 });
 
-test('connect: a real .beads folder is a second tracker, refused and left alone', { skip: !hasBr && 'br is not installed' }, () => {
-  const c = clone(true);
+test('connect keeps the product as an absolute path, and a linked worktree reads it without connecting', () => {
+  const c = clone();
   c.userList('secret-xyz\n');
-  mkdirSync(join(c.root, '.beads'));
-  writeFileSync(join(c.root, '.beads/issues.jsonl'), '');
-  const r = c.run('sh', ['.shady2k/connect.sh']);
-  assert.equal(r.code, 1, r.out);
-  assert.match(r.out, /a real \.beads folder/);
-  assert.equal(lstatSync(join(c.root, '.beads')).isDirectory(), true);
-});
-
-test('connect: makes the machine store off the branches, links .beads to it, and a rerun is harmless', { skip: !hasBr && 'br is not installed' }, () => {
-  const c = clone(true);
-  c.userList('secret-xyz\n');
-  for (let i = 0; i < 2; i++) {
-    const r = c.run('sh', ['.shady2k/connect.sh']);
-    assert.equal(r.code, 0, r.out);
-    assert.match(r.out, /this clone is connected/);
-  }
-  assert.equal(c.run('git', ['config', '--get', 'core.hooksPath']).out.trim(), '.githooks');
-  assert.equal(c.run('git', ['config', '--get', 'filter.br-portable-path.required']).code, 1, 'the old path filter is gone');
-  assert.equal(lstatSync(join(c.root, '.beads')).isSymbolicLink(), true);
-  assert.equal(realpathSync(join(c.root, '.beads')), realpathSync(join(c.store, '.beads')));
-  assert.match(c.run('git', ['ls-remote', 'origin', 'refs/tracker/state']).out, /refs\/tracker\/state/, 'the store is on its ref');
-  assert.equal(c.run('git', ['branch', '-a', '--contains', 'refs/tracker/state']).out.trim(), '', 'no branch contains the ref');
-  assert.equal(c.run('sh', ['.githooks/tracker-home.sh']).code, 0);
-});
-
-test('connect: a worktree links to the one store, and its br writes are the main checkout\'s too', { skip: !hasBr && 'br is not installed' }, () => {
-  const c = clone(true);
-  c.userList('secret-xyz\n');
-  assert.equal(c.run('sh', ['.shady2k/connect.sh']).code, 0);
-  const wt = join(dirname(c.root), 'elsewhere', 'w');
-  // Added with the hooks off (post-checkout would link it), as a worktree made before them was.
-  c.run('git', ['-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '-q', wt, '-b', 'w']);
-  const before = c.inDir(wt, 'sh', ['.githooks/tracker-home.sh']);
-  assert.equal(before.code, 1, before.out);
-  assert.match(before.out, /does not link to the machine's tracker store[\s\S]*sh \.shady2k\/connect\.sh/);
-  const r = c.inDir(wt, 'sh', ['.shady2k/connect.sh']);
+  const product = join(dirname(c.root), 'product');
+  mkdirSync(product);
+  const bin = join(c.root, '.git/bin');
+  mkdirSync(bin);
+  const cli = join(bin, 'madarch');
+  writeFileSync(cli, '#!/bin/sh\n[ "$1 $2 $3" = "work list --details" ] || exit 2\n[ "$4 $5" = "--json --product" ] || exit 2\n[ -d "$6" ] || exit 2\nprintf "[]\\n"\n');
+  chmodSync(cli, 0o755);
+  c.env.PATH = `${bin}:${c.env.PATH}`;
+  // The name a person types may be relative to this clone; the clone keeps it resolved.
+  c.env.MADARCH_WORK_PRODUCT = '../product';
+  let r = c.run('sh', ['.shady2k/connect.sh']);
   assert.equal(r.code, 0, r.out);
-  assert.equal(c.inDir(wt, 'sh', ['.githooks/tracker-home.sh']).code, 0);
-  c.inDir(wt, 'br', ['create', '--title', 'two', '--type', 'task', '--actor', 'test']);
-  const titles = readFileSync(join(c.root, '.beads/issues.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l).title);
-  assert.deepEqual(titles, ['two']);
-});
-
-test('post-checkout: a worktree added to a connected clone is linked to the store at once', { skip: !hasBr && 'br is not installed' }, () => {
-  const c = clone(true);
-  c.userList('secret-xyz\n');
-  assert.equal(c.run('sh', ['.shady2k/connect.sh']).code, 0);
+  delete c.env.MADARCH_WORK_PRODUCT;
+  assert.equal(c.run('git', ['config', '--get', 'madarch.workProduct']).out.trim(), realpathSync(product));
+  // A linked worktree runs the same hooks from its own folder, and connect is not run there:
+  // the name the clone keeps is read against the repository, not the worktree.
   const wt = join(dirname(c.root), 'elsewhere', 'w');
   const added = c.run('git', ['worktree', 'add', '-q', wt, '-b', 'w']);
   assert.equal(added.code, 0, added.out);
-  assert.equal(realpathSync(join(wt, '.beads')), realpathSync(join(c.store, '.beads')));
-  assert.equal(c.inDir(wt, 'sh', ['.githooks/tracker-home.sh']).code, 0);
-  // A plain branch switch in a connected checkout changes nothing and says nothing.
-  const sw = spawnSync('git', ['switch', '-q', '-c', 'other'], { cwd: c.root, encoding: 'utf8', env: c.env });
-  assert.equal(sw.status, 0);
-  assert.equal(`${sw.stdout}${sw.stderr}`.trim(), '');
+  r = c.inDir(wt, 'sh', ['.githooks/pre-commit']);
+  assert.equal(r.code, 0, r.out);
+  // A clone connected before this change keeps a relative name; the adapter resolves it too.
+  c.run('git', ['config', 'madarch.workProduct', '../product']);
+  r = c.inDir(wt, 'sh', ['.githooks/pre-commit']);
+  assert.equal(r.code, 0, r.out);
 });

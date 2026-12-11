@@ -42,6 +42,24 @@ function fieldsOf(entries: readonly string[]): Record<string, unknown> {
   return fields;
 }
 
+/**
+ * One work item by the reference a person has: a native work id, a uid or its prefix, or the
+ * identifier the item's own tracker gave it (a beads id such as `madarch-7dihq`). The store keeps
+ * that identifier as the item's external reference, so the list answers where the id cannot.
+ */
+async function workItemOf(product: KnowledgeProduct, reference: string) {
+  try {
+    return (await product.workView(reference)).item!;
+  } catch (error) {
+    const listed = (await product.workView(undefined, { publishedOnly: true, details: true })).items ?? [];
+    const wanted = reference.trim().toLowerCase();
+    const hits = listed.filter(item => (item.externalReferences ?? [])
+      .some((ref: { system?: string; externalId?: string }) => String(ref.externalId ?? '').toLowerCase() === wanted));
+    if (hits.length !== 1) throw error;
+    return (await product.workView(hits[0]!.uid)).item!;
+  }
+}
+
 export async function workCommand(args: readonly string[], io: {
   product?: KnowledgeProduct;
   input?: () => Promise<string>;
@@ -128,7 +146,7 @@ export async function workCommand(args: readonly string[], io: {
       return (await queue.ready()).map(item => summaries.get(item.uid) ?? item);
     }));
   location(work.command('show').description('Show one work item')).argument('<id>')
-    .action((id: string, options: Location) => run(options, async product => (await product.workView(id)).item));
+    .action((id: string, options: Location) => run(options, async product => workItemOf(product, id)));
   location(work.command('create').description('Record a new item and its verbatim request from stdin'))
     .option('--title <title>').option('--kind <kind>', 'Authored work kind')
     .option('--priority <priority>').option('--parent <id>')
@@ -144,15 +162,26 @@ export async function workCommand(args: readonly string[], io: {
   location(work.command('claim').description('Reserve work and its subtree')).argument('<id>').option('--override <reason>')
     .option('--allow-blocker <id>', 'Allow a specific verified prerequisite (repeatable)', repeat, [])
     .action((id: string, options: Location & { override?: string; allowBlocker: string[] }) =>
-      run(options, product => product.changeWork({ action: 'claim', id, override: options.override, allowBlockers: options.allowBlocker })));
+      run(options, async product => product.changeWork({ action: 'claim', id: (await workItemOf(product, id)).uid,
+        override: options.override, allowBlockers: options.allowBlocker })));
   location(work.command('release').description('Release a reservation')).argument('<reservation>')
     .action((id: string, options: Location) => run(options, product => product.changeWork({ action: 'release-hold', id })));
   location(work.command('status').description('Change status through the declared workflow')).argument('<id>').argument('<status>')
-    .action((id: string, status: string, options: Location) => run(options, product => product.changeWork({ action: 'status', id, status })));
+    .action((id: string, status: string, options: Location) => run(options, async product =>
+      product.changeWork({ action: 'status', id: (await workItemOf(product, id)).uid, status })));
   location(work.command('comment').description('Attach a comment read from stdin')).argument('<id>')
-    .action((id: string, options: Location) => run(options, async product => product.changeWork({ action: 'add-comment', id, text: await readInput() })));
+    .action((id: string, options: Location) => run(options, async product =>
+      product.changeWork({ action: 'add-comment', id: (await workItemOf(product, id)).uid, text: await readInput() })));
   location(work.command('close').description('Move work to a declared closed status')).argument('<id>')
-    .action((id: string, options: Location) => run(options, product => product.changeWork({ action: 'close', id })));
+    .action((id: string, options: Location) => run(options, async product =>
+      product.changeWork({ action: 'close', id: (await workItemOf(product, id)).uid })));
+  location(work.command('label').description('Add or remove the labels of one work item')).argument('<id>')
+    .option('--add <label>', 'A label to add (repeatable)', repeat, [])
+    .option('--remove <label>', 'A label to remove (repeatable)', repeat, [])
+    .action((id: string, options: Location & { add: string[]; remove: string[] }) => run(options, async product => {
+      if (options.add.length === 0 && options.remove.length === 0) throw new AuthoredRefusal(400, 'label needs --add or --remove');
+      return product.changeWork({ action: 'label', id: (await workItemOf(product, id)).uid, add: options.add, remove: options.remove });
+    }));
 
   try {
     if (args.length === 0) work.outputHelp();

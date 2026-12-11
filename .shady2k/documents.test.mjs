@@ -121,6 +121,7 @@ function repo() {
     id: r.id, uid: uid(r.id), title: r.title, kind: r.issue_type, status: r.status,
     labels: r.labels, body: r.description ?? '', parent: r.dependencies?.[0] ? uid(r.dependencies[0].depends_on_id) : null,
     blockedBy: [], holder: null, reservationId: null, createdAt: r.created_at, updatedAt: r.updated_at,
+    externalReferences: r.externalReferences,
     comments: (r.comments ?? []).map((c, index) => ({ uid: String(c.id ?? `native-${index}`), at: c.created_at, author: 'Test', text: c.text })),
   })));
   const commit = (msg = 'c') => { git('add', '-A'); git('commit', '-q', '--allow-empty', '-m', msg); return git('rev-parse', 'HEAD'); };
@@ -589,4 +590,17 @@ test('document evidence refuses an unreadable product store', () => {
   const r = repo();
   r.remove('.git/work.json');
   assert.throws(() => buildInputs(r.root, { phase: 'product' }), /madarch work list --details --json failed/);
+});
+
+test('a change record finds evidence on an imported task named by its beads ID', () => {
+  const r = repo();
+  r.write('docs/changes/add-views/change.md', change({ base: r.base, tasks: 'madarch-old' }));
+  const check = { id: 'test', status: 'passed', revision: r.base, reference: 'The test output' };
+  r.tracker([row('madarch-ab12', 'task', {
+    externalReferences: [{ system: 'beads', externalId: 'madarch-old' }],
+    comments: [comment(`check: ${JSON.stringify(check)}`)],
+  })]);
+  const { model, evidence } = buildInputs(r.root, { phase: 'feature', change: 'add-views' });
+  assert.deepEqual(model.change.taskIds, ['madarch-ab12']);
+  assert.deepEqual(evidence.checks, [check]);
 });

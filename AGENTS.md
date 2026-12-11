@@ -12,8 +12,8 @@ Artifacts (documents, tasks, commit messages, code comments) are written in Engl
 Use `madarch work list`, `madarch work ready`, `madarch work show <id>`, and
 `madarch work close <id>` in the connected product. Follow the create, claim and
 evidence commands in `.shady2k/integration.md`. Commit trailers use
-`Task: <id>`. The beads export is available for unresolved legacy trailers
-through M2, when the export is imported and the bridge is retired.
+`Task: <id>`, and the id must be one the product store holds: the beads export
+was imported once and archived, and no hook reads it.
 
 ## Lessons
 
@@ -144,5 +144,3 @@ through M2, when the export is imported and the bridge is retired.
   product of its own: the products home is every product a person creates, and
   the wiki shows their pages alone (the built-in own wiki of decision 0031 went
   with ALX-3153).
-
-

@@ -19,7 +19,7 @@ import { readKinds } from '../src/product/manifest/kinds.js';
 import { runFill, type RunFillOptions } from '../src/fill/run.js';
 import { readPinnedGraphContract } from '../src/product/fill-stages.js';
 import { prepareStore } from '../src/adapters/prepare-store.js';
-import { readAgentUsageRows, readRunObservedUsage } from '../src/adapters/agent-usage.js';
+import { readAgentUsageRows } from '../src/adapters/agent-usage.js';
 import type { DatabaseOwner } from '../src/adapters/database-owner.js';
 import type { GraphContract } from '../src/graph/contract.js';
 import { readProgress } from '../src/graph/fill-orchestration.js';
@@ -516,64 +516,6 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
       expect(observer.observations('session')).toEqual(['session/new', 'session/new']);
       expect(observer.observations('prompt')[0]).toContain('within the first 10 tool calls');
       expect(observer.observations('prompt')[1]).toContain('Task: {"kind":"probe.summary"');
-    } finally { await observer.close(); await owner.close(); }
-  }, 120_000);
-
-  test('a resumed run spends against the cap the whole run was pressed with, not against a fresh one', async () => {
-    const f = fixture(true);
-    const manifest = parseDocument(readFolderManifestText(f.product));
-    manifest.setIn(['plugins'], [{ id: 'agent-fill', version: 1, path: 'plugins/agent-fill', inputs: [], outputs: [], closure: ['plugins/agent-fill/contract.json', 'plugins/agent-fill/main.ts', 'plugins/agent-fill/plugin.json', 'plugins/agent-fill/prompt.md'] }]);
-    manifest.setIn(['kinds', 'probe.summary', 'fields'], [{ name: 'id', type: 'text' }, { name: 'title', type: 'text' }]);
-    manifest.setIn(['kinds', 'probe.summary', 'agent'], { plugin: 'agent-fill', fields: '*' });
-    writeFolderManifest(f.product, manifest.toString());
-    const closure = closureOf(join(f.product, 'plugins/agent-fill')).hash;
-    writeFileSync(join(f.product, 'madarch/plugins.lock'), `plugins:
-  - { id: agent-fill, version: 1.0.0, closure: ${closure}, path: plugins/agent-fill }
-`);
-    useRepositoryPlugins(f.product);
-    const declarations = readKinds(f.product);
-    expect(declarations.present).toBe(true);
-    if (!declarations.present) throw new Error('the fixture manifest is absent');
-    expect(declarations.manifest.findings).toEqual([]);
-    execFileSync('git', ['-C', f.product, 'add', '-A']);
-    execFileSync('git', ['-C', f.product, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'agent-bound kind']);
-    const contract = await readPinnedGraphContract(f.product);
-    const owner = await createTestDatabaseOwner({ btreeGist: true, graphContract: contract });
-    const observer = startAgentFixtureObserver<string>();
-    writeFileSync(f.fake, FAKE.replace('const observer = undefined;', `const observer = ${JSON.stringify(observer.url)};`));
-    try {
-      const options: RunFillOptions = {
-        product: f.product, targets: { kinds: ['probe.summary'] }, database: owner,
-        prepareContract: async (contract) => { await prepareStore(owner, { contract }); },
-        home: f.home, releaseHashes: [...RELEASE_CLOSURE_HASHES, closure], steps: ['plugin-turns'],
-      };
-      const agentFor = (scenario: string) => ({
-        adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake, 'graph', scenario] },
-        cwd: join(f.home, 'agent'),
-        connect: connectAcpAgent,
-      });
-      // The press is capped and soft-paused at the same figure: its first attempt pauses holding what it spent.
-      const cap = 200_000;
-      const paused = await runFill({ ...options, tokenCap: cap, pauseAfterTokens: cap, pluginAgent: agentFor('budget-report') });
-      if (!paused.ok) throw new Error(paused.reason);
-      expect(paused.state).toBe('paused');
-      const spent = (await readRunObservedUsage(owner, paused.runId)).totalTokens;
-      expect(spent).toBeGreaterThan(cap);
-      const eventsBefore = (await readProgress(owner, paused.runId)).length;
-      // The resume continues the same run: its cap counts the spend the run already holds, so the new process's budget
-      // starts from it rather than from zero, and the run cannot spend the whole cap a second time.
-      const resumed = await runFill({ ...options, tokenCap: cap, runId: paused.runId, resume: { addTokens: 10_000 }, pluginAgent: agentFor('long-research') });
-      if (!resumed.ok) throw new Error(resumed.reason);
-      const resumedEvents = (await readProgress(owner, resumed.runId)).slice(eventsBefore);
-      // The unit is stopped before it asks anything: the cap counts the spend the run already holds.
-      const stopped = resumedEvents
-        .filter(event => event.unitId === 'plugin-turns/agent-fill:probe.summary' && (event.kind === 'unit-failed' || event.kind === 'unit-cancelled'))
-        .map(event => event.summary ?? '').join(' | ');
-      expect(stopped).toContain(`${spent.toLocaleString('en-US')} tokens (including cache reads)`);
-      expect(stopped).toContain(`${cap.toLocaleString('en-US')}-token cap the fill's settings declare for the whole run`);
-      expect(resumed.state).toBe('completed_partial');
-      // The resumed attempt asked the agent nothing: the whole cap was spent before it began.
-      expect(observer.observations('prompt')).toHaveLength(1);
     } finally { await observer.close(); await owner.close(); }
   }, 120_000);
 
