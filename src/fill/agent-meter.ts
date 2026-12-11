@@ -43,6 +43,17 @@ export function cappedTokensOf(tokens: { readonly inputTokens: number; readonly 
 /** The most a token bound may be reached before the agent is told to finish: four fifths (owner's decision, 2026-11-15). */
 export const WRAP_AT = 0.8;
 
+/**
+ * The most one agent unit may spend of the run's cap (madarch-hud54): its share is the cap divided between the planned
+ * agent units, and never by more than four. Four is the divisor the observed profile asks for — one unit spent 949,604
+ * tokens of a 600,000-token cap on 52 calls — and a cap for four units leaves three quarters for the rest; a plan of one
+ * agent unit has nothing to share, and a plan of two shares the cap in half. Undefined when the cap has nothing to share.
+ */
+export function unitTokenShareOf(runCap: number, agentUnits: number): number | undefined {
+  if (agentUnits <= 1) return undefined;
+  return Math.max(1, Math.floor(runCap / Math.min(4, agentUnits)));
+}
+
 /** The difference a cumulative reading adds, taking a reading that fell below the last as a restarted total. */
 function incrementOf(current: number, last: number | undefined): number {
   if (last === undefined || current < last) return current;
@@ -185,7 +196,10 @@ interface Turn {
   readonly spend: TokenCounts;
   readonly cost: Map<string, number>;
   context?: { readonly used: number; readonly size: number };
+  /** The code points the turn streamed, and the tokens they were estimated at. */
   streamed: number;
+  streamedEstimate: number;
+  /** Every token this turn was estimated to spend before its report: the stream's text and each request's context. */
   estimated: number;
   reported: boolean;
   final: boolean;
@@ -253,6 +267,11 @@ export class AgentMeter {
   readonly #manualBaseline = newBaseline();
   #manualTurn: Turn | undefined;
   #context: { readonly used: number; readonly size: number } | undefined;
+  /** The context size the agent itself reported last, and the tokens madarch's own tool answers put in it. */
+  #reportedContext: number | undefined;
+  #answerTokens = 0;
+  /** The tool calls already charged a round trip: one call's updates charge once, not once per update. */
+  readonly #requests = new Set<string>();
   #stop: AgentUsageStop | undefined;
   #wrap: string | undefined;
   readonly #id = `${String(process.pid)}.${String(++meterSeq)}`;
@@ -287,6 +306,16 @@ export class AgentMeter {
     };
   }
 
+  /**
+   * One tool answer madarch itself served, sized in bytes: what the agent reads is what its next request carries, so the
+   * context grows by these tokens and every later tool call is charged the context it re-sends (madarch-hud54). This is
+   * the live signal a provider that reports its usage only when the turn ends gives us, and the adapter's own
+   * `usage_update` context is taken instead wherever it is larger.
+   */
+  meterToolAnswer(bytes: number): void {
+    if (Number.isFinite(bytes) && bytes > 0) this.#answerTokens += Math.ceil(bytes / 4);
+  }
+
   meterSessionUpdate(update: AcpUpdate): AgentUsageStop | undefined {
     this.#manualTurn ??= this.#begin({}, this.#manualBaseline);
     return this.#update(this.#manualTurn, update);
@@ -294,16 +323,30 @@ export class AgentMeter {
 
   #update(turn: Turn, update: AcpUpdate): AgentUsageStop | undefined {
     if (turn.final) return this.#stop;
-    if (update.kind === 'usage' && update.contextUsed !== undefined && update.contextSize !== undefined) {
-      this.#context = turn.context = { used: update.contextUsed, size: update.contextSize };
+    if (update.kind === 'usage' && update.contextUsed !== undefined) {
+      this.#reportedContext = update.contextUsed;
+      if (update.contextSize !== undefined) this.#context = turn.context = { used: update.contextUsed, size: update.contextSize };
     }
     if ((update.kind === 'message' || update.kind === 'thought') && typeof update.text === 'string' && update.text !== '') {
       for (const _point of update.text) turn.streamed += 1;
       const estimate = Math.ceil(turn.streamed / 4);
-      const delta = estimate - turn.estimated;
+      const delta = estimate - turn.streamedEstimate;
       if (delta > 0) {
-        turn.estimated = estimate;
+        turn.streamedEstimate = estimate;
+        turn.estimated += delta;
         this.#add(turn, { ...emptyCounts(), inputTokens: delta, totalTokens: delta }, true);
+        this.#schedule(turn);
+      }
+    }
+    // One new tool call is one more request: it carries the whole context — the agent's reported size, or what madarch's
+    // own answers put there — and that is what the provider bills as input (madarch-hud54). The call's own updates reuse
+    // its id and charge nothing.
+    if (update.kind === 'tool-call' && update.toolCallId !== undefined && !this.#requests.has(update.toolCallId)) {
+      this.#requests.add(update.toolCallId);
+      const context = Math.max(this.#answerTokens, this.#reportedContext ?? 0);
+      if (context > 0) {
+        turn.estimated += context;
+        this.#add(turn, { ...emptyCounts(), inputTokens: context, totalTokens: context }, true);
         this.#schedule(turn);
       }
     }
@@ -577,20 +620,37 @@ export class AgentMeter {
     const nearest = limits.sort((left, right) => right.spent / right.limit - left.spent / left.limit)[0];
     if (nearest === undefined || nearest.spent < nearest.limit * WRAP_AT) return;
     const percent = Math.floor((nearest.spent / nearest.limit) * 100);
-    const action = nearest.scope === 'unit'
-      ? 'Submit a supported batch now, or open a question on the nearest relevant entity if the evidence is incomplete. Then call madarch fill finish.'
+    const action = nearest.scope === 'unit' ? this.#submitNow()
       : 'Finish with what you have: state every entity and relation you have already established, with its evidence, and end your answer now.';
     this.#wrap = `You have spent ${tokensText(nearest.spent)} tokens of ${nearest.words} (${String(percent)}%). ${action}`;
   }
 
+  /**
+   * What a unit told it is spending its share should do instead of reading on: submit what it has, or state the gap with
+   * the commands this fill granted. The bundled agent's commands are named; any other agent plugin is not told to run a
+   * command it may not hold.
+   */
+  #submitNow(): string {
+    return this.#options.plugin === 'agent-fill'
+      ? 'Submit a supported batch now, or open a question on the nearest relevant entity if the evidence is incomplete. Then call madarch fill finish.'
+      : 'Submit the facts your evidence supports now, with the commands this fill granted, or report the problem that keeps you from it, and end your answer.';
+  }
+
+  /**
+   * The tokens this turn was estimated to spend, or how its spend counts once a provider reported it.
+   */
+  #estimateBasis(estimated: boolean): string {
+    return estimated ? 'estimated from streamed text and the context each tool call re-sends' : 'including cache reads';
+  }
+
   #unitStop(limit: number, kind: string, estimated = false, estimateAtCut?: number): AgentUsageStop {
     const spent = this.#tokens.totalTokens;
-    const basis = estimated ? 'estimated from streamed text' : 'including cache reads';
+    const basis = this.#estimateBasis(estimated);
     const cut = estimateAtCut === undefined ? '' : ` The live estimate at cancellation was ${tokensText(estimateAtCut)} tokens.`;
     return {
       scope: 'unit', bound: 'tokens', spent, limit, currency: null, unit: this.#options.unit, plugin: this.#options.plugin,
       ...(estimated ? { estimated: true as const } : {}),
-      message: `${WHERE}:593: AgentMeter: the unit ${this.#options.unit} spent ${tokensText(spent)} tokens (${basis}) of its ${tokensText(limit)}-token share for ${kind}.${cut} Use the first 10 tool calls to submit a supported batch or open a question on the nearest relevant entity before continuing research.`,
+      message: `${WHERE}:593: AgentMeter: the unit ${this.#options.unit} spent ${tokensText(spent)} tokens (${basis}) of its ${tokensText(limit)}-token share for ${kind}.${cut} ${this.#submitNow()}`,
     };
   }
 
@@ -610,7 +670,7 @@ export class AgentMeter {
       unit: this.#options.unit,
       plugin: this.#options.plugin,
       ...(estimated ? { estimated: true as const } : {}),
-      message: `${WHERE}:373: AgentMeter: the plugin run ${this.#options.unit} spent ${spentWords} in the kind ${kind}, past the ${boundWords}${estimated ? ' (reached by estimate from the streamed text, before the turn reported its usage)' : ''}: the run stops with that reason`,
+      message: `${WHERE}:373: AgentMeter: the plugin run ${this.#options.unit} spent ${spentWords} in the kind ${kind}, past the ${boundWords}${estimated ? ` (reached by estimate from the streamed text and the context each tool call re-sends, before the turn reported its usage)` : ''}: the run stops with that reason`,
     };
   }
 

@@ -13,21 +13,40 @@ to submit a first supported batch within ten calls did not change that result.
 
 ## Rationale
 
-Each agent unit in a token-capped fill can spend one quarter of the run cap,
-rounded down with a minimum of one token. At the recorded cap of 600,000
-tokens, the share is 150,000, leaving three quarters for other work and
-putting the unit's threshold below the recorded 200,000-token run pause.
-The share is a ceiling on observed spend, so many units can use less than
-their share. The existing shared cap still applies to their sum.
+Each agent unit of a token-capped fill gets a share of the cap, and no unit may
+spend past it. The share is the cap divided between the agent units the run's
+own plan names, divided by at most four: at the recorded 600,000-token cap and a
+plan of two agent units it is 300,000, at four or more units 150,000. A plan of
+one agent unit has nothing to share and keeps the cap alone. The divisor of four
+is what the observed 949,604 tokens over 52 calls ask for — a quarter of the cap
+leaves three quarters reachable for the other units — and dividing by the plan
+itself keeps 75% of a short plan's cap from becoming unreachable (review
+ALX-3632). The share counts cache reads and spend from earlier attempts of the
+same unit, and the shared cap still applies to the sum.
 
-The meter includes cache reads in this share and adopts spend from earlier
-attempts of the same unit. It cancels a turn when the live text estimate
-reaches the share. When usage arrives with the prompt response, the journal
-states the provider's corrected spend and, when applicable, the live
-estimate at cancellation. The provider can report a jump past the share
-after it has already spent the tokens. Cache reads absent from the stream
-cannot be counted early, so this bound may not prevent the exact live
-overrun when the adapter reports all its usage at the end.
+A unit is held to its share **inside its turn**, not only when the turn reports.
+Two live signals are priced, and the larger is charged:
+
+- the context each tool call re-sends: every new tool call is one more request
+  that carries the whole context, priced from what madarch itself answered the
+  agent (one token per four bytes) and, when the agent reports a larger context
+  in `usage_update`, from that figure. The observed run reported its cache reads
+  only when the turn ended, and streamed almost no text, so this is the signal
+  that runs before the provider's report;
+- the turn's streamed text, as before.
+
+A turn the share crosses is cancelled at once, and the provider's later report
+replaces the estimate: the row keeps the cancellation and states the corrected
+spend and the estimate at the cut. A report that comes in under the share does
+not revive the unit, because the cancel was already sent.
+
+A share needs a cap. The owner's decision of 2026-11-30 removed the hard cap and
+left an optional soft pause; a run pressed without a cap has no run budget to
+divide, so no share is invented for it, and its bound stays the loop breaker
+(which counts calls whatever the settings say) and the plugin's declared bounds.
+A run with a pause threshold pauses once the spend is *reported*: an unreported
+estimate decides no pause, by that decision's own words, so the pause cannot act
+before the report and the share is the only bound that can.
 
 ## Out of scope
 
@@ -53,12 +72,15 @@ None.
 Kind: log
 Place: The fill run journal
 
-1. Run the two-unit fixture with a token cap.
-2. Read the stopped unit's spend, share and earlier action in the journal.
-3. Check that the independent unit published in the same run.
+1. Run the two-unit fixture with a token cap and a reading agent.
+2. Read the stopped unit's spend, its share, the live estimate at the cut and
+   the action it should have taken instead of reading on.
+3. Check that the independent unit published in the same run, which ends partial
+   rather than failed.
 
 ## DONE WHEN
 
-A single-worker fixture run stops a reading unit at its observed share
-and then publishes an independent unit within the same run. The journal
-records the first unit's actual spend, share and earlier action.
+A single-worker fixture run stops a reading unit at its observed share, inside
+its turn, and then publishes an independent unit within the same run. The
+journal records the unit's actual spend, its share, the live estimate at the cut
+and the earlier action.

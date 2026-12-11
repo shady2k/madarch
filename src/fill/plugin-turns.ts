@@ -13,7 +13,7 @@
 import { fillProductProfile } from '../graph/product-profile.js';
 import { declareProducerScope, storedApplicability, assertApplicability, assertProducedApplicability, cascadeApplicability } from '../graph/applicability.js';
 import { readAgentUsageRows } from '../adapters/agent-usage.js';
-import { AgentMeter, type AgentRunBudget, type AgentUsageStop } from './agent-meter.js';
+import { AgentMeter, unitTokenShareOf, type AgentRunBudget, type AgentUsageStop } from './agent-meter.js';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -764,6 +764,16 @@ function pluginUnitBreaker(unit: PluginTurnUnit, outputs: { readonly vertices: r
   return new TurnBreaker(breakerLimitsOf({ kinds: Math.max(1, outputs.vertices.length), relations: outputs.edges.length, fields, inputs, researchCalls }));
 }
 
+/** The agent units this run's plan names: one per kind each plugin that declares an agent fills. */
+function plannedAgentUnits(wiring: PluginTurnWiring): number {
+  const plan = planManifestFill(wiring.manifest, wiring.productFolder, wiring.targets?.kinds, true, wiring.targets?.requested, wiring.targets?.pluginsOnly === true);
+  let units = 0;
+  for (const [plugin, kinds] of plan.outputs) {
+    if (wiring.manifest.plugins?.get(plugin)?.declaration?.agent !== undefined) units += kinds.size;
+  }
+  return units;
+}
+
 /** A metered attempt adopts earlier spend for bounds and publishes only its own turns. */
 async function pluginUnitMeter(wiring: PluginTurnWiring, unit: PluginTurnUnit): Promise<AgentMeter | undefined> {
   const usage = wiring.agentUsage;
@@ -780,9 +790,9 @@ async function pluginUnitMeter(wiring: PluginTurnWiring, unit: PluginTurnUnit): 
   let checkedAt = 0;
   const pause = wiring.pause;
   const runCap = usage.budget?.limit;
-  // A quarter leaves most of the run available to other units. At the observed 600k cap this is 150k,
-  // below the 200k run pause and close to the first-batch target given 950k over 52 calls (madarch-hud54).
-  const unitTokenShare = runCap === undefined ? undefined : Math.max(1, Math.floor(runCap / 4));
+  // One agent unit may not spend the run's whole cap on reading (madarch-hud54): the cap is shared between the agent
+  // units the plan names, at most a quarter each, and a plan of one agent unit has nothing to share (review ALX-3632).
+  const unitTokenShare = runCap === undefined ? undefined : unitTokenShareOf(runCap, plannedAgentUnits(wiring));
   const onSpend = pause === undefined ? undefined : (tokens: number, reported: boolean): void => {
     pause.charge(tokens, reported);
     const at = Date.now();
@@ -1545,6 +1555,9 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         ...(journal === undefined ? {} : { onToolCall: (tool: string, isError: boolean) => {
           journal.toolResult(tool, isError ? 'failed' : 'completed');
         } }),
+        // What madarch answered is what the agent's next request carries: metered as the context it re-sends
+        // (madarch-hud54), so a unit that reads without submitting is stopped inside its own turn.
+        ...(meter === undefined ? {} : { onToolAnswer: (bytes: number) => { meter.meterToolAnswer(bytes); } }),
         // What the agent read of the graph is part of its exchange: without this a run whose reads all went through
         // `read_text` reported "no file opened" while its steps showed the documents it read (ALX-3124).
         ...(graphReads === undefined ? {} : { onTextRead: (read) => graphReads.tell?.(read) }),

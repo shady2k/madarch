@@ -26,7 +26,7 @@ import { writeUsageFixture, createLegacyUsage } from './agent-usage-fixture.js';
 import type { DatabaseOwner } from '../src/adapters/database-owner.js';
 import { KIND_USAGE_RUNS, noRunUsage, readAgentUsageRows, readKindUsage, readRunObservedUsage, readRunObservedUsages, type AgentUsageRecord } from '../src/adapters/agent-usage.js';
 import { connectAcpAgent, type AcpConnection, type AcpSession } from '../src/fill/acp.js';
-import { AgentMeter, AgentRunBudget } from '../src/fill/agent-meter.js';
+import { AgentMeter, AgentRunBudget, unitTokenShareOf } from '../src/fill/agent-meter.js';
 import { parseKinds } from '../src/product/manifest/kinds.js';
 import { closeTrace, openTrace, runInTrace } from '../src/obs/trace.js';
 import { readTraceSpans } from '../src/obs/trace-report.js';
@@ -100,6 +100,19 @@ function meterOf(options: Partial<ConstructorParameters<typeof AgentMeter>[0]> =
 /** One `session/update` as the meter reads it from the connection: a text chunk of the turn. */
 function chunk(kind: 'message' | 'thought', text: string): import('../src/fill/acp.js').AcpUpdate {
   return { kind, text, sessionUpdate: kind === 'message' ? 'agent_message_chunk' : 'agent_thought_chunk', at: new Date().toISOString(), raw: { text } };
+}
+
+/** One `session/update` as the meter reads it from the connection: the agent starting a tool call, and its later updates. */
+function toolCall(id: string, kind: 'tool-call' | 'tool-call-update' = 'tool-call'): import('../src/fill/acp.js').AcpUpdate {
+  return {
+    kind, toolCallId: id, title: 'Read the graph', status: 'pending', toolKind: 'read',
+    sessionUpdate: kind === 'tool-call' ? 'tool_call' : 'tool_call_update', at: new Date().toISOString(), raw: { toolCallId: id },
+  };
+}
+
+/** One `session/update` as the meter reads it from the connection: the context and cost the agent reports. */
+function reported(used: number, size = 200_000): import('../src/fill/acp.js').AcpUpdate {
+  return { kind: 'usage', contextUsed: used, contextSize: size, sessionUpdate: 'usage_update', at: new Date().toISOString(), raw: { used, size } };
 }
 
 const USAGE = { totalTokens: 1000, inputTokens: 800, outputTokens: 200 };
@@ -222,6 +235,69 @@ describe('the meter counts what the agent reports', () => {
     expect(budget.tokens).toBe(100);
     expect(meterOf({ budget, unitTokenShare: 100, adopted: retry.rows() }).overBudget()).toMatchObject({ scope: 'unit' });
     expect(meterOf({ budget, unitTokenShare: 100, unit: 'independent' }).overBudget()).toBeUndefined();
+  });
+
+  test('the share is the cap divided between the planned agent units, and one unit has nothing to share', () => {
+    // The observed cap was 600,000 for a plan of several agent units; a quarter each leaves three quarters for the rest,
+    // and a plan of four or more shares a quarter of the cap (madarch-hud54, review ALX-3632).
+    expect(unitTokenShareOf(600_000, 0)).toBeUndefined();
+    expect(unitTokenShareOf(600_000, 1)).toBeUndefined();
+    expect(unitTokenShareOf(600_000, 2)).toBe(300_000);
+    expect(unitTokenShareOf(600_000, 3)).toBe(200_000);
+    expect(unitTokenShareOf(600_000, 4)).toBe(150_000);
+    expect(unitTokenShareOf(600_000, 10)).toBe(150_000);
+    expect(unitTokenShareOf(3, 10)).toBe(1);
+  });
+
+  test('a unit share stops a reading turn on the context each tool call re-sends', () => {
+    // The observed profile: 903,262 of 949,604 tokens came as cache reads the provider reported only when the turn ended,
+    // and the turn streamed almost no text to estimate. Every tool call is one request that carries the whole context, so
+    // the answers madarch itself returned — priced as that request's input — are the live signal.
+    const budget = new AgentRunBudget({ tokens: 100_000 });
+    const meter = meterOf({ budget, unitTokenShare: 1_000 });
+    meter.beginTurn({ field: 'definition' });
+    expect(meter.meterSessionUpdate(toolCall('read-1'))).toBeUndefined();
+    meter.meterToolAnswer(4_000);
+    const stop = meter.meterSessionUpdate(toolCall('read-2'));
+    expect(stop).toMatchObject({ scope: 'unit', bound: 'tokens', limit: 1_000, estimated: true });
+    expect(stop?.message).toContain('estimated from streamed text and the context each tool call re-sends');
+    expect(stop?.message).toContain('of its 1,000-token share');
+    expect(meter.spent().totalTokens).toBe(1_000);
+  });
+
+  test('the context an adapter reports is charged when it is larger than what madarch answered', () => {
+    const budget = new AgentRunBudget({ tokens: 100_000 });
+    const meter = meterOf({ budget, unitTokenShare: 2_000 });
+    meter.beginTurn({ field: 'definition' });
+    meter.meterSessionUpdate(reported(1_500));
+    meter.meterToolAnswer(400);
+    // The adapter's own figure is the context the second request carries: 1,500 tokens, and 3,000 after the next call.
+    expect(meter.meterSessionUpdate(toolCall('a'))).toBeUndefined();
+    expect(meter.meterSessionUpdate(toolCall('b'))).toMatchObject({ scope: 'unit', spent: 3_000, limit: 2_000, estimated: true });
+  });
+
+  test('the updates of one tool call charge its request once', () => {
+    const budget = new AgentRunBudget({ tokens: 100_000 });
+    const meter = meterOf({ budget, unitTokenShare: 1_500 });
+    meter.beginTurn({ field: 'definition' });
+    meter.meterToolAnswer(2_000);
+    expect(meter.meterSessionUpdate(toolCall('one'))).toBeUndefined();
+    expect(meter.meterSessionUpdate(toolCall('one', 'tool-call-update'))).toBeUndefined();
+    expect(meter.spent().totalTokens).toBe(500);
+    expect(meter.meterSessionUpdate(toolCall('two'))).toBeUndefined();
+    expect(meter.meterSessionUpdate(toolCall('three'))).toMatchObject({ scope: 'unit', spent: 1_500 });
+  });
+
+  test('a plugin other than the bundled agent is asked for what it can submit, not for a command it may not hold', () => {
+    const budget = new AgentRunBudget({ tokens: 10_000 });
+    const meter = meterOf({ budget, unitTokenShare: 100 });
+    meter.beginTurn({ field: 'definition' });
+    const stop = meter.meterSessionUpdate({ kind: 'tool-call', toolCallId: 'read', sessionUpdate: 'tool_call', at: new Date().toISOString(), raw: {} });
+    expect(stop).toBeUndefined();
+    meter.meterToolAnswer(1_200);
+    const cut = meter.meterSessionUpdate(toolCall('read-2'));
+    expect(cut?.message).toContain('Submit the facts your evidence supports now');
+    expect(cut?.message).not.toContain('madarch fill finish');
   });
 
   test('an agent that reports no usage is a row that says so, its spend the estimate of what it streamed', async () => {

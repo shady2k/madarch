@@ -62,6 +62,9 @@ const graphRequest = (name, args) => fetch(new URL('/graph/' + name, process.env
   body: JSON.stringify(args),
 });
 let cancelledPrompt;
+/** The cancellation the host sent for the prompt in flight, as an event and never as a clock. */
+let cancelArrived = () => undefined;
+const cancelSignal = () => new Promise((resolve) => { cancelArrived = resolve; });
 const shareUsage = { inputTokens: 40, cachedReadTokens: 520, totalTokens: 560 };
 createInterface({ input: process.stdin }).on('line', async (line) => {
   const m = JSON.parse(line);
@@ -74,21 +77,28 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     const usage = process.argv[3] === 'unit-share' ? shareUsage : { inputTokens: 11841, cachedReadTokens: 189760, totalTokens: 201601 };
     send({ id: cancelledPrompt, result: { stopReason: 'cancelled', usage } });
     cancelledPrompt = undefined;
+    cancelArrived();
   }
   if (m.method === 'session/prompt') {
     const sessionId = m.params.sessionId;
     if (observer !== undefined) await fetch(observer + '/prompt', { method: 'POST', body: JSON.stringify(m.params.prompt[0].text) });
     if (process.argv[3] === 'unit-share' && m.params.prompt[0].text.includes('Task: {"kind":"probe.reader"')) {
       cancelledPrompt = m.id;
-      for (let i = 0; i < 12; i++) {
+      const cancelled = cancelSignal();
+      // The agent reads and reads without submitting. It reports the context its adapter holds between steps and sends
+      // no answer text at all, which is the profile the unit share exists for: 903,262 of 949,604 tokens came as cache
+      // reads the provider reported only when the turn ended.
+      for (let i = 0; i < 12 && cancelledPrompt !== undefined; i++) {
+        send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'usage_update', used: 400, size: 200_000 } } });
+        send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'tool_call', toolCallId: 'read-' + i, title: 'Read the graph', kind: 'read', status: 'pending' } } });
         const reply = await graphRequest('graph_overview', {});
         await reply.text();
         if (!reply.ok) return;
-        send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'x'.repeat(240) } } } });
-        // Wait for the host's cancellation before admitting another read.
-        await new Promise(resolve => setTimeout(resolve, 20));
-        if (cancelledPrompt === undefined) return;
+        // Wait for the host's cancellation itself, never for a clock: the bound cuts the turn from inside.
+        await Promise.race([cancelled, new Promise(resolve => setTimeout(resolve, 2_000))]);
       }
+      // The bound cut the turn: the host cancels and takes the cancelled answer. A turn the bound let finish submits.
+      if (cancelledPrompt === undefined) return;
       cancelledPrompt = undefined;
       send({ id: m.id, result: { stopReason: 'end_turn', usage: shareUsage } });
       return;
@@ -514,11 +524,20 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
       const published = events.findIndex(event => event.kind === 'unit-published' && event.unitId === writer);
       expect(failed).toBeGreaterThanOrEqual(0);
       expect(published).toBeGreaterThan(failed);
-      expect(events[failed]?.summary).toContain('560 tokens (including cache reads) of its 500-token share');
-      expect(events[failed]?.summary).toContain('The live estimate at cancellation was 540 tokens.');
-      expect(events[failed]?.summary).toContain('submit a supported batch');
+      // The unit stopped inside its turn, by the context its next request carried, not by an answer text it streamed: the
+      // share is a quarter of the run's cap at most, and two planned agent units split a 2,000-token cap in half.
+      const summary = events[failed]?.summary ?? '';
+      expect(summary).toContain('of its 1,000-token share');
+      expect(summary).toContain('estimated from streamed text and the context each tool call re-sends');
+      expect(Number((/The live estimate at cancellation was ([\d,]+) tokens/.exec(summary)?.[1] ?? '0').replaceAll(',', ''))).toBeGreaterThanOrEqual(1_000);
+      expect(summary).toContain('submit a supported batch');
       expect(events.some(event => event.kind === 'run-paused')).toBe(false);
-      expect(await readAgentUsageRows(owner, run.runId, reader)).toEqual([
+      // A stopped unit is not a failed run: the independent unit published, the reader's unit did not.
+      expect(run.state).toBe('completed_partial');
+      expect(run.units.find(unit => unit.unitId === reader)).toMatchObject({ state: 'failed' });
+      expect(run.units.find(unit => unit.unitId === writer)).toMatchObject({ state: 'published' });
+      // The usage rows are named by the meter's own unit id (`<plugin>:<kind>`), the progress events by the fill unit.
+      expect(await readAgentUsageRows(owner, run.runId, 'agent-fill:probe.reader')).toEqual([
         expect.objectContaining({ totalTokens: 560, cachedReadTokens: 520, stopped: 'tokens', stoppedScope: 'unit' }),
       ]);
       expect(await readSummaryOpinions(owner, contract)).toEqual([{ title: 'Alpha and Beta', producer: 'agent-fill' }]);
