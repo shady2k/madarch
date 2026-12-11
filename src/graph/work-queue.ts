@@ -4,7 +4,7 @@ import { graphContractOf } from '../fill/stages/plugin-contract.js';
 import { semanticBinding } from '../knowledge/semantic-bindings.js';
 import { withSpan } from '../obs/trace.js';
 import { byCodePoint } from '../model/order.js';
-import type { KindsManifest } from '../product/manifest/kinds.js';
+import { isPersonAuthored, type KindsManifest } from '../product/manifest/kinds.js';
 import type { EntityRefDraft, GraphContract, KeyValueDraft, StatusWorkflow, VertexDraft } from './contract.js';
 import { activateGraphProducer, mayAssertVertex, producerIdentityOf, requireProducerAction, requirePublicationBinding, type ProducerBinding } from './producer-binding.js';
 import { readKindsAssertions, type AssertionRecordRequest } from './records.js';
@@ -364,15 +364,19 @@ export async function workView(tx: OuterTransaction, manifest: KindsManifest, pr
     .sort((a, b) => byCodePoint(a.uid, b.uid)).map(summary);
   const reservation = [...snapshot.reservations.values()].find(hold => hold.root === item || hold.members.includes(item));
   const comment = workComment(manifest, contract, item.kind);
-  const comments = comment === undefined ? [] : await readWorkComments(tx, contract, item.id, comment);
+  const comments = comment === undefined ? [] : (await readWorkComments(tx, contract, item.id, comment)).map(entry => ({
+    ...entry, authorName: entry.author === null ? null : snapshot.people.get(entry.author) ?? null,
+  }));
+  const values = Object.fromEntries((contract.vertex.find(kind => kind.name === item.kind)?.fields ?? [])
+    .filter(field => Object.hasOwn(item.values, field.name)).map(field => [field.name, item.values[field.name]]));
   const request = await originalRequestOf(tx, item.kind, uid);
   return { items: null, available: true, item: {
-    ...summary(item), values: item.values, request: request ?? null,
+    ...summary(item), values, request: request ?? null,
     parentItem: relations([snapshot.parents.get(item.id) ?? -1])[0] ?? null,
     blockedBy: relations(snapshot.blockers.get(item.id) ?? []),
     blocks: relations([...snapshot.blockers].filter(([, blockers]) => blockers.includes(item.id)).map(([id]) => id)),
     comments, canComment: comment !== undefined,
-    transitions: item.workflow === undefined ? [] : item.workflow.statuses.filter(status =>
+    transitions: item.workflow === undefined || !isPersonAuthored(manifest.kinds.get(item.kind)) ? [] : item.workflow.statuses.filter(status =>
       item.status == null || item.workflow!.transitions.some(rule => rule.from === item.status && rule.to === status)),
     reservation: reservation === undefined ? null : { id: reservation.ref.uid!, holder: reservation.holder,
       holderName: snapshot.people.get(reservation.holder) ?? null, root: reservation.root.uid },

@@ -56,11 +56,13 @@ test('work commands share a real product store and refuse invalid or ambiguous w
     expect((await run(['claim', first.id], '', 5)).error).toContain('already reserved');
     await run(['status', first.id, 'blocked']);
     await run(['comment', first.id], '  A note\n');
-    expect(await run(['show', first.id])).toMatchObject({
-      uid: first.uid, request: { text: words }, comments: [{ text: '  A note\n' }],
+    const detail = await run(['show', first.id]);
+    expect(detail.values).not.toHaveProperty('$exists');
+    expect(detail).toMatchObject({
+      uid: first.uid, request: { text: words }, comments: [{ text: '  A note\n', authorName: SAMPLE_IDENTITY.GIT_AUTHOR_NAME }],
       blocks: [{ uid: next.uid }], reservation: { id: reservationId, holderName: SAMPLE_IDENTITY.GIT_AUTHOR_NAME },
     });
-    expect(await product.graphql({ query: 'query($id: String!) { work(ref: $id) }', variables: { id: first.uid } })).toMatchObject({
+    expect(await product.graphql({ query: 'query($id: String!) { work(ref: $id) }', variables: { id: first.id } })).toMatchObject({
       status: 200, body: { data: { work: { item: { uid: first.uid, comments: [{ text: '  A note\n' }], transitions: ['in_progress', 'closed', 'done'] } } } },
     });
     expect(await run(['close', first.id])).toMatchObject({ values: { status: 'closed' } });

@@ -104,21 +104,21 @@ function WorkCard({ item, context }: { item: WorkItem; context: SectionContext }
         ]} />
         <PageTitle>{item.title}</PageTitle>
         <InlineGroup>
-          {item.status === null ? null : <Badge status>{labelStatus(item.status)}</Badge>}
+          {item.status === null ? null : <Badge status data-testid="work-item-status">{labelStatus(item.status)}</Badge>}
           {item.effectivePriority === null ? null : <Badge>{item.effectivePriority}</Badge>}
         </InlineGroup>
       </PageHeader>
       {failure === undefined ? null : <Alert variant="problem"><AlertDescription>{failure}</AlertDescription></Alert>}
       <InlineGroup>
         {item.transitions.map(status => (
-          <Button key={status} disabled={busy} disabledReason={busyReason} onClick={() => void act({ action: 'status', id: item.uid, status })}>
+          <Button key={status} size="default" data-testid={`work-status-to-${status}`} disabled={busy} disabledReason={busyReason} onClick={() => void act({ action: 'status', id: item.uid, status })}>
             {t('work.changeStatus', { status: labelStatus(status) })}
           </Button>
         ))}
         {item.reservation === null
-          ? (item.ready ? <Button disabled={busy} disabledReason={busyReason} onClick={() => void act({ action: 'claim', id: item.uid })}>{t('work.claim')}</Button> : null)
+          ? (item.ready ? <Button size="default" disabled={busy} disabledReason={busyReason} onClick={() => void act({ action: 'claim', id: item.uid })}>{t('work.claim')}</Button> : null)
           : <><Metadata>{t('work.holder', { name: item.reservation.holderName ?? item.reservation.holder })}</Metadata>
-            <Button disabled={busy} disabledReason={busyReason} onClick={() => void act({ action: 'release-hold', id: item.reservation!.id })}>{t('work.release')}</Button></>}
+            <Button size="default" disabled={busy} disabledReason={busyReason} onClick={() => void act({ action: 'release-hold', id: item.reservation!.id })}>{t('work.release')}</Button></>}
       </InlineGroup>
       {item.request === null ? null : <Card>
         <CardHeader><CardTitle>{t('work.request')}</CardTitle></CardHeader>
@@ -141,12 +141,12 @@ function WorkCard({ item, context }: { item: WorkItem; context: SectionContext }
         <CardHeader><CardTitle>{t('work.comments')}</CardTitle></CardHeader>
         <CardContent>
           {item.comments.map(entry => <Stack key={entry.uid}>
-            <Metadata>{[entry.author, entry.at].filter(Boolean).join(' · ')}</Metadata>
+            <Metadata>{[entry.authorName ?? entry.author, entry.at].filter(Boolean).join(' · ')}</Metadata>
             <Paragraph preserveWhitespace>{entry.text}</Paragraph>
           </Stack>)}
           {item.canComment ? <Form onSubmit={event => { event.preventDefault(); void act({ action: 'add-comment', id: item.uid, text: comment }); }}>
             <FieldLabel stacked>{t('work.comment')}<Textarea value={comment} onChange={event => setComment(event.target.value)} /></FieldLabel>
-            <Button type="submit" disabled={busy || comment.trim() === ''} disabledReason={busyReason || t('work.emptyComment')}>{t('work.send')}</Button>
+            <Button type="submit" size="default" data-testid="work-post-comment" disabled={busy || comment.trim() === ''} disabledReason={busyReason || t('work.emptyComment')}>{t('work.send')}</Button>
           </Form> : null}
         </CardContent>
       </Card>}
