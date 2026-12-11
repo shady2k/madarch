@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { connectAcpAgent, type AcpAgentSpec } from '../src/fill/acp.js';
+import { readRunAgentExchanges } from '../src/fill/agent-exchange.js';
 import { PluginAgentBridge } from '../src/plugin/agent.js';
 import { AcpRecovery, type AcpRecoveryClock } from '../src/plugin/agent-recovery.js';
 
@@ -29,6 +30,7 @@ function makeBridge(f: ReturnType<typeof setup>, run = 'run-a', clock?: AcpRecov
   return new PluginAgentBridge({ prompt: original, roots: [] }, {
     adapter: f.adapter, connect: connectAcpAgent,
     recovery: { folder: f.folder, plugin: 'example', run, inputs: 'pinned', ...(clock === undefined ? {} : { clock }) },
+    exchange: { run, traces: join(f.folder, 'traces') },
     readSubmission: () => ({ vertices: [], edges: [], removals: [], problems: [], dropped: [], end: { state: 'complete' } }),
   }, { files: async () => [], value: async () => null }, outputs);
 }
@@ -138,6 +140,10 @@ test('the next worker includes the bounded answer from the previous worker in a 
   const restarted = makeBridge(f);
   try {
     await expect(restarted.run('unit-a', {})).rejects.toThrow('ACP context could not be restored');
+    expect(readRunAgentExchanges(join(f.folder, 'traces'), 'run-a').units).toMatchObject([{
+      state: 'failed', session: null, steps: [],
+      failure: expect.stringMatching(/session\/load: .*protocol error -32603/),
+    }]);
     const checkpoint = readdirSync(f.folder, { recursive: true }).map(String).find(file => file.endsWith('.json') && file.includes('sessions'));
     const saved = JSON.parse(readFileSync(join(f.folder, checkpoint!), 'utf8'));
     expect(saved.recap.answer).toBe(streamed.slice(-1_000));

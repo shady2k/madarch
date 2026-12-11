@@ -298,14 +298,20 @@ export class PluginAgentBridge {
           if (this.closed) throw new Error(`${WHERE}: bridge closed during runner startup`);
           await connection.initialize();
           controller.signal.throwIfAborted();
-          const saved = recovery?.sessionId;
-          if (saved !== undefined) {
+          const restoring = recovery;
+          const saved = restoring?.sessionId;
+          if (restoring !== undefined && saved !== undefined) {
             sessionId = saved;
-            if (connection.loadSession === undefined) return recovery!.contextLost('the connection does not offer session/load');
-            try { return await connection.loadSession(saved, sessionOptions); }
-            catch (error) {
+            try {
+              if (connection.loadSession === undefined) {
+                const diagnostic = `${WHERE}: session/load: the connection does not offer session loading`;
+                throw new AcpSessionOpenError(diagnostic, diagnostic);
+              }
+              return await connection.loadSession(saved, sessionOptions);
+            } catch (error) {
               if (error instanceof AcpConnectionLost || error instanceof AcpRateLimit || controller.signal.aborted) throw error;
-              return recovery!.contextLost((error as Error).message);
+              const diagnostic = `${WHERE}: session/load: the adapter could not load the saved session`;
+              return restoring.contextLost(error instanceof AcpSessionOpenError ? error : new AcpSessionOpenError(diagnostic, diagnostic));
             }
           }
           const session = await connection.newSession(sessionOptions);
@@ -428,6 +434,9 @@ export class PluginAgentBridge {
           const adapter = this.options.adapter.id;
           const model = this.options.preferences?.model ?? (adapter === 'omp' ? this.options.environment?.MADARCH_FILL_MODEL?.trim() : undefined);
           const selection = model ? ` for model ${JSON.stringify(model)}` : ' with its default model';
+          if (recovery?.sessionId !== undefined) {
+            throw new UnitBoundStop('answer', `${WHERE}: ACP context could not be restored with ${adapter}${selection}. See the agent exchange for details.`);
+          }
           throw new Error(`${WHERE}: Could not open an ACP session with ${adapter}${selection}. Check the adapter model and sign-in settings, then retry. See the agent exchange for details.`);
         }
         throw error;

@@ -371,6 +371,7 @@
       "sandbox": "Allow plugins to run without isolation on the preparation page if you trust them.",
       "plugin": "Open the detailed logs of this run: the plugin error names its file and line.",
       "agent": "Choose an agent that is installed and signed in, and raise the token cap above what the run needs.",
+      "agentRestore": "Start a new fill for the unfinished work. See the agent exchange for the session restore error.",
       "cap": "Raise the run's token cap, or fill fewer kinds at once.",
       "dependency": "Fill the kind this one reads first; the other units still run.",
       "timeout": "Open the detailed logs of this run, and check the machine's load before pressing again.",

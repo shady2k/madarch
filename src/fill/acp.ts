@@ -751,7 +751,8 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
     const sessionCwd = resolve(sessionOptions.cwd);
     const method = saved === undefined ? acp.methods.agent.session.new : acp.methods.agent.session.load;
     if (saved !== undefined && initialized.agentCapabilities.loadSession !== true) {
-      throw new AcpError(`src/fill/acp.ts:session/load: the agent ${spec.id} (${executable}) in ${cwd} did not advertise loadSession`);
+      const message = `src/fill/acp.ts:754: session/load: the agent ${spec.id} (${executable}) in ${cwd} did not advertise loadSession`;
+      throw new AcpSessionOpenError(message, message);
     }
     type SessionAnswer = acp.LoadSessionResponse & { sessionId?: string };
     let answer: SessionAnswer;

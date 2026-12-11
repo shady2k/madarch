@@ -1555,8 +1555,10 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         folder: join(wiring.agent.cwd, 'recovery'),
         plugin: unit.plugin.id,
         run: runId,
+        // Each generation has its own receipts and starts its own conversation. Keep the original key for generation one.
         inputs: JSON.stringify([unit.lock, codePins, wiring.agent.preferences, 'fill-commands-v1',
-          commands?.revision, commands?.primary, commands?.relations, commands?.canRetract, commands?.canAsk]),
+          commands?.revision, commands?.primary, commands?.relations, commands?.canRetract, commands?.canAsk,
+          ...(attempt === undefined || attempt.generation === 1 ? [] : [attempt.generation])]),
       } }),
       outputs,
       fileText,
