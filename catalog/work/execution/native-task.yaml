@@ -9,7 +9,7 @@ acquisition:
 relation-constraints:
   out: [parent, blocks, work-executor]
   in: [appliesTo, parent, blocks, work-reservation-root, work-reservation-member, work-order-exception-task]
-template-policy: none
+template-policy: page
 source: graph
 origin: person
 uid-birth: random

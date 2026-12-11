@@ -62,8 +62,17 @@ test('work commands share a real product store and refuse invalid or ambiguous w
       uid: first.uid, request: { text: words }, comments: [{ text: '  A note\n', authorName: SAMPLE_IDENTITY.GIT_AUTHOR_NAME }],
       blocks: [{ uid: next.uid }], reservation: { id: reservationId, holderName: SAMPLE_IDENTITY.GIT_AUTHOR_NAME },
     });
-    expect(await product.graphql({ query: 'query($id: String!) { work(ref: $id) }', variables: { id: first.id } })).toMatchObject({
-      status: 200, body: { data: { work: { item: { uid: first.uid, comments: [{ text: '  A note\n' }], transitions: ['in_progress', 'closed', 'done'] } } } },
+    // The words a person wrote are read through the entity's own field, never through a tracker-only root (ALX-3617): the
+    // card's declarative template asks `request` of the item like any other declared value, and the fields beside it hold
+    // the interpretation.
+    expect(await product.graphql({ query: 'query($id: ID!) { entity(id: $id) { label originalRequest clarifications } }', variables: { id: first.uid } })).toMatchObject({
+      status: 200, body: { data: { entity: { label: 'Priority task', originalRequest: { text: words }, clarifications: [] } } },
+    });
+    // A kind no person authored answers no words at all: the guard stands before the history is read, so a person's own
+    // page says it holds no request instead of borrowing one.
+    const author = (await run(['show', first.id])).request.author;
+    expect(await product.graphql({ query: 'query($id: ID!) { entity(id: $id) { kind originalRequest clarifications } }', variables: { id: author } })).toMatchObject({
+      status: 200, body: { data: { entity: { kind: 'person', originalRequest: null, clarifications: [] } } },
     });
     expect(await run(['close', first.id])).toMatchObject({ values: { status: 'closed' } });
     expect(await run(['release', reservationId])).toMatchObject({ released: [first.uid, next.uid].sort() });

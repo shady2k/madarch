@@ -31,7 +31,6 @@ import { KindsSection } from './components/kinds.js';
 import { CatalogueSection } from './components/catalogue.js';
 import { DependenciesSection } from './components/dependencies.js';
 import { PrepareSection } from './components/prepare.js';
-import { WorkSection } from './components/work.js';
 import { RunsSection } from './components/runs.js';
 import { LogsSection } from './components/logs.js';
 import { FillKindSection } from './components/fill-kind.js';
@@ -239,7 +238,6 @@ function componentOf(section: ComposedSection, context: SectionContext, sections
     case 'catalogue': return <CatalogueSection context={context} />;
     case 'dependencies': return <DependenciesSection context={context} />;
     case 'prepare': return <PrepareSection context={context} />;
-    case 'work': return <WorkSection context={context} />;
     case 'runs': return <RunsSection context={context} />;
     case 'first-run': return <FirstRunSection context={context} />;
     case 'fill-kind': return <FillKindSection context={context} />;

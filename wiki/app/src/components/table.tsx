@@ -36,6 +36,8 @@ interface Column {
   readonly qualifyByTrail?: boolean;
   readonly trailKind?: string;
   readonly sourceRepositoryKind?: string;
+  /** The words a value-set cell reads as, by the token the field holds. */
+  readonly values?: Readonly<Record<string, unknown>>;
   readonly parts?: readonly { readonly path: string; readonly label: unknown; readonly values?: Readonly<Record<string, unknown>> }[];
   readonly badges?: readonly { readonly path: string; readonly label: unknown; readonly when?: 'true' | 'present' }[];
   /**
@@ -336,11 +338,15 @@ export function TableSection({ context }: { readonly context: SectionContext }):
       const subject = (column.entityPath === undefined ? row['node'] ?? row : at(row, column.entityPath)) as unknown;
       const named = column.qualifyByTrail === true && format === 'text' && typeof subject === 'object' && subject !== null
         && value === (subject as Record<string, unknown>)['label'];
-      const held = named
+      // A value-set field holds a token; the template states the words that token reads as, and a token it states none
+      // for stays as the graph wrote it (madarch-47vw.23's rule for the values a row names).
+      const stated = typeof value === 'string' && column.values !== undefined && Object.hasOwn(column.values, value)
+        ? (localized(column.values[value], language) ?? '') : undefined;
+      const held = stated ?? (named
         ? qualifiedLabel(subject as Record<string, unknown>)
         : format === 'date'
           ? (dateOf(value, language) ?? '')
-          : Array.isArray(value) ? value.map((one) => formatValue(one, format, language)).join(', ') : formatValue(value, format, language);
+          : Array.isArray(value) ? value.map((one) => formatValue(one, format, language)).join(', ') : formatValue(value, format, language));
       const parts = (column.parts ?? []).flatMap(part => {
         const partValue = at(row, part.path);
         if (!hasValue(partValue)) return [];

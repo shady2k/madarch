@@ -213,11 +213,7 @@ export function pageTitleOf(
   variables: Readonly<Record<string, unknown>> = {},
 ): string | null {
   const header = composition.sections.find((one) => one.component === 'header');
-  if (header === undefined) {
-    const titled = composition.sections.find(section => typeof section.params['titlePath'] === 'string');
-    return (titled === undefined ? undefined : textOf(valueAt(data[titled.id], String(titled.params['titlePath']))))
-      ?? variableTitleOf(composition, variables);
-  }
+  if (header === undefined) return variableTitleOf(composition, variables);
   const params = header.params;
   // A page that names the product itself (the home) is named by the product in the frame's own words.
   if (params['productTitle'] === true) return null;

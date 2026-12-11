@@ -28,14 +28,13 @@ export function SectionTitle({ narrow = false, capitalize = false, className, ..
  * A paragraph of a page's own text: its tone (`secondary` for an introduction, `muted` for a quiet note), its size, the
  * room around it, and whether its words may break anywhere.
  */
-export function Paragraph({ tone, small = false, space, wrap, preserveWhitespace = false, className, ...props }: HTMLAttributes<HTMLParagraphElement> & {
+export function Paragraph({ tone, small = false, space, wrap, className, ...props }: HTMLAttributes<HTMLParagraphElement> & {
   readonly tone?: 'secondary' | 'muted';
   readonly small?: boolean;
   readonly space?: SpaceAround;
   readonly wrap?: 'anywhere';
-  readonly preserveWhitespace?: boolean;
 }) {
-  return <p className={cn('text-body', small && 'text-small', tone === 'secondary' && 'text-secondary', tone === 'muted' && 'text-muted', wrap === 'anywhere' && 'wrap-anywhere', preserveWhitespace && 'whitespace-pre-wrap', spaceClasses(space), className)} {...props} />;
+  return <p className={cn('text-body', small && 'text-small', tone === 'secondary' && 'text-secondary', tone === 'muted' && 'text-muted', wrap === 'anywhere' && 'wrap-anywhere', spaceClasses(space), className)} {...props} />;
 }
 export function BulletList({ className, ...props }: HTMLAttributes<HTMLUListElement>) {
   return <ul className={cn('list-disc pl-6', className)} {...props} />;

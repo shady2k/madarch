@@ -24,14 +24,14 @@ atomically. Status changes and reservations obey the graph's work rules.
 - When: a command is given the shared prefix
 - Then: the command refuses the request and names the candidates
 
-## Requirement: pages — The wiki shows and advances product work
+## Requirement: pages — The wiki shows product work
 
-The work list can be filtered by status, effective priority and readiness. The
-item page shows the original request, fields, links, comments and reservation.
-The status controls offer transitions declared for the current status.
+The kind's catalogue page lists its work with the status and the priority
+written as the value set's own words. The item page shows the original request
+verbatim, the declared fields, the links and the comments. Neither page writes.
 
-### Scenario: read-and-update-work
+### Scenario: read-work
 
 - Given: a work item has a request, a prerequisite and a comment
-- When: a reader opens its item page and selects a declared transition
-- Then: the page shows the stored information and the new status after the graph accepts the transition
+- When: a reader opens its item page
+- Then: the page shows the words the person wrote, the fields read from them, the links and the comments

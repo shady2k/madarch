@@ -950,7 +950,6 @@ export function createHandler(dependencies: {
       route('POST', '/graphql', (request) => knowledge.graphql(request));
       route('GET', '/render/diagram', (request) => knowledge.diagram(request));
       route('GET', API.status, (request) => knowledge.status(request));
-      route('POST', API.work, request => knowledge.work(request));
       route(['POST', 'PATCH', 'DELETE'], API.authored, (request) => knowledge.authored(request));
       route('GET', API.kindUsage, (request) => knowledge.kindUsage(request));
       route('GET', API.sources, (request) => knowledge.sources(request));

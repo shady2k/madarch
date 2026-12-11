@@ -1,0 +1,116 @@
+# The work item's card (ALX-3617): the words a person asked with, kept verbatim, then the fields those words were read into,
+# the links the work stands in — its parent, the work it blocks and the work that blocks it, and the reservation over it —
+# and the comments people added. One page serves every kind of work; nothing here writes, because a reader advances work
+# through the `madarch work` commands.
+template: native-task
+extends: entity
+records: [native-task, task, epic, feature, milestone, stage]
+# The authored edit form is a write, and the picture of a work item's neighbourhood is no part of its card.
+excludeSections: [editAuthored, diagram]
+sections:
+  # The request is read from the operation that created the item, never from a field an edit could touch (Q1.5): the words
+  # are the ones the person wrote, and an item an agent created without words says so instead of looking silent.
+  - id: request
+    component: text
+    after: header
+    title: { en: Original request, ru: Исходный запрос }
+    query: |
+      originalRequest
+    params:
+      path: originalRequest.text
+      emptyText: { en: 'No words were recorded with this item.', ru: 'Слова, с которых началась задача, не записаны.' }
+  # The fields the kind declares, with the status and the priority written as the words of the entries they name: the raw
+  # token stands in the graph, and a reader picks work by the value set's own labels.
+  - id: details
+    replace: true
+    component: details
+    title: { en: Declared fields, ru: Объявленные поля }
+    query: |
+      details {
+        name
+        type
+        key
+        value
+        contested
+        assertions {
+          id
+          source { id kind label }
+          author { id kind label }
+          recordedAt
+          validFrom
+          selected
+          value
+          evidence { target { id kind label } relation locator }
+        }
+      }
+    params:
+      path: details
+      values:
+        status:
+          open: { en: Open, ru: Открыта }
+          in_progress: { en: In progress, ru: В работе }
+          blocked: { en: Blocked, ru: Заблокирована }
+          closed: { en: Closed, ru: Закрыта }
+          done: { en: Done, ru: Выполнена }
+          archived: { en: Archived, ru: В архиве }
+        priority:
+          p0: { en: Critical, ru: Критический }
+          p1: { en: High, ru: Высокий }
+          p2: { en: Normal, ru: Обычный }
+          p3: { en: Low, ru: Низкий }
+          p4: { en: Backlog, ru: Когда-нибудь }
+  # The comments people attached to the item, oldest first, with who wrote them and when: the last word on a card.
+  - id: comments
+    component: table
+    after: backlinks
+    'on': root
+    title: { en: Comments, ru: Комментарии }
+    query: |
+      related(id: $id, edge: "appliesTo", inverse: true, kinds: ["comment"], orderBy: [{field: "createdAt"}], first: $comments_first, after: $comments_after) {
+        edges {
+          node {
+            id
+            kind
+            label
+            ... on KindComment {
+              body
+              createdAt
+              author: commentAuthor(first: 1) {
+                edges {
+                  node {
+                    node {
+                      id
+                      kind
+                      label
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+        pageInfo {
+          hasNextPage
+          endCursor
+        }
+        totalCount
+      }
+    params:
+      path: '.'
+      pageSize: 20
+      emptyText: { en: 'Nothing has been said on this item yet.', ru: 'По этой задаче пока ничего не сказано.' }
+      columns:
+        - label: { en: Comment, ru: Комментарий }
+          path: node.body
+        - label: { en: Author, ru: Автор }
+          path: node.author.edges.0.node.node.label
+        - label: { en: Written, ru: Написан }
+          path: node.createdAt
+          format: date
+  # The links a work item stands in are its own: a parent, the work it blocks and the work that blocks it, and the
+  # reservation a person holds over it. The two relation lists the base page keeps need no section of their own, so they
+  # only take this page's words.
+  - id: outgoing
+    title: { en: Links, ru: Связи }
+  - id: backlinks
+    title: { en: Linked from, ru: Ссылаются }

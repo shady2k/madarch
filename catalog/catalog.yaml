@@ -562,7 +562,7 @@ groups:
   ml: { en: "Machine learning life cycle", ru: "Жизненный цикл машинного обучения", short: { en: "Machine learning", ru: "ML" } }
   organisation: { en: "Organisation and ownership", ru: "Организация и ответственность", short: { en: "Organisation", ru: "Организация" } }
   history: { en: "History", ru: "История", short: { en: "History", ru: "История" } }
-  work: { en: "Work", ru: "Работа", short: { en: "Work", ru: "Работа" } }
+  work: { en: "Work", ru: "Задачи", short: { en: "Work", ru: "Задачи" } }
   common: { en: "Common", ru: "Общие", short: { en: "Common", ru: "Общие" } }
   automation: { en: "Process automation", ru: "Автоматизация процессов", short: { en: "Automation", ru: "Автоматизация" } }
   decommissioning: { en: "Decommissioning", ru: "Вывод из эксплуатации", short: { en: "Retirement", ru: "Вывод" } }

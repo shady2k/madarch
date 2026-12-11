@@ -28,7 +28,6 @@ export const PAGE_ADDRESSES = {
   sources: '/p/sources',
   settings: '/p/settings',
   runs: '/p/runs',
-  work: '/p/work',
   logs: '/p/logs',
 } as const;
 

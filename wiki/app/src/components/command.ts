@@ -4,8 +4,6 @@
  * reads and presses its commands. A page's graph data comes through `/graphql`; the fill's plan, its agents, its runs and
  * its controls are workflow state, not graph data, and they are read here.
  */
-import type { WorkCommand } from '../../../../src/graph/work-commands.js';
-import { API } from '../../../../src/knowledge/addresses.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { connectionGeneration, reportOffline, reportOnline, useConnection } from '../connection.js';
 import { i18n } from '../i18n.js';
@@ -720,11 +718,6 @@ export function writeAuthored(base: string, kind: string, action:
     ...('revision' in action ? { headers: { 'if-match': `"${action.revision}"` } } : {}),
     body: JSON.stringify('values' in action ? { values: action.values } : {}),
   });
-}
-
-/** The tracker write uses the same product command as the CLI. */
-export function writeWork(base: string, input: Extract<WorkCommand, { action: 'status' | 'add-comment' | 'claim' | 'release-hold' }>): Promise<unknown> {
-  return command(base, API.work, { method: 'POST', body: JSON.stringify(input) });
 }
 
 /** `GET /api/product`: the product's identity, read from its manifest alone. */

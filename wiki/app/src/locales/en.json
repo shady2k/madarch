@@ -2583,50 +2583,5 @@
       "completed": "Completed",
       "failed": "Failed"
     }
-  },
-  "work": {
-    "unavailable": "Work tracking is not configured for this product.",
-    "waiting": "Wait for the current request.",
-    "emptyComment": "Write a comment first.",
-    "title": "Work",
-    "status": "Status",
-    "priority": "Priority",
-    "any": "Any",
-    "ready": "Ready only",
-    "empty": "No work matches these filters.",
-    "task": "Task",
-    "breadcrumb": "Breadcrumb",
-    "changeStatus": "Set status to {{status}}",
-    "claim": "Claim",
-    "release": "Release",
-    "holder": "Reserved by {{name}}",
-    "request": "Original request",
-    "details": "Details",
-    "comments": "Comments",
-    "comment": "Comment",
-    "send": "Post comment",
-    "relations": {
-      "parent": "Parent",
-      "blocks": "Blocks",
-      "blockedBy": "Blocked by"
-    },
-    "states": {
-      "open": "Open",
-      "in_progress": "In progress",
-      "blocked": "Blocked",
-      "closed": "Closed",
-      "done": "Done",
-      "archived": "Archived"
-    },
-    "fields": {
-      "priority": "Priority",
-      "queue_position": "Queue position",
-      "description": "Description",
-      "tracker": "Tracker",
-      "key": "Key",
-      "scope": "Scope",
-      "done_criterion": "Acceptance criterion",
-      "labels": "Labels"
-    }
   }
 }

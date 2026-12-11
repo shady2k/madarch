@@ -1,4 +1,4 @@
-import { productEntityOf, readProduct } from '../product/manifest.js';
+import { productEntityOf } from '../product/manifest.js';
 /**
  * The read side of the GraphQL API (decision 0036, sections 2 to 4): one resolver layer over the store, one
  * read-only snapshot per operation, relations and fields batched per level so a list of entities costs a statement
@@ -46,8 +46,8 @@ import { checkProductTemplates } from './template-check.js';
 import type { TemplateFile } from '../page-contract/template.js';
 import type { TemplateFinding } from '../page-contract/validate.js';
 import { readPageJournal } from './agent-journal-read.js';
-import { EntityIdRefusal } from './entity-id.js';
-import { WorkQueueRefusal, workView } from './work-queue.js';
+import { creatingOperationOf, personWordsOf } from './person-request.js';
+import { isCanonicalUuid } from './uid.js';
 import { sha256Hex } from './digest.js';
 
 export interface DevelopmentNode {
@@ -546,7 +546,10 @@ export class ReadContext {
     if (!projection && args['after'] !== undefined && args['after'] !== null) decodeCursor(args['after'] as string, 'edge');
     if (args['first'] !== undefined) clampFirst(args['first'] as number);
     if (info.parentType.name === 'Query') {
-      if (args['id'] !== undefined && !z.uuid().safeParse(args['id']).success) throw new GraphRefusal('/id', 'entity UUID', args['id']);
+      // The id is the graph's own canonical UUID spelling (`uid.ts`): a keyed identity carries the RFC version and variant
+      // bits, and one a person authored with all 128 bits drawn at random need not, so the store's form is the rule and not
+      // a stricter one a person-authored entity's page could not open with (ALX-3617).
+      if (args['id'] !== undefined && (typeof args['id'] !== 'string' || !isCanonicalUuid(args['id']))) throw new GraphRefusal('/id', 'entity UUID', args['id']);
       for (const key of ['edge', 'through']) {
         if (args[key] !== undefined && !this.published.edges.some(edge => edge.name === args[key])) throw new GraphRefusal(`/${key}`, 'declared edge kind', args[key]);
       }
@@ -632,6 +635,7 @@ export class ReadContext {
     if (name === 'revision') return this.revisionOf(entity);
     if (name === 'contested') return this.contestedOf(entity);
     if (name === 'details') return this.detailsOf(entity);
+    if (name === 'originalRequest' || name === 'clarifications') return this.wordsOf(entity, name);
     if (name === 'trail') return this.trailOf(entity);
     if (name === 'origin') return this.originOf(entity);
     if (name === 'backlinks') return this.backlinks(entity, args);
@@ -649,6 +653,21 @@ export class ReadContext {
     const relation = this.relationByType.get(entity.typeName)?.get(name);
     if (relation !== undefined) return this.relation(entity, relation.edge, relation.side, args, countsOnly);
     return null;
+  }
+
+  /**
+   * The words a person wrote about one entity (Q1.5, `person-request.ts`): the operation that created it carries the
+   * request, and every later operation that wrote it carries a clarification. The read is the entity's own history, so a
+   * page that asks for the words pays one statement and no second copy of them exists in the graph.
+   */
+  private async wordsOf(entity: EntityValue, name: 'originalRequest' | 'clarifications'): Promise<unknown> {
+    const kind = this.kindByType.get(entity.typeName);
+    if (kind === undefined || !isPersonAuthored(this.manifest.kinds.get(entity.kind))) return name === 'originalRequest' ? null : [];
+    const assertions = await loadAssertions(this.tx, 'vertex', entity.kind, ['$exists', ...kind.fields.map(field => field.name)], [Number(entity.nodeId)]);
+    const words = await personWordsOf(this.tx, {
+      kind: entity.kind, createdBy: creatingOperationOf(assertions), operations: assertions.map(row => row.operationUid),
+    }, this.readContract);
+    return name === 'originalRequest' ? words.request ?? null : words.clarifications;
   }
 
   private async revisionOf(entity: EntityValue): Promise<string | null> {
@@ -2320,21 +2339,6 @@ export class ReadContext {
       if (field === 'cochange') return this.cochange(args, lang);
       if (field === 'contributors') return this.contributors(args, lang);
       if (field === 'catalogueDependencies') return this.catalogueDependencies(lang);
-      if (field === 'work') {
-        if (['context', 'validAt', 'recordedAt'].some(key => args[key] != null)) {
-          throw new GraphRefusal('/work', 'current work in the product context', args);
-        }
-        const product = readProduct(this.folder);
-        if (!product.ok) throw new GraphRefusal('/work', product.message, null);
-        const reference = typeof args['ref'] === 'string' ? args['ref'] : undefined;
-        if (!this.manifest.semanticBindings?.has('work-queue')) return { items: [], item: null, available: false };
-        try {
-          return await workView(this.tx, this.manifest, product.product.name, reference);
-        } catch (error) {
-          if (error instanceof EntityIdRefusal || error instanceof WorkQueueRefusal) throw new GraphRefusal('/ref', error.message, reference ?? null);
-          throw error;
-        }
-      }
       if (field === 'logs') return this.logs === undefined ? null : this.logs(args);
       if (field === 'related') return this.related(args, lang);
       if (field === 'catalogueEntity') {

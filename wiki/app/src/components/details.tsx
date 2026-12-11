@@ -6,7 +6,7 @@
 import { Fragment, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { at } from './format.js';
-import { formatValue, dateOf } from './format.js';
+import { formatValue, dateOf, localized } from './format.js';
 import { Badge } from './ui/badge.js';
 import { Disclosure, DisclosureSummary } from './ui/disclosure.js';
 import { Alert, AlertDescription } from './ui/alert.js';
@@ -29,6 +29,15 @@ export function DetailsSection({ context }: { readonly context: SectionContext }
   const path = typeof context.section.params['path'] === 'string' ? String(context.section.params['path']) : 'details';
   const held = at(context.data, path);
   const omitEmpty = context.section.params['omitEmpty'] === true;
+  // A value-set field holds a token; a template that states the words beside it names them by field and by token, and a
+  // token it states none for stays as the graph wrote it.
+  const vocabulary = context.section.params['values'] as Readonly<Record<string, Readonly<Record<string, unknown>>>> | undefined;
+  const stated = (name: string, value: unknown): string | undefined => {
+    if (vocabulary === undefined || typeof value !== 'string') return undefined;
+    const entry = vocabulary[name];
+    if (entry === undefined || !Object.hasOwn(entry, value)) return undefined;
+    return localized(entry[value], context.language);
+  };
   const rows = (Array.isArray(held) ? held as DetailRow[] : []).filter(row => !omitEmpty || !empty(row.value) || row.contested === true);
   if (rows.length === 0) {
     return <Paragraph data-testid="details-empty">{t('knowledge.details.empty')}</Paragraph>;
@@ -71,7 +80,7 @@ export function DetailsSection({ context }: { readonly context: SectionContext }
           </DefinitionTerm>
           <DefinitionValue data-testid="detail-value">
             {empty(row.value) ? <Metadata>—</Metadata>
-              : <Text data-testid="detail-text">{valueText(row.value, typeof row.type === 'string' ? row.type : 'text', context.language)}</Text>}
+              : <Text data-testid="detail-text">{stated(name, row.value) ?? valueText(row.value, typeof row.type === 'string' ? row.type : 'text', context.language)}</Text>}
             {row.contested === true
               ? <Alert variant="warning" data-testid="contested"><AlertDescription>{t('knowledge.contested')}</AlertDescription>{evidence}</Alert>
               : evidence}

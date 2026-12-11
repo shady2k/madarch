@@ -118,6 +118,28 @@ test('compact table columns hide only empty declarations and keep numeric zero a
   } finally { await act(async () => { root.unmount(); }); container.remove(); }
 });
 
+test('a value-set column reads each row as the words its template states for the token', async () => {
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  const context = {
+    section: { id: 'records', component: 'table', params: { path: '.', columns: [
+      { label: { en: 'Task' }, path: 'node.label' },
+      { label: { en: 'Status' }, path: 'node.status', unspecified: { en: 'Not set' }, values: {
+        open: { en: 'Open', ru: 'Открыта' }, in_progress: { en: 'In progress', ru: 'В работе' },
+      } },
+      { label: { en: 'Priority' }, path: 'node.priority', unspecified: { en: 'Not set' }, values: { p1: { en: 'High', ru: 'Высокий' } } },
+    ] } },
+    data: { edges: [{ node: { label: 'First', status: 'in_progress', priority: 'p1' } }, { node: { label: 'Second' } }] },
+    language: 'en', base: '', open: () => undefined,
+  } as unknown as Parameters<typeof TableSection>[0]['context'];
+  try {
+    await act(async () => { root.render(createElement(TableSection, { context })); });
+    const rows = [...container.querySelectorAll('tbody tr')].map(row => [...row.querySelectorAll('td')].map(cell => cell.textContent));
+    expect(rows).toEqual([['First', 'In progress', 'High'], ['Second', 'Not set', 'Not set']]);
+  } finally { await act(async () => { root.unmount(); }); container.remove(); }
+});
+
 /**
  * A page turn (ALX-3114): the list holds 57 rows, six pages of ten, and the last one holds seven. The summary counts the
  * page whose rows the reader is looking at — never the offset of a page the server has not answered yet — and its upper

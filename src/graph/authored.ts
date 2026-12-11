@@ -16,7 +16,7 @@ import { selectAssertions } from './assertion-selection.js';
 import { catalogueRequests, parseRequest } from './door-contract.js';
 import { fits, GraphRefusal } from './validation.js';
 import { entityId, EntityIdRefusal, resolveEntityId } from './entity-id.js';
-import { personWordsOf, requestBytes, type PersonRequest, RequestRefusal } from './person-request.js';
+import { creatingOperationOf, personWordsOf, requestBytes, type PersonRequest, RequestRefusal } from './person-request.js';
 
 export type AuthoredAction = 'list' | 'read' | 'create' | 'edit' | 'delete' | 'schema';
 export interface AuthoredArguments {
@@ -81,13 +81,6 @@ function validate(fields: readonly FieldContract[], values: Readonly<Record<stri
     const valid = fits(field, value);
     if (!valid) throw new AuthoredRefusal(400, `field ${JSON.stringify(field.name)}: expected ${field.type}`);
   }
-}
-
-/** The operation that made an entity's first existence assertion: the one that created it, and none when the history holds none. */
-function creatingOperationOf(assertions: readonly StoredAssertion[]): string | undefined {
-  return assertions
-    .filter((row) => row.property === '$exists' && row.operation === 'assert')
-    .sort((left, right) => left.recordedSequence < right.recordedSequence ? -1 : left.recordedSequence > right.recordedSequence ? 1 : 0)[0]?.operationUid;
 }
 
 export async function authoredEntity(tx: OuterTransaction, manifest: KindsManifest, prefix: string, person: ProducerBinding | undefined, action: AuthoredAction, kind: string, args: AuthoredArguments = {}, link?: (entity: EntityRefDraft) => readonly Omit<EdgeDraft, 'producer' | 'producerVersion'>[]): Promise<AuthoredResult> {

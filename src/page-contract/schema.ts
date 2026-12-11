@@ -20,7 +20,7 @@ export const LOCALIZED_TEXT_SCHEMA = {
 export const COMPONENT_NAMES = [
   'header', 'details', 'facts', 'stats-strip', 'fact', 'text', 'file-text', 'relations', 'table', 'bars', 'treemap', 'diagram', 'source', 'source-page', 'tabs', 'search', 'kinds',
   // Command components (section 7): they call the command API and read what they show from the retained command reads.
-  'catalogue', 'dependencies', 'prepare', 'work', 'runs', 'first-run', 'fill-kind', 'run', 'problem-actions', 'settings-form', 'sources',
+  'catalogue', 'dependencies', 'prepare', 'runs', 'first-run', 'fill-kind', 'run', 'problem-actions', 'settings-form', 'sources',
   'product-overview', 'repositories', 'logs', 'authored', 'agent-journal',
 ] as const;
 export type ComponentName = (typeof COMPONENT_NAMES)[number];
@@ -82,7 +82,15 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
     required: [],
   },
   // Every field the graph states of the entity, with the opinions that hold it (madarch-64o5.134).
-  details: { parameters: { path: { type: 'string' }, omitEmpty: { type: 'boolean' } }, required: [] },
+  details: {
+    parameters: {
+      path: { type: 'string' },
+      omitEmpty: { type: 'boolean' },
+      /** The words a value-set field's token reads as, by field name and by token: `status: { open: { en: Open } }`. */
+      values: { type: 'object', additionalProperties: { type: 'object', additionalProperties: LOCALIZED_TEXT_SCHEMA } },
+    },
+    required: [],
+  },
   'stats-strip': { parameters: { counters: labelledPaths({ kind: { type: 'string' } }) }, required: ['counters'] },
   facts: {
     parameters: {
@@ -194,6 +202,8 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
             distinctLinks: { type: 'boolean' },
             trailKind: { type: 'string' },
             sourceRepositoryKind: { type: 'string' },
+            /** The words a value-set cell reads as, by the token the field holds: `p1: { en: High }`. */
+            values: { type: 'object', additionalProperties: LOCALIZED_TEXT_SCHEMA },
             qualifyByTrail: { type: 'boolean' },
             parts: labelledPaths({ values: { type: 'object', minProperties: 1, additionalProperties: LOCALIZED_TEXT_SCHEMA } }),
             badges: labelledPaths({ when: { type: 'string', enum: ['true', 'present'] } }),
@@ -347,7 +357,6 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
   catalogue: { parameters: {}, required: [] },
   dependencies: { parameters: { focus: { type: 'boolean' } }, required: [] },
   prepare: { parameters: {}, required: [] },
-  work: { parameters: { titlePath: { type: 'string' } }, required: [] },
   runs: { parameters: {}, required: [] },
   'first-run': { parameters: {}, required: [] },
   'product-overview': { parameters: {}, required: [] },

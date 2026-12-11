@@ -44,7 +44,6 @@ function templateTask(template: string | undefined, t: TFunction): string | null
   if (template === 'glossary') return t('knowledge.glossary.title');
   if (template === 'search') return t('knowledge.searchResults');
   if (template === 'prepare') return t('prepare.title');
-  if (template === 'work' || template === 'work-item') return t('work.title');
   if (template === 'runs') return t('navigation.runs');
   if (template === 'run') return t('knowledge.fillRun.title');
   if (template === 'problems') return t('loop.problemsTitle');
@@ -497,9 +496,7 @@ export function App(): ReactElement {
   // the graph and ends with the answer, a failure included, so a page an answer could not replace is never left under a
   // strip that says it is still on its way (ALX-3440, defect 2).
   const answeredHere = loaded !== null && loaded.address === route && loaded.reader === reader;
-  const trackerNavigation = !answeredHere && !connection.offline
-    && [address.page.template, loaded?.composition.template].some(template => template === 'work' || template === 'work-item');
-  const walking = !trackerNavigation && loaded !== null && busy && !answeredHere && !connection.offline;
+  const walking = loaded !== null && busy && !answeredHere && !connection.offline;
   const [waited, setWaited] = useState(false);
   useEffect(() => {
     if (!walking) { setWaited(false); return; }
@@ -555,7 +552,6 @@ export function App(): ReactElement {
       productName={productName}
       grown={grown}
       changed={changedKinds}
-      hasWork={bootstrap?.templates.some(template => template.name === 'work') === true}
     />
   );
   const [menuOpen, setMenuOpen] = useState(false);
@@ -649,7 +645,7 @@ export function App(): ReactElement {
                         the owner's rule of ALX-3148, item 1, which supersedes ALX-2610's flow C — and quiets it once the strip
                         states the wait. A server that cannot be reached is the frame's own calm state, which keeps the last page
                         the reader saw, dimmed and dated. */}
-                    {loaded === null || trackerNavigation
+                    {loaded === null
                       ? (page === null && shownFailure === null ? <PageLoading label={t('common.pageLoading')} /> : null)
                       : <PageView composition={loaded.composition} data={loaded.data} runtime={runtime} />}
                   </Stack>
