@@ -2675,6 +2675,7 @@ type KindAgent implements Entity {
   ownedBy(where: OwnedByEdgeWhere, orderBy: [OwnedByEdgeOrder!], first: Int, after: String): OwnedByConnection!
   ownedByOf(where: OwnedByEdgeWhere, orderBy: [OwnedByEdgeOrder!], first: Int, after: String): OwnedByConnection!
   questionAboutOf(first: Int, after: String): QuestionAboutConnection!
+  workExecutorOf(first: Int, after: String): WorkExecutorConnection!
 }
 
 type KindAgentConnection {
@@ -6649,6 +6650,10 @@ type KindEpic implements Entity {
   questionAboutOf(first: Int, after: String): QuestionAboutConnection!
   workDependsOn(where: WorkDependsOnEdgeWhere, orderBy: [WorkDependsOnEdgeOrder!], first: Int, after: String): WorkDependsOnConnection!
   workDependsOnOf(where: WorkDependsOnEdgeWhere, orderBy: [WorkDependsOnEdgeOrder!], first: Int, after: String): WorkDependsOnConnection!
+  workExecutor(first: Int, after: String): WorkExecutorConnection!
+  workOrderExceptionTaskOf(first: Int, after: String): WorkOrderExceptionTaskConnection!
+  workReservationMemberOf(first: Int, after: String): WorkReservationMemberConnection!
+  workReservationRootOf(first: Int, after: String): WorkReservationRootConnection!
 }
 
 type KindEpicConnection {
@@ -6796,6 +6801,10 @@ type KindFeature implements Entity {
   questionAboutOf(first: Int, after: String): QuestionAboutConnection!
   workDependsOn(where: WorkDependsOnEdgeWhere, orderBy: [WorkDependsOnEdgeOrder!], first: Int, after: String): WorkDependsOnConnection!
   workDependsOnOf(where: WorkDependsOnEdgeWhere, orderBy: [WorkDependsOnEdgeOrder!], first: Int, after: String): WorkDependsOnConnection!
+  workExecutor(first: Int, after: String): WorkExecutorConnection!
+  workOrderExceptionTaskOf(first: Int, after: String): WorkOrderExceptionTaskConnection!
+  workReservationMemberOf(first: Int, after: String): WorkReservationMemberConnection!
+  workReservationRootOf(first: Int, after: String): WorkReservationRootConnection!
 }
 
 type KindFeatureConnection {
@@ -8201,6 +8210,10 @@ type KindMilestone implements Entity {
   questionAboutOf(first: Int, after: String): QuestionAboutConnection!
   workDependsOn(where: WorkDependsOnEdgeWhere, orderBy: [WorkDependsOnEdgeOrder!], first: Int, after: String): WorkDependsOnConnection!
   workDependsOnOf(where: WorkDependsOnEdgeWhere, orderBy: [WorkDependsOnEdgeOrder!], first: Int, after: String): WorkDependsOnConnection!
+  workExecutor(first: Int, after: String): WorkExecutorConnection!
+  workOrderExceptionTaskOf(first: Int, after: String): WorkOrderExceptionTaskConnection!
+  workReservationMemberOf(first: Int, after: String): WorkReservationMemberConnection!
+  workReservationRootOf(first: Int, after: String): WorkReservationRootConnection!
 }
 
 type KindMilestoneConnection {
@@ -8271,6 +8284,12 @@ type KindNativeTask implements Entity {
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   title: String
   titleAssertions: [Assertion!]!
+  status: String
+  statusAssertions: [Assertion!]!
+  priority: String
+  priorityAssertions: [Assertion!]!
+  queuePosition: Int
+  queuePositionAssertions: [Assertion!]!
   blocks(first: Int, after: String): BlocksConnection!
   blocksOf(first: Int, after: String): BlocksConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -8285,6 +8304,10 @@ type KindNativeTask implements Entity {
   parent(first: Int, after: String): ParentConnection!
   parentOf(first: Int, after: String): ParentConnection!
   questionAboutOf(first: Int, after: String): QuestionAboutConnection!
+  workExecutor(first: Int, after: String): WorkExecutorConnection!
+  workOrderExceptionTaskOf(first: Int, after: String): WorkOrderExceptionTaskConnection!
+  workReservationMemberOf(first: Int, after: String): WorkReservationMemberConnection!
+  workReservationRootOf(first: Int, after: String): WorkReservationRootConnection!
 }
 
 type KindNativeTaskConnection {
@@ -8510,6 +8533,9 @@ type KindPerson implements Entity {
   responsibilityExecutorOf(first: Int, after: String): ResponsibilityExecutorConnection!
   responsibilityResponsibleOf(first: Int, after: String): ResponsibilityResponsibleConnection!
   suppressionByOf(first: Int, after: String): SuppressionByConnection!
+  workExecutorOf(first: Int, after: String): WorkExecutorConnection!
+  workOrderExceptionAuthorOf(first: Int, after: String): WorkOrderExceptionAuthorConnection!
+  workReservationHolderOf(first: Int, after: String): WorkReservationHolderConnection!
   workSpanWhoOf(first: Int, after: String): WorkSpanWhoConnection!
 }
 
@@ -9667,6 +9693,10 @@ type KindStage implements Entity {
   stageContainsOf(first: Int, after: String): StageContainsConnection!
   workDependsOn(where: WorkDependsOnEdgeWhere, orderBy: [WorkDependsOnEdgeOrder!], first: Int, after: String): WorkDependsOnConnection!
   workDependsOnOf(where: WorkDependsOnEdgeWhere, orderBy: [WorkDependsOnEdgeOrder!], first: Int, after: String): WorkDependsOnConnection!
+  workExecutor(first: Int, after: String): WorkExecutorConnection!
+  workOrderExceptionTaskOf(first: Int, after: String): WorkOrderExceptionTaskConnection!
+  workReservationMemberOf(first: Int, after: String): WorkReservationMemberConnection!
+  workReservationRootOf(first: Int, after: String): WorkReservationRootConnection!
 }
 
 type KindStageConnection {
@@ -11244,6 +11274,10 @@ type KindTask implements Entity {
   taskProblem(first: Int, after: String): TaskProblemConnection!
   workDependsOn(where: WorkDependsOnEdgeWhere, orderBy: [WorkDependsOnEdgeOrder!], first: Int, after: String): WorkDependsOnConnection!
   workDependsOnOf(where: WorkDependsOnEdgeWhere, orderBy: [WorkDependsOnEdgeOrder!], first: Int, after: String): WorkDependsOnConnection!
+  workExecutor(first: Int, after: String): WorkExecutorConnection!
+  workOrderExceptionTaskOf(first: Int, after: String): WorkOrderExceptionTaskConnection!
+  workReservationMemberOf(first: Int, after: String): WorkReservationMemberConnection!
+  workReservationRootOf(first: Int, after: String): WorkReservationRootConnection!
 }
 
 type KindTaskConnection {
@@ -11627,6 +11661,93 @@ type KindValueSetEntryConnection {
 type KindValueSetEntryEdge {
   cursor: String!
   node: KindValueSetEntry!
+}
+
+type KindWorkOrderException implements Entity {
+  id: ID!
+  kind: String!
+  label: String!
+  template: String!
+  revision: String
+  contested: [String!]!
+  details: [Detail!]!
+  trail: [Entity!]!
+  origin: String
+  related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
+  ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
+  relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
+  reason: String
+  reasonAssertions: [Assertion!]!
+  correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
+  grounds(first: Int, after: String): GroundsConnection!
+  groundsOf(first: Int, after: String): GroundsConnection!
+  linksTo(first: Int, after: String): LinksToConnection!
+  linksToOf(first: Int, after: String): LinksToConnection!
+  mentions(first: Int, after: String): MentionsConnection!
+  mentionsOf(first: Int, after: String): MentionsConnection!
+  ownedBy(where: OwnedByEdgeWhere, orderBy: [OwnedByEdgeOrder!], first: Int, after: String): OwnedByConnection!
+  ownedByOf(where: OwnedByEdgeWhere, orderBy: [OwnedByEdgeOrder!], first: Int, after: String): OwnedByConnection!
+  questionAboutOf(first: Int, after: String): QuestionAboutConnection!
+  workOrderExceptionAuthor(first: Int, after: String): WorkOrderExceptionAuthorConnection!
+  workOrderExceptionTask(first: Int, after: String): WorkOrderExceptionTaskConnection!
+}
+
+type KindWorkOrderExceptionConnection {
+  edges: [KindWorkOrderExceptionEdge!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+  relationLabel: String
+}
+
+type KindWorkOrderExceptionEdge {
+  cursor: String!
+  node: KindWorkOrderException!
+}
+
+type KindWorkReservation implements Entity {
+  id: ID!
+  kind: String!
+  label: String!
+  template: String!
+  revision: String
+  contested: [String!]!
+  details: [Detail!]!
+  trail: [Entity!]!
+  origin: String
+  related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
+  ownedLinkCount(fieldOwner: RelationProjectionStep!, link: String!): Int!
+  relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
+  backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
+  outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
+  title: String
+  titleAssertions: [Assertion!]!
+  correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
+  grounds(first: Int, after: String): GroundsConnection!
+  groundsOf(first: Int, after: String): GroundsConnection!
+  linksTo(first: Int, after: String): LinksToConnection!
+  linksToOf(first: Int, after: String): LinksToConnection!
+  mentions(first: Int, after: String): MentionsConnection!
+  mentionsOf(first: Int, after: String): MentionsConnection!
+  ownedBy(where: OwnedByEdgeWhere, orderBy: [OwnedByEdgeOrder!], first: Int, after: String): OwnedByConnection!
+  ownedByOf(where: OwnedByEdgeWhere, orderBy: [OwnedByEdgeOrder!], first: Int, after: String): OwnedByConnection!
+  questionAboutOf(first: Int, after: String): QuestionAboutConnection!
+  workReservationHolder(first: Int, after: String): WorkReservationHolderConnection!
+  workReservationMember(first: Int, after: String): WorkReservationMemberConnection!
+  workReservationRoot(first: Int, after: String): WorkReservationRootConnection!
+}
+
+type KindWorkReservationConnection {
+  edges: [KindWorkReservationEdge!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+  relationLabel: String
+}
+
+type KindWorkReservationEdge {
+  cursor: String!
+  node: KindWorkReservation!
 }
 
 type KindWorkSpan implements Entity {
@@ -12878,6 +12999,120 @@ type WorkDependsOnEdge {
   node: Entity!
 }
 
+type WorkExecutorConnection {
+  edges: [WorkExecutorConnectionEdge!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+  relationLabel: String
+}
+
+type WorkExecutorConnectionEdge {
+  cursor: String!
+  node: WorkExecutorEdge!
+}
+
+type WorkExecutorEdge {
+  id: ID!
+  discriminator: String!
+  assertions: [Assertion!]!
+  node: Entity!
+}
+
+type WorkOrderExceptionAuthorConnection {
+  edges: [WorkOrderExceptionAuthorConnectionEdge!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+  relationLabel: String
+}
+
+type WorkOrderExceptionAuthorConnectionEdge {
+  cursor: String!
+  node: WorkOrderExceptionAuthorEdge!
+}
+
+type WorkOrderExceptionAuthorEdge {
+  id: ID!
+  discriminator: String!
+  assertions: [Assertion!]!
+  node: Entity!
+}
+
+type WorkOrderExceptionTaskConnection {
+  edges: [WorkOrderExceptionTaskConnectionEdge!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+  relationLabel: String
+}
+
+type WorkOrderExceptionTaskConnectionEdge {
+  cursor: String!
+  node: WorkOrderExceptionTaskEdge!
+}
+
+type WorkOrderExceptionTaskEdge {
+  id: ID!
+  discriminator: String!
+  assertions: [Assertion!]!
+  node: Entity!
+}
+
+type WorkReservationHolderConnection {
+  edges: [WorkReservationHolderConnectionEdge!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+  relationLabel: String
+}
+
+type WorkReservationHolderConnectionEdge {
+  cursor: String!
+  node: WorkReservationHolderEdge!
+}
+
+type WorkReservationHolderEdge {
+  id: ID!
+  discriminator: String!
+  assertions: [Assertion!]!
+  node: Entity!
+}
+
+type WorkReservationMemberConnection {
+  edges: [WorkReservationMemberConnectionEdge!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+  relationLabel: String
+}
+
+type WorkReservationMemberConnectionEdge {
+  cursor: String!
+  node: WorkReservationMemberEdge!
+}
+
+type WorkReservationMemberEdge {
+  id: ID!
+  discriminator: String!
+  assertions: [Assertion!]!
+  node: Entity!
+}
+
+type WorkReservationRootConnection {
+  edges: [WorkReservationRootConnectionEdge!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+  relationLabel: String
+}
+
+type WorkReservationRootConnectionEdge {
+  cursor: String!
+  node: WorkReservationRootEdge!
+}
+
+type WorkReservationRootEdge {
+  id: ID!
+  discriminator: String!
+  assertions: [Assertion!]!
+  node: Entity!
+}
+
 type WorkSpanWhoConnection {
   edges: [WorkSpanWhoConnectionEdge!]!
   pageInfo: PageInfo!
@@ -13273,6 +13508,10 @@ type Query {
   allValueSetAggregate(where: KindValueSetWhere, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): Aggregate!
   allValueSetEntry(where: KindValueSetEntryWhere, orderBy: [KindValueSetEntryOrder!], first: Int, after: String, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): KindValueSetEntryConnection!
   allValueSetEntryAggregate(where: KindValueSetEntryWhere, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): Aggregate!
+  allWorkOrderException(where: KindWorkOrderExceptionWhere, orderBy: [KindWorkOrderExceptionOrder!], first: Int, after: String, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): KindWorkOrderExceptionConnection!
+  allWorkOrderExceptionAggregate(where: KindWorkOrderExceptionWhere, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): Aggregate!
+  allWorkReservation(where: KindWorkReservationWhere, orderBy: [KindWorkReservationOrder!], first: Int, after: String, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): KindWorkReservationConnection!
+  allWorkReservationAggregate(where: KindWorkReservationWhere, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): Aggregate!
   allWorkSpan(where: KindWorkSpanWhere, orderBy: [KindWorkSpanOrder!], first: Int, after: String, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): KindWorkSpanConnection!
   allWorkSpanAggregate(where: KindWorkSpanWhere, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): Aggregate!
   allWorkflow(where: KindWorkflowWhere, orderBy: [KindWorkflowOrder!], first: Int, after: String, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): KindWorkflowConnection!
@@ -20686,6 +20925,46 @@ input KindNativeTaskOrder {
   nulls: NullsOrder
 }
 
+input KindNativeTaskPriorityFilter {
+  _eq: String
+  _neq: String
+  _in: [String!]
+  _nin: [String!]
+  _contains: String
+  _like: String
+  _lt: String
+  _lte: String
+  _gt: String
+  _gte: String
+  _is_null: Boolean
+}
+
+input KindNativeTaskQueuePositionFilter {
+  _eq: Int
+  _neq: Int
+  _in: [Int!]
+  _nin: [Int!]
+  _lt: Int
+  _lte: Int
+  _gt: Int
+  _gte: Int
+  _is_null: Boolean
+}
+
+input KindNativeTaskStatusFilter {
+  _eq: String
+  _neq: String
+  _in: [String!]
+  _nin: [String!]
+  _contains: String
+  _like: String
+  _lt: String
+  _lte: String
+  _gt: String
+  _gte: String
+  _is_null: Boolean
+}
+
 input KindNativeTaskTitleFilter {
   _eq: String
   _neq: String
@@ -20702,6 +20981,9 @@ input KindNativeTaskTitleFilter {
 
 input KindNativeTaskWhere {
   title: KindNativeTaskTitleFilter
+  status: KindNativeTaskStatusFilter
+  priority: KindNativeTaskPriorityFilter
+  queuePosition: KindNativeTaskQueuePositionFilter
 }
 
 input KindOperationLabelFieldFilter {
@@ -25372,6 +25654,54 @@ input KindValueSetWhere {
   order: KindValueSetOrderFilter
 }
 
+input KindWorkOrderExceptionOrder {
+  field: KindWorkOrderExceptionOrderField!
+  direction: OrderDirection
+  nulls: NullsOrder
+}
+
+input KindWorkOrderExceptionReasonFilter {
+  _eq: String
+  _neq: String
+  _in: [String!]
+  _nin: [String!]
+  _contains: String
+  _like: String
+  _lt: String
+  _lte: String
+  _gt: String
+  _gte: String
+  _is_null: Boolean
+}
+
+input KindWorkOrderExceptionWhere {
+  reason: KindWorkOrderExceptionReasonFilter
+}
+
+input KindWorkReservationOrder {
+  field: KindWorkReservationOrderField!
+  direction: OrderDirection
+  nulls: NullsOrder
+}
+
+input KindWorkReservationTitleFilter {
+  _eq: String
+  _neq: String
+  _in: [String!]
+  _nin: [String!]
+  _contains: String
+  _like: String
+  _lt: String
+  _lte: String
+  _gt: String
+  _gte: String
+  _is_null: Boolean
+}
+
+input KindWorkReservationWhere {
+  title: KindWorkReservationTitleFilter
+}
+
 input KindWorkSpanCostFilter {
   _eq: String
   _neq: String
@@ -26502,6 +26832,9 @@ enum KindMilestoneOrderField {
 
 enum KindNativeTaskOrderField {
   title
+  status
+  priority
+  queuePosition
 }
 
 enum KindOperationOrderField {
@@ -26986,6 +27319,14 @@ enum KindValueSetOrderField {
   description
   purpose
   order
+}
+
+enum KindWorkOrderExceptionOrderField {
+  reason
+}
+
+enum KindWorkReservationOrderField {
+  title
 }
 
 enum KindWorkSpanOrderField {

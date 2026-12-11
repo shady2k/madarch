@@ -57,19 +57,20 @@ export async function registerGraphPrincipal(owner: DatabaseOwner, input: { read
 export function bindGraphProducer(owner: DatabaseOwner, contract: GraphContract, input: { readonly principal: GraphPrincipal; readonly vertices: Readonly<Record<string, readonly string[]>>; readonly edges: Readonly<Record<string, readonly string[]>>; readonly contextId?: number; readonly scopeUid?: string; readonly actions?: readonly ProducerAction[] }): ProducerBinding {
   const principal = PRINCIPALS.get(input.principal);
   if (principal === undefined || principal.owner !== (OWNER_ID.get(owner) ?? owner)) throw new Error(`${WHERE}: a binding requires the host's retained principal for this product`);
+  const actions = new Set<ProducerAction>(input.actions ?? ['assert', 'retract-own']);
   const permissions = (sort: 'vertex' | 'edge', values: Readonly<Record<string, readonly string[]>>): ReadonlyMap<string, ReadonlySet<string>> => new Map(Object.entries(values).flatMap(([name, fields]): [string, ReadonlySet<string>][] => {
     const kind = contract[sort].find(held => held.name === name);
     if (kind === undefined) throw new Error(`${WHERE}: undeclared ${sort} permission ${name}`);
     // A kind of a reserved capability is the engine's own metadata, written by the source serving it alone: a plugin
     // or a person never holds it as a slot, whatever the grant asked for.
-    if (kind.reservedCapability === true) return [];
+    if (kind.reservedCapability === true || (kind.requiresWorkOrderOverride === true && !actions.has('override-work-order'))) return [];
     for (const field of fields) if (!kind.fields.some(held => held.name === field)) throw new Error(`${WHERE}: undeclared property permission ${name}.${field}`);
     return [[name, new Set([...('key' in kind ? kind.key : []), ...fields])]];
   }));
   const contextId = input.contextId ?? 1;
   const scope = input.scopeUid ?? principal.productUid;
   if (scope.length !== 36 || [...scope].some((point, index) => [8, 13, 18, 23].includes(index) ? point !== '-' : !'0123456789abcdef'.includes(point))) throw new Error(`${WHERE}: permission scope must be a graph uid`);
-  const state = { actions: new Set<ProducerAction>(input.actions ?? ['assert', 'retract-own']), owner: OWNER_ID.get(owner) ?? owner, contract: contractFingerprint(contract), principal, contextId, scope, vertices: permissions('vertex', input.vertices), edges: permissions('edge', input.edges) };
+  const state = { actions, owner: OWNER_ID.get(owner) ?? owner, contract: contractFingerprint(contract), principal, contextId, scope, vertices: permissions('vertex', input.vertices), edges: permissions('edge', input.edges) };
   const token = Object.freeze({ producer: principal.producer, version: principal.version, sourceUid: principal.sourceUid, principalUid: principal.principalUid, scope, ...(principal.sessionUid === undefined ? {} : { sessionUid: principal.sessionUid }), contextId }) as unknown as ProducerBinding;
   BINDINGS.set(token, state);
   return token;
@@ -88,6 +89,12 @@ export function requirePublicationBinding(executor: SqlExecutor, contract: Graph
 export function requireProducerAction(binding: ProducerBinding, action: ProducerAction): void {
   const state = BINDINGS.get(binding);
   if (state === undefined || !state.actions.has(action)) throw new Error(`${WHERE}: source binding does not permit ${action}`);
+}
+
+/** A queue candidate can be claimed only when the host grant includes its status. */
+export function mayAssertVertex(binding: ProducerBinding, kind: string, field: string): boolean {
+  const state = BINDINGS.get(binding);
+  return state?.actions.has('assert') === true && state.vertices.get(kind)?.has(field) === true;
 }
 
 /** Check before any statement, including declarations and removals. */

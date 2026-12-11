@@ -15,7 +15,6 @@ export const RETIRED_GRAPH_DROP_SQL: readonly string[] = [
   'DROP TABLE IF EXISTS assertion_edge_subject CASCADE',
   'DROP TABLE IF EXISTS assertion CASCADE',
   'DROP TABLE IF EXISTS edge CASCADE',
-  'DROP TABLE IF EXISTS work_reservation',
   'DROP TABLE IF EXISTS node CASCADE',
   'DROP TABLE IF EXISTS entity CASCADE',
   'DROP TABLE IF EXISTS context CASCADE',

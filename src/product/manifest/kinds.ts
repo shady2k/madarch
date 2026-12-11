@@ -1820,7 +1820,10 @@ export function parseKinds(input: string | { root: unknown; at: (path: (string |
         continue;
       }
       if (decl['source'] !== undefined && decl['source'] !== 'graph') catalogProblem(['source'], 'a kind with template-policy none may declare only source graph');
-      for (const field of ['folder', 'file', 'member', 'details', 'card', 'history', 'views', 'er', 'sequence', 'system', 'definition-block', 'listing', 'nav'] as const) if (decl[field] !== undefined) catalogProblem([field], `"${field}" belongs to a kind that shows a page, and "template-policy" is "none"`);
+      for (const field of ['folder', 'file', 'member', 'card', 'history', 'views', 'er', 'sequence', 'system', 'definition-block', 'listing', 'nav'] as const) if (decl[field] !== undefined) catalogProblem([field], `"${field}" belongs to a kind that shows a page, and "template-policy" is "none"`);
+      if (Array.isArray(decl['details']) && decl['details'].some(detail => typeof detail === 'string')) {
+        catalogProblem(['details'], 'a kind with template-policy none may declare a status workflow but has no page details');
+      }
     }
     const source = policy === 'none' ? 'graph' : decl['source'];
     if (source !== 'graph' && source !== 'markdown' && source !== 'document') problem(['source'], `"source" is "graph", "markdown" or "document", got ${JSON.stringify(source)}`);
@@ -1954,7 +1957,7 @@ export function parseKinds(input: string | { root: unknown; at: (path: (string |
         if (typeof property !== 'string' || !properties.has(property)) {
           if (typeof entry !== 'string') invalidWorkRules = true;
           problem(path, `"details" names the property ${JSON.stringify(property)}, and "properties" does not declare it`);
-        } else details.push(property);
+        } else if (policy !== 'none') details.push(property);
       }
     }
     let member: MemberDecl | undefined;
@@ -2488,9 +2491,9 @@ export function parseKinds(input: string | { root: unknown; at: (path: (string |
           invalidWorkRules = true;
           findings.push({ file, line: at(['edges', index, 'behaviour']), message: `edge "${body!['name']}": ${reason}` });
         };
-        if (behaviour !== 'hierarchy' && behaviour !== 'acyclic') { refuse(`unknown link behaviour ${JSON.stringify(behaviour)}`); return; }
-        if (behaviour === 'hierarchy' && (rawCardinality['from'].max !== 1 || body['repeats'] === true)) {
-          refuse('hierarchy requires at most one outgoing link and no repeats');
+        if (behaviour !== 'hierarchy' && behaviour !== 'acyclic' && behaviour !== 'reservation-root') { refuse(`unknown link behaviour ${JSON.stringify(behaviour)}`); return; }
+        if ((behaviour === 'hierarchy' || behaviour === 'reservation-root') && (rawCardinality['from'].max !== 1 || body['repeats'] === true)) {
+          refuse(`${behaviour} requires at most one outgoing link and no repeats`);
           return;
         }
       }

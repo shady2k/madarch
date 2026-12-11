@@ -111,16 +111,10 @@ function writableSlots(contract: GraphContract): { vertices: Record<string, read
   return { vertices: Object.fromEntries(vertices),
     edges: Object.fromEntries(contract.edge.filter((kind) => !protectedContract.edge.some((system) => system.name === kind.name)).map((kind) => [kind.name, kind.fields.map((field) => field.name)])) };
 }
-export async function personBinding(owner: DatabaseOwner, contract: GraphContract, authorName?: string, authority?: {
-  /** Set only by the host after authenticating the product owner's role. */
-  readonly workPriorityOverride?: boolean;
-}): Promise<ProducerBinding> {
+export async function personBinding(owner: DatabaseOwner, contract: GraphContract, authorName?: string): Promise<ProducerBinding> {
   const { person } = await installSystemSources(owner, withSystemContract(contract), authorName);
-  return bindGraphProducer(owner, contract, {
-    principal: person.principal,
-    ...writableSlots(contract),
-    ...(authority?.workPriorityOverride === true ? { actions: ['assert', 'retract-own', 'override-work-order'] } : {}),
-  });
+  // The local-unverified identity has no authenticated product-owner role.
+  return bindGraphProducer(owner, contract, { principal: person.principal, ...writableSlots(contract) });
 }
 
 /** The local person can decide disputes and duplicate membership with a decision-only grant. */

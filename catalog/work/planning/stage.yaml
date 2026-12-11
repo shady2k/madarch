@@ -10,12 +10,16 @@ acquisition:
 - conversation
 relation-constraints:
   out:
+  - work-executor
   - parent
   - blocks
   - hasPart
   - work.depends-on
   - stage.contains
   in:
+  - work-reservation-root
+  - work-reservation-member
+  - work-order-exception-task
   - parent
   - blocks
   - partOf

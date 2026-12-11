@@ -76,6 +76,16 @@ export async function checkWorkRules(executor: SqlExecutor, contract: GraphContr
     kinds.add(input.kind);
   }
   if (proposed.size === 0) return;
+  const checkReservations = [...kinds].some(name => {
+    const behaviour = policies.get(name)?.behaviour;
+    return behaviour === 'hierarchy' || behaviour === 'reservation-root';
+  }) && [...policies.values()].some(kind => kind.behaviour === 'reservation-root');
+  const readKinds = new Set(kinds);
+  if (checkReservations) {
+    for (const kind of policies.values()) {
+      if (kind.behaviour === 'hierarchy' || kind.behaviour === 'reservation-root') readKinds.add(kind.name);
+    }
+  }
   const rows = (await withSpan('graph.write.workLinks', { 'db.system': 'postgres' }, () => executor.query<{ id: string; uid: string; kind: string; from: string; to: string }>(`
     WITH candidates AS MATERIALIZED (
       SELECT e.id, e.uid, k.name AS kind, e.from_node, e.to_node
@@ -89,7 +99,7 @@ export async function checkWorkRules(executor: SqlExecutor, contract: GraphContr
     SELECT id::text, uid::text, kind, from_node::text AS "from", to_node::text AS "to"
     FROM candidates WHERE id=ANY($2::bigint[]) OR id IN (SELECT id FROM active)
     ORDER BY kind COLLATE "C", candidates.id
-  `, [[...kinds], [...proposed.keys()], context]))).rows;
+  `, [[...readKinds], [...proposed.keys()], context]))).rows;
   for (const name of kinds) {
     const kind = policies.get(name)!;
     const outgoing = new Map<string, typeof rows>();
@@ -116,6 +126,7 @@ export async function checkWorkRules(executor: SqlExecutor, contract: GraphContr
         outgoing.get(edge.from)!.length > 1) refuse('source may hold at most one outgoing link', edge.uid);
       if ((kind.cardinality.from === 'one' || kind.cardinality.from === 'optional') &&
         incoming.get(edge.to)!.length > 1) refuse('target may hold at most one incoming link', edge.uid);
+      if (kind.behaviour === 'reservation-root') continue;
       const seen = new Set<string>();
       const pending = [edge.to];
       while (pending.length > 0) {
@@ -124,6 +135,35 @@ export async function checkWorkRules(executor: SqlExecutor, contract: GraphContr
         if (seen.has(node)) continue;
         seen.add(node);
         for (const step of outgoing.get(node) ?? []) pending.push(step.to);
+      }
+    }
+  }
+
+  if (checkReservations) {
+    const parents = new Map<string, string[]>();
+    const roots = new Map<string, string>();
+    const overlap = (uid: string): never => {
+      throw new GraphRefusal('/edges', 'active reservations would overlap', uid);
+    };
+    for (const edge of rows) {
+      const behaviour = policies.get(edge.kind)?.behaviour;
+      if (behaviour === 'hierarchy') {
+        const targets = parents.get(edge.from) ?? [];
+        targets.push(edge.to);
+        parents.set(edge.from, targets);
+      } else if (behaviour === 'reservation-root') {
+        if (roots.has(edge.to)) overlap(edge.uid);
+        roots.set(edge.to, edge.uid);
+      }
+    }
+    for (const [root, uid] of roots) {
+      const seen = new Set([root]);
+      const pending = [...parents.get(root) ?? []];
+      for (const ancestor of pending) {
+        if (seen.has(ancestor)) continue;
+        if (roots.has(ancestor)) overlap(uid);
+        seen.add(ancestor);
+        pending.push(...parents.get(ancestor) ?? []);
       }
     }
   }

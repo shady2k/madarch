@@ -636,9 +636,9 @@ export class KnowledgeProduct {
     const manifest = await owner.transaction('snapshot', tx => readPublishedManifest(tx));
     if (manifest === undefined) throw new WriteRefusal('the graph holds no published manifest');
     return {
-      bindLocalPerson: async (authority?: Parameters<typeof personBinding>[3]) => {
+      bindLocalPerson: async () => {
         const identity = await localIdentity(this.folder, { ...process.env, ...this.options.env });
-        return personBinding(owner, graphContractOf(manifest), identity.name, authority);
+        return personBinding(owner, graphContractOf(manifest), identity.name);
       },
       ready: (policy?: Parameters<typeof readyWork>[2]) => readyWork(owner, manifest, policy),
       claim: (actor: ProducerBinding, uid: string, options?: Parameters<typeof claimWork>[4]) =>
