@@ -60,6 +60,7 @@ export async function importBeads(owner: DatabaseOwner, manifest: KindsManifest,
   if (declaration === undefined) throw new AuthoredRefusal(400, `${manifest.file}:1: no beads import mapping is published`);
   const mapping = declaration;
   const reference = mapping.externalReference;
+  const closeReason = mapping.fields['close_reason'];
   const contract = graphContractOf(manifest);
   const comment = workComment(manifest, contract, mapping.kind);
   for (const slot of beadsMappedFields) {
@@ -221,7 +222,11 @@ export async function importBeads(owner: DatabaseOwner, manifest: KindsManifest,
               edges: group.flatMap(record => record.edges.map(edge => ({ ...edge, ...lineage }))),
               removals: [],
             };
-            await publishGraphDrafts(attempt, contract, drafts);
+            // A closure note is a quotation from the external tracker. Its
+            // mention syntax has no meaning in this graph.
+            await publishGraphDrafts(attempt, contract, drafts, 1, {
+              literalVertexField: closeReason === undefined ? undefined : { kind: mapping.kind, name: closeReason },
+            });
           }
           // The writer checks work rules. Run deferred graph constraints while the savepoint can still roll them back.
           await attempt.query('SET CONSTRAINTS ALL IMMEDIATE');
