@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync, copyFileSync, mkdirSync, writeFileSync, readFileSy
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { claimPlan, normalize, onlyRecords } from './adapter.mjs';
 
 const leaf = (id, extra = {}) => ({ id, type: 'task', status: 'open', parent: 'stage', blockedBy: [], holder: null, ...extra });
@@ -109,7 +109,8 @@ test('claim: only an open, unheld leaf is claimed', () => {
 });
 
 const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) =>
-  !/^GIT_(INDEX_FILE|DIR|WORK_TREE|PREFIX|COMMON_DIR)$/.test(k) && k !== 'MADARCH_WORK_PRODUCT'));
+  !/^GIT_(INDEX_FILE|DIR|WORK_TREE|PREFIX|COMMON_DIR)$/.test(k)
+  && k !== 'MADARCH_WORK_PRODUCT' && k !== 'MADARCH_LEGACY_BACKLOG_WARNED'));
 
 const at = '2026-12-11T00:00:00Z';
 const workRow = (id, extra = {}) => ({
@@ -160,6 +161,89 @@ test('a submitted task can be reopened after review and a reservation reports ac
   assert.deepEqual(claimPlan(held, task.id, merged, 'worker'), { force: false });
   assert.equal(read({ ...task, ...reservation })[0].status, 'open');
 }));
+
+test('the tracker bridge reads the full legacy backlog only for the two transition errors', () => {
+  const root = mkdtempSync(join(tmpdir(), 'madarch-tracker-bridge-'));
+  try {
+    const git = (...args) => execFileSync('git', args, { cwd: root, env: cleanEnv(), stdio: 'pipe' });
+    git('init');
+    git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '--allow-empty', '-m', 'Fixture');
+    mkdirSync(join(root, '.shady2k'));
+    mkdirSync(join(root, '.beads'));
+    const adapter = join(root, '.shady2k/adapter.mjs');
+    copyFileSync(fileURLToPath(new URL('./adapter.mjs', import.meta.url)), adapter);
+    const cli = join(root, 'madarch');
+    writeFileSync(cli, `#!/bin/sh
+case "$*" in
+  "work list --details --json"|"work list --json") ;;
+  *) exit 3 ;;
+esac
+printf '%s' "$WORK_STDOUT"
+printf '%s\n' "$WORK_STDERR" >&2
+exit "$WORK_STATUS"
+`, { mode: 0o755 });
+    const run = (args, { stderr = '', status = 1, stdout = '' } = {}) =>
+      spawnSync(process.execPath, [adapter, ...args], {
+        cwd: root, encoding: 'utf8', env: { ...cleanEnv(), PATH: `${root}:${process.env.PATH}`,
+          WORK_STATUS: String(status), WORK_STDERR: stderr, WORK_STDOUT: stdout },
+      });
+    const exportPath = join(root, '.beads/issues.jsonl');
+    const legacyId = 'madarch-legacy';
+    const legacy = [
+      { id: 'madarch-stage', title: 'Stage', issue_type: 'epic', status: 'open' },
+      { id: 'madarch-prerequisite', title: 'Prerequisite', issue_type: 'task', status: 'closed' },
+      { id: legacyId, title: 'Legacy task', issue_type: 'task', status: 'in_progress',
+        dependencies: [
+          { issue_id: legacyId, depends_on_id: 'madarch-stage', type: 'parent-child' },
+          { issue_id: legacyId, depends_on_id: 'madarch-prerequisite', type: 'blocks' },
+        ],
+        comments: [{ id: 1, created_at: at, author: 'worker', text: '[shady2k-time v1] claim' }] },
+    ].map(row => JSON.stringify({ created_at: at, updated_at: at, ...row })).join('\n');
+    writeFileSync(exportPath, legacy);
+    writeFileSync(join(root, 'message'), `Bridge smoke\n\nTask: ${legacyId}\n`);
+    for (const stderr of [
+      'unknown subcommand "work": the subcommands are "init" and "version"\nrun madarch --help for help',
+      '/product/madarch/catalog.yaml:1: expected the graph holds no published manifest, got null',
+    ]) {
+      const result = run(['backlog'], { stderr });
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stderr, /^[^\n]+:1: warning: [^\n]+M2[^\n]+\n$/);
+      const snapshot = JSON.parse(result.stdout);
+      assert.equal(snapshot.source, exportPath);
+      const [stage, prerequisite, task] = normalize(legacy, exportPath).issues;
+      assert.deepEqual(snapshot.issues, [task, prerequisite, stage]);
+
+      const links = run(['commits', '--message', 'message'], { stderr });
+      assert.equal(links.status, 0, links.stderr);
+      assert.deepEqual(JSON.parse(links.stdout).issues.find(issue => issue.id === legacyId),
+        { id: legacyId, type: 'task', parent: 'madarch-stage' });
+      const claim = run(['claim', legacyId, '--actor', 'worker'], { stderr });
+      assert.equal(claim.status, 2, claim.stderr);
+      assert.ok(claim.stderr.includes(stderr));
+      assert.doesNotMatch(claim.stderr, /warning:/);
+    }
+
+    writeFileSync(exportPath, 'unreadable as JSON');
+    for (const [options, reason] of [
+      [{ stderr: 'column "parent_recorded_seq" does not exist' }, /column "parent_recorded_seq" does not exist/],
+      [{ stderr: 'permission denied' }, /permission denied/],
+      [{ stdout: 'invalid JSON', status: 0 }, /returned invalid JSON/],
+      [{ stdout: 'null', status: 0 }, /returned invalid or duplicate work identities/],
+      [{ stdout: JSON.stringify([workRow('a', { comments: null })]), status: 0 }, /returned incomplete details/],
+    ]) {
+      const result = run(['backlog'], options);
+      assert.equal(result.status, 2, result.stderr);
+      assert.match(result.stderr, reason);
+      assert.doesNotMatch(result.stderr, /warning:/);
+    }
+    const live = run(['backlog'], { stdout: JSON.stringify([workRow('a')]), status: 0 });
+    assert.equal(live.status, 0, live.stderr);
+    assert.equal(live.stderr, '');
+    assert.deepEqual(JSON.parse(live.stdout).issues.map(issue => issue.id), ['demo-a']);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 test('a live prerequisite cannot bypass its current status with an old integration record', () => workFixture(read => {
   const stage = workRow('a', { kind: 'stage' });
