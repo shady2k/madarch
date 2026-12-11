@@ -42,6 +42,11 @@ The mapping is read by `src/product/manifest/kinds.ts` with the file and line of
 are; no mapping constant lives in the engine (tracker decision Q1.17). The external reference is keyed by the source
 system and its identifier, so a repeat run names the same entity and no second table of correspondence exists.
 
+The implementation brief in ALX-3658 supersedes the proposal's tombstone and test-data scenarios. Both tombstone
+and deferred work stay outside the ready queue and neither satisfies a prerequisite. The import command reconciles
+committed graph records against the file, and the repository test uses a synthetic export. The ALX-3541 cutover owns
+the reconciliation of the operational export.
+
 ## Where it is seen
 
 Kind: internal
