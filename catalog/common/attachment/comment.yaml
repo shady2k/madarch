@@ -12,7 +12,7 @@ relation-constraints:
   out:
   - appliesTo
   - partOf
-  - external-reference
+  - work.external-reference
   in:
   - partOf
 template-policy: page

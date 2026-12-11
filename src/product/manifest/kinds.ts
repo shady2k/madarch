@@ -2883,6 +2883,11 @@ export function parseKinds(input: string | { root: unknown; at: (path: (string |
       if (!isRecord(rawReferenceFields)) { referenceProblem(['fields'], 'fields maps externalId (and optionally link) to a field of the external-reference kind'); sound = false; }
       else {
         for (const slot of Object.keys(rawReferenceFields)) {
+          if (!['system', 'externalId', 'link'].includes(slot)) {
+            referenceProblem(['fields', slot], `unknown property ${JSON.stringify(slot)}`);
+            sound = false;
+            continue;
+          }
           const field = rawReferenceFields[slot];
           if (typeof field !== 'string' || !(referenceKind?.fields ?? []).some((one) => one.name === field)) { referenceProblem(['fields', slot], `field ${JSON.stringify(field)} is not declared by ${JSON.stringify(rawReference['kind'])}`); sound = false; continue; }
           referenceFields[slot] = field;

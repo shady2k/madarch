@@ -1094,7 +1094,7 @@ catalog:
     verifies: {"labels": {"en": {"out": "verifies", "in": "verified by"}, "ru": {"out": "верифицирует", "in": "верифицировано"}}}
     blocks: {"labels": {"en": {"out": "blocks", "in": "blocked by"}, "ru": {"out": "блокирует", "in": "заблокировано"}}}
     work.discovered-from: {"labels": {"en": {"out": "discovered from", "in": "revealed"}, "ru": {"out": "обнаружена из", "in": "выявила"}}}
-    external-reference: {"labels": {"en": {"out": "external reference", "in": "external reference of"}, "ru": {"out": "внешняя ссылка", "in": "внешняя ссылка для"}}}
+    work.external-reference: {"labels": {"en": {"out": "external reference", "in": "external reference of"}, "ru": {"out": "внешняя ссылка", "in": "внешняя ссылка для"}}}
     work.related: {"labels": {"en": {"out": "related to", "in": "related from"}, "ru": {"out": "связана с", "in": "связана с"}}}
     work-reservation-root: {"source": "https://www.postgresql.org/docs/current/explicit-locking.html", "labels": {"en": {"out": "Reserved root", "in": "Reservation"}, "ru": {"out": "Корень брони", "in": "Бронь"}}}
     work-reservation-holder: {"source": "https://www.postgresql.org/docs/current/explicit-locking.html", "labels": {"en": {"out": "Holder", "in": "Held reservation"}, "ru": {"out": "Ответственный", "in": "Бронь ответственного"}}}

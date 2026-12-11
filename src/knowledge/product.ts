@@ -663,8 +663,8 @@ export class KnowledgeProduct {
   }
 
   async importBeads(file: string, lines: readonly BeadsLine[]) {
-    const { owner, identity, manifest, binding } = await this.workAuthor();
-    const result = await importBeads(owner, manifest, identity.name, binding, file, lines);
+    const { owner, manifest } = await this.publishedWork(true);
+    const result = await importBeads(owner, manifest, () => this.workBinding(owner, manifest), file, lines);
     this.kindCountsCache.clear();
     this.notify();
     return result;
@@ -678,15 +678,28 @@ export class KnowledgeProduct {
     return answer;
   }
 
-  private async workAuthor() {
-    const owner = await this.open(true);
+  private async publishedWork(preferPublished = false) {
     const identity = this.product();
     if ('message' in identity) throw new LoopRefusal(409, identity.message);
+    if (preferPublished) {
+      const owner = await this.openStore(true);
+      const manifest = await owner?.transaction('snapshot', tx => readPublishedManifest(tx));
+      if (owner !== null && manifest !== undefined) return { owner, identity, manifest };
+    }
+    const owner = await this.open(true);
     const manifest = await owner.transaction('snapshot', tx => readPublishedManifest(tx));
     if (manifest === undefined) throw new WriteRefusal('the graph holds no published manifest');
+    return { owner, identity, manifest };
+  }
+
+  private async workBinding(owner: DatabaseOwner, manifest: KindsManifest) {
     const person = await localIdentity(this.folder, { ...process.env, ...this.options.env });
-    const binding = await personBinding(owner, graphContractOf(manifest), person.name);
-    return { owner, identity, manifest, binding };
+    return personBinding(owner, graphContractOf(manifest), person.name);
+  }
+
+  private async workAuthor() {
+    const work = await this.publishedWork();
+    return { ...work, binding: await this.workBinding(work.owner, work.manifest) };
   }
 
   /** Explicitly migrate the retired sources; a fill and a normal CRUD call never import them. */

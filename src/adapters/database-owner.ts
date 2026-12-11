@@ -65,6 +65,33 @@ types.setTypeParser(20, (value: string) => Number(value));
 /** The database a store's cluster holds by default: one store, one database of its own. */
 const STORE_DATABASE = 'madarch';
 
+/** Give each savepoint its own executor identity so rolled-back graph caches and commit callbacks stay private. */
+export async function withSavepoint<T>(tx: OuterTransaction, work: (attempt: OuterTransaction) => Promise<T>):
+  Promise<{ ok: true; value: T } | { ok: false; error: unknown }> {
+  return withSpan('db.savepoint', { 'db.system': 'postgres' }, async () => {
+    const owner = databaseOwnerOf(tx);
+    if (owner === undefined) throw new Error('a savepoint requires an owned database transaction');
+    const committed: (() => void)[] = [];
+    const attempt: OuterTransaction = {
+      query: (sql, values) => tx.query(sql, values),
+      afterCommit: callback => { committed.push(callback); },
+    };
+    EXECUTOR_OWNER.set(attempt, owner);
+    await tx.query('SAVEPOINT isolated_write');
+    let result: T;
+    try {
+      result = await work(attempt);
+    } catch (error) {
+      await tx.query('ROLLBACK TO SAVEPOINT isolated_write');
+      await tx.query('RELEASE SAVEPOINT isolated_write');
+      return { ok: false, error };
+    }
+    await tx.query('RELEASE SAVEPOINT isolated_write');
+    for (const callback of committed) tx.afterCommit?.(callback);
+    return { ok: true, value: result };
+  });
+}
+
 /** The statement verb, never its text or bound data. */
 function statementOperation(sql: string): string {
   return (sql.match(/^\s*(?:\/\*[\s\S]*?\*\/\s*)*([A-Za-z]+)/u)?.[1] ?? 'SQL').toUpperCase();

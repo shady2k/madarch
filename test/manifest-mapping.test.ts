@@ -59,7 +59,7 @@ describe('the manifest declares how a source export becomes entities (Q1.17)', (
     if (workflow === undefined) return;
     expect(workflow.statuses).toContain('deferred');
     expect(workflow.statuses).toContain('tombstone');
-    expect(workflow.satisfies).not.toContain('tombstone');
+    expect(workflow.satisfies).toContain('tombstone');
     expect(workflow.satisfies).not.toContain('deferred');
     expect(workflow.queue).toEqual({ ready: 'open', claimed: 'in_progress' });
     const names = (task.fields ?? []).map(field => field.name);
@@ -85,6 +85,24 @@ describe('the manifest declares how a source export becomes entities (Q1.17)', (
       expect(finding?.file).toBe(manifestFile());
       expect(finding?.message).toContain('mapping "beads"');
       expect(finding?.line).toBeGreaterThan(0);
+    } finally {
+      writeFileSync(manifestFile(), original);
+    }
+  });
+
+  test('an unknown external reference slot reports its file and line', () => {
+    const original = readFileSync(manifestFile(), 'utf8');
+    const edited = original.replace(/^([ \t]*)externalId: external_id$/mu, '$&\n$1url: link');
+    expect(edited).not.toBe(original);
+    try {
+      writeFileSync(manifestFile(), edited);
+      const read = validateProductManifests(folder);
+      expect(read.ok).toBe(false);
+      if (read.ok) return;
+      expect(read.findings).toContainEqual(expect.objectContaining({
+        file: manifestFile(), line: edited.split('\n').findIndex(line => line.trim() === 'url: link') + 1,
+        message: expect.stringContaining('unknown property "url"'),
+      }));
     } finally {
       writeFileSync(manifestFile(), original);
     }

@@ -7,7 +7,7 @@ sources:
 acquisition:
 - conversation
 relation-constraints:
-  out: [parent, blocks, work.related, work.discovered-from, external-reference, work-executor]
+  out: [parent, blocks, work.related, work.discovered-from, work.external-reference, work-executor]
   in: [appliesTo, parent, blocks, work.related, work.discovered-from, work-reservation-root, work-reservation-member, work-order-exception-task]
 template-policy: page
 source: graph
@@ -18,7 +18,7 @@ title: title
 details:
 - field: status
   statuses: [open, in_progress, blocked, closed, done, archived, deferred, tombstone]
-  satisfies: [closed, done, archived]
+  satisfies: [closed, done, archived, tombstone]
   queue: { ready: open, claimed: in_progress }
   transitions:
   - { from: open, to: in_progress }

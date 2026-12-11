@@ -15,7 +15,7 @@ relation-constraints:
   in:
   - documents
   - evidences
-  - external-reference
+  - work.external-reference
 template-policy: none
 source: graph
 origin: person
