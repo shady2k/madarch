@@ -21,6 +21,7 @@ import type { KindDecl, PluginDecl, KindsManifest } from '../src/product/manifes
 import { pluginsFillingKind } from '../src/fill/plugin-turns.js';
 import { parsePluginManifest } from '../src/plugin/closure.js';
 import { KnowledgeProduct } from '../src/knowledge/product.js';
+import { AgentExchangeRecorder } from '../src/fill/agent-exchange.js';
 import { createKnowledgePart } from '../src/server/knowledge.js';
 import { assertionValueTableName } from '../src/graph/contract.js';
 import { AGENT_USAGE } from '../src/graph/system-contract.js';
@@ -444,7 +445,6 @@ test('one run reads the agent exchanges madarch kept beside its trace', async ()
   const store = mkdtempSync(join(tmpdir(), 'madarch-run-exchanges-'));
   try {
     await createRun(owner, { runId: 'agent-run', product: 'shop', at: 6100 });
-    const { AgentExchangeRecorder } = await import('../src/fill/agent-exchange.js');
     const recorder = new AgentExchangeRecorder({ folder: join(store, 'traces', 'agent-run.agents'), run: 'agent-run', unit: 'agent-fill:doc.term', agent: 'fixture-agent' });
     recorder.setGiven({ prompt: 'Fill the term from its documents.', task: { kind: 'doc.term' }, files: ['repo/docs/a.md'] });
     recorder.answer('{"vertices":[],"end":{"state":"complete"}}', 'end_turn');
@@ -616,15 +616,29 @@ test('a vertex two producers asserted is one entity of the run, and its producer
  */
 test('a saved run shows its journal failure and drops the file its engine was bundled into', async () => {
   const bundle = '/$bunfs/root/madarch-linux-x64';
-  // The event as the packaged engine writes it: the run's own failure, with the file the engine was bundled into after
-  // the source path that raised it.
-  const summary = `the run failed: src/plugin/agent.ts:1: ${bundle}: the agent answer is no JSON`;
+  const action = 'Could not open an ACP session with fixture-acp for model "fixture-model". Check the adapter model and sign-in settings, then retry.';
+  const summary = `the run failed: src/plugin/agent.ts:1: ${bundle}: ${action}`;
   await createRun(owner, { runId: 'packaged-journal', product: 'shop', at: 12_000 });
   await appendProgress(owner, { runId: 'packaged-journal', at: 12_001, stage: '', unitId: '', generation: null, kind: 'run-failed', summary });
-  const detail = await readFillRunDetail(owner, 'packaged-journal', { now: 13_000, product: '/work/product', detail: true });
-  expect(detail).toMatchObject({ events: expect.arrayContaining([expect.objectContaining({
-    summary: 'the run failed: src/plugin/agent.ts:1: the agent answer is no JSON',
-  })]) });
+  const store = mkdtempSync(join(tmpdir(), 'madarch-packaged-journal-'));
+  try {
+    const recorder = new AgentExchangeRecorder({ folder: join(store, 'traces', 'packaged-journal.agents'), run: 'packaged-journal', unit: 'agent-fill:summary', agent: 'fixture-acp' });
+    recorder.failed(`session/new: Internal error (protocol error -32603). Adapter details: The provider does not list this model\n    at adapter (${bundle}:22:8)`);
+    recorder.finish();
+    const product = Object.create(KnowledgeProduct.prototype) as KnowledgeProduct;
+    Object.assign(product, {
+      open: async () => owner, product: () => ({ name: 'shop', folder: store }), runViewOf: async () => undefined,
+      storeFolder: () => store, options: { productFolder: store, now: () => new Date(13_000) },
+    });
+    const [detail] = await product.fillRuns('packaged-journal');
+    expect(detail).toMatchObject({
+      events: expect.arrayContaining([expect.objectContaining({ summary: `the run failed: src/plugin/agent.ts:1: ${action}` })]),
+      agentExchanges: [{ state: 'failed', failure: 'session/new: Internal error (protocol error -32603). Adapter details: The provider does not list this model' }],
+    });
+    expect(JSON.stringify(detail)).not.toContain(bundle);
+  } finally {
+    rmSync(store, { recursive: true, force: true });
+  }
   expect((await readProgress(owner, 'packaged-journal')).map((event) => event.summary)).toContain(summary);
 });
 

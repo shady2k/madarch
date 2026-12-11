@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AgentExchangeRecorder, MAX_STEPS, agentExchangeFile, agentExchangeFolder, readRunAgentExchanges } from '../src/fill/agent-exchange.js';
 import { recordTextRead } from '../src/fill/agent-graph.js';
-import type { AcpConnection, AcpAgentSpec, AcpSession, ConnectAcpOptions } from '../src/fill/acp.js';
+import { connectAcpAgent, type AcpConnection, type AcpAgentSpec, type AcpSession, type ConnectAcpOptions } from '../src/fill/acp.js';
 import { PluginAgentBridge, type PluginAgentOptions } from '../src/plugin/agent.js';
 import type { PluginUnitResult } from '../src/plugin/protocol.js';
 
@@ -63,6 +63,28 @@ function scripted(): (spec: AcpAgentSpec, options: ConnectAcpOptions) => Promise
 }
 
 describe('the agent unit exchange', () => {
+  test('a session refusal names the adapter and requested model and preserves the RPC diagnostic', async () => {
+    const traces = scratch();
+    const fixture = join(import.meta.dir, 'fixtures/acp-fake-agent/acp-fake-agent.ts');
+    const bridge = new PluginAgentBridge({ prompt: 'Fill the summary.', roots: [] }, {
+      adapter: { id: 'fixture-acp', command: process.execPath, args: [fixture, '--scenario', 'refuse-session'] },
+      preferences: { model: 'fixture-model' },
+      exchange: { run: 'refused-session', traces },
+      connect: connectAcpAgent,
+    }, graph, outputs);
+    try {
+      await expect(bridge.run('agent-fill:summary', {})).rejects.toThrow(
+        'Could not open an ACP session with fixture-acp for model "fixture-model". Check the adapter model and sign-in settings, then retry.',
+      );
+      expect(readRunAgentExchanges(traces, 'refused-session').units).toMatchObject([{
+        unit: 'agent-fill:summary', agent: 'fixture-acp', session: null, steps: [], state: 'failed',
+        failure: expect.stringContaining('Internal error (protocol error -32603). Adapter details: The provider does not list this model'),
+      }]);
+    } finally {
+      await bridge.close();
+    }
+  });
+
   test('one unit records what it was given, did, opened and returned, and never the adapter environment', async () => {
     const traces = join(scratch(), 'traces');
     const bridge = new PluginAgentBridge({ prompt: 'Fill the kind from the documents.', acpReadFiles: true, roots: ['repo/docs'] }, {

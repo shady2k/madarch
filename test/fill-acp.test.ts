@@ -141,13 +141,14 @@ describe('the ACP client starts an agent and initializes the connection', () => 
 });
 
 describe('a session is created in its own directory', () => {
-  test('session/new sends the absolute directory', async () => {
+  test('session/new opens without a prompt and sends the absolute directory and an empty server list', async () => {
     const { connection, messages } = await connect('default');
     await connection.initialize();
     const session = await connection.newSession({ cwd: process.cwd() });
     expect(session.sessionId).toBe('fake-session-1');
     expect(session.modes).toEqual({ currentModeId: 'ask' });
-    expect(messages().find((message) => message.method === 'session/new')?.params).toEqual({ cwd: process.cwd() });
+    expect(messages().map((message) => message.method).filter(Boolean)).toEqual(['initialize', 'session/new']);
+    expect(messages().find((message) => message.method === 'session/new')?.params).toEqual({ cwd: process.cwd(), mcpServers: [] });
   });
 
   test('a session is refused before initialize, and a folder other than the connection\'s is the folder the agent is sent', async () => {
