@@ -25,13 +25,16 @@ function setup() {
   const snapshot = join(top, 'work.json');
   mkdirSync(bin);
   const cli = join(bin, 'madarch');
-  writeFileSync(cli, '#!/bin/sh\n[ "$*" = "work list --json" ] || exit 2\ncat "$WORK_FIXTURE"\n');
+  writeFileSync(cli, '#!/bin/sh\n[ "$*" = "work list --json" ] || exit 2\n'
+    + 'if [ -n "$WORK_FAIL" ]; then printf "%s\\n" "$WORK_FAIL" >&2; exit 2; fi\ncat "$WORK_FIXTURE"\n');
   chmodSync(cli, 0o755);
   const setWork = (...ids) => writeFileSync(snapshot, JSON.stringify(ids.map(id => ({
     id: `madarch-${id}`, uid: `${id.padEnd(8, '0')}-0000-4000-8000-000000000000`, kind: 'native-task', parent: null,
   }))));
   setWork('a1');
-  const fixtureEnv = { ...env, PATH: `${bin}:${env.PATH}`, WORK_FIXTURE: snapshot };
+  const fixtureEnv = { ...env, PATH: `${bin}:${env.PATH}`, WORK_FIXTURE: snapshot, WORK_FAIL: '' };
+  // What the product's tracker answers instead of a list, for the bridge's own cases.
+  const failWith = (reason) => { fixtureEnv.WORK_FAIL = reason; };
   const run = (cmd, args, input, cwd = root) => {
     const r = spawnSync(cmd, args, { cwd, encoding: 'utf8', env: fixtureEnv, input });
     return { code: r.status ?? 2, out: `${r.stdout ?? ''}${r.stderr ?? ''}` };
@@ -63,7 +66,7 @@ function setup() {
   run('git', ['config', 'core.hooksPath', '.githooks']);
   const push = (...args) => run('git', ['push', 'origin', ...args]);
   const hook = (input) => run('sh', ['.githooks/pre-push', 'origin', remote], input);
-  return { root, run, commit, push, hook, setWork, snapshot };
+  return { root, run, commit, push, hook, setWork, snapshot, failWith };
 }
 
 test('a tag and a new branch on a commit the remote holds introduce nothing and pass', () => {
@@ -188,6 +191,27 @@ test('a failed product read never makes a beads task look valid', () => {
   assert.equal(r.code, 1, r.out);
   assert.match(r.out, /madarch work list --json/);
   assert.doesNotMatch(r.out, /M2/);
+});
+
+// The CLI names an unpublished graph by code location: the work command's own, then the graph layer's,
+// and an empty field path (hence `: `) before the refusal of the manifest itself (madarch-7dihq).
+test('a push whose tracker reports an unpublished graph reads the beads export; a real refusal still fails it', () => {
+  const s = setup();
+  writeFileSync(join(s.root, 'note.md'), 'x\n');
+  s.commit('note\n\nTask: madarch-t1');
+  s.failWith(`${s.root}/madarch/catalog.yaml:1: /$bunfs/root/madarch-linux-x64:1: : expected the graph holds no published manifest, got null`);
+  const bridged = s.push('main');
+  assert.equal(bridged.code, 0, bridged.out);
+  assert.equal(bridged.out.match(/M2/g)?.length, 1, bridged.out);
+
+  // Another expectation from the same code locations is a real refusal of the graph: it must fail.
+  writeFileSync(join(s.root, 'note2.md'), 'x\n');
+  s.commit('note\n\nTask: madarch-t1');
+  s.failWith(`${s.root}/madarch/catalog.yaml:1: /$bunfs/root/madarch-linux-x64:1: /kinds/term: expected declared kind, got "domain"`);
+  const refused = s.push('main');
+  assert.equal(refused.code, 1, refused.out);
+  assert.match(refused.out, /expected declared kind/);
+  assert.doesNotMatch(refused.out, /M2/);
 });
 
 test('documents are compared with the revision before the first commit pushed, not the last', () => {

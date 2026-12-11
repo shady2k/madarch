@@ -201,9 +201,17 @@ exit "$WORK_STATUS"
     ].map(row => JSON.stringify({ created_at: at, updated_at: at, ...row })).join('\n');
     writeFileSync(exportPath, legacy);
     writeFileSync(join(root, 'message'), `Bridge smoke\n\nTask: ${legacyId}\n`);
+    // Every shape the CLI has handed this bridge: the old CLI with no work command, the graph
+    // refusing an unpublished manifest at one code location, and the CLI's own location in front of
+    // the graph's one with an empty field path (madarch-7dihq named the location but not the `: `
+    // the empty path leaves).
     for (const stderr of [
       'unknown subcommand "work": the subcommands are "init" and "version"\nrun madarch --help for help',
       '/product/madarch/catalog.yaml:1: expected the graph holds no published manifest, got null',
+      '/home/dev/repos/madarch/madarch/catalog.yaml:1: /$bunfs/root/madarch-linux-x64:1: : expected the graph holds no published manifest, got null',
+      '/repo/src/product/work-cli.ts:1: /repo/src/graph/door-contract.ts:1: : expected the graph holds no published manifest, got null',
+      '/product/madarch/catalog.yaml:1: /$bunfs/root/madarch-linux-x64:1: : expected the graph holds no published manifest',
+      '/product/madarch/catalog.yaml:1: /$bunfs/root/madarch-linux-x64:1:: expected the graph holds no published manifest, got null',
       '/product/madarch/catalog.yaml:1: database owner "/store/graph (postgres:///store/graph/.pgsock:5432/madarch)": column "missing_field" does not exist',
     ]) {
       const result = run(['backlog'], { stderr });
@@ -228,6 +236,11 @@ exit "$WORK_STATUS"
     for (const [options, reason] of [
       [{ stderr: '/product/madarch/catalog.yaml:1: database owner "/store/graph": permission denied' }, /permission denied/],
       [{ stderr: '/product/madarch/catalog.yaml:1: no such product' }, /no such product/],
+      // A real refusal of the graph keeps the same code locations but names another expectation, so
+      // reading past the locations must not read past the phrase.
+      [{ stderr: '/product/madarch/catalog.yaml:1: /$bunfs/root/madarch-linux-x64:1: /kinds/term: expected declared kind, got "domain"' },
+        /expected declared kind, got "domain"/],
+      [{ stderr: '/product/madarch/catalog.yaml:1: invalid manifest: /kinds is not a mapping' }, /invalid manifest/],
       [{ stderr: 'relation "work_items" does not exist' }, /relation "work_items" does not exist/],
       [{ stdout: 'invalid JSON', status: 0 }, /returned invalid JSON/],
       [{ stdout: 'null', status: 0 }, /returned invalid or duplicate work identities/],

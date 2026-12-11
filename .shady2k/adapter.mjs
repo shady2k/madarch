@@ -97,7 +97,12 @@ const adapterFile = fileURLToPath(import.meta.url);
 const CONTAINERS = new Set(['epic', 'feature', 'stage', 'milestone']);
 const uidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const UNAVAILABLE_TRACKER = Symbol('unavailable tracker');
-const legacyTrackerError = /^(?:unknown subcommand "work"(?=[:\n]|$)|(?:[^\n]+:\d+: )?expected the graph holds no published manifest(?=[,\n]|$))/;
+// An unpublished graph reaches this process through the CLI, which names the refusal by code location:
+// `<file>:<line>: ` from the work command, then `<$bunfs module or source>:<line>: ` from the graph
+// layer, and the field path the refusal names — empty for the manifest itself, hence the bare `: `.
+// Skip those locations (bounded, so no line can backtrack for long) and read the phrase whole: any
+// other refusal of the graph, such as a kind the manifest does not declare, still fails the check.
+const legacyTrackerError = /^(?:unknown subcommand "work"(?=[:\n]|$)|(?:[^\n]{0,4096}?:\d+: ?){0,4}[: ]{0,2}expected the graph holds no published manifest(?=[,\n]|$))/;
 const missingTrackerColumn = /^(?:[^\r\n]+:\d+: )?(?:database owner "[^\r\n]+": )?column "[^"\r\n]+" does not exist$/;
 
 function workCommand(words, { root = ROOT, actor, allowLegacy = false } = {}) {
