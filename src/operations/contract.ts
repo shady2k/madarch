@@ -5,7 +5,7 @@ import type { sharedGraphRead } from '../graph/shared-reads.js';
 const transportCodes = ['INVALID_ARGUMENT', 'OPERATION_UNAVAILABLE', 'ATTEMPT_ENDED', 'INVALID_TOKEN', 'INTERNAL'] as const;
 export const operationErrorCode = z.enum([
   ...transportCodes, 'UNKNOWN_KIND', 'AMBIGUOUS_TARGET', 'TARGET_UNAVAILABLE', 'CURSOR_INVALID', 'CURSOR_STALE',
-  'SOURCE_UNAVAILABLE', 'TEXT_CONFLICT', 'RANGE_INVALID', 'ITEM_TOO_LARGE', 'TURN_CUT',
+  'SOURCE_UNAVAILABLE', 'TEXT_CONFLICT', 'RANGE_INVALID', 'ITEM_TOO_LARGE', 'TURN_CUT', 'CATALOGUE_UNAVAILABLE',
 ]);
 export const errorDetail = z.strictObject({
   code: operationErrorCode, message: z.string(), path: z.string().optional(), fixHint: z.string(), retryable: z.boolean(),
@@ -32,6 +32,7 @@ type Permission = 'read' | 'discover';
 export interface OperationContext {
   readonly audience: 'published' | 'attempt';
   readonly permissions: readonly Permission[];
+  readonly graphReadRefusal?: () => { message: string; retryable: boolean } | undefined;
   readonly read: () => Promise<ReturnType<typeof sharedGraphRead>['validated']>;
   readonly invoke?: (tool: string, input: unknown, call: () => Promise<UnitToolAnswer>) => Promise<UnitToolAnswer>;
 }
@@ -60,8 +61,8 @@ export interface Operation extends Surface {
   dispatch(context: OperationContext, input: unknown): Promise<UnitToolAnswer>;
 }
 
-export function failure(code: z.output<typeof operationErrorCode>, message: string, path?: string): UnitToolAnswer {
-  return { isError: true, answer: { error: { code, message, path, fixHint: 'See madarch describe for the operation contract.', retryable: false } } };
+export function failure(code: z.output<typeof operationErrorCode>, message: string, path?: string, retryable = false): UnitToolAnswer {
+  return { isError: true, answer: { error: { code, message, path, fixHint: 'See madarch describe for the operation contract.', retryable } } };
 }
 
 export function operation<T extends z.ZodType>(

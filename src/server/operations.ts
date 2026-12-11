@@ -7,7 +7,7 @@ import { describeOperation, visibleOperations } from '../operations/registry.js'
 const success = 200;
 const errorStatuses = {
   INVALID_ARGUMENT: 400, OPERATION_UNAVAILABLE: 404, ATTEMPT_ENDED: 410, INVALID_TOKEN: 401,
-  INTERNAL: 500, CURSOR_STALE: 409, TARGET_UNAVAILABLE: 404,
+  INTERNAL: 500, CURSOR_STALE: 409, TARGET_UNAVAILABLE: 404, CATALOGUE_UNAVAILABLE: 503,
 } as const;
 
 export function operationResponse(result: UnitToolAnswer): Response {
@@ -15,7 +15,12 @@ export function operationResponse(result: UnitToolAnswer): Response {
   const body = operationError.parse(result.answer);
   const code = body.error.code;
   const status = Object.hasOwn(errorStatuses, code) ? errorStatuses[code as keyof typeof errorStatuses] : 422;
-  return Response.json(body, { status });
+  const response = Response.json(body, { status });
+  if (code === 'CATALOGUE_UNAVAILABLE') {
+    response.headers.set('cache-control', 'no-store');
+    if (body.error.retryable) response.headers.set('retry-after', '1');
+  }
+  return response;
 }
 
 export function mountOperations<E extends import('hono').Env>(

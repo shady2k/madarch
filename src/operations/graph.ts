@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { sharedReadRequests, type SharedReadTool } from '../graph/read-reference-argument.js';
-import { operation, readMeta, errorDetail } from './contract.js';
+import { failure, operation, readMeta, errorDetail, type OperationContext } from './contract.js';
 
 const success = (data: z.ZodType) => z.strictObject({ data, _meta: readMeta, note: z.string().optional() });
 const ref = z.strictObject({ uid: z.string() });
@@ -8,11 +8,14 @@ const field = z.strictObject({ field: z.string(), source: z.enum(['graph', 'pinn
 const records = z.array(z.record(z.string(), z.json()));
 const names = z.array(z.string());
 const counts = z.int().nonnegative();
-const common = ['SOURCE_UNAVAILABLE', 'CURSOR_INVALID', 'CURSOR_STALE', 'ITEM_TOO_LARGE', 'TURN_CUT'] as const;
+const common = ['SOURCE_UNAVAILABLE', 'CURSOR_INVALID', 'CURSOR_STALE', 'ITEM_TOO_LARGE', 'TURN_CUT', 'CATALOGUE_UNAVAILABLE'] as const;
 const target = ['UNKNOWN_KIND', 'AMBIGUOUS_TARGET', 'TARGET_UNAVAILABLE'] as const;
 
-const read = (tool: SharedReadTool) => async (context: import('./contract.js').OperationContext, input: import('../graph/read-reference-argument.js').SharedReadInput<SharedReadTool>) =>
-  await (await context.read())(tool, input);
+const read = (tool: SharedReadTool) => async (context: OperationContext, input: import('../graph/read-reference-argument.js').SharedReadInput<SharedReadTool>) => {
+  const refusal = context.graphReadRefusal?.();
+  if (refusal !== undefined) return failure('CATALOGUE_UNAVAILABLE', refusal.message, undefined, refusal.retryable);
+  return await (await context.read())(tool, input);
+};
 
 export const graphSchema = operation({
   id: 'graph.schema', stdin: true, command: ['graph', 'schema'], method: 'GET', path: '/api/graph/schema', permission: 'read',

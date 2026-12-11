@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { resolve } from 'node:path';
+import { createHandler } from '../src/server/http.js';
 import { createKnowledgePart } from '../src/server/knowledge.js';
 import type { KnowledgeProduct } from '../src/knowledge/product.js';
+import { graphSchema, graphSearch, graphShow, graphText } from '../src/operations/graph.js';
 import { manifestPublicationReady, manifestPublicationState, setManifestPublicationState } from '../src/product/manifest-publication-state.js';
 
 function fixture(folder: string) {
@@ -35,12 +37,59 @@ describe('startup manifest publication', () => {
     const folder = '/tmp/publication-pending';
     setManifestPublicationState(folder, { status: 'pending' });
     const { part, reads } = fixture(folder);
-    for (const [name, handle] of Object.entries(part)) {
+    const { operations, ...legacyHandlers } = part;
+    expect(operations).toBeDefined();
+    for (const [name, handle] of Object.entries(legacyHandlers)) {
       if (['identity', 'products', 'status', 'fill', 'fillSelected', 'graphqlSchema', 'graphql'].includes(name)) continue;
       const handled = await handle(new Request('http://localhost/api/catalog'));
       expect(handled.response.status).toBe(503);
       expect(handled.response.headers.get('retry-after')).toBe('1');
       expect(await handled.response.json()).toEqual({ publication: 'pending', message: expect.stringContaining('catalogue is being published') });
+    }
+    expect(reads()).toBe(0);
+  });
+
+  test('mounted graph operations refuse unpublished reads without touching the product', async () => {
+    const folder = '/tmp/publication-pending-operations';
+    const { part, reads } = fixture(folder);
+    const handler = createHandler({
+      wiki: {
+        app: () => undefined,
+        events: () => { throw new Error('graph requests must not open the event stream'); },
+      },
+      knowledge: part,
+      log: () => {},
+      errorLog: () => {},
+    });
+    const target = { uid: '155f9750-6f70-440f-97c3-950256355101' };
+    const requests = [
+      [graphSchema, '', undefined],
+      [graphSearch, '?query=orchid', undefined],
+      [graphShow, '', { targets: [target] }],
+      [graphText, '', { target }],
+    ] as const;
+
+    for (const state of [{ status: 'pending' }, { status: 'failed', message: 'schema publication failed' }] as const) {
+      const pending = state.status === 'pending';
+      setManifestPublicationState(folder, state);
+      for (const [operation, query, body] of requests) {
+        const request = new Request(`http://localhost${operation.path}${query}`, {
+          method: operation.method,
+          ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }),
+        });
+        const response = await handler(request);
+        expect(response.status, operation.id).toBe(503);
+        expect(response.headers.get('retry-after'), operation.id).toBe(pending ? '1' : null);
+        expect(response.headers.get('cache-control'), operation.id).toBe('no-store');
+        expect(operation.error.parse(await response.json()).error, operation.id).toMatchObject({
+          code: 'CATALOGUE_UNAVAILABLE',
+          retryable: pending,
+          message: expect.stringContaining(pending ? 'catalogue is being published' : state.message),
+        });
+      }
+    }
+    for (const path of ['/api/operations', '/api/operations/graph.search', '/api/openapi.json']) {
+      expect((await handler(new Request(`http://localhost${path}`))).status, path).toBe(200);
     }
     expect(reads()).toBe(0);
   });
