@@ -6,6 +6,7 @@ import { EntityIdRefusal } from '../graph/entity-id.js';
 import { GraphRefusal } from '../graph/validation.js';
 import { WorkQueueRefusal } from '../graph/work-queue.js';
 import { KnowledgeProduct } from '../knowledge/product.js';
+import { parseBeadsExport } from './beads-export.js';
 import { entityProductFolder } from './entity-cli.js';
 import { productsHome } from './home.js';
 import { KINDS_FILE } from './manifest/kinds.js';
@@ -44,6 +45,7 @@ function fieldsOf(entries: readonly string[]): Record<string, unknown> {
 export async function workCommand(args: readonly string[], io: {
   product?: KnowledgeProduct;
   input?: () => Promise<string>;
+  readExport?: (file: string) => Promise<Buffer>;
   output?: (value: string) => void;
   error?: (value: string) => void;
 } = {}): Promise<number> {
@@ -89,7 +91,10 @@ export async function workCommand(args: readonly string[], io: {
 
   location(work.command('import-beads').description('Import and reconcile a beads JSONL export')).argument('<path>')
     .action((path: string, options: Location) => run(options, async product => {
-      const report = await product.importBeads(resolve(path));
+      const file = resolve(path);
+      if (io.readExport === undefined) throw new AuthoredRefusal(400, `${file}:1: no file reader is available`);
+      const lines = parseBeadsExport(await io.readExport(file));
+      const report = await product.importBeads(file, lines);
       if (!report.ok) exit = 2;
       return report;
     }, false, report => {

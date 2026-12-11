@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { KnowledgeProduct } from '../src/knowledge/product.js';
@@ -31,7 +32,7 @@ test('beads import reconciles PostgreSQL, preserves provenance and isolates refu
     const lines: string[] = [];
     const errors: string[] = [];
     const status = await workCommand([...args, '--home', home, '--product', folder, ...(json ? ['--json'] : [])], {
-      product, output: line => lines.push(line), error: line => errors.push(line),
+      product, readExport: readFile, output: line => lines.push(line), error: line => errors.push(line),
     });
     expect(status, [...errors, ...lines].join('\n')).toBe(expected);
     expect(lines, errors.join('\n')).toHaveLength(1);

@@ -1,6 +1,6 @@
 import type { DatabaseOwner, OuterTransaction } from '../adapters/database-owner.js';
 import { graphContractOf } from '../fill/stages/plugin-contract.js';
-import type { BeadsLine, BeadsTask } from '../product/beads-export.js';
+import { beadsMappedFields, type BeadsLine, type BeadsTask } from '../product/beads-export.js';
 import type { KindsManifest, SourceMapping } from '../product/manifest/kinds.js';
 import { authoredEntity, AuthoredRefusal } from './authored.js';
 import type { EdgeDraft, EntityRefDraft } from './contract.js';
@@ -44,7 +44,7 @@ export async function importBeads(owner: DatabaseOwner, manifest: KindsManifest,
   const reference = mapping.externalReference;
   const contract = graphContractOf(manifest);
   const comment = workComment(manifest, contract, mapping.kind);
-  for (const slot of ['status', 'priority', 'issue_type']) {
+  for (const slot of beadsMappedFields) {
     if (!mapping.values.has(mapping.fields[slot]!)) {
       throw new AuthoredRefusal(400, `${manifest.file}:${mapping.line}: beads ${slot} needs a declared value mapping`);
     }
@@ -153,7 +153,7 @@ export async function importBeads(owner: DatabaseOwner, manifest: KindsManifest,
     }
     for (const entry of row.comments) {
       const value = entry.value;
-      const label = value === undefined ? 'comment' : `comment ${JSON.stringify(value.id)}`;
+      const label = value === undefined ? 'beads comment' : `comment ${JSON.stringify(value.id)}`;
       const savedComment = await process(row.line, label, commentCounts, async () => {
         if (value === undefined) throw new Error(entry.error);
         if (saved === undefined || (value.issue_id !== undefined && value.issue_id !== task!.id)) {
