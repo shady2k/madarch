@@ -626,6 +626,8 @@
     "test/graph-cli.test.ts": 21579,
     "test/work-queue.test.ts": 22720,
     "test/work-queue-product.test.ts": 23765,
-    "test/work-cli.test.ts": 17025
+    "test/work-cli.test.ts": 17025,
+    "test/import-beads.test.ts": 27341,
+    "test/manifest-mapping.test.ts": 15971
   }
 }
