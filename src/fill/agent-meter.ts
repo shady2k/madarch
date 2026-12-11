@@ -1,6 +1,6 @@
 /** Meters ACP reports and publishes coalesced, replaceable snapshots of each prompt turn. */
 import type { AcpModelState, AcpPromptResult, AcpUpdate, AcpUsageAccounting, AcpUsageReport } from './acp.js';
-import type { AgentUsageAmount, AgentUsageRecord, AgentUsageSession } from '../graph/agent-usage.js';
+import type { AgentUsageAmount, AgentUsageRecord, AgentUsageSession, AgentUsageStopScope } from '../graph/agent-usage.js';
 import type { PluginBounds } from '../product/manifest/kinds.js';
 import { byCodePoint } from '../model/order.js';
 import { withSpanSync } from '../obs/trace.js';
@@ -13,8 +13,7 @@ let meterSeq = 0;
 
 /** One bound crossed, as the caller ends the unit with it. */
 export interface AgentUsageStop {
-  /** Which bound: the plugin's own, declared in the manifest, or the whole fill run's, declared in the fill's settings. */
-  readonly scope: 'plugin' | 'run';
+  readonly scope: AgentUsageStopScope;
   readonly bound: 'tokens' | 'cost';
   /** What was spent when the bound was crossed: tokens, or the amount in `currency`. */
   readonly spent: number;
@@ -206,6 +205,8 @@ export interface AgentMeterOptions {
   readonly bounds?: PluginBounds;
   /** The counter the whole fill run is held to, shared by the run's plugin meters. */
   readonly budget?: AgentRunBudget;
+  /** This unit's share of that run cap. Spend includes cache reads and earlier attempts. */
+  readonly unitTokenShare?: number;
   readonly generation?: number;
   readonly attempt?: number;
   /** Publishes the newest snapshot of each changed turn under the attempt's authority. */
@@ -336,7 +337,13 @@ export class AgentMeter {
       this.#options.onSpend?.(-turn.estimated, false);
       turn.estimated = 0;
       turn.reported = true;
+      const estimatedStop = turn.stop?.scope === 'unit' && turn.stop.estimated === true ? turn.stop : undefined;
+      if (estimatedStop !== undefined) turn.stop = this.#stop = undefined;
       this.#add(turn, normalized);
+      if (estimatedStop !== undefined && this.stop()?.scope !== 'run') {
+        // Cancel was already sent. Keep its cause and state the corrected spend even if it fell below the share.
+        turn.stop = this.#stop = this.#unitStop(estimatedStop.limit, turn.kind, false, estimatedStop.spent);
+      }
     }
     turn.final = true;
     const record = this.#record(turn);
@@ -405,6 +412,8 @@ export class AgentMeter {
     if (budget?.limit !== undefined && budget.tokens > budget.limit) {
       return this.#stopOf('run', { bound: 'tokens', spent: budget.tokens, limit: budget.limit, currency: null });
     }
+    const share = this.#options.unitTokenShare;
+    if (share !== undefined && this.#tokens.totalTokens >= share) return this.#unitStop(share, this.#options.kind);
     const bounds = this.#options.bounds;
     if (bounds?.tokens !== undefined) {
       const spent = this.spent().tokens;
@@ -531,6 +540,11 @@ export class AgentMeter {
       turn.stop = this.#stop = this.#stopOf('run', shared, estimated, turn.kind);
       return;
     }
+    const share = this.#options.unitTokenShare;
+    if (share !== undefined && this.#tokens.totalTokens >= share) {
+      turn.stop = this.#stop = this.#unitStop(share, turn.kind, estimated);
+      return;
+    }
     const spent = cappedTokensOf(this.#tokens);
     const bounds = this.#options.bounds;
     if (bounds?.tokens !== undefined && spent > bounds.tokens) {
@@ -549,19 +563,35 @@ export class AgentMeter {
 
   /**
    * States the wrap notice once a token bound is four fifths spent: the agent reads it with its next tool answer and
-   * finishes with what it has. The nearest bound — the run's cap or the plugin's own — is the one named.
+   * finishes with what it has. Name the nearest of the unit share, the run cap and the plugin bound.
    */
   #maybeWrap(spent: number, pluginBound: number | undefined): void {
     if (this.#wrap !== undefined) return;
     const budget = this.#options.budget;
+    const share = this.#options.unitTokenShare;
     const limits = [
-      ...(budget?.limit === undefined ? [] : [{ spent: budget.tokens, limit: budget.limit, words: `the fill run's ${tokensText(budget.limit)}-token cap` }]),
-      ...(pluginBound === undefined ? [] : [{ spent, limit: pluginBound, words: `the plugin's ${tokensText(pluginBound)}-token bound` }]),
+      ...(budget?.limit === undefined ? [] : [{ spent: budget.tokens, limit: budget.limit, words: `the fill run's ${tokensText(budget.limit)}-token cap`, scope: 'run' }]),
+      ...(share === undefined ? [] : [{ spent: this.#tokens.totalTokens, limit: share, words: `this unit's ${tokensText(share)}-token share`, scope: 'unit' }]),
+      ...(pluginBound === undefined ? [] : [{ spent, limit: pluginBound, words: `the plugin's ${tokensText(pluginBound)}-token bound`, scope: 'plugin' }]),
     ];
     const nearest = limits.sort((left, right) => right.spent / right.limit - left.spent / left.limit)[0];
     if (nearest === undefined || nearest.spent < nearest.limit * WRAP_AT) return;
     const percent = Math.floor((nearest.spent / nearest.limit) * 100);
-    this.#wrap = `You have spent ${tokensText(nearest.spent)} tokens of ${nearest.words} (${String(percent)}%). Finish with what you have: state every entity and relation you have already established, with its evidence, and end your answer now.`;
+    const action = nearest.scope === 'unit'
+      ? 'Submit a supported batch now, or open a question on the nearest relevant entity if the evidence is incomplete. Then call madarch fill finish.'
+      : 'Finish with what you have: state every entity and relation you have already established, with its evidence, and end your answer now.';
+    this.#wrap = `You have spent ${tokensText(nearest.spent)} tokens of ${nearest.words} (${String(percent)}%). ${action}`;
+  }
+
+  #unitStop(limit: number, kind: string, estimated = false, estimateAtCut?: number): AgentUsageStop {
+    const spent = this.#tokens.totalTokens;
+    const basis = estimated ? 'estimated from streamed text' : 'including cache reads';
+    const cut = estimateAtCut === undefined ? '' : ` The live estimate at cancellation was ${tokensText(estimateAtCut)} tokens.`;
+    return {
+      scope: 'unit', bound: 'tokens', spent, limit, currency: null, unit: this.#options.unit, plugin: this.#options.plugin,
+      ...(estimated ? { estimated: true as const } : {}),
+      message: `${WHERE}:593: AgentMeter: the unit ${this.#options.unit} spent ${tokensText(spent)} tokens (${basis}) of its ${tokensText(limit)}-token share for ${kind}.${cut} Use the first 10 tool calls to submit a supported batch or open a question on the nearest relevant entity before continuing research.`,
+    };
   }
 
   #stopOf(scope: 'plugin' | 'run', crossed: { readonly bound: 'tokens' | 'cost'; readonly spent: number; readonly limit: number; readonly currency: string | null }, estimated = false, kind = this.#options.kind): AgentUsageStop {

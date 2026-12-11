@@ -575,7 +575,7 @@ export interface FillRunDetail extends FillRunHeader {
     readonly totalTokens: number;
     readonly accuracy: 'reported' | 'estimated' | 'unknown';
     readonly incomplete: boolean;
-    readonly stops?: readonly { readonly bound: 'tokens' | 'cost'; readonly scope: 'run' | 'plugin' }[];
+    readonly stops?: readonly { readonly bound: 'tokens' | 'cost'; readonly scope: 'run' | 'plugin' | 'unit' }[];
   } | null;
   /** Each agent unit's exchange: filled for a run the page named, and empty in a listing. */
   readonly agentExchanges?: readonly AgentExchangeView[];

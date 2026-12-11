@@ -779,6 +779,10 @@ async function pluginUnitMeter(wiring: PluginTurnWiring, unit: PluginTurnUnit): 
   // turn's own end checks once more.
   let checkedAt = 0;
   const pause = wiring.pause;
+  const runCap = usage.budget?.limit;
+  // A quarter leaves most of the run available to other units. At the observed 600k cap this is 150k,
+  // below the 200k run pause and close to the first-batch target given 950k over 52 calls (madarch-hud54).
+  const unitTokenShare = runCap === undefined ? undefined : Math.max(1, Math.floor(runCap / 4));
   const onSpend = pause === undefined ? undefined : (tokens: number, reported: boolean): void => {
     pause.charge(tokens, reported);
     const at = Date.now();
@@ -791,6 +795,7 @@ async function pluginUnitMeter(wiring: PluginTurnWiring, unit: PluginTurnUnit): 
     ...attempt, adopted,
     ...(unit.plugin.bounds === undefined ? {} : { bounds: unit.plugin.bounds }),
     ...(usage.budget === undefined ? {} : { budget: usage.budget }),
+    ...(unitTokenShare === undefined ? {} : { unitTokenShare }),
     save: pause === undefined ? write : async (rows) => {
       await write(rows);
       await pause.checkpoint();
