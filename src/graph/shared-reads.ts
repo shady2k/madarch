@@ -5,10 +5,10 @@ import { withSpan } from '../obs/trace.js';
 import { byCodePoint } from '../model/order.js';
 import type { KindsManifest } from '../product/manifest/kinds.js';
 import type { AgentSourceReads } from '../plugin/agent-source.js';
-import { sharedReadRequests, type SharedReadInput, type SharedReadTool } from './read-arguments.js';
+import { sharedReadRequests, type SharedReadInput, type SharedReadTool } from './read-reference-argument.js';
 import { ReadPage, ReadRefusal, READ_BYTES, READ_NOTE_BYTES, readCursorSecret, readError, readFailure } from './read-response.js';
 import { entities, evidenceSupport, graphText, overview, search, sourceSelector, targetError, type EvidenceSupport } from './shared-read-data.js';
-import type { UnitToolAnswer } from './types.js';
+import type { UnitToolAnswer } from '../fill/commands/types.js';
 import type { PinnedTextBuildJob } from '../knowledge/pinned-text-build.js';
 import type { PinnedTextReadAnswer } from '../knowledge/pinned-text-read.js';
 import type { OuterTransaction } from '../history-types.js';
@@ -226,11 +226,11 @@ export function sharedGraphRead(source: SharedGraphSource) {
     }
   };
   return async (name: string, input: unknown): Promise<UnitToolAnswer> => await withSpan(
-    'mcp.sharedRead', { 'mcp.tool': name }, async span => {
+    'graph.sharedRead', { 'graph.command': name }, async span => {
       const result = await dispatch(name, input);
       const response = result.answer as { error?: { code: string }; _meta?: { truncated?: boolean } };
-      if (response.error !== undefined) span.setAttribute('mcp.error.code', response.error.code);
-      if (response._meta?.truncated === true) span.setAttribute('mcp.read.truncated', true);
+      if (response.error !== undefined) span.setAttribute('graph.error.code', response.error.code);
+      if (response._meta?.truncated === true) span.setAttribute('graph.read.truncated', true);
       return result;
     },
   );

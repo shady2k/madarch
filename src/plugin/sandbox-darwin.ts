@@ -59,6 +59,22 @@ export function darwinProfile(spec: DarwinSandboxSpec): string {
   ].join('\n');
 }
 
+export function darwinFillProfile(cwd: string, reads: readonly string[], executables: readonly string[]): string {
+  const paths = (kind: 'subpath' | 'literal', folders: readonly string[]) =>
+    folders.map(folder => `(${kind} ${JSON.stringify(folder)})`).join(' ');
+  return [
+    '(version 1)',
+    '(deny default)',
+    '(allow process-fork sysctl-read)',
+    '(allow network-outbound)',
+    `(allow process-exec ${paths('literal', executables)})`,
+    '(allow mach-lookup (global-name "com.apple.system.logger"))',
+    '(allow signal (target self))',
+    `(allow file-read* ${paths('subpath', [cwd, ...reads, '/usr/lib', '/System/Library'])} ${paths('literal', ['/dev/null', '/dev/urandom', '/etc/resolv.conf'])})`,
+    `(allow file-write* ${paths('subpath', [cwd])} ${paths('literal', ['/dev/null', '/dev/stdout', '/dev/stderr'])})`,
+  ].join('\n');
+}
+
 /** The wrapper the host runs: rlimits first, then the profile, then the plugin. */
 export function darwinWrapper(spec: DarwinSandboxSpec, profileFile: string): string {
   const memoryKb = Math.max(1, Math.floor(spec.limits.memoryBytes / 1024));

@@ -1,8 +1,8 @@
+import { fillAgentLaunch } from '../plugin/agent-sandbox.js';
 /**
  * The client madarch drives a coding agent with, over the Agent Client
  * Protocol (decision 0026): madarch starts one agent process, initializes the
- * connection once, and per unit creates one session — with the unit's MCP
- * server attached — sends one prompt, follows the streamed updates, and can
+ * connection once, creates one session per unit, sends one prompt, follows the streamed updates, and can
  * cancel the turn, and ends a turn itself when the caller's own bound passes
  * without an answer from the agent (decision 0026's ten minutes,
  * madarch-tzte.38). The protocol's schema and its JSON-RPC framing come from
@@ -13,10 +13,10 @@
  *
  * Three things stay this module's own rather than the library's:
  *
- * - By default the unit's agent reads code only through its MCP server, so
+ * - By default the unit's agent reads code only through its Graph CLI, so
  *   the client advertises no file system capacities and no terminal. A host
  *   can opt into file callbacks and owns their authorization; without them
- *   file calls fail. Every permission request is answered `cancelled`.
+ *   file calls fail. Only a confined fill may approve its own shell execution.
  * - A session's token accounting is the agent's own report, kept as reported
  *   and never invented. The protocol's published v1 schema, read on 2026-10-18,
  *   has no `usage` on the `session/prompt` response at all; the library's
@@ -243,7 +243,7 @@ export interface AcpConnection {
   readonly executable: string;
   /** Initialize the connection; the protocol allows it once, before any session. */
   initialize(): Promise<AcpInitializeResult>;
-  /** Create a session, handing the agent the MCP servers that carry the unit's tools. */
+  /** Create a session, handing the agent the Graph CLIs that carry the unit's tools. */
   newSession(options: AcpSessionOptions): Promise<AcpSession>;
   /** Reload an existing conversation when the initialized agent advertises loadSession. */
   loadSession?(sessionId: string, options: AcpSessionOptions): Promise<AcpSession>;
@@ -255,14 +255,8 @@ export interface AcpConnection {
   readonly closed: Promise<void>;
 }
 
-type AcpSessionOptions = { readonly cwd: string; readonly mcpServers?: readonly AcpMcpServer[] };
+type AcpSessionOptions = { readonly cwd: string };
 
-/** One MCP server to attach to a session, in the shapes the protocol defines. */
-export type AcpMcpServer =
-  | { name: string; command: string; args?: readonly string[]; env?: Readonly<Record<string, string>> }
-  | { name: string; url: string; type?: 'http' | 'sse'; headers?: Readonly<Record<string, string>> };
-
-/** A request the agent made of the client that madarch refuses (decision 0026: the agent's own tools are off). */
 export interface AcpRefusal {
   /** The protocol method, like `fs/read_text_file`. */
   method: string;
@@ -292,9 +286,11 @@ export interface ConnectAcpOptions {
   env?: Readonly<Record<string, string>>;
   /** Starts the child with env exactly as supplied rather than merging parent variables. */
   exactEnv?: boolean;
+  /** Confine the agent that owns the live fill endpoint. */
+  fillSandbox?: boolean;
   /** How long `initialize` may take, in milliseconds. */
   timeoutMs?: number;
-  /** How long `session/new` may take, in milliseconds: an agent starts the session's MCP servers there. */
+  /** How long `session/new` may take, in milliseconds: the agent prepares the session there. */
   sessionTimeoutMs?: number;
   /** Receives every update of every session, for progress; a session's own handler runs as well. */
   onUpdate?: (update: AcpUpdate) => void;
@@ -321,7 +317,7 @@ export class AcpRateLimit extends AcpError {
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000;
-/** A session may start the unit's MCP servers before it answers, so it gets longer than `initialize`. */
+/** A session may start the unit's Graph CLIs before it answers, so it gets longer than `initialize`. */
 const DEFAULT_SESSION_TIMEOUT_MS = 120_000;
 /** The protocol's own error codes madarch acts on, from the v1 schema's `ErrorCode`. */
 const REQUEST_CANCELLED = -32800;
@@ -406,35 +402,6 @@ function stringOf(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
 
-/** The `mcpServers` of `session/new`, in the shapes the protocol defines. */
-export function toMcpServers(servers: readonly AcpMcpServer[] = [], pathValue = process.env.PATH ?? ''): acp.McpServer[] {
-  return servers.map((server): acp.McpServer => {
-    if ('command' in server) {
-      if (!server.command.trim()) throw new AcpError(`src/fill/acp.ts:toMcpServers: the MCP server ${JSON.stringify(server.name)} has no command to run`);
-      // The protocol wants the executable's absolute path, and the agent runs
-      // it in its own folder: a bare name is looked up here, never resolved
-      // against madarch's folder, which the agent would not find it in.
-      const executable = resolveExecutable(server.command, pathValue);
-      if (executable === undefined) {
-        throw new AcpError(`src/fill/acp.ts:toMcpServers: the MCP server ${JSON.stringify(server.name)} cannot be started: no program named ${JSON.stringify(server.command)} is executable on this machine (PATH ${JSON.stringify(pathValue)})`);
-      }
-      return {
-        name: server.name,
-        command: executable,
-        args: [...(server.args ?? [])],
-        env: Object.entries(server.env ?? {}).map(([name, value]) => ({ name, value })),
-      };
-    }
-    if (!server.url.trim()) throw new AcpError(`src/fill/acp.ts:toMcpServers: the MCP server ${JSON.stringify(server.name)} has no url`);
-    return {
-      name: server.name,
-      url: server.url,
-      type: server.type ?? 'http',
-      headers: Object.entries(server.headers ?? {}).map(([name, value]) => ({ name, value })),
-    };
-  });
-}
-
 /** A usage report as the protocol sends it, or `undefined` when it carried no number at all. */
 function readUsage(value: unknown): AcpUsageReport | undefined {
   if (value === null || typeof value !== 'object') return undefined;
@@ -470,7 +437,16 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
   }
   // Detached puts the agent in its own process group, so closing ends the
   // helpers it started as well as itself.
-  const child: ChildProcess | undefined = options.transport === undefined ? withSpanSync('process.run', { 'process.command': executable, 'process.args': [...(spec.args ?? [])], 'process.cwd': cwd }, () => spawn(executable, [...(spec.args ?? [])], { cwd, detached: true, stdio: ['pipe', 'pipe', 'pipe'], env: options.exactEnv ? options.env : { ...process.env, ...options.env } })) : undefined;
+  const launch = options.transport !== undefined ? undefined : options.fillSandbox === true
+    ? await fillAgentLaunch(spec, executable, { ...options, cwd })
+    : { command: executable, args: [...(spec.args ?? [])], env: options.exactEnv ? options.env : { ...process.env, ...options.env }, dispose: undefined, confined: false };
+  const child: ChildProcess | undefined = launch === undefined ? undefined : withSpanSync('process.run', {
+    'process.command': executable, 'process.args': [...(spec.args ?? [])], 'process.cwd': cwd,
+  }, () => spawn(launch.command, launch.args, { cwd, detached: true, stdio: ['pipe', 'pipe', 'pipe'], env: launch.env }));
+  if (launch?.dispose !== undefined) {
+    child?.once('exit', launch.dispose);
+    child?.once('error', launch.dispose);
+  }
   if (child !== undefined && (child.stdin === null || child.stdout === null)) {
     child.kill('SIGKILL');
     throw new AcpError(`src/fill/acp.ts:connectAcpAgent: the agent ${spec.id} (${executable}) started without the pipes ACP needs`);
@@ -564,10 +540,15 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
       }
       options.onUpdate?.(update);
     })
-    // The fill's default is still MCP-only. A host may explicitly provide file
-    // operations; permission and terminal requests remain refused.
+    // The fill's default is still CLI-based. A host may explicitly provide file
+    // operations. An execute permission only authorizes the agent's own confined process, never a host terminal.
     .onRequest(acp.methods.client.session.requestPermission, (context) => {
-      refused('session/request_permission', context.params, 'every permission request is answered cancelled: the agent works only through the session\'s MCP server');
+      const { sessionId, toolCall, options: choices } = context.params;
+      if (launch?.confined === true && sessions.has(sessionId) && toolCall.kind === 'execute') {
+        const allow = choices.find(choice => choice.kind === 'allow_once');
+        if (allow !== undefined) return { outcome: { outcome: 'selected' as const, optionId: allow.optionId } };
+      }
+      refused('session/request_permission', context.params, 'this permission request is cancelled: only a confined fill may execute locally');
       return { outcome: { outcome: 'cancelled' as const } };
     })
     .onRequest(acp.methods.client.fs.readTextFile, async (context) => {
@@ -579,7 +560,7 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
           throw failure;
         }
       }
-      const message = 'the agent called fs/read_text_file, which madarch does not offer: code is read through the session\'s MCP server';
+      const message = 'the agent called fs/read_text_file, which madarch does not offer: code is read through the session\'s Graph CLI';
       refused('fs/read_text_file', context.params, message);
       throw new Error(message);
     })
@@ -592,7 +573,7 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
           throw failure;
         }
       }
-      const message = 'the agent called fs/write_text_file, which madarch does not offer: writes go through the session\'s MCP server';
+      const message = 'the agent called fs/write_text_file, which madarch does not offer: writes go through the session\'s Graph CLI';
       refused('fs/write_text_file', context.params, message);
       throw new Error(message);
     })
@@ -749,17 +730,6 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
     // client does not narrow that: the folder the caller asks for is the one
     // the agent is sent.
     const sessionCwd = resolve(sessionOptions.cwd);
-    const mcpServers = toMcpServers(sessionOptions.mcpServers ?? [], searchPath);
-    const capabilities = (initialized.agentCapabilities.mcpCapabilities ?? {}) as { http?: unknown; sse?: unknown };
-    for (const server of mcpServers) {
-      const transport = 'url' in server ? (server.type ?? 'http') : undefined;
-      if (transport === 'http' && capabilities.http !== true) {
-        throw new AcpError(`src/fill/acp.ts:newSession: the agent ${spec.id} (${executable}) did not advertise the http MCP transport, so the MCP server ${JSON.stringify(server.name)} cannot be attached over http`);
-      }
-      if (transport === 'sse' && capabilities.sse !== true) {
-        throw new AcpError(`src/fill/acp.ts:newSession: the agent ${spec.id} (${executable}) did not advertise the sse MCP transport, so the MCP server ${JSON.stringify(server.name)} cannot be attached over sse`);
-      }
-    }
     const method = saved === undefined ? acp.methods.agent.session.new : acp.methods.agent.session.load;
     if (saved !== undefined && initialized.agentCapabilities.loadSession !== true) {
       throw new AcpError(`src/fill/acp.ts:session/load: the agent ${spec.id} (${executable}) in ${cwd} did not advertise loadSession`);
@@ -769,7 +739,7 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
     const replay = { prompt: false };
     if (saved !== undefined) reloading.set(saved, replay);
     try {
-      answer = await request<SessionAnswer>(method, { cwd: sessionCwd, mcpServers, ...(saved === undefined ? {} : { sessionId: saved }) }, sessionTimeoutMs);
+      answer = await request<SessionAnswer>(method, { cwd: sessionCwd, ...(saved === undefined ? {} : { sessionId: saved }) }, sessionTimeoutMs);
     } catch (error) {
       throw await wrapped(error, method);
     } finally {

@@ -11,7 +11,7 @@ import { writeContractOf } from '../src/graph/graph-writes.js';
 import { publishValidatedManifests, validateProductManifests } from '../src/graph/manifest-publication.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
 import { KnowledgeProduct } from '../src/knowledge/product.js';
-import { callProductTool } from '../src/mcp/authored.js';
+import { callProductTool } from './product-command-fixture.js';
 import { watchAgentInstructions } from '../src/product/agent-instructions.js';
 import { daemonFills } from '../src/product/daemon-fills.js';
 import { createDraft } from '../src/product/draft.js';

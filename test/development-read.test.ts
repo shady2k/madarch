@@ -1,4 +1,3 @@
-import { serialMcpFixture } from './mcp-fixtures.js';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -12,8 +11,7 @@ import { writeContractOf } from '../src/graph/graph-writes.js';
 import { publishValidatedManifests, validateProductManifests } from '../src/graph/manifest-publication.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
 import { KnowledgeProduct } from '../src/knowledge/product.js';
-import { callProductTool, serveProductMcp } from '../src/mcp/authored.js';
-import { mcpCommand } from '../src/mcp/cli.js';
+import { callProductTool, agentSource } from './product-command-fixture.js';
 import { byCodePoint } from '../src/model/order.js';
 import { setManifestPublicationState } from '../src/product/manifest-publication-state.js';
 import { knowledgeRootOf, productStoreFolder } from '../src/product/store.js';
@@ -266,42 +264,13 @@ test('typed refusals identify the precise request field', async () => {
   }
 });
 
-test('the real product stdio transport advertises the published revision and returns graph proof', async () => {
-  const output: string[] = [];
-  const messages = [
-    { id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'development-fixture', version: '1' } } },
-    { method: 'notifications/initialized' },
-    { id: 2, method: 'tools/list' },
-    { id: 3, method: 'tools/call', params: { name: 'impact', arguments: { entity: ids.seed, depth: 2, contractVersion: version } } },
-    { id: 4, method: 'tools/call', params: { name: 'search', arguments: { text: '%engine', contractVersion: version } } },
-    { id: 5, method: 'tools/call', params: { name: 'search', arguments: { text: '%engine', contractVersion: 'stale' } } },
-  ].map(message => JSON.stringify({ jsonrpc: '2.0', ...message })).join('\n') + '\n';
-  const status = await serveProductMcp({ productFolder: folder, home, input: (async function* () { yield messages; })(), output: { write: text => output.push(text) } });
-  expect(status).toBe(0);
-  const replies = new Map(output.flatMap(chunk => chunk.trim().split('\n')).map(line => {
-    const reply = JSON.parse(line);
-    return [reply.id, reply.result];
-  }));
-  for (const name of ['impact', 'owner', 'dependencies', 'search']) {
-    const tool = replies.get(2).tools.find((tool: { name: string }) => tool.name === name);
-    expect(tool.inputSchema).toMatchObject({ required: expect.arrayContaining(['contractVersion']), properties: { contractVersion: { const: version } } });
-  }
-  expect(JSON.parse(replies.get(3).content[0].text)).toMatchObject({
-    subject: { uid: ids.seed, assertions: expect.arrayContaining([presence]) }, truncated: true, reasons: ['depth'],
-    items: expect.arrayContaining([item('entry', 2)]),
-  });
-  expect(JSON.parse(replies.get(4).content[0].text)).toMatchObject({ hits: [{ entity: { uid: ids.seed } }] });
-  expect(replies.get(5).isError).toBe(true);
-  expect(JSON.parse(replies.get(5).content[0].text)).toMatchObject({ error: { code: 'CONTRACT_CONFLICT' } });
-});
-
 test('search finds typed synonyms on published kinds created before explicit naming slots', async () => {
   expect(await ask('search', { text: 'retained alternative name' })).toMatchObject({
     hits: [{ entity: { uid: ids.first, kindLabel: 'Unit' }, match: { field: 'synonyms', value: 'Retained alternative name' } }],
   });
 });
 
-test('local MCP merges same-kind duplicates and unmerges them through the durable writer', async () => {
+test('an authorized decision merges same-kind duplicates and unmerges them through the durable writer', async () => {
   const primary = ref(file, 'review-main.ts');
   const duplicate = ref(file, 'review-copy.ts');
   const content = 'Both paths describe the same reviewed script.';
@@ -324,56 +293,39 @@ test('local MCP merges same-kind duplicates and unmerges them through the durabl
     return rows.map(row => row.uid);
   });
 
-  const replies = new Map<number, { result?: { isError?: boolean; content?: readonly { text: string }[]; tools?: readonly { name: string }[] } }>();
-  const request = (method: string, id?: number, params?: unknown) => JSON.stringify({ jsonrpc: '2.0', method, id, params }) + '\n';
-  const send = (id: number, name: string, args: Record<string, unknown>) => request('tools/call', id, { name, arguments: args });
-  const result = (id: number) => {
-    const reply = replies.get(id);
-    if (reply?.result?.content === undefined) throw new Error(`No MCP result for request ${id}: ${JSON.stringify(reply)}`);
-    return { isError: reply.result.isError === true, answer: JSON.parse(reply.result.content[0]!.text) };
-  };
+  const resolver = await product.provisionPersonDecisionBinding();
+  const decision = (name: string, args: unknown) => callProductTool(product, agentSource('reviewer', 'merge-fixture'), name, args, resolver);
   const merge = { members, kind: file, edges: ['example.contains'], decision: 'sure', reason: 'Checked against the snapshot', evidence, contractVersion: version, operationKey: 'review-merge' };
-  async function* input() {
-    yield request('initialize', 1, { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'reviewer', version: '1' } });
-    yield request('notifications/initialized');
-    yield request('tools/list', 2);
-    expect(replies.get(2)?.result?.tools?.map(tool => tool.name)).toEqual(expect.arrayContaining(['graph_merge_duplicates', 'graph_unmerge']));
-    yield send(3, 'graph_merge_duplicates', { ...merge, operationKey: 'reject-cross-kind', members: [members[0], ids.first] });
-    expect(JSON.stringify(result(3))).toContain('END_KIND_INVALID');
-    yield send(4, 'graph_merge_duplicates', merge);
-    const merged = result(4);
-    const mergeUid = merged.answer.uid;
-    expect(merged).toMatchObject({ isError: false, answer: { kind: 'system.merge' } });
-    expect(typeof mergeUid).toBe('string');
-    yield send(5, 'graph_merge_duplicates', merge);
-    expect(result(5)).toEqual(merged);
-    yield send(6, 'search', { text: 'former script', contractVersion: version });
-    expect(result(6)).toMatchObject({ isError: false, answer: {
-      hits: [{ entity: { uid: members[0], kindLabel: 'Script' }, match: { field: 'aliases', value: 'Former Script' } }],
+  const reply3 = await decision('graph_merge_duplicates', { ...merge, operationKey: 'reject-cross-kind', members: [members[0], ids.first] });
+  expect(JSON.stringify(reply3)).toContain('END_KIND_INVALID');
+  const reply4 = await decision('graph_merge_duplicates', merge);
+  const merged = reply4;
+  const mergeUid = (merged.answer as { uid: string }).uid;
+  expect(merged).toMatchObject({ isError: false, answer: { kind: 'system.merge' } });
+  expect(typeof mergeUid).toBe('string');
+  const reply5 = await decision('graph_merge_duplicates', merge);
+  expect(reply5).toEqual(merged);
+  const reply6 = await decision('search', { text: 'former script', contractVersion: version });
+  expect(reply6).toMatchObject({ isError: false, answer: {
+    hits: [{ entity: { uid: members[0], kindLabel: 'Script' }, match: { field: 'aliases', value: 'Former Script' } }],
+  } });
+  const reply7 = await decision('graph_unmerge', { mergeUid, reason: 'Restore the separately reviewed script', evidence, contractVersion: version, operationKey: 'review-unmerge' });
+  expect(reply7).toMatchObject({ isError: false, answer: { kind: 'system.merge', uid: mergeUid } });
+  const reply8 = await decision('search', { text: 'former script', contractVersion: version });
+  expect(reply8).toMatchObject({ isError: false, answer: {
+    hits: [{ entity: { uid: members[1], kindLabel: 'Script' }, match: { field: 'label', value: 'Former Script' } }],
+  } });
+  const reply9 = await decision('search', { text: 'runtime', contractVersion: version });
+  expect(reply9).toMatchObject({ isError: false, answer: { hits: [
+    { entity: { uid: ids.seed, kindLabel: 'Script' } }, { entity: { uid: ids.first, kindLabel: 'Unit' } },
+  ] } });
+  for (const [text, uid] of [['Current Script Alias', members[0]], ['Archived Script Alias', members[1]]] as const) {
+    const reply = await decision('search', { text, contractVersion: version });
+    expect(reply).toMatchObject({ isError: false, answer: {
+      hits: [{ entity: { uid }, match: { field: 'aliases', value: text } }],
     } });
-    yield send(7, 'graph_unmerge', { mergeUid, reason: 'Restore the separately reviewed script', evidence, contractVersion: version, operationKey: 'review-unmerge' });
-    expect(result(7)).toMatchObject({ isError: false, answer: { kind: 'system.merge', uid: mergeUid } });
-    yield send(8, 'search', { text: 'former script', contractVersion: version });
-    expect(result(8)).toMatchObject({ isError: false, answer: {
-      hits: [{ entity: { uid: members[1], kindLabel: 'Script' }, match: { field: 'label', value: 'Former Script' } }],
-    } });
-    yield send(9, 'search', { text: 'runtime', contractVersion: version });
-    expect(result(9)).toMatchObject({ isError: false, answer: { hits: [
-      { entity: { uid: ids.seed, kindLabel: 'Script' } }, { entity: { uid: ids.first, kindLabel: 'Unit' } },
-    ] } });
-    for (const [id, text, uid] of [[10, 'Current Script Alias', members[0]], [11, 'Archived Script Alias', members[1]]] as const) {
-      yield send(id, 'search', { text, contractVersion: version });
-      expect(result(id)).toMatchObject({ isError: false, answer: {
-        hits: [{ entity: { uid }, match: { field: 'aliases', value: text } }],
-      } });
-    }
   }
-  const status = await mcpCommand(['--product', folder, '--home', home, '--as-person'], { ...serialMcpFixture(input(), line => {
-    const reply = JSON.parse(line);
-    replies.set(reply.id, reply);
-  }) });
-  expect(status).toBe(0);
-  expect(replies.has(11)).toBe(true);
+
 });
 
 describe('merged vertices', () => {

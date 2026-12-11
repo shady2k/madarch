@@ -28,7 +28,6 @@ import {
   extractionViolations,
   i18nViolations,
   ioSpansViolations,
-  mcpRegistryViolations,
   productDataViolations,
   regexViolations,
   routeAliasViolations,
@@ -92,7 +91,6 @@ export async function architectureCheck(options: ArchitectureCheckOptions = {}):
   if (rules.includes('import-cycles')) found.push(...(await importCycleViolations(root)));
   if (rules.includes('no-test-file-imports')) found.push(...testFileImportViolations(root));
   if (rules.includes('one-fill-entry')) found.push(...fillEntryViolations(root));
-  if (rules.includes('one-mcp-registry')) found.push(...mcpRegistryViolations(root));
   if (rules.includes('one-manifest-binding')) found.push(...manifestBindingViolations(root));
   if (rules.includes('graph-writes-in-writer')) found.push(...graphWriteViolations(root));
   if (rules.includes('no-unreachable-code')) found.push(...(await unreachableViolations(root)));
@@ -283,8 +281,6 @@ function describe(violation: ArchitectureViolation): string {
       return `${violation.file} declares the field ${violation.symbol ?? '?'} as a reference or a free json value, and a pointer is an edge and structured data is a kind: the catalogue declares neither`;
     case 'extraction-boundary':
       return `${violation.file} reaches ${violation.symbol ?? '?'}, and only the plugin host and the named infrastructure modules read files or start processes: extraction is a plugin's`;
-    case 'one-mcp-registry':
-      return `${violation.file} supplies ${violation.symbol ?? 'an MCP surface'} outside the approved registry binding. Define tools and instructions in src/mcp/registry.ts and serve its profile through the shared adapter`;
     case 'one-command-list':
       return violation.symbol?.startsWith('declared ') === true
         ? `${violation.file} keeps the command ${JSON.stringify(violation.symbol.slice('declared '.length))} in the closed list and the command line no longer answers it: the list and the commands are one list, and a command that goes takes its line`

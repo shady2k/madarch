@@ -1,5 +1,6 @@
+import type { FillRunEndpoint } from '../fill/run-http.js';
 /** Host-side ACP agent bridge: graph-only reads, explicit writes and validated extraction results. */
-import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Value } from 'typebox/value';
@@ -8,7 +9,7 @@ import { agentExchangeFolder, AgentExchangeRecorder, type AgentGraphReadSink } f
 import { englishOnly } from './english-task.js';
 import { byCodePoint } from '../model/order.js';
 import { choicesOf, type AgentPreferences } from '../fill/acp-choices.js';
-import { AcpConnectionLost, AcpRateLimit, type AcpAgentSpec, type AcpConnection, type AcpMcpServer, type ConnectAcpOptions } from '../fill/acp.js';
+import { AcpConnectionLost, AcpRateLimit, type AcpAgentSpec, type AcpConnection, type ConnectAcpOptions } from '../fill/acp.js';
 import { AcpRecovery, type AcpRecoveryClock } from './agent-recovery.js';
 import { log } from '../obs/log.js';
 import type { AgentMeter } from '../fill/agent-meter.js';
@@ -75,11 +76,7 @@ export interface PluginAgentOptions {
   readonly recovery?: { readonly folder: string; readonly plugin: string; readonly run: string; readonly inputs: string; readonly clock?: AcpRecoveryClock };
   /** The queue worker keeps the current claim after an API restart once an ACP turn has started. */
   readonly onTurnStarted?: () => void;
-  /**
-   * The MCP servers the agent's session is given (owner's decision, 2026-11-15): madarch's own graph server for a fill,
-   * whose reads the agent makes itself instead of being handed a list of files.
-   */
-  readonly mcpServers?: readonly AcpMcpServer[];
+  readonly runEndpoint?: FillRunEndpoint;
   readonly workspaceGuide?: string;
   /** Starts the host-supervised adapter process. */
   readonly connect: (spec: AcpAgentSpec, options: ConnectAcpOptions) => Promise<PluginAgentConnection>;
@@ -181,8 +178,7 @@ export class PluginAgentBridge {
         run: this.options.exchange.run, unit: unitId, agent: this.options.adapter.id,
         generation: this.options.exchange.generation, attempt: this.options.exchange.attempt,
       });
-      // The agent asks its MCP server for graph context, rather than receiving a second file inventory.
-      const prompt = `${this.part.prompt}\nTask: ${JSON.stringify(englishOnly(task ?? null))}`;
+      const prompt = `${this.options.workspaceGuide === undefined ? '' : this.options.workspaceGuide + '\n\n'}${this.part.prompt}\nTask: ${JSON.stringify(englishOnly(task ?? null))}`;
       exchange?.setGiven({ prompt, task: englishOnly(task ?? null), files: [...byPath.keys()].sort(byCodePoint) });
       // A read through the graph is a read of the unit's exchange: `graph_text` answers a document's or a file's text
       // without the file callbacks, and a panel that counts reads must not call that "no file opened" (ALX-3124).
@@ -211,7 +207,7 @@ export class PluginAgentBridge {
         if (sessionId === undefined || id !== sessionId || this.closed) throw new Error(`${WHERE}: file request names no active agent session`);
       };
       try {
-        // The agent runs in an empty scratch folder. File reads use MCP unless the plugin explicitly requests graph file
+        // The agent runs in an empty scratch folder. File reads use the graph CLI unless the plugin explicitly requests graph file
         // reads through ACP, in which case only blobs under its virtual roots are available.
         if (scope !== undefined) {
           recovery = new AcpRecovery(scope.folder, scope.plugin, this.options.adapter.id, scope.run, unitId, prompt, scope.clock, scope.inputs);
@@ -221,20 +217,14 @@ export class PluginAgentBridge {
         } else {
           workspace = mkdtempSync(join(tmpdir(), 'madarch-agent-session-'));
         }
-        if (this.options.workspaceGuide !== undefined && this.options.mcpServers?.length) {
-          // Replace the host's previous guide atomically when resuming a session with a read-only copy.
-          const staging = mkdtempSync(join(workspace, '.madarch-guide-'));
-          try {
-            const file = join(staging, 'AGENTS.md');
-            writeFileSync(file, this.options.workspaceGuide, { mode: 0o400 });
-            renameSync(file, join(workspace, 'AGENTS.md'));
-          } finally {
-            rmSync(staging, { recursive: true, force: true });
-          }
-        }
-        const sessionOptions = { cwd: workspace, ...(this.options.mcpServers === undefined ? {} : { mcpServers: this.options.mcpServers }) };
+        const sessionOptions = { cwd: workspace };
+        const run = this.options.runEndpoint;
         const connectOptions: ConnectAcpOptions = {
-          cwd: workspace, env: this.options.environment,
+          cwd: workspace,
+          env: run === undefined ? this.options.environment : {
+            ...this.options.environment, MADARCH_API_URL: run.url, MADARCH_RUN_TOKEN: run.token,
+          },
+          ...(run === undefined ? {} : { fillSandbox: true, exactEnv: true }),
           ...(acpReadFiles ? { files: {
             readTextFile: async (params) => {
               this.options.onActivity?.(unitId);
@@ -409,8 +399,8 @@ export class PluginAgentBridge {
         if (submitted === undefined) throw unusable('this host gives the unit no submission, so no answer of its agent can be taken');
         if (submitted.end === undefined) {
           throw unusable(submitted.vertices.length + submitted.edges.length === 0
-            ? 'the agent submitted no facts and no final marker: state the unit’s end through finish_fill'
-            : 'the agent submitted facts and no final marker: a batch and an end of the turn prove no coverage, so state the unit’s end through finish_fill');
+            ? 'the agent submitted no facts and no final marker: state the unit’s end through madarch fill finish'
+            : 'the agent submitted facts and no final marker: a batch and an end of the turn prove no coverage, so state the unit’s end through madarch fill finish');
         }
         const result: unknown = {
           unitId,

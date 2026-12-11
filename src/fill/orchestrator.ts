@@ -2,7 +2,7 @@ import { AttemptStaleError, fencedAttemptStart } from '../graph/operation-host.j
 import { RUN_JOB_HEARTBEAT_SECONDS, UNIT_JOB_ATTEMPT_SECONDS } from './queue-limits.js';
 /** Queue-driven fill scheduling. Accepted graph operations commit immediately; terminal receipts settle claims. */
 import { DEFAULT_SPLIT_BOUNDS } from './stage.js';
-import type {StageContext,StageExecutionResult,StageGraphReader,StageUnitTools,ResolvedStageConfiguration,DeferredOperationRef,ReplayDeferredResult} from './stage.js';
+import type {StageContext,StageExecutionResult,StageGraphReader,ResolvedStageConfiguration,DeferredOperationRef,ReplayDeferredResult} from './stage.js';
 import { canonicalJsonDigest } from '../model/canonical.js';
 import { errorText } from '../model/error-text.js';
 import { producerSucceeded, producerClean } from './producer-outcomes.js';
@@ -107,22 +107,6 @@ export interface UnitRef {
 /** The pinned graph one unit reads through: never a file, never an agent, always the snapshot. */
 export interface UnitGraphReader {
   query(text: string): Promise<readonly unknown[]>;
-}
-
-/**
- * Where one unit's own MCP server comes from (0026, "Agents and tools"): the host
- * opens it for the generation this attempt runs, bound to the attempt's own draft
- * set, and the orchestrator closes it when the attempt ends. A stage that declares
- * `usesTools` is handed the server; a run whose host opens none hands the stage
- * nothing, and the stage refuses by name rather than starting an agent that cannot
- * read.
- */
-export interface UnitToolsOpening {
-  /** The unit generation this attempt runs. */
-  readonly unit: UnitRecord;
-  /** The unit's place in the run's plan: the scope it covers and the run its drafts belong to. */
-  readonly plan: UnitPlanRecord;
-  /** The attempt's own draft set: where the unit's tools land an accepted write. */
 }
 
 /** The human-edit guard decision 0027 keeps from the landed runtime: a stage's output that a person edited is never overwritten. */
@@ -242,8 +226,6 @@ export interface OrchestratorOptions {
   readonly control?: RunControlReader;
   /** The human-edit guard a stage's completion passes through, when the host has one. */
   readonly guard?: HumanEditGuard;
-  /** Where a unit's own MCP server is opened, for the stages that declare `usesTools`. */
-  readonly unitTools?: (request: UnitToolsOpening) => Promise<StageUnitTools | undefined> | StageUnitTools | undefined;
   /**
    * One pinned repository for a static unit, as its path-scoped answers
    * (decision 0033, "Capability boundaries"). A stage that declares no static
@@ -279,7 +261,6 @@ export interface FillOrchestrator {
   readonly inputs: (ref: UnitRef) => Promise<Readonly<Record<string, string | Uint8Array>>>;
   readonly control: RunControlReader;
   readonly guard: HumanEditGuard | undefined;
-  readonly unitTools: ((request: UnitToolsOpening) => Promise<StageUnitTools | undefined>) | undefined;
   readonly sink: ProgressSink | undefined;
   readonly log: (line: string) => void;
   /**
@@ -316,7 +297,6 @@ export function createOrchestrator(options: OrchestratorOptions): FillOrchestrat
     control: options.control ?? (async () => undefined),
     guard: options.guard,
     operations: options.operations,
-    unitTools: options.unitTools === undefined ? undefined : async (request) => await options.unitTools!(request),
     sink: options.sink,
     log: options.log ?? (() => undefined),
     authority: new Map(),
@@ -2088,9 +2068,6 @@ async function attemptUnitPhases(
     let producerOutcome:import('./producer-outcomes.js').ProducerOutcomeDraft|undefined;
     const notes: { note: string; fraction: number | null; at: number }[] = [];
     const reader = await orchestrator.graph(unitRef(unit, plan));
-    // 0026's per-unit MCP server: the stage's units that declare they read and write through one are handed the
-    // server a host opened for this generation, bound to this queue attempt, and the attempt closes it
-    // whatever it ends with.
     // The graph this attempt's stage reads through: every read is recorded as the generation's dependency, and the
     // same reader serves the stage's own reads and its `validate`, so nothing reads the graph unrecorded.
     type PendingRead = {
@@ -2175,10 +2152,9 @@ async function attemptUnitPhases(
     };
     const executionReader = trackedReader();
     const attemptReader = executionReader.graph;
-    // Everything the attempt opens — its authority, the unit's tools, its progress notes — is opened inside one try:
+    // Everything the attempt opens — its authority and progress notes — is opened inside one try:
     // resolving the stage's configuration can refuse (a configuration that moved mid-run, a stage the graph does not
-    // hold), and a refusal there must leave neither an authority entry behind it nor a unit's tool session open.
-    let tools: StageUnitTools | undefined;
+    // hold), and a refusal there must release its authority.
     let context: StageContext | undefined;
     let attemptOperations: Awaited<ReturnType<UnitOperations['open']>> | undefined;
     let result: StageExecutionResult | undefined;
@@ -2186,9 +2162,6 @@ async function attemptUnitPhases(
     try {
       const config = stageConfiguration(await currentGraph(orchestrator, unit.runId), unit.stageId);
       orchestrator.authority.set(authorityKey(unit.unitId, unit.generation), controller);
-      tools = stage.usesTools === true && orchestrator.unitTools !== undefined
-        ? await orchestrator.unitTools({ unit, plan })
-        : undefined;
       // The sealed set this generation holds, when it holds one: a unit that split and
       // was joined finds its sealed children here (decision 0027), which is how the
       // attempt that follows its join knows to build on them rather than seal them
@@ -2218,7 +2191,6 @@ async function attemptUnitPhases(
         // The split bounds this run holds: a stage that splits its own work asks for the children this run accepts,
         // not the ones its own defaults would name (ALX-2118).
         split: { fanout: orchestrator.limits.maxSplitChildren, depth: orchestrator.limits.maxSplitDepth },
-        ...(tools === undefined ? {} : { tools }),
         config,
         graph: attemptReader,
         ...(sealedChildren.length === 0 ? {} : { sealedChildren }),
@@ -2239,7 +2211,6 @@ async function attemptUnitPhases(
       if (failure.kind === 'blocked') result = { outcome: 'blocked', reason: failure.reason };
     } finally {
       await executionReader.close();
-      tools?.close();
       orchestrator.authority.delete(authorityKey(unit.unitId, unit.generation));
       // What the stage reported is the run's own durable progress, written whether the unit finished or
       // raised: a lost write is an error here, never a silence.

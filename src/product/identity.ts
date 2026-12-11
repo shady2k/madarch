@@ -28,7 +28,7 @@ export interface FillFolderIdentity {
  * already carries that id — a declared repository may be called `sample-product` — and each
  * candidate is checked against the declared names, so the id this function answers is never one of
  * them. The choice is the same for one manifest every time, and the fill, the wiring that resolves
- * a unit's folder and the MCP server read it from here: one function, one id. A product whose
+ * and a unit's folder read it from here: one function, one id. A product whose
  * candidates are all declared is refused by name, because pinning two checkouts under one id is
  * what the snapshot reader refuses and a silently chosen id would read the wrong checkout.
  */

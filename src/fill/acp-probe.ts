@@ -189,7 +189,7 @@ export const ACP_ADAPTERS: readonly AcpAdapterCatalogueEntry[] = [
       kind: 'none',
       detail: 'omp keeps no sign-in of its own that madarch knows: it takes the model from this machine\'s setting (the wizard, or MADARCH_FILL_MODEL) and reads the gateway extension from MADARCH_OMP_EXTENSION; it authenticates with the provider keys under ~/.omp.',
     },
-    evidence: 'Measured on the pod: omp 18.12.6 installed from npm answers an initialize handshake with protocolVersion 1 and mcpCapabilities http and sse true (omp 18.10.4 on the owner\'s machine the same); `omp --help` names `acp  Run omp as an ACP (Agent Client Protocol) server over stdio`. omp is not in the ACP registry.',
+    evidence: 'Measured on the pod: omp 18.12.6 installed from npm answers an initialize handshake with protocolVersion 1 (omp 18.10.4 on the owner\'s machine the same); `omp --help` names `acp  Run omp as an ACP (Agent Client Protocol) server over stdio`. omp is not in the ACP registry.',
   },
   {
     id: 'opencode',
@@ -204,7 +204,7 @@ export const ACP_ADAPTERS: readonly AcpAdapterCatalogueEntry[] = [
       sizeEvidence: 'measured with du -sb on the installed tree on the SkyPilot pod on 2026-10-23 (madarch-m38l.4): 429 053 735 B; the wrapper package is 7 852 B unpacked and pulls the platform binary packages (the plain and the baseline build)',
     },
     login: { kind: 'files', paths: ['.local/share/opencode/auth.json'], detail: 'OpenCode signs itself in through opencode auth login and keeps that sign-in in .local/share/opencode/auth.json under the person\'s home; madarch checks only that the file is there, never what it holds.' },
-    evidence: 'Measured: `opencode acp` ("start ACP (Agent Client Protocol) server") installed from opencode-ai 1.19.4 answers an initialize handshake with protocolVersion 1, agentInfo OpenCode 1.19.4, mcpCapabilities http and sse true, and the auth method opencode-login (read 2026-10-23, madarch-m38l.4). OpenCode is in the ACP registry.',
+    evidence: 'Measured: `opencode acp` ("start ACP (Agent Client Protocol) server") installed from opencode-ai 1.19.4 answers an initialize handshake with protocolVersion 1, agentInfo OpenCode 1.19.4, and the auth method opencode-login (read 2026-10-23, madarch-m38l.4). OpenCode is in the ACP registry.',
   },
   {
     id: 'prime-agent',
@@ -233,25 +233,17 @@ export const ACP_ADAPTERS: readonly AcpAdapterCatalogueEntry[] = [
       sizeEvidence: 'the registry\'s dist.unpackedSize for pi-acp 0.0.34 (read 2026-10-18); its install with dependencies was never measured, so no installed figure is shown',
     },
     login: { kind: 'none', detail: 'madarch does not know where pi keeps its sign-in, so the wizard cannot say whether it is signed in.' },
-    evidence: 'The ACP registry lists pi ACP as pi-acp 0.0.34; its README says it bridges ACP to `pi --mode rpc` and needs pi 0.81.0 or newer on PATH (read 2026-10-18). pi has no ACP mode of its own. Its initialize answer states mcpCapabilities http false and sse false and its README says MCP servers are "accepted in ACP params and stored in session state, but not wired through to pi" (pi-acp 0.0.34 dist/index.js and README, read 2026-10-23, madarch-m38l.4): the writer hands its tools to an agent as an HTTP MCP server, so pi cannot write pages and the wiki does not offer it.',
+    evidence: 'The pi ACP bridge needs pi 0.81.0 or newer on PATH. pi has no ACP mode of its own.',
   },
  ];
 
-/**
- * The overlay one `omp` ACP turn is started with (ALX-3124). Left to its own defaults, `omp` offers the model an `eval`
- * tool whose JavaScript and Python cells run MCP calls from code, and a `bash` tool: the free gateway model at the live
- * stand spent every call of its turn inside `eval` cells — 14 blind repeats of one graph query, then approvals for `ls`
- * and `cat` — and was cut by the turn's own loop bound before it stated a single fact. With both switched off, the turn
- * reaches the graph through the tools madarch gives it (`graph_schema`, `graph_query`, `graph_text`, `submit_result`),
- * which is the surface the prompt and the loop bound are written for. The overlay also keeps the person's skills, rules
- * and language servers out of a session that fills a product folder and needs none of them.
- */
-const OMP_ACP_CONFIG = `# Written by madarch before every omp ACP turn (ALX-3124): the fill's tools, not the person's shell.
+/** Give the fill's model shell access inside the OS sandbox, with language evaluators disabled. */
+const OMP_ACP_CONFIG = `# Written by madarch for the confined fill agent.
 eval:
   js: false
   py: false
 bash:
-  enabled: false
+  enabled: true
 `;
 
 /** The overlay file one `omp` launch reads, in madarch's own folder for the agent. */

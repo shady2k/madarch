@@ -140,6 +140,13 @@ function bindable(folder: string): boolean {
   return existsSync(folder);
 }
 
+interface AgentSandboxBindings {
+  readonly cwd: string;
+  readonly mounts: readonly { readonly source: string; readonly destination: string }[];
+  readonly command: readonly string[];
+  readonly runtimeMounts: readonly string[];
+}
+
 /**
  * The argument list of the sandbox's supervisor: everything the plugin may see, and nothing else.
  *
@@ -149,8 +156,23 @@ function bindable(folder: string): boolean {
  * else of the host's environment reaches the plugin.
  */
 export function bwrapArguments(spec: SandboxSpec, options: { readonly bwrap: string; readonly seccompFile: string; readonly syncFd: number; readonly seccompFd: number; readonly rootUid: number | undefined; readonly runtime?: RuntimeSandbox }): string[] {
-  const runtime = options.runtime ?? runtimeSandbox(spec.runtime, spec.env ?? process.env, spec.platform === undefined ? {} : { platform: spec.platform });
-  const args: string[] = ['--unshare-all', '--clearenv', '--die-with-parent', '--new-session'];
+  return sandboxArguments(options.runtime ?? runtimeSandbox(spec.runtime, spec.env ?? process.env, spec.platform === undefined ? {} : { platform: spec.platform }), spec, options);
+}
+
+function sandboxArguments(runtime: RuntimeSandbox, spec: SandboxSpec | AgentSandboxBindings, options?: { readonly syncFd: number; readonly seccompFd: number; readonly rootUid: number | undefined }): string[] {
+  const args: string[] = ['--unshare-all', '--die-with-parent', '--new-session'];
+  if ('command' in spec) {
+    // ACP uses a per-attempt environment passed directly to spawn so its token never appears in argv.
+    args.push('--share-net', '--tmpfs', '/', '--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp');
+    for (const folder of [...new Set([...runtime.mounts, ...spec.runtimeMounts])].sort(byCodePoint)) {
+      if (bindable(folder)) args.push('--ro-bind', folder, folder);
+    }
+    for (const { source, destination } of spec.mounts) args.push('--ro-bind', source, destination);
+    args.push('--bind', spec.cwd, spec.cwd, '--remount-ro', '/', '--chdir', spec.cwd, '--', ...spec.command);
+    return args;
+  }
+  if (options === undefined) throw new Error(`${WHERE}:1: a plugin sandbox requires its supervisor descriptors`);
+  args.splice(1, 0, '--clearenv');
   // An ordinary plugin gets no host file system at all: its root is a fresh tmpfs, and only the runtime, its closure and
   // its work folder are bound into it (decision 0038). A core plugin reads its one source and keeps the host's root.
   if (spec.emptyRoot === true) args.push('--tmpfs', '/');
@@ -190,6 +212,10 @@ export function bwrapArguments(spec: SandboxSpec, options: { readonly bwrap: str
   // both are the Bun inside madarch, and neither needs an interpreter of its own.
   args.push('/runtime/bun', ...pluginInvocation(spec.runtime, `/plugin/${spec.entry}`));
   return args;
+}
+
+export function fillBwrapArguments(runtime: RuntimeSandbox, bindings: AgentSandboxBindings): string[] {
+  return sandboxArguments(runtime, bindings);
 }
 
 /** The path a declared filesystem input has in the selected sandbox. */

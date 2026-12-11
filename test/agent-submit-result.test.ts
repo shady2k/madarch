@@ -4,7 +4,7 @@
  * places of the entries a batch could not take.
  *
  * These cases stand at the tool, with the writer stubbed by its own answer: the write itself, the receipt in the
- * graph and the run fence are the writer's own cases (`test/agent-fill-graph-mcp.test.ts`,
+ * graph and the run fence are the writer's own cases (`test/agent-fill-cli.test.ts`,
  * `test/alx-1114-owner-reconcile.test.ts`), and what is proven here is the contract the agent reads.
  */
 import { describe, expect, test } from 'bun:test';

@@ -1,6 +1,6 @@
-import type { McpToolDefinition } from "./types.js";
+import type { CommandDefinition } from "../fill/commands/types.js";
 
-export const VERDICT_TOOL: McpToolDefinition = {
+export const VERDICT_TOOL: CommandDefinition = {
   name: 'verdicts',
   description: 'Give one verdict and a one-line reason for each item below. Use only ids shown. Call exactly once with as many answers as you can decide.',
   inputSchema: {

@@ -411,7 +411,7 @@ interface PinnedRepositories {
 export function pinsOf(identity: ProductIdentity, product: boolean): PinnedRepositories {
   // A store names one repository by one id, and two checkouts that share a name are two
   // repositories. The id of the product's own repository is decided in one place, which the fill,
-  // the wiring that resolves a unit's folder and the MCP server all read (`productRepositoryId`).
+  // the wiring that resolves a unit's folder all read (`productRepositoryId`).
   const own = productRepositoryId(identity);
   const pins: RepositoryPin[] = [pinOf(own, product ? 'product' : 'code', identity.folder)];
   const unread: UnreadRepository[] = [];

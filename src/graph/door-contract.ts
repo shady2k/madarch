@@ -1,4 +1,4 @@
-/** Catalogue-generated request contracts, shared by MCP and HTTP (0039 items 7 and 30). */
+/** Catalogue-generated request contracts, shared by CLI and HTTP (0039 items 7 and 30). */
 import { z } from 'zod';
 import { byCodePoint } from '../model/order.js';
 import type { FieldContract, GraphContract, VertexContract } from './contract.js';
@@ -26,28 +26,6 @@ export const operationOptions = {
   preconditions: z.array(z.strictObject({ uid: z.uuid(), recordedSequence: z.string().min(1).refine(value => [...value].every(point => point >= '0' && point <= '9'), 'decimal sequence').meta({ pattern: '^[0-9]+$' }) })).optional(),
   contractVersion: text.optional(),
 };
-export const resolveDisputeRequest = z.strictObject({
-  operationKey: text, questionUid: z.uuid(), chosenAssertionUid: z.uuid(),
-  expectedCandidates: z.array(z.uuid()).min(2).refine(value => new Set(value).size === value.length, 'unique candidate identifiers').meta({ uniqueItems: true }),
-  rationale: text, evidence,
-});
-
-const decisionOptions = { ...operationOptions, operationKey: text, reason: text, evidence };
-export const mergeDuplicatesRequest = z.strictObject({
-  ...decisionOptions,
-  kind: text,
-  members: z.tuple([z.uuid(), z.uuid()]).refine(([left, right]) => left !== right, 'two distinct member identifiers').meta({ uniqueItems: true }),
-  edges: z.array(text),
-  decision: z.enum(['sure', 'unsure']),
-});
-export const unmergeRequest = z.strictObject({
-  ...decisionOptions,
-  mergeUid: z.uuid(),
-  allocations: z.array(z.strictObject({
-    assertionUid: z.uuid(), memberUid: z.uuid(), direction: z.enum(['from', 'to']).optional(),
-  })).optional(),
-});
-
 /** The generated JSON Schema and runtime parser come from this same declaration. */
 export function parseRequest<T extends z.ZodType>(schema: T, input: unknown): z.infer<T> {
   if (schema instanceof z.ZodUnion && input !== null && typeof input === 'object' && !Array.isArray(input)) {
@@ -307,21 +285,6 @@ export const developmentLinkSchema = z.strictObject({
 });
 export type DevelopmentLinkProof = z.infer<typeof developmentLinkSchema>;
 
-const developmentSchemas = developmentRequests();
-
-export function isDevelopmentTool(name: string): name is DevelopmentTool {
-  return Object.hasOwn(developmentSchemas, name);
-}
-
-export function parseDevelopmentRequest(tool: DevelopmentTool, input: unknown): DevelopmentRequest {
-  switch (tool) {
-    case 'impact': return { tool, ...parseRequest(developmentSchemas.impact, input) };
-    case 'owner': return { tool, ...parseRequest(developmentSchemas.owner, input) };
-    case 'dependencies': return { tool, ...parseRequest(developmentSchemas.dependencies, input) };
-    case 'search': return { tool, ...parseRequest(developmentSchemas.search, input) };
-  }
-}
-
 export const readRequests = {
   graph_schema: z.strictObject({
     kinds: z.array(text).optional(),
@@ -332,32 +295,3 @@ export const readRequests = {
   graph_query: z.strictObject({ query: text, variables: z.record(z.string(), z.json()).nullable().optional(), operationName: text.nullable().optional(), lang: text.optional() }),
   render_diagram: z.strictObject({ entity: text, format: z.enum(['likec4', 'mermaid', 'archify']).optional(), depth: z.literal(1).optional(), aggregateAbove: z.int().min(1).optional(), lang: text.optional() }),
 };
-
-/** Wire shapes for discovery. Dispatch still validates the selected kind with catalogueRequests. */
-export const authoredDiscoveryRequests = (() => {
-  const key = z.record(z.string(), z.union([z.string(), z.number(), z.boolean()]));
-  const values = z.record(z.string(), z.unknown());
-  const parent: z.ZodType = z.lazy(() => z.union([
-    z.strictObject({ kind: text, key, keyEdges: z.record(text, parent).optional() }),
-    z.strictObject({ kind: text, uid: z.uuid(), key: z.strictObject({}) }),
-  ]));
-  const natural = { kind: text, key, keyEdges: z.record(text, parent).optional() };
-  const endpoint = z.union([z.strictObject(natural), z.strictObject({ kind: text, id: z.uuid() })]);
-  const edge = { kind: text, from: endpoint, to: endpoint, discriminator: text.optional() };
-  const vertex = { ...natural, key: key.optional(), id: z.uuid().optional() };
-  const operation = { evidence, words, ...operationOptions };
-  return {
-    put_entity: z.strictObject({
-      ...vertex, values, ...operation,
-      edges: z.array(z.strictObject({
-        ...edge, from: reference, to: reference, values: values.optional(),
-      })).optional(),
-    }),
-    put_edge: z.strictObject({ ...edge, values: values.optional(), ...operation }),
-    retract: z.strictObject({
-      entity: z.strictObject({ ...vertex, fields: z.array(text).min(1).optional() }).optional(),
-      edge: z.strictObject(edge).optional(),
-      ...operation,
-    }).meta({ oneOf: [{ required: ['entity'] }, { required: ['edge'] }] }),
-  };
-})();

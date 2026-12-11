@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { entityCommand } from '../src/product/entity-cli.js';
-import { mcpCommand } from '../src/mcp/cli.js';
+import { KnowledgeProduct } from '../src/knowledge/product.js';
+import { callProductTool, agentSource } from './product-command-fixture.js';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -75,7 +76,7 @@ const journalQuery = `query ($id: ID!) {
   entity(id: $id) { details { name assertions { selected source { id label } author { id label } } } }
 }`;
 
-test('wiki, CLI and MCP journal the configured person under one durable author ID', async () => {
+test('wiki, CLI and the agent writer journal the configured person under one durable author ID', async () => {
   await graphql('{ allNote(first: 1) { totalCount } }');
   const owner = await createDatabaseOwner({ store: storeDatabasePath(productStoreFolder(folder, knowledgeRootOf(home))), connectOnly: true });
   const unpublish = publishStoreOwner(home);
@@ -134,31 +135,22 @@ test('wiki, CLI and MCP journal the configured person under one durable author I
     expect(snapshot).toEqual(expect.any(String));
     const noteId = randomUUID();
     const supports = [{ target: { kind: 'system.content-snapshot', uid: snapshot, key: {} } }];
-    const messages = [
-      { id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'fixture-client', version: '1' } } },
-      { method: 'notifications/initialized' },
-      { id: 2, method: 'tools/call', params: { name: 'put_entity', arguments: {
-        kind: 'note', id: noteId, values: { title: 'From MCP' }, evidence: supports,
-      } } },
-      { id: 3, method: 'tools/call', params: { name: 'graph_query', arguments: { query: journalQuery, variables: { id: noteId } } } },
-    ];
-    async function* input() {
-      for (const message of messages) yield JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n';
+    const product = new KnowledgeProduct({ productFolder: folder, storeRoot: knowledgeRootOf(home), env });
+    try {
+      const binding = await product.provisionAgentBinding('identity-fixture');
+      const submitted = await callProductTool(product, { ...agentSource('fixture-client', 'identity-fixture'), operationId: 'publish-note' }, 'put_entity', {
+        kind: 'note', id: noteId, values: { title: 'From the agent' }, evidence: supports,
+      }, binding);
+      expect(submitted.isError, JSON.stringify(submitted.answer)).toBe(false);
+    } finally {
+      await product.close();
     }
-    let mcp = '';
-    expect(await mcpCommand(selection, { env, input: input(), output: { write: (text) => { mcp += text; } } })).toBe(0);
-    const replies = mcp.trim().split('\n').map((line) => JSON.parse(line) as { id: number; result: { isError?: boolean; content: [{ text: string }] } });
-    for (const id of [2, 3]) {
-      const reply = replies.find((message) => message.id === id);
-      expect(reply?.result.isError, reply?.result.content[0].text).toBe(false);
-    }
-    const read = replies.find((message) => message.id === 3)!.result.content[0].text;
-    const { data } = JSON.parse(read) as { data: Journal };
+    const data = await graphql<Journal>(journalQuery, { id: noteId });
     const agent = data.entity.details.find((detail) => detail.name === 'title')?.assertions[0];
-    expect(agent).toEqual({ selected: true, source: { id: expect.any(String), label: 'Local MCP agent' }, author: renamedAuthor });
+    expect(agent).toEqual({ selected: true, source: { id: expect.any(String), label: 'Local graph agent' }, author: renamedAuthor });
     expect(agent?.source.id).not.toBe(agent?.author.id);
-    expect(JSON.stringify([wiki, journal, mcp])).not.toContain(oldLabel);
-    expect(JSON.stringify([wiki, journal, mcp])).not.toContain(privateEmail);
+    expect(JSON.stringify([wiki, journal, data])).not.toContain(oldLabel);
+    expect(JSON.stringify([wiki, journal, data])).not.toContain(privateEmail);
 
     await installSystemSources(owner, contract);
     await owner.transaction('snapshot', async (tx) => {

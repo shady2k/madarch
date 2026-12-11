@@ -321,7 +321,7 @@ export async function startKnowledgeFill(options: KnowledgeFillOptions): Promise
             return { ok: false, state: 'failed', refused: true, message, units: 0 };
           }
         }
-        // One fill, through the one runner: the button, `madarch fill`, the daemon and `madarch mcp`
+        // One fill, through the one runner: the button, `madarch fill`, and the daemon
         // all start it here (madarch-8bdc.2.5, item 6).
         const pluginAgent = options.pluginAgent === undefined ? configuredPluginAgent(options.storeFolder, options.env ?? process.env) : options.pluginAgent ?? undefined;
         // The run's own pause threshold is what a resumed run keeps (owner's decision, 2026-11-30): the record written

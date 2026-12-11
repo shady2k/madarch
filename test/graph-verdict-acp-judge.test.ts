@@ -6,7 +6,7 @@
  * evidence places, never the model.
  */
 import { describe, expect, test } from 'bun:test';
-import { VERDICT_TOOL } from "../src/mcp/verdicts.js";
+import { VERDICT_TOOL } from "../src/knowledge/verdict-command.js";
 import { acpGraphJudge } from '../src/knowledge/graph-verdict-acp-judge.js';
 import { JudgeExecutionError } from '../src/knowledge/answer-key-judge.js';
 import type { GraphJudgeItem } from '../src/knowledge/graph-verdicts.js';
@@ -66,8 +66,7 @@ describe('the ACP graph judge', () => {
     ]);
     expect(requests).toHaveLength(1);
     expect(requests[0]!.id).toBe('graph-verdicts-classification-node:n1');
-    expect(requests[0]!.prompt).toContain('Madarch graph MCP for one verdict batch:');
-    expect(requests[0]!.prompt).toContain('Tools: verdicts.');
+    expect(requests[0]!.prompt).toContain('answer each id once using the verdicts tool');
     expect(requests[0]!.prompt).not.toContain('Call the verdicts tool exactly once.');
     expect(requests[0]!.prompt).toContain('[node:n1] node code.database: shop');
     expect(requests[0]!.prompt).toContain('evidence place: db/schema.sql:2-4');

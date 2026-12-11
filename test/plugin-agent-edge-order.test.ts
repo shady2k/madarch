@@ -1,4 +1,4 @@
-import { mcpHttpPeer } from './mcp-fixtures.js';
+import { fillCliPeer } from './fill-cli-peer.js';
 import { readFolderManifestText, starterManifestText, writeFolderManifest } from './catalog-folder-fixture.js';
 import { useRepositoryPlugins } from './enabled-plugins-fixture.js';
 import { RELEASE_CLOSURE_HASHES } from '../src/plugin/release-closures.js';
@@ -42,28 +42,17 @@ const answer = { vertices: [{ kind: 'probe.summary', key: { id: 'joined' }, valu
 
 /** Independent ACP framing; each assertion is conditional on actual host file answers. */
 const FAKE = `import { createInterface } from 'node:readline';
-${mcpHttpPeer}
+${fillCliPeer}
 const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\\n');
 let sequence = 0;
 const pending = new Map();
 const ask = (method, params) => new Promise((resolve) => { const id = 'fake-' + ++sequence; pending.set(id, resolve); send({id, method, params}); });
-let servers = [];
-const mcp = async (method, params) => {
-  const server = servers.find((one) => typeof one.url === 'string');
-  if (server === undefined) throw new Error('the session was given no MCP server: ' + JSON.stringify(servers));
-  return await mcpPost(server, { jsonrpc: '2.0', id: ++sequence, method, params });
-};
-/** The unit's typed submission (ALX-2178, PR 1): its facts and its final marker, never the chat text. */
-const tool = async (name, args) => {
-  const reply = await mcp('tools/call', { name, arguments: args });
-  return JSON.parse(((reply.result ?? {}).content ?? []).map((block) => block.text ?? '').join(''));
-};
+const tool = async (name, args) => (await invoke(name, args)).data;
 createInterface({ input: process.stdin }).on('line', async (line) => {
   const m = JSON.parse(line);
   if (!m.method) { pending.get(m.id)?.(m); pending.delete(m.id); return; }
-  if (m.method === 'initialize') send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { mcpCapabilities: { http: true, sse: true } } } });
+  if (m.method === 'initialize') send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } });
   if (m.method === 'session/new') {
-    servers = m.params.mcpServers ?? [];
     send({ id: m.id, result: { sessionId: 'fixture-session', models: { currentModelId: 'fixture-model', availableModels: [{ modelId: 'fixture-model', name: 'Fixture model' }] } } });
   }
   if (m.method === 'session/prompt') {
@@ -108,8 +97,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     await tool('finish_fill', { status: state, ...end });
     if (process.argv[2] === 'third-party-questions') {
       if (!submitted?.data?.receipt) throw new Error('fixture submission was refused: ' + JSON.stringify(submitted));
-      const listed = await mcp('tools/list', {});
-      const tools = listed.result?.tools?.map(tool => tool.name) ?? [];
+      const tools = await advertisedCommands();
       if (!tools.includes('finish_fill') || tools.includes('open_question')) {
         throw new Error('wrong tools for a third-party plugin: ' + JSON.stringify(tools));
       }

@@ -36,7 +36,7 @@ export function entityProductFolder(given: string | undefined, cwd: string): str
   throw new Error(`${cwd}: no product found; use --product <folder> or run madarch init`);
 }
 
-/** Read-only orientation shared by the entity CLI and product MCP answers. */
+/** Read-only orientation shared by the entity CLI and the graph client. */
 export async function entityGuidance(product: KnowledgeProduct | undefined, folder?: string) {
   const identity = product?.product();
   const name = identity !== undefined && !('message' in identity) ? identity.name : folder ?? 'No product selected';

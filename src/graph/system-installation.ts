@@ -90,7 +90,8 @@ export async function installSystemSources(owner: DatabaseOwner, contract: Graph
 }
 export async function installAgentSession(owner: DatabaseOwner, contract: GraphContract, session: string, authorName?: string): Promise<InstalledSource & { sessionUid: string }> {
   const { person } = await installSystemSources(owner, contract, authorName);
-  const agent = await registerSystemSource(owner, contract, { type: 'agent', installationKey: `${person.uid}:mcp`, scope: owner.location, version: '1', label: 'Local MCP agent', principalUid: person.uid });
+  // Preserve existing agent identity and the assertions attributed to it.
+  const agent = await registerSystemSource(owner, contract, { type: 'agent', installationKey: `${person.uid}:mcp`, scope: owner.location, version: '1', label: 'Local graph agent', principalUid: person.uid });
   const key = identity([agent.uid, session]);
   const sessionUid = await install(owner, contract, 'agent-session', key, { label: session, scope: owner.location, version: '1' });
   await owner.transaction('write', async (tx) => await withSpan('graph.system.session', {}, async () => {
@@ -123,7 +124,7 @@ export async function personDecisionBinding(owner: DatabaseOwner, contract: Grap
   return bindGraphProducer(owner, contract, { principal: person.principal, ...writableSlots(contract), actions: ['resolve', MERGE_ACTION] });
 }
 
-/** The MCP host assigns a stable agent source; client names never select its identity. */
+/** The host assigns a stable agent source; client names never select its identity. */
 export async function agentBinding(owner: DatabaseOwner, contract: GraphContract, session: string, authorName?: string): Promise<ProducerBinding> {
   const agent = await installAgentSession(owner, contract, session, authorName);
   return bindGraphProducer(owner, contract, { principal: agent.principal, ...writableSlots(contract) });

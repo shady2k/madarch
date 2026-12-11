@@ -12,7 +12,7 @@ import { withSpan } from '../obs/trace.js';
 /**
  * The rendered diagram of one entity: one snapshot, the picture's data, and the format the client asked for. The
  * renderers are the project's own (Mermaid's text, LikeC4's workspace and layout, vendored archify), so a picture is the
- * same bytes for the same graph revision whoever asks — the wiki's page, an HTTP client or an MCP tool.
+ * same bytes for the same graph revision whoever asks — the wiki's page, or an HTTP client.
  */
 export interface DiagramRequest {
   readonly entity: string;

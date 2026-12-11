@@ -1,5 +1,6 @@
+import { agentFixtureProgram, startAgentFixtureObserver } from './agent-fixture-observer.js';
 import { createHash } from 'node:crypto';
-import { mcpHttpPeer } from './mcp-fixtures.js';
+import { fillCliPeer } from './fill-cli-peer.js';
 import { readRunObservedUsage } from '../src/adapters/agent-usage.js';
 import { readFolderManifestText, writeFolderManifest } from './catalog-folder-fixture.js';
 /** End to end with a scripted ACP peer: one fill plans the agent for a kind's fields, runs it, and the graph carries it. */
@@ -41,36 +42,32 @@ const DECISIONS = [
 
 /** A scripted ACP peer: it reads both decisions through the graph and answers them with evidence. */
 const FAKE = `import { createInterface } from 'node:readline';
-${mcpHttpPeer}
-import { appendFileSync, existsSync } from 'node:fs';
-const gate = process.argv[2];
+${fillCliPeer}
+const gate = undefined;
+const identity = crypto.randomUUID();
+const notify = (name, sessionId) => fetch(gate + '/' + name, {
+  method: 'POST', body: JSON.stringify({ identity, sessionId }),
+});
 const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\\n');
 let sequence = 0;
-let servers = [];
 let cancelled = false;
-const tool = async (name, args) => {
-  const server = servers.find((one) => typeof one.url === 'string');
-  if (server === undefined) throw new Error('the session was given no MCP server: ' + JSON.stringify(servers));
-  const reply = await mcpPost(server, { jsonrpc: '2.0', id: ++sequence, method: 'tools/call', params: { name, arguments: args } });
-  return JSON.parse(((reply.result ?? {}).content ?? []).map((block) => block.text ?? '').join(''));
-};
+const tool = async (name, args) => (await invoke(name, args)).data;
 const files = ${JSON.stringify(DECISIONS)};
 createInterface({ input: process.stdin }).on('line', async (line) => {
   const m = JSON.parse(line);
-  if (m.method === 'initialize') send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { mcpCapabilities: { http: true, sse: true } } } });
+  if (m.method === 'initialize') send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } });
   if (m.method === 'session/new') {
-    servers = m.params.mcpServers ?? [];
     send({ id: m.id, result: { sessionId: 'decision-session', models: { currentModelId: 'fixture-model', availableModels: [{ modelId: 'fixture-model', name: 'Fixture model' }] } } });
   }
   if (m.method === 'session/cancel' && gate !== undefined) {
-    appendFileSync(gate + '.cancelled', JSON.stringify({ pid: process.pid, sessionId: m.params.sessionId }) + '\\n');
+    await notify('cancelled', m.params.sessionId);
     cancelled = true;
   }
   if (m.method === 'session/prompt') {
     const sessionId = m.params.sessionId;
     if (gate !== undefined) {
-      appendFileSync(gate + '.started', JSON.stringify({ pid: process.pid, sessionId }) + '\\n');
-      while (!cancelled && !existsSync(gate)) await Bun.sleep(25);
+      await notify('started', sessionId);
+      while (!cancelled && !await (await fetch(gate + '/release')).json()) await Bun.sleep(50);
       if (cancelled) {
         send({ id: m.id, result: { stopReason: 'cancelled' } });
         return;
@@ -370,10 +367,9 @@ describe.skipIf(sandboxProblem !== undefined)('the agent fills a kind the manife
 
 async function replaceApiDuringAgentTurn(action: 'complete' | 'stop', bounded = false): Promise<void> {
   const f = fixture();
-  const gate = join(f.root, 'finish-prompt');
+  const observer = startAgentFixtureObserver<{ identity: string; sessionId: string }>();
   const binary = join(f.root, 'opencode');
-  const shellQuote = (s: string) => `'${s.replaceAll("'", "'\"'\"'")}'`;
-  writeFileSync(binary, `#!/bin/sh\nexec ${[process.execPath, f.fake, gate].map(shellQuote).join(' ')}\n`, { mode: 0o755 });
+  writeFileSync(binary, agentFixtureProgram(FAKE.replace('const gate = undefined;', `const gate = ${JSON.stringify(observer.url)};`)), { mode: 0o755 });
 
   const previousPath = process.env.PATH;
   process.env.PATH = [f.root, previousPath ?? ''].join(delimiter);
@@ -418,10 +414,9 @@ writeFileSync(${JSON.stringify(ready)}, server.url);
     if (pressed.status !== 202 || body.runId === undefined) {
       throw new Error(`${import.meta.path}: the fixture fill was refused with HTTP ${pressed.status}: ${JSON.stringify(body)}`);
     }
-    const started = () => existsSync(gate + '.started') ? readFileSync(gate + '.started', 'utf8').trim().split('\n').map(line => JSON.parse(line)) : undefined;
-    const first = await waitFor('session/prompt', started);
-    const agentPid = first[0].pid;
-    expect(first).toEqual([{ pid: agentPid, sessionId: 'decision-session' }]);
+    const started = () => observer.observations('started');
+    const first = await waitFor('session/prompt', () => started()[0]);
+    expect(first).toEqual({ identity: expect.any(String), sessionId: 'decision-session' });
     original.kill('SIGTERM');
     expect(await waitFor('the original API to exit while the prompt is active', () => original!.exitCode ?? undefined)).toBe(0);
     original = undefined;
@@ -434,8 +429,7 @@ writeFileSync(${JSON.stringify(ready)}, server.url);
       return payload.run;
     };
     expect(await run()).toMatchObject({ runId: body.runId, state: 'running' });
-    expect(started()).toEqual(first);
-    expect(() => process.kill(agentPid, 0)).not.toThrow();
+    expect(started()).toEqual([first]);
     if (action === 'stop') {
       const stop = await fetch(`${replacement.url}/api/stop?run=${encodeURIComponent(body.runId)}`, {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ confirm: true }),
@@ -443,15 +437,12 @@ writeFileSync(${JSON.stringify(ready)}, server.url);
       expect(stop.status).toBe(200);
       expect(await stop.json()).toMatchObject({ ok: true, runId: body.runId });
       await waitFor('the original worker to cancel the reattached run', async () => (await run()).state === 'cancelled' ? true : undefined);
-      const notice = await waitFor('session/cancel from the original worker', () => {
-        const file = gate + '.cancelled';
-        return existsSync(file) ? readFileSync(file, 'utf8').trim() || undefined : undefined;
-      });
-      expect(JSON.parse(notice)).toEqual(first[0]);
-      expect(started()).toEqual(first);
+      const notice = await waitFor('session/cancel from the original worker', () => observer.observations('cancelled')[0]);
+      expect(notice).toEqual(first);
+      expect(started()).toEqual([first]);
       return;
     }
-    writeFileSync(gate, '');
+    observer.release();
     const finished = await waitFor('run settlement', async () => {
       const status = await run();
       return status.state === 'running' ? undefined : status;
@@ -464,9 +455,9 @@ writeFileSync(${JSON.stringify(ready)}, server.url);
     });
     const result = await response.json() as { data?: { allDocDecision: { edges: { node: { legacyId: string } }[] } } };
     expect(result.data?.allDocDecision.edges.map(({ node }) => node.legacyId)).toEqual(DECISIONS.map(file => file.id));
-    expect(started()).toEqual(first);
+    expect(started()).toEqual([first]);
   } finally {
-    writeFileSync(gate, '');
+    observer.release();
     if (original !== undefined) {
       original.kill('SIGTERM');
       if (!await Promise.race([original.exited.then(() => true), Bun.sleep(3_000).then(() => false)])) {
@@ -476,6 +467,7 @@ writeFileSync(${JSON.stringify(ready)}, server.url);
     }
     await replacement?.stop();
     await keepPreparation();
+    await observer.close();
     if (previousPath === undefined) delete process.env.PATH;
     else process.env.PATH = previousPath;
   }

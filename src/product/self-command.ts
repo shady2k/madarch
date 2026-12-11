@@ -1,6 +1,6 @@
 /**
  * How madarch names its own program for a subcommand of its own (`madarch
- * daemon-serve`, the unit's MCP server `madarch mcp-unit`): a command and its
+ * daemon-serve`, `madarch fill`): a command and its
  * arguments a child process is started with.
  *
  * Run from a checkout, that is `bun` and this repository's `scripts/madarch.ts`.

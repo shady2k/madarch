@@ -1,5 +1,5 @@
 /**
- * The compact answer of `graph_schema` (ALX-2178, section 1): both MCP surfaces answer one small index of the product's
+ * The compact answer of `graph_schema` (ALX-2178, section 1): graph readers receive one small index of the product's
  * catalogue — its entry points, its kinds and its edge kinds — and the fields of the kinds and edges an agent names,
  * paged by a cursor. The full SDL stays on HTTP (`POST /graphql` and the reader's own schema route); an agent that was
  * handed it read 181,034 tokens of SDL before it could discover how to read a file, and the transport cut the answer
@@ -18,7 +18,7 @@ import type { GraphContract } from './contract.js';
 const WHERE = 'src/graph/schema-summary.ts';
 
 /**
- * How much of the summary one answer may hold. The answer travels in one MCP message: the agent's HTTP server refuses a
+ * How much of the summary one answer may hold. The answer travels in one command response: the agent's HTTP server refuses a
  * body past 256 KiB (`src/fill/agent-graph.ts`) and the plugin protocol bounds a message at 1 MiB
  * (`src/plugin/host-limits.ts`), so the window is a conservative eighth of the smaller bound, leaving the JSON-RPC
  * envelope and the client's own context ample room. A page that would pass it names the cursor that continues.

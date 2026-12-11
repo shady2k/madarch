@@ -7,7 +7,7 @@
  * anything: the product's own composition root builds the executable stage (`src/fill/stages/index.ts` → the plugin
  * turn), and the engine's declaration registry answers what a workflow may name (`src/fill/stages/engine.ts`). A
  * workflow is validated by the product's manifest layer and by the publication, so a declaration registry that pulled
- * the stage's body would pull the whole fill — the orchestrator, the agent's MCP server and the graph's writer — into
+ * the stage's body would pull the whole fill — the orchestrator, the agent's loopback listener and the graph's writer — into
  * every module that reads a manifest, and the import graph would close a cycle over the graph store (madarch-56a80).
  *
  * Nothing here imports another fill module except the stage contract itself: the declaration is data.

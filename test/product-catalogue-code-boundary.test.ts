@@ -1,3 +1,4 @@
+import { agentFixtureProgram, startAgentFixtureObserver } from './agent-fixture-observer.js';
 /**
  * A product's catalogue is the manifest's, published when the wiki opens the product, and its code is the linked
  * repositories' alone (ALX-1937: FR-005, FR-006, UC-003, UC-004; the owner's decision of 2026-11-27).
@@ -18,7 +19,7 @@
  * The product's own checkout is still pinned, because its manifests are read from the commit the run stands on; what
  * changed is that the pinned checkout is handed to no code plugin and to no agent (`src/fill/plugin-turns.ts`).
  */
-import { mcpHttpPeer } from './mcp-fixtures.js';
+import { fillCliPeer } from './fill-cli-peer.js';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -241,76 +242,64 @@ test('a product that links no repository has its catalogue and no code entity at
  * sections 3 and 4). It never streams what it read into its answer: the chat text is no channel for facts.
  */
 const BOUNDARY_AGENT = String.raw`import { createInterface } from 'node:readline';
-${mcpHttpPeer}
-import { appendFileSync, readdirSync } from 'node:fs';
-const record = process.argv[2];
+${fillCliPeer}
+import { readdirSync } from 'node:fs';
+const observer = undefined;
 const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
 let sequence = 0;
 let session;
-const post = async (server, body) => {
-  return await mcpPost(server, body);
-};
-const tool = async (server, name, args) => {
-  const answer = await post(server, { jsonrpc: '2.0', id: ++sequence, method: 'tools/call', params: { name, arguments: args } });
-  return JSON.parse(((answer.result ?? {}).content ?? []).map((block) => block.text ?? '').join(''));
-};
+const tool = async (name, args) => (await invoke(name, args)).data;
 createInterface({ input: process.stdin }).on('line', async (line) => {
   const message = JSON.parse(line);
-  if (message.method === 'initialize') return send({ id: message.id, result: { protocolVersion: 1, agentCapabilities: { mcpCapabilities: { http: true } } } });
+  if (message.method === 'initialize') return send({ id: message.id, result: { protocolVersion: 1, agentCapabilities: {} } });
   if (message.method === 'session/new') {
     session = message.params;
     return send({ id: message.id, result: { sessionId: 'boundary', models: { currentModelId: 'fixture', availableModels: [{ modelId: 'fixture', name: 'Fixture' }] } } });
   }
   if (message.method !== 'session/prompt') return;
-  const graph = session.mcpServers.find((one) => one.url !== undefined);
-  const seen = { prompt: message.params.prompt.map((part) => String(part.text ?? '')).join('\n'), cwd: readdirSync(session.cwd).sort(), servers: session.mcpServers.map((one) => [one.name, one.command ?? one.url]), tools: [], graph: undefined, files: [] };
+  const seen = { prompt: message.params.prompt.map((part) => String(part.text ?? '')).join('\n'), cwd: readdirSync(session.cwd).sort(), tools: [], graph: undefined, files: [] };
   try {
-    await post(graph, { jsonrpc: '2.0', id: ++sequence, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'boundary-agent', version: '1.0.0' } } });
-    await post(graph, { jsonrpc: '2.0', method: 'notifications/initialized' });
-    seen.tools = (((await post(graph, { jsonrpc: '2.0', id: ++sequence, method: 'tools/list', params: {} })).result ?? {}).tools ?? []).map((one) => one.name);
+    seen.tools = await advertisedCommands();
     seen.graph = { data: {} };
     for (const [kind, query, connection, field] of [
       ['code.repository', 'source', 'allCodeRepository', 'name'],
       ['code.directory', 'src', 'allCodeDirectory', 'path'],
       ['code.file', 'README.md', 'allCodeFile', 'path'],
     ]) {
-      const found = await tool(graph, 'search_entities', { kinds: [kind], query });
+      const found = await tool('search_entities', { kinds: [kind], query });
       const hits = found.data?.hits ?? [];
       if (kind === 'code.file') {
-        const other = await tool(graph, 'search_entities', { kinds: [kind], query: 'src/a.ts' });
+        const other = await tool('search_entities', { kinds: [kind], query: 'src/a.ts' });
         hits.push(...(other.data?.hits ?? []));
       }
-      const read = hits.length ? await tool(graph, 'get_entities', { targets: hits.map(hit => hit.ref), include: ['fields'] }) : undefined;
+      const read = hits.length ? await tool('get_entities', { targets: hits.map(hit => hit.ref), include: ['fields'] }) : undefined;
       seen.graph.data[connection] = { edges: (read?.data?.entities ?? []).map(entity => ({ node: { [field]: entity.identity.key[field] } })) };
     }
     for (const path of ['README.md', 'src/a.ts', 'workspace.yaml', 'madarch/catalog.yaml']) {
       const target = { kind: 'code.file', key: { path }, keyEdges: { 'code.file-repository': { kind: 'code.repository', key: { name: 'source' } } } };
-      const reply = await tool(graph, 'read_text', { target, field: 'source' });
+      const reply = await tool('read_text', { target, field: 'source' });
       seen.files.push({ path, content: reply.data?.text?.split('\n')[0] });
     }
   } catch (error) { seen.failed = String(error); }
-  seen.submitted = await tool(graph, 'finish_fill', { status: 'complete' });
-  appendFileSync(record, JSON.stringify(seen) + '\n');
+  seen.submitted = await tool('finish_fill', { status: 'complete' });
+  await fetch(observer + '/agent-turn', { method: 'POST', body: JSON.stringify(seen) });
   send({ id: message.id, result: { stopReason: 'end_turn', usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 } } });
 });
 `;
 
-/** The adapter executable the managed press finds by the name a real one has, and the record the agent writes. */
-function agentAdapter(base: string): { bin: string; record: string } {
+function agentAdapter(base: string) {
+  const observer = startAgentFixtureObserver<AgentRecord>();
   const bin = join(base, 'bin');
-  const adapter = join(bin, 'boundary-agent.ts');
-  const record = join(base, 'agent-record.jsonl');
   mkdirSync(bin, { recursive: true });
-  writeFileSync(adapter, BOUNDARY_AGENT);
-  writeFileSync(join(bin, 'claude-agent-acp'), `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(adapter)} ${JSON.stringify(record)}\n`, { mode: 0o755 });
-  return { bin, record };
+  const script = BOUNDARY_AGENT.replace('const observer = undefined;', `const observer = ${JSON.stringify(observer.url)};`);
+  writeFileSync(join(bin, 'claude-agent-acp'), agentFixtureProgram(script), { mode: 0o755 });
+  return { bin, observer };
 }
 
 /** What one press's record holds, as the agent wrote it. */
 interface AgentRecord {
   readonly prompt: string;
   readonly cwd: readonly string[];
-  readonly servers: readonly (readonly string[])[];
   readonly tools: readonly string[];
   readonly graph: { readonly data?: Record<string, { readonly edges: { readonly node: Record<string, string> }[] }>; readonly errors?: readonly { readonly message: string }[] };
   readonly files: readonly { readonly path: string; readonly content?: string }[];
@@ -377,12 +366,6 @@ async function fillWithAgent(url: string, selected: readonly string[]) {
   throw new Error(`${import.meta.path}:1: the fill did not end within 240 s; the last request reported: ${last}`);
 }
 
-/** The agent's record for the run, one line per turn. */
-function agentTurns(record: string): AgentRecord[] {
-  const text = readFileSync(record, 'utf8').trim();
-  return text === '' ? [] : text.split('\n').map((line) => JSON.parse(line) as AgentRecord);
-}
-
 /** The values one connection's nodes hold for a field, sorted by code point. */
 const nodesOf = (connection: { readonly edges: { readonly node: Record<string, string> }[] } | undefined, field: string): string[] =>
   (connection?.edges ?? []).map((edge) => edge.node[field]!).sort();
@@ -402,7 +385,7 @@ for (const linked of [true, false]) test(`the managed press gives its agent the 
   manifest.kinds.domain['derives-from'] = ['code.directory', 'code.file'];
   writeFolderManifest(productFolder, stringify(manifest));
   commitProduct(productFolder, 'Fill the domains with an agent, from the linked code');
-  const { bin, record } = agentAdapter(base);
+  const { bin, observer } = agentAdapter(base);
   // The machine's own ability to confine a plugin decides what the fill can run: a machine that cannot is named here,
   // where the reason is a sentence, and never read later as a timeout of the fill.
   const sandbox = await probePluginSandbox();
@@ -423,16 +406,14 @@ for (const linked of [true, false]) test(`the managed press gives its agent the 
     }
   } finally {
     if (oldPath === undefined) delete process.env['PATH']; else process.env['PATH'] = oldPath;
+    await observer.close();
   }
-  const turns = agentTurns(record);
+  const turns = observer.observations('agent-turn');
   expect(turns.length, `${import.meta.path}:1: the agent's record holds ${String(turns.length)} turns`).toBe(1);
   const [turn] = turns as [AgentRecord];
   expect(turn.failed).toBeUndefined();
-  // The agent's session is madarch's graph server and nothing of the product's checkout: a folder of its own. The one
-  // entry the host writes there is its short AGENTS.md guide, which says the folder holds no checkout and names the
-  // server the turn reads through (madarch-mxdca); no file of the product's own checkout joins it (ALX-3487).
-  expect(turn.servers.map(server => server[0])).toEqual(['madarch']);
-  expect(turn.cwd).toEqual(['AGENTS.md']);
+  // The agent starts in its own empty directory and reads the linked repository through the CLI.
+  expect(turn.cwd).toEqual([]);
   expect(turn.prompt).not.toContain(productFolder);
   expect(turn.tools.filter(tool => tool !== 'put_relations')).toEqual(['graph_overview', 'search_entities', 'get_entities', 'read_text', 'put_entities', 'open_question', 'report_problem', 'finish_fill']);
   // The graph the agent reads holds the linked repository's code and no repository of the product's own checkout.

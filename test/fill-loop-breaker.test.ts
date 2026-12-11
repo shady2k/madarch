@@ -1,5 +1,3 @@
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 /**
  * The hard loop breaker of one agent turn (madarch-stm0.15, PR 1 section 2; owner's decision, 2026-11-30): it works
  * whether or not the run has a token bound. The cases here prove the counting before dispatch, the checkpoint that only
@@ -13,7 +11,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startAgentGraphMcp } from '../src/fill/agent-graph.js';
+import { startAgentGraph } from '../src/fill/agent-graph.js';
 import { TurnBreaker, breakerLimitsOf, type TurnBreakerStop } from '../src/fill/turn-breaker.js';
 import type { AgentGraphSource } from '../src/graph/agent-reads.js';
 import { parseKinds } from '../src/product/manifest/kinds.js';
@@ -42,18 +40,12 @@ function source(ownerThatMustNotRun: () => never): AgentGraphSource {
   return { owner, manifest: read, contract: EMPTY_CONTRACT, folder };
 }
 
-async function connect(opened: ReturnType<typeof startAgentGraphMcp>): Promise<Client> {
-  const client = new Client({ name: 'breaker-check', version: '1' });
-  await client.connect(new StreamableHTTPClientTransport(new URL(opened.server.url), {
-    requestInit: { headers: opened.server.headers },
-  }));
-  return client;
-}
-
-async function call(client: Client, name: string, args: Record<string, unknown>) {
-  const result = await client.callTool({ name, arguments: args });
-  const content = result.content as { text?: string }[];
-  return { isError: result.isError === true, text: content.map(block => block.text ?? '').join('\n') };
+async function call(client: ReturnType<typeof startAgentGraph>, name: string, args: Record<string, unknown>) {
+  const response = await fetch(new URL('/graph/' + name, client.endpoint.url), {
+    method: 'POST', headers: { authorization: 'Bearer ' + client.endpoint.token, 'content-type': 'application/json' },
+    body: JSON.stringify(args),
+  });
+  return { isError: !response.ok, text: await response.text() };
 }
 
 describe('the bounds of one turn come from the unit plan', () => {
@@ -160,19 +152,20 @@ describe('the agent graph server keeps no tool authority once the breaker trippe
   test('the call that crosses is refused, the read behind it does not run, and the caller is told the stop', async () => {
     const trips: TurnBreakerStop[] = [];
     const breaker = new TurnBreaker({ calls: 1, idleCalls: 5, repeatedFailures: 3 });
-    const opened = startAgentGraphMcp(source(() => { throw new Error('the graph was read after the breaker tripped'); }), { breaker, onTrip: (stop) => trips.push(stop) });
-    const client = await connect(opened);
+    const opened = startAgentGraph(source(() => { throw new Error('the graph was read after the breaker tripped'); }), { runId: 'breaker', breaker, onTrip: (stop) => trips.push(stop) });
+    const client = opened;
     try {
+      expect((await call(client, 'describe', {})).isError).toBe(false);
+      expect(breaker.calls).toBe(0);
       const allowed = await call(client, 'graph_schema', {});
       expect(allowed.isError).toBe(false);
       expect(allowed.text).toContain('schema');
       const refused = await call(client, 'graph_schema', {});
       expect(refused.isError).toBe(true);
-      expect(refused.text).toContain('turn-cut');
+      expect(refused.text).toContain('TURN_CUT');
       expect(refused.text).toContain('src/fill/turn-breaker.ts:TurnBreaker');
       expect(trips.map((stop) => stop.bound)).toEqual(['calls']);
     } finally {
-      await client.close();
       await opened.close();
     }
   });
@@ -180,14 +173,13 @@ describe('the agent graph server keeps no tool authority once the breaker trippe
   test('a turn cut before its first call asks the graph nothing at all', async () => {
     const breaker = new TurnBreaker({ calls: 10, idleCalls: 10, repeatedFailures: 3 });
     breaker.cut('budget-pause', 'the run spent its pause threshold');
-    const opened = startAgentGraphMcp(source(() => { throw new Error('the graph was read under a cut turn'); }), { breaker });
-    const client = await connect(opened);
+    const opened = startAgentGraph(source(() => { throw new Error('the graph was read under a cut turn'); }), { runId: 'breaker', breaker });
+    const client = opened;
     try {
       const refused = await call(client, 'graph_query', { query: '{ allDemoPage { edges { node { name } } } }' });
       expect(refused.isError).toBe(true);
       expect(refused.text).toContain('the run spent its pause threshold');
     } finally {
-      await client.close();
       await opened.close();
     }
   });
@@ -210,20 +202,19 @@ describe('the bounds follow the unit\'s own work and its refusals (review ALX-22
   test('a tool this server does not hold is a call the turn made, and its refusal is part of the series', async () => {
     const breaker = new TurnBreaker({ calls: 100, idleCalls: 2, repeatedFailures: 2 });
     const trips: TurnBreakerStop[] = [];
-    const opened = startAgentGraphMcp(source(() => { throw new Error('the graph was read by a tool that does not exist'); }), { breaker, onTrip: (stop) => trips.push(stop) });
-    const client = await connect(opened);
+    const opened = startAgentGraph(source(() => { throw new Error('the graph was read by a tool that does not exist'); }), { runId: 'breaker', breaker, onTrip: (stop) => trips.push(stop) });
+    const client = opened;
     try {
-      const unknown = () => client.callTool({ name: 'graph_write', arguments: {} });
-      await expect(unknown()).rejects.toThrow('is no tool of this server');
+      const unknown = () => call(client, 'graph_write', {});
+      expect((await unknown()).isError).toBe(true);
       // The call was counted before the error answered it: the idle series moved, and the second identical refusal ends
       // the turn without waiting for an ACP event.
       expect(breaker.calls).toBe(1);
       expect(breaker.idleCalls).toBe(1);
-      await expect(unknown()).rejects.toThrow('is no tool of this server');
+      expect((await unknown()).isError).toBe(true);
       expect(trips.map((stop) => stop.bound)).toEqual(['repeated-failure']);
       expect(breaker.stop()?.bound).toBe('repeated-failure');
     } finally {
-      await client.close();
       await opened.close();
     }
   });

@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import type { DiagramNeighbourhood } from '../src/graph/graphql-read.js';
 import { KnowledgeProduct } from '../src/knowledge/product.js';
 import { renderDiagram } from '../src/render/diagram-render.js';
-import { callProductTool } from '../src/mcp/authored.js';
+import { callProductTool } from './product-command-fixture.js';
 
 /** One entity of the stub graph: a repository and two files that contain edges reach. */
 function entity(uid: string, kind: string): Record<string, unknown> {

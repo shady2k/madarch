@@ -20,6 +20,8 @@ import { commandLanguage, rememberedLanguage, type CommandLanguage } from './com
 import { wikiWords } from './wiki-words.js';
 import { stopChildWithin } from './child-stop.js';
 import { Command, CommanderError, Option } from 'commander';
+import { fillCommandNames, registerFillCommands } from './fill-cli.js';
+import { configureGraphCommand, type OpenGraphStore } from './graph-cli.js';
 import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { createInterface } from 'node:readline/promises';
@@ -64,7 +66,6 @@ const SHORT_HELP = [
   '',
   'Tools:',
   "  graph     Read the product graph: schema, search, show or text",
-  "  mcp       Serve this checkout's graph to an agent over the Model Context Protocol",
   '  plugin    Check a plugin in the sandbox, or run it on a repository',
   '',
   'Other:',
@@ -98,6 +99,9 @@ function commandHelp(command: string): string {
       '  --probe-acp           Report the agents on this machine that speak the Agent Client Protocol, and fill nothing',
       '',
       'Example: madarch fill --entity doc.term   (the glossary terms, with the files they read)',
+      '',
+      `Live fill commands: ${fillCommandNames()}`,
+      'Run madarch fill <command> --help for its JSON input and output.',
     ].join('\n');
   }
   const positionals = command === 'repo' ? ' add <name> <url>' : command === 'catalogue' ? ' update' : spec.positionals.length === 0 ? '' : ` ${spec.positionals.map((word) => word.endsWith('?') ? `[${word.slice(0, -1)}]` : `<${word}>`).join(' ')}`;
@@ -162,6 +166,7 @@ export const COMMANDS: Record<string, CommandSpec> = {
   // One product's knowledge store, filled by the one orchestrator (decision 0033, item 1): the same fill the
   // wiki's button starts, over the store the wiki reads. It serves nothing and takes no agent.
   fill: { positionals: [], flags: { json: true, home: true, product: true, port: false, open: false, branch: false, yes: false, workers: true, probe: true, agent: true, tokenCap: true, entity: true, vertex: true, maxUnits: true, retries: true } },
+  graph: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
   // Where the time went, read from a run's trace and nothing else (madarch-8bdc.2.5, item 2).
   trace: { positionals: [], flags: { home: true, product: false, port: false, open: false, branch: false, yes: false, store: true, run: true, slow: true } },
   init: { positionals: ['folder?'], flags: { json: true, home: true, product: false, port: true, open: true, branch: false, yes: false, template: true } },
@@ -324,8 +329,15 @@ function checkedValue(name: string, value: string | undefined, flags: string): s
 function configureProductCommand(
   program: Command, name: string, spec: CommandSpec, given: readonly string[],
   input: ReturnType<typeof productCommandWords>, accept: (parsed: Parsed) => void,
+  native?: { openGraphStore: OpenGraphStore; acceptExit: (exit: number) => void },
 ): void {
-  const child = program.command(name).helpOption(false).allowUnknownOption().allowExcessArguments();
+  const child = program.command(name);
+  if (native !== undefined) {
+    if (name === 'graph') configureGraphCommand(child, native.openGraphStore, native.acceptExit);
+    else registerFillCommands(child);
+    return;
+  }
+  child.helpOption(false).allowUnknownOption().allowExcessArguments();
   for (const word of spec.positionals) child.argument(word.endsWith('?') ? `[${word.slice(0, -1)}]` : `<${word}>`);
   const options = (Object.keys(OPTIONS) as (keyof typeof OPTIONS)[])
     .filter(key => spec.flags[key]).map(key => new Option(OPTIONS[key]));
@@ -421,20 +433,45 @@ type CommanderOptions = Omit<Parsed, 'words' | 'open' | 'yes' | 'probe' | 'json'
   open?: boolean; yes?: boolean; probeAcp?: boolean; json?: boolean; entity?: string[];
 };
 
-function parseProductCommand(args: readonly string[], specs = Object.entries(COMMANDS)): Parsed | number {
+function usesNativeCommands(args: readonly string[]): boolean {
+  return args[0] === 'graph' || args[0] === 'fill' && args[1] !== undefined && !args[1].startsWith('-');
+}
+
+async function openPublishedGraphStore(store: string): ReturnType<OpenGraphStore> {
+  const { createDatabaseOwner } = await import('../adapters/database-owner.js');
+  return await createDatabaseOwner({ store, connectOnly: true });
+}
+
+async function parseProductCommand(
+  args: readonly string[], specs = Object.entries(COMMANDS), openGraphStore = openPublishedGraphStore,
+): Promise<Parsed | number> {
   const given = args.slice(1);
-  const program = new Command('madarch').enablePositionalOptions().helpCommand(false).helpOption(false)
-    .showSuggestionAfterError(false).configureOutput({ outputError: () => {} }).exitOverride();
-  const input = productCommandWords(given);
+  const native = usesNativeCommands(args);
+  const program = new Command('madarch').enablePositionalOptions().helpCommand(false).helpOption(native)
+    .showSuggestionAfterError(false).configureOutput({
+      outputError: (message, write) => { if (native) write(`${import.meta.path}:452: ${message}`); },
+    }).exitOverride();
+  const input = productCommandWords(native ? [] : given);
   let parsed: Parsed | undefined;
-  for (const [name, spec] of specs) configureProductCommand(program, name, spec, given, input, value => { parsed = value; });
+  let exit = 0;
+  for (const [name, spec] of specs) {
+    if (native && name !== args[0]) continue;
+    configureProductCommand(program, name, spec, given, input, value => { parsed = value; }, native
+      ? { openGraphStore, acceptExit: code => { exit = code; } } : undefined);
+  }
   try {
-    program.parse([args[0]!, ...input.words], { from: 'user' });
+    await program.parseAsync(native ? [...args] : [args[0]!, ...input.words], { from: 'user' });
   } catch (error) {
     if (error instanceof CliRefusal) return printRefusal(error.message, error.withHelp);
+    if (native) {
+      if (error instanceof CommanderError) return error.code === 'madarch.fill-run' || error.exitCode === 0 ? error.exitCode : 2;
+      console.error(`${import.meta.path}:468: ${error instanceof Error ? error.message : String(error)}`);
+      return 1;
+    }
     if (error instanceof CommanderError) throw new Error(`Unexpected Commander diagnostic: ${error.message}`, { cause: error });
     throw error;
   }
+  if (native) return exit;
   if (parsed === undefined) throw new Error('The product command did not dispatch');
   return parsed;
 }
@@ -493,6 +530,7 @@ async function runClone(parsed: Parsed): Promise<number> {
  * wiki's address goes to standard output; serving keeps the process alive.
  */
 export interface CliDeps {
+  openGraphStore?: OpenGraphStore;
   /** The app folder and build the serving is pointed at, over the process's environment. */
   app?: { appFolder?: string; buildCommand?: string; env?: Readonly<Record<string, string | undefined>> };
   /** The upgrade's injected pieces: the releases API and its fetch, the yes, the replace target. */
@@ -560,23 +598,14 @@ async function askRepoMode(): Promise<RepoConnectMode> {
 }
 
 export async function main(args: readonly string[], deps: CliDeps = {}): Promise<number> {
-  // The MCP server is a program of its own that happens to be reached through this command: it reads its own flags
-  // (`--repo`, `--store`, `--journal`) and must start even in a folder that is no product, so it is dispatched before
-  // the command table is consulted.
+  if (usesNativeCommands(args)) {
+    const result = await parseProductCommand(args, undefined, deps.openGraphStore);
+    if (typeof result === 'number') return result;
+    throw new Error(`${import.meta.path}:604: the command group did not dispatch`);
+  }
   if (args[0] === 'entity') {
     const { entityCommand } = await import('./entity-cli.js');
     return await entityCommand(args.slice(1));
-  }
-  if (args[0] === 'graph') {
-    const { graphCommand } = await import('./graph-cli.js');
-    return await graphCommand(args.slice(1), async store => {
-      const { createDatabaseOwner } = await import('../adapters/database-owner.js');
-      return await createDatabaseOwner({ store, connectOnly: true });
-    });
-  }
-  if (args[0] === 'mcp') {
-    const { mcpCommand } = await import('../mcp/cli.js');
-    return await mcpCommand(args.slice(1));
   }
   // `madarch plugin check|run` (decision 0035, item 8) is a command group of its own, parsed by its module: the
   // conformance kit and the local runner are the host's production callers, and neither takes a product.
@@ -647,7 +676,7 @@ export async function main(args: readonly string[], deps: CliDeps = {}): Promise
     console.error('run madarch --help for help');
     return 2;
   }
-  const parsed = parseProductCommand(args);
+  const parsed = await parseProductCommand(args);
   if (typeof parsed === 'number') return parsed;
   if (['daemon-serve', 'fill'].includes(args[0] ?? '') && !parsed.probe && !args.includes('--role') && process.env.MADARCH_ROLE !== 'api' && process.env.MADARCH_ROLE !== 'fill' && process.env.MADARCH_STORE_OWNER_URL === undefined) {
     const fillHome = productHomeOf(parsed.home);
@@ -705,7 +734,7 @@ async function fillRoleCommand(rest: readonly string[]): Promise<number> {
   const { createDatabaseOwner } = await import('../adapters/database-owner.js');
   // Only `--home`: the fill role reads no product, serves no port and opens no page — it takes the jobs a server asked for.
   const roleCommand = 'internal-fill-role';
-  const parsed = parseProductCommand([roleCommand, ...rest], [[roleCommand, {
+  const parsed = await parseProductCommand([roleCommand, ...rest], [[roleCommand, {
     positionals: [], flags: { home: true, product: false, port: false, open: false, branch: false, yes: false, json: true },
   }]]);
   if (typeof parsed === 'number') return parsed;

@@ -34,7 +34,7 @@ import { closeFileTextSessions } from '../src/plugin/file-reads.js';
 import { sandboxSetupProblem } from '../src/plugin/sandbox.js';
 import { gitEnv } from './git-env.js';
 import { makeProduct, SAMPLE_IDENTITY, withRepositoryPluginsOnly } from './knowledge-fixture.js';
-import type { UnitToolAnswer } from '../src/mcp/types.js';
+import type { UnitToolAnswer } from '../src/fill/commands/types.js';
 
 const ACCEPTANCE = process.env['MADARCH_PINNED_TEXT_ACCEPTANCE'] === '1';
 const REPO = 'training';
@@ -130,7 +130,7 @@ test('search_entities answers lagging, the role builds through the queue after a
 
     // The graph names the pin the file facts were read at, so the reader has a source to resolve.
     expect((await repositoryFacts(owner, REPO))?.asIsCommit).toBe(commit);
-    const read = await wiki.sharedMcpRead();
+    const read = await wiki.sharedGraphRead();
     // A search of other kinds never touches the projection: no job is queued for it (review item 1).
     const otherKindsFirst = dataOf(await read('search_entities', { query: 'payout', kinds: ['unknown.kind'], limit: 20 }));
     expect(otherKindsFirst.coverage.sourceText).toBe('complete');

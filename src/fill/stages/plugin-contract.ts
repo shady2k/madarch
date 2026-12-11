@@ -40,7 +40,7 @@ export function manifestContractOf(manifest: KindsManifest): GraphContract {
   const waiver = manifest.semanticBindings?.get('priority-waiver');
   for (const kind of manifest.kinds.values()) {
     const base = kind.systemBase;
-    // Every kind the product takes has its table (owner's rule, 2026-11-13): the agent through MCP is a producer of
+    // Every kind the product takes has its table (owner's rule, 2026-11-13): the fill agent is a producer of
     // any kind, so a kind that declares no fields still holds its key and the label its page is named by. A kind with
     // no key is a kind of entities a producer makes with a random identity (the amendment, point 2).
     const keyFields = base?.key ?? kind.key ?? [];

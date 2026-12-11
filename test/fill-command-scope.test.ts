@@ -5,7 +5,7 @@
  * whole key-edge chain rather than its direct parents alone.
  *
  * These cases stand at the decisions themselves. The commands that call them run under a whole turn (a store, a lease and
- * an agent), and `test/agent-fill-graph-mcp.test.ts` carries that end of the same behaviour.
+ * an agent), and `test/agent-fill-cli.test.ts` carries that end of the same behaviour.
  */
 import { expect, test } from 'bun:test';
 import { parseKinds } from '../src/product/manifest/kinds.js';

@@ -30,8 +30,8 @@ export default {
       name: 'read-no-judgements',
       severity: 'error',
       comment:
-        'Decision 0039 amendment, items 17, 25, 27 and 31: every judgement is made by the writer at write time. Knowledge, GraphQL and MCP readers apply the per-stream and newest rules only; they never import dispute judgement or assertion selection code.',
-      from: { path: '^(src/(knowledge|graphql|mcp)/|src/graph/(graphql-(read|execute)|dispute-read|assertion-read|records)\\.ts$)' },
+        'Decision 0039 amendment, items 17, 25, 27 and 31: every judgement is made by the writer at write time. Knowledge and graph readers apply the per-stream and newest rules only; they never import dispute judgement or assertion selection code.',
+      from: { path: '^(src/(knowledge|graphql)/|src/graph/(graphql-(read|execute)|dispute-read|assertion-read|records|shared-read-data|shared-reads)\\.ts$)' },
       to: { path: '^src/graph/(disputes|assertion-selection)\\.ts$' },
     },
     {
@@ -56,7 +56,7 @@ export default {
       comment:
         'Decision 0033, item 6, and ALX-3153: the extract driver (src/extract), the old fact store\'s history and query surfaces (src/history, src/query) and the writer\'s contracts folder (src/writer, moved into src/knowledge) are replaced and deleted, never left for later and never imported again. No module imports them: the fill reads git through the record passes (src/fill/stages/repository-facts.ts), publishes through the record store (src/graph/records.ts), and the agent\'s journal and units are src/knowledge\'s. A command the engine no longer answers is guarded by the closed command list (one-command-list), not by this rule.',
       from: { pathNot: '^$' },
-      to: { path: '^(src/extract|src/history|src/query|src/writer)(/|$)' },
+      to: { path: '^(src/extract|src/history|src/query|src/writer|src/mcp|node_modules/@modelcontextprotocol/sdk)(/|$)' },
     },
     {
       name: 'sql-only-in-storage-layer',

@@ -48,10 +48,11 @@ import { DEFAULT_SPLIT_BOUNDS, type FillStage, type StageContext, type StageExec
 // stage never pulls this one.
 import { FINALIZE_RETIREMENTS_UNIT, PLUGIN_TURN_STAGE_ID, pluginTurnStageDeclaration } from './stages/plugin-turn-declaration.js';
 import type { PluginAgentOptions, PluginAgentReport } from '../plugin/agent.js';
-import { requiredEntityRelations, type FillCommandPort } from '../mcp/registry.js';
+import { requiredEntityRelations } from './commands/dispatch.js';
+import type { FillCommandPort } from './commands/port.js';
 import type { ReadRef } from '../graph/read-reference.js';
 import { agentCommandTargets } from './agent-command-targets.js';
-import { startAgentGraphMcp } from './agent-graph.js';
+import { startAgentGraph } from './agent-graph.js';
 import type { AgentGraphReadSink } from './agent-exchange.js';
 import { SubmissionRefused, createAgentSubmission } from './agent-submit.js';
 import { agentSourceReads } from '../plugin/agent-source.js';
@@ -1504,7 +1505,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   }, invocationScope);
   const [repository] = fileText.repositories.size === 1 ? fileText.repositories : [];
   const repositoryEdge = fileText.parent;
-  const recordMcpSource = agentReads === undefined || journal === undefined || journalFileAccess === undefined ||
+  const recordGraphSource = agentReads === undefined || journal === undefined || journalFileAccess === undefined ||
     unit.plugin.declaration?.agent?.acpReadFiles === true || repository === undefined || repositoryEdge === undefined ||
     !reads.some(read => (typeof read === 'string' ? read : read.kind) === fileText.kind)
     ? undefined : async (ask: Parameters<typeof agentReads.readText>[0]) => {
@@ -1518,15 +1519,16 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   // The graph reads this turn makes are told here; the bridge points the sink at its exchange recorder when it starts
   // the turn, so a read is recorded as it happens and no read waits for the end (ALX-3124).
   const graphReads: AgentGraphReadSink | undefined = exchange === undefined ? undefined : {};
-  const agentGraph = submission === undefined || wiring.agent === undefined
+  const agentGraph = wiring.agent === undefined
     ? undefined
-    : startAgentGraphMcp({
+    : startAgentGraph({
         owner: wiring.owner, manifest: wiring.manifest, contract: wiring.contract, folder: wiring.productFolder,
         ...(agentReads === undefined ? {} : { reads: {
           ...agentReads, readText: async ask => targets.withinPaths(ask.path) ? await agentReads.readText(ask) : undefined,
         } }),
-        ...(recordMcpSource === undefined ? {} : { onSourceRead: recordMcpSource }),
+        ...(recordGraphSource === undefined ? {} : { onSourceRead: recordGraphSource }),
       }, {
+        runId: runId ?? id,
         ...(signal === undefined ? {} : { signal }),
         notice: () => [meter?.wrapNotice(), wiring.pause?.takeNotice()].filter((one) => one !== undefined).join('\n\n') || undefined,
         ...(commands === undefined ? {} : { commands }),
@@ -1539,6 +1541,9 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         ...(graphReads === undefined ? {} : { onTextRead: (read) => graphReads.tell?.(read) }),
         ...(breaker === undefined ? {} : { breaker, onTrip }),
       });
+  if (agentGraph !== undefined && process.env.MADARCH_FILL_SANDBOX === 'off') {
+    progress?.('Fill agent confinement was explicitly disabled (MADARCH_FILL_SANDBOX=off).');
+  }
   const host = new PluginHost({
     ...(wiring.agent === undefined ? {} : { agent: {
       ...wiring.agent,
@@ -1552,7 +1557,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       outputs,
       fileText,
       evidenceContracts: wiring.contract.vertex,
-      ...(agentGraph === undefined ? {} : { mcpServers: [agentGraph.server], workspaceGuide: agentGraph.workspaceGuide }),
+      ...(agentGraph === undefined ? {} : { runEndpoint: agentGraph.endpoint, workspaceGuide: agentGraph.workspaceGuide }),
       ...(submission === undefined ? {} : { readSubmission: () => submission.read() }),
       ...(graphReads === undefined ? {} : { graphReads }),
       ...(meter === undefined ? {} : { meter }),

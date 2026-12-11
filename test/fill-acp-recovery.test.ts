@@ -28,7 +28,6 @@ function makeBridge(f: ReturnType<typeof setup>, run = 'run-a', clock?: AcpRecov
   const outputs = { vertices: [], edges: [] };
   return new PluginAgentBridge({ prompt: original, roots: [] }, {
     adapter: f.adapter, connect: connectAcpAgent,
-    mcpServers: [{ name: 'fixture-tools', url: 'http://127.0.0.1:1/mcp' }],
     recovery: { folder: f.folder, plugin: 'example', run, inputs: 'pinned', ...(clock === undefined ? {} : { clock }) },
     readSubmission: () => ({ vertices: [], edges: [], removals: [], problems: [], dropped: [], end: { state: 'complete' } }),
   }, { files: async () => [], value: async () => null }, outputs);
@@ -49,7 +48,7 @@ async function until<T>(look: () => T | undefined, description: string): Promise
   throw new Error(`${import.meta.path}:48: the fixture did not reach ${description}`);
 }
 
-test('a replacement attaches tools and loads the same session after the adapter exits', async () => {
+test('a replacement loads the same ACP session after the adapter exits', async () => {
   const f = setup('recovery-lost');
   const bridge = makeBridge(f);
   try {
@@ -59,7 +58,7 @@ test('a replacement attaches tools and loads the same session after the adapter 
       .toEqual(['session/new', 'session/prompt', 'session/load', 'session/prompt']);
     const cwd = requests.find(m => m.method === 'session/new').params.cwd;
     expect(requests.find(m => m.method === 'session/load').params).toMatchObject({
-      cwd, sessionId: 'fake-session-1', mcpServers: [{ name: 'fixture-tools', url: 'http://127.0.0.1:1/mcp' }],
+      cwd, sessionId: 'fake-session-1',
     });
     expect(requests.filter(m => m.method === 'session/prompt')[1].params.prompt[0].text).toMatch(/^Continue the admitted task/);
   } finally { await bridge.close(); }

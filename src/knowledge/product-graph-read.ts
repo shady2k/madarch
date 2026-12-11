@@ -4,7 +4,7 @@ import { CODE_REPOSITORY_FORM } from '../fill/facts.js';
 import type { GraphReadOwner } from '../graph/shared-read-snapshot.js';
 import type { OuterTransaction } from '../history-types.js';
 import { byCodePoint } from '../model/order.js';
-import { sharedGraphRead } from '../mcp/shared-reads.js';
+import { sharedGraphRead } from '../graph/shared-reads.js';
 import { snapshotBlobAtPath } from '../plugin/repository-snapshot.js';
 import type { ProductIdentity } from '../product/manifest.js';
 import type { KindsManifest } from '../product/manifest/kinds.js';

@@ -1,4 +1,5 @@
-import { mcpHttpPeer } from './mcp-fixtures.js';
+import { startAgentFixtureObserver } from './agent-fixture-observer.js';
+import { fillCliPeer } from './fill-cli-peer.js';
 import { readFolderManifestText, starterManifestText, writeFolderManifest } from './catalog-folder-fixture.js';
 import { useRepositoryPlugins } from './enabled-plugins-fixture.js';
 import { RELEASE_CLOSURE_HASHES } from '../src/plugin/release-closures.js';
@@ -47,31 +48,24 @@ const answer = { vertices: [{ kind: 'probe.summary', key: { id: 'joined' }, valu
 
 /** Independent ACP framing; each assertion is conditional on actual host file answers. */
 const FAKE = `import { createInterface } from 'node:readline';
-${mcpHttpPeer}
-import { writeFileSync } from 'node:fs';
+${fillCliPeer}
+const observer = undefined;
 const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\\n');
 let sequence = 0;
 const pending = new Map();
 const ask = (method, params) => new Promise((resolve) => { const id = 'fake-' + ++sequence; pending.set(id, resolve); send({id, method, params}); });
-let servers = [];
 /** The unit's typed submission (ALX-2178, PR 1): its facts and its final marker, never the chat text. */
-const tool = async (name, args) => {
-  const server = servers.find((one) => typeof one.url === 'string');
-  if (server === undefined) throw new Error('the session was given no MCP server: ' + JSON.stringify(servers));
-  const reply = await mcpPost(server, { jsonrpc: '2.0', id: ++sequence, method: 'tools/call', params: { name, arguments: args } });
-  return JSON.parse(((reply.result ?? {}).content ?? []).map((block) => block.text ?? '').join(''));
-};
+const tool = async (name, args) => (await invoke(name, args)).data;
 createInterface({ input: process.stdin }).on('line', async (line) => {
   const m = JSON.parse(line);
   if (!m.method) { pending.get(m.id)?.(m); pending.delete(m.id); return; }
-  if (m.method === 'initialize') send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { mcpCapabilities: { http: true, sse: true } } } });
+  if (m.method === 'initialize') send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } });
   if (m.method === 'session/new') {
-    servers = m.params.mcpServers ?? [];
     send({ id: m.id, result: { sessionId: 'fixture-session', models: { currentModelId: 'fixture-model', availableModels: [{ modelId: 'fixture-model', name: 'Fixture model' }] } } });
   }
   if (m.method === 'session/prompt') {
     const sessionId = m.params.sessionId;
-    if (process.env.PROMPT_FILE !== undefined) writeFileSync(process.env.PROMPT_FILE, m.params.prompt[0].text);
+    if (observer !== undefined) await fetch(observer + '/prompt', { method: 'POST', body: JSON.stringify(m.params.prompt[0].text) });
     const read = async (path) => {
       if (process.argv[2] !== 'graph') return await ask('fs/read_text_file', { sessionId, path: '/repo/' + path });
       const target = { kind: 'code.file', key: { path }, keyEdges: { 'code.file-repository': { kind: 'code.repository', key: { name: 'repo' } } } };
@@ -173,23 +167,17 @@ plugins:
   return { root, home, product, repo, closure, fake, manifestText };
 }
 
-/** A scripted peer that submits through the real MCP transport without reading the fixture files. */
+/** A scripted peer that submits through the real fill CLI without reading the fixture files. */
 const submissionPeer = (prompt: string) => `import { createInterface } from 'node:readline';
-${mcpHttpPeer}
-import { appendFileSync, existsSync } from 'node:fs';
+${fillCliPeer}
 const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\\n');
 let sequence = 0;
-let servers = [];
-const call = async (name, body) => {
-  const server = servers.find((one) => typeof one.url === 'string');
-  if (server === undefined) throw new Error('the session was given no MCP server');
-  return await mcpPost(server, { jsonrpc: '2.0', id: ++sequence, method: 'tools/call', params: { name, arguments: body } });
-};
+const call = async (name, args) => (await invoke(name, args)).data;
 createInterface({ input: process.stdin }).on('line', async (line) => {
   const m = JSON.parse(line);
   if (!m.method) return;
-  if (m.method === 'initialize') { send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { mcpCapabilities: { http: true, sse: true } } } }); return; }
-  if (m.method === 'session/new') { servers = m.params.mcpServers ?? []; send({ id: m.id, result: { sessionId: 'malformed-session', models: { currentModelId: 'fixture-model', availableModels: [{ modelId: 'fixture-model', name: 'Fixture model' }] } } }); return; }
+  if (m.method === 'initialize') { send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } }); return; }
+  if (m.method === 'session/new') { send({ id: m.id, result: { sessionId: 'malformed-session', models: { currentModelId: 'fixture-model', availableModels: [{ modelId: 'fixture-model', name: 'Fixture model' }] } } }); return; }
   if (m.method !== 'session/prompt') return;
   ${prompt}
   send({ id: m.id, result: { stopReason: 'end_turn' } });
@@ -253,16 +241,15 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
 
     const { kind: _kind, ...vertex } = answer.vertices[0]!;
     const fact = { ...vertex, evidence: { ...answer.vertices[0]!.evidence, target } };
-    const acknowledgements = join(f.root, 'acknowledgements');
-    writeFileSync(f.fake, submissionPeer(`const log = ${JSON.stringify(acknowledgements)};
-  const retry = existsSync(log);
-  const ack = await call('put_entities', ${JSON.stringify({ entities: [fact] })});
-  appendFileSync(log, JSON.stringify(ack) + '\\n');
-  if (!retry) process.exit(1);
-  await call('finish_fill', { status: 'complete' });`));
-
     const contract = await readPinnedGraphContract(f.product);
     const owner = await createTestDatabaseOwner({ btreeGist: true, graphContract: contract });
+    const observer = startAgentFixtureObserver<{ data: unknown }>();
+    writeFileSync(f.fake, submissionPeer(`
+  const ack = await call('put_entities', ${JSON.stringify({ entities: [fact] })});
+  const observed = await fetch(${JSON.stringify(observer.url + '/receipt')}, { method: 'POST', body: JSON.stringify(ack) });
+  if ((await observed.json()).count === 1) process.exit(1);
+  await call('finish_fill', { status: 'complete' });`));
+
     try {
       await owner.transaction('write', (tx) => publishGraphDrafts(tx, contract, {
         vertices: [
@@ -281,7 +268,7 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
       const unitId = 'plugin-turns/probe-summary:probe.summary';
       expect(run.state).toBe('succeeded');
       expect(run.units.find((unit) => unit.unitId === unitId)).toMatchObject({ state: 'published', attempts: 2 });
-      const acks = readFileSync(acknowledgements, 'utf8').trim().split('\n').map((line) => JSON.parse(JSON.parse(line).result.content[0].text).data);
+      const acks = observer.observations('receipt').map(line => line.data) as { receipt?: string }[];
       expect(acks).toEqual([
         expect.objectContaining({ receipt: expect.any(String), items: [expect.objectContaining({ status: 'accepted' })] }),
         expect.objectContaining({ receipt: acks[0]?.receipt, items: [expect.objectContaining({ status: 'duplicate' })] }),
@@ -293,7 +280,7 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
       expect(snapshot?.values.content).toBe(alpha);
       expect(summary?.selectedAssertions.find((assertion) => assertion.property === 'title')?.evidenceAttachments[0])
         .toMatchObject({ targetUid: snapshot?.uid, key: target.key });
-    } finally { await owner.close(); }
+    } finally { await observer.close(); await owner.close(); }
   }, 120_000);
 
   test('a pressed fill runs ACP over two graph files, denies outside reads and writes, and publishes evidence', async () => {
@@ -301,8 +288,8 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
     const contract = await readPinnedGraphContract(f.product);
     const owner = await createTestDatabaseOwner({ btreeGist: true, graphContract: contract });
     const sessions: PluginAgentReport[] = [];
-    // The fake peer hands back the prompt it was sent, so the test reads what madarch put in it.
-    process.env['PROMPT_FILE'] = join(f.root, 'prompt.txt');
+    const observer = startAgentFixtureObserver<string>();
+    writeFileSync(f.fake, FAKE.replace('const observer = undefined;', `const observer = ${JSON.stringify(observer.url)};`));
     try {
       const run = await runFill({ sink: (event) => { if (event.kind === 'unit-failed' || event.kind === 'unit-blocked') console.error(event.summary); }, product: f.product, targets: { kinds: ['probe.summary'] }, tokenCap: 1000, database: owner, prepareContract: async (contract) => { await prepareStore(owner, { contract }); }, home: f.home, releaseHashes: [...RELEASE_CLOSURE_HASHES, f.closure], steps: ['plugin-turns'], pluginAgent: {
         adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake] },
@@ -327,7 +314,8 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
       expect(sessions[0]?.usage.context).toEqual({ used: 31, size: 1000 });
       // The task the agent was sent names one language (madarch-64o5.107): the kind's manifest words are English in the
       // prompt, and the Russian ones the fixture declares reach no agent.
-      const prompt = readFileSync(join(f.root, 'prompt.txt'), 'utf8');
+      const prompt = observer.observations('prompt')[0];
+      if (prompt === undefined) throw new Error('The fixture agent reported no prompt.');
       expect(prompt).toContain('Read both allowed documents and state one evidenced summary.');
       expect(prompt).toContain('A summary of the fixture documents.');
       expect(prompt).not.toMatch(/[\u0400-\u04FF]/u);
@@ -351,7 +339,7 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
       // temporary, and the logs page reads the record after it is gone.
       const pluginLogs = readdirSync(pluginLogFolder(join(f.home, 'traces'), run.runId));
       expect(pluginLogs.length).toBeGreaterThanOrEqual(1);
-    } finally { delete process.env['PROMPT_FILE']; await owner.close(); }
+    } finally { await observer.close(); await owner.close(); }
 
   }, 120_000);
 
