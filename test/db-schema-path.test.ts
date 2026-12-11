@@ -1,3 +1,4 @@
+import { operationRequest } from './operation-request.js';
 /**
  * The db-schema path end to end (decision 0035, items 6, 7, 15, 17 and 18; task madarch-47vw.3): the plugin reads the SQL
  * its TypeScript literals hold with parsers — a TypeScript parser for the literals, libpg_query for the SQL — and answers
@@ -595,7 +596,7 @@ describe.skipIf(sandboxProblem !== undefined)('a product database whose sources 
         tables.push({ name: String(row.properties['name']), uid: String(row.uid), values: row.properties, columns: held.sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0)) });
       }
       const part = createKnowledgePart({ json: (status: number, body: unknown) => Response.json(body, { status }), refused: (status: number, error: unknown) => ({ response: Response.json({ error }, { status }) }), errorLog: () => undefined } as never, product, () => []);
-      const response = (await part.fillRuns(new Request(`http://wiki.test/api/fill-runs?run=${encodeURIComponent(runId)}`))).response;
+      const response = (await operationRequest(part, new Request(`http://wiki.test/api/fill-runs/${encodeURIComponent(runId)}`))).response;
       const body = await response.json() as { run?: { outcomes?: readonly { plugin: string; kind: string; reason?: string }[] } };
       const listed = body.run?.outcomes?.find((one) => one.plugin === 'db-schema' && one.kind === 'code.database');
       return {

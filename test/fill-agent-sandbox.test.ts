@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { connectAcpAgent } from '../src/fill/acp.js';
-import { startFillRunHttp } from '../src/fill/run-http.js';
+import { startFillRunHttp } from '../src/fill/attempt-listener.js';
 import { darwinFillProfile } from '../src/plugin/sandbox-darwin.js';
 
 const available = process.platform === 'linux' ? Bun.which('bwrap') !== null
@@ -18,13 +18,11 @@ test.skipIf(!available).each(['confined', 'off'])('an ACP fill reads and finishe
   writeFileSync(outside, 'outside the fill');
   expect(readFileSync(outside, 'utf8')).toBe('outside the fill');
   const seen: unknown[] = [];
-  const endpoint = startFillRunHttp('isolation-test', undefined, async (command, input) => {
-    seen.push([command, input]);
-    return { answer: { data: { status: 'complete' } }, isError: false };
-  }, { api: request => {
-    seen.push([new URL(request.url).pathname, {}]);
+  const endpoint = startFillRunHttp('isolation-test', 'unit', undefined, async request => {
+    const path = new URL(request.url).pathname;
+    seen.push([path, request.method === 'POST' ? await request.json() : {}]);
     return Response.json({ data: { kinds: [], total: 0 } });
-  } });
+  });
   let connection: Awaited<ReturnType<typeof connectAcpAgent>> | undefined;
   const savedMode = process.env.MADARCH_FILL_SANDBOX;
   if (mode === 'off') process.env.MADARCH_FILL_SANDBOX = 'off';
@@ -36,7 +34,7 @@ test.skipIf(!available).each(['confined', 'off'])('an ACP fill reads and finishe
         fileURLToPath(new URL('./fixtures/acp-fake-agent/acp-fake-agent.ts', import.meta.url)),
         '--scenario', 'fill-cli-isolation', '--outside', pathToFileURL(outside).href,
       ],
-    }, { cwd, fillSandbox: true, env: { MADARCH_API_URL: endpoint.url, MADARCH_RUN_TOKEN: endpoint.token } });
+    }, { cwd, fillSandbox: true, env: { MADARCH_API_URL: endpoint.url, MADARCH_RUN_TOKEN: endpoint.token, MADARCH_RUN_ID: endpoint.runId, MADARCH_UNIT_ID: endpoint.unitId } });
     await connection.initialize();
     const session = await connection.newSession({ cwd });
     const answer = await session.prompt('Finish the fill.');
@@ -46,7 +44,7 @@ test.skipIf(!available).each(['confined', 'off'])('an ACP fill reads and finishe
       read: { isError: false },
       result: { isError: false },
     });
-    expect(seen).toEqual([['/api/graph/schema', {}], ['finish_fill', { status: 'complete' }]]);
+    expect(seen).toEqual([['/api/graph/schema', {}], ['/api/fill-runs/isolation-test/units/unit/finish', { status: 'complete' }]]);
   } finally {
     if (savedMode === undefined) delete process.env.MADARCH_FILL_SANDBOX;
     else process.env.MADARCH_FILL_SANDBOX = savedMode;

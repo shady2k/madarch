@@ -47,6 +47,7 @@ function setup(
       expect(spec.env).toEqual({ SECRET: 'must not pass' });
       const expectedEnv = extra.runEndpoint === undefined ? extra.environment : {
         ...extra.environment, MADARCH_API_URL: extra.runEndpoint.url, MADARCH_RUN_TOKEN: extra.runEndpoint.token,
+        MADARCH_RUN_ID: extra.runEndpoint.runId, MADARCH_UNIT_ID: extra.runEndpoint.unitId,
       };
       expect(options.env).toEqual(expectedEnv);
       expect(options.exactEnv).toBe(extra.runEndpoint === undefined ? undefined : true);
@@ -160,7 +161,7 @@ describe('plugin agent graph bridge', () => {
 
   test('starts a sandboxed fill with an empty directory and supplies its endpoint in the environment', async () => {
     const workspaceGuide = 'Read the graph with madarch graph.';
-    const runEndpoint = { url: 'http://127.0.0.1:1', token: 'fixture' };
+    const runEndpoint = { url: 'http://127.0.0.1:1', token: 'fixture', runId: 'run', unitId: 'unit' };
     const { bridge } = setup(async (options) => {
       expect(readdirSync(options.cwd)).toEqual([]);
       expect(options.fillSandbox).toBe(true);

@@ -1668,12 +1668,12 @@ export class KnowledgeProduct {
    * fields are the agent's, and which kinds the manifest holds no producer for. The fill route answers it, and a press
    * that names kinds the plan leaves to an agent stops here with the same words.
    */
-  async fillPlan(selected: readonly string[], pluginsOnly = false, signal?: AbortSignal): Promise<FillPlanView> {
+  async fillPlan(selected: readonly string[], pluginsOnly = false, signal?: AbortSignal, vertex?: string): Promise<FillPlanView> {
     const product = this.product();
     if ('message' in product) throw new WikiReadError(product.message);
     const read = readKinds(product.folder);
     if (!read.present) throw new WikiReadError(`${read.file}:1: the product has no kinds manifest: the catalogue shows the kinds that file declares`);
-    const targets = readFillTargets(read.manifest, { entities: selected }, pluginsOnly);
+    const targets = readFillTargets(read.manifest, { entities: selected, vertex }, pluginsOnly);
     if (!targets.ok) throw new WikiReadError(targets.message);
     const publication = await waitForManifestPublication(this.folder, signal);
     if (publication?.status === 'failed') throw new WikiReadError(`The catalogue could not be published: ${publication.message}`);

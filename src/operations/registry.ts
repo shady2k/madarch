@@ -1,10 +1,12 @@
+import { unitOperations } from './fill-unit.js';
 import { z } from 'zod';
+import { fillOperations } from './fill.js';
 import { graphSchema, graphSearch, graphShow, graphText } from './graph.js';
-import { failure, operation, operationErrorCode, type Operation, type OperationContext } from './contract.js';
+import { failure, operation, operationErrorCode, operationPermission, type Operation, type OperationContext } from './contract.js';
 
 const description = z.strictObject({
   id: z.string(), command: z.array(z.string()), method: z.enum(['GET', 'POST']), path: z.string(),
-  help: z.string(), example: z.string(), permission: z.enum(['read', 'discover']),
+  help: z.string(), example: z.string(), permission: operationPermission, success: z.number(),
   input: z.record(z.string(), z.json()), output: z.record(z.string(), z.json()),
   error: z.record(z.string(), z.json()), errors: z.array(operationErrorCode),
 });
@@ -13,7 +15,7 @@ const describe = operation({
   id: 'operations.list', command: ['describe'], method: 'GET', path: '/api/operations', permission: 'discover',
   help: 'List the operations available in this context', example: 'madarch describe --json',
   input: z.strictObject({}), output: z.strictObject({ data: z.array(description) }),
-  async run(context) { return { isError: false, answer: { data: visibleOperations(context).map(describeOperation) } }; },
+  async run(context) { return { isError: false, answer: { data: visibleOperations(context).map(entry => describeOperation(entry, context)) } }; },
 });
 
 const describeOne = operation({
@@ -24,21 +26,21 @@ const describeOne = operation({
   async run(context, { operationId }) {
     const found = visibleOperations(context).find(entry => entry.id === operationId);
     if (found === undefined) return failure('OPERATION_UNAVAILABLE', 'No visible operation has that ID.', '/operationId');
-    return { isError: false, answer: { data: describeOperation(found) } };
+    return { isError: false, answer: { data: describeOperation(found, context) } };
   },
 });
 
-export const operations: readonly Operation[] = [graphSchema, graphSearch, graphShow, graphText, describe, describeOne];
+export const operations: readonly Operation[] = [graphSchema, graphSearch, graphShow, graphText, ...fillOperations, ...unitOperations, describe, describeOne];
 
 export function visibleOperations(context: OperationContext): readonly Operation[] {
   return operations.filter(entry => entry.allowed(context));
 }
 
-export function describeOperation(entry: Operation) {
+export function describeOperation(entry: Operation, context?: OperationContext) {
   return {
     id: entry.id, command: [...entry.command], method: entry.method, path: entry.path,
-    help: entry.help, example: entry.example, permission: entry.permission, errors: [...entry.errors],
-    input: z.toJSONSchema(entry.input, { io: 'input' }),
+    help: entry.help, example: entry.example, permission: entry.permission, success: entry.success ?? 200, errors: [...entry.errors],
+    input: entry.inputDescription(context),
     output: z.toJSONSchema(entry.output),
     error: z.toJSONSchema(entry.error),
   };

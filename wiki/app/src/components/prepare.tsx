@@ -165,7 +165,7 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
       (error: unknown) => {
         setBusy(false);
         const code = error instanceof CommandError ? error.code : undefined;
-        setFailure(isOffline(error) ? null : code === 'fill/agent-required' ? t('prepare.agentRequired') : error instanceof Error ? error.message : String(error));
+        setFailure(isOffline(error) ? null : code === 'FILL_AGENT_REQUIRED' ? t('prepare.agentRequired') : error instanceof Error ? error.message : String(error));
       },
     );
   };

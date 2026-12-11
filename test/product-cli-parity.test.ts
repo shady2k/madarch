@@ -53,7 +53,6 @@ test('product CLI reports the first invalid word in input order', async () => {
     [['list', '--', '--home'], 'unknown option "--": the options are --home <value>'],
     [['list', '--bogus', '--home='], 'unknown option "--bogus": the options are --home <value>'],
     [['list', '--home=/first', '--home=/second'], 'repeated option "--home=/second": home is given once'],
-    [['fill', '--workers', '--nope'], '--workers "--nope" is not a whole number from 1 through 64: the fill holds that many units in hand'],
   ] as const) {
     const result = await runMainCommand(args);
     expect(result.status).toBe(2);

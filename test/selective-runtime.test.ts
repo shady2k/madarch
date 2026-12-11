@@ -1,3 +1,4 @@
+import { operationRequest } from './operation-request.js';
 import { writeFolderManifest } from './catalog-folder-fixture.js';
 import { afterAll, expect, test } from 'bun:test';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
@@ -20,7 +21,7 @@ test('a selected fill forwards agent and cap to the run without starting an adap
   const presses: unknown[] = [];
   const product = { folder, fillPlan: () => ({ selectedKinds: ['probe.summary'], order: [], units: [], kinds: [], needsAgent: [], errors: [] }), startFill: async (press: unknown) => { presses.push(press); return { started: true, fill: { state: 'running' } }; } } as unknown as KnowledgeProduct;
   const part = createKnowledgePart({ json: (status, body) => Response.json(body, { status }), refused: (status, error) => ({ response: Response.json({ error }, { status }) }), errorLog: () => undefined }, product, () => []);
-  const response = await part.fillSelected(new Request('http://wiki.test/api/fill-selected', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected: ['probe.summary'], agent: 'scripted', tokenCap: 200 }) }));
+  const response = await operationRequest(part, new Request('http://wiki.test/api/fill-runs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected: ['probe.summary'], agent: 'scripted', tokenCap: 200 }) }));
   const body = await response.response.json();
   expect(body).not.toHaveProperty('error');
   expect(response.response.status).toBe(202);
