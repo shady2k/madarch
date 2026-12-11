@@ -373,6 +373,7 @@ export class AgentMeter {
   async #end(turn: Turn, usage?: AcpUsageReport, accounting?: AcpUsageAccounting): Promise<AgentUsageStop | undefined> {
     const normalized = usage === undefined ? undefined : usageIncrement(turn.baseline.tokens, usage, accounting);
     if (normalized !== undefined) {
+      const liveEstimate = this.#tokens.totalTokens;
       this.#tokens.inputTokens -= turn.estimated;
       this.#tokens.totalTokens -= turn.estimated;
       turn.spend.inputTokens -= turn.estimated;
@@ -382,11 +383,19 @@ export class AgentMeter {
       turn.estimated = 0;
       turn.reported = true;
       const estimatedStop = turn.stop?.scope === 'unit' && turn.stop.estimated === true ? turn.stop : undefined;
-      if (estimatedStop !== undefined) turn.stop = this.#stop = undefined;
       this.#add(turn, normalized);
-      if (estimatedStop !== undefined && this.stop()?.scope !== 'run') {
+      if (estimatedStop !== undefined) {
         // Cancel was already sent. Keep its cause and state the corrected spend even if it fell below the share.
         turn.stop = this.#stop = this.#unitStop(estimatedStop.limit, turn.kind, false, estimatedStop.spent);
+      } else if (turn.stop?.scope === 'unit') {
+        const message = `${turn.stop.message} The live estimate was ${tokensText(liveEstimate)} tokens. The provider reported the overrun after the prompt ended.`;
+        turn.stop = this.#stop = { ...turn.stop, message };
+      }
+      const budget = this.#options.budget;
+      if (turn.stop?.scope === 'unit' && budget?.limit !== undefined && budget.tokens > budget.limit) {
+        // The diagnostic belongs to the unit, but the whole report still counts against the run.
+        const message = `${turn.stop.message} The run spent ${tokensText(budget.tokens)} tokens against its ${tokensText(budget.limit)}-token cap.`;
+        turn.stop = this.#stop = { ...turn.stop, message };
       }
     }
     turn.final = true;
@@ -580,13 +589,13 @@ export class AgentMeter {
 
   #checkBounds(turn: Turn, shared?: { readonly bound: 'tokens'; readonly spent: number; readonly limit: number; readonly currency: null }, estimated = false): void {
     if (this.#stop !== undefined) return;
-    if (shared !== undefined) {
-      turn.stop = this.#stop = this.#stopOf('run', shared, estimated, turn.kind);
-      return;
-    }
     const share = this.#options.unitTokenShare;
     if (share !== undefined && this.#tokens.totalTokens >= share) {
       turn.stop = this.#stop = this.#unitStop(share, turn.kind, estimated);
+      return;
+    }
+    if (shared !== undefined) {
+      turn.stop = this.#stop = this.#stopOf('run', shared, estimated, turn.kind);
       return;
     }
     const spent = cappedTokensOf(this.#tokens);

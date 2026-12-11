@@ -66,6 +66,7 @@ let cancelledPrompt;
 let cancelArrived = () => undefined;
 const cancelSignal = () => new Promise((resolve) => { cancelArrived = resolve; });
 const shareUsage = { inputTokens: 40, cachedReadTokens: 520, totalTokens: 560 };
+const delayedUsage = { inputTokens: 8512, outputTokens: 5781, cachedReadTokens: 960384, totalTokens: 974677 };
 createInterface({ input: process.stdin }).on('line', async (line) => {
   const m = JSON.parse(line);
   if (!m.method) { pending.get(m.id)?.(m); pending.delete(m.id); return; }
@@ -87,6 +88,20 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   if (m.method === 'session/prompt') {
     const sessionId = m.params.sessionId;
     if (observer !== undefined) await fetch(observer + '/prompt', { method: 'POST', body: JSON.stringify(m.params.prompt[0].text) });
+    if (process.argv[3] === 'delayed-share' && m.params.prompt[0].text.includes('Task: {"kind":"probe.reader"')) {
+      for (let i = 0; i < 2; i++) {
+        send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'usage_update', used: 131_401, size: 200_000 } } });
+        send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'tool_call', toolCallId: 'read-' + i, title: 'Read the graph', kind: 'read', status: 'pending' } } });
+        const reply = await graphRequest('graph_overview', {});
+        if (!reply.ok) throw new Error('The live estimate should leave the read admitted');
+        const response = await reply.json();
+        if (i === 1 && !response.note?.includes('Submit a supported batch now')) {
+          throw new Error('The second graph answer did not tell the agent to wrap: ' + JSON.stringify(response.note));
+        }
+      }
+      send({ id: m.id, result: { stopReason: 'end_turn', usage: delayedUsage } });
+      return;
+    }
     if (process.argv[3] === 'unit-share' && m.params.prompt[0].text.includes('Task: {"kind":"probe.reader"')) {
       cancelledPrompt = m.id;
       const cancelled = cancelSignal();
@@ -504,7 +519,10 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
     } finally { await observer.close(); await owner.close(); }
   }, 120_000);
 
-  test('a reading agent spends its unit share and releases the worker for an independent publication', async () => {
+  test.each([
+    ['a reading agent is cancelled on the live estimate and an independent unit publishes', 'unit-share', 2_000, 800],
+    ['a late report crossing both limits shows the unit share and pauses the run', 'delayed-share', 600_000, 200_000],
+  ] as const)('%s', async (_name, mode, tokenCap, pauseAfterTokens) => {
     const f = fixture(true);
     const manifest = parseDocument(readFolderManifestText(f.product));
     manifest.setIn(['plugins'], [{ id: 'agent-fill', version: 1, path: 'plugins/agent-fill', inputs: [], outputs: [], closure: ['plugins/agent-fill/contract.json', 'plugins/agent-fill/main.ts', 'plugins/agent-fill/plugin.json', 'plugins/agent-fill/prompt.md'] }]);
@@ -533,15 +551,29 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
         product: f.product, targets: { kinds: ['probe.reader', 'probe.summary'] }, database: owner,
         prepareContract: async (contract) => { await prepareStore(owner, { contract }); },
         home: f.home, releaseHashes: [...RELEASE_CLOSURE_HASHES, closure], steps: ['plugin-turns'],
-        tokenCap: 2_000, pauseAfterTokens: 800, workers: 1,
+        tokenCap, pauseAfterTokens, workers: 1,
         pluginAgent: {
-          adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake, 'graph', 'unit-share'] },
+          adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake, 'graph', mode] },
           cwd: join(f.home, 'agent'),
           connect: connectAcpAgent,
         },
       });
       if (!run.ok) throw new Error(run.reason);
       const events = await readProgress(owner, run.runId);
+      if (mode === 'delayed-share') {
+        expect(run.state).toBe('paused');
+        expect(events.some(event => event.kind === 'unit-started' && event.unitId === writer)).toBe(false);
+        const cancelled = events.find(event => event.kind === 'unit-cancelled' && event.unitId === reader);
+        expect(cancelled?.summary).toContain('the run paused by its budget');
+        expect(cancelled?.summary).toContain('spent 974,677 tokens (including cache reads) of its 300,000-token share');
+        expect(cancelled?.summary).toContain('The live estimate was 262,802 tokens. The provider reported the overrun after the prompt ended');
+        expect(cancelled?.summary).toContain('The run spent 974,677 tokens against its 600,000-token cap');
+        expect(cancelled?.summary).toContain('Submit a supported batch now');
+        expect(await readAgentUsageRows(owner, run.runId, 'agent-fill:probe.reader')).toEqual([
+          expect.objectContaining({ totalTokens: 974_677, cachedReadTokens: 960_384, stopped: 'tokens', stoppedScope: 'unit' }),
+        ]);
+        return;
+      }
       const failed = events.findIndex(event => event.kind === 'unit-failed' && event.unitId === reader);
       const published = events.findIndex(event => event.kind === 'unit-published' && event.unitId === writer);
       expect(failed).toBeGreaterThanOrEqual(0);
