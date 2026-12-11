@@ -77,8 +77,30 @@ const ids: Record<string, string> = {};
 let bootstrap: Bootstrap;
 let contract: ReturnType<typeof graphContractOf>;
 
+/** One page's composed sections and the answer it drew. */
+type PageAnswer = { composition: PageComposition; data: Record<string, unknown> };
+
+/**
+ * The pages the cases ask for, one answer each (madarch-ojbwq). Thirteen calls name five pages, and every call composes
+ * the starter's template, validates its operation against the published schema and reads it in a snapshot of its own;
+ * the file pays that five times instead of thirteen. Sharing changes no assertion: the cases hold the same fixture, the
+ * same templates and the same entities, and the one write that follows the fixture — the padding publication of the
+ * Databases list case — names no entity a page here asks about.
+ */
+const pageAnswers = new Map<string, Promise<PageAnswer>>();
+
+/** One page's answer, composed and read once for the file: a page is its kind and the entity's id. */
+function page(kind: string, id: string): Promise<PageAnswer> {
+  const key = `${kind}\u0000${id}`;
+  const held = pageAnswers.get(key);
+  if (held !== undefined) return held;
+  const answer = readPage(kind, id);
+  pageAnswers.set(key, answer);
+  return answer;
+}
+
 /** One page's operation, validated against the schema the starter manifest publishes, and the answer it drew. */
-async function page(kind: string, id: string): Promise<{ composition: PageComposition; data: Record<string, unknown> }> {
+async function readPage(kind: string, id: string): Promise<PageAnswer> {
   const composition = composePage(bootstrap, { kind, id });
   expect(composition.findings).toEqual([]);
   expect(validate(schema, parse(composition.operation)).map((error) => error.message)).toEqual([]);
