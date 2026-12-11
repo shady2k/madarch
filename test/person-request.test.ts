@@ -101,8 +101,8 @@ test('an item created without words has no request, and its edits are still clar
 test('the words of the creating operation cannot be stated again, nor withdrawn', async () => {
   const made = (await call('create', { values: { title: 'Never rewritten' }, words: 'the first words' })).entity!;
   const operation = (await read(made.uid)).request!.operation;
-  await expect(writeWordsOf(operation, 'assert', 'a rewritten request')).rejects.toThrow('IMMUTABLE_REQUEST');
-  await expect(writeWordsOf(operation, 'retract')).rejects.toThrow('IMMUTABLE_REQUEST');
+  await expect(writeWordsOf(operation, 'assert', 'a rewritten request')).rejects.toThrow('IMMUTABLE_OPERATION_WORDS');
+  await expect(writeWordsOf(operation, 'retract')).rejects.toThrow('IMMUTABLE_OPERATION_WORDS');
   // The record is untouched by the refused writes.
   const answer = await read(made.uid);
   expect(answer.request!.text).toBe('the first words');

@@ -8,7 +8,7 @@
  * operation that created it (`StoredAssertion.operationUid`), that operation states the words the person wrote, and the
  * assertions state who wrote them and when. An interpretation's edit is another operation of its own, so it cannot touch
  * the words the request stands on; the writer refuses a second statement of one operation's words and their withdrawal
- * (`write.ts`, IMMUTABLE_REQUEST), and this reader refuses a record that no longer holds what it was written with rather
+ * (`write.ts`, IMMUTABLE_OPERATION_WORDS), and this reader refuses a record that no longer holds what it was written with rather
  * than showing it as the person's request.
  *
  * Words are kept as the UTF-8 bytes they are. Text the encoding cannot carry exactly — an unpaired surrogate, which a
