@@ -25,6 +25,11 @@ export function startAgentGraph(source: AgentGraphSource, options: {
    */
   readonly onToolCall?: (tool: string, isError: boolean) => void;
   /**
+   * The bytes of one answer this server returned (madarch-hud54): what the agent read joins its context, and the meter
+   * prices that context as the input each later request re-sends.
+   */
+  readonly onToolAnswer?: (bytes: number) => void;
+  /**
    * A `graph_text` read this server answered: the entity and field it took, the line range and the bytes of text. The
    * turn's exchange records it as a read, so a panel that counts what the agent read does not say "no file opened" while
    * the agent read documents through the graph (ALX-3124).
@@ -83,6 +88,10 @@ export function startAgentGraph(source: AgentGraphSource, options: {
       throw error;
     }
     options.onToolCall?.(tool, held.isError);
+    if (options.onToolAnswer !== undefined && held.answer !== undefined) {
+      const bytes = Buffer.byteLength(JSON.stringify(held.answer));
+      if (bytes > 0) options.onToolAnswer(bytes);
+    }
     if (!held.isError && options.onTextRead !== undefined) recordTextRead(options.onTextRead, tool, held.answer);
     const message = refusalWordsOf(held.answer);
     const answer = breaker?.afterToolCall(tool, args, { isError: held.isError, ...(message === undefined ? {} : { message }) });
