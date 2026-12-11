@@ -1,3 +1,5 @@
+import { failure } from '../operations/contract.js';
+import { operationResponse } from '../server/operations.js';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { SUBMISSION_MESSAGE_BYTES } from './agent-submit.js';
 import type { UnitToolAnswer } from './commands/types.js';
@@ -11,6 +13,7 @@ export interface FillRunEndpoint {
 /** What the listener keeps beside the attempt it serves: the phase record of the commands it answers (ALX-3711). */
 export interface FillRunHttpOptions {
   readonly phases?: AgentPhaseRecorder;
+  readonly api?: (request: Request) => Response | Promise<Response>;
 }
 
 /** The header the scoped CLI names the command line the agent typed with, so the record keeps the real argv. */
@@ -64,11 +67,30 @@ function sameAttempt(served: AgentPhaseIdentity, named: AgentPhaseIdentity): boo
     served.generation === named.generation && served.attempt === named.attempt;
 }
 
+/** Record the attempt's HTTP response after the registered operation or fill command has answered. */
+export async function observeAttemptCommand(
+  phases: AgentPhaseRecorder | undefined, request: Request, command: string, tool: string,
+  respond: () => Response | Promise<Response>,
+): Promise<Response> {
+  if (phases === undefined) return await respond();
+  const method = request.method === 'GET' ? 'GET' : 'POST';
+  const url = new URL(request.url);
+  // Path parameters may contain user text. The registry's route template is kept in the trace.
+  const stdin = command !== url.pathname.slice(1) ? undefined : method === 'GET'
+    ? url.search : await request.clone().text().catch(() => '');
+  const argv = argvOf(request);
+  const event = phases.begin({ command, tool, method, ...(stdin === undefined ? {} : { stdin }), ...(argv === undefined ? {} : { argv }) });
+  const response = await respond();
+  const answer: unknown = await response.clone().json().catch(() => undefined);
+  event.answer({ answer, status: response.status, isError: !response.ok });
+  return response;
+}
+
 /** Each listener owns one fresh credential for one live attempt of the named run. */
 export function startFillRunHttp(
   runId: string,
   signal: AbortSignal | undefined,
-  dispatch: (command: string, input: unknown, inputError?: string, stdin?: string) => Promise<UnitToolAnswer>,
+  dispatch: (command: string, input: unknown, inputError?: string) => Promise<UnitToolAnswer>,
   options: FillRunHttpOptions = {},
 ): FillRunEndpoint & { close(): Promise<void> } {
   if (runId.length === 0) throw new Error(`src/fill/run-http.ts:16 (${import.meta.path}): A fill attempt requires a run identity.`);
@@ -84,54 +106,43 @@ export function startFillRunHttp(
     port: 0,
     maxRequestBodySize: SUBMISSION_MESSAGE_BYTES,
     async fetch(request) {
-      if (closing !== undefined || signal?.aborted) return refuse(410, 'The fill attempt has ended.');
+      if (closing !== undefined || signal?.aborted) return operationResponse(failure('ATTEMPT_ENDED', 'The fill attempt has ended.'));
       const authorization = request.headers.get('authorization') ?? '';
       const candidate = Buffer.from(authorization, 'utf8');
       if (candidate.length !== expected.length || !timingSafeEqual(candidate, expected)) {
-        return refuse(401, 'A valid token for this fill attempt is required.');
+        return operationResponse(failure('INVALID_TOKEN', 'A valid token for this fill attempt is required.'));
       }
       // A replay names the attempt its refusal ran under: only this attempt's own listener answers it, so a replay
       // never borrows authority from an attempt it was not recorded under (ALX-3711's review).
-      const named = attemptOf(request);
-      if (named !== undefined) {
+      if (request.headers.has(ATTEMPT_HEADER)) {
+        const named = attemptOf(request);
         const served = options.phases?.identity;
-        if (served === undefined || !sameAttempt(served, named)) {
+        if (named === undefined || served === undefined || served.run !== runId ||
+          served.generation === undefined || served.attempt === undefined || !sameAttempt(served, named)) {
           return refuse(409, 'The attempt served here is not the one the recorded refusal ran under.', 'ATTEMPT_MISMATCH');
         }
       }
-      const [, group, name, trailing] = new URL(request.url).pathname.split('/');
-      if (request.method !== 'POST' || (group !== 'graph' && group !== 'fill') || !name || trailing !== undefined) return refuse(404, 'There is no command at this address.');
-      // The standard input is kept as the agent sent it, past the parse: a refusal's replay answers the same bytes
-      // (ALX-3711), so the text is what the listener holds and the value is what the command reads.
-      let stdin: string;
-      try {
-        stdin = await request.text();
-      } catch {
-        return refuse(400, 'The request body cannot be read.');
-      }
-      let input: unknown;
-      let inputError: string | undefined;
-      try {
-        input = JSON.parse(stdin) as unknown;
-      } catch {
-        inputError = `${import.meta.path}:57: Expected one JSON value.`;
-      }
-      const argv = argvOf(request);
-      const command = `${group}/${name}`;
+      const path = new URL(request.url).pathname;
       const current = pending.then(async () => {
-        if (closing !== undefined || signal?.aborted) return refuse(410, 'The fill attempt has ended.');
-        const event = options.phases?.begin({ command, tool: name, stdin, ...(argv === undefined ? {} : { argv }) });
-        try {
-          const result = await dispatch(command, input, inputError, stdin);
-          const answered = inputError !== undefined ? 400 : result.isError ? 422 : 200;
-          const body = result.note === undefined ? result.answer : { ...Object(result.answer), note: result.note };
-          event?.answer({ answer: result.answer, isError: result.isError, ...(inputError === undefined ? {} : { inputError }), status: answered });
-          return Response.json(body, { status: answered });
-        } catch (error) {
-          // The attempt's own failure is a 500, and the record keeps that status: a replay of it answers 500 again.
-          event?.failed(error);
-          return refuse(500, error instanceof Error ? error.message : String(error));
+        if (closing !== undefined || signal?.aborted) return operationResponse(failure('ATTEMPT_ENDED', 'The fill attempt has ended.'));
+        if (path.startsWith('/api/') && options.api !== undefined) return await options.api(request);
+        const [, group, name, trailing] = path.split('/');
+        if (request.method !== 'POST' || group !== 'fill' || !name || trailing !== undefined) {
+          return operationResponse(failure('OPERATION_UNAVAILABLE', 'There is no operation at this address.'));
         }
+        return await observeAttemptCommand(options.phases, request, `fill/${name}`, name, async () => {
+          let input: unknown;
+          let inputError: string | undefined;
+          try { input = await request.json(); }
+          catch { inputError = `${import.meta.path}: Expected one JSON value.`; }
+          try {
+            const result = await dispatch(name, input, inputError);
+            const body = result.note === undefined ? result.answer : { ...Object(result.answer), note: result.note };
+            return Response.json(body, { status: inputError !== undefined ? 400 : result.isError ? 422 : 200 });
+          } catch {
+            return operationResponse(failure('INTERNAL', 'The fill command could not be completed.'));
+          }
+        });
       });
       pending = current.then(() => undefined, () => undefined);
       return await current;

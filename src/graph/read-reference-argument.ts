@@ -39,11 +39,11 @@ export const sharedReadRequests = {
         .refine(sections => new Set(sections).size === sections.length, 'unique sections').meta({ uniqueItems: true }).optional(),
       cursor,
     }),
-    description: 'Read up to 20 entities by UID or complete kind/key/keyEdges. Defaults to fields and outgoing edges. Request opinions and evidence for disputed fields, or use read_text for a full text field.',
+    description: 'Read up to 20 entities by UID or complete kind/key/keyEdges. Defaults to fields and outgoing edges. Request opinions and evidence for disputed fields, or use madarch graph text for a full text field.',
   },
   read_text: {
-    schema: z.strictObject({ target: graphRef, field: z.string().min(1), lineStart: positive.optional(), lineEnd: positive.optional(), cursor }),
-    description: 'Read a declared text field or the pinned source selector from graph_overview. Line bounds are inclusive and start at 1. A lineEnd past EOF is clipped to the last line. Follow nextCursor with the same arguments. Cite only when an evidenceBase is returned.',
+    schema: z.strictObject({ target: graphRef, field: z.string().min(1).optional(), lineStart: positive.optional(), lineEnd: positive.optional(), cursor }),
+    description: 'Read a text field. If omitted, prefer the pinned source, then the first populated text field in code-point order. Line bounds are inclusive and start at 1. A lineEnd past EOF is clipped to the last line. Follow nextCursor with the same arguments. Cite only when an evidenceBase is returned.',
   },
 };
 

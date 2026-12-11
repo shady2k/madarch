@@ -11,11 +11,11 @@
  * items until the window is spent and names the cursor that continues it: nothing is silently cut.
  */
 import { buildSchema, isInterfaceType, isObjectType, parse, validate, type GraphQLSchema } from 'graphql';
-import { byCodePoint } from '../model/order.js';
-import { MANIFEST_KIND, entityTypeNameOf, typeNameOf } from '../graphql/names.js';
-import type { GraphContract } from './contract.js';
+import { byCodePoint } from '../src/model/order.js';
+import { MANIFEST_KIND, entityTypeNameOf, typeNameOf } from '../src/graphql/names.js';
+import type { GraphContract } from '../src/graph/contract.js';
 
-const WHERE = 'src/graph/schema-summary.ts';
+const WHERE = 'test/legacy-schema-summary.ts';
 
 /**
  * How much of the summary one answer may hold. The answer travels in one command response: the agent's HTTP server refuses a

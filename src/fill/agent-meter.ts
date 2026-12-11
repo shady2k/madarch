@@ -131,6 +131,18 @@ export class AgentRunBudget {
     return this.#limit;
   }
 
+  /**
+   * Takes the run's recorded spend as this budget's own count before anything of this process spends: the cap is the
+   * run's, not one process's, so a resume (or the run's next job attempt) starts from what the store already holds for the
+   * run instead of paying the whole cap again (ALX-3695).
+   */
+  restore(tokens: number): void {
+    if (!Number.isSafeInteger(tokens) || tokens < 0) {
+      throw new Error(`${WHERE}:141: AgentRunBudget: a recorded spend is a whole number of 0 or more, not ${JSON.stringify(tokens)}`);
+    }
+    this.#tokens = tokens;
+  }
+
   /** Spends one increment, and answers the bound it crossed, if it crossed one. */
   spend(tokens: number): { readonly bound: 'tokens'; readonly spent: number; readonly limit: number; readonly currency: null } | undefined {
     if (tokens > 0) this.#tokens += tokens;

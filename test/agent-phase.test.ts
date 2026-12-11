@@ -25,6 +25,8 @@ import { closeTrace, openTrace } from '../src/obs/trace.js';
 import { readTraceSpans } from '../src/obs/trace-report.js';
 import { startFillRunHttp } from '../src/fill/run-http.js';
 import { fillCommands } from '../src/fill/commands/dispatch.js';
+import { startAgentGraph } from '../src/fill/agent-graph.js';
+import { createTestDatabaseOwner } from './test-database.js';
 import { EMPTY_CONTRACT } from '../src/graph/contract.js';
 
 function folder(): string {
@@ -40,7 +42,7 @@ describe('the phase of one command of a fill attempt', () => {
   test('every command the attempt offers has its phase, and an unknown name is marked unknown', () => {
     const phases: Record<string, string> = {
       graph_overview: 'discover', search_entities: 'discover',
-      get_entities: 'read', read_text: 'read', graph_text: 'read',
+      get_entities: 'read', read_text: 'read',
       put_entities: 'write', put_relations: 'write', retract_facts: 'write', open_question: 'write', report_problem: 'write',
       finish_fill: 'finish',
     };
@@ -386,6 +388,7 @@ describe('the replay of a recorded refusal', () => {
         method: 'POST', headers: { authorization: `Bearer ${listener.token}` }, body: '{"entities":[]}',
       });
       expect(refused.status).toBe(500);
+      expect(await refused.json()).toMatchObject({ error: { code: 'INTERNAL' } });
     } finally {
       await listener.close();
       recorder.close();
@@ -395,7 +398,7 @@ describe('the replay of a recorded refusal', () => {
     expect(read.problems).toEqual([]);
     expect(read.failures).toHaveLength(1);
     expect(read.failures[0]!.status).toBe(500);
-    expect(read.failures[0]!.error).toBeUndefined();
+    expect(read.failures[0]!.error?.code).toBe('INTERNAL');
     // The clean attempt is a second listener of the same attempt identity, over the same failure the writer raised.
     const clean = startFillRunHttp('run-internal', undefined, async () => {
       throw new Error('the writer refused the batch');
@@ -403,6 +406,7 @@ describe('the replay of a recorded refusal', () => {
     try {
       const replayed = await new AgentRefusals(agentFailureFolder(join(store, 'traces'), 'run-internal')).replay(read.failures[0]!, clean);
       expect(replayed.status).toBe(500);
+      expect(replayed.code).toBe('INTERNAL');
       expect(replayed.same).toBe(true);
     } finally {
       await clean.close();
@@ -421,41 +425,65 @@ describe('the attempt listener records what the agent asked', () => {
     });
     const question = '{"target":{"kind":"doc.file","key":{"name":"x"}},"question":"short"}';
     const argv = ['madarch', 'fill', 'open-question', '--json'];
-    const listener = startFillRunHttp('run-listener', undefined, async (command) => {
-      // The first command answers a search; the second refuses the question with the path of the field to correct.
-      if (command === 'graph/search_entities') {
-        return { isError: false, answer: { data: { hits: [{}, {}], total: 2, coverage: { graph: 'complete', sourceText: 'unavailable', excludedReasons: ['PINNED_TEXT_INDEX_UNAVAILABLE'] } } } };
-      }
-      return { isError: true, answer: { error: { code: 'INVALID_ARGUMENT', path: '/question', message: 'too long' } } };
-    }, { phases: recorder });
+    const owner = await createTestDatabaseOwner();
+    const listener = startAgentGraph({ owner, folder: store }, { runId: 'run-listener', phases: recorder });
+    const cleanOwner = await createTestDatabaseOwner();
+    const clean = startAgentGraph({ owner: cleanOwner, folder: store }, {
+      runId: 'run-listener', phases: new AgentPhaseRecorder({ identity: recorder.identity }),
+    });
+    const cli = ['graph', 'search', 'payments', '--limit', '51', '--json'];
     try {
-      const search = await fetch(new URL('/graph/search_entities', listener.url), {
-        method: 'POST',
-        headers: { authorization: `Bearer ${listener.token}`, 'x-madarch-argv': Buffer.from(JSON.stringify(['madarch', 'graph', 'search', 'payments', '--limit', '5', '--json']), 'utf8').toString('base64url') },
-        body: '{"query":"payments"}',
+      const child = Bun.spawn([process.execPath, 'scripts/madarch.ts', ...cli], {
+        env: { ...process.env, MADARCH_API_URL: listener.endpoint.url, MADARCH_RUN_TOKEN: listener.endpoint.token },
+        stdin: 'ignore', stdout: 'pipe', stderr: 'pipe',
       });
-      expect(search.status).toBe(200);
-      const refused = await fetch(new URL('/fill/open_question', listener.url), {
+      const [code, answer] = await Promise.all([child.exited, new Response(child.stdout).json(), new Response(child.stderr).text()]);
+      expect(code).toBe(2);
+      expect(answer).toMatchObject({ error: { code: 'INVALID_ARGUMENT', path: '/limit' } });
+
+      const refused = await fetch(new URL('/fill/open_question', listener.endpoint.url), {
         method: 'POST',
-        headers: { authorization: `Bearer ${listener.token}`, 'x-madarch-argv': Buffer.from(JSON.stringify(argv), 'utf8').toString('base64url') },
+        headers: { authorization: `Bearer ${listener.endpoint.token}`, 'x-madarch-argv': Buffer.from(JSON.stringify(argv), 'utf8').toString('base64url') },
         body: question,
       });
       expect(refused.status).toBe(422);
+
+      const refusals = new AgentRefusals(agentFailureFolder(join(store, 'traces'), 'run-listener'));
+      const [search, write] = refusals.read().failures;
+      expect(search).toMatchObject({ status: 400, command: 'api/graph/search', method: 'GET', argv: cli });
+      expect(await refusals.replay(search!, clean.endpoint)).toMatchObject({
+        status: 400, code: 'INVALID_ARGUMENT', path: '/limit', exact: true, same: true,
+      });
+      expect(write).toMatchObject({ method: 'POST', argv, input: { stdin: question, exact: true } });
+
+      const hidden = await fetch(new URL('/api/graph/search?query=payments&apiKey=fixture-secret', listener.endpoint.url), {
+        headers: { authorization: `Bearer ${listener.endpoint.token}` },
+      });
+      expect(hidden.status).toBe(400);
+      await hidden.text();
+      const oldRoute = await fetch(new URL('/graph/search_entities', listener.endpoint.url), {
+        method: 'POST', headers: { authorization: `Bearer ${listener.endpoint.token}` }, body: '{}',
+      });
+      expect(oldRoute.status).toBe(404);
+      await oldRoute.text();
+      const secretRefusal = refusals.read().failures[2];
+      expect(secretRefusal?.input).toMatchObject({ exact: false, redacted: true });
+      expect(secretRefusal?.input.stdin).toBeUndefined();
+
     } finally {
       await listener.close();
+      await clean.close();
+      await owner.close();
+      await cleanOwner.close();
       recorder.close();
       closeTrace(trace);
     }
     const events = spansOf(trace.file, 'fill.agent.command');
-    expect(events.map((span) => span.attributes['madarch.phase'])).toEqual(['discover', 'write']);
-    expect(events[0]!.attributes).toMatchObject({ 'madarch.hits.total': 2, 'madarch.coverage.excluded': 'PINNED_TEXT_INDEX_UNAVAILABLE', 'madarch.ok': true });
-    expect(events[0]!.attributes['madarch.argv']).toBe('madarch graph search payments --limit 5 --json');
-    expect(events[1]!.attributes).toMatchObject({ 'madarch.error.code': 'INVALID_ARGUMENT', 'madarch.error.path': '/question', 'madarch.ok': false, 'http.response.status_code': 422 });
-    // The listener kept the bytes the agent sent, not a value it parsed again: replay answers the same input.
-    const refusal = new AgentRefusals(agentFailureFolder(join(store, 'traces'), 'run-listener')).read().failures[0]!;
-    expect(refusal.input.stdin).toBe(question);
-    expect(refusal.input.exact).toBe(true);
-    expect(refusal.argv).toEqual(argv);
+    expect(events.map((span) => span.attributes['madarch.phase'])).toEqual(['discover', 'write', 'discover', 'discover']);
+    expect(events[0]!.attributes).toMatchObject({
+      'madarch.argv': cli.join(' '), 'madarch.error.path': '/limit', 'http.response.status_code': 400,
+    });
+    expect(events[1]!.attributes).toMatchObject({ 'madarch.error.code': 'INVALID_ARGUMENT', 'madarch.ok': false, 'http.response.status_code': 422 });
     rmSync(store, { recursive: true, force: true });
   });
 });

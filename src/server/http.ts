@@ -1,3 +1,4 @@
+import { mountOperations } from './operations.js';
 import { Hono, type Context } from 'hono';
 import { startupChildEnv } from '../obs/startup-context.js';
 import { startupBegin } from '../obs/log.js';
@@ -945,6 +946,9 @@ export function createHandler(dependencies: {
     route('GET', '/api/events', (request) => wiki.events(request));
     const knowledge = dependencies.knowledge;
     if (knowledge !== undefined) {
+      if (knowledge.operations !== undefined) {
+        mountOperations(app, knowledge.operations, error => errorLog(String(error)));
+      }
       route('GET', API.product, (request) => knowledge.identity(request));
       route('GET', '/graphql/schema', (request) => knowledge.graphqlSchema(request));
       route('POST', '/graphql', (request) => knowledge.graphql(request));

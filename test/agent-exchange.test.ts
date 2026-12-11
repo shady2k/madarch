@@ -211,7 +211,7 @@ describe('the exchange records what the agent actually read and wrote', () => {
     expect((unit.steps[0]?.text ?? '').length).toBe(4_000);
   });
 
-  test('ALX-3124: a read through graph_text is recorded beside the files the agent opened', () => {
+  test('ALX-3124: a read through graph text is recorded beside the files the agent opened', () => {
     const traces = scratch();
     const recorder = new AgentExchangeRecorder({ folder: agentExchangeFolder(traces, 'fill-7'), run: 'fill-7', unit: 'agent-fill:doc.term', agent: 'fixture' });
     recorder.setGiven({ prompt: 'work', task: null, files: [] });
@@ -228,12 +228,16 @@ describe('the exchange records what the agent actually read and wrote', () => {
 });
 
 describe('a graph text read reaches the exchange', () => {
-  test('ALX-3124: graph_text is told with its entity, field, range and bytes, and no other tool is', () => {
+  test('ALX-3124: graph text is told with its entity, field, range and bytes, and no other tool is', () => {
     const told: unknown[] = [];
     const tell = (read: unknown) => { told.push(read); };
-    recordTextRead(tell, 'graph_text', { kind: 'doc.page', key: { path: 'docs/b.md' }, field: 'content', lineStart: 3, lineEnd: 9, lines: 20, text: 'one\ntwo' });
-    recordTextRead(tell, 'graph_query', { data: { allDomain: { totalCount: 0 } } });
-    recordTextRead(tell, 'graph_text', { error: { message: 'refused' } });
-    expect(told).toEqual([{ kind: 'doc.page', key: '{"path":"docs/b.md"}', field: 'content', lineStart: 3, lineEnd: 9, bytes: 7 }]);
+    const uid = '155f9750-6f70-440f-97c3-950256355101';
+    recordTextRead(tell, 'read_text', { data: {
+      ref: { uid }, kind: 'doc.page', label: 'A page', field: 'content',
+      range: { lineStart: 3, lineEnd: 9 }, text: 'one\ntwo',
+    } });
+    recordTextRead(tell, 'search_entities', { data: { total: 0, hits: [] } });
+    recordTextRead(tell, 'read_text', { error: { message: 'refused' } });
+    expect(told).toEqual([{ kind: 'doc.page', key: uid, label: 'A page', field: 'content', lineStart: 3, lineEnd: 9, bytes: 7 }]);
   });
 });

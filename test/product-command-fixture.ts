@@ -5,7 +5,7 @@ import type { ProducerBinding } from '../src/graph/producer-binding.js';
 import { catalogueRequests, readRequests, parseRequest } from '../src/graph/door-contract.js';
 import { GraphRefusal } from '../src/graph/validation.js';
 import { renderDiagram } from '../src/render/diagram-render.js';
-import { schemaSummary } from '../src/graph/schema-summary.js';
+import { schemaSummary } from './legacy-schema-summary.js';
 import type { UnitToolAnswer } from '../src/fill/commands/types.js';
 
 export function agentSource(client: string, session: string, principal?: WriteSource['principal']): WriteSource {

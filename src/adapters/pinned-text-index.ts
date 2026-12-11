@@ -422,11 +422,12 @@ async function sweepPinnedText(owner: DatabaseOwner, options: { readonly retainS
  * boundaries, no lexemes. The trigram index narrows candidates and the literal `strpos` of the same fold decides.
  */
 /** The distinct terminal reasons one revision's members recorded, as a read of the same snapshot sees them. */
-async function memberOmissionsIn(transaction: OuterTransaction, revision: string): Promise<readonly string[]> {
+async function memberOmissionsIn(transaction: OuterTransaction, revision: string, uids?: readonly string[]): Promise<readonly string[]> {
   return await withSpan('db.pinned-text.memberOmissions', { 'db.system': 'postgres' }, async () => {
     const held = await transaction.query<{ omission: string }>(
-      'SELECT DISTINCT omission COLLATE "C" AS omission FROM pinned_text_snapshot_member WHERE source_revision = $1::text AND omission IS NOT NULL ORDER BY omission',
-      [requireText(revision, 'source revision')],
+      `SELECT DISTINCT omission COLLATE "C" AS omission FROM pinned_text_snapshot_member
+      WHERE source_revision = $1::text AND omission IS NOT NULL${uids === undefined ? '' : ' AND uid = ANY($2::text[])'} ORDER BY omission`,
+      [requireText(revision, 'source revision'), ...(uids === undefined ? [] : [uids])],
     );
     return held.rows.map(row => row.omission);
   });

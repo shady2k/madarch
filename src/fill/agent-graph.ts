@@ -2,19 +2,35 @@ import type { AgentGraphReadSink, AgentGraphTextRead } from './agent-exchange.js
 import { sharedGraphRead } from '../graph/shared-reads.js';
 import { READ_NOTE_BYTES, readError, readFailure } from '../graph/read-response.js';
 import type { AgentPhaseRecorder } from './agent-phase.js';
-import { startFillRunHttp, type FillRunEndpoint } from './run-http.js';
+import { observeAttemptCommand, startFillRunHttp, type FillRunEndpoint } from './run-http.js';
 import type { TurnBreaker, TurnBreakerStop } from './turn-breaker.js';
-import { callAgentGraphTool, type AgentGraphSource } from '../graph/agent-reads.js';
+import { Hono } from 'hono';
+import { withSpan } from '../obs/trace.js';
+import type { GraphReadOwner } from '../graph/shared-read-snapshot.js';
+import type { AgentSourceReads } from '../plugin/agent-source.js';
+import { mountOperations, operationResponse } from '../server/operations.js';
+import { failure } from '../operations/contract.js';
+import { pinnedTextProjection } from '../knowledge/product-graph-read.js';
+import type { PinnedTextScope } from '../knowledge/pinned-text-read.js';
+import type { PinnedTextBuildJob } from '../knowledge/pinned-text-build.js';
 import { fillCommands } from './commands/dispatch.js';
 import type { FillCommandPort } from './commands/port.js';
 import type { UnitToolAnswer } from './commands/types.js';
-import { inputSchema } from '../graph/door-contract.js';
-import { sharedReadRequests } from '../graph/read-reference-argument.js';
+
+export interface AgentGraphSource {
+  readonly owner: GraphReadOwner;
+  readonly folder: string;
+  readonly reads?: AgentSourceReads;
+  readonly onSourceRead?: (ask: Parameters<AgentSourceReads['readText']>[0]) => Promise<void>;
+}
 
 /** Serve the graph and submission capabilities scoped to this fill attempt. */
 export function startAgentGraph(source: AgentGraphSource, options: {
   readonly runId: string;
   readonly commands?: FillCommandPort;
+  readonly pinnedText?: PinnedTextScope;
+  readonly requestPinnedText?: (job: PinnedTextBuildJob) => Promise<void>;
+  readonly permitsPath?: (path: string) => boolean;
   readonly pinnedCommit?: (repository: string) => string | undefined;
   readonly signal?: AbortSignal;
   readonly notice?: () => string | undefined;
@@ -31,51 +47,26 @@ export function startAgentGraph(source: AgentGraphSource, options: {
    */
   readonly onToolAnswer?: (bytes: number) => void;
   /**
-   * A `graph_text` read this server answered: the entity and field it took, the line range and the bytes of text. The
+   * A `graph text` read this server answered: the entity and field it took, the line range and the bytes of text. The
    * turn's exchange records it as a read, so a panel that counts what the agent read does not say "no file opened" while
    * the agent read documents through the graph (ALX-3124).
    */
   readonly onTextRead?: AgentGraphReadSink['tell'];
-  /**
-   * The attempt's phase record (ALX-3711): every command the listener answers lands in the run's trace with its phase
-   * and the identity of this attempt, and a refusal keeps its argv and standard input for replay. Left out, no
-   * phase record is written and the commands answer as they did.
-   */
   readonly phases?: AgentPhaseRecorder;
 }): { readonly endpoint: FillRunEndpoint; readonly workspaceGuide: string; close(): Promise<void> } {
   const commands = options.commands === undefined ? undefined : fillCommands(options.commands);
   const shared = sharedGraphRead({
-    owner: source.owner, folder: source.folder, fill: true, scope: source.reads?.identity, note: options.notice !== undefined,
+    owner: source.owner, folder: source.folder, scope: source.reads?.identity, note: options.notice !== undefined,
     readPinned: source.reads?.readText, onPinnedRead: source.onSourceRead, pinnedCommit: options.pinnedCommit,
+    ...(options.pinnedText === undefined || options.pinnedCommit === undefined ? {} :
+      pinnedTextProjection(() => options.pinnedText!, options.requestPinnedText, {
+        commit: options.pinnedCommit, permitsPath: options.permitsPath,
+      })),
   });
-  const readNames = new Set(Object.keys(sharedReadRequests));
-  const definitions = commands?.definitions ?? [];
-  const reads = Object.fromEntries(Object.entries(sharedReadRequests).map(([name, entry]) => [name, {
-    description: entry.description,
-    inputSchema: inputSchema(entry.schema, undefined, false, true),
-  }]));
   function stopped(message: string): UnitToolAnswer {
     return readFailure(readError('TURN_CUT', message, 'Start a new authorized fill turn.'));
   }
-  const http = startFillRunHttp(options.runId, options.signal, async (command, args, inputError) => {
-    const [group, tool = ''] = command.split('/');
-    // A declaration request consumes no graph or submission authority.
-    if (tool === 'describe' && inputError === undefined) {
-      return { answer: { data: group === 'fill' ? definitions : reads }, isError: false };
-    }
-    async function dispatch(): Promise<UnitToolAnswer> {
-      if (inputError !== undefined) {
-        return readFailure(readError('INVALID_ARGUMENT', inputError, 'Pass one JSON object on standard input.'));
-      }
-      if (group === 'graph') {
-        if (readNames.has(tool)) return await shared(tool, args);
-        if (commands === undefined) return await callAgentGraphTool(source, tool, args);
-        return readFailure(readError('INVALID_ARGUMENT', 'The fill does not grant this graph command.', 'Run madarch graph describe.'));
-      }
-      return commands === undefined
-        ? readFailure(readError('INVALID_ARGUMENT', 'This fill attempt has no write commands.', 'Use madarch graph to read evidence.'))
-        : await commands.call(tool, args);
-    }
+  async function invoke(tool: string, args: unknown, call: () => Promise<UnitToolAnswer>): Promise<UnitToolAnswer> {
     const breaker = options.breaker;
     const verdict = breaker?.beforeToolCall(tool);
     if (verdict !== undefined && !verdict.allowed) {
@@ -87,7 +78,7 @@ export function startAgentGraph(source: AgentGraphSource, options: {
     let held: { readonly answer: unknown; readonly isError: boolean };
     try {
       // Dispatch only through the read scope and submission port for this attempt.
-      held = await dispatch();
+      held = await call();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       const answer = breaker?.afterToolCall(tool, args, { isError: true, message });
@@ -113,42 +104,46 @@ export function startAgentGraph(source: AgentGraphSource, options: {
       ...held, note: Buffer.byteLength(note) > READ_NOTE_BYTES
         ? 'The fill limit is approaching. Finish with the evidence you have.' : note,
     };
-  }, options.phases === undefined ? {} : { phases: options.phases });
+  }
+  const app = new Hono();
+  mountOperations(app, { audience: 'attempt', permissions: ['read', 'discover'], read: async () => shared.validated, invoke }, undefined,
+    options.phases === undefined ? undefined : (entry, request, respond) =>
+      observeAttemptCommand(options.phases, request, entry.path.slice(1), entry.tool ?? entry.id, respond));
+  app.notFound(context => observeAttemptCommand(options.phases, context.req.raw, 'unknown-operation', 'unknown_operation',
+    async () => operationResponse(await invoke('unknown_operation', { path: context.req.path },
+      async () => failure('OPERATION_UNAVAILABLE', 'There is no operation at this address.')))));
+
+  const http = startFillRunHttp(options.runId, options.signal, async (tool, args, inputError) => {
+    if (tool === 'describe' && inputError === undefined) return { answer: { data: commands?.definitions ?? [] }, isError: false };
+    return await invoke(tool, args, async () => {
+      if (inputError !== undefined) return readFailure(readError('INVALID_ARGUMENT', inputError, 'Pass one JSON object on standard input.'));
+      return commands === undefined
+        ? readFailure(readError('INVALID_ARGUMENT', 'This fill attempt has no write commands.', 'Use madarch graph to read evidence.'))
+        : await commands.call(tool, args);
+    });
+  }, {
+    ...(options.phases === undefined ? {} : { phases: options.phases }),
+    api: request => withSpan('fill.operation.request', {}, () => app.fetch(request)),
+  });
   const workspaceGuide = [
-    'Read the graph and pinned source with madarch graph. Run madarch graph describe --json for the exact requests.',
-    'Use schema for graph_overview, search for search_entities, show for get_entities, and text for read_text.',
-    'Pass one JSON object on standard input, for example: madarch graph search --json <<\'JSON\'',
-    '{"query":"payments"}',
-    'JSON',
+    'Read the graph and pinned source with madarch graph. Run madarch describe --json for the exact operations.',
+    'Start with madarch graph search "payments" --json. Run madarch graph --help for all subcommands.',
     'Run madarch fill describe --json to see the exact requests this attempt accepts.',
     'State the unit’s end with madarch fill finish, even if the result is partial.',
   ].join('\n');
   return { endpoint: { url: http.url, token: http.token }, close: http.close, workspaceGuide };
 }
 
-/**
- * Tells the turn what one `graph_text` call read: the entity, the field, the line range and the bytes of the text it
- * answered. Any other tool, and an answer that carries no text, is not a read and is left alone.
- */
+/** Record the entity, field, range and bytes of a successful graph text read. */
 export function recordTextRead(tell: AgentGraphReadSink['tell'], tool: string, answer: unknown): void {
-  if (tell === undefined || answer === null || typeof answer !== 'object') return;
-  if (tool === 'read_text') {
-    const { data } = answer as { data?: {
-      ref: { uid: string }; kind: string; label: string; field: string; text: string; range: { lineStart: number; lineEnd: number };
-      source?: AgentGraphTextRead['source'];
-    } };
-    if (data !== undefined) tell({ kind: data.kind, key: data.ref.uid, field: data.field,
-      ...data.range, label: data.label, ...(data.source === undefined ? {} : { source: data.source }), bytes: Buffer.byteLength(data.text, 'utf8') });
-    return;
-  }
-  if (tool !== 'graph_text') return;
-  const held = answer as { kind?: unknown; key?: unknown; field?: unknown; lineStart?: unknown; lineEnd?: unknown; text?: unknown };
-  if (typeof held.kind !== 'string' || typeof held.field !== 'string' || typeof held.text !== 'string') return;
-  const { kind, field, text } = held;
-  const key = held.key === null || typeof held.key !== 'object' ? '{}' : JSON.stringify(held.key);
-  const lineStart = typeof held.lineStart === 'number' ? held.lineStart : 1;
-  const lineEnd = typeof held.lineEnd === 'number' ? held.lineEnd : lineStart;
-  tell({ kind, key, field, lineStart, lineEnd, bytes: Buffer.byteLength(text, 'utf8') });
+  if (tool !== 'read_text' || tell === undefined || answer === null || typeof answer !== 'object') return;
+  const { data } = answer as { data?: {
+    ref: { uid: string }; kind: string; label: string; field: string; text: string; range: { lineStart: number; lineEnd: number };
+    source?: AgentGraphTextRead['source'];
+  } };
+  if (data === undefined) return;
+  tell({ kind: data.kind, key: data.ref.uid, field: data.field,
+    ...data.range, label: data.label, ...(data.source === undefined ? {} : { source: data.source }), bytes: Buffer.byteLength(data.text, 'utf8') });
 }
 
 /** The words of a tool's own refusal, as its answer carries them; undefined when the answer is no refusal. */

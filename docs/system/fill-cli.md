@@ -1,19 +1,37 @@
-# Fill commands
+# Fill CLI
 
-A fill agent uses `madarch graph` for scoped reads and `madarch fill` to submit
-facts. The host starts a loopback listener for each live attempt. It gives the
-agent the address in `MADARCH_API_URL` and a fresh credential in
-`MADARCH_RUN_TOKEN`. The credential works for multiple requests to that attempt.
-Every later attempt receives a fresh credential. The listener revokes authority
-on abort or close.
+A fill agent uses `madarch graph` for reads and `madarch fill` for the
+attempt's submissions. The host supplies `MADARCH_API_URL` and
+`MADARCH_RUN_TOKEN`. The loopback listener authenticates every request
+against the live attempt. A retry receives a fresh token. Abort or close
+revokes the attempt token.
 
-Run `madarch graph describe --json` and `madarch fill describe --json` in the
-agent session to read the input schemas. Other commands accept one JSON value on
-standard input and write JSON to standard output. A refused request exits with a
-nonzero status. The graph commands `schema`, `search`, `show`, and `text`
-use the same names inside and outside a run. In a run their JSON requests
-are named `graph_overview`, `search_entities`, `get_entities`, and `read_text`.
-For example, an agent finishes a unit it covered completely with:
+Run `madarch describe --json` to list the registered operations available
+under the current authority. Run `madarch describe graph.search --json`
+for one operation's input, output and error contracts. Each graph command
+also has `--help` with an example.
+
+```sh
+madarch graph schema --kind code.file --json
+madarch graph search 'payment schedule' --json
+madarch graph show "$entity_uid" --include fields,evidence --json
+madarch graph text "$entity_uid" --line-start 1 --line-end 30 --json
+```
+
+Graph commands accept `--stdin` for a single structured JSON request.
+`graph text` defaults to the pinned source if the entity declares one,
+or the first populated text field in code-point order. A refusal exits
+nonzero and `--json` keeps its machine-readable code and field path.
+
+The same graph commands can run against a product daemon. Start the
+daemon with `madarch start` and use the product folder as the working
+directory, or pass `--product <folder>`. To reach a remote product,
+pass its full base address with `--api-url`.
+
+Use `madarch fill describe --json` for the attempt's submission schemas.
+Submit facts with `madarch fill put-entities` and
+`madarch fill put-relations`. Finish with `madarch fill finish`, including
+for partial results. These commands read one JSON request from stdin.
 
 ```sh
 madarch fill finish --json <<'JSON'

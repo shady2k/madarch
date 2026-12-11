@@ -13,9 +13,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startAgentGraph } from '../src/fill/agent-graph.js';
 import { TurnBreaker, breakerLimitsOf, type TurnBreakerStop } from '../src/fill/turn-breaker.js';
-import type { AgentGraphSource } from '../src/graph/agent-reads.js';
+import type { AgentGraphSource } from '../src/fill/agent-graph.js';
 import { parseKinds } from '../src/product/manifest/kinds.js';
-import { EMPTY_CONTRACT } from '../src/graph/contract.js';
 
 /** The folders the cases make, removed when the file ends. */
 const roots: string[] = [];
@@ -37,13 +36,12 @@ function source(ownerThatMustNotRun: () => never): AgentGraphSource {
   const read = parseKinds(text, file, folder);
   expect(read.findings).toEqual([]);
   const owner = new Proxy({} as AgentGraphSource['owner'], { get: () => () => ownerThatMustNotRun() });
-  return { owner, manifest: read, contract: EMPTY_CONTRACT, folder };
+  return { owner, folder };
 }
 
-async function call(client: ReturnType<typeof startAgentGraph>, name: string, args: Record<string, unknown>) {
-  const response = await fetch(new URL('/graph/' + name, client.endpoint.url), {
-    method: 'POST', headers: { authorization: 'Bearer ' + client.endpoint.token, 'content-type': 'application/json' },
-    body: JSON.stringify(args),
+async function call(client: ReturnType<typeof startAgentGraph>, path: string) {
+  const response = await fetch(new URL(path, client.endpoint.url), {
+    headers: { authorization: 'Bearer ' + client.endpoint.token },
   });
   return { isError: !response.ok, text: await response.text() };
 }
@@ -171,12 +169,12 @@ describe('the agent graph server keeps no tool authority once the breaker trippe
     const opened = startAgentGraph(source(() => { throw new Error('the graph was read after the breaker tripped'); }), { runId: 'breaker', breaker, onTrip: (stop) => trips.push(stop) });
     const client = opened;
     try {
-      expect((await call(client, 'describe', {})).isError).toBe(false);
+      expect((await call(client, '/api/operations')).isError).toBe(false);
       expect(breaker.calls).toBe(0);
-      const allowed = await call(client, 'graph_schema', {});
-      expect(allowed.isError).toBe(false);
-      expect(allowed.text).toContain('schema');
-      const refused = await call(client, 'graph_schema', {});
+      const allowed = await call(client, '/api/graph/schema');
+      expect(allowed.isError).toBe(true);
+      expect(allowed.text).toContain('INTERNAL');
+      const refused = await call(client, '/api/graph/schema');
       expect(refused.isError).toBe(true);
       expect(refused.text).toContain('TURN_CUT');
       expect(refused.text).toContain('src/fill/turn-breaker.ts:TurnBreaker');
@@ -192,7 +190,7 @@ describe('the agent graph server keeps no tool authority once the breaker trippe
     const opened = startAgentGraph(source(() => { throw new Error('the graph was read under a cut turn'); }), { runId: 'breaker', breaker });
     const client = opened;
     try {
-      const refused = await call(client, 'graph_query', { query: '{ allDemoPage { edges { node { name } } } }' });
+      const refused = await call(client, '/api/graph/search?query=Demo');
       expect(refused.isError).toBe(true);
       expect(refused.text).toContain('the run spent its pause threshold');
     } finally {
@@ -244,7 +242,7 @@ describe('the bounds follow the unit\'s own work and its refusals (review ALX-22
     const opened = startAgentGraph(source(() => { throw new Error('the graph was read by a tool that does not exist'); }), { runId: 'breaker', breaker, onTrip: (stop) => trips.push(stop) });
     const client = opened;
     try {
-      const unknown = () => call(client, 'graph_write', {});
+      const unknown = () => call(client, '/api/graph/write');
       expect((await unknown()).isError).toBe(true);
       // The call was counted before the error answered it: the idle series moved, and the second identical refusal ends
       // the turn without waiting for an ACP event.

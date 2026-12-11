@@ -15,8 +15,8 @@ import { withSpanSync } from '../obs/trace.js';
  * and the command shows the refusals on standard error; hiding a broken
  * draft would say a folder is fine that nobody looked at.
  */
-import { readdirSync, statSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { readdirSync, realpathSync, statSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { readProduct, MANIFEST_FILE } from './manifest.js';
 import type { ProductIdentity } from './manifest.js';
 import { productsHome, type DraftEnv } from './home.js';
@@ -64,6 +64,20 @@ export type ProductList =
 export interface ListOptions {
   /** The products home, as `--home` names it for this one command; `MADARCH_HOME` and the default as `madarch init` decides them. */
   home?: string;
+}
+
+/** Resolves a product folder to the direct child of the home that the daemon serves. */
+export function productInHome(folder: string, home: string): ProductIdentity | undefined {
+  let canonical: string;
+  try {
+    const canonicalHome = withSpanSync('fs.realpath', { 'file.path': home }, () => realpathSync(home));
+    canonical = withSpanSync('fs.realpath', { 'file.path': folder }, () => realpathSync(folder));
+    if (dirname(canonical) !== canonicalHome) return undefined;
+  } catch {
+    return undefined;
+  }
+  const product = readProduct(canonical);
+  return product.ok ? product.product : undefined;
 }
 
 /** Lists the products of the products home: every subfolder whose manifest reads, in the code point order of their paths. */

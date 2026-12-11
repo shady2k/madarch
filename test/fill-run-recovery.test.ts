@@ -11,7 +11,7 @@
 import { afterAll, expect, test } from 'bun:test';
 import { Type } from 'typebox';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDatabaseOwner, type DatabaseOwner } from '../src/adapters/database-owner.js';
@@ -20,10 +20,12 @@ import { withAssertionContract } from '../src/graph/system-contract.js';
 import { requestStorePreparation, withStorePreparationOwner } from '../src/product/store-preparation.js';
 import { knowledgeRootOf, productStoreFolder } from '../src/product/store.js';
 import { KnowledgeProduct } from '../src/knowledge/product.js';
+import { setManifestPublicationState } from '../src/product/manifest-publication-state.js';
+import { publishValidatedManifests, validateProductManifests } from '../src/graph/manifest-publication.js';
 import { startKnowledgeFill } from '../src/knowledge/fill-run.js';
 import { runFill } from '../src/fill/run.js';
 import { writeOrchestration, writeCancelledEndIfUnfinished, writeFillEndIfAbsent, readSealedChildren, sealSplitIn } from '../src/graph/fill-orchestration.js';
-import { askRunControl, peekRunControl, readFillEnd, readProgress } from '../src/graph/fill-orchestration.js';
+import { askRunControl, peekRunControl, readFillEnd, readProgress, readRunPauseSetting } from '../src/graph/fill-orchestration.js';
 import { assertionValueTableName } from '../src/graph/contract.js';
 import { advanceChainIn, advanceRun, advanceUnitIn, createRun, createUnitIn, openChainIn, readChain, readRun, readRunUnits, readUnit, type UnitRecord } from '../src/graph/fill-state.js';
 import { listRepositories } from '../src/graph/records.js';
@@ -175,6 +177,45 @@ test('a job whose attempts are spent ends the pressed run instead of leaving the
   const end = await readFillEnd(owner, started.runId);
   expect(end?.state).toBe('failed');
   expect((await pressed.status()).fill.state).toBe('failed');
+}), 120_000);
+
+test('a press whose catalogue is still publishing keeps the pause threshold it was made with', async () => await withStorePreparationOwner(async () => {
+  const place = fixture('publish-wait');
+  const { owner } = await preparedStore(place);
+  // The catalogue the daemon published before it served its pages: the press's own process reads it, and only the run's
+  // row is left for that process to write once publication lands.
+  const validated = validateProductManifests(place.folder);
+  if (!validated.ok || validated.value === undefined) throw new Error('the fixture manifest did not validate');
+  await publishValidatedManifests(owner, validated.value);
+  // The adapter admission asks about: never launched, because no kind of this product needs an agent.
+  const bin = join(work, 'bin-publish-wait');
+  mkdirSync(bin, { recursive: true });
+  const adapter = join(bin, 'claude-agent-acp');
+  writeFileSync(adapter, `#!${process.execPath}\nprocess.exit(1);\n`);
+  chmodSync(adapter, 0o700);
+  const pressed = new KnowledgeProduct({
+    productFolder: place.folder, storeRoot: place.knowledgeRoot, fillQueued: true,
+    env: { ...process.env, PATH: `${bin}:${process.env['PATH'] ?? ''}` },
+  });
+  products.push(pressed);
+  expect(await pressed.setPauseAfterTokens(1_000)).toMatchObject({ ok: true });
+  try {
+    // The catalogue is still publishing when the person presses: the run's row cannot be written yet, so the press's
+    // process writes it once publication lands — with the threshold the press was made with (ALX-3695).
+    setManifestPublicationState(place.folder, { status: 'pending' });
+    const started = await pressed.startFill({ agent: 'claude-code' });
+    if (!started.started) throw new Error(`the press was refused: ${started.message}`);
+    setManifestPublicationState(place.folder, { status: 'published' });
+    let setting = await readRunPauseSetting(owner, started.runId).catch(() => ({ afterTokens: null, reason: null, resumeRevision: null }));
+    for (let waited = 0; setting.afterTokens === null && waited < 600; waited += 1) {
+      await Bun.sleep(100);
+      setting = await readRunPauseSetting(owner, started.runId).catch(() => ({ afterTokens: null, reason: null, resumeRevision: null }));
+    }
+    expect(setting.afterTokens).toBe(1_000);
+  } finally {
+    setManifestPublicationState(place.folder, { status: 'published' });
+    await pressed.close().catch(() => undefined);
+  }
 }), 120_000);
 
 test('a live claim keeps its long-running run from being recovered', async () => await withStorePreparationOwner(async () => {

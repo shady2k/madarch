@@ -2287,7 +2287,7 @@ function dispatcherWord(word: Node | undefined, literal: Node | undefined): stri
  * here, so a retired name cannot return through the second door with the list untouched.
  */
 export const CLOSED_COMMANDS: readonly string[] = [
-  'bootstrap', 'catalogue', 'clone', 'daemon-serve', 'entity', 'fill', 'graph', 'init', 'list', 'plugin', 'remote',
+  'bootstrap', 'catalogue', 'clone', 'daemon-serve', 'describe', 'entity', 'fill', 'graph', 'init', 'list', 'plugin', 'remote',
   'rename', 'repo', 'reset', 'start', 'status', 'stop', 'trace', 'upgrade', 'version', 'work',
 ];
 

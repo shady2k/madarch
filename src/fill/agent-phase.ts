@@ -30,7 +30,7 @@
 import { createHash } from 'node:crypto';
 import { appendFileSync, chmodSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { SpanStatusCode, type AttributeValue } from '@opentelemetry/api';
+import { type AttributeValue } from '@opentelemetry/api';
 import { byCodePoint } from '../model/order.js';
 import { noteSideBytes } from '../obs/retention.js';
 import { startSpan, withSpan, withSpanSync } from '../obs/trace.js';
@@ -59,20 +59,18 @@ const PHASE_OF_TOOL: Readonly<Record<string, AgentPhase>> = {
   search_entities: 'discover',
   get_entities: 'read',
   read_text: 'read',
-  graph_text: 'read',
   put_entities: 'write',
   put_relations: 'write',
   retract_facts: 'write',
   open_question: 'write',
   report_problem: 'write',
   finish_fill: 'finish',
-  graph_query: 'unknown',
   describe: 'unknown',
 };
 
 /** The phase of one command of a fill attempt; a name the vocabulary does not hold is `unknown`, never a guess. */
 export function agentPhaseOfTool(tool: string): AgentPhase {
-  return PHASE_OF_TOOL[tool] ?? 'unknown';
+  return Object.hasOwn(PHASE_OF_TOOL, tool) ? PHASE_OF_TOOL[tool]! : 'unknown';
 }
 
 /** The identity of the attempt one command ran under: the run, the unit, and the generation and attempt of its turn. */
@@ -95,12 +93,13 @@ export interface AgentStopReason {
 
 /** What one command of the attempt was: the address the agent asked, its name, and what the agent sent with it. */
 export interface AgentCommandCall {
-  /** The address of the command, `<group>/<tool>`. */
+  /** The route of the command, without the leading slash. */
   readonly command: string;
   /** The command's own name, as the attempt's server names it. */
   readonly tool: string;
   /** The exact standard input the agent sent: kept for a refusal's replay and for no other event. */
-  readonly stdin: string;
+  readonly stdin?: string;
+  readonly method?: 'GET' | 'POST';
   /**
    * The real command line the agent typed, as the scoped CLI passed it: the record keeps these words and never
    * reconstructs a command from the route. A client that sends none leaves the record without one.
@@ -144,6 +143,7 @@ export interface AgentFailureRecord {
   readonly phase: AgentPhase;
   readonly command: string;
   readonly tool: string;
+  readonly method?: 'GET' | 'POST';
   /** The real command line the agent typed, as the client sent it; absent when it sent none or it was too long to keep. */
   readonly argv?: readonly string[];
   /** Whether a secret-named word of the command line was replaced before the command line was kept. */
@@ -386,6 +386,17 @@ export function keptInput(stdin: string): AgentFailureInput {
   return { stdin: text, bytes, digest, redacted: true, exact: false };
 }
 
+function keptRequest(call: AgentCommandCall): AgentFailureInput {
+  const input = call.stdin;
+  if (input === undefined) return { ...keptInput(''), reason: 'The route parameters were withheld.' };
+  if (call.method !== 'GET') return keptInput(input);
+  // Keep the exact query, including ordering and repeated values. Secret-named query values are withheld together.
+  if ([...new URLSearchParams(input).keys()].some(secretName)) {
+    return { ...keptInput(input), redacted: true, reason: 'The query contains a secret-named parameter.' };
+  }
+  return keptInput(JSON.stringify(input));
+}
+
 /**
  * The command line a refusal keeps: the real words the agent typed, with a secret-named value replaced, or the reason
  * the line is not kept at all. A line that is not kept is never reconstructed from the route.
@@ -455,8 +466,6 @@ function redact(value: unknown, depth = 0): RedactedValue {
 export interface AgentCommandEvent {
   /** The command answered: its span states what it answered, and a refusal is kept for replay. */
   answer(outcome: AgentCommandOutcome): void;
-  /** The command threw: the span states the failure as the trace does, and the refusal is kept for replay. */
-  failed(error: unknown): void;
 }
 
 /** What one unit's refusal file holds so far, as this process keeps it between two writes. */
@@ -518,21 +527,7 @@ export class AgentPhaseRecorder {
       span.end();
       if (outcome.isError || outcome.inputError !== undefined) this.keepFailure(call, phase, outcome, argv);
     };
-    return {
-      answer: endedCall,
-      failed: (error: unknown) => {
-        if (ended) return;
-        ended = true;
-        span.setAttribute('madarch.ok', false);
-        span.setAttribute('madarch.error.code', 'INTERNAL');
-        span.setAttribute('madarch.error.message', cut(error instanceof Error ? error.message : String(error)).text);
-        span.setStatus({ code: SpanStatusCode.ERROR, message: cut(error instanceof Error ? error.message : String(error)).text });
-        span.end();
-        // The attempt answered its own failure with 500 and no machine code of its own; the record keeps that, so a
-        // replay answers the same status and `same` states whether it did.
-        this.keepFailure(call, phase, { answer: undefined, isError: true, status: 500 }, argv);
-      },
-    };
+    return { answer: endedCall };
   }
 
   /** The stop the run ended this turn with, written beside the phase the turn stopped in. */
@@ -589,7 +584,8 @@ export class AgentPhaseRecorder {
       tool: call.tool,
       ...(argv?.argv === undefined ? {} : { argv: argv.argv }),
       ...(argv?.redacted === true ? { argvRedacted: true as const } : {}),
-      input: keptInput(call.stdin),
+      ...(call.method === undefined ? {} : { method: call.method }),
+      input: keptRequest(call),
       status: outcome.status ?? (outcome.inputError !== undefined ? 400 : 422),
       ...(errorOf(outcome.answer) === undefined ? {} : { error: errorOf(outcome.answer) }),
     };
@@ -763,12 +759,25 @@ export class AgentRefusals {
     if (failure.input.stdin === undefined) {
       throw new Error(`${WHERE}: the recorded refusal keeps no request to answer: ${failure.input.reason ?? 'the request was not kept'}`);
     }
+    const origin = new URL(endpoint.url);
+    const url = new URL(`/${failure.command}`, origin);
+    if (origin.protocol !== 'http:' || origin.hostname !== '127.0.0.1' || origin.username || origin.password ||
+      url.origin !== origin.origin || (!url.pathname.startsWith('/api/') && !url.pathname.startsWith('/fill/'))) {
+      throw new Error(`${WHERE}: replay requires a valid route on the loopback listener.`);
+    }
+    const method = failure.method ?? 'POST';
+    if (method === 'GET') {
+      const query: unknown = JSON.parse(failure.input.stdin);
+      if (typeof query !== 'string') throw new Error(`${WHERE}: the recorded query is not a string.`);
+      url.search = query;
+    }
     const response = await withSpan('fill.agent.replay', { 'madarch.command': failure.command, 'madarch.phase': failure.phase },
-      async () => await fetch(new URL(`/${failure.command}`, endpoint.url), {
-        method: 'POST',
+      async () => await fetch(url, {
+        method,
         headers: {
           authorization: `Bearer ${endpoint.token}`,
-          'content-type': 'application/json',
+          ...(method === 'GET' ? {} : { 'content-type': 'application/json' }),
+          ...(failure.argv === undefined ? {} : { 'x-madarch-argv': Buffer.from(JSON.stringify(failure.argv), 'utf8').toString('base64url') }),
           'x-madarch-attempt': attemptHeader({
             run: failure.run, unit: failure.unit,
             ...(failure.generation === undefined ? {} : { generation: failure.generation }),
@@ -776,7 +785,7 @@ export class AgentRefusals {
           }),
         },
         redirect: 'error',
-        body: failure.input.stdin,
+        ...(method === 'GET' ? {} : { body: failure.input.stdin }),
       }));
     let body: unknown;
     try { body = await response.json(); } catch { body = undefined; }
