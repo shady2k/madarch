@@ -681,6 +681,7 @@ export class KnowledgeProduct {
   private async publishedWork() {
     const identity = this.product();
     if ('message' in identity) throw new LoopRefusal(409, identity.message);
+    this.requireManifestPublication();
     const prepared = await this.openStore(true);
     const published = await prepared?.transaction('snapshot', tx => readPublishedManifest(tx));
     if (prepared !== null && published !== undefined) return { owner: prepared, identity, manifest: published };
@@ -771,11 +772,16 @@ export class KnowledgeProduct {
     return {transaction:owner.transaction.bind(owner),graphContract};
   }
 
-  private async open(graphOnly = false, publishedForPreparation = false): Promise<DatabaseOwner> {
-    if (this.closed) throw new Error('the wiki is shutting down');
+  private requireManifestPublication(publishedForPreparation = false) {
     const publication = manifestPublicationState(this.folder);
     if (publication?.status === 'pending' && !publishedForPreparation) throw new WikiReadError('The catalogue is being published. Please wait.');
     if (publication?.status === 'failed') throw new WikiReadError(`The catalogue could not be published: ${publication.message}`);
+    return publication;
+  }
+
+  private async open(graphOnly = false, publishedForPreparation = false): Promise<DatabaseOwner> {
+    if (this.closed) throw new Error('the wiki is shutting down');
+    const publication = this.requireManifestPublication(publishedForPreparation);
     this.lastUse = Date.now();
     this.opening ??= (async () => {
       // Managed readers use only what the daemon published, not a second read of the checkout.
