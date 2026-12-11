@@ -25,7 +25,7 @@ function setup() {
   const snapshot = join(top, 'work.json');
   mkdirSync(bin);
   const cli = join(bin, 'madarch');
-  writeFileSync(cli, '#!/bin/sh\n[ "$*" = "work list --json" ] || exit 2\n'
+  writeFileSync(cli, '#!/bin/sh\n[ "$*" = "work list --details --json" ] || exit 2\n'
     + 'if [ -n "$WORK_FAIL" ]; then printf "%s\\n" "$WORK_FAIL" >&2; exit 2; fi\ncat "$WORK_FIXTURE"\n');
   chmodSync(cli, 0o755);
   const setWork = (...ids) => writeFileSync(snapshot, JSON.stringify(ids.map(id => ({
@@ -189,7 +189,7 @@ test('a failed product read never makes a beads task look valid', () => {
   s.commit('note\n\nTask: madarch-t1');
   const r = s.push('main');
   assert.equal(r.code, 1, r.out);
-  assert.match(r.out, /madarch work list --json/);
+  assert.match(r.out, /madarch work list --details --json/);
   assert.doesNotMatch(r.out, /M2/);
 });
 

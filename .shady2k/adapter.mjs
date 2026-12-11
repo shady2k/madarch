@@ -138,6 +138,8 @@ function workList(root, { details = false, allowLegacy = false } = {}) {
 }
 
 const hex = (id) => id.replaceAll('-', '').toLowerCase();
+const beadsTaskIds = row => row.status === 'tombstone' ? []
+  : (row.externalReferences ?? []).filter(ref => ref.system === 'beads').map(ref => ref.externalId);
 
 function workType(row) {
   return CONTAINERS.has(row.kind) ? 'epic' : TYPES[row.values?.issue_type] ?? 'task';
@@ -186,8 +188,10 @@ export function backlog({ root = ROOT, references = [], allowLegacy = true } = {
   if (items === UNAVAILABLE_TRACKER) return legacyBacklog(root);
   const byUid = new Map(items.map(item => [item.uid, item.id]));
   const issues = items.filter(row => row.status !== 'tombstone').map(row => {
+    const createdAt = row.values?.source_created_at ?? row.createdAt;
+    const updatedAt = row.values?.source_updated_at ?? row.updatedAt;
     if (!Array.isArray(row.labels) || !row.labels.every(label => typeof label === 'string')
-      || typeof row.body !== 'string' || !Number.isFinite(Date.parse(row.createdAt)) || !Number.isFinite(Date.parse(row.updatedAt))
+      || typeof row.body !== 'string' || !Number.isFinite(Date.parse(createdAt)) || !Number.isFinite(Date.parse(updatedAt))
       || !Array.isArray(row.comments) || !row.comments.every(comment => typeof comment.text === 'string'
         && typeof comment.uid === 'string' && typeof comment.author === 'string' && Number.isFinite(Date.parse(comment.at)))
       || !Array.isArray(row.blockedBy) || !row.blockedBy.every(id => byUid.has(id)) || (row.parent !== null && !byUid.has(row.parent))
@@ -205,11 +209,15 @@ export function backlog({ root = ROOT, references = [], allowLegacy = true } = {
       else if (handoff === undefined && labels.includes('implemented')) status = 'implemented';
       else if (handoff === undefined && labels.includes('submitted')) status = 'submitted';
     }
-    const records = row.comments.map(c => ({ id: c.uid, at: c.at, author: c.author, body: c.text }));
+    const records = row.comments.map(c => ({
+      id: c.externalReferences?.find(ref => ref.system === 'beads:comment')?.externalId ?? c.uid,
+      at: c.at, author: c.author, body: c.text,
+    }));
     const issue = {
       id: row.id, uid: row.uid, title: row.title, type: workType(row), status, parent: byUid.get(row.parent) ?? null,
+      ...(row.externalReferences === undefined ? {} : { externalReferences: row.externalReferences }),
       labels: labels.filter(label => label !== 'submitted' && label !== 'implemented'), blockedBy: row.blockedBy.map(id => byUid.get(id)),
-      body: [row.body, row.values?.done_criterion].filter(Boolean).join('\n\n'), createdAt: row.createdAt, updatedAt: row.updatedAt, holder: row.holder, reservationId: row.reservationId,
+      body: [row.body, row.values?.done_criterion].filter(Boolean).join('\n\n'), createdAt, updatedAt, holder: row.holder, reservationId: row.reservationId,
       comments: records.filter(record => record.body.startsWith(RECORD)), records,
     };
     if (status === 'implemented') issue.integration = recorded(row, 'implemented');
@@ -219,17 +227,29 @@ export function backlog({ root = ROOT, references = [], allowLegacy = true } = {
     return issue;
   });
   const nativeIds = new Set(items.map(row => row.id.toLowerCase()));
-  const { missing } = resolveRefs(items, new Set(references));
+  const { aliases, missing } = resolveRefs(items, new Set(references));
   issues.push(...requestedLegacy(root, missing, nativeIds));
-  return { generatedAt: new Date().toISOString(), source: 'madarch work list --json', issues: issues.sort(compareId) };
+  return {
+    generatedAt: new Date().toISOString(), source: 'madarch work list --json', issues: issues.sort(compareId),
+    ...(aliases.size === 0 ? {} : { aliases: Object.fromEntries(aliases) }),
+  };
 }
 
 function resolveRefs(items, requested) {
   const byId = new Map(items.map(item => [item.id.toLowerCase(), item.id]));
+  const byExternalId = new Map();
+  for (const item of items) {
+    for (const externalId of beadsTaskIds(item)) {
+      const key = externalId.toLowerCase();
+      const existing = byExternalId.get(key);
+      byExternalId.set(key, existing === undefined || existing === item.id ? item.id : null);
+    }
+  }
   const aliases = new Map();
   const missing = new Set();
   for (const ref of requested) {
-    const exact = byId.get(ref.toLowerCase());
+    const exact = byId.get(ref.toLowerCase()) ?? byExternalId.get(ref.toLowerCase());
+    if (exact === null) throw new Error(`${adapterFile}:1: ambiguous external work identity ${ref}`);
     if (exact !== undefined) {
       aliases.set(ref, exact);
       continue;
@@ -257,7 +277,7 @@ function resolveRefs(items, requested) {
 function commitInput(commits) {
   const requested = new Set(commits.flatMap(commit => commit.taskIds));
   if (!requested.size) return { issues: [], commits };
-  const items = workList(ROOT, { allowLegacy: true });
+  const items = workList(ROOT, { details: true, allowLegacy: true });
   if (items === UNAVAILABLE_TRACKER) {
     const { issues } = legacyBacklog(ROOT);
     return { issues: issues.map(({ id, type, parent }) => ({ id, type, parent })), commits };

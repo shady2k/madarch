@@ -242,9 +242,9 @@ function readJson(src, path) {
 }
 
 function tracker(root, references = []) {
-  const { issues } = backlog({ root, references });
+  const { issues, aliases } = backlog({ root, references });
   const parents = new Set(issues.map((i) => i.parent).filter(Boolean));
-  return { issues, tasks: issues.map((i) => ({ id: i.id, kind: i.type === 'epic' || parents.has(i.id) ? 'container' : 'leaf' })) };
+  return { issues, aliases, tasks: issues.map((i) => ({ id: i.id, kind: i.type === 'epic' || parents.has(i.id) ? 'container' : 'leaf' })) };
 }
 
 const capabilityAt = (src, id) => {
@@ -340,7 +340,7 @@ export function buildInputs(root, { phase, change: changeId = null, candidate = 
   const text = src.read(`${CHANGES}${changeId}/change.md`);
   if (text === null) throw new Error(`${CHANGES}${changeId}/change.md not found in ${src.where}; start from ${TEMPLATE}`);
   const parsed = parseChange(text, changeId);
-  const { issues, tasks } = snapshot ?? tracker(root, parsed.taskIds);
+  const { issues, tasks, aliases } = snapshot ?? tracker(root, parsed.taskIds);
   model.tasks = tasks;
   const pinHint = `write the main-line commit the proposal was written against (git rev-parse main)`;
   if (!/^[0-9a-f]{7,40}$/.test(parsed.base)) throw new Error(`Base: ${parsed.base} in ${CHANGES}${changeId}/change.md must be a commit id, not a name that moves; ${pinHint}`);
@@ -373,10 +373,11 @@ export function buildInputs(root, { phase, change: changeId = null, candidate = 
   model.baseline = capabilitiesAt(tgt);
   model.current = capabilitiesAt(src);
   const { base: _pin, ...fields } = parsed;
-  model.change = { ...fields, deltas };
+  const taskIds = parsed.taskIds.map(id => aliases && Object.hasOwn(aliases, id) ? aliases[id] : id);
+  model.change = { ...fields, taskIds, deltas };
   if (parsed.whereSeen?.kind === 'screen') model.mockups = mockupsOf(root, src);
   const policy = { ...stored, requireApproval: stored.requireApproval && (documents.approvalFor ?? KINDS).includes(parsed.kind) };
-  return { model, policy, evidence: evidenceFor(issues, parsed, revision, policy), proposals: [...scope].sort() };
+  return { model, policy, evidence: evidenceFor(issues, model.change, revision, policy), proposals: [...scope].sort() };
 }
 
 // ---- verdicts that describe green ------------------------------------------

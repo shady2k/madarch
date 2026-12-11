@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { claimPlan, normalize, onlyRecords } from './adapter.mjs';
+import { spansOf } from './checks/time-format.mjs';
 
 const leaf = (id, extra = {}) => ({ id, type: 'task', status: 'open', parent: 'stage', blockedBy: [], holder: null, ...extra });
 const done = (id, extra = {}) => leaf(id, { status: 'implemented', integration: { revision: 'r1', evidence: 'x' }, ...extra });
@@ -162,6 +163,24 @@ test('a submitted task can be reopened after review and a reservation reports ac
   assert.equal(read({ ...task, ...reservation })[0].status, 'open');
 }));
 
+test('imported comments retain the IDs and dates the gate reads', () => workFixture(read => {
+  const imported = workRow('a', {
+    values: { source_created_at: '2026-12-10T00:00:00Z', source_updated_at: '2026-12-10T01:00:00Z' },
+    comments: [
+      { ...workRecord('original', '[shady2k-time v1] claim'), externalReferences: [{ system: 'beads:comment', externalId: '5109' }] },
+      { ...workRecord('void', '[shady2k-time v1] void\ncomment: 5109\nat: 2026-12-11T00:01:00Z\nnote: Superseded\n'), at: '2026-12-11T00:01:00Z' },
+    ],
+  });
+  const issues = read(imported);
+  assert.deepEqual(issues[0].comments.map(record => record.id), ['5109', 'void']);
+  assert.equal(issues[0].createdAt, imported.values.source_created_at);
+  assert.equal(issues[0].updatedAt, imported.values.source_updated_at);
+  const result = spansOf({ issues });
+  assert.ok(result.voided.has('5109'));
+  assert.deepEqual(result.idle, []);
+  assert.deepEqual(result.damaged, []);
+}));
+
 test('the tracker bridge reads the full legacy backlog only for the three transition errors', () => {
   const root = mkdtempSync(join(tmpdir(), 'madarch-tracker-bridge-'));
   try {
@@ -233,6 +252,12 @@ exit "$WORK_STATUS"
     }
 
     writeFileSync(exportPath, 'unreadable as JSON');
+    const native = workRow('a', { externalReferences: [{ system: 'beads', externalId: legacyId }], values: { issue_type: 'epic' } });
+    writeFileSync(join(root, 'message'), `Imported links\n\nTask: ${legacyId}, ${native.id}\n`);
+    const importedLinks = run(['commits', '--message', 'message'], { status: 0, stdout: JSON.stringify([native]) });
+    assert.equal(importedLinks.status, 0, importedLinks.stderr);
+    assert.deepEqual(JSON.parse(importedLinks.stdout).commits[0].taskIds, [native.id, native.id]);
+    assert.deepEqual(JSON.parse(importedLinks.stdout).issues, [{ id: native.id, type: 'epic', parent: null }]);
     for (const [options, reason] of [
       [{ stderr: '/product/madarch/catalog.yaml:1: database owner "/store/graph": permission denied' }, /permission denied/],
       [{ stderr: '/product/madarch/catalog.yaml:1: no such product' }, /no such product/],
