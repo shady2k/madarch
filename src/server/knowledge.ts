@@ -33,6 +33,7 @@ import { diagramFailurePage } from '../render/diagram-failure.js';
 import { stripEngineLocation } from './engine-location.js';
 
 export interface KnowledgePart {
+  operations?: import('../operations/contract.js').OperationContext;
   /** Who the product is, read from its manifest alone: it answers before the graph store is open. */
   identity: (request: Request) => Promise<Handled>;
   /** The product's GraphQL schema (decision 0036): the SDL its published manifest derives, as `application/graphql`. */
@@ -143,21 +144,26 @@ export function createKnowledgePart(
   const { json, refused, errorLog } = makers;
   /** The commands whose selector is the query of a POST: the run a paused-run press names. */
   const PAUSED_RUN_COMMANDS: readonly string[] = ['pause the fill', 'stop the fill', 'resume the paused fill', 'finish the paused fill with what it has'];
+  const blockedPublication = (allowPending = false) => {
+    const publication = manifestPublicationState(product.folder);
+    if (publication === undefined || publication.status === 'published' || (allowPending && publication.status === 'pending')) return undefined;
+    const pending = publication.status === 'pending';
+    const detail = pending ? 'The catalogue is being published. Please wait; no catalogue is available yet.' : publication.message;
+    const prefix = pending ? '' : 'The catalogue could not be published: ';
+    return { status: publication.status, detail: prefix + detail, message: prefix + stripEngineLocation(detail) };
+  };
   const guarded = (what: string, work: (request: Request) => Promise<Handled>, needsPublication = true, allowPending = false) => async (request: Request): Promise<Handled> => {
     try {
-      const publication = manifestPublicationState(product.folder);
       // Identity and product selection read no catalogue or schema and remain available during startup.
-      if (needsPublication && publication !== undefined && publication.status !== 'published' && !(allowPending && publication.status === 'pending')) {
-        const pending = publication.status === 'pending';
-        const detail = pending ? 'The catalogue is being published. Please wait; no catalogue is available yet.' : publication.message;
-        const prefix = pending ? '' : 'The catalogue could not be published: ';
+      const publication = needsPublication ? blockedPublication(allowPending) : undefined;
+      if (publication !== undefined) {
         const response = json(503, {
           publication: publication.status,
-          message: prefix + stripEngineLocation(detail),
+          message: publication.message,
         });
         response.headers.set('cache-control', 'no-store');
-        if (pending) response.headers.set('retry-after', '1');
-        return { response, refusal: `${here()}: ${prefix}${detail}` };
+        if (publication.status === 'pending') response.headers.set('retry-after', '1');
+        return { response, refusal: `${here()}: ${publication.detail}` };
       }
       const querySchema = queryRequests[what];
       if (querySchema !== undefined && (reads(request) || PAUSED_RUN_COMMANDS.includes(what))) {
@@ -254,6 +260,15 @@ function fillRefusalCode(message: string): string | undefined {
 
 
   return {
+    operations: {
+      audience: 'published',
+      permissions: ['read', 'discover'],
+      graphReadRefusal: () => {
+        const publication = blockedPublication();
+        if (publication !== undefined) return { message: publication.message, retryable: publication.status === 'pending' };
+      },
+      read: async () => (await product.sharedGraphRead()).validated,
+    },
     graphqlSchema: guarded('read the GraphQL schema', async () => ({
       response: new Response(await product.graphqlSchema(), { headers: { 'content-type': 'application/graphql; charset=utf-8' } }),
     }), false),

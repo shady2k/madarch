@@ -1,0 +1,20 @@
+{
+  "rules": [
+    {
+      "id": "one-operation-surface",
+      "symbol": "src/operations/registry.ts#operations",
+      "test": {
+        "file": "test/graph-cli.test.ts",
+        "name": "every graph and describe operation has one CLI invocation, route, OpenAPI entry and discovery record"
+      }
+    },
+    {
+      "id": "graph-search-pinned-text",
+      "symbol": "src/operations/graph.ts#graphSearch",
+      "test": {
+        "file": "test/pinned-text-acceptance.test.ts",
+        "name": "graph.search finds a pinned blob through REST, the release CLI and a bwrap attempt"
+      }
+    }
+  ]
+}

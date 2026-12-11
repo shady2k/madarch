@@ -21,7 +21,7 @@ import { wikiWords } from './wiki-words.js';
 import { stopChildWithin } from './child-stop.js';
 import { Command, CommanderError, Option } from 'commander';
 import { fillCommandNames, registerFillCommands } from './fill-cli.js';
-import { configureGraphCommand, type OpenGraphStore } from './graph-cli.js';
+import { configureOperationCommands } from './graph-cli.js';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline/promises';
@@ -67,6 +67,7 @@ const SHORT_HELP = [
   'Tools:',
   "  work      List, author and reserve work in the product graph",
   "  graph     Read the product graph: schema, search, show or text",
+  "  describe  Discover the operation contract",
   '  plugin    Check a plugin in the sandbox, or run it on a repository',
   '',
   'Other:',
@@ -168,6 +169,7 @@ export const COMMANDS: Record<string, CommandSpec> = {
   // wiki's button starts, over the store the wiki reads. It serves nothing and takes no agent.
   fill: { positionals: [], flags: { json: true, home: true, product: true, port: false, open: false, branch: false, yes: false, workers: true, probe: true, agent: true, tokenCap: true, entity: true, vertex: true, maxUnits: true, retries: true } },
   graph: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
+  describe: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
   // Where the time went, read from a run's trace and nothing else (madarch-8bdc.2.5, item 2).
   trace: { positionals: [], flags: { home: true, product: false, port: false, open: false, branch: false, yes: false, store: true, run: true, slow: true } },
   init: { positionals: ['folder?'], flags: { json: true, home: true, product: false, port: true, open: true, branch: false, yes: false, template: true } },
@@ -330,11 +332,11 @@ function checkedValue(name: string, value: string | undefined, flags: string): s
 function configureProductCommand(
   program: Command, name: string, spec: CommandSpec, given: readonly string[],
   input: ReturnType<typeof productCommandWords>, accept: (parsed: Parsed) => void,
-  native?: { openGraphStore: OpenGraphStore; acceptExit: (exit: number) => void },
+  native?: { acceptExit: (exit: number) => void },
 ): void {
   const child = program.command(name);
   if (native !== undefined) {
-    if (name === 'graph') configureGraphCommand(child, native.openGraphStore, native.acceptExit);
+    if (name !== 'fill') configureOperationCommands(child, name, native.acceptExit);
     else registerFillCommands(child);
     return;
   }
@@ -435,16 +437,11 @@ type CommanderOptions = Omit<Parsed, 'words' | 'open' | 'yes' | 'probe' | 'json'
 };
 
 function usesNativeCommands(args: readonly string[]): boolean {
-  return args[0] === 'graph' || args[0] === 'fill' && args[1] !== undefined && !args[1].startsWith('-');
-}
-
-async function openPublishedGraphStore(store: string): ReturnType<OpenGraphStore> {
-  const { createDatabaseOwner } = await import('../adapters/database-owner.js');
-  return await createDatabaseOwner({ store, connectOnly: true });
+  return args[0] === 'graph' || args[0] === 'describe' || args[0] === 'fill' && args[1] !== undefined && !args[1].startsWith('-');
 }
 
 async function parseProductCommand(
-  args: readonly string[], specs = Object.entries(COMMANDS), openGraphStore = openPublishedGraphStore,
+  args: readonly string[], specs = Object.entries(COMMANDS),
 ): Promise<Parsed | number> {
   const given = args.slice(1);
   const native = usesNativeCommands(args);
@@ -458,7 +455,7 @@ async function parseProductCommand(
   for (const [name, spec] of specs) {
     if (native && name !== args[0]) continue;
     configureProductCommand(program, name, spec, given, input, value => { parsed = value; }, native
-      ? { openGraphStore, acceptExit: code => { exit = code; } } : undefined);
+      ? { acceptExit: code => { exit = code; } } : undefined);
   }
   try {
     await program.parseAsync(native ? [...args] : [args[0]!, ...input.words], { from: 'user' });
@@ -531,7 +528,6 @@ async function runClone(parsed: Parsed): Promise<number> {
  * wiki's address goes to standard output; serving keeps the process alive.
  */
 export interface CliDeps {
-  openGraphStore?: OpenGraphStore;
   /** The app folder and build the serving is pointed at, over the process's environment. */
   app?: { appFolder?: string; buildCommand?: string; env?: Readonly<Record<string, string | undefined>> };
   /** The upgrade's injected pieces: the releases API and its fetch, the yes, the replace target. */
@@ -600,7 +596,7 @@ async function askRepoMode(): Promise<RepoConnectMode> {
 
 export async function main(args: readonly string[], deps: CliDeps = {}): Promise<number> {
   if (usesNativeCommands(args)) {
-    const result = await parseProductCommand(args, undefined, deps.openGraphStore);
+    const result = await parseProductCommand(args);
     if (typeof result === 'number') return result;
     throw new Error(`${import.meta.path}:604: the command group did not dispatch`);
   }

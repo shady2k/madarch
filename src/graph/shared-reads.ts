@@ -7,7 +7,7 @@ import type { KindsManifest } from '../product/manifest/kinds.js';
 import type { AgentSourceReads } from '../plugin/agent-source.js';
 import { sharedReadRequests, type SharedReadInput, type SharedReadTool } from './read-reference-argument.js';
 import { ReadPage, ReadRefusal, READ_BYTES, READ_NOTE_BYTES, readCursorSecret, readError, readFailure } from './read-response.js';
-import { entities, evidenceSupport, graphText, overview, search, sourceSelector, targetError, type EvidenceSupport } from './shared-read-data.js';
+import { entities, evidenceSupport, graphText, overview, search, sourceSelector, targetError, textFields, type EvidenceSupport } from './shared-read-data.js';
 import type { UnitToolAnswer } from '../fill/commands/types.js';
 import type { PinnedTextBuildJob } from '../knowledge/pinned-text-build.js';
 import type { PinnedTextReadAnswer } from '../knowledge/pinned-text-read.js';
@@ -21,7 +21,6 @@ interface SharedGraphSource {
   readonly folder: string;
   readonly scope?: unknown;
   readonly note?: boolean;
-  readonly fill?: boolean;
   readonly publishedPins?: boolean;
   readonly pinnedCommit?: (repository: string) => string | undefined;
   readonly readPinned?: (ask: PinnedRequest) => ReturnType<AgentSourceReads['readText']>;
@@ -55,7 +54,7 @@ function parsed<T extends SharedReadTool>(tool: T, input: unknown): SharedReadIn
   const issue = result.error.issues[0]!;
   const parts = issue.code === 'unrecognized_keys' ? [...issue.path, issue.keys[0]!] : issue.path;
   const path = parts.map(part => `/${String(part).replaceAll('~', '~0').replaceAll('/', '~1')}`).join('').slice(0, 512);
-  throw new ReadRefusal(readError('INVALID_ARGUMENT', 'The arguments do not match the tool schema.', 'Use tools/list for the required fields and bounds.', path));
+  throw new ReadRefusal(readError('INVALID_ARGUMENT', 'The arguments do not match the tool schema.', 'Use madarch describe for the required fields and bounds.', path));
 }
 
 function normalized(args: Omit<SharedReadInput<SharedReadTool>, 'cursor'>, tool: SharedReadTool) {
@@ -106,7 +105,7 @@ function textPage(
           code: 'EVIDENCE_UNRESOLVED',
           fixHint: pinnedSource !== undefined
             ? 'This read resolved no admitted immutable content target for the file; cite evidence only from an admitted blob entity.'
-            : 'Graph text is not immutable evidence; cite the field\'s own evidence through get_entities with include [\'evidence\'].',
+            : 'Graph text is not immutable evidence; cite the field\'s own evidence through madarch graph show --include evidence.',
         } }
       : { evidenceBase: {
           target: support.target, path: support.path,
@@ -148,17 +147,21 @@ async function prepareText(
 ): Promise<UnitToolAnswer | (() => Promise<UnitToolAnswer>)> {
   const held = await read.taskEntity(args.target);
   if (held === undefined || typeof held === 'string') return readFailure(targetError(held, '/target'));
+  const pinnedField = sourceSelector(manifest, held.kind);
+  const field = args.field ?? pinnedField ?? textFields(await read.taskFields(held), manifest, held.kind)
+    .filter(candidate => candidate.lines !== undefined).map(candidate => candidate.field).sort(byCodePoint)[0];
+  if (field === undefined) return sourceUnavailable();
   const start = args.lineStart ?? 1;
   if (args.lineEnd !== undefined && args.lineEnd < start) return rangeInvalid();
   const from = page.position.offset || start;
   const column = page.position.column ?? 1;
   const to = Math.min(args.lineEnd ?? Number.MAX_SAFE_INTEGER, from + (column === 1 ? 199 : 0));
   const finish = (chunk: TextChunk, label: string, support?: EvidenceSupport, pinnedSource?: Pick<PinnedRequest, 'repository' | 'path'>) =>
-    textPage(page, held.uid, held.kind, args.field, chunk, from, column, args.lineEnd, to, Array.from(label.slice(0, 480)).slice(0, 240).join(''), support, pinnedSource);
-  if (args.field !== sourceSelector(manifest, held.kind)) {
-    const value = await graphText(read, held, args.field);
-    if (value === undefined) return readFailure(readError('INVALID_ARGUMENT', 'The kind does not declare that text selector.', 'Use graph_overview to find declared text fields.', '/field'));
-    if (value.contested) return readFailure(readError('TEXT_CONFLICT', 'The text has disputed opinions.', "Call get_entities with include ['opinions','evidence'].", '/field'));
+    textPage(page, held.uid, held.kind, field, chunk, from, column, args.lineEnd, to, Array.from(label.slice(0, 480)).slice(0, 240).join(''), support, pinnedSource);
+  if (field !== pinnedField) {
+    const value = await graphText(read, held, field);
+    if (value === undefined) return readFailure(readError('INVALID_ARGUMENT', 'The kind does not declare that text selector.', 'Use madarch graph schema to find declared text fields.', '/field'));
+    if (value.contested) return readFailure(readError('TEXT_CONFLICT', 'The text has disputed opinions.', "Use madarch graph show --include opinions,evidence.", '/field'));
     return typeof value.selected?.value === 'string'
       ? finish(graphChunk(value.selected.value, from, column, to, args.lineEnd), await read.taskLabel(held))
       : sourceUnavailable();
@@ -185,11 +188,9 @@ async function prepareText(
 export function sharedGraphRead(source: SharedGraphSource) {
   const secret = readCursorSecret();
   const manifests = new Map<string, KindsManifest>();
-  const dispatch = async (name: string, input: unknown): Promise<UnitToolAnswer> => {
+  const dispatch = async (tool: SharedReadTool, input: SharedReadInput<SharedReadTool>): Promise<UnitToolAnswer> => {
     try {
-      if (!Object.hasOwn(sharedReadRequests, name)) throw new Error('Registry dispatched an unknown read.');
-      const tool = name as SharedReadTool;
-      const { cursor, ...args } = parsed(tool, input);
+      const { cursor, ...args } = input;
       const answer = await sharedReadSnapshot(source.owner, source.folder, manifests, async ({ catalogueRevision, revision, at, manifest, contract, countKinds, atTime, transaction }) => {
         // The continuation is bound to the text projection as well as to the graph: a page read against one publication
         // cannot be continued against another, and a projection that moved is `CURSOR_STALE`, never a shift. A search
@@ -200,8 +201,8 @@ export function sharedGraphRead(source: SharedGraphSource) {
         const projection = asksFileText && source.sourceTextStamp !== undefined
           ? `|text:${await source.sourceTextStamp(transaction, manifest)}` : '';
         const page = new ReadPage(secret, catalogueRevision, `${catalogueRevision}:${revision}${projection}`, at,
-          [name, source.folder, source.scope], normalized(args, tool), cursor, source.note ? READ_NOTE_BYTES : 0);
-        if (tool === 'graph_overview') return await overview(manifest, contract, args as SharedReadInput<'graph_overview'>, page, countKinds, source.fill !== true);
+          [tool, source.folder, source.scope], normalized(args, tool), cursor, source.note ? READ_NOTE_BYTES : 0);
+        if (tool === 'graph_overview') return await overview(manifest, contract, args as SharedReadInput<'graph_overview'>, page, countKinds);
         const read = atTime(page.at);
         if (tool === 'search_entities') {
           let build: PinnedTextBuildJob | undefined;
@@ -225,7 +226,7 @@ export function sharedGraphRead(source: SharedGraphSource) {
       throw error;
     }
   };
-  return async (name: string, input: unknown): Promise<UnitToolAnswer> => await withSpan(
+  const validated = async (name: SharedReadTool, input: SharedReadInput<SharedReadTool>): Promise<UnitToolAnswer> => await withSpan(
     'graph.sharedRead', { 'graph.command': name }, async span => {
       const result = await dispatch(name, input);
       const response = result.answer as { error?: { code: string }; _meta?: { truncated?: boolean } };
@@ -234,4 +235,13 @@ export function sharedGraphRead(source: SharedGraphSource) {
       return result;
     },
   );
+  return Object.assign(async (name: string, input: unknown): Promise<UnitToolAnswer> => {
+    if (!Object.hasOwn(sharedReadRequests, name)) throw new Error('Registry dispatched an unknown read.');
+    const tool = name as SharedReadTool;
+    try { return await validated(tool, parsed(tool, input)); }
+    catch (error) {
+      if (error instanceof ReadRefusal) return readFailure(error.detail);
+      throw error;
+    }
+  }, { validated });
 }

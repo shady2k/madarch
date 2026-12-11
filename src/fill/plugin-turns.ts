@@ -1,3 +1,4 @@
+import type { PinnedTextBuildJob } from '../knowledge/pinned-text-build.js';
 /**
  * The plugin turn (decision 0035, items 1, 6, 9, 15 and 16): one fill step that runs each plugin
  * the product holds for a kind, once for the kind. A unit is not a path: the plugin asks its host
@@ -72,6 +73,7 @@ export type GraphOwner = Parameters<typeof producerEntities>[0];
 
 /** What the plugin turn reads: the product's manifest, its lock, its checkouts and the graph the fill writes. */
 export interface PluginTurnWiring {
+  readonly requestPinnedText?: (job: PinnedTextBuildJob) => Promise<void>;
   readonly sourceUid?: string;
   /**
    * Whether THIS run's plan holds the finalizing barrier (decision 0027, the stage barrier). A final `facts.apply` is
@@ -1541,7 +1543,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   const agentGraph = wiring.agent === undefined
     ? undefined
     : startAgentGraph({
-        owner: wiring.owner, manifest: wiring.manifest, contract: wiring.contract, folder: wiring.productFolder,
+        owner: wiring.owner, folder: wiring.productFolder,
         ...(agentReads === undefined ? {} : { reads: {
           ...agentReads, readText: async ask => targets.withinPaths(ask.path) ? await agentReads.readText(ask) : undefined,
         } }),
@@ -1552,6 +1554,19 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         notice: () => [meter?.wrapNotice(), wiring.pause?.takeNotice()].filter((one) => one !== undefined).join('\n\n') || undefined,
         ...(commands === undefined ? {} : { commands }),
         pinnedCommit: repository => codePins.find(pin => pin.id === repository)?.commit,
+        ...(agentReads === undefined ? {} : {
+          pinnedText: {
+            // A complete linked-repository scope can reuse the publication a product reader builds.
+            domain: codePins.length === wiring.expectedCodeRepositories
+              ? `product:${wiring.productFolder}`
+              : `fill:${wiring.productFolder}:${JSON.stringify(codePins.map(pin => pin.id).sort(byCodePoint))}`,
+            product: wiring.productFolder,
+            roots: Object.fromEntries(codePins.map(pin => [pin.id, pin.root])),
+            repositories: codePins.map(pin => pin.id).sort(byCodePoint),
+          },
+          ...(wiring.paths === undefined ? {} : { permitsPath: targets.withinPaths }),
+          ...(wiring.requestPinnedText === undefined ? {} : { requestPinnedText: wiring.requestPinnedText }),
+        }),
         ...(journal === undefined ? {} : { onToolCall: (tool: string, isError: boolean) => {
           journal.toolResult(tool, isError ? 'failed' : 'completed');
         } }),

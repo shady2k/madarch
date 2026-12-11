@@ -406,15 +406,15 @@ function sliceFindings(product: string): { findings: string[]; manifest?: KindsM
 }
 
 /** The fields one type of the published schema declares, read from the SDL the graph answers with. */
-/** The fields of one kind as `graph_schema` answers them, page after page: a detail answer is paged by a cursor. */
+/** The fields of one kind as `graph schema` answers them, page after page: a detail answer is paged by a cursor. */
 async function fieldsOfKind(graph: { ask(tool: string, args?: unknown): Promise<Record<string, unknown>> }, kind: string): Promise<string[]> {
   const names: string[] = [];
   let cursor: string | undefined;
   do {
-    const answer = await graph.ask('graph_schema', { kinds: [kind], ...(cursor === undefined ? {} : { cursor }) });
-    const schema = answer['schema'] as { items: Record<string, unknown>[]; next?: string };
-    for (const item of schema.items) if (item['t'] === 'field' && item['kind'] === kind) names.push(String(item['name']));
-    cursor = schema.next;
+    const answer = await graph.ask('graph_overview', { kinds: [kind], ...(cursor === undefined ? {} : { cursor }) });
+    const data = answer['data'] as { kinds: { kind: string; detail?: { fields: { name: string }[] } }[] };
+    names.push(...(data.kinds.find(row => row.kind === kind)?.detail?.fields ?? []).map(field => field.name));
+    cursor = (answer['_meta'] as { nextCursor?: string }).nextCursor;
   } while (cursor !== undefined);
   return names;
 }

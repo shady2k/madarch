@@ -173,10 +173,10 @@ async function cliCall(tool: string, argumentsValue: unknown) {
   const group = ['put_entities', 'put_relations', 'retract_facts', 'open_question', 'report_problem', 'finish_fill'].includes(tool) ? 'fill' : 'graph';
   const aliases: Readonly<Record<string, string>> = {
     finish_fill: 'finish', graph_overview: 'schema', search_entities: 'search',
-    get_entities: 'show', read_text: 'text', graph_schema: 'schema', graph_query: 'query', graph_text: 'query-text',
+    get_entities: 'show', read_text: 'text',
   };
   const name = aliases[tool] ?? tool.replaceAll('_', '-');
-  const child = Bun.spawn(['bash', '--noprofile', '--norc', '-c', 'exec "$@"', 'fill-fixture', 'madarch', group, name, '--json'], {
+  const child = Bun.spawn(['bash', '--noprofile', '--norc', '-c', 'exec "$@"', 'fill-fixture', 'madarch', group, name, '--json', ...(group === 'graph' ? ['--stdin'] : [])], {
     stdin: new Blob([JSON.stringify(argumentsValue)]), stdout: 'pipe', stderr: 'pipe',
   });
   const [text, diagnostic, code] = await Promise.all([

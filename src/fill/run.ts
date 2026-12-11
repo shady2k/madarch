@@ -27,6 +27,8 @@ import { createStagesFill, type StagesFillOptions, type UnreadRepository } from 
 import type { PluginAgentOptions } from '../plugin/agent.js';
 import { AgentRunBudget } from './agent-meter.js';
 import { readRunObservedUsage } from '../adapters/agent-usage.js';
+import { openFillRunQueue } from './run-jobs.js';
+import { createPinnedTextBuildRequester } from '../knowledge/pinned-text-build.js';
 
 /** What one fill is asked for. */
 export interface RunFillOptions {
@@ -182,6 +184,15 @@ async function runFillTraced(options: RunFillOptions, runId: string, store: stri
   const unknown = [...wanted].filter((step) => !held.has(step));
   if (unknown.length > 0) throw new Error(`runFill: ${unknown.map((step) => JSON.stringify(step)).join(', ')} is not a step of this fill; its steps are ${[...held].sort().join(', ')} (src/fill/run.ts)`);
   const repositoryInputs = createRunRepositoryInputs();
+  let indexQueue: ReturnType<typeof openFillRunQueue> | undefined;
+  const requestPinnedText = createPinnedTextBuildRequester(async () => {
+    if (options.claim !== undefined) return options.claim.queueService;
+    indexQueue ??= openFillRunQueue(options.database).catch(error => {
+      indexQueue = undefined;
+      throw error;
+    });
+    return await indexQueue;
+  });
   try {
     let fill: Awaited<ReturnType<typeof createStagesFill>>;
     let wiring: Awaited<ReturnType<typeof createStagesFill>>['wiring'];
@@ -196,7 +207,20 @@ async function runFillTraced(options: RunFillOptions, runId: string, store: stri
         ...(options.tokenCap === undefined ? {} : { tokenCap: options.tokenCap }),
       };
       const budget = options.tokenCap === undefined ? undefined : new AgentRunBudget({ tokens: options.tokenCap });
-      fill = await createStagesFill({ product, prepareRepositoryInputs: repositoryInputs.prepare, ...(Object.keys(press).length === 0 ? {} : { press }), ...(options.pauseAfterTokens === undefined ? {} : { pauseAfterTokens: options.pauseAfterTokens }), ...(options.resume === undefined ? {} : { resume: true }), ...(budget === undefined ? {} : { budget, tokenCap: options.tokenCap }), database: options.database, store, ...(options.prepareContract === undefined ? {} : { prepareContract: options.prepareContract }), runId, ...(options.paths === undefined ? {} : { paths: options.paths }), ...(options.targets === undefined ? {} : { targets: options.targets }), ...(options.releaseHashes === undefined ? {} : { releaseHashes: options.releaseHashes }), ...(options.pluginAgent === undefined ? {} : { pluginAgent: options.pluginAgent }), ...(options.unconfined === true ? { unconfined: true } : {}) });
+      fill = await createStagesFill({
+        product, database: options.database, store, runId, requestPinnedText,
+        prepareRepositoryInputs: repositoryInputs.prepare,
+        ...(Object.keys(press).length === 0 ? {} : { press }),
+        ...(options.pauseAfterTokens === undefined ? {} : { pauseAfterTokens: options.pauseAfterTokens }),
+        ...(options.resume === undefined ? {} : { resume: true }),
+        ...(budget === undefined ? {} : { budget, tokenCap: options.tokenCap }),
+        ...(options.prepareContract === undefined ? {} : { prepareContract: options.prepareContract }),
+        ...(options.paths === undefined ? {} : { paths: options.paths }),
+        ...(options.targets === undefined ? {} : { targets: options.targets }),
+        ...(options.releaseHashes === undefined ? {} : { releaseHashes: options.releaseHashes }),
+        ...(options.pluginAgent === undefined ? {} : { pluginAgent: options.pluginAgent }),
+        ...(options.unconfined === true ? { unconfined: true } : {}),
+      });
       // The cap counts the run, never one process of it (ALX-3695): a resume, or a second attempt of the same run's job,
       // continues the run with the spend the store already recorded, so this process's budget starts from that spend rather
       // than from zero. Read after the store's schema stands, where nothing of this run has spent yet.
@@ -254,6 +278,7 @@ async function runFillTraced(options: RunFillOptions, runId: string, store: stri
       if (options.keepService !== true) await service.stop();
     }
   } finally {
-    await repositoryInputs.close();
+    try { await (await indexQueue)?.stop(); }
+    finally { await repositoryInputs.close(); }
   }
 }

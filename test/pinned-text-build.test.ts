@@ -7,7 +7,7 @@
  * job the graph overtook, a revision a newer publication superseded, and the intersection a read makes before it
  * matches. The graph's own corpus is `pinnedTextCorpusIn`, covered by the store's record reads.
  */
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { createTestDatabaseOwner } from './test-database.js';
 import type { PinnedFileFact } from '../src/graph/records.js';
 import type { FileTextResult } from '../src/knowledge/file-text-shape.js';
@@ -20,7 +20,7 @@ import {
 import { pinnedTextSourceRevision } from '../src/knowledge/pinned-text-revision.js';
 import { pinnedTextIndex } from '../src/adapters/pinned-text-index.js';
 import { openFillRunQueue } from '../src/fill/run-jobs.js';
-import { declarePinnedTextIndexQueue, PINNED_TEXT_QUEUE, requestPinnedTextBuild } from '../src/knowledge/pinned-text-build.js';
+import { createPinnedTextBuildRequester, PINNED_TEXT_QUEUE, requestPinnedTextBuild } from '../src/knowledge/pinned-text-build.js';
 
 /** One scope's search, resolved and read as the host does it. */
 async function readPinnedTextIn(
@@ -229,13 +229,22 @@ test('central store preparation installs the build queue, and the fill role open
     const prepared = await owner.run(tx => tx.query<{ name: string; policy: string; expire_seconds: number; retry_limit: number }>(
       'SELECT name, policy, expire_seconds, retry_limit FROM pgboss.queue WHERE name = $1', [PINNED_TEXT_QUEUE]));
     expect(prepared.rows).toEqual([{ name: PINNED_TEXT_QUEUE, policy: 'exclusive', expire_seconds: 900, retry_limit: 1 }]);
-    await declarePinnedTextIndexQueue(queue);
     // One revision is one unfinished job: a second search of the same revision creates nothing.
     const job: PinnedTextBuildJob = {
       domain: 'preparation:fixture', pins: [], pinsText: '', revision: 'revision-prepared',
       requestedAt: Date.now(), product: '/fixture/product', roots: {}, files: [],
     };
-    expect(await requestPinnedTextBuild(queue, job)).not.toBeNull();
+    const declare = spyOn(queue, 'declare');
+    const enqueue = spyOn(queue, 'enqueue');
+    let acquisitions = 0;
+    const request = createPinnedTextBuildRequester(async () => { acquisitions++; return queue; });
+    await Promise.all([request(job), request(job)]);
+    await request(job);
+    expect(acquisitions).toBe(1);
+    expect(enqueue).toHaveBeenCalledTimes(1);
+    await request({ ...job, revision: 'revision-next' });
+    expect(enqueue).toHaveBeenCalledTimes(2);
+    expect(declare).toHaveBeenCalledTimes(1);
     // The revision's job is unfinished: a second ask creates nothing, and asks the queue to hand back a dead claim.
     expect(await requestPinnedTextBuild(queue, job)).toBeNull();
   } finally {

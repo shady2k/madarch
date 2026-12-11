@@ -43,6 +43,7 @@ export interface PinnedTextReadOptions {
   readonly kinds?: readonly string[];
   /** The catalogue's file kind, whose text the pinned index holds. */
   readonly fileKind: string;
+  readonly permitsPath?: (path: string) => boolean;
 }
 
 /** What a scope's search answers: its honest coverage, its matches and — when unbuilt — the build to ask for. */
@@ -120,9 +121,10 @@ export async function readResolvedPinnedText(
   const publication = resolved.publication;
   // The plan's own exclusions (policy, binary) and the reasons the sealed revision recorded (over the size bound,
   // unreadable after the last attempt) together are the coverage's honest reasons.
-  const planned = pinnedTextExcludedReasons(resolved.files);
+  const files = options?.permitsPath === undefined ? resolved.files : resolved.files.filter(file => options.permitsPath!(file.path));
+  const planned = pinnedTextExcludedReasons(files);
   const excludedReasons = [...new Set([...planned, ...(resolved.state === 'ready'
-    ? await pinnedTextIndex.memberOmissionsIn(transaction, publication.sourceRevision) : [])])].sort();
+    ? await pinnedTextIndex.memberOmissionsIn(transaction, publication.sourceRevision, options?.permitsPath === undefined ? undefined : files.map(file => file.uid)) : [])])].sort();
   if (resolved.state !== 'ready') {
     return {
       coverage: 'unavailable', excludedReasons: [...new Set([...excludedReasons, stateReason(resolved.state)])].sort(),
@@ -131,7 +133,7 @@ export async function readResolvedPinnedText(
   }
   // The reader's own admissible tuples are the statement's own restriction (ADR 0042, read gate): the same UID, path,
   // blob and commit, applied before matching, counting and the page, never as a filter over rows already counted.
-  const admissible = resolved.files.filter(isPinnedTextFile)
+  const admissible = files.filter(isPinnedTextFile)
     .map(file => ({ uid: file.uid, path: file.path, blob: file.blob, commit: file.commit }));
   const found = await pinnedTextIndex.searchIn(transaction, publication, needle, limit, admissible);
   return {

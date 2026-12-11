@@ -1,6 +1,6 @@
 # 0045. One madarch CLI built with Commander
 
-Status: accepted
+Status: superseded by 0046
 Date: 2026-12-11
 
 ## Context and problem

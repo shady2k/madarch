@@ -6,7 +6,6 @@
     "test/agent-fill-bundle.test.ts": 12000,
     "test/agent-fill-e2e.test.ts": 35760,
     "test/agent-fill-cli.test.ts": 163304,
-    "test/agent-graph-reads.test.ts": 10940,
     "test/agent-instructions.test.ts": 4306,
     "test/agent-journal-collector.test.ts": 9349,
     "test/agent-journal-recording.test.ts": 12246,
@@ -628,6 +627,7 @@
     "test/work-queue-product.test.ts": 23765,
     "test/work-cli.test.ts": 17025,
     "test/import-beads.test.ts": 26963,
-    "test/manifest-mapping.test.ts": 20626
+    "test/manifest-mapping.test.ts": 20626,
+    "test/server-observability.test.ts": 29186
   }
 }
