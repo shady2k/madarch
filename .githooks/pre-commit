@@ -3,7 +3,6 @@
 # project's rules. See .shady2k/integration.md.
 cd "$(git rev-parse --show-toplevel)" || exit 2
 .githooks/privacy-guard.sh || exit 1
-.githooks/tracker-home.sh || exit $?
 # The tooling's own tests, whenever the tooling itself is being committed.
 if git diff --cached --name-only | grep -q -E '^(\.shady2k|\.githooks)/'; then
   # git hands hooks its own index (GIT_INDEX_FILE, absolute for `commit -a`); the
@@ -13,13 +12,13 @@ if git diff --cached --name-only | grep -q -E '^(\.shady2k|\.githooks)/'; then
     echo; echo "Commit refused: the tooling's own tests fail (node --test .shady2k/*.test.mjs). Fix them, then commit again."; exit 1; }
   rm -f "${TMPDIR:-/tmp}/madarch-tooling-tests.$$.log"
 fi
-node .shady2k/adapter.mjs backlog > "${TMPDIR:-/tmp}/madarch-backlog.$$.json" || { echo "pre-commit: cannot read the tracker export (.beads/issues.jsonl)"; exit 2; }
+node .shady2k/adapter.mjs backlog > "${TMPDIR:-/tmp}/madarch-backlog.$$.json" || { echo "pre-commit: cannot read madarch work"; exit 2; }
 node .shady2k/checks/check.mjs --config .shady2k/config.json "${TMPDIR:-/tmp}/madarch-backlog.$$.json"
 status=$?
 rm -f "${TMPDIR:-/tmp}/madarch-backlog.$$.json"
 if [ $status -ne 0 ]; then
   echo
   echo "Commit refused: the backlog breaks the rules above. Each rule says why and how to fix it."
-  echo "Fix the issues in the tracker (br), then commit again."
+  echo "Fix the issues in madarch work, then commit again."
 fi
 exit $status

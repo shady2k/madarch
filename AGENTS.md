@@ -7,6 +7,14 @@ skill reports the installation is out of date, run `setup-shady2k-skills`.
 
 Artifacts (documents, tasks, commit messages, code comments) are written in English.
 
+## Tracking work
+
+Use `madarch work list`, `madarch work ready`, `madarch work show <id>`, and
+`madarch work close <id>` in the connected product. Follow the create, claim and
+evidence commands in `.shady2k/integration.md`. Commit trailers use
+`Task: <id>`. The beads export is available for unresolved legacy trailers
+through M2, when the export is imported and the bridge is retired.
+
 ## Lessons
 
 - A stand started from a Multica run inherits that run's `TMPDIR`

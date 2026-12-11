@@ -22,7 +22,6 @@ import { prepareStore } from '../src/adapters/prepare-store.js';
 import type { DatabaseOwner } from '../src/adapters/database-owner.js';
 import type { GraphContract } from '../src/graph/contract.js';
 import { readProgress } from '../src/graph/fill-orchestration.js';
-import { readAgentUsageRows } from '../src/adapters/agent-usage.js';
 import { readProducerOutcomes } from '../src/graph/producer-outcomes.js';
 import { readKindAssertions } from '../src/graph/records.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
@@ -69,8 +68,13 @@ const shareUsage = { inputTokens: 40, cachedReadTokens: 520, totalTokens: 560 };
 createInterface({ input: process.stdin }).on('line', async (line) => {
   const m = JSON.parse(line);
   if (!m.method) { pending.get(m.id)?.(m); pending.delete(m.id); return; }
-  if (m.method === 'initialize') send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } });
+  if (m.method === 'initialize') send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } });
+  if (m.method === 'session/load') {
+    if (observer !== undefined) await fetch(observer + '/session', { method: 'POST', body: JSON.stringify(m.method) });
+    send({ id: m.id, error: { code: -32603, message: 'Internal error', data: { details: 'Saved session could not be loaded' } } });
+  }
   if (m.method === 'session/new') {
+    if (observer !== undefined) await fetch(observer + '/session', { method: 'POST', body: JSON.stringify(m.method) });
     send({ id: m.id, result: { sessionId: 'fixture-session', models: { currentModelId: 'fixture-model', availableModels: [{ modelId: 'fixture-model', name: 'Fixture model' }] } } });
   }
   if (m.method === 'session/cancel' && cancelledPrompt !== undefined) {
@@ -435,16 +439,12 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
     } finally { await owner.close(); }
   }, 120_000);
 
-  function packagedAgentFixture(extraKind?: string) {
+  test('the packaged agent resumes with a new session and publishes after 30 reads even when the adapter refuses loads', async () => {
     const f = fixture(true);
     const manifest = parseDocument(readFolderManifestText(f.product));
     manifest.setIn(['plugins'], [{ id: 'agent-fill', version: 1, path: 'plugins/agent-fill', inputs: [], outputs: [], closure: ['plugins/agent-fill/contract.json', 'plugins/agent-fill/main.ts', 'plugins/agent-fill/plugin.json', 'plugins/agent-fill/prompt.md'] }]);
     manifest.setIn(['kinds', 'probe.summary', 'fields'], [{ name: 'id', type: 'text' }, { name: 'title', type: 'text' }]);
     manifest.setIn(['kinds', 'probe.summary', 'agent'], { plugin: 'agent-fill', fields: '*' });
-    if (extraKind !== undefined) {
-      const summary = manifest.toJS().kinds['probe.summary'];
-      manifest.setIn(['kinds', extraKind], { ...summary, id: extraKind });
-    }
     writeFolderManifest(f.product, manifest.toString());
     const closure = closureOf(join(f.product, 'plugins/agent-fill')).hash;
     writeFileSync(join(f.product, 'madarch/plugins.lock'), `plugins:
@@ -457,11 +457,6 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
     expect(declarations.manifest.findings).toEqual([]);
     execFileSync('git', ['-C', f.product, 'add', '-A']);
     execFileSync('git', ['-C', f.product, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'agent-bound kind']);
-    return { ...f, closure };
-  }
-
-  test('the packaged agent pauses on reported spend and publishes a novel kind after 30 reads on resume', async () => {
-    const f = packagedAgentFixture();
     const contract = await readPinnedGraphContract(f.product);
     const owner = await createTestDatabaseOwner({ btreeGist: true, graphContract: contract });
     const observer = startAgentFixtureObserver<string>();
@@ -470,10 +465,11 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
       const options: RunFillOptions = {
         product: f.product, targets: { kinds: ['probe.summary'] }, database: owner,
         prepareContract: async (contract) => { await prepareStore(owner, { contract }); },
-        home: f.home, releaseHashes: [...RELEASE_CLOSURE_HASHES, f.closure], steps: ['plugin-turns'],
+        home: f.home, releaseHashes: [...RELEASE_CLOSURE_HASHES, closure], steps: ['plugin-turns'],
       };
       const agentFor = (scenario: string) => ({
         adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake, 'graph', scenario] },
+        cwd: join(f.home, 'agent'),
         connect: connectAcpAgent,
       });
       const paused = await runFill({ ...options, pauseAfterTokens: 200_000, pluginAgent: agentFor('budget-report') });
@@ -484,6 +480,10 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
       expect(events.some((event) => event.kind === 'run-paused' && event.summary.includes('active work drained'))).toBe(true);
       expect(events.find((event) => event.kind === 'unit-cancelled')?.summary).toContain("run's spend bound");
       expect(await readSummaryOpinions(owner, contract)).toEqual([]);
+      const recovery = join(f.home, 'agent', 'recovery');
+      const checkpoint = readdirSync(recovery, { recursive: true }).map(String).find(file => file.endsWith('.json') && file.includes('sessions'));
+      expect(checkpoint).toBeDefined();
+      expect(JSON.parse(readFileSync(join(recovery, checkpoint!), 'utf8'))).toMatchObject({ sessionId: 'fixture-session', promptStarted: true });
       const run = await runFill({ ...options, runId: paused.runId, resume: { addTokens: 10_000 }, pluginAgent: agentFor('long-research') });
       if (!run.ok) throw new Error(run.reason);
       if (run.state !== 'succeeded') {
@@ -497,12 +497,32 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
         unitId: 'plugin-turns/agent-fill:probe.summary', generation: 2, state: 'published',
       }));
       expect(await readSummaryOpinions(owner, contract)).toEqual([{ title: 'Alpha and Beta', producer: 'agent-fill' }]);
+      expect(observer.observations('session')).toEqual(['session/new', 'session/new']);
       expect(observer.observations('prompt')[0]).toContain('within the first 10 tool calls');
+      expect(observer.observations('prompt')[1]).toContain('Task: {"kind":"probe.summary"');
     } finally { await observer.close(); await owner.close(); }
   }, 120_000);
 
   test('a reading agent spends its unit share and releases the worker for an independent publication', async () => {
-    const f = packagedAgentFixture('probe.reader');
+    const f = fixture(true);
+    const manifest = parseDocument(readFolderManifestText(f.product));
+    manifest.setIn(['plugins'], [{ id: 'agent-fill', version: 1, path: 'plugins/agent-fill', inputs: [], outputs: [], closure: ['plugins/agent-fill/contract.json', 'plugins/agent-fill/main.ts', 'plugins/agent-fill/plugin.json', 'plugins/agent-fill/prompt.md'] }]);
+    manifest.setIn(['kinds', 'probe.summary', 'fields'], [{ name: 'id', type: 'text' }, { name: 'title', type: 'text' }]);
+    manifest.setIn(['kinds', 'probe.summary', 'agent'], { plugin: 'agent-fill', fields: '*' });
+    // A second kind the same agent fills: two planned agent units share the cap, and the reading one may not spend it all.
+    manifest.setIn(['kinds', 'probe.reader'], { ...manifest.toJS().kinds['probe.summary'], id: 'probe.reader' });
+    writeFolderManifest(f.product, manifest.toString());
+    const closure = closureOf(join(f.product, 'plugins/agent-fill')).hash;
+    writeFileSync(join(f.product, 'madarch/plugins.lock'), `plugins:
+  - { id: agent-fill, version: 1.0.0, closure: ${closure}, path: plugins/agent-fill }
+`);
+    useRepositoryPlugins(f.product);
+    const declarations = readKinds(f.product);
+    expect(declarations.present).toBe(true);
+    if (!declarations.present) throw new Error('the fixture manifest is absent');
+    expect(declarations.manifest.findings).toEqual([]);
+    execFileSync('git', ['-C', f.product, 'add', '-A']);
+    execFileSync('git', ['-C', f.product, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'agent-bound kinds']);
     const contract = await readPinnedGraphContract(f.product);
     const owner = await createTestDatabaseOwner({ btreeGist: true, graphContract: contract });
     const reader = 'plugin-turns/agent-fill:probe.reader';
@@ -511,10 +531,11 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
       const run = await runFill({
         product: f.product, targets: { kinds: ['probe.reader', 'probe.summary'] }, database: owner,
         prepareContract: async (contract) => { await prepareStore(owner, { contract }); },
-        home: f.home, releaseHashes: [...RELEASE_CLOSURE_HASHES, f.closure], steps: ['plugin-turns'],
+        home: f.home, releaseHashes: [...RELEASE_CLOSURE_HASHES, closure], steps: ['plugin-turns'],
         tokenCap: 2_000, pauseAfterTokens: 800, workers: 1,
         pluginAgent: {
           adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake, 'graph', 'unit-share'] },
+          cwd: join(f.home, 'agent'),
           connect: connectAcpAgent,
         },
       });
@@ -524,11 +545,10 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
       const published = events.findIndex(event => event.kind === 'unit-published' && event.unitId === writer);
       expect(failed).toBeGreaterThanOrEqual(0);
       expect(published).toBeGreaterThan(failed);
-      // The unit stopped inside its turn, by the context its next request carried, not by an answer text it streamed: the
-      // share is a quarter of the run's cap at most, and two planned agent units split a 2,000-token cap in half.
-      const summary = events[failed]?.summary ?? '';
       // The cut is the live estimate on the context each tool call re-sent; the provider's later report corrects the
-      // unit's spend to 560 tokens and leaves the cancellation standing, with the estimate it was taken at.
+      // unit's spend to 560 tokens and leaves the cancellation standing, with the estimate it was taken at. Two planned
+      // agent units split a 2,000-token cap in half.
+      const summary = events[failed]?.summary ?? '';
       expect(summary).toContain('spent 560 tokens (including cache reads) of its 1,000-token share');
       expect(Number((/The live estimate at cancellation was ([\d,]+) tokens/.exec(summary)?.[1] ?? '0').replaceAll(',', ''))).toBeGreaterThanOrEqual(1_000);
       expect(summary).toContain('Submit a supported batch now');

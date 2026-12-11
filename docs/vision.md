@@ -229,7 +229,7 @@ frontends.
   and the work, a manifest of its code repositories, the team's skills and its
   constitution for agents; cloning it and running its bootstrap prepares the
   whole workspace. Each type of entity declares its storage form inside the
-  product — a document under `docs/`, a task in the beads tracker, a model
+  product — a document under `docs/`, a task in `madarch work`, a model
   element, a React component with its story — and madarch shows an
   unimplemented form as a named finding, never drops it. The lifecycle of
   every entity keeps planned, active, retiring and retired against a

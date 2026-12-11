@@ -62,12 +62,13 @@ const EVENT_WORDS: Readonly<Record<string, string>> = {
 };
 
 /** The classes of failure the run journal can name, each with the next thing a person does about it. */
-export type RunCause = 'sandbox' | 'plugin' | 'agent' | 'cap' | 'dependency' | 'timeout' | 'unknown';
+export type RunCause = 'sandbox' | 'plugin' | 'agent' | 'agentRestore' | 'cap' | 'dependency' | 'timeout' | 'unknown';
 
 /** What a failure's own words say about its cause: the classes the run journal names, never the raw summary. */
 export function runCauseOf(summary: string): RunCause {
   const folded = [...summary].map((character) => character === 'ſ' ? 's' : character === 'K' ? 'k'
     : character >= 'A' && character <= 'Z' ? character.toLowerCase() : character).join('');
+  if (folded.includes('acp context could not be restored')) return 'agentRestore';
   if (['cgroup', 'subtree_control', 'madarch_plugin_sandbox', 'sandbox'].some((word) => folded.includes(word))) return 'sandbox';
   if (["plugin is pinned", 'closure', 'hashes to', "needs a person's approval", 'plugin'].some((word) => folded.includes(word))) return 'plugin';
   if (['token cap', 'token bound', 'tokens'].some((word) => folded.includes(word))) return 'cap';
