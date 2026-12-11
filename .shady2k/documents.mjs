@@ -19,7 +19,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkDocuments, digest, notesOf } from './checks/check-docs.mjs';
 import { parseVision, parseMilestone, parseCapability, checkRevision } from './checks/document-format.mjs';
-import { normalize, taskIds } from './adapter.mjs';
+import { backlog, taskIds } from './adapter.mjs';
 
 const ID = '[a-zA-Z0-9][a-zA-Z0-9_.:-]*';
 const CAPABILITIES = 'docs/system/capabilities/';
@@ -241,13 +241,10 @@ function readJson(src, path) {
   try { return JSON.parse(text); } catch (e) { throw new Error(`${path} in ${src.where}: ${e.message}`); }
 }
 
-function tracker(root) {
-  const path = join(root, '.beads/issues.jsonl');
-  const text = existsSync(path) ? readFileSync(path, 'utf8') : '';
-  const rows = text.split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l)).filter((r) => r.status !== 'tombstone');
-  const { issues } = normalize(text, 'br working tree');
+function tracker(root, references = []) {
+  const { issues } = backlog({ root, references });
   const parents = new Set(issues.map((i) => i.parent).filter(Boolean));
-  return { rows, issues, tasks: issues.map((i) => ({ id: i.id, kind: i.type === 'epic' || parents.has(i.id) ? 'container' : 'leaf' })) };
+  return { issues, tasks: issues.map((i) => ({ id: i.id, kind: i.type === 'epic' || parents.has(i.id) ? 'container' : 'leaf' })) };
 }
 
 const capabilityAt = (src, id) => {
@@ -263,14 +260,14 @@ const capabilityAt = (src, id) => {
 // approval written wrong is retired, never edited or deleted, by a comment on
 // the same task whose first line is "void: {comment, reason}" naming its
 // tracker comment id; every reader then acts as if it were not there.
-function evidenceFor(rows, change, revision, policy) {
+function evidenceFor(issues, change, revision, policy) {
   const approvals = [], receipts = [];
-  const comments = rows.filter((x) => change.taskIds.includes(x.id))
-    .flatMap((r) => (r.comments ?? []).map((c) => ({ r, c })))
-    .sort((a, b) => String(a.c.created_at).localeCompare(String(b.c.created_at)));
+  const comments = issues.filter((x) => change.taskIds.includes(x.id))
+    .flatMap((r) => (r.records ?? []).map((c) => ({ r, c })))
+    .sort((a, b) => Date.parse(a.c.at) - Date.parse(b.c.at));
   const voided = new Set();
   for (const { r, c } of comments) {
-    const first = (c.text ?? '').split('\n')[0];
+    const first = (c.body ?? '').split('\n')[0];
     if (!/^void:/.test(first)) continue;
     const m = first.match(/^void:\s*(\{.*\})\s*$/);
     let v = null;
@@ -278,23 +275,23 @@ function evidenceFor(rows, change, revision, policy) {
     const target = v && (typeof v.comment === 'number' || typeof v.comment === 'string') ? String(v.comment) : '';
     if (!target || typeof v.reason !== 'string' || !v.reason.trim())
       throw new Error(`malformed void record on ${r.id} (needs comment, the tracker id of the record it retires, and reason): ${first}`);
-    const named = (r.comments ?? []).find((x) => String(x.id) === target);
+    const named = (r.records ?? []).find((x) => String(x.id) === target);
     if (!named)
       throw new Error(`void record on ${r.id} names comment ${target}, which is not on ${r.id}: ${first}`);
-    if (!/^(check|approval):/.test((named.text ?? '').split('\n')[0]))
+    if (!/^(check|approval):/.test((named.body ?? '').split('\n')[0]))
       throw new Error(`void record on ${r.id} names comment ${target}, which is not a check or approval record (a void retires only those): ${first}`);
     // br's comment ids grow with every comment; where both are numbers they
     // order the two, otherwise the times do and a tie is not "before".
     const num = (x) => (/^\d+$/.test(String(x)) ? Number(x) : NaN);
     const standsBefore = Number.isFinite(num(named.id)) && Number.isFinite(num(c.id))
-      ? num(named.id) < num(c.id) : String(named.created_at) < String(c.created_at);
+      ? num(named.id) < num(c.id) : Date.parse(named.at) < Date.parse(c.at);
     if (!standsBefore)
       throw new Error(`void record on ${r.id} names comment ${target}, written after it: a void retires only a record that stands before it: ${first}`);
     voided.add(`${r.id}:${target}`);
   }
   for (const { r, c } of comments) {
     if (voided.has(`${r.id}:${String(c.id)}`)) continue;
-    const first = (c.text ?? '').split('\n')[0];
+    const first = (c.body ?? '').split('\n')[0];
     const m = first.match(/^(check|approval):\s*(\{.*\})\s*$/);
     if (!m) continue;
     let v;
@@ -315,11 +312,10 @@ function evidenceFor(rows, change, revision, policy) {
 
 // Builds the checker's inputs for one phase. The phase is the caller's
 // transition, never the author's choice; `commit` picks it from staged files.
-export function buildInputs(root, { phase, change: changeId = null, candidate = 'worktree', target = 'main' }) {
+export function buildInputs(root, { phase, change: changeId = null, candidate = 'worktree', target = 'main', snapshot }) {
   const src = source(root, candidate);
   const config = readJson(src, '.shady2k/config.json');
   const documents = readJson(src, '.shady2k/documents.json');
-  const { rows, tasks } = tracker(root);
   const milestone = config.currentMilestone;
   const project = {
     mode: documents.mode,
@@ -328,10 +324,13 @@ export function buildInputs(root, { phase, change: changeId = null, candidate = 
   };
   const revision = revisionOfTree(src);
   const stored = readJson(src, '.shady2k/document-policy.json');
-  const model = { schemaVersion: 1, phase, revision, project, tasks, baseline: [], current: [], change: null };
+  const model = { schemaVersion: 1, phase, revision, project, tasks: [], baseline: [], current: [], change: null };
   const pins = pinsOf(src, stored);
   if (pins.length) model.checkRevisions = pins;
-  if (phase === 'product' && !changeId) return { model, policy: stored, evidence: null };
+  if (phase === 'product' && !changeId) {
+    model.tasks = (snapshot ?? tracker(root)).tasks;
+    return { model, policy: stored, evidence: null };
+  }
   if (!changeId) throw new Error(`the ${phase} phase needs --change <id>`);
   let tgt;
   try { tgt = source(root, target); } catch {
@@ -341,6 +340,8 @@ export function buildInputs(root, { phase, change: changeId = null, candidate = 
   const text = src.read(`${CHANGES}${changeId}/change.md`);
   if (text === null) throw new Error(`${CHANGES}${changeId}/change.md not found in ${src.where}; start from ${TEMPLATE}`);
   const parsed = parseChange(text, changeId);
+  const { issues, tasks } = snapshot ?? tracker(root, parsed.taskIds);
+  model.tasks = tasks;
   const pinHint = `write the main-line commit the proposal was written against (git rev-parse main)`;
   if (!/^[0-9a-f]{7,40}$/.test(parsed.base)) throw new Error(`Base: ${parsed.base} in ${CHANGES}${changeId}/change.md must be a commit id, not a name that moves; ${pinHint}`);
   let base;
@@ -368,14 +369,14 @@ export function buildInputs(root, { phase, change: changeId = null, candidate = 
     }
   }
   for (const p of parsed.preserves) scope.add(p.capability);
-  const snapshot = (s) => [...scope].sort().map((id) => capabilityAt(s, id)).filter(Boolean);
-  model.baseline = snapshot(tgt);
-  model.current = snapshot(src);
+  const capabilitiesAt = (s) => [...scope].sort().map((id) => capabilityAt(s, id)).filter(Boolean);
+  model.baseline = capabilitiesAt(tgt);
+  model.current = capabilitiesAt(src);
   const { base: _pin, ...fields } = parsed;
   model.change = { ...fields, deltas };
   if (parsed.whereSeen?.kind === 'screen') model.mockups = mockupsOf(root, src);
   const policy = { ...stored, requireApproval: stored.requireApproval && (documents.approvalFor ?? KINDS).includes(parsed.kind) };
-  return { model, policy, evidence: evidenceFor(rows, parsed, revision, policy), proposals: [...scope].sort() };
+  return { model, policy, evidence: evidenceFor(issues, parsed, revision, policy), proposals: [...scope].sort() };
 }
 
 // ---- verdicts that describe green ------------------------------------------
@@ -385,6 +386,9 @@ const OWES = {
   'no-behavior': 'a rationale, preserved contracts ("- capability/requirement: why unchanged") with coverage for each, and no proposed capability files',
   supporting: 'a rationale and nothing else: no proposed capability files, preserved contracts or coverage; it may not carry product code or edit current specs',
 };
+
+const quoteShell = (text) => "'" + text.replaceAll("'", "'\\''") + "'";
+const recordCommand = (id, record) => `  printf '%s\\n' ${quoteShell(record)} | madarch work comment ${quoteShell(id)}`;
 
 export function runCheck(root, options) {
   const inputs = buildInputs(root, options);
@@ -422,11 +426,16 @@ export function runCheck(root, options) {
     const ids = missing.length ? missing : policy.requiredChecks.filter((x) => !x.appliesTo || x.appliesTo.includes(c.kind)).map((x) => x.id);
     const pin = (id) => model.checkRevisions?.find((p) => p.id === id)?.revision ?? model.revision;
     lines.push('', `Record each check once it has passed on the revision it read (an edit to what it reads makes a new one; \`documents.mjs revision --check <id>\` prints it):`);
-    for (const id of ids) lines.push(`  br comments add ${c.taskIds[0]} 'check: ${JSON.stringify({ id, status: 'passed', reference: '<where its output is kept>', revision: pin(id) })}' --actor <agent>`);
+    for (const id of ids) lines.push(recordCommand(c.taskIds[0], `check: ${JSON.stringify({
+      id, status: 'passed', reference: '<where its output is kept>', revision: pin(id),
+    })}`));
   }
   if (c && violations.some((v) => v.id === 'missing-approval')) {
     lines.push('', 'Record the owner\'s approval of what this change decides, with their words as the reference:',
-      `  br comments add ${c.taskIds[0]} 'approval: ${JSON.stringify({ changeDigest: digest({ kind: c.kind, intent: c.intent, outOfScope: c.outOfScope, deltas: c.deltas, preserves: c.preserves }), reference: '<the owner\'s words and where>' })}' --actor <agent>`);
+      recordCommand(c.taskIds[0], `approval: ${JSON.stringify({
+        changeDigest: digest({ kind: c.kind, intent: c.intent, outOfScope: c.outOfScope, deltas: c.deltas, preserves: c.preserves }),
+        reference: "<the owner's words and where>",
+      })}`));
   }
   lines.push('', 'Guide: .shady2k/integration.md, "Document gate".');
   return { violations, notes, text: lines.join('\n') };
@@ -443,27 +452,31 @@ export function commitGate(root, message) {
   let ok = true;
   const refuse = (text) => { ok = false; out.push(text); };
 
-  const product = runCheck(root, { phase: 'product', candidate: 'index' });
-  if (product.violations.length) refuse(product.text);
-
   const code = staged.filter(isProduct);
   const specs = staged.filter((p) => p.startsWith(CAPABILITIES));
   for (const p of specs.filter((p) => !/^[^/]+\.md$/.test(p.slice(CAPABILITIES.length)))) {
     refuse(`Document gate refused this commit: ${p} is not a capability document. ${CAPABILITIES} holds only <capability>.md files written from the skills' capability template.`);
   }
-  if (!code.length && !specs.length) return { ok, text: out.join('\n\n') };
+  const needsChange = code.length > 0 || specs.length > 0;
+  const index = needsChange ? changeIndex(source(root, 'index')) : [];
+  const changes = index.filter(change => change.taskIds.some(id => ids.includes(id)));
+  // The commit-link hook already checked the tracker. The product-only
+  // document phase checks the vision and charter and needs no work records.
+  const snapshot = needsChange ? tracker(root, [...ids, ...changes.flatMap(change => change.taskIds)]) : { issues: [], tasks: [] };
+  const product = runCheck(root, { phase: 'product', candidate: 'index', snapshot });
+  if (product.violations.length) refuse(product.text);
+  if (!needsChange) return { ok, text: out.join('\n\n') };
 
   const documents = readJson(source(root, 'index'), '.shady2k/documents.json');
-  const { issues } = tracker(root);
+  const { issues } = snapshot;
   const parent = new Map(issues.map((i) => [i.id, i.parent]));
   const exempt = (id) => { for (let x = id, n = 0; x && n < 100; x = parent.get(x), n++) if ((documents.exempt?.tasks ?? []).includes(x)) return true; return false; };
-  const index = changeIndex(source(root, 'index'));
   const owning = (id) => index.filter((c) => c.taskIds.includes(id));
   const checked = new Set();
   const gate = (phase, changeId) => {
     if (checked.has(`${phase}:${changeId}`)) return;
     checked.add(`${phase}:${changeId}`);
-    const r = runCheck(root, { phase, change: changeId, candidate: 'index' });
+    const r = runCheck(root, { phase, change: changeId, candidate: 'index', snapshot: changes.some(change => change.id === changeId) ? snapshot : undefined });
     if (r.violations.length) refuse(r.text);
     else if (r.notes.length) out.push(r.text); // not-made notes are shown, never refused
   };

@@ -117,23 +117,7 @@ export interface PersonWordsInput {
  */
 export async function personWordsOf(tx: SqlExecutor, input: PersonWordsInput, contract?: GraphContract): Promise<PersonWords> {
   return await withSpan('graph.request.read', { 'graph.kind': input.kind }, async () => {
-    const operations = [...new Set(input.operations)];
-    if (operations.length === 0) return { clarifications: [] };
-    const records = await readKindAssertions(tx, 'vertex', 'system.operation', ['words'], { subjectUids: operations, ...(contract === undefined ? {} : { contract }) });
-    const said: { request: PersonRequest; sequence: bigint }[] = [];
-    for (const record of records) {
-      const rows = record.assertions.filter((row) => row.property === 'words').sort(byRecording);
-      if (rows.length === 0) continue;
-      if (rows.some((row) => row.operation === 'retract')) {
-        throw new RequestRefusal(`the words of operation ${record.uid} were withdrawn after they were recorded; the request cannot be read from a record that no longer stands`);
-      }
-      const written = rows.filter((row): row is StoredAssertion & { value: string } => row.operation === 'assert' && typeof row.value === 'string');
-      if (written.length === 0) continue;
-      if (new Set(written.map((row) => row.value)).size > 1) {
-        throw new RequestRefusal(`the words of operation ${record.uid} were stated more than once; the request is what was said and is never rewritten`);
-      }
-      said.push({ request: personRequest(written[0]!.value, written[0]!.author, written[0]!.recordedAt, record.uid), sequence: written[0]!.recordedSequence });
-    }
+    const said = [...(await readPersonWords(tx, [...new Set(input.operations)], contract)).values()];
     const request = said.find((held) => held.request.operation === input.createdBy)?.request;
     const clarifications = said
       .filter((held) => held.request.operation !== input.createdBy)
@@ -141,4 +125,25 @@ export async function personWordsOf(tx: SqlExecutor, input: PersonWordsInput, co
       .map((held) => held.request);
     return { ...(request === undefined ? {} : { request }), clarifications };
   });
+}
+
+/** Read authored words for a batch of known operations without re-reading their subjects. */
+export async function readPersonWords(tx: SqlExecutor, operations: readonly string[], contract?: GraphContract) {
+  const words = new Map<string, { request: PersonRequest; sequence: bigint }>();
+  if (operations.length === 0) return words;
+  const records = await readKindAssertions(tx, 'vertex', 'system.operation', ['words'], { subjectUids: [...operations], ...(contract === undefined ? {} : { contract }) });
+  for (const record of records) {
+    const rows = record.assertions.filter((row) => row.property === 'words').sort(byRecording);
+    if (rows.length === 0) continue;
+    if (rows.some((row) => row.operation === 'retract')) {
+      throw new RequestRefusal(`the words of operation ${record.uid} were withdrawn after they were recorded; the request cannot be read from a record that no longer stands`);
+    }
+    const written = rows.filter((row): row is StoredAssertion & { value: string } => row.operation === 'assert' && typeof row.value === 'string');
+    if (written.length === 0) continue;
+    if (new Set(written.map((row) => row.value)).size > 1) {
+      throw new RequestRefusal(`the words of operation ${record.uid} were stated more than once; the request is what was said and is never rewritten`);
+    }
+    words.set(record.uid, { request: personRequest(written[0]!.value, written[0]!.author, written[0]!.recordedAt, record.uid), sequence: written[0]!.recordedSequence });
+  }
+  return words;
 }

@@ -1,11 +1,6 @@
 #!/bin/sh
-# Connects this clone to the project's workflow (see .shady2k/integration.md,
-# "Connecting a clone"): the hooks, the tracker export's path filter, the tracker
-# database, and every local file a hook reads. Safe to rerun. Everything that
-# can be checked is checked before anything changes; git config is written
-# last, so a clone whose tracker cannot be imported is left unconnected, never
-# half connected. It writes no global git config.
-#   sh .shady2k/connect.sh
+# Connects a checkout to the madarch work gates. Safe to rerun.
+# MADARCH_TRACKER_LEGACY=1 is reserved for preparing the beads export for M2.
 cd "$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "connect: run this inside a clone of the repository."; exit 2; }
 
 missing=""
@@ -13,7 +8,11 @@ need() { missing="$missing
   - $1"; }
 
 command -v node >/dev/null 2>&1 || need "node (Node.js 20 or newer): the hooks run the checks with it"
-command -v br >/dev/null 2>&1 || need "br (beads_rust): the tracker the hooks read"
+if [ "${MADARCH_TRACKER_LEGACY:-}" = 1 ]; then
+  command -v br >/dev/null 2>&1 || need "br (beads_rust): the legacy export requires it"
+else
+  command -v madarch >/dev/null 2>&1 || need "madarch on PATH: the hooks read madarch work"
+fi
 
 PRIVATE="$(git rev-parse --git-path info/private-patterns)"
 USER_PRIVATE="${XDG_CONFIG_HOME:-$HOME/.config}/madarch/private-patterns"
@@ -70,28 +69,33 @@ fi
 
 fail() { echo "connect: $1; the clone is not connected. Fix it and rerun."; exit 1; }
 
-# The tracker lives off the branches: one store per machine, a worktree of this
-# repository detached at refs/tracker/state, kept in step with origin by the
-# tracker-sync service (integration, "Tracker synchronization"). The main
-# checkout connects the machine (the store, rebuilt from the ref, and its own
-# .beads link); any other checkout only links its .beads to that store.
-# A real .beads folder is never overwritten: it is a second tracker.
-if [ -e .beads ] && ! [ -L .beads ]; then
-  fail "a real .beads folder stands in $PWD: it would be a second tracker. Move it out of the way (its records belong in the store), then rerun"
-fi
-store="$(node .shady2k/tracker.mjs store)" || fail "the tracker store's entry point (.shady2k/tracker.mjs) does not run"
-main_checkout="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
-if [ "$PWD" = "$main_checkout" ] || ! [ -d "$store/.beads" ]; then
-  # The prefix names a store the first machine makes; a store from the ref keeps its own.
-  node .shady2k/tracker.mjs connect --checkout "$PWD" --prefix madarch || fail "tracker-sync could not connect this machine's store (see above)"
+if [ "${MADARCH_TRACKER_LEGACY:-}" = 1 ]; then
+  # The tracker lives off the branches: one store per machine, a worktree of this
+  # repository detached at refs/tracker/state, kept in step with origin by the
+  # tracker-sync service (integration, "Tracker synchronization"). The main
+  # checkout connects the machine (the store, rebuilt from the ref, and its own
+  # .beads link); any other checkout only links its .beads to that store.
+  # A real .beads folder is never overwritten: it is a second tracker.
+  if [ -e .beads ] && ! [ -L .beads ]; then
+    fail "a real .beads folder stands in $PWD: it would be a second tracker. Move it out of the way (its records belong in the store), then rerun"
+  fi
+  store="$(node .shady2k/tracker.mjs store)" || fail "the tracker store's entry point (.shady2k/tracker.mjs) does not run"
+  main_checkout="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
+  if [ "$PWD" = "$main_checkout" ] || ! [ -d "$store/.beads" ]; then
+    # The prefix names a store the first machine makes; a store from the ref keeps its own.
+    node .shady2k/tracker.mjs connect --checkout "$PWD" --prefix madarch || fail "tracker-sync could not connect this machine's store (see above)"
+  else
+    (cd "$store" && node "$OLDPWD/.shady2k/trackers/br.mjs" pointer-install --checkout "$OLDPWD") || fail "could not link .beads to the store $store (see above)"
+  fi
+  # br's own settings are this machine's, beside the store's database, and the
+  # set's recipe carries only the state files: a claim is exclusive here
+  # (br update --claim refuses an item another actor holds).
+  grep -q '^claim_exclusive: true' "$store/.beads/config.yaml" 2>/dev/null || \
+    printf 'claim_exclusive: true\n' >> "$store/.beads/config.yaml" || fail "could not set claim_exclusive in $store/.beads/config.yaml"
+  .githooks/tracker-home.sh >/dev/null || fail "this checkout's .beads does not reach the legacy store ($store)"
 else
-  (cd "$store" && node "$OLDPWD/.shady2k/trackers/br.mjs" pointer-install --checkout "$OLDPWD") || fail "could not link .beads to the store $store (see above)"
+  node .shady2k/adapter.mjs backlog >/dev/null || fail "cannot read madarch work in the connected product"
 fi
-# br's own settings are this machine's, beside the store's database, and the
-# set's recipe carries only the state files: a claim is exclusive here
-# (br update --claim refuses an item another actor holds).
-grep -q '^claim_exclusive: true' "$store/.beads/config.yaml" 2>/dev/null || \
-  printf 'claim_exclusive: true\n' >> "$store/.beads/config.yaml" || fail "could not set claim_exclusive in $store/.beads/config.yaml"
 
 if [ -n "$make_main" ]; then
   git branch main origin/main >/dev/null || fail "could not create local main from origin/main"
@@ -107,7 +111,4 @@ git config core.hooksPath .githooks || fail "could not write git config"
 # Prove what the hooks read works here.
 [ "$(git config --get core.hooksPath)" = .githooks ] || fail "core.hooksPath did not take effect"
 .githooks/privacy-guard.sh || fail "the privacy guard does not pass on this clone"
-.githooks/tracker-home.sh >/dev/null || fail "this checkout's .beads does not reach the machine's tracker store ($store)"
-node .shady2k/adapter.mjs backlog >/dev/null || fail "the tracker does not read through this checkout's .beads (node .shady2k/adapter.mjs backlog)"
-
-echo "connect: this clone is connected (hooks, the machine's tracker store at $store, private patterns, main)."
+echo "connect: this clone is connected (madarch work hooks, private patterns, main)."

@@ -1,27 +1,22 @@
 #!/usr/bin/env node
-// Tracker adapter: reads the br (beads_rust) JSONL export and prints the
-// normalized input the shady2k-skills checks expect (see the skills' model.md).
+// Tracker adapter: reads madarch work and prints the normalized input the shady2k-skills checks expect (see the skills' model.md).
 //
-//   adapter.mjs backlog [--at <git-rev>]     normalized backlog
+//   adapter.mjs backlog                       normalized live backlog
 //   adapter.mjs commits --message <file>      commit-link input for a pending message
 //   adapter.mjs commits --range <a>..<b>      commit-link input for every commit in a range
 //   (push.mjs builds the same input for the commits a push introduces: commitLinks)
 //   adapter.mjs claim <id> --actor <name>     the integration's claim operation (see claimPlan)
 //
-// The export is .beads/issues.jsonl, which br rewrites on every write; .beads is
-// this checkout's link to the machine's tracker store (off the branches). Each
-// issue carries its `[shady2k-time` comments raw (the run script reads them). With --at
-// it is the store's recording at that revision, for baselines and honest ages.
-import { readFileSync, existsSync } from 'node:fs';
+// The live backlog preserves raw `[shady2k-time` comments for the run script.
+// The legacy export is a lookup bridge for unresolved task IDs until M2.
+import { readFileSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const EXPORT = '.beads/issues.jsonl';
-// maxBuffer above the default 1 MiB: an export of a lived-in tracker crosses it, and
-// an at-revision read that dies on ENOBUFS is swallowed by readExport's bare catch
-// and reported as an empty tracker (madarch-qgld).
+// A lived-in tracker can exceed the default 1 MiB child-process buffer.
 const GIT_MAX_BUFFER = 1 << 28;
 const git = (...args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', maxBuffer: GIT_MAX_BUFFER, stdio: ['ignore', 'pipe', 'pipe'] });
 
@@ -33,53 +28,11 @@ export function taskIds(message) {
   return ids;
 }
 
-// The tracker lives off the branches (integration, "Tracker layout"): the
-// working state is the machine store this checkout's .beads link reaches, and
-// the state at a code revision is the recording the store keeps under that
-// revision's name, never the code tree. A revision with no recording is
-// refused, never read as an empty tracker.
-// The last revision whose tree carried the tracker (the move off the branches,
-// recorded in the store from its own tree); a revision descending from it
-// reads only its recording.
-const LAST_IN_TREE = '40ce61f17579f2072e60cd9ad7a2fd0f8711d21f';
-function readExport(rev) {
-  if (rev) {
-    // A recording is named by the full revision; a framed recording ("=== <file>"
-    // sections) carries the export as its .beads/issues.jsonl section.
-    let sha;
-    try { sha = git('rev-parse', '--verify', `${rev}^{commit}`).trim(); } catch { throw new Error(`the tracker at ${rev} cannot be read: ${rev} is not a revision of this repository`); }
-    const r = spawnSync(process.execPath, [join(ROOT, '.shady2k', 'tracker.mjs'), 'export', '--at', sha, '--offline'],
-      { cwd: ROOT, encoding: 'utf8', maxBuffer: GIT_MAX_BUFFER });
-    if (r.status !== 0) {
-      // Before the move off the branches (2026-10-13) the tracker was in the
-      // tree, and a revision of that era holds its own state there; a revision
-      // after it holds none and has only its recording.
-      // A revision that descends from the last in-tree one came after the move;
-      // any other revision (its ancestors, side branches of that era) holds its own.
-      let afterMove = false;
-      try { git('merge-base', '--is-ancestor', LAST_IN_TREE, sha); afterMove = sha !== LAST_IN_TREE; } catch { /* not a descendant */ }
-      const inTreeEra = !afterMove;
-      if (inTreeEra) {
-        try { return git('show', `${sha}:${EXPORT}`); } catch { /* a revision before the tracker existed */ }
-      }
-      throw new Error(`the tracker at ${rev} cannot be read: ${(r.stderr || r.stdout || '').trim() || `exit ${r.status}`}`);
-    }
-    if (!r.stdout.startsWith('=== ')) return r.stdout;
-    const sections = r.stdout.split(/^=== (.+)\n/m);
-    for (let i = 1; i < sections.length; i += 2) if (sections[i].trim() === EXPORT) return sections[i + 1];
-    throw new Error(`the tracker at ${rev} cannot be read: its recording carries no ${EXPORT} section`);
-  }
-  const path = join(ROOT, EXPORT);
-  if (!existsSync(path)) throw new Error(`${EXPORT} not found: run \`br init\` or \`br sync --flush-only\``);
-  return readFileSync(path, 'utf8');
-}
-
 const TYPES = { epic: 'epic', feature: 'epic', task: 'task', bug: 'bug', chore: 'chore' };
 const STATUSES = { open: 'open', blocked: 'open', in_progress: 'active', deferred: 'deferred', closed: 'closed' };
 
-// submitted / implemented are not br statuses: they are a label plus a comment
-// whose first line is "submitted: <json>" or "implemented: <json>" carrying
-// { "revision": "...", "evidence": "..." }. The latest such comment wins.
+// A handoff record carries its revision and evidence on the first line.
+// Read the latest record of the status the adapter selected.
 function recorded(issue, kind) {
   const hit = [...(issue.comments ?? [])].reverse().find((c) => (c.text ?? '').startsWith(`${kind}:`));
   if (!hit) return undefined;
@@ -126,9 +79,9 @@ export function normalize(text, source) {
       holder: r.assignee || null,
       // The set's work records (claims, receipts, events), raw and whole, with
       // br's own comment id, time and author: the gate judges them as stored.
-      comments: (r.comments ?? []).filter((c) => (c.text ?? '').startsWith('[shady2k-time'))
-        .map((c) => ({ id: String(c.id), at: c.created_at, author: c.author ?? '', body: c.text })),
+      records: (r.comments ?? []).map((c) => ({ id: String(c.id), at: c.created_at, author: c.author ?? '', body: c.text ?? '' })),
     };
+    out.comments = out.records.filter(comment => comment.body.startsWith(RECORD));
     if (status === 'implemented') out.integration = recorded(r, 'implemented');
     if (status === 'submitted') out.delivery = recorded(r, 'submitted');
     if (out.type === 'epic') {
@@ -140,18 +93,164 @@ export function normalize(text, source) {
   return { generatedAt: new Date().toISOString(), source, issues };
 }
 
-export function backlog(rev) {
-  const where = rev ? `${EXPORT} @ ${rev}` : `${EXPORT} @ working tree`;
-  return normalize(readExport(rev), `br ${where}`);
+const adapterFile = fileURLToPath(import.meta.url);
+const CONTAINERS = new Set(['epic', 'feature', 'stage', 'milestone']);
+const uidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+function workCommand(words, { root = ROOT, actor } = {}) {
+  const args = ['work', ...words, '--json'];
+  if (process.env.MADARCH_WORK_PRODUCT) args.push('--product', process.env.MADARCH_WORK_PRODUCT);
+  const env = { ...process.env };
+  // Git hooks set these for their own checkout. The CLI may read a separate product.
+  for (const name of ['GIT_INDEX_FILE', 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_PREFIX', 'GIT_COMMON_DIR']) delete env[name];
+  if (actor !== undefined) env.GIT_AUTHOR_NAME = actor;
+  const result = spawnSync('madarch', args, { cwd: root, env, encoding: 'utf8', maxBuffer: GIT_MAX_BUFFER });
+  const command = `madarch work ${words.join(' ')} --json`;
+  if (result.status !== 0) {
+    const reason = result.error?.message || result.stderr?.trim() || result.signal || `exit ${result.status}`;
+    throw new Error(`${adapterFile}:1: ${command} failed: ${reason}`);
+  }
+  try { return JSON.parse(result.stdout); } catch (error) {
+    throw new Error(`${adapterFile}:1: ${command} returned invalid JSON: ${error.message}`);
+  }
 }
 
-// Commit-link input for the given commits, their tasks resolved against the
-// tracker export at `rev` (the working tree without one).
-// Task ids resolve against the store, never a code tree: a pushed commit names
-// tasks the store holds now (`rev` is kept for the callers and not read).
-export function commitLinks(shas, rev) {
-  const { issues } = backlog();
-  return { issues: issues.map(({ id, type, parent }) => ({ id, type, parent })), commits: shas.map((id) => ({ id, taskIds: taskIds(git('log', '-1', '--format=%B', id)), recordsOnly: recordsOnlyAt(id) })) };
+function workList(root, details = false) {
+  const items = workCommand(['list', ...(details ? ['--details'] : [])], { root });
+  if (!Array.isArray(items) || items.some(item => !item || typeof item.id !== 'string' || !item.id
+    || typeof item.uid !== 'string' || !uidPattern.test(item.uid) || typeof item.kind !== 'string' || !item.kind
+    || (item.parent !== null && (typeof item.parent !== 'string' || !uidPattern.test(item.parent))))
+    || new Set(items.map(item => item.id)).size !== items.length || new Set(items.map(item => item.uid)).size !== items.length) {
+    throw new Error(`${adapterFile}:1: madarch work list returned invalid or duplicate work identities`);
+  }
+  return items;
+}
+
+const hex = (id) => id.replaceAll('-', '').toLowerCase();
+
+function workType(row) {
+  return CONTAINERS.has(row.kind) ? 'epic' : TYPES[row.values?.issue_type] ?? 'task';
+}
+
+function compareId(a, b) {
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+function legacyIssues(root, missing) {
+  if (![...missing].some(ref => /^madarch-[a-z0-9]+(?:\.[a-z0-9]+)*$/.test(ref))) return [];
+  const path = join(root, EXPORT);
+  let legacy;
+  try { legacy = readFileSync(path, 'utf8'); } catch (error) {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  }
+  console.error(`${path}:1: warning: checking missing task ids in the beads export until M2 removes the bridge.`);
+  return normalize(legacy, path).issues;
+}
+
+function requestedLegacy(root, missing, nativeIds) {
+  const legacy = legacyIssues(root, missing);
+  const byId = new Map(legacy.map(issue => [issue.id, issue]));
+  const wanted = new Set(missing);
+  for (const issue of legacy) if (missing.has(issue.parent)) wanted.add(issue.id);
+  for (const id of wanted) {
+    const parent = byId.get(id)?.parent;
+    if (parent) wanted.add(parent);
+  }
+  return legacy.filter(issue => wanted.has(issue.id) && !nativeIds.has(issue.id.toLowerCase()));
+}
+
+export function backlog({ root = ROOT, references = [] } = {}) {
+  const items = workList(root, true);
+  const byUid = new Map(items.map(item => [item.uid, item.id]));
+  const issues = items.filter(row => row.status !== 'tombstone').map(row => {
+    if (!Array.isArray(row.labels) || !row.labels.every(label => typeof label === 'string')
+      || typeof row.body !== 'string' || !Number.isFinite(Date.parse(row.createdAt)) || !Number.isFinite(Date.parse(row.updatedAt))
+      || !Array.isArray(row.comments) || !row.comments.every(comment => typeof comment.text === 'string'
+        && typeof comment.uid === 'string' && typeof comment.author === 'string' && Number.isFinite(Date.parse(comment.at)))
+      || !Array.isArray(row.blockedBy) || !row.blockedBy.every(id => byUid.has(id)) || (row.parent !== null && !byUid.has(row.parent))
+      || (row.holder !== null && typeof row.holder !== 'string') || (row.reservationId !== null && typeof row.reservationId !== 'string')) {
+      throw new Error(`${adapterFile}:1: madarch work list returned incomplete details for ${row.id}`);
+    }
+    const labels = row.labels;
+    let status = STATUSES[row.status] ?? ({ done: 'closed', archived: 'closed', submitted: 'submitted', implemented: 'implemented' })[row.status]
+      ?? (row.status === null ? 'open' : undefined);
+    if (status === undefined) throw new Error(`${adapterFile}:1: unknown work status ${row.status} on ${row.id}`);
+    if ((row.status === 'open' || row.status === null) && row.reservationId === null) {
+      const handoff = row.comments.findLast(comment => /^(implemented|submitted|reopened):/.test(comment.text));
+      if (handoff?.text.startsWith('implemented:')) status = 'implemented';
+      else if (handoff?.text.startsWith('submitted:')) status = 'submitted';
+      else if (handoff === undefined && labels.includes('implemented')) status = 'implemented';
+      else if (handoff === undefined && labels.includes('submitted')) status = 'submitted';
+    }
+    const records = row.comments.map(c => ({ id: c.uid, at: c.at, author: c.author, body: c.text }));
+    const issue = {
+      id: row.id, uid: row.uid, title: row.title, type: workType(row), status, parent: byUid.get(row.parent) ?? null,
+      labels: labels.filter(label => label !== 'submitted' && label !== 'implemented'), blockedBy: row.blockedBy.map(id => byUid.get(id)),
+      body: [row.body, row.values?.done_criterion].filter(Boolean).join('\n\n'), createdAt: row.createdAt, updatedAt: row.updatedAt, holder: row.holder, reservationId: row.reservationId,
+      comments: records.filter(record => record.body.startsWith(RECORD)), records,
+    };
+    if (status === 'implemented') issue.integration = recorded(row, 'implemented');
+    if (status === 'submitted') issue.delivery = recorded(row, 'submitted');
+    const acceptance = accepted(row);
+    if (acceptance) issue.acceptance = acceptance;
+    return issue;
+  });
+  const nativeIds = new Set(items.map(row => row.id.toLowerCase()));
+  const { missing } = resolveRefs(items, new Set(references));
+  issues.push(...requestedLegacy(root, missing, nativeIds));
+  return { generatedAt: new Date().toISOString(), source: 'madarch work list --json', issues: issues.sort(compareId) };
+}
+
+function resolveRefs(items, requested) {
+  const byId = new Map(items.map(item => [item.id.toLowerCase(), item.id]));
+  const aliases = new Map();
+  const missing = new Set();
+  for (const ref of requested) {
+    const exact = byId.get(ref.toLowerCase());
+    if (exact !== undefined) {
+      aliases.set(ref, exact);
+      continue;
+    }
+    const candidates = [];
+    for (const item of items) {
+      const split = item.id.lastIndexOf('-') + 1;
+      const prefix = item.id.slice(0, split).toLowerCase();
+      const raw = ref.toLowerCase();
+      const suffix = hex(prefix && raw.startsWith(prefix) ? raw.slice(split) : raw);
+      if (/^[0-9a-f]+$/.test(suffix) && hex(item.uid).startsWith(suffix)) candidates.push({ item, suffix, split });
+    }
+    if (candidates.length === 1 && candidates[0].suffix.length >= candidates[0].item.id.length - candidates[0].split) {
+      aliases.set(ref, candidates[0].item.id);
+    } else {
+      // The bridge can resolve an exact legacy ID even when this is too short
+      // to identify any native item unambiguously.
+      missing.add(ref);
+    }
+  }
+
+  return { aliases, missing };
+}
+
+function commitInput(commits) {
+  const requested = new Set(commits.flatMap(commit => commit.taskIds));
+  if (!requested.size) return { issues: [], commits };
+  const items = workList(ROOT);
+  const byUid = new Map(items.map(item => [item.uid, item.id]));
+  const issues = items.map(row => ({ id: row.id, type: workType(row), parent: byUid.get(row.parent) ?? null }));
+  const { aliases, missing } = resolveRefs(items, requested);
+  issues.push(...requestedLegacy(ROOT, missing, new Set(issues.map(issue => issue.id.toLowerCase())))
+    .map(({ id, type, parent }) => ({ id, type, parent })));
+  issues.sort(compareId);
+  return { issues, commits: commits.map(commit => ({
+    ...commit, taskIds: commit.taskIds.map(id => aliases.get(id) ?? id),
+  })) };
+}
+
+export function commitLinks(shas) {
+  return commitInput(shas.map((id) => ({
+    id, taskIds: taskIds(git('log', '-1', '--format=%B', id)), recordsOnly: recordsOnlyAt(id),
+  })));
 }
 
 // A commit carries only records of what already happened when the tracker
@@ -200,6 +299,7 @@ export function recordsOnlyAt(sha) {
   const parents = git('rev-list', '--parents', '-n', '1', sha).trim().split(/\s+/).slice(1);
   if (parents.length !== 1) return false;
   const paths = git('diff-tree', '--no-commit-id', '--name-only', '-r', sha).split('\n').filter(Boolean);
+  if (paths.length !== 1 || paths[0] !== EXPORT) return false;
   const before = showOr(`${sha}^:${EXPORT}`), after = showOr(`${sha}:${EXPORT}`);
   return before !== null && after !== null && onlyRecords(paths, before, after);
 }
@@ -222,13 +322,12 @@ export function amending(pid = process.ppid, depth = 6) {
 function recordsOnlyStaged() {
   const base = amending() ? 'HEAD^' : 'HEAD';
   const paths = git('diff', '--cached', '--name-only', base).split('\n').filter(Boolean);
+  if (paths.length !== 1 || paths[0] !== EXPORT) return false;
   const before = showOr(`${base}:${EXPORT}`), after = showOr(`:${EXPORT}`);
   return before !== null && after !== null && onlyRecords(paths, before, after);
 }
 
 function commits(args) {
-  const { issues } = backlog();
-  const slim = issues.map(({ id, type, parent }) => ({ id, type, parent }));
   let list;
   if (args.message) {
     const msg = readFileSync(args.message, 'utf8').split('\n').filter((l) => !l.startsWith('#')).join('\n');
@@ -241,21 +340,13 @@ function commits(args) {
     });
     if (!list.length) throw new Error(`no commits in range ${args.range}`);
   } else throw new Error('commits needs --message <file> or --range <a>..<b>');
-  return { issues: slim, commits: list };
+  return commitInput(list);
 }
 
-// The claim operation. br refuses to claim an issue with an open blocker, but the
-// protocol treats an implemented prerequisite in the same stage as satisfied once
-// its revision is in this checkout, and one in an earlier stage of the same
-// feature once that stage is accepted and its accepted revision is here. So every
-// open blocker is judged here: closed passes; implemented passes with the same
-// parent stage and its recorded revision an ancestor of HEAD, or in another stage
-// of the same feature whose acceptance record's final revision is an ancestor of
-// HEAD; anything else refuses, naming why. Only then is
-// br asked to claim, forced past its blocker check when a blocker is still open;
-// br's claim stays atomic and exclusive either way, and the edge is kept.
-// `heldBy` rechecks a claim just made: the issue must then be active and held by
-// that actor, and every blocker must still pass.
+// Choose exactly the open prerequisites whose integration revisions are in
+// this checkout. For a prerequisite in an earlier stage of the same feature,
+// the earlier stage must also be accepted at a revision in this checkout.
+// The store grants reservations under its graph write lock and keeps the edges.
 export function claimPlan(issues, id, isMerged, heldBy = null) {
   const byId = new Map(issues.map((i) => [i.id, i]));
   const issue = byId.get(id);
@@ -295,38 +386,36 @@ export function claimPlan(issues, id, isMerged, heldBy = null) {
   return { force };
 }
 
-// br checks a forced claim's holder atomically but not its blockers, so the
-// blockers are judged again after the claim: a prerequisite reopened, or a new
-// open blocker added, between the first judgement and br's write releases the
-// claim again and refuses.
 function claim(id, actor) {
   if (!id || !actor) throw new Error('claim needs <id> --actor <agent full name>');
   const isMerged = (rev) => { try { git('merge-base', '--is-ancestor', rev, 'HEAD'); return true; } catch { return false; } };
-  const br = (args) => execFileSync('br', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-  const plan = claimPlan(backlog().issues, id, isMerged);
-  if (plan.refuse) { console.error(`adapter: ${plan.refuse}`); process.exit(1); }
-  let out;
+  const { issues } = backlog();
+  const byId = new Map(issues.map(issue => [issue.id, issue]));
+  const { aliases } = resolveRefs(issues, [id]);
+  const item = byId.get(aliases.get(id) ?? id);
+  const plan = claimPlan(issues, item?.id ?? id, isMerged);
+  if (plan.refuse) throw new Error(`${adapterFile}:1: ${plan.refuse}`);
+  const blockers = item.blockedBy.map(ref => byId.get(ref)).filter(blocker => blocker.status !== 'closed');
+  const answer = workCommand(['claim', item.uid, ...blockers.flatMap(blocker => ['--allow-blocker', blocker.uid])], { actor });
+  if (!uidPattern.test(answer.reservationId)) throw new Error(`${adapterFile}:1: madarch work claim returned no reservation identity for ${id}`);
+  // A writer can change prerequisites or the local holder label between the
+  // reservation transaction and this read, and can still write after it.
+  // If this snapshot disagrees, release only the reservation this call made.
   try {
-    out = br(['update', id, '--claim', '--actor', actor, ...(plan.force ? ['--force'] : [])]);
-  } catch (e) {
-    console.error(`adapter: br refused the claim: ${(e.stderr || e.message).trim()}`);
-    process.exit(1);
+    const current = backlog().issues;
+    const held = current.find(issue => issue.uid === item.uid);
+    if (held?.reservationId !== answer.reservationId) throw new Error(`reservation for ${id} changed during verification`);
+    const again = claimPlan(current, held.id, isMerged, actor);
+    if (again.refuse) throw new Error(again.refuse);
+    const allowed = new Set(blockers.map(blocker => blocker.uid));
+    const fresh = current.filter(issue => held.blockedBy.includes(issue.id) && issue.status !== 'closed' && !allowed.has(issue.uid));
+    if (fresh.length) throw new Error(`new open prerequisites for ${id}: ${fresh.map(issue => issue.id).join(', ')}`);
+  } catch (error) {
+    try { workCommand(['release', answer.reservationId], { actor }); }
+    catch (releaseError) { throw new Error(`${adapterFile}:1: ${error.message}. Release of ${answer.reservationId} failed: ${releaseError.message}`); }
+    throw new Error(`${adapterFile}:1: reservation ${answer.reservationId} released: ${error.message}`);
   }
-  if (plan.force) {
-    const again = claimPlan(backlog().issues, id, isMerged, actor);
-    if (again.refuse) {
-      // Release only this actor's own claim; one held by someone else is theirs.
-      const now = backlog().issues.find((i) => i.id === id);
-      if (now?.holder !== actor) { console.error(`adapter: ${again.refuse} Nothing released.`); process.exit(1); }
-      try { br(['update', id, '--status', 'open', '--assignee', '', '--actor', actor]); } catch (e) {
-        console.error(`adapter: ${again.refuse} Releasing the claim failed too: ${(e.stderr || e.message).trim()}; release ${id} by hand.`);
-        process.exit(1);
-      }
-      console.error(`adapter: the claim was released: ${again.refuse}`);
-      process.exit(1);
-    }
-  }
-  process.stdout.write(out);
+  process.stdout.write(JSON.stringify(answer) + '\n');
 }
 
 function main() {
@@ -340,14 +429,16 @@ function main() {
     return undefined;
   }
   for (let i = 0; i < rest.length; i++) {
-    if (rest[i] === '--at') args.at = rest[++i];
+    if (rest[i] === '--at' || rest[i].startsWith('--at=')) {
+      throw new Error(`${adapterFile}:1: madarch work does not provide backlog snapshots at Git revisions; --at is unsupported.`);
+    }
     else if (rest[i] === '--message') args.message = rest[++i];
     else if (rest[i] === '--range') args.range = rest[++i];
     else throw new Error(`unknown argument ${rest[i]}`);
   }
-  if (cmd === 'backlog') return backlog(args.at);
+  if (cmd === 'backlog') return backlog();
   if (cmd === 'commits') return commits(args);
-  throw new Error('usage: adapter.mjs backlog [--at <rev>] | commits --message <file> | commits --range <a>..<b> | claim <id> --actor <name>');
+  throw new Error('usage: adapter.mjs backlog | commits --message <file> | commits --range <a>..<b> | claim <id> --actor <name>');
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

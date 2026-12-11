@@ -81,11 +81,14 @@ function checkRef(remote, [localRef, localSha, remoteRef, remoteSha]) {
   const dir = mkdtempSync(join(tmpdir(), 'madarch-push-'));
   try {
     const input = join(dir, 'commits.json');
-    writeFileSync(input, JSON.stringify(commitLinks(shas, tip)));
+    let links;
+    try { links = commitLinks(shas); }
+    catch (error) { throw new Unreadable(error.message); }
+    writeFileSync(input, JSON.stringify(links));
     let status = node(['.shady2k/checks/check-commits.mjs', input]);
     if (status === 1) {
       console.log(`\nPush refused: every commit ${name} introduces must name an existing task on its own line,`);
-      console.log('for example "Task: madarch-ge3". Reword the commits above (git rebase -i, then reword), then push again.');
+      console.log('for example "Task: madarch-a1b2". Reword the commits above (git rebase -i, then reword), then push again.');
     }
     if (base === null) {
       console.log(`push: ${name} carries the repository's first commit: no earlier revision to compare the documents with`);

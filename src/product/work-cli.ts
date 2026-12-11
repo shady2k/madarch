@@ -57,20 +57,22 @@ export async function workCommand(args: readonly string[], io: {
     .option('--home <folder>', 'Products home')
     .option('--json', 'Print one JSON response');
 
-  const run = async (options: Location, operation: (product: KnowledgeProduct) => Promise<unknown>) => {
+  const run = async (options: Location, operation: (product: KnowledgeProduct) => Promise<unknown>, publishedOnly = false) => {
     let file = resolve(options.product ?? process.cwd(), KINDS_FILE);
     try {
       const folder = entityProductFolder(options.product, process.cwd());
       file = resolve(folder, KINDS_FILE);
       const home = productsHome(process.env, options.home);
-      const answer = io.product === undefined ? await withStorePreparation(home, async () => {
+      const withProduct = async () => {
         const product = new KnowledgeProduct({ productFolder: folder, storeRoot: knowledgeRootOf(home) });
         try {
           return await operation(product);
         } finally {
           await product.close();
         }
-      }) : await operation(io.product);
+      };
+      const answer = io.product !== undefined ? await operation(io.product)
+        : publishedOnly ? await withProduct() : await withStorePreparation(home, withProduct);
       (io.output ?? console.log)(JSON.stringify(answer, null, options.json === true ? undefined : 2));
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -83,16 +85,17 @@ export async function workCommand(args: readonly string[], io: {
   };
 
   location(work.command('list').description('List work ordered by effective priority'))
+    .option('--details', 'Include backlog fields and records in the same snapshot')
     .option('--status <status>').option('--priority <priority>').option('--ready').option('--kind <kind>').option('--parent <id>')
-    .action((options: Location & { status?: string; priority?: string; ready?: boolean; kind?: string; parent?: string }) =>
+    .action((options: Location & { status?: string; priority?: string; ready?: boolean; kind?: string; parent?: string; details?: boolean }) =>
       run(options, async product => {
-        const items = (await product.workView()).items!;
-        const parent = options.parent === undefined ? undefined : (await product.workView(options.parent)).item!.uid;
+        const items = (await product.workView(undefined, { publishedOnly: true, details: options.details === true })).items!;
+        const parent = options.parent === undefined ? undefined : (await product.workView(options.parent, { publishedOnly: true })).item!.uid;
         return items.filter(item => (options.status === undefined || item.status === options.status)
           && (options.priority === undefined || item.effectivePriority === options.priority)
           && (!options.ready || item.ready) && (options.kind === undefined || item.kind === options.kind)
           && (parent === undefined || item.parent === parent));
-      }));
+      }, true));
 
   location(work.command('ready').description('Show the ready queue'))
     .action((options: Location) => run(options, async product => {
@@ -115,8 +118,9 @@ export async function workCommand(args: readonly string[], io: {
           priority: options.priority, parent: options.parent, blockers: options.blockedBy, fields: fieldsOf(options.field) });
       }));
   location(work.command('claim').description('Reserve work and its subtree')).argument('<id>').option('--override <reason>')
-    .action((id: string, options: Location & { override?: string }) =>
-      run(options, product => product.changeWork({ action: 'claim', id, override: options.override })));
+    .option('--allow-blocker <id>', 'Allow a specific verified prerequisite (repeatable)', repeat, [])
+    .action((id: string, options: Location & { override?: string; allowBlocker: string[] }) =>
+      run(options, product => product.changeWork({ action: 'claim', id, override: options.override, allowBlockers: options.allowBlocker })));
   location(work.command('release').description('Release a reservation')).argument('<reservation>')
     .action((id: string, options: Location) => run(options, product => product.changeWork({ action: 'release-hold', id })));
   location(work.command('status').description('Change status through the declared workflow')).argument('<id>').argument('<status>')

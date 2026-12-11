@@ -9,7 +9,7 @@ import { acquireGraphWriteLock } from './write.js';
 
 export type WorkCommand =
   | { action: 'create'; kind?: string; title: string; words: string; priority?: string; parent?: string; blockers?: readonly string[]; fields?: Record<string, unknown> }
-  | { action: 'claim'; id: string; override?: string }
+  | { action: 'claim'; id: string; override?: string; allowBlockers?: readonly string[] }
   | { action: 'release-hold'; id: string }
   | { action: 'status'; id: string; status: string }
   | { action: 'close'; id: string }
@@ -18,7 +18,7 @@ export type WorkCommand =
 export async function changeWork(owner: DatabaseOwner, manifest: KindsManifest, prefix: string, actor: ProducerBinding, command: WorkCommand) {
   if (command.action === 'claim') {
     const { uid } = await owner.transaction('snapshot', tx => resolveWorkRef(tx, manifest, prefix, command.id));
-    return claimWork(owner, manifest, actor, uid, { overrideReason: command.override });
+    return claimWork(owner, manifest, actor, uid, { overrideReason: command.override, allowedBlockers: command.allowBlockers, prefix });
   }
   if (command.action === 'release-hold') {
     const id = await owner.transaction('snapshot', async tx => resolveEntityId(prefix, command.id, await workIdentities(tx)));
