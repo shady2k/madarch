@@ -1,10 +1,12 @@
 import { z } from 'zod';
+import { entityOperations } from './entity.js';
+import { workOperations } from './work.js';
 import { graphSchema, graphSearch, graphShow, graphText } from './graph.js';
-import { failure, operation, operationErrorCode, type Operation, type OperationContext } from './contract.js';
+import { failure, operation, operationErrorCode, operationMethods, operationPermissions, type Operation, type OperationContext } from './contract.js';
 
 const description = z.strictObject({
-  id: z.string(), command: z.array(z.string()), method: z.enum(['GET', 'POST']), path: z.string(),
-  help: z.string(), example: z.string(), permission: z.enum(['read', 'discover']),
+  id: z.string(), command: z.array(z.string()), method: z.enum(operationMethods), path: z.string(),
+  help: z.string(), example: z.string(), permission: z.enum(operationPermissions),
   input: z.record(z.string(), z.json()), output: z.record(z.string(), z.json()),
   error: z.record(z.string(), z.json()), errors: z.array(operationErrorCode),
 });
@@ -28,7 +30,7 @@ const describeOne = operation({
   },
 });
 
-export const operations: readonly Operation[] = [graphSchema, graphSearch, graphShow, graphText, describe, describeOne];
+export const operations: readonly Operation[] = [graphSchema, graphSearch, graphShow, graphText, ...entityOperations, ...workOperations, describe, describeOne];
 
 export function visibleOperations(context: OperationContext): readonly Operation[] {
   return operations.filter(entry => entry.allowed(context));

@@ -491,25 +491,24 @@ are the repository's installation, and each person's plugin and hooks are theirs
 ### Tracker operations
 
 Use `madarch work --help` for the current commands. Work writes use the Git
-author identity.
+author configured for the product API. Start the products home's daemon before issuing work commands.
 
 | Operation | Command |
 | --- | --- |
 | Create | `madarch work create --title '<title>' --field 'labels=["<milestone>","<area>"]'` reads the original request from stdin. Use `--parent <id>` and repeat `--blocked-by <id>` when filing dependent work. |
-| List and inspect | `madarch work list`, `madarch work ready`, `madarch work show <id>`. Use `list --parent <id>` for children and `list --status in_progress --details` for holders. |
+| List and inspect | `madarch work list`, `madarch work list --ready`, `madarch work show <id>`. Use `list --parent <id>` for children and `list --status in_progress --details` for holders. |
 | Claim | `node .shady2k/adapter.mjs claim <id> --actor <name>` verifies blockers against revisions in the current checkout. The atomic reservation applies Q1.8 priority order and the adapter verifies the result again. Post the run's claim record with `madarch work comment <id>`. |
 | Release | `madarch work release <reservationId>` uses the exact reservation ID returned by the claim. The store checks that the current author holds it. |
 | Submit or record integration | Post the `submitted:` or `implemented:` work record with `madarch work comment <id>`. Release the reservation when handing off a submission. |
 | Reopen after review | Append a `reopened:` comment with the reason. Once the task is open and unreserved, it can be claimed again. A later submission or integration record begins the next handoff. |
-| Change status and close | `madarch work status <id> <status>` follows the declared workflow and `madarch work close <id>` closes accepted work. |
+| Change status and close | `madarch work status <id> <status>` follows the declared workflow and `madarch work status <id> <closed-status>` closes accepted work. |
 | Evidence | Pipe the exact check, approval, acceptance or void record to `madarch work comment <id>`. |
 
 The live status and reservation take precedence over handoff comments.
-Locally, `--actor` updates the label of the same `person` vertex, which is
-identified by OS user ID and home directory. Two concurrent processes under
-one OS user can overwrite the label seen in the post-claim check. The
-adapter releases only the exact reservation ID it received if that check
-detects a mismatch. Other graph writes can still occur after verification.
+The adapter checks the reservation ID and current holder in the post-claim
+snapshot. It releases only the exact reservation ID it received if that check
+detects a mismatch. The workflow still records the run actor in its claim
+record. Other graph writes can occur after verification.
 
 When a skill reports the installation is out of date, run `setup-shady2k-skills`. An explicit
 setup invocation rechecks everything even if its recorded version matches.

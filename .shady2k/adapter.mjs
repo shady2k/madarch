@@ -105,17 +105,18 @@ const UNAVAILABLE_TRACKER = Symbol('unavailable tracker');
 const legacyTrackerError = /^(?:unknown subcommand "work"(?=[:\n]|$)|(?:[^\n]{0,4096}?:\d+: ?){0,4}[: ]{0,2}expected the graph holds no published manifest(?=[,\n]|$))/;
 const missingTrackerColumn = /^(?:[^\r\n]+:\d+: )?(?:database owner "[^\r\n]+": )?column "[^"\r\n]+" does not exist$/;
 
-function workCommand(words, { root = ROOT, actor, allowLegacy = false } = {}) {
+function workCommand(words, { root = ROOT, allowLegacy = false } = {}) {
   const args = ['work', ...words, '--json'];
   if (process.env.MADARCH_WORK_PRODUCT) args.push('--product', process.env.MADARCH_WORK_PRODUCT);
   const env = { ...process.env };
   // Git hooks set these for their own checkout. The CLI may read a separate product.
   for (const name of ['GIT_INDEX_FILE', 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_PREFIX', 'GIT_COMMON_DIR']) delete env[name];
-  if (actor !== undefined) env.GIT_AUTHOR_NAME = actor;
   const result = spawnSync('madarch', args, { cwd: root, env, encoding: 'utf8', maxBuffer: GIT_MAX_BUFFER });
   const command = `madarch work ${words.join(' ')} --json`;
   if (result.status !== 0) {
-    const reason = result.error?.message || result.stderr?.trim() || result.signal || `exit ${result.status}`;
+    let failure;
+    try { failure = JSON.parse(result.stdout)?.error; } catch { /* Old clients report refusals on stderr. */ }
+    const reason = result.error?.message || failure?.message || result.stderr?.trim() || result.signal || `exit ${result.status}`;
     if (allowLegacy && result.status !== null && !result.error
       && (legacyTrackerError.test(reason) || missingTrackerColumn.test(reason))) return UNAVAILABLE_TRACKER;
     throw new Error(`${adapterFile}:1: ${command} failed: ${reason}`);
@@ -422,22 +423,22 @@ function claim(id, actor) {
   const plan = claimPlan(issues, item?.id ?? id, isMerged);
   if (plan.refuse) throw new Error(`${adapterFile}:1: ${plan.refuse}`);
   const blockers = item.blockedBy.map(ref => byId.get(ref)).filter(blocker => blocker.status !== 'closed');
-  const answer = workCommand(['claim', item.uid, ...blockers.flatMap(blocker => ['--allow-blocker', blocker.uid])], { actor });
+  const answer = workCommand(['claim', item.uid, ...blockers.flatMap(blocker => ['--allow-blocker', blocker.uid])]);
   if (!uidPattern.test(answer.reservationId)) throw new Error(`${adapterFile}:1: madarch work claim returned no reservation identity for ${id}`);
-  // A writer can change prerequisites or the local holder label between the
-  // reservation transaction and this read, and can still write after it.
+  // The API binds the holder to its own Git identity. A writer can change
+  // prerequisites or the reservation between this transaction and the read.
   // If this snapshot disagrees, release only the reservation this call made.
   try {
     const current = backlog({ allowLegacy: false }).issues;
     const held = current.find(issue => issue.uid === item.uid);
     if (held?.reservationId !== answer.reservationId) throw new Error(`reservation for ${id} changed during verification`);
-    const again = claimPlan(current, held.id, isMerged, actor);
+    const again = claimPlan(current, held.id, isMerged, held.holder);
     if (again.refuse) throw new Error(again.refuse);
     const allowed = new Set(blockers.map(blocker => blocker.uid));
     const fresh = current.filter(issue => held.blockedBy.includes(issue.id) && issue.status !== 'closed' && !allowed.has(issue.uid));
     if (fresh.length) throw new Error(`new open prerequisites for ${id}: ${fresh.map(issue => issue.id).join(', ')}`);
   } catch (error) {
-    try { workCommand(['release', answer.reservationId], { actor }); }
+    try { workCommand(['release', answer.reservationId]); }
     catch (releaseError) { throw new Error(`${adapterFile}:1: ${error.message}. Release of ${answer.reservationId} failed: ${releaseError.message}`); }
     throw new Error(`${adapterFile}:1: reservation ${answer.reservationId} released: ${error.message}`);
   }

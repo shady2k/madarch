@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { entityCommand } from '../src/product/entity-cli.js';
 import { KnowledgeProduct } from '../src/knowledge/product.js';
 import { callProductTool, agentSource } from './product-command-fixture.js';
 import { execFileSync } from 'node:child_process';
@@ -45,7 +44,7 @@ beforeAll(async () => {
   const app = join(work, 'app');
   mkdirSync(app); writeFileSync(join(app, 'index.html'), '<!doctype html><title>Fixture</title>');
   server = await startServer({ productHome: home, appFolder: app, knowledgeRoot: knowledgeRootOf(home), port: 0, env: authorEnv, log: () => {} });
-  base = `${server.url}/products/authored/api/authored?kind=note`;
+  base = `${server.url}/products/authored/api/entities`;
 }, 60_000);
 
 afterAll(async () => {
@@ -103,7 +102,7 @@ test('wiki, CLI and the agent writer journal the configured person under one dur
     expect(await graphql<{ entity: Identity }>(personQuery, { id: person.uid })).toEqual({ entity: { id: person.uid, label: 'person' } });
 
     const response = await fetch(base, {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ values: { title: 'From the wiki' } }),
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'note', values: { title: 'From the wiki' } }),
     });
     expect(response.status).toBe(201);
     const created = await response.json() as { entity: { uid: string }; author: { id: string; label: string } };
@@ -114,13 +113,11 @@ test('wiki, CLI and the agent writer journal the configured person under one dur
 
     configureAuthor('Renamed Person');
     const renamedAuthor = { id: person.uid, label: 'Renamed Person' };
-    const selection = ['--home', home, '--product', folder];
-    const env = { ...process.env, ...authorEnv };
-    let cli = '';
-    const exit = await entityCommand(['update', 'note', created.entity.uid, '--title', 'From the CLI', '--json', ...selection], {
-      env, stdout: { write: (text) => { cli += text; } },
-    });
-    expect(exit, cli).toBe(0);
+    const child = Bun.spawn([process.execPath, new URL('../scripts/madarch.ts', import.meta.url).pathname,
+      'entity', 'update', 'note', created.entity.uid, '--field', 'title=From the CLI', '--json',
+      '--api-url', `${server.url}/products/authored`], { stdout: 'pipe', stderr: 'pipe' });
+    const [exit, cli, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+    expect(exit, stderr + cli).toBe(0);
     expect(JSON.parse(cli).author).toEqual(renamedAuthor);
     expect(cli).not.toContain(privateEmail);
     const journal = await graphql<Journal>(journalQuery, { id: created.entity.uid });
@@ -135,7 +132,7 @@ test('wiki, CLI and the agent writer journal the configured person under one dur
     expect(snapshot).toEqual(expect.any(String));
     const noteId = randomUUID();
     const supports = [{ target: { kind: 'system.content-snapshot', uid: snapshot, key: {} } }];
-    const product = new KnowledgeProduct({ productFolder: folder, storeRoot: knowledgeRootOf(home), env });
+    const product = new KnowledgeProduct({ productFolder: folder, storeRoot: knowledgeRootOf(home), env: authorEnv });
     try {
       const binding = await product.provisionAgentBinding('identity-fixture');
       const submitted = await callProductTool(product, { ...agentSource('fixture-client', 'identity-fixture'), operationId: 'publish-note' }, 'put_entity', {

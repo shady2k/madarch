@@ -121,12 +121,13 @@ test('every graph and describe operation has one CLI invocation, route, OpenAPI 
     'operations.list': [],
     'operations.describe': ['graph.search'],
   } as const;
+  const entries = operations.filter(entry => entry.permission === 'read' || entry.permission === 'discover');
   const expectedCommands = ['describe', 'graph schema', 'graph search', 'graph show', 'graph text'];
   const commands = new Command();
   for (const name of ['graph', 'describe']) configureOperationCommands(commands.command(name), name, () => {});
   expect(commands.commands.flatMap(root => root.commands.length === 0
     ? [root.name()] : root.commands.map(child => [root.name(), child.name()].join(' '))).sort()).toEqual(expectedCommands);
-  expect(operations.map(entry => entry.id).sort()).toEqual(Object.keys(invocation).sort());
+  expect(entries.map(entry => entry.id).sort()).toEqual(Object.keys(invocation).sort());
 
   const scope: OperationContext = {
     audience: 'published', permissions: ['read', 'discover'],
@@ -136,14 +137,14 @@ test('every graph and describe operation has one CLI invocation, route, OpenAPI 
     const app = new Hono();
     mountOperations(app, { ...scope, audience });
     expect(app.routes.map(route => [route.method, route.path])).toEqual([
-      ...operations.map(entry => [entry.method, entry.path]), ['GET', '/api/openapi.json'],
+      ...entries.map(entry => [entry.method, entry.path]), ['GET', '/api/openapi.json'],
     ]);
     const openapi = await (await app.request('/api/openapi.json')).json();
     expect(Object.entries(openapi.paths).flatMap(([path, methods]) =>
       Object.entries(methods as Record<string, { operationId: string }>).map(([method, value]) => [method, path, value.operationId]),
-    )).toEqual(operations.map(entry => [entry.method.toLowerCase(), operationPath(entry.path, name => `{${name}}`), entry.id]));
+    )).toEqual(entries.map(entry => [entry.method.toLowerCase(), operationPath(entry.path, name => `{${name}}`), entry.id]));
     const described = await (await app.request('/api/operations')).json();
-    expect(described.data).toEqual(operations.map(describeOperation));
+    expect(described.data).toEqual(entries.map(describeOperation));
 
     const requests: string[][] = [];
     const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch(request) {
@@ -151,7 +152,7 @@ test('every graph and describe operation has one CLI invocation, route, OpenAPI 
       return app.fetch(request);
     } });
     try {
-      for (const entry of operations) {
+      for (const entry of entries) {
         const words = invocation[entry.id as keyof typeof invocation];
         const result = await runGraph([...entry.command, ...words, '--json', '--api-url', server.url.origin], undefined, main);
         const path = operationPath(entry.path, () => words[0]!);
@@ -173,7 +174,7 @@ test('attempt discovery lists only operations allowed by its scope', async () =>
   const app = new Hono();
   mountOperations(app, {
     audience: 'attempt',
-    permissions: ['discover'],
+    permissions: ['discover', 'author', 'work'],
     read: async () => { throw new Error('Discovery must not read the graph'); },
   });
 
@@ -258,6 +259,11 @@ test('graph reads a real product store and emits the shared port JSON', async ()
     const refused = JSON.parse((await cli(['text', uid, '--field', 'missing', '--json'])).stdout);
     expect(refused.error).toMatchObject({ code: 'INVALID_ARGUMENT', path: '/field' });
     expect(refused.error.fixHint).toContain('madarch graph schema');
+    const catalogueSearch = await fetch(new URL(`/api/graph/search?query=${kind}&declaredOnly=true&includeCatalogue=true&lang=en`, server.url));
+    expect(catalogueSearch.status).toBe(200);
+    expect(await catalogueSearch.json()).toMatchObject({
+      data: { total: 1, kindCounts: { catalogue: 1 }, hits: [{ kind: 'catalogue', label: kind }] },
+    });
     const schema = JSON.parse((await cli(['schema', '--kind', kind, '--json'])).stdout);
     expect(schema.data.kinds[0].kind).toBe(kind);
 

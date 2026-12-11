@@ -115,7 +115,7 @@ import { noRunUsage, readKindUsage, readRunObservedUsage, readRunObservedUsages,
 import type { AgentUsageReport } from '../graph/agent-usage.js';
 import { personBinding, personDecisionBinding, personOperationBinding, agentBinding } from '../graph/system-installation.js';
 import { authoredEntity } from '../graph/authored.js';
-import { claimWork, readyWork, releaseWork, workView } from '../graph/work-queue.js';
+import { claimWork, readyWork, releaseWork, workView, type WorkListFilters } from '../graph/work-queue.js';
 import type { GraphContract } from '../graph/contract.js';
 import { importAuthored } from './import-authored.js';
 import { authoredHistoryPresent } from '../adapters/authored-import.js';
@@ -597,7 +597,7 @@ export class KnowledgeProduct {
 
 
   /** A person's explicit entity action never fills the product or installs a manifest. */
-  async authored(action: 'create' | 'show' | 'update' | 'delete' | 'list' | 'schema', kind: string, args: { uid?: string; values?: Readonly<Record<string, unknown>>; words?: string; ifRevision?: string } = {}) {
+  async authored(action: 'create' | 'update' | 'delete' | 'list', kind: string, args: { uid?: string; values?: Readonly<Record<string, unknown>>; words?: string; ifRevision?: string } = {}) {
     return await withSpan('authored.action', { 'authored.action': action, 'authored.kind': kind }, async () => {
       const owner: DatabaseOwner = await this.open();
       await this.followStoreFill();
@@ -614,7 +614,7 @@ export class KnowledgeProduct {
 
       const binding = by === undefined ? undefined : await personBinding(owner, graphContractOf(read.manifest), by.name);
       const answer = await owner.transaction(writing ? 'write' : 'snapshot', async (tx) => {
-        const result = await authoredEntity(tx, read.manifest, identity.name, binding, action === 'show' ? 'read' : action === 'update' ? 'edit' : action, kind, args);
+        const result = await authoredEntity(tx, read.manifest, identity.name, binding, action === 'update' ? 'edit' : action, kind, args);
         if (writing) {
           await tx.query('SET CONSTRAINTS ALL IMMEDIATE');
         }
@@ -650,7 +650,7 @@ export class KnowledgeProduct {
     };
   }
 
-  async workView(reference?: string, options: { publishedOnly?: boolean; details?: boolean } = {}) {
+  async workView(reference?: string, options: WorkListFilters & { publishedOnly?: boolean } = {}) {
     const owner = options.publishedOnly ? await this.openStore(true) : await this.open(true);
     if (owner === null) throw new WriteRefusal('the store has no published work catalogue; run madarch start first');
     const identity = this.product();
@@ -658,8 +658,12 @@ export class KnowledgeProduct {
     return owner.transaction('snapshot', async tx => {
       const manifest = await readPublishedManifest(tx);
       if (manifest === undefined) throw new WriteRefusal('the graph holds no published manifest');
-      return workView(tx, manifest, identity.name, reference, options.details);
+      return workView(tx, manifest, identity.name, reference, options.details, options);
     });
+  }
+
+  async listWork(filters: WorkListFilters) {
+    return (await this.workView(undefined, { ...filters, publishedOnly: true })).items!;
   }
 
   async importBeads(file: string, lines: readonly BeadsLine[]) {
