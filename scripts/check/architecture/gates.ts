@@ -2224,6 +2224,7 @@ export const FILE_AND_PROCESS_ALLOWED: readonly { readonly file: string; readonl
   { file: 'src/obs/startup-platform.ts', why: 'the startup clock and kernel process identity' },
   { file: 'src/knowledge/logs.ts', why: 'the log reader: it reads the logs madarch keeps in its own folders' },
   { file: 'src/fill/agent-exchange.ts', why: "the agent exchange record: it writes and reads a run's own evidence beside its trace" },
+  { file: 'src/fill/agent-phase.ts', why: "the agent phase record: it writes a run's refused commands beside its trace and reads them for the run's page and a replay" },
   { file: 'src/obs/retention.ts', why: 'the raw telemetry retention sweep' },
   { file: 'src/skills/install.ts', why: 'the skill set installed on disk' },
 ];

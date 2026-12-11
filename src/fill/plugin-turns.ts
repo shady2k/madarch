@@ -53,6 +53,7 @@ import type { FillCommandPort } from './commands/port.js';
 import type { ReadRef } from '../graph/read-reference.js';
 import { agentCommandTargets } from './agent-command-targets.js';
 import { startAgentGraph } from './agent-graph.js';
+import { AgentPhaseRecorder } from './agent-phase.js';
 import type { AgentGraphReadSink } from './agent-exchange.js';
 import { SubmissionRefused, createAgentSubmission } from './agent-submit.js';
 import { agentSourceReads } from '../plugin/agent-source.js';
@@ -1514,6 +1515,21 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   const attempt = wiring.agentUsage?.operationAttempt;
   const exchange = wiring.traces === undefined || runId === undefined || attempt === undefined
     ? wiring.agent?.exchange : { run: runId, traces: wiring.traces, ...attempt };
+  // The attempt's phase record (ALX-3711): every command the agent asks lands in the run's trace with its phase and this
+  // attempt's identity, its answer's coverage, receipt and refusal kept beside it, and the reason the turn stops read
+  // from the same bounds the turn itself obeys. A turn whose run names no store keeps no phase record.
+  const phases = wiring.traces === undefined || runId === undefined ? undefined : new AgentPhaseRecorder({
+    identity: { run: runId, unit: id, ...attempt },
+    traces: wiring.traces,
+    stop: () => {
+      const cut = breaker?.stop();
+      if (cut !== undefined) return { bound: cut.bound === 'budget-pause' ? 'pause' : 'loop', words: cut.message };
+      const spent = meter?.overBudget() ?? meter?.stop();
+      if (spent !== undefined) return { bound: 'tokens', words: spent.message };
+      if (signal?.aborted === true) return { bound: 'pause', words: 'the run stopped the turn' };
+      return undefined;
+    },
+  });
   // The host opens the same authorized field at the same snapshot, with provenance in the tracked answer.
   const journalFileAccess = journal === undefined || baseGraph.valueWithAssertion === undefined ? undefined : pluginInvocationAccess({
     ...reconciliationGraph,
@@ -1561,6 +1577,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         // What the agent read of the graph is part of its exchange: without this a run whose reads all went through
         // `read_text` reported "no file opened" while its steps showed the documents it read (ALX-3124).
         ...(graphReads === undefined ? {} : { onTextRead: (read) => graphReads.tell?.(read) }),
+        ...(phases === undefined ? {} : { phases }),
         ...(breaker === undefined ? {} : { breaker, onTrip }),
       });
   if (agentGraph !== undefined && process.env.MADARCH_FILL_SANDBOX === 'off') {
@@ -1881,6 +1898,9 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       if (stop?.scope === 'unit') throw new UnitBoundStop('pause', `${cut.message}. ${stop.message}`);
       if (error.bound === 'loop') throw new UnitBoundStop('pause', cut.message);
     }
+    // The bound that ended this turn is written beside the phase the turn stopped in (ALX-3711): a stop by tokens, the
+    // breaker, the agent's or the run's time, or a pause is a fact of the trace, not one only the run's rows hold.
+    if (error instanceof UnitBoundStop) phases?.noteStop({ bound: error.bound, words: error.message });
     throw error;
   } finally {
     // The plugin's own output goes with the run (madarch-64o5.88): the unit's scratch folder is temporary, and its log is
@@ -1900,6 +1920,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
     await agentGraph?.close();
     unbindPauseCut?.();
     withSpanSync('plugin.cleanup', { 'madarch.plugin.id': unit.plugin.id }, () => rmSync(workRoot, { recursive: true, force: true }));
+    phases?.close();
   }
 }
 

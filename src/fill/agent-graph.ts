@@ -1,6 +1,7 @@
 import type { AgentGraphReadSink, AgentGraphTextRead } from './agent-exchange.js';
 import { sharedGraphRead } from '../graph/shared-reads.js';
 import { READ_NOTE_BYTES, readError, readFailure } from '../graph/read-response.js';
+import type { AgentPhaseRecorder } from './agent-phase.js';
 import { startFillRunHttp, type FillRunEndpoint } from './run-http.js';
 import type { TurnBreaker, TurnBreakerStop } from './turn-breaker.js';
 import { callAgentGraphTool, type AgentGraphSource } from '../graph/agent-reads.js';
@@ -35,6 +36,12 @@ export function startAgentGraph(source: AgentGraphSource, options: {
    * the agent read documents through the graph (ALX-3124).
    */
   readonly onTextRead?: AgentGraphReadSink['tell'];
+  /**
+   * The attempt's phase record (ALX-3711): every command the listener answers lands in the run's trace with its phase
+   * and the identity of this attempt, and a refusal keeps its argv and standard input for replay. Left out, no
+   * phase record is written and the commands answer as they did.
+   */
+  readonly phases?: AgentPhaseRecorder;
 }): { readonly endpoint: FillRunEndpoint; readonly workspaceGuide: string; close(): Promise<void> } {
   const commands = options.commands === undefined ? undefined : fillCommands(options.commands);
   const shared = sharedGraphRead({
@@ -106,7 +113,7 @@ export function startAgentGraph(source: AgentGraphSource, options: {
       ...held, note: Buffer.byteLength(note) > READ_NOTE_BYTES
         ? 'The fill limit is approaching. Finish with the evidence you have.' : note,
     };
-  });
+  }, options.phases === undefined ? {} : { phases: options.phases });
   const workspaceGuide = [
     'Read the graph and pinned source with madarch graph. Run madarch graph describe --json for the exact requests.',
     'Use schema for graph_overview, search for search_entities, show for get_entities, and text for read_text.',
