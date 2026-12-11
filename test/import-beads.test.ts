@@ -20,7 +20,15 @@ test('beads import reconciles PostgreSQL, preserves provenance and isolates refu
   const home = join(root, 'products');
   mkdirSync(home);
   const path = join(root, 'issues.jsonl');
-  const fixture = readFileSync(new URL('./fixtures/tracker-import/issues.jsonl', import.meta.url), 'utf8');
+  const fixtureRows = readFileSync(new URL('./fixtures/tracker-import/issues.jsonl', import.meta.url), 'utf8')
+    .trimEnd().split('\n').map(line => JSON.parse(line));
+  const sourceCreated = '2026-01-01T00:00:00.502079276Z';
+  const sourceUpdated = '2026-01-02T00:00:00.267999980Z';
+  const closeReason = 'Kept the literal [[uid:legacy-task]] from the source.';
+  Object.assign(fixtureRows[0], { created_at: sourceCreated, updated_at: sourceUpdated });
+  fixtureRows[0].comments[0].id = 5109;
+  fixtureRows[1].close_reason = closeReason;
+  const fixture = fixtureRows.map(row => JSON.stringify(row)).join('\n') + '\n';
   const env = gitEnv(SAMPLE_IDENTITY);
   const template = {
     ...starterTemplateOf('everything')!, id: 'import-test',
@@ -59,6 +67,17 @@ test('beads import reconciles PostgreSQL, preserves provenance and isolates refu
     const ready = await run(['ready']);
     expect(ready).toMatchObject([{ title: 'Child', ready: true }]);
     const child = ready[0];
+    expect(await run(['list', '--details'])).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        uid: child.uid,
+        values: expect.objectContaining({
+          source_created_at: '2026-01-01T00:00:00.502Z', source_updated_at: '2026-01-02T00:00:00.267Z',
+        }),
+        externalReferences: [{ system: 'beads', externalId: 'demo-child' }],
+        comments: [expect.objectContaining({ externalReferences: [{ system: 'beads:comment', externalId: '5109' }] })],
+      }),
+      expect.objectContaining({ title: 'Parent', values: expect.objectContaining({ close_reason: closeReason }) }),
+    ]));
     const replay = openProduct();
     const trace = openTrace({ store: join(root, 'trace'), runId: 'import-replay' });
     const repeated = await runInTrace(trace, () => run(imported, 0, true, replay)).finally(async () => {
@@ -105,6 +124,19 @@ test('beads import reconciles PostgreSQL, preserves provenance and isolates refu
     }));
     expect(renamed.comments.map((comment: { text: string }) => comment.text).sort())
       .toEqual(['  Source comment\n', 'After', 'Before']);
+
+    const checkout = join(root, 'checkout');
+    mkdirSync(checkout);
+    writeFileSync(join(checkout, 'workspace.yaml'), readFileSync(join(folder, 'workspace.yaml')));
+    const git = Bun.spawnSync(['git', 'init', '-q'], { cwd: checkout, env });
+    expect(git.exitCode, git.stderr.toString()).toBe(0);
+    const write = Bun.spawn([process.execPath, new URL('../scripts/madarch.ts', import.meta.url).pathname,
+      'work', 'comment', child.uid, '--home', home, '--json'], {
+      cwd: checkout, env: { ...process.env, ...env }, stdin: new Blob(['A note from a checkout']), stderr: 'pipe',
+    });
+    const [exit, error] = await Promise.all([write.exited, new Response(write.stderr).text()]);
+    expect(exit, error).toBe(0);
+    expect((await run(['show', child.uid])).comments).toContainEqual(expect.objectContaining({ text: 'A note from a checkout' }));
   } finally {
     await product.close();
     await close();
