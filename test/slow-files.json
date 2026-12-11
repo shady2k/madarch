@@ -97,6 +97,16 @@
       "replacement": "Declare an enabled product producer, race the two starts against one store and assert exactly one accepted chain and a named refusal for the other.",
       "exit": "Rewrite test/daemon-one-store.test.ts to cover the behavior above, pass the rewritten file and its affected cases in the blocking suite, then remove this entry after a green single-file run at or below 30 seconds."
     },
+{
+      "path": "test/database-page-binding.test.ts",
+      "seconds": 48.46,
+      "reason": "green-slow",
+      "result": "green",
+      "owner": "madarch-ojbwq",
+      "defect": "The file composes and executes the starter's database, table and index page templates against a real graph and its cases each derive the schema and open a snapshot: the database ERD Mermaid case alone takes 2.8 s, and the whole file is over the 30 s bound. Measured single-file on box alx3538-t4 (agent-linux-01, 4 vCPU / 8 GiB, image madarch-3, one file at a time) on both sides of the same question: 48.46 s on the tracker branch (ae305b5f7) and 48.37 s on main (543103359), so the cost is the file's own and not the tracker work's. CI confirmed it independently on d9ce315e2 (run 48720289733): 33 414 ms in shard 1 and 34 220 ms alone, while the committed baseline still said 23 532 ms. The file stays green: 17 cases, none failed in either measurement.",
+      "replacement": "Share the per-file preparation (the manifest publication, the derived GraphQL schema and the composed page templates) across the cases instead of deriving it per case, which is where the repeated seconds go; the cases already assert the answers a browser receives, so the sharing changes no assertion.",
+      "exit": "Remove this entry only after a green complete-file runner measurement of test/database-page-binding.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage."
+    },
     {
       "path": "test/db-schema-path.test.ts",
       "cases": 8,
