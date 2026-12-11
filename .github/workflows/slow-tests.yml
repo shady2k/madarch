@@ -36,7 +36,7 @@ jobs:
           echo '+memory +cpu +pids' | sudo tee /sys/fs/cgroup/madarch-test/cgroup.subtree_control
           sudo chown -R "$(id -u):$(id -g)" /sys/fs/cgroup/madarch-test
       - name: Note the home and the temporary folder before the run
-        run: node .shady2k/run-scratch-check.mjs snapshot "$RUNNER_TEMP/before-run.txt"
+        run: node scripts/ci/run-scratch-check.mjs snapshot "$RUNNER_TEMP/before-run.txt"
       - name: Run the slow files
         id: slow
         run: |
@@ -58,5 +58,5 @@ jobs:
       - name: The run left the home and the temporary folder as it found them
         if: always()
         run: |
-          node .shady2k/run-scratch-check.mjs snapshot "$RUNNER_TEMP/after-run.txt"
-          node .shady2k/run-scratch-check.mjs compare "$RUNNER_TEMP/before-run.txt" "$RUNNER_TEMP/after-run.txt"
+          node scripts/ci/run-scratch-check.mjs snapshot "$RUNNER_TEMP/after-run.txt"
+          node scripts/ci/run-scratch-check.mjs compare "$RUNNER_TEMP/before-run.txt" "$RUNNER_TEMP/after-run.txt"

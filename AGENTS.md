@@ -1,19 +1,11 @@
 # madarch
 
-All retained work and commits belong to tracked tasks. File discoveries through
-`to-backlog`; implement through `take-task`; close only after stage acceptance
-through `close-out`. Read Backlog integration in `.shady2k/integration.md` before writes. When a
-skill reports the installation is out of date, run `setup-shady2k-skills`.
-
 Artifacts (documents, tasks, commit messages, code comments) are written in English.
 
 ## Tracking work
 
 Use `madarch work list`, `madarch work ready`, `madarch work show <id>`, and
-`madarch work close <id>` in the connected product. Follow the create, claim and
-evidence commands in `.shady2k/integration.md`. Commit trailers use
-`Task: <id>`. The beads export is available for unresolved legacy trailers
-through M2, when the export is imported and the bridge is retired.
+`madarch work close <id>` in the connected product.
 
 ## Lessons
 
@@ -62,7 +54,7 @@ through M2, when the export is imported and the bridge is retired.
   server renders no page, and the page-walk shot scripts went with that layer.
   Mutation testing is StrykerJS 9
   run from a scratch folder outside the repository with `typescript@5` beside it
-  (TypeScript 7 has no JS API); see `.shady2k/integration.md`. With bun's command
+  (TypeScript 7 has no JS API). With bun's command
   runner, mutate only the changed line ranges (`"src/x.ts:120-180"`) against one
   fast test file, under `timeout 600`: a whole file run through a suite that builds
   sites takes hours and finishes no mutant.
@@ -88,7 +80,7 @@ through M2, when the export is imported and the bridge is retired.
   when the run ends, pass or fail — `test/run-scratch.ts` holds the mechanism,
   the wiki app's `bunfig.toml` shares it, and CI snapshots the home and the
   temporary folder before and after the suites with
-  `.shady2k/run-scratch-check.mjs`. A leftover run folder in the temp folder
+  `scripts/ci/run-scratch-check.mjs`. A leftover run folder in the temp folder
   therefore means a run was killed; the next run sweeps it. The run's PostgreSQL
   server is non-durable (`fsync`, `full_page_writes` and `synchronous_commit`
   off), because the checkpoint a `DROP DATABASE` forces is an `fsync` of every

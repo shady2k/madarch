@@ -279,11 +279,6 @@ elements:
         endLine: 10
         commit: 52991b993eaeb8e4661a6e1ac7ab117edb23a172
         blob: 787c93ba4242eee9fb430567853dc0e0c1f02db7
-      - file: .shady2k/integration.md
-        line: 1
-        endLine: 8
-        commit: 52991b993eaeb8e4661a6e1ac7ab117edb23a172
-        blob: e00ad090ecfe9004cce2126b3ec1d11e4c2ad921
 
   - id: reference-system
     kind: module
