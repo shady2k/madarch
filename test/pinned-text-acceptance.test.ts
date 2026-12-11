@@ -14,7 +14,7 @@
  * silently skips is no acceptance — and without it the case is skipped, as the wiki's real builds are without
  * `MADARCH_WIKI_E2E`.
  */
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { afterAll, beforeAll, expect, spyOn, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -38,7 +38,7 @@ import { runFill } from '../src/fill/run.js';
 import { repositoryFacts } from '../src/graph/records.js';
 import { runFillRole } from '../src/knowledge/fill-role.js';
 import { openFillRunQueue } from '../src/fill/run-jobs.js';
-import { claimPinnedTextIndexes, declarePinnedTextIndexQueue, PINNED_TEXT_QUEUE, requestPinnedTextBuild } from '../src/knowledge/pinned-text-build.js';
+import { claimPinnedTextIndexes, createPinnedTextBuildRequester, declarePinnedTextIndexQueue, PINNED_TEXT_QUEUE } from '../src/knowledge/pinned-text-build.js';
 import { closeFileTextSessions } from '../src/plugin/file-reads.js';
 import { sandboxSetupProblem } from '../src/plugin/sandbox.js';
 import { gitEnv } from './git-env.js';
@@ -168,7 +168,8 @@ test.skipIf(!ACCEPTANCE)('graph.search finds a pinned blob through REST, the rel
     server = await startServer({ productHome: HOME, appFolder, fillProcess: false, port: 0, log: () => undefined });
     const base = server.url + productWikiBase(basename(product));
     queue = await openFillRunQueue(owner);
-    await declarePinnedTextIndexQueue(queue);
+    const declare = spyOn(queue, 'declare');
+    const enqueue = spyOn(queue, 'enqueue');
     const pin = (repository: string) => repository === REPO ? commit : undefined;
     const manifest = await owner.transaction('snapshot', tx => readPublishedManifest(tx));
     if (manifest === undefined) throw new Error('The fixture must publish its catalogue before granting a read.');
@@ -179,7 +180,7 @@ test.skipIf(!ACCEPTANCE)('graph.search finds a pinned blob through REST, the rel
       pinnedText: { domain: `product:${product}`, product, roots: { [REPO]: root }, repositories: [REPO] },
     };
     attempt = startAgentGraph({ owner, folder: product, reads }, {
-      ...grant, requestPinnedText: async build => { await requestPinnedTextBuild(queue!, build); },
+      ...grant, requestPinnedText: createPinnedTextBuildRequester(async () => queue!),
     });
     const scopedEnv = { ...process.env, MADARCH_API_URL: attempt.endpoint.url, MADARCH_RUN_TOKEN: attempt.endpoint.token };
     const runCli = async (args: string[], scoped = false, status = 0) => {
@@ -231,6 +232,12 @@ test.skipIf(!ACCEPTANCE)('graph.search finds a pinned blob through REST, the rel
     expect(lagging.hits).toEqual([]);
     expect(lagging.coverage.sourceText).toBe('unavailable');
     expect(lagging.coverage.excludedReasons ?? []).toContain('PINNED_TEXT_INDEX_LAGGING');
+    for (let poll = 0; poll < 3; poll++) {
+      const cold = JSON.parse(await runCli(searchArgs, true));
+      expect(dataOf({ answer: graphSearch.output.parse(cold), isError: false })).toEqual(lagging);
+    }
+    expect(declare).toHaveBeenCalledTimes(1);
+    expect(enqueue).toHaveBeenCalledTimes(1);
     const badPath = '/api/graph/search?query=x&limit=invalid';
     const [invalid, badStatus] = await fetch(base + badPath).then(async response => [await response.json(), response.status]);
     expect(badStatus).toBe(400);

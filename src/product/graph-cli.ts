@@ -6,6 +6,8 @@ import { decodeValue, operationPath } from '../operations/http-values.js';
 import { operations } from '../operations/registry.js';
 import { withSpan } from '../obs/trace.js';
 import { daemonUrl } from './daemon.js';
+import { productsHome } from './home.js';
+import { productInHome } from './list.js';
 
 interface LocationOptions {
   product?: string;
@@ -44,7 +46,7 @@ function printAnswer(answer: GraphAnswer, json: boolean): void {
   if (answer._meta?.truncated) console.error('The response is truncated. Continue with the cursor from --json.');
 }
 
-function operationUrl(options: LocationOptions): URL {
+function operationUrl(options: LocationOptions, productRoute?: string): URL {
   const scoped = process.env.MADARCH_RUN_TOKEN !== undefined;
   const endpoint = scoped ? process.env.MADARCH_API_URL : options.apiUrl ?? process.env.MADARCH_API_URL;
   const local = endpoint === undefined ? daemonUrl({ home: options.home }) : undefined;
@@ -56,7 +58,7 @@ function operationUrl(options: LocationOptions): URL {
   if (scoped && (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || url.pathname !== '/')) {
     throw new Error('The fill endpoint must be HTTP on 127.0.0.1.');
   }
-  if (local !== undefined) url.pathname = productWikiBase(basename(resolve(options.product ?? process.cwd())));
+  if (local !== undefined && productRoute !== undefined) url.pathname = productRoute;
   return url;
 }
 
@@ -75,9 +77,20 @@ function cliValue(value: string | boolean, type: import('../operations/contract.
 }
 
 async function request(entry: Operation, options: LocationOptions, input: Record<string, unknown>): Promise<number> {
+  let productRoute: string | undefined;
+  if (process.env.MADARCH_RUN_TOKEN === undefined && (options.apiUrl ?? process.env.MADARCH_API_URL) === undefined) {
+    const folder = resolve(options.product ?? process.cwd());
+    const home = resolve(productsHome(process.env, options.home));
+    const product = productInHome(folder, home);
+    if (product === undefined) {
+      printAnswer(failure('OPERATION_UNAVAILABLE', `The folder ${JSON.stringify(folder)} is not a product in ${JSON.stringify(home)}.`, '/product').answer as GraphAnswer, options.json === true);
+      return 2;
+    }
+    productRoute = productWikiBase(basename(product.folder));
+  }
   let response: Response;
   try {
-    const url = operationUrl(options);
+    const url = operationUrl(options, productRoute);
     const pathNames = new Set<string>();
     const base = url.pathname.endsWith('/') ? url.pathname.slice(0, -1) : url.pathname;
     url.pathname = base + operationPath(entry.path, key => {

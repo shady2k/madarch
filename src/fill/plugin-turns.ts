@@ -1,5 +1,4 @@
-import { openFillRunQueue } from './run-jobs.js';
-import { declarePinnedTextIndexQueue, requestPinnedTextBuild } from '../knowledge/pinned-text-build.js';
+import type { PinnedTextBuildJob } from '../knowledge/pinned-text-build.js';
 /**
  * The plugin turn (decision 0035, items 1, 6, 9, 15 and 16): one fill step that runs each plugin
  * the product holds for a kind, once for the kind. A unit is not a path: the plugin asks its host
@@ -74,6 +73,7 @@ export type GraphOwner = Parameters<typeof producerEntities>[0];
 
 /** What the plugin turn reads: the product's manifest, its lock, its checkouts and the graph the fill writes. */
 export interface PluginTurnWiring {
+  readonly requestPinnedText?: (job: PinnedTextBuildJob) => Promise<void>;
   readonly sourceUid?: string;
   /**
    * Whether THIS run's plan holds the finalizing barrier (decision 0027, the stage barrier). A final `facts.apply` is
@@ -1565,13 +1565,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
             repositories: codePins.map(pin => pin.id).sort(byCodePoint),
           },
           ...(wiring.paths === undefined ? {} : { permitsPath: targets.withinPaths }),
-          requestPinnedText: async build => {
-            const queue = await openFillRunQueue(wiring.owner);
-            try {
-              await declarePinnedTextIndexQueue(queue);
-              await requestPinnedTextBuild(queue, build);
-            } finally { await queue.stop(); }
-          },
+          ...(wiring.requestPinnedText === undefined ? {} : { requestPinnedText: wiring.requestPinnedText }),
         }),
         ...(journal === undefined ? {} : { onToolCall: (tool: string, isError: boolean) => {
           journal.toolResult(tool, isError ? 'failed' : 'completed');

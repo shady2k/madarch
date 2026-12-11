@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { Command } from 'commander';
 import { mountOperations } from '../src/server/operations.js';
 import { expect, spyOn, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -12,6 +13,10 @@ import { startFillRunHttp } from '../src/fill/run-http.js';
 import { declareFileTextQueue } from '../src/knowledge/file-texts.js';
 import { productGraphRead } from '../src/knowledge/product-graph-read.js';
 import { main } from '../src/product/cli.js';
+import { configureOperationCommands } from '../src/product/graph-cli.js';
+import { operations, describeOperation } from '../src/operations/registry.js';
+import { operationPath } from '../src/operations/http-values.js';
+import { failure, type OperationContext } from '../src/operations/contract.js';
 import { readProduct } from '../src/product/manifest.js';
 import { createDraft } from '../src/product/draft.js';
 import { writeFolderManifest } from './catalog-folder-fixture.js';
@@ -90,6 +95,80 @@ test('graph and fill share the public CLI and the scoped run client', async () =
   }
 });
 
+test('a local graph command refuses a different product with the same folder name', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'madarch-graph-product-'));
+  try {
+    const home = join(root, 'products');
+    const make = (home: string) => createDraft({ home, name: 'training', template: 'none', gitEnv: gitEnv(SAMPLE_IDENTITY) });
+    const registered = make(home);
+    const outside = make(join(root, 'other'));
+    if (registered.outcome !== 'created' || outside.outcome !== 'created') throw new Error('Expected two valid products');
+    const result = await runGraph(['search', 'ledger', '--product', outside.folder, '--home', home, '--json']);
+    expect(result.status).toBe(2);
+    expect(JSON.parse(result.stdout).error).toMatchObject({ code: 'OPERATION_UNAVAILABLE', path: '/product' });
+    const local = await runGraph(['search', 'ledger', '--product', registered.folder, '--home', home, '--json']);
+    expect(local.status).toBe(1);
+    expect(JSON.parse(local.stdout).error.message).toContain('No madarch daemon');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('every graph and describe operation has one CLI invocation, route, OpenAPI entry and discovery record', async () => {
+  const invocation = {
+    'graph.schema': [],
+    'graph.search': ['ledger'],
+    'graph.show': ['00000000-0000-4000-8000-000000000000'],
+    'graph.text': ['00000000-0000-4000-8000-000000000000'],
+    'operations.list': [],
+    'operations.describe': ['graph.search'],
+  } as const;
+  const expectedCommands = ['describe', 'graph schema', 'graph search', 'graph show', 'graph text'];
+  const commands = new Command();
+  for (const name of ['graph', 'describe']) configureOperationCommands(commands.command(name), name, () => {});
+  expect(commands.commands.flatMap(root => root.commands.length === 0
+    ? [root.name()] : root.commands.map(child => [root.name(), child.name()].join(' '))).sort()).toEqual(expectedCommands);
+  expect(operations.map(entry => entry.id).sort()).toEqual(Object.keys(invocation).sort());
+
+  const scope: OperationContext = {
+    audience: 'published', permissions: ['read', 'discover'],
+    read: async () => async () => failure('SOURCE_UNAVAILABLE', 'No graph in this structural test'),
+  };
+  for (const audience of ['published', 'attempt'] as const) {
+    const app = new Hono();
+    mountOperations(app, { ...scope, audience });
+    expect(app.routes.map(route => [route.method, route.path])).toEqual([
+      ...operations.map(entry => [entry.method, entry.path]), ['GET', '/api/openapi.json'],
+    ]);
+    const openapi = await (await app.request('/api/openapi.json')).json();
+    expect(Object.entries(openapi.paths).flatMap(([path, methods]) =>
+      Object.entries(methods as Record<string, { operationId: string }>).map(([method, value]) => [method, path, value.operationId]),
+    )).toEqual(operations.map(entry => [entry.method.toLowerCase(), operationPath(entry.path, name => `{${name}}`), entry.id]));
+    const described = await (await app.request('/api/operations')).json();
+    expect(described.data).toEqual(operations.map(describeOperation));
+
+    const requests: string[][] = [];
+    const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch(request) {
+      requests.push([request.method, new URL(request.url).pathname]);
+      return app.fetch(request);
+    } });
+    try {
+      for (const entry of operations) {
+        const words = invocation[entry.id as keyof typeof invocation];
+        const result = await runGraph([...entry.command, ...words, '--json', '--api-url', server.url.origin], undefined, main);
+        const path = operationPath(entry.path, () => words[0]!);
+        expect(requests.splice(0)).toEqual([[entry.method, path]]);
+        const answer = JSON.parse(result.stdout);
+        if (entry.permission === 'discover') {
+          expect(result.status).toBe(0);
+          expect(entry.output.parse(answer)).toEqual(await (await app.request(path)).json());
+        } else {
+          expect(result.status).toBe(2);
+          expect(entry.error.parse(answer).error.code).toBe('SOURCE_UNAVAILABLE');
+        }
+      }
+    } finally { await server.stop(true); }
+  }
+});
+
 test('graph reads a real product store and emits the shared port JSON', async () => {
   const home = mkdtempSync(join(tmpdir(), 'madarch-graph-cli-'));
   const kind = 'sample.entry';
@@ -158,6 +237,11 @@ test('graph reads a real product store and emits the shared port JSON', async ()
     }
     expect(await cli(['show', uid])).toEqual({ status: 0, stdout: `${uid}  ${kind}  Orchid\n`, stderr: '' });
     expect(await cli(['text', uid])).toEqual({ status: 0, stdout: 'First line\nSecond line', stderr: '' });
+    const refused = JSON.parse((await cli(['text', uid, '--field', 'missing', '--json'])).stdout);
+    expect(refused.error).toMatchObject({ code: 'INVALID_ARGUMENT', path: '/field' });
+    expect(refused.error.fixHint).toContain('madarch graph schema');
+    const schema = JSON.parse((await cli(['schema', '--kind', kind, '--json'])).stdout);
+    expect(schema.data.kinds[0].kind).toBe(kind);
 
     for (const args of [
       ['show', '00000000-0000-4000-8000-000000000000', '--json'],

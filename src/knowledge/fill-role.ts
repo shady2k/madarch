@@ -24,7 +24,7 @@ import { readRun } from '../graph/fill-state.js';
 import { cancelRun, failAndSettleRun, type RunCleanupContext } from '../fill/orchestrator.js';
 import { setProductOperationRunState } from '../graph/operation-host.js';
 import { declareFileTextQueue, serveFileTexts } from './file-texts.js';
-import { declarePinnedTextIndexQueue, servePinnedTextIndexes } from './pinned-text-build.js';
+import { declarePinnedTextIndexQueue, PINNED_TEXT_QUEUE, servePinnedTextIndexes } from './pinned-text-build.js';
 import { closeFileTextSessions, readBlobThroughPlugin } from '../plugin/file-reads.js';
 import { readPluginsUnconfined } from './settings.js';
 import { refuseStarts, stopStoreForExit } from '../adapters/postgres-cluster.js';
@@ -60,6 +60,7 @@ interface Watched {
   readonly storeFolder: string;
   readonly owner: StoreOwner;
   readonly queue: Awaited<ReturnType<typeof openFillRunQueue>>;
+  nextIndexSweep?: number;
 }
 
 export interface FillRoleOptions {
@@ -372,6 +373,13 @@ export async function runFillRole(options: FillRoleOptions): Promise<number> {
 
 /** Keep serving lazy index requests while a live fill can ask for them. */
 async function buildPinnedText(held: Watched, unconfined: boolean, log: (line: string) => void): Promise<void> {
+  const now = performance.now();
+  if (now >= (held.nextIndexSweep ?? 0)) {
+    held.nextIndexSweep = now + SWEEP_EVERY_MS;
+    await held.queue.recover(PINNED_TEXT_QUEUE).catch((error: unknown) => {
+      log(`madarch fill: the store ${held.storeFolder} could not recover pinned text jobs: ${error instanceof Error ? error.message : String(error)}`);
+    });
+  }
   await servePinnedTextIndexes(held.queue, held.owner, {
     // One pass reads for a short while and yields: a file's text waits on this role, and its page allows 30 s.
     yieldAfterMs: 10_000,
