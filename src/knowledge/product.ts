@@ -59,7 +59,6 @@ import { startKnowledgeFill } from './fill-run.js';
 import { prepareFillRunListEntry, readFillRunDetail, usageReportOf } from './fill-runs.js';
 import { questionProjection } from './question-projection.js';
 import { readWaitingQuestions } from '../graph/questions.js';
-import { cappedTokensOf } from '../fill/agent-meter.js';
 import { FINAL_RUN_STATES, runPhaseOf, type RunState } from '../fill/fsm.js';
 import { askRunControl, askRunStop, readFillEnd, readProgressNotices, readRunBounds, readRunConfiguration, readRunPauseSetting, readRunPublicationCount, recordRunPauseSetting, type RunBounds, writeCancelledEndIfUnfinished, writeFillEndIfAbsent, writeFillEndIfPausedOrAbsent } from '../graph/fill-orchestration.js';
 import { readProducerOutcomes } from '../graph/producer-outcomes.js';
@@ -3292,7 +3291,7 @@ export class KnowledgeProduct {
     // A spend the agent never reported is unknown, never a zero one: no added budget can be shown to stand above it.
     if (!observed.reported) return { ok: false as const, status: 409, message: `${here()}: the run's observed spend is unknown — its agent reported no usage — so no new bound can stand above it` };
     const next = (setting.afterTokens ?? 0) + options.addTokens;
-    const spent = cappedTokensOf(observed);
+    const spent = observed.totalTokens;
     if (next <= spent) return { ok: false as const, status: 409, message: `${here()}: the new pause bound ${String(next)} does not stand above the run's observed spend ${String(spent)}: add more than ${String(spent - (setting.afterTokens ?? 0))} tokens` };
     try {
       this.fillQueue ??= await openFillRunQueue(owner);

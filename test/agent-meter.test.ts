@@ -152,9 +152,11 @@ describe('the meter counts what the agent reports', () => {
 
   test('cache reads are shown and a plugin manifest bound counts input, output and cache writes', async () => {
     const session = await sessionOf({ steps: [{ end: { stopReason: 'end_turn', usage: { inputTokens: 100, outputTokens: 50, cachedWriteTokens: 30, cachedReadTokens: 1_000_000, totalTokens: 1_000_180 } } }] });
-    const meter = meterOf({ bounds: { tokens: 200 } });
+    const charged: number[] = [];
+    const meter = meterOf({ bounds: { tokens: 200 }, onSpend: (tokens) => { charged.push(tokens); } });
     const turn = await meter.runTurn(session, 'a turn that re-reads its cache', { field: 'definition' });
     expect(turn.stop).toBeUndefined();
+    expect(charged.reduce((total, delta) => total + delta, 0)).toBe(1_000_180);
     expect(meter.spent()).toEqual({
       tokens: 180, inputTokens: 100, outputTokens: 50, cachedWriteTokens: 30, cachedReadTokens: 1_000_000, totalTokens: 1_000_180,
       cost: [],

@@ -49,6 +49,22 @@ async function call(client: ReturnType<typeof startAgentGraph>, name: string, ar
 }
 
 describe('the bounds of one turn come from the unit plan', () => {
+  test('a research allowance raises the idle limit and preserves the total and refusal limits', () => {
+    const shape = { kinds: 1, relations: 0, fields: 2 };
+    const normal = breakerLimitsOf(shape);
+    const limits = breakerLimitsOf({ ...shape, researchCalls: 40 });
+    expect(limits).toEqual({ ...normal, idleCalls: 40 });
+    const breaker = new TurnBreaker(limits);
+    for (let i = 0; i < 40; i++) expect(breaker.beforeToolCall('read_text').allowed).toBe(true);
+    const verdict = breaker.beforeToolCall('read_text');
+    expect(verdict.stop).toMatchObject({ bound: 'idle-calls', calls: 41, limit: 40 });
+    expect(verdict.stop?.message).toContain(`${normal.calls} calls total, 40 between batches, 3 matching refusals`);
+    const pause = breaker.cut('budget-pause', 'Late usage crossed the pause threshold');
+    expect(pause).toMatchObject({ bound: 'budget-pause', calls: 41 });
+    expect(pause.message).toContain(verdict.stop!.message);
+    expect(breaker.beforeToolCall('put_entities')).toEqual({ allowed: false, stop: pause });
+    expect(breaker.cut('budget-pause', 'A second pause request')).toBe(pause);
+  });
   test('a plan that must answer more holds more calls, and the idle series stays under the whole turn', () => {
     const small = breakerLimitsOf({ kinds: 1, relations: 0, fields: 2 });
     const large = breakerLimitsOf({ kinds: 3, relations: 6, fields: 20 });
