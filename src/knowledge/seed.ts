@@ -39,6 +39,8 @@ interface CatalogMetadata {
   documents: { expect: string[] };
   edges?: { name: string; from: string[]; to: string[] }[];
   'semantic-bindings'?: Record<string, { kind: string; edges?: Record<string, { kind: string; direction: 'from' | 'to' }> }>;
+  /** How a source file's records become entities (`mapping:`), by the source system's name (tracker decision Q1.17). */
+  mapping?: Record<string, { kind?: unknown; 'external-reference'?: { kind?: unknown }; edges?: Record<string, unknown> }>;
 }
 
 const CATALOG_METADATA = parseCatalogYaml(CATALOG_FILES['catalog.yaml']!) as CatalogMetadata;
@@ -74,6 +76,12 @@ function catalogMetadata(kinds: readonly CatalogKindData[], values: Readonly<Rec
       const edge = edges?.find((edge) => edge.name === role.kind);
       return edge?.[role.direction].some((name) => name === 'any' || name === binding.kind) === true;
     })));
+  // A mapping names the kinds its records become and the external reference that keeps their source identity: a partial
+  // product that declares no such kind gets no mapping, and one that does keeps its block as declared.
+  const mappings = Object.fromEntries(Object.entries(CATALOG_METADATA.mapping ?? {})
+    .filter(([, source]) => typeof source.kind === 'string' && names.has(source.kind)
+      && typeof source['external-reference']?.kind === 'string' && names.has(source['external-reference'].kind)
+      && Object.values(source.edges ?? {}).every((edge) => typeof edge === 'string' && edges.some((one) => one.name === edge))));
   return stringify({
     ...CATALOG_METADATA,
     groups: Object.fromEntries(Object.entries(CATALOG_METADATA.groups).filter(([name]) => used.has(name))),
@@ -83,6 +91,7 @@ function catalogMetadata(kinds: readonly CatalogKindData[], values: Readonly<Rec
       .filter(([name, role]) => role.lead.length > 0 || audiences.has(name))),
     edges,
     'semantic-bindings': semanticBindings,
+    mapping: mappings,
     ...(values === undefined || Object.keys(values).length === 0 ? {} : { values }),
   });
 }

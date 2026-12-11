@@ -158,6 +158,15 @@ export function useFixturePlugins(folder: string, ids: readonly string[], keepKi
     });
     if (!declared) manifest.deleteIn(['semantic-bindings', id]);
   }
+  // A mapping names the kind its records become, the external reference that keeps their source identity and the edges
+  // their links become: one whose kinds or edges this fixture left out leaves with them (tracker decision Q1.17).
+  const mappings = (body.mapping ?? {}) as Record<string, { kind?: string; 'external-reference'?: { kind?: string }; edges?: Record<string, string> }>;
+  for (const [name, source] of Object.entries(mappings)) {
+    const declared = source.kind !== undefined && !gone.has(source.kind) && source['external-reference']?.kind !== undefined && !gone.has(source['external-reference']!.kind!)
+      && Object.values(source.edges ?? {}).every((edge) => edges.some((one) => one.name === edge));
+    if (!declared) manifest.deleteIn(['mapping', name]);
+  }
+  if (Object.keys(mappings).length === 0) manifest.delete('mapping');
   writeFolderManifest(folder, manifest.toString());
 }
 
