@@ -325,20 +325,7 @@ export async function runFillRole(options: FillRoleOptions): Promise<number> {
         await serveFileTexts(held.queue, { store: held.storeFolder, unconfined }).catch((error: unknown) => {
           log(`madarch fill: the store ${storeFolder} could not answer a file read: ${error instanceof Error ? error.message : String(error)}`);
         });
-        // A pinned text revision a search could not resolve is built here, between fills, through the same plugin read a
-        // file's text is read through: the reader never waits for Git, and answers honest lagging coverage until it lands.
-        await servePinnedTextIndexes(held.queue, held.owner, {
-          // One pass reads for a short while and yields: a file's text waits on this role, and its page allows 30 s.
-          yieldAfterMs: 10_000,
-          readBlob: async ask => await readBlobThroughPlugin({
-            product: ask.product, plugin: ask.plugin, repository: ask.repository, root: ask.root, blob: ask.blob,
-            ...(ask.from === undefined ? {} : { from: ask.from }),
-            ...(ask.fromColumn === undefined ? {} : { fromColumn: ask.fromColumn }),
-          }, { store: held.storeFolder, unconfined }),
-          log: line => log(`madarch fill: ${line}`),
-        }).catch((error: unknown) => {
-          log(`madarch fill: the store ${storeFolder} could not build a pinned text revision: ${error instanceof Error ? error.message : String(error)}`);
-        });
+        await buildPinnedText(held, unconfined, log);
         // A claim whose process died is swept here, and the queue then hands the run to this role's next attempt: a
         // `fill-runs` queue with no supervisor of its own would otherwise hold the product's singleton for the whole lease
         // (ALX-2024).
@@ -358,10 +345,20 @@ export async function runFillRole(options: FillRoleOptions): Promise<number> {
         // refused — is said aloud and the role asks for the next job (ALX-2077). A claim that lapsed is not an error at
         // all: `runOne` handles it as the normal outcome it is, and never throws on it.
         await withSpan('fill.role.run', { 'madarch.product': job.data.product, 'madarch.run': job.data.runId }, async () => {
+          let running = true;
+          const indexing = (async () => {
+            while (running) {
+              await Bun.sleep(250);
+              if (running) await buildPinnedText(held, isolationForPass(), log);
+            }
+          })();
           try {
             await runOne(options, state, held, job, log);
           } catch (error) {
             log(`madarch fill: the ${job.data.product} run ${job.data.runId} could not be settled: ${error instanceof Error ? error.message : String(error)}`);
+          } finally {
+            running = false;
+            await indexing;
           }
         });
       }
@@ -371,6 +368,22 @@ export async function runFillRole(options: FillRoleOptions): Promise<number> {
     // A role that ends, however it ends, leaves no signal handler behind for the process it shares.
     withoutSignals();
   }
+}
+
+/** Keep serving lazy index requests while a live fill can ask for them. */
+async function buildPinnedText(held: Watched, unconfined: boolean, log: (line: string) => void): Promise<void> {
+  await servePinnedTextIndexes(held.queue, held.owner, {
+    // One pass reads for a short while and yields: a file's text waits on this role, and its page allows 30 s.
+    yieldAfterMs: 10_000,
+    readBlob: async ask => await readBlobThroughPlugin({
+      product: ask.product, plugin: ask.plugin, repository: ask.repository, root: ask.root, blob: ask.blob,
+      ...(ask.from === undefined ? {} : { from: ask.from }),
+      ...(ask.fromColumn === undefined ? {} : { fromColumn: ask.fromColumn }),
+    }, { store: held.storeFolder, unconfined }),
+    log: line => log(`madarch fill: ${line}`),
+  }).catch((error: unknown) => {
+    log(`madarch fill: the store ${held.storeFolder} could not build a pinned text revision: ${error instanceof Error ? error.message : String(error)}`);
+  });
 }
 
 /** The store's fill state as the run's rows are written through it, with the contract the store's manifest publishes. */

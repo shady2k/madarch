@@ -2,14 +2,13 @@
 export const fillCliPeer = String.raw`
 const graphCommands = {
   graph_overview: 'schema', search_entities: 'search', get_entities: 'show', read_text: 'text',
-  graph_schema: 'schema', graph_query: 'query', graph_text: 'query-text',
 };
 const writeCommands = {
   put_entities: 'put-entities', put_relations: 'put-relations', retract_facts: 'retract-facts',
   open_question: 'open-question', report_problem: 'report-problem', finish_fill: 'finish',
 };
 const runCommand = async (group, command, args) => {
-  const child = Bun.spawn(['madarch', group, command, '--json'], {
+  const child = Bun.spawn(['madarch', ...[group, command].filter(Boolean), '--json', ...(group === 'graph' ? ['--stdin'] : [])], {
     stdin: new Blob([JSON.stringify(args)]), stdout: 'pipe', stderr: 'pipe',
   });
   const [text, diagnostic, code] = await Promise.all([
@@ -23,7 +22,7 @@ const invoke = async (name, args) => await runCommand(
   writeCommands[name] ?? graphCommands[name] ?? name, args,
 );
 const advertisedCommands = async () => {
-  const [graph, fill] = await Promise.all([runCommand('graph', 'describe', {}), runCommand('fill', 'describe', {})]);
-  return [...Object.keys(graph.data.data), ...fill.data.data.map(command => command.name)];
+  const [graph, fill] = await Promise.all([runCommand('describe', '', {}), runCommand('fill', 'describe', {})]);
+  return [...graph.data.data.flatMap(entry => Object.keys(graphCommands).filter(tool => graphCommands[tool] === entry.command[1])), ...fill.data.data.map(command => command.name)];
 };
 `;

@@ -1,4 +1,3 @@
-import { fieldNameOf, kindTypeNameOf, typeNameOf } from '../graphql/names.js';
 import { byCodePoint } from '../model/order.js';
 import { declaredKindFields, fileTextKind, type KindsManifest } from '../product/manifest/kinds.js';
 import { resolveFileText } from '../knowledge/file-text-kind.js';
@@ -31,7 +30,6 @@ export function sourceSelector(manifest: KindsManifest, kind: string): string | 
 export async function overview(
   manifest: KindsManifest, contract: GraphContract, args: SharedReadInput<'graph_overview'>, page: ReadPage,
   countKinds: (names: readonly string[], at: string) => Promise<Map<string, number>>,
-  graphqlNames: boolean,
 ) {
   const byName = new Map(contract.vertex.map(kind => [kind.name, kind]));
   const { selection, extra } = selectedKinds(args.kinds, [...byName.keys()].sort(byCodePoint));
@@ -53,13 +51,11 @@ export async function overview(
         return [{
           kind: edge.name, direction: side === 'from' ? 'out' : 'in',
           ends: edge[side === 'from' ? 'to' : 'from'], cardinality: edge.cardinality,
-          ...(graphqlNames ? { graphqlField: side === 'from' ? fieldNameOf(edge.name) : `${fieldNameOf(edge.name)}Of` } : {}),
         }];
       }));
     const text = sourceSelector(manifest, name);
     const detail = args.kinds === undefined ? undefined : {
       key: kind.key,
-      ...(graphqlNames ? { graphqlType: kindTypeNameOf(name), listRoot: `all${typeNameOf(name)}` } : {}),
       ...(text === undefined ? {} : { sourceText: text }),
       ...(kind.evidence === undefined ? {} : { evidence: kind.evidence }),
     };
@@ -67,7 +63,7 @@ export async function overview(
     const append = (section: string, items: readonly unknown[]) => items.map(item => ({ header, section, item }));
     const describing = detail === undefined ? [] : [
       ...append('fields', [...kind.fields].sort((a, b) => byCodePoint(a.name, b.name)).map(field => ({
-        name: field.name, type: field.type, ...(graphqlNames ? { graphqlField: fieldNameOf(field.name) } : {}),
+        name: field.name, type: field.type,
         nullable: field.nullable ?? false, ...(field.schema === undefined ? {} : { constraints: field.schema }),
         ...(field.valueType === undefined ? {} : { valueType: field.valueType }),
       }))),
@@ -381,12 +377,12 @@ export async function search(
 
 export function targetError(result: 'invalid' | 'unknown' | 'ambiguous' | undefined, path: string) {
   if (result === 'invalid') return readError('INVALID_ARGUMENT', 'The reference is missing part of its declared identity.', 'Use the entity UID or the complete scalar key and all declared key edges.', path);
-  if (result === 'unknown') return readError('UNKNOWN_KIND', 'That kind is not declared.', 'Use graph_overview to find a declared kind.', path);
-  if (result === 'ambiguous') return readError('AMBIGUOUS_TARGET', 'More than one visible entity matches the reference.', 'Use search_entities and select a UID.', path);
-  return readError('TARGET_UNAVAILABLE', 'The target is unavailable in this view.', 'Use search_entities to find a visible active UID.', path);
+  if (result === 'unknown') return readError('UNKNOWN_KIND', 'That kind is not declared.', 'Use madarch graph schema to find a declared kind.', path);
+  if (result === 'ambiguous') return readError('AMBIGUOUS_TARGET', 'More than one visible entity matches the reference.', 'Use madarch graph search and select a UID.', path);
+  return readError('TARGET_UNAVAILABLE', 'The target is unavailable in this view.', 'Use madarch graph search to find a visible active UID.', path);
 }
 
-function textFields(values: Awaited<ReturnType<ReadContext['taskFields']>>, manifest: KindsManifest, kind: string) {
+export function textFields(values: Awaited<ReturnType<ReadContext['taskFields']>>, manifest: KindsManifest, kind: string) {
   const source = sourceSelector(manifest, kind);
   return [
     ...values.filter(({ field }) => field.type === 'text').map(({ field, selected, contested }) => ({
@@ -523,7 +519,7 @@ export async function entities(read: ReadContext, manifest: KindsManifest, args:
       if (row.section !== 'header') (held[row.section] as unknown[]).push(row.item);
     }
     return { entities: [...entities.values()], missing };
-  }, { next: more, positionOf: row => row.next, fixHint: 'Request one UID with a narrower include list, or use read_text for a long field.' });
+  }, { next: more, positionOf: row => row.next, fixHint: 'Request one UID with a narrower include list, or use madarch graph text for a long field.' });
 }
 
 export function graphText(read: ReadContext, entity: EntityValue, field: string) {

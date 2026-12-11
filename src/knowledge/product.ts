@@ -1114,15 +1114,20 @@ export class KnowledgeProduct {
     });
   }
 
+  private graphReader?: { owner: DatabaseOwner; read: ReturnType<typeof productGraphRead> };
+
   async sharedGraphRead() {
     const owner = await this.open();
-    return productGraphRead({
+    if (this.graphReader?.owner === owner) return this.graphReader.read;
+    const read = productGraphRead({
       owner,
       folder: this.folder,
       product: () => this.product(),
       fileTextQueue: async () => await this.fileTextQueue(),
       requestMissingIndex: true,
     });
+    this.graphReader = { owner, read };
+    return read;
   }
 
   async developmentRead(request: DevelopmentRequest) {

@@ -33,6 +33,7 @@ import { diagramFailurePage } from '../render/diagram-failure.js';
 import { stripEngineLocation } from './engine-location.js';
 
 export interface KnowledgePart {
+  operations: import('../operations/contract.js').OperationContext;
   /** Who the product is, read from its manifest alone: it answers before the graph store is open. */
   identity: (request: Request) => Promise<Handled>;
   /** The product's GraphQL schema (decision 0036): the SDL its published manifest derives, as `application/graphql`. */
@@ -254,6 +255,11 @@ function fillRefusalCode(message: string): string | undefined {
 
 
   return {
+    operations: {
+      audience: 'published',
+      permissions: ['read', 'discover'],
+      read: async () => (await product.sharedGraphRead()).validated,
+    },
     graphqlSchema: guarded('read the GraphQL schema', async () => ({
       response: new Response(await product.graphqlSchema(), { headers: { 'content-type': 'application/graphql; charset=utf-8' } }),
     }), false),

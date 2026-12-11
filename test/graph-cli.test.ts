@@ -1,3 +1,5 @@
+import { Hono } from 'hono';
+import { mountOperations } from '../src/server/operations.js';
 import { expect, spyOn, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,7 +14,6 @@ import { productGraphRead } from '../src/knowledge/product-graph-read.js';
 import { main } from '../src/product/cli.js';
 import { readProduct } from '../src/product/manifest.js';
 import { createDraft } from '../src/product/draft.js';
-import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
 import { writeFolderManifest } from './catalog-folder-fixture.js';
 import { gitEnv } from './git-env.js';
 import { SAMPLE_IDENTITY } from './knowledge-fixture.js';
@@ -43,15 +44,14 @@ async function runGraph(
 }
 
 test('graph subcommands and their help are available through the public entry point', async () => {
-  for (const [args, tool] of [
-    [['schema'], 'graph_overview'], [['search'], 'search_entities'],
-    [['show'], 'get_entities'], [['text'], 'read_text'],
-  ] as const) {
-    const help = await runGraph([...args, '--help']);
+  for (const command of ['schema', 'search', 'show', 'text']) {
+    const help = await runGraph([command, '--help']);
     expect(help.status).toBe(0);
     expect(help.stderr).toBe('');
-    expect(help.stdout).toContain(tool);
+    expect(help.stdout).toContain(`madarch graph ${command}`);
   }
+  expect((await runGraph(['query'])).status).toBe(2);
+  expect((await runGraph(['query-text'])).status).toBe(2);
   const missingQuery = await runGraph(['search']);
   expect(missingQuery.status).toBe(2);
   expect(missingQuery.stderr).toContain('query');
@@ -62,11 +62,15 @@ test('graph and fill share the public CLI and the scoped run client', async () =
   const run = startFillRunHttp('commander-fixture', undefined, async (command, input) => {
     received.push([command, input]);
     return { answer: { data: 'accepted' }, isError: false };
+  }, async request => {
+    const url = new URL(request.url);
+    received.push([url.pathname, request.method === 'GET' ? Object.fromEntries(url.searchParams) : await request.json()]);
+    return Response.json({ data: 'accepted' });
   });
   try {
     for (const [args, input] of [
-      [['graph', 'search', '--json'], { query: 'Orchid' }],
-      [['graph', 'show', '--json'], { targets: [{ kind: 'sample.entry', key: { name: 'Orchid' } }] }],
+      [['graph', 'search', '--json', '--stdin'], { query: 'Orchid' }],
+      [['graph', 'show', '--json', '--stdin'], { targets: [{ kind: 'sample.entry', key: { name: 'Orchid' } }] }],
       [['fill', 'finish', '--json'], { status: 'complete' }],
     ] as const) {
       const child = Bun.spawn([process.execPath, 'scripts/madarch.ts', ...args], {
@@ -77,9 +81,9 @@ test('graph and fill share the public CLI and the scoped run client', async () =
       expect({ code, out, error }).toEqual({ code: 0, out: '{"data":"accepted"}\n', error: '' });
     }
     expect(received).toEqual([
-      ['graph/search_entities', { query: 'Orchid' }],
-      ['graph/get_entities', { targets: [{ kind: 'sample.entry', key: { name: 'Orchid' } }] }],
-      ['fill/finish_fill', { status: 'complete' }],
+      ['/api/graph/search', { query: 'Orchid' }],
+      ['/api/graph/entities:lookup', { targets: [{ kind: 'sample.entry', key: { name: 'Orchid' } }] }],
+      ['finish_fill', { status: 'complete' }],
     ]);
   } finally {
     await run.close();
@@ -91,7 +95,7 @@ test('graph reads a real product store and emits the shared port JSON', async ()
   const kind = 'sample.entry';
   let owner: Awaited<ReturnType<typeof createTestDatabaseOwner>> | undefined;
   let queue: Awaited<ReturnType<typeof openFillRunQueue>> | undefined;
-  let restoreOwner: (() => void) | undefined;
+  let server: ReturnType<typeof Bun.serve> | undefined;
   try {
     const draft = createDraft({ home, name: 'graph-cli', template: 'none', gitEnv: gitEnv(SAMPLE_IDENTITY) });
     if (draft.outcome !== 'created') throw new Error(JSON.stringify(draft));
@@ -110,7 +114,6 @@ test('graph reads a real product store and emits the shared port JSON', async ()
     const checked = validateProductManifests(folder);
     if (!checked.ok || checked.value === undefined) throw new Error(JSON.stringify(checked));
     const contract = writeContractOf(checked.value.manifest);
-    const database = storeDatabasePath(productStoreFolder(folder, knowledgeRootOf(home)));
     owner = await createTestDatabaseOwner({ graphContract: contract });
     await publishValidatedManifests(owner, checked.value, contract);
     const target = { kind, key: { name: 'Orchid' } };
@@ -136,28 +139,22 @@ test('graph reads a real product store and emits the shared port JSON', async ()
     });
     const searched = await read('search_entities', { query: 'Orchid', kinds: [kind] });
     const { uid } = (searched.answer as { data: { hits: { ref: { uid: string } }[] } }).data.hits[0]!.ref;
-    // Each command borrows the same PostgreSQL fixture connection. The test
-    // owns its lifetime and verifies the path the CLI asks its opener for.
-    const close = spyOn(opened, 'close').mockResolvedValue(undefined);
-    restoreOwner = () => { close.mockRestore(); };
-    const reuse = (args: readonly string[]) => main(['graph', ...args], { openGraphStore: async store => {
-      expect(store).toBe(database);
-      return opened;
-    } });
-    const cli = (args: string[], useCwd = false) => runGraph(
-      [...args, '--home', home, ...(useCwd ? [] : ['--product', folder])],
-      useCwd ? folder : undefined,
-      reuse,
-    );
+    const app = new Hono();
+    mountOperations(app, { audience: 'published', permissions: ['read', 'discover'], read: async () => read.validated }, error => { throw error; });
+    server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: app.fetch });
+    const cli = (args: string[]) => runGraph([...args, '--api-url', server!.url.origin]);
     for (const [args, tool, input] of [
       [['schema', '--kind', kind], 'graph_overview', { kinds: [kind] }],
-      [['search', 'Orchid', '--kinds', kind, '--limit', '2', '--mode', 'names'], 'search_entities', { query: 'Orchid', kinds: [kind], limit: 2, mode: 'all' }],
+      [['search', 'Orchid', '--kinds', kind, '--limit', '2', '--mode', 'all'], 'search_entities', { query: 'Orchid', kinds: [kind], limit: 2, mode: 'all' }],
       [['show', uid, '--include', 'fields,evidence'], 'get_entities', { targets: [{ uid }], include: ['fields', 'evidence'] }],
       [['text', uid, '--field', 'body', '--line-start', '2', '--line-end', '2'], 'read_text', { target: { uid }, field: 'body', lineStart: 2, lineEnd: 2 }],
     ] as const) {
       const expected = await read(tool, input);
       expect(expected.isError).toBe(false);
-      expect(await cli([...args, '--json'], true)).toEqual({ status: 0, stdout: `${JSON.stringify(expected.answer)}\n`, stderr: '' });
+      const found = await cli([...args, '--json']);
+      expect(found.status).toBe(0);
+      expect(found.stderr).toBe('');
+      expect(JSON.parse(found.stdout)).toEqual(expected.answer);
     }
     expect(await cli(['show', uid])).toEqual({ status: 0, stdout: `${uid}  ${kind}  Orchid\n`, stderr: '' });
     expect(await cli(['text', uid])).toEqual({ status: 0, stdout: 'First line\nSecond line', stderr: '' });
@@ -168,12 +165,17 @@ test('graph reads a real product store and emits the shared port JSON', async ()
       ['schema', '--kind', 'missing.kind'],
     ]) {
       const result = await cli(args);
-      expect(result.status).toBe(2);
-      expect(result.stdout).toBe('');
-      expect(result.stderr).not.toBe('');
+      if (args[0] === 'schema') {
+        expect(result.status).toBe(0);
+        expect(result.stderr).toContain('ignored_arguments');
+      } else {
+        expect(result.status).toBe(2);
+        if (args.includes('--json')) expect(JSON.parse(result.stdout).error.code).toBe('TARGET_UNAVAILABLE');
+        else expect(result.stderr).not.toBe('');
+      }
     }
   } finally {
-    restoreOwner?.();
+    await server?.stop(true);
     await queue?.stop();
     await owner?.close();
     rmSync(home, { recursive: true, force: true });

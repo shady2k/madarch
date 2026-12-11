@@ -15,8 +15,7 @@ function refusal(message: string): Error {
   return new Error(`${import.meta.path}:15: ${message}`);
 }
 
-/** Common thin client for both fill submissions and graph reads during a fill. */
-export async function callFillRun(group: 'fill' | 'graph', name: string, body: string): Promise<number> {
+async function callFillRun(name: string, body: string): Promise<number> {
   const token = process.env.MADARCH_RUN_TOKEN;
   const url = process.env.MADARCH_API_URL;
   if (!token || !url) throw refusal('A live fill requires MADARCH_RUN_TOKEN and MADARCH_API_URL.');
@@ -24,7 +23,7 @@ export async function callFillRun(group: 'fill' | 'graph', name: string, body: s
   if (endpoint.protocol !== 'http:' || endpoint.hostname !== '127.0.0.1' || endpoint.username || endpoint.password) {
     throw refusal('The fill endpoint must be HTTP on 127.0.0.1.');
   }
-  const response = await withSpan('fill.command.request', { 'fill.command': name }, () => fetch(new URL(`/${group}/${name}`, endpoint), {
+  const response = await withSpan('fill.command.request', { 'fill.command': name }, () => fetch(new URL(`/fill/${name}`, endpoint), {
     method: 'POST',
     headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
     redirect: 'error',
@@ -32,7 +31,7 @@ export async function callFillRun(group: 'fill' | 'graph', name: string, body: s
   }));
   process.stdout.write(`${await response.text()}\n`);
   if (!response.ok) {
-    process.stderr.write(`${refusal(`The ${group} command ${name} was refused with HTTP ${response.status}. See the JSON response.`).message}\n`);
+    process.stderr.write(`${refusal(`The fill command ${name} was refused with HTTP ${response.status}. See the JSON response.`).message}\n`);
     return 1;
   }
   return 0;
@@ -46,7 +45,7 @@ function fillCommands(): Command[] {
     .option('--json', 'Write JSON to standard output')
     .action(async () => {
       const body = endpoint === 'describe' ? '{}' : await Bun.stdin.text();
-      const code = await callFillRun('fill', endpoint, body);
+      const code = await callFillRun(endpoint, body);
       if (code !== 0) throw new CommanderError(code, 'madarch.fill-run', '');
     }));
 }
