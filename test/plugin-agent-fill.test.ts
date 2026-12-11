@@ -19,6 +19,7 @@ import { readKinds } from '../src/product/manifest/kinds.js';
 import { runFill, type RunFillOptions } from '../src/fill/run.js';
 import { readPinnedGraphContract } from '../src/product/fill-stages.js';
 import { prepareStore } from '../src/adapters/prepare-store.js';
+import { readAgentUsageRows } from '../src/adapters/agent-usage.js';
 import type { DatabaseOwner } from '../src/adapters/database-owner.js';
 import type { GraphContract } from '../src/graph/contract.js';
 import { readProgress } from '../src/graph/fill-orchestration.js';
