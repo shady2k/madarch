@@ -49,26 +49,26 @@ test('work commands share a real product store and refuse invalid or ambiguous w
   try {
     const words = '  Exact request\r\nDetails with ё and trailing space \n';
     const first = await run(['create', '--title', 'Priority task', '--priority', 'p1', '--field', 'labels=["mvp","views"]'], words);
-    const next = await run(['create', '--title', 'Dependent', '--priority', 'p2', '--parent', first.id, '--blocked-by', first.id]);
+    const next = await run(['create', '--title', 'Dependent', '--priority', 'p2', '--parent', first.uid, '--blocked-by', first.uid]);
     const other = await run(['create', '--title', 'Unrelated', '--priority', 'p3']);
-    expect(await run(['list', '--status', 'open', '--priority', 'p2', '--kind', 'native-task', '--parent', first.id])).toMatchObject([{ uid: next.uid }]);
+    expect(await run(['list', '--status', 'open', '--priority', 'p2', '--kind', 'native-task', '--parent', first.uid])).toMatchObject([{ uid: next.uid }]);
     expect(await run(['ready'])).toMatchObject([{ uid: first.uid }, { uid: other.uid }]);
-    expect((await run(['claim', next.id], '', 4)).error).toContain('blocked by');
-    expect((await run(['claim', next.id, '--allow-blocker', other.id], '', 4)).error).toContain('blocked by');
-    expect(await run(['list', '--details', '--parent', first.id])).toMatchObject([{
+    expect((await run(['claim', next.uid], '', 4)).error).toContain('blocked by');
+    expect((await run(['claim', next.uid, '--allow-blocker', other.uid], '', 4)).error).toContain('blocked by');
+    expect(await run(['list', '--details', '--parent', first.uid])).toMatchObject([{
       uid: next.uid, blockedBy: [first.uid], createdAt: expect.any(String), updatedAt: expect.any(String),
     }]);
     expect(await run(['list', '--details', '--priority', 'p1'])).toMatchObject([{
       uid: first.uid, labels: ['mvp', 'views'], body: words,
     }]);
-    expect((await run(['claim', other.id], '', 4)).error).toContain('higher-priority');
-    expect((await run(['claim', other.id, '--override', 'Expedite'], '', 1)).error).toContain('override-work-order');
-    expect((await run(['status', first.id, 'archived'], '', 2)).error).toContain('transition is not declared');
-    const { reservationId } = await run(['claim', first.id]);
-    expect((await run(['claim', first.id], '', 5)).error).toContain('already reserved');
-    await run(['status', first.id, 'blocked']);
-    await run(['comment', first.id], '  A note\n');
-    const detail = await run(['show', first.id]);
+    expect((await run(['claim', other.uid], '', 4)).error).toContain('higher-priority');
+    expect((await run(['claim', other.uid, '--override', 'Expedite'], '', 1)).error).toContain('override-work-order');
+    expect((await run(['status', first.uid, 'archived'], '', 2)).error).toContain('transition is not declared');
+    const { reservationId } = await run(['claim', first.uid]);
+    expect((await run(['claim', first.uid], '', 5)).error).toContain('already reserved');
+    await run(['status', first.uid, 'blocked']);
+    await run(['comment', first.uid], '  A note\n');
+    const detail = await run(['show', first.uid]);
     expect(detail.values).not.toHaveProperty('$exists');
     expect(detail).toMatchObject({
       uid: first.uid, request: { text: words }, comments: [{ text: '  A note\n', authorName: SAMPLE_IDENTITY.GIT_AUTHOR_NAME }],
@@ -82,19 +82,19 @@ test('work commands share a real product store and refuse invalid or ambiguous w
     });
     // A kind no person authored answers no words at all: the guard stands before the history is read, so a person's own
     // page says it holds no request instead of borrowing one.
-    const author = (await run(['show', first.id])).request.author;
+    const author = (await run(['show', first.uid])).request.author;
     expect(await product.graphql({ query: 'query($id: ID!) { entity(id: $id) { kind originalRequest clarifications } }', variables: { id: author } })).toMatchObject({
       status: 200, body: { data: { entity: { kind: 'person', originalRequest: null, clarifications: [] } } },
     });
-    expect(await run(['close', first.id])).toMatchObject({ values: { status: 'closed' } });
+    expect(await run(['close', first.uid])).toMatchObject({ values: { status: 'closed' } });
     expect(await run(['release', reservationId])).toMatchObject({ released: [first.uid, next.uid].sort() });
     expect(await run(['show', next.uid])).toMatchObject({ ready: true, parentItem: { uid: first.uid }, blockedBy: [{ uid: first.uid }] });
-    await run(['status', first.id, 'open']);
-    await run(['status', first.id, 'blocked']);
-    const exception = await run(['claim', next.id, '--allow-blocker', first.id]);
-    expect((await run(['claim', next.id, '--allow-blocker', first.id], '', 5)).error).toContain('already reserved');
+    await run(['status', first.uid, 'open']);
+    await run(['status', first.uid, 'blocked']);
+    const exception = await run(['claim', next.uid, '--allow-blocker', first.uid]);
+    expect((await run(['claim', next.uid, '--allow-blocker', first.uid], '', 5)).error).toContain('already reserved');
     expect(await run(['release', exception.reservationId])).toMatchObject({ released: [next.uid] });
-    expect(await run(['show', next.id])).toMatchObject({ ready: false, blockedBy: [{ uid: first.uid }] });
+    expect(await run(['show', next.uid])).toMatchObject({ ready: false, blockedBy: [{ uid: first.uid }] });
     const db = await createDatabaseOwner({ store: storeDatabasePath(productStoreFolder(draft.folder, knowledgeRootOf(home))), connectOnly: true });
     try {
       await db.transaction('write', async tx => {
