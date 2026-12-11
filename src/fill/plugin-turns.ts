@@ -1876,8 +1876,10 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
     // The plugin can settle first when the loop breaker stops it. Closing the host drains any ACP usage report
     // that arrived during cancellation. If that report paused the run, its unit must be eligible for continuation.
     const cut = breaker?.stop();
-    if (cut?.bound === 'budget-pause' && error instanceof UnitBoundStop && error.bound === 'loop') {
-      throw new UnitBoundStop('pause', cut.message);
+    if (cut?.bound === 'budget-pause' && error instanceof UnitBoundStop && (error.bound === 'pause' || error.bound === 'loop')) {
+      const stop = meter?.stop();
+      if (stop?.scope === 'unit') throw new UnitBoundStop('pause', `${cut.message}. ${stop.message}`);
+      if (error.bound === 'loop') throw new UnitBoundStop('pause', cut.message);
     }
     throw error;
   } finally {
