@@ -76,7 +76,7 @@ function cliValue(value: string | boolean, type: import('../operations/contract.
   return type === 'strings' ? value.split(',').map(word => word.trim()) : decodeValue(value, type);
 }
 
-async function request(entry: Operation, options: LocationOptions, input: Record<string, unknown>): Promise<number> {
+async function request(entry: Operation, options: LocationOptions, input: Record<string, unknown>, argv: readonly string[]): Promise<number> {
   let productRoute: string | undefined;
   if (process.env.MADARCH_RUN_TOKEN === undefined && (options.apiUrl ?? process.env.MADARCH_API_URL) === undefined) {
     const folder = resolve(options.product ?? process.cwd());
@@ -113,7 +113,10 @@ async function request(entry: Operation, options: LocationOptions, input: Record
     }
     const headers = new Headers({ accept: 'application/json' });
     const token = process.env.MADARCH_RUN_TOKEN;
-    if (token !== undefined) headers.set('authorization', `Bearer ${token}`);
+    if (token !== undefined) {
+      headers.set('authorization', `Bearer ${token}`);
+      headers.set('x-madarch-argv', Buffer.from(JSON.stringify(argv), 'utf8').toString('base64url'));
+    }
     if (entry.method === 'POST') headers.set('content-type', 'application/json');
     response = await withSpan('cli.operation.request', { 'operation.id': entry.id }, () => fetch(url, {
       method: entry.method, headers, redirect: 'error',
@@ -132,7 +135,7 @@ async function request(entry: Operation, options: LocationOptions, input: Record
   return response.ok ? 0 : response.status >= 500 ? 1 : 2;
 }
 
-export function configureOperationCommands(root: Command, name: string, accept: (exit: number) => void): void {
+export function configureOperationCommands(root: Command, name: string, accept: (exit: number) => void, argv: readonly string[]): void {
   root.description(name === 'graph' ? 'Read the product graph and pinned source text' : 'Discover the operation contract');
   const commands = new Map<Command, Operation[]>();
   for (const entry of operations.filter(entry => entry.command[0] === name)) {
@@ -179,7 +182,7 @@ export function configureOperationCommands(root: Command, name: string, accept: 
         return;
       }
       const selected = value === undefined && variants.length > 1 ? variants[0]! : entry;
-      accept(await withSpan('cli.operation', { 'operation.id': selected.id }, () => request(selected, options, input)));
+      accept(await withSpan('cli.operation', { 'operation.id': selected.id }, () => request(selected, options, input, argv)));
     });
   }
 }

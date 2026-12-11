@@ -67,11 +67,11 @@ test('graph and fill share the public CLI and the scoped run client', async () =
   const run = startFillRunHttp('commander-fixture', undefined, async (command, input) => {
     received.push([command, input]);
     return { answer: { data: 'accepted' }, isError: false };
-  }, async request => {
+  }, { api: async request => {
     const url = new URL(request.url);
     received.push([url.pathname, request.method === 'GET' ? Object.fromEntries(url.searchParams) : await request.json()]);
     return Response.json({ data: 'accepted' });
-  });
+  } });
   try {
     for (const [args, input] of [
       [['graph', 'search', '--json', '--stdin'], { query: 'Orchid' }],
@@ -123,7 +123,7 @@ test('every graph and describe operation has one CLI invocation, route, OpenAPI 
   } as const;
   const expectedCommands = ['describe', 'graph schema', 'graph search', 'graph show', 'graph text'];
   const commands = new Command();
-  for (const name of ['graph', 'describe']) configureOperationCommands(commands.command(name), name, () => {});
+  for (const name of ['graph', 'describe']) configureOperationCommands(commands.command(name), name, () => {}, [name]);
   expect(commands.commands.flatMap(root => root.commands.length === 0
     ? [root.name()] : root.commands.map(child => [root.name(), child.name()].join(' '))).sort()).toEqual(expectedCommands);
   expect(operations.map(entry => entry.id).sort()).toEqual(Object.keys(invocation).sort());
