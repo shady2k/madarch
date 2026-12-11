@@ -182,6 +182,58 @@ describe('the starter templates', () => {
     expect(composed({ kind: 'catalogue', id: '00000000-0000-0000-0000-000000000004' }).errors).toEqual([]);
   });
 
+  // The tracker is a kind of the catalogue, not a section of the engine (ALX-3617): one card template serves every kind of
+  // work and one list template is the kind's catalogue page, both built from the components a product already has. They
+  // compose against the starter schema — the list over `instances` and the card over the entity — and neither writes.
+  describe('the tracker pages', () => {
+    // The graph's own kind names, which a record template binds; the kind's catalogue entry goes by `practice.<kind>`.
+    const WORK_KINDS = ['native-task', 'task', 'epic', 'feature', 'milestone', 'stage'];
+    const tracker: Bootstrap = {
+      ...bootstrap,
+      templates: ['entity', 'catalogue-entity', 'native-task', 'catalogue-native-task'].map((name) => ({ name, body: body(name) })),
+      recordTemplates: WORK_KINDS.map((kind) => ({ kind, template: 'native-task' })),
+      ownTemplates: [{ id: '00000000-0000-0000-0000-000000000007', template: 'catalogue-native-task' }],
+    };
+    const card = (kind: string) => composePage(tracker, { kind, id: '00000000-0000-0000-0000-000000000008' });
+    const list = () => composePage(tracker, { kind: 'catalogue', id: '00000000-0000-0000-0000-000000000007' });
+
+    test('the card of every kind of work composes, shows the request and writes nothing', () => {
+      const failures: string[] = [];
+      for (const kind of WORK_KINDS) {
+        const page = card(kind);
+        const where = `${kind}: ${page.findings.map((finding) => `${finding.file}:${String(finding.line)}: ${finding.message}`).join('; ')}`;
+        if (page.findings.length > 0) { failures.push(where); continue; }
+        if (page.template !== 'native-task') failures.push(`${kind}: the card is ${page.template}`);
+        const errors = validate(schema, parse(page.operation)).map((error) => error.message);
+        if (errors.length > 0) failures.push(`${kind}: ${errors.join('; ')}`);
+        // The request is the entity's own field, and one card serves every kind: no tracker-only root is asked.
+        if (!/\boriginalRequest\b/u.test(page.operation)) failures.push(`${kind}: the card asks no original request`);
+        // Nothing on the card writes: the authored edit form is gone, and the browser only reads.
+        if (page.sections.some((section) => section.component === 'authored')) failures.push(`${kind}: the card holds an authored form`);
+        if (page.sections.map((section) => section.id).join(',') !== 'header,request,details,outgoing,backlinks,comments') {
+          failures.push(`${kind}: the card's sections are ${page.sections.map((section) => section.id).join(',')}`);
+        }
+      }
+      expect(failures).toEqual([]);
+    });
+
+    test('the list of work is the kind\'s catalogue page, in the words a reader picks work by', () => {
+      const page = list();
+      expect(page.findings).toEqual([]);
+      expect(page.template).toBe('catalogue-native-task');
+      expect(validate(schema, parse(page.operation)).map((error) => error.message)).toEqual([]);
+      expect(page.sections.map((section) => section.id)).toEqual(['header', 'facts', 'records']);
+      const records = page.sections.find((section) => section.id === 'records')!;
+      expect(records.component).toBe('table');
+      const columns = records.params['columns'] as { readonly path: string; readonly values?: Record<string, Record<string, string>> }[];
+      expect(columns.map((column) => column.path)).toEqual(['node.label', 'node.status', 'node.priority']);
+      expect(columns[1]?.values?.['in_progress']).toEqual({ en: 'In progress', ru: 'В работе' });
+      expect(columns[2]?.values?.['p1']).toEqual({ en: 'High', ru: 'Высокий' });
+      // The catalogue page's fill and authored-create sections are the catalogue's own machinery, not this list's.
+      expect(page.sections.some((section) => section.component === 'authored' || section.component === 'fill-kind')).toBe(false);
+    });
+  });
+
   test('one operation aliases every section, and its variables are the ones the page uses', () => {
     const page = composePage(bootstrap, { kind: 'code.file', id: '00000000-0000-0000-0000-000000000005' });
     expect(page.findings).toEqual([]);

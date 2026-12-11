@@ -8,8 +8,8 @@ acquisition:
 - conversation
 relation-constraints:
   out: [parent, blocks, work-executor]
-  in: [parent, blocks, work-reservation-root, work-reservation-member, work-order-exception-task]
-template-policy: none
+  in: [appliesTo, parent, blocks, work-reservation-root, work-reservation-member, work-order-exception-task]
+template-policy: page
 source: graph
 origin: person
 uid-birth: random

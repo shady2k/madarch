@@ -8,7 +8,7 @@
  */
 import { afterEach, describe, expect, test } from 'bun:test';
 import { setSystemTime } from 'bun:test';
-import { entityId, EntityIdRefusal, referenceHex, resolveEntityId, shortestUid } from '../src/graph/entity-id.js';
+import { entityId, entityIdMap, EntityIdRefusal, referenceHex, resolveEntityId, shortestUid } from '../src/graph/entity-id.js';
 import { isCanonicalUuid, newUid } from '../src/graph/uid.js';
 
 afterEach(() => { setSystemTime(); });
@@ -59,6 +59,9 @@ describe('the shortest unambiguous prefix', () => {
     expect(shortestUid(sharingSeven, [alone, sharingSeven])).toBe('a1b2c3d5');
     expect(shortestUid(alone, [alone, sharingNine])).toBe('a1b2c3d40');
     expect(shortestUid(alone, [alone, sharingSeven, sharingNine])).toBe('a1b2c3d40');
+    const all = [sharingNine, alone, sharingSeven, alone];
+    const ids = entityIdMap('product', all);
+    for (const uid of all) expect(ids.get(uid)).toBe(entityId('product', uid, all));
   });
 
   test('is computed over withdrawn identities too, whose identity persists', () => {

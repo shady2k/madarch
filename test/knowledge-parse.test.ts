@@ -119,6 +119,7 @@ describe('the starter set madarch init seeds', () => {
       'templates/catalogue-code-column.yaml', 'templates/catalogue-code-database.yaml', 'templates/catalogue-code-file.yaml', 'templates/catalogue-code-index.yaml', 'templates/catalogue-code-table.yaml', 'templates/catalogue-entity.yaml', 'templates/catalogue.yaml',
       'templates/code-column.yaml', 'templates/code-contract.yaml', 'templates/code-database.yaml', 'templates/code-directory.yaml', 'templates/code-file.yaml', 'templates/code-index.yaml', 'templates/code-operation.yaml', 'templates/code-repository.yaml', 'templates/code-route.yaml', 'templates/code-symbol.yaml', 'templates/code-table.yaml', 'templates/code-trigger.yaml', 'templates/document.yaml', 'templates/source-evidence.yaml', 'templates/source.yaml',
       'templates/entity.yaml', 'templates/glossary.yaml', 'templates/home.yaml', 'templates/logs.yaml', 'templates/prepare.yaml', 'templates/problems.yaml', 'templates/run.yaml', 'templates/runs.yaml', 'templates/search.yaml', 'templates/settings.yaml', 'templates/sources.yaml', 'templates/text.yaml',
+      'templates/catalogue-native-task.yaml', 'templates/native-task.yaml',
       ...BUNDLED_PLUGINS.flatMap((plugin) => plugin.files.map((file) => `${plugin.folder}/${file.path}`))].sort(byCodePoint));
     for (const file of STARTER_FILES) {
       if (file.bytes !== undefined) expect(readFileSync(join(draft.folder, file.path))).toEqual(Buffer.from(file.bytes));

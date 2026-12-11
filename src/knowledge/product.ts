@@ -115,13 +115,14 @@ import { noRunUsage, readKindUsage, readRunObservedUsage, readRunObservedUsages,
 import type { AgentUsageReport } from '../graph/agent-usage.js';
 import { personBinding, personDecisionBinding, personOperationBinding, agentBinding } from '../graph/system-installation.js';
 import { authoredEntity } from '../graph/authored.js';
-import { claimWork, readyWork, releaseWork } from '../graph/work-queue.js';
+import { claimWork, readyWork, releaseWork, workView } from '../graph/work-queue.js';
 import type { GraphContract } from '../graph/contract.js';
 import { importAuthored } from './import-authored.js';
 import { authoredHistoryPresent } from '../adapters/authored-import.js';
 import { publishValidatedManifests, validateProductManifests, publishedSourceText, readPublishedManifest, readPublishedManifestWithRevision } from '../graph/manifest-publication.js';
 import { readDevelopment } from '../graph/development-read.js';
 import type { DevelopmentRequest } from '../graph/door-contract.js';
+import { changeWork, type WorkCommand } from '../graph/work-commands.js';
 import { GraphRefusal } from '../graph/validation.js';
 import { manifestPublicationState, waitForManifestPublication } from '../product/manifest-publication-state.js';
 import { withManifestContract } from '../graph/manifest-contract.js';
@@ -645,6 +646,31 @@ export class KnowledgeProduct {
         claimWork(owner, manifest, actor, uid, options),
       release: (actor: ProducerBinding, reservationId: string) => releaseWork(owner, manifest, actor, reservationId),
     };
+  }
+
+  async workView(reference?: string) {
+    const owner = await this.open(true);
+    const identity = this.product();
+    if ('message' in identity) throw new LoopRefusal(409, identity.message);
+    return owner.transaction('snapshot', async tx => {
+      const manifest = await readPublishedManifest(tx);
+      if (manifest === undefined) throw new WriteRefusal('the graph holds no published manifest');
+      return workView(tx, manifest, identity.name, reference);
+    });
+  }
+
+  async changeWork(command: WorkCommand) {
+    const owner = await this.open(true);
+    const identity = this.product();
+    if ('message' in identity) throw new LoopRefusal(409, identity.message);
+    const manifest = await owner.transaction('snapshot', tx => readPublishedManifest(tx));
+    if (manifest === undefined) throw new WriteRefusal('the graph holds no published manifest');
+    const person = await localIdentity(this.folder, { ...process.env, ...this.options.env });
+    const binding = await personBinding(owner, graphContractOf(manifest), person.name);
+    const answer = await changeWork(owner, manifest, identity.name, binding, command);
+    this.kindCountsCache.clear();
+    this.notify();
+    return answer;
   }
 
   /** Explicitly migrate the retired sources; a fill and a normal CRUD call never import them. */

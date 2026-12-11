@@ -51,7 +51,7 @@ const AREA_KINDS: Readonly<Record<string, string>> = {
 
 describe('the Work and Common areas of the catalog', () => {
   test('the two areas and their subgroups stand with both names and a short label each', () => {
-    expect(groups.get('work')).toMatchObject({ en: 'Work', ru: 'Работа', shortEn: 'Work', shortRu: 'Работа' });
+    expect(groups.get('work')).toMatchObject({ en: 'Work', ru: 'Задачи', shortEn: 'Work', shortRu: 'Задачи' });
     expect(groups.get('common')).toMatchObject({ en: 'Common', ru: 'Общие', shortEn: 'Common', shortRu: 'Общие' });
     for (const [name, en, ru] of [
       ['work.planning', 'Planning', 'Планирование'],

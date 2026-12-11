@@ -577,7 +577,7 @@
     "test/agent-journal-projection.test.ts": 3439,
     "test/db-schema-facts.test.ts": 8599,
     "test/template-placeholder-query.test.ts": 1281,
-    "test/database-page-binding.test.ts": 23532,
+    "test/database-page-binding.test.ts": 48457,
     "test/archify-erd.test.ts": 1292,
     "test/erd-projection.test.ts": 2551,
     "test/drawing-names-guard.test.ts": 12389,
@@ -625,6 +625,7 @@
     "test/product-cli-parity.test.ts": 10153,
     "test/graph-cli.test.ts": 21579,
     "test/work-queue.test.ts": 22720,
-    "test/work-queue-product.test.ts": 23765
+    "test/work-queue-product.test.ts": 23765,
+    "test/work-cli.test.ts": 17025
   }
 }

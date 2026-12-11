@@ -1,0 +1,65 @@
+# The «Tasks» list (ALX-3617): the tracker is a kind of the product's catalogue, not a section of the engine, so its list is
+# the kind's own catalogue page — the records the graph holds of it, with the two words a reader picks work by: status and
+# priority. Nothing here writes: a reader advances work through the `madarch work` commands, and the browser only reads.
+template: catalogue-native-task
+extends: catalogue-entity
+# The page binds the kind by the name its catalogue entry holds — the graph's kind name, which the declaration records as
+# `practice.native-task`.
+catalogue: [native-task]
+# The catalogue entry's own machinery — the fill of a kind, the authored create form, the picture of dependencies — is the
+# catalogue's business, and this page states records, not the way they are produced.
+excludeSections: [fillKind, createAuthored, dependencies, editAuthored, details, diagram, outgoing, backlinks]
+sections:
+  - id: records
+    replace: true
+    component: table
+    query: |
+      instances(where: $records_where, orderBy: $records_orderBy, first: $records_first, after: $records_after) {
+        edges {
+          node {
+            id
+            kind
+            label
+            ... on KindNativeTask {
+              status
+              priority
+            }
+          }
+        }
+        pageInfo {
+          hasNextPage
+          endCursor
+        }
+        totalCount
+      }
+    params:
+      path: instances
+      pageSize: 50
+      searchField: title
+      filterFields:
+        - { field: title, label: { en: Title, ru: Название } }
+      columns:
+        - label: { en: Task, ru: Задача }
+          path: node.label
+          sortField: label
+        # The status and the priority are value-set tokens in the graph; the words beside them are the entries' own labels,
+        # and a row the graph states none for says so instead of holding an empty cell.
+        - label: { en: Status, ru: Статус }
+          path: node.status
+          unspecified: { en: Not set, ru: Не задан }
+          values:
+            open: { en: Open, ru: Открыта }
+            in_progress: { en: In progress, ru: В работе }
+            blocked: { en: Blocked, ru: Заблокирована }
+            closed: { en: Closed, ru: Закрыта }
+            done: { en: Done, ru: Выполнена }
+            archived: { en: Archived, ru: В архиве }
+        - label: { en: Priority, ru: Приоритет }
+          path: node.priority
+          unspecified: { en: Not set, ru: Не задан }
+          values:
+            p0: { en: Critical, ru: Критический }
+            p1: { en: High, ru: Высокий }
+            p2: { en: Normal, ru: Обычный }
+            p3: { en: Low, ru: Низкий }
+            p4: { en: Backlog, ru: Когда-нибудь }

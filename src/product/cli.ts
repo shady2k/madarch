@@ -65,6 +65,7 @@ const SHORT_HELP = [
   '  status    Show it: address, pid, uptime, products',
   '',
   'Tools:',
+  "  work      List, author and reserve work in the product graph",
   "  graph     Read the product graph: schema, search, show or text",
   '  plugin    Check a plugin in the sandbox, or run it on a repository',
   '',
@@ -606,6 +607,10 @@ export async function main(args: readonly string[], deps: CliDeps = {}): Promise
   if (args[0] === 'entity') {
     const { entityCommand } = await import('./entity-cli.js');
     return await entityCommand(args.slice(1));
+  }
+  if (args[0] === 'work') {
+    const { workCommand } = await import('./work-cli.js');
+    return await workCommand(args.slice(1));
   }
   // `madarch plugin check|run` (decision 0035, item 8) is a command group of its own, parsed by its module: the
   // conformance kit and the local runner are the host's production callers, and neither takes a product.

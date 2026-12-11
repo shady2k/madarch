@@ -2,7 +2,7 @@
 import { randomBirthUid } from './uid.js';
 import type { WriteCapability } from './write.js';
 import type { OuterTransaction } from '../adapters/database-owner.js';
-import { graphContractVersion, type FieldContract, type KeyValueDraft } from '../graph/contract.js';
+import { graphContractVersion, type EdgeDraft, type EntityRefDraft, type FieldContract, type KeyValueDraft } from '../graph/contract.js';
 import { acquireGraphWriteLock, bindWriteCapability, ensureVertex, publishGraphDrafts, removeEntity, requireWriteCapability, UidBirthCollision, writeAssertion } from '../graph/write.js';
 import { withAssertionContract } from './system-contract.js';
 import { graphContractOf } from '../fill/stages/plugin-contract.js';
@@ -16,7 +16,7 @@ import { selectAssertions } from './assertion-selection.js';
 import { catalogueRequests, parseRequest } from './door-contract.js';
 import { fits, GraphRefusal } from './validation.js';
 import { entityId, EntityIdRefusal, resolveEntityId } from './entity-id.js';
-import { personWordsOf, requestBytes, type PersonRequest, RequestRefusal } from './person-request.js';
+import { creatingOperationOf, personWordsOf, requestBytes, type PersonRequest, RequestRefusal } from './person-request.js';
 
 export type AuthoredAction = 'list' | 'read' | 'create' | 'edit' | 'delete' | 'schema';
 export interface AuthoredArguments {
@@ -83,14 +83,7 @@ function validate(fields: readonly FieldContract[], values: Readonly<Record<stri
   }
 }
 
-/** The operation that made an entity's first existence assertion: the one that created it, and none when the history holds none. */
-function creatingOperationOf(assertions: readonly StoredAssertion[]): string | undefined {
-  return assertions
-    .filter((row) => row.property === '$exists' && row.operation === 'assert')
-    .sort((left, right) => left.recordedSequence < right.recordedSequence ? -1 : left.recordedSequence > right.recordedSequence ? 1 : 0)[0]?.operationUid;
-}
-
-export async function authoredEntity(tx: OuterTransaction, manifest: KindsManifest, prefix: string, person: ProducerBinding | undefined, action: AuthoredAction, kind: string, args: AuthoredArguments = {}): Promise<AuthoredResult> {
+export async function authoredEntity(tx: OuterTransaction, manifest: KindsManifest, prefix: string, person: ProducerBinding | undefined, action: AuthoredAction, kind: string, args: AuthoredArguments = {}, link?: (entity: EntityRefDraft) => readonly Omit<EdgeDraft, 'producer' | 'producerVersion'>[]): Promise<AuthoredResult> {
   return await withSpan('graph.authored', { 'authored.action': action, 'authored.kind': kind }, async () => {
   const declaration = manifest.kinds.get(kind);
   if (!isPersonAuthored(declaration)) throw new AuthoredRefusal(400, `kind ${JSON.stringify(kind)}: this product does not let a person author it`);
@@ -224,7 +217,10 @@ export async function authoredEntity(tx: OuterTransaction, manifest: KindsManife
   }
   opinionValues = { ...opinionValues, ...Object.fromEntries(Object.entries(values).filter(([name]) => !vertex.key.includes(name))) };
   if (action !== 'create') await authorize();
-  await publishGraphDrafts(tx, contract, { vertices: [{ kind, key: node.key, uid: node.uid, values: opinionValues, selectedFields: Object.keys(opinionValues), producer, producerVersion: '1' }], removals: [] }, 1);
+  await publishGraphDrafts(tx, contract, { vertices: [{ kind, key: node.key, uid: node.uid, values: opinionValues, selectedFields: Object.keys(opinionValues), producer, producerVersion: '1' }],
+    edges: link?.({ kind, uid: node.uid, key: node.key }).map(edge => ({ ...edge, producer, producerVersion: '1' })),
+    removals: [],
+  }, 1);
   return { ...result, entity: await view(node) };
   });
 }

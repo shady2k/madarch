@@ -156,6 +156,10 @@ function entityFields(): FieldDef[] {
     { name: RELATION_COUNT_FIELD, type: 'Int!', args: [
       { name: 'members', type: 'RelationProjectionStep!' }, { name: 'fieldOwner', type: 'RelationProjectionStep!' },
     ] },
+    // The words a person wrote to ask for the entity, kept verbatim on the operation that created it (Q1.5): the original
+    // request stands beside the declared fields it was interpreted into, and the clarifications are later operations' words.
+    { name: 'originalRequest', type: 'JSON' },
+    { name: 'clarifications', type: 'JSON!' },
     { name: 'backlinks', type: 'BacklinkConnection!', args: [{ name: 'first', type: 'Int' }, { name: 'after', type: 'String' }, { name: 'excludeEdges', type: '[String!]' }] },
     { name: 'outgoing', type: 'OutgoingConnection!', args: [{ name: 'first', type: 'Int' }, { name: 'after', type: 'String' }, { name: 'excludeEdges', type: '[String!]' }] },
   ];

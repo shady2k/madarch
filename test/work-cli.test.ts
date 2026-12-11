@@ -1,0 +1,98 @@
+import { expect, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { starterTemplateOf } from '../src/knowledge/starter-templates.js';
+import { KnowledgeProduct } from '../src/knowledge/product.js';
+import { workCommand } from '../src/product/work-cli.js';
+import { prepareTestProduct } from './prepared-server.js';
+import { createDraft } from '../src/product/draft.js';
+import { createDatabaseOwner } from '../src/adapters/database-owner.js';
+import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
+import { readPublishedManifest, startupBinding } from '../src/graph/manifest-publication.js';
+import { publishGraphDrafts } from '../src/graph/write.js';
+import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
+import { gitEnv } from './git-env.js';
+import { SAMPLE_IDENTITY } from './knowledge-fixture.js';
+
+test('work commands share a real product store and refuse invalid or ambiguous work', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'tracker-commands-'));
+  const env = gitEnv(SAMPLE_IDENTITY);
+  const template = {
+    ...starterTemplateOf('everything')!, id: 'tracker-test',
+    kinds: ['task', 'native-task', 'feature', 'comment', 'work-reservation', 'work-order-exception', 'person'],
+  };
+  const draft = createDraft({ home, name: 'work-demo', template: template.id, templates: [template], gitEnv: env });
+  if (draft.outcome !== 'created') throw new Error(`${home}:1: ${JSON.stringify(draft)}`);
+  const prepare = await prepareTestProduct(draft.folder, home);
+  const product = new KnowledgeProduct({ productFolder: draft.folder, storeRoot: knowledgeRootOf(home), env });
+  const run = async (args: string[], input = '', expected = 0) => {
+    const out: string[] = [];
+    const errors: string[] = [];
+    const status = await workCommand([...args, '--home', home, '--product', draft.folder, '--json'], {
+      product, input: async () => input, output: text => out.push(text), error: text => errors.push(text),
+    });
+    expect(status, errors.join('\n')).toBe(expected);
+    if (expected !== 0) {
+      expect(out).toEqual([]);
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toContain(draft.folder);
+      return { error: errors[0] };
+    }
+    expect(out).toHaveLength(1);
+    return JSON.parse(out[0]!);
+  };
+  try {
+    const words = '  Exact request\r\nDetails with ё and trailing space \n';
+    const first = await run(['create', '--title', 'Priority task', '--priority', 'p1'], words);
+    const next = await run(['create', '--title', 'Dependent', '--priority', 'p2', '--parent', first.id, '--blocked-by', first.id]);
+    const other = await run(['create', '--title', 'Unrelated', '--priority', 'p3']);
+    expect(await run(['list', '--status', 'open', '--priority', 'p2', '--kind', 'native-task', '--parent', first.id])).toMatchObject([{ uid: next.uid }]);
+    expect(await run(['ready'])).toMatchObject([{ uid: first.uid }, { uid: other.uid }]);
+    expect((await run(['claim', other.id], '', 4)).error).toContain('higher-priority');
+    expect((await run(['claim', other.id, '--override', 'Expedite'], '', 1)).error).toContain('override-work-order');
+    expect((await run(['status', first.id, 'archived'], '', 2)).error).toContain('transition is not declared');
+    const { reservationId } = await run(['claim', first.id]);
+    expect((await run(['claim', first.id], '', 5)).error).toContain('already reserved');
+    await run(['status', first.id, 'blocked']);
+    await run(['comment', first.id], '  A note\n');
+    const detail = await run(['show', first.id]);
+    expect(detail.values).not.toHaveProperty('$exists');
+    expect(detail).toMatchObject({
+      uid: first.uid, request: { text: words }, comments: [{ text: '  A note\n', authorName: SAMPLE_IDENTITY.GIT_AUTHOR_NAME }],
+      blocks: [{ uid: next.uid }], reservation: { id: reservationId, holderName: SAMPLE_IDENTITY.GIT_AUTHOR_NAME },
+    });
+    // The words a person wrote are read through the entity's own field, never through a tracker-only root (ALX-3617): the
+    // card's declarative template asks `request` of the item like any other declared value, and the fields beside it hold
+    // the interpretation.
+    expect(await product.graphql({ query: 'query($id: ID!) { entity(id: $id) { label originalRequest clarifications } }', variables: { id: first.uid } })).toMatchObject({
+      status: 200, body: { data: { entity: { label: 'Priority task', originalRequest: { text: words }, clarifications: [] } } },
+    });
+    // A kind no person authored answers no words at all: the guard stands before the history is read, so a person's own
+    // page says it holds no request instead of borrowing one.
+    const author = (await run(['show', first.id])).request.author;
+    expect(await product.graphql({ query: 'query($id: ID!) { entity(id: $id) { kind originalRequest clarifications } }', variables: { id: author } })).toMatchObject({
+      status: 200, body: { data: { entity: { kind: 'person', originalRequest: null, clarifications: [] } } },
+    });
+    expect(await run(['close', first.id])).toMatchObject({ values: { status: 'closed' } });
+    expect(await run(['release', reservationId])).toMatchObject({ released: [first.uid, next.uid].sort() });
+    expect(await run(['show', next.uid])).toMatchObject({ ready: true, parentItem: { uid: first.uid }, blockedBy: [{ uid: first.uid }] });
+    const db = await createDatabaseOwner({ store: storeDatabasePath(productStoreFolder(draft.folder, knowledgeRootOf(home))), connectOnly: true });
+    try {
+      await db.transaction('write', async tx => {
+        const manifest = await readPublishedManifest(tx);
+        if (manifest === undefined) throw new Error(`${draft.folder}:1: missing published catalogue`);
+        const { contract } = await startupBinding(tx, graphContractOf(manifest), 'work-cli-fixture');
+        await publishGraphDrafts(tx, contract, { removals: [], vertices: ['abcd3400-0000-4000-8000-000000000001', 'abcd3400-0000-4000-8000-000000000002'].map((uid, index) => ({
+          kind: 'native-task', uid, key: {}, values: { title: `Prefix fixture ${index}`, status: 'open' }, producer: 'work-cli-fixture', producerVersion: '1',
+        })) });
+      });
+    } finally { await db.close(); }
+    expect((await run(['show', 'abcd3400'], '', 3)).error).toMatch(/ambiguous prefix: .*0001, .*0002/u);
+    expect((await run(['show', 'abcd3400-0000-4000-8000-000000000003'], '', 2)).error).toContain('entity not found');
+  } finally {
+    await product.close();
+    await prepare();
+    rmSync(home, { recursive: true, force: true });
+  }
+}, 60_000);

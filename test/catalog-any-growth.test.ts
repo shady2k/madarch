@@ -75,7 +75,8 @@ test('adding one kind to the full starter publishes only its own field, relation
     // pair the new kind adds: no other kind gains or loses a prerequisite.
     // The two queue records derive from system.product. The six new relations add
     // 6 roots, 1 holder, 6 members, 6 exception tasks, 1 author and 6 executor pairs.
-    expect(expectedPairs.size).toBe(815 + 258 + 1 + 36 + 2 + 26);
+    // The tracker attaches comments through appliesTo, one endpoint pair for each of the six work kinds.
+    expect(expectedPairs.size).toBe(815 + 258 + 1 + 36 + 2 + 26 + 6);
     expect(new Set(before.edges.map(one => JSON.stringify([one.kind, one.from.key['name'], one.to.key['name'], one.discriminator ?? ''])))).toEqual(expectedPairs);
     expect(before.edges).toHaveLength(expectedPairs.size);
 

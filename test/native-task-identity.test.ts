@@ -32,22 +32,6 @@ const native = (action: Parameters<typeof authoredEntity>[4], args: Parameters<t
 beforeAll(async () => { owner = await createTestDatabaseOwner({ graphContract: graphContractOf(manifest), authenticated: false }); await createOneGraphSchema(owner, graphContractOf(manifest)); person = await personBinding(owner, graphContractOf(manifest)); });
 afterAll(async () => { await owner.close(); });
 
-test('independent native creates ignore clock and title and cannot be assigned a UID by the caller', async () => {
-  const second = await personBinding(owner, graphContractOf(manifest));
-  const now = 1_790_000_000_000;
-  const clock = spyOn(Date, 'now').mockReturnValue(now);
-  try {
-    const args = { values: { title: 'Same title' } };
-    const firstItems = await Promise.all([native('create', args), native('create', args, second)]);
-    const uids = firstItems.map(({ entity }) => entity!.uid);
-    expect(new Set(uids).size).toBe(2);
-    for (const uid of uids) expect(uid.replaceAll('-', '').slice(0, 12)).not.toBe(now.toString(16).padStart(12, '0'));
-    await expect(native('create', { ...args, uid: uids[0] })).rejects.toThrow('assigned at birth');
-  } finally {
-    clock.mockRestore();
-  }
-});
-
 async function addLinks(from: string, parent: string, blocked: string) {
   const contract = graphContractOf(manifest);
   const ref = (uid: string) => ({ kind: 'native', uid, key: {} });
@@ -67,10 +51,17 @@ const graphSize = () => owner.run(async tx => (await tx.query(
 )).rows);
 
 test('native rename preserves UID, both links and the creating operation words and attribution', async () => {
+  // The parent shares the sibling's initial short prefix, so its creation lengthens the sibling's display ID.
+  using births = spyOn(uidAllocation, 'randomBirthUid')
+    .mockReturnValueOnce('a1000000-0000-0000-0000-000000000000')
+    .mockReturnValueOnce('b1000000-0000-0000-0000-000000000000')
+    .mockReturnValueOnce('b2000000-0000-0000-0000-000000000000');
   const words = '  Original naïve request\r\n次の行 🚀\n';
   const made = (await native('create', { values: { title: 'Initial title' }, words })).entity!;
   const other = (await native('create', { values: { title: 'Shared title' } })).entity!;
+  expect(other.id).toBe('fixture-b');
   const parent = (await native('create', { values: { title: 'Parent' } })).entity!;
+  expect(births).toHaveBeenCalledTimes(3);
   await addLinks(made.uid, parent.uid, other.uid);
 
   const originalOperation = String(made.assertions.find(row => row.property === '$exists' && row.operation === 'assert')!.operationUid);
@@ -93,7 +84,7 @@ test('native rename preserves UID, both links and the creating operation words a
 
   const renamed = (await native('edit', { uid: made.uid, ifRevision: made.revision, values: { title: 'Shared title' }, words: 'Clarification' })).entity!;
   expect(renamed).toMatchObject({ uid: made.uid, values: { title: 'Shared title' } });
-  expect((await native('read', { uid: other.uid })).entity).toEqual(other);
+  expect((await native('read', { uid: other.uid })).entity).toEqual({ ...other, id: 'fixture-b1' });
   expect(await identityAndLinks()).toEqual(before);
   expect(await request()).toEqual(original);
   expect(Buffer.from(String((await request())[0]!.value), 'utf8')).toEqual(Buffer.from(words, 'utf8'));
@@ -113,6 +104,22 @@ test('native rename preserves UID, both links and the creating operation words a
   expect(await graphSize()).toEqual(beforeRefusals);
   expect((await native('read', { uid: made.uid })).entity).toEqual(renamed);
   expect(await request()).toEqual(original);
+});
+
+test('independent native creates ignore clock and title and cannot be assigned a UID by the caller', async () => {
+  const second = await personBinding(owner, graphContractOf(manifest));
+  const now = 1_790_000_000_000;
+  const clock = spyOn(Date, 'now').mockReturnValue(now);
+  try {
+    const args = { values: { title: 'Same title' } };
+    const firstItems = await Promise.all([native('create', args), native('create', args, second)]);
+    const uids = firstItems.map(({ entity }) => entity!.uid);
+    expect(new Set(uids).size).toBe(2);
+    for (const uid of uids) expect(uid.replaceAll('-', '').slice(0, 12)).not.toBe(now.toString(16).padStart(12, '0'));
+    await expect(native('create', { ...args, uid: uids[0] })).rejects.toThrow('assigned at birth');
+  } finally {
+    clock.mockRestore();
+  }
 });
 
 test('native admission retries only full UID conflicts and rolls back an exhausted birth', async () => {
