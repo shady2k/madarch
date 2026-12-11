@@ -142,6 +142,7 @@ function bindable(folder: string): boolean {
 
 interface AgentSandboxBindings {
   readonly cwd: string;
+  readonly home?: string;
   readonly mounts: readonly { readonly source: string; readonly destination: string }[];
   readonly command: readonly string[];
   readonly runtimeMounts: readonly string[];
@@ -167,8 +168,10 @@ function sandboxArguments(runtime: RuntimeSandbox, spec: SandboxSpec | AgentSand
     for (const folder of [...new Set([...runtime.mounts, ...spec.runtimeMounts])].sort(byCodePoint)) {
       if (bindable(folder)) args.push('--ro-bind', folder, folder);
     }
+    args.push('--bind', spec.cwd, spec.cwd);
+    if (spec.home !== undefined) args.push('--bind', spec.home, spec.home);
     for (const { source, destination } of spec.mounts) args.push('--ro-bind', source, destination);
-    args.push('--bind', spec.cwd, spec.cwd, '--remount-ro', '/', '--chdir', spec.cwd, '--', ...spec.command);
+    args.push('--remount-ro', '/', '--chdir', spec.cwd, '--', ...spec.command);
     return args;
   }
   if (options === undefined) throw new Error(`${WHERE}:1: a plugin sandbox requires its supervisor descriptors`);

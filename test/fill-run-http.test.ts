@@ -73,14 +73,18 @@ test('requests authenticated for a closed attempt stay refused even when they we
 test('fill bubblewrap sees its own workspace and command binds', () => {
   const runtime = { mounts: ['/tmp'], environment: {}, nixLd: false, problems: [] };
   const args = fillBwrapArguments(runtime, {
-    cwd: '/fixture/workspace', mounts: [{ source: '/host/madarch', destination: '/runtime/madarch' }],
+    cwd: '/fixture/workspace', home: '/fixture/agent-home', mounts: [
+      { source: '/host/madarch', destination: '/runtime/madarch' },
+      { source: '/host/login.json', destination: '/fixture/agent-home/login.json' },
+    ],
     command: ['/runtime/madarch', 'fill', 'finish'], runtimeMounts: ['/tmp', '/dev', '/run/fill-fixture-missing'],
   });
   expect(args).toEqual([
     '--unshare-all', '--die-with-parent', '--new-session', '--share-net', '--tmpfs', '/', '--proc', '/proc',
     '--dev', '/dev', '--tmpfs', '/tmp', '--ro-bind', '/dev', '/dev', '--ro-bind', '/tmp', '/tmp',
-    '--ro-bind', '/host/madarch', '/runtime/madarch',
-    '--bind', '/fixture/workspace', '/fixture/workspace', '--remount-ro', '/', '--chdir', '/fixture/workspace',
+    '--bind', '/fixture/workspace', '/fixture/workspace', '--bind', '/fixture/agent-home', '/fixture/agent-home',
+    '--ro-bind', '/host/madarch', '/runtime/madarch', '--ro-bind', '/host/login.json', '/fixture/agent-home/login.json',
+    '--remount-ro', '/', '--chdir', '/fixture/workspace',
     '--', '/runtime/madarch', 'fill', 'finish',
   ]);
 });

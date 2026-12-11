@@ -55,6 +55,8 @@ export interface AcpAgentSpec {
   usageAccounting?: AcpUsageAccounting;
   /** Extra environment for the child, merged over this process's. */
   env?: Readonly<Record<string, string>>;
+  /** Host-selected authentication inputs for a confined fill. */
+  fillAccess?: { readonly environment: readonly string[]; readonly homePaths: readonly string[] };
 }
 
 /** How madarch names an update the agent streamed. */
@@ -439,7 +441,7 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
   // helpers it started as well as itself.
   const launch = options.transport !== undefined ? undefined : options.fillSandbox === true
     ? await fillAgentLaunch(spec, executable, { ...options, cwd })
-    : { command: executable, args: [...(spec.args ?? [])], env: options.exactEnv ? options.env : { ...process.env, ...options.env }, dispose: undefined, confined: false };
+    : { command: executable, args: [...(spec.args ?? [])], env: options.exactEnv ? options.env : { ...process.env, ...options.env }, dispose: undefined };
   const child: ChildProcess | undefined = launch === undefined ? undefined : withSpanSync('process.run', {
     'process.command': executable, 'process.args': [...(spec.args ?? [])], 'process.cwd': cwd,
   }, () => spawn(launch.command, launch.args, { cwd, detached: true, stdio: ['pipe', 'pipe', 'pipe'], env: launch.env }));
@@ -541,14 +543,14 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
       options.onUpdate?.(update);
     })
     // The fill's default is still CLI-based. A host may explicitly provide file
-    // operations. An execute permission only authorizes the agent's own confined process, never a host terminal.
+    // operations. An execute permission authorizes the child launched for this fill.
     .onRequest(acp.methods.client.session.requestPermission, (context) => {
       const { sessionId, toolCall, options: choices } = context.params;
-      if (launch?.confined === true && sessions.has(sessionId) && toolCall.kind === 'execute') {
+      if (launch !== undefined && options.fillSandbox === true && sessions.has(sessionId) && toolCall.kind === 'execute') {
         const allow = choices.find(choice => choice.kind === 'allow_once');
         if (allow !== undefined) return { outcome: { outcome: 'selected' as const, optionId: allow.optionId } };
       }
-      refused('session/request_permission', context.params, 'this permission request is cancelled: only a confined fill may execute locally');
+      refused('session/request_permission', context.params, 'this permission request is cancelled: only a live fill session may execute locally');
       return { outcome: { outcome: 'cancelled' as const } };
     })
     .onRequest(acp.methods.client.fs.readTextFile, async (context) => {

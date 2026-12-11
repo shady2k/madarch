@@ -59,19 +59,22 @@ export function darwinProfile(spec: DarwinSandboxSpec): string {
   ].join('\n');
 }
 
-export function darwinFillProfile(cwd: string, reads: readonly string[], executables: readonly string[]): string {
+export function darwinFillProfile(cwd: string, reads: readonly string[], executables: readonly string[],
+  executableFolders: readonly string[] = [], home?: string): string {
   const paths = (kind: 'subpath' | 'literal', folders: readonly string[]) =>
     folders.map(folder => `(${kind} ${JSON.stringify(folder)})`).join(' ');
+  const writable = home === undefined ? [cwd] : [cwd, home];
   return [
     '(version 1)',
     '(deny default)',
     '(allow process-fork sysctl-read)',
     '(allow network-outbound)',
-    `(allow process-exec ${paths('literal', executables)})`,
-    '(allow mach-lookup (global-name "com.apple.system.logger"))',
+    `(allow process-exec ${paths('literal', executables)} ${paths('subpath', executableFolders)})`,
+    '(allow mach-lookup (global-name "com.apple.system.logger") (global-name "com.apple.mDNSResponder") (global-name "com.apple.SystemConfiguration.DNSConfiguration") (global-name "com.apple.SystemConfiguration.configd") (global-name "com.apple.trustd") (global-name "com.apple.trustd.agent") (global-name "com.apple.SecurityServer") (global-name "com.apple.ocspd"))',
     '(allow signal (target self))',
-    `(allow file-read* ${paths('subpath', [cwd, ...reads, '/usr/lib', '/System/Library'])} ${paths('literal', ['/dev/null', '/dev/urandom', '/etc/resolv.conf'])})`,
-    `(allow file-write* ${paths('subpath', [cwd])} ${paths('literal', ['/dev/null', '/dev/stdout', '/dev/stderr'])})`,
+    '(allow file-read-metadata)',
+    `(allow file-read* ${paths('subpath', [...writable, ...reads, '/usr/lib', '/System/Library', '/private/etc/ssl'])} ${paths('literal', ['/dev/null', '/dev/urandom', '/private/etc/resolv.conf', '/private/etc/hosts', '/Library/Keychains/System.keychain'])})`,
+    `(allow file-write* ${paths('subpath', writable)} ${paths('literal', ['/dev/null', '/dev/stdout', '/dev/stderr'])})`,
   ].join('\n');
 }
 

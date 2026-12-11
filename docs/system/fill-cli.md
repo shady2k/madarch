@@ -26,14 +26,20 @@ budget. Token and soft-pause notices travel with command results.
 
 ## Process confinement
 
-Linux requires `bwrap` and support for unprivileged user namespaces. macOS
-requires `sandbox-exec`. The agent starts in an empty directory and can write
-there. It gets the selected adapter, its launch files, Bash, madarch and their
-runtime files. On Linux the sandbox shares networking for the loopback listener,
-DNS and the model provider. The agent inherits no account home or host
-environment. Provider access must work through an adapter configured for the
-sandbox and without passing host credentials into it.
+Linux requires a system or madarch-installed `bwrap` and support for unprivileged
+user namespaces. macOS requires `sandbox-exec`. The agent can write in its
+empty scratch directory and in a separate private home for the adapter. It gets
+Bash, madarch, the selected adapter and their runtime files. A separately
+installed Bun runtime serves adapters with a Bun shebang. On Linux the sandbox
+shares networking for the loopback listener, DNS and the model provider.
+
+Madarch supplies the selected adapter's allowlisted provider settings, TLS and
+proxy settings. The private home exposes the adapter's designated files
+read-only. Prime-agent can reach the configured Unix socket. Omp can read its
+configured extension file or directory and opens a private snapshot of its
+local SQLite state. Changes to the snapshot last for the agent process.
 
 `MADARCH_FILL_SANDBOX=off` explicitly permits the fill agent to use the host
-filesystem and network. Madarch warns once per process and records this choice
-as run progress. Leave it unset for OS confinement.
+filesystem and network with its configured environment and home. Madarch warns
+once per process and records this choice as run progress. Leave it unset for OS
+confinement.

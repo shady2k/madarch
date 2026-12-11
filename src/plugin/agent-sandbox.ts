@@ -1,9 +1,11 @@
-import { existsSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, isAbsolute, join } from 'node:path';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { Database } from 'bun:sqlite';
+import { homedir, tmpdir } from 'node:os';
+import { delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fillBwrapArguments } from './sandbox.js';
 import { darwinFillProfile } from './sandbox-darwin.js';
 import { runtimeSandbox } from './elf-runtime.js';
+import { bwrapForUse } from './bwrap-install.js';
 import { selfCommand } from '../product/self-command.js';
 import { withSpanSync } from '../obs/trace.js';
 import type { AcpAgentSpec, ConnectAcpOptions } from '../fill/acp.js';
@@ -12,15 +14,38 @@ let warned = false;
 interface AgentLaunch {
   readonly command: string;
   readonly args: string[];
-  readonly env: Readonly<Record<string, string>>;
-  readonly confined: boolean;
+  readonly env: Readonly<Record<string, string | undefined>>;
   readonly dispose?: () => void;
 }
 
 let sourceCli: Promise<string> | undefined;
+const certificateEnvs = ['SSL_CERT_FILE', 'SSL_CERT_DIR', 'NODE_EXTRA_CA_CERTS', 'CURL_CA_BUNDLE', 'REQUESTS_CA_BUNDLE'];
+const proxyEnvs = ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY'];
+const baseEnvs = ['MADARCH_API_URL', 'MADARCH_RUN_TOKEN', ...certificateEnvs, ...proxyEnvs,
+  ...proxyEnvs.map(name => name.toLowerCase())];
 
 function failure(message: string): Error {
-  return new Error(`src/plugin/agent-sandbox.ts:23 (${import.meta.path}): ${message}`);
+  return new Error(`${import.meta.path}:28: ${message}`);
+}
+
+function seedOmpState(hostHome: string, home: string): void {
+  const path = '.omp/agent/agent.db';
+  const source = join(hostHome, path);
+  if (!existsSync(source)) return;
+  const destination = join(home, path);
+  // Omp updates SQLite during startup. Read a snapshot so committed WAL entries
+  // are included and updates in the sandbox stay in its private home.
+  try {
+    const db = new Database(source, { readonly: true });
+    try {
+      mkdirSync(dirname(destination), { recursive: true, mode: 0o700 });
+      writeFileSync(destination, db.serialize(), { mode: 0o600, flag: 'wx' });
+    } finally {
+      db.close();
+    }
+  } catch (error) {
+    throw failure(`Could not prepare the omp state from ${source}: ${(error as Error).message}`);
+  }
 }
 
 function sourceCliText(): Promise<string> {
@@ -50,9 +75,10 @@ export async function fillAgentLaunch(
   const runtime = realpathSync(process.execPath);
   const linux = process.platform === 'linux';
   const mac = process.platform === 'darwin';
-  const bwrap = linux ? Bun.which('bwrap') ?? (existsSync('/run/current-system/sw/bin/bwrap') ? '/run/current-system/sw/bin/bwrap' : null) : null;
   const macSandbox = '/usr/bin/sandbox-exec';
-  if (!unconfined && linux && bwrap === null) throw failure('The fill requires bubblewrap (bwrap) on Linux.');
+  const bwrap = !unconfined && linux ? Bun.which('bwrap')
+    ?? (existsSync('/run/current-system/sw/bin/bwrap') ? '/run/current-system/sw/bin/bwrap'
+      : (await bwrapForUse({ installedOnly: true })).binary) : undefined;
   if (!unconfined && mac && !existsSync(macSandbox)) throw failure('The fill requires sandbox-exec on macOS.');
   if (!unconfined && !linux && !mac) throw failure(`There is no OS sandbox for ${process.platform}.`);
 
@@ -61,11 +87,16 @@ export async function fillAgentLaunch(
   const compiled = selfCommand([]).args.length === 0;
   const bundle = compiled ? undefined : await sourceCliText();
   const support = !unconfined && linux && compiled ? undefined : withSpanSync('fs.mkdir', {}, () => mkdtempSync(join(tmpdir(), 'madarch-agent-runtime-')));
-  const dispose = support === undefined ? undefined : () => withSpanSync('fs.remove', {}, () => rmSync(support, { recursive: true, force: true }));
+  let home: string | undefined;
+  const dispose = () => withSpanSync('fs.remove', {}, () => {
+    for (const folder of [support, home]) {
+      if (folder !== undefined) rmSync(folder, { recursive: true, force: true });
+    }
+  });
   try {
     const sandboxBin = !unconfined && linux ? '/runtime' : support!;
-    const use = (command: string, args: string[], env: Record<string, string>): AgentLaunch => ({
-      command, args, env, confined: !unconfined, ...(dispose === undefined ? {} : { dispose }),
+    const use = (command: string, args: string[], env: AgentLaunch['env']): AgentLaunch => ({
+      command, args, env, dispose,
     });
     const mounts: { source: string; destination: string }[] = [];
     const executables = new Set<string>();
@@ -75,8 +106,8 @@ export async function fillAgentLaunch(
       if (canExecute) executables.add(actual);
     };
     const runtimePath = !unconfined && linux ? '/runtime/bun' : runtime;
-    if (!unconfined && linux) addFile(runtime, runtimePath, true);
-    else executables.add(runtime);
+    if (!unconfined && linux && !compiled) addFile(runtime, runtimePath, true);
+    if (!unconfined && mac) addFile(runtime, runtime, true);
     const cliPath = join(sandboxBin, 'madarch');
     const cliFile = support === undefined ? cliPath : join(support, 'madarch');
     if (!unconfined && linux && compiled) addFile(runtime, cliPath, true);
@@ -92,7 +123,16 @@ export async function fillAgentLaunch(
         withSpanSync('fs.write', {}, () => writeFileSync(cliFile, `#!${!unconfined && linux ? '/bin/bash' : bash}\nexec ${quote(runtimePath)} ${quote(entryPath)} "$@"\n`, { mode: 0o500 }));
       }
       if (!unconfined && linux) addFile(cliFile, cliPath);
-      else executables.add(realpathSync(cliFile));
+      else if (!unconfined) addFile(cliFile, cliFile, true);
+    }
+
+    if (unconfined) {
+      const inherited = options.exactEnv ? options.env : { ...process.env, ...options.env };
+      return use(executable, [...(spec.args ?? [])], {
+        ...inherited,
+        HOME: inherited?.HOME ?? homedir(),
+        PATH: [sandboxBin, inherited?.PATH ?? process.env.PATH, dirname(bash)].filter(Boolean).join(delimiter),
+      });
     }
 
     const realAgent = realpathSync(executable);
@@ -100,40 +140,89 @@ export async function fillAgentLaunch(
     const adapterPackage = packageEnd === -1 ? undefined : realAgent.slice(0, packageEnd + '/node_modules'.length);
     if (adapterPackage !== undefined) addFile(adapterPackage);
     addFile(realAgent, realAgent, true);
-    addFile(bash, !unconfined && linux ? '/bin/bash' : realpathSync(bash), true);
+    addFile(bash, linux ? '/bin/bash' : realpathSync(bash), true);
     const executableDirs = new Set([sandboxBin, '/bin', '/usr/bin']);
-    if (!unconfined) {
-      for (const name of ['sh', 'node', 'env']) {
-        const tool = Bun.which(name);
-        if (tool === null) continue;
-        const destination = linux ? (name === 'env' ? '/usr/bin/env' : `/bin/${name}`) : tool;
-        addFile(tool, destination, true);
-        executableDirs.add(dirname(destination));
-      }
+    if (mac) executableDirs.add(dirname(bash));
+    for (const name of ['sh', 'node', 'env', ...(compiled ? ['bun'] : [])]) {
+      const tool = Bun.which(name);
+      if (tool === null || (name === 'bun' && realpathSync(tool) === runtime)) continue;
+      const destination = linux ? (name === 'env' ? '/usr/bin/env' : name === 'bun' ? '/runtime/bun' : `/bin/${name}`) : tool;
+      addFile(tool, destination, true);
+      executableDirs.add(dirname(destination));
+    }
+    if (mac && !compiled) executableDirs.add(dirname(process.execPath));
+    if (linux) {
       for (const file of ['/etc/resolv.conf', '/etc/nsswitch.conf', '/etc/hosts', '/etc/ssl/certs']) {
         if (existsSync(file)) addFile(file);
       }
     }
-    for (const word of spec.args ?? []) {
-      if (!isAbsolute(word) || !existsSync(word) || word === realAgent) continue;
-      const file = withSpanSync('fs.stat', { 'file.path': word }, () => statSync(word).isFile());
-      if (file) addFile(word);
-    }
 
-    const env: Record<string, string> = {
-      PATH: unconfined ? `${sandboxBin}:${dirname(bash)}:${process.env.PATH ?? ''}` : [...executableDirs].join(':'),
-      LANG: 'C.UTF-8', HOME: cwd, TMPDIR: cwd, PWD: cwd, SHELL: !unconfined && linux ? '/bin/bash' : bash,
+    const hostHome = options.env?.HOME ?? homedir();
+    const realHome = existsSync(hostHome) ? realpathSync(hostHome) : resolve(hostHome);
+    home = mkdtempSync(join(tmpdir(), 'madarch-agent-home-'));
+    if (spec.id === 'omp') seedOmpState(hostHome, home);
+    const privateDirectory = (actual: string) => {
+      const within = relative(actual, realHome);
+      if (within === '' || (within !== '..' && !within.startsWith('../') && !isAbsolute(within))) {
+        throw failure(`The directory ${actual} would expose the agent operator's home.`);
+      }
     };
-    for (const name of ['MADARCH_API_URL', 'MADARCH_RUN_TOKEN']) {
+    for (const path of spec.fillAccess?.homePaths ?? []) {
+      const source = join(hostHome, path);
+      if (!existsSync(source)) continue;
+      const actual = realpathSync(source);
+      if (statSync(actual).isDirectory()) privateDirectory(actual);
+      const destination = join(home, path);
+      if (mac) {
+        mkdirSync(dirname(destination), { recursive: true });
+        symlinkSync(actual, destination);
+      }
+      addFile(actual, destination);
+    }
+    const args = [...(spec.args ?? [])];
+    for (const [index, word] of args.entries()) {
+      if (spec.id === 'prime-agent' && args[index - 1] === '--daemon-socket') {
+        if (!isAbsolute(word) || !statSync(word, { throwIfNoEntry: false })?.isSocket()) {
+          throw failure(`The prime-agent daemon socket is missing or invalid at ${word}.`);
+        }
+        addFile(word);
+        continue;
+      }
+      if (!isAbsolute(word) || !existsSync(word) || word === realAgent) continue;
+      const stat = withSpanSync('fs.stat', { 'file.path': word }, () => statSync(word));
+      if (stat.isFile()) addFile(word);
+      if (stat.isDirectory() && spec.id === 'omp' && args[index - 1] === '--extension') {
+        privateDirectory(realpathSync(word));
+        addFile(word);
+      }
+    }
+    const env: Record<string, string> = {
+      PATH: [...executableDirs].join(delimiter),
+      LANG: 'C.UTF-8', HOME: home, TMPDIR: cwd, PWD: cwd, SHELL: linux ? '/bin/bash' : bash,
+    };
+    for (const name of [...baseEnvs, ...(spec.fillAccess?.environment ?? [])]) {
+      // These values could alter the sandbox supervisor itself before it confines the child.
+      if (Object.hasOwn(env, name) || name === 'GLIBC_TUNABLES'
+        || ['LD_', 'DYLD_', 'NIX_LD'].some(prefix => name.startsWith(prefix))) continue;
       const value = options.env?.[name];
       if (value !== undefined) env[name] = value;
     }
-    const command = [realAgent, ...(spec.args ?? [])];
-    if (unconfined) {
-      return use(executable, [...(spec.args ?? [])], env);
+    for (const name of certificateEnvs) {
+      const value = env[name];
+      for (const path of name === 'SSL_CERT_DIR' ? (value ?? '').split(delimiter) : [value ?? '']) {
+        if (!isAbsolute(path) || !existsSync(path)) continue;
+        const stat = statSync(path);
+        if (name === 'SSL_CERT_DIR' && stat.isDirectory()) {
+          privateDirectory(realpathSync(path));
+          addFile(path);
+        } else if (name !== 'SSL_CERT_DIR' && stat.isFile()) addFile(path);
+      }
     }
+    env.NO_PROXY = env.no_proxy = [env.no_proxy ?? env.NO_PROXY, '127.0.0.1'].filter(Boolean).join(',');
+    const command = [realAgent, ...args];
     if (mac) {
-      return use(macSandbox, ['-p', darwinFillProfile(realpathSync(cwd), mounts.map(mount => mount.source), [...executables]), '--', ...command], env);
+      return use(macSandbox, ['-p', darwinFillProfile(realpathSync(cwd), mounts.map(mount => mount.source), [...executables],
+        adapterPackage === undefined ? [] : [realpathSync(adapterPackage)], realpathSync(home)), '--', ...command], env);
     }
 
     const loader = runtimeSandbox(runtime, process.env);
@@ -144,9 +233,9 @@ export async function fillAgentLaunch(
       Object.assign(env, dependencies.environment);
     }
     Object.assign(env, loader.environment);
-    return use(bwrap!, fillBwrapArguments(loader, { cwd, mounts, command, runtimeMounts: [...runtimeMounts] }), env);
+    return use(bwrap!, fillBwrapArguments(loader, { cwd, home, mounts, command, runtimeMounts: [...runtimeMounts] }), env);
   } catch (error) {
-    dispose?.();
+    dispose();
     throw error;
   }
 }

@@ -166,7 +166,16 @@ export function pluginAgentOptions(id: string, env: DraftEnv, workFolder: string
   withSpanSync('fs.mkdir', { 'file.path': workFolder }, () => mkdirSync(workFolder, { recursive: true }));
   const prepared = acpLaunchOf(entry, env, workFolder, { ...process.env, ...env, PATH: searchPathOf(entry, env) }, launch.args);
   return {
-    adapter: { id, command, args: prepared.args, ...(entry.usageAccounting === undefined ? {} : { usageAccounting: entry.usageAccounting }) }, environment: prepared.env,
+    adapter: {
+      id, command, args: prepared.args,
+      ...(entry.usageAccounting === undefined ? {} : { usageAccounting: entry.usageAccounting }),
+      fillAccess: {
+        environment: [...(entry.apiKeyEnvs ?? []), ...(entry.confinedAuth?.environment ?? []),
+          ...(entry.machineLaunch === undefined ? [] : Object.keys(prepared.env))],
+        homePaths: [...(entry.login.kind === 'files' ? entry.login.paths : []), ...(entry.confinedAuth?.homePaths ?? [])],
+      },
+    },
+    environment: prepared.env,
     cwd: workFolder, repositories, preferences,
     connect: connectAcpAgent,
   };

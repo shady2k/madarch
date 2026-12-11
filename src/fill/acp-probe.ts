@@ -110,6 +110,8 @@ export interface AcpAdapterCatalogueEntry {
   auth?: 'claude-host';
   /** The environment variables the agent's client reads an API key from, when it reads one. Names only, never values. */
   apiKeyEnvs?: readonly string[];
+  /** Additional provider environment and home paths read by a confined adapter. */
+  confinedAuth?: { readonly environment?: readonly string[]; readonly homePaths?: readonly string[] };
   /** Where the claim that this agent speaks ACP, and how it is installed, comes from. */
   evidence: string;
 }
@@ -136,6 +138,7 @@ export const ACP_ADAPTERS: readonly AcpAdapterCatalogueEntry[] = [
     },
     auth: 'claude-host',
     apiKeyEnvs: [AGENT_API_KEY_ENV.claude!, 'ANTHROPIC_AUTH_TOKEN'],
+    confinedAuth: { environment: ['ANTHROPIC_BASE_URL'] },
     evidence: 'The ACP registry lists Claude Agent as @agentclientprotocol/claude-agent-acp (read 2026-10-18); the binary it installs is claude-agent-acp. The earlier Zed package @zed-industries/claude-code-acp 0.16.2 installs claude-code-acp, which the probe tries second. Claude Code and its Agent SDK read an API key from ANTHROPIC_API_KEY, which is how a person spends a key instead of a subscription.',
   },
   {
@@ -159,6 +162,7 @@ export const ACP_ADAPTERS: readonly AcpAdapterCatalogueEntry[] = [
       detail: 'Codex signs itself in through codex login, and keeps that sign-in in .codex/auth.json under the person\'s home; madarch checks only that the file is there, never what it holds.',
     },
     apiKeyEnvs: [AGENT_API_KEY_ENV.codex!],
+    confinedAuth: { environment: ['OPENAI_BASE_URL'] },
     evidence: 'The ACP registry lists Codex as @agentclientprotocol/codex-acp 2.2.2, whose binary is codex-acp (read 2026-10-18); its initialize answer advertises the api-key and chat-gpt sign-in methods (madarch-tzte.22.4 walk). The Codex CLI reads an API key from OPENAI_API_KEY.',
   },
   {
@@ -189,6 +193,12 @@ export const ACP_ADAPTERS: readonly AcpAdapterCatalogueEntry[] = [
       kind: 'none',
       detail: 'omp keeps no sign-in of its own that madarch knows: it takes the model from this machine\'s setting (the wizard, or MADARCH_FILL_MODEL) and reads the gateway extension from MADARCH_OMP_EXTENSION; it authenticates with the provider keys under ~/.omp.',
     },
+    confinedAuth: {
+      homePaths: ['.omp/agent/config.yml', '.omp/agent/config.yaml', '.omp/agent/settings.json',
+        '.omp/agent/models.yml', '.omp/agent/models.yaml', '.omp/agent/models.json', '.omp/agent/auth.json'],
+      environment: ['ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL', 'OPENAI_API_KEY', 'OPENAI_BASE_URL', 'OPENROUTER_API_KEY',
+        'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GIGACHAT_CREDENTIALS', 'GIGACHAT_SCOPE'],
+    },
     evidence: 'Measured on the pod: omp 18.12.6 installed from npm answers an initialize handshake with protocolVersion 1 (omp 18.10.4 on the owner\'s machine the same); `omp --help` names `acp  Run omp as an ACP (Agent Client Protocol) server over stdio`. omp is not in the ACP registry.',
   },
   {
@@ -204,6 +214,8 @@ export const ACP_ADAPTERS: readonly AcpAdapterCatalogueEntry[] = [
       sizeEvidence: 'measured with du -sb on the installed tree on the SkyPilot pod on 2026-10-23 (madarch-m38l.4): 429 053 735 B; the wrapper package is 7 852 B unpacked and pulls the platform binary packages (the plain and the baseline build)',
     },
     login: { kind: 'files', paths: ['.local/share/opencode/auth.json'], detail: 'OpenCode signs itself in through opencode auth login and keeps that sign-in in .local/share/opencode/auth.json under the person\'s home; madarch checks only that the file is there, never what it holds.' },
+    confinedAuth: { environment: ['ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL', 'OPENAI_API_KEY', 'OPENAI_BASE_URL',
+      'OPENROUTER_API_KEY', 'OPENCODE_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY'] },
     evidence: 'Measured: `opencode acp` ("start ACP (Agent Client Protocol) server") installed from opencode-ai 1.19.4 answers an initialize handshake with protocolVersion 1, agentInfo OpenCode 1.19.4, and the auth method opencode-login (read 2026-10-23, madarch-m38l.4). OpenCode is in the ACP registry.',
   },
   {

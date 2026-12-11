@@ -45,13 +45,16 @@ export function startAgentGraph(source: AgentGraphSource, options: {
   function stopped(message: string): UnitToolAnswer {
     return readFailure(readError('TURN_CUT', message, 'Start a new authorized fill turn.'));
   }
-  const http = startFillRunHttp(options.runId, options.signal, async (command, args) => {
+  const http = startFillRunHttp(options.runId, options.signal, async (command, args, inputError) => {
     const [group, tool = ''] = command.split('/');
     // A declaration request consumes no graph or submission authority.
-    if (tool === 'describe') {
+    if (tool === 'describe' && inputError === undefined) {
       return { answer: { data: group === 'fill' ? definitions : reads }, isError: false };
     }
     async function dispatch(): Promise<UnitToolAnswer> {
+      if (inputError !== undefined) {
+        return readFailure(readError('INVALID_ARGUMENT', inputError, 'Pass one JSON object on standard input.'));
+      }
       if (group === 'graph') {
         if (readNames.has(tool)) return await shared(tool, args);
         if (commands === undefined) return await callAgentGraphTool(source, tool, args);

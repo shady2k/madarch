@@ -190,7 +190,15 @@ export async function ensureBwrapInstalled(options: BwrapInstallOptions = {}): P
  * use and refused if it is not the pinned build. A file swapped after the
  * install is never the sandbox's supervisor.
  */
-export async function bwrapForUse(options: BwrapInstallOptions = {}): Promise<InstalledBwrap> {
+export async function bwrapForUse(options: BwrapInstallOptions & { readonly installedOnly?: boolean } = {}): Promise<InstalledBwrap> {
+  if (options.installedOnly === true) {
+    const build = bwrapBuildFor(bwrapPlatformKey());
+    const folder = bwrapInstallFolder(options.env ?? process.env);
+    if (build === undefined || !installedBuild(folder, build)) {
+      throw new Error(`${import.meta.path}:198: no verified bubblewrap (bwrap) is installed in ${folder}.`);
+    }
+    return { binary: join(folder, BINARY_NAME), folder, build };
+  }
   const installed = await ensureBwrapInstalled(options);
   const digest = digestOf(installed.binary);
   if (digest !== installed.build.sha256) {

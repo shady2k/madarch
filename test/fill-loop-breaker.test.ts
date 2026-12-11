@@ -199,6 +199,29 @@ describe('the bounds follow the unit\'s own work and its refusals (review ALX-22
     expect(breaker.stop()).toBeUndefined();
   });
 
+  test('malformed JSON is a repeated tool failure even when its text changes', async () => {
+    const breaker = new TurnBreaker({ calls: 100, idleCalls: 100, repeatedFailures: 2 });
+    const calls: string[] = [];
+    const opened = startAgentGraph(source(() => { throw new Error('malformed input reached the graph'); }), {
+      runId: 'malformed-json', breaker, onToolCall: (tool, isError) => calls.push(`${tool}:${isError}`),
+    });
+    const request = (body: string) => fetch(new URL('/fill/finish_fill', opened.endpoint.url), {
+      method: 'POST', headers: { authorization: 'Bearer ' + opened.endpoint.token }, body,
+    });
+    try {
+      const first = await request('{');
+      expect(first.status).toBe(400);
+      expect(await first.text()).toContain('Expected one JSON value');
+      const second = await request('not JSON');
+      expect(second.status).toBe(400);
+      expect(await second.text()).toContain('TURN_CUT');
+      expect(calls).toEqual(['finish_fill:true', 'finish_fill:true']);
+      expect(breaker.stop()?.bound).toBe('repeated-failure');
+    } finally {
+      await opened.close();
+    }
+  });
+
   test('a tool this server does not hold is a call the turn made, and its refusal is part of the series', async () => {
     const breaker = new TurnBreaker({ calls: 100, idleCalls: 2, repeatedFailures: 2 });
     const trips: TurnBreakerStop[] = [];

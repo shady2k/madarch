@@ -11,7 +11,7 @@ export interface FillRunEndpoint {
 export function startFillRunHttp(
   runId: string,
   signal: AbortSignal | undefined,
-  dispatch: (command: string, input: unknown) => Promise<UnitToolAnswer>,
+  dispatch: (command: string, input: unknown, inputError?: string) => Promise<UnitToolAnswer>,
 ): FillRunEndpoint & { close(): Promise<void> } {
   if (runId.length === 0) throw new Error(`src/fill/run-http.ts:16 (${import.meta.path}): A fill attempt requires a run identity.`);
   const token = createHmac('sha256', randomBytes(32)).update(runId).digest('hex');
@@ -35,18 +35,19 @@ export function startFillRunHttp(
       const [, group, name, trailing] = new URL(request.url).pathname.split('/');
       if (request.method !== 'POST' || (group !== 'graph' && group !== 'fill') || !name || trailing !== undefined) return refuse(404, 'There is no command at this address.');
       let input: unknown;
+      let inputError: string | undefined;
       try {
         input = await request.json();
       } catch {
-        return refuse(400, 'Expected one JSON value.');
+        inputError = `${import.meta.path}:41: Expected one JSON value.`;
       }
       const command = `${group}/${name}`;
       const current = pending.then(async () => {
         if (closing !== undefined || signal?.aborted) return refuse(410, 'The fill attempt has ended.');
         try {
-          const result = await dispatch(command, input);
+          const result = await dispatch(command, input, inputError);
           const body = result.note === undefined ? result.answer : { ...Object(result.answer), note: result.note };
-          return Response.json(body, { status: result.isError ? 422 : 200 });
+          return Response.json(body, { status: inputError !== undefined ? 400 : result.isError ? 422 : 200 });
         } catch (error) {
           return refuse(500, error instanceof Error ? error.message : String(error));
         }
