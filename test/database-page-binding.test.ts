@@ -77,8 +77,34 @@ const ids: Record<string, string> = {};
 let bootstrap: Bootstrap;
 let contract: ReturnType<typeof graphContractOf>;
 
+/** One page's composed sections and the answer it drew. */
+type PageAnswer = { composition: PageComposition; data: Record<string, unknown> };
+
+/**
+ * The pages the cases ask for, one answer each (madarch-ojbwq). Thirteen calls name five pages, and every call composes
+ * the starter's template, validates its operation against the published schema and reads it in a snapshot of its own;
+ * the file pays that five times instead of thirteen. Sharing changes no assertion: the cases hold the same fixture, the
+ * same templates and the same entities, and the one write that follows the fixture — the padding publication of the
+ * Databases list case — names no entity a page here asks about.
+ *
+ * An answer belongs to the bootstrap it was composed from, so `withLegacyTemplates` drops every answer when it
+ * republishes: two historical template sets are published in turn, and each generation's page is composed, validated
+ * and read of its own rather than answered from the generation before it.
+ */
+const pageAnswers = new Map<string, Promise<PageAnswer>>();
+
+/** One page's answer, composed and read once for the file: a page is its kind and the entity's id. */
+function page(kind: string, id: string): Promise<PageAnswer> {
+  const key = `${kind}\u0000${id}`;
+  const held = pageAnswers.get(key);
+  if (held !== undefined) return held;
+  const answer = readPage(kind, id);
+  pageAnswers.set(key, answer);
+  return answer;
+}
+
 /** One page's operation, validated against the schema the starter manifest publishes, and the answer it drew. */
-async function page(kind: string, id: string): Promise<{ composition: PageComposition; data: Record<string, unknown> }> {
+async function readPage(kind: string, id: string): Promise<PageAnswer> {
   const composition = composePage(bootstrap, { kind, id });
   expect(composition.findings).toEqual([]);
   expect(validate(schema, parse(composition.operation)).map((error) => error.message)).toEqual([]);
@@ -255,7 +281,10 @@ async function withLegacyTemplates(work: (generation: LegacyGeneration) => Promi
     if (!validation.ok) throw new Error(validation.findings.map(finding => `${finding.file}:${finding.line}: ${finding.message}`).join('\n'));
     if (validation.value === undefined) throw new Error(`${join(folder, 'madarch/catalog.yaml')}:1: the fixture has no catalogue to publish`);
     await publishValidatedManifests(owner, validation.value);
+    // A publication moves the bootstrap the pages are composed from: every answer composed before it is of a template
+    // set that no longer stands, so the next page of each generation is composed, validated and read of its own.
     bootstrap = await publishedBootstrap();
+    pageAnswers.clear();
   };
   writeFileSync(customPath, customBytes);
   try {
@@ -520,7 +549,11 @@ test.skipIf(!browserEnabled)('published pre-A and A database templates keep thei
         diagram: { edges: expect.arrayContaining([expect.objectContaining({ node: expect.objectContaining({ rowType: 'BOX' }) })]) },
       });
     }
-    expect((await page('code.index', uid('items_order'))).composition.template).toBe('code-index');
+    // Each generation's page is composed from the template set standing now, never answered from the generation
+    // before it: the answers are dropped on every publication (madarch-ojbwq, ALX-3649).
+    const index = await page('code.index', uid('items_order'));
+    expect(index.composition).toEqual(composePage(bootstrap, { kind: 'code.index', id: uid('items_order') }));
+    expect(index.composition.template).toBe('code-index');
     expect(bootstrap.templates).toContainEqual({
       name: 'historical-custom', body: '# Product-maintained comment.\r\ntemplate: historical-custom\r\nextends: entity\r\n',
     });
