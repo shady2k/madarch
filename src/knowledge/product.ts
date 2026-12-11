@@ -648,14 +648,15 @@ export class KnowledgeProduct {
     };
   }
 
-  async workView(reference?: string) {
-    const owner = await this.open(true);
+  async workView(reference?: string, options: { publishedOnly?: boolean; details?: boolean } = {}) {
+    const owner = options.publishedOnly ? await this.openStore(true) : await this.open(true);
+    if (owner === null) throw new WriteRefusal('the store has no published work catalogue; run madarch start first');
     const identity = this.product();
     if ('message' in identity) throw new LoopRefusal(409, identity.message);
     return owner.transaction('snapshot', async tx => {
       const manifest = await readPublishedManifest(tx);
       if (manifest === undefined) throw new WriteRefusal('the graph holds no published manifest');
-      return workView(tx, manifest, identity.name, reference);
+      return workView(tx, manifest, identity.name, reference, options.details);
     });
   }
 

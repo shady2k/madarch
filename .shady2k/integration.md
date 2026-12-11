@@ -30,7 +30,7 @@ are the repository's installation, and each person's plugin and hooks are theirs
   `Base:`. `## Preserved contracts` and `## Coverage` are `None.` or bullets
   `- <capability>/<requirement>: <reason | check ids>`. Optional `design.md`.
 - **Document resources:** the skills' `documents.md` contract and its templates, the product's own document templates included; no local overrides.
-- **Workflow ownership:** shady2k-skills owns the workflow; br is the only task list.
+- **Workflow ownership:** Shady2k-skills owns the workflow. The product’s work tracker holds the task list.
 - **Architecture and explorations:** `docs/system/architecture.md` (written 2026-09-30; a present document like the others); `docs/explorations/` only when retention is requested.
 - **Glossary and decisions:** `docs/glossary.md`, `docs/decisions/NNNN-<slug>.md` (MADR).
 - **Retiring a record written wrong:** a `check:` or `approval:` comment
@@ -46,14 +46,13 @@ are the repository's installation, and each person's plugin and hooks are theirs
   `accepted: {"base": "<sha>", "final": "<sha>"}` (older records name
   `Final: <sha>` in prose, which the adapter also reads), followed by included tasks, criteria, test,
   mutation and review evidence, and pending limitations.
-- **Features and stages:** br type `epic` (a feature, or a stage under it);
-  br type `feature` is read as epic too. The coordinator holds the stage.
-- **Implemented:** label `implemented` plus a comment whose first line is
+- **Features and stages:** The adapter treats features and stages as containers. The coordinator holds the stage.
+- **Implemented:** a comment whose first line is
   `implemented: {"revision": "<sha>", "evidence": "<checks run>"}`; the adapter
-  emits status `implemented`. It is neither ready nor closed.
-- **Submitted:** label `submitted` plus a comment whose first line is
+  emits status `implemented` for open work without a reservation. It is neither ready nor closed.
+- **Submitted:** a comment whose first line is
   `submitted: {"revision": "<sha or branch>", "evidence": "<local checks>"}`;
-  emitted as `submitted`, pending integration, never ready to reimplement.
+  emitted as `submitted` for open work without a reservation, pending integration.
 - **Commit task links:** every commit, merges and reverts included, carries one
   or more lines `Task: <id>[, <id>...]`. Parsed by `taskIds()` in
   `.shady2k/adapter.mjs` (case-insensitive `^Task:` lines, ids split on commas and spaces).
@@ -72,10 +71,9 @@ are the repository's installation, and each person's plugin and hooks are theirs
 
 ### Checks and execution
 
-- **Backlog adapter:** `node .shady2k/adapter.mjs backlog [--at <git-rev>]`;
-  reads `.beads/issues.jsonl` through the checkout's link to the machine store
-  (br rewrites it on every write), or the store's recording at a revision (see
-  "Tracker layout"). Commit task ids resolve against the store as it is now.
+- **Backlog adapter:** `node .shady2k/adapter.mjs backlog` reads the current
+  backlog from `madarch work list --details --json`. The product tracker does not provide backlog snapshots at Git
+  revisions. The adapter rejects `--at <rev>` before reading any tracker.
 - **Rules:** `.shady2k/checks/{check,check-commits,check-docs,check-present,check-product}.mjs`,
   `document-format.mjs` (which `documents.mjs` parses the project's documents
   with and `check-present.mjs` takes its path matcher from; `check-docs.mjs`
@@ -153,77 +151,32 @@ are the repository's installation, and each person's plugin and hooks are theirs
   nothing about product documents this repository does not keep. A refusal names
   the file and the line.
 - **Work records:** the adapter's `backlog` export carries, on each issue,
-  every br comment whose text starts with `[shady2k-time`, raw, as `{id, at,
-  author, body}` (br's comment id as a string, its `created_at` and author);
-  other comments stay out. The run script reads that export:
+  every comment whose text starts with `[shady2k-time` as
+  `{id, at, author, body}`. The separate `records` field carries all comments
+  for document evidence, including voids. The run script reads that export:
   `node .shady2k/adapter.mjs backlog | node <skills>/take-task/runs.mjs <command> --backlog - ...`,
   always with `--agent <agent full name>` (the script otherwise names this
   machine's real host name, which this public repository must not carry).
   A record is posted exactly as printed: write the `body` of the script's
-  `--json` output to a file and `br comments add <id> --file <file> --actor
-  <agent> --author <agent>`; never retype, reflow or edit it. A tracker appends
+  `--json` output to a file and run `madarch work comment <id> < <file>`; never retype, reflow or edit it. A tracker appends
   only, so a record that is damaged, wrong or not to count is never edited or
   deleted either: the run script's `void --comment <comment id>` prints the void
   record, posted the same way, and every reader then acts as if the voided
   record were not there. `timeRecordsExempt` is empty: at adoption (2026-09-27)
   no work was active, submitted or implemented.
-- **Tracker layout:** off the branches since 2026-10-13 (the owner's choice;
-  madarch-tjum, shady2k-skills 0.107.0). No branch carries `.beads/`: it is in
-  `.gitignore`, and each checkout's `.beads` is a link to the machine's one
-  store, `${XDG_STATE_HOME:-~/.local/state}/madarch/tracker`, a worktree of this
-  repository detached at `refs/tracker/state` (a ref no branch contains, pushed
-  to origin). br's database there is this machine's own, rebuilt from the
-  state files on the ref; only `.beads/issues.jsonl` and `.beads/beads.base.jsonl`
-  travel; br's `config.yaml` is the machine's too, and connect keeps
-  `claim_exclusive: true` in it. Every checkout, a herdr worktree anywhere included, reaches the same
-  store through its link: `.shady2k/tracker.mjs` names the store for all of
-  them, since the set's mechanism alone would name it after the checkout's
-  folder. `.githooks/tracker-home.sh` (pre-commit) refuses a commit from a
-  checkout whose `.beads` is missing, a real folder or a link elsewhere;
-  `.githooks/post-checkout` links a new worktree at once. Never run `br init`
-  in a checkout, and never let a real `.beads` folder stand in one: it is a
-  second tracker. The tracker at a code revision is the store's recording under
-  that revision's full name (`.githooks/post-commit` and `post-merge` record
-  each revision cut or landed; `node .shady2k/adapter.mjs backlog --at <rev>`
-  reads it, refusing a revision never recorded); revisions of the in-tree era
-  (up to 40ce61f1, recorded at the move from its own tree) read their own
-  committed export. Tracker writes need no commit: the tracker commands publish them
-  (see "Tracker synchronization"), and a commit carries code and documents only.
-- **Tracker synchronization:** the set's mechanism, verified byte for byte against
-  shady2k-skills 0.145.0 (madarch-4627). These files are identical to the
-  0.143.0 copies (madarch-znmp, 2026-11-10; earlier 0.128.0, madarch-j6ho.4).
-  Since 0.143.0 a change costs what the change costs, not the
-  whole store (shady2k/skills#52): measured on this machine's store (591
-  items, 1 293 recordings), a claim took 349 s at an 881 MB process-tree peak
-  on 0.128.0 and 4.6 s at 180 MB on 0.143.0, and a status transition 9.4 s
-  at 420 MB. The recipe also carries br's `policy.yaml` on the ref when a
-  store has one. Its first run repaired what older versions left, without a
-  flag: `.shady2k/tracker-sync.mjs` with
-  `.shady2k/argv.mjs` and `.shady2k/regular-file.mjs` beside it
-  (version in `.shady2k/tracker-sync.version`; `node .shady2k/tracker.mjs status
-  --expect-version <the set's version>` says when the copy is behind), the br
-  recipe `.shady2k/trackers/br.mjs`, the unit template
-  `.shady2k/supervisors/systemd-user/tracker-sync.service`; run only through
-  `node .shady2k/tracker.mjs <command>` (connect, publish, sync, claim,
-  transition, record, relink, export, status, watch). The hooks folder is the
-  repository's own (`core.hooksPath` is `.githooks`), so the mechanism writes
-  nothing there: each hook it needs carries its marker line itself, with a
-  command that names no machine's path (`tracker.mjs` resolves the store) —
-  `post-commit` and `post-merge` record the revision, `post-checkout` relinks
-  a checkout a pre-move branch left a folder in. Connect refuses, naming the
-  line, a hook that lacks its marker. Supervisor: none. The owner decided on
-  2026-10-27 that madarch has one developer on one machine and needs no
-  background sync ("Нам не нужна эта служба, я разрабатываю madarch один"),
-  so the user unit `madarch-tracker-sync.service` is no longer enabled and
-  nothing runs `tracker.mjs watch`. A record, claim or transition publishes
-  the store itself when the remote answers; a plain `br` write stays in this
-  machine's store until the next of those or `node .shady2k/tracker.mjs
-  publish`. The remote ref is a copy, read by no CI. A second machine or
-  developer brings the supervisor back first: the unit template above, run as
-  `tracker.mjs watch --interval 10 --debounce 2 --max-age 5`. A push to the ref starts no code CI (a
-  workflow's push event is a branch or a tag; the run list after the first
-  pushes showed none). The residual the set accepts: two machines claiming one
-  item in the same seconds can both believe they hold it until the next sync.
+- **Tracker layout:** work lives in the PostgreSQL store of the product.
+  Use the CLI that matches the checkout. Link the checkout with `madarch init`
+  and run `madarch start` to publish its catalogue. When automatic selection
+  cannot find the product, set `MADARCH_WORK_PRODUCT` for the hooks. The
+  separate products home is selected through `MADARCH_HOME`.
+- **Legacy export until M2:** the local `.beads` link and the `refs/tracker/state`
+  ref remain available for the import. The adapter consults the export only
+  for requested legacy identifiers missing from the product store. The live
+  backlog gate reads the PostgreSQL store exclusively. The old synchronizer is
+  still available through `node .shady2k/tracker.mjs` for preparing the export.
+  The legacy maintenance hooks and connection procedure run only with
+  `MADARCH_TRACKER_LEGACY=1`. Earlier snapshots can be recovered with
+  `node .shady2k/tracker.mjs export --at <rev> --offline`.
 - **Document gate:** `.shady2k/documents.mjs` exports the documents and tracker
   records into `check-docs.mjs`'s contract and runs it; tests in
   `.shady2k/documents.test.mjs` (`node --test .shady2k/*.test.mjs`).
@@ -293,7 +246,7 @@ are the repository's installation, and each person's plugin and hooks are theirs
     below). An approval's reference is
     the owner's words from the preflight; its digest covers what the change
     decides (kind, intent, out of scope, deltas, preserves). A refusal prints
-    the exact `br comments add` line for each missing record. Editing
+    the exact `madarch work comment` line for each missing record. Editing
     anything outside the paths the revision leaves out (the tracker export, the
     change records, the current specs and their catalogue) after recording
     evidence makes a new revision and stales it. An approval's digest covers what
@@ -366,33 +319,27 @@ are the repository's installation, and each person's plugin and hooks are theirs
 - **JSON report:** the same with `--json`.
 - **Commit-link input and check:** `node .shady2k/adapter.mjs commits --message <file>`
   (pending message) or `--range <a>..<b>` (every commit in a range), piped to
-  `node .shady2k/checks/check-commits.mjs -`.
-- **Product repository:** none. The engine repository keeps its own Beads
-  tracker and documentation. Its root `workspace.yaml` is required by
-  `madarch mcp --repo`, and the product wiki lives in
-  [shady2k/madarch-product](https://github.com/shady2k/madarch-product).
-  `product.mjs where` reports `where: product` because it sees the root
-  manifest. Under the [owner's decision of 2026-11-25 (ALX-1658)](mention://issue/01a21046-7e67-7349-9c85-cce505967b19?comment=01a21176-d29b-742d-b644-68adf0ddf3b9),
-  setup treats the engine as an ordinary repository and leaves
-  `docs/kinds.yaml` and the product document layout in the product wiki.
-  [ALX-1665](mention://issue/01a2117a-9b92-7128-b889-c193abab141d) tracks the
-  classification fix in `shady2k/skills`.
-- **Task ids of this repository's commits resolve against:** this repository's
-  own tracker, `.beads/issues.jsonl` (the adapter's `commits` operation reads
-  the working tree, `push.mjs` the export at the pushed tip). There is no
-  product repository above it to resolve them against.
-- **Local entry points:** `.githooks/post-checkout` (connects a new
-  worktree's tracker), `.githooks/pre-commit` (privacy guard, tracker home
-  guard, the tooling's tests when tooling is staged, then backlog gate), `.githooks/commit-msg`
-  (commit links, then the product-documents check on the staged tree, then the
-  document gate) and `.githooks/pre-push`
-  (`.shady2k/push.mjs`: commit links of every introduced commit, then the
-  present-documents check).
+  `node .shady2k/checks/check-commits.mjs -`. Commit-message and pre-push
+  task links read `madarch work list --json` from the installed CLI on PATH.
+  The CLI locates the product from the checkout. Set `MADARCH_WORK_PRODUCT`
+  to the product folder when the checkout has no product link, and
+  `MADARCH_HOME` when the product uses a different products home.
+  When a legacy-shaped task id is missing from the product, the adapter checks
+  the local beads export and warns that M2 removes this bridge. If the CLI
+  lacks `work`, the checkout's catalogue is unpublished, or PostgreSQL reports
+  `column "<name>" does not exist`, the gates read the full beads export with
+  one warning per commit until M2 removes the bridge.
+  Other tracker errors refuse the check.
+- **Local entry points:** `.githooks/pre-commit` runs the privacy guard,
+  the tooling's tests when tooling is staged, and the live backlog gate.
+  `.githooks/commit-msg` checks task links and the staged documents.
+  `.githooks/pre-push` checks task links on introduced commits and runs the
+  present-documents check.
 - **What a push introduces:** for each pushed ref, the commits of its tip (a
   tag peeled to its commit) that neither the remote's head for that ref nor
   any `refs/remotes/<remote>/*` reaches (`git rev-list <tip> --not
   --remotes=<remote> [<remote sha>]`), with their links resolved against the
-  tracker export at the tip. A ref that introduces none (a tag or a new branch
+  live product tracker. A ref that introduces none (a tag or a new branch
   on a commit the remote holds) prints "introduces no commits: nothing to
   check" and passes; a deletion passes. Refused as unreadable (exit 2): no ref
   lines, a malformed line, a tip that is no commit, a remote head this clone
@@ -403,19 +350,10 @@ are the repository's installation, and each person's plugin and hooks are theirs
   linked worktree's hooks): under an inherited `GIT_DIR`, `check-present.mjs`'s
   scratch `git init` reinitialised the shared repository as bare (madarch-ry5). Tests:
   `.shady2k/push.test.mjs`, through real pushes to a scratch remote.
-- **Connecting a clone:** `sh .shady2k/connect.sh`. It checks first and changes
-  nothing unless every check passes: node and br present, a valid private
-  pattern list, a local `main` (created from `origin/main` when only that
-  exists), a `user.email`, every file a hook reads, and no real `.beads` folder
-  in the checkout (a second tracker, refused and left alone). Then, in the main
-  checkout or on a machine with no store yet, it connects the machine
-  (`tracker.mjs connect`: the store from `refs/tracker/state`, its database
-  rebuilt from the ref, this machine's ordinal, the checkout's `.beads` link);
-  in any other checkout it only links `.beads` to the store. Only then does it
-  write `core.hooksPath` (and drop the old `br-portable-path` filter), and it
-  proves the privacy guard, the tracker home guard and a tracker read pass.
-  It starts no supervisor: there is none (see "Tracker synchronization"). Safe to rerun; it writes no
-  global git config. Tests: `.shady2k/hooks.test.mjs`.
+- **Connecting a clone:** run `sh .shady2k/connect.sh` after publishing the
+  connected product's catalogue. The script verifies the CLI, tracker read,
+  Git identity, local `main`, privacy patterns and hook files before setting
+  `core.hooksPath`. It writes no global Git configuration.
 - **Public repository, privacy:** no personal data and no details of the
   owner's other projects. `.githooks/privacy-guard.sh` refuses staged content
   matching the private pattern lists, never committed: per user at
@@ -547,35 +485,31 @@ are the repository's installation, and each person's plugin and hooks are theirs
 - **Practices:** `docs/practices/PRA-<n>-<slug>.md` from the set's practice
   template, each with one line in `AGENTS.md`; none recorded yet
   (`refine-practices` writes them).
-- **Parallel execution:** one worker (config `maxWorkers`); separate git
-  worktrees when more are allowed; `br update <id> --claim` is atomic and
-  exclusive (`claim_exclusive: true` in `.beads/config.yaml`).
+- **Parallel execution:** workers use separate Git worktrees and PostgreSQL
+  grants reservations exclusively to the holder.
 
 ### Tracker operations
 
-Call br as `br` (in a shell where another `br` function shadows it, `command br`).
-Its own reference: `br robot-docs guide`, `br <command> --help`. Pass
-`--actor <agent full name>` on every write.
+Use `madarch work --help` for the current commands. Work writes use the Git
+author identity.
 
-| operation | project implementation |
+| Operation | Command |
 | --- | --- |
-| create | `br create --type <task\|bug\|chore\|epic> --title … --labels <current milestone>,<area> [--parent <epic>] --description …`, both labels taken from the config (`currentMilestone` and one of `areaLabels`); an epic states `## Done when` |
-| link / unlink | `br dep add <issue> <prerequisite>` (type `blocks`, gating only), `br dep remove`; provenance uses `--type related` or `discovered-from`, which the adapter ignores. br refuses an edge that would close a cycle (`Cycle detected in dependencies`), so the `dependency-cycle` rule guards an export that already holds one |
-| claim | `node .shady2k/adapter.mjs claim <id> --actor <agent full name>`, then the run script's claim record posted on the item (see Work records). It claims only an open, unheld leaf, and judges each open blocker: an `implemented` prerequisite in the same stage passes once its recorded revision is an ancestor of `HEAD`; one in an earlier stage of the same feature passes once that stage is accepted (the adapter exports the final revision of its latest `accepted:` record as `acceptance`) and that revision is an ancestor of `HEAD`, though the stage stays open until the feature lands; one in another feature must be closed; any other open one refuses with its reason. br's `--claim` stays atomic and exclusive (forced past br's own blocker check only in those cases), the blockers are judged again right after the claim, which is released if one no longer passes and it is still this actor's, and the edge is kept. Known limit: br has no release-if-mine, so a release racing another actor's claim in the moment between the check and the release could clear it; with one worker this does not arise |
-| release | `br update <id> --status open --assignee ""` for unfinished holds only; implemented work keeps its label and record |
-| implemented | coordinator: `br update <id> --add-label implemented` and `br comments add <id> 'implemented: {"revision":…,"evidence":…}'` |
-| submitted | worker: `br update <id> --add-label submitted --assignee ""` and `br comments add <id> 'submitted: {"revision":…,"evidence":…}'` |
-| reopen | `br reopen <id>`, remove `implemented`/`submitted` labels, comment why; reassess dependants |
-| close | `br close <id> --reason …` after stage acceptance, or with a cancellation/duplicate reason |
-| comment / edit | `br comments add`, `br update` (title, description, parent, labels); a work record posted exactly as the run script printed it (`--file`), never reflowed, edited or deleted, and a wrong one retired by the run script's `void`, posted the same way |
-| defer / undefer | `br defer <id> --until <date>`, `br undefer <id>` |
-| milestone / label | labels from the config's `milestoneLabels` and `areaLabels` |
-| ready | `br ready --label <current milestone> [--parent <stage>]`, then drop the items labelled `submitted` or `implemented` and the containers: br's own ready lists both (checked 2026-10-09, br 0.7.0). br treats only closed prerequisites as satisfied; the coordinator also treats as satisfied an integrated `implemented` prerequisite inside one stage, and one in an accepted earlier stage of the same feature whose accepted revision is in the checkout, by the rules of the claim operation, which judges them |
-| holds | `br list --status in_progress --json` (assignee is the holder) |
-| pending integration / acceptance | `br list --label submitted` / `br list --label implemented` |
-| children | `br list --all --json` filtered by parent (all statuses) |
-| search / show | `br search <words>`, `br show <id>` |
-| publish | commit `.beads/issues.jsonl` with the change that caused it; push after checks |
+| Create | `madarch work create --title '<title>' --field 'labels=["<milestone>","<area>"]'` reads the original request from stdin. Use `--parent <id>` and repeat `--blocked-by <id>` when filing dependent work. |
+| List and inspect | `madarch work list`, `madarch work ready`, `madarch work show <id>`. Use `list --parent <id>` for children and `list --status in_progress --details` for holders. |
+| Claim | `node .shady2k/adapter.mjs claim <id> --actor <name>` verifies blockers against revisions in the current checkout. The atomic reservation applies Q1.8 priority order and the adapter verifies the result again. Post the run's claim record with `madarch work comment <id>`. |
+| Release | `madarch work release <reservationId>` uses the exact reservation ID returned by the claim. The store checks that the current author holds it. |
+| Submit or record integration | Post the `submitted:` or `implemented:` work record with `madarch work comment <id>`. Release the reservation when handing off a submission. |
+| Reopen after review | Append a `reopened:` comment with the reason. Once the task is open and unreserved, it can be claimed again. A later submission or integration record begins the next handoff. |
+| Change status and close | `madarch work status <id> <status>` follows the declared workflow and `madarch work close <id>` closes accepted work. |
+| Evidence | Pipe the exact check, approval, acceptance or void record to `madarch work comment <id>`. |
+
+The live status and reservation take precedence over handoff comments.
+Locally, `--actor` updates the label of the same `person` vertex, which is
+identified by OS user ID and home directory. Two concurrent processes under
+one OS user can overwrite the label seen in the post-claim check. The
+adapter releases only the exact reservation ID it received if that check
+detects a mismatch. Other graph writes can still occur after verification.
 
 When a skill reports the installation is out of date, run `setup-shady2k-skills`. An explicit
 setup invocation rechecks everything even if its recorded version matches.

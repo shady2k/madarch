@@ -9,7 +9,7 @@ import type { EntityRefDraft, GraphContract, KeyValueDraft, StatusWorkflow, Vert
 import { activateGraphProducer, mayAssertVertex, producerIdentityOf, requireProducerAction, requirePublicationBinding, type ProducerBinding } from './producer-binding.js';
 import { readKindAssertions, readKindsAssertions, type AssertionRecordRequest } from './records.js';
 import { entityIdMap, resolveEntityId } from './entity-id.js';
-import { personWordsOf } from './person-request.js';
+import { creatingOperationOf, personWordsOf, readPersonWords } from './person-request.js';
 import { isCanonicalUuid, newUid } from './uid.js';
 import { acquireGraphWriteLock, graphVerticesOutsideScope, publishGraphDrafts } from './write.js';
 
@@ -219,6 +219,10 @@ async function readWork(tx: OuterTransaction, contract: GraphContract, manifest:
 
 type WorkSnapshot = Awaited<ReturnType<typeof readWork>>;
 
+function activePrerequisites(snapshot: WorkSnapshot, item: WorkItem): WorkItem[] {
+  return (snapshot.blockers.get(item.id) ?? []).map(id => snapshot.items.get(id)).filter(blocker => blocker !== undefined);
+}
+
 function* ancestors(id: number, parents: ReadonlyMap<number, number>): Iterable<number> {
   const seen = new Set([id]);
   for (let parent = parents.get(id); parent !== undefined && !seen.has(parent); parent = parents.get(parent)) {
@@ -251,7 +255,7 @@ const reservedWork = 'the task or its subtree is already reserved';
 
 function unavailable(
   item: WorkItem, members: readonly WorkItem[], snapshot: WorkSnapshot, policy: WorkPolicy, holder?: string,
-  mayClaim: MayClaim = () => true,
+  mayClaim: MayClaim = () => true, allowedBlockers?: ReadonlySet<string>,
 ): string | undefined {
   if (members.some(member => snapshot.reserved.has(member.id)) ||
       [...ancestors(item.id, snapshot.parents)].some(id => snapshot.reserved.has(id))) {
@@ -269,7 +273,7 @@ function unavailable(
       if (!mayClaim(member) || policy.fits?.(readyItem(member)) === false) return 'the actor cannot claim this work';
     }
     const blocker = (snapshot.blockers.get(member.id) ?? []).map(id => snapshot.items.get(id)).find(candidate =>
-      candidate !== undefined && (member === item || !ids.has(candidate.id)) && !satisfied(candidate));
+      candidate !== undefined && (member === item || !ids.has(candidate.id)) && !satisfied(candidate) && !allowedBlockers?.has(candidate.uid));
     if (blocker !== undefined) {
       return visible(member, policy) && visible(blocker, policy) ?
         `work ${member.uid} is blocked by ${blocker.uid}` : 'work is blocked by an undisclosed prerequisite';
@@ -332,18 +336,82 @@ export function workComment(manifest: KindsManifest, contract: GraphContract, ta
   return { kind: binding.kind, attachment: attachment.kind, author: author.kind, text, time };
 }
 
-async function readWorkComments(tx: OuterTransaction, contract: GraphContract, subject: number, comment: NonNullable<ReturnType<typeof workComment>>) {
+async function readWorkComments(tx: OuterTransaction, contract: GraphContract, subjects: number[], comment: NonNullable<ReturnType<typeof workComment>>) {
   const selector = { contract, currentValues: true, includeEvidence: false, selectedOnly: true } as const;
   const [edges] = await readKindsAssertions(tx, [{ sort: 'edge', kind: comment.attachment, fields: [],
-    edgeEndpoints: { direction: 'to', ids: [subject] } }], selector, 'values');
+    edgeEndpoints: { direction: 'to', ids: subjects } }], selector, 'values');
+  if (!edges!.length) return new Map<number, WorkComment[]>();
   const [records] = await readKindsAssertions(tx, [{ sort: 'vertex', kind: comment.kind, fields: [comment.text, comment.time],
     subjectIds: edges!.map(edge => edge.from!) }], selector);
-  return records!.map(record => ({ uid: record.uid, text: String(record.values[comment.text]),
+  const comments = new Map(records!.map(record => [record.id, { uid: record.uid, text: String(record.values[comment.text]),
     at: String(record.values[comment.time]), author: record.selectedAssertions.find(row => row.property === comment.text)?.author ?? null,
-  })).sort((a, b) => byCodePoint(a.at, b.at) || byCodePoint(a.uid, b.uid));
+  }]));
+  const bySubject = new Map<number, WorkComment[]>();
+  for (const edge of edges!) {
+    const comment = comments.get(edge.from!);
+    if (comment === undefined) throw new WorkQueueRefusal(edge.uid, 'attached comment is missing');
+    const entries = bySubject.get(edge.to!) ?? [];
+    entries.push(comment);
+    bySubject.set(edge.to!, entries);
+  }
+  for (const entries of bySubject.values()) entries.sort((a, b) => byCodePoint(a.at, b.at) || byCodePoint(a.uid, b.uid));
+  return bySubject;
 }
 
-export async function workView(tx: OuterTransaction, manifest: KindsManifest, prefix: string, reference?: string) {
+interface WorkComment { uid: string; text: string; at: string; author: string | null }
+
+async function workDetails(tx: OuterTransaction, contract: GraphContract, manifest: KindsManifest, snapshot: WorkSnapshot) {
+  const idsByKind = new Map<string, number[]>();
+  for (const item of snapshot.items.values()) {
+    const ids = idsByKind.get(item.kind) ?? [];
+    ids.push(item.id);
+    idsByKind.set(item.kind, ids);
+  }
+  const histories = new Map((await readKindsAssertions(tx, [...idsByKind].map(([kind, subjectIds]) => ({
+    sort: 'vertex' as const, kind, fields: contract.vertex.find(vertex => vertex.name === kind)!.fields.map(field => field.name), subjectIds,
+  })), { contract, includeEvidence: false })).flat().map(record => [record.id, record.assertions]));
+  const operations = new Set<string>();
+  const commentSubjects: number[] = [];
+  let binding: ReturnType<typeof workComment>;
+  for (const item of snapshot.items.values()) {
+    if (item.values['description'] == null) {
+      const operation = creatingOperationOf(histories.get(item.id) ?? []);
+      if (operation !== undefined) operations.add(operation);
+    }
+    const comment = workComment(manifest, contract, item.kind);
+    if (comment !== undefined) {
+      binding = comment;
+      commentSubjects.push(item.id);
+    }
+  }
+  const words = await readPersonWords(tx, [...operations], contract);
+  const comments = binding === undefined ? new Map<number, WorkComment[]>() : await readWorkComments(tx, contract, commentSubjects, binding);
+  const reservations = new Map<number, Reservation>();
+  for (const hold of snapshot.reservations.values()) {
+    for (const item of [hold.root, ...hold.members]) reservations.set(item.id, hold);
+  }
+  return (item: WorkItem) => {
+    const history = histories.get(item.id) ?? [];
+    const existence = history.filter(row => row.property === '$exists' && row.operation === 'assert');
+    const createdAt = existence.map(row => row.recordedAt).sort(byCodePoint)[0];
+    const entries = comments.get(item.id) ?? [];
+    const updatedAt = [...history.map(row => row.recordedAt), ...entries.map(entry => entry.at)].sort(byCodePoint).at(-1);
+    if (createdAt === undefined || updatedAt === undefined) throw new WorkQueueRefusal(item.uid, 'work history has no timestamps');
+    const request = words.get(creatingOperationOf(history) ?? '')?.request.text;
+    const hold = reservations.get(item.id);
+    return {
+      labels: item.values['labels'] ?? [], body: String(item.values['description'] ?? request ?? ''),
+      values: Object.fromEntries((contract.vertex.find(kind => kind.name === item.kind)?.fields ?? [])
+        .filter(field => Object.hasOwn(item.values, field.name)).map(field => [field.name, item.values[field.name]])),
+      blockedBy: activePrerequisites(snapshot, item).map(blocker => blocker.uid).sort(byCodePoint),
+      createdAt, updatedAt, holder: hold === undefined ? null : snapshot.people.get(hold.holder) ?? hold.holder,
+      reservationId: hold?.ref.uid ?? null,
+      comments: entries.map(entry => ({ ...entry, author: snapshot.people.get(entry.author ?? '') ?? entry.author ?? '' })),
+    };
+  };
+}
+
+export async function workView(tx: OuterTransaction, manifest: KindsManifest, prefix: string, reference?: string, details = false) {
   const contract = graphContractOf(manifest);
   const snapshot = await readWork(tx, contract, manifest, true);
   const identities = await workIdentities(tx);
@@ -357,7 +425,10 @@ export async function workView(tx: OuterTransaction, manifest: KindsManifest, pr
   });
   const ordered = [...snapshot.items.values()].sort((a, b) => a.priority.order - b.priority.order
     || (a.queuePosition ?? Infinity) - (b.queuePosition ?? Infinity) || byCodePoint(a.uid, b.uid));
-  if (reference === undefined) return { items: ordered.map(summary), item: null, available: true };
+  if (reference === undefined) {
+    const describe = details ? await workDetails(tx, contract, manifest, snapshot) : undefined;
+    return { items: ordered.map(item => ({ ...summary(item), ...describe?.(item) })), item: null, available: true };
+  }
   const uid = resolveEntityId(prefix, reference, identities);
   const item = snapshot.byUid.get(uid);
   if (item === undefined) throw new WorkQueueRefusal(uid, 'no active work item has this identity');
@@ -365,7 +436,7 @@ export async function workView(tx: OuterTransaction, manifest: KindsManifest, pr
     .sort((a, b) => byCodePoint(a.uid, b.uid)).map(summary);
   const reservation = [...snapshot.reservations.values()].find(hold => hold.root === item || hold.members.includes(item));
   const comment = workComment(manifest, contract, item.kind);
-  const comments = comment === undefined ? [] : (await readWorkComments(tx, contract, item.id, comment)).map(entry => ({
+  const comments = comment === undefined ? [] : ((await readWorkComments(tx, contract, [item.id], comment)).get(item.id) ?? []).map(entry => ({
     ...entry, authorName: entry.author === null ? null : snapshot.people.get(entry.author) ?? null,
   }));
   const values = Object.fromEntries((contract.vertex.find(kind => kind.name === item.kind)?.fields ?? [])
@@ -409,7 +480,7 @@ function statusDrafts(items: readonly WorkItem[], actor: ProducerBinding, phase:
 
 export async function claimWork(
   owner: DatabaseOwner, manifest: KindsManifest, actor: ProducerBinding, uid: string,
-  options: { readonly overrideReason?: string; readonly policy?: WorkPolicy } = {},
+  options: { readonly overrideReason?: string; readonly policy?: WorkPolicy; readonly allowedBlockers?: readonly string[]; readonly prefix?: string } = {},
 ) {
   const contract = graphContractOf(manifest);
   return owner.transaction('write', async tx => {
@@ -431,8 +502,17 @@ export async function claimWork(
     const mayClaim = (candidate: WorkItem) =>
       !outside.has(String(candidate.id)) && mayAssertVertex(actor, candidate.kind, candidate.workflow!.field);
     const members = subtree(item, snapshot);
-    const denial = unavailable(item, members, snapshot, policy, holder, mayClaim);
+    const allowedBlockers = new Set<string>();
+    if (options.allowedBlockers?.length) {
+      const identities = await workIdentities(tx);
+      for (const reference of options.allowedBlockers) allowedBlockers.add(resolveEntityId(options.prefix ?? '', reference, identities));
+    }
+    const denial = unavailable(item, members, snapshot, policy, holder, mayClaim, allowedBlockers);
     if (denial !== undefined) throw new WorkQueueRefusal(uid, denial, denial === reservedWork ? 'reservation' : 'queue');
+    const directBlockers = new Set(activePrerequisites(snapshot, item).map(blocker => blocker.uid));
+    for (const blocker of allowedBlockers) {
+      if (!directBlockers.has(blocker)) throw new WorkQueueRefusal(uid, `allowed blocker ${blocker} is not a prerequisite of this work`);
+    }
     const higher = reason === undefined ? ready(snapshot, policy, holder, mayClaim)[0] : undefined;
     if (higher !== undefined && higher.priority.order < item.priority.order) {
       throw new WorkQueueRefusal(uid, visible(higher, policy) ? `higher-priority work ${higher.uid} is ready` : 'undisclosed higher-priority work is ready');

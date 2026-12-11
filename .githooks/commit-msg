@@ -4,15 +4,17 @@
 # product-documents check and the document gate judge what the commit changes.
 # See .shady2k/integration.md.
 cd "$(git rev-parse --show-toplevel)" || exit 2
-node .shady2k/adapter.mjs commits --message "$1" > "${TMPDIR:-/tmp}/madarch-commits.$$.json" || { echo "commit-msg: cannot read the tracker export (.beads/issues.jsonl)"; exit 2; }
+# pre-commit reports full-backlog fallback once for this commit.
+export MADARCH_LEGACY_BACKLOG_WARNED=1
+node .shady2k/adapter.mjs commits --message "$1" > "${TMPDIR:-/tmp}/madarch-commits.$$.json" || { echo "commit-msg: cannot validate task links against madarch work"; exit 2; }
 node .shady2k/checks/check-commits.mjs "${TMPDIR:-/tmp}/madarch-commits.$$.json"
 status=$?
 rm -f "${TMPDIR:-/tmp}/madarch-commits.$$.json"
 if [ $status -ne 0 ]; then
   echo
   echo "Commit refused: the message must name an existing task (not an epic) on its own line,"
-  echo "for example:  Task: madarch-ge3"
-  echo "Find the task with \`br list\` or \`br search <words>\`; file a new one through the to-backlog skill."
+  echo "for example:  Task: madarch-a1b2"
+  echo "Find the task with \`madarch work list\` or \`madarch work show <id>\`; file a new one through the to-backlog skill."
   exit $status
 fi
 
