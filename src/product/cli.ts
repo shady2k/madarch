@@ -23,7 +23,7 @@ import { Command, CommanderError, Option } from 'commander';
 import { fillCommandNames, registerFillCommands } from './fill-cli.js';
 import { configureGraphCommand, type OpenGraphStore } from './graph-cli.js';
 import { existsSync } from 'node:fs';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { STARTER_TEMPLATES, starterTemplateIds, starterTemplateOf, templateMenuLines } from '../knowledge/starter-templates.js';
@@ -610,7 +610,13 @@ export async function main(args: readonly string[], deps: CliDeps = {}): Promise
   }
   if (args[0] === 'work') {
     const { workCommand } = await import('./work-cli.js');
-    return await workCommand(args.slice(1));
+    return await workCommand(args.slice(1), {
+      readExport: file => withSpan('fs.read', { 'file.path': file }, async span => {
+        const bytes = await readFile(file);
+        span.setAttribute('file.bytes', bytes.length);
+        return bytes;
+      }),
+    });
   }
   // `madarch plugin check|run` (decision 0035, item 8) is a command group of its own, parsed by its module: the
   // conformance kit and the local runner are the host's production callers, and neither takes a product.

@@ -12,6 +12,7 @@ relation-constraints:
   out:
   - appliesTo
   - partOf
+  - work.external-reference
   in:
   - partOf
 template-policy: page
@@ -32,6 +33,11 @@ fields:
   type: timestamp
   producers:
   - person
+- name: external_author
+  type: text
+  nullable: true
+  binding:
+    agent: The author's name as recorded by an external tracker.
 - name: edited_at
   type: timestamp
   nullable: true

@@ -6,6 +6,7 @@ import { EntityIdRefusal } from '../graph/entity-id.js';
 import { GraphRefusal } from '../graph/validation.js';
 import { WorkQueueRefusal } from '../graph/work-queue.js';
 import { KnowledgeProduct } from '../knowledge/product.js';
+import { parseBeadsExport } from './beads-export.js';
 import { entityProductFolder } from './entity-cli.js';
 import { productsHome } from './home.js';
 import { KINDS_FILE } from './manifest/kinds.js';
@@ -44,6 +45,7 @@ function fieldsOf(entries: readonly string[]): Record<string, unknown> {
 export async function workCommand(args: readonly string[], io: {
   product?: KnowledgeProduct;
   input?: () => Promise<string>;
+  readExport?: (file: string) => Promise<Buffer>;
   output?: (value: string) => void;
   error?: (value: string) => void;
 } = {}): Promise<number> {
@@ -57,7 +59,8 @@ export async function workCommand(args: readonly string[], io: {
     .option('--home <folder>', 'Products home')
     .option('--json', 'Print one JSON response');
 
-  const run = async (options: Location, operation: (product: KnowledgeProduct) => Promise<unknown>, publishedOnly = false) => {
+  const run = async <T>(options: Location, operation: (product: KnowledgeProduct) => Promise<T>, publishedOnly = false,
+    display?: (answer: T) => string) => {
     let file = resolve(options.product ?? process.cwd(), KINDS_FILE);
     try {
       const folder = entityProductFolder(options.product, process.cwd());
@@ -73,7 +76,9 @@ export async function workCommand(args: readonly string[], io: {
       };
       const answer = io.product !== undefined ? await operation(io.product)
         : publishedOnly ? await withProduct() : await withStorePreparation(home, withProduct);
-      (io.output ?? console.log)(JSON.stringify(answer, null, options.json === true ? undefined : 2));
+      const output = options.json !== true && display !== undefined
+        ? display(answer) : JSON.stringify(answer, null, options.json === true ? undefined : 2);
+      (io.output ?? console.log)(output);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       (io.error ?? console.error)(`${file}:1: ${message}`);
@@ -83,6 +88,25 @@ export async function workCommand(args: readonly string[], io: {
       else exit = 1;
     }
   };
+
+  location(work.command('import-beads').description('Import and reconcile a beads JSONL export')).argument('<path>')
+    .action((path: string, options: Location) => run(options, async product => {
+      const file = resolve(path);
+      if (io.readExport === undefined) throw new AuthoredRefusal(400, `${file}:1: no file reader is available`);
+      const lines = parseBeadsExport(await io.readExport(file));
+      const report = await product.importBeads(file, lines);
+      if (!report.ok) exit = 2;
+      return report;
+    }, false, report => {
+      const row = (title: string, counts: typeof report.tasks) =>
+        `${title}: ${counts.inFile} in file, ${counts.inStore} in store, ${counts.skipped} skipped, ${counts.unmapped} unmapped, ${counts.created} created, ${counts.updated} updated`;
+      return [
+        `Beads import ${report.ok ? 'reconciled' : 'did not reconcile'} ${report.file}`,
+        row('Tasks', report.tasks), row('Comments', report.comments), row('Links', report.links),
+        ...Object.entries(report.relations).map(([kind, counts]) => row(kind, counts)),
+        ...report.diagnostics,
+      ].join('\n');
+    }));
 
   location(work.command('list').description('List work ordered by effective priority'))
     .option('--details', 'Include backlog fields and records in the same snapshot')

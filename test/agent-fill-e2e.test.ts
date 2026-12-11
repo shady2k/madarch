@@ -196,7 +196,10 @@ function fixture(options: { readonly agent?: boolean } = {}) {
   // Reader questions and detector roles belong to other products, not this decision fixture's semantic contract.
   const semanticRoles = ['repository', 'directory', 'file', 'source', 'author', 'commit', 'evidence-support'];
   const semanticBindings = Object.fromEntries(semanticRoles.map((role) => [role, starter['semantic-bindings'][role]]));
-  const { kinds: _starterKinds, edges: _starterEdges, plugins: _starterPlugins, 'semantic-bindings': _starterBindings, ...metadata } = starter;
+  const {
+    kinds: _starterKinds, edges: _starterEdges, plugins: _starterPlugins,
+    'semantic-bindings': _starterBindings, mapping: _trackerMappings, ...metadata
+  } = starter;
   writeFolderManifest(product, stringify({
     ...metadata,
     'semantic-bindings': semanticBindings,
@@ -365,6 +368,11 @@ describe.skipIf(sandboxProblem !== undefined)('the agent fills a kind the manife
   }, 300_000);
 });
 
+// The worker fills prerequisites before the first prompt and publishes the graph before settlement.
+// In Nomad these phases took 54 s and 27 s while checking the full restart path.
+const AGENT_PROGRESS_TIMEOUT_MS = 90_000;
+const API_RESTART_CASE_TIMEOUT_MS = 240_000;
+
 async function replaceApiDuringAgentTurn(action: 'complete' | 'stop', bounded = false): Promise<void> {
   const f = fixture();
   const observer = startAgentFixtureObserver<{ identity: string; sessionId: string }>();
@@ -389,8 +397,8 @@ writeFileSync(${JSON.stringify(ready)}, server.url);
 `);
   let original: Bun.Subprocess | undefined;
   let replacement: Awaited<ReturnType<typeof startServer>> | undefined;
-  const waitFor = async <T>(what: string, read: () => T | undefined | Promise<T | undefined>): Promise<T> => {
-    const deadline = performance.now() + 20_000;
+  const waitFor = async <T>(what: string, read: () => T | undefined | Promise<T | undefined>, timeoutMs = 20_000): Promise<T> => {
+    const deadline = performance.now() + timeoutMs;
     do {
       const value = await read();
       if (value !== undefined) return value;
@@ -415,7 +423,7 @@ writeFileSync(${JSON.stringify(ready)}, server.url);
       throw new Error(`${import.meta.path}: the fixture fill was refused with HTTP ${pressed.status}: ${JSON.stringify(body)}`);
     }
     const started = () => observer.observations('started');
-    const first = await waitFor('session/prompt', () => started()[0]);
+    const first = await waitFor('session/prompt', () => started()[0], AGENT_PROGRESS_TIMEOUT_MS);
     expect(first).toEqual({ identity: expect.any(String), sessionId: 'decision-session' });
     original.kill('SIGTERM');
     expect(await waitFor('the original API to exit while the prompt is active', () => original!.exitCode ?? undefined)).toBe(0);
@@ -446,7 +454,7 @@ writeFileSync(${JSON.stringify(ready)}, server.url);
     const finished = await waitFor('run settlement', async () => {
       const status = await run();
       return status.state === 'running' ? undefined : status;
-    });
+    }, AGENT_PROGRESS_TIMEOUT_MS);
     if (finished.state !== 'succeeded') {
       throw new Error(`${import.meta.path}: the reattached run did not succeed: ${JSON.stringify(finished)}`);
     }
@@ -475,8 +483,8 @@ writeFileSync(${JSON.stringify(ready)}, server.url);
 
 for (const action of ['complete', 'stop'] as const) {
   test.skipIf(sandboxProblem !== undefined || process.platform === 'win32')(`the replacement API can ${action} the original worker's queued agent turn`,
-    () => replaceApiDuringAgentTurn(action), 60_000);
+    () => replaceApiDuringAgentTurn(action), API_RESTART_CASE_TIMEOUT_MS);
 }
 
 test.skipIf(sandboxProblem !== undefined || process.platform === 'win32')('the replacement API can stop a bounded agent turn',
-  () => replaceApiDuringAgentTurn('stop', true), 60_000);
+  () => replaceApiDuringAgentTurn('stop', true), API_RESTART_CASE_TIMEOUT_MS);

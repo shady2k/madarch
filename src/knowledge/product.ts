@@ -122,6 +122,8 @@ import { authoredHistoryPresent } from '../adapters/authored-import.js';
 import { publishValidatedManifests, validateProductManifests, publishedSourceText, readPublishedManifest, readPublishedManifestWithRevision } from '../graph/manifest-publication.js';
 import { readDevelopment } from '../graph/development-read.js';
 import type { DevelopmentRequest } from '../graph/door-contract.js';
+import { importBeads } from '../graph/beads-import.js';
+import type { BeadsLine } from '../product/beads-export.js';
 import { changeWork, type WorkCommand } from '../graph/work-commands.js';
 import { GraphRefusal } from '../graph/validation.js';
 import { manifestPublicationState, waitForManifestPublication } from '../product/manifest-publication-state.js';
@@ -660,18 +662,44 @@ export class KnowledgeProduct {
     });
   }
 
+  async importBeads(file: string, lines: readonly BeadsLine[]) {
+    const { owner, manifest } = await this.publishedWork(true);
+    const result = await importBeads(owner, manifest, () => this.workBinding(owner, manifest), file, lines);
+    this.kindCountsCache.clear();
+    this.notify();
+    return result;
+  }
+
   async changeWork(command: WorkCommand) {
-    const owner = await this.open(true);
-    const identity = this.product();
-    if ('message' in identity) throw new LoopRefusal(409, identity.message);
-    const manifest = await owner.transaction('snapshot', tx => readPublishedManifest(tx));
-    if (manifest === undefined) throw new WriteRefusal('the graph holds no published manifest');
-    const person = await localIdentity(this.folder, { ...process.env, ...this.options.env });
-    const binding = await personBinding(owner, graphContractOf(manifest), person.name);
+    const { owner, identity, manifest, binding } = await this.workAuthor();
     const answer = await changeWork(owner, manifest, identity.name, binding, command);
     this.kindCountsCache.clear();
     this.notify();
     return answer;
+  }
+
+  private async publishedWork(preferPublished = false) {
+    const identity = this.product();
+    if ('message' in identity) throw new LoopRefusal(409, identity.message);
+    if (preferPublished) {
+      const owner = await this.openStore(true);
+      const manifest = await owner?.transaction('snapshot', tx => readPublishedManifest(tx));
+      if (owner !== null && manifest !== undefined) return { owner, identity, manifest };
+    }
+    const owner = await this.open(true);
+    const manifest = await owner.transaction('snapshot', tx => readPublishedManifest(tx));
+    if (manifest === undefined) throw new WriteRefusal('the graph holds no published manifest');
+    return { owner, identity, manifest };
+  }
+
+  private async workBinding(owner: DatabaseOwner, manifest: KindsManifest) {
+    const person = await localIdentity(this.folder, { ...process.env, ...this.options.env });
+    return personBinding(owner, graphContractOf(manifest), person.name);
+  }
+
+  private async workAuthor() {
+    const work = await this.publishedWork();
+    return { ...work, binding: await this.workBinding(work.owner, work.manifest) };
   }
 
   /** Explicitly migrate the retired sources; a fill and a normal CRUD call never import them. */

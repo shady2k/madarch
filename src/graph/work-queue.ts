@@ -333,7 +333,7 @@ export function workComment(manifest: KindsManifest, contract: GraphContract, ta
   if (binding === undefined || attachment?.direction !== 'from' || author?.direction !== 'from'
     || text === undefined || time === undefined) return undefined;
   if (!contract.edge.some(edge => edge.name === attachment.kind && edge.to.includes(targetKind))) return undefined;
-  return { kind: binding.kind, attachment: attachment.kind, author: author.kind, text, time };
+  return { kind: binding.kind, attachment: attachment.kind, author: author.kind, text, time, externalAuthor: binding.fields['externalAuthor'] };
 }
 
 async function readWorkComments(tx: OuterTransaction, contract: GraphContract, subjects: number[], comment: NonNullable<ReturnType<typeof workComment>>) {
@@ -341,11 +341,16 @@ async function readWorkComments(tx: OuterTransaction, contract: GraphContract, s
   const [edges] = await readKindsAssertions(tx, [{ sort: 'edge', kind: comment.attachment, fields: [],
     edgeEndpoints: { direction: 'to', ids: subjects } }], selector, 'values');
   if (!edges!.length) return new Map<number, WorkComment[]>();
-  const [records] = await readKindsAssertions(tx, [{ sort: 'vertex', kind: comment.kind, fields: [comment.text, comment.time],
+  const fields = [comment.text, comment.time, ...(comment.externalAuthor === undefined ? [] : [comment.externalAuthor])];
+  const [records] = await readKindsAssertions(tx, [{ sort: 'vertex', kind: comment.kind, fields,
     subjectIds: edges!.map(edge => edge.from!) }], selector);
-  const comments = new Map(records!.map(record => [record.id, { uid: record.uid, text: String(record.values[comment.text]),
-    at: String(record.values[comment.time]), author: record.selectedAssertions.find(row => row.property === comment.text)?.author ?? null,
-  }]));
+  const comments = new Map(records!.map(record => {
+    const externalAuthor = comment.externalAuthor === undefined ? undefined : record.values[comment.externalAuthor];
+    return [record.id, { uid: record.uid, text: String(record.values[comment.text]), at: String(record.values[comment.time]),
+      ...(typeof externalAuthor === 'string' ? { externalAuthor } : {}),
+      author: typeof externalAuthor === 'string' ? null : record.selectedAssertions.find(row => row.property === comment.text)?.author ?? null,
+    }] as const;
+  }));
   const bySubject = new Map<number, WorkComment[]>();
   for (const edge of edges!) {
     const comment = comments.get(edge.from!);
@@ -358,7 +363,7 @@ async function readWorkComments(tx: OuterTransaction, contract: GraphContract, s
   return bySubject;
 }
 
-interface WorkComment { uid: string; text: string; at: string; author: string | null }
+interface WorkComment { uid: string; text: string; at: string; author: string | null; externalAuthor?: string }
 
 async function workDetails(tx: OuterTransaction, contract: GraphContract, manifest: KindsManifest, snapshot: WorkSnapshot) {
   const idsByKind = new Map<string, number[]>();
@@ -406,7 +411,7 @@ async function workDetails(tx: OuterTransaction, contract: GraphContract, manife
       blockedBy: activePrerequisites(snapshot, item).map(blocker => blocker.uid).sort(byCodePoint),
       createdAt, updatedAt, holder: hold === undefined ? null : snapshot.people.get(hold.holder) ?? hold.holder,
       reservationId: hold?.ref.uid ?? null,
-      comments: entries.map(entry => ({ ...entry, author: snapshot.people.get(entry.author ?? '') ?? entry.author ?? '' })),
+      comments: entries.map(entry => ({ ...entry, author: entry.externalAuthor ?? snapshot.people.get(entry.author ?? '') ?? entry.author ?? '' })),
     };
   };
 }
@@ -437,7 +442,7 @@ export async function workView(tx: OuterTransaction, manifest: KindsManifest, pr
   const reservation = [...snapshot.reservations.values()].find(hold => hold.root === item || hold.members.includes(item));
   const comment = workComment(manifest, contract, item.kind);
   const comments = comment === undefined ? [] : ((await readWorkComments(tx, contract, [item.id], comment)).get(item.id) ?? []).map(entry => ({
-    ...entry, authorName: entry.author === null ? null : snapshot.people.get(entry.author) ?? null,
+    ...entry, authorName: entry.externalAuthor ?? (entry.author === null ? null : snapshot.people.get(entry.author) ?? null),
   }));
   const values = Object.fromEntries((contract.vertex.find(kind => kind.name === item.kind)?.fields ?? [])
     .filter(field => Object.hasOwn(item.values, field.name)).map(field => [field.name, item.values[field.name]]));

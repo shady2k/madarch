@@ -661,8 +661,36 @@ export interface SemanticBinding {
   readonly line: number;
 }
 
+/**
+ * One source file's declared mapping (`mapping:` in the manifest): the kind each record becomes, the external
+ * reference that keeps the record's identity in the source system, the values its slots take, the fields the record
+ * fills and the edges its links become. `madarch work import-beads` reads this declaration, so no mapping of a source
+ * file lives in the importer.
+ */
+export interface SourceMapping {
+  readonly name: string;
+  readonly kind: string;
+  readonly externalReference: {
+    readonly kind: string;
+    readonly edge: string;
+    readonly system: string;
+    /** The external-reference fields the source identity fills, by slot: `externalId`, and `link` when it has one. */
+    readonly fields: Readonly<Record<string, string>>;
+    readonly line: number;
+  };
+  /** Each declared field's source values, by the field name the mapping fills. */
+  readonly values: ReadonlyMap<string, Readonly<Record<string, string>>>;
+  /** Each source slot's declared field of the kind. */
+  readonly fields: Readonly<Record<string, string>>;
+  /** Each source link type's declared edge of the catalogue. */
+  readonly edges: Readonly<Record<string, string>>;
+  readonly line: number;
+}
+
 export interface KindsManifest {
   readonly semanticBindings?: ReadonlyMap<string, SemanticBinding>;
+  /** The declared mappings of source files (`mapping:`), by the source system's name. */
+  readonly mapping?: ReadonlyMap<string, SourceMapping>;
   readonly valueTypes?: ValueTypes;
   file: string;
   /** What each role changes; a role the manifest does not declare reads everything open in the manifest's order. */
@@ -1181,6 +1209,7 @@ export function readKindsFolderFrom(files: KindsFileSource, productFolder: strin
   remapLines(manifest.expect);
   remapLines(manifest.roles);
   if (manifest.purposes !== undefined) remapLines(manifest.purposes);
+  if (manifest.mapping !== undefined) remapLines(manifest.mapping);
   remapLines(manifest.edges);
   remapLines(manifest.plugins);
   if (manifest.catalog !== undefined) {
@@ -2821,8 +2850,100 @@ export function parseKinds(input: string | { root: unknown; at: (path: (string |
       if (debug === true) journal = { debug: true };
     }
   }
+  const mappings = new Map<string, SourceMapping>();
+  const rawMapping = top['mapping'];
+  if (rawMapping !== undefined && !isRecord(rawMapping)) findings.push({ file, line: at(['mapping']), message: '"mapping" declares how a source file\'s records become entities: each name maps to { kind, external-reference, values, fields, edges }' });
+  if (isRecord(rawMapping)) for (const [name, raw] of Object.entries(rawMapping)) {
+    const path = ['mapping', name];
+    const problem = (tail: (string | number)[], message: string): void => { findings.push({ file, line: at([...path, ...tail]), message: `mapping "${name}": ${message}` }); };
+    if (!isRecord(raw)) { problem([], 'a mapping is { kind, external-reference, values, fields, edges }'); continue; }
+    const unknown = Object.keys(raw).find((key) => !['kind', 'external-reference', 'values', 'fields', 'edges'].includes(key));
+    if (unknown !== undefined) { problem([unknown], `unknown property "${unknown}": a mapping declares kind, external-reference, values, fields and edges`); continue; }
+    const kind = typeof raw['kind'] === 'string' ? kinds.get(raw['kind']) : undefined;
+    if (kind === undefined) { problem(['kind'], `kind ${JSON.stringify(raw['kind'])} is not declared`); continue; }
+    let sound = true;
+    const rawReference = raw['external-reference'];
+    let externalReference: SourceMapping['externalReference'] | undefined;
+    if (!isRecord(rawReference)) { problem(['external-reference'], 'external-reference is { kind, edge, system, fields }'); sound = false; }
+    else {
+      const referenceProblem = (tail: (string | number)[], message: string): void => problem(['external-reference', ...tail], message);
+      const unknownReference = Object.keys(rawReference).find((key) => !['kind', 'edge', 'system', 'fields'].includes(key));
+      if (unknownReference !== undefined) { referenceProblem([unknownReference], `unknown property "${unknownReference}": the external reference declares kind, edge, system and fields`); sound = false; }
+      const referenceKind = typeof rawReference['kind'] === 'string' ? kinds.get(rawReference['kind']) : undefined;
+      if (referenceKind === undefined) { referenceProblem(['kind'], `kind ${JSON.stringify(rawReference['kind'])} is not declared`); sound = false; }
+      const edge = typeof rawReference['edge'] === 'string' ? edges.get(rawReference['edge']) : undefined;
+      if (edge === undefined) { referenceProblem(['edge'], `edge ${JSON.stringify(rawReference['edge'])} is not declared`); sound = false; }
+      else if (!edge.from.some((one) => one === 'any' || one === kind.name) || !edge.to.some((one) => one === 'any' || one === referenceKind?.name)) {
+        referenceProblem(['edge'], `edge "${edge.name}" does not join "${kind.name}" to ${JSON.stringify(rawReference['kind'])}`); sound = false;
+      }
+      const system = rawReference['system'];
+      if (typeof system !== 'string' || system.trim() === '') { referenceProblem(['system'], 'system names the other system, such as "beads"'); sound = false; }
+      const referenceFields: Record<string, string> = {};
+      const rawReferenceFields = rawReference['fields'];
+      if (!isRecord(rawReferenceFields)) { referenceProblem(['fields'], 'fields maps externalId (and optionally link) to a field of the external-reference kind'); sound = false; }
+      else {
+        for (const slot of Object.keys(rawReferenceFields)) {
+          if (!['system', 'externalId', 'link'].includes(slot)) {
+            referenceProblem(['fields', slot], `unknown property ${JSON.stringify(slot)}`);
+            sound = false;
+            continue;
+          }
+          const field = rawReferenceFields[slot];
+          if (typeof field !== 'string' || !(referenceKind?.fields ?? []).some((one) => one.name === field)) { referenceProblem(['fields', slot], `field ${JSON.stringify(field)} is not declared by ${JSON.stringify(rawReference['kind'])}`); sound = false; continue; }
+          referenceFields[slot] = field;
+        }
+        const systemField = referenceFields['system'];
+        const idField = referenceFields['externalId'];
+        if (systemField === undefined || idField === undefined) {
+          referenceProblem(['fields'], 'system and externalId name the fields that keep the source system and identifier');
+          sound = false;
+        } else if (referenceKind !== undefined && (systemField === idField || referenceKind.key?.length !== 2
+          || !referenceKind.key.includes(systemField) || !referenceKind.key.includes(idField))) {
+          referenceProblem(['fields'], 'system and externalId must name the two key fields of the external reference');
+          sound = false;
+        }
+      }
+      if (sound && edge !== undefined && referenceKind !== undefined && typeof system === 'string') {
+        externalReference = { kind: referenceKind.name, edge: edge.name, system, fields: referenceFields, line: at([...path, 'external-reference']) };
+      }
+    }
+    const fields: Record<string, string> = {};
+    const rawFields = raw['fields'];
+    if (!isRecord(rawFields)) { problem(['fields'], 'fields maps a source slot to a declared field of the kind'); sound = false; }
+    else for (const [slot, field] of Object.entries(rawFields)) {
+      if (typeof field !== 'string' || !(kind.fields ?? []).some((one) => one.name === field)) { problem(['fields', slot], `field ${JSON.stringify(field)} is not declared by "${kind.name}"`); sound = false; continue; }
+      fields[slot] = field;
+    }
+    const values = new Map<string, Readonly<Record<string, string>>>();
+    const rawValues = raw['values'];
+    if (rawValues !== undefined && !isRecord(rawValues)) { problem(['values'], 'values maps a field the mapping fills to its source values'); sound = false; }
+    if (isRecord(rawValues)) for (const [field, table] of Object.entries(rawValues)) {
+      if (!Object.values(fields).includes(field)) { problem(['values', field], `"${field}" is not a field "fields" fills`); sound = false; continue; }
+      if (!isRecord(table)) { problem(['values', field], 'a value table maps each source value to a declared value'); sound = false; continue; }
+      const entries: Record<string, string> = {};
+      for (const [from, to] of Object.entries(table)) {
+        if (typeof to !== 'string') { problem(['values', field, from], `source value ${JSON.stringify(from)} maps to a declared value, got ${JSON.stringify(to)}`); sound = false; continue; }
+        entries[from] = to;
+      }
+      values.set(field, entries);
+    }
+    const edgeMap: Record<string, string> = {};
+    const rawEdges = raw['edges'];
+    if (rawEdges !== undefined && !isRecord(rawEdges)) { problem(['edges'], 'edges maps a source link type to a declared edge'); sound = false; }
+    if (isRecord(rawEdges)) for (const [type, edgeName] of Object.entries(rawEdges)) {
+      const edge = typeof edgeName === 'string' ? edges.get(edgeName) : undefined;
+      if (edge === undefined) { problem(['edges', type], `edge ${JSON.stringify(edgeName)} is not declared`); sound = false; continue; }
+      if (!edge.from.some((one) => one === 'any' || one === kind.name) || !edge.to.some((one) => one === 'any' || one === kind.name)) {
+        problem(['edges', type], `edge "${edge.name}" does not join "${kind.name}" to itself`); sound = false; continue;
+      }
+      edgeMap[type] = edge.name;
+    }
+    if (sound && externalReference !== undefined) {
+      mappings.set(name, { name, kind: kind.name, externalReference, values, fields, edges: edgeMap, line: at(path) });
+    }
+  }
   if (invalidWorkRules) return nothing(file, findings);
-  return { file, ...(rawSemanticBindings === undefined ? {} : { semanticBindings }), valueTypes, roles, ...(rawPurposes === undefined ? {} : { purposes }), properties, ...(valueSets.size === 0 ? {} : { values: valueSets }), kinds, ...(edges.size === 0 ? {} : { edges }), ...(plugins.size === 0 ? {} : { plugins }), groups, excludeDocuments, ignoreBlocks: ignoredBlocks, expect: wanted, ...(problems === undefined ? {} : { problems }), ...(catalogSchema === undefined ? {} : { catalog: { schema: catalogSchema, kinds: catalogEntries, findings: catalogFound } }), findings, ...(language === undefined ? {} : { language }), ...(diagram === undefined ? {} : { diagram }), ...(journal === undefined ? {} : { journal }) };
+  return { file, ...(rawSemanticBindings === undefined ? {} : { semanticBindings }), ...(rawMapping === undefined ? {} : { mapping: mappings }), valueTypes, roles, ...(rawPurposes === undefined ? {} : { purposes }), properties, ...(valueSets.size === 0 ? {} : { values: valueSets }), kinds, ...(edges.size === 0 ? {} : { edges }), ...(plugins.size === 0 ? {} : { plugins }), groups, excludeDocuments, ignoreBlocks: ignoredBlocks, expect: wanted, ...(problems === undefined ? {} : { problems }), ...(catalogSchema === undefined ? {} : { catalog: { schema: catalogSchema, kinds: catalogEntries, findings: catalogFound } }), findings, ...(language === undefined ? {} : { language }), ...(diagram === undefined ? {} : { diagram }), ...(journal === undefined ? {} : { journal }) };
 }
 
 /**
