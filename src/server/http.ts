@@ -946,7 +946,9 @@ export function createHandler(dependencies: {
     route('GET', '/api/events', (request) => wiki.events(request));
     const knowledge = dependencies.knowledge;
     if (knowledge !== undefined) {
-      mountOperations(app, knowledge.operations, error => errorLog(String(error)));
+      if (knowledge.operations !== undefined) {
+        mountOperations(app, knowledge.operations, error => errorLog(String(error)));
+      }
       route('GET', API.product, (request) => knowledge.identity(request));
       route('GET', '/graphql/schema', (request) => knowledge.graphqlSchema(request));
       route('POST', '/graphql', (request) => knowledge.graphql(request));

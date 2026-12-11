@@ -169,6 +169,24 @@ test('every graph and describe operation has one CLI invocation, route, OpenAPI 
   }
 });
 
+test('attempt discovery lists only operations allowed by its scope', async () => {
+  const app = new Hono();
+  mountOperations(app, {
+    audience: 'attempt',
+    permissions: ['discover'],
+    read: async () => { throw new Error('Discovery must not read the graph'); },
+  });
+
+  const list = await app.request('/api/operations');
+  expect(list.status).toBe(200);
+  const { data } = await list.json();
+  expect(data.map((entry: { id: string }) => entry.id)).toEqual(['operations.list', 'operations.describe']);
+
+  const hidden = await app.request('/api/operations/graph.search');
+  expect(hidden.status).toBe(404);
+  expect(await hidden.json()).toMatchObject({ error: { code: 'OPERATION_UNAVAILABLE' } });
+});
+
 test('graph reads a real product store and emits the shared port JSON', async () => {
   const home = mkdtempSync(join(tmpdir(), 'madarch-graph-cli-'));
   const kind = 'sample.entry';

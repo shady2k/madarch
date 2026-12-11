@@ -123,6 +123,9 @@ test('request start and end reach the configured sink without tracing; concurren
       },
     } as never,
   });
+  const discovery = await handler(new Request('http://test/api/operations'));
+  expect(discovery.status).toBe(404);
+  expect((await handler(new Request('http://test/api/openapi.json'))).status).toBe(404);
   const pending = handler(new Request('http://test/render/diagram'));
   expect(lines.some((line) => line.includes('http.request.start'))).toBe(true);
   const other = await handler(new Request('http://test/not-found'));
