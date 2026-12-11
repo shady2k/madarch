@@ -2675,7 +2675,6 @@ type KindAgent implements Entity {
   ownedBy(where: OwnedByEdgeWhere, orderBy: [OwnedByEdgeOrder!], first: Int, after: String): OwnedByConnection!
   ownedByOf(where: OwnedByEdgeWhere, orderBy: [OwnedByEdgeOrder!], first: Int, after: String): OwnedByConnection!
   questionAboutOf(first: Int, after: String): QuestionAboutConnection!
-  workExecutorOf(first: Int, after: String): WorkExecutorConnection!
 }
 
 type KindAgentConnection {
