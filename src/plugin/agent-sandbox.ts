@@ -31,21 +31,23 @@ function failure(message: string): Error {
 function seedOmpState(hostHome: string, home: string): void {
   const path = '.omp/agent/agent.db';
   const source = join(hostHome, path);
-  if (!existsSync(source)) return;
   const destination = join(home, path);
   // Omp updates SQLite during startup. Read a snapshot so committed WAL entries
   // are included and updates in the sandbox stay in its private home.
-  try {
-    const db = new Database(source, { readonly: true });
+  withSpanSync('fs.copy', { 'file.path': source }, () => {
+    if (!existsSync(source)) return;
     try {
-      mkdirSync(dirname(destination), { recursive: true, mode: 0o700 });
-      writeFileSync(destination, db.serialize(), { mode: 0o600, flag: 'wx' });
-    } finally {
-      db.close();
+      const db = new Database(source, { readonly: true });
+      try {
+        mkdirSync(dirname(destination), { recursive: true, mode: 0o700 });
+        writeFileSync(destination, db.serialize(), { mode: 0o600, flag: 'wx' });
+      } finally {
+        db.close();
+      }
+    } catch (error) {
+      throw failure(`Could not prepare the omp state from ${source}: ${(error as Error).message}`);
     }
-  } catch (error) {
-    throw failure(`Could not prepare the omp state from ${source}: ${(error as Error).message}`);
-  }
+  });
 }
 
 function sourceCliText(): Promise<string> {
