@@ -45,6 +45,7 @@ const activityKey = (uid: string, currentFillState?: boolean, validAt?: string):
 
 /** A kind whose fields a write may scan for mention tokens, as the writer declares them. */
 interface MentionFieldKind {readonly name:string;readonly fields:readonly FieldContract[];readonly evidence?:VertexContract['evidence']}
+interface LiteralVertexField {readonly kind:string;readonly name:string}
 /**
  * Whether a write reads a field as authored graph prose and so scans it for mention tokens (0039 items 5 and 29, the
  * boundary of `madarch-47vw.9`). Two payloads are not authored prose: immutable evidence content, whose exact bytes
@@ -57,6 +58,10 @@ export function fieldScansMentions(kind:MentionFieldKind|undefined,fieldName:str
  if(kind.fields.some(field=>field.name===fieldName&&field.mentions===false))return false;
  const evidence=kind.evidence;
  return !(evidence?.immutable===true&&evidence.contentField===fieldName);
+}
+
+function scansPublishedMentions(kind:MentionFieldKind|undefined,field:string,literal?:LiteralVertexField):boolean{
+ return (literal===undefined||literal.kind!==kind?.name||literal.name!==field)&&fieldScansMentions(kind,field);
 }
 
 interface ImmutableVertex extends Record<string,unknown> {
@@ -547,7 +552,7 @@ interface BatchAssertion extends AssertionInput {uid:string;id?:string;repeat?:b
  * admission (IMMUTABLE_KEY, IMMUTABLE_EVIDENCE, digest and content locators)
  * → removals. Within a phase, reject the first draft in input order.
  * Admit at one instant and keep database work set based (0039.25–29). */
-async function publishBatch(executor:SqlExecutor,prepared:PreparedContract,drafts:GraphDrafts,context:number,startup?:StartupOperation):Promise<number>{
+async function publishBatch(executor:SqlExecutor,prepared:PreparedContract,drafts:GraphDrafts,context:number,startup?:StartupOperation,literal?:LiteralVertexField):Promise<number>{
  return await withSpan('graph.write.publishBatch',{},async()=>{
  const {contract,version}=prepared;let binding=requireWriteCapability(executor);checkBindingRevision(binding,version,context);
  const kinds=new Map(contract.vertex.map(kind=>[kind.name,kind]));
@@ -561,8 +566,8 @@ async function publishBatch(executor:SqlExecutor,prepared:PreparedContract,draft
  for(const draft of drafts.edges??[]){await collect(draft.from);await collect(draft.to);}
  for(const draft of drafts.vertices)for(const evidence of draft.evidence??[])await collect(evidence.target);
  for(const draft of drafts.edges??[])for(const evidence of draft.evidence??[])await collect(evidence.target);
- const scannedFields=(kind:MentionFieldKind|undefined,values:Readonly<Record<string,unknown>>|undefined)=>Object.entries(values??{}).flatMap(([field,value])=>fieldScansMentions(kind,field)?scanMentions(value,''):[]);
- const mentions=drafts.vertices.flatMap(draft=>{const kind=kinds.get(draft.kind);return [...scannedFields(kind,draft.key),...scannedFields(kind,draft.values)];}).concat((drafts.edges??[]).flatMap(draft=>scannedFields(contract.edge.find(kind=>kind.name===draft.kind),draft.values)));
+ const scannedFields=(kind:MentionFieldKind|undefined,values:Readonly<Record<string,unknown>>|undefined,literal?:LiteralVertexField)=>Object.entries(values??{}).flatMap(([field,value])=>scansPublishedMentions(kind,field,literal)?scanMentions(value,''):[]);
+ const mentions=drafts.vertices.flatMap(draft=>{const kind=kinds.get(draft.kind);return [...scannedFields(kind,draft.key,literal),...scannedFields(kind,draft.values,literal)];}).concat((drafts.edges??[]).flatMap(draft=>scannedFields(contract.edge.find(kind=>kind.name===draft.kind),draft.values)));
  const requested=new Set<string>([...vertexUids,...mentions.map(mention=>mention.uid)]);
  for(const ref of references)requested.add(namedByUid(ref)?ref.uid!:await refUid(executor,contract,ref,context));
  await acquireGraphWriteLock(executor);
@@ -650,7 +655,7 @@ async function publishBatch(executor:SqlExecutor,prepared:PreparedContract,draft
   for(const [property,value] of Object.entries(draft.values??{})){plans.push({...common,property,value,language:draft.lang});written++;}
  }
  for(const plan of plans){
-  for(const mention of fieldScansMentions(contract[plan.sort].find(kind=>kind.name===plan.kind),plan.property)?scanMentions(plan.value,`/values/${plan.property.split('~').join('~0').split('/').join('~1')}`):[]){const node=nodes.get(mention.uid);if(!node)throw new Error(`${WHERE}:120: TARGET_MISSING ${mention.path} ${mention.uid}`);if(!(activeBirths.has(node.uid)))needActive.set(node.uid,{uid:node.uid,kind:node.kind,error:`TARGET_MISSING ${mention.path}`});}
+  for(const mention of scansPublishedMentions(contract[plan.sort].find(kind=>kind.name===plan.kind),plan.property,plan.sort==='vertex'?literal:undefined)?scanMentions(plan.value,`/values/${plan.property.split('~').join('~0').split('/').join('~1')}`):[]){const node=nodes.get(mention.uid);if(!node)throw new Error(`${WHERE}:120: TARGET_MISSING ${mention.path} ${mention.uid}`);if(!(activeBirths.has(node.uid)))needActive.set(node.uid,{uid:node.uid,kind:node.kind,error:`TARGET_MISSING ${mention.path}`});}
   for(const evidence of plan.evidence??[]){try{validateEvidenceLocator(evidence.locator??{});if(!kinds.get(evidence.target.kind)?.evidence?.immutable)throw new Error(`${WHERE}:151: EVIDENCE_INVALID target must declare immutable evidence support`);await getEndpoint(evidence.target);}catch(error){throw new Error(`${String(error)}; subject ${plan.kind} ${[...nodes.values()].find(node=>node.id===plan.subjectId)?.uid??plan.subjectId}`);}}
  }
  const edgeRows=edgeInputs.length?(await executor.query<{id:string;uid:string}>(`INSERT INTO edge(uid,entity_id,from_node,to_node,discriminator,context_id)
@@ -667,7 +672,7 @@ async function publishBatch(executor:SqlExecutor,prepared:PreparedContract,draft
  // A concurrent writer can admit an endpoint after this transaction opened.
  // In that case its dependent batch needs a shared start so a new vertex and
  // its required edges take effect together. Keep explicitly bounded intervals.
- await insertBatchAssertions(executor,prepared,plans,nodes,entities,binding,context,instant,accepted,lateEndpointAt);
+ await insertBatchAssertions(executor,prepared,plans,nodes,entities,binding,context,instant,accepted,lateEndpointAt,literal);
  for(const node of nodes.values()){
   const parents=keyRoles.filter(role=>role.kind===node.kind).flatMap(role=>edgeInputs.filter(edge=>edge.kind===role.edge&&(role.direction==='from'?edge.from:edge.to)===node.id).map(edge=>{
    const parent=[...nodes.values()].find(candidate=>candidate.id===(role.direction==='from'?edge.to:edge.from))!;
@@ -740,7 +745,7 @@ export async function graphVerticesOutsideScope(
  });
 }
 
-async function insertBatchAssertions(executor:SqlExecutor,prepared:PreparedContract,plans:AssertionInput[],nodes:Map<string,BatchNode>,entities:Map<string,string>,binding:WriteCapability,context:number,instant:number,accepted:number,lateEndpointAt?:number):Promise<BatchAssertion[]>{
+async function insertBatchAssertions(executor:SqlExecutor,prepared:PreparedContract,plans:AssertionInput[],nodes:Map<string,BatchNode>,entities:Map<string,string>,binding:WriteCapability,context:number,instant:number,accepted:number,lateEndpointAt?:number,literalVertexField?:LiteralVertexField):Promise<BatchAssertion[]>{
  return await withSpan('graph.write.insertBatchAssertions',{},async()=>{
  const {contract}=prepared;
  const nodeIds=new Map([...nodes.values()].map(node=>[node.id,node]));
@@ -753,7 +758,7 @@ async function insertBatchAssertions(executor:SqlExecutor,prepared:PreparedContr
    if(input.operation!=='assert'||input.language!=null||!sameValue(nodeIds.get(input.subjectId)!.key[input.property],input.value))throw new Error(`${WHERE}:165: IMMUTABLE_KEY ${input.kind}.${input.property}: identity changes require a new UID`);
   }
   if(input.operation==='assert'){validate(field,input.value);validateFieldValue(contract,field,input.value);}else if(input.value!==undefined)throw new Error(`${WHERE}:117: RETRACTION_VALUE`);
-  return {...input,uid:newUid(),field,mentions:fieldScansMentions(kind,input.property)?scanMentions(input.value,`/values/${input.property.split('~').join('~0').split('/').join('~1')}`):[]};
+  return {...input,uid:newUid(),field,mentions:scansPublishedMentions(kind,input.property,input.sort==='vertex'?literalVertexField:undefined)?scanMentions(input.value,`/values/${input.property.split('~').join('~0').split('/').join('~1')}`):[]};
  });
  await checkWorkRules(executor,contract,assertions,context);
  const tables=new Map<string,{kind:string;sort:'vertex'|'edge';property:string;inputs:BatchAssertion[]}>();
@@ -931,10 +936,10 @@ export async function publishStartupOperation(executor: SqlExecutor, declared: G
  }, binding.context, { vertex, author, validFrom });
 }
 
-export async function publishGraphDrafts(executor:SqlExecutor,declared:GraphContract,drafts:GraphDrafts,context=1,_options:Record<string,unknown>={}):Promise<number>{
- return await publishDrafts(executor,declared,drafts,context);
+export async function publishGraphDrafts(executor:SqlExecutor,declared:GraphContract,drafts:GraphDrafts,context=1,options:Record<string,unknown>&{literalVertexField?:LiteralVertexField}={}):Promise<number>{
+ return await publishDrafts(executor,declared,drafts,context,undefined,options.literalVertexField);
 }
-async function publishDrafts(executor:SqlExecutor,declared:GraphContract,drafts:GraphDrafts,context:number,startup?:StartupOperation):Promise<number>{
+async function publishDrafts(executor:SqlExecutor,declared:GraphContract,drafts:GraphDrafts,context:number,startup?:StartupOperation,literal?:LiteralVertexField):Promise<number>{
  return await withSpan('graph.publish',{},async()=>{
  const prepared=preparePublicationContract(declared);const {contract}=prepared;checkBindingRevision(requireWriteCapability(executor),prepared.version,context);
  const checkFields=(kind:{readonly name:string;readonly fields:readonly FieldContract[]},values:Readonly<Record<string,unknown>>):void=>{
@@ -950,10 +955,10 @@ async function publishDrafts(executor:SqlExecutor,declared:GraphContract,drafts:
   for(const name of kind.key)permitted(binding,contract,draft.kind,name);
   for(const name of Object.keys(draft.values??{}))permitted(binding,contract,draft.kind,name);
   for(const evidence of draft.evidence??[])validateEvidenceLocator(evidence.locator??{});
-  for(const [property,value] of Object.entries(draft.values??{}))if(fieldScansMentions(kind,property))scanMentions(value,'/values');
+  for(const [property,value] of Object.entries(draft.values??{}))if(scansPublishedMentions(kind,property,literal))scanMentions(value,'/values');
  }catch(error){if(error instanceof Error){error.message+=`; subject ${draft.kind} ${draft.uid??canonicalJson(draft.key)}`;throw error;}throw error;}}
  for(const draft of drafts.edges??[]){const kind=contract.edge.find(kind=>kind.name===draft.kind);if(!kind)throw new Error(`${WHERE}:198: UNKNOWN_EDGE ${draft.kind}`);checkRef(draft.from);checkRef(draft.to);checkFields(kind,draft.values??{});}
- let written=await publishBatch(executor,prepared,drafts,context,startup);
+ let written=await publishBatch(executor,prepared,drafts,context,startup,literal);
  if(drafts.removals.length)written+=await removeEntities(executor,contract,drafts.removals,context);
  if(drafts.edgeRemovals?.length){const named=await resolveEdgeRemovals(executor,contract,drafts.edgeRemovals,context);for(const [index,draft] of drafts.edgeRemovals.entries()){const edge=named[index];if(edge?.id!==undefined&&await withdrawEdge(executor,contract,draft.kind,edge.id,context,draft.evidence))written++;}}
  // The one writer raises the wake for the publication it keeps (ALX-2181): inside this transaction, so PostgreSQL

@@ -663,7 +663,7 @@ export class KnowledgeProduct {
   }
 
   async importBeads(file: string, lines: readonly BeadsLine[]) {
-    const { owner, manifest } = await this.publishedWork(true);
+    const { owner, manifest } = await this.publishedWork();
     const result = await importBeads(owner, manifest, () => this.workBinding(owner, manifest), file, lines);
     this.kindCountsCache.clear();
     this.notify();
@@ -678,14 +678,13 @@ export class KnowledgeProduct {
     return answer;
   }
 
-  private async publishedWork(preferPublished = false) {
+  private async publishedWork() {
     const identity = this.product();
     if ('message' in identity) throw new LoopRefusal(409, identity.message);
-    if (preferPublished) {
-      const owner = await this.openStore(true);
-      const manifest = await owner?.transaction('snapshot', tx => readPublishedManifest(tx));
-      if (owner !== null && manifest !== undefined) return { owner, identity, manifest };
-    }
+    this.requireManifestPublication();
+    const prepared = await this.openStore(true);
+    const published = await prepared?.transaction('snapshot', tx => readPublishedManifest(tx));
+    if (prepared !== null && published !== undefined) return { owner: prepared, identity, manifest: published };
     const owner = await this.open(true);
     const manifest = await owner.transaction('snapshot', tx => readPublishedManifest(tx));
     if (manifest === undefined) throw new WriteRefusal('the graph holds no published manifest');
@@ -773,11 +772,16 @@ export class KnowledgeProduct {
     return {transaction:owner.transaction.bind(owner),graphContract};
   }
 
-  private async open(graphOnly = false, publishedForPreparation = false): Promise<DatabaseOwner> {
-    if (this.closed) throw new Error('the wiki is shutting down');
+  private requireManifestPublication(publishedForPreparation = false) {
     const publication = manifestPublicationState(this.folder);
     if (publication?.status === 'pending' && !publishedForPreparation) throw new WikiReadError('The catalogue is being published. Please wait.');
     if (publication?.status === 'failed') throw new WikiReadError(`The catalogue could not be published: ${publication.message}`);
+    return publication;
+  }
+
+  private async open(graphOnly = false, publishedForPreparation = false): Promise<DatabaseOwner> {
+    if (this.closed) throw new Error('the wiki is shutting down');
+    const publication = this.requireManifestPublication(publishedForPreparation);
     this.lastUse = Date.now();
     this.opening ??= (async () => {
       // Managed readers use only what the daemon published, not a second read of the checkout.

@@ -336,7 +336,38 @@ export function workComment(manifest: KindsManifest, contract: GraphContract, ta
   return { kind: binding.kind, attachment: attachment.kind, author: author.kind, text, time, externalAuthor: binding.fields['externalAuthor'] };
 }
 
-async function readWorkComments(tx: OuterTransaction, contract: GraphContract, subjects: number[], comment: NonNullable<ReturnType<typeof workComment>>) {
+interface WorkExternalReference { system: string; externalId: string }
+
+async function readWorkExternalReferences(tx: OuterTransaction, contract: GraphContract, manifest: KindsManifest, subjects: number[]) {
+  const references = new Map<number, WorkExternalReference[]>();
+  const binding = manifest.mapping?.get('beads')?.externalReference;
+  if (binding === undefined || subjects.length === 0) return references;
+  const selector = { contract, currentValues: true, includeEvidence: false, selectedOnly: true } as const;
+  const [edges] = await readKindsAssertions(tx, [{ sort: 'edge', kind: binding.edge, fields: [],
+    edgeEndpoints: { direction: 'from', ids: subjects } }], selector, 'values');
+  if (edges!.length === 0) return references;
+  const [targets] = await readKindsAssertions(tx, [{ sort: 'vertex', kind: binding.kind, fields: [],
+    subjectIds: [...new Set(edges!.map(edge => edge.to!))] }], selector, 'values');
+  const byId = new Map(targets!.map(target => [target.id, target.key]));
+  for (const edge of edges!) {
+    const key = byId.get(edge.to!);
+    const system = key?.[binding.fields['system']!];
+    const externalId = key?.[binding.fields['externalId']!];
+    if (typeof system !== 'string' || typeof externalId !== 'string') {
+      throw new WorkQueueRefusal(edge.uid, 'external reference is missing its source identity');
+    }
+    const entries = references.get(edge.from!) ?? [];
+    entries.push({ system, externalId });
+    references.set(edge.from!, entries);
+  }
+  for (const entries of references.values()) {
+    entries.sort((a, b) => byCodePoint(a.system, b.system) || byCodePoint(a.externalId, b.externalId));
+  }
+  return references;
+}
+
+async function readWorkComments(tx: OuterTransaction, contract: GraphContract, manifest: KindsManifest, subjects: number[],
+  comment: NonNullable<ReturnType<typeof workComment>>) {
   const selector = { contract, currentValues: true, includeEvidence: false, selectedOnly: true } as const;
   const [edges] = await readKindsAssertions(tx, [{ sort: 'edge', kind: comment.attachment, fields: [],
     edgeEndpoints: { direction: 'to', ids: subjects } }], selector, 'values');
@@ -344,10 +375,13 @@ async function readWorkComments(tx: OuterTransaction, contract: GraphContract, s
   const fields = [comment.text, comment.time, ...(comment.externalAuthor === undefined ? [] : [comment.externalAuthor])];
   const [records] = await readKindsAssertions(tx, [{ sort: 'vertex', kind: comment.kind, fields,
     subjectIds: edges!.map(edge => edge.from!) }], selector);
+  const references = await readWorkExternalReferences(tx, contract, manifest, records!.map(record => record.id));
   const comments = new Map(records!.map(record => {
     const externalAuthor = comment.externalAuthor === undefined ? undefined : record.values[comment.externalAuthor];
+    const externalReferences = references.get(record.id);
     return [record.id, { uid: record.uid, text: String(record.values[comment.text]), at: String(record.values[comment.time]),
       ...(typeof externalAuthor === 'string' ? { externalAuthor } : {}),
+      ...(externalReferences === undefined ? {} : { externalReferences }),
       author: typeof externalAuthor === 'string' ? null : record.selectedAssertions.find(row => row.property === comment.text)?.author ?? null,
     }] as const;
   }));
@@ -363,7 +397,7 @@ async function readWorkComments(tx: OuterTransaction, contract: GraphContract, s
   return bySubject;
 }
 
-interface WorkComment { uid: string; text: string; at: string; author: string | null; externalAuthor?: string }
+interface WorkComment { uid: string; text: string; at: string; author: string | null; externalAuthor?: string; externalReferences?: WorkExternalReference[] }
 
 async function workDetails(tx: OuterTransaction, contract: GraphContract, manifest: KindsManifest, snapshot: WorkSnapshot) {
   const idsByKind = new Map<string, number[]>();
@@ -390,7 +424,8 @@ async function workDetails(tx: OuterTransaction, contract: GraphContract, manife
     }
   }
   const words = await readPersonWords(tx, [...operations], contract);
-  const comments = binding === undefined ? new Map<number, WorkComment[]>() : await readWorkComments(tx, contract, commentSubjects, binding);
+  const references = await readWorkExternalReferences(tx, contract, manifest, [...snapshot.items.keys()]);
+  const comments = binding === undefined ? new Map<number, WorkComment[]>() : await readWorkComments(tx, contract, manifest, commentSubjects, binding);
   const reservations = new Map<number, Reservation>();
   for (const hold of snapshot.reservations.values()) {
     for (const item of [hold.root, ...hold.members]) reservations.set(item.id, hold);
@@ -404,8 +439,10 @@ async function workDetails(tx: OuterTransaction, contract: GraphContract, manife
     if (createdAt === undefined || updatedAt === undefined) throw new WorkQueueRefusal(item.uid, 'work history has no timestamps');
     const request = words.get(creatingOperationOf(history) ?? '')?.request.text;
     const hold = reservations.get(item.id);
+    const externalReferences = references.get(item.id);
     return {
       labels: item.values['labels'] ?? [], body: String(item.values['description'] ?? request ?? ''),
+      ...(externalReferences === undefined ? {} : { externalReferences }),
       values: Object.fromEntries((contract.vertex.find(kind => kind.name === item.kind)?.fields ?? [])
         .filter(field => Object.hasOwn(item.values, field.name)).map(field => [field.name, item.values[field.name]])),
       blockedBy: activePrerequisites(snapshot, item).map(blocker => blocker.uid).sort(byCodePoint),
@@ -441,7 +478,7 @@ export async function workView(tx: OuterTransaction, manifest: KindsManifest, pr
     .sort((a, b) => byCodePoint(a.uid, b.uid)).map(summary);
   const reservation = [...snapshot.reservations.values()].find(hold => hold.root === item || hold.members.includes(item));
   const comment = workComment(manifest, contract, item.kind);
-  const comments = comment === undefined ? [] : ((await readWorkComments(tx, contract, [item.id], comment)).get(item.id) ?? []).map(entry => ({
+  const comments = comment === undefined ? [] : ((await readWorkComments(tx, contract, manifest, [item.id], comment)).get(item.id) ?? []).map(entry => ({
     ...entry, authorName: entry.externalAuthor ?? (entry.author === null ? null : snapshot.people.get(entry.author) ?? null),
   }));
   const values = Object.fromEntries((contract.vertex.find(kind => kind.name === item.kind)?.fields ?? [])
