@@ -13,6 +13,7 @@ test('a read refused for its arguments points at the CLI, not at the MCP tool li
   expect(refused.answer).toMatchObject({
     error: {
       code: 'INVALID_ARGUMENT',
+      message: 'The arguments do not match the tool schema.',
       fixHint: 'Run madarch graph describe --json for the required fields and bounds.',
       path: '/notAField',
     },
