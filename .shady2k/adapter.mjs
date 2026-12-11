@@ -149,6 +149,13 @@ function compareId(a, b) {
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
+function compareBacklogId(a, b) {
+  // The time gate reads claims with equal timestamps in backlog order.
+  const left = beadsTaskIds(a)[0] ?? a.id;
+  const right = beadsTaskIds(b)[0] ?? b.id;
+  return left < right ? -1 : left > right ? 1 : compareId(a, b);
+}
+
 function legacyBacklog(root) {
   const path = join(root, EXPORT);
   const snapshot = normalize(readFileSync(path, 'utf8'), path);
@@ -230,7 +237,7 @@ export function backlog({ root = ROOT, references = [], allowLegacy = true } = {
   const { aliases, missing } = resolveRefs(items, new Set(references));
   issues.push(...requestedLegacy(root, missing, nativeIds));
   return {
-    generatedAt: new Date().toISOString(), source: 'madarch work list --json', issues: issues.sort(compareId),
+    generatedAt: new Date().toISOString(), source: 'madarch work list --json', issues: issues.sort(compareBacklogId),
     ...(aliases.size === 0 ? {} : { aliases: Object.fromEntries(aliases) }),
   };
 }

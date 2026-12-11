@@ -181,6 +181,12 @@ test('imported comments retain the IDs and dates the gate reads', () => workFixt
   assert.deepEqual(result.damaged, []);
 }));
 
+test('the backlog keeps historical task order when new IDs reverse it', () => workFixture(read => {
+  const first = workRow('b', { externalReferences: [{ system: 'beads', externalId: 'madarch-first' }] });
+  const second = workRow('a', { externalReferences: [{ system: 'beads', externalId: 'madarch-second' }] });
+  assert.deepEqual(read(second, first).map(issue => issue.id), [first.id, second.id]);
+}));
+
 test('the tracker bridge reads the full legacy backlog only for the three transition errors', () => {
   const root = mkdtempSync(join(tmpdir(), 'madarch-tracker-bridge-'));
   try {
