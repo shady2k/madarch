@@ -8,7 +8,6 @@ sources:
 acquisition:
 - document
 - conversation
-- not-implemented
 relation-constraints:
   out:
   - documents
@@ -16,7 +15,25 @@ relation-constraints:
   in:
   - documents
   - evidences
+  - external-reference
 template-policy: none
+source: graph
+origin: person
+key: [system, external_id]
+fields:
+- name: system
+  type: text
+  binding:
+    agent: The name of the other system, such as the tracker the entity was imported from.
+- name: external_id
+  type: text
+  binding:
+    agent: The identifier the entity has in that other system; system and external_id together are the external reference's natural key.
+- name: link
+  type: text
+  nullable: true
+  binding:
+    agent: The address a person can open to reach the entity in the other system.
 labels:
   en:
     one: External reference

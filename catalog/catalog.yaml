@@ -1093,6 +1093,9 @@ catalog:
     usesTool: {"source": "https://spdx.github.io/spdx-spec/v3.0.1/model/Core/Vocabularies/RelationshipType/", "labels": {"en": {"out": "uses tool", "in": "tool of"}, "ru": {"out": "использует инструмент", "in": "инструмент для"}}}
     verifies: {"labels": {"en": {"out": "verifies", "in": "verified by"}, "ru": {"out": "верифицирует", "in": "верифицировано"}}}
     blocks: {"labels": {"en": {"out": "blocks", "in": "blocked by"}, "ru": {"out": "блокирует", "in": "заблокировано"}}}
+    work.discovered-from: {"labels": {"en": {"out": "discovered from", "in": "revealed"}, "ru": {"out": "обнаружена из", "in": "выявила"}}}
+    external-reference: {"labels": {"en": {"out": "external reference", "in": "external reference of"}, "ru": {"out": "внешняя ссылка", "in": "внешняя ссылка для"}}}
+    work.related: {"labels": {"en": {"out": "related to", "in": "related from"}, "ru": {"out": "связана с", "in": "связана с"}}}
     work-reservation-root: {"source": "https://www.postgresql.org/docs/current/explicit-locking.html", "labels": {"en": {"out": "Reserved root", "in": "Reservation"}, "ru": {"out": "Корень брони", "in": "Бронь"}}}
     work-reservation-holder: {"source": "https://www.postgresql.org/docs/current/explicit-locking.html", "labels": {"en": {"out": "Holder", "in": "Held reservation"}, "ru": {"out": "Ответственный", "in": "Бронь ответственного"}}}
     work-reservation-member: {"source": "https://www.postgresql.org/docs/current/explicit-locking.html", "labels": {"en": {"out": "Reserved work", "in": "Membership in a reservation"}, "ru": {"out": "Забронированная работа", "in": "Участие в брони"}}}
@@ -1119,6 +1122,43 @@ catalog:
     component.implemented-by: {"labels": {"en": {"out": "implemented by", "in": "implements component"}, "ru": {"out": "реализован модулем", "in": "реализует компонент"}}}
     term.in-domain: {"labels": {"en": {"out": "in subject field", "in": "defines concepts"}, "ru": {"out": "в предметной области", "in": "определяет понятия"}}}
     product.uses-repository: {"labels": {"en": {"out": "uses repository", "in": "used by product"}, "ru": {"out": "использует репозиторий", "in": "используется продуктом"}}}
+# `mapping` declares how a source file's records become entities of the catalogue (tracker decision Q1.17): the kind each
+# record becomes, the external reference that keeps its source identity, the values each slot takes from the source, the
+# fields the record fills and the edges its links become. `madarch work import-beads` reads this declaration and names a
+# line of this file for every key it does not know, so the import holds no mapping of its own.
+mapping:
+  beads:
+    kind: native-task
+    external-reference:
+      kind: external-reference
+      edge: work.external-reference
+      system: beads
+      fields: {system: system, externalId: external_id, link: link}
+    values:
+      status: {open: open, in_progress: in_progress, closed: closed, deferred: deferred, tombstone: tombstone}
+      priority: {"0": p0, "1": p1, "2": p2, "3": p3, "4": p4}
+      issue_type: {task: task, bug: bug, epic: epic, chore: chore, feature: feature}
+    fields:
+      title: title
+      description: description
+      labels: labels
+      status: status
+      priority: priority
+      issue_type: issue_type
+      created_at: source_created_at
+      updated_at: source_updated_at
+      created_by: source_created_by
+      closed_at: closed_at
+      close_reason: close_reason
+      defer_until: defer_until
+      deleted_at: deleted_at
+      delete_reason: delete_reason
+    edges:
+      parent-child: parent
+      blocks: blocks
+      related: work.related
+      discovered-from: work.discovered-from
+
 edges:
 - name: code.contains
   from:
@@ -2395,7 +2435,7 @@ edges:
   - person
   cardinality:
     from:
-      min: 1
+      min: 0
       max: 1
     to:
       min: 0
@@ -4391,6 +4431,33 @@ edges:
   cardinality:
     from: { min: 0, max: null }
     to: { min: 0, max: null }
+- name: work.related
+  from: [epic, feature, milestone, native-task, stage, task]
+  to: [epic, feature, milestone, native-task, stage, task]
+  labels:
+    en: { out: related to, in: related from }
+    ru: { out: связана с, in: связана с }
+  cardinality:
+    from: { min: 0, max: null }
+    to: { min: 0, max: null }
+- name: work.discovered-from
+  from: [epic, feature, milestone, native-task, stage, task]
+  to: [epic, feature, milestone, native-task, stage, task]
+  labels:
+    en: { out: discovered from, in: revealed }
+    ru: { out: обнаружена из, in: выявила }
+  cardinality:
+    from: { min: 0, max: null }
+    to: { min: 0, max: null }
+- name: work.external-reference
+  from: [epic, feature, milestone, native-task, stage, task, comment]
+  to: [external-reference]
+  labels:
+    en: { out: external reference, in: external reference of }
+    ru: { out: внешняя ссылка, in: внешняя ссылка для }
+  cardinality:
+    from: { min: 0, max: null }
+    to: { min: 0, max: 1 }
 - name: appliesTo
   from: [comment]
   to: [epic, feature, milestone, native-task, stage, task]
@@ -4635,7 +4702,7 @@ semantic-bindings:
     fields: {}
   work-comment:
     kind: comment
-    fields: {text: body, time: created_at}
+    fields: {text: body, time: created_at, externalAuthor: external_author}
     edges:
       attachment: {kind: appliesTo, direction: from}
       author: {kind: comment-author, direction: from}

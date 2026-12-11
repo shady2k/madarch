@@ -7,8 +7,8 @@ sources:
 acquisition:
 - conversation
 relation-constraints:
-  out: [parent, blocks, work-executor]
-  in: [appliesTo, parent, blocks, work-reservation-root, work-reservation-member, work-order-exception-task]
+  out: [parent, blocks, work.related, work.discovered-from, external-reference, work-executor]
+  in: [appliesTo, parent, blocks, work.related, work.discovered-from, work-reservation-root, work-reservation-member, work-order-exception-task]
 template-policy: page
 source: graph
 origin: person
@@ -17,7 +17,7 @@ key: []
 title: title
 details:
 - field: status
-  statuses: [open, in_progress, blocked, closed, done, archived]
+  statuses: [open, in_progress, blocked, closed, done, archived, deferred, tombstone]
   satisfies: [closed, done, archived]
   queue: { ready: open, claimed: in_progress }
   transitions:
@@ -37,6 +37,19 @@ details:
   - { from: done, to: open }
   - { from: done, to: archived }
   - { from: archived, to: open }
+  - { from: open, to: deferred }
+  - { from: in_progress, to: deferred }
+  - { from: blocked, to: deferred }
+  - { from: deferred, to: open }
+  - { from: deferred, to: in_progress }
+  - { from: deferred, to: closed }
+  - { from: deferred, to: tombstone }
+  - { from: open, to: tombstone }
+  - { from: in_progress, to: tombstone }
+  - { from: blocked, to: tombstone }
+  - { from: closed, to: tombstone }
+  - { from: done, to: tombstone }
+  - { from: archived, to: tombstone }
 fields:
 - name: title
   type: text
@@ -64,6 +77,56 @@ fields:
   nullable: true
   binding:
     agent: The position of this work among work at the same priority level; a smaller number comes first.
+- name: description
+  type: text
+  nullable: true
+  binding:
+    agent: What has to change and how a reader sees that it is done, in the words the source gave it.
+- name: issue_type
+  type: value-set-value
+  nullable: true
+  binding:
+    agent: The kind of work the source tracker recorded, kept as the source stated it.
+- name: source_created_at
+  type: timestamp
+  nullable: true
+  binding:
+    agent: When the source tracker created this work item.
+- name: source_updated_at
+  type: timestamp
+  nullable: true
+  binding:
+    agent: When the source tracker last updated this work item.
+- name: source_created_by
+  type: text
+  nullable: true
+  binding:
+    agent: The original author's name in the source tracker.
+- name: closed_at
+  type: timestamp
+  nullable: true
+  binding:
+    agent: The instant the source tracker recorded the work as closed.
+- name: close_reason
+  type: text
+  nullable: true
+  binding:
+    agent: Why the work was closed, as the source tracker recorded it.
+- name: defer_until
+  type: timestamp
+  nullable: true
+  binding:
+    agent: The instant the source tracker planned the deferred work to come back.
+- name: deleted_at
+  type: timestamp
+  nullable: true
+  binding:
+    agent: The instant the source tracker removed the work.
+- name: delete_reason
+  type: text
+  nullable: true
+  binding:
+    agent: Why the source tracker removed the work.
 labels:
   en:
     one: Native task
