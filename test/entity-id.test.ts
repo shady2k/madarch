@@ -49,6 +49,8 @@ describe('the shortest unambiguous prefix', () => {
   test('is one digit when no other identity shares it', () => {
     expect(shortestUid(alone, [alone])).toBe('a');
     expect(entityId('madarch', alone, [alone])).toBe('madarch-a');
+    // A caller that names no product gets no hyphen: the empty prefix is not a prefix of nothing followed by a dash.
+    expect(entityId('', alone, [alone])).toBe('a');
   });
 
   test('grows until it names this identity alone', () => {
@@ -75,6 +77,9 @@ describe('reading an id back', () => {
     expect(referenceHex('madarch', 'madarch-abcdef01')).toBe('abcdef01');
     expect(referenceHex('madarch', 'ABCDEF01')).toBe('abcdef01');
     expect(referenceHex('madarch', 'madarch-a1b2')).toBe('a1b2');
+    // The product's own prefix is read in either case, as the digits are: a person types a name as they spell it.
+    expect(referenceHex('madarch', 'MADARCH-ab')).toBe('ab');
+    expect(referenceHex('madarch', 'Madarch-ABCDEF01')).toBe('abcdef01');
     expect(referenceHex('madarch', 'madarch-')).toBeUndefined();
     expect(referenceHex('madarch', 'madarch-xyz')).toBeUndefined();
     expect(referenceHex('', 'ab')).toBe('ab');
@@ -84,6 +89,17 @@ describe('reading an id back', () => {
     expect(resolveEntityId('madarch', 'madarch-abcdef01', all)).toBe(one);
     expect(resolveEntityId('madarch', one, all)).toBe(one);
     expect(resolveEntityId('madarch', 'madarch-abcdef0100', all)).toBe(one);
+  });
+
+  test('an ambiguous prefix is refused with every candidate named, and no prefix prints a stray hyphen', () => {
+    // A caller that names no product names its candidates by their digits alone.
+    let refusal: unknown;
+    try { resolveEntityId('', 'ab', all); } catch (error) { refusal = error; }
+    expect((refusal as EntityIdRefusal).candidates).toEqual([one.replaceAll('-', ''), two.replaceAll('-', ''), other.replaceAll('-', '')].sort());
+    for (const candidate of (refusal as EntityIdRefusal).candidates) {
+      expect(candidate).toMatch(/^[0-9a-f]+$/u);
+      expect((refusal as EntityIdRefusal).message).toContain(candidate);
+    }
   });
 
   test('an ambiguous prefix is refused with its candidates, never guessed', () => {

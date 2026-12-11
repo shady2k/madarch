@@ -11,8 +11,12 @@
  * it is not part of what this module states.
  *
  * A reference a person typed names one entity or nothing: a prefix more than one identity shares is refused with the
- * candidates named, never guessed. The prefix is computed over every identity of the product, including withdrawn
- * entities, whose identity persists, so an abbreviation that was unambiguous never starts naming another entity.
+ * candidates named, never guessed. The prefix is computed over the identities the caller names, withdrawn ones included,
+ * whose identity persists, so an abbreviation that was unambiguous never starts naming another entity. Today the authoring
+ * request reads one kind's identities, because that is the set it writes among and the displayed id does not name the kind:
+ * two kinds can print the same id until T4's product-wide resolver, which is the surface that receives a reference without
+ * a kind, passes every identity of the product as that set. This module keeps taking the set as an argument so that
+ * resolver needs no change here.
  */
 import { byCodePoint } from '../model/order.js';
 
@@ -47,9 +51,14 @@ export function shortestUid(uid: string, all: readonly string[]): string {
   return hex.slice(0, length);
 }
 
+/** An id under its product's prefix: the hyphen is part of the form, so a caller that names no product gets none. */
+function under(prefix: string, id: string): string {
+  return prefix === '' ? id : `${prefix}-${id}`;
+}
+
 /** The id a person prints and types for one identity: `<product>-<shortest prefix>`, which `referenceHex` reads back. */
 export function entityId(prefix: string, uid: string, all: readonly string[]): string {
-  return `${prefix}-${shortestUid(uid, all)}`;
+  return under(prefix, shortestUid(uid, all));
 }
 
 /**
@@ -57,7 +66,9 @@ export function entityId(prefix: string, uid: string, all: readonly string[]): s
  * the bare `abc` a person copies from a message are both read, in either case.
  */
 export function referenceHex(prefix: string, reference: string): string | undefined {
-  const own = prefix === '' ? reference : reference.startsWith(`${prefix}-`) ? reference.slice(prefix.length + 1) : reference;
+  // The product's prefix is read in either case, as the whole reference is: `MADARCH-ab` and `madarch-ab` name the same id.
+  const product = prefix.toLowerCase();
+  const own = product === '' ? reference : reference.toLowerCase().startsWith(`${product}-`) ? reference.slice(product.length + 1) : reference;
   // A full uid carries the same digits as its id, so a person may paste either: the hyphens are not part of the identity.
   const hex = own.replaceAll('-', '').toLowerCase();
   if (hex.length === 0 || ![...hex].every((point) => '0123456789abcdef'.includes(point))) return undefined;
@@ -84,5 +95,5 @@ export function resolveEntityId(prefix: string, reference: string, all: readonly
 
 /** The ids a refusal names: the whole uid after the product's prefix, so a person can paste one back and resolve it. */
 function entityIdsOf(prefix: string, uids: readonly string[]): string[] {
-  return uids.map((uid) => `${prefix}-${hexOf(uid)}`);
+  return uids.map((uid) => under(prefix, hexOf(uid)));
 }
