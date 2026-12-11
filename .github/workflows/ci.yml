@@ -427,6 +427,10 @@ jobs:
       # code unreachable from the declared entry points, each held against
       # .architecture/violations.json.
       - run: bun run check
+      # The CI scripts of scripts/ci/ carry their own tests: until ALX-3723 the
+      # pre-commit hook ran them, and nothing else does.
+      - name: The CI scripts' own tests
+        run: node --test scripts/ci/*.test.mjs
       # The list only shrinks: an entry a commit adds fails here unless that commit
       # carries the owner's decision, which is how a rule changes.
       - name: The list of architectural violations only shrinks

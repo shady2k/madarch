@@ -7,6 +7,24 @@ Artifacts (documents, tasks, commit messages, code comments) are written in Engl
 Use `madarch work list`, `madarch work ready`, `madarch work show <id>`, and
 `madarch work close <id>` in the connected product.
 
+## Git hooks
+
+A fresh clone connects the repository's hooks once, after cloning:
+
+    git config --local core.hooksPath .githooks
+
+`.githooks/pre-commit` runs only `.githooks/privacy-guard.sh`, the guard that
+keeps the owner's private patterns out of this public repository, and nothing
+else in the repository runs it: a clone without the setting commits with no
+check at all. The guard reads the owner's pattern list at
+`${XDG_CONFIG_HOME:-~/.config}/madarch/private-patterns` and a per-clone copy at
+`.git/info/private-patterns`; the list itself is never carried by the
+repository. With neither, the guard refuses every commit, and the hint it prints
+still names the connector script this repository no longer holds
+(`.githooks/privacy-guard.sh:21`) — the current procedure is this section. Ask
+the owner for the list (or a copy of it for `.git/info/private-patterns`); do
+not commit it.
+
 ## Lessons
 
 - A stand started from a Multica run inherits that run's `TMPDIR`
