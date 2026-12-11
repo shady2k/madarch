@@ -4,7 +4,7 @@
  * stage yet; these types and constants are what the loop and the ACP judges
  * still read.
  */
-import type { McpToolDefinition } from '../mcp/types.js';
+import type { CommandDefinition } from '../fill/commands/types.js';
 
 /** The languages a product's pages are written in, with the name the agent is told. */
 export const CONTENT_LANGUAGES: Readonly<Record<string, { name: string }>> = {
@@ -35,7 +35,7 @@ export interface UnitRequest {
 }
 
 export interface ToolClient {
-  readonly definitions: readonly McpToolDefinition[];
+  readonly definitions: readonly CommandDefinition[];
   call(tool: string, argumentsValue: unknown): Promise<ToolAnswer>;
   finished(): boolean;
 }

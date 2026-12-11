@@ -85,8 +85,6 @@ export const ALLOWED_ROUTES: readonly AllowedRoute[] = [
   { method: 'POST', path: '/api/work' },
   { method: 'PATCH', path: '/api/authored' },
   { method: 'DELETE', path: '/api/authored' },
-  // The fill's own unit tool channel: a unit's MCP server forwards its calls here, and it is not a page read.
-  { method: 'POST', path: '/api/fill/unit/tool' },
   { method: '*', path: '/models' },
   { method: '*', path: '/views' },
   { method: '*', path: '/sources' },
@@ -276,8 +274,6 @@ export const ALLOWED_HOME_ROUTES: readonly AllowedRoute[] = [
   { method: '*', path: '/assets/*' },
   { method: '*', path: '/fonts/*' },
   { method: 'GET', path: '/api/products' },
-  // A unit's own MCP server posts here whether the server serves a home of products or one product (madarch-tzte.22.2).
-  { method: '*', path: '/api/fill/unit/tool' },
   // The daemon's own proof answers for the process, not for one product (madarch-64o5.80).
   { method: '*', path: '/api/daemon' },
   { method: '*', path: '/products/:product' },
@@ -642,10 +638,10 @@ export function deadHttpViolations(root: string): ArchitectureViolation[] {
 
 /**
  * The servers that are surfaces of their own rather than a second product API: the product server, the store's
- * preparation owner, a fill unit's graph server, the wiki's own standalone serve, and the MCP server, whose HTTP
+ * preparation owner, a fill unit's graph server, the wiki's own standalone serve, and the fill listener, whose HTTP
  * transport answers the Model Context Protocol and no product page or API of this server (decision 0036, ALX-3151).
  */
-const INTERNAL_SERVERS = new Set(['src/server/http.ts', 'src/adapters/store-preparation-owner.ts', 'src/product-wiki/serve.ts', 'src/mcp/server.ts']);
+const INTERNAL_SERVERS = new Set(['src/server/http.ts', 'src/adapters/store-preparation-owner.ts', 'src/product-wiki/serve.ts', 'src/fill/run-http.ts']);
 export function singleHttpServerViolations(root: string): ArchitectureViolation[] {
   const found: ArchitectureViolation[] = [];
   for (const file of moduleSet(root, ['src', 'scripts']).modules) {

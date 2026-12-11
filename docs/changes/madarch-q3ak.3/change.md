@@ -33,7 +33,7 @@ An architecture check prevents a second engine MCP registry.
 The registry provides one source of definitions for the SDK transports and the verdict judge. Every tool keeps the bytes it had — the same name, description and
 JSON schema — and the judge keeps its own batch validation, duplicate-id refusal and retry semantics; what
 changes is who holds the definition and how a listed name reaches the code that answers it. The
-`instructions` field is the contract's own sentence (`docs/system/graph-mcp-contract.md`), generated from
+`instructions` field is the contract's own sentence (the historical graph transport contract), generated from
 the profile rather than written beside it, which is why it can be derived here without restating a tool.
 The door keeps the tools the published catalogue generates, unchanged: this change moves the generator, not
 what it generates.

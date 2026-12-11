@@ -332,7 +332,7 @@ function isPlainServiceQuery(document: DocumentNode, name: string | null | undef
  *
  * The section is in this process, and that is what holds today: the settings page is served by the one api process a
  * home runs (`src/product/daemon.ts` takes the home's lock), and no other entry point writes the record — `madarch
- * entity`, the authored MCP and the fill role read the settings and write the graph. A writer in another process would
+ * entity`, the graph client and the fill role read the settings and write the graph. A writer in another process would
  * need the store's own transaction boundary instead (an advisory lock around the same read, change and commit), and
  * this queue would then be the wrong owner rather than a second guard beside it: madarch keeps no second lock.
  */
@@ -911,7 +911,7 @@ export class KnowledgeProduct {
    */
   /**
    * The product's GraphQL schema (decision 0036, sections 1 to 4), derived from its published manifest: the contract
-   * the wiki, MCP and outside systems read through. A manifest whose names cannot make a schema is refused with the
+   * the wiki and outside systems read through. A manifest whose names cannot make a schema is refused with the
    * line that declares it, never served as a smaller schema.
    */
   async graphqlSchema(): Promise<string> {
@@ -931,7 +931,7 @@ export class KnowledgeProduct {
 
   /**
    * Runs one GraphQL operation against this product's graph (decision 0036, section 2): the manifest the start
-   * published, the one executor the wiki and MCP share, and the schema its published manifest derives.
+   * published, the one executor the wiki and graph clients share, and the schema its published manifest derives.
    */
   async graphql(operation: { readonly query: string; readonly variables?: Readonly<Record<string, unknown>>; readonly operationName?: string | null; readonly lang?: string }, service: { readonly products?: () => unknown } = {}): Promise<{ readonly status: number; readonly body: MessageBody }> {
     try {
@@ -1085,7 +1085,7 @@ export class KnowledgeProduct {
     });
   }
 
-  async sharedMcpRead() {
+  async sharedGraphRead() {
     const owner = await this.open();
     return productGraphRead({
       owner,
@@ -3635,7 +3635,7 @@ export class KnowledgeProduct {
 
   /**
    * «Создать задачу» (madarch-64o5.104, the owner's rule of 2026-11-13): the problem becomes a task entity through the one
-   * write path MCP and the agent use, and the write's source is the person who pressed. The task names the problem, its
+   * write path the agent uses, and the write's source is the person who pressed. The task names the problem, its
    * place and its statement; a problem that already has its task answers that task, so a second press opens it instead of
    * writing another. A refusal is said in the language the pages are written in, and names no file of this machine.
    */

@@ -3,7 +3,7 @@
  * operation over the graph the fill writes, and one text field of one entity in a line range — a file's text through
  * the graph. The reads stand beside the graph's own storage (`src/graph`), because they are the graph store's answer;
  * the server the agent's session is given is `src/fill/agent-graph.ts`, and the definitions of the tools it lists are
- * the registry's (`src/mcp/registry/fill.ts`, decision 0042).
+ * the declarations in `src/graph/agent-read-commands.ts`.
  *
  * Nothing here writes: an agent's write is its answer to the unit, which the fill publishes with its evidence.
  */
@@ -16,9 +16,11 @@ import { pluginGraphValue } from './plugin-turns.js';
 import { schemaSummary } from './schema-summary.js';
 import type { GraphContract } from './contract.js';
 import type { KindsManifest } from '../product/manifest/kinds.js';
-import { fillGraphReadNames } from '../mcp/registry.js';
-import type { UnitToolAnswer } from '../mcp/types.js';
+import { AGENT_GRAPH_TOOLS } from './agent-read-commands.js';
+import type { UnitToolAnswer } from '../fill/commands/types.js';
 import type { AgentSourceReads } from '../plugin/agent-source.js';
+
+const fillGraphReadNames = AGENT_GRAPH_TOOLS.map(tool => tool.name);
 
 const WHERE = 'src/graph/agent-reads.ts';
 

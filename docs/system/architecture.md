@@ -88,7 +88,7 @@ server answers only `/graphql`, `/graphql/schema` and the commands decision
 0036 section 8 retains (decision 0036).
 
 **Server** (`src/server/`, `src/product/cli.ts`): one process that serves the
-product wiki, its HTTP API, its MCP tools and the built web files
+product wiki, its HTTP API and the built web files
 (`src/server/http.ts`, `src/server/knowledge.ts`); `madarch serve` runs the api
 role and one fill child, and `madarch start` runs one background server for the
 products home. The model routes remain for a caller that injects a data folder
@@ -123,7 +123,7 @@ only it serves the wiki alone; with both, each is answered beside the other.
 
 **The knowledge wiki's processes** (madarch-8bdc.9). One binary runs in a
 role per instance. `madarch --role api` (`src/server/http.ts`,
-`src/server/knowledge.ts`) serves HTTP, MCP and the built web files and reads
+`src/server/knowledge.ts`) serves HTTP and the built web files and reads
 the product's store directly through the storage layer; a page's consistency is
 its own read's transaction (`REPEATABLE READ READ ONLY`). `madarch --role fill`
 (`src/knowledge/fill-role.ts`) claims pressed fills from the store's queue
@@ -153,7 +153,7 @@ The wiki revision follows published graph state, not a digest of live page files
 A repository is filled by `madarch fill` or the wiki's fill button: the fill
 runs the declared disk and git plugins (`plugins/disk/main.ts` and
 `plugins/git/main.ts`) through `src/fill/plugin-turns.ts`, and publishes their
-ordinary graph claims through `src/graph/write.ts`. The server, the MCP server and the
+ordinary graph claims through `src/graph/write.ts`. The server and the
 wiki read those records through the storage layer. The engine's mechanism tables
 are `src/graph/one-graph.ts`, and each kind's attribute table is generated from its
 contract by `src/graph/contract.ts` (decision 0034). A product's intended model is still

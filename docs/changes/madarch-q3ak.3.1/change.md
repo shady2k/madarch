@@ -8,7 +8,7 @@ Kind: behavior
 ## Intent
 
 Implement the R1/R2 slice of decision 0042 and the shared reads in
-`docs/system/graph-mcp-contract.md`. The shared fill and external profiles
+the historical graph transport contract. The shared fill and external profiles
 answer four graph reads from one registry. Clients can discover the catalogue,
 find an entity, inspect its facts and read a bounded text range.
 

@@ -1,8 +1,10 @@
+import { KnowledgeProduct } from '../src/knowledge/product.js';
+import { callProductTool } from './product-command-fixture.js';
 /**
  * The foundation's first slice, end to end (decision 0039 items 1, 2, 14, 25 and 35, and the catalogue tree of
  * madarch-64o5.144): a product is made with a small repository this test builds itself — a few folders, TypeScript files
  * that import one another, and a README that names the two parts — and filled by the disk, git and imports plugins
- * together with a scripted agent; never a model. The graph is then read through madarch's own MCP server (`madarch mcp`,
+ * together with a scripted agent; never a model. The graph is then read through madarch's own fill CLI (GraphQL,
  * the session an agent is given), and the wiki is walked in a real browser at 1440 and 390 px.
  *
  * What it holds the landing to, by decision item:
@@ -22,7 +24,7 @@
  * this walk is about the graph and the pages, not the confinement.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { mcpHttpPeer } from './mcp-fixtures.js';
+import { fillCliPeer } from './fill-cli-peer.js';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -31,7 +33,7 @@ import puppeteer, { type Browser } from 'puppeteer';
 import { parse as parseYaml, parseDocument } from 'yaml';
 import { resolveBrowserExecutable } from '../scripts/chromium.js';
 import { prepareStore } from '../src/adapters/prepare-store.js';
-import { connectAcpAgent } from '../src/fill/acp.js';
+import { connectRecordingAgent } from './confined-agent-record.js';
 import { runFill } from '../src/fill/run.js';
 import { fieldNameOf, kindTypeNameOf, typeNameOf } from '../src/graphql/names.js';
 import { createDraft } from '../src/product/draft.js';
@@ -142,34 +144,24 @@ const SLICE_EDGES = ['product.uses-repository', 'code.contains', 'code.imports',
 const SEARCHED = 'the folders and the files of the repository in the graph';
 
 /**
- * A scripted ACP agent: it starts nothing of its own, it speaks the session's MCP server over HTTP (initialize,
- * notifications/initialized, tools/list, tools/call), reads the folders, the files and the README's text from the graph,
+ * A scripted ACP agent: it starts nothing of its own, it runs the graph CLI, reads the folders, the files and the README's text from the graph,
  * and answers the kind its task names. Every turn is appended to the record file as one JSON line, so the walk can read
  * what the agent was given and what it answered.
  */
 const FAKE = String.raw`import { createInterface } from 'node:readline';
-${mcpHttpPeer}
+${fillCliPeer}
 import { appendFileSync } from 'node:fs';
 
-const recordPath = process.argv[2];
+const recordPath = 'fixture-observations.jsonl';
 const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
 let sequence = 0;
 const pending = new Map();
 const ask = (method, params) => new Promise((resolve) => { const id = 'fake-' + ++sequence; pending.set(id, resolve); send({ id, method, params }); });
-let servers = [];
-const post = async (body) => {
-  const server = servers.find((one) => typeof one.url === 'string');
-  if (server === undefined) throw new Error('the session was given no MCP server: ' + JSON.stringify(servers));
-  return await mcpPost(server, body);
-};
 const calls = [];
 const tool = async (name, args) => {
-  const answer = await post({ jsonrpc: '2.0', id: ++sequence, method: 'tools/call', params: { name, arguments: args } });
-  const text = ((answer.result ?? {}).content ?? []).map((block) => block.text ?? '').join('');
-  let parsed = null;
-  try { parsed = JSON.parse(text); } catch (error) { parsed = { unreadable: text.slice(0, 400) }; }
-  calls.push({ tool: name, arguments: args, isError: answer.result?.isError === true, answer: text.slice(0, 4000) });
-  return parsed;
+  const result = await invoke(name, args);
+  calls.push({ tool: name, arguments: args, isError: result.failed, answer: result.text.slice(0, 4000) });
+  return result.data;
 };
 const capitalised = (word) => word.slice(0, 1).toUpperCase() + word.slice(1);
 /** The service the agent names, and the container of every component it answers: the repository's one application. */
@@ -261,9 +253,8 @@ const answerFor = async (task) => {
 createInterface({ input: process.stdin }).on('line', async (line) => {
   const message = JSON.parse(line);
   if (!message.method) { pending.get(message.id)?.(message); pending.delete(message.id); return; }
-  if (message.method === 'initialize') { send({ id: message.id, result: { protocolVersion: 1, agentCapabilities: { mcpCapabilities: { http: true, sse: true } } } }); return; }
+  if (message.method === 'initialize') { send({ id: message.id, result: { protocolVersion: 1, agentCapabilities: {} } }); return; }
   if (message.method === 'session/new') {
-    servers = message.params.mcpServers ?? [];
     send({ id: message.id, result: { sessionId: 'foundation-session', models: { currentModelId: 'fixture-model', availableModels: [{ modelId: 'fixture-model', name: 'Fixture model' }] } } });
     return;
   }
@@ -273,11 +264,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   let answer;
   let tools;
   try {
-    const initialized = await post({ jsonrpc: '2.0', id: ++sequence, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'foundation-fixture-agent', version: '1.0.0' } } });
-    if (initialized.error !== undefined) throw new Error('initialize refused: ' + JSON.stringify(initialized.error));
-    await post({ jsonrpc: '2.0', method: 'notifications/initialized' });
-    const listed = await post({ jsonrpc: '2.0', id: ++sequence, method: 'tools/list', params: {} });
-    tools = ((listed.result ?? {}).tools ?? []).map((one) => one.name);
+    tools = await advertisedCommands();
     answer = await answerFor(task);
   } catch (error) {
     answer = { vertices: [], edges: [], end: { state: 'partial', cause: String(error) } };
@@ -288,7 +275,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   if (answer.edges?.length) await tool('put_relations', { relations: answer.edges });
   const { state, ...end } = answer.end;
   const submitted = await tool('finish_fill', { status: state, ...end });
-  appendFileSync(recordPath, JSON.stringify({ prompt, task, servers, tools, calls, answer, submitted }) + '\n');
+  appendFileSync(recordPath, JSON.stringify({ prompt, task, tools, calls, answer, submitted }) + '\n');
   send({ method: 'session/update', params: { sessionId: message.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Submitted ' + String(answer.vertices?.length ?? 0) + ' vertices and ' + String(answer.edges?.length ?? 0) + ' edges; the tool answered ' + JSON.stringify(submitted).slice(0, 300) } } } });
   send({ id: message.id, result: { stopReason: 'end_turn', usage: { inputTokens: 200, outputTokens: 100, cachedWriteTokens: 0, cachedReadTokens: 0, totalTokens: 300 } } });
 });
@@ -323,90 +310,27 @@ function endOf(record: Record<string, unknown>): Record<string, unknown> {
   return typeof held === 'object' && held !== null && !Array.isArray(held) ? held as Record<string, unknown> : {};
 }
 
-/** One session on madarch's own MCP server: one JSON-RPC message per line, as the stdio transport specifies. */
-interface McpSession {
-  ask(tool: string, args?: unknown): Promise<Record<string, unknown>>;
+interface GraphSession {
+  ask(command: string, args?: unknown): Promise<Record<string, unknown>>;
   query(text: string, variables?: Record<string, unknown>): Promise<Record<string, unknown>>;
   close(): Promise<void>;
 }
 
-/**
- * A session on madarch's own MCP server: the child `madarch mcp --product … --home …` answers one JSON-RPC message per
- * line over its standard input and output, and the walk asks it the questions an agent asks. Nothing of the graph is read
- * any other way.
- */
-async function mcpSession(home: string, product: string): Promise<McpSession> {
-  const child = Bun.spawn({
-    cmd: [process.execPath, join(ROOT, 'scripts', 'madarch.ts'), 'mcp', '--product', product, '--home', home],
-    stdin: 'pipe', stdout: 'pipe', stderr: 'pipe', env: { ...process.env } as Record<string, string>,
-  });
-  const decoder = new TextDecoder();
-  const waiting = new Map<number, (message: Record<string, unknown>) => void>();
-  let buffer = '';
-  let stderr = '';
-  void (async () => {
-    const reader = child.stderr.getReader();
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) return;
-      stderr += decoder.decode(value);
-    }
-  })();
-  void (async () => {
-    const reader = child.stdout.getReader();
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) return;
-      buffer += decoder.decode(value);
-      let index = buffer.indexOf('\n');
-      while (index >= 0) {
-        const line = buffer.slice(0, index).trim();
-        buffer = buffer.slice(index + 1);
-        index = buffer.indexOf('\n');
-        if (line === '') continue;
-        const message = JSON.parse(line) as Record<string, unknown>;
-        const id = typeof message['id'] === 'number' ? message['id'] : undefined;
-        if (id === undefined) continue;
-        const answer = waiting.get(id);
-        if (answer === undefined) continue;
-        waiting.delete(id);
-        answer(message);
-      }
-    }
-  })();
-  let sequence = 0;
-  const request = async (method: string, params: Record<string, unknown>): Promise<Record<string, unknown>> => {
-    const id = ++sequence;
-    const answered = new Promise<Record<string, unknown>>((accept, refuse) => {
-      waiting.set(id, accept);
-      setTimeout(() => { if (waiting.delete(id)) refuse(new Error(`madarch mcp did not answer ${method} within 120 s: ${stderr.slice(-2000)}`)); }, 120_000);
-    });
-    child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
-    child.stdin.flush();
-    const message = await answered;
-    if (message['error'] !== undefined) throw new Error(`madarch mcp refused ${method}: ${JSON.stringify(message['error'])}`);
-    return (message['result'] ?? {}) as Record<string, unknown>;
-  };
-  await request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'foundation-walk', version: '1.0.0' } });
-  child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
-  child.stdin.flush();
+function graphSession(home: string, productFolder: string): GraphSession {
+  const product = new KnowledgeProduct({ productFolder, storeRoot: knowledgeRootOf(home) });
   return {
-    ask: async (tool: string, args?: unknown): Promise<Record<string, unknown>> => {
-      const result = await request('tools/call', { name: tool, arguments: args ?? {} });
-      const content = (result['content'] ?? []) as { text?: string }[];
-      const text = content.map((block) => block.text ?? '').join('');
-      if (result['isError'] === true) throw new Error(`${tool} refused: ${text}`);
-      return JSON.parse(text) as Record<string, unknown>;
+    async ask(command, args = {}) {
+      const response = await callProductTool(product, { producer: 'fixture-reader', version: 'foundation' }, command, args);
+      if (response.isError) throw new Error(`${command} refused: ${JSON.stringify(response.answer)}`);
+      return response.answer as Record<string, unknown>;
     },
-    query: async (text: string, variables?: Record<string, unknown>): Promise<Record<string, unknown>> => {
-      const body = await request('tools/call', { name: 'graph_query', arguments: { query: text, ...(variables === undefined ? {} : { variables }) } });
-      const content = (body['content'] ?? []) as { text?: string }[];
-      const answer = JSON.parse(content.map((block) => block.text ?? '').join('')) as Record<string, unknown>;
-      const errors = answer['errors'];
-      if (Array.isArray(errors) && errors.length > 0) throw new Error(`the graph refused the operation ${text}: ${JSON.stringify(errors)}`);
-      return (answer['data'] ?? {}) as Record<string, unknown>;
+    async query(query, variables) {
+      const response = await product.graphql({ query, variables });
+      const answer = response.body as { data?: Record<string, unknown>; errors?: unknown[] };
+      if (answer.errors?.length) throw new Error(`The graph refused the operation ${query}: ${JSON.stringify(answer.errors)}`);
+      return answer.data ?? {};
     },
-    close: async () => { child.kill(); await child.exited; },
+    close: () => product.close(),
   };
 }
 
@@ -578,7 +502,7 @@ let home = '';
 let folder = '';
 let server: StartedServer | undefined;
 let browser: Browser | undefined;
-let session: McpSession | undefined;
+let session: GraphSession | undefined;
 let manifest: KindsManifest | undefined;
 let turns: readonly Turn[] = [];
 let fillState = '';
@@ -614,7 +538,7 @@ run('the foundation slice on a product the test builds itself', () => {
     if (declarations.present) manifest = declarations.manifest;
   }, 600_000);
 
-  /** Fills the product once, starts the wiki on it and opens the walk's MCP session: the work every later test stands on. */
+  /** Fills the product once, starts the wiki on it and opens the walk's graph session: the work every later test stands on. */
   const fillOnce = async (): Promise<void> => {
     filled ??= (async () => {
       const fake = join(root, 'scripted-agent.ts');
@@ -641,7 +565,7 @@ run('the foundation slice on a product the test builds itself', () => {
         prepareContract: async (contract) => { await prepareStore(owner, { contract }); },
         sink: (event) => { if (event.kind === 'unit-failed' || event.kind === 'unit-blocked') console.error(event.summary); },
         unconfined: true,
-        pluginAgent: { adapter: { id: 'foundation-agent', command: process.execPath, args: [fake, record] }, connect: connectAcpAgent },
+        pluginAgent: { adapter: { id: 'foundation-agent', command: process.execPath, args: [fake] }, connect: connectRecordingAgent(record) },
       });
       if (!result.ok) throw new Error(`the fill was refused (${result.code}): ${result.reason}`);
       fillState = result.state;
@@ -655,7 +579,7 @@ run('the foundation slice on a product the test builds itself', () => {
       fileTexts = await startFileTextServer(owner, { store, env: { ...process.env, MADARCH_PLUGIN_SANDBOX: 'off' } });
       if (existsSync(record)) turns = readFileSync(record, 'utf8').trim().split('\n').filter((line) => line !== '').map((line) => JSON.parse(line) as Turn);
       server = await startPreparedServer({ productFolder: folder, appFolder: APP, port: 0, log: () => undefined, errorLog: () => undefined });
-      session = await mcpSession(home, folder);
+      session = graphSession(home, folder);
     })();
     await filled;
   };
@@ -689,7 +613,7 @@ run('the foundation slice on a product the test builds itself', () => {
   test('the graph holds one product, its repository, every folder and file, the imports and the components', async () => {
     await fillOnce();
     const graph = session;
-    if (graph === undefined) throw new Error('the walk opened no MCP session');
+    if (graph === undefined) throw new Error('the walk opened no graph session');
     const problems: string[] = [];
     const declared = (kind: string): boolean => manifest?.kinds.has(kind) === true;
     if (fillState !== 'succeeded' && fillState !== 'completed_partial') problems.push(`the fill ended ${JSON.stringify(fillState)}, and the walk needs the graph it fills`);
@@ -833,7 +757,7 @@ run('the foundation slice on a product the test builds itself', () => {
   test('every value is an assertion with its source and its evidence', async () => {
     await fillOnce();
     const graph = session;
-    if (graph === undefined) throw new Error('the walk opened no MCP session');
+    if (graph === undefined) throw new Error('the walk opened no graph session');
     const problems: string[] = [];
     const F = typeNameOf('code.file');
     const M = typeNameOf('code.module');
@@ -1026,7 +950,7 @@ run('the foundation slice on a product the test builds itself', () => {
       const rowText = async (kind: string): Promise<string> => await page.$eval(`[data-testid="catalogue-kind"][data-kind="${kind}"]`, (element) => element.textContent ?? '').catch(() => '');
       // The kinds the fill took carry the number of entities the graph holds of them: the page and the graph agree.
       const graph = session;
-      if (graph === undefined) throw new Error('the walk opened no MCP session');
+      if (graph === undefined) throw new Error('the walk opened no graph session');
       for (const kind of ['code.file', 'code.directory', 'code.repository']) {
         const text = (await rowText(kind)).replace(/\s+/gu, ' ').trim();
         if (text === '') { problems.push(`the catalogue lists no row for ${kind}`); continue; }

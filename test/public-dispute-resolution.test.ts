@@ -11,8 +11,7 @@ import { executeManualOperation, type ManualRequest } from '../src/graph/manual-
 import { publishGraphDrafts } from '../src/graph/write.js';
 import { loadAssertions } from '../src/graph/assertion-read.js';
 import { KnowledgeProduct } from '../src/knowledge/product.js';
-import { callProductTool } from '../src/mcp/authored.js';
-import { mcpCommand } from '../src/mcp/cli.js';
+import { callProductTool } from './product-command-fixture.js';
 import { knowledgeRootOf, productStoreFolder } from '../src/product/store.js';
 import { setManifestPublicationState } from '../src/product/manifest-publication-state.js';
 import {readDispute} from '../src/graph/dispute-read.js';
@@ -91,24 +90,8 @@ key:
   } finally { await owner?.close(); rmSync(home, { recursive: true, force: true }); }
 }
 
-async function resolveOverStdio(cli: readonly string[], args: unknown) {
-  const requests = [
-    { id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'person', version: '1' } } },
-    { method: 'notifications/initialized' },
-    { id: 2, method: 'tools/call', params: { name: 'graph_resolve_dispute', arguments: args } },
-  ];
-  let reply: { result: { isError: boolean; content: { text: string }[] } } | undefined;
-  const status = await mcpCommand(cli, {
-    input: (async function* () { for (const request of requests) yield JSON.stringify({ jsonrpc: '2.0', ...request }) + '\n'; })(),
-    output: { write: line => { const message = JSON.parse(line); if (message.id === 2) reply = message; } },
-  });
-  expect(status).toBe(0);
-  if (reply?.result === undefined) throw new Error(`No MCP tool result: ${JSON.stringify(reply)}`);
-  return { isError: reply.result.isError === true, answer: JSON.parse(reply.result.content[0]!.text) };
-}
-
-test('public MCP resolution authenticates person, refuses stale values, replays a receipt and retains operation lineage', async () => {
-  await fixture(async (owner, manifests, cli) => {
+test('a dispute resolution authenticates the person, refuses stale values, replays a receipt and retains operation lineage', async () => {
+  await fixture(async (owner, manifests) => {
     const product = new KnowledgeProduct({ productFolder: '/unused-fixture', storeRoot: '/unused-fixture' });
     // Keep the production public API and durable dispatcher; this fixture already installed the store.
     Object.defineProperty(product, 'open', { value: async () => owner });
@@ -154,14 +137,7 @@ test('public MCP resolution authenticates person, refuses stale values, replays 
     expect((await view())?.state).toBe('OPEN');
     await expect(product.resolveDispute(person, { ...args, evidence: args.evidence }, '', resolver)).rejects.toMatchObject({ field: 'operationKey' });
     await expect(product.resolveDispute(person, { ...args, evidence: args.evidence }, 42 as unknown as string, resolver)).rejects.toMatchObject({ field: 'operationKey' });
-    const untrusted = await resolveOverStdio(cli, args);
-    expect(untrusted.isError).toBe(true);
-    expect(JSON.stringify(untrusted.answer)).toContain('SOURCE_FORBIDDEN');
-    const personCli = [...cli, '--as-person'];
-    const changedOverStdio = await resolveOverStdio(personCli, { ...args, operationKey: 'stale-stdio', expectedCandidates: [question.candidates[0], '00000000-0000-7000-8000-000000000001'] });
-    expect(changedOverStdio).toMatchObject({ isError: true, answer: { error: { message: expect.stringContaining('REVISION_CONFLICT') } } });
-    expect((await view())?.state).toBe('OPEN');
-    const accepted = await resolveOverStdio(personCli, args);
+    const accepted = await callProductTool(product, person, 'graph_resolve_dispute', args, resolver);
     expect(accepted).toMatchObject({ isError: false, answer: { kind: 'system.dispute-resolution', written: 1 } });
     const uid = (accepted.answer as { uid: string }).uid;
     expect((await view())?.resolution).toBe(uid);
@@ -177,7 +153,7 @@ test('public MCP resolution authenticates person, refuses stale values, replays 
     expect((await view())?.resolution).toBe(uid);
     const replay = await callProductTool(product, { ...person, version: 'session-two' }, 'graph_resolve_dispute', args, resolver);
     expect(replay).toEqual(accepted);
-    expect(await resolveOverStdio(personCli, args)).toEqual(accepted);
+    expect(await callProductTool(product, person, 'graph_resolve_dispute', args, resolver)).toEqual(accepted);
     const conflict = await callProductTool(product, person, 'graph_resolve_dispute', { ...args, rationale: 'A different decision' }, resolver);
     expect(conflict.isError).toBe(true);
     expect(JSON.stringify(conflict.answer)).toContain('IDEMPOTENCY_CONFLICT');

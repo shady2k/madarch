@@ -14,7 +14,7 @@
  *
  * No model is called: the peer is a repository-owned script that speaks the protocol on its own streams.
  */
-import { mcpHttpPeer } from './mcp-fixtures.js';
+import { fillCliPeer } from './fill-cli-peer.js';
 import { afterEach, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -71,23 +71,20 @@ const CANCELLED_REPORT = { inputTokens: 36, outputTokens: 17, totalTokens: 53 };
  * its readiness file, named by the unit's kind, only once it stands there.
  */
 const FAKE = `import { createInterface } from 'node:readline';
-${mcpHttpPeer}
+${fillCliPeer}
 import { existsSync, writeFileSync } from 'node:fs';
 const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\\n');
 let held;
 let sequence = 0;
-let servers = [];
 /** The unit's typed submission (ALX-2178, PR 1): its facts and its final marker, never the chat text. */
 const submit = async (body) => {
-  const server = servers.find((one) => typeof one.url === 'string');
-  if (server === undefined) throw new Error('the session was given no MCP server: ' + JSON.stringify(servers));
-  return await mcpPost(server, { jsonrpc: '2.0', id: ++sequence, method: 'tools/call', params: { name: 'finish_fill', arguments: body } });
+  return (await invoke('finish_fill', body)).data;
 };
 createInterface({ input: process.stdin }).on('line', async (line) => {
   const m = JSON.parse(line);
   if (!m.method) return;
-  if (m.method === 'initialize') send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { mcpCapabilities: { http: true, sse: true } } } });
-  if (m.method === 'session/new') { servers = m.params.mcpServers ?? []; send({ id: m.id, result: { sessionId: 'live-session', models: { currentModelId: 'fixture-model', availableModels: [{ modelId: 'fixture-model', name: 'Fixture model' }] } } }); return; }
+  if (m.method === 'initialize') send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } });
+  if (m.method === 'session/new') { send({ id: m.id, result: { sessionId: 'live-session', models: { currentModelId: 'fixture-model', availableModels: [{ modelId: 'fixture-model', name: 'Fixture model' }] } } }); return; }
   if (m.method === 'session/cancel' && held !== undefined) {
     send({ id: held, result: { stopReason: 'cancelled', usage: ${JSON.stringify(CANCELLED_REPORT)} } });
     held = undefined;

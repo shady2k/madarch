@@ -83,11 +83,6 @@ const SKIPPED_FILL_SUITES: readonly SkippedFillSuite[] = [
       'a refresh that reads a new commit names the pages',
     ],
   },
-  // madarch-8bdc.2.5, items 1 to 3: `madarch mcp` reads the store the one fill publishes, and this step's fill is
-  // the tree and the history passes. The four mcp suites are not named here: their cases read the five tools of
-  // this step from the store (and the seven tools' step-not-run answers), so they run. `test/wiki-fill-button-walk`
-  // reads the repository pages this step publishes, so it runs too. A case that asked the seven tools for facts of
-  // the temporal graph would be named here until those stages' steps come.
 ];
 
 /**

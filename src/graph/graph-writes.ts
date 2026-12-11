@@ -4,7 +4,7 @@ import {GraphEvidenceEntrySchema} from './evidence-schema.js';
 import {validateEvidenceLocator} from './evidence-locator.js';
 import { canonicalJson, canonicalJsonDigest } from '../model/canonical.js';
 /**
- * The agent's graph writes (owner's rule, 2026-11-13): nothing writes the graph but plugins and MCP writes, an MCP
+ * The agent's graph writes (owner's rule, 2026-11-13): nothing writes the graph but plugins and authored writes, an agent
  * write's source is the agent that made it, and every write names its source and its evidence. This module turns the
  * write tools' arguments into the one writer's drafts: it checks every field and type against the kind's contract,
  * refuses an unknown field by name, and requires typed evidence — a file line, a conversation with its verbatim words,

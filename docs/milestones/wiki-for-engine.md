@@ -34,7 +34,7 @@ runs without the sandbox in this milestone. The estimates are counted in hours
 
 The engine holds no entities: every kind is a declaration in the product's
 catalogue, with its description and fields, and a kind with no plugin of its
-own is filled by the one agent-fill plugin. The wiki, its API and MCP read only
+own is filled by the one agent-fill plugin. The wiki, its API and the graph CLI read only
 the graph (decision 0034, decision 0035 items 16-33).
 
 Trimmed 2026-11-25 (the owner's «Да, 1А, 2А.» in ALX-1694, resting on his order
@@ -47,7 +47,7 @@ of the same day: «Я хочу, чтобы работа шла постепен�
 легче.»). After foundation 0039 and `.148` land, this milestone ships only the
 minimal O1–O5 cycle (10 launch blockers, estimated 3–5 calendar days):
 entity-by-entity filling, showing madarch's core architecture in the wiki, and
-agent code analysis/planning through `madarch mcp`. O6 (the Files section
+agent code analysis/planning through `madarch graph`. O6 (the Files section
 treemap and reference screens) moves to the stage immediately after the O1–O5
 cycle starts (choice 1A), non-blocking polish and next-turn features move to
 `deferred`, and the finding intake filter plus a 15-finding forward guard are
@@ -58,7 +58,7 @@ restored (choice 2A).
 O1: The catalogue and operations on entities: the kinds are declarations in the
 product's manifest and their tables are built from them alone; a person or an
 agent creates, edits and deletes an entity of any kind the manifest lets people
-author, through the wiki, the `madarch` CLI and MCP, stored in the database and
+author, through the wiki, and the `madarch` CLI, stored in the database and
 journalled with its author.
 Serves: journeys 4, 6 and 7 of docs/vision.md.
 *Check:* on a fixture product, adding a kind with fields to the manifest
@@ -87,7 +87,7 @@ kind's state while the fill runs and after it; the CLI does the same.
 *Signal:* the owner fills one section and sees only it change.
 
 O4: madarch's architecture is seen now: madarch's own wiki shows its core
-architecture layer — modules, entry points (CLI commands, HTTP routes, MCP
+architecture layer — modules, entry points (CLI commands, HTTP routes, graph CLI
 tools), stores and database tables, and who imports, calls, reads and writes
 what — filled incrementally entity by entity alongside the owner (remaining
 catalogue kinds are filled gradually during development). Where a plugin does
@@ -100,13 +100,13 @@ its author, a plugin or the coordinator.
 *Signal:* the owner answers from madarch's wiki alone which modules read which
 tables.
 
-O5: MCP for agents: workers and the coordinator read the graph and write
-entities through `madarch mcp` to analyse code and plan changes.
+O5: Graph CLI for agents. Workers and the coordinator read the graph through
+`madarch graph` to analyse code and plan changes.
 Serves: journey 7.
-*Check:* a worker answers a question about madarch's code through `madarch mcp`
+*Check:* a worker answers a question about madarch's code through `madarch graph`
 and its journal counts the questions the graph answered; an entity written
-through MCP appears in the wiki with its author.
-*Signal:* a worker's brief names `madarch mcp` and the worker uses it.
+through the graph writer appears in the wiki with its author.
+*Signal:* a worker's brief names `madarch graph` and the worker uses it.
 
 ## Exclusions
 
@@ -190,7 +190,7 @@ ALX-1694):
 
 Restored on 2026-11-25 (owner's choice 2A, ALX-1694): only real blockers of the
 O1–O5 launch cycle (breaking entity-by-entity filling, showing madarch's
-architecture, or `madarch mcp`) enter `wiki-for-engine`; non-blocking findings
+architecture, or `madarch graph`) enter `wiki-for-engine`; non-blocking findings
 go to backlog / `deferred`.
 
 Because `.shady2k/checks/check.mjs` counts non-deferred findings cumulatively

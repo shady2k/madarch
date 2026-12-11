@@ -499,34 +499,6 @@ describe('the architecture check', () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  test('MCP argument diagnostics follow the published schema through lexical tool-list spreads', async () => {
-    const root = fixtureProject();
-    writeModule(root, 'catalog/work/execution/example.yaml', ['fields:', '  - name: preconditions', '    type: text']);
-    const source = [
-      "import { Type } from 'typebox'; import { Value } from 'typebox/value';",
-      "const PRECONDITIONS = Type.Array(Type.String());",
-      "const WRITE_TOOLS = [{inputSchema: {properties: {preconditions: PRECONDITIONS}}}];",
-      "export const PRODUCT_TOOLS = [...WRITE_TOOLS];",
-      "function check(input: unknown) { const args = input as Record<string, unknown>; const value = args['preconditions']; if (!Value.Check(PRECONDITIONS, value)) throw new WriteRefusal('invalid', 'preconditions'); }",
-      "export const kind = 'example';",
-    ];
-    writeModule(root, 'src/mcp/authored.ts', source);
-    expect((await architectureCheck({ root, rules: ['no-product-data'] })).found).toEqual([
-      { rule: 'no-product-data', file: 'src/mcp/authored.ts', line: 6, symbol: 'example' },
-    ]);
-    for (const change of [
-      (line: string) => line.replace('Value.Check(PRECONDITIONS, value)', 'Value.Check(OTHER, value)'),
-      (line: string) => line.replace('[...WRITE_TOOLS]', '[]'),
-    ]) {
-      const negative = fixtureProject();
-      writeModule(negative, 'catalog/work/execution/example.yaml', ['fields:', '  - name: preconditions', '    type: text']);
-      writeModule(negative, 'src/mcp/authored.ts', source.map(change));
-      expect((await architectureCheck({ root: negative, rules: ['no-product-data'] })).found.some(one => one.symbol === 'preconditions')).toBe(true);
-      rmSync(negative, { recursive: true, force: true });
-    }
-    rmSync(root, { recursive: true, force: true });
-  });
-
   test('receipt namespaces require the checked host request return slot', async () => {
     const root = fixtureProject();
     writeModule(root, 'catalog/work/execution/example.yaml', ['fields:', '  - name: request', '    type: text']);
@@ -885,7 +857,7 @@ describe('the architecture check', () => {
     expect(architectureProblemLines(dispatched)[0]).toContain('"serve"');
 
     // A word the list keeps may stand in either door: the dispatcher beside the registry is no second command.
-    writeModule(root, 'src/product/cli.ts', dispatcher('mcp'));
+    writeModule(root, 'src/product/cli.ts', dispatcher('plugin'));
     expect(architectureProblemLines(await architectureCheck({ root, rules: ['one-command-list'] }))).toEqual([]);
   });
 

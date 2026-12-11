@@ -1,6 +1,6 @@
 /**
  * The one way an agent's unit states its facts and how it ended (plan ALX-2178, PR 1, sections 3 and 4): a typed
- * `submit_result` tool on the unit's own MCP server, in bounded batches, each acknowledged only once its facts stand in
+ * `madarch fill` commands on the unit's own loopback listener, in bounded batches, each acknowledged only once its facts stand in
  * the graph, and one explicit final marker.
  *
  * The chat text is no channel for facts (owner's decision, 2026-11-15, restated by ALX-2178): a remark the agent writes
@@ -37,7 +37,7 @@ import { canonicalEntity, validateUnitResult } from '../plugin/results.js';
 import { PluginEdgeResult, PluginEntityRef, PluginRemoval, PluginUnitEnd, PluginUnitProblem, PluginVertexResult } from '../plugin/protocol.js';
 import type { PluginContractDeclaration, PluginEdgeResult as EdgeResult, PluginEvidence, PluginFactsOperation, PluginUnitProblem as UnitProblem, PluginVertexResult as VertexResult } from '../plugin/protocol.js';
 import type { VertexContract } from '../graph/contract.js';
-import type { UnitToolAnswer } from '../mcp/types.js';
+import type { UnitToolAnswer } from '../fill/commands/types.js';
 
 /** Where this module's own failures stand: its source path, never the path of the file the engine was bundled into. */
 const WHERE = 'src/fill/agent-submit.ts';

@@ -4,9 +4,9 @@ import { mkdirSync, mkdtempSync, writeFileSync, chmodSync, rmSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-test('the wiki offers the four agents that can take the writer\'s tools and none that cannot', () => {
+test('the wiki offers the configured writing adapters', () => {
   expect(WRITER_AGENTS).toEqual(['claude-code', 'codex', 'opencode', 'omp', 'prime-agent']);
-  // Pi is not offered: its adapter hands no MCP server to pi (see its catalogue entry).
+  // The Pi bridge remains a probe-only adapter.
   expect(WRITER_AGENTS).not.toContain('pi');
 });
 

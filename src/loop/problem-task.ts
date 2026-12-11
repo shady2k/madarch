@@ -1,6 +1,6 @@
 /**
  * «Создать задачу» (madarch-64o5.104, the owner's rule of 2026-11-13): a person's problem becomes a task entity of the
- * product's own task kind, written through the one write path MCP and the agent use and with the person as its source.
+ * product's own task kind, written through the one write path the agent uses and with the person as its source.
  * The task carries the problem it came from, its place and its statement; the Problems page finds it by that record and
  * links to it, so a second press opens the task instead of writing another.
  *

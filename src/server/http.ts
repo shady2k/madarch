@@ -64,7 +64,6 @@ import { isExistingDirectoryWithoutManifest } from '../product-wiki/manifestless
 import { listProducts } from '../product/list.js';
 import { basename } from 'node:path';
 import { selfCommand } from '../product/self-command.js';
-import { UNIT_TOOL_PATH, type UnitToolAnswer, type UnitToolCall } from '../mcp/types.js';
 import { productsHome } from '../product/home.js';
 import { KnowledgeHost, type AgentFactory, type KnowledgeProductOptions } from '../knowledge/product.js';
 import { createKnowledgePart, type KnowledgePart } from './knowledge.js';
@@ -190,15 +189,8 @@ export interface ServerOptions {
    * background server creates it, holds it for the life of the process and
    * stops it here.
    *
-   * Its `unitTool` answers the calls a unit's own MCP server forwards
-   * (madarch-tzte.22.2): the background server owns the database and is its only
-   * writer, so a unit's server is a thin proxy to this method, and the route that
-   * carries a call stands only when it is given.
    */
-  orchestrator?: {
-    stop(): Promise<void>;
-    unitTool?(request: UnitToolCall): Promise<UnitToolAnswer | null>;
-  };
+  orchestrator?: { stop(): Promise<void> };
   /** Where request lines go; standard output by default. */
   log?: (line: string) => void;
   /** Where error-level lines go; standard error by default. */
@@ -406,7 +398,6 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
     ...(obsTrace === undefined ? {} : { trace: obsTrace }),
     wiki: product === undefined ? undefined : createWikiPart(makeJson, wikiRefused, knowledgeHost.of(product.folder).changes, appFolder),
     appFolder,
-    unitTool: options.orchestrator?.unitTool,
     knowledge: product === undefined ? undefined : knowledgeOf(product.folder),
     opened: product === undefined ? undefined : (request) => { if (opensPage(request) && manifestPublicationReady(product.folder)) knowledgeHost.of(product.folder).warm(); },
   });
@@ -467,7 +458,7 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
       next.set(name, {
         product: opened.product,
         manifest,
-        handler: createHandler({ env, sources, graphs, log, errorLog, ...(obsTrace === undefined ? {} : { trace: obsTrace }), wiki: createWikiPart(makeJson, wikiRefused, knowledgeHost.of(item.folder).changes, appFolder), appFolder, unitTool: options.orchestrator?.unitTool, knowledge: knowledgeOf(item.folder) }),
+        handler: createHandler({ env, sources, graphs, log, errorLog, ...(obsTrace === undefined ? {} : { trace: obsTrace }), wiki: createWikiPart(makeJson, wikiRefused, knowledgeHost.of(item.folder).changes, appFolder), appFolder, knowledge: knowledgeOf(item.folder) }),
       });
     }
     productEntries.clear();
@@ -587,9 +578,6 @@ const notServed = (message: string): Response => Response.json({ message }, { st
   homeApp.all('/fonts/*', (context) => serveHomeAssets(context.req.raw, new URL(context.req.raw.url).pathname));
   // The products the wiki's selector offers (decision 0029: the product is chosen at the top left): one answer for the whole home.
   homeApp.get('/api/products', () => Response.json({ products: productNames() }));
-  // The fill's unit tools answer for the process, not for one served product: a unit's own MCP server
-  // posts to the root path whether the server serves a home of products or one product (madarch-tzte.22.2).
-  homeApp.all(UNIT_TOOL_PATH, (context) => handle(context.req.raw));
   // The daemon's own proof answers for the process, not for one product: a start asks it of the home's own port
   // (madarch-64o5.80).
   homeApp.all('/api/daemon', (context) => handle(context.req.raw));
@@ -861,8 +849,6 @@ export function createHandler(dependencies: {
   /** The product's wiki routes and app files, when a product folder was given. */
   wiki?: WikiPart;
   appFolder?: string;
-  /** The fill's unit tools, when this process serves them (`POST /api/fill/unit/tool`). */
-  unitTool?: (request: UnitToolCall) => Promise<UnitToolAnswer | null>;
   /** The product's knowledge wiki (decision 0029): its status, pages, entities, source, fill and live stream. */
   knowledge?: KnowledgePart;
   /** Told of each request, so the wiki can prepare for a page a browser is opening. */
@@ -939,9 +925,6 @@ export function createHandler(dependencies: {
   // The model routes are the server's own; the wiki's answer beside them,
   // both kept apart by what the server was given.
   //
-  // A unit's own MCP server forwards its tool calls here (madarch-tzte.22.2): the background server owns
-  // the database and is its only writer, and the route stands only when this process serves the fill.
-  if (dependencies.unitTool !== undefined) route('POST', UNIT_TOOL_PATH, (request) => unitToolCall(request));
   // The daemon's own proof (madarch-64o5.80): a start proves that the process answering on its port is the child it
   // spawned, without the token itself ever crossing the socket — the child answers an HMAC of the start's nonce with
   // the token it was given. A server that is not this child cannot answer it. A standalone serve carries no token and
@@ -1080,45 +1063,6 @@ export function createHandler(dependencies: {
     } catch (error) {
       return { bad: refused(400, { message: `the body is not valid JSON: ${(error as Error).message}` }) };
     }
-  }
-
-  /**
-   * One tool call a unit's MCP server forwarded: the token names the unit's
-   * session, the tool names one of the ten, and the answer is the tool's own —
-   * the same answer the agent would have read had it run in this process. A token
-   * no open session holds is a refusal of this route, never an empty answer: a
-   * unit whose attempt ended has no tools, and saying so is what lets the agent
-   * stop instead of waiting.
-   */
-  async function unitToolCall(request: Request): Promise<Handled> {
-    const unitTool = dependencies.unitTool;
-    if (unitTool === undefined) return refused(503, { message: 'the fill\'s unit tools are not served by this server' });
-    const { body, bad } = await jsonBody(request);
-    if (bad !== undefined) return bad;
-    if (body === null || typeof body !== 'object' || Array.isArray(body)) {
-      return refused(400, { message: 'body must be an object naming token, tool and the call\'s arguments' });
-    }
-    const asked = body as Record<string, unknown>;
-    for (const key of Object.keys(asked).sort(byCodePoint)) {
-      if (key !== 'token' && key !== 'tool' && key !== 'arguments') {
-        return refused(400, { field: key, message: `"${key}" is not a field a unit\'s tool call takes: accepted fields are token, tool and arguments` });
-      }
-    }
-    if (typeof asked.token !== 'string' || asked.token === '') {
-      return refused(400, { field: 'token', message: `"token" is required: the token the host minted for the unit\'s session` });
-    }
-    if (typeof asked.tool !== 'string' || asked.tool === '') {
-      return refused(400, { field: 'tool', message: `"tool" is required: the name of the tool of the unit\'s server to call` });
-    }
-    const answered = await unitTool({
-      token: asked.token,
-      tool: asked.tool,
-      ...(asked.arguments === undefined ? {} : { arguments: asked.arguments }),
-    });
-    if (answered === null) {
-      return refused(401, { field: 'token', message: 'no open unit session holds this token: a unit\'s tools answer only while its unit runs' });
-    }
-    return { response: json(200, answered) };
   }
 
   async function storeModel(request: Request): Promise<Handled> {

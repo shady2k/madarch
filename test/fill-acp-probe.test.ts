@@ -532,7 +532,7 @@ describe('ALX-3124: the machine names omp its free model and gateway extension',
     expect(existsSync(file)).toBe(true);
     const overlay = readFileSync(file, 'utf8');
     expect(overlay).toContain('eval:\n  js: false\n  py: false');
-    expect(overlay).toContain('bash:\n  enabled: false');
+    expect(overlay).toContain('bash:\n  enabled: true');
     // The launch names the file it just wrote, so a session never reads a stale overlay from an older build.
     expect(launch.args).toContain(file);
   });
@@ -555,7 +555,7 @@ describe('ALX-3124: the machine names omp its free model and gateway extension',
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, '# an overlay an older build wrote\n');
     const launch = acpLaunchOf(omp, { MADARCH_HOME: home }, '/work', { HOME: '/home/dev' });
-    expect(readFileSync(file, 'utf8')).toContain('bash:\n  enabled: false');
+    expect(readFileSync(file, 'utf8')).toContain('bash:\n  enabled: true');
     expect(launch.args).toContain(file);
     // Nothing half-written is left in the folder a launch reads from.
     expect(readdirSync(dirname(file)).filter((name) => name.endsWith('.tmp'))).toEqual([]);

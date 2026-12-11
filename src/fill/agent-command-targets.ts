@@ -8,8 +8,8 @@ import { canonicalEntity } from '../plugin/results.js';
 import type { KindsManifest } from '../product/manifest/kinds.js';
 import { PluginKeyValues, type PluginEntityRef, type PluginEvidence } from '../plugin/protocol.js';
 import type { RepositoryPin } from '../plugin/repository-snapshot.js';
-import { graphRef } from '../mcp/read-arguments.js';
-import { evidenceSupport } from '../mcp/shared-read-data.js';
+import { graphRef } from '../graph/read-reference-argument.js';
+import { evidenceSupport } from '../graph/shared-read-data.js';
 
 async function identity(read: ReadContext, ref: ReadRef, depth = 0): Promise<{ uid: string; ref: PluginEntityRef } | undefined> {
   if (depth >= 16) return undefined;

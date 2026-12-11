@@ -1,7 +1,7 @@
 /**
  * One product's one store (madarch-8bdc.2.5): the folder the fill writes and every reader reads.
  *
- * The button, `madarch fill`, `madarch fill-stages`, the daemon's updates and `madarch mcp` all
+ * The button, `madarch fill`, `madarch fill-stages`, and the daemon's updates all
  * resolve their store here, and none of them names another one. The store lies under the
  * knowledge root of the products home: `<products home>/.madarch/knowledge/<product id>`, its
  * database at `<store>/graph`, the snapshots a reader opens at `<store>/read`, the fill runs'

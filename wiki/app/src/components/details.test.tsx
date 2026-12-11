@@ -7,7 +7,7 @@ import type { SectionContext } from './types.js';
 test('the journal names the source and the person it represents when their identities differ', async () => {
   await setWikiLanguage('en');
   const person = { id: 'person-id', label: 'Acceptance Person' };
-  const agent = { id: 'agent-id', label: 'Local MCP agent' };
+  const agent = { id: 'agent-id', label: 'Local graph agent' };
   const journal = (source: typeof person) => {
     const context: SectionContext = {
       section: { id: 'details', alias: 'details', component: 'details', params: {}, on: 'subject', replace: false, line: 1 },
@@ -18,5 +18,5 @@ test('the journal names the source and the person it represents when their ident
     return renderToStaticMarkup(<DetailsSection context={context} />);
   };
   expect(journal(person)).toContain('>Acceptance Person<');
-  expect(journal(agent)).toContain('>Local MCP agent on behalf of Acceptance Person<');
+  expect(journal(agent)).toContain('>Local graph agent on behalf of Acceptance Person<');
 });

@@ -23,8 +23,8 @@ function fixture(files: Record<string, string>): string {
 const check = (root: string) => architectureCheck({ root, rules: [RULE] });
 
 describe('read code never imports writer judgements (0039 amendment)', () => {
-  test('knowledge, GraphQL and MCP imports fail with full paths and lines', async () => {
-    const readers = ['knowledge/nested/read', 'graphql/schema', 'mcp/authored', 'graph/graphql-read', 'graph/graphql-execute', 'graph/dispute-read', 'graph/assertion-read', 'graph/records'];
+  test('knowledge, GraphQL imports fail with full paths and lines', async () => {
+    const readers = ['knowledge/nested/read', 'graphql/schema', 'graph/graphql-read', 'graph/graphql-execute', 'graph/dispute-read', 'graph/assertion-read', 'graph/records'];
     const files = Object.fromEntries(readers.map(file => [`src/${file}.ts`, `// preface
 import { judge } from '${file.startsWith('knowledge/nested/') ? '../../graph/' : file.startsWith('graph/') ? './' : '../graph/'}disputes.js';
 import type { judge as selection } from '${file.startsWith('knowledge/nested/') ? '../../graph/' : file.startsWith('graph/') ? './' : '../graph/'}assertion-selection.js';`]));
@@ -62,7 +62,6 @@ ${text}`])));
       'src/graph/assertion-read.ts': 'export const read = 1;',
       'src/knowledge/read.ts': "import '../graph/assertion-read.js';",
       'src/graphql/schema.ts': "import '../graph/assertion-read.js';",
-      'src/mcp/authored.ts': "import '../graph/assertion-read.js';",
     });
     try { expect(architectureCheckPasses(await check(root))).toBe(true); }
     finally { rmSync(root, { recursive: true, force: true }); }
