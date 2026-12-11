@@ -758,7 +758,10 @@ export function trackedPluginAnswerer(graph: { query(text: string): Promise<read
 function pluginUnitBreaker(unit: PluginTurnUnit, outputs: { readonly vertices: readonly { readonly fields: readonly unknown[] }[]; readonly edges: readonly unknown[] }, inputs: number): TurnBreaker | undefined {
   if (unit.plugin.contract?.agent === undefined) return undefined;
   const fields = outputs.vertices.reduce((sum, vertex) => sum + vertex.fields.length, 0);
-  return new TurnBreaker(breakerLimitsOf({ kinds: Math.max(1, outputs.vertices.length), relations: outputs.edges.length, fields, inputs }));
+  // Two live domain turns exhausted 24 calls before a batch. Allow 30 research calls plus ten for a first
+  // submission and follow-up, within the existing whole-turn bound (madarch-y2tz0).
+  const researchCalls = unit.plugin.id === 'agent-fill' ? 40 : 0;
+  return new TurnBreaker(breakerLimitsOf({ kinds: Math.max(1, outputs.vertices.length), relations: outputs.edges.length, fields, inputs, researchCalls }));
 }
 
 /** A metered attempt adopts earlier spend for bounds and publishes only its own turns. */
@@ -819,6 +822,7 @@ export function agentTaskOf(kind: KindDecl, outputs: PluginContractDeclaration, 
     kind: kind.name,
     what: kind.descriptions?.['en'] ?? kind.name,
     key: [...(vertex?.key ?? kind.key ?? [])],
+    firstBatch: 'Submit your first supported batch within the first 10 tool calls. Start with the most relevant pinned source and use madarch fill put-entities as soon as you have evidence. Use madarch fill open-question on the nearest relevant entity if the evidence leaves a gap. A supported provisional entity is enough to start. Continue researching after that first submission.',
     fields: (vertex?.fields ?? []).map((field) => ({ name: field.name, meaning: field.meaning })),
     // A required parent role is part of the answer, not an optional relation: a vertex without it is refused by the
     // graph writer, so the agent reads the role, the edge, the side it stands on and the kinds the parent may be.
@@ -1848,6 +1852,12 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       await meter?.flush();
     } catch (usageError) {
       if (error !== usageError) throw new AggregateError([error, usageError], `${location}: plugin turn and agent usage publication failed`);
+    }
+    // The plugin can settle first when the loop breaker stops it. Closing the host drains any ACP usage report
+    // that arrived during cancellation. If that report paused the run, its unit must be eligible for continuation.
+    const cut = breaker?.stop();
+    if (cut?.bound === 'budget-pause' && error instanceof UnitBoundStop && error.bound === 'loop') {
+      throw new UnitBoundStop('pause', cut.message);
     }
     throw error;
   } finally {

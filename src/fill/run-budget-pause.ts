@@ -25,7 +25,6 @@
  */
 import { appendProgress, askRunControl, recordRunPauseSetting, type OrchestratorDatabase } from '../graph/fill-orchestration.js';
 import type { RunObservedUsage } from '../adapters/agent-usage.js';
-import { cappedTokensOf } from './agent-meter.js';
 
 /** The site every message of this module names. */
 const WHERE = 'src/fill/run-budget-pause.ts';
@@ -77,6 +76,7 @@ export class RunBudgetPause {
   /** The threshold the run pauses after now, or null when it takes no pause. */
   #afterTokens: number | null;
   #state: PauseCheckpoint = 'none';
+  #checking: Promise<PauseCheckpoint> | undefined;
   #notice: string | undefined;
   /** Whether the stated notice was delivered: one delivery per threshold, never a notice glued to every answer. */
   #delivered = false;
@@ -165,7 +165,7 @@ export class RunBudgetPause {
   async initialize(): Promise<void> {
     if (this.#observedTokens !== undefined) return;
     const observed = await this.#options.observe();
-    this.#observedTokens = cappedTokensOf(observed) + this.#pendingTokens;
+    this.#observedTokens = observed.totalTokens + this.#pendingTokens;
     this.#observedReported = observed.reported || this.#pendingReported;
     this.#pendingTokens = 0;
     this.#pendingReported = false;
@@ -176,7 +176,13 @@ export class RunBudgetPause {
    * Takes the step the run's share calls for: the notice once at four fifths, the pause once at the bound. A spend the
    * agent never reported is unknown and decides nothing.
    */
-  async checkpoint(): Promise<PauseCheckpoint> {
+  checkpoint(): Promise<PauseCheckpoint> {
+    // A usage update and the corresponding durable save can both reach the gate, as can two units in parallel.
+    this.#checking ??= this.#check().finally(() => { this.#checking = undefined; });
+    return this.#checking;
+  }
+
+  async #check(): Promise<PauseCheckpoint> {
     if (this.#state === 'paused') return this.#state;
     if (this.#options.afterTokensOf !== undefined) {
       const stored = await this.#options.afterTokensOf();

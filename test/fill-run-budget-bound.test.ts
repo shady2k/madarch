@@ -147,6 +147,7 @@ test('a generation the bound cut is released as cancelled, its claim settles, an
     expect(worked.result).toBe('cancelled');
     // The claim settles as completed — the pause is no failure of the fill — and the generation is a released record.
     expect(worked.job).toBe('completed');
+    expect(await queue.holdsUnfinished('fill-units', before.unitId)).toBe(false);
     const units = await readRunUnits(owner, 'bound-cut');
     expect(units.map((unit) => unit.state)).toEqual(['cancelled']);
     // The first attempt is numbered one, and its retry budget is exactly what it was: the pause spends none of it.

@@ -21,12 +21,12 @@ let owner: Awaited<ReturnType<typeof createTestDatabaseOwner>>;
 beforeAll(async () => { owner = await createTestDatabaseOwner(); });
 afterAll(async () => { await owner?.close(); });
 
-/** One row of a run's spend, as the meter writes it: counted tokens are input, output and cache writes. */
-function row(run: string, unit: string, tokens: { readonly input: number; readonly output: number; readonly write: number; readonly reported?: boolean }): AgentUsageRecord {
+/** One row of a run's spend, as the meter writes it. */
+function row(run: string, unit: string, tokens: { readonly input: number; readonly output: number; readonly write: number; readonly read?: number; readonly reported?: boolean }): AgentUsageRecord {
   return {
     run, unit, plugin: 'agent-fill', pluginVersion: '1.0.0', kind: 'doc.term', field: 'definition', model: 'fixture-model',
-    inputTokens: tokens.input, outputTokens: tokens.output, cachedWriteTokens: tokens.write, cachedReadTokens: 900_000,
-    totalTokens: tokens.input + tokens.output + tokens.write + 900_000, cost: null, turns: 1,
+    inputTokens: tokens.input, outputTokens: tokens.output, cachedWriteTokens: tokens.write, cachedReadTokens: tokens.read ?? 0,
+    totalTokens: tokens.input + tokens.output + tokens.write + (tokens.read ?? 0), cost: null, turns: 1,
     reported: tokens.reported ?? true, stopped: null, stoppedScope: null,
   };
 }
@@ -52,18 +52,27 @@ test('a run with no rows is unknown, never a zero spend, and one reported row is
   expect(cappedTokensOf(reported)).toBe(0);
 });
 
-test('the counted spend is input, output and cache writes; cache reads are named and never counted', async () => {
+test('the plugin bound counts input, output and cache writes, and the soft pause uses the reported total', async () => {
   await runningRun('spending');
   await writeUsageFixture(owner, [
-    row('spending', 'agent-fill:doc.term', { input: 120, output: 30, write: 50 }),
-    row('spending', 'agent-fill:doc.term#2', { input: 200, output: 100, write: 0 }),
+    row('spending', 'agent-fill:doc.term', { input: 120, output: 30, write: 50, read: 90_000 }),
+    row('spending', 'agent-fill:doc.term#2', { input: 200, output: 100, write: 0, read: 110_000 }),
   ]);
   const observed = await readRunObservedUsage(owner, 'spending');
   expect(cappedTokensOf(observed)).toBe(500);
   expect(observed.inputTokens).toBe(320);
   expect(observed.outputTokens).toBe(130);
-  expect(observed.cachedReadTokens).toBe(1_800_000);
+  expect(observed.cachedReadTokens).toBe(200_000);
   expect(observed.reported).toBe(true);
+  const pause = gate('spending', 200_000);
+  const cuts: string[] = [];
+  pause.bindCut((message) => { cuts.push(message); });
+  expect(await Promise.all([pause.checkpoint(), pause.checkpoint()])).toEqual(['paused', 'paused']);
+  expect(cuts).toHaveLength(1);
+  expect(cuts[0]).toContain('200,500 tokens');
+  const events = (await readProgress(owner, 'spending')).filter((event) => event.kind === 'run-paused');
+  expect(events).toHaveLength(1);
+  expect(events[0]?.summary).toContain('200,500 tokens');
 });
 
 describe('the pause a run takes after a spend', () => {

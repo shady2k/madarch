@@ -25,7 +25,7 @@ import { EMPTY_CONTRACT } from '../graph/contract.js';
 import type { StageRegistry } from './registry.js';
 import { createStagesFill, type StagesFillOptions, type UnreadRepository } from '../product/fill-stages.js';
 import type { PluginAgentOptions } from '../plugin/agent.js';
-import { AgentRunBudget, cappedTokensOf } from './agent-meter.js';
+import { AgentRunBudget } from './agent-meter.js';
 import { readRunObservedUsage } from '../adapters/agent-usage.js';
 
 /** What one fill is asked for. */
@@ -233,7 +233,7 @@ async function runFillTraced(options: RunFillOptions, runId: string, store: stri
             ...(options.resume.revision === undefined ? {} : { revision: options.resume.revision }),
             observe: async () => {
               const observed = await readRunObservedUsage(options.database, runId);
-              return { tokens: cappedTokensOf(observed), reported: observed.reported };
+              return { tokens: observed.totalTokens, reported: observed.reported };
             },
           },
         }),
