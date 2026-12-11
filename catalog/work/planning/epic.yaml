@@ -10,6 +10,7 @@ acquisition:
 - conversation
 relation-constraints:
   out:
+  - work-executor
   - parent
   - blocks
   - hasPart
@@ -17,6 +18,9 @@ relation-constraints:
   - work.depends-on
   - epic.contains
   in:
+  - work-reservation-root
+  - work-reservation-member
+  - work-order-exception-task
   - parent
   - blocks
   - partOf

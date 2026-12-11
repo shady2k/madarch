@@ -713,8 +713,18 @@ async function checkBatchActivity(executor:SqlExecutor,needActive:Map<string,Act
 }
 async function checkBatchScope(executor:SqlExecutor,contract:GraphContract,binding:WriteCapability,subjectNodes:string[],plannedEdges:string[],context:number):Promise<void>{
  return await withSpan('graph.write.checkBatchScope',{},async()=>{
- if(binding.scope===binding.productUid)return;
- const scope=(await executor.query<{id:string}>(`WITH RECURSIVE members(subject,id) AS (
+ const outside = await graphVerticesOutsideScope(executor, contract, binding, subjectNodes, context, plannedEdges);
+ if(outside.length)throw new Error(`${WHERE}:128: SOURCE_FORBIDDEN assertion outside authenticated scope`);
+ });
+}
+
+export async function graphVerticesOutsideScope(
+ executor: SqlExecutor, contract: GraphContract, binding: WriteCapability, subjectNodes: readonly string[],
+ context: number, plannedEdges: readonly string[] = [],
+): Promise<string[]> {
+ return await withSpan('graph.write.verticesOutsideScope', {}, async () => {
+ if (binding.scope === binding.productUid || subjectNodes.length === 0) return [];
+ const outside=(await executor.query<{id:string}>(`WITH RECURSIVE members(subject,id) AS (
  SELECT id,id FROM unnest($4::bigint[]) x(id) WHERE $1::uuid<>$5::uuid AND $3::bigint>0 UNION
  SELECT m.subject,link.id FROM members m CROSS JOIN LATERAL (
  SELECT e.to_node AS id FROM edge e JOIN entity k ON k.id=e.entity_id
@@ -726,7 +736,7 @@ async function checkBatchScope(executor:SqlExecutor,contract:GraphContract,bindi
  WHERE e.to_node=m.id AND (e.id=ANY($6::bigint[]) OR graph_edge_active(e.id,k.name,$3::bigint))
  ) link
  ) SELECT id::text FROM unnest($4::bigint[]) subject(id) WHERE $1::uuid<>$5::uuid AND NOT EXISTS(SELECT 1 FROM members m JOIN node n ON n.id=m.id WHERE m.subject=subject.id AND n.uid=$1::uuid)`,[binding.scope,JSON.stringify(contract.vertex.flatMap(kind=>(kind.keyEdges??[]).map(role=>({edge:role.edge,direction:role.direction})))),context,[...new Set(subjectNodes)],binding.productUid,plannedEdges])).rows;
- if(scope.length)throw new Error(`${WHERE}:128: SOURCE_FORBIDDEN assertion outside authenticated scope`);
+ return outside.map(row => row.id);
  });
 }
 

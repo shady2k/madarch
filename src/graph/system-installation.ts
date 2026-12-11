@@ -113,6 +113,7 @@ function writableSlots(contract: GraphContract): { vertices: Record<string, read
 }
 export async function personBinding(owner: DatabaseOwner, contract: GraphContract, authorName?: string): Promise<ProducerBinding> {
   const { person } = await installSystemSources(owner, withSystemContract(contract), authorName);
+  // The local-unverified identity has no authenticated product-owner role.
   return bindGraphProducer(owner, contract, { principal: person.principal, ...writableSlots(contract) });
 }
 
