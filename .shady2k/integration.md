@@ -72,10 +72,9 @@ are the repository's installation, and each person's plugin and hooks are theirs
 
 ### Checks and execution
 
-- **Backlog adapter:** `node .shady2k/adapter.mjs backlog [--at <git-rev>]`;
-  reads `.beads/issues.jsonl` through the checkout's link to the machine store
-  (br rewrites it on every write), or the store's recording at a revision (see
-  "Tracker layout"). Commit task ids resolve against the store as it is now.
+- **Backlog adapter:** `node .shady2k/adapter.mjs backlog` reads the current
+  backlog. The product tracker does not provide backlog snapshots at Git
+  revisions. The adapter rejects `--at <rev>` before reading any tracker.
 - **Rules:** `.shady2k/checks/{check,check-commits,check-docs,check-present,check-product}.mjs`,
   `document-format.mjs` (which `documents.mjs` parses the project's documents
   with and `check-present.mjs` takes its path matcher from; `check-docs.mjs`
@@ -182,12 +181,9 @@ are the repository's installation, and each person's plugin and hooks are theirs
   checkout whose `.beads` is missing, a real folder or a link elsewhere;
   `.githooks/post-checkout` links a new worktree at once. Never run `br init`
   in a checkout, and never let a real `.beads` folder stand in one: it is a
-  second tracker. The tracker at a code revision is the store's recording under
-  that revision's full name (`.githooks/post-commit` and `post-merge` record
-  each revision cut or landed; `node .shady2k/adapter.mjs backlog --at <rev>`
-  reads it, refusing a revision never recorded); revisions of the in-tree era
-  (up to 40ce61f1, recorded at the move from its own tree) read their own
-  committed export. Tracker writes need no commit: the tracker commands publish them
+  second tracker. Until the cutover, `post-commit` and `post-merge` still keep
+  the legacy store's recordings. A historical recording is available through
+  `node .shady2k/tracker.mjs export --at <rev> --offline`. Tracker writes need no commit: the tracker commands publish them
   (see "Tracker synchronization"), and a commit carries code and documents only.
 - **Tracker synchronization:** the set's mechanism, verified byte for byte against
   shady2k-skills 0.145.0 (madarch-4627). These files are identical to the
@@ -366,7 +362,14 @@ are the repository's installation, and each person's plugin and hooks are theirs
 - **JSON report:** the same with `--json`.
 - **Commit-link input and check:** `node .shady2k/adapter.mjs commits --message <file>`
   (pending message) or `--range <a>..<b>` (every commit in a range), piped to
-  `node .shady2k/checks/check-commits.mjs -`.
+  `node .shady2k/checks/check-commits.mjs -`. Commit-message and pre-push
+  task links read `madarch work list --json` from the installed CLI on PATH.
+  The CLI locates the product from the checkout. Set `MADARCH_WORK_PRODUCT`
+  to the product folder when the checkout has no product link, and
+  `MADARCH_HOME` when the product uses a different products home.
+  When a legacy-shaped task id is missing from the product, the adapter checks
+  the local beads export and warns that M2 removes this bridge. An unreadable
+  product store refuses the check.
 - **Product repository:** none. The engine repository keeps its own Beads
   tracker and documentation. Its root `workspace.yaml` is required by
   `madarch mcp --repo`, and the product wiki lives in

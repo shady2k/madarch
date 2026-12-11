@@ -2,7 +2,7 @@
 // Tracker adapter: reads the br (beads_rust) JSONL export and prints the
 // normalized input the shady2k-skills checks expect (see the skills' model.md).
 //
-//   adapter.mjs backlog [--at <git-rev>]     normalized backlog
+//   adapter.mjs backlog                       normalized live backlog
 //   adapter.mjs commits --message <file>      commit-link input for a pending message
 //   adapter.mjs commits --range <a>..<b>      commit-link input for every commit in a range
 //   (push.mjs builds the same input for the commits a push introduces: commitLinks)
@@ -10,8 +10,7 @@
 //
 // The export is .beads/issues.jsonl, which br rewrites on every write; .beads is
 // this checkout's link to the machine's tracker store (off the branches). Each
-// issue carries its `[shady2k-time` comments raw (the run script reads them). With --at
-// it is the store's recording at that revision, for baselines and honest ages.
+// issue carries its `[shady2k-time` comments raw (the run script reads them).
 import { readFileSync, existsSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
@@ -19,9 +18,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const EXPORT = '.beads/issues.jsonl';
-// maxBuffer above the default 1 MiB: an export of a lived-in tracker crosses it, and
-// an at-revision read that dies on ENOBUFS is swallowed by readExport's bare catch
-// and reported as an empty tracker (madarch-qgld).
+// A lived-in tracker can exceed the default 1 MiB child-process buffer.
 const GIT_MAX_BUFFER = 1 << 28;
 const git = (...args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', maxBuffer: GIT_MAX_BUFFER, stdio: ['ignore', 'pipe', 'pipe'] });
 
@@ -33,42 +30,7 @@ export function taskIds(message) {
   return ids;
 }
 
-// The tracker lives off the branches (integration, "Tracker layout"): the
-// working state is the machine store this checkout's .beads link reaches, and
-// the state at a code revision is the recording the store keeps under that
-// revision's name, never the code tree. A revision with no recording is
-// refused, never read as an empty tracker.
-// The last revision whose tree carried the tracker (the move off the branches,
-// recorded in the store from its own tree); a revision descending from it
-// reads only its recording.
-const LAST_IN_TREE = '40ce61f17579f2072e60cd9ad7a2fd0f8711d21f';
-function readExport(rev) {
-  if (rev) {
-    // A recording is named by the full revision; a framed recording ("=== <file>"
-    // sections) carries the export as its .beads/issues.jsonl section.
-    let sha;
-    try { sha = git('rev-parse', '--verify', `${rev}^{commit}`).trim(); } catch { throw new Error(`the tracker at ${rev} cannot be read: ${rev} is not a revision of this repository`); }
-    const r = spawnSync(process.execPath, [join(ROOT, '.shady2k', 'tracker.mjs'), 'export', '--at', sha, '--offline'],
-      { cwd: ROOT, encoding: 'utf8', maxBuffer: GIT_MAX_BUFFER });
-    if (r.status !== 0) {
-      // Before the move off the branches (2026-10-13) the tracker was in the
-      // tree, and a revision of that era holds its own state there; a revision
-      // after it holds none and has only its recording.
-      // A revision that descends from the last in-tree one came after the move;
-      // any other revision (its ancestors, side branches of that era) holds its own.
-      let afterMove = false;
-      try { git('merge-base', '--is-ancestor', LAST_IN_TREE, sha); afterMove = sha !== LAST_IN_TREE; } catch { /* not a descendant */ }
-      const inTreeEra = !afterMove;
-      if (inTreeEra) {
-        try { return git('show', `${sha}:${EXPORT}`); } catch { /* a revision before the tracker existed */ }
-      }
-      throw new Error(`the tracker at ${rev} cannot be read: ${(r.stderr || r.stdout || '').trim() || `exit ${r.status}`}`);
-    }
-    if (!r.stdout.startsWith('=== ')) return r.stdout;
-    const sections = r.stdout.split(/^=== (.+)\n/m);
-    for (let i = 1; i < sections.length; i += 2) if (sections[i].trim() === EXPORT) return sections[i + 1];
-    throw new Error(`the tracker at ${rev} cannot be read: its recording carries no ${EXPORT} section`);
-  }
+function readExport() {
   const path = join(ROOT, EXPORT);
   if (!existsSync(path)) throw new Error(`${EXPORT} not found: run \`br init\` or \`br sync --flush-only\``);
   return readFileSync(path, 'utf8');
@@ -140,18 +102,99 @@ export function normalize(text, source) {
   return { generatedAt: new Date().toISOString(), source, issues };
 }
 
-export function backlog(rev) {
-  const where = rev ? `${EXPORT} @ ${rev}` : `${EXPORT} @ working tree`;
-  return normalize(readExport(rev), `br ${where}`);
+export function backlog() {
+  return normalize(readExport(), `br ${EXPORT} @ working tree`);
 }
 
-// Commit-link input for the given commits, their tasks resolved against the
-// tracker export at `rev` (the working tree without one).
-// Task ids resolve against the store, never a code tree: a pushed commit names
-// tasks the store holds now (`rev` is kept for the callers and not read).
-export function commitLinks(shas, rev) {
-  const { issues } = backlog();
-  return { issues: issues.map(({ id, type, parent }) => ({ id, type, parent })), commits: shas.map((id) => ({ id, taskIds: taskIds(git('log', '-1', '--format=%B', id)), recordsOnly: recordsOnlyAt(id) })) };
+const adapterFile = fileURLToPath(import.meta.url);
+const CONTAINERS = new Set(['epic', 'feature', 'stage', 'milestone']);
+const uidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+function workList() {
+  const args = ['work', 'list', '--json'];
+  if (process.env.MADARCH_WORK_PRODUCT) args.push('--product', process.env.MADARCH_WORK_PRODUCT);
+  const env = { ...process.env };
+  // Git hooks set these for their own checkout. The CLI may read a separate product.
+  for (const name of ['GIT_INDEX_FILE', 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_PREFIX', 'GIT_COMMON_DIR']) delete env[name];
+  const result = spawnSync('madarch', args, { cwd: ROOT, env, encoding: 'utf8', maxBuffer: GIT_MAX_BUFFER });
+  const command = 'madarch work list --json';
+  if (result.status !== 0) {
+    const reason = result.error?.message || result.stderr?.trim() || result.signal || `exit ${result.status}`;
+    throw new Error(`${adapterFile}:1: ${command} failed: ${reason}`);
+  }
+  let items;
+  try { items = JSON.parse(result.stdout); } catch (error) {
+    throw new Error(`${adapterFile}:1: ${command} returned invalid JSON: ${error.message}`);
+  }
+  if (!Array.isArray(items) || items.some(item => !item || typeof item.id !== 'string' || !item.id
+    || typeof item.uid !== 'string' || !uidPattern.test(item.uid) || typeof item.kind !== 'string' || !item.kind
+    || (item.parent !== null && (typeof item.parent !== 'string' || !uidPattern.test(item.parent))))
+    || new Set(items.map(item => item.id)).size !== items.length || new Set(items.map(item => item.uid)).size !== items.length) {
+    throw new Error(`${adapterFile}:1: ${command} returned invalid or duplicate work identities`);
+  }
+  return items;
+}
+
+const hex = (id) => id.replaceAll('-', '').toLowerCase();
+
+function commitInput(commits) {
+  const requested = new Set(commits.flatMap(commit => commit.taskIds));
+  if (!requested.size) return { issues: [], commits };
+  const items = workList();
+  const byUid = new Map(items.map(item => [item.uid, item.id]));
+  const issues = items.map(({ id, kind, parent }) => ({
+    id, type: CONTAINERS.has(kind) ? 'epic' : 'task', parent: byUid.get(parent) ?? null,
+  }));
+  const byId = new Map(issues.map(issue => [issue.id.toLowerCase(), issue.id]));
+  const aliases = new Map();
+  const missing = new Set();
+  for (const ref of requested) {
+    const exact = byId.get(ref.toLowerCase());
+    if (exact !== undefined) {
+      aliases.set(ref, exact);
+      continue;
+    }
+    const candidates = [];
+    for (const item of items) {
+      const split = item.id.lastIndexOf('-') + 1;
+      const prefix = item.id.slice(0, split).toLowerCase();
+      const raw = ref.toLowerCase();
+      const suffix = hex(prefix && raw.startsWith(prefix) ? raw.slice(split) : raw);
+      if (/^[0-9a-f]+$/.test(suffix) && hex(item.uid).startsWith(suffix)) candidates.push({ item, suffix, split });
+    }
+    if (candidates.length === 0) missing.add(ref);
+    else if (candidates.length === 1 && candidates[0].suffix.length >= candidates[0].item.id.length - candidates[0].split) {
+      aliases.set(ref, candidates[0].item.id);
+    }
+    // Shorter prefixes can name other entities. Never resolve those via the bridge.
+  }
+
+  if ([...missing].some(ref => /^madarch-[a-z0-9]+(?:\.[a-z0-9]+)*$/.test(ref))) {
+    const path = join(ROOT, EXPORT);
+    let legacy;
+    try { legacy = readFileSync(path, 'utf8'); } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+    if (legacy !== undefined) {
+      console.error(`${path}:1: warning: checking missing task ids in the beads export until M2 removes the bridge.`);
+      const fallback = normalize(legacy, path).issues;
+      // Keep children of requested legacy ids so the check can still recognize containers.
+      for (const { id, type, parent } of fallback) {
+        if (!byId.has(id.toLowerCase()) && (missing.has(id) || missing.has(parent))) issues.push({ id, type, parent });
+      }
+    }
+  }
+
+  issues.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  return { issues, commits: commits.map(commit => ({
+    ...commit, taskIds: commit.taskIds.map(id => aliases.get(id) ?? id),
+  })) };
+}
+
+export function commitLinks(shas) {
+  return commitInput(shas.map((id) => ({
+    id, taskIds: taskIds(git('log', '-1', '--format=%B', id)), recordsOnly: recordsOnlyAt(id),
+  })));
 }
 
 // A commit carries only records of what already happened when the tracker
@@ -200,6 +243,7 @@ export function recordsOnlyAt(sha) {
   const parents = git('rev-list', '--parents', '-n', '1', sha).trim().split(/\s+/).slice(1);
   if (parents.length !== 1) return false;
   const paths = git('diff-tree', '--no-commit-id', '--name-only', '-r', sha).split('\n').filter(Boolean);
+  if (paths.length !== 1 || paths[0] !== EXPORT) return false;
   const before = showOr(`${sha}^:${EXPORT}`), after = showOr(`${sha}:${EXPORT}`);
   return before !== null && after !== null && onlyRecords(paths, before, after);
 }
@@ -222,13 +266,12 @@ export function amending(pid = process.ppid, depth = 6) {
 function recordsOnlyStaged() {
   const base = amending() ? 'HEAD^' : 'HEAD';
   const paths = git('diff', '--cached', '--name-only', base).split('\n').filter(Boolean);
+  if (paths.length !== 1 || paths[0] !== EXPORT) return false;
   const before = showOr(`${base}:${EXPORT}`), after = showOr(`:${EXPORT}`);
   return before !== null && after !== null && onlyRecords(paths, before, after);
 }
 
 function commits(args) {
-  const { issues } = backlog();
-  const slim = issues.map(({ id, type, parent }) => ({ id, type, parent }));
   let list;
   if (args.message) {
     const msg = readFileSync(args.message, 'utf8').split('\n').filter((l) => !l.startsWith('#')).join('\n');
@@ -241,7 +284,7 @@ function commits(args) {
     });
     if (!list.length) throw new Error(`no commits in range ${args.range}`);
   } else throw new Error('commits needs --message <file> or --range <a>..<b>');
-  return { issues: slim, commits: list };
+  return commitInput(list);
 }
 
 // The claim operation. br refuses to claim an issue with an open blocker, but the
@@ -340,14 +383,16 @@ function main() {
     return undefined;
   }
   for (let i = 0; i < rest.length; i++) {
-    if (rest[i] === '--at') args.at = rest[++i];
+    if (rest[i] === '--at' || rest[i].startsWith('--at=')) {
+      throw new Error(`${adapterFile}:1: madarch work does not provide backlog snapshots at Git revisions; --at is unsupported.`);
+    }
     else if (rest[i] === '--message') args.message = rest[++i];
     else if (rest[i] === '--range') args.range = rest[++i];
     else throw new Error(`unknown argument ${rest[i]}`);
   }
-  if (cmd === 'backlog') return backlog(args.at);
+  if (cmd === 'backlog') return backlog();
   if (cmd === 'commits') return commits(args);
-  throw new Error('usage: adapter.mjs backlog [--at <rev>] | commits --message <file> | commits --range <a>..<b> | claim <id> --actor <name>');
+  throw new Error('usage: adapter.mjs backlog | commits --message <file> | commits --range <a>..<b> | claim <id> --actor <name>');
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

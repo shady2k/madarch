@@ -3,7 +3,7 @@
 //   node --test .shady2k/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, copyFileSync, renameSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, copyFileSync, renameSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,8 +21,19 @@ function setup() {
   made.push(top);
   const root = join(top, 'repo');
   const remote = join(top, 'remote.git');
-  const run = (cmd, args, input) => {
-    const r = spawnSync(cmd, args, { cwd: root, encoding: 'utf8', env, input });
+  const bin = join(top, 'bin');
+  const snapshot = join(top, 'work.json');
+  mkdirSync(bin);
+  const cli = join(bin, 'madarch');
+  writeFileSync(cli, '#!/bin/sh\n[ "$*" = "work list --json" ] || exit 2\ncat "$WORK_FIXTURE"\n');
+  chmodSync(cli, 0o755);
+  const setWork = (...ids) => writeFileSync(snapshot, JSON.stringify(ids.map(id => ({
+    id: `madarch-${id}`, uid: `${id.padEnd(8, '0')}-0000-4000-8000-000000000000`, kind: 'native-task', parent: null,
+  }))));
+  setWork('a1');
+  const fixtureEnv = { ...env, PATH: `${bin}:${env.PATH}`, WORK_FIXTURE: snapshot };
+  const run = (cmd, args, input, cwd = root) => {
+    const r = spawnSync(cmd, args, { cwd, encoding: 'utf8', env: fixtureEnv, input });
     return { code: r.status ?? 2, out: `${r.stdout ?? ''}${r.stderr ?? ''}` };
   };
   execFileSync('git', ['init', '-q', '--bare', remote], { env });
@@ -52,7 +63,7 @@ function setup() {
   run('git', ['config', 'core.hooksPath', '.githooks']);
   const push = (...args) => run('git', ['push', 'origin', ...args]);
   const hook = (input) => run('sh', ['.githooks/pre-push', 'origin', remote], input);
-  return { root, run, commit, push, hook };
+  return { root, run, commit, push, hook, setWork, snapshot };
 }
 
 test('a tag and a new branch on a commit the remote holds introduce nothing and pass', () => {
@@ -130,20 +141,41 @@ test('a push removing a path a present document names is refused with that path;
   assert.match(r.out, /new errors: 0/);
 });
 
-test('links resolve against the tracker store the checkout reaches, not a code tree', () => {
-  // The tracker lives off the branches: a pushed commit's task ids resolve
-  // against the store as it is now (here the checkout's .beads export), never
-  // against what some revision's tree carries.
+test('product task links use the live tracker without opening the beads export', () => {
   const s = setup();
   s.run('git', ['switch', '-q', '-c', 'side']);
+  // A non-file export would make the hook fail if it tried to read it.
+  rmSync(join(s.root, '.beads/issues.jsonl'));
+  mkdirSync(join(s.root, '.beads/issues.jsonl'));
   writeFileSync(join(s.root, 'src/next.ts'), 'export {};\n');
-  s.run('git', ['add', 'src/next.ts']);
-  s.run('git', ['commit', '-q', '-m', 'next\n\nTask: madarch-t2']);
-  let r = s.push('side');
-  assert.equal(r.code, 1, r.out);
-  writeFileSync(join(s.root, '.beads/issues.jsonl'), `${row('madarch-t1')}\n${row('madarch-t2')}\n`);
-  r = s.push('side');
+  s.commit('next\n\nTask: madarch-a2');
+  const before = s.push('side');
+  assert.equal(before.code, 1, before.out);
+  assert.match(before.out, /EISDIR/);
+  s.setWork('a1', 'a2');
+  const after = s.push('side');
+  assert.equal(after.code, 0, after.out);
+  assert.doesNotMatch(after.out, /M2/);
+});
+
+test('a missing product id uses the temporary bridge once per push', () => {
+  const s = setup();
+  writeFileSync(join(s.root, 'note.md'), 'x\n');
+  s.commit('note\n\nTask: madarch-t1, madarch-a1');
+  const r = s.push('main');
   assert.equal(r.code, 0, r.out);
+  assert.equal(r.out.match(/M2/g)?.length, 1, r.out);
+});
+
+test('a failed product read never makes a beads task look valid', () => {
+  const s = setup();
+  rmSync(s.snapshot);
+  writeFileSync(join(s.root, 'note.md'), 'x\n');
+  s.commit('note\n\nTask: madarch-t1');
+  const r = s.push('main');
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /madarch work list --json/);
+  assert.doesNotMatch(r.out, /M2/);
 });
 
 test('documents are compared with the revision before the first commit pushed, not the last', () => {
@@ -163,11 +195,11 @@ test('a push from a linked worktree leaves the shared repository a work tree', (
   const wt = join(dirname(s.root), 'wt');
   s.run('git', ['worktree', 'add', '-q', '-b', 'side', wt]);
   writeFileSync(join(wt, 'note.md'), 'x\n');
-  const inWt = (args) => spawnSync('git', args, { cwd: wt, encoding: 'utf8', env });
+  const inWt = (args) => s.run('git', args, undefined, wt);
   inWt(['add', '-A']);
   inWt(['commit', '-q', '-m', 'note\n\nTask: madarch-t1']);
   const r = inWt(['push', 'origin', 'side']);
-  assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.equal(r.code, 0, r.out);
   const bare = spawnSync('git', ['config', '--file', join(s.root, '.git/config'), 'core.bare'], { encoding: 'utf8' });
   assert.equal(bare.stdout.trim(), 'false');
 });
