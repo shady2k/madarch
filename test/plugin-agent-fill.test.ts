@@ -527,10 +527,12 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
       // The unit stopped inside its turn, by the context its next request carried, not by an answer text it streamed: the
       // share is a quarter of the run's cap at most, and two planned agent units split a 2,000-token cap in half.
       const summary = events[failed]?.summary ?? '';
-      expect(summary).toContain('of its 1,000-token share');
-      expect(summary).toContain('estimated from streamed text and the context each tool call re-sends');
+      // The cut is the live estimate on the context each tool call re-sent; the provider's later report corrects the
+      // unit's spend to 560 tokens and leaves the cancellation standing, with the estimate it was taken at.
+      expect(summary).toContain('spent 560 tokens (including cache reads) of its 1,000-token share');
       expect(Number((/The live estimate at cancellation was ([\d,]+) tokens/.exec(summary)?.[1] ?? '0').replaceAll(',', ''))).toBeGreaterThanOrEqual(1_000);
-      expect(summary).toContain('submit a supported batch');
+      expect(summary).toContain('Submit a supported batch now');
+      expect(summary).toContain('the agent submitted no facts and no final marker');
       expect(events.some(event => event.kind === 'run-paused')).toBe(false);
       // A stopped unit is not a failed run: the independent unit published, the reader's unit did not.
       expect(run.state).toBe('completed_partial');

@@ -302,7 +302,8 @@ export class AgentMeter {
       : { effective: options.model ?? null, confirmed: null, requested: null, reported: null };
     return {
       id: ++this.#turns, kind: options.kind ?? this.#options.kind, field: options.field ?? '',
-      model, baseline, sessionId: options.sessionId, spend: emptyCounts(), cost: new Map(), streamed: 0, estimated: 0, reported: false, final: false,
+      model, baseline, sessionId: options.sessionId, spend: emptyCounts(), cost: new Map(), streamed: 0, streamedEstimate: 0,
+      estimated: 0, reported: false, final: false,
     };
   }
 
