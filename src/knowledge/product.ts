@@ -1832,7 +1832,7 @@ export class KnowledgeProduct {
         const ready = await waitForManifestPublication(this.folder, this.publicationWait.signal);
         if (this.closed) return;
         if (ready?.status === 'failed') throw new Error(`The catalogue could not be published: ${ready.message}`);
-        await (this.options.fillQueued === true ? this.runQueuedFill(product, runId, press) : this.runInlineFill(product, runId, press));
+        await (this.options.fillQueued === true ? this.runQueuedFill(product, runId, press, pauseAfterTokens) : this.runInlineFill(product, runId, press, pauseAfterTokens));
       } catch (error) {
         if (publication?.status !== 'pending') await failRequestedFill(await this.fillDatabase(await this.open()), runId, error instanceof Error ? error.message : String(error));
         if (this.closed) return;
@@ -1850,16 +1850,29 @@ export class KnowledgeProduct {
   }
 
   /**
+   * Writes the run a press's worker could not write before its catalogue finished publishing (ALX-3695): the run's row
+   * stands with the pause threshold the press was made with, before the run is queued. Without this write the pause gate
+   * reads a record no threshold was ever kept on, and a run pressed while the catalogue published never takes the pause
+   * it was pressed with. A run already standing was written by the press itself, threshold and all.
+   */
+  private async pressRun(owner: DatabaseOwner, product: ProductIdentity, runId: string, asked: { readonly selection?: import('../fill/fsm.js').RunSelection }, pauseAfterTokens: number | null): Promise<void> {
+    if (await readRun(owner, runId) !== null) return;
+    const database = await this.fillDatabase(owner);
+    await createRun(database, { runId, product: product.name, at: Date.parse(this.fill.startedAt!), ...(asked.selection === undefined ? {} : { selection: asked.selection }) });
+    if (pauseAfterTokens !== null) await recordRunPauseSetting(database, { runId, afterTokens: pauseAfterTokens });
+  }
+
+  /**
    * Fills the store in this process (madarch-8bdc.9): what `madarch fill`, a test that drives this class alone and every
    * caller that is not the api role does. The server's products ask a fill process instead (`runQueuedFill`).
    */
-  private async runInlineFill(product: ProductIdentity, runId: string, asked: { readonly agent?: string | null; readonly model?: string; readonly reasoning?: string; readonly tokenCap?: number; readonly maxUnits?: number; readonly retries?: number; readonly language?: string; readonly task?: string; readonly selection?: import('../fill/fsm.js').RunSelection; readonly targets?: { readonly kinds: readonly string[]; readonly vertex?: string; readonly requested?: readonly string[]; readonly pluginsOnly?: boolean } } = {}): Promise<void> {
+  private async runInlineFill(product: ProductIdentity, runId: string, asked: { readonly agent?: string | null; readonly model?: string; readonly reasoning?: string; readonly tokenCap?: number; readonly maxUnits?: number; readonly retries?: number; readonly language?: string; readonly task?: string; readonly selection?: import('../fill/fsm.js').RunSelection; readonly targets?: { readonly kinds: readonly string[]; readonly vertex?: string; readonly requested?: readonly string[]; readonly pluginsOnly?: boolean } } = {}, pauseAfterTokens: number | null = null): Promise<void> {
     const storeFolder = this.storeFolder();
     this.fillRunId = runId;
     let result: KnowledgeFillResult | undefined;
     try {
       const owner = await createDatabaseOwner({ store: storeDatabasePath(storeFolder), connectOnly: true });
-      if (await readRun(owner, runId) === null) await createRun(await this.fillDatabase(owner), { runId, product: product.name, at: Date.parse(this.fill.startedAt!), ...(asked.selection === undefined ? {} : { selection: asked.selection }) });
+      await this.pressRun(owner, product, runId, asked, pauseAfterTokens);
       const run = await startKnowledgeFill({
         productFolder: product.folder,
         storeFolder,
@@ -1914,14 +1927,14 @@ export class KnowledgeProduct {
    * api role never fills in the process that answers pages — a fill process of the same binary claims the job, reads git
    * and publishes into the store, and the pages read what it published. The two talk only through PostgreSQL.
    */
-  private async runQueuedFill(product: ProductIdentity, runId: string, asked: { readonly agent?: string | null; readonly model?: string; readonly reasoning?: string; readonly tokenCap?: number; readonly maxUnits?: number; readonly retries?: number; readonly language?: string; readonly task?: string; readonly selection?: import('../fill/fsm.js').RunSelection; readonly targets?: { readonly kinds: readonly string[]; readonly vertex?: string; readonly requested?: readonly string[]; readonly pluginsOnly?: boolean } }): Promise<void> {
+  private async runQueuedFill(product: ProductIdentity, runId: string, asked: { readonly agent?: string | null; readonly model?: string; readonly reasoning?: string; readonly tokenCap?: number; readonly maxUnits?: number; readonly retries?: number; readonly language?: string; readonly task?: string; readonly selection?: import('../fill/fsm.js').RunSelection; readonly targets?: { readonly kinds: readonly string[]; readonly vertex?: string; readonly requested?: readonly string[]; readonly pluginsOnly?: boolean } }, pauseAfterTokens: number | null = null): Promise<void> {
     const storeFolder = this.storeFolder();
     this.fillRunId = runId;
     let state: string | undefined;
     let end: Awaited<ReturnType<typeof readFillEnd>> = null;
     try {
       const owner: DatabaseOwner = await this.open();
-      if (await readRun(owner, runId) === null) await createRun(await this.fillDatabase(owner), { runId, product: product.name, at: Date.parse(this.fill.startedAt!), ...(asked.selection === undefined ? {} : { selection: asked.selection }) });
+      await this.pressRun(owner, product, runId, asked, pauseAfterTokens);
       // One queue per product, opened with its store and closed with it: starting and stopping the queue's own scheduler
       // around every press cost more than the fill it asked for.
       this.fillQueue ??= await openFillRunQueue(owner);
