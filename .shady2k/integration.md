@@ -326,8 +326,9 @@ are the repository's installation, and each person's plugin and hooks are theirs
   `MADARCH_HOME` when the product uses a different products home.
   When a legacy-shaped task id is missing from the product, the adapter checks
   the local beads export and warns that M2 removes this bridge. If the CLI
-  lacks `work` or the checkout's catalogue is unpublished, the gates read the
-  full beads export with one warning per commit until M2 removes the bridge.
+  lacks `work`, the checkout's catalogue is unpublished, or PostgreSQL reports
+  `column "<name>" does not exist`, the gates read the full beads export with
+  one warning per commit until M2 removes the bridge.
   Other tracker errors refuse the check.
 - **Local entry points:** `.githooks/pre-commit` runs the privacy guard,
   the tooling's tests when tooling is staged, and the live backlog gate.

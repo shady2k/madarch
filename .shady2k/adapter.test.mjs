@@ -162,7 +162,7 @@ test('a submitted task can be reopened after review and a reservation reports ac
   assert.equal(read({ ...task, ...reservation })[0].status, 'open');
 }));
 
-test('the tracker bridge reads the full legacy backlog only for the two transition errors', () => {
+test('the tracker bridge reads the full legacy backlog only for the three transition errors', () => {
   const root = mkdtempSync(join(tmpdir(), 'madarch-tracker-bridge-'));
   try {
     const git = (...args) => execFileSync('git', args, { cwd: root, env: cleanEnv(), stdio: 'pipe' });
@@ -204,6 +204,7 @@ exit "$WORK_STATUS"
     for (const stderr of [
       'unknown subcommand "work": the subcommands are "init" and "version"\nrun madarch --help for help',
       '/product/madarch/catalog.yaml:1: expected the graph holds no published manifest, got null',
+      '/product/madarch/catalog.yaml:1: database owner "/store/graph (postgres:///store/graph/.pgsock:5432/madarch)": column "missing_field" does not exist',
     ]) {
       const result = run(['backlog'], { stderr });
       assert.equal(result.status, 0, result.stderr);
@@ -225,11 +226,13 @@ exit "$WORK_STATUS"
 
     writeFileSync(exportPath, 'unreadable as JSON');
     for (const [options, reason] of [
-      [{ stderr: 'column "parent_recorded_seq" does not exist' }, /column "parent_recorded_seq" does not exist/],
-      [{ stderr: 'permission denied' }, /permission denied/],
+      [{ stderr: '/product/madarch/catalog.yaml:1: database owner "/store/graph": permission denied' }, /permission denied/],
+      [{ stderr: '/product/madarch/catalog.yaml:1: no such product' }, /no such product/],
+      [{ stderr: 'relation "work_items" does not exist' }, /relation "work_items" does not exist/],
       [{ stdout: 'invalid JSON', status: 0 }, /returned invalid JSON/],
       [{ stdout: 'null', status: 0 }, /returned invalid or duplicate work identities/],
-      [{ stdout: JSON.stringify([workRow('a', { comments: null })]), status: 0 }, /returned incomplete details/],
+      [{ stdout: JSON.stringify([workRow('a', { body: 'column "x" does not exist', comments: null })]), status: 0 },
+        /returned incomplete details/],
     ]) {
       const result = run(['backlog'], options);
       assert.equal(result.status, 2, result.stderr);

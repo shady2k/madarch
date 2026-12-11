@@ -98,6 +98,7 @@ const CONTAINERS = new Set(['epic', 'feature', 'stage', 'milestone']);
 const uidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const UNAVAILABLE_TRACKER = Symbol('unavailable tracker');
 const legacyTrackerError = /^(?:unknown subcommand "work"(?=[:\n]|$)|(?:[^\n]+:\d+: )?expected the graph holds no published manifest(?=[,\n]|$))/;
+const missingTrackerColumn = /^(?:[^\r\n]+:\d+: )?(?:database owner "[^\r\n]+": )?column "[^"\r\n]+" does not exist$/;
 
 function workCommand(words, { root = ROOT, actor, allowLegacy = false } = {}) {
   const args = ['work', ...words, '--json'];
@@ -110,7 +111,8 @@ function workCommand(words, { root = ROOT, actor, allowLegacy = false } = {}) {
   const command = `madarch work ${words.join(' ')} --json`;
   if (result.status !== 0) {
     const reason = result.error?.message || result.stderr?.trim() || result.signal || `exit ${result.status}`;
-    if (allowLegacy && result.status !== null && !result.error && legacyTrackerError.test(reason)) return UNAVAILABLE_TRACKER;
+    if (allowLegacy && result.status !== null && !result.error
+      && (legacyTrackerError.test(reason) || missingTrackerColumn.test(reason))) return UNAVAILABLE_TRACKER;
     throw new Error(`${adapterFile}:1: ${command} failed: ${reason}`);
   }
   try { return JSON.parse(result.stdout); } catch (error) {
