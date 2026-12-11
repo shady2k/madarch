@@ -802,7 +802,7 @@ async function pluginUnitMeter(wiring: PluginTurnWiring, unit: PluginTurnUnit): 
  * on the same wall (owner's decision, 2026-11-15). Any other refusal stays a failure another attempt may survive.
  */
 function unitStopped(id: string, code: string, message: string): Error {
-  const named = `${import.meta.path}:1: the unit ${id} was not extracted (${code}): ${message}`;
+  const named = `src/fill/plugin-turns.ts:805: the unit ${id} was not extracted (${code}): ${message}`;
   const bound = code === 'agent-timeout' ? 'agent-time' : code === 'heartbeat-missed' ? 'plugin-silence' : code === 'run-timeout' ? 'run-time' : code === 'agent-budget' ? 'tokens' : undefined;
   return bound === undefined ? new Error(named) : new UnitBoundStop(bound, named);
 }

@@ -318,6 +318,11 @@ export class AcpRateLimit extends AcpError {
   constructor(message: string, readonly retryAfterMs: number | null) { super(message); }
 }
 
+/** A session startup failure with an adapter diagnostic suitable for the run record. */
+export class AcpSessionOpenError extends AcpError {
+  constructor(message: string, readonly diagnostic: string) { super(message); }
+}
+
 const DEFAULT_TIMEOUT_MS = 30_000;
 /** A session may start the unit's Graph CLIs before it answers, so it gets longer than `initialize`. */
 const DEFAULT_SESSION_TIMEOUT_MS = 120_000;
@@ -640,7 +645,8 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
         : startFailure === undefined ? '' : `; the process could not start: ${startFailure}`;
     const text = (options.transport?.stderr() ?? stderrText).trim();
     const tail = text === '' ? '' : `; its standard error ended with: ${text}`;
-    const message = `src/fill/acp.ts:${method}: the agent ${spec.id} (${executable}) in ${cwd} failed: ${detail}${code}${end}${tail}`;
+    const failure = `the agent ${spec.id} (${executable}) in ${cwd} failed: ${detail}${code}${end}`;
+    const message = `src/fill/acp.ts:${method}: ${failure}${tail}`;
     if (error instanceof acp.RequestError) {
       // OpenCode publishes provider status and retryAfterMs in JSON-RPC error data.
       const data = error.data as { status?: unknown; errorName?: unknown; errorKind?: unknown; retryAfterMs?: unknown } | null;
@@ -653,7 +659,18 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
         return new AcpConnectionLost(message);
       }
     }
-    return disconnected || ended ? new AcpConnectionLost(message) : new AcpError(message);
+    if (disconnected || ended) return new AcpConnectionLost(message);
+    if (method === acp.methods.agent.session.new || method === acp.methods.agent.session.load) {
+      const details = error instanceof acp.RequestError ? (error.data as { details?: unknown } | null)?.details : undefined;
+      const extra = typeof details === 'string' ? `. Adapter details: ${details}` : '';
+      let diagnostic = `src/fill/acp.ts:663: ${method}: ${failure}${extra}`;
+      for (const name of ['MADARCH_RUN_TOKEN', ...(spec.fillAccess?.environment ?? [])]) {
+        const value = launch?.env?.[name];
+        if (value) diagnostic = diagnostic.replaceAll(value, '[redacted]');
+      }
+      return new AcpSessionOpenError(message, diagnostic);
+    }
+    return new AcpError(message);
   }
 
   let initialized: AcpInitializeResult | undefined;
@@ -741,7 +758,10 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
     const replay = { prompt: false };
     if (saved !== undefined) reloading.set(saved, replay);
     try {
-      answer = await request<SessionAnswer>(method, { cwd: sessionCwd, ...(saved === undefined ? {} : { sessionId: saved }) }, sessionTimeoutMs);
+      // ACP requires a server list when opening or restoring a session.
+      answer = await request<SessionAnswer>(method, {
+        cwd: sessionCwd, mcpServers: [], ...(saved === undefined ? {} : { sessionId: saved }),
+      }, sessionTimeoutMs);
     } catch (error) {
       throw await wrapped(error, method);
     } finally {
