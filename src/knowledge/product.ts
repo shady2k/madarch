@@ -123,7 +123,7 @@ import { publishValidatedManifests, validateProductManifests, publishedSourceTex
 import { readDevelopment } from '../graph/development-read.js';
 import type { DevelopmentRequest } from '../graph/door-contract.js';
 import { importBeads } from '../graph/beads-import.js';
-import { readBeadsExport } from '../product/beads-export.js';
+import type { BeadsLine } from '../product/beads-export.js';
 import { changeWork, type WorkCommand } from '../graph/work-commands.js';
 import { GraphRefusal } from '../graph/validation.js';
 import { manifestPublicationState, waitForManifestPublication } from '../product/manifest-publication-state.js';
@@ -662,8 +662,7 @@ export class KnowledgeProduct {
     });
   }
 
-  async importBeads(file: string) {
-    const lines = await readBeadsExport(file);
+  async importBeads(file: string, lines: readonly BeadsLine[]) {
     const { owner, identity, manifest, binding } = await this.workAuthor();
     const result = await importBeads(owner, manifest, identity.name, binding, file, lines);
     this.kindCountsCache.clear();

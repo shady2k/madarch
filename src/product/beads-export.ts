@@ -1,13 +1,15 @@
-import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 
 const id = z.string().min(1).refine(value => value === value.trim(), 'an identifier cannot have surrounding whitespace');
 const timestamp = z.iso.datetime({ offset: true });
 const nullableText = z.string().nullable().default(null);
 const nullableTimestamp = timestamp.nullable().default(null);
+const sourceEnums = { status: z.string(), priority: z.number().int(), issue_type: z.string() };
+export const beadsMappedFields = Object.keys(sourceEnums);
 const task = z.object({
+  ...sourceEnums,
   id, title: z.string().refine(value => value.trim() !== '', 'a title is required'),
-  description: nullableText, status: z.string(), priority: z.number().int(), issue_type: z.string(),
+  description: nullableText,
   labels: z.array(z.string()).nullable().default(null),
   created_at: nullableTimestamp, updated_at: nullableTimestamp, created_by: nullableText,
   closed_at: nullableTimestamp, close_reason: nullableText, defer_until: nullableTimestamp,
@@ -38,8 +40,7 @@ export interface BeadsLine {
   dependencies: Entry<z.infer<typeof dependency>>[];
 }
 
-export async function readBeadsExport(file: string): Promise<BeadsLine[]> {
-  const bytes = await readFile(file);
+export function parseBeadsExport(bytes: Buffer): BeadsLine[] {
   const lines: BeadsLine[] = [];
   const collection = z.array(z.unknown());
   function entries<T>(schema: z.ZodType<T>, raw: unknown, name: string): Entry<T>[] {
