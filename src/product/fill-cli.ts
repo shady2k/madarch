@@ -15,6 +15,15 @@ function refusal(message: string): Error {
   return new Error(`${import.meta.path}:15: ${message}`);
 }
 
+/**
+ * The command line the agent typed, as the run's phase record keeps it (ALX-3711): the words of this process, past the
+ * executable at `process.argv[0]` and the `process.argv[1]` the entry points at itself. A record that reconstructed
+ * the command from its route lost the arguments and flags the agent typed.
+ */
+function typedArgv(): string {
+  return Buffer.from(JSON.stringify(['madarch', ...process.argv.slice(2)]), 'utf8').toString('base64url');
+}
+
 /** Common thin client for both fill submissions and graph reads during a fill. */
 export async function callFillRun(group: 'fill' | 'graph', name: string, body: string): Promise<number> {
   const token = process.env.MADARCH_RUN_TOKEN;
@@ -26,7 +35,7 @@ export async function callFillRun(group: 'fill' | 'graph', name: string, body: s
   }
   const response = await withSpan('fill.command.request', { 'fill.command': name }, () => fetch(new URL(`/${group}/${name}`, endpoint), {
     method: 'POST',
-    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'x-madarch-argv': typedArgv() },
     redirect: 'error',
     body,
   }));

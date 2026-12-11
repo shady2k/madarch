@@ -2,19 +2,22 @@
  * The phase record of a fill attempt and the replay of its refusal (ALX-3711): every command the agent asks lands in
  * the run's own trace with the phase it belongs to and the identity of the attempt it ran under, its answer carries
  * the coverage, the UID, the line range, the evidence base and the receipt a reader would otherwise open the graph
- * for, and a refusal keeps the argv and the standard input that produced it so the same request answers the same
+ * for, and a refusal keeps its real command line and the request it was sent so the same request answers the same
  * machine code and path again on a clean snapshot — with no model anywhere in the replay.
+ *
+ * The record's own contract is checked here as well: a secret-named value never reaches the file, the folder is
+ * `0700` and its files `0600`, and a unit's file states its cut when it passes the records or bytes it holds.
  *
  * The fixture is a product the test makes itself: a store folder, a trace opened by `openTrace`, and the attempt's
  * own loopback listener from `startFillRunHttp`. No agent process, no provider request.
  */
 import { describe, expect, test } from 'bun:test';
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
-  AGENT_FAILURE_SCHEMA, AgentPhaseRecorder, AgentRefusals, agentArgvOf, agentCommandFacts, agentPhaseOfTool,
-  type AgentCommandOutcome,
+  AGENT_FAILURE_CUT_SCHEMA, AGENT_FAILURE_SCHEMA, AgentPhaseRecorder, AgentRefusals, agentCommandFacts,
+  agentPhaseOfTool, keptArgv, keptInput, type AgentCommandOutcome,
 } from '../src/fill/agent-phase.js';
 import { agentExchangeFolder, agentFailureFolder } from '../src/fill/run-records.js';
 import { readRunAgentExchanges } from '../src/fill/agent-exchange.js';
@@ -34,7 +37,7 @@ function spansOf(file: string, name: string): readonly { attributes: Record<stri
 }
 
 describe('the phase of one command of a fill attempt', () => {
-  test('every command the attempt offers has its phase and its argv, and an unknown name is marked unknown', () => {
+  test('every command the attempt offers has its phase, and an unknown name is marked unknown', () => {
     const phases: Record<string, string> = {
       graph_overview: 'discover', search_entities: 'discover',
       get_entities: 'read', read_text: 'read', graph_text: 'read',
@@ -43,17 +46,10 @@ describe('the phase of one command of a fill attempt', () => {
     };
     for (const [tool, phase] of Object.entries(phases)) {
       expect([tool, agentPhaseOfTool(tool)]).toEqual([tool, phase]);
-      expect([tool, agentArgvOf(`fill/${tool}`) ?? agentArgvOf(`graph/${tool}`)]).not.toEqual([tool, undefined]);
     }
-    // A name the vocabulary does not hold is not guessed: the phase says so, and no argv is invented for it.
+    // A name the vocabulary does not hold is not guessed: the phase says so.
     expect(agentPhaseOfTool('graph_query')).toBe('unknown');
     expect(agentPhaseOfTool('something_else')).toBe('unknown');
-    expect(agentArgvOf('graph/not_a_command')).toBeUndefined();
-    // The scoped CLI names each read differently from the attempt's own tool name, and the record keeps that argv.
-    expect(agentArgvOf('graph/search_entities')).toEqual(['madarch', 'graph', 'search', '--json']);
-    expect(agentArgvOf('fill/put_entities')).toEqual(['madarch', 'fill', 'put-entities', '--json']);
-    expect(agentArgvOf('graph/describe')).toEqual(['madarch', 'graph', 'describe', '--json']);
-    expect(agentArgvOf('fill/describe')).toEqual(['madarch', 'fill', 'describe', '--json']);
   });
 
   test('a search answers its coverage and its count, a text read its UID, range and evidence base', () => {
@@ -88,6 +84,9 @@ describe('the phase of one command of a fill attempt', () => {
     });
     const malformed = agentCommandFacts('search_entities', { isError: true, inputError: 'Expected one JSON value.', answer: undefined });
     expect(malformed).toMatchObject({ 'http.response.status_code': 400, 'madarch.error.code': 'INVALID_ARGUMENT' });
+    // The answer's own status is the one the trace states, not a status the recorder works out again.
+    const failed = agentCommandFacts('put_entities', { isError: true, answer: undefined, status: 500 });
+    expect(failed['http.response.status_code']).toBe(500);
   });
 
   test('a write states its receipt, the rows it accepted and the ones it refused with their UID and place', () => {
@@ -107,6 +106,19 @@ describe('the phase of one command of a fill attempt', () => {
       'madarch.receipt.duplicate': 1, 'madarch.receipt.rejected': 1, 'madarch.receipt.uids': 'uid-a,uid-b',
       'madarch.receipt.rejected.rows': '2:EVIDENCE_INVALID:/entities/2/evidence',
     });
+  });
+
+  test('the kept command line is the one the agent typed, with secret-named values replaced', () => {
+    const kept = keptArgv(['madarch', 'graph', 'search', 'payments', '--limit', '5', '--json']);
+    expect(kept).toEqual({ argv: ['madarch', 'graph', 'search', 'payments', '--limit', '5', '--json'], redacted: false });
+    expect(keptArgv(['madarch', 'graph', 'search', '--token', 'sk-live-123'])).toEqual({
+      argv: ['madarch', 'graph', 'search', '--token', '[redacted]'], redacted: true,
+    });
+    expect(keptArgv(['madarch', 'graph', 'search', '--api-key=sk-live-123'])).toEqual({
+      argv: ['madarch', 'graph', 'search', '--api-key=[redacted]'], redacted: true,
+    });
+    // A line too long to keep is not kept and is never reconstructed from the route.
+    expect(keptArgv(['madarch', 'graph', ...Array.from({ length: 80 }, (_, index) => `w${String(index)}`)]).argv).toBeUndefined();
   });
 });
 
@@ -192,8 +204,10 @@ describe('the phase record of one attempt', () => {
         identity: { run: 'run-refusal', unit: 'plugin:doc.file', generation: 1, attempt: 2 },
         traces: join(store, 'traces'),
       });
-      recorder.begin({ command: 'fill/put_entities', tool: 'put_entities', stdin })
-        .answer({ isError: true, answer: { error: { code: 'INVALID_ARGUMENT', path: '/entities/0/evidence', message: 'bad evidence' } } });
+      recorder.begin({
+        command: 'fill/put_entities', tool: 'put_entities', stdin,
+        argv: ['madarch', 'fill', 'put-entities', '--json'],
+      }).answer({ isError: true, answer: { error: { code: 'INVALID_ARGUMENT', path: '/entities/0/evidence', message: 'bad evidence' } }, status: 422 });
       recorder.close();
     } finally {
       closeTrace(trace);
@@ -201,40 +215,104 @@ describe('the phase record of one attempt', () => {
     const folderOfRun = agentFailureFolder(join(store, 'traces'), 'run-refusal');
     const read = new AgentRefusals(folderOfRun).read();
     expect(read.problems).toEqual([]);
+    expect(read.cuts).toEqual([]);
     expect(read.failures).toHaveLength(1);
     expect(read.failures[0]).toMatchObject({
       schema: AGENT_FAILURE_SCHEMA, run: 'run-refusal', unit: 'plugin:doc.file', generation: 1, attempt: 2,
       phase: 'write', command: 'fill/put_entities', tool: 'put_entities',
-      argv: ['madarch', 'fill', 'put-entities', '--json'], stdin, status: 422,
+      argv: ['madarch', 'fill', 'put-entities', '--json'], status: 422,
+      input: { stdin, exact: true, redacted: false, bytes: Buffer.byteLength(stdin), digest: expect.stringMatching(/^[0-9a-f]{64}$/u) },
       error: { code: 'INVALID_ARGUMENT', path: '/entities/0/evidence' },
     });
+    // The folder is the record's own and private: `0700`, and the file that holds it `0600`.
+    expect(statSync(folderOfRun).mode & 0o777).toBe(0o700);
+    expect(statSync(join(folderOfRun, readdirSync(folderOfRun)[0]!)).mode & 0o777).toBe(0o600);
     // The exchanges' reader keeps its own folder: a refusal's file is not an exchange record, and no `.json` file
     // of the agent record was added or changed by the phase record.
     expect(readRunAgentExchanges(join(store, 'traces'), 'run-refusal')).toEqual({ units: [], problems: [] });
     expect(existsSync(agentExchangeFolder(join(store, 'traces'), 'run-refusal'))).toBe(false);
   });
+
+  test('a secret-named value never reaches a refusal file, and the record says it was replaced', () => {
+    const store = folder();
+    const trace = openTrace({ store, runId: 'run-secret' });
+    const stdin = JSON.stringify({ question: 'what is this', apiKey: 'sk-live-123', nested: { password: 'hunter2', note: 'keep me' } });
+    try {
+      const recorder = new AgentPhaseRecorder({
+        identity: { run: 'run-secret', unit: 'plugin:doc.file' },
+        traces: join(store, 'traces'),
+      });
+      recorder.begin({ command: 'fill/open_question', tool: 'open_question', stdin })
+        .answer({ isError: true, answer: { error: { code: 'INVALID_ARGUMENT', path: '/question' } }, status: 422 });
+      recorder.close();
+    } finally {
+      closeTrace(trace);
+    }
+    const folderOfRun = agentFailureFolder(join(store, 'traces'), 'run-secret');
+    const file = join(folderOfRun, readdirSync(folderOfRun)[0]!);
+    const text = readFileSync(file, 'utf8');
+    expect(text).not.toContain('sk-live-123');
+    expect(text).not.toContain('hunter2');
+    expect(text).toContain('[redacted]');
+    expect(text).toContain('keep me');
+    const record = new AgentRefusals(folderOfRun).read().failures[0]!;
+    expect(record.input).toMatchObject({ redacted: true, exact: false });
+    expect(JSON.parse(record.input.stdin!)).toEqual({ question: 'what is this', apiKey: '[redacted]', nested: { password: '[redacted]', note: 'keep me' } });
+    // A request that is not one JSON value is stated by size and digest, and its bytes are not kept.
+    expect(keptInput('token=sk-live-123 not json')).toMatchObject({ redacted: false, exact: false, reason: expect.stringContaining('not one JSON value') });
+    expect(keptInput('token=sk-live-123 not json').stdin).toBeUndefined();
+  });
+
+  test("a unit's file holds its bound and states the cut when it passes it", () => {
+    const store = folder();
+    const trace = openTrace({ store, runId: 'run-bulk' });
+    try {
+      const recorder = new AgentPhaseRecorder({
+        identity: { run: 'run-bulk', unit: 'plugin:doc.file' },
+        traces: join(store, 'traces'),
+      });
+      for (let index = 0; index < 210; index += 1) {
+        recorder.begin({ command: 'fill/put_entities', tool: 'put_entities', stdin: JSON.stringify({ index }) })
+          .answer({ isError: true, answer: { error: { code: 'INVALID_ARGUMENT', path: `/entities/${String(index)}` } }, status: 422 });
+      }
+      recorder.close();
+    } finally {
+      closeTrace(trace);
+    }
+    const folderOfRun = agentFailureFolder(join(store, 'traces'), 'run-bulk');
+    const read = new AgentRefusals(folderOfRun).read();
+    expect(read.problems).toEqual([]);
+    expect(read.failures).toHaveLength(200);
+    expect(read.cuts).toHaveLength(1);
+    expect(read.cuts[0]).toMatchObject({ schema: AGENT_FAILURE_CUT_SCHEMA, run: 'run-bulk', unit: 'plugin:doc.file', records: 200 });
+    expect(read.cuts[0]!.reason).toContain('200');
+    expect(statSync(join(folderOfRun, readdirSync(folderOfRun)[0]!)).size).toBeLessThanOrEqual(1_024 * 1_024);
+  });
 });
 
 describe('the replay of a recorded refusal', () => {
   /** An attempt's listener over the fill commands' own dispatch, with a refusal a test can rely on. */
-  function attempt(run: string): { url: string; token: string; close(): Promise<void> } {
+  function attempt(run: string, phases: AgentPhaseRecorder): { url: string; token: string; close(): Promise<void> } {
     const commands = fillCommands({
       contract: EMPTY_CONTRACT, revision: 'fixture', relations: [], canRetract: false, canAsk: true,
       async execute() { return { accepted: true }; },
     });
-    return startFillRunHttp(run, undefined, async (_command, input) => await commands.call('open_question', input));
+    return startFillRunHttp(run, undefined, async (_command, input) => await commands.call('open_question', input), { phases });
   }
 
-  test('the same argv and standard input answer the same machine code and path on a clean snapshot, with no model', async () => {
+  test('the same request answers the same machine code and path on a clean snapshot, with no model', async () => {
+    const identity = { run: 'run-replay', unit: 'plugin:doc.file', generation: 1, attempt: 1 } as const;
     const requested = { target: { kind: 'doc.file', key: { name: 'x' } }, question: 'é'.repeat(513) };
     const snapshotA = folder();
+    const snapshotB = folder();
     const record = (() => {
       const traces = join(snapshotA, 'traces');
-      const recorder = new AgentPhaseRecorder({ identity: { run: 'run-replay', unit: 'plugin:doc.file', generation: 1, attempt: 1 }, traces });
+      const recorder = new AgentPhaseRecorder({ identity, traces });
       const event = recorder.begin({ command: 'fill/open_question', tool: 'open_question', stdin: JSON.stringify(requested) });
       event.answer({
         isError: true,
         answer: { error: { code: 'INVALID_ARGUMENT', path: '/question', message: 'The arguments do not match the command.' } },
+        status: 422,
       });
       recorder.close();
       const read = new AgentRefusals(agentFailureFolder(traces, 'run-replay')).read();
@@ -243,38 +321,98 @@ describe('the replay of a recorded refusal', () => {
       return read.failures[0]!;
     })();
     expect(record.error?.path).toBe('/question');
-    // A clean snapshot: a second store, a second listener over the same dispatch, and nothing of the first run kept.
-    const snapshotB = folder();
-    const replayAttempt = attempt('run-replay');
+    // A clean snapshot: a second store with its own attempt of the same identity, and nothing of the first run kept.
+    const snapshotBAttempt = attempt('run-replay', new AgentPhaseRecorder({ identity, traces: join(snapshotB, 'traces') }));
     try {
-      const replayed = await new AgentRefusals(agentFailureFolder(join(snapshotA, 'traces'), 'run-replay')).replay(record, {
-        endpoint: { url: replayAttempt.url, token: replayAttempt.token },
-        identity: { run: 'run-replay', unit: 'plugin:doc.file', generation: 1, attempt: 1 },
-      });
+      const replayed = await new AgentRefusals(agentFailureFolder(join(snapshotA, 'traces'), 'run-replay')).replay(record, snapshotBAttempt);
       expect(replayed.status).toBe(422);
       expect(replayed.code).toBe('INVALID_ARGUMENT');
       expect(replayed.path).toBe('/question');
+      expect(replayed.exact).toBe(true);
       expect(replayed.same).toBe(true);
     } finally {
-      await replayAttempt.close();
+      await snapshotBAttempt.close();
     }
-    // Another unit's attempt answers under another authority: that is not the refusal's replay, and it is refused.
-    const foreign = attempt('run-replay');
+    // Another unit's attempt is not the authority the refusal stood under: its listener refuses the request rather
+    // than answering under another unit, so the replay cannot borrow it.
+    const foreign = attempt('run-replay', new AgentPhaseRecorder({ identity: { ...identity, unit: 'plugin:other.kind' }, traces: join(snapshotB, 'traces') }));
     try {
-      await expect(new AgentRefusals(agentFailureFolder(join(snapshotA, 'traces'), 'run-replay')).replay(record, {
-        endpoint: { url: foreign.url, token: foreign.token },
-        identity: { run: 'run-replay', unit: 'plugin:other.kind', generation: 1, attempt: 1 },
-      })).rejects.toThrow(/belongs to unit/);
+      const replayed = await new AgentRefusals(agentFailureFolder(join(snapshotA, 'traces'), 'run-replay')).replay(record, foreign);
+      expect(replayed.status).toBe(409);
+      expect(replayed.code).toBe('ATTEMPT_MISMATCH');
+      expect(replayed.same).toBe(false);
     } finally {
       await foreign.close();
     }
     rmSync(snapshotA, { recursive: true, force: true });
     rmSync(snapshotB, { recursive: true, force: true });
   });
+
+  test('a refusal the record could not keep a request for is stated, not replayed', async () => {
+    const store = folder();
+    const trace = openTrace({ store, runId: 'run-keep-none' });
+    try {
+      const recorder = new AgentPhaseRecorder({ identity: { run: 'run-keep-none', unit: 'plugin:doc.file' }, traces: join(store, 'traces') });
+      recorder.begin({ command: 'fill/open_question', tool: 'open_question', stdin: 'not a JSON value' })
+        .answer({ isError: true, inputError: 'Expected one JSON value.', answer: undefined, status: 400 });
+      recorder.close();
+    } finally {
+      closeTrace(trace);
+    }
+    const read = new AgentRefusals(agentFailureFolder(join(store, 'traces'), 'run-keep-none')).read();
+    expect(read.failures).toHaveLength(1);
+    expect(read.failures[0]!.status).toBe(400);
+    expect(read.failures[0]!.input).toMatchObject({ exact: false, reason: expect.stringContaining('not one JSON value') });
+    const listener = attempt('run-keep-none', new AgentPhaseRecorder({ identity: { run: 'run-keep-none', unit: 'plugin:doc.file' }, traces: join(store, 'traces') }));
+    try {
+      await expect(new AgentRefusals(agentFailureFolder(join(store, 'traces'), 'run-keep-none')).replay(read.failures[0]!, listener))
+        .rejects.toThrow(/keeps no request/u);
+    } finally {
+      await listener.close();
+    }
+    rmSync(store, { recursive: true, force: true });
+  });
+
+  test("a dispatcher's own failure keeps the status it answered, and a replay answers it again", async () => {
+    const store = folder();
+    const identity = { run: 'run-internal', unit: 'plugin:doc.file', generation: 1, attempt: 1 } as const;
+    const trace = openTrace({ store, runId: 'run-internal' });
+    const recorder = new AgentPhaseRecorder({ identity, traces: join(store, 'traces') });
+    const listener = startFillRunHttp('run-internal', undefined, async () => {
+      throw new Error('the writer refused the batch');
+    }, { phases: recorder });
+    try {
+      const refused = await fetch(new URL('/fill/put_entities', listener.url), {
+        method: 'POST', headers: { authorization: `Bearer ${listener.token}` }, body: '{"entities":[]}',
+      });
+      expect(refused.status).toBe(500);
+    } finally {
+      await listener.close();
+      recorder.close();
+      closeTrace(trace);
+    }
+    const read = new AgentRefusals(agentFailureFolder(join(store, 'traces'), 'run-internal')).read();
+    expect(read.problems).toEqual([]);
+    expect(read.failures).toHaveLength(1);
+    expect(read.failures[0]!.status).toBe(500);
+    expect(read.failures[0]!.error).toBeUndefined();
+    // The clean attempt is a second listener of the same attempt identity, over the same failure the writer raised.
+    const clean = startFillRunHttp('run-internal', undefined, async () => {
+      throw new Error('the writer refused the batch');
+    }, { phases: new AgentPhaseRecorder({ identity, traces: join(store, 'traces') }) });
+    try {
+      const replayed = await new AgentRefusals(agentFailureFolder(join(store, 'traces'), 'run-internal')).replay(read.failures[0]!, clean);
+      expect(replayed.status).toBe(500);
+      expect(replayed.same).toBe(true);
+    } finally {
+      await clean.close();
+    }
+    rmSync(store, { recursive: true, force: true });
+  });
 });
 
 describe('the attempt listener records what the agent asked', () => {
-  test('the listener writes the phase event, and a refusal keeps the standard input it was sent', async () => {
+  test('the listener writes the phase event, keeps the real argv, and a refusal keeps the standard input it was sent', async () => {
     const store = folder();
     const trace = openTrace({ store, runId: 'run-listener' });
     const recorder = new AgentPhaseRecorder({
@@ -282,6 +420,7 @@ describe('the attempt listener records what the agent asked', () => {
       traces: join(store, 'traces'),
     });
     const question = '{"target":{"kind":"doc.file","key":{"name":"x"}},"question":"short"}';
+    const argv = ['madarch', 'fill', 'open-question', '--json'];
     const listener = startFillRunHttp('run-listener', undefined, async (command) => {
       // The first command answers a search; the second refuses the question with the path of the field to correct.
       if (command === 'graph/search_entities') {
@@ -291,11 +430,15 @@ describe('the attempt listener records what the agent asked', () => {
     }, { phases: recorder });
     try {
       const search = await fetch(new URL('/graph/search_entities', listener.url), {
-        method: 'POST', headers: { authorization: `Bearer ${listener.token}` }, body: '{"query":"payments"}',
+        method: 'POST',
+        headers: { authorization: `Bearer ${listener.token}`, 'x-madarch-argv': Buffer.from(JSON.stringify(['madarch', 'graph', 'search', 'payments', '--limit', '5', '--json']), 'utf8').toString('base64url') },
+        body: '{"query":"payments"}',
       });
       expect(search.status).toBe(200);
       const refused = await fetch(new URL('/fill/open_question', listener.url), {
-        method: 'POST', headers: { authorization: `Bearer ${listener.token}` }, body: question,
+        method: 'POST',
+        headers: { authorization: `Bearer ${listener.token}`, 'x-madarch-argv': Buffer.from(JSON.stringify(argv), 'utf8').toString('base64url') },
+        body: question,
       });
       expect(refused.status).toBe(422);
     } finally {
@@ -306,11 +449,13 @@ describe('the attempt listener records what the agent asked', () => {
     const events = spansOf(trace.file, 'fill.agent.command');
     expect(events.map((span) => span.attributes['madarch.phase'])).toEqual(['discover', 'write']);
     expect(events[0]!.attributes).toMatchObject({ 'madarch.hits.total': 2, 'madarch.coverage.excluded': 'PINNED_TEXT_INDEX_UNAVAILABLE', 'madarch.ok': true });
+    expect(events[0]!.attributes['madarch.argv']).toBe('madarch graph search payments --limit 5 --json');
     expect(events[1]!.attributes).toMatchObject({ 'madarch.error.code': 'INVALID_ARGUMENT', 'madarch.error.path': '/question', 'madarch.ok': false, 'http.response.status_code': 422 });
     // The listener kept the bytes the agent sent, not a value it parsed again: replay answers the same input.
     const refusal = new AgentRefusals(agentFailureFolder(join(store, 'traces'), 'run-listener')).read().failures[0]!;
-    expect(refusal.stdin).toBe(question);
-    expect(refusal.argv).toEqual(['madarch', 'fill', 'open-question', '--json']);
+    expect(refusal.input.stdin).toBe(question);
+    expect(refusal.input.exact).toBe(true);
+    expect(refusal.argv).toEqual(argv);
     rmSync(store, { recursive: true, force: true });
   });
 });
