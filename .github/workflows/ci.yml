@@ -5,34 +5,12 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}-${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')) && github.run_id || 'branch' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
 
-# The product's checks, once per push of any branch; a pull request from this
-# repository shows its branch's push run, so it is not run twice. Changes limited
-# to documents, tracker data or local hook tooling cannot touch the product and
-# are ignored here; see .shady2k/integration.md, "CI". Of .shady2k only the files
-# madarch never executes are ignored: the wiki runs .shady2k/checks/* (src/product-wiki/
-# checking.ts) and CI runs run-scratch-check.mjs and check-test-shards.mjs, so a
-# change to those runs the suite (a setup update once merged unrun and broke a test).
-# Workflow changes are not
-# ignored: CI validates changes to its own actions and runner images. The
-# product-documents check is separate and runs on every push (documents.yml).
-# Unfinished work skips a run with [skip ci] in the pushed commit's message.
+# Run product checks on pushes that can affect the product or its CI.
 on:
   push:
     paths-ignore:
       - 'docs/**'
       - '.beads/**'
-      - '.shady2k/trackers/**'
-      - '.shady2k/supervisors/**'
-      - '.shady2k/tracker-sync.*'
-      - '.shady2k/tracker.mjs'
-      - '.shady2k/connect.sh'
-      - '.shady2k/adapter*.mjs'
-      - '.shady2k/push*.mjs'
-      - '.shady2k/hooks.test.mjs'
-      - '.shady2k/documents*'
-      - '.shady2k/document-policy.json'
-      - '.shady2k/config.json'
-      - '.shady2k/integration.md'
       - '.githooks/**'
       - '*.md'
 
@@ -78,7 +56,7 @@ jobs:
       # it. A suite that writes into either one fails here instead of filling the
       # disk, whatever the tests themselves assert.
       - name: Note the home and the temporary folder before the run
-        run: node .shady2k/run-scratch-check.mjs snapshot "$RUNNER_TEMP/before-run.txt"
+        run: node scripts/ci/run-scratch-check.mjs snapshot "$RUNNER_TEMP/before-run.txt"
       # Refresh the timings locally with:
       # bun run test --timings=test/test-timings.json --update-timings
       # Seed with historical durations for balancing; Bun's shard update writes
@@ -97,8 +75,8 @@ jobs:
       - name: The run left the home and the temporary folder as it found them
         if: always()
         run: |
-          node .shady2k/run-scratch-check.mjs snapshot "$RUNNER_TEMP/after-run.txt"
-          node .shady2k/run-scratch-check.mjs compare "$RUNNER_TEMP/before-run.txt" "$RUNNER_TEMP/after-run.txt"
+          node scripts/ci/run-scratch-check.mjs snapshot "$RUNNER_TEMP/after-run.txt"
+          node scripts/ci/run-scratch-check.mjs compare "$RUNNER_TEMP/before-run.txt" "$RUNNER_TEMP/after-run.txt"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -443,12 +421,16 @@ jobs:
           echo '+memory +cpu +pids' | sudo tee /sys/fs/cgroup/madarch-test/cgroup.subtree_control
           sudo chown -R "$(id -u):$(id -g)" /sys/fs/cgroup/madarch-test
       - name: Note the home and the temporary folder before the checks
-        run: node .shady2k/run-scratch-check.mjs snapshot "$RUNNER_TEMP/before-run.txt"
+        run: node scripts/ci/run-scratch-check.mjs snapshot "$RUNNER_TEMP/before-run.txt"
       # The product's type check and its architecture check (decision 0033, item 4):
       # one writer for the graph, one storage layer, one entry point per fill, and no
       # code unreachable from the declared entry points, each held against
       # .architecture/violations.json.
       - run: bun run check
+      # The CI scripts of scripts/ci/ carry their own tests: until ALX-3723 the
+      # pre-commit hook ran them, and nothing else does.
+      - name: The CI scripts' own tests
+        run: node --test scripts/ci/*.test.mjs
       # The list only shrinks: an entry a commit adds fails here unless that commit
       # carries the owner's decision, which is how a rule changes.
       - name: The list of architectural violations only shrinks
@@ -465,8 +447,8 @@ jobs:
       - name: The checks left the home and the temporary folder as they found them
         if: always()
         run: |
-          node .shady2k/run-scratch-check.mjs snapshot "$RUNNER_TEMP/after-run.txt"
-          node .shady2k/run-scratch-check.mjs compare "$RUNNER_TEMP/before-run.txt" "$RUNNER_TEMP/after-run.txt"
+          node scripts/ci/run-scratch-check.mjs snapshot "$RUNNER_TEMP/after-run.txt"
+          node scripts/ci/run-scratch-check.mjs compare "$RUNNER_TEMP/before-run.txt" "$RUNNER_TEMP/after-run.txt"
 
   # Repair feedback only: this job is deliberately absent from test.needs.
   quarantine:
@@ -544,7 +526,7 @@ jobs:
           path: ${{ runner.temp }}/shard-files
           merge-multiple: true
       - name: Verify every blocking test file ran exactly once
-        run: node .shady2k/check-test-shards.mjs "$RUNNER_TEMP/shard-files" 5 --exclude test/slow-files.json
+        run: node scripts/ci/check-test-shards.mjs "$RUNNER_TEMP/shard-files" 5 --exclude test/slow-files.json
       # Confirm a shard outlier alone before requiring a slow-list entry.
       # Both measurements must exceed 30 seconds to report a speed finding.
       - name: No test over 30 s hides outside the slow list

@@ -11,7 +11,7 @@ import { join } from 'node:path';
 
 test('a finished child run leaves no case database and no folder behind', async () => {
   const root = join(import.meta.dir, '..');
-  const script = join(root, '.shady2k', 'run-scratch-check.mjs');
+  const script = join(root, 'scripts', 'ci', 'run-scratch-check.mjs');
   const run = join(import.meta.dir, 'fixtures', 'test-database-run.ts');
   // The two snapshots stand outside the watched folders: a `madarch-` name in the temporary folder would be the run's own.
   const snapshots = mkdtempSync(join(tmpdir(), 'cleanliness-'));

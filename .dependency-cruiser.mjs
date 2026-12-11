@@ -20,8 +20,7 @@
  * them — the HTTP surface and the wiki app may not reach the storage layer's
  * database owner, and the app is a second front end over the same stores. They do
  * not govern test/ (a test holds a database and starts a fill to exercise the
- * product, so it stands beside the architecture, not in it) or .shady2k/ (the
- * tracker's tooling). Reachability (knip, src/check/architecture/reachability.ts)
+ * product, so it stands beside the architecture, not in it). Reachability (knip, scripts/check/architecture/reachability.ts)
  * covers all of them, because dead code is waste wherever it lies.
  */
 export default {

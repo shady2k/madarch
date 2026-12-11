@@ -1,24 +1,3 @@
 #!/bin/sh
-# Backlog gate (shady2k-skills): the tracker state being committed must pass the
-# project's rules. See .shady2k/integration.md.
 cd "$(git rev-parse --show-toplevel)" || exit 2
-.githooks/privacy-guard.sh || exit 1
-# The tooling's own tests, whenever the tooling itself is being committed.
-if git diff --cached --name-only | grep -q -E '^(\.shady2k|\.githooks)/'; then
-  # git hands hooks its own index (GIT_INDEX_FILE, absolute for `commit -a`); the
-  # tests build throwaway repositories and must not inherit it.
-  env -u GIT_INDEX_FILE -u GIT_DIR -u GIT_WORK_TREE -u GIT_PREFIX node --test .shady2k/*.test.mjs > "${TMPDIR:-/tmp}/madarch-tooling-tests.$$.log" 2>&1 || {
-    cat "${TMPDIR:-/tmp}/madarch-tooling-tests.$$.log"; rm -f "${TMPDIR:-/tmp}/madarch-tooling-tests.$$.log"
-    echo; echo "Commit refused: the tooling's own tests fail (node --test .shady2k/*.test.mjs). Fix them, then commit again."; exit 1; }
-  rm -f "${TMPDIR:-/tmp}/madarch-tooling-tests.$$.log"
-fi
-node .shady2k/adapter.mjs backlog > "${TMPDIR:-/tmp}/madarch-backlog.$$.json" || { echo "pre-commit: cannot read madarch work"; exit 2; }
-node .shady2k/checks/check.mjs --config .shady2k/config.json "${TMPDIR:-/tmp}/madarch-backlog.$$.json"
-status=$?
-rm -f "${TMPDIR:-/tmp}/madarch-backlog.$$.json"
-if [ $status -ne 0 ]; then
-  echo
-  echo "Commit refused: the backlog breaks the rules above. Each rule says why and how to fix it."
-  echo "Fix the issues in madarch work, then commit again."
-fi
-exit $status
+exec .githooks/privacy-guard.sh
