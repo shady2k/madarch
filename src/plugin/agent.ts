@@ -9,7 +9,7 @@ import { agentExchangeFolder, AgentExchangeRecorder, type AgentGraphReadSink } f
 import { englishOnly } from './english-task.js';
 import { byCodePoint } from '../model/order.js';
 import { choicesOf, type AgentPreferences } from '../fill/acp-choices.js';
-import { AcpConnectionLost, AcpRateLimit, type AcpAgentSpec, type AcpConnection, type ConnectAcpOptions } from '../fill/acp.js';
+import { AcpConnectionLost, AcpRateLimit, AcpSessionOpenError, type AcpAgentSpec, type AcpConnection, type ConnectAcpOptions } from '../fill/acp.js';
 import { AcpRecovery, type AcpRecoveryClock } from './agent-recovery.js';
 import { log } from '../obs/log.js';
 import type { AgentMeter } from '../fill/agent-meter.js';
@@ -420,9 +420,15 @@ export class PluginAgentBridge {
       } catch (error) {
         const cut = this.options.breaker?.stop();
         if (cut !== undefined || controller.signal.aborted) exchange?.cancelled();
-        else exchange?.failed('The agent turn failed. See the run journal for the failure.');
+        else exchange?.failed(error instanceof AcpSessionOpenError ? error.diagnostic : 'The agent turn failed. See the run journal for the failure.');
         if (cut !== undefined && !(error instanceof UnitBoundStop)) {
           throw new UnitBoundStop(cut.bound === 'budget-pause' ? 'pause' : 'loop', cut.message);
+        }
+        if (error instanceof AcpSessionOpenError && !controller.signal.aborted) {
+          const adapter = this.options.adapter.id;
+          const model = this.options.preferences?.model ?? (adapter === 'omp' ? this.options.environment?.MADARCH_FILL_MODEL?.trim() : undefined);
+          const selection = model ? ` for model ${JSON.stringify(model)}` : ' with its default model';
+          throw new Error(`${WHERE}: Could not open an ACP session with ${adapter}${selection}. Check the adapter model and sign-in settings, then retry. See the agent exchange for details.`);
         }
         throw error;
       } finally {

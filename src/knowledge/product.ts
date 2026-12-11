@@ -1,6 +1,7 @@
 import { productGraphRead } from './product-graph-read.js';
 import { templatesOf } from '../graph/product-templates.js';
 import { readRunAgentExchanges } from '../fill/agent-exchange.js';
+import { engineDisplay } from '../server/engine-location.js';
 import { repositoryCounts, repositoryPins } from '../graph/records.js';
 import { authoredImportHost } from '../adapters/authored-import.js';
 import { withSpanSync } from '../obs/trace.js';
@@ -3154,7 +3155,10 @@ export class KnowledgeProduct {
       ...(question === undefined ? {} : { question }),
       ...(manifest.present ? { contract: graphContractOf(manifest.manifest) } : {}),
     }))!;
-    return [{ ...detail, agentExchanges: readRunAgentExchanges(join(this.storeFolder(), 'traces'), runId).units }];
+    const shown = engineDisplay(this.options.productFolder);
+    const agentExchanges = readRunAgentExchanges(join(this.storeFolder(), 'traces'), runId).units.map(exchange =>
+      exchange.failure === null ? exchange : { ...exchange, failure: shown(exchange.failure) });
+    return [{ ...detail, agentExchanges }];
   }
 
   private async fillRunList(owner: DatabaseOwner, product: string) {

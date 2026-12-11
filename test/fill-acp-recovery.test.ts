@@ -58,7 +58,7 @@ test('a replacement loads the same ACP session after the adapter exits', async (
       .toEqual(['session/new', 'session/prompt', 'session/load', 'session/prompt']);
     const cwd = requests.find(m => m.method === 'session/new').params.cwd;
     expect(requests.find(m => m.method === 'session/load').params).toMatchObject({
-      cwd, sessionId: 'fake-session-1',
+      cwd, sessionId: 'fake-session-1', mcpServers: [],
     });
     expect(requests.filter(m => m.method === 'session/prompt')[1].params.prompt[0].text).toMatch(/^Continue the admitted task/);
   } finally { await bridge.close(); }

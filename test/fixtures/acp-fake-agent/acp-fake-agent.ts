@@ -437,6 +437,11 @@ lines.on('line', (line: string) => {
     }
     return;
   }
+  if ((message.method === 'session/new' || message.method === 'session/load')
+    && (!Array.isArray(message.params?.mcpServers) || message.params.mcpServers.length !== 0)) {
+    send({ jsonrpc: '2.0', id: message.id, error: { code: -32603, message: 'Internal error', data: { details: 'Expected an empty mcpServers array' } } });
+    return;
+  }
   switch (message.method) {
     case 'initialize':
       if (scenario === 'hang') return;
@@ -476,6 +481,10 @@ lines.on('line', (line: string) => {
       sessionNumber += 1;
       if (scenario === 'auth-required') {
         send({ jsonrpc: '2.0', id: message.id, error: { code: -32000, message: 'Authentication required' } });
+        return;
+      }
+      if (scenario === 'refuse-session') {
+        send({ jsonrpc: '2.0', id: message.id, error: { code: -32603, message: 'Internal error', data: { details: 'The provider does not list this model' } } });
         return;
       }
       if (scenario === 'no-session-id') {
