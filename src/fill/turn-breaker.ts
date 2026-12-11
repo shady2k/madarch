@@ -44,6 +44,8 @@ export interface TurnPlanShape {
    * takes before its first committed batch (review ALX-2214).
    */
   readonly inputs?: number;
+  /** Minimum calls available before a batch is expected, for units whose initial research needs more room. */
+  readonly researchCalls?: number;
 }
 
 /** The bounds one turn is held to. They are derived by `breakerLimitsOf`, never read from a setting. */
@@ -81,7 +83,8 @@ const REPEATED_FAILURES = 3;
 export function breakerLimitsOf(shape: TurnPlanShape): TurnBreakerLimits {
   const declared = shape.kinds + shape.relations + shape.fields;
   const idleCalls = BASELINE_READS + READS_PER_DECLARED * declared + READS_PER_INPUT * (shape.inputs ?? 0);
-  return { calls: HEADROOM * idleCalls, idleCalls, repeatedFailures: REPEATED_FAILURES };
+  const calls = HEADROOM * idleCalls;
+  return { calls, idleCalls: Math.min(calls, Math.max(idleCalls, shape.researchCalls ?? 0)), repeatedFailures: REPEATED_FAILURES };
 }
 
 /** What crossed, and the numbers it crossed with. */
@@ -249,7 +252,11 @@ export class TurnBreaker {
    * the observed spend crosses the bound, so no further tool call runs and the turn ends with the typed reason.
    */
   cut(bound: 'budget-pause', message: string): TurnBreakerStop {
-    if (this.#stop === undefined) this.#stop = this.#stopOf(bound, null, this.#limits.calls, message);
+    // The usage report can arrive as the adapter drains a turn cut by the loop breaker. The run still has to pause.
+    const prior = this.#stop;
+    if (prior?.bound === bound) return prior;
+    const reason = prior === undefined ? message : `${message}. Before the usage report arrived: ${prior.message}`;
+    this.#stop = this.#stopOf(bound, null, this.#limits.calls, reason);
     return this.#stop;
   }
 
@@ -259,7 +266,8 @@ export class TurnBreaker {
       : bound === 'idle-calls'
         ? `the turn asked for ${String(limit)} tool calls without a committed batch since the last checkpoint`
         : `the same refusal repeated ${String(limit)} times at unchanged inputs`;
-    this.#stop = this.#stopOf(bound, tool, limit, `${WHERE}:TurnBreaker: ${words} (call ${String(this.#calls)} of the turn, ${String(this.#idleCalls)} since the checkpoint): the turn is cut and its unit ends with this reason`);
+    const allowance = `${this.#limits.calls} calls total, ${this.#limits.idleCalls} between batches, ${this.#limits.repeatedFailures} matching refusals`;
+    this.#stop = this.#stopOf(bound, tool, limit, `${WHERE}:TurnBreaker: ${words} (call ${String(this.#calls)} of the turn, ${String(this.#idleCalls)} since the checkpoint): the turn is cut and its unit ends with this reason. Allowed: ${allowance}.`);
     return { allowed: false, stop: this.#stop };
   }
 

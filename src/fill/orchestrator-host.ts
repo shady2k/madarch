@@ -316,7 +316,10 @@ export function createFillOrchestratorService(options: FillOrchestratorServiceOp
       ...(options.clock === undefined ? {} : { clock: options.clock }),
       ...(options.sink === undefined ? {} : { sink: options.sink }),
       control: options.control !== undefined ? options.control(product) : async (runId: string, driveHasClaim?: boolean) => {
-        if (!driveHasClaim && await peekRunControl(owner, runId) === 'stop') return 'stopped';
+        const saved = await peekRunControl(owner, runId);
+        // A budget cut can finish the last unit in the same pass. Consume its pause before settling the run.
+        if (saved === 'pause') return 'paused';
+        if (!driveHasClaim && saved === 'stop') return 'stopped';
         return await consumeFillControl(product.folder, runId);
       },
       ...(wiring.guard === undefined ? {} : { guard: wiring.guard }),

@@ -34,8 +34,8 @@ export interface AgentUsageStop {
 }
 
 /**
- * The tokens counted by a plugin's manifest bound and by the run's soft pause: input, output and cache writes.
- * The explicit run cap uses the reported total instead.
+ * The tokens counted by a plugin's manifest bound: input, output and cache writes.
+ * The explicit run cap and the soft pause use the reported total instead.
  */
 export function cappedTokensOf(tokens: { readonly inputTokens: number; readonly outputTokens: number; readonly cachedWriteTokens: number }): number {
   return tokens.inputTokens + tokens.outputTokens + tokens.cachedWriteTokens;
@@ -211,7 +211,7 @@ export interface AgentMeterOptions {
   /** Publishes the newest snapshot of each changed turn under the attempt's authority. */
   readonly save?: (rows: readonly AgentUsageRecord[]) => Promise<void> | void;
   /**
-   * Every increment this meter charges, as a delta of counted tokens and whether it came from a report: the run's own
+   * Every increment this meter charges, as a delta of total tokens and whether it came from a report: the run's own
    * soft pause adds it to the spend the store stated, so the bound is checked while the turn runs and no checkpoint
    * reads the run's whole spend again (owner's decision, 2026-11-30; review ALX-2214). A correction — the turn's report
    * replacing the stream's estimate — is a negative delta.
@@ -520,8 +520,7 @@ export class AgentMeter {
       this.#tokens[field] += tokens[field];
       turn.spend[field] += tokens[field];
     }
-    const increment = cappedTokensOf(tokens);
-    this.#options.onSpend?.(increment, !estimated);
+    this.#options.onSpend?.(tokens.totalTokens, !estimated);
     // A late report still spends against the shared cap after the turn has been stopped.
     this.#checkBounds(turn, this.#options.budget?.spend(tokens.totalTokens), estimated);
   }

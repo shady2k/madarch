@@ -2246,6 +2246,9 @@ async function attemptUnitPhases(
           if (current === null || current.generation !== unit.generation || isFinalUnitState(current.state)) return false;
           const step = await advanceUnitIn(tx, { unitId: unit.unitId, event: { type: 'cancel', at, cause: bound.message } });
           if (!step.ok) return false;
+          if (!await orchestrator.queue.complete(orchestrator.queueName, request.job, { reason: bound.message }, tx)) {
+            throw new AttemptStaleError('the paused unit no longer holds its queue claim');
+          }
           cancelledEvent = await appendProgressIn(tx, { runId: unit.runId, at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-cancelled', summary: `${unit.unitId} is cancelled by the run's spend bound and is not retried: ${bound.message}` });
           return true;
         });
@@ -3206,7 +3209,6 @@ export async function pauseRun(orchestrator: FillOrchestrator, options: { readon
     const at = orchestrator.clock();
     const intent = await advanceRunIn(tx, { runId: run.runId, event: { type: 'pause', at } });
     if (!intent.ok) raise(`run "${run.runId}" cannot pause from ${run.state}: ${intent.refusal.reason}`);
-    await orchestrator.operations?.setRunState?.(run.runId, 'paused', tx);
     events.push(await appendProgressIn(tx, { runId: run.runId, at, stage: '', unitId: '', generation: null, kind: 'run-paused', summary: 'the run admits no new work and waits for what runs to drain' }));
   });
   return await settleRun(orchestrator, options);
@@ -3252,7 +3254,17 @@ export async function resumeRun(orchestrator: RunControlContext, options: Resume
     await recordRunPauseSettingIn(tx, { runId: run.runId, afterTokens, reason: null, ...(options.revision === undefined ? {} : { resumeRevision: options.revision }) });
     const resumed = await advanceRunIn(tx, { runId: run.runId, event: { type: 'resume', at } });
     if (!resumed.ok) raise(`run "${run.runId}" cannot resume from ${run.state}: ${resumed.refusal.reason}`);
-    await orchestrator.operations?.setRunState?.(run.runId, 'running', tx);
+    // The budget cut releases its active generations as cancelled. Reopen their recorded plans under fresh
+    // generations in the same transaction as the resume, preserving each unit's remaining retries.
+    for (const unit of await readRunUnitsIn(tx, run.runId)) {
+      if (unit.state !== 'cancelled') continue;
+      const plan = await unitPlanIn(tx, unit.unitId, unit.generation);
+      if (plan === null) raise(`cannot continue "${unit.unitId}" generation ${unit.generation} in run "${run.runId}": its plan is missing`);
+      const continued = await retryGenerationIn(tx, { unitId: unit.unitId, runId: run.runId, inputsDigest: unit.inputsDigest, retries: unit.context.retriesLeft, at });
+      if (!continued.ok) raise(`cannot continue "${unit.unitId}" in run "${run.runId}": ${continued.refusal.reason}`);
+      await recordUnitPlanIn(tx, { ...plan, generation: continued.record.generation, at });
+      events.push(await appendProgressIn(tx, { runId: run.runId, at, stage: unit.stageId, unitId: unit.unitId, generation: continued.record.generation, kind: 'unit-planned', summary: `planned ${unit.unitId} as generation ${continued.record.generation} after the budget pause` }));
+    }
     // The pause control the budget — or a person — wrote is taken by this resume: a run that kept it would pause again on
     // its first step and never spend the budget it was given.
     await clearRunControlIn(tx, run.runId, 'pause');
