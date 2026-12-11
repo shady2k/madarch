@@ -63,11 +63,12 @@ export async function changeWork(owner: DatabaseOwner, manifest: KindsManifest, 
         throw new AuthoredRefusal(400, `kind "${target.kind}": the catalogue does not allow attached comments`);
       }
       const values = { [comment.text]: command.text, [comment.time]: new Date().toISOString() };
-      return (await authoredEntity(tx, manifest, prefix, actor, 'create', comment.kind, { values, words: command.text },
+      const entity = (await authoredEntity(tx, manifest, prefix, actor, 'create', comment.kind, { values, words: command.text },
         entity => [
           { kind: comment.attachment, from: entity, to: target },
           { kind: comment.author, from: entity, to: { kind: 'person', uid: producerIdentityOf(actor).principalUid, key: {} } },
         ])).entity!;
+      return { ...entity, id: entityId(prefix, entity.uid, await workIdentities(tx)) };
     }
     const workflow = contract.vertex.find(vertex => vertex.name === target.kind)?.statusWorkflow;
     if (workflow === undefined) throw new AuthoredRefusal(400, `kind "${target.kind}": no work status workflow`);
@@ -81,6 +82,7 @@ export async function changeWork(owner: DatabaseOwner, manifest: KindsManifest, 
       if (wanted === undefined) throw new AuthoredRefusal(400, `${workflow.file}:${workflow.line}: kind "${target.kind}", no closing transition from ${JSON.stringify(current)}`);
       status = wanted;
     }
-    return (await authoredEntity(tx, manifest, prefix, actor, 'edit', target.kind, { uid: target.uid, values: { [workflow.field]: status } })).entity!;
+    const entity = (await authoredEntity(tx, manifest, prefix, actor, 'edit', target.kind, { uid: target.uid, values: { [workflow.field]: status } })).entity!;
+    return { ...entity, id: entityId(prefix, entity.uid, await workIdentities(tx)) };
   });
 }

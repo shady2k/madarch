@@ -51,6 +51,20 @@ export function shortestUid(uid: string, all: readonly string[]): string {
   return hex.slice(0, length);
 }
 
+/** Compute product-wide abbreviations after sorting identities once. */
+export function entityIdMap(prefix: string, all: readonly string[]): Map<string, string> {
+  const sorted = [...new Set(all)].map(uid => ({ uid, hex: hexOf(uid) }))
+    .sort((a, b) => byCodePoint(a.hex, b.hex) || byCodePoint(a.uid, b.uid));
+  const common = (a: string, b: string | undefined): number => {
+    if (b === undefined) return 0;
+    let i = 0;
+    while (i < a.length && i < b.length && a[i] === b[i]) i++;
+    return i;
+  };
+  return new Map(sorted.map((entry, i) => [entry.uid, under(prefix, entry.hex.slice(0,
+    Math.min(entry.hex.length, Math.max(1, common(entry.hex, sorted[i - 1]?.hex) + 1, common(entry.hex, sorted[i + 1]?.hex) + 1))))]));
+}
+
 /** An id under its product's prefix: the hyphen is part of the form, so a caller that names no product gets none. */
 function under(prefix: string, id: string): string {
   return prefix === '' ? id : `${prefix}-${id}`;

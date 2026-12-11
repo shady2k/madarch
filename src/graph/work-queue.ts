@@ -7,9 +7,9 @@ import { byCodePoint } from '../model/order.js';
 import { isPersonAuthored, type KindsManifest } from '../product/manifest/kinds.js';
 import type { EntityRefDraft, GraphContract, KeyValueDraft, StatusWorkflow, VertexDraft } from './contract.js';
 import { activateGraphProducer, mayAssertVertex, producerIdentityOf, requireProducerAction, requirePublicationBinding, type ProducerBinding } from './producer-binding.js';
-import { readKindsAssertions, type AssertionRecordRequest } from './records.js';
-import { entityId, resolveEntityId } from './entity-id.js';
-import { originalRequestOf } from './person-request.js';
+import { readKindAssertions, readKindsAssertions, type AssertionRecordRequest } from './records.js';
+import { entityIdMap, resolveEntityId } from './entity-id.js';
+import { personWordsOf } from './person-request.js';
 import { isCanonicalUuid, newUid } from './uid.js';
 import { acquireGraphWriteLock, graphVerticesOutsideScope, publishGraphDrafts } from './write.js';
 
@@ -347,9 +347,10 @@ export async function workView(tx: OuterTransaction, manifest: KindsManifest, pr
   const contract = graphContractOf(manifest);
   const snapshot = await readWork(tx, contract, manifest, true);
   const identities = await workIdentities(tx);
+  const ids = entityIdMap(prefix, identities);
   const readyIds = new Set(ready(snapshot, {}).map(item => item.uid));
   const summary = (item: WorkItem) => ({
-    ...readyItem(item), id: entityId(prefix, item.uid, identities), status: typeof item.status === 'string' ? item.status : null,
+    ...readyItem(item), id: ids.get(item.uid)!, status: typeof item.status === 'string' ? item.status : null,
     title: String(item.values[manifest.kinds.get(item.kind)?.title ?? 'title'] ?? item.values['name'] ?? item.kind),
     ready: readyIds.has(item.uid),
     parent: snapshot.items.get(snapshot.parents.get(item.id) ?? -1)?.uid ?? null,
@@ -369,9 +370,13 @@ export async function workView(tx: OuterTransaction, manifest: KindsManifest, pr
   }));
   const values = Object.fromEntries((contract.vertex.find(kind => kind.name === item.kind)?.fields ?? [])
     .filter(field => Object.hasOwn(item.values, field.name)).map(field => [field.name, item.values[field.name]]));
-  const request = await originalRequestOf(tx, item.kind, uid);
+  const [history] = await readKindAssertions(tx, 'vertex', item.kind, [], { subjectUids: [uid], contract });
+  const assertions = history?.assertions ?? [];
+  const createdBy = assertions.filter(row => row.property === '$exists' && row.operation === 'assert')
+    .sort((a, b) => a.recordedSequence < b.recordedSequence ? -1 : a.recordedSequence > b.recordedSequence ? 1 : 0)[0]?.operationUid;
+  const words = await personWordsOf(tx, { kind: item.kind, createdBy, operations: assertions.map(row => row.operationUid) }, contract);
   return { items: null, available: true, item: {
-    ...summary(item), values, request: request ?? null,
+    ...summary(item), values, request: words.request ?? null, clarifications: words.clarifications,
     parentItem: relations([snapshot.parents.get(item.id) ?? -1])[0] ?? null,
     blockedBy: relations(snapshot.blockers.get(item.id) ?? []),
     blocks: relations([...snapshot.blockers].filter(([, blockers]) => blockers.includes(item.id)).map(([id]) => id)),
