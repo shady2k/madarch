@@ -1,4 +1,4 @@
-import { productEntityOf } from '../product/manifest.js';
+import { productEntityOf, readProduct } from '../product/manifest.js';
 /**
  * The read side of the GraphQL API (decision 0036, sections 2 to 4): one resolver layer over the store, one
  * read-only snapshot per operation, relations and fields batched per level so a list of entities costs a statement
@@ -46,6 +46,8 @@ import { checkProductTemplates } from './template-check.js';
 import type { TemplateFile } from '../page-contract/template.js';
 import type { TemplateFinding } from '../page-contract/validate.js';
 import { readPageJournal } from './agent-journal-read.js';
+import { EntityIdRefusal } from './entity-id.js';
+import { WorkQueueRefusal, workView } from './work-queue.js';
 import { sha256Hex } from './digest.js';
 
 export interface DevelopmentNode {
@@ -2318,6 +2320,21 @@ export class ReadContext {
       if (field === 'cochange') return this.cochange(args, lang);
       if (field === 'contributors') return this.contributors(args, lang);
       if (field === 'catalogueDependencies') return this.catalogueDependencies(lang);
+      if (field === 'work') {
+        if (['context', 'validAt', 'recordedAt'].some(key => args[key] != null)) {
+          throw new GraphRefusal('/work', 'current work in the product context', args);
+        }
+        const product = readProduct(this.folder);
+        if (!product.ok) throw new GraphRefusal('/work', product.message, null);
+        const reference = typeof args['ref'] === 'string' ? args['ref'] : undefined;
+        if (!this.manifest.semanticBindings?.has('work-queue')) return { items: [], item: null, available: false };
+        try {
+          return await workView(this.tx, this.manifest, product.product.name, reference);
+        } catch (error) {
+          if (error instanceof EntityIdRefusal || error instanceof WorkQueueRefusal) throw new GraphRefusal('/ref', error.message, reference ?? null);
+          throw error;
+        }
+      }
       if (field === 'logs') return this.logs === undefined ? null : this.logs(args);
       if (field === 'related') return this.related(args, lang);
       if (field === 'catalogueEntity') {

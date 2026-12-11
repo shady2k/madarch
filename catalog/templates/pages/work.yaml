@@ -1,0 +1,10 @@
+template: work
+sections:
+  - id: header
+    component: header
+    title: { en: Work, ru: Работа }
+  - id: work
+    component: work
+    on: root
+    query: work
+    after: header

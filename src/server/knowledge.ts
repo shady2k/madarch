@@ -15,6 +15,8 @@ import { here } from '../model/raise.js';
 import { commandRequests, queryRequests } from './knowledge-contract.js';
 import { GraphRefusal } from '../graph/validation.js';
 import { parseRequest, readRequests } from '../graph/door-contract.js';
+import { EntityIdRefusal } from '../graph/entity-id.js';
+import { WorkQueueRefusal } from '../graph/work-queue.js';
 import { AuthoredRefusal } from '../graph/authored.js';
 import type { ResetPlan } from '../knowledge/reset.js';
 import { LOG_LEVELS, LOG_SOURCES } from '../knowledge/logs.js';
@@ -43,6 +45,7 @@ export interface KnowledgePart {
   diagram: (request: Request) => Promise<Handled>;
   /** The authored writes (section 8: creating, updating and deleting a person's entity is a command, not a read). */
   authored: (request: Request) => Promise<Handled>;
+  work: (request: Request) => Promise<Handled>;
   status: (request: Request) => Promise<Handled>;
   /** What the agent spent on one kind: per run, plugin run, field and model (madarch-stm0.4, decision 0035, item 22). */
   kindUsage: (request: Request) => Promise<Handled>;
@@ -339,6 +342,28 @@ function fillRefusalCode(message: string): string | undefined {
         return { response };
       }
       return { response: json(answer.status, answer.body) };
+    }),
+    work: guarded('change work', async request => {
+      const crossSite = foreign(request);
+      if (crossSite !== undefined) return refused(403, { message: `${import.meta.path}:1: ${crossSite}` });
+      const plain = notJson(request);
+      if (plain !== undefined) return refused(415, { message: `${import.meta.path}:1: ${plain}` });
+      let body: unknown;
+      try { body = await request.json(); }
+      catch { throw new GraphRefusal('', 'JSON command', null); }
+      const id = z.string().min(1);
+      const command = parseRequest(z.discriminatedUnion('action', [
+        z.strictObject({ action: z.literal('status'), id, status: z.string().min(1) }),
+        z.strictObject({ action: z.literal('add-comment'), id, text: z.string() }),
+        z.strictObject({ action: z.literal('claim'), id }),
+        z.strictObject({ action: z.literal('release-hold'), id }),
+      ]), body);
+      try { return { response: json(200, await product.changeWork(command)) }; }
+      catch (error) {
+        if (error instanceof EntityIdRefusal) return refused(error.status, { message: error.message });
+        if (error instanceof WorkQueueRefusal) return refused(409, { message: error.message });
+        throw error;
+      }
     }),
     authored: guarded('change an authored entity', async (request) => {
       const url = new URL(request.url);

@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import {
   AlertTriangleIcon, BookOpenIcon, CheckIcon, FileTextIcon, FolderGit2Icon, FolderIcon, GlobeIcon,
-  HistoryIcon, HomeIcon, LayoutGridIcon, MenuIcon, RefreshCwIcon, SearchIcon, SettingsIcon, UserRoundIcon,
+  HistoryIcon, ListTodoIcon, HomeIcon, LayoutGridIcon, MenuIcon, RefreshCwIcon, SearchIcon, SettingsIcon, UserRoundIcon,
 } from 'lucide-react';
 import {
   BrandLink, NavigationCount, NavigationFooter, NavigationGroup, NavigationGroupTrigger, NavigationHeading,
@@ -118,8 +118,9 @@ export function purposeTree(navigation: Navigation, role: string): PurposeNode[]
  * The product's sidebar: its name and the sections every reader opens, the purposes or the groups of the kinds the graph
  * holds, and the footer's two places. Rows of kinds with pages the agent has still to write wear «+N» while a fill runs.
  */
-export function FrameNavigation({ navigation, base, path, open, tasks, role, problemsOpen = null, productName = null, grown, leads = [], changed }: {
+export function FrameNavigation({ navigation, base, path, open, tasks, role, problemsOpen = null, productName = null, grown, leads = [], changed, hasWork = false }: {
   readonly navigation: Navigation | null;
+  readonly hasWork?: boolean;
   readonly base: string;
   /** The address in front, without the base and the query. */
   readonly path: string;
@@ -177,6 +178,11 @@ export function FrameNavigation({ navigation, base, path, open, tasks, role, pro
         <NavigationLink icon={LayoutGridIcon} active={here(PAGE_ADDRESSES.catalogue)} aria-current={here(PAGE_ADDRESSES.catalogue) ? 'page' : undefined} data-testid="nav-catalogue" {...link(PAGE_ADDRESSES.catalogue)}>
           <NavigationLabel>{t('navigation.catalogue')}</NavigationLabel>
         </NavigationLink>
+        {hasWork ? (
+          <NavigationLink icon={ListTodoIcon} active={here(PAGE_ADDRESSES.work) || here('/p/work-item')} {...link(PAGE_ADDRESSES.work)}>
+            <NavigationLabel>{t('work.title')}</NavigationLabel>
+          </NavigationLink>
+        ) : null}
         <NavigationLink icon={BookOpenIcon} active={here(PAGE_ADDRESSES.glossary)} aria-current={here(PAGE_ADDRESSES.glossary) ? 'page' : undefined} data-testid="nav-glossary" {...link(PAGE_ADDRESSES.glossary)}>
           <NavigationLabel>{t('knowledge.glossary.title')}</NavigationLabel>
         </NavigationLink>

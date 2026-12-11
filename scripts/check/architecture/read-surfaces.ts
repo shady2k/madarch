@@ -82,6 +82,7 @@ export const ALLOWED_ROUTES: readonly AllowedRoute[] = [
   { method: '*', path: '/api/problem-task' },
   // The authored writes are commands section 8 keeps; the authored reads are GraphQL's.
   { method: 'POST', path: '/api/authored' },
+  { method: 'POST', path: '/api/work' },
   { method: 'PATCH', path: '/api/authored' },
   { method: 'DELETE', path: '/api/authored' },
   // The fill's own unit tool channel: a unit's MCP server forwards its calls here, and it is not a page read.

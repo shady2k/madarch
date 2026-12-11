@@ -8,7 +8,7 @@ acquisition:
 - conversation
 relation-constraints:
   out: [parent, blocks, work-executor]
-  in: [parent, blocks, work-reservation-root, work-reservation-member, work-order-exception-task]
+  in: [appliesTo, parent, blocks, work-reservation-root, work-reservation-member, work-order-exception-task]
 template-policy: none
 source: graph
 origin: person
