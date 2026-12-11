@@ -196,7 +196,10 @@ function fixture(options: { readonly agent?: boolean } = {}) {
   // Reader questions and detector roles belong to other products, not this decision fixture's semantic contract.
   const semanticRoles = ['repository', 'directory', 'file', 'source', 'author', 'commit', 'evidence-support'];
   const semanticBindings = Object.fromEntries(semanticRoles.map((role) => [role, starter['semantic-bindings'][role]]));
-  const { kinds: _starterKinds, edges: _starterEdges, plugins: _starterPlugins, 'semantic-bindings': _starterBindings, ...metadata } = starter;
+  const {
+    kinds: _starterKinds, edges: _starterEdges, plugins: _starterPlugins,
+    'semantic-bindings': _starterBindings, mapping: _trackerMappings, ...metadata
+  } = starter;
   writeFolderManifest(product, stringify({
     ...metadata,
     'semantic-bindings': semanticBindings,

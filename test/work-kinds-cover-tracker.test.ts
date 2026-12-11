@@ -212,13 +212,13 @@ describe('the work kinds hold the tracker export (madarch-64o5.68)', () => {
     expect(catalogue.get('task')?.constraints?.out).toContain('hasPart');
     expect(catalogue.has('link')).toBe(false);
     const comment = catalogue.get('comment');
-    expect(comment?.fields.map((field) => field.name)).toEqual(expect.arrayContaining(['body', 'created_at']));
+    expect(comment?.fields.map((field) => field.name)).toEqual(expect.arrayContaining(['body', 'created_at', 'external_author']));
     expect(comment?.fields.map((field) => field.name)).not.toContain('author');
-    // The author is the edge, not a field of the comment: one comment has exactly one author.
+    // A comment can link to one local person. Imported comments can carry the source author name alone.
     const author = declared.get('comment-author');
     expect(author?.from).toEqual(['comment']);
     expect(author?.to).toEqual(['person']);
-    expect(author?.cardinality.from).toEqual({ min: 1, max: 1 });
+    expect(author?.cardinality.from).toEqual({ min: 0, max: 1 });
   });
 
   test('an issue type names a kind the catalogue declares', () => {
