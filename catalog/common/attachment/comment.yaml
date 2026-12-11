@@ -17,6 +17,8 @@ relation-constraints:
 template-policy: page
 source: graph
 origin: person
+uid-birth: random
+key: []
 details:
 - body
 - created_at

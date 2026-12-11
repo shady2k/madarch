@@ -51,6 +51,25 @@ type Aggregate {
   topN(field: String!, n: Int = 10): [Ranked!]!
 }
 
+type AppliesToConnection {
+  edges: [AppliesToConnectionEdge!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+  relationLabel: String
+}
+
+type AppliesToConnectionEdge {
+  cursor: String!
+  node: AppliesToEdge!
+}
+
+type AppliesToEdge {
+  id: ID!
+  discriminator: String!
+  assertions: [Assertion!]!
+  node: Entity!
+}
+
 type Assertion {
   id: ID!
   subject: AssertionSubject!
@@ -5769,6 +5788,7 @@ type KindComment implements Entity {
   createdAtAssertions: [Assertion!]!
   editedAt: DateTime
   editedAtAssertions: [Assertion!]!
+  appliesTo(first: Int, after: String): AppliesToConnection!
   commentAuthor(first: Int, after: String): CommentAuthorConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
   grounds(first: Int, after: String): GroundsConnection!
@@ -6631,6 +6651,7 @@ type KindEpic implements Entity {
   priorityAssertions: [Assertion!]!
   queuePosition: Int
   queuePositionAssertions: [Assertion!]!
+  appliesToOf(first: Int, after: String): AppliesToConnection!
   blocks(first: Int, after: String): BlocksConnection!
   blocksOf(first: Int, after: String): BlocksConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -6782,6 +6803,7 @@ type KindFeature implements Entity {
   priorityAssertions: [Assertion!]!
   queuePosition: Int
   queuePositionAssertions: [Assertion!]!
+  appliesToOf(first: Int, after: String): AppliesToConnection!
   blocks(first: Int, after: String): BlocksConnection!
   blocksOf(first: Int, after: String): BlocksConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -8193,6 +8215,7 @@ type KindMilestone implements Entity {
   statusAssertions: [Assertion!]!
   criterion: String
   criterionAssertions: [Assertion!]!
+  appliesToOf(first: Int, after: String): AppliesToConnection!
   blocks(first: Int, after: String): BlocksConnection!
   blocksOf(first: Int, after: String): BlocksConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -8289,6 +8312,7 @@ type KindNativeTask implements Entity {
   priorityAssertions: [Assertion!]!
   queuePosition: Int
   queuePositionAssertions: [Assertion!]!
+  appliesToOf(first: Int, after: String): AppliesToConnection!
   blocks(first: Int, after: String): BlocksConnection!
   blocksOf(first: Int, after: String): BlocksConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -9674,6 +9698,7 @@ type KindStage implements Entity {
   acceptanceCriterionAssertions: [Assertion!]!
   status: String
   statusAssertions: [Assertion!]!
+  appliesToOf(first: Int, after: String): AppliesToConnection!
   blocks(first: Int, after: String): BlocksConnection!
   blocksOf(first: Int, after: String): BlocksConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -11252,6 +11277,7 @@ type KindTask implements Entity {
   labelsAssertions: [Assertion!]!
   queuePosition: Int
   queuePositionAssertions: [Assertion!]!
+  appliesToOf(first: Int, after: String): AppliesToConnection!
   blocks(first: Int, after: String): BlocksConnection!
   blocksOf(first: Int, after: String): BlocksConnection!
   codeTestQuarantineTaskOf(first: Int, after: String): CodeTestQuarantineTaskConnection!
@@ -13529,6 +13555,7 @@ type Query {
   cochange(id: ID!, edge: String!, first: Int, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): [Cochange!]!
   contributors(id: ID!, through: String!, edge: String!, first: Int, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): [Cochange!]!
   catalogueDependencies(lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): JSON!
+  work(ref: String, context: Int, validAt: DateTime, recordedAt: DateTime): JSON
   logs(sources: [String!], level: String, run: String, q: String, from: Float, before: Float, limit: Int, context: Int, validAt: DateTime, recordedAt: DateTime): JSON!
   products(context: Int, validAt: DateTime, recordedAt: DateTime): JSON
   fillStatus(context: Int, validAt: DateTime, recordedAt: DateTime): JSON

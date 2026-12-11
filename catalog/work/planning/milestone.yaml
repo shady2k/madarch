@@ -16,6 +16,7 @@ relation-constraints:
   - hasPart
   - work.depends-on
   in:
+  - appliesTo
   - work-reservation-root
   - work-reservation-member
   - work-order-exception-task

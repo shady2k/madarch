@@ -20,7 +20,7 @@ export const LOCALIZED_TEXT_SCHEMA = {
 export const COMPONENT_NAMES = [
   'header', 'details', 'facts', 'stats-strip', 'fact', 'text', 'file-text', 'relations', 'table', 'bars', 'treemap', 'diagram', 'source', 'source-page', 'tabs', 'search', 'kinds',
   // Command components (section 7): they call the command API and read what they show from the retained command reads.
-  'catalogue', 'dependencies', 'prepare', 'runs', 'first-run', 'fill-kind', 'run', 'problem-actions', 'settings-form', 'sources',
+  'catalogue', 'dependencies', 'prepare', 'work', 'runs', 'first-run', 'fill-kind', 'run', 'problem-actions', 'settings-form', 'sources',
   'product-overview', 'repositories', 'logs', 'authored', 'agent-journal',
 ] as const;
 export type ComponentName = (typeof COMPONENT_NAMES)[number];
@@ -347,6 +347,7 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
   catalogue: { parameters: {}, required: [] },
   dependencies: { parameters: { focus: { type: 'boolean' } }, required: [] },
   prepare: { parameters: {}, required: [] },
+  work: { parameters: { titlePath: { type: 'string' } }, required: [] },
   runs: { parameters: {}, required: [] },
   'first-run': { parameters: {}, required: [] },
   'product-overview': { parameters: {}, required: [] },

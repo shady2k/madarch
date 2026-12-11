@@ -18,6 +18,7 @@ relation-constraints:
   - work.depends-on
   - epic.contains
   in:
+  - appliesTo
   - work-reservation-root
   - work-reservation-member
   - work-order-exception-task

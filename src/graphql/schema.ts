@@ -625,6 +625,7 @@ class Builder {
     this.registry.claimField('Query', 'products', 'the products this server serves, and the one in front');
     this.registry.claimField('Query', 'fillStatus', 'the product fill state the home and the frame read');
     this.registry.claimField('Query', 'fillRuns', 'the product fill runs the catalogue and the home read');
+    this.registry.claimField('Query', 'work', 'the product work list and item');
     this.registry.claimField('Query', 'fillPlan', 'the fill plan one selection would run');
     this.registry.claimField('Query', 'pageJournal', 'the structured journal of an entity');
     // One file's text, by the repository and path the graph names (decision 0037): the one read surface a page uses.
@@ -649,6 +650,7 @@ class Builder {
       // milliseconds, which a 32-bit `Int` cannot carry — `2026-11-27T18:00:00Z` is 1795802400000, past `Int`'s
       // 2147483647 — so `from` and `before` are `Float`: GraphQL's double holds every whole number below 2^53 exactly,
       // and the reader floors one anyway. `limit` stays the bounded `Int` the reader caps at `MAX_PAGE`.
+      { name: 'work', type: 'JSON', args: [{ name: 'ref', type: 'String' }] },
       { name: 'logs', type: 'JSON!', args: [
         { name: 'sources', type: '[String!]' }, { name: 'level', type: 'String' }, { name: 'run', type: 'String' },
         { name: 'q', type: 'String' }, { name: 'from', type: 'Float' }, { name: 'before', type: 'Float' }, { name: 'limit', type: 'Int' },
