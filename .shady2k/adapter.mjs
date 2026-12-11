@@ -8,7 +8,7 @@
 //   adapter.mjs claim <id> --actor <name>     the integration's claim operation (see claimPlan)
 //
 // The live backlog preserves raw `[shady2k-time` comments for the run script.
-// The legacy export is a lookup bridge for unresolved task IDs until M2.
+// Until M2, the legacy export bridges unresolved task IDs and unpublished trackers.
 import { readFileSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
@@ -96,8 +96,11 @@ export function normalize(text, source) {
 const adapterFile = fileURLToPath(import.meta.url);
 const CONTAINERS = new Set(['epic', 'feature', 'stage', 'milestone']);
 const uidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const UNAVAILABLE_TRACKER = Symbol('unavailable tracker');
+const legacyTrackerError = /^(?:unknown subcommand "work"(?=[:\n]|$)|(?:[^\n]+:\d+: )?expected the graph holds no published manifest(?=[,\n]|$))/;
+const missingTrackerColumn = /^(?:[^\r\n]+:\d+: )?(?:database owner "[^\r\n]+": )?column "[^"\r\n]+" does not exist$/;
 
-function workCommand(words, { root = ROOT, actor } = {}) {
+function workCommand(words, { root = ROOT, actor, allowLegacy = false } = {}) {
   const args = ['work', ...words, '--json'];
   if (process.env.MADARCH_WORK_PRODUCT) args.push('--product', process.env.MADARCH_WORK_PRODUCT);
   const env = { ...process.env };
@@ -108,6 +111,8 @@ function workCommand(words, { root = ROOT, actor } = {}) {
   const command = `madarch work ${words.join(' ')} --json`;
   if (result.status !== 0) {
     const reason = result.error?.message || result.stderr?.trim() || result.signal || `exit ${result.status}`;
+    if (allowLegacy && result.status !== null && !result.error
+      && (legacyTrackerError.test(reason) || missingTrackerColumn.test(reason))) return UNAVAILABLE_TRACKER;
     throw new Error(`${adapterFile}:1: ${command} failed: ${reason}`);
   }
   try { return JSON.parse(result.stdout); } catch (error) {
@@ -115,8 +120,9 @@ function workCommand(words, { root = ROOT, actor } = {}) {
   }
 }
 
-function workList(root, details = false) {
-  const items = workCommand(['list', ...(details ? ['--details'] : [])], { root });
+function workList(root, { details = false, allowLegacy = false } = {}) {
+  const items = workCommand(['list', ...(details ? ['--details'] : [])], { root, allowLegacy });
+  if (items === UNAVAILABLE_TRACKER) return items;
   if (!Array.isArray(items) || items.some(item => !item || typeof item.id !== 'string' || !item.id
     || typeof item.uid !== 'string' || !uidPattern.test(item.uid) || typeof item.kind !== 'string' || !item.kind
     || (item.parent !== null && (typeof item.parent !== 'string' || !uidPattern.test(item.parent))))
@@ -134,6 +140,16 @@ function workType(row) {
 
 function compareId(a, b) {
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+function legacyBacklog(root) {
+  const path = join(root, EXPORT);
+  const snapshot = normalize(readFileSync(path, 'utf8'), path);
+  if (process.env.MADARCH_LEGACY_BACKLOG_WARNED !== '1') {
+    console.error(`${path}:1: warning: reading the backlog from the beads export until M2 removes the bridge.`);
+  }
+  snapshot.issues.sort(compareId);
+  return snapshot;
 }
 
 function legacyIssues(root, missing) {
@@ -160,8 +176,9 @@ function requestedLegacy(root, missing, nativeIds) {
   return legacy.filter(issue => wanted.has(issue.id) && !nativeIds.has(issue.id.toLowerCase()));
 }
 
-export function backlog({ root = ROOT, references = [] } = {}) {
-  const items = workList(root, true);
+export function backlog({ root = ROOT, references = [], allowLegacy = true } = {}) {
+  const items = workList(root, { details: true, allowLegacy });
+  if (items === UNAVAILABLE_TRACKER) return legacyBacklog(root);
   const byUid = new Map(items.map(item => [item.uid, item.id]));
   const issues = items.filter(row => row.status !== 'tombstone').map(row => {
     if (!Array.isArray(row.labels) || !row.labels.every(label => typeof label === 'string')
@@ -235,7 +252,11 @@ function resolveRefs(items, requested) {
 function commitInput(commits) {
   const requested = new Set(commits.flatMap(commit => commit.taskIds));
   if (!requested.size) return { issues: [], commits };
-  const items = workList(ROOT);
+  const items = workList(ROOT, { allowLegacy: true });
+  if (items === UNAVAILABLE_TRACKER) {
+    const { issues } = legacyBacklog(ROOT);
+    return { issues: issues.map(({ id, type, parent }) => ({ id, type, parent })), commits };
+  }
   const byUid = new Map(items.map(item => [item.uid, item.id]));
   const issues = items.map(row => ({ id: row.id, type: workType(row), parent: byUid.get(row.parent) ?? null }));
   const { aliases, missing } = resolveRefs(items, requested);
@@ -389,7 +410,7 @@ export function claimPlan(issues, id, isMerged, heldBy = null) {
 function claim(id, actor) {
   if (!id || !actor) throw new Error('claim needs <id> --actor <agent full name>');
   const isMerged = (rev) => { try { git('merge-base', '--is-ancestor', rev, 'HEAD'); return true; } catch { return false; } };
-  const { issues } = backlog();
+  const { issues } = backlog({ allowLegacy: false });
   const byId = new Map(issues.map(issue => [issue.id, issue]));
   const { aliases } = resolveRefs(issues, [id]);
   const item = byId.get(aliases.get(id) ?? id);
@@ -402,7 +423,7 @@ function claim(id, actor) {
   // reservation transaction and this read, and can still write after it.
   // If this snapshot disagrees, release only the reservation this call made.
   try {
-    const current = backlog().issues;
+    const current = backlog({ allowLegacy: false }).issues;
     const held = current.find(issue => issue.uid === item.uid);
     if (held?.reservationId !== answer.reservationId) throw new Error(`reservation for ${id} changed during verification`);
     const again = claimPlan(current, held.id, isMerged, actor);
