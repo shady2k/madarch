@@ -4092,7 +4092,7 @@ export class ReadContext {
  * The kinds a reader's search covers: the ones the product declares. The engine's own records — an operation, a unit, an
  * assertion, a chain — are bookkeeping of the execution, not entities a reader looks for, and their values are machine
  * words (a key, a raw request, an escaped payload) that would fill the answer ahead of what was meant (ALX-3426). The
- * graph MCP's `search_entities` is not narrowed this way: an agent reads the whole graph it was given.
+ * fill's `madarch graph search` is not narrowed this way: an agent reads the whole graph it was given.
  */
 export function searchableKinds(published: PublishedManifest, declared: ReadonlyMap<string, unknown>): readonly PublishedKind[] {
   return published.kinds.filter((kind) => declared.has(kind.name));

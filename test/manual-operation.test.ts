@@ -17,7 +17,7 @@ import { withAssertionContract } from '../src/graph/system-contract.js';
 import { bindGraphProducer, producerIdentityOf, type ProducerBinding } from '../src/graph/producer-binding.js';
 import { canonicalJsonDigest } from '../src/model/canonical.js';
 import { KnowledgeProduct } from '../src/knowledge/product.js';
-import { callProductTool } from '../src/mcp/authored.js';
+import { callProductTool } from './product-command-fixture.js';
 
 const evidenceContent = 'Manual operation evidence snapshot';
 const evidenceDigest = createHash('sha256').update(evidenceContent).digest('hex');

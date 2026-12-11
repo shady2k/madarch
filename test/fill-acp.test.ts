@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { connectAcpAgent, normalizeUpdate, resolveExecutable, toMcpServers, type AcpConnection, type AcpSession, type AcpUpdate } from '../src/fill/acp.js';
+import { connectAcpAgent, normalizeUpdate, resolveExecutable, type AcpConnection, type AcpSession, type AcpUpdate } from '../src/fill/acp.js';
 
 /** The fake agent, started the way a real adapter is: a program on this machine speaking ACP over stdio. */
 const FAKE_AGENT = join(import.meta.dir, 'fixtures', 'acp-fake-agent', 'acp-fake-agent.ts');
@@ -140,58 +140,14 @@ describe('the ACP client starts an agent and initializes the connection', () => 
   });
 });
 
-describe('a session is created with the unit\'s MCP servers', () => {
-  test('session/new carries the absolute folder and each MCP server in its protocol shape', async () => {
+describe('a session is created in its own directory', () => {
+  test('session/new sends the absolute directory', async () => {
     const { connection, messages } = await connect('default');
     await connection.initialize();
-    // The unit's MCP server is a program this test writes: a path some
-    // machines happen to carry (`/bin/true`, say) is not on every machine.
-    const program = join(scratchFolder(), 'unit-mcp');
-    writeFileSync(program, '#!/bin/sh\nexit 0\n');
-    chmodSync(program, 0o755);
-    const session = await connection.newSession({
-      cwd: process.cwd(),
-      mcpServers: [
-        { name: 'unit', command: program, args: ['--serve'], env: { MADARCH_UNIT: 'u1' } },
-        { name: 'graph', url: 'http://127.0.0.1:7357/mcp', headers: { Authorization: 'Bearer none' } },
-      ],
-    });
+    const session = await connection.newSession({ cwd: process.cwd() });
     expect(session.sessionId).toBe('fake-session-1');
     expect(session.modes).toEqual({ currentModeId: 'ask' });
-    const request = messages().find((message) => message.method === 'session/new');
-    expect(request?.params).toEqual({
-      cwd: process.cwd(),
-      mcpServers: [
-        { name: 'unit', command: program, args: ['--serve'], env: [{ name: 'MADARCH_UNIT', value: 'u1' }] },
-        { name: 'graph', url: 'http://127.0.0.1:7357/mcp', type: 'http', headers: [{ name: 'Authorization', value: 'Bearer none' }] },
-      ],
-    });
-  });
-
-  test('toMcpServers resolves a command to the path this machine runs, defaults an http server to that transport and refuses an empty or absent one', () => {
-    // A bare name is looked up on PATH: resolving it against madarch's own
-    // folder would name a program the agent cannot start.
-    const bin = scratchFolder();
-    const program = join(bin, 'unit-mcp');
-    writeFileSync(program, '#!/bin/sh\nexit 0\n');
-    chmodSync(program, 0o755);
-    const resolved = toMcpServers([{ name: 'local', command: 'unit-mcp', args: ['--flag'] }], bin);
-    expect(resolved).toEqual([{ name: 'local', command: program, args: ['--flag'], env: [] }]);
-    // A folder that carries the name is no program: it resolves to nothing.
-    const impostorBin = scratchFolder();
-    mkdirSync(join(impostorBin, 'unit-mcp'));
-    expect(() => toMcpServers([{ name: 'local', command: 'unit-mcp' }], impostorBin)).toThrow(/cannot be started/);
-    expect(toMcpServers([{ name: 'remote', url: 'http://127.0.0.1:1/mcp', type: 'sse' }])).toEqual([{ name: 'remote', url: 'http://127.0.0.1:1/mcp', type: 'sse', headers: [] }]);
-    expect(() => toMcpServers([{ name: 'bare', command: '  ' }])).toThrow(/src\/fill\/acp\.ts:toMcpServers: the MCP server "bare" has no command to run/);
-    expect(() => toMcpServers([{ name: 'bare', url: '' }])).toThrow(/src\/fill\/acp\.ts:toMcpServers: the MCP server "bare" has no url/);
-    expect(() => toMcpServers([{ name: 'absent', command: 'no-such-mcp-server' }], scratchFolder())).toThrow(/src\/fill\/acp\.ts:toMcpServers: the MCP server "absent" cannot be started: no program named "no-such-mcp-server" is executable on this machine/);
-  });
-
-  test('an MCP transport the agent did not advertise is refused, naming the agent, the transport and the server', async () => {
-    const { connection } = await connect('no-http-mcp');
-    await connection.initialize();
-    await expect(connection.newSession({ cwd: process.cwd(), mcpServers: [{ name: 'graph', url: 'http://127.0.0.1:7357/mcp' }] }))
-      .rejects.toThrow(/src\/fill\/acp\.ts:newSession: the agent fake \(.*\) did not advertise the http MCP transport, so the MCP server "graph" cannot be attached over http/);
+    expect(messages().find((message) => message.method === 'session/new')?.params).toEqual({ cwd: process.cwd() });
   });
 
   test('a session is refused before initialize, and a folder other than the connection\'s is the folder the agent is sent', async () => {
@@ -202,7 +158,7 @@ describe('a session is created with the unit\'s MCP servers', () => {
     const session = await connection.newSession({ cwd: other });
     expect(session.sessionId).toBe('fake-session-1');
     const request = messages().find((message) => message.method === 'session/new');
-    expect(request?.params).toMatchObject({ cwd: other, mcpServers: [] });
+    expect(request?.params).toMatchObject({ cwd: other });
   });
 
   test('session/new without an id is a failure naming the agent', async () => {
@@ -328,7 +284,7 @@ describe('the session\'s model is one snapshot of three answers', () => {
   });
 });
 
-describe('the agent keeps no way around the unit\'s MCP server', () => {
+describe('the agent cannot access host file or terminal methods', () => {
   test('a file read the agent asks the client for is refused with an error, and the turn still ends', async () => {
     const { connection } = await connect('fs-call');
     await connection.initialize();
@@ -336,7 +292,7 @@ describe('the agent keeps no way around the unit\'s MCP server', () => {
     const result = await session.prompt('read a file');
     expect(result.stopReason).toBe('end_turn');
     expect(result.text).toContain('the agent called fs/read_text_file, which madarch does not offer');
-    expect(result.text).toContain('code is read through the session\'s MCP server');
+    expect(result.text).toContain('code is read through the session\'s Graph CLI');
   });
 
   test('a file write the agent asks the client for is refused too, naming the method', async () => {
@@ -346,7 +302,7 @@ describe('the agent keeps no way around the unit\'s MCP server', () => {
     const result = await session.prompt('write a file');
     expect(result.stopReason).toBe('end_turn');
     expect(result.text).toContain('the agent called fs/write_text_file, which madarch does not offer');
-    expect(result.text).toContain('writes go through the session\'s MCP server');
+    expect(result.text).toContain('writes go through the session\'s Graph CLI');
   });
 
   test('a permission request is answered cancelled', async () => {

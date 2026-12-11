@@ -1,36 +1,18 @@
-/**
- * The server a fill's agent session is given (owner's decision, 2026-11-15): madarch's own graph reads over the Model
- * Context Protocol, one per tool call, so the agent chooses what it reads instead of being handed a list of files.
- * The reads themselves are the graph store's own (`src/graph/agent-reads.ts`); this module only speaks the protocol.
- */
 import type { AgentGraphReadSink, AgentGraphTextRead } from './agent-exchange.js';
-import { sharedGraphRead } from '../mcp/shared-reads.js';
-import { READ_NOTE_BYTES, readError, readFailure } from '../mcp/read-response.js';
-import { startMcpHttp } from '../mcp/server.js';
+import { sharedGraphRead } from '../graph/shared-reads.js';
+import { READ_NOTE_BYTES, readError, readFailure } from '../graph/read-response.js';
+import { startFillRunHttp, type FillRunEndpoint } from './run-http.js';
 import type { TurnBreaker, TurnBreakerStop } from './turn-breaker.js';
 import { callAgentGraphTool, type AgentGraphSource } from '../graph/agent-reads.js';
-import { SUBMISSION_MESSAGE_BYTES } from './agent-submit.js';
-import { fillProfile, type FillCommandPort } from '../mcp/registry.js';
-import type { AcpMcpServer } from './acp.js';
-import type { UnitToolAnswer } from '../mcp/types.js';
+import { fillCommands } from './commands/dispatch.js';
+import type { FillCommandPort } from './commands/port.js';
+import type { UnitToolAnswer } from './commands/types.js';
+import { inputSchema } from '../graph/door-contract.js';
+import { sharedReadRequests } from '../graph/read-reference-argument.js';
 
-/**
- * How long one body of the agent's MCP server may be: the plugin protocol's own message bound, which is what one
- * fact batch is measured against (`SUBMISSION_MESSAGE_BYTES` in `src/fill/agent-submit.ts`). A graph read is
- * a GraphQL operation and a key and stays far below it; a batch of facts is what needs the room.
- */
-const MAX_BODY_BYTES = SUBMISSION_MESSAGE_BYTES;
-
-/**
- * Binds the fill's turn to its graph and submission ports and serves the resulting profile over HTTP.
- *
- * Every `tools/call` is counted by the turn's breaker **before** it is dispatched, its refusal included
- * (`src/fill/turn-breaker.ts`): once the breaker trips, this server has no tool authority — the call is answered as a
- * refusal that names the stop, and no read runs behind it. `onTrip` is told the stop at the same moment, so the caller
- * aborts the ACP turn instead of waiting for the agent to stop asking.
- */
-export function startAgentGraphMcp(source: AgentGraphSource, options: {
-  readonly readProfile?: 'legacy' | 'shared';
+/** Serve the graph and submission capabilities scoped to this fill attempt. */
+export function startAgentGraph(source: AgentGraphSource, options: {
+  readonly runId: string;
   readonly commands?: FillCommandPort;
   readonly pinnedCommit?: (repository: string) => string | undefined;
   readonly signal?: AbortSignal;
@@ -48,79 +30,84 @@ export function startAgentGraphMcp(source: AgentGraphSource, options: {
    * the agent read documents through the graph (ALX-3124).
    */
   readonly onTextRead?: AgentGraphReadSink['tell'];
-} = {}): { readonly server: Extract<AcpMcpServer, { url: string }>; readonly workspaceGuide: string; close(): Promise<void> } {
-  const shared = options.commands !== undefined || options.readProfile === 'shared';
-  const profile = fillProfile({
-    ...(shared ? { sharedRead: sharedGraphRead({
-      owner: source.owner, folder: source.folder, fill: true, scope: source.reads?.identity, note: options.notice !== undefined,
-      readPinned: source.reads?.readText, onPinnedRead: source.onSourceRead, pinnedCommit: options.pinnedCommit,
-    }) } : {}),
-    ...(options.commands === undefined ? {} : { commands: options.commands }),
-    graphRead: async (tool, args) => await callAgentGraphTool(source, tool, args),
+}): { readonly endpoint: FillRunEndpoint; readonly workspaceGuide: string; close(): Promise<void> } {
+  const commands = options.commands === undefined ? undefined : fillCommands(options.commands);
+  const shared = sharedGraphRead({
+    owner: source.owner, folder: source.folder, fill: true, scope: source.reads?.identity, note: options.notice !== undefined,
+    readPinned: source.reads?.readText, onPinnedRead: source.onSourceRead, pinnedCommit: options.pinnedCommit,
   });
-  function stopped(tool: string, message: string): UnitToolAnswer {
-    return profile.tools.some(entry => entry.definition.name === tool && (entry.capability === 'sharedRead' || entry.capability === 'fillCommand'))
-      ? readFailure(readError('TURN_CUT', 'The fill turn reached its tool limit.', 'Start a new authorized fill turn.'))
-      : { answer: { error: { code: 'turn-cut', message } }, isError: true };
+  const readNames = new Set(Object.keys(sharedReadRequests));
+  const definitions = commands?.definitions ?? [];
+  const reads = Object.fromEntries(Object.entries(sharedReadRequests).map(([name, entry]) => [name, {
+    description: entry.description,
+    inputSchema: inputSchema(entry.schema, undefined, false, true),
+  }]));
+  function stopped(message: string): UnitToolAnswer {
+    return readFailure(readError('TURN_CUT', message, 'Start a new authorized fill turn.'));
   }
-  const http = startMcpHttp(profile, {
-    maxBodyBytes: MAX_BODY_BYTES,
-    ...(options.signal === undefined ? {} : { signal: options.signal }),
-    async aroundCall(dispatch, tool, args) {
-      const breaker = options.breaker;
-      const verdict = breaker?.beforeToolCall(tool);
-      if (verdict !== undefined && !verdict.allowed) {
-        // The breaker crossed before this call could run: the tool has no authority, and the answer says why in the
-        // words of the stop. The read does not run, so a tripped turn cannot keep reading while it is being closed.
-        options.onTrip?.(verdict.stop!);
-        return stopped(tool, verdict.stop!.message);
+  const http = startFillRunHttp(options.runId, options.signal, async (command, args, inputError) => {
+    const [group, tool = ''] = command.split('/');
+    // A declaration request consumes no graph or submission authority.
+    if (tool === 'describe' && inputError === undefined) {
+      return { answer: { data: group === 'fill' ? definitions : reads }, isError: false };
+    }
+    async function dispatch(): Promise<UnitToolAnswer> {
+      if (inputError !== undefined) {
+        return readFailure(readError('INVALID_ARGUMENT', inputError, 'Pass one JSON object on standard input.'));
       }
-      let held: { readonly answer: unknown; readonly isError: boolean };
-      try {
-        // The SDK handler has refused unknown names. The registry chooses the port for this tool.
-        held = await dispatch();
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        const answer = breaker?.afterToolCall(tool, args, { isError: true, message });
-        if (answer !== undefined && !answer.allowed) options.onTrip?.(answer.stop!);
-        throw error;
+      if (group === 'graph') {
+        if (readNames.has(tool)) return await shared(tool, args);
+        if (commands === undefined) return await callAgentGraphTool(source, tool, args);
+        return readFailure(readError('INVALID_ARGUMENT', 'The fill does not grant this graph command.', 'Run madarch graph describe.'));
       }
-      options.onToolCall?.(tool, held.isError);
-      if (!held.isError && options.onTextRead !== undefined) recordTextRead(options.onTextRead, tool, held.answer);
-      const message = refusalWordsOf(held.answer);
-      const answer = breaker?.afterToolCall(tool, args, { isError: held.isError, ...(message === undefined ? {} : { message }) });
-      if (answer !== undefined && !answer.allowed) {
-        options.onTrip?.(answer.stop!);
-        return stopped(tool, answer.stop!.message);
-      }
-      // The fill's wrap notice rides every tool answer once a token bound is four fifths spent: the agent reads it
-      // where it looks, and finishes with what it has (owner's decision, 2026-11-15).
-      const note = options.notice?.();
-      return note === undefined ? held : {
-        ...held, note: shared && Buffer.byteLength(note) > READ_NOTE_BYTES
-          ? 'The fill limit is approaching. Finish with the evidence you have.' : note,
-      };
-    },
-    // A call that names no tool of this server is counted like any other: the turn made it, and its refusal is part
-    // of the series the breaker ends (review ALX-2214).
-    onUnknownTool: (tool, args) => {
-      const breaker = options.breaker;
-      const verdict = breaker?.beforeToolCall(tool);
-      if (verdict !== undefined && !verdict.allowed) { options.onTrip?.(verdict.stop!); return; }
-      const answer = breaker?.afterToolCall(tool, args, { isError: true, message: `${tool} is no tool of this server` });
+      return commands === undefined
+        ? readFailure(readError('INVALID_ARGUMENT', 'This fill attempt has no write commands.', 'Use madarch graph to read evidence.'))
+        : await commands.call(tool, args);
+    }
+    const breaker = options.breaker;
+    const verdict = breaker?.beforeToolCall(tool);
+    if (verdict !== undefined && !verdict.allowed) {
+      // The breaker crossed before this call could run: the tool has no authority, and the answer says why in the
+      // words of the stop. The read does not run, so a tripped turn cannot keep reading while it is being closed.
+      options.onTrip?.(verdict.stop!);
+      return stopped(verdict.stop!.message);
+    }
+    let held: { readonly answer: unknown; readonly isError: boolean };
+    try {
+      // Dispatch only through the read scope and submission port for this attempt.
+      held = await dispatch();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const answer = breaker?.afterToolCall(tool, args, { isError: true, message });
       if (answer !== undefined && !answer.allowed) options.onTrip?.(answer.stop!);
-    },
+      throw error;
+    }
+    options.onToolCall?.(tool, held.isError);
+    if (!held.isError && options.onTextRead !== undefined) recordTextRead(options.onTextRead, tool, held.answer);
+    const message = refusalWordsOf(held.answer);
+    const answer = breaker?.afterToolCall(tool, args, { isError: held.isError, ...(message === undefined ? {} : { message }) });
+    if (answer !== undefined && !answer.allowed) {
+      options.onTrip?.(answer.stop!);
+      return stopped(answer.stop!.message);
+    }
+    // The fill's wrap notice rides every tool answer once a token bound is four fifths spent: the agent reads it
+    // where it looks, and finishes with what it has (owner's decision, 2026-11-15).
+    const note = options.notice?.();
+    return note === undefined ? held : {
+      ...held, note: Buffer.byteLength(note) > READ_NOTE_BYTES
+        ? 'The fill limit is approaching. Finish with the evidence you have.' : note,
+    };
   });
   const workspaceGuide = [
-    '# Fill session workspace',
-    'This directory is an isolated session workspace. It contains no repository checkout.',
-    `Read the graph, documents and pinned source through the ${http.server.name} MCP server.`,
-    options.commands === undefined ? 'Use the tools this session advertises.'
-      : 'Publish facts and open questions through the same server when those tools are offered.',
-    `Tools: ${profile.definitions.map(tool => tool.name).join(', ')}.`,
-    '',
+    'Read the graph and pinned source with madarch graph. Run madarch graph describe --json for the exact requests.',
+    'Use schema for graph_overview, search for search_entities, show for get_entities, and text for read_text.',
+    'Pass one JSON object on standard input, for example: madarch graph search --json <<\'JSON\'',
+    '{"query":"payments"}',
+    'JSON',
+    'Run madarch fill describe --json to see the exact requests this attempt accepts.',
+    'State the unit’s end with madarch fill finish, even if the result is partial.',
   ].join('\n');
-  return { ...http, workspaceGuide };
+  return { endpoint: { url: http.url, token: http.token }, close: http.close, workspaceGuide };
 }
 
 /**

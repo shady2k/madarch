@@ -1,33 +1,13 @@
 import { z } from 'zod';
 import { endpointKindNames, type FieldContract, type GraphContract } from '../../graph/contract.js';
 import { catalogueFields, inputSchema } from '../../graph/door-contract.js';
-import { graphRef } from '../read-arguments.js';
-import type { McpToolDefinition, UnitToolAnswer } from '../types.js';
+import { graphRef } from '../../graph/read-reference-argument.js';
+import type { CommandDefinition, UnitToolAnswer } from './types.js';
 
-type CommandName = 'put_entities' | 'put_relations' | 'retract_facts' | 'open_question' | 'report_problem' | 'finish_fill';
-
-interface KindGrant {
-  readonly kind: string;
-  readonly fields: readonly string[];
-}
-
-interface RelationGrant extends KindGrant {
-  /** Endpoint pairs selected by the effective plan. */
-  readonly ends?: readonly { readonly from: string; readonly to: string }[];
-}
-
-export interface FillCommandPort {
-  readonly contract: GraphContract;
-  readonly revision: string;
-  readonly primary?: KindGrant;
-  readonly relations: readonly RelationGrant[];
-  readonly canRetract: boolean;
-  readonly canAsk: boolean;
-  execute(name: CommandName, input: unknown): Promise<Record<string, unknown>>;
-}
+import type { CommandName, FillCommandPort } from './port.js';
 
 interface Command {
-  readonly definition: McpToolDefinition;
+  readonly definition: CommandDefinition;
   readonly request: z.ZodType;
 }
 
@@ -159,7 +139,7 @@ export function fillCommands(port: FillCommandPort) {
         const pointer = request?.error?.issues[0]?.path.map(part => String(part).replaceAll('~', '~0').replaceAll('/', '~1')).join('/');
         return { isError: true, answer: { error: {
           code: 'INVALID_ARGUMENT', message: 'The arguments do not match the command.',
-          fixHint: 'Use tools/list for the required fields and bounds.', path: pointer ? `/${pointer}` : '', retryable: false,
+          fixHint: 'Run madarch fill describe for the required fields and bounds.', path: pointer ? `/${pointer}` : '', retryable: false,
         }, _meta } };
       }
       const current = previous.then(() => port.execute(name as CommandName, request.data));

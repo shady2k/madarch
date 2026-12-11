@@ -182,7 +182,7 @@ export function daemonFills(home: string, options: { readonly log?: (line: strin
       ...(options.log === undefined ? {} : { log: options.log }),
       onService: (service: FillOrchestratorService) => { held.service = service; },
     });
-    // A run that succeeded finishes its store the way the button does: the wiki's reader and `madarch mcp` read the
+    // A run that succeeded finishes its store the way the button does: the wiki and graph clients read the
     // store this update wrote.
     if (result.ok && result.settled && result.state === 'succeeded') {
       // The daemon's update runs finish beside a service it keeps open: the pins come first, and the statistics are

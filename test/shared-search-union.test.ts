@@ -4,7 +4,7 @@
  * the graph's statement and the index's are exercised against real stores elsewhere.
  */
 import { expect, test } from 'bun:test';
-import { searchUnion, type SearchUnionRow } from '../src/mcp/shared-read-data.js';
+import { searchUnion, type SearchUnionRow } from '../src/graph/shared-read-data.js';
 import type { PinnedTextReadAnswer } from '../src/knowledge/pinned-text-read.js';
 
 const graphRow = (uid: string, kind: string, rank: number, label = uid): SearchUnionRow => ({

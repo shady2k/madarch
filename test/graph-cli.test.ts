@@ -6,10 +6,10 @@ import { publishValidatedManifests, validateProductManifests } from '../src/grap
 import { writeContractOf } from '../src/graph/graph-writes.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
 import { openFillRunQueue } from '../src/fill/run-jobs.js';
+import { startFillRunHttp } from '../src/fill/run-http.js';
 import { declareFileTextQueue } from '../src/knowledge/file-texts.js';
 import { productGraphRead } from '../src/knowledge/product-graph-read.js';
 import { main } from '../src/product/cli.js';
-import { graphCommand } from '../src/product/graph-cli.js';
 import { readProduct } from '../src/product/manifest.js';
 import { createDraft } from '../src/product/draft.js';
 import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
@@ -55,6 +55,35 @@ test('graph subcommands and their help are available through the public entry po
   const missingQuery = await runGraph(['search']);
   expect(missingQuery.status).toBe(2);
   expect(missingQuery.stderr).toContain('query');
+});
+
+test('graph and fill share the public CLI and the scoped run client', async () => {
+  const received: unknown[] = [];
+  const run = startFillRunHttp('commander-fixture', undefined, async (command, input) => {
+    received.push([command, input]);
+    return { answer: { data: 'accepted' }, isError: false };
+  });
+  try {
+    for (const [args, input] of [
+      [['graph', 'search', '--json'], { query: 'Orchid' }],
+      [['graph', 'show', '--json'], { targets: [{ kind: 'sample.entry', key: { name: 'Orchid' } }] }],
+      [['fill', 'finish', '--json'], { status: 'complete' }],
+    ] as const) {
+      const child = Bun.spawn([process.execPath, 'scripts/madarch.ts', ...args], {
+        env: { ...process.env, MADARCH_API_URL: run.url, MADARCH_RUN_TOKEN: run.token },
+        stdin: new Blob([JSON.stringify(input)]), stdout: 'pipe', stderr: 'pipe',
+      });
+      const [code, out, error] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+      expect({ code, out, error }).toEqual({ code: 0, out: '{"data":"accepted"}\n', error: '' });
+    }
+    expect(received).toEqual([
+      ['graph/search_entities', { query: 'Orchid' }],
+      ['graph/get_entities', { targets: [{ kind: 'sample.entry', key: { name: 'Orchid' } }] }],
+      ['fill/finish_fill', { status: 'complete' }],
+    ]);
+  } finally {
+    await run.close();
+  }
 });
 
 test('graph reads a real product store and emits the shared port JSON', async () => {
@@ -111,10 +140,10 @@ test('graph reads a real product store and emits the shared port JSON', async ()
     // owns its lifetime and verifies the path the CLI asks its opener for.
     const close = spyOn(opened, 'close').mockResolvedValue(undefined);
     restoreOwner = () => { close.mockRestore(); };
-    const reuse = (args: readonly string[]) => graphCommand(args, async store => {
+    const reuse = (args: readonly string[]) => main(['graph', ...args], { openGraphStore: async store => {
       expect(store).toBe(database);
       return opened;
-    });
+    } });
     const cli = (args: string[], useCwd = false) => runGraph(
       [...args, '--home', home, ...(useCwd ? [] : ['--product', folder])],
       useCwd ? folder : undefined,

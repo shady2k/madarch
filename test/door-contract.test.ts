@@ -1,4 +1,4 @@
-import { serialMcpFixture } from './mcp-fixtures.js';
+import { knowledgeRootOf } from '../src/product/store.js';
 import { expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -7,12 +7,10 @@ import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { catalogueRequests, developmentRequests, parseRequest } from '../src/graph/door-contract.js';
 import { writeContractOf } from '../src/graph/graph-writes.js';
-import { callProductTool } from '../src/mcp/authored.js';
-import { productTools } from '../src/mcp/registry/product.js';
-import { mcpCommand } from '../src/mcp/cli.js';
-import type { McpToolDefinition } from '../src/mcp/types.js';
+import { agentSource, callProductTool } from './product-command-fixture.js';
+import { productTools } from './product-command-schemas.js';
 import type { GraphContract } from '../src/graph/contract.js';
-import type { KnowledgeProduct } from '../src/knowledge/product.js';
+import { KnowledgeProduct } from '../src/knowledge/product.js';
 import { createDraft } from '../src/product/draft.js';
 import { readKinds } from '../src/product/manifest/kinds.js';
 import { gitEnv } from './git-env.js';
@@ -65,7 +63,7 @@ test('development tool schemas bind the publication revision and advertise the r
   expect(() => parseRequest(read.impact, { entity, depth: 51, contractVersion: revision })).toThrow('/depth');
 });
 
-test('the everything draft lists compact, self-contained MCP schemas and admits a typed write', async () => {
+test('the everything draft lists compact, self-contained command schemas and admits a typed write', async () => {
   const home = mkdtempSync(join(tmpdir(), 'madarch-tool-discovery-'));
   let closeProduct: (() => Promise<void>) | undefined;
   try {
@@ -78,66 +76,26 @@ test('the everything draft lists compact, self-contained MCP schemas and admits 
     const kinds = writeContractOf(declared.manifest);
     closeProduct = await prepareTestProduct(folder, home);
 
-    const replies = new Map<number, { line: string; result: unknown }>();
-    const request = (method: string, id: number | undefined, params: unknown = {}) =>
-      JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n';
-    const call = (id: number, name: string, args: unknown) => request('tools/call', id, { name, arguments: args });
-    const reply = (id: number) => {
-      const held = replies.get(id);
-      if (held === undefined) throw new Error(`${import.meta.path}:65: missing MCP response ${id}`);
-      return held;
-    };
-    const resultOf = (id: number) => {
-      const result = reply(id).result as { isError: boolean; content: [{ text: string }] };
-      return { isError: result.isError, content: JSON.parse(result.content[0].text) as unknown };
-    };
-    let valid: unknown;
-    let invalid: unknown;
-
-    async function* input() {
-      yield request('initialize', 1, { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'fixture-agent', version: '1' } });
-      yield request('notifications/initialized', undefined);
-      yield request('tools/list', 2);
-      yield call(3, 'graph_query', { query: '{ allSystemContentSnapshot(first: 1) { edges { node { id } } } }' });
-      const snapshotReply = resultOf(3);
-      if (snapshotReply.isError) throw new Error(`${import.meta.path}:81: fixture snapshot query failed: ${JSON.stringify(snapshotReply.content)}`);
-      const snapshots = snapshotReply.content as { data: { allSystemContentSnapshot: { edges: { node: { id: string } }[] } } };
-      const id = snapshots.data.allSystemContentSnapshot.edges[0]?.node.id;
-      if (id === undefined) throw new Error(`${folder}:1: the everything draft has no published snapshot for write evidence`);
-      const write = {
-        kind: 'domain', key: { name: 'Payments' }, values: { description: 'The payments area' },
-        evidence: [{ target: { kind: 'system.content-snapshot', uid: id, key: {} } }],
-      };
-      valid = write;
-      invalid = { ...write, values: { description: 42 } };
-      yield call(4, 'put_entity', valid);
-      yield call(5, 'put_entity', invalid);
-      yield call(6, 'put_entity', {
-        kind: 'doc.term', key: { identifier: 'payment-approval' },
-        keyEdges: { 'doc.term-subject': { kind: 'domain', key: { name: 'Payments' } } },
-        values: { name: 'Payment approval', definition: 'Verification before payment.', synonyms: ['Cleared payment'] },
-        evidence: write.evidence,
-      });
-      const listed = reply(2).result as { tools: McpToolDefinition[] };
-      const search = listed.tools.find(tool => tool.name === 'search')?.inputSchema.properties as { contractVersion: { const: string } };
-      yield call(7, 'search', { text: 'cleared payment', kinds: ['doc.term'], contractVersion: search.contractVersion.const });
-      yield call(8, 'graph_unmerge', { mergeUid: id, operationKey: 'unauthorized-unmerge', reason: 'Fixture', evidence: write.evidence });
-    }
-
-    const env = { ...process.env, ...identity };
-    const exit = await mcpCommand(['--product', folder, '--home', home], { env, ...serialMcpFixture(input(), (line) => {
-      const message = JSON.parse(line) as { jsonrpc: string; id: number; result?: unknown; error?: unknown };
-      expect(message.jsonrpc).toBe('2.0');
-      expect(message.error).toBeUndefined();
-      replies.set(message.id, { line, result: message.result });
-    }) });
-    expect(exit).toBe(0);
-    expect(reply(1).result).toMatchObject({ protocolVersion: '2025-06-18', capabilities: { tools: {} } });
-    const listed = reply(2);
-    const bytes = Buffer.byteLength(listed.line);
-    expect(bytes, `everything tools/list was ${bytes} bytes`).toBeLessThanOrEqual(1024 * 1024);
-    const { tools, nextCursor } = listed.result as { tools: McpToolDefinition[]; nextCursor?: string };
-    expect(nextCursor).toBeUndefined();
+    const product = new KnowledgeProduct({ productFolder: folder, storeRoot: knowledgeRootOf(home), env: { ...process.env, ...identity } });
+    const source = agentSource('fixture-agent', 'discovery-fixture');
+    try {
+      const published = await product.requestCatalogue();
+      const tools = productTools(published.contract, published.revision);
+      const bytes = Buffer.byteLength(JSON.stringify(tools));
+      expect(bytes, `everything command schemas use ${bytes} bytes`).toBeLessThanOrEqual(1024 * 1024);
+      const binding = await product.provisionAgentBinding(source.version);
+      let sequence = 0;
+      const call = (name: string, args: unknown) => callProductTool(
+        product, { ...source, operationId: String(++sequence) }, name, args, name === 'put_entity' ? binding : undefined,
+      );
+      const query = await call('graph_query', { query: '{ allSystemContentSnapshot(first: 1) { edges { node { id } } } }' });
+      if (query.isError) throw new Error(JSON.stringify(query.answer));
+      const snapshot = query.answer as { data: { allSystemContentSnapshot: { edges: { node: { id: string } }[] } } };
+      const id = snapshot.data.allSystemContentSnapshot.edges[0]?.node.id;
+      if (id === undefined) throw new Error(`${folder}:1: no published snapshot for write evidence`);
+      const valid = { kind: 'domain', key: { name: 'Payments' }, values: { description: 'The payments area' },
+        evidence: [{ target: { kind: 'system.content-snapshot', uid: id, key: {} } }] };
+      const invalid = { ...valid, values: { description: 42 } };
     expect(tools.find(tool => tool.name === 'put_entity')?.inputSchema.anyOf).toHaveLength(kinds.vertex.length);
     expect(tools.find(tool => tool.name === 'put_edge')?.inputSchema.anyOf).toHaveLength(kinds.edge.length);
     for (const { name, inputSchema } of tools) {
@@ -152,13 +110,22 @@ test('the everything draft lists compact, self-contained MCP schemas and admits 
         expect(validate(invalid)).toBe(false);
       }
     }
-    expect(resultOf(4)).toMatchObject({ isError: false, content: { kind: 'domain', uid: expect.any(String) } });
-    expect(resultOf(5)).toMatchObject({ isError: true, content: { error: { code: 'SCHEMA_INVALID', path: '/values/description', actual: 42 } } });
-    expect(resultOf(6)).toMatchObject({ isError: false, content: { kind: 'doc.term' } });
-    expect(resultOf(7)).toMatchObject({ isError: false, content: {
-      hits: [{ entity: { kind: 'doc.term', kindLabel: 'Glossary term' }, match: { field: 'synonyms', value: 'Cleared payment' } }],
-    } });
-    expect(resultOf(8)).toMatchObject({ isError: true, content: { error: { code: 'SOURCE_FORBIDDEN' } } });
+      expect(await call('put_entity', valid)).toMatchObject({ isError: false, answer: { kind: 'domain', uid: expect.any(String) } });
+      expect(await call('put_entity', invalid)).toMatchObject({ isError: true, answer: { error: { code: 'SCHEMA_INVALID', path: '/values/description', actual: 42 } } });
+      expect(await call('put_entity', {
+        kind: 'doc.term', key: { identifier: 'payment-approval' },
+        keyEdges: { 'doc.term-subject': { kind: 'domain', key: { name: 'Payments' } } },
+        values: { name: 'Payment approval', definition: 'Verification before payment.', synonyms: ['Cleared payment'] },
+        evidence: valid.evidence,
+      })).toMatchObject({ isError: false, answer: { kind: 'doc.term' } });
+      expect(await call('search', { text: 'cleared payment', kinds: ['doc.term'], contractVersion: published.revision })).toMatchObject({
+        isError: false, answer: { hits: [{ entity: { kind: 'doc.term', kindLabel: 'Glossary term' }, match: { field: 'synonyms', value: 'Cleared payment' } }] },
+      });
+      expect(await call('graph_unmerge', { mergeUid: id, operationKey: 'unauthorized-unmerge', reason: 'Fixture', evidence: valid.evidence }))
+        .toMatchObject({ isError: true, answer: { error: { code: 'SOURCE_FORBIDDEN' } } });
+    } finally {
+      await product.close();
+    }
   } finally {
     try { await closeProduct?.(); } finally { rmSync(home, { recursive: true, force: true }); }
   }

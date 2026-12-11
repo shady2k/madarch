@@ -648,7 +648,7 @@ export function planManifestFill(manifest: KindsManifest, folder: string, select
   // the dependent kind without its parent, so the fill includes available parent producers. The agent's
   // wildcard covers parent kinds here. Without a producer, admission checks the graph.
   //
-  // Only a kind this run states facts of carries its roles into the fill (ALX-3124, the graph MCP fixture): a parent is
+  // Only a kind this run states facts of carries its roles into the fill (ALX-3124, the graph-command fixture): a parent is
   // required because the dependant's vertex cannot be written without it, so a conceptual `derives-from` ancestor that
   // this run fills nothing of brings no parent — its own roles wait for the fill that writes it. The walk therefore
   // follows the required parents of the kinds asked for and of the parents they bring, never the `derives-from` chain.

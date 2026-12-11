@@ -166,7 +166,7 @@ describe("the engineer's guide describing step", () => {
     const headings = ['## Install madarch', '## Start a product with madarch init', '## Name the product',
       '## Add the repositories you already have', '## Commit, add your remote, push', '## A colleague joins',
       '## Open the wiki', '## Start the work with your agent', '## Describe each repository you connected',
-      '## Ask your own agent about a repository', '## How the commands find the product'];
+      '## Read the graph from an agent', '## How the commands find the product'];
     let previous = -1;
     for (const heading of headings) {
       const at = guide.indexOf(`${heading}\n`);

@@ -1,27 +1,13 @@
-/**
- * Graph tools share the durable operation host. Writes require a principal provisioned by the host.
- * Client initialization is display metadata, never authentication. The execution session is provenance;
- * the producer and the transport operation identity remain stable across sessions.
- */
-import { sharedGraphRead } from './shared-reads.js';
-import { randomUUID } from 'node:crypto';
-import { KnowledgeProduct } from '../knowledge/product.js';
-import { withSpan } from '../obs/trace.js';
-import { serveMcpStdio, type McpStreams } from './server.js';
-import { isPersonDecisionTool, productDoorNames, productProfile, type McpProfile } from './registry.js';
-import { runningVersion } from '../product/version.js';
-import { knowledgeRootOf } from '../product/store.js';
-import { productsHome, type DraftEnv } from '../product/home.js';
-import { WriteRefusal, evidenceOf, type WriteSource } from '../graph/graph-writes.js';
-import type { ProducerBinding } from '../graph/producer-binding.js';
-import type { GraphContract } from '../graph/contract.js';
-import { catalogueRequests, isDevelopmentTool, mergeDuplicatesRequest, parseDevelopmentRequest, readRequests, parseRequest, resolveDisputeRequest, unmergeRequest } from '../graph/door-contract.js';
-import { GraphRefusal } from '../graph/validation.js';
-import { renderDiagram } from '../render/diagram-render.js';
-import { schemaSummary } from '../graph/schema-summary.js';
-import type { UnitToolAnswer } from './types.js';
+import type { KnowledgeProduct } from '../src/knowledge/product.js';
+import { isDevelopmentTool, isPersonDecisionTool, mergeDuplicatesRequest, parseDevelopmentRequest, productDoorNames, resolveDisputeRequest, unmergeRequest } from './product-command-schemas.js';
+import { WriteRefusal, evidenceOf, type WriteSource } from '../src/graph/graph-writes.js';
+import type { ProducerBinding } from '../src/graph/producer-binding.js';
+import { catalogueRequests, readRequests, parseRequest } from '../src/graph/door-contract.js';
+import { GraphRefusal } from '../src/graph/validation.js';
+import { renderDiagram } from '../src/render/diagram-render.js';
+import { schemaSummary } from '../src/graph/schema-summary.js';
+import type { UnitToolAnswer } from '../src/fill/commands/types.js';
 
-/** Build host attribution; a client name alone grants no principal or write permission. */
 export function agentSource(client: string, session: string, principal?: WriteSource['principal']): WriteSource {
   const allowed = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-';
   let normalized = '';
@@ -33,13 +19,13 @@ export function agentSource(client: string, session: string, principal?: WriteSo
   let end = normalized.length;
   while (normalized[start] === '-') start += 1;
   while (end > start && normalized[end - 1] === '-') end -= 1;
-  const name = normalized.slice(start, end).slice(0, 64) || 'mcp-client';
+  const name = normalized.slice(start, end).slice(0, 64) || 'fixture-client';
   return { producer: `agent:${principal?.identity ?? name}`, version: session, ...(principal === undefined ? {} : { principal }) };
 }
 
 /** One tool call of the product session, its refusal answered as the tool's own content. */
 export async function callProductTool(product: KnowledgeProduct, source: WriteSource, name: string, inputValue: unknown, hostBinding?: ProducerBinding): Promise<UnitToolAnswer> {
-  return await withSpan('mcp.product', { 'mcp.tool': name, 'mcp.producer': source.producer }, async () => {
+  {
     try {
       if (isDevelopmentTool(name)) {
         const answer = await product.developmentRead(parseDevelopmentRequest(name, inputValue));
@@ -47,7 +33,7 @@ export async function callProductTool(product: KnowledgeProduct, source: WriteSo
       }
       if (!productDoorNames.includes(name)) throw new GraphRefusal('/tool', productDoorNames.join(', '), name);
       if (isPersonDecisionTool(name)) {
-        if (!hostBinding) throw new GraphRefusal('/tool', 'a retained person grant (start local MCP with --as-person to authorize decisions)', name, 'SOURCE_FORBIDDEN');
+        if (!hostBinding) throw new GraphRefusal('/tool', 'a retained person grant (authorize decisions through the host)', name, 'SOURCE_FORBIDDEN');
         if (name === 'graph_resolve_dispute') {
           const { operationKey, evidence, ...input } = parseRequest(resolveDisputeRequest, inputValue);
           const answer = await product.resolveDispute(source, { ...input, evidence: evidenceOf(evidence) }, operationKey, hostBinding);
@@ -142,69 +128,5 @@ export async function callProductTool(product: KnowledgeProduct, source: WriteSo
       const named = /^\/.+:\d+:/u.test(message) ? message : `${import.meta.path}:1: ${message}`;
       return { answer: { error: { code: isDevelopmentTool(name) ? 'read-failed' : 'write-failed', message: named } }, isError: true };
     }
-  });
-}
-
-/** One tool call of the product session: its name, its arguments and the request id that stands for its provenance. */
-export type ProductToolCall = (tool: string, args: unknown, requestId?: string) => Promise<UnitToolAnswer>;
-
-/**
- * One product session: the registry's `product` profile for a published catalogue, and the transport it answers over.
- * The definitions, their order and the `initialize` instructions are the registry's (`src/mcp/registry.ts`); this
- * module supplies the door that answers a call and never a list of its own.
- */
-export function productSession(contract: GraphContract, revision: string | undefined, call: ProductToolCall, shared?: {
-  readonly profile: 'shared' | 'advanced';
-  readonly read: ReturnType<typeof sharedGraphRead>;
-}): {
-  readonly profile: McpProfile;
-  serve(options: {
-    readonly info: { readonly name: string; readonly version: string };
-    readonly onClientInfo?: (client: { readonly name: string; readonly version?: string }) => void;
-    readonly streams: McpStreams;
-  }): Promise<void>;
-} {
-  const profile = productProfile(contract, revision, { door: call, sharedRead: shared?.read }, shared?.profile);
-  return {
-    profile,
-    async serve({ streams, ...options }): Promise<void> {
-      await serveMcpStdio(profile, { ...options, ...streams });
-    },
-  };
-}
-
-/** Serves the product's graph writes over MCP: the agent's producer is its `clientInfo` name and this session. */
-export async function serveProductMcp(options: {
-  productFolder: string; home?: string; env?: DraftEnv;
-  trustedPrincipal?: WriteSource['principal'];
-  resolverBinding?: ProducerBinding;
-  allowPersonDecisions?: boolean;
-  readProfile?: 'shared' | 'advanced';
-  input?: AsyncIterable<string | Uint8Array>; output?: { write(text: string): void };
-}): Promise<number> {
-  const env = options.env ?? process.env;
-  const product = new KnowledgeProduct({ productFolder: options.productFolder, storeRoot: knowledgeRootOf(productsHome(env, options.home)), env });
-  const session = randomUUID();
-  let client = 'mcp-client';
-  try {
-    let agent: ProducerBinding | undefined;
-    let resolver = options.resolverBinding;
-    const { contract, revision } = await product.requestCatalogue();
-    const readProfile = options.readProfile;
-    const shared = readProfile === undefined ? undefined : { profile: readProfile, read: await product.sharedMcpRead() };
-    const served = productSession(contract, revision, async (name, args, requestId) => {
-      if (['put_entity', 'put_edge', 'retract'].includes(name)) agent ??= await product.provisionAgentBinding(session);
-      if (isPersonDecisionTool(name) && options.allowPersonDecisions) resolver ??= await product.provisionPersonDecisionBinding();
-      return await callProductTool(product, { ...agentSource(client, session, options.trustedPrincipal), operationId: requestId }, name, args, isPersonDecisionTool(name) ? resolver : agent);
-    }, shared);
-    await served.serve({
-      info: { name: 'madarch', version: runningVersion() },
-      onClientInfo: (info) => { client = info.name; },
-      streams: {
-        ...(options.input === undefined ? {} : { input: options.input }),
-        ...(options.output === undefined ? {} : { output: options.output }),
-      },
-    });
-    return 0;
-  } finally { await product.close(); }
+  }
 }

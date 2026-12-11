@@ -862,7 +862,7 @@ export function daemonStatus(options: { home?: string }): number {
 /**
  * The daemon's fills (madarch-8bdc.2.5, items 6 and 7): every run of the background server's
  * products goes through `runFill` into the product's one store, the same store the wiki's button
- * fills and `madarch mcp` reads. The store is resolved by the one function every caller uses
+ * fills and graph reads. The store is resolved by the one function every caller uses
  * (`productStoreFolder`); the daemon holds one owner per store it fills, and its progress,
  * control and update watch read that store.
  *
@@ -927,9 +927,6 @@ export async function serveDaemon(options: { home?: string; port: number; host?:
   // keep when no madarch process uses it.
   phase('databases');
   await stopDatabasesUnder(knowledgeRootOf(home));
-  // The service opens a unit's MCP server for a stage that runs an agent (0026), and the address it hands the
-  // started server is this process's own: read when a unit's tools are opened, because the server knows its
-  // address only once it listens.
   // One fill store, every run through `runFill` (madarch-8bdc.2.5, item 6): the address a unit's tools answer at is
   // this process's own, read when they are opened because the server knows its address only once it listens.
   phase('manifests');

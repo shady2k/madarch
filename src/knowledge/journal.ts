@@ -4,7 +4,7 @@ import { withSpanSync } from '../obs/trace.js';
  *
  * One JSON-lines file per run, in the machine-local store of the product
  * (never the product repository), one record per call the agent made to the
- * unit's MCP server and one per request it made that madarch refuses (an
+ * unit's command listener and one per request it made that madarch refuses (an
  * unknown tool, a file or terminal request, a permission request). A record
  * carries the run, unit, agent, model and session, the tool, the full
  * arguments, the full response (cut at `MAX_RESPONSE_CHARACTERS`, with its

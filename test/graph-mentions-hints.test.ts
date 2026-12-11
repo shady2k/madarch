@@ -21,7 +21,7 @@ import { readKindAssertions } from '../src/graph/records.js';
 import { publishValidatedManifests, validateProductManifests } from '../src/graph/manifest-publication.js';
 import { CATALOG_FILES } from '../src/knowledge/catalog-assets.js';
 import { KnowledgeProduct } from '../src/knowledge/product.js';
-import { agentSource, callProductTool } from '../src/mcp/authored.js';
+import { agentSource, callProductTool } from './product-command-fixture.js';
 import { writeFolderManifest } from './catalog-folder-fixture.js';
 import { gitEnv } from './git-env.js';
 import { SAMPLE_IDENTITY } from './knowledge-fixture.js';

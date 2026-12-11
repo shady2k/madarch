@@ -1,16 +1,11 @@
-/**
- * The fill's own engine tools: the graph reads one agent's session is given, the batch that publishes its unit's facts
- * and ends it, and the question a person is asked (decision 0042, T0). The definitions live here, in the registry,
- * because one module owns every engine MCP tool definition: the fill server, the external `madarch mcp` and the
- * verdict judge receive their lists from it, and none of them builds a list or a definition of its own.
- */
-import type { McpToolDefinition } from '../types.js';
+/** Graph command names and schemas for read-only agent runs. */
+import type { CommandDefinition } from '../fill/commands/types.js';
 
 const object = (properties: Record<string, unknown>, required: readonly string[]): Record<string, unknown> =>
   ({ type: 'object', additionalProperties: false, required, properties });
 
 /** The reads a fill agent makes: the schema, one GraphQL operation, one text field in a line range. */
-export const AGENT_GRAPH_TOOLS: readonly McpToolDefinition[] = [
+export const AGENT_GRAPH_TOOLS: readonly CommandDefinition[] = [
   {
     name: 'graph_schema',
     description: 'The product catalogue the graph holds, as an index: the Query entry points, every kind with its GraphQL type and list root, and every edge kind with its ends. Call it with {"kinds": [...], "edges": [...]} for the fields and keys of chosen kinds and edges; a large answer names a "next" cursor to continue at. The full SDL is served over HTTP, not here.',

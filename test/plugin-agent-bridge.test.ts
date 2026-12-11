@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import type { AcpSession, ConnectAcpOptions } from '../src/fill/acp.js';
 import { PluginAgentBridge, type PluginAgentOptions } from '../src/plugin/agent.js';
@@ -46,8 +45,11 @@ function setup(
     connect: async (spec, options) => {
       state.opened++;
       expect(spec.env).toEqual({ SECRET: 'must not pass' });
-      expect(options.env).toEqual(extra.environment);
-      expect(options.exactEnv).toBeUndefined();
+      const expectedEnv = extra.runEndpoint === undefined ? extra.environment : {
+        ...extra.environment, MADARCH_API_URL: extra.runEndpoint.url, MADARCH_RUN_TOKEN: extra.runEndpoint.token,
+      };
+      expect(options.env).toEqual(expectedEnv);
+      expect(options.exactEnv).toBe(extra.runEndpoint === undefined ? undefined : true);
       const session: AcpSession = {
         sessionId: 'session', model: 'fake-model', configOptions: [], models: null, modes: null,
         modelState: () => ({ requested: null, confirmed: 'fake-model', reported: 'fake-model', effective: 'fake-model' }),
@@ -133,7 +135,7 @@ describe('plugin agent graph bridge', () => {
     const stated = setup(async () => ({ vertices: [result.vertices![0]], end: undefined }));
     const ended = await stated.bridge.run('unit', {}).then(() => null, (error: Error) => error);
     expect(ended?.message).toContain('no final marker');
-    expect(ended?.message).toContain('finish_fill');
+    expect(ended?.message).toContain('madarch fill finish');
   });
 
   test('retains failed prompt errors and counts the attempted turn', async () => {
@@ -156,17 +158,16 @@ describe('plugin agent graph bridge', () => {
     expect(state.closed).toBe(1);
   });
 
-  test('writes the attached profile guide read-only in the ACP working directory', async () => {
-    const workspaceGuide = '# Fill session workspace\nThe repository is reached through MCP.\n';
-    const task = { kind: 'unique-fixture-kind' };
+  test('starts a sandboxed fill with an empty directory and supplies its endpoint in the environment', async () => {
+    const workspaceGuide = 'Read the graph with madarch graph.';
+    const runEndpoint = { url: 'http://127.0.0.1:1', token: 'fixture' };
     const { bridge } = setup(async (options) => {
-      const guide = join(options.cwd, 'AGENTS.md');
-      expect(readFileSync(guide, 'utf8')).toBe(workspaceGuide);
-      expect(readFileSync(guide, 'utf8')).not.toContain(task.kind);
-      expect(statSync(guide).mode & 0o222).toBe(0);
+      expect(readdirSync(options.cwd)).toEqual([]);
+      expect(options.fillSandbox).toBe(true);
+      expect(options.env).toMatchObject({ MADARCH_API_URL: runEndpoint.url, MADARCH_RUN_TOKEN: runEndpoint.token });
       return { end: { state: 'complete' } };
-    }, { workspaceGuide, mcpServers: [{ name: 'madarch', url: 'http://127.0.0.1:1/mcp' }] }, {});
-    await bridge.run('unit', task);
+    }, { workspaceGuide, runEndpoint }, {});
+    await bridge.run('unit', { kind: 'unique-fixture-kind' });
   });
 
   test('omitting acpReadFiles skips the graph file listing and provides no ACP file handlers', async () => {

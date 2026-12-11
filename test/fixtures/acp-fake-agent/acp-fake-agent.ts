@@ -16,7 +16,6 @@
  *   cancellable   one message chunk, then waits for session/cancel
  *   cancel-error  like cancellable, but answers a cancel with protocol error -32800
  *   auth-required answers session/new with protocol error -32000
- *   no-http-mcp   advertises no MCP transport at all
  *   slow-turn     takes longer than the client's bound before it answers the prompt
  *   helper        starts a long-lived helper process, then waits for a cancel
  *   exit-with-helper starts a long-lived helper, answers initialize, then exits
@@ -36,13 +35,6 @@
  *   hang          never answers initialize
  *   late-initialize answers initialize long after the client's bound
  *   crash         writes to standard error and exits 1 before answering
- *   mcp-tools     starts the session's stdio MCP servers as an agent does, speaks
- *                 the Model Context Protocol to the first of them (initialize,
- *                 notifications/initialized, tools/list), and on each prompt calls
- *                 one of its tools and streams the answer back as a message chunk:
- *                 the prompt names the call as JSON (`{"tool":"neighbors",
- *                 "arguments":{"id":"..."}}`), and `neighbors` of the prompt's own
- *                 `id` is the default
  *
  * `--models` adds what a real adapter reports in `session/new`: a `model` option and a `thought_level` option in
  * `configOptions` (and answers `session/set_config_option`, recording the change when `--record` is given), so a test can
@@ -57,7 +49,7 @@
  *                 `{"say":"<text>"}` (a message chunk), `{"thought":"<text>"}`,
  *                 `{"usage":{"used":n,"size":m,"cost":{"amount":a,"currency":"USD"}}}` (a
  *                 `usage_update`; the cost, when given, is the session's cumulative cost), `{"call":{"tool":…,
- *                 "arguments":…}}` (a call to the session's first stdio MCP server, its
+ *                 "arguments":…}}` (a call through the fill CLI, its
  *                 answer streamed as a JSON message chunk, the server started on the
  *                 first such step), `{"answer":{…}}` (the object, as a message chunk,
  *                 then `end_turn` with a usage report), `{"end":{"stopReason":…,
@@ -75,6 +67,7 @@ const option = (name: string): string | undefined => {
 };
 const scenario = option('scenario') ?? 'default';
 const recoveryScenario = scenario.startsWith('recovery-');
+let sessionNumber = 0;
 let loaded = false;
 const record = option('record');
 const scriptPath = option('script');
@@ -176,131 +169,22 @@ function ask(method: string, params: unknown): Promise<Message> {
   });
 }
 
-/** One stdio MCP server a session was given (`mcpServers` of `session/new`), as this agent starts and speaks to it. */
-interface McpServerSpec { name?: string; command?: string; args?: string[]; env?: { name: string; value: string }[]; url?: string; headers?: { name: string; value: string }[] }
-
-/** One answer a tool call came back with, as this agent reads the protocol's result. */
-interface McpToolAnswer { text: string; isError: boolean }
-
-interface McpClient {
-  readonly tools: readonly string[];
-  call(tool: string, argumentsValue: unknown): Promise<McpToolAnswer>;
-  stop(): void;
+async function cliCall(tool: string, argumentsValue: unknown) {
+  const group = ['put_entities', 'put_relations', 'retract_facts', 'open_question', 'report_problem', 'finish_fill'].includes(tool) ? 'fill' : 'graph';
+  const aliases: Readonly<Record<string, string>> = {
+    finish_fill: 'finish', graph_overview: 'schema', search_entities: 'search',
+    get_entities: 'show', read_text: 'text', graph_schema: 'schema', graph_query: 'query', graph_text: 'query-text',
+  };
+  const name = aliases[tool] ?? tool.replaceAll('_', '-');
+  const child = Bun.spawn(['bash', '--noprofile', '--norc', '-c', 'exec "$@"', 'fill-fixture', 'madarch', group, name, '--json'], {
+    stdin: new Blob([JSON.stringify(argumentsValue)]), stdout: 'pipe', stderr: 'pipe',
+  });
+  const [text, diagnostic, code] = await Promise.all([
+    new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited,
+  ]);
+  return { text: text || diagnostic, isError: code !== 0 };
 }
 
-/**
- * An HTTP MCP server (the streamable transport, one JSON answer per POST) spoken to with the headers the session
- * handed over: `initialize`, the `notifications/initialized` notification, then `tools/list`.
- */
-async function startHttpMcp(server: McpServerSpec): Promise<McpClient> {
-  const headers: Record<string, string> = { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...Object.fromEntries((server.headers ?? []).map((each) => [each.name, each.value])) };
-  let nextId = 1;
-  const post = async (body: unknown): Promise<Message | undefined> => {
-    const response = await fetch(String(server.url), { method: 'POST', headers, body: JSON.stringify(body) });
-    if (response.status === 202) return undefined;
-    if (!response.ok) throw new Error(`the MCP server answered HTTP ${response.status}`);
-    const session = response.headers.get('mcp-session-id');
-    if (session !== null) headers['mcp-session-id'] = session;
-    return await response.json() as Message;
-  };
-  const ask = async (method: string, params: unknown): Promise<Message> => {
-    const answered = await post({ jsonrpc: '2.0', id: nextId++, method, params });
-    if (answered === undefined) throw new Error(`the MCP server answered ${method} with nothing`);
-    return answered;
-  };
-  const initialized = await ask('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'fake-agent', version: '1.0.0' } });
-  if (initialized.error !== undefined) throw new Error(`the MCP server refused initialize: ${JSON.stringify(initialized.error)}`);
-  await post({ jsonrpc: '2.0', method: 'notifications/initialized' });
-  const listed = await ask('tools/list', {});
-  if (listed.error !== undefined) throw new Error(`the MCP server refused tools/list: ${JSON.stringify(listed.error)}`);
-  const tools = ((listed.result as { tools?: { name?: string }[] } | undefined)?.tools ?? []).map((tool) => String(tool.name));
-  return {
-    tools,
-    async call(tool: string, argumentsValue: unknown): Promise<McpToolAnswer> {
-      const answered = await ask('tools/call', { name: tool, arguments: argumentsValue });
-      if (answered.error !== undefined) throw new Error(`the MCP server refused tools/call ${tool}: ${JSON.stringify(answered.error)}`);
-      const result = answered.result as { content?: { type?: string; text?: string }[]; isError?: boolean } | undefined;
-      return { text: (result?.content ?? []).map((block) => String(block.text ?? '')).join(''), isError: result?.isError === true };
-    },
-    stop: () => undefined,
-  };
-}
-
-/**
- * A stdio MCP server spoken to the way the specification says (newline-delimited
- * JSON-RPC 2.0): `initialize`, the required `notifications/initialized`, then
- * `tools/list`. Hand-written, like this whole agent, so the server is proved to
- * speak the protocol and not merely to agree with a library.
- */
-async function startMcp(servers: readonly McpServerSpec[]): Promise<McpClient> {
-  const server = servers.find((each) => typeof each.command === 'string');
-  const remote = servers.find((each) => typeof each.url === 'string');
-  if (server === undefined && remote !== undefined) return await startHttpMcp(remote);
-  if (server === undefined || server.command === undefined) throw new Error(`the session was given no stdio MCP server: ${JSON.stringify(servers)}`);
-  const env = Object.fromEntries((server.env ?? []).map((each) => [each.name, each.value]));
-  const child = Bun.spawn([server.command, ...(server.args ?? [])], { cwd: process.cwd(), env: { ...process.env, ...env }, stdin: 'pipe', stdout: 'pipe', stderr: 'inherit' });
-  const pending = new Map<number, (message: Message) => void>();
-  let nextId = 1;
-  let buffered = '';
-  const decoder = new TextDecoder();
-  const send = (message: unknown): void => { child.stdin.write(`${JSON.stringify(message)}\n`); child.stdin.flush(); };
-  const deliver = (line: string): void => {
-    if (line.trim() === '') return;
-    const message = JSON.parse(line) as Message;
-    if (message.id === undefined) return;
-    const settle = pending.get(Number(message.id));
-    if (settle !== undefined) { pending.delete(Number(message.id)); settle(message); }
-  };
-  void (async () => {
-    const stream = child.stdout.getReader();
-    for (;;) {
-      const chunk = await stream.read();
-      if (chunk.done) break;
-      buffered += decoder.decode(chunk.value, { stream: true });
-      let cut = buffered.indexOf('\n');
-      while (cut >= 0) { deliver(buffered.slice(0, cut)); buffered = buffered.slice(cut + 1); cut = buffered.indexOf('\n'); }
-    }
-  })();
-  const ask = (method: string, params: unknown): Promise<Message> => {
-    const id = nextId++;
-    return new Promise((settle) => { pending.set(id, settle); send({ jsonrpc: '2.0', id, method, params }); });
-  };
-  const initialized = await ask('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'fake-agent', version: '1.0.0' } });
-  if (initialized.error !== undefined) throw new Error(`the MCP server refused initialize: ${JSON.stringify(initialized.error)}`);
-  send({ jsonrpc: '2.0', method: 'notifications/initialized' });
-  const listed = await ask('tools/list', {});
-  if (listed.error !== undefined) throw new Error(`the MCP server refused tools/list: ${JSON.stringify(listed.error)}`);
-  const tools = ((listed.result as { tools?: { name?: string }[] } | undefined)?.tools ?? []).map((tool) => String(tool.name));
-  return {
-    tools,
-    async call(tool: string, argumentsValue: unknown): Promise<McpToolAnswer> {
-      const answered = await ask('tools/call', { name: tool, arguments: argumentsValue });
-      if (answered.error !== undefined) throw new Error(`the MCP server refused tools/call ${tool}: ${JSON.stringify(answered.error)}`);
-      const result = answered.result as { content?: { type?: string; text?: string }[]; isError?: boolean } | undefined;
-      return { text: (result?.content ?? []).map((block) => String(block.text ?? '')).join(''), isError: result?.isError === true };
-    },
-    stop: () => { try { child.kill(); } catch { /* already gone */ } },
-  };
-}
-
-/** The call one prompt asks for: the JSON the prompt carries, or `neighbors` of the id the prompt names. */
-function callAskedBy(text: string): { tool: string; argumentsValue: unknown } {
-  const trimmed = text.trim();
-  if (trimmed.startsWith('{')) {
-    try {
-      const asked = JSON.parse(trimmed) as { tool?: unknown; arguments?: unknown };
-      if (typeof asked.tool === 'string') return { tool: asked.tool, argumentsValue: asked.arguments ?? {} };
-    } catch { /* not a call: read it as the id of the node to look at */ }
-  }
-  return { tool: 'neighbors', argumentsValue: { id: trimmed } };
-}
-
-let sessionNumber = 0;
-/** The one MCP client this agent's `mcp-tools` scenario speaks to. */
-let mcp: McpClient | undefined;
-/** Each session's stdio MCP servers, as `session/new` handed them over: a `script` scenario starts them on its first call step. */
-const serversBySession = new Map<string, readonly McpServerSpec[]>();
-const mcpBySession = new Map<string, McpClient>();
 let pendingPrompt: { id: number | string; sessionId: string; text: string; turn: number } | undefined;
 let turn = 0;
 
@@ -314,17 +198,6 @@ function stepsFor(text: string): readonly ScriptStep[] {
     if (entry.matches !== undefined && text.includes(entry.matches)) return entry.steps ?? [];
   }
   return script?.steps ?? [];
-}
-
-/** The MCP client of one session's first stdio server, started on the step that first needs it. */
-async function mcpFor(sessionId: string): Promise<McpClient | undefined> {
-  const held = mcpBySession.get(sessionId);
-  if (held !== undefined) return held;
-  const servers = serversBySession.get(sessionId) ?? [];
-  if (servers.length === 0) return undefined;
-  const client = await startMcp(servers);
-  mcpBySession.set(sessionId, client);
-  return client;
 }
 
 /** Runs one scripted turn: its steps in order, and the end the file names (or a wait for the client's cancel). */
@@ -351,10 +224,8 @@ async function runScript(id: number | string, sessionId: string, text: string): 
       continue;
     }
     if (step.call !== undefined) {
-      const client = await mcpFor(sessionId);
-      if (client === undefined) { chunk(sessionId, JSON.stringify({ error: 'the session was given no stdio MCP server' })); continue; }
       try {
-        let answered = await client.call(String(step.call.tool), step.call.arguments ?? {});
+        let answered = await cliCall(String(step.call.tool), step.call.arguments ?? {});
         chunk(sessionId, JSON.stringify({ tool: step.call.tool, isError: answered.isError, text: answered.text }));
         if (step.call.compareQuestions !== undefined) {
           if (step.call.tool !== 'ask_question') throw new Error('compareQuestions is only a scripted ask_question retry');
@@ -367,7 +238,7 @@ async function runScript(id: number | string, sessionId: string, text: string): 
               const decision = decisions[0]!;
               return { id: candidate.id, same: decision.same, reason: decision.reason };
             });
-            answered = await client.call('ask_question', { ...(step.call.arguments as Record<string, unknown>), comparison });
+            answered = await cliCall('ask_question', { ...(step.call.arguments as Record<string, unknown>), comparison });
             chunk(sessionId, JSON.stringify({ tool: step.call.tool, isError: answered.isError, text: answered.text }));
           }
         }
@@ -438,16 +309,17 @@ async function runPrompt(id: number | string, sessionId: string, text: string): 
     await runScript(id, sessionId, text);
     return;
   }
-  if (scenario === 'mcp-tools') {
-    const asked = callAskedBy(text);
-    const started = mcp;
-    if (started === undefined) {
-      chunk(sessionId, 'no mcp server was started');
-      respond(id, { stopReason: 'end_turn' });
-      return;
-    }
-    const answered = await started.call(asked.tool, asked.argumentsValue);
-    chunk(sessionId, JSON.stringify({ tool: asked.tool, isError: answered.isError, text: answered.text, tools: started.tools }));
+  if (scenario === 'fill-cli-isolation') {
+    const url = new URL(option('outside')!);
+    let outsideReadable = true;
+    try { readFileSync(url); } catch { outsideReadable = false; }
+    const permission = await ask('session/request_permission', {
+      sessionId, toolCall: { toolCallId: 'sandbox-bash', title: 'Run bash', kind: 'execute' },
+      options: [{ optionId: 'once', name: 'Allow once', kind: 'allow_once' }],
+    });
+    const read = await cliCall('graph_overview', {});
+    const result = await cliCall('finish_fill', { status: 'complete' });
+    chunk(sessionId, JSON.stringify({ outsideReadable, permission: permission.result, read, result }));
     respond(id, { stopReason: 'end_turn' });
     return;
   }
@@ -576,7 +448,7 @@ lines.on('line', (line: string) => {
         appendFileSync(process.env.ACP_FAKE_HELPER_RECORD ?? '/dev/null', `${helper.pid}\n`);
         respond(message.id, {
           protocolVersion: 1,
-          agentCapabilities: { loadSession: false, promptCapabilities: { image: false }, mcpCapabilities: { http: true, sse: true } },
+          agentCapabilities: { loadSession: false, promptCapabilities: { image: false } },
           agentInfo: { name: 'fake-agent', title: 'Fake ACP agent', version: '1.0.0' },
           authMethods: [],
         });
@@ -595,7 +467,7 @@ lines.on('line', (line: string) => {
       }
       respond(message.id, {
         protocolVersion: scenario === 'old-protocol' ? 99 : 1,
-        agentCapabilities: { loadSession: recoveryScenario && scenario !== 'recovery-unsupported', promptCapabilities: { image: false }, ...(scenario === 'no-http-mcp' ? {} : { mcpCapabilities: { http: true, sse: true } }) },
+        agentCapabilities: { loadSession: recoveryScenario && scenario !== 'recovery-unsupported', promptCapabilities: { image: false } },
         agentInfo: { name: 'fake-agent', title: 'Fake ACP agent', version: '1.0.0' },
         authMethods: [{ id: 'local', name: 'Local credentials', description: 'Use the credentials on this machine' }],
       });
@@ -610,22 +482,6 @@ lines.on('line', (line: string) => {
         respond(message.id, {});
         return;
       }
-      const heldServers = (message.params?.['mcpServers'] ?? []) as McpServerSpec[];
-      if (scenario === 'mcp-tools') {
-        // An agent starts the session's MCP servers before it answers `session/new`: the server is up by
-        // the time a prompt arrives, which is what the real adapters do.
-        const servers = heldServers;
-        void startMcp(servers).then((client) => {
-          mcp = client;
-          respond(message.id, { sessionId: `fake-session-${sessionNumber}`, modes: { currentModeId: 'ask' }, ...modelFields(), ...(!modelsGiven ? { models: { currentModelId: 'fake-model-1', availableModels: [] } } : {}) });
-        }).catch((error: Error) => {
-          send({ jsonrpc: '2.0', id: message.id, error: { code: -32603, message: `the MCP server would not start: ${error.message}` } });
-        });
-        return;
-      }
-      // A `script` scenario records the session's servers and starts them at its first call step, so a script that
-      // never calls a tool starts no server at all.
-      serversBySession.set(`fake-session-${sessionNumber}`, heldServers);
       respond(message.id, { sessionId: `fake-session-${sessionNumber}`, modes: { currentModeId: 'ask' }, ...modelFields(), ...(!modelsGiven ? { models: { currentModelId: 'fake-model-1', availableModels: [] } } : {}) });
       // `deaf` stops reading here, in the same turn as the answer, so the client's next message meets a full pipe.
       if (scenario === 'deaf') lines.pause();

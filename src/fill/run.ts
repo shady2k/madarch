@@ -1,6 +1,6 @@
 /**
  * The one fill (madarch-8bdc.2.5, item 6): every caller runs a fill through this
- * function — the wiki's button, `madarch fill`, the daemon, `madarch mcp`, scripts and
+ * function — the wiki's button, `madarch fill`, the daemon, scripts and
  * tests alike.
  *
  * What a caller may choose is a parameter here: the steps of the one list

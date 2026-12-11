@@ -1,21 +1,19 @@
 import { gitBlobIdOf } from '../src/knowledge/product-pinned-source.js';
 /**
- * The agent fill reads the graph through madarch's own MCP server (owner's decision, 2026-11-15): the task it is given is
+ * The agent fill reads the graph through madarch’s CLI (owner's decision, 2026-11-15): the task it is given is
  * the kind it fills and what that kind means, nothing of the graph stands in the prompt, and the agent's tool calls read
  * the folders, the files and their text from the graph. A scripted ACP agent stands in for the model: it speaks the
  * protocol, it calls the session's server, and it answers from what it read.
  *
- * The fill runs unconfined here (`unconfined: true`): a sandboxed plugin has no network namespace of its own, and an
- * agent's model is reached over the network too, so a fill with an agent runs unconfined today (madarch-64o5.110 gives
- * the agent session its own environment). The choice is the fill's, never the process's environment.
+ * The fixture publishes through the CLI from a confined ACP agent. The test collects its observations after exit.
  */
-import { mcpHttpPeer } from './mcp-fixtures.js';
+import { fillCliPeer } from './fill-cli-peer.js';
 import { afterAll, describe, expect, spyOn, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { connectAcpAgent } from '../src/fill/acp.js';
+import { connectRecordingAgent } from './confined-agent-record.js';
 import { readRunAgentExchanges } from '../src/fill/agent-exchange.js';
 import { runFill } from '../src/fill/run.js';
 import { answerPluginGraphQuery, createPluginGraphCache, pluginGraphAnswerer, pluginTurnAuthority, type PluginTurnWiring } from '../src/fill/plugin-turns.js';
@@ -53,36 +51,27 @@ const FILES: Readonly<Record<string, string>> = {
 };
 
 /**
- * A scripted ACP agent: it starts nothing of its own, it speaks the session's MCP server over HTTP (initialize,
- * notifications/initialized, tools/list, tools/call), reads the folders, the files and one file's text from the graph,
+ * A scripted ACP agent calls the fill and graph CLI. It reads the folders, the files and one file's text from the graph,
  * and answers with the kind its task names. Every turn is appended to the record file as one JSON line.
  */
 const JOURNAL_MARKER = 'journal-private-fixture-marker';
 const JOURNAL_QUERY = '{ allSystemAgentJournalEntry(first: 100) { totalCount edges { node { tool label state } } } allQuestion(first: 10) { totalCount edges { node { id question answer } } } }';
 
 const FAKE = `import { createInterface } from 'node:readline';
-${mcpHttpPeer}
-import { appendFileSync, readFileSync, statSync } from 'node:fs';
+${fillCliPeer}
+import { appendFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-const recordPath = process.argv[2];
+const recordPath = 'fixture-observations.jsonl';
 const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\\n');
 let sequence = 0;
 const pending = new Map();
 const ask = (method, params) => new Promise((resolve) => { const id = 'fake-' + ++sequence; pending.set(id, resolve); send({ id, method, params }); });
-let servers = [];
-let guide;
 let clientCapabilities;
-const post = async (body) => {
-  const server = servers.find((one) => typeof one.url === 'string');
-  if (server === undefined) throw new Error('the session was given no MCP server: ' + JSON.stringify(servers));
-  return await mcpPost(server, body);
-};
 const calls = [];
 const tool = async (name, args) => {
-  const answer = await post({ jsonrpc: '2.0', id: ++sequence, method: 'tools/call', params: { name, arguments: args } });
-  const text = ((answer.result ?? {}).content ?? []).map((block) => block.text ?? '').join('');
-  calls.push({ tool: name, arguments: args, isError: answer.result?.isError === true, answer: text.slice(0, 4000), bytes: Buffer.byteLength(text) });
-  return JSON.parse(text);
+  const response = await invoke(name, args);
+  calls.push({ tool: name, arguments: args, isError: response.failed, answer: response.text.slice(0, 4000), bytes: Buffer.byteLength(response.text) });
+  return response.data;
 };
 const capitalised = (word) => word.slice(0, 1).toUpperCase() + word.slice(1);
 createInterface({ input: process.stdin }).on('line', async (line) => {
@@ -90,14 +79,10 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   if (!m.method) { pending.get(m.id)?.(m); pending.delete(m.id); return; }
   if (m.method === 'initialize') {
     clientCapabilities = m.params.clientCapabilities;
-    send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { mcpCapabilities: { http: true, sse: true } } } });
+    send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } });
     return;
   }
   if (m.method === 'session/new') {
-    servers = m.params.mcpServers ?? [];
-    const guidePath = join(m.params.cwd, 'AGENTS.md');
-    try { guide = { text: readFileSync(guidePath, 'utf8'), writable: Boolean(statSync(guidePath).mode & 0o222) }; }
-    catch { guide = null; }
     send({ id: m.id, result: { sessionId: 'graph-session', models: { currentModelId: 'fixture-model', availableModels: [{ modelId: 'fixture-model', name: 'Fixture model' }] } } });
     return;
   }
@@ -110,11 +95,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   let journal;
   let fileRead;
   try {
-    const initialized = await post({ jsonrpc: '2.0', id: ++sequence, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'fixture-agent', version: '1.0.0' } } });
-    if (initialized.error !== undefined) throw new Error('initialize refused: ' + JSON.stringify(initialized.error));
-    await post({ jsonrpc: '2.0', method: 'notifications/initialized' });
-    const listed = await post({ jsonrpc: '2.0', id: ++sequence, method: 'tools/list', params: {} });
-    tools = ((listed.result ?? {}).tools ?? []).map((one) => one.name);
+    tools = await advertisedCommands();
     await tool('graph_overview', { kinds: [task.kind] });
     const fileOf = (path) => ({ kind: 'code.file', key: { path },
       keyEdges: { 'code.file-repository': { kind: 'code.repository', key: { name: 'app' } } } });
@@ -160,7 +141,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
         { kind: 'code.module-folder', side: 'from', target: directoryOf(areas[index]) },
         { kind: 'domain.covers', side: 'to', target: { kind: 'domain', key: domains[index].key } },
       ] })), edges: [], end: { state: 'complete' } };
-    if (process.argv[3] === 'journal' && task.kind === 'domain') {
+    if (process.argv[2] === 'journal' && task.kind === 'domain') {
       fileRead = await ask('fs/read_text_file', { sessionId: m.params.sessionId, path: '/app/' + first.path, line: 1, limit: 1 });
       const optional = await tool('put_entities', { entities: [{
         key: domains[0].key, values: domains[0].values, evidence: domains[0].evidence,
@@ -199,7 +180,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       journal = { opened, targetUid };
       answer = { vertices: domains, edges, end: { state: 'complete' } };
     }
-    if (process.argv[3] === 'journal' && task.kind === 'code.module') {
+    if (process.argv[2] === 'journal' && task.kind === 'code.module') {
       const { kind, requiredRelations, ...unlinked } = answer.vertices[0];
       const rejected = await tool('put_entities', { entities: [unlinked] });
       if (rejected.error?.code !== 'NOT_COMMITTED') throw new Error('PostgreSQL allowed a module without required relations: ' + JSON.stringify(rejected));
@@ -210,7 +191,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     // The malformed mode: the entries the agent got right stand beside entries no contract can take — an undeclared
     // field, an undeclared kind, evidence at a file the graph does not hold, and an edge of no declared kind (owner's
     // rule, 2026-11-15: a produced result is never discarded, entry by entry).
-    if (process.argv[3] === 'malformed' && task.kind === 'domain') {
+    if (process.argv[2] === 'malformed' && task.kind === 'domain') {
       answer.vertices.push(
         { kind: 'domain', key: { name: 'Ghost' }, values: { colour: 'red' }, evidence: domains[0].evidence },
         { kind: 'nonsense', key: { name: 'Nothing' }, values: {}, evidence: domains[0].evidence },
@@ -228,7 +209,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   if (answer.edges?.length) await tool('put_relations', { relations: answer.edges });
   const { state, ...end } = answer.end;
   const submitted = await tool('finish_fill', { status: state, ...end });
-  appendFileSync(recordPath, JSON.stringify({ prompt, task, servers, tools, calls, answer, submitted, source, journal, clientCapabilities, fileRead, guide }) + '\\n');
+  appendFileSync(recordPath, JSON.stringify({ prompt, task, tools, calls, answer, submitted, source, journal, clientCapabilities, fileRead }) + '\\n');
   send({ method: 'session/update', params: { sessionId: m.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Submitted ' + String(answer.vertices?.length ?? 0) + ' vertices and ' + String(answer.edges?.length ?? 0) + ' edges: ' + JSON.stringify(submitted).slice(0, 200) } } } });
   const cachedReadTokens = process.argv[3] === 'cache-heavy' ? 1_000_000 : 0;
   send({ id: m.id, result: { stopReason: 'end_turn', usage: { inputTokens: 300, outputTokens: 150, cachedWriteTokens: 10, cachedReadTokens, totalTokens: 460 + cachedReadTokens } } });
@@ -283,7 +264,7 @@ function fixture(journal = false) {
   return { root, home, product, fake, record: join(root, 'turns.jsonl') };
 }
 
-describe('the agent fill reads the graph through madarch\'s MCP server', () => {
+describe('the agent fill reads the graph through the madarch CLI', () => {
   test('a missing-kind unit receives no plugin authority', () => {
     expect(pluginTurnAuthority({} as PluginTurnWiring, 'missing:domain')).toBeUndefined();
   });
@@ -310,7 +291,7 @@ describe('the agent fill reads the graph through madarch\'s MCP server', () => {
         // The fill's own choice, never the test process's environment: a leaked variable would run every later plugin
         // of the run unconfined (decision 0038).
         unconfined: true,
-        pluginAgent: { adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake, f.record, 'journal'] }, connect: connectAcpAgent },
+        pluginAgent: { adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake, 'journal'] }, connect: connectRecordingAgent(f.record) },
       });
       expect(run.ok).toBe(true);
       if (!run.ok) return;
@@ -322,7 +303,6 @@ describe('the agent fill reads the graph through madarch\'s MCP server', () => {
         prompt: string; task: { kind: string; what: string; fields: { name: string; meaning: string }[]; relations: { kind: string }[] };
         tools: string[]; calls: { tool: string; arguments: unknown; isError: boolean; answer: string; bytes: number }[]; answer: { vertices: unknown[]; edges: unknown[]; end: { state: string } };
         source: unknown;
-        guide: { text: string; writable: boolean } | null;
         clientCapabilities: unknown;
         fileRead?: { error?: { message: string }; result?: unknown };
         journal?: { targetUid: string; opened: { uid: string }; data: { allQuestion: { totalCount: number } } };
@@ -351,16 +331,10 @@ describe('the agent fill reads the graph through madarch\'s MCP server', () => {
         clampedRead: { lineStart: 1, lineEnd: 3 }, opened: ['src/orders/create-order.ts', 'src/identity/login.ts'],
       });
       expect(domainTurn.fileRead?.result).toBeUndefined();
-      expect(JSON.stringify(domainTurn.fileRead?.error)).toContain('code is read through the session\'s MCP server');
+      expect(JSON.stringify(domainTurn.fileRead?.error)).toContain('code is read through the session\'s Graph CLI');
       for (const turn of [domainTurn, moduleTurn]) {
         expect(turn.clientCapabilities).toMatchObject({ fs: { readTextFile: false, writeTextFile: false }, terminal: false });
         // English only, no path and no list of files: the prompt is the role, the tools and the task.
-        expect(turn.guide?.writable).toBe(false);
-        expect(turn.guide?.text.trim().split('\n')).toHaveLength(5);
-        expect(turn.guide?.text).toContain('no repository checkout');
-        expect(turn.guide?.text).toContain('madarch MCP server');
-        expect(turn.guide?.text).toContain(`Tools: ${turn.tools.join(', ')}.`);
-        expect(turn.guide?.text).not.toContain(turn.task.kind);
         expect(turn.prompt).not.toContain('Files available');
         expect(turn.prompt).not.toContain('Output contract');
         expect(turn.prompt).not.toContain('**/*');
@@ -529,7 +503,7 @@ describe('the agent fill reads the graph through madarch\'s MCP server', () => {
         prepareContract: async (contract) => { await prepareTestStore(owner, { contract }); },
         home: f.home, steps: ['plugin-turns'], workers: 1,
         unconfined: true,
-        pluginAgent: { adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake, f.record, 'cache-heavy'] }, connect: connectAcpAgent },
+        pluginAgent: { adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake, 'cap', 'cache-heavy'] }, connect: connectRecordingAgent(f.record) },
       });
       expect(run.ok).toBe(true);
       if (!run.ok) return;
@@ -572,7 +546,7 @@ describe('the agent fill reads the graph through madarch\'s MCP server', () => {
         prepareContract: async (contract) => { await prepareTestStore(owner, { contract }); },
         home: f.home, steps: ['plugin-turns'], workers: 1,
         unconfined: true,
-        pluginAgent: { adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake, f.record, 'malformed'] }, connect: connectAcpAgent },
+        pluginAgent: { adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake, 'malformed'] }, connect: connectRecordingAgent(f.record) },
       });
       expect(run.ok).toBe(true);
       if (!run.ok) return;

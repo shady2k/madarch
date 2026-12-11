@@ -1,3 +1,4 @@
+import { agentSource, callProductTool } from './product-command-fixture.js';
 /**
  * A source read follows a fill another process published (decision 0036, section 8: `/api/source` answers the text of the
  * filled commit). The api instance may have answered before the fill landed; the text it reads is the store's, so the
@@ -35,8 +36,6 @@ import { SAMPLE_IDENTITY, makeProduct } from './knowledge-fixture.js';
 import { useFixturePlugins } from './enabled-plugins-fixture.js';
 import { composePage } from '../src/page-contract/compose.js';
 import { startFileTextServer } from './file-text-server.js';
-import { Client as McpClient } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { agentSourceReads } from '../src/plugin/agent-source.js';
 import { CODE_REPOSITORY_FORM } from '../src/fill/facts.js';
 
@@ -409,15 +408,11 @@ test('source-shared-linked-path: pinned and wiki reads honor a renamed published
     expect(await api.fileText('code', 'src/a.ts')).toMatchObject({ text: expected });
     const target = { kind: 'fixture-text', key: { path: 'src/a.ts', variant: 'primary' },
       keyEdges: { 'source-repository': { kind: 'code.repository', key: { name: 'code' } } } };
-    const mcp = new McpClient({ name: 'pinned-source-fixture', version: '1' });
-    await mcp.connect(new StdioClientTransport({ command: process.execPath,
-      args: ['scripts/madarch.ts', 'mcp', '--product', folder, '--home', home, '--read-profile', 'shared'],
-      cwd: process.cwd(), env: Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)),
-    }), { timeout: 30_000 });
-    try {
+    {
+      const graph = await api.sharedGraphRead();
       const read = async () => {
-        const result = await mcp.callTool({ name: 'read_text', arguments: { target, field: 'source', lineStart: 1, lineEnd: 1 } });
-        return { isError: result.isError, ...JSON.parse((result.content as { text: string }[])[0]!.text) };
+        const result = await graph('read_text', { target, field: 'source', lineStart: 1, lineEnd: 1 });
+        return { isError: result.isError, ...result.answer as Record<string, unknown> };
       };
       const fill = agentSourceReads([{ id: 'code', root: repository, form: CODE_REPOSITORY_FORM, commit: headOf() }], validation.value.manifest);
       const coordinates = { repository: 'code', path: 'src/a.ts', from: 1, to: 1, moved: false };
@@ -428,23 +423,24 @@ test('source-shared-linked-path: pinned and wiki reads honor a renamed published
       const pinned = await fill.readText({ ...coordinates, blob: actualBlob });
       expect(await read()).toMatchObject({ isError: false, data: { text: pinned?.text } });
       await publishBlob('src/a.ts', graphBlob);
-      const lookup = await mcp.callTool({ name: 'get_entities', arguments: { targets: Object.values(target.keyEdges), include: [] } });
-      const repositoryUid = JSON.parse((lookup.content as { text: string }[])[0]!.text).data.entities[0].ref.uid;
-      const put = await mcp.callTool({ name: 'put_entity', arguments: {
+      const lookup = await graph('get_entities', { targets: Object.values(target.keyEdges), include: [] });
+      const repositoryUid = (lookup.answer as { data: { entities: { ref: { uid: string } }[] } }).data.entities[0]!.ref.uid;
+      const binding = await api.provisionAgentBinding('pinned-source-fixture');
+      const put = await callProductTool(api, { ...agentSource('fixture', 'pinned-source-fixture'), operationId: 'publish-file' }, 'put_entity', {
         kind: target.kind, key: { ...target.key, path: 'src/authored.ts' },
         keyEdges: { 'source-repository': { kind: 'code.repository', uid: repositoryUid, key: {} } },
         values: { blob: actualBlob },
         evidence: [{ target: { kind: 'code.commit', key: { hash: headOf() } } }],
-      } });
-      const written = JSON.parse((put.content as { text: string }[])[0]!.text);
+      }, binding);
+      const written = put.answer as { uid: string };
       expect(written).toMatchObject({ kind: target.kind, uid: expect.any(String) });
-      const proof = await mcp.callTool({ name: 'get_entities', arguments: {
+      const proof = await graph('get_entities', {
         targets: [{ ...target, key: { ...target.key, path: 'src/authored.ts' } }], include: ['evidence'],
-      } });
-      expect(JSON.parse((proof.content as { text: string }[])[0]!.text)).toMatchObject({
+      });
+      expect(proof.answer).toMatchObject({
         data: { entities: [{ ref: { uid: written.uid }, evidence: expect.arrayContaining([expect.objectContaining({ target: { uid: expect.any(String) } })]) }] },
       });
-    } finally { await mcp.close(); }
+    }
     expect(await api.fileText('code', 'local-only/hidden.ts')).toBeUndefined();
     expect(await api.fileText('code', './local-only/hidden.ts')).toBeUndefined();
     const answer = await api.graphql({ query: `{

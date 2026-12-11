@@ -7,7 +7,8 @@
 import { makeUnitAgent } from './agents.js';
 import type { ModelPair } from './model-roles.js';
 import type { DraftEnv } from '../product/home.js';
-import { verdictsClient, verdictsProfile } from '../mcp/registry.js';
+import { VERDICT_TOOL } from './verdict-command.js';
+import type { ToolClient } from './units.js';
 import type { UnitAgent, UnitRunStatus } from '../knowledge/units.js';
 import type { Journal } from '../knowledge/journal.js';
 import type { AgentPreferences } from '../fill/acp-choices.js';
@@ -78,10 +79,13 @@ export function acpGraphJudge(pair: ModelPair, role: 'classification' | 'analysi
       let answers: GraphJudgeAnswer[] | undefined;
       let refusal: string | undefined;
       let calls = 0;
-      // The registry's `verdicts` profile is the judge's only tool: its definition, its dispatch by name and what the
-      // batch means. The judge supplies the ids it may accept and the reading of an answer; it builds no list of its own.
-      const profile = verdictsProfile({
-        verdicts: async (argumentsValue) => {
+      const client: ToolClient = {
+        definitions: [VERDICT_TOOL],
+        finished: () => answers !== undefined || calls >= 4,
+        async call(name, argumentsValue) {
+          if (name !== VERDICT_TOOL.name) return {
+            answer: { error: `the ${role} graph judge has only the verdicts tool` }, isError: true,
+          };
           calls += 1;
           const held = typeof argumentsValue === 'object' && argumentsValue !== null ? argumentsValue as Record<string, unknown> : {};
           const raw = Array.isArray(held.answers) ? held.answers : [];
@@ -115,14 +119,10 @@ export function acpGraphJudge(pair: ModelPair, role: 'classification' | 'analysi
           answers = accepted;
           return { answer: { accepted: true, count: accepted.length }, isError: false };
         },
-      });
-      const client = verdictsClient(profile, () => answers !== undefined || calls >= 4, () => ({
-        answer: { error: `the ${role} graph judge has only the verdicts tool` },
-        isError: true,
-      }));
+      };
       let status: UnitRunStatus | void;
       try {
-        status = await started().run({ id: `graph-verdicts-${role}-${items[0]?.id ?? 'none'}`, prompt: `${profile.instructions}\n\n${promptOf(items, role)}`, tools: client });
+        status = await started().run({ id: `graph-verdicts-${role}-${items[0]?.id ?? 'none'}`, prompt: `Judge each item from this batch and answer each id once using the verdicts tool.\n\n${promptOf(items, role)}`, tools: client });
       } catch (error) {
         if (error instanceof JudgeExecutionError) throw error;
         throw new JudgeExecutionError(error instanceof Error ? error.message : String(error));

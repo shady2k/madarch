@@ -8,7 +8,7 @@ import type { GraphContract } from '../graph/contract.js';
 import type { EntityValue, ReadContext } from '../graph/graphql-read.js';
 import type { OuterTransaction } from '../history-types.js';
 import type { PinnedTextReadAnswer } from '../knowledge/pinned-text-read.js';
-import type { SharedReadInput } from './read-arguments.js';
+import type { SharedReadInput } from './read-reference-argument.js';
 import { ReadPage, readError } from './read-response.js';
 
 function selectedKinds(kinds: readonly string[] | undefined, available: readonly string[]) {
