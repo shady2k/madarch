@@ -8,8 +8,8 @@ function mapping(value: unknown): value is Record<string, unknown> {
 
 export function readStatusWorkflow(value: unknown, file: string, line: number, report: Report): StatusWorkflow | undefined {
   if (!mapping(value) || typeof value['field'] !== 'string' || value['field'].trim() === '' ||
-    Object.keys(value).some(key => !['field', 'statuses', 'transitions'].includes(key))) {
-    report([], 'a status detail is { field, statuses, transitions }');
+    Object.keys(value).some(key => !['field', 'statuses', 'transitions', 'satisfies', 'queue'].includes(key))) {
+    report([], 'a status detail is { field, statuses, transitions, satisfies?, queue? }');
     return;
   }
   const { field, statuses, transitions } = value;
@@ -50,5 +50,28 @@ export function readStatusWorkflow(value: unknown, file: string, line: number, r
     }
     rules.push({ from, to });
   }
-  return valid ? { file, line, field, statuses, transitions: rules } : undefined;
+  const { satisfies, queue } = value;
+  if (satisfies !== undefined && (!Array.isArray(satisfies) ||
+      new Set(satisfies).size !== satisfies.length || satisfies.some(status => !statuses.includes(status)))) {
+    report(['satisfies'], 'satisfies lists distinct declared statuses');
+    return;
+  }
+  let queueStates: StatusWorkflow['queue'];
+  if (queue !== undefined) {
+    if (!mapping(queue) || Object.keys(queue).length !== 2 ||
+        typeof queue['ready'] !== 'string' || typeof queue['claimed'] !== 'string' ||
+        !statuses.includes(queue['ready']) || !statuses.includes(queue['claimed']) ||
+        (Array.isArray(satisfies) && [queue['ready'], queue['claimed']].some(status => satisfies.includes(status))) ||
+        !rules.some(rule => rule.from === queue['ready'] && rule.to === queue['claimed']) ||
+        !rules.some(rule => rule.from === queue['claimed'] && rule.to === queue['ready'])) {
+      report(['queue'], 'queue declares ready and claimed statuses with transitions in both directions, neither satisfying a blocker');
+      return;
+    }
+    queueStates = { ready: queue['ready'], claimed: queue['claimed'] };
+  }
+  return valid ? {
+    file, line, field, statuses, transitions: rules,
+    ...(satisfies === undefined ? {} : { satisfies: satisfies as string[] }),
+    ...(queueStates === undefined ? {} : { queue: queueStates }),
+  } : undefined;
 }

@@ -37,6 +37,7 @@ function fieldContractOf(field: FieldDecl | PluginFieldDecl): FieldContract {
  */
 export function manifestContractOf(manifest: KindsManifest): GraphContract {
   const vertex: VertexContract[] = [];
+  const waiver = manifest.semanticBindings?.get('priority-waiver');
   for (const kind of manifest.kinds.values()) {
     const base = kind.systemBase;
     // Every kind the product takes has its table (owner's rule, 2026-11-13): the agent through MCP is a producer of
@@ -50,7 +51,7 @@ export function manifestContractOf(manifest: KindsManifest): GraphContract {
     const fields: FieldContract[] = declaredKindFields(kind, manifest).map(fieldContractOf);
     // A kind that declares no field still has a table, and it holds the label its page is named by.
     if (fields.length === 0 && base === undefined) fields.push({ name: kind.title ?? 'label', type: 'text', nullable: true });
-    vertex.push({ ...base, ...(kind.statusWorkflow === undefined ? {} : { statusWorkflow: kind.statusWorkflow }), ...(kind.duplicateSubjectEdge===undefined?{}:{duplicateSubjectEdge:kind.duplicateSubjectEdge}), ...(kind.semantics==='term'?{duplicateSubjectRequired:true}:{}), ...(kind.evidence === undefined ? {} : { evidence: kind.evidence }), ...(kind.contractUid === undefined ? {} : { contractUid: kind.contractUid }), ...(kind.identity === undefined ? {} : { identity: kind.identity }), name: kind.name, table: generatedTableName(kind.name, 'vertex'), fields, key: keyFields, ...(kind.keyEdges === undefined ? {} : { keyEdges: kind.keyEdges }), capability: kind.systemBase === undefined ? (capability === '' ? 'agent' : capability) : base!.capability });
+    vertex.push({ ...base, ...(waiver?.kind === kind.name ? { requiresWorkOrderOverride: true } : {}), ...(kind.statusWorkflow === undefined ? {} : { statusWorkflow: kind.statusWorkflow }), ...(kind.duplicateSubjectEdge===undefined?{}:{duplicateSubjectEdge:kind.duplicateSubjectEdge}), ...(kind.semantics==='term'?{duplicateSubjectRequired:true}:{}), ...(kind.evidence === undefined ? {} : { evidence: kind.evidence }), ...(kind.contractUid === undefined ? {} : { contractUid: kind.contractUid }), ...(kind.identity === undefined ? {} : { identity: kind.identity }), name: kind.name, table: generatedTableName(kind.name, 'vertex'), fields, key: keyFields, ...(kind.keyEdges === undefined ? {} : { keyEdges: kind.keyEdges }), capability: kind.systemBase === undefined ? (capability === '' ? 'agent' : capability) : base!.capability });
   }
   const { fallback } = productPageTemplate(manifest);
   if (fallback !== undefined && !vertex.some(kind => kind.name === fallback.name)) vertex.push(fallback);
@@ -67,6 +68,8 @@ export function manifestContractOf(manifest: KindsManifest): GraphContract {
  */
 function edgeContractsOf(manifest: KindsManifest): EdgeContract[] {
   const edges: EdgeContract[] = [];
+  const waiver = manifest.semanticBindings?.get('priority-waiver');
+  const waiverEdges = new Set(Object.values(waiver?.edges ?? {}).map(edge => edge.kind));
   const deferred = new Set(deferredEdgesOf(manifest));
   for (const edge of [...(manifest.edges?.values() ?? [])].sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0))) {
     if (deferred.has(edge)) continue;
@@ -76,7 +79,7 @@ function edgeContractsOf(manifest: KindsManifest): EdgeContract[] {
     edges.push({
       // Every declared edge keeps an opinion table, even with no fields of its own: the table holds the statement that
       // the edge exists and who made it, which is what a complete answer is compared with and removed by.
-      ...edge.systemBase, ...(edge.contractUid === undefined ? {} : { contractUid: edge.contractUid }), name: edge.name,
+      ...edge.systemBase, ...(waiverEdges.has(edge.name) ? { requiresWorkOrderOverride: true } : {}), ...(edge.contractUid === undefined ? {} : { contractUid: edge.contractUid }), name: edge.name,
       ...(edge.systemBase === undefined ? { table: generatedTableName(edge.name, 'edge') } : edge.systemBase.table === undefined ? {} : { table: edge.systemBase.table }),
       cardinality: edge.cardinality,
       ...(edge.behaviour === undefined ? {} : { behaviour: edge.behaviour }),

@@ -83,11 +83,14 @@ export interface StatusWorkflow {
   readonly field: string;
   readonly statuses: readonly string[];
   readonly transitions: readonly { readonly from: string; readonly to: string }[];
+  readonly satisfies?: readonly string[];
+  readonly queue?: { readonly ready: string; readonly claimed: string };
 }
 
-export type LinkBehaviour = 'hierarchy' | 'acyclic';
+export type LinkBehaviour = 'hierarchy' | 'acyclic' | 'reservation-root';
 
 export interface VertexContract {
+  readonly requiresWorkOrderOverride?: true;
   readonly statusWorkflow?: StatusWorkflow;
   /** Declared identity boundary for homonyms, independent of a resolver's chosen signals. */
   readonly duplicateSubjectEdge?:string;
@@ -118,6 +121,7 @@ export interface VertexContract {
 }
 
 export interface EdgeContract {
+  readonly requiresWorkOrderOverride?: true;
   readonly behaviour?: LinkBehaviour;
   readonly contractUid?: string;
   readonly cardinality: EdgeCardinality;

@@ -73,7 +73,9 @@ test('adding one kind to the full starter publishes only its own field, relation
     // ends of work.depends-on. Parent and blocks each connect six kinds, including native tasks. The dependency count
     // moves from 814 to 815 because catalog/work/execution/native-task.yaml declares system.product, which is the one
     // pair the new kind adds: no other kind gains or loses a prerequisite.
-    expect(expectedPairs.size).toBe(815 + 258 + 1 + 36);
+    // The two queue records derive from system.product. The six new relations add
+    // 6 roots, 1 holder, 6 members, 6 exception tasks, 1 author and 6 executor pairs.
+    expect(expectedPairs.size).toBe(815 + 258 + 1 + 36 + 2 + 26);
     expect(new Set(before.edges.map(one => JSON.stringify([one.kind, one.from.key['name'], one.to.key['name'], one.discriminator ?? ''])))).toEqual(expectedPairs);
     expect(before.edges).toHaveLength(expectedPairs.size);
 

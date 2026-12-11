@@ -115,6 +115,7 @@ import { noRunUsage, readKindUsage, readRunObservedUsage, readRunObservedUsages,
 import type { AgentUsageReport } from '../graph/agent-usage.js';
 import { personBinding, personDecisionBinding, personOperationBinding, agentBinding } from '../graph/system-installation.js';
 import { authoredEntity } from '../graph/authored.js';
+import { claimWork, readyWork, releaseWork } from '../graph/work-queue.js';
 import type { GraphContract } from '../graph/contract.js';
 import { importAuthored } from './import-authored.js';
 import { authoredHistoryPresent } from '../adapters/authored-import.js';
@@ -627,6 +628,23 @@ export class KnowledgeProduct {
       if (binding === undefined || by === undefined) return answer;
       return { ...answer, author: { id: producerIdentityOf(binding).principalUid, label: by.name } };
     });
+  }
+
+  /** The server's work queue over this product's published catalogue and shared store. */
+  async workQueue() {
+    const owner: DatabaseOwner = await this.open();
+    const manifest = await owner.transaction('snapshot', tx => readPublishedManifest(tx));
+    if (manifest === undefined) throw new WriteRefusal('the graph holds no published manifest');
+    return {
+      bindLocalPerson: async () => {
+        const identity = await localIdentity(this.folder, { ...process.env, ...this.options.env });
+        return personBinding(owner, graphContractOf(manifest), identity.name);
+      },
+      ready: (policy?: Parameters<typeof readyWork>[2]) => readyWork(owner, manifest, policy),
+      claim: (actor: ProducerBinding, uid: string, options?: Parameters<typeof claimWork>[4]) =>
+        claimWork(owner, manifest, actor, uid, options),
+      release: (actor: ProducerBinding, reservationId: string) => releaseWork(owner, manifest, actor, reservationId),
+    };
   }
 
   /** Explicitly migrate the retired sources; a fill and a normal CRUD call never import them. */

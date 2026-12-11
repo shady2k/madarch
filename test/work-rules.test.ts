@@ -64,6 +64,16 @@ test('a manifest refuses unknown transition hooks and relation behaviour with so
   expect(weakened.findings).toContainEqual(expect.objectContaining({ file, message: expect.stringMatching(/grouped-under.*requires at most one/u) }));
 });
 
+test('queue workflow states and satisfying statuses must be declared and reversible', () => {
+  const declare = (extra: string) => parseKinds(source().replace('        transitions:', `${extra}\n        transitions:`), file, '/fixture');
+  const unknown = declare('        satisfies: [missing]');
+  expect(unknown.unreadable).toBe(true);
+  expect(unknown.findings).toContainEqual(expect.objectContaining({ file, line: 15, message: expect.stringContaining('satisfies lists distinct declared statuses') }));
+  const oneWay = declare('        queue: { ready: draft, claimed: ready }');
+  expect(oneWay.unreadable).toBe(true);
+  expect(oneWay.findings).toContainEqual(expect.objectContaining({ file, line: 15, message: expect.stringContaining('transitions in both directions') }));
+});
+
 test('authored edits and graph links enforce rules declared by a new kind', async () => {
   const manifest = parseKinds(source(), file, '/fixture');
   expect(manifest.findings).toEqual([]);

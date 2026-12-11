@@ -1,0 +1,28 @@
+id: practice.work-reservation
+purpose: operations
+audience: [developer, product, product-lead, tester]
+definition: A reservation is held by one responsible person over a work item and its subtree.
+sources:
+- https://www.postgresql.org/docs/current/explicit-locking.html
+acquisition:
+- conversation
+relation-constraints:
+  out: [work-reservation-root, work-reservation-holder, work-reservation-member]
+  in: []
+template-policy: none
+source: graph
+origin: person
+uid-birth: random
+key: []
+fields:
+  - name: title
+    type: text
+    producers: [person]
+labels:
+  en: { one: Work reservation, many: Work reservations }
+  ru: { one: Бронь работы, many: Брони работы }
+description:
+  en: A reservation is held by one responsible person over a work item and its subtree.
+  ru: Бронь закрепляет работу и её поддерево за одним ответственным.
+derives-from:
+- system.product

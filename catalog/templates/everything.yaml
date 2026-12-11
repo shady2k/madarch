@@ -44,6 +44,18 @@ values:
         en: Closed
         ru: Закрыта
       description: The work is finished or was dropped, and the reason is recorded.
+    - value: done
+      order: 50
+      labels:
+        en: Done
+        ru: Выполнена
+      description: The work was completed.
+    - value: archived
+      order: 60
+      labels:
+        en: Archived
+        ru: В архиве
+      description: The work was archived and no longer blocks other work.
   priority:
     order: 20
     labels:

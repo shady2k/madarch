@@ -1,0 +1,28 @@
+id: practice.work-order-exception
+purpose: operations
+audience: [developer, product, product-lead, tester]
+definition: A queue exception records why the product owner permitted taking an item out of order.
+sources:
+- https://www.postgresql.org/docs/current/explicit-locking.html
+acquisition:
+- conversation
+relation-constraints:
+  out: [work-order-exception-task, work-order-exception-author]
+  in: []
+template-policy: none
+source: graph
+origin: person
+uid-birth: random
+key: []
+fields:
+  - name: reason
+    type: text
+    producers: [person]
+labels:
+  en: { one: Queue exception, many: Queue exceptions }
+  ru: { one: Исключение очереди, many: Исключения очереди }
+description:
+  en: A queue exception records why the product owner permitted taking an item out of order.
+  ru: Исключение очереди фиксирует причину, по которой владелец продукта разрешил взять работу вне очереди.
+derives-from:
+- system.product
