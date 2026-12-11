@@ -7,9 +7,8 @@
 //   (push.mjs builds the same input for the commits a push introduces: commitLinks)
 //   adapter.mjs claim <id> --actor <name>     the integration's claim operation (see claimPlan)
 //
-// The export is .beads/issues.jsonl, which br rewrites on every write; .beads is
-// this checkout's link to the machine's tracker store (off the branches). Each
-// issue carries its `[shady2k-time` comments raw (the run script reads them).
+// The live backlog preserves raw `[shady2k-time` comments for the run script.
+// The legacy export is a lookup bridge for unresolved task IDs until M2.
 import { readFileSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
@@ -32,9 +31,8 @@ export function taskIds(message) {
 const TYPES = { epic: 'epic', feature: 'epic', task: 'task', bug: 'bug', chore: 'chore' };
 const STATUSES = { open: 'open', blocked: 'open', in_progress: 'active', deferred: 'deferred', closed: 'closed' };
 
-// submitted / implemented are not br statuses: they are a label plus a comment
-// whose first line is "submitted: <json>" or "implemented: <json>" carrying
-// { "revision": "...", "evidence": "..." }. The latest such comment wins.
+// A handoff record carries its revision and evidence on the first line.
+// Read the latest record of the status the adapter selected.
 function recorded(issue, kind) {
   const hit = [...(issue.comments ?? [])].reverse().find((c) => (c.text ?? '').startsWith(`${kind}:`));
   if (!hit) return undefined;
@@ -178,10 +176,12 @@ export function backlog({ root = ROOT, references = [] } = {}) {
     let status = STATUSES[row.status] ?? ({ done: 'closed', archived: 'closed', submitted: 'submitted', implemented: 'implemented' })[row.status]
       ?? (row.status === null ? 'open' : undefined);
     if (status === undefined) throw new Error(`${adapterFile}:1: unknown work status ${row.status} on ${row.id}`);
-    if (status === 'open' || status === 'active') {
-      const handoff = row.comments.findLast(comment => /^(implemented|submitted):/.test(comment.text));
-      if (labels.includes('implemented') || handoff?.text.startsWith('implemented:')) status = 'implemented';
-      else if (labels.includes('submitted') || handoff?.text.startsWith('submitted:')) status = 'submitted';
+    if ((row.status === 'open' || row.status === null) && row.reservationId === null) {
+      const handoff = row.comments.findLast(comment => /^(implemented|submitted|reopened):/.test(comment.text));
+      if (handoff?.text.startsWith('implemented:')) status = 'implemented';
+      else if (handoff?.text.startsWith('submitted:')) status = 'submitted';
+      else if (handoff === undefined && labels.includes('implemented')) status = 'implemented';
+      else if (handoff === undefined && labels.includes('submitted')) status = 'submitted';
     }
     const records = row.comments.map(c => ({ id: c.uid, at: c.at, author: c.author, body: c.text }));
     const issue = {
@@ -220,11 +220,13 @@ function resolveRefs(items, requested) {
       const suffix = hex(prefix && raw.startsWith(prefix) ? raw.slice(split) : raw);
       if (/^[0-9a-f]+$/.test(suffix) && hex(item.uid).startsWith(suffix)) candidates.push({ item, suffix, split });
     }
-    if (candidates.length === 0) missing.add(ref);
-    else if (candidates.length === 1 && candidates[0].suffix.length >= candidates[0].item.id.length - candidates[0].split) {
+    if (candidates.length === 1 && candidates[0].suffix.length >= candidates[0].item.id.length - candidates[0].split) {
       aliases.set(ref, candidates[0].item.id);
+    } else {
+      // The bridge can resolve an exact legacy ID even when this is too short
+      // to identify any native item unambiguously.
+      missing.add(ref);
     }
-    // Shorter prefixes can name other entities. Never resolve those via the bridge.
   }
 
   return { aliases, missing };
@@ -341,18 +343,10 @@ function commits(args) {
   return commitInput(list);
 }
 
-// The claim operation. br refuses to claim an issue with an open blocker, but the
-// protocol treats an implemented prerequisite in the same stage as satisfied once
-// its revision is in this checkout, and one in an earlier stage of the same
-// feature once that stage is accepted and its accepted revision is here. So every
-// open blocker is judged here: closed passes; implemented passes with the same
-// parent stage and its recorded revision an ancestor of HEAD, or in another stage
-// of the same feature whose acceptance record's final revision is an ancestor of
-// HEAD; anything else refuses, naming why. Only then is
-// br asked to claim, forced past its blocker check when a blocker is still open;
-// br's claim stays atomic and exclusive either way, and the edge is kept.
-// `heldBy` rechecks a claim just made: the issue must then be active and held by
-// that actor, and every blocker must still pass.
+// Choose exactly the open prerequisites whose integration revisions are in
+// this checkout. For a prerequisite in an earlier stage of the same feature,
+// the earlier stage must also be accepted at a revision in this checkout.
+// The store grants reservations under its graph write lock and keeps the edges.
 export function claimPlan(issues, id, isMerged, heldBy = null) {
   const byId = new Map(issues.map((i) => [i.id, i]));
   const issue = byId.get(id);
@@ -404,6 +398,9 @@ function claim(id, actor) {
   const blockers = item.blockedBy.map(ref => byId.get(ref)).filter(blocker => blocker.status !== 'closed');
   const answer = workCommand(['claim', item.uid, ...blockers.flatMap(blocker => ['--allow-blocker', blocker.uid])], { actor });
   if (!uidPattern.test(answer.reservationId)) throw new Error(`${adapterFile}:1: madarch work claim returned no reservation identity for ${id}`);
+  // A writer can change prerequisites or the local holder label between the
+  // reservation transaction and this read, and can still write after it.
+  // If this snapshot disagrees, release only the reservation this call made.
   try {
     const current = backlog().issues;
     const held = current.find(issue => issue.uid === item.uid);

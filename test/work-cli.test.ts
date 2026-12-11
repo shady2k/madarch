@@ -7,10 +7,14 @@ import { KnowledgeProduct } from '../src/knowledge/product.js';
 import { workCommand } from '../src/product/work-cli.js';
 import { prepareTestProduct } from './prepared-server.js';
 import { createDraft } from '../src/product/draft.js';
-import { createDatabaseOwner } from '../src/adapters/database-owner.js';
+import { createDatabaseOwner, type DatabaseOwner } from '../src/adapters/database-owner.js';
 import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
+import { activateGraphProducer } from '../src/graph/producer-binding.js';
+import { readKindsAssertions } from '../src/graph/records.js';
+import { personBinding } from '../src/graph/system-installation.js';
 import { readPublishedManifest, startupBinding } from '../src/graph/manifest-publication.js';
-import { publishGraphDrafts } from '../src/graph/write.js';
+import { claimWork, workView } from '../src/graph/work-queue.js';
+import { resolveEntityRef, publishGraphDrafts, writeAssertion } from '../src/graph/write.js';
 import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
 import { gitEnv } from './git-env.js';
 import { SAMPLE_IDENTITY } from './knowledge-fixture.js';
@@ -101,6 +105,29 @@ test('work commands share a real product store and refuse invalid or ambiguous w
           kind: 'native-task', uid, key: {}, values: { title: `Prefix fixture ${index}`, status: 'open' }, producer: 'work-cli-fixture', producerVersion: '1',
         })) });
       });
+      const manifest = await db.transaction('snapshot', tx => readPublishedManifest(tx));
+      if (manifest === undefined) throw new Error(`${draft.folder}:1: missing published catalogue`);
+      const contract = graphContractOf(manifest);
+      const actor = await personBinding(db, contract, SAMPLE_IDENTITY.GIT_AUTHOR_NAME);
+      const rollback = new Error('Roll back the inactive prerequisite fixture');
+      const fixture = db.transaction('write', async tx => {
+        await activateGraphProducer(tx, contract, actor);
+        const blocker = await resolveEntityRef(tx, contract, { kind: 'native-task', key: {}, uid: first.uid });
+        // Inspect the retained edge before the deferred graph constraints run.
+        await writeAssertion(tx, contract, { sort: 'vertex', kind: 'native-task', subjectId: blocker.id, property: '$exists', operation: 'retract' });
+        const [edges] = await readKindsAssertions(tx, [{
+          sort: 'edge', kind: 'blocks', fields: [], edgeEndpoints: { direction: 'from', ids: [Number(blocker.id)] },
+        }], { contract, currentValues: true });
+        expect(edges).toHaveLength(1);
+
+        const view = await workView(tx, manifest, 'work-demo', undefined, true);
+        expect(view.items?.find(item => item.uid === next.uid)).toMatchObject({ blockedBy: [] });
+        const sameTransaction: DatabaseOwner = { ...db, transaction: async (_kind, work) => await work(tx) };
+        await expect(claimWork(sameTransaction, manifest, actor, next.uid, { allowedBlockers: [first.uid] }))
+          .rejects.toThrow('is not a prerequisite');
+        throw rollback;
+      });
+      await expect(fixture).rejects.toThrow(rollback);
     } finally { await db.close(); }
     expect((await run(['show', 'abcd3400'], '', 3)).error).toMatch(/ambiguous prefix: .*0001, .*0002/u);
     expect((await run(['show', 'abcd3400-0000-4000-8000-000000000003'], '', 2)).error).toContain('entity not found');

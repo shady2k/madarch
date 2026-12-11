@@ -34,7 +34,7 @@ test('claim: a leaf with no open blocker is claimed without force', () => {
   assert.deepEqual(claimPlan([stage, leaf('p', { status: 'closed' }), leaf('a', { blockedBy: ['p'] })], 'a', merged), { force: false });
 });
 
-test('claim: an implemented, merged prerequisite in the same stage is claimed past br\'s blocker check', () => {
+test('claim: an implemented prerequisite in the same stage is allowed after its revision lands', () => {
   assert.deepEqual(claimPlan([stage, done('p'), leaf('a', { blockedBy: ['p'] })], 'a', merged), { force: true });
 });
 
@@ -111,6 +111,70 @@ test('claim: only an open, unheld leaf is claimed', () => {
 const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) =>
   !/^GIT_(INDEX_FILE|DIR|WORK_TREE|PREFIX|COMMON_DIR)$/.test(k) && k !== 'MADARCH_WORK_PRODUCT'));
 
+const at = '2026-12-11T00:00:00Z';
+const workRow = (id, extra = {}) => ({
+  id: `demo-${id}`, uid: `${id}0000000-0000-4000-8000-000000000000`, kind: 'native-task', status: 'open',
+  title: id, body: '', parent: null, labels: [], blockedBy: [], holder: null, reservationId: null, comments: [],
+  createdAt: at, updatedAt: at, ...extra,
+});
+const workRecord = (uid, text) => ({ uid, text, author: 'worker', at });
+
+function workFixture(runTest) {
+  const root = mkdtempSync(join(tmpdir(), 'madarch-handoff-'));
+  try {
+    const cli = join(root, 'madarch');
+    writeFileSync(cli, '#!/bin/sh\n[ "$*" = "work list --details --json" ] || exit 2\ncat work.json\n');
+    chmodSync(cli, 0o755);
+    mkdirSync(join(root, '.shady2k'));
+    copyFileSync(fileURLToPath(new URL('./adapter.mjs', import.meta.url)), join(root, '.shady2k/adapter.mjs'));
+    const env = { ...cleanEnv(), PATH: `${root}:${process.env.PATH}` };
+    const read = (...items) => {
+      writeFileSync(join(root, 'work.json'), JSON.stringify(items));
+      return JSON.parse(execFileSync(process.execPath, ['.shady2k/adapter.mjs', 'backlog'], {
+        cwd: root, env, encoding: 'utf8',
+      })).issues;
+    };
+    runTest(read);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test('a submitted task can be reopened after review and a reservation reports active', () => workFixture(read => {
+  const submitted = workRecord('submission', 'submitted: {"revision":"r1","evidence":"local checks"}');
+  const reopened = workRecord('reopen', 'reopened: review requested changes');
+  const task = workRow('a', { comments: [submitted] });
+  assert.match(claimPlan(read(task), task.id, merged).refuse, /is submitted/);
+  const open = read({ ...task, comments: [submitted, reopened] });
+  assert.equal(open[0].status, 'open');
+  assert.equal(open[0].delivery, undefined);
+  assert.deepEqual(claimPlan(open, task.id, merged), { force: false });
+  assert.equal(read({ ...task, labels: ['submitted'], comments: [submitted, reopened] })[0].status, 'open');
+  const resubmitted = workRecord('resubmission', 'submitted: {"revision":"r2","evidence":"updated checks"}');
+  assert.deepEqual(read({ ...task, comments: [submitted, reopened, resubmitted] })[0].delivery,
+    { revision: 'r2', evidence: 'updated checks' });
+
+  const reservation = { holder: 'worker', reservationId: workRow('b').uid };
+  const held = read({ ...task, ...reservation, status: 'in_progress' });
+  assert.equal(held[0].status, 'active');
+  assert.deepEqual(claimPlan(held, task.id, merged, 'worker'), { force: false });
+  assert.equal(read({ ...task, ...reservation })[0].status, 'open');
+}));
+
+test('a live prerequisite cannot bypass its current status with an old integration record', () => workFixture(read => {
+  const stage = workRow('a', { kind: 'stage' });
+  const blocker = workRow('b', {
+    parent: stage.uid, comments: [workRecord('integration', 'implemented: {"revision":"r1","evidence":"checks"}')],
+  });
+  const dependent = workRow('c', { parent: stage.uid, blockedBy: [blocker.uid] });
+  assert.deepEqual(claimPlan(read(stage, blocker, dependent), dependent.id, merged), { force: true });
+  for (const [status, projected] of [['blocked', 'open'], ['in_progress', 'active']]) {
+    const issues = read(stage, { ...blocker, status }, dependent);
+    assert.equal(issues.find(issue => issue.id === blocker.id).integration, undefined);
+    assert.match(claimPlan(issues, dependent.id, merged).refuse, new RegExp(`prerequisite demo-b is ${projected}`));
+  }
+}));
+
 test('claim rechecks the store and releases its exact reservation when a new blocker appears', () => {
   const root = mkdtempSync(join(tmpdir(), 'madarch-claim-'));
   try {
@@ -121,17 +185,12 @@ test('claim rechecks the store and releases its exact reservation when a new blo
     const revision = run('git', ['rev-parse', 'HEAD']);
     mkdirSync(join(root, '.shady2k'));
     copyFileSync(join(dirname(fileURLToPath(import.meta.url)), 'adapter.mjs'), join(root, '.shady2k/adapter.mjs'));
-    const row = (id, extra = {}) => ({
-      id: `demo-${id}`, uid: `${id}0000000-0000-4000-8000-000000000000`, kind: 'native-task', status: 'open',
-      title: id, body: '', parent: null, labels: [], blockedBy: [], holder: null, reservationId: null, comments: [],
-      createdAt: '2026-12-11T00:00:00Z', updatedAt: '2026-12-11T00:00:00Z', ...extra,
-    });
-    const stage = row('a', { kind: 'stage' });
-    const record = { uid: row('d').uid, text: `implemented: ${JSON.stringify({revision, evidence: 'test'})}`, author: 'team', at: '2026-12-11T00:00:00Z' };
-    const blocker = row('b', { parent: stage.uid, comments: [record] });
-    const target = row('c', { parent: stage.uid, blockedBy: [blocker.uid] });
-    const newBlocker = row('d');
-    const reservation = row('e').uid;
+    const stage = workRow('a', { kind: 'stage' });
+    const record = { uid: workRow('d').uid, text: `implemented: ${JSON.stringify({revision, evidence: 'test'})}`, author: 'team', at: '2026-12-11T00:00:00Z' };
+    const blocker = workRow('b', { parent: stage.uid, comments: [record] });
+    const target = workRow('c', { parent: stage.uid, blockedBy: [blocker.uid] });
+    const newBlocker = workRow('d');
+    const reservation = workRow('e').uid;
     writeFileSync(join(root, 'before.json'), JSON.stringify([stage, blocker, target]));
     writeFileSync(join(root, 'after.json'), JSON.stringify([stage, blocker, newBlocker, {
       ...target, status: 'in_progress', holder: 'worker', reservationId: reservation, blockedBy: [blocker.uid, newBlocker.uid],

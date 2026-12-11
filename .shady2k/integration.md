@@ -49,10 +49,10 @@ are the repository's installation, and each person's plugin and hooks are theirs
 - **Features and stages:** The adapter treats features and stages as containers. The coordinator holds the stage.
 - **Implemented:** a comment whose first line is
   `implemented: {"revision": "<sha>", "evidence": "<checks run>"}`; the adapter
-  emits status `implemented`. It is neither ready nor closed.
+  emits status `implemented` for open work without a reservation. It is neither ready nor closed.
 - **Submitted:** a comment whose first line is
   `submitted: {"revision": "<sha or branch>", "evidence": "<local checks>"}`;
-  emitted as `submitted`, pending integration, never ready to reimplement.
+  emitted as `submitted` for open work without a reservation, pending integration.
 - **Commit task links:** every commit, merges and reverts included, carries one
   or more lines `Task: <id>[, <id>...]`. Parsed by `taskIds()` in
   `.shady2k/adapter.mjs` (case-insensitive `^Task:` lines, ids split on commas and spaces).
@@ -494,11 +494,19 @@ author identity.
 | --- | --- |
 | Create | `madarch work create --title '<title>' --field 'labels=["<milestone>","<area>"]'` reads the original request from stdin. Use `--parent <id>` and repeat `--blocked-by <id>` when filing dependent work. |
 | List and inspect | `madarch work list`, `madarch work ready`, `madarch work show <id>`. Use `list --parent <id>` for children and `list --status in_progress --details` for holders. |
-| Claim | `node .shady2k/adapter.mjs claim <id> --actor <name>` checks whether blockers integrate at revisions in the current checkout. It passes those blockers to the atomic reservation and verifies the result again. Post the run's claim record with `madarch work comment <id>`. |
-| Release | `madarch work release <reservationId>` releases a reservation held by the current author. |
+| Claim | `node .shady2k/adapter.mjs claim <id> --actor <name>` verifies blockers against revisions in the current checkout. The atomic reservation applies Q1.8 priority order and the adapter verifies the result again. Post the run's claim record with `madarch work comment <id>`. |
+| Release | `madarch work release <reservationId>` uses the exact reservation ID returned by the claim. The store checks that the current author holds it. |
 | Submit or record integration | Post the `submitted:` or `implemented:` work record with `madarch work comment <id>`. Release the reservation when handing off a submission. |
+| Reopen after review | Append a `reopened:` comment with the reason. Once the task is open and unreserved, it can be claimed again. A later submission or integration record begins the next handoff. |
 | Change status and close | `madarch work status <id> <status>` follows the declared workflow and `madarch work close <id>` closes accepted work. |
 | Evidence | Pipe the exact check, approval, acceptance or void record to `madarch work comment <id>`. |
+
+The live status and reservation take precedence over handoff comments.
+Locally, `--actor` updates the label of the same `person` vertex, which is
+identified by OS user ID and home directory. Two concurrent processes under
+one OS user can overwrite the label seen in the post-claim check. The
+adapter releases only the exact reservation ID it received if that check
+detects a mismatch. Other graph writes can still occur after verification.
 
 When a skill reports the installation is out of date, run `setup-shady2k-skills`. An explicit
 setup invocation rechecks everything even if its recorded version matches.

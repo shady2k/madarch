@@ -167,6 +167,18 @@ test('a missing product id uses the temporary bridge once per push', () => {
   assert.equal(r.out.match(/M2/g)?.length, 1, r.out);
 });
 
+test('a hex legacy id resolves by exact match even when it prefixes native ids', () => {
+  const s = setup();
+  s.setWork('a1b2c', 'a1b2d');
+  writeFileSync(join(s.root, 'note.md'), 'x\n');
+  s.commit('note\n\nTask: madarch-a1b2');
+  assert.match(s.push('main').out, /task does not exist/);
+  writeFileSync(join(s.root, '.beads/issues.jsonl'), `${row('madarch-a1b2')}\n`);
+  const r = s.push('main');
+  assert.equal(r.code, 0, r.out);
+  assert.equal(r.out.match(/M2/g)?.length, 1, r.out);
+});
+
 test('a failed product read never makes a beads task look valid', () => {
   const s = setup();
   rmSync(s.snapshot);

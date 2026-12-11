@@ -219,6 +219,10 @@ async function readWork(tx: OuterTransaction, contract: GraphContract, manifest:
 
 type WorkSnapshot = Awaited<ReturnType<typeof readWork>>;
 
+function activePrerequisites(snapshot: WorkSnapshot, item: WorkItem): WorkItem[] {
+  return (snapshot.blockers.get(item.id) ?? []).map(id => snapshot.items.get(id)).filter(blocker => blocker !== undefined);
+}
+
 function* ancestors(id: number, parents: ReadonlyMap<number, number>): Iterable<number> {
   const seen = new Set([id]);
   for (let parent = parents.get(id); parent !== undefined && !seen.has(parent); parent = parents.get(parent)) {
@@ -399,7 +403,7 @@ async function workDetails(tx: OuterTransaction, contract: GraphContract, manife
       labels: item.values['labels'] ?? [], body: String(item.values['description'] ?? request ?? ''),
       values: Object.fromEntries((contract.vertex.find(kind => kind.name === item.kind)?.fields ?? [])
         .filter(field => Object.hasOwn(item.values, field.name)).map(field => [field.name, item.values[field.name]])),
-      blockedBy: (snapshot.blockers.get(item.id) ?? []).map(id => snapshot.items.get(id)!.uid).sort(byCodePoint),
+      blockedBy: activePrerequisites(snapshot, item).map(blocker => blocker.uid).sort(byCodePoint),
       createdAt, updatedAt, holder: hold === undefined ? null : snapshot.people.get(hold.holder) ?? hold.holder,
       reservationId: hold?.ref.uid ?? null,
       comments: entries.map(entry => ({ ...entry, author: snapshot.people.get(entry.author ?? '') ?? entry.author ?? '' })),
@@ -505,7 +509,7 @@ export async function claimWork(
     }
     const denial = unavailable(item, members, snapshot, policy, holder, mayClaim, allowedBlockers);
     if (denial !== undefined) throw new WorkQueueRefusal(uid, denial, denial === reservedWork ? 'reservation' : 'queue');
-    const directBlockers = new Set((snapshot.blockers.get(item.id) ?? []).map(id => snapshot.items.get(id)!.uid));
+    const directBlockers = new Set(activePrerequisites(snapshot, item).map(blocker => blocker.uid));
     for (const blocker of allowedBlockers) {
       if (!directBlockers.has(blocker)) throw new WorkQueueRefusal(uid, `allowed blocker ${blocker} is not a prerequisite of this work`);
     }
