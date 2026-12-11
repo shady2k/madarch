@@ -206,13 +206,14 @@ async function runFillTraced(options: RunFillOptions, runId: string, store: stri
         ...(options.language === undefined ? {} : { language: options.language }),
         ...(options.tokenCap === undefined ? {} : { tokenCap: options.tokenCap }),
       };
+      const budget = options.tokenCap === undefined ? undefined : new AgentRunBudget({ tokens: options.tokenCap });
       fill = await createStagesFill({
         product, database: options.database, store, runId, requestPinnedText,
         prepareRepositoryInputs: repositoryInputs.prepare,
         ...(Object.keys(press).length === 0 ? {} : { press }),
         ...(options.pauseAfterTokens === undefined ? {} : { pauseAfterTokens: options.pauseAfterTokens }),
         ...(options.resume === undefined ? {} : { resume: true }),
-        ...(options.tokenCap === undefined ? {} : { budget: new AgentRunBudget({ tokens: options.tokenCap }), tokenCap: options.tokenCap }),
+        ...(budget === undefined ? {} : { budget, tokenCap: options.tokenCap }),
         ...(options.prepareContract === undefined ? {} : { prepareContract: options.prepareContract }),
         ...(options.paths === undefined ? {} : { paths: options.paths }),
         ...(options.targets === undefined ? {} : { targets: options.targets }),
@@ -220,6 +221,10 @@ async function runFillTraced(options: RunFillOptions, runId: string, store: stri
         ...(options.pluginAgent === undefined ? {} : { pluginAgent: options.pluginAgent }),
         ...(options.unconfined === true ? { unconfined: true } : {}),
       });
+      // The cap counts the run, never one process of it (ALX-3695): a resume, or a second attempt of the same run's job,
+      // continues the run with the spend the store already recorded, so this process's budget starts from that spend rather
+      // than from zero. Read after the store's schema stands, where nothing of this run has spent yet.
+      if (budget !== undefined) budget.restore((await readRunObservedUsage(options.database, runId)).totalTokens);
       wiring = fill.registry.all().every((stage) => wanted.has(stage.id)) ? fill.wiring : narrowed(fill.wiring, wanted, fill.registry);
       // Reading the pins is what names a checkout with no commit: the answer says what the run did for
       // it once the run has settled, and a run of this product still reads every other repository.

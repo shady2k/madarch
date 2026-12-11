@@ -7,6 +7,8 @@ import { KnowledgeProduct } from '../src/knowledge/product.js';
 import { workCommand } from '../src/product/work-cli.js';
 import { prepareTestProduct } from './prepared-server.js';
 import { createDraft } from '../src/product/draft.js';
+import { KINDS_FILE } from '../src/product/manifest/kinds.js';
+import { setManifestPublicationState, type ManifestPublicationState } from '../src/product/manifest-publication-state.js';
 import { createDatabaseOwner, type DatabaseOwner } from '../src/adapters/database-owner.js';
 import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import { activateGraphProducer } from '../src/graph/producer-binding.js';
@@ -131,7 +133,24 @@ test('work commands share a real product store and refuse invalid or ambiguous w
     } finally { await db.close(); }
     expect((await run(['show', 'abcd3400'], '', 3)).error).toMatch(/ambiguous prefix: .*0001, .*0002/u);
     expect((await run(['show', 'abcd3400-0000-4000-8000-000000000003'], '', 2)).error).toContain('entity not found');
+
+    const before = await run(['list']);
+    const publicationRefusals: ReadonlyArray<readonly [ManifestPublicationState, string]> = [
+      [{ status: 'pending' }, 'The catalogue is being published. Please wait.'],
+      [{ status: 'failed', message: 'fixture catalogue rejected' }, 'The catalogue could not be published: fixture catalogue rejected'],
+    ];
+    for (const [state, message] of publicationRefusals) {
+      setManifestPublicationState(draft.folder, state);
+      const { error } = await run(['create', '--title', `Refused task during ${state.status}`], '', 1);
+      expect(error).toBe(`${join(draft.folder, KINDS_FILE)}:1: ${message}`);
+      expect(await run(['list'])).toEqual(before);
+    }
+    setManifestPublicationState(draft.folder, { status: 'published' });
+    expect(await run(['create', '--title', 'Task after publication'])).toMatchObject({
+      values: { title: 'Task after publication' },
+    });
   } finally {
+    setManifestPublicationState(draft.folder, { status: 'published' });
     await product.close();
     await prepare();
     rmSync(home, { recursive: true, force: true });

@@ -1,7 +1,9 @@
 import { z } from 'zod';
 
 const id = z.string().min(1).refine(value => value === value.trim(), 'an identifier cannot have surrounding whitespace');
-const timestamp = z.iso.datetime({ offset: true });
+// The graph read API exposes UTC milliseconds. Normalize before PostgreSQL can
+// round the source's nanoseconds across a millisecond boundary.
+const timestamp = z.iso.datetime({ offset: true }).transform(value => new Date(value).toISOString());
 const nullableText = z.string().nullable().default(null);
 const nullableTimestamp = timestamp.nullable().default(null);
 const sourceEnums = { status: z.string(), priority: z.number().int(), issue_type: z.string() };
