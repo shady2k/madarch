@@ -1,4 +1,6 @@
 #!/bin/sh
+# Legacy tracker maintenance remains available until M2.
+[ "${MADARCH_TRACKER_LEGACY:-}" = 1 ] || exit 0
 # Points a new checkout at the machine's tracker store (see
 # .shady2k/integration.md, "Tracker layout"). git runs this after
 # `git worktree add` (and every checkout): a new worktree has no .beads link

@@ -1,11 +1,12 @@
 // Tests for the document adapter and wrapper (.shady2k/documents.mjs), run
-// against throwaway git repositories: real files, real git, a real tracker export.
+// against throwaway git repositories: real files, real git, a fixture for the tracker CLI.
 //   node --test .shady2k/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, symlinkSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { digest, decided } from './checks/check-docs.mjs';
 import { parseChange, buildInputs, runCheck, commitGate, isProduct, revisionOf, checkRevisionOf } from './documents.mjs';
@@ -93,6 +94,15 @@ const POLICY = {
 const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_(INDEX_FILE|DIR|WORK_TREE|PREFIX)$/.test(k)));
 const made = [];
 process.on('exit', () => { for (const dir of made) rmSync(dir, { recursive: true, force: true }); });
+const bin = mkdtempSync(join(tmpdir(), 'madarch-docs-cli-'));
+made.push(bin);
+const cli = join(bin, 'madarch');
+writeFileSync(cli, '#!/bin/sh\n[ "$*" = "work list --details --json" ] || exit 2\ncat .git/work.json\n');
+chmodSync(cli, 0o755);
+process.env.PATH = `${bin}:${process.env.PATH}`;
+const uid = id => createHash('sha256').update(id).digest('hex').slice(0, 32)
+  .replace(/^(........)(....)(....)(....)(............)$/, '$1-$2-$3-$4-$5');
+
 
 function repo() {
   const root = mkdtempSync(join(tmpdir(), 'madarch-docs-'));
@@ -107,7 +117,12 @@ function repo() {
     writeFileSync(join(root, path), typeof text === 'string' ? text : JSON.stringify(text, null, 2));
   };
   const remove = (path) => rmSync(join(root, path), { recursive: true, force: true });
-  const tracker = (rows) => write('.beads/issues.jsonl', rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
+  const tracker = (rows) => write('.git/work.json', rows.map(r => ({
+    id: r.id, uid: uid(r.id), title: r.title, kind: r.issue_type, status: r.status,
+    labels: r.labels, body: r.description ?? '', parent: r.dependencies?.[0] ? uid(r.dependencies[0].depends_on_id) : null,
+    blockedBy: [], holder: null, reservationId: null, createdAt: r.created_at, updatedAt: r.updated_at,
+    comments: (r.comments ?? []).map((c, index) => ({ uid: String(c.id ?? `native-${index}`), at: c.created_at, author: 'Test', text: c.text })),
+  })));
   const commit = (msg = 'c') => { git('add', '-A'); git('commit', '-q', '--allow-empty', '-m', msg); return git('rev-parse', 'HEAD'); };
   write('.shady2k/config.json', { currentMilestone: 'mvp' });
   write('.shady2k/documents.json', DOC_CONFIG);
@@ -402,7 +417,7 @@ test('the refusal says what the change kind owes and how to record a check', () 
   const { text } = runCheck(r.root, { phase: 'acceptance', change: 'add-views', candidate: head });
   assert.match(text, /kind behavior/);
   assert.match(text, /owes/);
-  assert.match(text, /br comments add m-leaf 'check: \{"id":"static"/);
+  assert.match(text, /'check: \{"id":"static"[^\n]+ \| madarch work comment 'm-leaf'/);
   assert.match(text, new RegExp(revisionOf(r.root, head)));
   assert.ok(!existsSync(join(r.root, 'docs/system/capabilities/views.md')));
   assert.match(text, /docs\/system\/capabilities\/views\.md \(absent on the target/);
@@ -568,4 +583,10 @@ test('the tests ignore a hook\'s index: throwaway repositories work with GIT_IND
   try { assert.doesNotThrow(() => repo()); } finally {
     if (saved === undefined) delete process.env.GIT_INDEX_FILE; else process.env.GIT_INDEX_FILE = saved;
   }
+});
+
+test('document evidence refuses an unreadable product store', () => {
+  const r = repo();
+  r.remove('.git/work.json');
+  assert.throws(() => buildInputs(r.root, { phase: 'product' }), /madarch work list --details --json failed/);
 });

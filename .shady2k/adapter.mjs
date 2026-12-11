@@ -1,6 +1,5 @@
 #!/usr/bin/env node
-// Tracker adapter: reads the br (beads_rust) JSONL export and prints the
-// normalized input the shady2k-skills checks expect (see the skills' model.md).
+// Tracker adapter: reads madarch work and prints the normalized input the shady2k-skills checks expect (see the skills' model.md).
 //
 //   adapter.mjs backlog                       normalized live backlog
 //   adapter.mjs commits --message <file>      commit-link input for a pending message
@@ -11,7 +10,7 @@
 // The export is .beads/issues.jsonl, which br rewrites on every write; .beads is
 // this checkout's link to the machine's tracker store (off the branches). Each
 // issue carries its `[shady2k-time` comments raw (the run script reads them).
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,12 +27,6 @@ export function taskIds(message) {
   const ids = [];
   for (const m of message.matchAll(TASK_LINE)) for (const id of m[1].split(/[\s,]+/)) if (id) ids.push(id);
   return ids;
-}
-
-function readExport() {
-  const path = join(ROOT, EXPORT);
-  if (!existsSync(path)) throw new Error(`${EXPORT} not found: run \`br init\` or \`br sync --flush-only\``);
-  return readFileSync(path, 'utf8');
 }
 
 const TYPES = { epic: 'epic', feature: 'epic', task: 'task', bug: 'bug', chore: 'chore' };
@@ -88,9 +81,9 @@ export function normalize(text, source) {
       holder: r.assignee || null,
       // The set's work records (claims, receipts, events), raw and whole, with
       // br's own comment id, time and author: the gate judges them as stored.
-      comments: (r.comments ?? []).filter((c) => (c.text ?? '').startsWith('[shady2k-time'))
-        .map((c) => ({ id: String(c.id), at: c.created_at, author: c.author ?? '', body: c.text })),
+      records: (r.comments ?? []).map((c) => ({ id: String(c.id), at: c.created_at, author: c.author ?? '', body: c.text ?? '' })),
     };
+    out.comments = out.records.filter(comment => comment.body.startsWith(RECORD));
     if (status === 'implemented') out.integration = recorded(r, 'implemented');
     if (status === 'submitted') out.delivery = recorded(r, 'submitted');
     if (out.type === 'epic') {
@@ -102,50 +95,115 @@ export function normalize(text, source) {
   return { generatedAt: new Date().toISOString(), source, issues };
 }
 
-export function backlog() {
-  return normalize(readExport(), `br ${EXPORT} @ working tree`);
-}
-
 const adapterFile = fileURLToPath(import.meta.url);
 const CONTAINERS = new Set(['epic', 'feature', 'stage', 'milestone']);
 const uidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
-function workList() {
-  const args = ['work', 'list', '--json'];
+function workCommand(words, { root = ROOT, actor } = {}) {
+  const args = ['work', ...words, '--json'];
   if (process.env.MADARCH_WORK_PRODUCT) args.push('--product', process.env.MADARCH_WORK_PRODUCT);
   const env = { ...process.env };
   // Git hooks set these for their own checkout. The CLI may read a separate product.
   for (const name of ['GIT_INDEX_FILE', 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_PREFIX', 'GIT_COMMON_DIR']) delete env[name];
-  const result = spawnSync('madarch', args, { cwd: ROOT, env, encoding: 'utf8', maxBuffer: GIT_MAX_BUFFER });
-  const command = 'madarch work list --json';
+  if (actor !== undefined) env.GIT_AUTHOR_NAME = actor;
+  const result = spawnSync('madarch', args, { cwd: root, env, encoding: 'utf8', maxBuffer: GIT_MAX_BUFFER });
+  const command = `madarch work ${words.join(' ')} --json`;
   if (result.status !== 0) {
     const reason = result.error?.message || result.stderr?.trim() || result.signal || `exit ${result.status}`;
     throw new Error(`${adapterFile}:1: ${command} failed: ${reason}`);
   }
-  let items;
-  try { items = JSON.parse(result.stdout); } catch (error) {
+  try { return JSON.parse(result.stdout); } catch (error) {
     throw new Error(`${adapterFile}:1: ${command} returned invalid JSON: ${error.message}`);
   }
+}
+
+function workList(root, details = false) {
+  const items = workCommand(['list', ...(details ? ['--details'] : [])], { root });
   if (!Array.isArray(items) || items.some(item => !item || typeof item.id !== 'string' || !item.id
     || typeof item.uid !== 'string' || !uidPattern.test(item.uid) || typeof item.kind !== 'string' || !item.kind
     || (item.parent !== null && (typeof item.parent !== 'string' || !uidPattern.test(item.parent))))
     || new Set(items.map(item => item.id)).size !== items.length || new Set(items.map(item => item.uid)).size !== items.length) {
-    throw new Error(`${adapterFile}:1: ${command} returned invalid or duplicate work identities`);
+    throw new Error(`${adapterFile}:1: madarch work list returned invalid or duplicate work identities`);
   }
   return items;
 }
 
 const hex = (id) => id.replaceAll('-', '').toLowerCase();
 
-function commitInput(commits) {
-  const requested = new Set(commits.flatMap(commit => commit.taskIds));
-  if (!requested.size) return { issues: [], commits };
-  const items = workList();
+function workType(row) {
+  return CONTAINERS.has(row.kind) ? 'epic' : TYPES[row.values?.issue_type] ?? 'task';
+}
+
+function compareId(a, b) {
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+function legacyIssues(root, missing) {
+  if (![...missing].some(ref => /^madarch-[a-z0-9]+(?:\.[a-z0-9]+)*$/.test(ref))) return [];
+  const path = join(root, EXPORT);
+  let legacy;
+  try { legacy = readFileSync(path, 'utf8'); } catch (error) {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  }
+  console.error(`${path}:1: warning: checking missing task ids in the beads export until M2 removes the bridge.`);
+  return normalize(legacy, path).issues;
+}
+
+function requestedLegacy(root, missing, nativeIds) {
+  const legacy = legacyIssues(root, missing);
+  const byId = new Map(legacy.map(issue => [issue.id, issue]));
+  const wanted = new Set(missing);
+  for (const issue of legacy) if (missing.has(issue.parent)) wanted.add(issue.id);
+  for (const id of wanted) {
+    const parent = byId.get(id)?.parent;
+    if (parent) wanted.add(parent);
+  }
+  return legacy.filter(issue => wanted.has(issue.id) && !nativeIds.has(issue.id.toLowerCase()));
+}
+
+export function backlog({ root = ROOT, references = [] } = {}) {
+  const items = workList(root, true);
   const byUid = new Map(items.map(item => [item.uid, item.id]));
-  const issues = items.map(({ id, kind, parent }) => ({
-    id, type: CONTAINERS.has(kind) ? 'epic' : 'task', parent: byUid.get(parent) ?? null,
-  }));
-  const byId = new Map(issues.map(issue => [issue.id.toLowerCase(), issue.id]));
+  const issues = items.filter(row => row.status !== 'tombstone').map(row => {
+    if (!Array.isArray(row.labels) || !row.labels.every(label => typeof label === 'string')
+      || typeof row.body !== 'string' || !Number.isFinite(Date.parse(row.createdAt)) || !Number.isFinite(Date.parse(row.updatedAt))
+      || !Array.isArray(row.comments) || !row.comments.every(comment => typeof comment.text === 'string'
+        && typeof comment.uid === 'string' && typeof comment.author === 'string' && Number.isFinite(Date.parse(comment.at)))
+      || !Array.isArray(row.blockedBy) || !row.blockedBy.every(id => byUid.has(id)) || (row.parent !== null && !byUid.has(row.parent))
+      || (row.holder !== null && typeof row.holder !== 'string') || (row.reservationId !== null && typeof row.reservationId !== 'string')) {
+      throw new Error(`${adapterFile}:1: madarch work list returned incomplete details for ${row.id}`);
+    }
+    const labels = row.labels;
+    let status = STATUSES[row.status] ?? ({ done: 'closed', archived: 'closed', submitted: 'submitted', implemented: 'implemented' })[row.status]
+      ?? (row.status === null ? 'open' : undefined);
+    if (status === undefined) throw new Error(`${adapterFile}:1: unknown work status ${row.status} on ${row.id}`);
+    if (status === 'open' || status === 'active') {
+      const handoff = row.comments.findLast(comment => /^(implemented|submitted):/.test(comment.text));
+      if (labels.includes('implemented') || handoff?.text.startsWith('implemented:')) status = 'implemented';
+      else if (labels.includes('submitted') || handoff?.text.startsWith('submitted:')) status = 'submitted';
+    }
+    const records = row.comments.map(c => ({ id: c.uid, at: c.at, author: c.author, body: c.text }));
+    const issue = {
+      id: row.id, uid: row.uid, title: row.title, type: workType(row), status, parent: byUid.get(row.parent) ?? null,
+      labels: labels.filter(label => label !== 'submitted' && label !== 'implemented'), blockedBy: row.blockedBy.map(id => byUid.get(id)),
+      body: [row.body, row.values?.done_criterion].filter(Boolean).join('\n\n'), createdAt: row.createdAt, updatedAt: row.updatedAt, holder: row.holder, reservationId: row.reservationId,
+      comments: records.filter(record => record.body.startsWith(RECORD)), records,
+    };
+    if (status === 'implemented') issue.integration = recorded(row, 'implemented');
+    if (status === 'submitted') issue.delivery = recorded(row, 'submitted');
+    const acceptance = accepted(row);
+    if (acceptance) issue.acceptance = acceptance;
+    return issue;
+  });
+  const nativeIds = new Set(items.map(row => row.id.toLowerCase()));
+  const { missing } = resolveRefs(items, new Set(references));
+  issues.push(...requestedLegacy(root, missing, nativeIds));
+  return { generatedAt: new Date().toISOString(), source: 'madarch work list --json', issues: issues.sort(compareId) };
+}
+
+function resolveRefs(items, requested) {
+  const byId = new Map(items.map(item => [item.id.toLowerCase(), item.id]));
   const aliases = new Map();
   const missing = new Set();
   for (const ref of requested) {
@@ -169,23 +227,19 @@ function commitInput(commits) {
     // Shorter prefixes can name other entities. Never resolve those via the bridge.
   }
 
-  if ([...missing].some(ref => /^madarch-[a-z0-9]+(?:\.[a-z0-9]+)*$/.test(ref))) {
-    const path = join(ROOT, EXPORT);
-    let legacy;
-    try { legacy = readFileSync(path, 'utf8'); } catch (error) {
-      if (error.code !== 'ENOENT') throw error;
-    }
-    if (legacy !== undefined) {
-      console.error(`${path}:1: warning: checking missing task ids in the beads export until M2 removes the bridge.`);
-      const fallback = normalize(legacy, path).issues;
-      // Keep children of requested legacy ids so the check can still recognize containers.
-      for (const { id, type, parent } of fallback) {
-        if (!byId.has(id.toLowerCase()) && (missing.has(id) || missing.has(parent))) issues.push({ id, type, parent });
-      }
-    }
-  }
+  return { aliases, missing };
+}
 
-  issues.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+function commitInput(commits) {
+  const requested = new Set(commits.flatMap(commit => commit.taskIds));
+  if (!requested.size) return { issues: [], commits };
+  const items = workList(ROOT);
+  const byUid = new Map(items.map(item => [item.uid, item.id]));
+  const issues = items.map(row => ({ id: row.id, type: workType(row), parent: byUid.get(row.parent) ?? null }));
+  const { aliases, missing } = resolveRefs(items, requested);
+  issues.push(...requestedLegacy(ROOT, missing, new Set(issues.map(issue => issue.id.toLowerCase())))
+    .map(({ id, type, parent }) => ({ id, type, parent })));
+  issues.sort(compareId);
   return { issues, commits: commits.map(commit => ({
     ...commit, taskIds: commit.taskIds.map(id => aliases.get(id) ?? id),
   })) };
@@ -338,38 +392,33 @@ export function claimPlan(issues, id, isMerged, heldBy = null) {
   return { force };
 }
 
-// br checks a forced claim's holder atomically but not its blockers, so the
-// blockers are judged again after the claim: a prerequisite reopened, or a new
-// open blocker added, between the first judgement and br's write releases the
-// claim again and refuses.
 function claim(id, actor) {
   if (!id || !actor) throw new Error('claim needs <id> --actor <agent full name>');
   const isMerged = (rev) => { try { git('merge-base', '--is-ancestor', rev, 'HEAD'); return true; } catch { return false; } };
-  const br = (args) => execFileSync('br', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-  const plan = claimPlan(backlog().issues, id, isMerged);
-  if (plan.refuse) { console.error(`adapter: ${plan.refuse}`); process.exit(1); }
-  let out;
+  const { issues } = backlog();
+  const byId = new Map(issues.map(issue => [issue.id, issue]));
+  const { aliases } = resolveRefs(issues, [id]);
+  const item = byId.get(aliases.get(id) ?? id);
+  const plan = claimPlan(issues, item?.id ?? id, isMerged);
+  if (plan.refuse) throw new Error(`${adapterFile}:1: ${plan.refuse}`);
+  const blockers = item.blockedBy.map(ref => byId.get(ref)).filter(blocker => blocker.status !== 'closed');
+  const answer = workCommand(['claim', item.uid, ...blockers.flatMap(blocker => ['--allow-blocker', blocker.uid])], { actor });
+  if (!uidPattern.test(answer.reservationId)) throw new Error(`${adapterFile}:1: madarch work claim returned no reservation identity for ${id}`);
   try {
-    out = br(['update', id, '--claim', '--actor', actor, ...(plan.force ? ['--force'] : [])]);
-  } catch (e) {
-    console.error(`adapter: br refused the claim: ${(e.stderr || e.message).trim()}`);
-    process.exit(1);
+    const current = backlog().issues;
+    const held = current.find(issue => issue.uid === item.uid);
+    if (held?.reservationId !== answer.reservationId) throw new Error(`reservation for ${id} changed during verification`);
+    const again = claimPlan(current, held.id, isMerged, actor);
+    if (again.refuse) throw new Error(again.refuse);
+    const allowed = new Set(blockers.map(blocker => blocker.uid));
+    const fresh = current.filter(issue => held.blockedBy.includes(issue.id) && issue.status !== 'closed' && !allowed.has(issue.uid));
+    if (fresh.length) throw new Error(`new open prerequisites for ${id}: ${fresh.map(issue => issue.id).join(', ')}`);
+  } catch (error) {
+    try { workCommand(['release', answer.reservationId], { actor }); }
+    catch (releaseError) { throw new Error(`${adapterFile}:1: ${error.message}. Release of ${answer.reservationId} failed: ${releaseError.message}`); }
+    throw new Error(`${adapterFile}:1: reservation ${answer.reservationId} released: ${error.message}`);
   }
-  if (plan.force) {
-    const again = claimPlan(backlog().issues, id, isMerged, actor);
-    if (again.refuse) {
-      // Release only this actor's own claim; one held by someone else is theirs.
-      const now = backlog().issues.find((i) => i.id === id);
-      if (now?.holder !== actor) { console.error(`adapter: ${again.refuse} Nothing released.`); process.exit(1); }
-      try { br(['update', id, '--status', 'open', '--assignee', '', '--actor', actor]); } catch (e) {
-        console.error(`adapter: ${again.refuse} Releasing the claim failed too: ${(e.stderr || e.message).trim()}; release ${id} by hand.`);
-        process.exit(1);
-      }
-      console.error(`adapter: the claim was released: ${again.refuse}`);
-      process.exit(1);
-    }
-  }
-  process.stdout.write(out);
+  process.stdout.write(JSON.stringify(answer) + '\n');
 }
 
 function main() {

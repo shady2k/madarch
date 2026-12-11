@@ -8552,6 +8552,8 @@ type KindNativeTask implements Entity {
   statusAssertions: [Assertion!]!
   priority: String
   priorityAssertions: [Assertion!]!
+  labels: JSON
+  labelsAssertions: [Assertion!]!
   queuePosition: Int
   queuePositionAssertions: [Assertion!]!
   appliesToOf(first: Int, after: String): AppliesToConnection!
@@ -21330,6 +21332,12 @@ input KindMilestoneWhere {
   criterion: KindMilestoneCriterionFilter
 }
 
+input KindNativeTaskLabelsFilter {
+  _eq: JSON
+  _neq: JSON
+  _is_null: Boolean
+}
+
 input KindNativeTaskOrder {
   field: KindNativeTaskOrderField!
   direction: OrderDirection
@@ -21394,6 +21402,7 @@ input KindNativeTaskWhere {
   title: KindNativeTaskTitleFilter
   status: KindNativeTaskStatusFilter
   priority: KindNativeTaskPriorityFilter
+  labels: KindNativeTaskLabelsFilter
   queuePosition: KindNativeTaskQueuePositionFilter
 }
 
@@ -27245,6 +27254,7 @@ enum KindNativeTaskOrderField {
   title
   status
   priority
+  labels
   queuePosition
 }
 

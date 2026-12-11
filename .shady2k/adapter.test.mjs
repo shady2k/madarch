@@ -1,9 +1,9 @@
 // Tests for the tracker adapter's claim operation (.shady2k/adapter.mjs): the
-// judgement on pure data, then a real claim through br in a throwaway repository.
+// judgement on pure data and the CLI handoff in a throwaway repository.
 //   node --test .shady2k/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, copyFileSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, rmSync, copyFileSync, mkdirSync, writeFileSync, readFileSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -108,78 +108,54 @@ test('claim: only an open, unheld leaf is claimed', () => {
   assert.match(claimPlan([stage], 'missing', merged).refuse, /not in the tracker export/);
 });
 
-// A real tracker: br must be on PATH. The claim runs through the adapter's own
-// command line, as a worker would call it.
-const hasBr = (() => { try { execFileSync('br', ['--version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
-const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_(INDEX_FILE|DIR|WORK_TREE|PREFIX)$/.test(k)));
+const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) =>
+  !/^GIT_(INDEX_FILE|DIR|WORK_TREE|PREFIX|COMMON_DIR)$/.test(k) && k !== 'MADARCH_WORK_PRODUCT'));
 
-test('claim: through br, atomic and exclusive, keeping the edge', { skip: !hasBr && 'br is not installed' }, () => {
+test('claim rechecks the store and releases its exact reservation when a new blocker appears', () => {
   const root = mkdtempSync(join(tmpdir(), 'madarch-claim-'));
   try {
-    const run = (cmd, args) => execFileSync(cmd, args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: cleanEnv() }).trim();
-    const tryRun = (cmd, args) => { try { return { ok: true, out: run(cmd, args) }; } catch (e) { return { ok: false, out: `${e.stdout ?? ''}${e.stderr ?? ''}` }; } };
+    const env = { ...cleanEnv(), PATH: `${root}:${process.env.PATH}` };
+    const run = (cmd, args) => execFileSync(cmd, args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env }).trim();
     run('git', ['init', '-q', '-b', 'main']);
-    run('git', ['config', 'user.email', 'test@example.com']);
-    run('git', ['config', 'user.name', 'test']);
-    run('git', ['config', 'commit.gpgsign', 'false']);
-    run('git', ['commit', '-q', '--allow-empty', '-m', 'base']);
-    const head = run('git', ['rev-parse', 'HEAD']);
+    run('git', ['-c', 'user.email=test@example.com', '-c', 'user.name=Test', '-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', 'base']);
+    const revision = run('git', ['rev-parse', 'HEAD']);
     mkdirSync(join(root, '.shady2k'));
     copyFileSync(join(dirname(fileURLToPath(import.meta.url)), 'adapter.mjs'), join(root, '.shady2k/adapter.mjs'));
-    run('br', ['init', '--prefix', 't', '--actor', 'test']);
-    const make = (args) => run('br', ['create', '--json', '--actor', 'test', ...args]);
-    const idOf = (json) => JSON.parse(json).id;
-    const s = idOf(make(['--type', 'epic', '--title', 'Stage', '--description', '## Done when\nx']));
-    const p = idOf(make(['--type', 'task', '--title', 'Pre', '--parent', s]));
-    const a = idOf(make(['--type', 'task', '--title', 'Dep', '--parent', s]));
-    const b = idOf(make(['--type', 'task', '--title', 'Early', '--parent', s]));
-    run('br', ['dep', 'add', a, p, '--actor', 'test']);
-    run('br', ['dep', 'add', b, p, '--actor', 'test']);
-    const claim = (id, actor) => tryRun('node', ['.shady2k/adapter.mjs', 'claim', id, '--actor', actor]);
-
-    // Before the prerequisite is implemented, the dependant is refused.
-    const early = claim(b, 'w2');
-    assert.equal(early.ok, false);
-    assert.match(early.out, /is open; it must be closed, or implemented/);
-
-    run('br', ['update', p, '--add-label', 'implemented', '--actor', 'test']);
-    run('br', ['comments', 'add', p, `implemented: {"revision":"${head}","evidence":"test"}`, '--actor', 'test']);
-
-    const first = claim(a, 'w1');
-    assert.equal(first.ok, true, first.out);
-    const second = claim(a, 'w2');
-    assert.equal(second.ok, false);
-    assert.match(second.out, /is active, not open/);
-    // A worker that read the export before w1's claim still loses: br's own
-    // claim, forced past the blocker check, stays exclusive.
-    const raced = tryRun('br', ['update', a, '--claim', '--force', '--actor', 'w2']);
-    assert.equal(raced.ok, false);
-    assert.match(raced.out, /already assigned to w1/);
-
-    const shown = JSON.parse(run('br', ['show', a, '--json']));
-    const issue = Array.isArray(shown) ? shown[0] : shown;
-    assert.equal(issue.status, 'in_progress');
-    assert.equal(issue.assignee, 'w1');
-    assert.ok((issue.dependencies ?? []).some((d) => (d.depends_on_id ?? d.id) === p && (d.type ?? d.dependency_type) === 'blocks'), 'the blocking edge is kept');
-
-    // A later stage of the same feature: claimed once the earlier stage is
-    // accepted at a revision this checkout holds, while that stage stays open.
-    const f = idOf(make(['--type', 'epic', '--title', 'Feature', '--description', '## Done when\nx']));
-    const s1 = idOf(make(['--type', 'epic', '--title', 'Stage 1', '--parent', f, '--description', '## Done when\nx']));
-    const s2 = idOf(make(['--type', 'epic', '--title', 'Stage 2', '--parent', f, '--description', '## Done when\nx']));
-    const p1 = idOf(make(['--type', 'task', '--title', 'Pre 1', '--parent', s1]));
-    const a2 = idOf(make(['--type', 'task', '--title', 'Dep 2', '--parent', s2]));
-    run('br', ['dep', 'add', a2, p1, '--actor', 'test']);
-    run('br', ['update', p1, '--add-label', 'implemented', '--actor', 'test']);
-    run('br', ['comments', 'add', p1, `implemented: {"revision":"${head}","evidence":"test"}`, '--actor', 'test']);
-    const before = claim(a2, 'w3');
-    assert.equal(before.ok, false);
-    assert.match(before.out, /is not accepted yet/);
-    run('br', ['comments', 'add', s1, `accepted: {"base":"${head}","final":"${head}"}`, '--actor', 'test']);
-    const after = claim(a2, 'w3');
-    assert.equal(after.ok, true, after.out);
-    const stage1 = JSON.parse(run('br', ['show', s1, '--json']));
-    assert.equal((Array.isArray(stage1) ? stage1[0] : stage1).status, 'open', 'the accepted stage stays open');
+    const row = (id, extra = {}) => ({
+      id: `demo-${id}`, uid: `${id}0000000-0000-4000-8000-000000000000`, kind: 'native-task', status: 'open',
+      title: id, body: '', parent: null, labels: [], blockedBy: [], holder: null, reservationId: null, comments: [],
+      createdAt: '2026-12-11T00:00:00Z', updatedAt: '2026-12-11T00:00:00Z', ...extra,
+    });
+    const stage = row('a', { kind: 'stage' });
+    const record = { uid: row('d').uid, text: `implemented: ${JSON.stringify({revision, evidence: 'test'})}`, author: 'team', at: '2026-12-11T00:00:00Z' };
+    const blocker = row('b', { parent: stage.uid, comments: [record] });
+    const target = row('c', { parent: stage.uid, blockedBy: [blocker.uid] });
+    const newBlocker = row('d');
+    const reservation = row('e').uid;
+    writeFileSync(join(root, 'before.json'), JSON.stringify([stage, blocker, target]));
+    writeFileSync(join(root, 'after.json'), JSON.stringify([stage, blocker, newBlocker, {
+      ...target, status: 'in_progress', holder: 'worker', reservationId: reservation, blockedBy: [blocker.uid, newBlocker.uid],
+    }]));
+    writeFileSync(join(root, 'madarch'), `#!/bin/sh
+case "$*" in
+  "work list --details --json") if [ -f claimed ]; then cat after.json; else cat before.json; fi ;;
+  "work claim ${target.uid} --allow-blocker ${blocker.uid} --json")
+    [ "$GIT_AUTHOR_NAME" = worker ] || exit 3
+    touch claimed
+    printf '%s\n' '{"reservationId":"${reservation}"}' ;;
+  "work release ${reservation} --json")
+    [ "$GIT_AUTHOR_NAME" = worker ] || exit 3
+    printf '%s\n' "$3" > released
+    printf '%s\n' '{}' ;;
+  *) exit 2 ;;
+esac
+`);
+    chmodSync(join(root, 'madarch'), 0o755);
+    assert.throws(() => run(process.execPath, ['.shady2k/adapter.mjs', 'claim', target.id, '--actor', 'worker']), error => {
+      assert.match(String(error.stderr), /reservation .* released: .*prerequisite demo-d is open/);
+      return true;
+    });
+    assert.equal(readFileSync(join(root, 'released'), 'utf8').trim(), reservation);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

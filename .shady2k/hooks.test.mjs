@@ -28,7 +28,7 @@ function connectList() {
     .filter((word) => /^\.(shady2k|githooks|beads)\//.test(word));
 }
 
-function clone() {
+function clone(legacy = false) {
   const top = mkdtempSync(join(tmpdir(), 'madarch-hooks-'));
   made.push(top);
   const root = join(top, 'repo');
@@ -36,7 +36,7 @@ function clone() {
   const state = join(top, 'state');
   const remote = join(top, 'remote.git');
   mkdirSync(join(xdg, 'madarch'), { recursive: true });
-  const env = cleanEnv({ XDG_CONFIG_HOME: xdg, XDG_STATE_HOME: state });
+  const env = cleanEnv({ XDG_CONFIG_HOME: xdg, XDG_STATE_HOME: state, MADARCH_TRACKER_LEGACY: legacy ? '1' : '' });
   execFileSync('git', ['init', '-q', '--bare', '-b', 'main', remote], { env });
   const run = (cmd, args) => {
     try { return { code: 0, out: execFileSync(cmd, args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env }) }; }
@@ -168,8 +168,26 @@ test('connect: a file a hook reads is missing, so it names it and changes nothin
   assert.equal(c.run('git', ['config', '--get', 'core.hooksPath']).code, 1, 'core.hooksPath must stay unset');
 });
 
-test('connect: a real .beads folder is a second tracker, refused and left alone', { skip: !hasBr && 'br is not installed' }, () => {
+test('connect and pre-commit read the live tracker while leaving .beads alone', () => {
   const c = clone();
+  c.userList('secret-xyz\n');
+  mkdirSync(join(c.root, '.beads/issues.jsonl'), { recursive: true });
+  const bin = join(c.root, '.git/bin');
+  mkdirSync(bin);
+  const cli = join(bin, 'madarch');
+  writeFileSync(cli, '#!/bin/sh\n[ "$*" = "work list --details --json" ] || exit 2\nprintf "[]\\n"\n');
+  chmodSync(cli, 0o755);
+  c.env.PATH = `${bin}:${c.env.PATH}`;
+  delete c.env.MADARCH_WORK_PRODUCT;
+  let r = c.run('sh', ['.shady2k/connect.sh']);
+  assert.equal(r.code, 0, r.out);
+  r = c.run('sh', ['.githooks/pre-commit']);
+  assert.equal(r.code, 0, r.out);
+  assert.equal(lstatSync(join(c.root, '.beads/issues.jsonl')).isDirectory(), true);
+});
+
+test('connect: a real .beads folder is a second tracker, refused and left alone', { skip: !hasBr && 'br is not installed' }, () => {
+  const c = clone(true);
   c.userList('secret-xyz\n');
   mkdirSync(join(c.root, '.beads'));
   writeFileSync(join(c.root, '.beads/issues.jsonl'), '');
@@ -180,7 +198,7 @@ test('connect: a real .beads folder is a second tracker, refused and left alone'
 });
 
 test('connect: makes the machine store off the branches, links .beads to it, and a rerun is harmless', { skip: !hasBr && 'br is not installed' }, () => {
-  const c = clone();
+  const c = clone(true);
   c.userList('secret-xyz\n');
   for (let i = 0; i < 2; i++) {
     const r = c.run('sh', ['.shady2k/connect.sh']);
@@ -197,7 +215,7 @@ test('connect: makes the machine store off the branches, links .beads to it, and
 });
 
 test('connect: a worktree links to the one store, and its br writes are the main checkout\'s too', { skip: !hasBr && 'br is not installed' }, () => {
-  const c = clone();
+  const c = clone(true);
   c.userList('secret-xyz\n');
   assert.equal(c.run('sh', ['.shady2k/connect.sh']).code, 0);
   const wt = join(dirname(c.root), 'elsewhere', 'w');
@@ -215,7 +233,7 @@ test('connect: a worktree links to the one store, and its br writes are the main
 });
 
 test('post-checkout: a worktree added to a connected clone is linked to the store at once', { skip: !hasBr && 'br is not installed' }, () => {
-  const c = clone();
+  const c = clone(true);
   c.userList('secret-xyz\n');
   assert.equal(c.run('sh', ['.shady2k/connect.sh']).code, 0);
   const wt = join(dirname(c.root), 'elsewhere', 'w');
