@@ -16,6 +16,8 @@ export interface AgentUsageAccuracy {
   readonly incomplete: boolean;
 }
 
+export type AgentUsageStopScope = 'plugin' | 'run' | 'unit';
+
 /** One kind, field and model as the run's usage vertices state it. */
 export interface AgentUsageLine extends AgentUsageAccuracy {
   readonly kind: string;
@@ -34,7 +36,7 @@ export interface AgentUsageLine extends AgentUsageAccuracy {
   readonly cost: readonly { readonly currency: string; readonly amount: number }[];
   readonly turns: number;
   /** The bound that ended this line's run, and which declaration it was. */
-  readonly stopped: { readonly bound: 'tokens' | 'cost'; readonly scope: 'plugin' | 'run' } | null;
+  readonly stopped: { readonly bound: 'tokens' | 'cost'; readonly scope: AgentUsageStopScope } | null;
 }
 
 /** What the run's model calls cost, as recorded in the graph (madarch-stm0.4, decision 0035, item 22). */
@@ -48,7 +50,7 @@ export interface AgentUsageReport extends AgentUsageAccuracy {
   readonly cost: readonly { readonly currency: string; readonly amount: number }[];
   readonly turns: number;
   /** The bounds the run crossed, in code point order of the turn records. */
-  readonly stops: readonly { readonly kind: string; readonly field: string; readonly model: string; readonly bound: 'tokens' | 'cost'; readonly scope: 'plugin' | 'run' }[];
+  readonly stops: readonly { readonly kind: string; readonly field: string; readonly model: string; readonly bound: 'tokens' | 'cost'; readonly scope: AgentUsageStopScope }[];
 }
 
 /** Raw counters at the last durable point in one ACP session. Spend fields remain deltas. */
@@ -85,7 +87,7 @@ export interface AgentUsageRecord {
   readonly turns: number;
   readonly reported: boolean;
   readonly stopped: 'tokens' | 'cost' | null;
-  readonly stoppedScope: 'plugin' | 'run' | null;
+  readonly stoppedScope: AgentUsageStopScope | null;
   readonly estimate?: boolean | null;
   readonly final?: boolean;
   readonly updatedAt?: string;

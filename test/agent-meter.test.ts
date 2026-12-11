@@ -210,6 +210,20 @@ describe('the meter counts what the agent reports', () => {
     expect(budget.tokens).toBe(1000);
   });
 
+  test('a unit share includes cache reads and spend adopted by a retry', async () => {
+    const budget = new AgentRunBudget({ tokens: 400 });
+    const first = meterOf({ budget, unitTokenShare: 100 });
+    expect(await first.endTurn({ usage: { cachedReadTokens: 80 } })).toBeUndefined();
+    expect(first.wrapNotice()).toContain("80 tokens of this unit's 100-token share");
+
+    const retry = meterOf({ budget, unitTokenShare: 100, adopted: first.rows() });
+    const stop = await retry.endTurn({ usage: { cachedReadTokens: 20 } });
+    expect(stop).toMatchObject({ scope: 'unit', bound: 'tokens', spent: 100, limit: 100 });
+    expect(budget.tokens).toBe(100);
+    expect(meterOf({ budget, unitTokenShare: 100, adopted: retry.rows() }).overBudget()).toMatchObject({ scope: 'unit' });
+    expect(meterOf({ budget, unitTokenShare: 100, unit: 'independent' }).overBudget()).toBeUndefined();
+  });
+
   test('an agent that reports no usage is a row that says so, its spend the estimate of what it streamed', async () => {
     const where = folder();
     const connection = await connectAcpAgent({ id: 'fake', command: process.execPath, args: [FAKE_AGENT, '--scenario', 'no-usage'] }, { cwd: where });

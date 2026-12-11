@@ -22,6 +22,7 @@ import { prepareStore } from '../src/adapters/prepare-store.js';
 import type { DatabaseOwner } from '../src/adapters/database-owner.js';
 import type { GraphContract } from '../src/graph/contract.js';
 import { readProgress } from '../src/graph/fill-orchestration.js';
+import { readAgentUsageRows } from '../src/adapters/agent-usage.js';
 import { readProducerOutcomes } from '../src/graph/producer-outcomes.js';
 import { readKindAssertions } from '../src/graph/records.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
@@ -61,6 +62,7 @@ const graphRequest = (name, args) => fetch(new URL('/graph/' + name, process.env
   body: JSON.stringify(args),
 });
 let cancelledPrompt;
+const shareUsage = { inputTokens: 40, cachedReadTokens: 520, totalTokens: 560 };
 createInterface({ input: process.stdin }).on('line', async (line) => {
   const m = JSON.parse(line);
   if (!m.method) { pending.get(m.id)?.(m); pending.delete(m.id); return; }
@@ -69,12 +71,28 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     send({ id: m.id, result: { sessionId: 'fixture-session', models: { currentModelId: 'fixture-model', availableModels: [{ modelId: 'fixture-model', name: 'Fixture model' }] } } });
   }
   if (m.method === 'session/cancel' && cancelledPrompt !== undefined) {
-    send({ id: cancelledPrompt, result: { stopReason: 'cancelled', usage: { inputTokens: 11841, cachedReadTokens: 189760, totalTokens: 201601 } } });
+    const usage = process.argv[3] === 'unit-share' ? shareUsage : { inputTokens: 11841, cachedReadTokens: 189760, totalTokens: 201601 };
+    send({ id: cancelledPrompt, result: { stopReason: 'cancelled', usage } });
     cancelledPrompt = undefined;
   }
   if (m.method === 'session/prompt') {
     const sessionId = m.params.sessionId;
     if (observer !== undefined) await fetch(observer + '/prompt', { method: 'POST', body: JSON.stringify(m.params.prompt[0].text) });
+    if (process.argv[3] === 'unit-share' && m.params.prompt[0].text.includes('Task: {"kind":"probe.reader"')) {
+      cancelledPrompt = m.id;
+      for (let i = 0; i < 12; i++) {
+        const reply = await graphRequest('graph_overview', {});
+        await reply.text();
+        if (!reply.ok) return;
+        send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'x'.repeat(240) } } } });
+        // Wait for the host's cancellation before admitting another read.
+        await new Promise(resolve => setTimeout(resolve, 20));
+        if (cancelledPrompt === undefined) return;
+      }
+      cancelledPrompt = undefined;
+      send({ id: m.id, result: { stopReason: 'end_turn', usage: shareUsage } });
+      return;
+    }
     if (process.argv[3] === 'budget-report') {
       cancelledPrompt = m.id;
       for (let i = 0; i < 41; i++) {
@@ -407,12 +425,16 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
     } finally { await owner.close(); }
   }, 120_000);
 
-  test('the packaged agent pauses on reported spend and publishes a novel kind after 30 reads on resume', async () => {
+  function packagedAgentFixture(extraKind?: string) {
     const f = fixture(true);
     const manifest = parseDocument(readFolderManifestText(f.product));
     manifest.setIn(['plugins'], [{ id: 'agent-fill', version: 1, path: 'plugins/agent-fill', inputs: [], outputs: [], closure: ['plugins/agent-fill/contract.json', 'plugins/agent-fill/main.ts', 'plugins/agent-fill/plugin.json', 'plugins/agent-fill/prompt.md'] }]);
     manifest.setIn(['kinds', 'probe.summary', 'fields'], [{ name: 'id', type: 'text' }, { name: 'title', type: 'text' }]);
     manifest.setIn(['kinds', 'probe.summary', 'agent'], { plugin: 'agent-fill', fields: '*' });
+    if (extraKind !== undefined) {
+      const summary = manifest.toJS().kinds['probe.summary'];
+      manifest.setIn(['kinds', extraKind], { ...summary, id: extraKind });
+    }
     writeFolderManifest(f.product, manifest.toString());
     const closure = closureOf(join(f.product, 'plugins/agent-fill')).hash;
     writeFileSync(join(f.product, 'madarch/plugins.lock'), `plugins:
@@ -425,6 +447,11 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
     expect(declarations.manifest.findings).toEqual([]);
     execFileSync('git', ['-C', f.product, 'add', '-A']);
     execFileSync('git', ['-C', f.product, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'agent-bound kind']);
+    return { ...f, closure };
+  }
+
+  test('the packaged agent pauses on reported spend and publishes a novel kind after 30 reads on resume', async () => {
+    const f = packagedAgentFixture();
     const contract = await readPinnedGraphContract(f.product);
     const owner = await createTestDatabaseOwner({ btreeGist: true, graphContract: contract });
     const observer = startAgentFixtureObserver<string>();
@@ -433,7 +460,7 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
       const options: RunFillOptions = {
         product: f.product, targets: { kinds: ['probe.summary'] }, database: owner,
         prepareContract: async (contract) => { await prepareStore(owner, { contract }); },
-        home: f.home, releaseHashes: [...RELEASE_CLOSURE_HASHES, closure], steps: ['plugin-turns'],
+        home: f.home, releaseHashes: [...RELEASE_CLOSURE_HASHES, f.closure], steps: ['plugin-turns'],
       };
       const agentFor = (scenario: string) => ({
         adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake, 'graph', scenario] },
@@ -462,6 +489,40 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
       expect(await readSummaryOpinions(owner, contract)).toEqual([{ title: 'Alpha and Beta', producer: 'agent-fill' }]);
       expect(observer.observations('prompt')[0]).toContain('within the first 10 tool calls');
     } finally { await observer.close(); await owner.close(); }
+  }, 120_000);
+
+  test('a reading agent spends its unit share and releases the worker for an independent publication', async () => {
+    const f = packagedAgentFixture('probe.reader');
+    const contract = await readPinnedGraphContract(f.product);
+    const owner = await createTestDatabaseOwner({ btreeGist: true, graphContract: contract });
+    const reader = 'plugin-turns/agent-fill:probe.reader';
+    const writer = 'plugin-turns/agent-fill:probe.summary';
+    try {
+      const run = await runFill({
+        product: f.product, targets: { kinds: ['probe.reader', 'probe.summary'] }, database: owner,
+        prepareContract: async (contract) => { await prepareStore(owner, { contract }); },
+        home: f.home, releaseHashes: [...RELEASE_CLOSURE_HASHES, f.closure], steps: ['plugin-turns'],
+        tokenCap: 2_000, pauseAfterTokens: 800, workers: 1,
+        pluginAgent: {
+          adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake, 'graph', 'unit-share'] },
+          connect: connectAcpAgent,
+        },
+      });
+      if (!run.ok) throw new Error(run.reason);
+      const events = await readProgress(owner, run.runId);
+      const failed = events.findIndex(event => event.kind === 'unit-failed' && event.unitId === reader);
+      const published = events.findIndex(event => event.kind === 'unit-published' && event.unitId === writer);
+      expect(failed).toBeGreaterThanOrEqual(0);
+      expect(published).toBeGreaterThan(failed);
+      expect(events[failed]?.summary).toContain('560 tokens (including cache reads) of its 500-token share');
+      expect(events[failed]?.summary).toContain('The live estimate at cancellation was 540 tokens.');
+      expect(events[failed]?.summary).toContain('submit a supported batch');
+      expect(events.some(event => event.kind === 'run-paused')).toBe(false);
+      expect(await readAgentUsageRows(owner, run.runId, reader)).toEqual([
+        expect.objectContaining({ totalTokens: 560, cachedReadTokens: 520, stopped: 'tokens', stoppedScope: 'unit' }),
+      ]);
+      expect(await readSummaryOpinions(owner, contract)).toEqual([{ title: 'Alpha and Beta', producer: 'agent-fill' }]);
+    } finally { await owner.close(); }
   }, 120_000);
 
   test('a deterministic-only plugin still fills without configuring or starting any agent', async () => {
