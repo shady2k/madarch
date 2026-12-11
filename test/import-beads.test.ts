@@ -48,7 +48,7 @@ test('beads import reconciles PostgreSQL, preserves provenance and isolates refu
       ok: true, tasks: { ...count(4), created: 4, updated: 0 }, comments: { ...count(1), created: 1 },
       links: count(4), relations, diagnostics: [],
     });
-    const items = await run(['list', '--details']);
+    const items = await run(['list']);
     const child = items.find((item: { title: string }) => item.title === 'Child');
     const parent = items.find((item: { title: string }) => item.title === 'Parent');
     const removed = items.find((item: { title: string }) => item.title === 'Removed');
@@ -64,9 +64,8 @@ test('beads import reconciles PostgreSQL, preserves provenance and isolates refu
       ok: true, tasks: { ...count(4), created: 0, updated: 0 }, comments: { ...count(1), created: 0, updated: 0 },
       links: { ...count(4), created: 0 }, relations, diagnostics: [],
     });
-    expect(await run(['list', '--details'])).toEqual(items);
+    expect(await run(['list'])).toEqual(items);
     expect(await run(['show', child.uid])).toEqual(detail);
-    expect(await run(imported, 0, false)).toContain('Tasks: 4 in file, 4 in store');
 
     const cyclic = fixture.replace('"close_reason":"Shipped"', '"close_reason":"Shipped","dependencies":[{"depends_on_id":"demo-child","type":"parent-child"}]');
     writeFileSync(path, cyclic.replace('"Child"', '"Renamed"') +
@@ -74,16 +73,11 @@ test('beads import reconciles PostgreSQL, preserves provenance and isolates refu
       '{"id":"unknown-type","title":"Bad type","status":"open","priority":1,"issue_type":"unknown"}\n' +
       '{"id":"bad-priority","title":"Bad priority","status":"open","priority":9,"issue_type":"task"}\n' +
       '{"id":"later","title":"Later","status":"open","priority":2,"issue_type":"task","dependencies":[{"depends_on_id":"missing","type":"related"}]}\n');
-    const partial = await run(imported, 2);
-    expect(partial).toMatchObject({
-      ok: false, tasks: { inFile: 8, inStore: 5, created: 1, updated: 1, skipped: 0, unmapped: 3 },
-      links: { inFile: 6, inStore: 4, skipped: 2, unmapped: 0 },
-    });
-    expect(partial.diagnostics).toEqual(expect.arrayContaining([
-      expect.stringMatching(/:2: .*would create a cycle/u),
-      expect.stringContaining(`${path}:5: `), expect.stringContaining(`${path}:6: `),
-      expect.stringContaining(`${path}:7: `), expect.stringContaining(`${path}:8: `),
-    ]));
+    const partial = await run(imported, 2, false);
+    expect(partial).toContain('Tasks: 8 in file, 5 in store, 0 skipped, 3 unmapped, 1 created, 1 updated');
+    expect(partial).toContain('Links: 6 in file, 4 in store, 2 skipped, 0 unmapped');
+    expect(partial).toMatch(/:2: .*would create a cycle/u);
+    for (const line of [5, 6, 7, 8]) expect(partial).toContain(`${path}:${line}: `);
     const renamed = await run(['show', child.uid]);
     expect(renamed).toMatchObject({ title: 'Renamed', request: detail.request, comments: detail.comments });
   } finally {
