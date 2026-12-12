@@ -243,7 +243,8 @@ describe('submit_result leaves an entry it cannot take out, and names it', () =>
 
   test('a row without a usable citation names the evidenceBase it must copy', async () => {
     const { submission, committed } = setup();
-    const answer = await submission.putBatch('vertices', [{ ...vertex, evidence: undefined }]) as { error?: { fixHint: string; items: { reason?: string }[] } };
+    const { evidence: _evidence, ...uncited } = vertex;
+    const answer = await submission.putBatch('vertices', [uncited]) as { error?: { fixHint: string; items: { reason?: string }[] } };
     expect(committed).toHaveLength(0);
     expect(answer.error?.fixHint).toContain('evidenceBase');
     expect(answer.error?.items[0]?.reason).toContain('evidenceBase');
