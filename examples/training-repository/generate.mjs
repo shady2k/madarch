@@ -24,6 +24,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const checkout = path.resolve(here, '../..');
 const templateRoot = path.join(here, 'template');
 const DIRECTIVE = /^\s*(?:\/\/|#|--|<!--)\s*@@\s*(.*?)\s*(?:-->)?\s*$/;
+/** Sorting by code point, as every listing of this generator orders its paths. */
+const codePointOrder = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
 /** Every file under template/, as posix paths relative to it, sorted by code point. */
 export async function templateFiles(dir = templateRoot, prefix = '') {
@@ -34,7 +36,24 @@ export async function templateFiles(dir = templateRoot, prefix = '') {
     else if (entry.isFile()) out.push(rel);
     else throw new Error(`${path.join(dir, entry.name)}: only regular files and folders are allowed in template/`);
   }
-  return out.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  return out.sort(codePointOrder);
+}
+
+/**
+ * The commit ids a template file's directives name. Its text depends on `reach`
+ * (the commits already made) through these ids alone, so two commits that reach
+ * the same set of them render the file to the same text.
+ */
+export function directiveIds(text) {
+  const out = new Set();
+  for (const line of text.split('\n')) {
+    const m = DIRECTIVE.exec(line);
+    if (!m) continue;
+    const words = m[1].split(/\s+/);
+    if (words[0] === 'end' && words.length === 1) continue;
+    for (let w = 1; w < words.length; w += 2) out.add(words[w]);
+  }
+  return [...out];
 }
 
 /**
@@ -120,9 +139,14 @@ export async function generate(destination) {
   // that walk the checkout from picking up the generated repository's own *.test.ts files.
   const onDisk = new Map();
   for (const f of await templateFiles()) onDisk.set(f.endsWith('.template') ? f.slice(0, -'.template'.length) : f, f);
-  const files = [...onDisk.keys()].sort((x, y) => (x < y ? -1 : x > y ? 1 : 0));
+  const files = [...onDisk.keys()].sort(codePointOrder);
   const sources = new Map();
-  for (const f of files) sources.set(f, await readFile(path.join(templateRoot, onDisk.get(f)), 'utf8'));
+  const sourceIds = new Map();
+  for (const f of files) {
+    const text = await readFile(path.join(templateRoot, onDisk.get(f)), 'utf8');
+    sources.set(f, text);
+    sourceIds.set(f, directiveIds(text));
+  }
   const named = COMMITS.filter((c) => c.id);
   const ids = new Set(named.map((c) => c.id));
   if (ids.size !== named.length) throw new Error('history.mjs: a commit id is used twice');
@@ -134,7 +158,7 @@ export async function generate(destination) {
 
   // One context per branch: the commits already made on it, the files it holds
   // (output path -> template path) and what they rendered to.
-  const contexts = new Map([['main', {reach: new Set(), state: new Map(), rendered: new Map()}]]);
+  const contexts = new Map([['main', {reach: new Set(), state: new Map(), rendered: new Map(), renderedKeys: new Map()}]]);
   let current = 'main';
   const shas = {};
 
@@ -152,7 +176,7 @@ export async function generate(destination) {
     const branch = commit.branch ?? 'main';
     if (!contexts.has(branch)) {
       const from = contexts.get('main');
-      contexts.set(branch, {reach: new Set(from.reach), state: new Map(from.state), rendered: new Map(from.rendered)});
+      contexts.set(branch, {reach: new Set(from.reach), state: new Map(from.state), rendered: new Map(from.rendered), renderedKeys: new Map(from.renderedKeys)});
       git(['checkout', '--quiet', '-b', branch]);
       current = branch;
     } else if (current !== branch) {
@@ -199,8 +223,16 @@ export async function generate(destination) {
     }
     ctx.reach.add(commit.id ?? `merge:${commit.merge}`);
 
+    // A file is rendered again only when the commits it names have moved: 71 commits re-rendered every file of the
+    // repository each time, though only a file's own commits can change its text.
     const next = new Map();
-    for (const [outPath, tpl] of ctx.state) next.set(outPath, render(sources.get(tpl), ctx.reach, ids, `template/${onDisk.get(tpl)}`));
+    const nextKeys = new Map();
+    for (const [outPath, tpl] of ctx.state) {
+      const key = `${tpl}\u0000${sourceIds.get(tpl).filter((id) => ctx.reach.has(id)).join(',')}`;
+      if (ctx.renderedKeys.get(outPath) === key && ctx.rendered.has(outPath)) next.set(outPath, ctx.rendered.get(outPath));
+      else next.set(outPath, render(sources.get(tpl), ctx.reach, ids, `template/${onDisk.get(tpl)}`));
+      nextKeys.set(outPath, key);
+    }
     const previous = commit.merge ? contexts.get('main').rendered : ctx.rendered;
     const changed = new Set();
     for (const [p, text] of next) if (previous.get(p) !== text) changed.add(p);
@@ -218,16 +250,28 @@ export async function generate(destination) {
       }
     }
 
-    for (const p of previous.keys()) if (!next.has(p)) await rm(path.join(dest, p), {force: true});
-    for (const [p, text] of next) {
+    // A commit writes the files it changes, not the tree: every other file on disk already holds its text, and the
+    // whole-tree rewrite of each commit was most of the generator's time. A merge is the exception below.
+    const removed = [...changed].filter((p) => !next.has(p)).sort(codePointOrder);
+    for (const p of removed) await rm(path.join(dest, p), {force: true});
+    const written = commit.merge ? [...next.keys()].sort(codePointOrder) : [...changed].filter((p) => next.has(p)).sort(codePointOrder);
+    for (const p of written) {
       const target = path.join(dest, p);
       await mkdir(path.dirname(target), {recursive: true});
-      await writeFile(target, text);
+      await writeFile(target, next.get(p));
     }
     ctx.rendered = next;
-    if (commit.merge) contexts.get('main').rendered = next;
+    ctx.renderedKeys = nextKeys;
+    if (commit.merge) {
+      contexts.get('main').rendered = next;
+      contexts.get('main').renderedKeys = nextKeys;
+    }
 
-    git(['add', '-A']);
+    // A merge leaves the index and the working tree in whatever it produced, so it is staged whole; every other
+    // commit stages the files it changed, and the index already holds the rest. The paths are literal: a file name
+    // is not a pathspec pattern.
+    if (commit.merge) git(['add', '-A']);
+    else git(['add', '-A', '--', ...[...removed, ...written].sort(codePointOrder).map((p) => `:(literal)${p}`)]);
     const committed = commit.committerDate ?? commit.date;
     const message = commit.merge ? `${commit.message}\n` : `${commit.message}\n${commit.body ? `\n${commit.body.trim()}\n` : ''}`;
     git(['commit', '--quiet', '--no-verify', '--cleanup=verbatim', '-F', '-'], {
