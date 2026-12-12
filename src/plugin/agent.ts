@@ -427,9 +427,7 @@ export class PluginAgentBridge {
         const unusable = (reason: string): UnitBoundStop => stop === undefined
           ? new UnitBoundStop('answer', `${WHERE}: ${reason}`)
           : new UnitBoundStop('tokens', `${stop.message}; ${reason}`);
-        // The facts and the final marker come from the unit's fill commands (ALX-2178, PR 1, section 4):
-        // the chat text is no channel for either, so a remark the agent writes beside its work can no longer cost the
-        // whole turn, and no batch and no `end_turn` is read as proof of coverage.
+        // Fact rows come from the attempt file. Only the optional whole-answer marker affects settlement.
         const submitted = collect === undefined ? this.options.readSubmission?.() :
           await settle(controller.signal.aborted ? 'cancelled' : answer.stopReason, answer.text, loopStop?.message ?? stop?.message);
         if (submitted === undefined) throw unusable('this host gives the unit no submission, so no answer of its agent can be taken');

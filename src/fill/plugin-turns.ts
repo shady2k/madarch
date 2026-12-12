@@ -1313,7 +1313,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       return await settleAgentFacts(turn, {
         read: () => submission!.read(),
         diagnose: message => progress?.(message),
-        note: (_stage, counts) => withSpanSync('fill.agent.validation', counts, () => {}),
+        note: counts => withSpanSync('fill.agent.validation', counts, () => {}),
         ...(incompleteFiles ? { incomplete: 'The file producer reported incomplete source coverage.' } : {}),
         async accept(raw) {
           const parsed = factLine.safeParse(raw);

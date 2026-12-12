@@ -21,12 +21,12 @@ export interface AgentFileTurn {
 export async function settleAgentFacts(turn: AgentFileTurn, host: {
   accept(row: unknown): Promise<string | undefined>;
   read(): AgentSubmissionView;
-  note(stage: 'validation', counts: { accepted: number; rejected: number }): void;
+  note(counts: { accepted: number; rejected: number }): void;
   diagnose(message: string): void;
   incomplete?: string;
 }): Promise<AgentSubmissionView> {
-  const diagnostics: string[] = [];
   let accepted = 0;
+  let rejected = 0;
   let start = 0;
   let line = 0;
   while (start < turn.bytes.length) {
@@ -50,19 +50,18 @@ export async function settleAgentFacts(turn: AgentFileTurn, host: {
     }
     if (problem === undefined) accepted++;
     else {
-      const diagnostic = FACTS_FILE + ':' + String(line) + ' ' + problem;
-      diagnostics.push(diagnostic);
-      host.diagnose(diagnostic);
+      rejected++;
+      host.diagnose(FACTS_FILE + ':' + String(line) + ' ' + problem);
     }
   }
-  host.note('validation', { accepted, rejected: diagnostics.length });
+  host.note({ accepted, rejected });
 
   const submitted = host.read();
   const marker = turn.text.trim();
   const hasFacts = submitted.vertices.length + submitted.edges.length > 0;
   const cleanNone = marker === 'none' && !hasFacts && line === 0;
   const cause = turn.bound ?? (turn.stopReason !== 'end_turn' ? 'ACP stopped with ' + turn.stopReason + '.' :
-    diagnostics.length > 0 ? String(diagnostics.length) + ' fact line(s) refused. See the output line diagnostics.' :
+    rejected > 0 ? String(rejected) + ' fact line(s) refused. See the output line diagnostics.' :
     host.incomplete ?? (submitted.problems.length > 0 ? 'The attempt reported places it could not read.' :
     marker === 'partial' ? 'The agent reported partial coverage.' :
     cleanNone ? 'The agent found no facts.' :

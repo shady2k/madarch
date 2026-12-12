@@ -173,7 +173,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       answer.vertices.push(
         { kind: 'domain', key: { name: 'Ghost' }, values: { colour: 'red' }, evidence: domains[0].evidence },
         { kind: 'nonsense', key: { name: 'Nothing' }, values: {}, evidence: domains[0].evidence },
-        { kind: 'domain', key: { name: 'Absent' }, values: { description: 'read from a file that is not there' }, evidence: { path: 'src/absent.ts', lineStart: 1, lineEnd: 1, quote: 'Missing' } },
+        { kind: 'domain', key: { name: 'Absent' }, values: { description: 'read from a file that is not there' }, evidence: { path: 'README.md', lineStart: 1, lineEnd: 1, quote: '# Orders and identity' } },
       );
       answer.vertices.push({ ...domains[0], key: { name: 'Wrong quote' }, evidence: { ...domains[0].evidence, quote: 'Wrong quote' } });
     }
@@ -611,7 +611,7 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
     try {
       const run = await runFill({
         product: f.product, targets: { kinds: ['domain'], requested: ['domain'] },
-        tokenCap: 200_000, database: owner,
+        paths: ['src'], tokenCap: 200_000, database: owner,
         prepareContract: async (contract) => { await prepareTestStore(owner, { contract }); },
         home: f.home, steps: ['plugin-turns'], workers: 1,
         unconfined: true,
