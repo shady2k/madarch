@@ -1,14 +1,11 @@
 import { expect } from 'bun:test';
-import { mkdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { delimiter, dirname, join } from 'node:path';
 import { graphSearch, graphText } from '../../src/operations/graph.js';
 import { operations } from '../../src/operations/registry.js';
 import { operationPath } from '../../src/operations/http-values.js';
 import type { Operation } from '../../src/operations/contract.js';
-import { fillBwrapArguments } from '../../src/plugin/sandbox.js';
-import { declarePinnedTextIndexQueue, servePinnedTextIndexes } from '../../src/knowledge/pinned-text-build.js';
-import { openFillRunQueue } from '../../src/fill/run-jobs.js';
-import { readBlobThroughPlugin } from '../../src/plugin/file-reads.js';
 import type { TestDatabaseOwner } from '../test-database.js';
 
 interface SearchData {
@@ -26,12 +23,106 @@ interface TextData {
 
 export const PINNED_PHRASE = 'amber kestrels reconcile invoices';
 
-export function compilePinnedTextCli(root: string): string {
+function compile(output: string, ...entries: string[]): void {
+  const built = Bun.spawnSync([process.execPath, 'build', '--compile', '--compile-autoload-package-json',
+    ...entries, '--outfile', output]);
+  expect(built.exitCode, `${output}: ${built.stderr.toString()}`).toBe(0);
+}
+
+interface Attempt {
+  port: number;
+  url: string;
+  token: string;
+  run: string;
+  unit: string;
+}
+
+async function runCli(argv: string[], env: NodeJS.ProcessEnv, body?: unknown) {
+  const child = Bun.spawn(argv, {
+    stdout: 'pipe', stderr: 'pipe', env, signal: AbortSignal.timeout(150_000),
+    stdin: body === undefined ? 'ignore' : new Blob([JSON.stringify(body)]),
+  });
+  const [code, stdout, stderr] = await Promise.all([
+    child.exited, new Response(child.stdout).text(), new Response(child.stderr).text(),
+  ]);
+  return { code, stdout, stderr };
+}
+
+export async function runReleasePinnedTextGate(
+  fixture: { root: string; home: string; product: string },
+  owner: TestDatabaseOwner,
+  verify: (uid: string) => Promise<void>,
+): Promise<void> {
+  const { root, home, product } = fixture;
   const binary = join(root, 'madarch');
-  const compiled = Bun.spawnSync([process.execPath, 'build', '--compile', 'scripts/madarch.ts',
-    'src/graph/read-worker.ts', '--outfile', binary]);
-  if (compiled.exitCode !== 0) throw new Error(`${import.meta.path}:33: ${binary}: ${compiled.stderr.toString()}`);
-  return binary;
+  compile(binary, 'scripts/madarch.ts', 'src/graph/read-worker.ts');
+  // The ACP peer accepts fixture commands only after the real session prompts it.
+  const route = '/' + randomUUID();
+  let gate: Promise<string> | undefined;
+  const rendezvous = Bun.serve({
+    hostname: '127.0.0.1', port: 0, idleTimeout: 180,
+    async fetch(request) {
+      if (request.method !== 'POST' || new URL(request.url).pathname !== route) return new Response(null, { status: 404 });
+      if (gate !== undefined) return new Response('The gate already has its attempt.', { status: 409 });
+      const attempt = await request.json() as Attempt;
+      gate = runPinnedTextGate(binary, attempt, route, owner);
+      try {
+        await gate;
+        return new Response(null, { status: 204 });
+      } catch (error) {
+        return new Response(String(error), { status: 500 });
+      }
+    },
+  });
+  const app = join(root, 'app-dist');
+  const adapter = join(root, 'adapter');
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, MADARCH_HOME: home, MADARCH_APP: app,
+    PATH: [adapter, process.env.PATH].filter(Boolean).join(delimiter) };
+  delete env.MADARCH_PLUGIN_SANDBOX;
+  delete env.MADARCH_FILL_SANDBOX;
+  delete env.MADARCH_STORE_OWNER_URL;
+  delete env.MADARCH_STORE_OWNER_TOKEN;
+  let started = false;
+  try {
+    mkdirSync(join(app, 'dist'), { recursive: true });
+    writeFileSync(join(app, 'dist', 'index.html'), '<!doctype html><title>Fixture</title>');
+    mkdirSync(adapter);
+    const peerSource = join(root, 'peer.ts');
+    writeFileSync(peerSource, `const gateAddress = ${JSON.stringify(new URL(route, rendezvous.url).href)};\n`
+      + readFileSync(join(import.meta.dir, 'pinned-text-peer.ts'), 'utf8').replace('declare const gateAddress: string;\n', ''));
+    compile(join(adapter, 'codex-acp'), peerSource);
+    const daemon = await runCli([binary, 'start', '--home', home, '--port', '0'], env);
+    expect(daemon.code, daemon.stdout + daemon.stderr).toBe(0);
+    started = true;
+    const address = /https?:\/\/\S+/u.exec(daemon.stdout)?.[0];
+    if (address === undefined) throw new Error(`${import.meta.path}: The daemon printed no address: ${daemon.stdout}`);
+    const statusUrl = new URL('/products/graph-agent/api/status', address);
+    const deadline = Date.now() + 60_000;
+    let published = false;
+    while (Date.now() < deadline) {
+      const response = await fetch(statusUrl).catch(() => undefined);
+      if (response?.ok && (await response.json() as { publication?: string }).publication === 'done') {
+        published = true;
+        break;
+      }
+      await Bun.sleep(250);
+    }
+    expect(published, `${statusUrl}: The daemon did not publish the catalogue.`).toBe(true);
+
+    const fill = await runCli([binary, 'fill', 'start', '--product', product, '--home', home,
+      '--kind', 'domain', '--agent', 'codex', '--retries', '0', '--wait', '--json'], env);
+    if (gate === undefined) throw new Error(`${import.meta.path}: The confined ACP peer never reached its prompt. ${fill.stdout} ${fill.stderr}`);
+    const uid = await gate;
+    expect(fill.code, fill.stdout + fill.stderr).toBe(0);
+    const runId = (JSON.parse(fill.stdout) as { runId: string }).runId;
+    const run = await runCli([binary, 'fill', 'show', runId, '--product', product, '--home', home, '--json'], env);
+    expect(run.code, run.stdout + run.stderr).toBe(0);
+    expect(JSON.parse(run.stdout)).toMatchObject({ run: { state: 'succeeded' } });
+    await verify(uid);
+  } finally {
+    await rendezvous.stop(true);
+    if (started) await runCli([binary, 'stop', '--home', home], env);
+  }
 }
 
 function operation(id: string): Operation {
@@ -40,31 +131,19 @@ function operation(id: string): Operation {
   return entry;
 }
 
-export async function runPinnedTextGate(options: {
-  binary: string; cwd: string; env: Readonly<Record<string, string>>; owner: TestDatabaseOwner; store: string;
-}): Promise<string> {
-  const { binary, cwd, env, owner, store } = options;
-  const { MADARCH_API_URL: url, MADARCH_RUN_TOKEN: token, MADARCH_RUN_ID: run, MADARCH_UNIT_ID: unit } = env;
-  if (!url || !token || !run || !unit) throw new Error(`${import.meta.path}:48: The fill did not grant an attempt endpoint.`);
-  const home = join(cwd, 'gate-home');
-  mkdirSync(home, { recursive: true });
-  const scopedEnv = { MADARCH_API_URL: url, MADARCH_RUN_TOKEN: token, MADARCH_RUN_ID: run, MADARCH_UNIT_ID: unit };
+async function runPinnedTextGate(binary: string, attempt: Attempt, route: string, owner: TestDatabaseOwner): Promise<string> {
+  const { port, url, token, run, unit } = attempt;
+  if (!port || !url || !token || !run || !unit) throw new Error(`${import.meta.path}: The fill did not grant an attempt endpoint.`);
+  const cliEnv = { MADARCH_API_URL: url, MADARCH_RUN_TOKEN: token, MADARCH_RUN_ID: run, MADARCH_UNIT_ID: unit };
   const origins = ['REST', 'CLI', 'bwrap'] as const;
   type Origin = typeof origins[number];
-  const runCli = async (origin: 'CLI' | 'bwrap', args: string[], body?: unknown, exit = 0) => {
-    const argv = origin === 'CLI' ? [binary, ...args] : ['bwrap', ...fillBwrapArguments({
-      mounts: [], environment: {}, nixLd: false, problems: [],
-    }, {
-      cwd, home, mounts: [{ source: binary, destination: '/runtime/madarch' }],
-      command: ['/runtime/madarch', ...args], runtimeMounts: ['/lib', '/lib64', '/usr/lib', '/nix/store'],
-    })];
-    const child = Bun.spawn(argv, {
-      stdout: 'pipe', stderr: 'pipe', env: scopedEnv,
-      stdin: body === undefined ? 'ignore' : new Blob([JSON.stringify(body)]),
-    });
-    const [code, out, err] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
-    expect(code, `${origin} madarch ${args.join(' ')}: ${err}\n${out}`).toBe(exit);
-    return out;
+  const command = async (origin: 'CLI' | 'bwrap', args: string[], body?: unknown, exit = 0) => {
+    const result = origin === 'CLI' ? await runCli([binary, ...args], cliEnv, body)
+      : await fetch(`http://127.0.0.1:${port}${route}`, {
+        method: 'POST', body: JSON.stringify({ args, body }), signal: AbortSignal.timeout(30_000),
+      }).then(response => response.json() as Promise<{ code: number; stdout: string; stderr: string }>);
+    expect(result.code, `${origin} madarch ${args.join(' ')}: ${result.stderr}\n${result.stdout}`).toBe(exit);
+    return result.stdout;
   };
   const call = async (origin: Origin, entry: Operation, input: Record<string, unknown>, status = 200) => {
     const query = entry.method === 'GET';
@@ -95,7 +174,7 @@ export async function runPinnedTextGate(options: {
         args.push('--stdin');
         body = input;
       }
-      raw = JSON.parse(await runCli(origin, args, body, status === 200 ? 0 : 2));
+      raw = JSON.parse(await command(origin, args, body, status === 200 ? 0 : 2));
     }
     const parsed = (status === 200 ? entry.output : entry.error).safeParse(raw);
     expect(parsed.success, `${entry.id} ${origin}: ${JSON.stringify(parsed.error?.issues)}\n${JSON.stringify(raw)}`).toBe(true);
@@ -108,33 +187,31 @@ export async function runPinnedTextGate(options: {
   };
 
   for (const origin of ['CLI', 'bwrap'] as const) {
-    expect(await runCli(origin, ['graph', 'search', '--help'])).toContain('Search names, paths, aliases and text');
+    expect(await command(origin, ['graph', 'search', '--help'])).toContain('Search names, paths, aliases and text');
   }
   const describe = operation('operations.describe');
   await parity(describe, { operationId: 'graph.search' });
   const unknown = await parity(describe, { operationId: 'graph.missing' }, 404);
   expect(describe.error.parse(unknown).error).toMatchObject({ code: 'OPERATION_UNAVAILABLE', path: '/operationId' });
   const search = { query: PINNED_PHRASE, limit: 20 };
-  const lagging = graphSearch.output.parse(await parity(graphSearch, search)).data as SearchData;
-  expect(lagging.hits).toEqual([]);
-  expect(lagging.coverage.sourceText).toBe('unavailable');
-  expect(lagging.coverage.excludedReasons).toContain('PINNED_TEXT_INDEX_LAGGING');
-
-  // The real attempt owns the request. A worker claims and builds it only after all three cold reads.
-  const queue = await openFillRunQueue(owner);
-  const log: string[] = [];
-  try {
-    await declarePinnedTextIndexQueue(queue);
-    const processed = await servePinnedTextIndexes(queue, owner, {
-      readBlob: async ask => await readBlobThroughPlugin(ask, { store }),
-      log: line => log.push(line),
-    });
-    expect(processed).toBe(1);
-  } finally {
-    await queue.stop();
+  // Keep publication cold for all three requests while the production worker claims the job.
+  // SHARE allows concurrent reads and blocks the worker's publication writes until the sample ends.
+  await owner.transaction('write', async tx => {
+    await tx.query('LOCK TABLE pinned_text_publication IN SHARE MODE');
+    const lagging = graphSearch.output.parse(await parity(graphSearch, search)).data as SearchData;
+    expect(lagging.hits).toEqual([]);
+    expect(lagging.coverage.sourceText).toBe('unavailable');
+    expect(lagging.coverage.excludedReasons).toContain('PINNED_TEXT_INDEX_LAGGING');
+  });
+  let coverage: SearchData['coverage'] | undefined;
+  for (const delay of [0, 1_000, 2_000, 4_000, 8_000, 16_000]) {
+    if (delay > 0) await Bun.sleep(delay);
+    coverage = (graphSearch.output.parse(await call('REST', graphSearch, search)).data as SearchData).coverage;
+    if (coverage.sourceText === 'complete') break;
+    expect(coverage.excludedReasons).toContain('PINNED_TEXT_INDEX_LAGGING');
   }
+  expect(coverage?.sourceText, `The fill role did not publish the pinned text index: ${JSON.stringify(coverage)}`).toBe('complete');
   const ready = graphSearch.output.parse(await parity(graphSearch, search)).data as SearchData;
-  expect(ready.coverage.sourceText, log.join('\n')).toBe('complete');
 
   const [hit] = ready.hits;
   expect(ready.total).toBe(1);

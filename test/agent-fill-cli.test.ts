@@ -7,10 +7,8 @@
  * The fixture publishes through the CLI from a confined ACP agent. The test collects its observations after exit.
  */
 import { fillCliPeer } from './fill-cli-peer.js';
-import { compilePinnedTextCli, PINNED_PHRASE, runPinnedTextGate } from './fixtures/pinned-text-gate.js';
-import { connectAcpAgent } from '../src/fill/acp.js';
+import { PINNED_PHRASE, runReleasePinnedTextGate } from './fixtures/pinned-text-gate.js';
 import { gitBlobIdOf } from '../src/knowledge/product-pinned-source.js';
-import { closeFileTextSessions } from '../src/plugin/file-reads.js';
 import { afterAll, describe, expect, spyOn, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -507,7 +505,6 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
     const source = `Settlement routine\n${PINNED_PHRASE}\n`;
     const f = fixture(false, { [sourcePath]: source });
     writeFileSync(join(f.repository, sourcePath), 'Uncommitted replacement\n');
-    const binary = compilePinnedTextCli(f.root);
     const knowledgeRoot = knowledgeRootOf(f.home);
     const store = productStoreFolder(f.product, knowledgeRoot);
     const owner = await createTestDatabaseOwner({
@@ -515,56 +512,28 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
       graphContract: await readPinnedGraphContract(f.product),
     });
     try {
-      let gate: Promise<string> | undefined;
-      const run = await runFill({
-        product: f.product, home: f.home, database: owner, steps: ['plugin-turns'], workers: 1,
-        targets: { kinds: ['domain'], requested: ['domain'] },
-        prepareContract: async contract => { await prepareTestStore(owner, { contract }); },
-        pluginAgent: {
-          adapter: { id: 'pinned-text-gate', command: process.execPath, args: [f.fake] },
-          async connect(spec, options) {
-            const connection = await connectAcpAgent(spec, options);
-            return {
-              ...connection,
-              async newSession(sessionOptions) {
-                const session = await connection.newSession(sessionOptions);
-                return {
-                  ...session,
-                  async prompt() {
-                    gate ??= runPinnedTextGate({ binary, cwd: options.cwd, env: options.env ?? {}, owner, store });
-                    await gate;
-                    return { stopReason: 'end_turn', text: '', updates: [] };
-                  },
-                };
-              },
-            };
-          },
-        },
+      await runReleasePinnedTextGate(f, owner, async uid => {
+        const declarations = readKinds(f.product);
+        if (!declarations.present) throw new Error(`${f.product}:1: The fixture has no graph catalogue.`);
+        const result = await executeGraphql(owner, { manifest: declarations.manifest, folder: f.product }, {
+          query: `{
+            allDomain(first: 10) { edges { node {
+              id description
+              domainCoversFolder(first: 10) { edges { node { node { ... on KindCodeDirectory { path } } } } }
+              descriptionAssertions { selected evidence { locator target { kind ... on KindCodeBlob { digest } } } }
+            } } }
+          }`,
+        });
+        expect(result.status, JSON.stringify(result.body)).toBe(200);
+        expect(result.body).toMatchObject({ data: { allDomain: { edges: [{ node: {
+          id: uid, description: PINNED_PHRASE,
+          domainCoversFolder: { edges: [{ node: { node: { path: 'src/orders' } } }] },
+          descriptionAssertions: [{ selected: true, evidence: [{ locator: {
+            path: sourcePath, lineStart: 2, lineEnd: 2,
+          }, target: { kind: 'code.blob', digest: createHash('sha256').update(source).digest('hex') } }] }],
+        } }] } } });
       });
-      expect(gate, JSON.stringify(run)).toBeDefined();
-      const uid = await gate;
-      expect(run).toMatchObject({ ok: true, state: 'succeeded' });
-      const declarations = readKinds(f.product);
-      if (!declarations.present) throw new Error(`${f.product}:1: The fixture has no graph catalogue.`);
-      const result = await executeGraphql(owner, { manifest: declarations.manifest, folder: f.product }, {
-        query: `{
-          allDomain(first: 10) { edges { node {
-            id description
-            domainCoversFolder(first: 10) { edges { node { node { ... on KindCodeDirectory { path } } } } }
-            descriptionAssertions { selected evidence { locator target { kind ... on KindCodeBlob { digest } } } }
-          } } }
-        }`,
-      });
-      expect(result.status, JSON.stringify(result.body)).toBe(200);
-      expect(result.body).toMatchObject({ data: { allDomain: { edges: [{ node: {
-        id: uid, description: PINNED_PHRASE,
-        domainCoversFolder: { edges: [{ node: { node: { path: 'src/orders' } } }] },
-        descriptionAssertions: [{ selected: true, evidence: [{ locator: {
-          path: sourcePath, lineStart: 2, lineEnd: 2,
-        }, target: { kind: 'code.blob', digest: createHash('sha256').update(source).digest('hex') } }] }],
-      } }] } } });
     } finally {
-      await closeFileTextSessions();
       await owner.close();
     }
   }, 300_000);
