@@ -4,13 +4,19 @@ import { main } from '../src/product/cli.js';
 async function runMainCommand(args: readonly string[]) {
   const stdout = spyOn(console, 'log').mockImplementation(() => {});
   const stderr = spyOn(console, 'error').mockImplementation(() => {});
+  let writtenOut = '';
+  let writtenErr = '';
+  const writeOut = spyOn(process.stdout, 'write').mockImplementation(value => { writtenOut += String(value); return true; });
+  const writeErr = spyOn(process.stderr, 'write').mockImplementation(value => { writtenErr += String(value); return true; });
   try {
     const status = await main(args);
     const output = (calls: unknown[][]) => calls.map(words => words.join(' ') + '\n').join('');
-    return { status, stdout: output(stdout.mock.calls), stderr: output(stderr.mock.calls) };
+    return { status, stdout: output(stdout.mock.calls) + writtenOut, stderr: output(stderr.mock.calls) + writtenErr };
   } finally {
     stdout.mockRestore();
     stderr.mockRestore();
+    writeOut.mockRestore();
+    writeErr.mockRestore();
   }
 }
 
@@ -20,7 +26,6 @@ describe('product command argument parity', () => {
     ['stop', '', ['--home'], '--home needs a value: --home <value>'],
     ['status', '', ['--home'], '--home needs a value: --home <value>'],
     ['daemon-serve', '', ['--home'], '--home needs a value: --home <value>, --port <value>, --host <value>'],
-    ['fill', ' [--product <folder>] [--home <folder>] [--entity <kind>]... [--vertex <entity id>] [--workers <n>] [--agent <id>] [--token-cap <n>] [--max-units <n>] [--retries <n>] [--json] [--probe-acp]', ['--token-cap'], 'command line:1: --token-cap must be a positive integer'],
     ['trace', '', ['--store'], '--store needs a value: --home <value>, --run <value>, --store <value>'],
     ['init', ' [folder]', ['--home', '--no-open'], '--home needs a value, not "--no-open": --home <value>, --port <value>, --no-open, --template <value>'],
     ['list', '', ['--home='], '--home needs a value, not "": --home <value>'],
@@ -47,13 +52,31 @@ describe('product command argument parity', () => {
   });
 });
 
+test('fill preserves usage and refuses a missing token-cap value on the start subcommand', async () => {
+  const help = await runMainCommand(['fill', '--help']);
+  expect(help.status).toBe(0);
+  expect(help.stderr).toBe('');
+  expect(help.stdout).toContain('Usage: madarch fill [options] [command]');
+  expect(help.stdout).toContain('start [options]');
+
+  const startHelp = await runMainCommand(['fill', 'start', '--help']);
+  expect(startHelp.status).toBe(0);
+  expect(startHelp.stderr).toBe('');
+  expect(startHelp.stdout).toContain('Usage: madarch fill start [options]');
+  expect(startHelp.stdout).toContain('--token-cap <value>');
+
+  const refused = await runMainCommand(['fill', 'start', '--token-cap']);
+  expect(refused.status).toBe(2);
+  expect(refused.stdout).toBe('');
+  expect(refused.stderr).toContain("option '--token-cap <value>' argument missing");
+});
+
 test('product CLI reports the first invalid word in input order', async () => {
   for (const [args, reason] of [
     [['list', '-x', '--home'], 'unexpected argument "-x": this subcommand takes no words'],
     [['list', '--', '--home'], 'unknown option "--": the options are --home <value>'],
     [['list', '--bogus', '--home='], 'unknown option "--bogus": the options are --home <value>'],
     [['list', '--home=/first', '--home=/second'], 'repeated option "--home=/second": home is given once'],
-    [['fill', '--workers', '--nope'], '--workers "--nope" is not a whole number from 1 through 64: the fill holds that many units in hand'],
   ] as const) {
     const result = await runMainCommand(args);
     expect(result.status).toBe(2);

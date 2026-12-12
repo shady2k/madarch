@@ -12,7 +12,7 @@ import { createHash } from 'node:crypto';
  * no positions. Nothing is guessed: a block that does not open with a bold term
  * is no term, and a term whose definition is empty is answered as it stands.
  */
-import { codePointOrder, fileInOutputScope, graphFileBlobs, planFileOutput, reconcileFacts, reconciliationBatches, type ContractDeclaration, type ExtractContext, type Unit, type UnitResult, type EdgeResult, type Evidence, type FactsOperation, type GraphVertex, type OwnFacts, type Precondition, type SubjectRef, type VertexResult } from 'madarch-plugin-sdk';
+import { factsApplyFrameBytes, codePointOrder, fileInOutputScope, graphFileBlobs, planFileOutput, reconcileFacts, reconciliationBatches, type ContractDeclaration, type ExtractContext, type Unit, type UnitResult, type EdgeResult, type Evidence, type FactsOperation, type GraphVertex, type OwnFacts, type Precondition, type SubjectRef, type VertexResult } from 'madarch-plugin-sdk';
 import { lineStartsOf, usageMatcher } from './usages.js';
 
 /** The kind the plugin fills. */
@@ -357,9 +357,9 @@ async function refineUsageOutput(unit: Unit, context: ExtractContext, desired: U
   let bytes = 0;
   for (const operation of reconciliationBatches(writes, contract, unit, terms)) {
     const preconditions = terms(operation);
-    bytes += Buffer.byteLength(JSON.stringify({ jsonrpc: '2.0', id: 'plugin-9007199254740991', method: 'facts.apply', params: {
-      unitId: unit.unitId, key: `reconcile-${'0'.repeat(64)}`, operation, ...(preconditions.length === 0 ? {} : { preconditions }),
-    } }));
+    bytes += factsApplyFrameBytes(unit.unitId, {
+      key: `reconcile-${'0'.repeat(64)}`, operation, ...(preconditions.length === 0 ? {} : { preconditions }),
+    });
     if (bytes > USAGE_OPERATION_BYTES) {
       return splitUsage(unit.inputs as GlossaryInputs, writes.flatMap(write => write.edge === undefined ? [] : [write.edge]));
     }

@@ -47,6 +47,7 @@ function setup(
       expect(spec.env).toEqual({ SECRET: 'must not pass' });
       const expectedEnv = extra.runEndpoint === undefined ? extra.environment : {
         ...extra.environment, MADARCH_API_URL: extra.runEndpoint.url, MADARCH_RUN_TOKEN: extra.runEndpoint.token,
+        MADARCH_RUN_ID: extra.runEndpoint.runId, MADARCH_UNIT_ID: extra.runEndpoint.unitId,
       };
       expect(options.env).toEqual(expectedEnv);
       expect(options.exactEnv).toBe(extra.runEndpoint === undefined ? undefined : true);
@@ -134,8 +135,9 @@ describe('plugin agent graph bridge', () => {
     // A host whose submission tool exists but whose agent never stated its end fails the same way, and names the tool.
     const stated = setup(async () => ({ vertices: [result.vertices![0]], end: undefined }));
     const ended = await stated.bridge.run('unit', {}).then(() => null, (error: Error) => error);
+    expect(ended?.message.startsWith('src/plugin/agent.ts:1:')).toBe(true);
     expect(ended?.message).toContain('no final marker');
-    expect(ended?.message).toContain('madarch fill finish');
+    expect(ended?.message).toContain('madarch fill unit finish --stdin');
   });
 
   test('retains failed prompt errors and counts the attempted turn', async () => {
@@ -160,7 +162,7 @@ describe('plugin agent graph bridge', () => {
 
   test('starts a sandboxed fill with an empty directory and supplies its endpoint in the environment', async () => {
     const workspaceGuide = 'Read the graph with madarch graph.';
-    const runEndpoint = { url: 'http://127.0.0.1:1', token: 'fixture' };
+    const runEndpoint = { url: 'http://127.0.0.1:1', token: 'fixture', runId: 'run', unitId: 'unit' };
     const { bridge } = setup(async (options) => {
       expect(readdirSync(options.cwd)).toEqual([]);
       expect(options.fillSandbox).toBe(true);

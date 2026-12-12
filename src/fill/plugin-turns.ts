@@ -53,7 +53,8 @@ import { requiredEntityRelations } from './commands/dispatch.js';
 import type { FillCommandPort } from './commands/port.js';
 import type { ReadRef } from '../graph/read-reference.js';
 import { agentCommandTargets } from './agent-command-targets.js';
-import { startAgentGraph } from './agent-graph.js';
+import { startAgentGraph } from './attempt-api.js';
+import { AgentPhaseRecorder } from './agent-phase.js';
 import type { AgentGraphReadSink } from './agent-exchange.js';
 import { SubmissionRefused, createAgentSubmission } from './agent-submit.js';
 import { agentSourceReads } from '../plugin/agent-source.js';
@@ -839,7 +840,7 @@ export function agentTaskOf(kind: KindDecl, outputs: PluginContractDeclaration, 
     kind: kind.name,
     what: kind.descriptions?.['en'] ?? kind.name,
     key: [...(vertex?.key ?? kind.key ?? [])],
-    firstBatch: 'Submit your first supported batch within the first 10 tool calls. Start with the most relevant pinned source and use madarch fill put-entities as soon as you have evidence. Use madarch fill open-question on the nearest relevant entity if the evidence leaves a gap. A supported provisional entity is enough to start. Continue researching after that first submission.',
+    firstBatch: 'Submit your first supported batch within the first 10 tool calls. Start with the most relevant pinned source and use madarch fill unit put-entities --stdin as soon as you have evidence. Use madarch fill unit open-question --stdin on the nearest relevant entity if the evidence leaves a gap. A supported provisional entity is enough to start. Continue researching after that first submission.',
     fields: (vertex?.fields ?? []).map((field) => ({ name: field.name, meaning: field.meaning })),
     // A required parent role is part of the answer, not an optional relation: a vertex without it is refused by the
     // graph writer, so the agent reads the role, the edge, the side it stands on and the kinds the parent may be.
@@ -1232,8 +1233,8 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   /** One operation's body, validated by the same checks the immediate and the final variant share. */
   type CheckedOperation = Extract<ReturnType<typeof validateUnitResult>, { ok: true }>['unit'];
   const checkOperation = (unitId: string, contractVersion: string | undefined, operation: import('../plugin/protocol.js').PluginFactsOperation, record = true): { unit: CheckedOperation } => {
-    if (unitId !== id) throw new Error(`${location}: operation names another unit`);
-    if (contractVersion !== undefined && contractVersion !== graphContractVersion(wiring.contract)) throw new Error(`${location}: CONTRACT_VERSION_MISMATCH`);
+    if (unitId !== id) throw new ContractRefusal('write-scope', `${location}: operation names another unit`);
+    if (contractVersion !== undefined && contractVersion !== graphContractVersion(wiring.contract)) throw new ContractRefusal('write-scope', `${location}: CONTRACT_VERSION_MISMATCH`);
     const checked = validateUnitResult(outputs, { unitId, ...operation, edges: [...(operation.edges ?? []), ...(operation.edgeRemovals ?? [])], end: { state: 'complete' } });
     if (!checked.ok) {
       const refusal = isContractRefusal(checked.refusal.code)
@@ -1248,23 +1249,23 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
     for (const fact of [...checked.unit.vertices, ...checked.unit.edges, ...(operation.removals ?? []), ...(edgeOnly ? operation.edgeRemovals ?? [] : [])]) {
       const path = edgeOnly && 'from' in fact ? anchor(fact).key['path']
         : ('evidence' in fact ? fact.evidence?.path : undefined) ?? ('key' in fact ? fact.key['path'] : undefined);
-      if (wiring.paths !== undefined && (typeof path !== 'string' || !wiring.paths.some(prefix => path === prefix || path.startsWith(prefix.endsWith('/') ? prefix : `${prefix}/`)))) throw new Error(`${location}: operation writes outside selected paths`);
+      if (wiring.paths !== undefined && (typeof path !== 'string' || !wiring.paths.some(prefix => path === prefix || path.startsWith(prefix.endsWith('/') ? prefix : `${prefix}/`)))) throw new ContractRefusal('write-scope', `${location}: operation writes outside selected paths`);
     }
     const selected = selectedVertex(wiring, unit.kind.name);
-    if (selected !== undefined && [...checked.unit.vertices, ...checked.unit.removals].some(vertex => !supportOutputs.has(vertex.kind) && entityIdOf(wiring, vertex.kind, vertex.key) !== selected)) throw new Error(`${location}: operation writes outside selected entity ${selected}`);
+    if (selected !== undefined && [...checked.unit.vertices, ...checked.unit.removals].some(vertex => !supportOutputs.has(vertex.kind) && entityIdOf(wiring, vertex.kind, vertex.key) !== selected)) throw new ContractRefusal('write-scope', `${location}: operation writes outside selected entity ${selected}`);
     const keys = partitionKeys;
     if (keys !== undefined) {
       // Immutable own-kind support may repeat the same source's values across partitions without changing them.
       for (const vertex of checked.unit.vertices) if (!supportOutputs.has(vertex.kind) && !keys.has(canonicalKey(vertex.key))) {
         const connectedSupport = support.ownKindSupport && vertex.kind === unit.kind.name && checked.unit.edges.some(edge => edge.from.kind === unit.kind.name && edge.to.kind === unit.kind.name && keys.has(canonicalKey(edge.from.key)) && canonicalEntity(edge.to) === canonicalEntity(vertex));
-        if (!connectedSupport) throw new Error(`${location}: operation writes outside selected partition keys`);
+        if (!connectedSupport) throw new ContractRefusal('write-scope', `${location}: operation writes outside selected partition keys`);
       }
-      for (const vertex of checked.unit.removals) if (!supportOutputs.has(vertex.kind) && !keys.has(canonicalKey(vertex.key))) throw new Error(`${location}: operation writes outside selected partition keys`);
-      for (const edge of checked.unit.edges) if (!supportOutputs.has(edge.from.kind) && !supportOutputs.has(edge.to.kind) && !keys.has(canonicalKey(anchor(edge).key))) throw new Error(`${location}: edge writes outside selected partition keys`);
+      for (const vertex of checked.unit.removals) if (!supportOutputs.has(vertex.kind) && !keys.has(canonicalKey(vertex.key))) throw new ContractRefusal('write-scope', `${location}: operation writes outside selected partition keys`);
+      for (const edge of checked.unit.edges) if (!supportOutputs.has(edge.from.kind) && !supportOutputs.has(edge.to.kind) && !keys.has(canonicalKey(anchor(edge).key))) throw new ContractRefusal('write-scope', `${location}: edge writes outside selected partition keys`);
     }
     for (const edge of checked.unit.edges) {
-      if (matchingEdgePair(edgeOutputs, edge) === undefined || !selectedEdge(edge)) throw new Error(`${location}: write of unselected edge endpoints ${edge.kind}`);
-      if (!insideEdgeRange(edge)) throw new Error(`${location}: edge writes outside selected partition range`);
+      if (matchingEdgePair(edgeOutputs, edge) === undefined || !selectedEdge(edge)) throw new ContractRefusal('write-scope', `${location}: write of unselected edge endpoints ${edge.kind}`);
+      if (!insideEdgeRange(edge)) throw new ContractRefusal('write-scope', `${location}: edge writes outside selected partition range`);
     }
     return checked as { unit: CheckedOperation };
   };
@@ -1516,6 +1517,21 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   const attempt = wiring.agentUsage?.operationAttempt;
   const exchange = wiring.traces === undefined || runId === undefined || attempt === undefined
     ? wiring.agent?.exchange : { run: runId, traces: wiring.traces, ...attempt };
+  // The attempt's phase record (ALX-3711): every command the agent asks lands in the run's trace with its phase and this
+  // attempt's identity, its answer's coverage, receipt and refusal kept beside it, and the reason the turn stops read
+  // from the same bounds the turn itself obeys. A turn whose run names no store keeps no phase record.
+  const phases = wiring.traces === undefined || runId === undefined ? undefined : new AgentPhaseRecorder({
+    identity: { run: runId, unit: id, ...attempt },
+    traces: wiring.traces,
+    stop: () => {
+      const cut = breaker?.stop();
+      if (cut !== undefined) return { bound: cut.bound === 'budget-pause' ? 'pause' : 'loop', words: cut.message };
+      const spent = meter?.overBudget() ?? meter?.stop();
+      if (spent !== undefined) return { bound: 'tokens', words: spent.message };
+      if (signal?.aborted === true) return { bound: 'pause', words: 'the run stopped the turn' };
+      return undefined;
+    },
+  });
   // The host opens the same authorized field at the same snapshot, with provenance in the tracked answer.
   const journalFileAccess = journal === undefined || baseGraph.valueWithAssertion === undefined ? undefined : pluginInvocationAccess({
     ...reconciliationGraph,
@@ -1549,7 +1565,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         } }),
         ...(recordGraphSource === undefined ? {} : { onSourceRead: recordGraphSource }),
       }, {
-        runId: runId ?? id,
+        runId: runId ?? id, unitId: id,
         ...(signal === undefined ? {} : { signal }),
         notice: () => [meter?.wrapNotice(), wiring.pause?.takeNotice()].filter((one) => one !== undefined).join('\n\n') || undefined,
         ...(commands === undefined ? {} : { commands }),
@@ -1576,6 +1592,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         // What the agent read of the graph is part of its exchange: without this a run whose reads all went through
         // `read_text` reported "no file opened" while its steps showed the documents it read (ALX-3124).
         ...(graphReads === undefined ? {} : { onTextRead: (read) => graphReads.tell?.(read) }),
+        ...(phases === undefined ? {} : { phases }),
         ...(breaker === undefined ? {} : { breaker, onTrip }),
       });
   if (agentGraph !== undefined && process.env.MADARCH_FILL_SANDBOX === 'off') {
@@ -1896,6 +1913,9 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       if (stop?.scope === 'unit') throw new UnitBoundStop('pause', `${cut.message}. ${stop.message}`);
       if (error.bound === 'loop') throw new UnitBoundStop('pause', cut.message);
     }
+    // The bound that ended this turn is written beside the phase the turn stopped in (ALX-3711): a stop by tokens, the
+    // breaker, the agent's or the run's time, or a pause is a fact of the trace, not one only the run's rows hold.
+    if (error instanceof UnitBoundStop) phases?.noteStop({ bound: error.bound, words: error.message });
     throw error;
   } finally {
     // The plugin's own output goes with the run (madarch-64o5.88): the unit's scratch folder is temporary, and its log is
@@ -1915,6 +1935,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
     await agentGraph?.close();
     unbindPauseCut?.();
     withSpanSync('plugin.cleanup', { 'madarch.plugin.id': unit.plugin.id }, () => rmSync(workRoot, { recursive: true, force: true }));
+    phases?.close();
   }
 }
 

@@ -5,7 +5,7 @@
  * while its work ran (owner's walk: 9/12 units and 0 tokens).
  *
  * The cases drive one fill through the regular adapter boundary with a fixture ACP peer, and read the product's own run
- * answer over HTTP, as the api role serves it (`GET /api/fill-runs?run=…`): the figure the store's row and the run's cap
+ * answer over HTTP, as the api role serves it (`GET /api/fill-runs/…`): the figure the store's row and the run's cap
  * hold must be the figure the answer states, whatever the adapter reports and whenever it reports it.
  *
  * The peer holds one named unit deterministically: it writes its readiness file only once it has streamed its text and
@@ -203,7 +203,7 @@ async function waitForFile(file: string, running: ReturnType<typeof runFill>, ms
   throw new Error(`${import.meta.path}:1: the fixture peer did not write ${file} within ${String(ms)} ms`);
 }
 
-/** The run as the product's own API states it: the route the run page reads (`GET /api/fill-runs?run=…`). */
+/** The run as the product's own API states it: the route the run page reads (`GET /api/fill-runs/…`). */
 async function runAnswer(server: StartedServer, product: string, runId: string): Promise<{
   run: {
     state: string; final: boolean;
@@ -212,8 +212,8 @@ async function runAnswer(server: StartedServer, product: string, runId: string):
     agentUsage: { lines: { kind: string; field: string; model: string; inputTokens: number; outputTokens: number; cachedWriteTokens: number; cachedReadTokens: number; totalTokens: number; turns: number }[]; inputTokens: number; outputTokens: number; cachedWriteTokens: number; cachedReadTokens: number; totalTokens: number; turns: number };
   };
 }> {
-  const answer = await fetch(`${server.url}/products/${encodeURIComponent(product)}/api/fill-runs?run=${encodeURIComponent(runId)}`, { headers: { accept: 'application/json' } });
-  if (answer.status !== 200) throw new Error(`${import.meta.path}:1: GET /api/fill-runs?run=${runId} answered ${String(answer.status)}: ${await answer.text()}`);
+  const answer = await fetch(`${server.url}/products/${encodeURIComponent(product)}/api/fill-runs/${encodeURIComponent(runId)}`, { headers: { accept: 'application/json' } });
+  if (answer.status !== 200) throw new Error(`${import.meta.path}:1: GET /api/fill-runs/${runId} answered ${String(answer.status)}: ${await answer.text()}`);
   return await answer.json() as never;
 }
 

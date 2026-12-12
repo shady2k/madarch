@@ -1238,14 +1238,13 @@ describe('madarch repo add', () => {
     // Nothing was made inside the product from its own name: the folder the command named is resolved once.
     expect(existsSync(join(draft.folder, 'products'))).toBe(false);
     expect(readProduct(draft.folder)).toMatchObject({ ok: true, product: { repos: [{ name: 'library', url }] } });
-    // And the fill that reads that repository succeeds, run the same way — from the home, naming the product relatively.
-    const fill = runCommand(['fill', '--product', relative, '--home', products], { MADARCH_HOME: home }, home);
-    // A line of stderr is a notice this machine's isolation answer prints, never an error of the command: the sandbox
-    // switch-off's own notice, or the choice this home remembers.
-    expect(fill.stderr.split('\n').filter((line) => line !== '' && !line.startsWith('Plugins run unconfined because ')).join('\n')).toBe('');
-    expect(fill.status).toBe(0);
-    expect(fill.stdout).toContain('Fill ');
-    expect(fill.stdout).toContain('Units: ');
+    // The fill client resolves the same relative product through its products home's daemon.
+    expect(runCommand(['start', '--port', '0', '--home', products], { MADARCH_HOME: home, MADARCH_APP: builtApp(base) }, home).status).toBe(0);
+    try {
+      const fill = runCommand(['fill', 'list', '--product', relative, '--home', products, '--json'], { MADARCH_HOME: home }, home);
+      expect(fill.status, fill.stderr).toBe(0);
+      expect(JSON.parse(fill.stdout)).toEqual({ runs: [] });
+    } finally { stopDaemon({ home: products }); }
   }, 180_000);
 
   test('asks for the local connection mode and uses the interactive choice', async () => {

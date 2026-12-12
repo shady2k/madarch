@@ -294,7 +294,7 @@ test('a killed server takes a fill role running a fill, and the store\'s Postgre
   let child = running.child();
   while (child === undefined && Date.now() < deadline) { await Bun.sleep(20); child = running.child(); }
   expect(child).toBeDefined();
-  const pressed = await fetch(`${running.url}/api/fill`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agent: null }) });
+  const pressed = await fetch(`${running.url}/api/fill-runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agent: null }) });
   expect(pressed.status).toBe(202);
   // The fill stands running when the server dies: the role is inside a run, not between passes.
   let state = '';

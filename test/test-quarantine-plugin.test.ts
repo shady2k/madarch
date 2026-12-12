@@ -156,7 +156,7 @@ describe('test quarantine extraction', () => {
     // The host's own environment carries the choice, never the test process's: a leaked variable would run every later
     // plugin of the run unconfined.
     const host = new PluginHost({ pluginFolder: folder, repository: work, workRoot: work,
-      trust: 'validation', closure, env: { ...process.env, MADARCH_PLUGIN_SANDBOX: 'off' }, operations: { async apply(_unitId, _key, operation) { operations.push(operation as import('../src/plugin-sdk.js').FactsOperation); return {accepted:true}; } },
+      trust: 'validation', closure, env: { ...process.env, MADARCH_PLUGIN_SANDBOX: 'off' }, operations: { async apply(_unitId, _key, operation) { operations.push(operation as import('../src/plugin-sdk.js').FactsOperation); return 1; } },
       // The one blob read, as a fill's host answers it (decision 0038): the graph names the blob, and the reader the
       // caller gave answers its text.
       readBlob: async (ask) => ({ text: ask.blob === 'blob-of-the-file' ? content : '', lines: 1, bytes: content.length, binary: ask.blob !== 'blob-of-the-file' }),

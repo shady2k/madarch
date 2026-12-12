@@ -30,7 +30,7 @@ async function command(mode: 'pass' | 'fail' | 'throw' | 'trace-fail' | 'creatio
         runUnits: async ({workRoot}) => {
           mkdirSync(join(workRoot, 'plugin'), { recursive: true });
           if (mode === 'throw') throw new Error('session failed');
-          return [{ pluginFolder: '', closureHash: '', units: mode === 'pass' ? [] : [{ state: 'not-extracted' }] }];
+          return [{ pluginFolder: '', closureHash: '', units: mode === 'pass' ? [] : [{ unitId: 'u', state: 'not-extracted', bytes: 0, durationMs: 0, counters: { memoryPeakBytes: 0, oomKills: 0, pidsMaxHits: 0, cpuMicros: 0, pidsCurrent: 0 }, stderr: { file: '', totalBytes: 0, truncated: false }, cause: { code: 'failed', message: 'failure' } }] }];
         },
       }));
     }
@@ -42,18 +42,18 @@ async function command(mode: 'pass' | 'fail' | 'throw' | 'trace-fail' | 'creatio
         closeTrace: () => {}, runInTrace: async (_trace, work) => await work(),
       }));
     }
-    const { pluginCommand } = await import('./src/plugin/cli.ts');
+    const { main } = await import('./src/product/cli.ts');
     // The preload and imports have already run; the command must use the new temporary folder.
     process.env.TMPDIR = ${JSON.stringify(folder)} + (mode === 'creation-fail' ? '/missing' : '');
     process.env.TMP = process.env.TMPDIR;
     process.env.TEMP = process.env.TMPDIR;
-    process.exitCode = await pluginCommand([${JSON.stringify(verb)}, './missing-plugin', '--json',
+    process.exitCode = await main(['plugin', ${JSON.stringify(verb)}, './missing-plugin',
       ...${verb == 'run' ? "['--repo', '.', '--unit', '{\"unitId\":\"u\",\"kind\":\"file\",\"key\":{}}']" : '[]'},
       ...${explicit ? "['--work', " + JSON.stringify(join(folder, 'kept')) + "]" : '[]'}]);
   `;
   const child = Bun.spawn([process.execPath, '-e', script], { cwd: process.cwd(), stdout: 'pipe', stderr: 'pipe' });
   const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
-  if (mode !== 'creation-fail' && mode !== 'trace-fail') expect(stdout).toContain(`work: ${explicit ? join(folder, 'kept') : join(folder, 'madarch-plugin-')}`);
+  if (mode !== 'creation-fail' && mode !== 'trace-fail' && mode !== 'throw') expect(stdout).toContain(`work: ${explicit ? join(folder, 'kept') : join(folder, 'madarch-plugin-')}`);
   return { code, folder, stderr };
 }
 

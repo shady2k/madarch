@@ -1,5 +1,5 @@
 /**
- * A fill of the entities a person names (madarch-stm0.6, decision 0035 items 11 and 31): `madarch fill --entity <kind>`
+ * A fill of the entities a person names (madarch-stm0.6, decision 0035 items 11 and 31): `madarch fill start --kind <kind>`
  * adds the kinds that entity's declaration depends on, names what it added, and runs them
  * in the dependency order the manifest declares; `--vertex <entity id>` rewrites exactly that entity. A fill with no
  * entity named is the whole fill it always was.
@@ -20,7 +20,7 @@ import { createDraft } from '../src/product/draft.js';
 import { manifestWithRepo } from '../src/product/manifest.js';
 import { sandboxSetupProblem } from '../src/plugin/sandbox.js';
 import { gitEnv } from './git-env.js';
-import { prepareTestProduct } from './prepared-server.js';
+import { startPreparedServer } from './prepared-server.js';
 import { CATALOG_KIND_FILES } from '../src/knowledge/catalog-starter.js';
 import { parse, stringify } from 'yaml';
 import { useExtractedGlossary } from './extracted-glossary-fixture.js';
@@ -50,11 +50,11 @@ const sandboxProblem: string | undefined = await (async (): Promise<string | und
 let work: string;
 let home: string;
 let folder: string;
-let closePreparation: (() => Promise<void>) | undefined;
+let server: Awaited<ReturnType<typeof startPreparedServer>>;
 
 /** One `madarch fill` of the product, as it answered: its exit code and both streams. */
 async function fillCommand(...args: readonly string[]): Promise<{ code: number; stdout: string; stderr: string }> {
-  const answer = Bun.spawn(['bun', CLI, 'fill', '--product', folder, '--home', home, ...args], { env: { ...process.env, HOME: home }, stdout: 'pipe', stderr: 'pipe' });
+  const answer = Bun.spawn(['bun', CLI, 'fill', 'start', '--wait', '--api-url', `${server.url}/products/entities-shop`, ...args], { env: { ...process.env, HOME: home }, stdout: 'pipe', stderr: 'pipe' });
   const [code, stdout, stderr] = await Promise.all([answer.exited, new Response(answer.stdout).text(), new Response(answer.stderr).text()]);
   return { code, stdout, stderr };
 }
@@ -74,12 +74,12 @@ async function terms(): Promise<Record<string, string>> {
 
 /** The units one run planned and executed, read from the store the command filled, by the run id the command printed. */
 async function runUnits(stdout: string): Promise<string[]> {
-  const named = /^Fill (\S+):/mu.exec(stdout);
-  if (named === null) throw new Error(`the command printed no run: ${stdout}`);
+  const { runId } = JSON.parse(stdout) as { runId?: string };
+  if (runId === undefined) throw new Error(`the command printed no run: ${stdout}`);
   const storeRoot = join(home, '.madarch', 'knowledge');
   const owner = Object.assign(await createDatabaseOwner({ store: storeDatabasePath(productStoreFolder(folder, storeRoot)), btreeGist: true }), { graphContract: withAssertionContract(await readPinnedGraphContract(folder)) });
   try {
-    return (await readRunUnits(owner, named[1]!)).map((unit) => unit.unitId).sort();
+    return (await readRunUnits(owner, runId)).map((unit) => unit.unitId).sort();
   } finally {
     await owner.close();
   }
@@ -115,18 +115,21 @@ describe.skipIf(sandboxProblem !== undefined)('a fill of the entities a person n
     writeFileSync(manifest, manifestWithRepo(readFileSync(manifest, 'utf8'), { name: 'app', linked: true }));
     writeFileSync(join(folder, 'docs', 'glossary.md'), GLOSSARY);
     commit('The glossary');
-    closePreparation = await prepareTestProduct(folder, home);
+    const appFolder = join(work, 'app');
+    mkdirSync(appFolder);
+    writeFileSync(join(appFolder, 'index.html'), '<html>Fixture</html>');
+    server = await startPreparedServer({ productHome: home, appFolder, port: 0, log: () => {}, errorLog: () => {} });
   }, 120_000);
 
-  afterAll(async () => { await closePreparation?.(); rmSync(work, { recursive: true, force: true }); });
+  afterAll(async () => { await server?.stop(); rmSync(work, { recursive: true, force: true }); });
 
   test('the kind a person names is filled with the kinds it declares it needs, and the run says what it added', async () => {
-    const answer = await fillCommand('--entity', 'doc.term');
+    const answer = await fillCommand('--kind', 'doc.term');
     expect(answer.code).toBe(0);
     // What the request added, and the order the manifest declares: the term kind needs the files, so code.file runs first.
-    expect(answer.stdout).toContain('Also filling code.file, needed by doc.term.');
+    expect(JSON.parse(answer.stdout).plan.added).toContainEqual({ kind: 'code.file', neededBy: 'doc.term' });
     // The kinds the term kind needs, and the kinds those need, come first: the dependency closure of the request.
-    expect(answer.stdout).toContain('Filling in dependency order: code.repository, code.directory, code.file, doc.term.');
+    expect(JSON.parse(answer.stdout).order).toEqual(['code.repository', 'code.directory', 'code.file', 'doc.term']);
     // Ordinary repository producers cover the prerequisites; no unrelated producer is selected.
     expect([...new Set((await runUnits(answer.stdout)).map((unit) => unit.split('#')[0]))].sort()).toEqual([
       'plugin-turns/disk:code.directory', 'plugin-turns/disk:code.file', 'plugin-turns/disk:code.repository',
@@ -137,24 +140,24 @@ describe.skipIf(sandboxProblem !== undefined)('a fill of the entities a person n
 
   test('an author fill selects ordinary history producers and their prerequisites only', async () => {
     // Authors need commits and repository files; unrelated downstream consumers stay out.
-    const answer = await fillCommand('--entity', 'code.author');
+    const answer = await fillCommand('--kind', 'code.author');
     expect(answer.code).toBe(0);
-    expect(answer.stdout).toContain('Also filling code.commit, needed by code.author.');
-    expect(answer.stdout).toContain('Also filling code.repository, needed by code.commit.');
-    expect(answer.stdout).toContain('Filling in dependency order: code.repository, code.directory, code.file, code.commit, code.author.');
+    expect(JSON.parse(answer.stdout).plan.added).toContainEqual({ kind: 'code.commit', neededBy: 'code.author' });
+    expect(JSON.parse(answer.stdout).plan.added).toContainEqual({ kind: 'code.repository', neededBy: 'code.commit' });
+    expect(JSON.parse(answer.stdout).order).toEqual(['code.repository', 'code.directory', 'code.file', 'code.commit', 'code.author']);
     const units = (await runUnits(answer.stdout)).map((unit) => unit.split('#')[0]!);
     expect(units).toContain('plugin-turns/git:code.author');
     expect(units).toContain('plugin-turns/git:code.commit');
     expect(units.every((unit) => /^plugin-turns\/(disk|git):code\./u.test(unit))).toBe(true);
-    expect(answer.stdout).toContain('Units:');
+    expect(units.length).toBeGreaterThan(0);
   }, 600_000);
 
   test('a file fill excludes downstream consumers and preserves their graph opinions', async () => {
     const before = await terms();
-    const answer = await fillCommand('--entity', 'code.file');
+    const answer = await fillCommand('--kind', 'code.file');
     expect(answer.code).toBe(0);
-    expect(answer.stdout).not.toContain('Also filling doc.term');
-    expect(answer.stdout).toContain('Filling in dependency order: code.repository, code.directory, code.file.');
+    expect(JSON.parse(answer.stdout).plan.selectedKinds).not.toContain('doc.term');
+    expect(JSON.parse(answer.stdout).order).toEqual(['code.repository', 'code.directory', 'code.file']);
     expect((await runUnits(answer.stdout)).every((unit) => /^plugin-turns\/(disk|git):code\./u.test(unit))).toBe(true);
     expect(await terms()).toEqual(before);
   }, 600_000);
@@ -167,7 +170,7 @@ describe.skipIf(sandboxProblem !== undefined)('a fill of the entities a person n
     commit('Reword both terms');
     const answer = await fillCommand('--vertex', 'doc.term:Fill');
     expect(answer.code, answer.stderr).toBe(0);
-    expect(answer.stdout).toContain('Rewriting only doc.term:Fill, and nothing else.');
+    expect(JSON.parse(answer.stdout).vertex).toBe('doc.term:Fill');
     const read = await terms();
     expect(read['Fill']).toBe('the one run that fills a product\'s graph.');
     // The other term was not rewritten: the graph holds what the earlier fill stated.
@@ -184,16 +187,8 @@ describe.skipIf(sandboxProblem !== undefined)('a fill of the entities a person n
     expect(answer.stderr).toContain('doc.decision');
   }, 600_000);
 
-  test('a fill that names an agent and no token cap is refused, naming the cap', async () => {
-    // doc.decision's fields are the agent's: the command must name the cap it would run under, and start nothing.
-    const answer = await fillCommand('--entity', 'doc.decision', '--agent', 'codex');
-    expect(answer.code).not.toBe(0);
-    expect(answer.stderr).toContain('--token-cap');
-    expect(answer.stderr).toContain('token cap');
-  });
-
   test('an entity the manifest does not declare is refused by name, with the kinds it declares', async () => {
-    const answer = await fillCommand('--entity', 'doc.term2');
+    const answer = await fillCommand('--kind', 'doc.term2');
     expect(answer.code).not.toBe(0);
     expect(answer.stderr).toContain('the product\'s manifest declares no such kind');
     expect(answer.stderr).toContain('doc.term2');

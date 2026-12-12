@@ -1,5 +1,5 @@
 /**
- * The entities one fill is asked for (decision 0035, items 11 and 31; madarch-stm0.6): `madarch fill --entity <kind>`
+ * The entities one fill is asked for (decision 0035, items 11 and 31; madarch-stm0.6): `madarch fill start --kind <kind>`
  * fills that kind and its transitive derives-from prerequisites only, in declaration order. The engine names no entity of
  * its own: the kinds, their dependencies and their words are the product's manifest, and a request that names a kind the
  * manifest does not declare is refused by name.
@@ -177,7 +177,7 @@ function dependencyOrdered(manifest: KindsManifest, set: readonly string[], depe
 export function readFillTargets(manifest: KindsManifest, asked: { readonly entities?: readonly string[]; readonly vertex?: string }, pluginsOnly = false): FillTargetRead {
   const entities = [...(asked.entities ?? [])].map((kind) => kind.trim()).filter((kind) => kind !== '');
   if (asked.vertex !== undefined) {
-    if (entities.length > 0) return { ok: false, file: manifest.file, line: 1, message: `${manifest.file}:1: --vertex fills one entity and --entity fills kinds: give one or the other, not both` };
+    if (entities.length > 0) return { ok: false, file: manifest.file, line: 1, message: `${manifest.file}:1: --vertex fills one entity and --kind fills kinds: give one or the other, not both` };
     const vertex = asked.vertex.trim();
     const cut = vertex.indexOf(':');
     if (cut <= 0 || cut === vertex.length - 1) return { ok: false, file: manifest.file, line: 1, message: `${manifest.file}:1: --vertex ${JSON.stringify(asked.vertex)} is no entity id: an entity id is <kind>:<its key values>, such as ${declared(manifest)[0] ?? '<kind>'}:<value>` };
@@ -188,6 +188,6 @@ export function readFillTargets(manifest: KindsManifest, asked: { readonly entit
     // One entity, and nothing around it: the reader asked for this value, not for its kind or the kinds that read it.
     return { ok: true, targets: { order: [kind], entries: [{ kind, reason: 'requested', namedBy: kind }], vertex } };
   }
-  if (entities.length === 0) return { ok: false, file: manifest.file, line: 1, message: `${manifest.file}:1: --entity names at least one kind, or --vertex names one entity` };
+  if (entities.length === 0) return { ok: false, file: manifest.file, line: 1, message: `${manifest.file}:1: --kind names at least one kind, or --vertex names one entity` };
   return fillTargets(manifest, entities, pluginsOnly);
 }

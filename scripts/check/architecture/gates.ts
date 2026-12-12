@@ -410,25 +410,6 @@ function closedCommandLiteral(module: GateModule, node: Node): boolean {
     && named(entry['callee'], 'runWrapper') && named((entry['arguments'] as { expression: Node }[])[0]?.expression, 'command'));
 }
 
-/** Plugin command grammar is the PluginOptions verb union and its exact parser comparisons. */
-function pluginCommandLiteral(module: GateModule, node: Node): boolean {
-  if (module.file !== 'src/plugin/cli.ts') return false;
-  const all = nodesOf(module.tree);
-  const options = all.find((entry) => entry['type'] === 'TsInterfaceDeclaration' && named(entry['id'], 'PluginOptions'));
-  const verb = options === undefined ? undefined : nodesOf(options).find((entry) => entry['type'] === 'TsPropertySignature' && named(entry['key'], 'verb'));
-  if (verb === undefined || !nodesOf(verb).some((literal) => stringValue(literal) === stringValue(node))) return false;
-  const parents = enclosing(module, node);
-  if (parents.includes(verb)) return true;
-  const comparison = parents[0];
-  if (comparison?.['type'] !== 'BinaryExpression' || !['===', '!=='].includes(String(comparison['operator'])) || comparison['right'] !== node) return false;
-  const scope = parents.find((entry) => entry['type'] === 'FunctionDeclaration');
-  const left = comparison['left'] as Node;
-  if (named(scope?.['identifier'], 'parse') && named(left, 'verb')) return scope !== undefined && nodesOf(scope).some((entry) => entry['type'] === 'VariableDeclarator'
-    && named(entry['id'], 'verb') && nodesOf(entry).some((part) => part['type'] === 'MemberExpression' && named(part['object'], 'args')
-      && ((part['property'] as Node | undefined)?.['expression'] as Node | undefined)?.['value'] === 0));
-  return named(scope?.['identifier'], 'pluginCommand') && left['type'] === 'MemberExpression' && named(left['object'], 'parsed') && named(left['property'], 'verb');
-}
-
 /** The CLI help reads a lifecycle outcome returned by its imported, explicitly typed API. */
 function lifecycleOutcomeLiteral(module: GateModule, node: Node, modules: Map<string, GateModule>): boolean {
   if (module.file !== 'src/product/cli.ts') return false;
@@ -1881,14 +1862,13 @@ function graphRefusalGuardLiteral(module: GateModule, node: Node, modules: Map<s
 function externalProtocolLiteral(module: GateModule, node: Node, modules: Map<string, GateModule>): boolean {
   const value = stringValue(node);
   if (value === undefined) return false;
-  if (graphRefusalGuardLiteral(module, node, modules) || presentationProtocolLiteral(module, node, modules) || operationReceiptKeyLiteral(module, node, modules) || checkedBindingSlotLiteral(module, node, modules) || graphSelectorArgumentLiteral(module, node, modules) || tracePhaseLiteral(module, node) || graphSchemaTableLiteral(module, node, modules) || loopResultLiteral(module, node) || manifestContractLiteral(module, node) || checkedInterfaceKeyListLiteral(module, node, modules) || declarationProtocolLiteral(module, node, modules) || documentProjectionLiteral(module, node, modules) || semanticBindingLookupLiteral(module, node, modules) || interfaceMemberTypeLiteral(module, node, modules) || semanticRoleArgumentLiteral(module, node, modules) || conditionalSystemFieldsLiteral(module, node, modules) || protectedContractLiteral(module, node) || typedEngineComparisonLiteral(module, node, modules) || engineTypeLiteral(module, node) || ownerTransactionLiteral(module, node, modules) || checkedLocatorLiteral(module, node, modules) || protectedSelectionFieldLiteral(module, node, modules) || protectedRowFieldLiteral(module, node, modules) || machineStateSubsetLiteral(module, node, modules) || stateSelectorListLiteral(module, node, modules) || transactionModeLiteral(module, node, modules) || systemSelectorListLiteral(module, node, modules) || semanticRecordSlotsLiteral(module, node, modules) || semanticProjectionLiteral(module, node, modules) || systemRecordProjectionLiteral(module, node, modules) || systemEdgeRelationLiteral(module, node) || assertionSchemaLiteral(module, node) || systemFieldLiteral(module, node, modules) || likec4GrammarLiteral(module, node) || lifecycleOutcomeLiteral(module, node, modules) || closedCommandLiteral(module, node) || pluginCommandLiteral(module, node) || daemonMemberLiteral(module, node, modules) || indexedFileDiscriminant(module, node) || protocolSchemaLiteral(module, node) || pluginManifestDiagnostic(module, node)) return true;
+  if (graphRefusalGuardLiteral(module, node, modules) || presentationProtocolLiteral(module, node, modules) || operationReceiptKeyLiteral(module, node, modules) || checkedBindingSlotLiteral(module, node, modules) || graphSelectorArgumentLiteral(module, node, modules) || tracePhaseLiteral(module, node) || graphSchemaTableLiteral(module, node, modules) || loopResultLiteral(module, node) || manifestContractLiteral(module, node) || checkedInterfaceKeyListLiteral(module, node, modules) || declarationProtocolLiteral(module, node, modules) || documentProjectionLiteral(module, node, modules) || semanticBindingLookupLiteral(module, node, modules) || interfaceMemberTypeLiteral(module, node, modules) || semanticRoleArgumentLiteral(module, node, modules) || conditionalSystemFieldsLiteral(module, node, modules) || protectedContractLiteral(module, node) || typedEngineComparisonLiteral(module, node, modules) || engineTypeLiteral(module, node) || ownerTransactionLiteral(module, node, modules) || checkedLocatorLiteral(module, node, modules) || protectedSelectionFieldLiteral(module, node, modules) || protectedRowFieldLiteral(module, node, modules) || machineStateSubsetLiteral(module, node, modules) || stateSelectorListLiteral(module, node, modules) || transactionModeLiteral(module, node, modules) || systemSelectorListLiteral(module, node, modules) || semanticRecordSlotsLiteral(module, node, modules) || semanticProjectionLiteral(module, node, modules) || systemRecordProjectionLiteral(module, node, modules) || systemEdgeRelationLiteral(module, node) || assertionSchemaLiteral(module, node) || systemFieldLiteral(module, node, modules) || likec4GrammarLiteral(module, node) || lifecycleOutcomeLiteral(module, node, modules) || closedCommandLiteral(module, node) || daemonMemberLiteral(module, node, modules) || indexedFileDiscriminant(module, node) || protocolSchemaLiteral(module, node) || pluginManifestDiagnostic(module, node)) return true;
   const ancestors = enclosing(module, node);
-  // Work subcommand words are literal Commander arguments, independent of catalogue kind names.
-  if (module.file === 'src/product/work-cli.ts' && (value === 'comment' || value === 'release')) {
-    const call = ancestors.find(entry => entry['type'] === 'CallExpression');
-    const callee = call?.['callee'] as Node | undefined;
-    if (callee?.['type'] === 'MemberExpression' && named(callee['object'], 'work') && named(callee['property'], 'command')
-      && (call?.['arguments'] as { expression: Node }[] | undefined)?.[0]?.expression === node) return true;
+  // The work registry's command path is part of the CLI protocol.
+  if (module.file === 'src/operations/work.ts' && (value === 'comment' || value === 'release')) {
+    const [list, property] = ancestors;
+    if (list?.['type'] === 'ArrayExpression' && property?.['type'] === 'KeyValueProperty'
+      && named(property['key'], 'command') && property['value'] === list) return true;
   }
   // Only the response predicate's property test, not arbitrary strings inside the predicate, has a wire role.
   if (module.file === 'src/plugin/wire.ts') {
@@ -2224,6 +2204,7 @@ export const FILE_AND_PROCESS_ALLOWED: readonly { readonly file: string; readonl
   { file: 'src/obs/startup-platform.ts', why: 'the startup clock and kernel process identity' },
   { file: 'src/knowledge/logs.ts', why: 'the log reader: it reads the logs madarch keeps in its own folders' },
   { file: 'src/fill/agent-exchange.ts', why: "the agent exchange record: it writes and reads a run's own evidence beside its trace" },
+  { file: 'src/fill/agent-phase.ts', why: "the agent phase record: it writes a run's refused commands beside its trace and reads them for the run's page and a replay" },
   { file: 'src/obs/retention.ts', why: 'the raw telemetry retention sweep' },
   { file: 'src/skills/install.ts', why: 'the skill set installed on disk' },
 ];

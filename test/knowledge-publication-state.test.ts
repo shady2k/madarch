@@ -1,3 +1,4 @@
+import { operationRequest } from './operation-request.js';
 import { writeFolderManifest } from './catalog-folder-fixture.js';
 import { afterEach, expect, spyOn, test } from 'bun:test';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -123,19 +124,23 @@ test('publication wait settles on state transitions and supports cancellation', 
 test('the fill-plan route passes its request cancellation signal to the product', async () => {
   const { folder, product } = fixture();
   setManifestPublicationState(folder, { status: 'published' });
-  const planned = spyOn(product, 'fillPlan').mockResolvedValue([] as unknown as Awaited<ReturnType<KnowledgeProduct['fillPlan']>>);
+  writeFolderManifest(folder, 'kinds:\n  probe.summary: {description: {en: A summary}, source: graph, derives-from: []}\n');
+  const planned = spyOn(product, 'fillPlan').mockResolvedValue({
+    selectedKinds: ['probe.summary'], requestedKinds: ['probe.summary'], pluginsOnly: true,
+    plugins: [], added: [], order: [], units: [], kinds: [], emptyKinds: [], needsAgent: [], errors: [], skipped: [],
+  });
   const part = createKnowledgePart({
     json: (status, body) => Response.json(body, { status }),
     refused: (status, error) => ({ response: Response.json({ error }, { status }) }),
     errorLog: () => undefined,
   }, product, () => []);
   const controller = new AbortController();
-  const request = new Request('http://wiki.test/api/fill-plan', {
+  const request = new Request('http://wiki.test/api/fill-plans', {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ selected: ['probe.summary'], pluginsOnly: true }), signal: controller.signal,
   });
-  expect((await part.fillPlan(request)).response.status).toBe(200);
-  expect(planned).toHaveBeenCalledWith(['probe.summary'], true, request.signal);
+  expect((await operationRequest(part, request)).response.status).toBe(200);
+  expect(planned).toHaveBeenCalledWith(['probe.summary'], true, request.signal, undefined);
 });
 
 test('aborting a fill-plan request cancels a publication wait without opening the store', async () => {
@@ -157,7 +162,7 @@ test('aborting a fill-plan request cancels a publication wait without opening th
     errorLog: () => undefined,
   }, product, () => []);
   const controller = new AbortController();
-  const response = part.fillPlan(new Request('http://wiki.test/api/fill-plan', {
+  const response = operationRequest(part, new Request('http://wiki.test/api/fill-plans', {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ selected: ['probe.summary'], pluginsOnly: true }), signal: controller.signal,
   }));
@@ -187,7 +192,7 @@ function selectedPress() {
     errorLog: () => undefined,
   }, product, () => []);
   const controller = new AbortController();
-  const press = () => part.fillSelected(new Request('http://wiki.test/api/fill-selected', {
+  const press = () => operationRequest(part, new Request('http://wiki.test/api/fill-runs', {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ selected: ['probe.summary'], pluginsOnly: true }), signal: controller.signal,
   }));
@@ -228,7 +233,7 @@ test('a selected fill waiting on failed publication answers the same diagnostic 
   expect(open).not.toHaveBeenCalled();
   setManifestPublicationState(folder, { status: 'failed', message: 'schema rejected' });
   const answer = (await response).response;
-  expect(answer.status).toBe(500);
+  expect(answer.status).toBe(503);
   expect((await answer.json()).error.message).toBe('The catalogue could not be published: schema rejected');
   expect(open).not.toHaveBeenCalled();
   expect(started).not.toHaveBeenCalled();

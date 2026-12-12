@@ -33,7 +33,7 @@ for (const explicit of [false, true]) test(`ALX1098 SDK ${explicit ? 'explicit' 
     writeFileSync(join(root, 'main.ts'), `import { definePlugin } from 'madarch-plugin-sdk'; await definePlugin({name:'ownership-probe',version:'1.0.0',graph:true,graphReads:['ownFacts'],contract:{vertices:[{kind:'item',key:['id'],fields:[{name:'value',type:'integer',meaning:'value',example:1,required:false}]}],edges:[]},async extract(unit,context){${explicit ? `await context.reconcile(${JSON.stringify(source)},{}); return {end:{state:'complete'}};` : `return ${JSON.stringify(source)};`}}});`);
     const closure = closureOf(root);
     const operations: unknown[] = [];
-    const host = new PluginHost({ pluginFolder: root, closure, repository: root, workRoot: join(root, 'work'), trust: 'production', releaseHashes: [closure.hash], env: { ...process.env, MADARCH_PLUGIN_SANDBOX: 'off' }, operations: { async apply(_unit, _key, operation) { operations.push(operation); return { accepted: true }; } }, graph: { files: async () => [], value: async () => null, ownFacts: async () => ({ vertices: [fact('existing-support'), fact('unseen-support')], edges: [] }) } });
+    const host = new PluginHost({ pluginFolder: root, closure, repository: root, workRoot: join(root, 'work'), trust: 'production', releaseHashes: [closure.hash], env: { ...process.env, MADARCH_PLUGIN_SANDBOX: 'off' }, operations: { async apply(_unit, _key, operation) { operations.push(operation); return 1; } }, graph: { files: async () => [], value: async () => null, ownFacts: async () => ({ vertices: [fact('existing-support'), fact('unseen-support')], edges: [] }) } });
     const session = await host.open();
     try {
       const outcome = await session.runUnit(unit);
