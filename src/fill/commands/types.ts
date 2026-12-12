@@ -5,6 +5,17 @@ export interface CommandDefinition {
   readonly annotations?: { readonly readOnlyHint?: boolean; readonly destructiveHint?: boolean };
 }
 
+/**
+ * The shortest citation a write row accepts, in the words the agent reads in `madarch fill describe` and in a refused
+ * row (ALX-3803): the pinned read answers `evidenceBase`, and the citation copies it instead of a bare uid.
+ */
+export const evidenceFormat =
+  'Copy data.evidenceBase from madarch graph text --json into the row’s evidence and add the inclusive lineStart and lineEnd you read. evidence.target accepts kind, key and optional keyEdges.';
+
+export const evidenceExample =
+  'After reading pinned source with madarch graph text --json, use this evidence value in a write row (JavaScript, line 1 shown):\n' +
+  '  { ...data.evidenceBase, lineStart: 1, lineEnd: 1 }';
+
 export interface UnitToolAnswer {
   readonly answer: unknown;
   readonly isError: boolean;

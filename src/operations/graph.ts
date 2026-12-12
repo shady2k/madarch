@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { evidenceExample } from '../fill/commands/types.js';
 import { sharedReadRequests, type SharedReadTool } from '../graph/read-reference-argument.js';
 import { failure, operation, readMeta, errorDetail, type OperationContext } from './contract.js';
 
@@ -25,7 +26,7 @@ export const graphSchema = operation({
   options: [
     { name: 'kind', type: 'strings', path: ['kinds'], help: 'Kind names whose declared fields should be shown' },
     { name: 'includeEmpty', type: 'boolean', help: 'Include kinds with no entities' },
-    { name: 'limit', type: 'integer', help: 'Maximum kinds per page' },
+    { name: 'limit', type: 'integer', help: 'Maximum kinds per page (1–100)' },
     { name: 'cursor', type: 'string', help: 'Continue the previous page' },
   ],
   output: success(z.strictObject({
@@ -42,15 +43,15 @@ export const graphSearch = operation({
   input: sharedReadRequests.search_entities.schema, run: read('search_entities'), tool: 'search_entities', errors: common,
   help: sharedReadRequests.search_entities.description, example: 'madarch graph search "payment schedule" --limit 10',
   query: { query: 'string', mode: 'string', pathSuffix: 'string', kinds: 'strings', limit: 'integer', cursor: 'string', declaredOnly: 'boolean', includeCatalogue: 'boolean', lang: 'string' },
-  argument: { name: 'query', type: 'string', help: 'Search phrase', required: true }, stdin: true,
+  argument: { name: 'query', type: 'string', help: 'Search phrase; omit it with a filter (--mode paths, --path-suffix, --kinds) to list', required: false }, stdin: true,
   options: [
     { name: 'kinds', type: 'strings', help: 'Comma-separated kind names' },
-    { name: 'mode', type: 'string', help: 'Search all evidence (all) or file paths (paths)' },
-    { name: 'pathSuffix', type: 'string', help: 'File suffix to match in paths mode' },
+    { name: 'mode', type: 'string', help: 'Search all evidence (all) or list file paths (paths)' },
+    { name: 'pathSuffix', type: 'string', help: 'File suffix to match in paths mode (requires --mode paths)' },
     { name: 'declaredOnly', type: 'boolean', help: 'Only kinds declared by the product' },
     { name: 'includeCatalogue', type: 'boolean', help: 'Include matches in the catalogue’s kind names and definitions' },
     { name: 'lang', type: 'string', help: 'Preferred language for graph text' },
-    { name: 'limit', type: 'integer', help: 'Maximum hits' },
+    { name: 'limit', type: 'integer', help: 'Maximum hits (1–50)' },
     { name: 'cursor', type: 'string', help: 'Continue the previous page' },
   ],
   output: success(z.strictObject({
@@ -69,7 +70,8 @@ export const graphSearch = operation({
 export const graphShow = operation({
   id: 'graph.show', command: ['graph', 'show'], method: 'POST', path: '/api/graph/entities:lookup', permission: 'read',
   input: sharedReadRequests.get_entities.schema, run: read('get_entities'), tool: 'get_entities', errors: [...common, ...target],
-  help: sharedReadRequests.get_entities.description, example: 'madarch graph show 155f9750-6f70-440f-97c3-950256355101',
+  help: sharedReadRequests.get_entities.description,
+  example: `madarch graph show 155f9750-6f70-440f-97c3-950256355101\n\n${evidenceExample}`,
   argument: { name: 'uid', type: 'string', path: ['targets', 0, 'uid'], help: 'Entity UID', required: true }, stdin: true,
   options: [
     { name: 'include', type: 'strings', help: 'Comma-separated sections: fields, edges, backlinks, opinions, evidence' },
@@ -87,7 +89,8 @@ export const graphShow = operation({
 export const graphText = operation({
   id: 'graph.text', command: ['graph', 'text'], method: 'POST', path: '/api/graph/text:read', permission: 'read',
   input: sharedReadRequests.read_text.schema, run: read('read_text'), tool: 'read_text', errors: [...common, ...target, 'RANGE_INVALID', 'TEXT_CONFLICT'],
-  help: sharedReadRequests.read_text.description, example: 'madarch graph text 155f9750-6f70-440f-97c3-950256355101 --line-start 1 --line-end 10',
+  help: sharedReadRequests.read_text.description,
+  example: `madarch graph text 155f9750-6f70-440f-97c3-950256355101 --line-start 1 --line-end 1 --json\n\n${evidenceExample}`,
   argument: { name: 'uid', type: 'string', path: ['target', 'uid'], help: 'Entity UID', required: true }, stdin: true,
   options: [
     { name: 'field', type: 'string', help: 'Text field selector' },

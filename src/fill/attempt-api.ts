@@ -121,13 +121,18 @@ export function startAgentGraph(source: AgentGraphSource, options: {
       async () => failure('OPERATION_UNAVAILABLE', 'There is no operation at this address.')))));
   const http = startFillRunHttp(options.runId, unitId, options.signal,
     request => withSpan('fill.operation.request', {}, () => app.fetch(request)), options.phases);
-  const workspaceGuide = [
-    'Read the graph and pinned source with madarch graph.',
-    'Start with madarch graph search "payments" --json. Run madarch graph --help for all subcommands.',
-    'Run madarch describe --json to see the exact operations this attempt accepts.',
+  const workspaceGuide = fillWorkspaceGuide();
+  return { endpoint: http, close: http.close, workspaceGuide, routes: () => app.routes };
+}
+
+/** The words every fill attempt reads before its prompt: universal steps, no product or domain named (ALX-3803). */
+export function fillWorkspaceGuide(): string {
+  return [
+    'Read the graph and pinned source with madarch graph. Run madarch describe --json for the exact operations.',
+    'Start with the catalogue and the file listing, not with a guessed word: madarch graph schema --json, then madarch graph search --mode paths --json.',
+    'Run madarch describe --json for every operation this attempt accepts.',
     'State the unit’s end with madarch fill unit finish --stdin, even if the result is partial.',
   ].join('\n');
-  return { endpoint: http, close: http.close, workspaceGuide, routes: () => app.routes };
 }
 
 /** Record the entity, field, range and bytes of a successful graph text read. */

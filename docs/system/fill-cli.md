@@ -23,6 +23,16 @@ Graph commands accept `--stdin` for a single structured JSON request.
 or the first populated text field in code-point order. A refusal exits
 nonzero and `--json` keeps its machine-readable code and field path.
 
+A phrase is optional beside a filter: `madarch graph search --mode paths
+--path-suffix .md --json` lists pinned file paths and `madarch graph search
+--kinds <kind> --json` lists the entities of those kinds, so an agent can
+look at the graph without guessing a word. A refusal names the field, the
+bound it broke and, for an unknown key, the keys the operation accepts
+(`--help` and `madarch describe <operationId> --json` state the same
+bounds). Cite a write row with the `evidenceBase` object `graph text`
+returns (`target`, `path`, `commit`, `digest`) plus the lines read — never
+a bare uid under `evidence.target`.
+
 The same graph commands can run against a product daemon. Start the
 daemon with `madarch start` and use the product folder as the working
 directory, or pass `--product <folder>`. To reach a remote product,

@@ -197,7 +197,8 @@ export function sharedGraphRead(source: SharedGraphSource) {
         // whose kinds exclude the file kind has no source scope at all, so it neither reads nor binds the projection.
         const requestedKinds = (args as { kinds?: readonly string[] }).kinds;
         const file = tool === 'search_entities' ? resolveFileText(manifest) : undefined;
-        const asksFileText = tool === 'search_entities' && (args as SharedReadInput<'search_entities'>).mode !== 'paths'
+        const askedSearch = args as SharedReadInput<'search_entities'>;
+        const asksFileText = tool === 'search_entities' && askedSearch.mode !== 'paths' && (askedSearch.query ?? '') !== ''
           && file !== undefined && file.repositories.size > 0 && (requestedKinds === undefined || requestedKinds.includes(file.kind));
         const projection = asksFileText && source.sourceTextStamp !== undefined
           ? `|text:${await source.sourceTextStamp(transaction, manifest)}` : '';

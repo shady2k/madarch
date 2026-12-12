@@ -225,6 +225,22 @@ async function request(entry: Operation, options: LocationOptions, input: Record
   return 0;
 }
 
+
+/** The top-level keys a `--stdin` request takes, read from the registry's own input schema. */
+function stdinKeys(entry: Operation): string[] {
+  try {
+    return Object.keys((entry.inputDescription() as { properties?: Record<string, unknown> }).properties ?? {});
+  } catch {
+    return [];
+  }
+}
+
+function stdinHelp(entry: Operation): string {
+  const keys = stdinKeys(entry);
+  return keys.length === 0 ? 'Read one JSON request from standard input'
+    : `Read one JSON request from standard input (top-level keys: ${keys.join(', ')})`;
+}
+
 async function localRequest(entry: Operation, options: LocationOptions, input: unknown): Promise<number> {
   let result;
   try {
@@ -278,6 +294,7 @@ export function configureOperationCommands(root: Command, name: string, accept: 
       console.log(root.opts().json ? JSON.stringify(report) : formatAcpProbe(report));
     });
   }
+
   const commands = new Map<Command, Operation[]>();
   for (const entry of operations.filter(entry => entry.command?.[0] === name && (entry.audiences.includes(audience) || entry.audiences.includes('local')))) {
     let command = root;
@@ -297,7 +314,7 @@ export function configureOperationCommands(root: Command, name: string, accept: 
       .option('--json', 'Print the JSON response');
     if (entry.audiences.includes('local') && entry.method !== undefined) command.option('--local', 'Discover local operator commands');
     if (entry.id === 'fill.start') command.option('--wait', 'Wait for this run by reading its status');
-    if (entry.stdin) command.option('--stdin', 'Read one JSON request from standard input');
+    if (entry.stdin) command.option('--stdin', stdinHelp(entry));
     const args = [argument, entry.trailingArgument].filter(arg => arg !== undefined);
     for (const arg of args) command.argument(`[${arg.name}]`, arg.help);
     for (const option of entry.options ?? []) {
@@ -330,6 +347,10 @@ export function configureOperationCommands(root: Command, name: string, accept: 
             const given = values[index] as string | undefined;
             if (arg.required && given === undefined) throw new Error(`Supply ${arg.name}${entry.stdin ? ' or --stdin' : ''}.`);
             if (given !== undefined) setInput(input, arg.path ?? [arg.name], cliValue(given, arg.type));
+          }
+          if (variants.length === 1 && args.length > 0 && args.every(arg => arg.required !== true)
+            && args.every((_, index) => values[index] === undefined) && parameters.length === 0) {
+            throw new Error(`Supply ${args[0]!.name}, one of its filter options, or --stdin.`);
           }
           for (const option of parameters) {
             const given = options[option.name]!;

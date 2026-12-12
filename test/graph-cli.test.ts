@@ -288,6 +288,85 @@ test('graph reads a real product store and emits the shared port JSON', async ()
   }
 }, 60_000);
 
+test('graph search lists file paths and entities without a guess word', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'madarch-graph-list-'));
+  let owner: Awaited<ReturnType<typeof createTestDatabaseOwner>> | undefined;
+  let server: ReturnType<typeof Bun.serve> | undefined;
+  try {
+    const draft = createDraft({ home, name: 'graph-list', template: 'none', gitEnv: gitEnv(SAMPLE_IDENTITY) });
+    if (draft.outcome !== 'created') throw new Error(JSON.stringify(draft));
+    const { folder } = draft;
+    mkdirSync(join(folder, 'madarch'), { recursive: true });
+    writeFolderManifest(folder, `kinds:
+  sample.entry:
+    source: graph
+    origin: person
+    title: name
+    key: [name]
+    fields:
+      - { name: name, type: text, producers: [person] }
+  code.file:
+    source: graph
+    origin: person
+    title: path
+    key: [path]
+    fields:
+      - { name: path, type: text, producers: [person] }
+`);
+    const checked = validateProductManifests(folder);
+    if (!checked.ok || checked.value === undefined) throw new Error(JSON.stringify(checked));
+    const contract = writeContractOf(checked.value.manifest);
+    owner = await createTestDatabaseOwner({ graphContract: contract });
+    await publishValidatedManifests(owner, checked.value, contract);
+    const producer = { producer: 'fixture', producerVersion: '1', lang: 'en' };
+    await owner.transaction('write', async tx => {
+      await bindTestWriteCapability(tx, contract);
+      await publishGraphDrafts(tx, contract, {
+        vertices: [
+          { kind: 'sample.entry', key: { name: 'Orchid' }, ...producer },
+          { kind: 'code.file', key: { path: 'docs/a.md' }, ...producer },
+          { kind: 'code.file', key: { path: 'docs/b.txt' }, ...producer },
+        ],
+        edges: [], removals: [],
+      });
+    });
+    const identity = readProduct(folder);
+    if (!identity.ok) throw new Error(`${identity.file}:${identity.line}: ${identity.message}`);
+    const opened = owner;
+    const read = productGraphRead({ owner: opened, folder, product: () => identity.product,
+      fileTextQueue: async () => { throw new Error('This listing case reads no pinned text.'); } });
+    const app = new Hono();
+    mountOperations(app, { audience: 'published', permissions: ['read', 'discover'], read: async () => read.validated });
+    server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: app.fetch });
+    const cli = (args: string[]) => runGraph([...args, '--api-url', server!.url.origin, '--json']);
+
+    // Paths mode lists the files with no phrase and no guessed word; `.md` narrows the list.
+    const paths = await cli(['search', '--mode', 'paths', '--path-suffix', '.md']);
+    expect(paths.status).toBe(0);
+    const pathData = JSON.parse(paths.stdout).data as { hits: { label: string }[]; coverage: { sourceText: string } };
+    expect(pathData.hits.map(hit => hit.label)).toEqual(['docs/a.md']);
+    expect(pathData.coverage.sourceText).toBe('unavailable');
+
+    // Kinds list their entities: an empty phrase beside a filter is a listing, and the answer says the text was not searched.
+    const entities = await cli(['search', '--kinds', 'sample.entry']);
+    expect(entities.status).toBe(0);
+    const listed = JSON.parse(entities.stdout).data as { hits: { label: string }[]; coverage: { excludedReasons?: string[] } };
+    expect(listed.hits.map(hit => hit.label)).toEqual(['Orchid']);
+    expect(listed.coverage.excludedReasons).toContain('NO_PHRASE_TO_SEARCH');
+
+    // The bound deep-2 guessed at now answers with the field and the limit itself.
+    const refused = await cli(['search', 'Orchid', '--limit', '100']);
+    expect(refused.status).toBe(2);
+    const refusedError = JSON.parse(refused.stdout).error as { code: string; path?: string; message: string };
+    expect(refusedError).toEqual(expect.objectContaining({ code: 'INVALID_ARGUMENT', path: '/limit' }));
+    expect(refusedError.message).toContain('50');
+  } finally {
+    await server?.stop(true);
+    await owner?.close();
+    rmSync(home, { recursive: true, force: true });
+  }
+}, 60_000);
+
 test('plugin commands are local Commander operations with scoped discovery and JSON refusals', async () => {
   const root = new Command();
   const group = root.command('plugin');

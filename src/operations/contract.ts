@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { PluginOperationScope } from './plugin-stdio.js';
 import type { PluginLocalOperations } from './plugin.js';
-import type { UnitToolAnswer } from '../fill/commands/types.js';
+import { evidenceFormat, type UnitToolAnswer } from '../fill/commands/types.js';
 import type { sharedGraphRead } from '../graph/shared-reads.js';
 import { operationPath } from './http-values.js';
 import type { KnowledgeProduct } from '../knowledge/product.js';
@@ -97,8 +97,20 @@ export interface Operation extends Surface {
   dispatch(context: OperationContext, input: unknown, invocation?: Invocation): Promise<UnitToolAnswer>;
 }
 
-export function failure(code: z.output<typeof operationErrorCode>, message: string, path?: string, retryable = false): UnitToolAnswer {
-  return { isError: true, answer: { error: { code, message, path, fixHint: 'See madarch describe for the operation contract.', retryable } } };
+export function failure(code: z.output<typeof operationErrorCode>, message: string, path?: string, retryable = false, fixHint = 'See madarch describe for the operation contract.'): UnitToolAnswer {
+  return { isError: true, answer: { error: { code, message, path, fixHint, retryable } } };
+}
+
+/**
+ * The refusal one failed parse states: the first issue's own words, the JSON pointer of the field, and the keys the
+ * failing object accepts when the issue is an unknown one. A client that reads only the message still learns which
+ * field and which bound it broke, instead of guessing a smaller number call after call (ALX-3803).
+ */
+function inputRefusal(error: z.ZodError, hint: string): UnitToolAnswer {
+  const issue = error.issues.find(one => one.code === 'unrecognized_keys') ?? error.issues[0]!;
+  const parts: readonly (string | number | symbol)[] = issue.code === 'unrecognized_keys' ? [...issue.path, issue.keys[0]!] : issue.path;
+  const path = parts.map(part => '/' + String(part).replaceAll('~', '~0').replaceAll('/', '~1')).join('');
+  return failure('INVALID_ARGUMENT', issue.message, path.slice(0, 512), false, hint);
 }
 
 export function operation<T extends z.ZodType, O extends z.ZodType, const I extends string>(
@@ -139,12 +151,21 @@ export function operation<T extends z.ZodType, O extends z.ZodType, const I exte
         const missing = pathParameters.find(name => !invocation.params[name]?.trim());
         if (missing !== undefined) return failure('INVALID_ARGUMENT', 'The request must name a path parameter.', '/' + missing);
       }
-      const parsed = (bound?.request ?? surface.input).safeParse(input);
+      const request = bound?.request ?? surface.input;
+      const parsed = request.safeParse(input, {
+        error(issue) {
+          // Zod exposes the schema that raised this issue here, before it finalizes the error.
+          if (issue.code !== 'unrecognized_keys' || !(issue.inst instanceof z.ZodObject)) return undefined;
+          const config = z.config();
+          const fallback = config.customError?.(issue) ?? config.localeError?.(issue);
+          const message = typeof fallback === 'string' ? fallback : fallback?.message ?? 'Unrecognized keys.';
+          const keys = Object.keys(issue.inst.shape).join(', ');
+          return `${message} Accepted keys: ${keys || 'none'}.`;
+        },
+      });
       if (!parsed.success) {
-        const issue = parsed.error.issues[0]!;
-        const parts = issue.code === 'unrecognized_keys' ? [...issue.path, issue.keys[0]!] : issue.path;
-        const path = parts.map(part => '/' + String(part).replaceAll('~', '~0').replaceAll('/', '~1')).join('');
-        return failure('INVALID_ARGUMENT', 'The request does not match the operation input schema.', path.slice(0, 512));
+        const evidence = unitTool === 'put_entities' || unitTool === 'put_relations' ? `${evidenceFormat} ` : '';
+        return inputRefusal(parsed.error, `${evidence}Run madarch describe ${surface.id} --json for the accepted keys and bounds.`);
       }
       output = outputFor?.(parsed.data as z.output<T>) ?? output;
       return await run(context, parsed.data as z.output<T>, invocation);
