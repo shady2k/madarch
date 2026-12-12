@@ -133,7 +133,6 @@ export function fillWorkspaceGuide(): string {
     'Run madarch describe --json for every operation this attempt accepts.',
     'State the unit’s end with madarch fill unit finish --stdin, even if the result is partial.',
   ].join('\n');
-}:src/fill/attempt-api.ts
 }
 
 /** Record the entity, field, range and bytes of a successful graph text read. */
