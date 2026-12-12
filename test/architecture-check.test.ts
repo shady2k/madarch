@@ -8,8 +8,8 @@ import { dirname, join } from 'node:path';
 import { architectureCheck, architectureCheckPasses, architectureProblemLines, renderViolationListOf, VIOLATION_LIST } from '../scripts/check/architecture/check.js';
 import { pluginEntryViolations } from '../scripts/check/architecture/reachability.js';
 import { baseGuard, baseGuardPasses, baseGuardProblemLines } from '../scripts/check/architecture/base-guard.js';
-import { CLOSED_COMMANDS } from '../scripts/check/architecture/gates.js';
 import { IMPORT_CYCLE_LIST, renderCycleList } from '../scripts/check/architecture/import-cycles.js';
+import { SERVICE_COMMANDS } from '../scripts/check/architecture/surfaces.js';
 import type { ArchitectureRule, ListedViolation } from '../scripts/check/architecture/violation.js';
 
 /**
@@ -822,26 +822,28 @@ describe('the architecture check', () => {
     expect(architectureProblemLines(await architectureCheck({ root, rules: ['no-retired-surfaces'] }))).toEqual([]);
   });
 
-  test('a command the closed list does not hold fails by the registry, and a help line naming it is no command', async () => {
+  test('a command the registry does not hold fails, and a command of the product\'s lifecycle is no operation', async () => {
     const root = fixtureProject();
     const entry = (command: string): string => `  ${JSON.stringify(command)}: { positionals: [], flags: { home: false } },`;
     const help = "const SHORT_HELP = ['  serve     Open a product wiki', '  start     Start one background server for every product'];";
-    // The command line answers a command the closed list does not hold: the registry says so, and the help line is no
-    // second list to keep in step.
-    const planted = [help, 'export const COMMANDS: Record<string, unknown> = {', ...[...CLOSED_COMMANDS, 'serve'].map(entry), '};'];
+    // The command line answers a command neither the registry's groups nor the service list hold. The closed list is
+    // the registry and the service commands, read by the structural gate; the help line is no second list to keep.
+    const planted = [help, 'export const COMMANDS: Record<string, unknown> = {', ...[...SERVICE_COMMANDS.map((entry) => entry.command), 'graph', 'serve'].map(entry), '};'];
     writeModule(root, 'src/product/cli.ts', planted);
-    const report = await architectureCheck({ root, rules: ['one-command-list'] });
-    expect(report.found.map(({ rule, file, symbol }) => ({ rule, file, symbol }))).toEqual([{ rule: 'one-command-list', file: 'src/product/cli.ts', symbol: 'serve' }]);
-    expect(architectureProblemLines(report)[0]).toContain('the closed list does not hold');
+    const report = await architectureCheck({ root, rules: ['one-operation-surface'] });
+    expect(report.found.map(({ rule, file, symbol }) => ({ rule, file, symbol }))).toEqual([
+      { rule: 'one-operation-surface', file: 'src/product/cli.ts', symbol: 'the command line answers "serve", which is neither a registry group nor a service command' },
+    ]);
+    expect(architectureProblemLines(report)[0]).toContain('neither a registry group nor a service command');
 
-    // The same help, with the registry holding only the commands the list keeps: no violation, so a word in the help is
-    // not a command and the retired names in it forbid nothing by themselves.
-    const clean = [help, 'export const COMMANDS: Record<string, unknown> = {', ...CLOSED_COMMANDS.map(entry), '};'];
+    // The same help, with the registry's group and the service commands: no violation, so a word in the help is not a
+    // command and the retired names in it forbid nothing by themselves.
+    const clean = [help, 'export const COMMANDS: Record<string, unknown> = {', ...[...SERVICE_COMMANDS.map((entry) => entry.command), 'graph'].map(entry), '};'];
     writeModule(root, 'src/product/cli.ts', clean);
-    expect(architectureProblemLines(await architectureCheck({ root, rules: ['one-command-list'] }))).toEqual([]);
+    expect(architectureProblemLines(await architectureCheck({ root, rules: ['one-operation-surface'] })).filter((line) => line.includes('src/product/cli.ts'))).toEqual([]);
 
     // The line answers some words before the registry — a program of its own must start outside any product — and a
-    // retired name dispatched there is the same second surface: the list holds the commands, both doors into them.
+    // retired name dispatched there is the same second surface.
     const dispatcher = (word: string): string[] => [
       ...clean,
       '',
@@ -852,13 +854,11 @@ describe('the architecture check', () => {
       '}',
     ];
     writeModule(root, 'src/product/cli.ts', dispatcher('serve'));
-    const dispatched = await architectureCheck({ root, rules: ['one-command-list'] });
-    expect(dispatched.found.map(({ rule, symbol }) => ({ rule, symbol }))).toEqual([{ rule: 'one-command-list', symbol: 'serve' }]);
+    const dispatched = await architectureCheck({ root, rules: ['one-operation-surface'] });
+    expect(dispatched.found.map(({ rule, symbol }) => ({ rule, symbol }))).toEqual([
+      { rule: 'one-operation-surface', symbol: 'the command line dispatches "serve" before the registry' },
+    ]);
     expect(architectureProblemLines(dispatched)[0]).toContain('"serve"');
-
-    // A word the list keeps may stand in either door: the dispatcher beside the registry is no second command.
-    writeModule(root, 'src/product/cli.ts', dispatcher('plugin'));
-    expect(architectureProblemLines(await architectureCheck({ root, rules: ['one-command-list'] }))).toEqual([]);
   });
 
   test(

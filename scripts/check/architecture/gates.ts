@@ -2241,101 +2241,10 @@ export function extractionViolations(root: string, modules: Map<string, GateModu
   return once(found);
 }
 
-/**
- * The command word a comparison dispatches: `args[0] === 'plugin'`, with the first argument on one side and a string on
- * the other. `undefined` where the comparison is no dispatch at all.
- */
-function dispatcherWord(word: Node | undefined, literal: Node | undefined): string | undefined {
-  if (word?.['type'] !== 'MemberExpression' || literal?.['type'] !== 'StringLiteral') return undefined;
-  const object = word['object'] as Node | undefined;
-  const property = word['property'] as Node | undefined;
-  // swc wraps a computed key in a `Computed` node: `args[0]`'s index is the expression it holds.
-  const key = property?.['type'] === 'Computed' ? (property['expression'] as Node | undefined) : property;
-  const index = key?.['type'] === 'NumericLiteral' ? Number(key['value']) : undefined;
-  if (object?.['type'] !== 'Identifier' || (object['value'] !== 'args' && object['value'] !== 'argv') || index !== 0) return undefined;
-  const named = String(literal['value']);
-  // A flag and the help word are no command: they name an option and the help page, and neither is a program entry.
-  return named.startsWith('-') || named === 'help' ? undefined : named;
-}
-
-// ---- gate 6: one command list and one route list, no aliases -----------------------------------
+// ---- the route table names the one address map ---------------------------------------------------
 
 /**
- * The commands `madarch` answers to, whole: a new command is added here on purpose, in the commit that adds it. A
- * command is answered in one of two places — a key of the `COMMANDS` registry, or a word the command line dispatches
- * before the registry (a program of its own, like `plugin`, which must start outside any product) — and both are read
- * here, so a retired name cannot return through the second door with the list untouched.
- */
-export const CLOSED_COMMANDS: readonly string[] = [
-  'bootstrap', 'catalogue', 'clone', 'daemon-serve', 'describe', 'entity', 'fill', 'graph', 'init', 'list', 'plugin', 'remote',
-  'rename', 'repo', 'reset', 'start', 'status', 'stop', 'trace', 'upgrade', 'version', 'work',
-];
-
-/** Gate 6: the command line's commands are exactly the closed list, and every kept route is one the server answers. */
-export function commandListViolations(root: string): ArchitectureViolation[] {
-  const file = 'src/product/cli.ts';
-  const module = parseModule(file, readFileSync(resolve(root, ...file.split('/')), 'utf8'), false);
-  const declared = new Set<string>(CLOSED_COMMANDS);
-  const found: ArchitectureViolation[] = [];
-  const answered = new Set<string>();
-  for (const node of nodesOf(module.tree)) {
-    if (node['type'] !== 'VariableDeclaration') continue;
-    const declarations = node['declarations'];
-    if (!Array.isArray(declarations)) continue;
-    for (const declaration of declarations as Node[]) {
-      const name = declaration['id'] as Node | undefined;
-      if (name?.['value'] !== 'COMMANDS') continue;
-      const init = declaration['init'] as Node | undefined;
-      if (init?.['type'] !== 'ObjectExpression') continue;
-      const properties = init['properties'];
-      if (!Array.isArray(properties)) continue;
-      for (const property of properties as Node[]) {
-        const key = property['key'] as Node | undefined;
-        const command = key === undefined ? undefined : stringValue(key) ?? (key['type'] === 'Identifier' ? String(key['value']) : undefined);
-        if (command === undefined) continue;
-        answered.add(command);
-        if (!declared.has(command)) found.push({ rule: 'one-command-list', file, line: module.lineAt(spanOf(property)?.start ?? 1), symbol: command });
-      }
-    }
-  }
-  for (const node of nodesOf(module.tree)) {
-    // The commands the line answers before the registry: `args[0] === 'plugin'` dispatches a program of its own. A word
-    // compared with the first argument is a command, so it is held to the same list as the registry's keys.
-    if (node['type'] !== 'BinaryExpression') continue;
-    const operator = node['operator'];
-    if (operator !== '===' && operator !== '==') continue;
-    const [left, right] = [node['left'] as Node | undefined, node['right'] as Node | undefined];
-    const command = dispatcherWord(left, right) ?? dispatcherWord(right, left);
-    if (command === undefined) continue;
-    answered.add(command);
-    if (!declared.has(command)) found.push({ rule: 'one-command-list', file, line: module.lineAt(spanOf(node)?.start ?? 1), symbol: command });
-  }
-  for (const node of nodesOf(module.tree)) {
-    if (node['type'] !== 'CallExpression') continue;
-    const callee = node['callee'] as Node | undefined;
-    if (callee?.['type'] !== 'MemberExpression') continue;
-    const method = callee['property'] as Node | undefined;
-    const registration = ['command', 'addCommand', 'alias', 'aliases'].find(name => named(method, name));
-    if (registration === undefined) continue;
-    const argument = (node['arguments'] as { expression: Node }[])[0]?.expression;
-    const scope = enclosing(module, node).find(entry => entry['type'] === 'FunctionDeclaration');
-    // The registry is the source of the name passed to the one Commander registration site.
-    if (registration === 'command' && named(callee['object'], 'program') && named(argument, 'name')
-      && named(scope?.['identifier'], 'configureProductCommand')) continue;
-    found.push({
-      rule: 'one-command-list', file, line: module.lineAt(spanOf(node)?.start ?? 1),
-      symbol: `Commander ${registration}: ${stringValue(argument ?? {}) ?? 'registration outside COMMANDS'}`,
-    });
-  }
-  for (const command of CLOSED_COMMANDS) {
-    // A command the list keeps and the command line no longer answers: the list and the commands are one list.
-    if (!answered.has(command)) found.push({ rule: 'one-command-list', file, line: 1, symbol: `declared ${command}` });
-  }
-  return once(found);
-}
-
-/**
- * Gate 6's other half: a route names a route of the one address map, and never spells a path of its own. The server
+ * The route table's other half: a route names a route of the one address map, and never spells a path of its own. The server
  * registers every route through one `route(method, path, handler)` helper, so the paths it spells are the helper's
  * second argument; a string literal there is a path outside the map.
  */
