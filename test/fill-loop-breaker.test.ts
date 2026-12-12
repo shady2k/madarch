@@ -228,7 +228,9 @@ describe('the bounds follow the unit\'s own work and its refusals (review ALX-22
     try {
       const first = await request('{');
       expect(first.status).toBe(400);
-      expect(await first.text()).toContain('operation input schema');
+      const firstError = (await first.json() as { error: { code: string; message: string } }).error;
+      expect(firstError.code).toBe('INVALID_ARGUMENT');
+      expect(firstError.message).toContain('expected object');
       const second = await request('not JSON');
       expect(second.status).toBe(422);
       expect(await second.text()).toContain('TURN_CUT');
