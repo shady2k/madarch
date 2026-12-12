@@ -174,15 +174,14 @@ const folderRef = (path) => ({ kind: 'code.directory', key: { path }, keyEdges: 
 const edgeOf = (task, from, to) => (task.relations ?? []).find((relation) => relation.from === from && relation.to === to);
 
 const answerFor = async (task) => {
-  const folders = await tool('search_entities', { kinds: ['code.directory'], query: 'src/' });
-  const found = await tool('get_entities', { targets: (folders.data?.hits ?? []).map(hit => hit.ref), include: ['fields'] });
-  const folderPaths = (found.data?.entities ?? []).map(entity => entity.identity.key.path).filter(path => /^src\/[^/]+$/.test(path)).sort();
+  const folders = await tool('ls', ['src']);
+  const folderPaths = (folders.data?.text ?? '').split('\n')
+    .filter(path => path.startsWith('src/') && path.endsWith('/')).map(path => path.slice(0, -1)).sort();
   const held = new Map();
   const textOf = async (path, lineStart, lineEnd) => {
-    const target = { kind: 'code.file', key: { path }, keyEdges: { 'code.file-repository': { kind: 'code.repository', key: { name: 'app' } } } };
-    const read = await tool('read_text', { target, field: 'source', lineStart, lineEnd });
-    held.set(path, read.data?.evidenceBase);
-    return read.data?.text ?? '';
+    const read = await tool('cat', [lineStart === undefined ? path : path + ':' + lineStart + '-' + lineEnd]);
+    held.set(path, read.data?.files[0]?.evidenceBase);
+    return unnumber(read.data?.text) ?? '';
   };
   const evidenceOf = (path, line) => {
     const base = held.get(path);
@@ -813,15 +812,15 @@ run('the foundation slice on a product the test builds itself', () => {
       if (turn.prompt.includes(root)) problems.push(`the prompt of ${turn.task.kind} names a path of this machine`);
       for (const leaked of ['Files available', 'Output contract', '**/*']) if (turn.prompt.includes(leaked)) problems.push(`the prompt of ${turn.task.kind} carries ${JSON.stringify(leaked)}`);
       const tools = turn.tools ?? [];
-      if (!['graph_overview', 'search_entities', 'get_entities', 'read_text', 'put_entities', 'report_problem', 'finish_fill'].every(name => tools.includes(name)) ||
+      if (!['ls', 'cat', 'grep', 'show', 'put_entities', 'report_problem', 'finish_fill'].every(name => tools.includes(name)) ||
         tools.some(name => ['graph_schema', 'graph_query', 'graph_text', 'submit_result'].includes(name))) {
         problems.push(`the session of ${turn.task.kind} offered ${JSON.stringify(tools)}`);
       }
-      if (!turn.calls.some((call) => call.tool === 'get_entities' && call.answer.includes('src/orders'))) problems.push(`the turn of ${turn.task.kind} read no folder of the repository from the graph`);
+      if (!turn.calls.some((call) => call.tool === 'ls' && call.answer.includes('src/orders'))) problems.push(`the turn of ${turn.task.kind} read no folder of the repository from the graph`);
       if (turn.calls.some((call) => call.isError)) problems.push(`a read of ${turn.task.kind} was refused: ${JSON.stringify(turn.calls.filter((call) => call.isError).map((call) => call.answer).slice(0, 2))}`);
     }
     // The README's text is read from the graph, not from a working copy: the component turn names its lines.
-    const readme = componentTurn?.calls.find((call) => call.tool === 'read_text');
+    const readme = componentTurn?.calls.find((call) => call.tool === 'cat');
     if (readme === undefined) problems.push('the component turn read no text from the graph, and the README is what names the parts');
     else if (readme.isError) problems.push(`the README's text read was refused: ${readme.answer.slice(0, 600)}`);
     expect(problems).toEqual([]);

@@ -144,6 +144,10 @@ export const COMMANDS: Record<string, CommandSpec> = {
   plugin: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
   fill: { positionals: [], flags: { json: true, home: true, product: true, port: false, open: false, branch: false, yes: false } },
   graph: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
+  ls: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
+  cat: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
+  grep: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
+  show: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
   entity: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
   work: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
   describe: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
@@ -391,6 +395,10 @@ export function createProductCommand(
   let exit = 0;
   for (const [name, spec] of specs) {
     if (native && name !== args[0]) continue;
+    if (native && process.env.MADARCH_RUN_TOKEN !== undefined &&
+        !operations.some(entry => entry.command?.[0] === name && entry.audiences.includes('attempt'))) continue;
+    if (native && process.env.MADARCH_RUN_TOKEN === undefined &&
+        !operations.some(entry => entry.command?.[0] === name && (entry.audiences.includes('published') || entry.audiences.includes('local')))) continue;
     configureProductCommand(program, name, spec, given, input, value => { parsed = value; }, native
       ? { acceptExit: code => { exit = code; } } : undefined);
   }

@@ -1,30 +1,35 @@
-/** Embedded in fixture ACP peers so their reads and writes go through the same CLI as a fill agent's shell calls. */
+/** Embedded in fixture ACP peers so their reads and writes use the real CLI. */
 export const fillCliPeer = String.raw`
-const graphCommands = {
-  graph_overview: 'schema', search_entities: 'search', get_entities: 'show', read_text: 'text',
-};
 const writeCommands = {
   put_entities: 'put-entities', put_relations: 'put-relations', retract_facts: 'retract-facts',
   open_question: 'open-question', report_problem: 'report-problem', finish_fill: 'finish',
 };
-const runCommand = async (group, command, args) => {
-  const child = Bun.spawn(['madarch', ...[group, group === 'fill' ? 'unit' : '', command].filter(Boolean), '--json', ...(group === 'describe' ? [] : ['--stdin'])], {
-    stdin: new Blob([JSON.stringify(args)]), stdout: 'pipe', stderr: 'pipe',
+const readCommands = ['ls', 'cat', 'grep', 'show'];
+const runCli = async (words, args) => {
+  const child = Bun.spawn(['madarch', ...words], {
+    stdin: args === undefined ? 'ignore' : new Blob([JSON.stringify(args)]), stdout: 'pipe', stderr: 'pipe',
   });
   const [text, diagnostic, code] = await Promise.all([
     new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited,
   ]);
-  if (text.trim() === '') throw new Error(diagnostic || ('madarch exited with code ' + code));
-  return { text, data: JSON.parse(text), failed: code !== 0 };
+  return { text, diagnostic, code };
 };
-const invoke = async (name, args) => await runCommand(
-  Object.hasOwn(writeCommands, name) ? 'fill' : 'graph',
-  writeCommands[name] ?? graphCommands[name] ?? name, args,
-);
+const invoke = async (name, args) => {
+  const reply = Object.hasOwn(writeCommands, name)
+    ? await runCli(['fill', 'unit', writeCommands[name], '--json', '--stdin'], args)
+    : await runCli([name, '--json', '--', ...args]);
+  if (reply.text.trim() === '') throw new Error(reply.diagnostic || ('madarch exited with code ' + reply.code));
+  return { text: reply.text, data: JSON.parse(reply.text), failed: reply.code !== 0 };
+};
 const advertisedCommands = async () => {
-  const description = await runCommand('describe', '', {});
-  return description.data.data.flatMap(entry => entry.command[1] === 'unit'
-    ? Object.keys(writeCommands).filter(tool => writeCommands[tool] === entry.command[2])
-    : Object.keys(graphCommands).filter(tool => graphCommands[tool] === entry.command[1]));
+  const response = await fetch(process.env.MADARCH_API_URL + '/api/openapi.json', {
+    headers: { authorization: 'Bearer ' + process.env.MADARCH_RUN_TOKEN },
+  });
+  const paths = (await response.json()).paths;
+  return [
+    ...readCommands.filter(name => paths['/api/attempt/source/' + name]),
+    ...Object.keys(writeCommands).filter(tool => Object.keys(paths).some(path => path.endsWith('/' + writeCommands[tool]))),
+  ];
 };
+const unnumber = (text) => text?.replace(/^==> .* <==\n/gm, '').replace(/^\d+: /gm, '');
 `;

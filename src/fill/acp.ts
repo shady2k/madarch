@@ -567,7 +567,7 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
           throw failure;
         }
       }
-      const message = 'the agent called fs/read_text_file, which madarch does not offer: code is read through the session\'s Graph CLI';
+      const message = 'the agent called fs/read_text_file, which madarch does not offer: read pinned code with madarch ls, cat and grep';
       refused('fs/read_text_file', context.params, message);
       throw new Error(message);
     })
@@ -580,7 +580,7 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
           throw failure;
         }
       }
-      const message = 'the agent called fs/write_text_file, which madarch does not offer: writes go through the session\'s Graph CLI';
+      const message = 'the agent called fs/write_text_file, which madarch does not offer: submit through madarch fill unit';
       refused('fs/write_text_file', context.params, message);
       throw new Error(message);
     })

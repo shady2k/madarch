@@ -57,15 +57,15 @@ test('an unknown nested key reports the keys of the object that rejected it', as
 });
 
 test('the CLI help shows how to turn pinned text into a citation', async () => {
-  for (const command of [['fill', 'unit', 'put-entities'], ['fill', 'unit', 'put-relations'], ['graph', 'show'], ['graph', 'text']]) {
+  for (const command of [['fill', 'unit', 'put-entities'], ['fill', 'unit', 'put-relations']]) {
     const child = Bun.spawn([process.execPath, 'scripts/madarch.ts', ...command, '--help'], {
       cwd: `${import.meta.dir}/..`, env: { ...process.env, MADARCH_RUN_TOKEN: 'fixture' }, stdout: 'pipe', stderr: 'pipe',
     });
     const [status, help, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
     expect({ status, stderr }).toEqual({ status: 0, stderr: '' });
     expect(help).toContain(`Usage: madarch ${command.join(' ')} [options]`);
-    expect(help.replaceAll(/\s+/g, ' ')).toContain('madarch graph text');
-    expect(help).toContain('{ ...data.evidenceBase, lineStart: 1, lineEnd: 1 }');
+    expect(help.replaceAll(/\s+/g, ' ')).toContain('madarch cat --json');
+    expect(help).toContain('{ ...data.files[0].evidenceBase, lineStart: 1, lineEnd: 1 }');
   }
 });
 
@@ -97,10 +97,10 @@ test('a phrase may be left out beside a filter, and never alone', () => {
   if (!bare.success) expect(bare.error.issues[0]?.message).toContain('filter');
 });
 
-test('the fill guide names the catalogue and the path listing, never a product domain', () => {
+test('the fill guide names the pinned path commands and the current write handoff', () => {
   const guide = fillWorkspaceGuide();
-  expect(guide).toContain('madarch graph schema --json');
-  expect(guide).toContain('madarch graph search --mode paths --limit 50 --json');
+  for (const command of ['ls', 'cat', 'grep', 'show', 'fill unit finish']) expect(guide).toContain('madarch ' + command);
+  expect(guide).not.toMatch(/madarch (graph|describe)|cursor/u);
   expect(guide).not.toMatch(/payment/i);
 });
 

@@ -44,6 +44,7 @@ export interface CliValue {
 }
 export interface CliArgument extends CliValue {
   readonly required?: boolean;
+  readonly variadic?: boolean;
 }
 type Permission = typeof operationPermissions[number];
 
@@ -57,6 +58,7 @@ export interface OperationContext {
   readonly permissions: readonly Permission[];
   readonly product?: KnowledgeProduct;
   readonly attempt?: { readonly run: string; readonly unit: string; readonly commands?: ReturnType<typeof import('../fill/commands/dispatch.js').fillCommands> };
+  readonly attemptReads?: ReturnType<typeof import('../fill/attempt-read-context.js').attemptReadContext>;
   readonly fill?: import('./fill.js').FillOperations;
   readonly graphReadRefusal?: () => { message: string; retryable: boolean } | undefined;
   readonly plugin?: PluginOperationScope;
@@ -68,6 +70,7 @@ export interface OperationContext {
 interface Surface {
   readonly id: string;
   readonly command?: readonly string[];
+  readonly textOutput?: true;
   readonly argument?: CliArgument;
   readonly trailingArgument?: CliArgument;
   readonly options?: readonly CliValue[];
@@ -165,7 +168,10 @@ export function operation<T extends z.ZodType, O extends z.ZodType, const I exte
       });
       if (!parsed.success) {
         const evidence = unitTool === 'put_entities' || unitTool === 'put_relations' ? `${evidenceFormat} ` : '';
-        return inputRefusal(parsed.error, `${evidence}Run madarch describe ${surface.id} --json for the accepted keys and bounds.`);
+        const help = context.audience === 'attempt' && surface.command !== undefined
+          ? `madarch ${surface.command.join(' ')} --help`
+          : `madarch describe ${surface.id} --json`;
+        return inputRefusal(parsed.error, `${evidence}Run ${help} for the accepted keys and bounds.`);
       }
       output = outputFor?.(parsed.data as z.output<T>) ?? output;
       return await run(context, parsed.data as z.output<T>, invocation);

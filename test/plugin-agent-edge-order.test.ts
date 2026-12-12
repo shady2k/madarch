@@ -59,9 +59,8 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     const sessionId = m.params.sessionId;
     const read = async (path) => {
       if (process.argv[2] !== 'graph') return await ask('fs/read_text_file', { sessionId, path: '/repo/' + path });
-      const target = { kind: 'code.file', key: { path }, keyEdges: { 'code.file-repository': { kind: 'code.repository', key: { name: 'repo' } } } };
-      const answer = await tool('read_text', { target, field: 'source' });
-      return { result: { content: answer.data?.text }, error: answer.error };
+      const answer = await tool('cat', [path]);
+      return { result: { content: unnumber(answer.data?.text) }, error: answer.error };
     };
     const a = await read('docs/a.md');
     const b = await read('docs/b.md');

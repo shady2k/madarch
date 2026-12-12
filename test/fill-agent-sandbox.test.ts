@@ -21,7 +21,7 @@ test.skipIf(!available).each(['confined', 'off'])('an ACP fill reads and finishe
   const endpoint = startFillRunHttp('isolation-test', 'unit', undefined, async request => {
     const path = new URL(request.url).pathname;
     seen.push([path, request.method === 'POST' ? await request.json() : {}]);
-    return Response.json({ data: { kinds: [], total: 0 } });
+    return Response.json({ data: { text: '' } });
   });
   let connection: Awaited<ReturnType<typeof connectAcpAgent>> | undefined;
   const savedMode = process.env.MADARCH_FILL_SANDBOX;
@@ -44,7 +44,7 @@ test.skipIf(!available).each(['confined', 'off'])('an ACP fill reads and finishe
       read: { isError: false },
       result: { isError: false },
     });
-    expect(seen).toEqual([['/api/graph/schema', {}], ['/api/fill-runs/isolation-test/units/unit/finish', { status: 'complete' }]]);
+    expect(seen).toEqual([['/api/attempt/source/ls', {}], ['/api/fill-runs/isolation-test/units/unit/finish', { status: 'complete' }]]);
   } finally {
     if (savedMode === undefined) delete process.env.MADARCH_FILL_SANDBOX;
     else process.env.MADARCH_FILL_SANDBOX = savedMode;

@@ -56,6 +56,10 @@ export type AgentPhase = (typeof AGENT_PHASES)[number];
 
 /** The phase each command of a fill attempt belongs to, as the audit's table of discover → read → write states it. */
 const PHASE_OF_TOOL: Readonly<Record<string, AgentPhase>> = {
+  ls: 'discover',
+  show: 'discover',
+  grep: 'read',
+  cat: 'read',
   graph_overview: 'discover',
   search_entities: 'discover',
   get_entities: 'read',
@@ -279,6 +283,15 @@ export function agentCommandFacts(tool: string, outcome: AgentCommandOutcome): R
       if (held.cut) facts['madarch.coverage.excluded.cut'] = true;
     }
   }
+  if (Array.isArray(data['files'])) {
+    facts['madarch.files.read'] = data['files'].length;
+    const ranges = data['files'].map(file => {
+      const entry = objectOf(file);
+      return [entry?.['path'], entry?.['first'], entry?.['last']].join(':');
+    });
+    if (ranges.length > 0) facts['madarch.files.ranges'] = cut(ranges.join(',')).text;
+  }
+  if (typeof answer?.['diagnostic'] === 'string') facts['madarch.read.truncated'] = true;
   const total = numberOf(data['total']);
   if (total !== undefined) facts['madarch.hits.total'] = total;
   if (Array.isArray(data['hits'])) facts['madarch.hits.page'] = data['hits'].length;

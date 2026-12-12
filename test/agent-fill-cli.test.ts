@@ -7,11 +7,11 @@
  * The fixture publishes through the CLI from a confined ACP agent. The test collects its observations after exit.
  */
 import { fillCliPeer } from './fill-cli-peer.js';
-import { PINNED_PHRASE, runReleasePinnedTextGate } from './fixtures/pinned-text-gate.js';
+import { LONG_LINES, LONG_PATH, PINNED_PHRASE, runReleasePinnedTextGate } from './fixtures/pinned-text-gate.js';
 import { gitBlobIdOf } from '../src/knowledge/product-pinned-source.js';
 import { afterAll, describe, expect, spyOn, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { connectRecordingAgent } from './confined-agent-record.js';
@@ -62,8 +62,7 @@ const JOURNAL_QUERY = '{ allSystemAgentJournalEntry(first: 100) { totalCount edg
 
 const FAKE = `import { createInterface } from 'node:readline';
 ${fillCliPeer}
-import { appendFileSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { appendFileSync } from 'node:fs';
 const recordPath = 'fixture-observations.jsonl';
 const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\\n');
 let sequence = 0;
@@ -99,21 +98,16 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   let fileRead;
   try {
     tools = await advertisedCommands();
-    await tool('graph_overview', { kinds: [task.kind] });
-    const fileOf = (path) => ({ kind: 'code.file', key: { path },
-      keyEdges: { 'code.file-repository': { kind: 'code.repository', key: { name: 'app' } } } });
+    await tool('ls', []);
+    const batch = await tool('cat', ['src/orders/create-order.ts:1-2', 'src/identity/login.ts:1-2']);
+    source = batch;
+    const content = batch.data;
+    await tool('grep', ['createOrder', 'src']);
+    await tool('show', [task.kind]);
     const first = { path: 'src/orders/create-order.ts' };
-    source = await tool('read_text', { target: fileOf(first.path), field: 'source', lineStart: 1, lineEnd: 2 });
-    const content = source.data;
-    first.id = content.ref.uid;
-    const wideRead = await tool('read_text', { target: fileOf('src/identity/login.ts'), field: 'source', lineStart: 1, lineEnd: 120 });
-    const second = wideRead.error ? await tool('read_text', { target: fileOf('src/identity/login.ts'), field: 'source', lineStart: 1, lineEnd: 2 }) : wideRead;
-    await tool('graph_overview', {});
-    await tool('search_entities', { query: 'handbook', limit: 10 });
-    await tool('search_entities', { query: 'handbook', mode: 'paths', pathSuffix: '.MD' });
     const areas = [
-      { path: 'src/identity', repository: 'app', read: second.data },
-      { path: 'src/orders', repository: 'app', read: content },
+      { path: 'src/identity', repository: 'app', read: content.files[1] },
+      { path: 'src/orders', repository: 'app', read: content.files[0] },
     ];
     const evidenceOf = (area) => {
       if (area.read.evidenceBase === undefined) throw new Error('The pinned source supplied no citation: ' + JSON.stringify(area.read));
@@ -122,7 +116,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     const domains = areas.map((area) => ({
       kind: 'domain',
       key: { name: capitalised(area.path.split('/').pop()) },
-      values: { description: 'The area of the product that ' + area.path + ' answers for, read from its files: ' + content.text.split('\\n')[0] },
+      values: { description: 'The area of the product that ' + area.path + ' answers for, read from its files: ' + unnumber(content.text).split('\\n')[0] },
       evidence: evidenceOf(area),
     }));
     const modules = areas.map((area) => ({
@@ -153,8 +147,8 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       if (optional.error?.items?.[0]?.path !== '/entities/0/requiredRelations/0') {
         throw new Error('An optional relation was not refused in the entity row: ' + JSON.stringify(optional));
       }
-      const unpublished = await tool('get_entities', { targets: [{ kind: 'domain', key: domains[0].key }] });
-      if (unpublished.error?.code !== 'TARGET_UNAVAILABLE') throw new Error('A rejected entity row reached the graph');
+      const unpublished = await tool('show', ['domain']);
+      if (unpublished.data?.text.includes(domains[0].key.name)) throw new Error('A rejected entity row reached the graph');
       const fabricated = await tool('put_entities', { entities: [{
         key: domains[0].key, values: domains[0].values, evidence: { ...domains[0].evidence, digest: '0'.repeat(64) },
       }] });
@@ -164,38 +158,20 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       const context = prompt.split('\\n').find(line => line.startsWith('Product context: '));
       if (!context) throw new Error('The unit has no bound product parent in its prompt');
       const parent = JSON.parse(context.slice('Product context: '.length));
-      for (const operation of ['graph.show', 'graph.text']) {
-        const help = await runCommand('describe', operation, {});
-        if (help.failed) throw new Error('The scoped operation could not be described: ' + operation);
-      }
-      const shown = await tool('get_entities', { targets: [{ uid: parent.uid }] });
-      if (shown.data?.entities[0]?.identity.kind !== parent.kind) throw new Error('The bound product parent could not be read');
-      const listing = { mode: 'paths', limit: 2 };
-      const firstPage = await tool('search_entities', listing);
-      const expectedPaths = (await tool('search_entities', { ...listing, limit: 20 })).data.hits.map(hit => hit.label);
+      const shown = await tool('show', [parent.kind]);
+      if (!shown.data?.text.startsWith(parent.kind)) throw new Error('The bound product kind could not be read');
+      const listing = await tool('ls', ['src']);
       const written = await tool('put_entities', { entities: domains.map(({ kind, ...row }) => row) });
       if (written.data?.items?.[0]?.status !== 'accepted') throw new Error('The corrected citation was not accepted: ' + JSON.stringify(written));
-      const paths = firstPage.data.hits.map(hit => hit.label);
-      let cursor = firstPage._meta.nextCursor;
-      while (cursor) {
-        const next = await tool('search_entities', { ...listing, cursor });
-        if (next.error) throw new Error('File listing could not continue after the write: ' + JSON.stringify(next.error));
-        paths.push(...next.data.hits.map(hit => hit.label));
-        cursor = next._meta.nextCursor;
-      }
-      if (!firstPage._meta.nextCursor || new Set(paths).size !== paths.length ||
-          JSON.stringify(paths) !== JSON.stringify(expectedPaths)) {
-        throw new Error('File listing changed across pages: ' + JSON.stringify({ paths, expectedPaths }));
-      }
-      const targets = await tool('get_entities', { targets: [{ kind: 'domain', key: domains[0].key }], include: ['evidence'] });
-      if (!JSON.stringify(targets).includes('src/identity/login.ts')) throw new Error('The admitted citation cannot be read: ' + JSON.stringify(targets));
-      // The receipt states the canonical uid of the row it accepted, so the agent names it without a second read.
+      const listedAgain = await tool('ls', ['src']);
+      if (listing.data?.text !== listedAgain.data?.text) throw new Error('The pinned listing changed after a graph write');
+      const targets = await tool('show', ['domain']);
+      if (!targets.data?.text.includes(domains[0].key.name)) throw new Error('The admitted entity cannot be read');
       const targetUid = written.data.items[0].uid;
       if (typeof targetUid !== 'string') throw new Error('The accepted entity row stated no uid: ' + JSON.stringify(written));
-      if (targetUid !== targets.data.entities[0].ref.uid) throw new Error('The receipt uid is not the entity uid: ' + JSON.stringify({ targetUid, targets }));
       const extra = await tool('open_question', { target: { uid: targetUid }, question: 'Confirm this area?', answer: 'unexpected' });
       if (extra.error?.code !== 'INVALID_ARGUMENT') throw new Error('A question accepted an answer');
-      const fileQuestion = (await tool('open_question', { target: { uid: first.id }, question: 'Can you confirm the file scope?' })).data;
+      const fileQuestion = (await tool('open_question', { target: { kind: 'code.file', key: { path: first.path }, keyEdges: { 'code.file-repository': { kind: 'code.repository', key: { name: 'app' } } } }, question: 'Can you confirm the file scope?' })).data;
       if (fileQuestion?.status !== 'opened') throw new Error('The visible file could not be questioned');
       const asked = { target: { uid: targetUid }, question: 'Can you confirm the fact about this entity?' };
       const opened = (await tool('open_question', asked)).data;
@@ -204,19 +180,15 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       const update = (update) => send({ method: 'session/update', params: { sessionId: m.params.sessionId, update } });
       update({ sessionUpdate: 'tool_call', toolCallId: 'unverified', title: '${JOURNAL_MARKER}', status: 'completed' });
       update({ sessionUpdate: 'plan', entries: Array.from({ length: 319 }, () => ({ content: '${JOURNAL_MARKER}', priority: 'medium', status: 'pending' })) });
-      journal = { opened, targetUid, cursor: firstPage._meta.nextCursor };
+      journal = { opened, targetUid };
       answer = { vertices: domains, edges, end: { state: 'complete' } };
     }
     if (process.argv[2] === 'journal' && task.kind === 'code.module') {
       const { kind, requiredRelations, ...unlinked } = answer.vertices[0];
       const rejected = await tool('put_entities', { entities: [unlinked] });
       if (rejected.error?.code !== 'NOT_COMMITTED') throw new Error('PostgreSQL allowed a module without required relations: ' + JSON.stringify(rejected));
-      const previous = readFileSync('previous-turns.jsonl', 'utf8').trim().split('\\n').map(JSON.parse).find(turn => turn.journal?.cursor);
-      const foreign = await tool('search_entities', { mode: 'paths', limit: 2, cursor: previous?.journal.cursor });
-      if (foreign.error?.code !== 'CURSOR_INVALID') throw new Error('A cursor from another attempt was accepted');
-      const found = await tool('search_entities', { kinds: ['question'], query: 'confirm' });
-      journal = { data: { allQuestion: { totalCount: found.data?.total } } };
-      if (found.data?.total !== 2) throw new Error('The next agent could not find the question: ' + JSON.stringify(found));
+      const shown = await tool('show', ['question']);
+      if (!shown.data?.text.startsWith('question\\n')) throw new Error('The next agent could not read question context');
     }
     // The malformed mode: the entries the agent got right stand beside entries no contract can take — an undeclared
     // field, an undeclared kind, evidence at a file the graph does not hold, and an edge of no declared kind (owner's
@@ -328,10 +300,7 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
         unconfined: true,
         pluginAgent: {
           adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake, 'journal'] },
-          connect: async (spec, options) => {
-            if (existsSync(f.record)) copyFileSync(f.record, join(options.cwd, 'previous-turns.jsonl'));
-            return await connectRecordingAgent(f.record)(spec, options);
-          },
+          connect: connectRecordingAgent(f.record),
         },
       });
       expect(run.ok).toBe(true);
@@ -346,34 +315,16 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
         source: unknown;
         clientCapabilities: unknown;
         fileRead?: { error?: { message: string }; result?: unknown };
-        journal?: { targetUid: string; opened: { uid: string }; data: { allQuestion: { totalCount: number } } };
+        journal?: { targetUid: string; opened: { uid: string } };
       });
       const domainTurn = turns.find((turn) => turn.task.kind === 'domain');
       const moduleTurn = turns.find((turn) => turn.task.kind === 'code.module');
       if (domainTurn === undefined || moduleTurn === undefined) throw new Error(`the fill ran no turn for both kinds: ${JSON.stringify(turns.map((turn) => turn.task.kind))}`);
-      const calls = domainTurn.calls;
-      const overview = calls.filter(call => call.tool === 'graph_overview')[1]!;
-      const shortest = calls.find(call => call.tool === 'search_entities' &&
-        (call.arguments as { pathSuffix?: string }).pathSuffix === '.MD')!;
-      console.info('Fill discovery fixture', {
-        promptBytes: Buffer.byteLength(domainTurn.prompt), overview: overview.bytes,
-        searches: calls.filter(call => call.tool === 'search_entities').map(call => call.bytes),
-        reads: calls.filter(call => call.tool === 'read_text').map(call => ({ bytes: call.bytes, failed: call.isError })),
-        calls: calls.length,
-      });
       const exchanges = readRunAgentExchanges(join(f.home, 'traces'), 'fixture-graph-agent').units;
-      expect({
-        compactOverview: overview.bytes <= 8_192,
-        finalReadCursor: JSON.parse(calls[2]!.answer)._meta?.nextCursor ?? null,
-        pathSearch: JSON.parse(shortest.answer).data?.hits.map((hit: { label: string }) => hit.label),
-        clampedRead: JSON.parse(calls[2]!.answer).data?.range,
-        opened: exchanges.find(exchange => exchange.unit.endsWith(':domain'))?.opened.map(open => open.path ?? null),
-      }).toEqual({
-        compactOverview: true, finalReadCursor: null, pathSearch: ['handbook/overview.md', 'handbook/archive/releases.md'],
-        clampedRead: { lineStart: 1, lineEnd: 3 }, opened: ['src/orders/create-order.ts', 'src/identity/login.ts'],
-      });
+      expect(exchanges.find(exchange => exchange.unit.endsWith(':domain'))?.opened.map(open => open.path ?? null))
+        .toEqual(['src/orders/create-order.ts', 'src/identity/login.ts']);
       expect(domainTurn.fileRead?.result).toBeUndefined();
-      expect(JSON.stringify(domainTurn.fileRead?.error)).toContain('code is read through the session\'s Graph CLI');
+      expect(JSON.stringify(domainTurn.fileRead?.error)).toContain('read pinned code with madarch ls, cat and grep');
       for (const turn of [domainTurn, moduleTurn]) {
         expect(turn.clientCapabilities).toMatchObject({ fs: { readTextFile: false, writeTextFile: false }, terminal: false });
         // English only, no path and no list of files: the prompt is the role, the tools and the task.
@@ -384,8 +335,8 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
         expect(turn.prompt).not.toMatch(/[\u0400-\u04FF]/u);
         expect(Math.ceil(turn.prompt.length / 4)).toBeLessThan(2000);
         // The tools are madarch's graph server's own, and the agent read the graph with them.
-        expect(turn.tools).toEqual(['graph_overview', 'search_entities', 'get_entities', 'read_text', 'put_entities', 'put_relations', 'open_question', 'report_problem', 'finish_fill']);
-        expect(turn.calls.slice(0, 3).map((call) => call.tool)).toEqual(['graph_overview', 'read_text', 'read_text']);
+        expect(turn.tools).toEqual(['ls', 'cat', 'grep', 'show', 'put_entities', 'put_relations', 'open_question', 'report_problem', 'finish_fill']);
+        expect(turn.calls.slice(0, 3).map((call) => call.tool)).toEqual(['ls', 'cat', 'grep']);
         expect(turn.calls.at(-1)?.tool).toBe('finish_fill');
         expect(turn.calls.some((call) => call.answer.includes('src/orders'))).toBe(true);
         expect(turn.calls.some((call) => call.answer.includes('createOrder'))).toBe(true);
@@ -398,15 +349,14 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
           expect(parsed.success, `${operation!.id}: ${JSON.stringify(parsed)}`).toBe(true);
         }
         const failedCalls = turn.calls.filter(call => call.isError);
-        expect(failedCalls.map(call => call.tool), JSON.stringify(failedCalls)).toEqual(turn === domainTurn ? ['put_entities', 'get_entities', 'put_entities', 'open_question', 'open_question'] : ['put_entities', 'search_entities']);
+        expect(failedCalls.map(call => call.tool), JSON.stringify(failedCalls)).toEqual(turn === domainTurn ? ['put_entities', 'put_entities', 'open_question', 'open_question'] : ['put_entities']);
         // Query.source answered the file's own bytes from the pinned commit, not from a working copy.
-        const read = turn.source as { data: { text: string; lines: number; evidenceBase: { digest: string } } };
+        const read = turn.source as { data: { text: string; files: { evidenceBase: { digest: string } }[] } };
         expect(read.data.text).toContain('export function');
-        expect(read.data.lines).toBeGreaterThan(0);
+        expect(read.data.files).toHaveLength(2);
         expect(turn.answer.end.state).toBe('complete');
       }
-      expect(moduleTurn.journal?.data.allQuestion.totalCount).toBe(2);
-      expect(JSON.stringify(moduleTurn.journal)).not.toContain(JOURNAL_MARKER);
+      expect(moduleTurn.calls.find(call => call.tool === 'show' && call.answer.includes('question'))?.answer).not.toContain(JOURNAL_MARKER);
       const appFolder = join(f.root, 'wiki');
       mkdirSync(appFolder);
       writeFileSync(join(appFolder, 'index.html'), '<!doctype html><title>Fixture wiki</title>');
@@ -540,10 +490,15 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
     }
   }, 300_000);
 
-  test('graph.search finds pinned source and its citation survives fill through REST, CLI and bwrap', async () => {
+  test('path reads and their citations survive fill through REST, CLI and bwrap', async () => {
     const sourcePath = 'src/orders/settlement.txt';
     const source = `Settlement routine\n${PINNED_PHRASE}\n`;
-    const f = fixture(false, { [sourcePath]: source });
+    const f = fixture(false, { [sourcePath]: source, [LONG_PATH]: LONG_LINES.join('\n') + '\n' });
+    symlinkSync('settlement.txt', join(f.repository, 'src/orders/link.txt'));
+    execFileSync('git', ['-C', f.repository, 'add', 'src/orders/link.txt']);
+    execFileSync('git', ['-C', f.repository, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+      'commit', '-qm', 'Add a symbolic link']);
+    writeFileSync(join(f.repository, 'src/orders/new-untracked.txt'), 'Not part of the pin');
     writeFileSync(join(f.repository, sourcePath), 'Uncommitted replacement\n');
     const knowledgeRoot = knowledgeRootOf(f.home);
     const store = productStoreFolder(f.product, knowledgeRoot);

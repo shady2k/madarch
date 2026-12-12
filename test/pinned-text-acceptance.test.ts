@@ -14,7 +14,7 @@
  * silently skips is no acceptance — and without it the case is skipped, as the wiki's real builds are without
  * `MADARCH_WIKI_E2E`.
  */
-import { afterAll, beforeAll, expect, spyOn, test } from 'bun:test';
+import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -24,21 +24,16 @@ import { readPinnedGraphContract } from '../src/product/preparation-contract.js'
 import { withAssertionContract } from '../src/graph/system-contract.js';
 import { requestStorePreparation, withStorePreparationOwner } from '../src/product/store-preparation.js';
 import { knowledgeRootOf, productStoreFolder } from '../src/product/store.js';
-import { CODE_REPOSITORY_FORM } from '../src/fill/facts.js';
-import { readPublishedManifest } from '../src/graph/manifest-publication.js';
-import { agentSourceReads } from '../src/plugin/agent-source.js';
 import { KnowledgeProduct } from '../src/knowledge/product.js';
 import { graphSearch, graphText } from '../src/operations/graph.js';
 import { operations } from '../src/operations/registry.js';
-import { fillBwrapArguments } from '../src/plugin/sandbox.js';
 import { productWikiBase } from '../src/knowledge/addresses.js';
 import { startServer } from '../src/server/http.js';
-import { startAgentGraph } from '../src/fill/attempt-api.js';
 import { runFill } from '../src/fill/run.js';
 import { repositoryFacts } from '../src/graph/records.js';
 import { runFillRole } from '../src/knowledge/fill-role.js';
 import { openFillRunQueue } from '../src/fill/run-jobs.js';
-import { claimPinnedTextIndexes, createPinnedTextBuildRequester, declarePinnedTextIndexQueue, PINNED_TEXT_QUEUE } from '../src/knowledge/pinned-text-build.js';
+import { claimPinnedTextIndexes, declarePinnedTextIndexQueue, PINNED_TEXT_QUEUE } from '../src/knowledge/pinned-text-build.js';
 import { closeFileTextSessions } from '../src/plugin/file-reads.js';
 import { sandboxSetupProblem } from '../src/plugin/sandbox.js';
 import { gitEnv } from './git-env.js';
@@ -118,15 +113,13 @@ function grepFiles(needle: string): readonly string[] {
   }
 }
 
-test.skipIf(!ACCEPTANCE)('graph.search finds a pinned blob through REST, the release CLI and a bwrap attempt', async () => await withStorePreparationOwner(async () => {
+test.skipIf(!ACCEPTANCE)('graph.search finds a pinned blob through published REST and the release CLI', async () => await withStorePreparationOwner(async () => {
   const graphContract = withAssertionContract(await readPinnedGraphContract(product));
   await requestStorePreparation(join(store, 'graph'), graphContract);
   const owner = Object.assign(await createDatabaseOwner({ store: join(store, 'graph'), connectOnly: true }), { graphContract });
   const wiki = new KnowledgeProduct({ productFolder: product, storeRoot: knowledgeRootOf(HOME) });
   const role = { stop: false };
   let server: Awaited<ReturnType<typeof startServer>> | undefined;
-  let attempt: ReturnType<typeof startAgentGraph> | undefined;
-  let queue: Awaited<ReturnType<typeof openFillRunQueue>> | undefined;
   try {
     // The repository's facts: the real fill, as a person's press runs it.
     // The narrow fill a fresh product's operator runs first: the file facts only, which plans the repository and the
@@ -152,40 +145,14 @@ test.skipIf(!ACCEPTANCE)('graph.search finds a pinned blob through REST, the rel
     const binary = join(ROOT, 'madarch');
     const compiled = Bun.spawnSync([process.execPath, 'build', '--compile', 'scripts/madarch.ts', 'src/graph/read-worker.ts', '--outfile', binary]);
     if (compiled.exitCode !== 0) throw new Error(compiled.stderr.toString());
-    const workspace = join(ROOT, 'workspace');
-    const agentHome = join(ROOT, 'agent-home');
-    mkdirSync(workspace);
-    mkdirSync(agentHome);
-    const sandbox = (args: string[]) => ['bwrap', ...fillBwrapArguments({
-      mounts: [], environment: {}, nixLd: false, problems: [],
-    }, {
-      cwd: workspace, home: agentHome, mounts: [{ source: binary, destination: '/runtime/madarch' }],
-      command: ['/runtime/madarch', ...args], runtimeMounts: ['/lib', '/lib64', '/usr/lib', '/nix/store'],
-    })];
     const appFolder = join(ROOT, 'wiki');
     mkdirSync(appFolder);
     writeFileSync(join(appFolder, 'index.html'), '<!doctype html><title>Pinned text fixture</title>');
     server = await startServer({ productHome: HOME, appFolder, fillProcess: false, port: 0, log: () => undefined });
     const base = server.url + productWikiBase(basename(product));
-    queue = await openFillRunQueue(owner);
-    const declare = spyOn(queue, 'declare');
-    const enqueue = spyOn(queue, 'enqueue');
-    const pin = (repository: string) => repository === REPO ? commit : undefined;
-    const manifest = await owner.transaction('snapshot', tx => readPublishedManifest(tx));
-    if (manifest === undefined) throw new Error('The fixture must publish its catalogue before granting a read.');
-    const root = join(product, 'repos', REPO);
-    const reads = agentSourceReads([{ id: REPO, form: CODE_REPOSITORY_FORM, commit, root }], manifest);
-    const grant = {
-      runId: 'pinned-acceptance', pinnedCommit: pin,
-      pinnedText: { domain: `product:${product}`, product, roots: { [REPO]: root }, repositories: [REPO] },
-    };
-    attempt = startAgentGraph({ owner, folder: product, reads }, {
-      ...grant, requestPinnedText: createPinnedTextBuildRequester(async () => queue!),
-    });
-    const scopedEnv = { ...process.env, MADARCH_API_URL: attempt.endpoint.url, MADARCH_RUN_TOKEN: attempt.endpoint.token };
-    const runCli = async (args: string[], scoped = false, status = 0) => {
-      const child = Bun.spawn(scoped ? sandbox(args) : [binary, ...args, '--api-url', base], {
-        stdout: 'pipe', stderr: 'pipe', env: scoped ? scopedEnv : process.env,
+    const runCli = async (args: string[], status = 0) => {
+      const child = Bun.spawn([binary, ...args, '--api-url', base], {
+        stdout: 'pipe', stderr: 'pipe', env: process.env,
       });
       const [code, out, err] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
       if (code !== status) throw new Error(`madarch ${args.join(' ')}: expected exit ${status}, got ${code}. ${err} ${out}`);
@@ -195,57 +162,45 @@ test.skipIf(!ACCEPTANCE)('graph.search finds a pinned blob through REST, the rel
     const searchArgs = ['graph', 'search', needle, '--limit', '20', '--json'];
     const searchUrl = `${base}${graphSearch.path!}?query=${encodeURIComponent(needle)}&limit=20`;
     const parity = async (mustQueue = false) => {
-      const scoped = JSON.parse(await runCli(searchArgs, true));
+      const response = await fetch(searchUrl);
+      expect(response.status).toBe(200);
+      const expected = await response.json();
+      expect(graphSearch.output.safeParse(expected).success).toBe(true);
       if (mustQueue) {
         const queued = await owner.run(tx => tx.query<{ count: number }>(
           'SELECT count(*)::int AS count FROM pgboss.job WHERE name = $1 AND state < $2', [PINNED_TEXT_QUEUE, 'completed']));
         expect(queued.rows[0]?.count).toBe(1);
       }
-      const response = await fetch(searchUrl);
-      expect(response.status).toBe(200);
-      const expected = await response.json();
-      for (const body of [expected, scoped, JSON.parse(await runCli(searchArgs))]) expect(graphSearch.output.safeParse(body).success).toBe(true);
-      expect(scoped).toEqual(expected);
       expect(JSON.parse(await runCli(searchArgs))).toEqual(expected);
       return dataOf({ answer: expected, isError: false });
     };
 
-    expect(await runCli(['graph', 'search', '--help'], true)).toContain('Search names, paths, aliases and text');
-    const scopedDescription = JSON.parse(await runCli(['describe', 'graph.search', '--json'], true));
+    expect(await runCli(['graph', 'search', '--help'])).toContain('Search names, paths, aliases and text');
+    const description = JSON.parse(await runCli(['describe', 'graph.search', '--json']));
     const describe = operations.find(entry => entry.id === 'operations.describe')!;
-    expect(describe.output.safeParse(scopedDescription).success).toBe(true);
-    expect(scopedDescription).toEqual(JSON.parse(await runCli(['describe', 'graph.search', '--json'])));
+    expect(describe.output.safeParse(description).success).toBe(true);
     const openapiUrl = `${base}/api/openapi.json`;
     const openapi = await fetch(openapiUrl).then(result => result.json());
     expect(openapi.paths[graphSearch.path!].get.operationId).toBe(graphSearch.id);
     expect(new URL(openapi.servers[0].url, openapiUrl).href).toBe(base + '/');
-    const old = await fetch(attempt.endpoint.url + '/graph/graph_query', {
-      method: 'POST', headers: { authorization: 'Bearer ' + attempt.endpoint.token }, body: '{}',
-    });
-    expect(old.status).toBe(404);
-    const unauthorized = await fetch(attempt.endpoint.url + graphSearch.path! + '?query=beta');
-    expect(unauthorized.status).toBe(401);
-    expect(graphSearch.error.parse(await unauthorized.json()).error.code).toBe('INVALID_TOKEN');
-
-    // The first request comes from the attempt while the projection is cold.
+    // The first product request queues the cold projection.
     const lagging = await parity(true);
     expect(lagging.hits).toEqual([]);
     expect(lagging.coverage.sourceText).toBe('unavailable');
     expect(lagging.coverage.excludedReasons ?? []).toContain('PINNED_TEXT_INDEX_LAGGING');
     for (let poll = 0; poll < 3; poll++) {
-      const cold = JSON.parse(await runCli(searchArgs, true));
+      const cold = JSON.parse(await runCli(searchArgs));
       expect(dataOf({ answer: graphSearch.output.parse(cold), isError: false })).toEqual(lagging);
     }
-    expect(declare).toHaveBeenCalledTimes(1);
-    expect(enqueue).toHaveBeenCalledTimes(1);
+    const pending = await owner.run(tx => tx.query<{ count: number }>(
+      'SELECT count(*)::int AS count FROM pgboss.job WHERE name = $1 AND state < $2', [PINNED_TEXT_QUEUE, 'completed']));
+    expect(pending.rows[0]?.count).toBe(1);
     const badPath = '/api/graph/search?query=x&limit=invalid';
     const [invalid, badStatus] = await fetch(base + badPath).then(async response => [await response.json(), response.status]);
     expect(badStatus).toBe(400);
     expect(graphSearch.error.parse(invalid).error).toMatchObject({ code: 'INVALID_ARGUMENT', path: '/limit' });
-    for (const scoped of [false, true]) {
-      const bad = JSON.parse(await runCli(['graph', 'search', 'x', '--limit', 'invalid', '--json'], scoped, 2));
-      expect(graphSearch.error.parse(bad)).toEqual(invalid);
-    }
+    const bad = JSON.parse(await runCli(['graph', 'search', 'x', '--limit', 'invalid', '--json'], 2));
+    expect(graphSearch.error.parse(bad)).toEqual(invalid);
     // 2. A worker claims the job and dies: the claim stands, unsettled, until its lease is gone.
     const dead = await openFillRunQueue(owner);
     try {
@@ -294,23 +249,12 @@ test.skipIf(!ACCEPTANCE)('graph.search finds a pinned blob through REST, the rel
       expect(ready.coverage.sourceText).toBe('complete');
       expect(ready.hits.map(hit => hit.label)).toEqual([...grepFiles(needle)]);
       expect(ready.total).toBe(1);
-      const restricted = startAgentGraph({ owner, folder: product, reads }, { ...grant, permitsPath: path => path.startsWith('src/') });
-      try {
-        const response = await fetch(restricted.endpoint.url + graphSearch.path! + '?query=' + encodeURIComponent(needle), {
-          headers: { authorization: 'Bearer ' + restricted.endpoint.token },
-        });
-        const result = await response.json();
-        expect(graphSearch.output.safeParse(result).success).toBe(true);
-        expect(result.data).toMatchObject({ hits: [], total: 0, coverage: { sourceText: 'complete', excludedReasons: [] } });
-      } finally { await restricted.close(); }
       const uid = ready.hits[0]!.ref.uid;
       const expectedText = await fetch(base + graphText.path!, {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ target: { uid } }),
       }).then(response => response.json());
       expect(graphText.output.safeParse(expectedText).success).toBe(true);
-      for (const scoped of [false, true]) {
-        expect(JSON.parse(await runCli(['graph', 'text', uid, '--json'], scoped))).toEqual(expectedText);
-      }
+      expect(JSON.parse(await runCli(['graph', 'text', uid, '--json']))).toEqual(expectedText);
 
       // 5. The lines are the original ones: the renamed README's second-line `beta`, read through the same call.
       const beta = dataOf(await read('search_entities', { query: 'beta', limit: 20 }));
@@ -337,9 +281,7 @@ test.skipIf(!ACCEPTANCE)('graph.search finds a pinned blob through REST, the rel
     }
   } finally {
     role.stop = true;
-    await attempt?.close();
     await server?.stop();
-    await queue?.stop();
     await wiki.close();
     await owner.close();
   }

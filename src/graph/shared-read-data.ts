@@ -313,7 +313,7 @@ function byRow(left: SearchUnionRow, right: SearchUnionRow): number {
 
 export async function search(
   read: ReadContext, manifest: KindsManifest, contract: GraphContract, args: SharedReadInput<'search_entities'>, page: ReadPage,
-  sourceText?: SourceTextPort, transaction?: OuterTransaction, retain?: (render: (page: ReadPage) => UnitToolAnswer) => void,
+  sourceText?: SourceTextPort, transaction?: OuterTransaction,
 ) {
   const names = contract.vertex.map(kind => kind.name).filter(name => !args.declaredOnly || manifest.kinds.has(name));
   const catalogueRequested = args.includeCatalogue && args.mode !== 'paths';
@@ -323,7 +323,7 @@ export async function search(
   const limit = args.limit ?? 10;
   const { offset } = page.position;
   // The page's last needed row is read from both sources; the bound limits the statements' own work.
-  if (retain === undefined && offset + limit + 1 > SEARCH_SQL_BOUND) {
+  if (offset + limit + 1 > SEARCH_SQL_BOUND) {
     return page.failure(readError('CURSOR_INVALID', 'This page lies beyond the window one search reads.',
       'Narrow the query instead of paging deeper than the search reads.', '/cursor'));
   }
@@ -378,7 +378,7 @@ export async function search(
     const pageRows = union.rows.slice(offset, offset + limit);
     // A page the read bound could not reach is refused rather than answered from the rows the bound happened to keep:
     // only the graph can leave rows unread here, and its own count says so.
-    if (retain === undefined && union.coverage.graph === 'partial' && offset + limit > union.rows.length) {
+    if (union.coverage.graph === 'partial' && offset + limit > union.rows.length) {
       return page.failure(readError('CURSOR_INVALID', 'This page lies beyond the window one search reads.',
         'Narrow the query instead of paging deeper than the search reads.', '/cursor'));
     }
@@ -399,7 +399,6 @@ export async function search(
     });
   }
   const answer = render(page);
-  if (!answer.isError && (answer.answer as { _meta?: { nextCursor?: string } })._meta?.nextCursor !== undefined) retain?.(render);
   return answer;
 }
 

@@ -21,19 +21,27 @@ interface SharedReadSnapshot {
   readonly countKinds: (names: readonly string[], at: string) => Promise<Map<string, number>>;
 }
 
+/** Share catalogue resolution and its transaction with readers that have no continuation revision. */
+export async function withReadCatalogue<T>(
+  owner: GraphReadOwner, cache: Map<string, KindsManifest>,
+  read: (tx: OuterTransaction, manifest: KindsManifest, catalogueRevision: string) => Promise<T>,
+): Promise<T | undefined> {
+  return await owner.transaction('snapshot', async tx => {
+    const publication = await readPublishedManifestWithRevision(tx, {}, cache);
+    return publication === undefined ? undefined : await read(tx, publication.manifest, publication.revision);
+  });
+}
+
 /** Publish only a graph read capability to its adapters. Its lifetime is one snapshot. */
 export async function sharedReadSnapshot<T>(
   owner: GraphReadOwner, folder: string, cache: Map<string, KindsManifest>, read: (snapshot: SharedReadSnapshot) => Promise<T>,
 ): Promise<T | undefined> {
-  return await owner.transaction('snapshot', async tx => {
-    const publication = await readPublishedManifestWithRevision(tx, {}, cache);
-    if (publication === undefined) return undefined;
-    const { manifest } = publication;
+  return await withReadCatalogue(owner, cache, async (tx, manifest, catalogueRevision) => {
     const contract = graphContractOf(manifest);
     return await read({
       transaction: tx,
       ...await graphReadRevision(tx, contract),
-      catalogueRevision: publication.revision,
+      catalogueRevision,
       manifest,
       contract,
       atTime: (at, lang) => ReadContext.forDevelopment(tx, manifest, publishedManifestOf(manifest), folder, lang, at),

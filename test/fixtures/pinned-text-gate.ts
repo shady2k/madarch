@@ -3,25 +3,16 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { delimiter, dirname, join } from 'node:path';
 import { graphSearch, graphText } from '../../src/operations/graph.js';
+import { attemptReadOperations } from '../../src/operations/attempt-read.js';
 import { operations } from '../../src/operations/registry.js';
 import { operationPath } from '../../src/operations/http-values.js';
 import type { Operation } from '../../src/operations/contract.js';
 import type { TestDatabaseOwner } from '../test-database.js';
 
-interface SearchData {
-  hits: { ref: { uid: string }; match: { field: string } }[];
-  total: number;
-  coverage: { sourceText: string; excludedReasons: string[] };
-}
-
-interface TextData {
-  text: string;
-  range: { lineStart: number; lineEnd: number };
-  source?: { path: string; repository: string };
-  evidenceBase?: { target: unknown; path: string; digest: string; commit?: string };
-}
-
 export const PINNED_PHRASE = 'amber kestrels reconcile invoices';
+export const LONG_PATH = 'src/orders/details/deep/source.txt';
+export const LONG_LINES = Array.from({ length: 3_100 }, (_, index) =>
+  index === 1499 ? 'oversized-' + 'ж'.repeat(30_000) : `line ${index + 1} ${PINNED_PHRASE}`);
 
 function compile(output: string, ...entries: string[]): void {
   const built = Bun.spawnSync([process.execPath, 'build', '--compile', '--compile-autoload-package-json',
@@ -133,7 +124,9 @@ function operation(id: string): Operation {
   return entry;
 }
 
-async function runPinnedTextGate(binary: string, attempt: Attempt, route: string, owner: TestDatabaseOwner, publicUrl: string): Promise<string> {
+async function runPinnedTextGate(
+  binary: string, attempt: Attempt, route: string, owner: TestDatabaseOwner, publicUrl: string,
+): Promise<string> {
   const { port, url, token, run, unit } = attempt;
   if (!port || !url || !token || !run || !unit) throw new Error(`${import.meta.path}:136: The fill did not grant an attempt endpoint.`);
   const cliEnv = { MADARCH_API_URL: url, MADARCH_RUN_TOKEN: token, MADARCH_RUN_ID: run, MADARCH_UNIT_ID: unit };
@@ -145,7 +138,7 @@ async function runPinnedTextGate(binary: string, attempt: Attempt, route: string
         method: 'POST', body: JSON.stringify({ args, body }), signal: AbortSignal.timeout(30_000),
       }).then(response => response.json() as Promise<{ code: number; stdout: string; stderr: string }>);
     expect(result.code, `${origin} madarch ${args.join(' ')}: ${result.stderr}\n${result.stdout}`).toBe(exit);
-    return result.stdout;
+    return result;
   };
   const call = async (origin: Origin, entry: Operation, input: Record<string, unknown>, status = 200) => {
     const query = entry.method === 'GET';
@@ -168,15 +161,18 @@ async function runPinnedTextGate(binary: string, attempt: Attempt, route: string
     } else {
       const args = [...entry.command!, '--json'];
       let body: Record<string, unknown> | undefined;
-      if (entry.id === 'operations.describe') {
-        args.push(String(input.operationId));
-      } else if (entry.id === graphSearch.id) {
-        args.push(String(input.query), '--limit', String(input.limit));
-      } else {
+      if (entry.id === 'attempt.ls' && input.path !== undefined) args.push(String(input.path));
+      if (entry.id === 'attempt.cat') args.push('--', ...(input.paths as string[]));
+      if (entry.id === 'attempt.grep') {
+        if (input.from !== undefined) args.push('--from', String(input.from));
+        args.push('--', String(input.text), ...(input.path === undefined ? [] : [String(input.path)]));
+      }
+      if (entry.id === 'attempt.show') args.push(String(input.kind));
+      if (entry.permission === 'submit') {
         args.push('--stdin');
         body = input;
       }
-      raw = JSON.parse(await command(origin, args, body, status === 200 ? 0 : 2));
+      raw = JSON.parse((await command(origin, args, body, status === 200 ? 0 : 2)).stdout);
     }
     const parsed = (status === 200 ? entry.output : entry.error).safeParse(raw);
     expect(parsed.success, `${entry.id} ${origin}: ${JSON.stringify(parsed.error?.issues)}\n${JSON.stringify(raw)}`).toBe(true);
@@ -184,63 +180,59 @@ async function runPinnedTextGate(binary: string, attempt: Attempt, route: string
   };
   const parity = async (entry: Operation, input: Record<string, unknown>, status = 200) => {
     const answer = await call('REST', entry, input, status);
-    for (const origin of origins.slice(1)) expect(await call(origin, entry, input, status), `${entry.id} ${origin}`).toEqual(answer);
+    // The turn breaker stops after three identical refusals. Compare refusals twice within this same live attempt.
+    const compared = status === 200 ? origins.slice(1) : ['bwrap'] as const;
+    for (const origin of compared) expect(await call(origin, entry, input, status), `${entry.id} ${origin}`).toEqual(answer);
     return answer;
   };
 
+  const [ls, cat, grep, show] = attemptReadOperations;
   for (const origin of ['CLI', 'bwrap'] as const) {
-    expect(await command(origin, ['graph', 'search', '--help'])).toContain('Search names, paths, aliases and text');
+    expect((await command(origin, ['grep', '--help'])).stdout).toContain('Literal, case-sensitive search text');
+    for (const args of [['describe'], ['graph', 'schema'], ['graph', 'search'], ['graph', 'show'], ['graph', 'text']]) {
+      expect((await command(origin, args, undefined, 2)).stdout).toBe('');
+    }
   }
-  const describe = operation('operations.describe');
-  await parity(describe, { operationId: 'graph.search' });
-  const unknown = await parity(describe, { operationId: 'graph.missing' }, 404);
-  expect(describe.error.parse(unknown).error).toMatchObject({ code: 'OPERATION_UNAVAILABLE', path: '/operationId' });
-  const search = { query: PINNED_PHRASE, limit: 20 };
-  // Keep publication cold for all three requests while the production worker claims the job.
-  // SHARE allows concurrent reads and blocks the worker's publication writes until the sample ends.
-  await owner.transaction('write', async tx => {
-    await tx.query('LOCK TABLE pinned_text_publication IN SHARE MODE');
-    const lagging = graphSearch.output.parse(await parity(graphSearch, search)).data as SearchData;
-    expect(lagging.hits).toEqual([]);
-    expect(lagging.coverage.sourceText).toBe('unavailable');
-    expect(lagging.coverage.excludedReasons).toContain('PINNED_TEXT_INDEX_LAGGING');
-  });
-  let coverage: SearchData['coverage'] | undefined;
-  for (const delay of [0, 1_000, 2_000, 4_000, 8_000, 16_000]) {
-    if (delay > 0) await Bun.sleep(delay);
-    coverage = (graphSearch.output.parse(await call('REST', graphSearch, search)).data as SearchData).coverage;
-    if (coverage.sourceText === 'complete') break;
-    expect(coverage.excludedReasons).toContain('PINNED_TEXT_INDEX_LAGGING');
+  for (const id of ['operations.list', 'graph.schema', 'graph.search', 'graph.show', 'graph.text']) {
+    const entry = operation(id);
+    const refused = await fetch(new URL(entry.path!, url), { method: entry.method!, headers: { authorization: `Bearer ${token}` } });
+    expect(refused.status).toBe(404);
   }
-  expect(coverage?.sourceText, `The fill role did not publish the pinned text index: ${JSON.stringify(coverage)}`).toBe('complete');
-  const ready = graphSearch.output.parse(await parity(graphSearch, search)).data as SearchData;
+  const unauthorized = await fetch(new URL(ls.path!, url));
+  expect(unauthorized.status).toBe(401);
 
-  const [hit] = ready.hits;
-  expect(ready.total).toBe(1);
-  expect(hit?.match.field).toBe('source');
-  // The ACP peer is blocked on this request, so the fill is still running while the public route reads the pinned blob.
-  const publicRead = await fetch(`${publicUrl}/api/graph/text:read`, {
-    method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ target: { uid: hit!.ref.uid }, field: hit!.match.field, lineStart: 2, lineEnd: 2 }),
-    signal: AbortSignal.timeout(45_000),
-  });
-  const publicBody = await publicRead.json();
-  expect(publicRead.status, JSON.stringify(publicBody)).toBe(200);
-  expect((graphText.output.parse(publicBody).data as TextData).text.trim()).toBe(PINNED_PHRASE);
-  const text = graphText.output.parse(await parity(graphText, {
-    target: { uid: hit!.ref.uid }, field: hit!.match.field, lineStart: 2, lineEnd: 2,
-  })).data as TextData;
-  expect(text.range).toEqual({ lineStart: 2, lineEnd: 2 });
-  expect(text.text.trim()).toBe(PINNED_PHRASE);
-  if (text.evidenceBase === undefined || text.source === undefined) {
-    throw new Error(`${import.meta.path}:225: The graph text has no pinned source citation.`);
-  }
-  const evidence = { ...text.evidenceBase, ...text.range };
+  const folder = await parity(ls, { path: 'src/orders' });
+  expect(ls.output.parse(folder)).toMatchObject({ data: { text: expect.stringContaining('src/orders/details/\n') } });
+  const deep = await parity(ls, { path: 'src/orders/details' });
+  expect(ls.output.parse(deep)).toEqual({ data: { text: 'src/orders/details/deep/\n' } });
+  const scope = await parity(show, { kind: 'domain' });
+  expect(show.output.parse(scope)).toMatchObject({ data: { text: expect.stringContaining('domain\n') } });
+
+  const sourcePath = 'src/orders/settlement.txt';
+  const batch = cat.output.parse(await parity(cat, { paths: [sourcePath + ':2-2', 'README.md:1-1'] })).data!;
+  expect(batch.text).toContain(PINNED_PHRASE);
+  expect(batch.text).toContain('==> README.md <==');
+  expect(batch.text).not.toContain('Uncommitted replacement');
+  const source = batch.files?.[0];
+  expect(source).toMatchObject({ path: sourcePath, first: 2, last: 2, evidenceBase: { path: sourcePath } });
+  const citation = source?.evidenceBase;
+  if (citation === undefined || typeof citation.commit !== 'string') throw new Error('The pinned source did not provide a commit citation.');
+  const evidence = { ...citation, lineStart: 2, lineEnd: 2 };
+  await parity(cat, { paths: ['src/orders/new-untracked.txt'] }, 422);
+  await parity(cat, { paths: ['src/orders/link.txt'] }, 422);
+  await parity(cat, { paths: ['../outside.txt'] }, 400);
+  const found = grep.output.parse(await parity(grep, { text: PINNED_PHRASE, path: sourcePath })).data!;
+  expect(found.text).toContain(`${sourcePath}:2:${PINNED_PHRASE}`);
+  expect(found.text).toContain(`${sourcePath}:1:Settlement routine`);
+  const literal = grep.output.parse(await parity(grep, { text: '[amber.*]', path: sourcePath })).data!;
+  expect(literal.text).toBe('');
+
   const key = { name: 'Invoice reconciliation' };
   const publish = async (entry: Operation, input: Record<string, unknown>, primary: Origin) => {
     const answer = await call(primary, entry, input);
-    expect(answer).toMatchObject({ data: { receipt: expect.any(String), items: [{ status: 'accepted' }] } });
     const data = (answer as { data: { receipt: string; items: { status: string; uid?: string }[] } }).data;
+    expect(typeof data.receipt).toBe('string');
+    expect(data.items.map(item => item.status)).toEqual(['accepted']);
     for (const origin of origins.filter(origin => origin !== primary)) {
       expect(await call(origin, entry, input)).toEqual({
         ...(answer as object), data: { ...data, items: data.items.map(item => ({ ...item, status: 'duplicate' })) },
@@ -248,15 +240,90 @@ async function runPinnedTextGate(binary: string, attempt: Attempt, route: string
     }
     return data.items[0]?.uid;
   };
-  const uid = await publish(operation('fill.unit.put-entities'), {
-    entities: [{ key, values: { description: text.text.trim() }, evidence }],
-  }, 'bwrap');
-  expect(uid).toEqual(expect.any(String));
+  let uid: string | undefined;
+
+  // The published API and CLI still share the text index. The attempt's Git search already answered while it was cold.
+  const publicSearch = async () => {
+    const args = ['graph', 'search', PINNED_PHRASE, '--limit', '20', '--json', '--api-url', publicUrl];
+    const address = `${publicUrl}${graphSearch.path}?query=${encodeURIComponent(PINNED_PHRASE)}&limit=20`;
+    const response = await fetch(address, { signal: AbortSignal.timeout(15_000) });
+    expect(response.status).toBe(200);
+    const raw = await response.json();
+    const cli = await runCli([binary, ...args], {});
+    expect(cli.code, cli.stderr).toBe(0);
+    const actual = graphSearch.output.parse(JSON.parse(cli.stdout));
+    const expected = graphSearch.output.parse(raw);
+    expect(actual.data).toEqual(expected.data);
+    return expected.data as { hits: { ref: { uid: string }; label: string }[]; coverage: { sourceText: string; excludedReasons: string[] } };
+  };
+  await owner.transaction('write', async tx => {
+    await tx.query('LOCK TABLE pinned_text_publication IN SHARE MODE');
+    const cold = await publicSearch();
+    expect(cold.hits).toEqual([]);
+    expect(cold.coverage.excludedReasons).toContain('PINNED_TEXT_INDEX_LAGGING');
+  });
+  let indexReady = false;
+  for (const delay of [0, 1_000, 2_000, 4_000, 8_000, 16_000]) {
+    if (delay > 0) await Bun.sleep(delay);
+    const response = await fetch(`${publicUrl}${graphSearch.path}?query=${encodeURIComponent(PINNED_PHRASE)}&limit=20`);
+    const indexed = graphSearch.output.parse(await response.json()).data as Awaited<ReturnType<typeof publicSearch>>;
+    if (indexed.coverage.sourceText !== 'complete') continue;
+    const ready = await publicSearch();
+    const hit = ready.hits.find(one => one.label === sourcePath);
+    expect(hit).toBeDefined();
+    const publicRead = await fetch(`${publicUrl}${graphText.path}`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ target: { uid: hit!.ref.uid }, field: 'source', lineStart: 2, lineEnd: 2 }),
+    });
+    expect(publicRead.status).toBe(200);
+    const data = graphText.output.parse(await publicRead.json()).data as { text: string };
+    expect(data.text.trim()).toBe(PINNED_PHRASE);
+    indexReady = true;
+    break;
+  }
+  expect(indexReady).toBe(true);
+
+  // The sandbox sees the same output in JSON, while the continuation goes only to stderr.
+  for (const name of ['cat', 'grep'] as const) {
+    const numbers: number[] = [];
+    let next: number | undefined = 1;
+    let pageCount = 0;
+    while (next !== undefined) {
+      const args: string[] = name === 'cat' ? ['cat', '--json', `${LONG_PATH}:${next}-${LONG_LINES.length}`]
+        : ['grep', '--json', '--from', `${LONG_PATH}:${next}`, PINNED_PHRASE, LONG_PATH];
+      const { stdout, stderr } = await command('bwrap', args);
+      const parsed = JSON.parse(stdout) as { data: { text: string }; diagnostic?: string };
+      expect(parsed.diagnostic).toBeUndefined();
+      expect(Buffer.byteLength(parsed.data.text)).toBeLessThanOrEqual(50_000);
+      expect(parsed.data.text.trimEnd().split('\n').length).toBeLessThanOrEqual(2_500);
+      const rows = parsed.data.text.trimEnd().split('\n').slice(1);
+      for (const row of rows) {
+        const match = name === 'cat' ? /^(\d+): (.*)$/u.exec(row) : /:(\d+):(.*)$/u.exec(row);
+        expect(match).not.toBeNull();
+        const line = Number(match![1]);
+        expect(match![2]).toBe(line === 1500 ? '[line omitted: exceeds the output limit]' : LONG_LINES[line - 1]!);
+        numbers.push(line);
+      }
+      const following = / line (\d+) with madarch /u.exec(stderr);
+      const resumed: number | undefined = following === null ? undefined : Number(following[1]);
+      if (resumed !== undefined) expect(resumed).toBeGreaterThan(next);
+      next = resumed;
+      expect(++pageCount).toBeLessThan(8);
+      if (name === 'cat' && pageCount === 1) {
+        uid = await publish(operation('fill.unit.put-entities'), {
+          entities: [{ key, values: { description: PINNED_PHRASE }, evidence }],
+        }, 'bwrap');
+        expect(uid).toEqual(expect.any(String));
+      }
+    }
+    expect(numbers).toEqual(LONG_LINES.map((_, index) => index + 1));
+    expect(pageCount).toBeGreaterThan(1);
+  }
   await publish(operation('fill.unit.put-relations'), {
     relations: [{
       kind: 'domain.covers-folder', from: { uid },
-      to: { kind: 'code.directory', key: { path: dirname(text.source.path) }, keyEdges: {
-        'code.directory-repository': { kind: 'code.repository', key: { name: text.source.repository } },
+      to: { kind: 'code.directory', key: { path: dirname(sourcePath) }, keyEdges: {
+        'code.directory-repository': { kind: 'code.repository', key: { name: 'app' } },
       } },
       evidence,
     }],

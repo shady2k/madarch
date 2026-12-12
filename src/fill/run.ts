@@ -27,8 +27,6 @@ import { createStagesFill, type StagesFillOptions, type UnreadRepository } from 
 import type { PluginAgentOptions } from '../plugin/agent.js';
 import { AgentRunBudget, reportedNewTokens } from './agent-meter.js';
 import { readRunObservedUsage } from '../adapters/agent-usage.js';
-import { openFillRunQueue } from './run-jobs.js';
-import { createPinnedTextBuildRequester } from '../knowledge/pinned-text-build.js';
 
 /** What one fill is asked for. */
 export interface RunFillOptions {
@@ -184,15 +182,6 @@ async function runFillTraced(options: RunFillOptions, runId: string, store: stri
   const unknown = [...wanted].filter((step) => !held.has(step));
   if (unknown.length > 0) throw new Error(`runFill: ${unknown.map((step) => JSON.stringify(step)).join(', ')} is not a step of this fill; its steps are ${[...held].sort().join(', ')} (src/fill/run.ts)`);
   const repositoryInputs = createRunRepositoryInputs();
-  let indexQueue: ReturnType<typeof openFillRunQueue> | undefined;
-  const requestPinnedText = createPinnedTextBuildRequester(async () => {
-    if (options.claim !== undefined) return options.claim.queueService;
-    indexQueue ??= openFillRunQueue(options.database).catch(error => {
-      indexQueue = undefined;
-      throw error;
-    });
-    return await indexQueue;
-  });
   try {
     let fill: Awaited<ReturnType<typeof createStagesFill>>;
     let wiring: Awaited<ReturnType<typeof createStagesFill>>['wiring'];
@@ -208,7 +197,7 @@ async function runFillTraced(options: RunFillOptions, runId: string, store: stri
       };
       const budget = options.tokenCap === undefined ? undefined : new AgentRunBudget({ tokens: options.tokenCap });
       fill = await createStagesFill({
-        product, database: options.database, store, runId, requestPinnedText,
+        product, database: options.database, store, runId,
         prepareRepositoryInputs: repositoryInputs.prepare,
         ...(Object.keys(press).length === 0 ? {} : { press }),
         ...(options.pauseAfterTokens === undefined ? {} : { pauseAfterTokens: options.pauseAfterTokens }),
@@ -275,7 +264,6 @@ async function runFillTraced(options: RunFillOptions, runId: string, store: stri
       if (options.keepService !== true) await service.stop();
     }
   } finally {
-    try { await (await indexQueue)?.stop(); }
-    finally { await repositoryInputs.close(); }
+    await repositoryInputs.close();
   }
 }
