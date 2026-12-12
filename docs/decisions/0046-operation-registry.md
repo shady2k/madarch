@@ -4,7 +4,7 @@ Status: accepted
 Date: 2026-12-11
 Work: ALX-3693, ALX-3694, ALX-3717
 Supersedes: [0045](0045-one-madarch-cli.md) and the retired MCP interface of [0042](0042-task-oriented-graph-mcp.md).
-Extends: [0036](0036-one-page-mechanism-over-graphql.md) [0037](0037-file-text-from-git-by-blob-id.md), and [0035](0035-extraction-plugins.md).
+Extends: [0036](0036-one-page-mechanism-over-graphql.md), [0037](0037-file-text-from-git-by-blob-id.md), and [0035](0035-extraction-plugins.md).
 
 ## Context
 
