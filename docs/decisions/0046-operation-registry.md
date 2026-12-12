@@ -1,10 +1,16 @@
 # 0046. One operation contract for REST, CLI, fill agents, and extraction plugins
 
-Status: accepted
+Status: accepted (partially Superseded by [0047](0047-pinned-path-reads-and-file-submission-for-fill.md))
 Date: 2026-12-11
 Work: ALX-3693, ALX-3694, ALX-3717
 Supersedes: [0045](0045-one-madarch-cli.md) and the retired MCP interface of [0042](0042-task-oriented-graph-mcp.md).
 Extends: [0036](0036-one-page-mechanism-over-graphql.md), [0037](0037-file-text-from-git-by-blob-id.md), and [0035](0035-extraction-plugins.md).
+
+> **Superseded by [0047](0047-pinned-path-reads-and-file-submission-for-fill.md) for the fill-agent audience only:** scoped
+> `describe` and `graph schema` as agent discovery, revision-bound cursors and
+> indexed text on the agent path, and live submission and `finish` (including
+> those cases in the behavioral gate). The one operation registry, published
+> and local discovery, published Graph reads and plugin stdio remain.
 
 ## Context
 
