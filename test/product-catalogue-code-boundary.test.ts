@@ -276,7 +276,8 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       seen.files.push({ path, content: unnumber(reply.data?.text)?.split('\n')[0] });
     }
   } catch (error) { seen.failed = String(error); }
-  seen.submitted = await tool('finish_fill', { status: 'complete' });
+  send({ method: 'session/update', params: { sessionId: message.params.sessionId,
+    update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'none' } } } });
   await fetch(observer + '/agent-turn', { method: 'POST', body: JSON.stringify(seen) });
   send({ id: message.id, result: { stopReason: 'end_turn', usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 } } });
 });
@@ -408,9 +409,9 @@ for (const linked of [true, false]) test(`the managed press gives its agent the 
   const [turn] = turns as [AgentRecord];
   expect(turn.failed).toBeUndefined();
   // The agent starts in its own empty directory and reads the linked repository through the CLI.
-  expect(turn.cwd).toEqual([]);
+  expect(turn.cwd).toEqual(['out']);
   expect(turn.prompt).not.toContain(productFolder);
-  expect(turn.tools.filter(tool => tool !== 'put_relations')).toEqual(['ls', 'cat', 'grep', 'show', 'put_entities', 'open_question', 'report_problem', 'finish_fill']);
+  expect(turn.tools).toEqual(['ls', 'cat', 'grep', 'show', 'open_question', 'report_problem']);
   // The graph the agent reads holds the linked repository's code and no repository of the product's own checkout.
   expect(turn.graph.errors).toBeUndefined();
   const graph = turn.graph.data ?? {};

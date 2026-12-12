@@ -27,7 +27,7 @@ import type { GraphContract } from '../graph/contract.js';
 import { activeFileParentExistsIn, activeParentExistsIn, graphFiles, producerEdgeKeys, producerEntities, producerRepositoryEvidence, successfulPluginSnapshots, pluginSnapshotVertices, pluginGraphValue, pluginGraphValues, type GraphValueAnswer, pluginPartitionOutcome, sdkReference, type PluginSnapshot } from '../graph/plugin-turns.js';
 import { removedEdgeEnds, unevidencedAssertions, type EvidenceDeclaration } from '../graph/index.js';
 import { generatedTableName, graphContractVersion } from '../graph/contract.js';
-import { AGENT_RETIREMENTS_GROUP, admitRetirements, applyPluginFacts, blockedRetirementsByGroup, recordedOperationDrafts, subjectUid, wireEvidence, type RecordedOperationSource, type WriteSubject } from '../graph/graph-writes.js';
+import { admitRetirements, applyPluginFacts, blockedRetirementsByGroup, recordedOperationDrafts, subjectUid, wireEvidence, type RecordedOperationSource, type WriteSubject } from '../graph/graph-writes.js';
 import { matchingEdgePair, producerFacts, reconciliationEndpoint, type OwnedEdgePair } from '../graph/producer-facts.js';
 import { pluginManifestLine, pluginRightsOf } from '../plugin/closure.js';
 import { declarationOf, environmentOf } from '../plugin/capabilities.js';
@@ -48,6 +48,9 @@ import { DEFAULT_SPLIT_BOUNDS, type FillStage, type StageContext, type StageExec
 // stage never pulls this one.
 import { FINALIZE_RETIREMENTS_UNIT, PLUGIN_TURN_STAGE_ID, pluginTurnStageDeclaration } from './stages/plugin-turn-declaration.js';
 import type { PluginAgentOptions, PluginAgentReport } from '../plugin/agent.js';
+import { PathReadRefusal } from './attempt-paths.js';
+import { factLine, settleAgentFacts, type AgentFileTurn } from './agent-facts.js';
+import { agentSummary } from './agent-summary.js';
 import { requiredEntityRelations } from './commands/dispatch.js';
 import type { FillCommandPort } from './commands/port.js';
 import type { ReadRef } from '../graph/read-reference.js';
@@ -63,9 +66,8 @@ import { SYSTEM_QUESTION } from '../graph/system-contract.js';
 import { installsAgentQuestions, type AgentQuestionScope } from '../graph/agent-journal.js';
 import { AgentJournalRecorder } from './agent-journal.js';
 import type { RunBudgetPause } from './run-budget-pause.js';
-import type { PluginContractDeclaration, PluginEdgeRange, PluginEvidence } from '../plugin/protocol.js';
+import type { CatalogueAgentTask, PluginContractDeclaration, PluginEdgeRange } from '../plugin/protocol.js';
 import { PluginEdgeResult } from '../plugin/protocol.js';
-import { Value } from 'typebox/value';
 import { readUnitOperationFacts, type OperationPrecondition } from '../graph/operation-host.js';
 
 /** The store one turn reads and writes, as the graph's own reads name it: the process's one owner, never a second. */
@@ -448,23 +450,6 @@ async function producerOwnFacts(wiring: Pick<PluginTurnWiring, 'owner' | 'manife
   return await producerFacts(wiring.owner, wiring.contract, wiring.sourceUid, scope?.edgeOnly === true ? [] : [kindName], edges, scope);
 }
 
-/** One recorded edge's identity: its kind, the identities of its ends and its discriminator. */
-function edgeIdentityOf(edge: Pick<PluginEdgeResult, 'kind' | 'from' | 'to' | 'discriminator'>): string {
-  return canonicalJson([edge.kind, canonicalEntity(edge.from), canonicalEntity(edge.to), edge.discriminator ?? '']);
-}
-
-/**
- * The retained facts the withdrawal rows of one `retract_facts` call name, in the order the call names them: a row whose
- * ends did not resolve to a complete entity identity — a UID this view does not hold, a hidden entity, a malformed row —
- * names no retained fact and is left out, so the call's valid rows still stand instead of the whole batch failing with an
- * internal error (ALX-3329).
- */
-export function retainedWithdrawals(
-  rows: readonly unknown[], retained: ReadonlyMap<string, PluginEdgeResult>,
-): readonly (PluginEdgeResult | undefined)[] {
-  return rows.map(row => Value.Check(PluginEdgeResult, row) ? retained.get(edgeIdentityOf(row)) : undefined);
-}
-
 /**
  * The graph the host answers a plugin's reads from: the file vertices its pattern names, and a file's content as the
  * files producer stored it. The plugin never sees a folder (decision 0035, item 9). The host records each request it
@@ -756,17 +741,17 @@ function unitStopped(id: string, code: string, message: string): Error {
 
 /**
  * The task a fill's agent is given (owner's decision, 2026-11-15): the kind it fills, what that kind is, and what each
- * field of its answer means, in English. Nothing of the graph is preloaded: the agent's session carries madarch's graph
- * server, and it reads there what it decides it needs.
+ * field of its answer means, in English. The separate summary supplies the scoped context, and the session reads
+ * source text through the pinned path commands.
  */
 type TaskEdge = { readonly kind: string; readonly from: string | readonly string[]; readonly to: string | readonly string[] };
-export function agentTaskOf(kind: KindDecl, outputs: PluginContractDeclaration, edges: readonly TaskEdge[] = outputs.edges): Record<string, unknown> {
+export function agentTaskOf(kind: KindDecl, outputs: PluginContractDeclaration, edges: readonly TaskEdge[] = outputs.edges): CatalogueAgentTask {
   const vertex = outputs.vertices.find((held) => held.kind === kind.name);
   return {
     kind: kind.name,
     what: kind.descriptions?.['en'] ?? kind.name,
+    ...(kind.binding === undefined ? {} : { guidance: kind.binding.description }),
     key: [...(vertex?.key ?? kind.key ?? [])],
-    firstBatch: 'Submit your first supported batch within the first 10 tool calls. Start with the most relevant pinned source and use madarch fill unit put-entities --stdin as soon as you have evidence. Use madarch fill unit open-question --stdin on the nearest relevant entity if the evidence leaves a gap. A supported provisional entity is enough to start. After a receipt, continue only to address a specific unmet unit requirement. Otherwise call madarch fill unit finish --stdin and explicitly state what remains unread or only partly covered.',
     fields: (vertex?.fields ?? []).map((field) => ({ name: field.name, meaning: field.meaning })),
     // A required parent role is part of the answer, not an optional relation: a vertex without it is refused by the
     // graph writer, so the agent reads the role, the edge, the side it stands on and the kinds the parent may be.
@@ -1132,8 +1117,8 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
    * agent running under a bound it already crossed (review ALX-2214). The session is opened after this wiring, so the
    * cancel is taken from a holder the open fills in.
    */
-  let cutTurn: (() => void) | undefined;
-  const onTrip = (): void => { host.cutAgentTurn(); cutTurn?.(); };
+  const onTrip = (): void => { if (submission === undefined) void liveSession?.cancel(); else host.cutAgentTurn(); };
+  let liveSession: import('../plugin/host.js').PluginSession | undefined;
   // The agent's session is given madarch's own graph server (owner's decision, 2026-11-15): the agent reads what it
   // needs of the same graph the fill writes, and the task names only the kind it fills.
   // A file's text reaches the agent through the same pinned blobs the page reads (decision 0037, ALX-2178 section 1):
@@ -1171,7 +1156,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       if (record && refusal instanceof ContractRefusal) contractRefusal ??= checked.refusal.code;
       throw refusal;
     }
-    access.assertWrites(checked.unit);
+    (record ? access : pluginInvocationAccess(reconciliationGraph, invocationScope)).assertWrites(checked.unit);
     for (const fact of [...checked.unit.vertices, ...checked.unit.edges, ...(operation.removals ?? []), ...(edgeOnly ? operation.edgeRemovals ?? [] : [])]) {
       const path = edgeOnly && 'from' in fact ? anchor(fact).key['path']
         : ('evidence' in fact ? fact.evidence?.path : undefined) ?? ('key' in fact ? fact.key['path'] : undefined);
@@ -1238,14 +1223,13 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   // lease, so the answer the agent reads is written only after the graph holds what it names.
   const targets = agentCommandTargets(wiring.owner, wiring.productFolder, codePins, wiring.paths, agentReads?.readText);
   const agentKeyEdges = new Set(wiring.contract.vertex.flatMap(vertex => (vertex.keyEdges ?? []).map(role => role.edge)));
-  const agentDeferred = new Map<string, { operationKey: string; groupKey: string }>();
+  let collecting = false;
   const submission = wiring.agent === undefined || unit.plugin.contract?.agent === undefined
     ? undefined
     : createAgentSubmission({
         unitId: id,
         outputs,
         evidenceContracts: wiring.contract.vertex,
-        verifyEvidenceLocator: targets.verifyLocator,
         ...(incompleteFiles ? { incompleteCoverage: 'The file producer reported incomplete source coverage.' } : {}),
         validateRow: operation => {
           if (operation.edges?.some(edge => agentKeyEdges.has(edge.kind)) === true) {
@@ -1258,8 +1242,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
             throw new SubmissionRefused(error.message);
           }
         },
-        onFactBatchCommitted: () => breaker?.recordProgressCheckpoint(),
-        isToolAuthorityRevoked: () => signal?.aborted === true || breaker?.stop() !== undefined,
+        isToolAuthorityRevoked: () => !collecting && (signal?.aborted === true || breaker?.stop() !== undefined),
         readValue: async (kind, key, field, keyEdges) => await pluginGraphValue(wiring.owner, wiring.contract, kind, key, field, keyEdges),
         commit: async (operation) => {
           // The unit's own interpreter refuses a batch in words the agent can act on: that refusal is the tool's own
@@ -1274,38 +1257,13 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
           if (execute === undefined) throw new Error(`${location}: immediate operation authority is unavailable`);
           const receipt = `submit-${createHash('sha256').update(canonicalJson(operation)).digest('hex')}`;
           let wrote = false;
-          const deferRetirements = wiring.finalReconciliation === true && (operation.removals?.length ?? 0) > 0;
-          const removals = operation.removals ?? [];
-          const options = [
-            ...removals.map(ref => retainedVertexRevisions.get(canonicalEntity(ref))),
-            ...(operation.edgeRemovals ?? []).map(edge => retainedEdgeRevisions.get(edgeIdentityOf(edge))),
-          ];
-          if (options.some(precondition => precondition === undefined)) throw new SubmissionRefused('the retraction no longer has a retained producer revision');
-          const preconditions = options.filter(precondition => precondition !== undefined);
-          const answer = await execute<{ written: number; uids?: readonly string[]; agentRetirements?: RecordedOperationSource; groups?: readonly { key: string; status: 'deferred'; blockers: readonly import('../graph/write.js').RetirementBlocker[] }[] }>(id, receipt, operation, async (tx) => {
-            if (signal?.aborted === true || breaker?.stop() !== undefined) throw new SubmissionRefused('this unit’s authority was revoked before the batch could be admitted');
+          const answer = await execute<{ written: number; uids: readonly string[] }>(id, receipt, operation, async tx => {
             wrote = true;
-            if (deferRetirements) {
-              await admitRetirements(tx, wiring.contract, removals);
-              const classified = await blockedRetirementsByGroup(tx, wiring.contract, [{ key: AGENT_RETIREMENTS_GROUP, removals }]);
-              const blockers = classified.get(AGENT_RETIREMENTS_GROUP) ?? [];
-              if (blockers.length > 0) {
-                const edgeWithdrawals = { edgeRemovals: operation.edgeRemovals };
-                const written = (operation.edgeRemovals?.length ?? 0) === 0 ? 0
-                  : await applyFacts(tx, checkOperation(id, undefined, edgeWithdrawals, false), edgeWithdrawals);
-                return { written, agentRetirements: recordedSource, groups: [{ key: AGENT_RETIREMENTS_GROUP, status: 'deferred', blockers }] };
-              }
-            }
-            const written = await applyFacts(tx, checked, operation);
+            const written = await withSpan('fill.agent.publish', {}, async () => await applyFacts(tx, checked, operation));
             return { written, uids: await writtenFactUids(tx, draftsOf(checked, operation)) };
-          }, preconditions, true);
-          if (answer.agentRetirements !== undefined) {
-            agentDeferred.set(receipt, { operationKey: receipt, groupKey: AGENT_RETIREMENTS_GROUP });
-          } else {
-            countWrites(checked, operation);
-          }
-          return { receipt, written: answer?.written ?? 0, duplicate: !wrote, ...(answer?.uids === undefined ? {} : { uids: answer.uids }),
-            ...(answer.agentRetirements === undefined ? {} : { deferredRetractions: removals.length }) };
+          }, [], true);
+          countWrites(checked, operation);
+          return { receipt, written: answer.written, duplicate: !wrote, uids: answer.uids };
         },
       });
   const journal = wiring.agentUsage?.writeJournal === undefined || wiring.agent === undefined || unit.plugin.contract?.agent === undefined
@@ -1315,28 +1273,15 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   const canAsk = unit.plugin.id === 'agent-fill' && wiring.openTextQuestion !== undefined && questionTextField !== undefined &&
     questionTextField !== questionFields?.['answerText'] && questionTextField !== questionFields?.['resolvedAt'] &&
     wiring.contract.vertex.some(kind => installsAgentQuestions(wiring.contract, kind.name, questionTextField));
-  const retained = submission === undefined || wiring.sourceUid === undefined || wiring.finalReconciliation !== true
-    ? undefined : await reconciliationGraph.ownFacts!({ unitId: id, scope: {} });
-  const retainedVertices = new Map(retained?.vertices.map(vertex => [canonicalEntity(vertex), vertex]));
-  const retainedEdges = new Map(retained?.edges.map(edge => [edgeIdentityOf(edge), edge]));
-  const retainedVertexRevisions = new Map<string, OperationPrecondition>();
-  const retainedEdgeRevisions = new Map<string, OperationPrecondition>();
-  for (const revision of retained?.revisions ?? []) {
-    const { subject } = revision;
-    if (subject.sort === 'vertex') retainedVertexRevisions.set(canonicalEntity(subject), revision);
-    else retainedEdgeRevisions.set(edgeIdentityOf(subject), revision);
-  }
   const unavailableTarget = (path: string) => ({ error: {
     code: 'TARGET_UNAVAILABLE', message: 'The target is unavailable in this view.',
     fixHint: 'Use a visible active entity from the graph.', path, retryable: false,
   } });
   async function asReference(ref: unknown) {
-    return await targets.reference(ref);
-  }
-  async function asEvidence(raw: unknown) {
-    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return raw ?? null;
-    const evidence = raw as PluginEvidence;
-    return { ...evidence, target: await asReference(evidence.target) ?? evidence.target ?? null };
+    const candidate = await targets.reference(ref);
+    return candidate !== undefined && agentTargetInScope({
+      manifest: wiring.manifest, fileText, pins: codePins, withinPaths: targets.withinPaths, candidate,
+    }) ? candidate : undefined;
   }
   const relationGrants = submission === undefined ? [] : outputs.edges.filter(edge => !agentKeyEdges.has(edge.kind)).map(edge => ({
     kind: edge.kind, fields: edge.fields.map(field => field.name), ends: edgeOutputs.filter(pair => pair.kind === edge.kind),
@@ -1353,56 +1298,70 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       : Object.hasOwn(fields, 'discriminator')) return null;
     return {
       ...fields, kind, from: side === 'from' ? self : other, to: side === 'to' ? self : other,
-      evidence: evidence === undefined ? inheritedEvidence : await asEvidence(evidence),
+      evidence: evidence === undefined ? inheritedEvidence : await pinnedEvidence(evidence),
     };
+  }
+  async function pinnedEvidence(raw: unknown) {
+    const parsed = factLine.safeParse({ evidence: raw });
+    if (!parsed.success) throw new PathReadRefusal('/evidence', parsed.error.issues[0]!.message, true);
+    return await agentGraph!.reads.evidence(parsed.data.evidence);
+  }
+  async function collectFacts(turn: AgentFileTurn) {
+    await agentGraph!.close();
+    collecting = true;
+    try {
+      return await settleAgentFacts(turn, {
+        read: () => submission!.read(),
+        diagnose: message => progress?.(message),
+        note: (_stage, counts) => withSpanSync('fill.agent.validation', counts, () => {}),
+        ...(incompleteFiles ? { incomplete: 'The file producer reported incomplete source coverage.' } : {}),
+        async accept(raw) {
+          const parsed = factLine.safeParse(raw);
+          if (!parsed.success) {
+            const issue = parsed.error.issues[0]!;
+            return issue.path.join('.') + ' ' + issue.message;
+          }
+          const { evidence: locator, ...row } = parsed.data;
+          const citation = await agentGraph!.reads.evidence(locator);
+          let result: Record<string, unknown>;
+          if ('from' in row || 'to' in row) {
+            const { from, to, ...fields } = row;
+            const first = await asReference(from);
+            const second = await asReference(to);
+            if (first === undefined || second === undefined) return 'Use visible entity references for from and to.';
+            result = await submission!.putBatch('edges', [{ ...fields, from: first, to: second, evidence: citation }]);
+          } else {
+            const { kind, key, keyEdges, requiredRelations, ...fields } = row;
+            if (edgeOnly || (kind !== undefined && kind !== unit.kind.name)) return 'The entity kind is outside the unit output.';
+            const parents = keyEdges === undefined || keyEdges === null || typeof keyEdges !== 'object' || Array.isArray(keyEdges)
+              ? keyEdges : Object.fromEntries(await Promise.all(Object.entries(keyEdges).map(async ([role, ref]) => [role, await asReference(ref) ?? null])));
+            const self = { kind: unit.kind.name, key: key ?? null, ...(parents === undefined ? {} : { keyEdges: parents }) };
+            if (requiredRelations !== undefined && (!Array.isArray(requiredRelations) || requiredRelations.length < 1 || requiredRelations.length > 20)) {
+              return 'requiredRelations must contain 1–20 declared mandatory links.';
+            }
+            const attached = Array.isArray(requiredRelations)
+              ? await Promise.all(requiredRelations.map(relation => attachedRelation(relation, self, citation))) : [];
+            result = await submission!.putEntities([{ vertex: { ...fields, ...self, evidence: citation }, requiredRelations: attached }]);
+          }
+          const refuse = result.error as { code?: string; message?: string; items?: { reason?: string; path?: string }[] } | undefined;
+          if (refuse === undefined) return undefined;
+          const item = refuse.items?.[0];
+          return item === undefined ? (refuse.message ?? 'The fact was refused.') : [item.path, item.reason].filter(Boolean).join(' ');
+        },
+      });
+    } finally { collecting = false; }
   }
   const commands: FillCommandPort | undefined = submission === undefined || wiring.agent === undefined ? undefined : {
     contract: wiring.contract,
     revision: graphContractVersion(wiring.contract),
     ...(edgeOnly ? {} : { primary: { kind: unit.kind.name, fields: allowedFields } }),
     relations: relationGrants,
-    canRetract: retainedVertices.size + retainedEdges.size > 0,
+    canRetract: false,
     canAsk,
     async execute(name, args) {
       const input = args as {
-        entities?: readonly unknown[]; relations?: readonly unknown[];
         target?: ReadRef; question?: string; place?: { target: ReadRef; line: number; column?: number }; message?: string;
       };
-      if (name === 'put_entities') {
-        const rows = await Promise.all(input.entities!.map(async row => {
-          if (row === null || typeof row !== 'object' || Array.isArray(row)) return { vertex: row };
-          const { kind, key, keyEdges, evidence, requiredRelations, ...fields } = row as Record<string, unknown>;
-          const parents = keyEdges === undefined || keyEdges === null || typeof keyEdges !== 'object' ? keyEdges
-            : Object.fromEntries(await Promise.all(Object.entries(keyEdges).map(async ([role, ref]) => [role, await asReference(ref) ?? ref])));
-          const citation = await asEvidence(evidence);
-          const self = { kind: unit.kind.name, key: key ?? null, ...(parents === undefined ? {} : { keyEdges: parents }) };
-          const vertex = { ...fields, ...self, ...(kind === undefined ? {} : { explicitKind: kind }), evidence: citation };
-          if (requiredRelations === undefined) return { vertex };
-          if (!Array.isArray(requiredRelations) || requiredRelations.length < 1 || requiredRelations.length > 20) {
-            return { vertex, requiredRelations: [null] };
-          }
-          return { vertex, requiredRelations: await Promise.all(requiredRelations.map(relation => attachedRelation(relation, self, citation))) };
-        }));
-        return await submission.putEntities(rows);
-      }
-      async function edgeRow(row: unknown) {
-        if (row === null || typeof row !== 'object' || Array.isArray(row)) return row;
-        const { from, to, evidence, ...fields } = row as Record<string, unknown>;
-        return { ...fields, from: await asReference(from) ?? from ?? null, to: await asReference(to) ?? to ?? null,
-          ...(evidence === undefined ? {} : { evidence: await asEvidence(evidence) }) };
-      }
-      if (name === 'put_relations') return await submission.putBatch('edges', await Promise.all(input.relations!.map(edgeRow)));
-      if (name === 'retract_facts') {
-        const vertices = await Promise.all((input.entities ?? []).map(async row => {
-          const ref = await asReference(row);
-          const held = ref === undefined ? undefined : retainedVertices.get(canonicalEntity(ref));
-          return held === undefined ? null : { ...ref, ...(held.evidence === undefined ? {} : { evidence: held.evidence }) };
-        }));
-        // A withdrawal the view cannot resolve names no retained fact and stands rejected beside its neighbours: the
-        // command's valid rows are held, never lost with a whole batch that failed on one unresolved end (ALX-3329).
-        const edges = retainedWithdrawals(await Promise.all((input.relations ?? []).map(edgeRow)), retainedEdges);
-        return await submission.retract(vertices, edges);
-      }
       if (name === 'report_problem') {
         const { target, ...place } = input.place!;
         const held = await targets.target(target);
@@ -1435,9 +1394,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
           retryable: false,
         } };
       });
-      const marker = args as Parameters<typeof submission.finish>[0];
-      if (marker.status !== 'inapplicable') return await submission.finish(marker);
-      return await submission.finish({ ...marker, evidence: await Promise.all(marker.evidence.map(asEvidence)) as PluginEvidence[] });
+      throw new Error('Unknown attempt command.');
     },
   };
   const attempt = wiring.agentUsage?.operationAttempt;
@@ -1484,7 +1441,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   const graphReads: AgentGraphReadSink | undefined = exchange === undefined ? undefined : {};
   // Resolve the product's bound graph entity under the same read scope as the attempt.
   const product = productEntityOf(wiring.productFolder, { home: homeKind(wiring.manifest) }, undefined);
-  const agentGraph = wiring.agent === undefined
+  const agentGraph = submission === undefined
     ? undefined
     : startAgentGraph({
         owner: wiring.owner, folder: wiring.productFolder,
@@ -1492,8 +1449,6 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         ...(recordGraphSource === undefined ? {} : { onSourceRead: recordGraphSource }),
       }, {
         runId: runId ?? id, unitId: id,
-        ...(unit.plugin.contract?.agent?.catalogue !== true || product === undefined || product.kind === unit.kind.name
-          ? {} : { productParent: { kind: product.kind, key: product.key } }),
         ...(signal === undefined ? {} : { signal }),
         notice: () => [meter?.wrapNotice(), wiring.pause?.takeNotice()].filter((one) => one !== undefined).join('\n\n') || undefined,
         ...(commands === undefined ? {} : { commands }),
@@ -1513,10 +1468,17 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   if (agentGraph !== undefined && process.env.MADARCH_FILL_SANDBOX === 'off') {
     progress?.('Fill agent confinement was explicitly disabled (MADARCH_FILL_SANDBOX=off).');
   }
+  const summary = agentGraph === undefined ? undefined : await withSpan('fill.agent.startup', {}, async () =>
+    await agentSummary(wiring.manifest, unit.kind, agentGraph.reads, snapshots, product)).catch(async error => {
+      await agentGraph.close();
+      rmSync(workRoot, { recursive: true, force: true });
+      phases?.close();
+      throw error;
+    });
   const host = new PluginHost({
     ...(wiring.agent === undefined ? {} : { agent: {
       ...wiring.agent,
-      ...(wiring.agent.cwd === undefined || runId === undefined ? {} : { recovery: {
+      ...(submission !== undefined || wiring.agent.cwd === undefined || runId === undefined ? {} : { recovery: {
         folder: join(wiring.agent.cwd, 'recovery'),
         plugin: unit.plugin.id,
         run: runId,
@@ -1528,8 +1490,10 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       outputs,
       fileText,
       evidenceContracts: wiring.contract.vertex,
-      ...(agentGraph === undefined ? {} : { runEndpoint: agentGraph.endpoint, workspaceGuide: await agentGraph.workspaceGuide() }),
-      ...(submission === undefined ? {} : { readSubmission: () => submission.read() }),
+      ...(agentGraph === undefined ? {} : { runEndpoint: agentGraph.endpoint,
+        workspaceGuide: summary,
+      }),
+      ...(submission === undefined ? {} : { collectFacts }),
       ...(graphReads === undefined ? {} : { graphReads }),
       ...(meter === undefined ? {} : { meter }),
       ...(exchange === undefined ? {} : { exchange }),
@@ -1662,8 +1626,8 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   let pluginStderr: string | undefined;
   try {
     const session = await host.open();
-    cutTurn = (): void => { void session.cancel(); };
-    const cancel = (): void => { void session.cancel(); };
+    liveSession = session;
+    const cancel = (): void => { if (submission === undefined) void session.cancel(); else host.cutAgentTurn(); };
     signal?.addEventListener('abort', cancel, { once: true });
     if (signal?.aborted === true) cancel();
     try {
@@ -1769,6 +1733,8 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       // A file inventory can retain an earlier publication while reporting its partial coverage. File-edge
       // successors may still use those vertices. The finalizer still sees the partial end.
       if (partialReason !== undefined && producedEntries === 0 && (!fileInventory || priorFactCount === 0)) {
+        const cut = breaker?.stop();
+        if (cut?.bound === 'budget-pause') throw new UnitBoundStop('pause', cut.message);
         completeOutcome( { plugin: unit.plugin.id, kind: unit.kind.name, outcome: 'abstained', produced: 0, end: 'partial', problems: problems.length, reason: partialReason });
         progress?.(`the plugin ${unit.plugin.id} abstained: ${partialReason}`);
         await meter?.flush();
@@ -1784,7 +1750,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       const pluginDeferred = outcome.result.deferred ?? [];
       const unconfirmed = pluginDeferred.filter(ref => !deferredAnswers.has(`${ref.operationKey}\u0000${ref.groupKey}`));
       if (unconfirmed.length > 0) throw new Error(`${location}: CONFIRMED_DEFERRED_UNVERIFIED the answer names ${unconfirmed.map(ref => `${ref.operationKey}/${ref.groupKey}`).join(', ')}, which this attempt did not answer deferred`);
-      const deferredRefs = [...pluginDeferred, ...agentDeferred.values()];
+      const deferredRefs = pluginDeferred;
       const producerVersion = agentReport === undefined ? unit.lock.version : `${unit.lock.version}/${agentReport.agentId}`;
       // The outcome says whether the producer did its work, and `end`/`problems` say whether its answer is one a
       // finalizer may act on: a partial answer that published entries is a `completed` producer whose turn left places

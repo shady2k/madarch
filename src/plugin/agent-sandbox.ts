@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { FACTS_FILE } from '../fill/attempt-paths.js';
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { Database } from 'bun:sqlite';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path';
@@ -240,4 +241,41 @@ export async function fillAgentLaunch(
     dispose();
     throw error;
   }
+}
+
+const FACTS_BYTES = 512 * 1024;
+
+/** Create the output area before the sandbox starts and collect it once after its writers stop. */
+export function attemptOutput(workspace: string): () => Buffer {
+  const directory = join(workspace, 'out');
+  const original = withSpanSync('fill.agent.output-area', {}, () => {
+    mkdirSync(directory, { mode: 0o700 });
+    return lstatSync(directory);
+  });
+  let collected = false;
+  return () => withSpanSync('fill.agent.read-output', {}, () => {
+    if (collected) throw new Error('Attempt output was already collected.');
+    collected = true;
+    const current = lstatSync(directory);
+    if (!current.isDirectory() || current.dev !== original.dev || current.ino !== original.ino) {
+      throw new Error('The attempt output directory was replaced.');
+    }
+    const file = join(workspace, FACTS_FILE);
+    let fd: number;
+    try { fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return Buffer.alloc(0);
+      throw error;
+    }
+    try {
+      const opened = fstatSync(fd);
+      if (!opened.isFile() || opened.nlink !== 1 || opened.size > FACTS_BYTES) {
+        throw new Error('Use a regular file with one link and at most 512 KiB.');
+      }
+      const bytes = Buffer.alloc(opened.size + 1);
+      const count = readSync(fd, bytes, 0, bytes.length, 0);
+      if (count !== opened.size || fstatSync(fd).size !== count) throw new Error('The attempt output changed during collection.');
+      return bytes.subarray(0, count);
+    } finally { closeSync(fd); }
+  });
 }

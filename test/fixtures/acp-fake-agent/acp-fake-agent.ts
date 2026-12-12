@@ -315,7 +315,7 @@ async function runPrompt(id: number | string, sessionId: string, text: string): 
       options: [{ optionId: 'once', name: 'Allow once', kind: 'allow_once' }],
     });
     const read = await cliCall('ls', []);
-    const result = await cliCall('finish_fill', { status: 'complete' });
+    const result = await cliCall('report_problem', { place: { target: { kind: 'fixture', key: { name: 'fixture' } }, line: 1 }, message: 'Fixture report' });
     chunk(sessionId, JSON.stringify({ outsideReadable, permission: permission.result, read, result }));
     respond(id, { stopReason: 'end_turn' });
     return;

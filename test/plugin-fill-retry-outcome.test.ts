@@ -228,7 +228,7 @@ test('a retry that crosses the token cap publishes the facts its generation alre
   const f = fixture('budget');
   const script = join(f.root, 'agent-script.json');
   writeFileSync(script, JSON.stringify({ steps: [
-    { call: { tool: 'finish_fill', arguments: { status: 'complete' } } },
+    { say: 'partial' },
     { end: { usage: { inputTokens: 30, outputTokens: 12, totalTokens: 42 } } },
   ] }));
   const { owner, run } = await open(f);
@@ -250,7 +250,7 @@ test('a retry that crosses the token cap publishes the facts its generation alre
     if (!result.ok) throw new Error(JSON.stringify(result));
     expect(result.units.find(unit => unit.unitId === unitId)).toMatchObject({ state: 'published', generation: 1, attempts: 2 });
     expect(await readProducerOutcomes(owner, { runId, unitId })).toEqual([
-      expect.objectContaining({ outcome: 'completed', produced: 3, end: 'complete' }),
+      expect.objectContaining({ outcome: 'completed', produced: 3, end: 'partial' }),
     ]);
     expect(await admittedBodies(owner, unitId, 1)).toEqual([['alpha', 'beta', 'gamma']]);
     expect(await readAgentUsageRows(owner, runId, pluginUnitId)).toEqual([

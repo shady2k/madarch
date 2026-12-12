@@ -346,6 +346,7 @@ export interface ProfileTechnologyMap {
 }
 
 export interface KindDecl {
+  readonly binding?: Extract<FieldBinding, { kind: 'agent' }>;
   readonly duplicateSubjectEdge?:string;
   readonly systemBase?: VertexContract;
   readonly evidence?: { readonly immutable: true; readonly digestField?: string; readonly contentField?: string; readonly digestAlgorithm?: 'sha256' };
@@ -788,7 +789,7 @@ const BINDING_PATTERN = /^([a-z][a-z0-9-]*)@(\d+)\.([a-z][a-z0-9_]*)$/u;
 export const KIND_FIELDS: readonly string[] = [
   'contract-uid', 'identity', 'uid-birth', 'evidence', 'purpose', 'order', 'audience', 'facts', 'source', 'folder', 'file', 'import-folder', 'import-file', 'title', 'naming', 'duplicate-subject-edge', 'attributes', 'relations', 'labels', 'group', 'origin', 'description',
   'identifier', 'terms', 'headings', 'semantics', 'structure', 'details', 'member', 'card', 'history', 'findings', 'reference-set', 'reference-set-entry',
-  'views', 'er', 'sequence', 'system', 'definition-block', 'listing', 'nav', 'fields', 'key', 'key-edges', 'capability', 'derives-from', 'applicability', 'profile-markers', 'profile-technologies', 'agent', 'classes', 'exclude', 'page-template', 'file-text',
+  'views', 'er', 'sequence', 'system', 'definition-block', 'listing', 'nav', 'fields', 'key', 'key-edges', 'capability', 'derives-from', 'applicability', 'profile-markers', 'profile-technologies', 'agent', 'binding', 'classes', 'exclude', 'page-template', 'file-text',
   // the catalog's row of the kind (decision 0033, items 8 to 10): read when the manifest declares a catalog
   'id', 'definition', 'sources', 'acquisition', 'relation-constraints', 'template-policy',
 ];
@@ -2074,6 +2075,17 @@ export function parseKinds(input: string | { root: unknown; at: (path: (string |
       }
       return { kind: 'agent', description };
     };
+    const rawKindBinding = decl['binding'];
+    let kindBinding: KindDecl['binding'];
+    if (rawKindBinding !== undefined) {
+      if (!isRecord(rawKindBinding) || Object.keys(rawKindBinding).some(key => key !== 'agent')) {
+        problem(['binding'], 'a kind binding is { agent: <what to look for and how to recognize it> }');
+      } else if (typeof rawKindBinding['agent'] !== 'string' || rawKindBinding['agent'].trim() === '') {
+        problem(['binding', 'agent'], 'a kind agent binding needs non-empty text');
+      } else {
+        kindBinding = { kind: 'agent', description: rawKindBinding['agent'] };
+      }
+    }
     const fields = parseFields(decl['fields'], 'fields');
     let naming: KindDecl['naming'];
     const rawNaming = decl['naming'];
@@ -2356,6 +2368,7 @@ export function parseKinds(input: string | { root: unknown; at: (path: (string |
     if (findings.length > before) continue;
     kinds.set(name, {
       name,
+      ...(kindBinding === undefined ? {} : { binding: kindBinding }),
       ...(base === undefined ? {} : { systemBase: base }),
       ...(evidence === undefined ? {} : { evidence }),
       ...(policy === 'none' || policy === 'page' || policy === 'member' ? { templatePolicy: policy } : {}),

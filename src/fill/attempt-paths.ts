@@ -103,9 +103,10 @@ function under(path: string, scope: string): boolean {
 export function attemptPaths(
   source: AgentSourceReads | undefined,
   permitsPath: ((path: string) => boolean) | undefined,
-  cite: (file: PinnedFile, range: ReadRange) => Promise<Citation | undefined>,
+  cite: (file: PinnedFile, range: ReadRange, forSubmission?: boolean) => Promise<Citation | undefined>,
 ) {
   let files: Promise<ReadonlyMap<string, PinnedFile>> | undefined;
+  let evidenceFile: { file: PinnedFile; lines: readonly string[]; citation?: Promise<Citation | undefined> } | undefined;
   function inventory() {
     files ??= (async () => {
       if (source === undefined) return new Map();
@@ -137,6 +138,30 @@ export function attemptPaths(
 
   return {
     inventory,
+    async evidence(locator: { path: string; lineStart: number; lineEnd: number; quote: string }) {
+      const path = pathOf(locator.path, '/evidence/path');
+      const file = (await inventory()).get(path);
+      if (file === undefined) throw new PathReadRefusal('/evidence/path', 'The path is unavailable in this attempt.');
+      if (evidenceFile?.file !== file) {
+        const [bytes] = await file.reader.readBlobs([file.entry.path]);
+        let content: string;
+        try { content = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); }
+        catch { throw new PathReadRefusal('/evidence/path', 'The pinned blob is not UTF-8 text.'); }
+        if (content.includes('\0')) throw new PathReadRefusal('/evidence/path', 'The pinned blob is binary.');
+        const lines = content === '' ? [] : (content.endsWith('\n') ? content.slice(0, -1) : content).split('\n');
+        evidenceFile = { file, lines };
+      }
+      const { lines } = evidenceFile;
+      if (locator.lineEnd > lines.length ||
+          lines.slice(locator.lineStart - 1, locator.lineEnd).join('\n') !== locator.quote) {
+        throw new PathReadRefusal('/evidence/quote', 'Use the exact raw text of the selected inclusive line range.');
+      }
+      const citation = await (evidenceFile.citation ??= cite(file, {
+        first: locator.lineStart, last: locator.lineEnd, bytes: Buffer.byteLength(locator.quote),
+      }, true));
+      if (citation === undefined) throw new PathReadRefusal('/evidence/path', 'The pinned path has no usable graph evidence.');
+      return { ...citation, lineStart: locator.lineStart, lineEnd: locator.lineEnd };
+    },
     async ls(input: string | undefined, type: string | undefined) {
       const { scope, entries } = await selection(input);
       const rows = new Set<string>();
@@ -270,3 +295,5 @@ export function attemptPaths(
     },
   };
 }
+
+export const FACTS_FILE = 'out/facts.jsonl';

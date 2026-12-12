@@ -8,10 +8,9 @@
  */
 import { Command } from 'commander';
 import { expect, test } from 'bun:test';
-import { EMPTY_CONTRACT } from '../src/graph/contract.js';
 import { hasSearchPhraseOrFilter } from '../src/graph/read-reference-argument.js';
-import { fillCommands } from '../src/fill/commands/dispatch.js';
-import { fillWorkspaceGuide } from '../src/fill/attempt-api.js';
+import { agentSummary } from '../src/fill/agent-summary.js';
+import { parseKinds } from '../src/product/manifest/kinds.js';
 import { failure, type OperationContext } from '../src/operations/contract.js';
 import { graphSearch, graphShow } from '../src/operations/graph.js';
 import { describeOperation } from '../src/operations/registry.js';
@@ -56,16 +55,22 @@ test('an unknown nested key reports the keys of the object that rejected it', as
   expect(wrongIdentityKey.message).toContain('Accepted keys: kind, key, keyEdges.');
 });
 
-test('the CLI help shows how to turn pinned text into a citation', async () => {
-  for (const command of [['fill', 'unit', 'put-entities'], ['fill', 'unit', 'put-relations']]) {
+test('the CLI help offers reads and questions without a direct write command', async () => {
+  for (const [command, shown, omitted] of [
+    [['cat'], 'inclusive one-based ranges', 'put-entities'],
+    [['fill', 'unit'], 'open-question', 'finish'],
+  ] as const) {
     const child = Bun.spawn([process.execPath, 'scripts/madarch.ts', ...command, '--help'], {
-      cwd: `${import.meta.dir}/..`, env: { ...process.env, MADARCH_RUN_TOKEN: 'fixture' }, stdout: 'pipe', stderr: 'pipe',
+      cwd: import.meta.dir + '/..', env: { ...process.env, MADARCH_RUN_TOKEN: 'fixture' }, stdout: 'pipe', stderr: 'pipe',
     });
     const [status, help, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
     expect({ status, stderr }).toEqual({ status: 0, stderr: '' });
-    expect(help).toContain(`Usage: madarch ${command.join(' ')} [options]`);
-    expect(help.replaceAll(/\s+/g, ' ')).toContain('madarch cat --json');
-    expect(help).toContain('{ ...data.files[0].evidenceBase, lineStart: 1, lineEnd: 1 }');
+    expect(help).toContain(shown);
+    expect(help).not.toContain(omitted);
+    if (command[0] === 'fill') {
+      expect(help).toContain('report-problem');
+      for (const name of ['put-entities', 'put-relations', 'retract-facts']) expect(help).not.toContain(name);
+    }
   }
 });
 
@@ -97,23 +102,15 @@ test('a phrase may be left out beside a filter, and never alone', () => {
   if (!bare.success) expect(bare.error.issues[0]?.message).toContain('filter');
 });
 
-test('the fill guide names the pinned path commands and the current write handoff', () => {
-  const guide = fillWorkspaceGuide();
-  for (const command of ['ls', 'cat', 'grep', 'show', 'fill unit finish']) expect(guide).toContain('madarch ' + command);
-  expect(guide).not.toMatch(/madarch (graph|describe)|cursor/u);
-  expect(guide).not.toMatch(/payment/i);
-});
 
-test('the write contract shows the evidenceBase a cited row copies', () => {
-  const contract = {
-    ...EMPTY_CONTRACT,
-    vertex: [{ name: 'fixture.topic', table: 'k_fixture_topic', capability: 'fixture', key: ['name'], fields: [{ name: 'name', type: 'text' as const }] }],
-  };
-  const commands = fillCommands({
-    contract, revision: 'fixture', primary: { kind: 'fixture.topic', fields: ['name'] },
-    relations: [], canRetract: false, canAsk: false, execute: async () => ({}),
-  });
-  const putEntities = commands.get('put_entities')?.definition;
-  expect(putEntities?.description).toContain('evidenceBase');
-  expect(JSON.stringify(putEntities?.inputSchema)).toContain('evidenceBase');
+test('the fill summary names the pinned reads and file handoff', async () => {
+  const manifest = parseKinds('kinds: {}', 'fixture.yaml', '/fixture');
+  const guide = await agentSummary(manifest, { name: 'example', source: 'graph', line: 1, title: 'name', relations: [] }, {
+    inventory: async () => new Map(),
+    summaryCounts: async () => new Map([['fixture.kind', 3]]),
+  }, new Map());
+  for (const command of ['ls', 'cat', 'grep', 'show']) expect(guide).toContain('madarch ' + command);
+  expect(guide).toContain('out/facts.jsonl');
+  expect(guide).toContain('"fixture.kind":3');
+  expect(guide).not.toMatch(/madarch (graph|describe|fill unit)|cursor/u);
 });

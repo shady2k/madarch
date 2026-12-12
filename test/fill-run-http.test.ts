@@ -110,7 +110,7 @@ test('the server retains the command schemas and validates before calling the un
     contract: EMPTY_CONTRACT, revision: 'fixture', relations: [], canRetract: false, canAsk: true,
     async execute(name, input) {
       calls.push([name, input]);
-      return { requestedStatus: 'complete', effectiveStatus: 'complete', acceptedCount: 0, rejectedCount: 0, retractions: { applied: 0, dropped: 0 } };
+      return { status: 'opened', uid: 'fixture' };
     },
   });
   const app = new Hono();
@@ -124,11 +124,11 @@ test('the server retains the command schemas and validates before calling the un
   const path = '/api/fill-runs/fixture/units/stage%2Funit';
   const target = { kind: 'fixture', key: { field: 'key' } };
   expect((await post(path + '/open-question', { target, question: 'é'.repeat(513) })).status).toBe(400);
-  expect((await post(path + '/finish', { status: 'complete', unexpected: true })).status).toBe(400);
-  expect((await post(path + '/finish', { status: 'partial' })).status).toBe(400);
-  const wrong = await post('/api/fill-runs/fixture/units/other/finish', { status: 'complete' });
+  expect((await post(path + '/open-question', { target, question: 'Which one?', unexpected: true })).status).toBe(400);
+  expect((await post(path + '/finish', { status: 'partial' })).status).toBe(404);
+  const wrong = await post('/api/fill-runs/fixture/units/other/open-question', { target, question: 'Which one?' });
   expect(wrong.status).toBe(409);
   expect((await wrong.json()).error).toMatchObject({ code: 'ATTEMPT_MISMATCH', path: '/unit' });
-  expect((await post(path + '/finish', { status: 'complete' })).status).toBe(200);
-  expect(calls).toEqual([['finish_fill', { status: 'complete' }]]);
+  expect((await post(path + '/open-question', { target, question: 'Which one?' })).status).toBe(200);
+  expect(calls).toEqual([['open_question', { target, question: 'Which one?' }]]);
 });

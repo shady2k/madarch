@@ -268,14 +268,10 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   } catch (error) {
     answer = { vertices: [], edges: [], end: { state: 'partial', cause: String(error) } };
   }
-  // The facts and the final marker go through the unit's typed tool (ALX-2178, PR 1, sections 3 and 4): the chat text
-  // is no channel for either, so nothing the agent narrates can change what its unit answered.
-  if (answer.vertices?.length) await tool('put_entities', { entities: answer.vertices.map(({ kind, ...row }) => row) });
-  if (answer.edges?.length) await tool('put_relations', { relations: answer.edges });
-  const { state, ...end } = answer.end;
-  const submitted = await tool('finish_fill', { status: state, ...end });
-  appendFileSync(recordPath, JSON.stringify({ prompt, task, tools, calls, answer, submitted }) + '\n');
-  send({ method: 'session/update', params: { sessionId: message.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Submitted ' + String(answer.vertices?.length ?? 0) + ' vertices and ' + String(answer.edges?.length ?? 0) + ' edges; the tool answered ' + JSON.stringify(submitted).slice(0, 300) } } } });
+  await submitFixtureFacts(answer);
+  const marker = answer.end.state === 'inapplicable' ? 'none' : answer.end.state;
+  appendFileSync(recordPath, JSON.stringify({ prompt, task, tools, calls, answer }) + '\n');
+  send({ method: 'session/update', params: { sessionId: message.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: marker } } } });
   send({ id: message.id, result: { stopReason: 'end_turn', usage: { inputTokens: 200, outputTokens: 100, cachedWriteTokens: 0, cachedReadTokens: 0, totalTokens: 300 } } });
 });
 `;
@@ -812,7 +808,7 @@ run('the foundation slice on a product the test builds itself', () => {
       if (turn.prompt.includes(root)) problems.push(`the prompt of ${turn.task.kind} names a path of this machine`);
       for (const leaked of ['Files available', 'Output contract', '**/*']) if (turn.prompt.includes(leaked)) problems.push(`the prompt of ${turn.task.kind} carries ${JSON.stringify(leaked)}`);
       const tools = turn.tools ?? [];
-      if (!['ls', 'cat', 'grep', 'show', 'put_entities', 'report_problem', 'finish_fill'].every(name => tools.includes(name)) ||
+      if (!['ls', 'cat', 'grep', 'show', 'report_problem'].every(name => tools.includes(name)) ||
         tools.some(name => ['graph_schema', 'graph_query', 'graph_text', 'submit_result'].includes(name))) {
         problems.push(`the session of ${turn.task.kind} offered ${JSON.stringify(tools)}`);
       }
@@ -930,7 +926,7 @@ run('the foundation slice on a product the test builds itself', () => {
     expect(problems).toEqual([]);
   }, 1_800_000);
 
-  test('the catalogue counts the kinds the fill took and marks the kind nothing answers inapplicable, with why', async () => {
+  test('the catalogue counts the kinds the fill took without inferring inapplicability from no findings', async () => {
     await fillOnce();
     if (server === undefined) throw new Error('the walk opened no server');
     const problems: string[] = [];
@@ -964,8 +960,7 @@ run('the foundation slice on a product the test builds itself', () => {
       if (debt === '') problems.push('the catalogue lists no row for code.debt');
       // The locale renders the mark capitalised («Неприменимо»), so the compare folds case; the row then states the fact
       // item 35 asks for — why nothing answers: the words of what the agent searched.
-      else if (!/неприменимо/iu.test(debt)) problems.push(`the catalogue's row for code.debt reads ${JSON.stringify(debt)}, and no file of the repository states a debt, so the kind is inapplicable here (decision 0039, item 35)`);
-      else if (!debt.includes(SEARCHED)) problems.push(`the catalogue's row for code.debt names no reason for its inapplicability: it reads ${JSON.stringify(debt)}, and the agent searched ${JSON.stringify(SEARCHED)}`);
+      else if (/неприменимо/iu.test(debt)) problems.push(`the catalogue's row for code.debt reads ${JSON.stringify(debt)}, but an empty result does not prove inapplicability`);
       await page.screenshot({ path: join(SHOTS, 'catalogue-1440.png') });
       await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1 });
       await new Promise((accept) => setTimeout(accept, 250));

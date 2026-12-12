@@ -16,11 +16,6 @@ export const evidenceExample =
   'After reading pinned source with madarch graph text --json, use this evidence value in a write row (JavaScript, line 1 shown):\n' +
   '  { ...data.evidenceBase, lineStart: 1, lineEnd: 1 }';
 
-/** The existing write contract takes the citation produced for a pinned source file. */
-export const attemptEvidenceExample =
-  'Read madarch cat --json <path>, then use its file citation in a write row:\n' +
-  '  { ...data.files[0].evidenceBase, lineStart: 1, lineEnd: 1 }';
-
 export interface UnitToolAnswer {
   readonly answer: unknown;
   readonly isError: boolean;
