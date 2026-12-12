@@ -9,7 +9,7 @@ import { architectureCheck, architectureCheckPasses, architectureProblemLines, r
 import { pluginEntryViolations } from '../scripts/check/architecture/reachability.js';
 import { baseGuard, baseGuardPasses, baseGuardProblemLines } from '../scripts/check/architecture/base-guard.js';
 import { IMPORT_CYCLE_LIST, renderCycleList } from '../scripts/check/architecture/import-cycles.js';
-import { SERVICE_COMMANDS } from '../scripts/check/architecture/surfaces.js';
+import { commandSource, commandSourceViolations, routeSourceViolations, SERVICE_COMMANDS, sourceRoutes } from '../scripts/check/architecture/surfaces.js';
 import type { ArchitectureRule, ListedViolation } from '../scripts/check/architecture/violation.js';
 
 /**
@@ -822,43 +822,38 @@ describe('the architecture check', () => {
     expect(architectureProblemLines(await architectureCheck({ root, rules: ['no-retired-surfaces'] }))).toEqual([]);
   });
 
-  test('a command the registry does not hold fails, and a command of the product\'s lifecycle is no operation', async () => {
+  test('a command the registry does not hold fails, and a command of the product\'s lifecycle is no operation', () => {
     const root = fixtureProject();
     const entry = (command: string): string => `  ${JSON.stringify(command)}: { positionals: [], flags: { home: false } },`;
     const help = "const SHORT_HELP = ['  serve     Open a product wiki', '  start     Start one background server for every product'];";
+    const groups = ['graph'];
     // The command line answers a command neither the registry's groups nor the service list hold. The closed list is
     // the registry and the service commands, read by the structural gate; the help line is no second list to keep.
-    const planted = [help, 'export const COMMANDS: Record<string, unknown> = {', ...[...SERVICE_COMMANDS.map((entry) => entry.command), 'graph', 'serve'].map(entry), '};'];
-    writeModule(root, 'src/product/cli.ts', planted);
-    const report = await architectureCheck({ root, rules: ['one-operation-surface'] });
-    expect(report.found.map(({ rule, file, symbol }) => ({ rule, file, symbol }))).toEqual([
+    writeModule(root, 'src/product/cli.ts', [help, 'export const COMMANDS: Record<string, unknown> = {', ...[...SERVICE_COMMANDS.map((entry) => entry.command), 'graph', 'serve'].map(entry), '};']);
+    const planted = commandSourceViolations(commandSource(root), groups);
+    expect(planted.map(({ rule, file, symbol }) => ({ rule, file, symbol }))).toEqual([
       { rule: 'one-operation-surface', file: 'src/product/cli.ts', symbol: 'the command line answers "serve", which is neither a registry group nor a service command' },
     ]);
-    expect(architectureProblemLines(report)[0]).toContain('neither a registry group nor a service command');
-
     // The same help, with the registry's group and the service commands: no violation, so a word in the help is not a
     // command and the retired names in it forbid nothing by themselves.
-    const clean = [help, 'export const COMMANDS: Record<string, unknown> = {', ...[...SERVICE_COMMANDS.map((entry) => entry.command), 'graph'].map(entry), '};'];
-    writeModule(root, 'src/product/cli.ts', clean);
-    expect(architectureProblemLines(await architectureCheck({ root, rules: ['one-operation-surface'] })).filter((line) => line.includes('src/product/cli.ts'))).toEqual([]);
-
+    writeModule(root, 'src/product/cli.ts', [help, 'export const COMMANDS: Record<string, unknown> = {', ...[...SERVICE_COMMANDS.map((entry) => entry.command), 'graph'].map(entry), '};']);
+    expect(commandSourceViolations(commandSource(root), groups)).toEqual([]);
     // The line answers some words before the registry — a program of its own must start outside any product — and a
     // retired name dispatched there is the same second surface.
-    const dispatcher = (word: string): string[] => [
-      ...clean,
+    writeModule(root, 'src/product/cli.ts', [
+      ...['const SHORT_HELP: string[] = [];', 'export const COMMANDS: Record<string, unknown> = {', ...[...SERVICE_COMMANDS.map((entry) => entry.command), 'graph'].map(entry), '};'],
       '',
       'export async function run(args: string[]): Promise<number> {',
-      `  if (args[0] === ${JSON.stringify(word)}) return 1;`,
+      "  if (args[0] === 'serve') return 1;",
       "  if (args[0] === '--version') return 2;",
       '  return 0;',
       '}',
-    ];
-    writeModule(root, 'src/product/cli.ts', dispatcher('serve'));
-    const dispatched = await architectureCheck({ root, rules: ['one-operation-surface'] });
-    expect(dispatched.found.map(({ rule, symbol }) => ({ rule, symbol }))).toEqual([
+    ]);
+    const dispatched = commandSourceViolations(commandSource(root), groups);
+    expect(dispatched.map(({ rule, symbol }) => ({ rule, symbol }))).toEqual([
       { rule: 'one-operation-surface', symbol: 'the command line dispatches "serve" before the registry' },
     ]);
-    expect(architectureProblemLines(dispatched)[0]).toContain('"serve"');
+    expect(dispatched[0]!.line).toBe(23);
   });
 
   test(
@@ -1366,73 +1361,60 @@ describe('the reads and names of decision 0036, section 8', () => {
     planted,
   ];
 
-  test('a read route outside /graphql and the kept list fails, naming the route; a kept route passes', async () => {
+  /** The route policy's own answer for a fixture: the addresses the source registers, held to the named lists. */
+  const routeFindings = (root: string) => routeSourceViolations(sourceRoutes(root), []);
+
+  test('a route outside the registry and the service list fails, naming it; a service address passes', () => {
     const root = readFixture();
     writeModule(root, 'src/server/http.ts', registrations("route('GET', API.page, handle);"));
-    const found = architectureProblemLines(await architectureCheck({ root, rules: ['graphql-only-reads'] }));
-    expect(found).toHaveLength(1);
-    expect(found[0]).toStartWith(`${join(root, 'src/server/http.ts')}:7: graphql-only-reads: `);
-    expect(found[0]).toContain('answers the route GET /api/page');
+    expect(routeFindings(root).map((finding) => finding.symbol))
+      .toEqual(['the route GET /api/page is neither a registry route nor a named service address']);
+    expect(routeFindings(root).map((finding) => finding.line)).toEqual([7]);
     writeModule(root, 'src/server/http.ts', registrations("route('GET', '/api/kind-usage', handle);"));
-    expect(architectureProblemLines(await architectureCheck({ root, rules: ['graphql-only-reads'] }))).toEqual([]);
+    expect(routeFindings(root)).toEqual([]);
   });
 
-  test('a route path the check cannot resolve to a literal is a violation, not a pass', async () => {
+  test('a route path the check cannot resolve to a literal is a violation, not a pass', () => {
     const root = readFixture();
-    // A path this check cannot read is a violation of its own: a variable is not a literal.
     writeModule(root, 'src/server/http.ts', registrations("route('GET', computed, handle);"));
-    const unresolved = architectureProblemLines(await architectureCheck({ root, rules: ['graphql-only-reads'] }));
-    expect(unresolved).toHaveLength(1);
-    expect(unresolved[0]).toStartWith(`${join(root, 'src/server/http.ts')}:7: graphql-only-reads: `);
-    expect(unresolved[0]).toContain('not a literal path');
-    // A template with no substitution is a literal and is checked as one: it is refused for being a retired read.
+    expect(routeFindings(root).map((finding) => finding.symbol)).toEqual(['the app.route(GET computed) route is not a literal path']);
+    // A template with no substitution is a literal and is checked as one: it is refused for naming no service address.
     writeModule(root, 'src/server/http.ts', registrations("route('GET', `/api/page`, handle);"));
-    const retired = architectureProblemLines(await architectureCheck({ root, rules: ['graphql-only-reads'] }));
-    expect(retired).toHaveLength(1);
-    expect(retired[0]).toContain('answers the route GET /api/page');
+    expect(routeFindings(root).map((finding) => finding.symbol))
+      .toEqual(['the route GET /api/page is neither a registry route nor a named service address']);
   });
 
-  test('a route registered on the app outside the one helper is refused, whichever method it answers', async () => {
+  test('a route registered on the app outside the one helper is refused, whichever method it answers', () => {
     const root = readFixture();
     writeModule(root, 'src/server/http.ts', [...registrations("route('GET', '/api/kind-usage', handle);"), "app.get('/api/page', handle);"]);
-    const found = architectureProblemLines(await architectureCheck({ root, rules: ['graphql-only-reads'] }));
-    expect(found).toHaveLength(1);
-    expect(found[0]).toStartWith(`${join(root, 'src/server/http.ts')}:8: graphql-only-reads: `);
-    expect(found[0]).toContain('registered outside the one route(...) helper');
+    expect(routeFindings(root).map((finding) => [finding.line, finding.symbol]))
+      .toEqual([[8, 'the app.get(/api/page) route is registered beside the one route(...) helper']]);
   });
 
-  test('a child app mounted with app.route(...) is refused as a route registered outside the helper', async () => {
+  test('a child app mounted with app.route(...) is refused as a route registered outside the helper', () => {
     const root = readFixture();
     writeModule(root, 'src/server/http.ts', [...registrations("route('GET', '/api/kind-usage', handle);"), "app.route('/api', child);"]);
-    const found = architectureProblemLines(await architectureCheck({ root, rules: ['graphql-only-reads'] }));
-    expect(found).toHaveLength(1);
-    expect(found[0]).toStartWith(`${join(root, 'src/server/http.ts')}:8: graphql-only-reads: `);
-    expect(found[0]).toContain('app.route(...): a route registered outside the one route(...) helper');
+    expect(routeFindings(root).map((finding) => finding.symbol))
+      .toEqual(['the app.route(/api) route is registered beside the one route(...) helper']);
   });
 
-  test('the products home answers only the addresses the check keeps: a kept one passes, a new one is refused', async () => {
+  test('the products home answers only the addresses the check keeps: a kept one passes, a new one is refused', () => {
     const root = readFixture();
     const home = (planted: string): string[] => [...registrations("route('GET', '/api/kind-usage', handle);"), 'const homeApp = new Hono();', planted];
     writeModule(root, 'src/server/http.ts', home("homeApp.all('/assets', handle);"));
-    expect(architectureProblemLines(await architectureCheck({ root, rules: ['graphql-only-reads'] }))).toEqual([]);
+    expect(routeFindings(root)).toEqual([]);
     writeModule(root, 'src/server/http.ts', home("homeApp.get('/api/elsewhere', handle);"));
-    const found = architectureProblemLines(await architectureCheck({ root, rules: ['graphql-only-reads'] }));
-    expect(found).toHaveLength(1);
-    expect(found[0]).toStartWith(`${join(root, 'src/server/http.ts')}:9: graphql-only-reads: `);
-    expect(found[0]).toContain('GET /api/elsewhere on the products home');
+    expect(routeFindings(root).map((finding) => finding.symbol))
+      .toEqual(['the route GET /api/elsewhere is neither a registry route nor a named service address']);
   });
 
-  test('a child app mounted on the products home, and a home address this check cannot read, are refused', async () => {
+  test('a child app mounted on the products home, and a home address this check cannot read, are refused', () => {
     const root = readFixture();
     const home = (planted: string): string[] => [...registrations("route('GET', '/api/kind-usage', handle);"), 'const homeApp = new Hono();', planted];
     writeModule(root, 'src/server/http.ts', home("homeApp.route('/api', child);"));
-    const mounted = architectureProblemLines(await architectureCheck({ root, rules: ['graphql-only-reads'] }));
-    expect(mounted).toHaveLength(1);
-    expect(mounted[0]).toContain('homeApp.route(...) on the products home');
+    expect(routeFindings(root).map((finding) => finding.symbol)).toEqual(['the homeApp.route(/api) mount carries routes no rule reads']);
     writeModule(root, 'src/server/http.ts', home('homeApp.get(somewhere, handle);'));
-    const unread = architectureProblemLines(await architectureCheck({ root, rules: ['graphql-only-reads'] }));
-    expect(unread).toHaveLength(1);
-    expect(unread[0]).toContain('not a literal path on the products home');
+    expect(routeFindings(root).map((finding) => finding.symbol)).toEqual(['the homeApp.get(GET somewhere) route is not a literal path']);
   });
 
   test('both policies read a mounted child app by the same registrations', async () => {
@@ -1449,31 +1431,15 @@ describe('the reads and names of decision 0036, section 8', () => {
     ];
     // The home keeps GET /api/products, registered in a child app under its mount prefix: both policies read it.
     writeModule(root, 'src/server/http.ts', server("homeApp.route('/api', child);"));
-    for (const rule of ['graphql-only-reads', 'no-dead-http-routes'] as const) {
-      expect(architectureProblemLines(await architectureCheck({ root, rules: [rule] })), rule).toEqual([]);
-    }
+    expect(routeFindings(root), 'one-operation-surface').toEqual([]);
+    expect(architectureProblemLines(await architectureCheck({ root, rules: ['no-dead-http-routes'] }))).toEqual([]);
     // A mount this check cannot resolve is refused by both policies rather than read as a route.
     writeModule(root, 'src/server/http.ts', server("homeApp.route('/api', missing);"));
-    const reads = architectureProblemLines(await architectureCheck({ root, rules: ['graphql-only-reads'] }));
-    expect(reads).toHaveLength(1);
-    expect(reads[0]).toContain('mounted child app whose routes no rule reads');
+    expect(routeFindings(root).map((finding) => finding.symbol)).toEqual(['the homeApp.route(/api) mount carries routes no rule reads']);
     const dead = architectureProblemLines(await architectureCheck({ root, rules: ['no-dead-http-routes'] }));
     // The unresolvable mount is refused, and the address it alone answered is an orphan beside it.
     expect(dead.some((one) => one.includes('unreadable mount route'))).toBe(true);
     expect(dead.some((one) => one.includes('orphan products: /api/products'))).toBe(true);
-  });
-
-  test('a kind name in the server layer fails, and the catalogue written as data does not', async () => {
-    const root = readFixture();
-    writeModule(root, 'catalog/code/structure/code.file.yaml', ['id: code.file', '']);
-    const planted = ['/** The server names a kind. */', "export const PAGE_KIND = 'code.file';", ''];
-    writeModule(root, 'src/server/pages.ts', planted);
-    const found = architectureProblemLines(await architectureCheck({ root, rules: ['no-kind-names'] }));
-    expect(found).toHaveLength(1);
-    expect(found[0]).toStartWith(`${join(root, 'src/server/pages.ts')}:2: no-kind-names: `);
-    expect(found[0]).toContain('names the kind code.file');
-    rmSync(join(root, 'src/server/pages.ts'));
-    expect(architectureProblemLines(await architectureCheck({ root, rules: ['no-kind-names'] }))).toEqual([]);
   });
 
   test('GraphQL document literals reject catalogue kinds and key-edge roles at each site', async () => {

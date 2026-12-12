@@ -34,7 +34,7 @@
  * the list only shrinks, and an entry the list does not hold fails the check.
  */
 import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { posix, resolve } from 'node:path';
 import { parseSync } from '@swc/core';
 import { Command } from 'commander';
 import { Hono } from 'hono';
@@ -48,7 +48,7 @@ import { receivePluginOperation } from '../../../src/plugin/stdio-operations.js'
 import { configureOperationCommands } from '../../../src/product/graph-cli.js';
 import { mountOperations } from '../../../src/server/operations.js';
 import { registrationsOf } from './read-surfaces.js';
-import { absolutePathOf, repositoryRoot } from './sources.js';
+import { absolutePathOf, moduleSet, repositoryRoot } from './sources.js';
 import { orderedViolations, type ArchitectureViolation } from './violation.js';
 
 /** The rule this module states: one operation builds every surface, and nothing else does. */
@@ -65,6 +65,14 @@ export interface OpenApiEntry {
   readonly method: string;
   readonly path: string;
   readonly operationId: string;
+  /** The response statuses the document states, the success one among them. */
+  readonly responses: readonly string[];
+  /** The parameters the document states, with whether each is required. */
+  readonly parameters: readonly { readonly name: string; readonly in: string; readonly required: boolean }[];
+  /** The properties of the request body's schema, when the entry states a body. */
+  readonly bodyProperties: readonly string[] | undefined;
+  /** Whether the document states the body as required. */
+  readonly bodyRequired: boolean | undefined;
 }
 
 /** What one context's build of a service surface answered. */
@@ -203,9 +211,6 @@ const stubPort: FillCommandPort = {
   canAsk: false,
   execute: async () => ({}),
 };
-
-/** The unit commands the fill's attempt answers: the six names the port declares. */
-const UNIT_COMMANDS: readonly CommandName[] = ['put_entities', 'put_relations', 'retract_facts', 'open_question', 'report_problem', 'finish_fill'];
 
 /**
  * The attempt's command port: the fill command registry, with a definition for every unit command the port declares.
@@ -407,6 +412,33 @@ export function openApiViolations(entries: readonly Operation[], scope: Operatio
     if (!expected.some((route) => route.method === operation.method && route.path === operation.path)) {
       found.push(violationOf(file, 1, `the OpenAPI document states ${entry.operationId}, which the ${scope.audience} context does not allow`));
     }
+    // The required fields of the document are the required fields of the operation's schema: a path parameter is
+    // always required, a query parameter is required when the schema requires it, and the body states every field
+    // the schema names outside the path.
+    const schema = z.toJSONSchema(operation.input, { io: 'input' }) as { required?: string[]; properties?: Record<string, unknown> };
+    const required = schema.required ?? [];
+    const pathNames = new Set<string>();
+    operationPath(operation.path, (name) => { pathNames.add(name); return name; });
+    for (const parameter of entry.parameters) {
+      const wanted = parameter.in === 'path' || (parameter.in === 'query' && required.includes(parameter.name));
+      if (parameter.required !== wanted) {
+        found.push(violationOf(file, 1, `the OpenAPI entry ${entry.operationId} states its ${parameter.in} parameter ${parameter.name} as ${parameter.required ? 'required' : 'optional'} and the schema says ${wanted ? 'required' : 'optional'}`));
+      }
+    }
+    const nonPath = Object.keys(schema.properties ?? {}).filter((name) => !pathNames.has(name));
+    const bodyMethod = operation.method !== 'GET';
+    if (bodyMethod && entry.bodyProperties !== undefined) {
+      const missing = nonPath.filter((name) => !entry.bodyProperties!.includes(name));
+      if (missing.length > 0) found.push(violationOf(file, 1, `the OpenAPI body of ${entry.operationId} states no ${missing.join(', ')}`));
+      const bodyRequired = required.filter((name) => nonPath.includes(name));
+      const wanted = operation.permission !== 'fill' || bodyRequired.length > 0 || schema.properties === undefined;
+      if (entry.bodyRequired !== wanted) {
+        found.push(violationOf(file, 1, `the OpenAPI body of ${entry.operationId} is ${entry.bodyRequired === true ? 'required' : 'optional'} and the schema says ${wanted ? 'required' : 'optional'}`));
+      }
+    }
+    const success = String(operation.successStatus ?? 200);
+    if (!entry.responses.includes(success)) found.push(violationOf(file, 1, `the OpenAPI entry ${entry.operationId} states no ${success} success response`));
+    if (!entry.responses.includes('default')) found.push(violationOf(file, 1, `the OpenAPI entry ${entry.operationId} states no default refusal response`));
   }
   return found;
 }
@@ -548,6 +580,8 @@ export interface SourceRoute {
   readonly file: string;
   readonly line: number;
   readonly app: 'api' | 'home';
+  /** The call's own name: `route`, `get`, `all`, `on`, `mount`. */
+  readonly call: string;
   readonly methods: readonly string[];
   readonly path: string | undefined;
   /** The address as written, for a message. */
@@ -566,18 +600,24 @@ export function routeSourceViolations(
   homeRoutes: readonly SurfaceRoute[] = HOME_ROUTES,
 ): ArchitectureViolation[] {
   const found: ArchitectureViolation[] = [];
-  const kept = (routes: readonly SurfaceRoute[], app: 'api' | 'home'): SurfaceRoute[] => (app === 'home' ? homeRoutes : routes);
+  const kept = (routes: readonly SurfaceRoute[], app: 'api' | 'home'): readonly SurfaceRoute[] => (app === 'home' ? homeRoutes : routes);
+  // The call as a reader names it: `app.get(/api/page)`, with the app that registered it.
+  const call = (route: SourceRoute): string => `${route.app === 'home' ? 'homeApp' : 'app'}.${route.call}(${route.written})`;
   for (const route of source) {
     if (route.outsideHelper === true) {
-      found.push(violationOf(route.file, route.line, `the route ${route.written} is registered beside the one route(...) helper`));
+      found.push(violationOf(route.file, route.line, `the ${call(route)} route is registered beside the one route(...) helper`));
       continue;
     }
     if (route.unresolved === true) {
-      found.push(violationOf(route.file, route.line, `the mounted app of ${route.written} has routes no rule reads`));
+      found.push(violationOf(route.file, route.line, `the ${call(route)} mount carries routes no rule reads`));
       continue;
     }
     if (route.path === undefined) {
-      found.push(violationOf(route.file, route.line, `the route ${route.written} is not a literal path`));
+      found.push(violationOf(route.file, route.line, `the ${call(route)} route is not a literal path`));
+      continue;
+    }
+    if (route.methods.length === 0) {
+      found.push(violationOf(route.file, route.line, `the ${call(route)} route states no method this check can read`));
       continue;
     }
     const allowed = kept(serviceRoutes, route.app);
@@ -643,6 +683,39 @@ export function pluginSurfaceViolations(
   }
   for (const site of source.parserSites) {
     found.push(violationOf(source.parserFile, site.line, `${site.what} parses the command line itself, and the plugin's commands are Commander commands of the registry`));
+  }
+  return orderedViolations(found);
+}
+
+/**
+ * The command line and the wiki read a product's graph through its API, never through
+ * the store or the graph's own modules: a surface that imports the storage layer or a
+ * graph reader answers from the process it runs in, and the product's revisions,
+ * permissions and transactions are then somebody else's to keep.
+ *
+ * The rule reads the two modules the command line surface is built from and every
+ * module of the browser app, and refuses an import that resolves into the storage
+ * layer, the SQL driver or the graph. The dependency rules say the same about the
+ * storage layer for the whole repository; this one names the two surfaces by module.
+ */
+export function surfaceImportViolations(root: string): ArchitectureViolation[] {
+  const found: ArchitectureViolation[] = [];
+  const files = [
+    'src/product/cli.ts',
+    'src/product/graph-cli.ts',
+    ...moduleSet(root, ['wiki/app/src']).modules.filter((file) => !/\\.test\\.tsx?$/u.test(file)),
+  ].filter((file) => existsSync(absolutePathOf(root, file)));
+  for (const file of files) {
+    const module = readModule(root, file);
+    for (const node of nodesOf(module.tree)) {
+      if (node['type'] !== 'ImportDeclaration') continue;
+      const specifier = stringValue(node['source'] as Node);
+      if (specifier === undefined || !specifier.startsWith('.')) continue;
+      // A specifier written in TypeScript names the module after transpiling: `.js` is `.ts` on disk.
+      const target = posix.normalize(posix.join(posix.dirname(file), specifier)).replace(/\.js$/u, '.ts');
+      if (!/^src\/(?:adapters\/|graph\/|sql-driver\.ts$|fill\/)/u.test(target)) continue;
+      found.push(violationOf(file, lineOf(module, node), `the ${file.startsWith('wiki/app/src/') ? 'wiki' : 'command line'} imports ${target}: a surface reads a product through its operations, never through the store or the graph`));
+    }
   }
   return orderedViolations(found);
 }
@@ -975,10 +1048,13 @@ function parameterLiterals(node: Node, name: string): string[] {
 /** The route table the server builds, as read-surfaces reads it: the one reader of the table, mounts followed. */
 export function sourceRoutes(root: string): SourceRoute[] {
   return registrationsOf(root).map((registration) => ({
-    file: registration.source, line: registration.line, app: registration.app,
+    file: registration.source, line: registration.line, app: registration.app, call: registration.callName,
     methods: registration.methods ?? [],
     path: registration.path,
-    written: `${registration.methods?.join(',') ?? registration.writtenMethod} ${registration.written}`,
+    // A mount or a registration beside the helper names one address; a route names its method and its address.
+    written: registration.outsideHelper === true || registration.unresolvedMount === true
+      ? registration.written.replace(/^(['"`])(.*)\1$/u, '$2')
+      : `${registration.methods?.join(',') ?? registration.writtenMethod} ${registration.written.replace(/^(['"`])(.*)\1$/u, '$2')}`,
     ...(registration.outsideHelper === undefined ? {} : { outsideHelper: registration.outsideHelper }),
     ...(registration.unresolvedMount === undefined ? {} : { unresolved: registration.unresolvedMount }),
   }));
@@ -990,12 +1066,30 @@ export function sourceRoutes(root: string): SourceRoute[] {
 async function buildRest(scope: OperationContext): Promise<{ app: Hono; built: BuiltSurface }> {
   const app = new Hono();
   mountOperations(app, scope);
+  return { app, built: await builtSurfaceOf(app) };
+}
+
+/** What an app built from the registry answers: its routes, its OpenAPI document and its discovery record. */
+export async function builtSurfaceOf(app: Hono): Promise<BuiltSurface> {
   const routes = app.routes.filter((route) => route.method !== 'ALL').map((route) => ({ method: route.method, path: route.path }));
   const openapi: OpenApiEntry[] = [];
-  const document = await (await app.request('/api/openapi.json')).json() as { paths?: Record<string, Record<string, { operationId?: string }>> };
+  interface Documented {
+    operationId?: string;
+    parameters?: { name?: string; in?: string; required?: boolean }[];
+    requestBody?: { required?: boolean; content?: Record<string, { schema?: { properties?: Record<string, unknown> } }> };
+    responses?: Record<string, unknown>;
+  }
+  const document = await (await app.request('/api/openapi.json')).json() as { paths?: Record<string, Record<string, Documented>> };
   for (const [path, methods] of Object.entries(document.paths ?? {})) {
     for (const [method, entry] of Object.entries(methods)) {
-      openapi.push({ method, path, operationId: String(entry.operationId) });
+      const body = entry.requestBody === undefined ? undefined : Object.values(entry.requestBody.content ?? {})[0]?.schema;
+      openapi.push({
+        method, path, operationId: String(entry.operationId),
+        responses: Object.keys(entry.responses ?? {}),
+        parameters: (entry.parameters ?? []).map((parameter) => ({ name: String(parameter.name), in: String(parameter.in), required: parameter.required === true })),
+        bodyProperties: body?.properties === undefined ? undefined : Object.keys(body.properties),
+        bodyRequired: entry.requestBody?.required,
+      });
     }
   }
   const list = await (await app.request('/api/operations')).json() as { data?: Record<string, unknown>[] };
@@ -1008,7 +1102,7 @@ async function buildRest(scope: OperationContext): Promise<{ app: Hono; built: B
     const single = await answer.json() as { data?: Record<string, unknown> };
     if (single.data !== undefined) describedOne.set(record['id'], single.data);
   }
-  return { app, built: { routes: [...routes, { method: 'GET', path: '/api/openapi.json' }], openapi, described, describedOne } };
+  return { routes: [...routes, { method: 'GET', path: '/api/openapi.json' }], openapi, described, describedOne };
 }
 
 /** The Commander leaves the product's own builder makes for one audience. */
@@ -1118,6 +1212,7 @@ export async function surfaceViolations(root: string): Promise<ArchitectureViola
   const found: ArchitectureViolation[] = [];
   found.push(...registryTableViolations(operations));
   found.push(...scopePermissionViolations(root));
+  found.push(...surfaceImportViolations(root));
 
   for (const audience of ['published', 'attempt'] as const) {
     const scope = scopeOf(audience);

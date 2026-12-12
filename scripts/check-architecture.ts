@@ -8,6 +8,7 @@
   bun scripts/check-architecture.ts --update-import-cycles   write the edges the import graph cycles over now
  *   bun scripts/check-architecture.ts --rules one-fill-entry[,graph-single-writer]   some rules only
  *   bun scripts/check-architecture.ts --base-guard [--base <rev>]   the list only shrinks, and the drawing names only grow by the owner's decision (CI)
+ *   bun scripts/check-architecture.ts --run-bindings        run every case the surface rules are bound to
  *
  * Every failure names the rule, the file's full path and the line, one problem per
  * line, and the command exits 1. A run that finds exactly what the list holds exits 0.
@@ -26,6 +27,7 @@ import {
 import { baseGuard, baseGuardProblemLines } from './check/architecture/base-guard.js';
 import { cycleEdgesOf, IMPORT_CYCLE_LIST, renderCycleList } from './check/architecture/import-cycles.js';
 import { nameGuard, nameGuardPasses, nameGuardProblemLines, nameGuardSummary } from './check/architecture/name-guard.js';
+import { bindingCommands, repositoryBindings } from './check/architecture/bindings.js';
 import { ARCHITECTURE_RULES, type ArchitectureRule } from './check/architecture/violation.js';
 
 interface Options {
@@ -34,6 +36,7 @@ interface Options {
   readonly baseGuardOnly: boolean;
   readonly base: string | undefined;
   readonly rules: readonly ArchitectureRule[];
+  readonly runBindings: boolean;
   readonly help: boolean;
 }
 
@@ -45,6 +48,7 @@ const USAGE = [
   '  bun scripts/check-architecture.ts --rules <names>     run some of the rules, comma separated',
   '  bun scripts/check-architecture.ts --base-guard        fail when the list gained an entry, or the page\'s drawing names gained one no owner decision names, since the merge base',
   '  bun scripts/check-architecture.ts --base <rev>        the commit the guard compares against',
+  '  bun scripts/check-architecture.ts --run-bindings      run the case every surface rule is bound to',
   '  bun scripts/check-architecture.ts --help              print this help',
   '',
   `the rules: ${ARCHITECTURE_RULES.join(', ')}`,
@@ -61,6 +65,7 @@ const FLAGS = {
   update: { type: 'boolean' },
   'update-import-cycles': { type: 'boolean' },
   'base-guard': { type: 'boolean' },
+  'run-bindings': { type: 'boolean' },
   base: { type: 'string' },
   rules: { type: 'string' },
   help: { type: 'boolean', short: 'h' },
@@ -70,6 +75,7 @@ function parse(argv: readonly string[]): Options {
   let update = false;
   let updateImportCycles = false;
   let baseGuardOnly = false;
+  let runBindings = false;
   let base: string | undefined;
   let rules: readonly ArchitectureRule[] = ARCHITECTURE_RULES;
   let help = false;
@@ -84,6 +90,7 @@ function parse(argv: readonly string[]): Options {
     if (token.name === 'update') update = true;
     else if (token.name === 'update-import-cycles') updateImportCycles = true;
     else if (token.name === 'base-guard') baseGuardOnly = true;
+    else if (token.name === 'run-bindings') runBindings = true;
     else if (token.name === 'help') help = true;
     else if (token.name === 'base') {
       if (value === undefined) fail('--base names the commit the guard compares against, and none was given');
@@ -97,7 +104,7 @@ function parse(argv: readonly string[]): Options {
       });
     }
   }
-  return { update, updateImportCycles, baseGuardOnly, base, rules, help };
+  return { update, updateImportCycles, baseGuardOnly, runBindings, base, rules, help };
 }
 
 async function main(argv: readonly string[]): Promise<number> {
@@ -115,6 +122,23 @@ async function main(argv: readonly string[]): Promise<number> {
     writeFileSync(path, renderCycleList(edges));
     console.log(`${IMPORT_CYCLE_LIST}: ${edges.length} edges written`);
     return 0;
+  }
+  if (options.runBindings) {
+    // The drift check of `bun run check` proves a bound case is one the suite runs; this runs it, one case at a time,
+    // so a reader of a release has the case's own pass rather than the argument that it must pass.
+    const file = repositoryBindings();
+    if (file.refusal !== undefined) {
+      console.log(file.refusal);
+      return 1;
+    }
+    let failed = 0;
+    for (const command of bindingCommands(file)) {
+      console.log(`binding ${command.rule}: ${command.argv.slice(2).join(' ')}`);
+      const result = bunSpawn(command.argv);
+      if (result !== 0) failed += 1;
+    }
+    console.log(`bindings: ${file.rules.length} case${file.rules.length === 1 ? '' : 's'}, ${failed} failed`);
+    return failed === 0 ? 0 : 1;
   }
   if (options.baseGuardOnly) {
     const base = options.base;
@@ -151,6 +175,12 @@ async function main(argv: readonly string[]): Promise<number> {
     `architecture: ${report.found.length} violations found (${summary}); ${report.listed.length} listed in ${VIOLATION_LIST}${problems.length === 0 ? '' : `, ${problems.length} problem${problems.length === 1 ? '' : 's'}`}`,
   );
   return architectureCheckPasses(report) ? 0 : 1;
+}
+
+/** The child's exit status: a case that fails fails the proof. */
+function bunSpawn(argv: readonly string[]): number {
+  const result = Bun.spawnSync({ cmd: [...argv], cwd: resolve('.'), stdout: 'inherit', stderr: 'inherit' });
+  return result.exitCode ?? 1;
 }
 
 process.exit(await main(process.argv.slice(2)));

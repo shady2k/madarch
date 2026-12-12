@@ -508,7 +508,12 @@ export function deadHttpViolations(root: string): ArchitectureViolation[] {
  * preparation owner, a fill unit's graph server, the wiki's own standalone serve, and the fill listener, whose HTTP
  * transport answers the Model Context Protocol and no product page or API of this server (decision 0036, ALX-3151).
  */
-const INTERNAL_SERVERS = new Set(['src/server/http.ts', 'src/adapters/store-preparation-owner.ts', 'src/product-wiki/serve.ts', 'src/fill/attempt-listener.ts']);
+const INTERNAL_SERVERS = new Set([
+  'src/server/http.ts', 'src/adapters/store-preparation-owner.ts', 'src/product-wiki/serve.ts', 'src/fill/attempt-listener.ts',
+  // The structural gate's own probe (ALX-3698): it serves the registry's app on loopback for one command-line wire answer
+  // and stops it. It is a check's instrument, not a server of the product, and it answers nothing outside that probe.
+  'scripts/check/architecture/surfaces.ts',
+]);
 export function singleHttpServerViolations(root: string): ArchitectureViolation[] {
   const found: ArchitectureViolation[] = [];
   for (const file of moduleSet(root, ['src', 'scripts']).modules) {

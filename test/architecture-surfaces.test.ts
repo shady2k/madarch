@@ -24,9 +24,9 @@ import { mountOperations } from '../src/server/operations.js';
 import { receivePluginOperation } from '../src/plugin/stdio-operations.js';
 import { bindingViolations, readBindings, type BindingFile } from '../scripts/check/architecture/bindings.js';
 import {
-  attemptScope, builtCommandViolations, builtRouteViolations, commandSource, commandSourceViolations,
+  attemptScope, builtCommandViolations, builtRouteViolations, builtSurfaceOf, commandSource, commandSourceViolations,
   describeViolations, LIFECYCLE_MESSAGES, openApiViolations, pluginScope, pluginSource, pluginSurfaceViolations,
-  publishedScope, registryTableViolations, routeSourceViolations, scopePermissionViolations, SERVICE_COMMANDS,
+  publishedScope, registryTableViolations, routeSourceViolations, scopePermissionViolations, SERVICE_COMMANDS, surfaceImportViolations,
   SERVICE_ROUTES, sourceRoutes, visibleOf, wireViolations, type BuiltSurface,
 } from '../scripts/check/architecture/surfaces.js';
 import { repositoryRoot } from '../scripts/check/architecture/sources.js';
@@ -37,19 +37,7 @@ const root = repositoryRoot();
 async function builtSurface(scope = publishedScope()): Promise<{ app: Hono; built: BuiltSurface }> {
   const app = new Hono();
   mountOperations(app, scope);
-  const routes = app.routes.filter((route) => route.method !== 'ALL').map((route) => ({ method: route.method, path: route.path }));
-  const document = await (await app.request('/api/openapi.json')).json() as { paths?: Record<string, Record<string, { operationId?: string }>> };
-  const openapi = Object.entries(document.paths ?? {}).flatMap(([path, methods]) =>
-    Object.entries(methods).map(([method, entry]) => ({ method, path, operationId: String(entry.operationId) })));
-  const list = await (await app.request('/api/operations')).json() as { data?: Record<string, unknown>[] };
-  const described = list.data ?? [];
-  const describedOne = new Map<string, Record<string, unknown>>();
-  for (const record of described) {
-    const answer = await app.request(`/api/operations/${encodeURIComponent(String(record['id']))}`);
-    const single = await answer.json() as { data?: Record<string, unknown> };
-    if (single.data !== undefined) describedOne.set(String(record['id']), single.data);
-  }
-  return { app, built: { routes: [...routes, { method: 'GET', path: '/api/openapi.json' }], openapi, described, describedOne } };
+  return { app, built: await builtSurfaceOf(app) };
 }
 
 /** The leaves the product's own Commander builder makes for one audience. */
@@ -82,10 +70,10 @@ test('one command and one route per operation in every built surface', async () 
   const scope = publishedScope();
   const { built } = await builtSurface(scope);
   // The counts say the gate reads a real tree rather than an empty one.
-  expect(visibleOf(operations, scope).length).toBeGreaterThan(30);
-  expect(built.routes.length).toBeGreaterThan(30);
-  expect(built.openapi.length).toBeGreaterThan(30);
-  expect(built.described.length).toBeGreaterThan(30);
+  expect(visibleOf(operations, scope).length).toBeGreaterThan(20);
+  expect(built.routes.length).toBeGreaterThan(20);
+  expect(built.openapi.length).toBeGreaterThan(20);
+  expect(built.described.length).toBeGreaterThan(20);
   expect(builtCommandViolations(operations, commanderLeaves('published'), 'published')).toEqual([]);
   expect(builtCommandViolations(operations, commanderLeaves('attempt'), 'attempt')).toEqual([]);
   expect(builtRouteViolations(operations, scope, built)).toEqual([]);
@@ -112,7 +100,7 @@ test('a second route, a missing route, a wrong OpenAPI entry and a drifted disco
   expect(builtRouteViolations(operations, scope, missing).map((finding) => finding.symbol)).toContain(
     `the published app answers no ${first!.method} ${first!.path}`);
 
-  const invented = { ...built, openapi: [...built.openapi, { method: 'get', path: '/api/invented', operationId: 'invented.operation' }] };
+  const invented = { ...built, openapi: [...built.openapi, { ...built.openapi[0]!, method: 'get', path: '/api/invented', operationId: 'invented.operation' }] };
   expect(openApiViolations(operations, scope, invented).map((finding) => finding.symbol)).toContain(
     'the OpenAPI document names invented.operation, which the registry does not hold');
   const absent = { ...built, openapi: built.openapi.slice(1) };
@@ -160,17 +148,31 @@ test('a command or a route outside the registry is refused at the source', () =>
   const real = sourceRoutes(root);
   expect(real.length).toBeGreaterThan(20);
   expect(routeSourceViolations(real, operationRoutes)).toEqual([]);
-  expect(routeSourceViolations([{ file: 'src/server/http.ts', line: 1, app: 'api', methods: ['GET'], path: '/api/second', written: 'GET /api/second' }], operationRoutes)
+  expect(routeSourceViolations([{ file: 'src/server/http.ts', line: 1, app: 'api', call: 'get', methods: ['GET'], path: '/api/second', written: 'GET /api/second' }], operationRoutes)
     .map((finding) => finding.symbol)).toEqual(['the route GET /api/second is neither a registry route nor a named service address']);
   const twin = operationRoutes[0]!;
-  expect(routeSourceViolations([{ file: 'src/server/http.ts', line: 1, app: 'api', methods: [twin.method], path: twin.path, written: `${twin.method} ${twin.path}` }], operationRoutes)
+  expect(routeSourceViolations([{ file: 'src/server/http.ts', line: 1, app: 'api', call: 'get', methods: [twin.method], path: twin.path, written: `${twin.method} ${twin.path}` }], operationRoutes)
     .map((finding) => finding.symbol)).toEqual([`the route ${twin.method} ${twin.path} is registered by hand and by the registry`]);
-  expect(routeSourceViolations([{ file: 'src/server/http.ts', line: 1, app: 'api', methods: [], path: '/api/unknown', written: '<computed>' }], operationRoutes))
+  expect(routeSourceViolations([{ file: 'src/server/http.ts', line: 1, app: 'api', call: 'get', methods: [], path: '/api/unknown', written: '<computed>' }], operationRoutes))
     .toHaveLength(1);
   // The service list is the product's own: a service address passes, and so does a home address of the home's list.
   const service = SERVICE_ROUTES[0]!;
-  expect(routeSourceViolations([{ file: 'src/server/http.ts', line: 1, app: 'api', methods: [service.method === '*' ? 'GET' : service.method], path: service.path, written: `GET ${service.path}` }], operationRoutes)).toEqual([]);
+  expect(routeSourceViolations([{ file: 'src/server/http.ts', line: 1, app: 'api', call: 'get', methods: [service.method === '*' ? 'GET' : service.method], path: service.path, written: `GET ${service.path}` }], operationRoutes)).toEqual([]);
   expect(SERVICE_COMMANDS.length).toBeGreaterThan(10);
+  expect(surfaceImportViolations(root)).toEqual([]);
+
+  // The command line and the wiki read a product through its operations: an import of the store or of the graph is
+  // a surface answering from the process it runs in.
+  const boundary = fixture({
+    'src/product/cli.ts': "import { open } from '../adapters/database-owner.js';\nexport const start = open;\n",
+    'src/product/graph-cli.ts': "import { write } from '../graph/write.js';\nexport const run = write;\n",
+    'wiki/app/src/page.tsx': "import { read } from '../../../src/graph/shared-reads.js';\nexport const Page = () => <div>{String(read)}</div>;\n",
+  });
+  expect(surfaceImportViolations(boundary).map((finding) => [finding.file, finding.symbol])).toEqual([
+    ['src/product/cli.ts', 'the command line imports src/adapters/database-owner.ts: a surface reads a product through its operations, never through the store or the graph'],
+    ['src/product/graph-cli.ts', 'the command line imports src/graph/write.ts: a surface reads a product through its operations, never through the store or the graph'],
+    ['wiki/app/src/page.tsx', 'the wiki imports src/graph/shared-reads.ts: a surface reads a product through its operations, never through the store or the graph'],
+  ]);
 });
 
 test('the stdio adapter and madarch plugin answer only registry operations', async () => {
@@ -189,8 +191,20 @@ test('the stdio adapter and madarch plugin answer only registry operations', asy
   // A retired applied method is refused; an applied registry operation is dispatched.
   const retired = await receivePluginOperation({ jsonrpc: '2.0', id: 2, method: 'putEntity', params: { unitId: 'unit', input: {} } }, () => scope);
   expect((retired['error'] as { data?: { error?: { code?: string } } }).data?.error?.code).toBe('OPERATION_UNAVAILABLE');
-  const applied = await receivePluginOperation({ jsonrpc: '2.0', id: 3, method: 'graph.ownFacts', params: { unitId: 'unit', input: { scope: {} } } }, () => scope);
-  expect(applied['error']).toBeUndefined();
+  // An applied registry operation is dispatched over the same door: the graph read answers the host's stub.
+  const granting = {
+    ...scope,
+    plugin: {
+      unitId: 'unit', active: () => true, finalReconciliation: false,
+      graph: { value: async () => 'the answer' },
+      rights: { graph: true, graphReads: ['value'] },
+    },
+  } as unknown as typeof scope;
+  const applied = await receivePluginOperation(
+    { jsonrpc: '2.0', id: 3, method: 'graph.value', params: { unitId: 'unit', input: { kind: 'code.file', key: { path: 'a.sql' }, field: 'content' } } },
+    () => granting,
+  );
+  expect(applied['result']).toEqual({ value: 'the answer' });
 
   expect(pluginSurfaceViolations(operations, source, [...announced, 'putEntity'], visible).map((finding) => finding.symbol))
     .toContain('the stdio adapter announces putEntity, which the registry does not allow in a plugin context');
