@@ -19,9 +19,9 @@ const words = (min: number, max: number) => z.string().trim()
   .meta({ minLength: min, maxLength: max });
 const literal = words(1, 256);
 
-/** A phrase may be empty only beside a filter: listing needs no guess word (ALX-3803). */
-export const hasSearchFilter = (args: { readonly mode?: 'all' | 'paths'; readonly pathSuffix?: string; readonly kinds?: readonly string[] }) =>
-  args.mode === 'paths' || args.pathSuffix !== undefined || args.kinds !== undefined;
+/** A phrase, or a filter beside an empty one: listing needs no guessed word (ALX-3803). */
+export const hasSearchPhraseOrFilter = (args: { readonly query?: string; readonly mode?: 'all' | 'paths'; readonly pathSuffix?: string; readonly kinds?: readonly string[] }) =>
+  (args.query ?? '') !== '' || args.mode === 'paths' || args.pathSuffix !== undefined || args.kinds !== undefined;
 
 export const sharedReadRequests = {
   graph_overview: {
@@ -34,7 +34,7 @@ export const sharedReadRequests = {
       mode: z.enum(['all', 'paths']).optional(),
       pathSuffix: literal.optional(),
       kinds: kinds(32), limit: positive.max(50).optional(), cursor,
-    }).refine(hasSearchFilter, {
+    }).refine(hasSearchPhraseOrFilter, {
       path: ['query'], message: 'Supply a search phrase, or a filter (mode paths, pathSuffix, kinds) to list without one.',
     }).refine(args => args.pathSuffix === undefined || args.mode === 'paths', {
       path: ['pathSuffix'], message: 'pathSuffix requires paths mode.',

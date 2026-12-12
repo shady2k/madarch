@@ -9,7 +9,7 @@
 import { Command } from 'commander';
 import { expect, test } from 'bun:test';
 import { EMPTY_CONTRACT } from '../src/graph/contract.js';
-import { hasSearchFilter } from '../src/graph/read-reference-argument.js';
+import { hasSearchPhraseOrFilter } from '../src/graph/read-reference-argument.js';
 import { fillCommands } from '../src/fill/commands/dispatch.js';
 import { fillWorkspaceGuide } from '../src/fill/agent-graph.js';
 import { failure, type OperationContext } from '../src/operations/contract.js';
@@ -49,18 +49,20 @@ test('describe and --help state the limits and the shape --stdin takes', () => {
   const root = new Command('graph');
   configureOperationCommands(root, 'graph', () => {});
   const help = (name: string) => root.commands.find(command => command.name() === name)!.helpInformation();
-  const search = help('search');
+  const search = help('search').replaceAll(/\s+/g, ' ');
   expect(search).toContain('1–50');
   expect(search).toContain('top-level keys: query, mode, pathSuffix, kinds, limit, cursor');
   expect(search).toContain('--mode paths');
-  expect(help('show')).toContain('top-level keys: targets');
+  expect(help('show').replaceAll(/\s+/g, ' ')).toContain('top-level keys: targets');
 });
 
 test('a phrase may be left out beside a filter, and never alone', () => {
   expect(graphSearch.input.safeParse({ mode: 'paths', pathSuffix: '.md' }).success).toBe(true);
   expect(graphSearch.input.safeParse({ kinds: ['code.file'] }).success).toBe(true);
   expect(graphSearch.input.safeParse({ mode: 'paths' }).success).toBe(true);
-  expect(hasSearchFilter({ mode: 'paths' })).toBe(true);
+  expect(hasSearchPhraseOrFilter({ query: 'ledger' })).toBe(true);
+  expect(hasSearchPhraseOrFilter({ mode: 'paths' })).toBe(true);
+  expect(hasSearchPhraseOrFilter({})).toBe(false);
   const bare = graphSearch.input.safeParse({});
   expect(bare.success).toBe(false);
   if (!bare.success) expect(bare.error.issues[0]?.message).toContain('filter');
