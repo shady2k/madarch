@@ -414,7 +414,7 @@ writeFileSync(${JSON.stringify(ready)}, server.url);
       if (!existsSync(ready)) return undefined;
       return readFileSync(ready, 'utf8') || undefined;
     });
-    const pressed = await fetch(`${originalUrl}/api/fill-selected`, {
+    const pressed = await fetch(`${originalUrl}/api/fill-runs`, {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ selected: ['doc.decision'], agent: 'opencode', tokenCap: 1_000, ...(bounded ? { maxUnits: 1000, retries: 0 } : {}) }),
     });
@@ -429,7 +429,7 @@ writeFileSync(${JSON.stringify(ready)}, server.url);
     expect(await waitFor('the original API to exit while the prompt is active', () => original!.exitCode ?? undefined)).toBe(0);
     original = undefined;
     replacement = await startServer(options);
-    const runPath = `${replacement.url}/api/fill-runs?run=${encodeURIComponent(body.runId)}`;
+    const runPath = `${replacement.url}/api/fill-runs/${encodeURIComponent(body.runId)}`;
     const run = async () => {
       const response = await fetch(runPath);
       const payload = await response.json() as { run?: { runId: string; state: string } };
@@ -439,7 +439,7 @@ writeFileSync(${JSON.stringify(ready)}, server.url);
     expect(await run()).toMatchObject({ runId: body.runId, state: 'running' });
     expect(started()).toEqual([first]);
     if (action === 'stop') {
-      const stop = await fetch(`${replacement.url}/api/stop?run=${encodeURIComponent(body.runId)}`, {
+      const stop = await fetch(`${replacement.url}/api/fill-runs/${encodeURIComponent(body.runId)}/stop`, {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ confirm: true }),
       });
       expect(stop.status).toBe(200);

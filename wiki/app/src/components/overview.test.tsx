@@ -43,7 +43,7 @@ function answers(runs: readonly Record<string, unknown>[], status: Record<string
     if (url.includes('/api/problems')) return new Response(JSON.stringify({ open: 1, closed: 0, dismissed: 0, sections: {} }), { status: 200 });
     // The frame's own live read (madarch-64o5.136): the bar and the card share it.
     if (url.includes('/api/status')) return new Response(JSON.stringify(status), { status: 200 });
-    if (url.includes('/api/fill-runs?run=fill-1')) return new Response(JSON.stringify({ run: liveRun }), { status: 200 });
+    if (url.includes('/api/fill-runs/fill-1')) return new Response(JSON.stringify({ run: liveRun }), { status: 200 });
     // The three state reads come through the one read API (madarch-64o5.136 restore).
     if (url.includes('/graphql')) {
       const operation = typeof init?.body === 'string' ? (JSON.parse(init.body) as { query?: string }).query ?? '' : '';

@@ -524,7 +524,7 @@ async function runClaimedFill(options: FillRoleOptions, state: RoleState, held: 
       ...(data.retries === undefined ? {} : { retries: data.retries }),
       database: owner,
       prepareContract: async (contract) => await requestStorePreparation(join(held.storeFolder, 'graph'), contract, await readPinnedPluginInstallations(productFolder)),
-      // The language the press named, as `madarch fill --language` names it: a run that asks for another language
+      // The language the press named, as `madarch fill start --language` names it: a run that asks for another language
       // translates the pages it writes (madarch-8bdc.12).
       ...(data.language === undefined ? {} : { language: data.language }),
       // The entities the press asked for (madarch-stm0.6): the catalogue's selection, its dependencies added, in order.

@@ -9,12 +9,12 @@ import { publishValidatedManifests, validateProductManifests } from '../src/grap
 import { writeContractOf } from '../src/graph/graph-writes.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
 import { openFillRunQueue } from '../src/fill/run-jobs.js';
-import { startFillRunHttp } from '../src/fill/run-http.js';
+import { startFillRunHttp } from '../src/fill/attempt-listener.js';
 import { declareFileTextQueue } from '../src/knowledge/file-texts.js';
 import { productGraphRead } from '../src/knowledge/product-graph-read.js';
 import { main } from '../src/product/cli.js';
 import { configureOperationCommands } from '../src/product/graph-cli.js';
-import { operations, describeOperation } from '../src/operations/registry.js';
+import { operations as registry, describeOperation } from '../src/operations/registry.js';
 import { operationPath } from '../src/operations/http-values.js';
 import { failure, type OperationContext } from '../src/operations/contract.js';
 import { readProduct } from '../src/product/manifest.js';
@@ -64,22 +64,19 @@ test('graph subcommands and their help are available through the public entry po
 
 test('graph and fill share the public CLI and the scoped run client', async () => {
   const received: unknown[] = [];
-  const run = startFillRunHttp('commander-fixture', undefined, async (command, input) => {
-    received.push([command, input]);
-    return { answer: { data: 'accepted' }, isError: false };
-  }, { api: async request => {
+  const run = startFillRunHttp('commander-fixture', 'unit', undefined, async request => {
     const url = new URL(request.url);
     received.push([url.pathname, request.method === 'GET' ? Object.fromEntries(url.searchParams) : await request.json()]);
     return Response.json({ data: 'accepted' });
-  } });
+  });
   try {
     for (const [args, input] of [
       [['graph', 'search', '--json', '--stdin'], { query: 'Orchid' }],
       [['graph', 'show', '--json', '--stdin'], { targets: [{ kind: 'sample.entry', key: { name: 'Orchid' } }] }],
-      [['fill', 'finish', '--json'], { status: 'complete' }],
+      [['fill', 'unit', 'finish', '--json', '--stdin'], { status: 'complete' }],
     ] as const) {
       const child = Bun.spawn([process.execPath, 'scripts/madarch.ts', ...args], {
-        env: { ...process.env, MADARCH_API_URL: run.url, MADARCH_RUN_TOKEN: run.token },
+        env: { ...process.env, MADARCH_API_URL: run.url, MADARCH_RUN_TOKEN: run.token, MADARCH_RUN_ID: run.runId, MADARCH_UNIT_ID: run.unitId },
         stdin: new Blob([JSON.stringify(input)]), stdout: 'pipe', stderr: 'pipe',
       });
       const [code, out, error] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
@@ -88,7 +85,7 @@ test('graph and fill share the public CLI and the scoped run client', async () =
     expect(received).toEqual([
       ['/api/graph/search', { query: 'Orchid' }],
       ['/api/graph/entities:lookup', { targets: [{ kind: 'sample.entry', key: { name: 'Orchid' } }] }],
-      ['finish_fill', { status: 'complete' }],
+      ['/api/fill-runs/commander-fixture/units/unit/finish', { status: 'complete' }],
     ]);
   } finally {
     await run.close();
@@ -113,6 +110,7 @@ test('a local graph command refuses a different product with the same folder nam
 });
 
 test('every graph and describe operation has one CLI invocation, route, OpenAPI entry and discovery record', async () => {
+  const operations = registry.filter(entry => entry.command[0] !== 'fill');
   const invocation = {
     'graph.schema': [],
     'graph.search': ['ledger'],
@@ -144,7 +142,7 @@ test('every graph and describe operation has one CLI invocation, route, OpenAPI 
       Object.entries(methods as Record<string, { operationId: string }>).map(([method, value]) => [method, path, value.operationId]),
     )).toEqual(entries.map(entry => [entry.method.toLowerCase(), operationPath(entry.path, name => `{${name}}`), entry.id]));
     const described = await (await app.request('/api/operations')).json();
-    expect(described.data).toEqual(entries.map(describeOperation));
+    expect(described.data).toEqual(entries.map(entry => describeOperation(entry, { ...scope, audience })));
 
     const requests: string[][] = [];
     const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch(request) {

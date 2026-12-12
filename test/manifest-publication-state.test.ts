@@ -1,3 +1,4 @@
+import { operationRequest } from './operation-request.js';
 import { describe, expect, test } from 'bun:test';
 import { resolve } from 'node:path';
 import { createHandler } from '../src/server/http.js';
@@ -12,7 +13,7 @@ function fixture(folder: string) {
     get(target, key) {
       if (key === 'folder') return target.folder;
       if (key === 'status') return async () => ({ manifest: 'not-filled', fill: { state: 'idle' }, publication: manifestPublicationState(folder)?.status === 'failed' ? 'failed' : 'pending' });
-      if (key === 'startFill') return async () => ({ started: true, fill: { state: 'running' } });
+      if (key === 'startFill') return async () => ({ started: true, runId: 'fixture', fill: { state: 'running' } });
       return () => { reads++; throw new Error('a pending reader must not open the graph or prepare schemas'); };
     },
   }) as unknown as KnowledgeProduct;
@@ -101,13 +102,13 @@ describe('startup manifest publication', () => {
     const status = await part.status(new Request('http://localhost/api/status'));
     expect(status.response.status).toBe(200);
     expect(await status.response.json()).toEqual({ manifest: 'not-filled', fill: { state: 'idle' }, publication: 'pending' });
-    const fill = await part.fill(new Request('http://localhost/api/fill', { method: 'POST' }));
+    const fill = await operationRequest(part, new Request('http://localhost/api/fill-runs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }));
     expect(fill.response.status).toBe(202);
     expect(reads()).toBe(0);
     setManifestPublicationState(folder, { status: 'failed', message: 'schema publication failed' });
-    const failed = await part.fill(new Request('http://localhost/api/fill', { method: 'POST' }));
+    const failed = await operationRequest(part, new Request('http://localhost/api/fill-runs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }));
     expect(failed.response.status).toBe(503);
-    expect(await failed.response.json()).toEqual({ publication: 'failed', message: expect.stringContaining('schema publication failed') });
+    expect(await failed.response.json()).toMatchObject({ error: { code: 'CATALOGUE_UNAVAILABLE', message: expect.stringContaining('schema publication failed') } });
     expect((await part.status(new Request('http://localhost/api/status'))).response.status).toBe(200);
   });
 

@@ -33,7 +33,7 @@ import { operations } from '../src/operations/registry.js';
 import { fillBwrapArguments } from '../src/plugin/sandbox.js';
 import { productWikiBase } from '../src/knowledge/addresses.js';
 import { startServer } from '../src/server/http.js';
-import { startAgentGraph } from '../src/fill/agent-graph.js';
+import { startAgentGraph } from '../src/fill/attempt-api.js';
 import { runFill } from '../src/fill/run.js';
 import { repositoryFacts } from '../src/graph/records.js';
 import { runFillRole } from '../src/knowledge/fill-role.js';

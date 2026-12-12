@@ -78,17 +78,7 @@ export const API = {
   source: '/api/source',
   run: '/api/run',
   products: '/api/products',
-  fill: '/api/fill',
-  fillPlan: '/api/fill-plan',
-  fillSelected: '/api/fill-selected',
-  fillRuns: '/api/fill-runs',
   logs: '/api/logs',
-  pause: '/api/pause',
-  stop: '/api/stop',
-  /** «Добавить бюджет и продолжить»: the paused run continues under a bound above its observed spend (2026-11-30). */
-  resume: '/api/resume',
-  /** «Завершить с тем, что собрано»: the paused run ends as partial, its published facts kept (2026-11-30). */
-  partial: '/api/partial',
   agents: '/api/agents',
   agent: '/api/agent',
   settings: '/api/settings',

@@ -9,7 +9,6 @@ import { join } from 'node:path';
 import { startServer, type StartedServer } from '../src/server/http.js';
 import { activateTestProduct, retainTestStorePreparationOwner } from './prepared-server.js';
 import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
-import { publishStoreOwner } from '../src/product/store-preparation.js';
 import { createDatabaseOwner } from '../src/adapters/database-owner.js';
 import { loadAssertions } from '../src/graph/assertion-read.js';
 import { advanceRun, createRun } from '../src/graph/fill-state.js';
@@ -78,7 +77,6 @@ const journalQuery = `query ($id: ID!) {
 test('wiki, CLI and the agent writer journal the configured person under one durable author ID', async () => {
   await graphql('{ allNote(first: 1) { totalCount } }');
   const owner = await createDatabaseOwner({ store: storeDatabasePath(productStoreFolder(folder, knowledgeRootOf(home))), connectOnly: true });
-  const unpublish = publishStoreOwner(home);
   const oldLabel = 'fixture-machine-login';
   try {
     const contract = await readPinnedGraphContract(folder);
@@ -157,7 +155,6 @@ test('wiki, CLI and the agent writer journal the configured person under one dur
     });
     expect(await graphql<{ entity: Identity }>(personQuery, { id: person.uid })).toEqual({ entity: renamedAuthor });
   } finally {
-    unpublish();
     await owner.close();
   }
 }, 30_000);

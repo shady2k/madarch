@@ -335,14 +335,14 @@ async function serveReady(folder: string, base: string): Promise<{ url: string; 
 
 /** Presses the fill for one kind with an agent chosen, and waits for the run's own end. */
 async function fillWithAgent(url: string, selected: readonly string[]) {
-  const pressed = await fetch(`${url}/api/fill-selected`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected, agent: 'claude-code', tokenCap: 100_000 }) });
+  const pressed = await fetch(`${url}/api/fill-runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected, agent: 'claude-code', tokenCap: 100_000 }) });
   const body = (await pressed.json()) as { runId?: string; order?: string[]; error?: { message?: string } };
   if (pressed.status !== 202 || body.runId === undefined) throw new Error(`${import.meta.path}:1: the press was not accepted (${String(pressed.status)}): ${body.error?.message ?? JSON.stringify(body)}`);
   const deadline = Date.now() + 240_000;
   let last = 'no answer was read';
   while (Date.now() < deadline) {
     try {
-      const answer = await fetch(`${url}/api/fill-runs?run=${encodeURIComponent(body.runId)}`);
+      const answer = await fetch(`${url}/api/fill-runs/${encodeURIComponent(body.runId)}`);
       const detail = (await answer.json()) as { run?: {
         state?: string; summary?: { error?: string }; error?: string;
         units?: { unitId: string; status: string; skippedBecause?: string; blockedBecause?: string }[];

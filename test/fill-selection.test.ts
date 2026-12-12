@@ -1,3 +1,4 @@
+import { operationRequest } from './operation-request.js';
 import { readFolderManifestText, writeFolderManifest } from './catalog-folder-fixture.js';
 /** The fill page's press uses the same target resolution and engine as the CLI, without saving a draft selection. */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
@@ -95,7 +96,7 @@ describe('fill request settings', () => {
 
   for (const [field, value] of [['agent', 42], ['tokenCap', -1]] as const) {
     test(`refuses invalid ${field} instead of silently ignoring it`, async () => {
-      const answer = await part.fillSelected(new Request('http://wiki.test/api/fill-selected', {
+      const answer = await operationRequest(part, new Request('http://wiki.test/api/fill-runs', {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ selected: ['doc.term'], [field]: value }),
       }));
@@ -106,14 +107,14 @@ describe('fill request settings', () => {
 
   test('the full fill press passes its bounds through', async () => {
     let options: unknown;
-    const product = { folder: '/fixture', startFill: async (input: unknown) => { options = input; return { started: true, fill: { state: 'running' } }; } } as unknown as KnowledgeProduct;
+    const product = { folder: '/fixture', startFill: async (input: unknown) => { options = input; return { started: true, runId: 'fixture', fill: { state: 'running' } }; } } as unknown as KnowledgeProduct;
     const routes = createKnowledgePart({ json: (status, body) => Response.json(body, { status }), refused: (status, error) => ({ response: Response.json({ error }, { status }) }), errorLog: () => undefined }, product, () => []);
     for (const asked of [{ maxUnits: 2, retries: 0 }, {}]) {
-      const { response } = await routes.fill(new Request('http://wiki.test/api/fill', {
+      const { response } = await operationRequest(routes, new Request('http://wiki.test/api/fill-runs', {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(asked),
       }));
       expect(response.status).toBe(202);
-      expect(options).toEqual(asked);
+      expect(options).toMatchObject(asked);
     }
   });
 
@@ -122,13 +123,12 @@ describe('fill request settings', () => {
   for (const [field, value] of [['maxUnits', 0], ['maxUnits', 1.5], ['maxUnits', ''], ['retries', -1], ['retries', 'two']] as const) {
     test(`refuses ${field} = ${JSON.stringify(value)} by its field's name`, async () => {
       for (const route of ['fill', 'fillSelected'] as const) {
-        const path = route === 'fill' ? 'fill' : 'fill-selected';
         const body = route === 'fill' ? { [field]: value } : { selected: ['doc.term'], [field]: value };
-        const answer = await part[route](new Request(`http://wiki.test/api/${path}`, {
+        const answer = await operationRequest(part, new Request('http://wiki.test/api/fill-runs', {
           method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
         }));
         expect(answer.response.status).toBe(400);
-        expect((await answer.response.json()).error).toMatchObject({ path: `/${field}`, expected: expect.any(String) });
+        expect((await answer.response.json()).error).toMatchObject({ path: `/${field}`, code: 'INVALID_ARGUMENT' });
       }
     });
   }
@@ -170,30 +170,30 @@ describe.skipIf(sandboxProblem !== undefined)('the fill page request', () => {
   });
 
   test('a body the engine cannot honour is refused by name', async () => {
-    const unknown = await call('/api/fill-selected', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected: ['doc.term2'] }) });
+    const unknown = await call('/api/fill-runs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected: ['doc.term2'] }) });
     expect(unknown.status).toBe(400);
-    expect(unknown.body.error.field).toBe('selected');
+    expect(unknown.body.error.path).toBe('/selected');
     expect(unknown.body.error.message).toContain('doc.term2');
     expect(unknown.body.error.message).toContain('doc.term');
-    const cap = await call('/api/fill-selected', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected: ['doc.term'], tokenCap: -5 }) });
+    const cap = await call('/api/fill-runs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected: ['doc.term'], tokenCap: -5 }) });
     expect(cap.status).toBe(400);
-    expect(cap.body.error.field).toBe('tokenCap');
-    const notJson = await call('/api/fill-selected', { method: 'POST', body: 'selected=doc.term' });
+    expect(cap.body.error.path).toBe('/tokenCap');
+    const notJson = await call('/api/fill-runs', { method: 'POST', body: 'selected=doc.term' });
     expect(notJson.status).toBe(415);
   }, 120_000);
 
   test('a plugins-only directory fill names the repository, never the files an agent would read', async () => {
-    const answer = await call('/api/fill-plan', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected: ['code.directory'], pluginsOnly: true }) });
+    const answer = await call('/api/fill-plans', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected: ['code.directory'], pluginsOnly: true }) });
     expect(answer.status).toBe(200);
     expect(answer.body.plan.selectedKinds).toEqual(['code.repository', 'code.directory']);
   });
 
   test('a selected kind the plan leaves to the agent refuses an explicit no-agent, naming the fields', async () => {
-    const pressed = await call('/api/fill-selected', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected: ['doc.term'], agent: null, tokenCap: null }) });
+    const pressed = await call('/api/fill-runs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected: ['doc.term'], agent: null, tokenCap: null }) });
     expect(pressed.status).toBe(409);
     expect(JSON.stringify(pressed.body)).toContain('to an agent, and none is chosen');
     expect(JSON.stringify(pressed.body)).toContain('--agent <id>');
-    expect(pressed.body.error.code).toBe('fill/agent-required');
+    expect(pressed.body.error.code).toBe('FILL_AGENT_REQUIRED');
   });
 
   test('a press that chooses an agent and no token cap is not refused for the cap', async () => {
@@ -203,7 +203,7 @@ describe.skipIf(sandboxProblem !== undefined)('the fill page request', () => {
     const settings = await call('/api/product-settings');
     expect(settings.status).toBe(200);
     expect(settings.body.pauseAfterTokens).toBeNull();
-    const pressed = await call('/api/fill-selected', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected: ['doc.term'], agent: 'no-such-agent', tokenCap: null }) });
+    const pressed = await call('/api/fill-runs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected: ['doc.term'], agent: 'no-such-agent', tokenCap: null }) });
     expect(pressed.status).toBe(409);
     expect(pressed.body.error.code).not.toBe('fill/token-cap');
     expect(JSON.stringify(pressed.body)).not.toContain('--token-cap');
@@ -234,7 +234,7 @@ describe.skipIf(sandboxProblem !== undefined)('the fill page request', () => {
   });
 
   test('the fill plan answers which plugin fills which field, and which fields the agent fills', async () => {
-    const answer = await call('/api/fill-plan', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected: ['doc.term'] }) });
+    const answer = await call('/api/fill-plans', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected: ['doc.term'] }) });
     expect(answer.status, JSON.stringify(answer.body)).toBe(200);
     const plan = answer.body.plan;
     expect(plan.needsAgent).toEqual([{ kind: 'doc.term', fields: ['definition'] }]);
@@ -253,9 +253,9 @@ describe.skipIf(sandboxProblem !== undefined)('the fill page request', () => {
       await writeOrchestration(owner, tx => recordRunConfigurationIn(tx, {
         runId, digest: 'cli-fixture', at: 2, snapshot: { repository: folder, defaultBranch: 'main', commit: 'fixture', registryHash: 'fixture', targets },
       }));
-      const cliRun = await call(`/api/fill-runs?run=${runId}`);
+      const cliRun = await call(`/api/fill-runs/${runId}`);
       expect(cliRun.status).toBe(200);
-      const plan = await call('/api/fill-plan', {
+      const plan = await call('/api/fill-plans', {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ selected: cliRun.body.run.selected ?? cliRun.body.run.order }),
       });
@@ -278,7 +278,7 @@ describe.skipIf(sandboxProblem !== undefined)('the fill page request', () => {
       expect(newest.body.run).toMatchObject({ runId: 'newer-without-trace', state: 'created', spans: 0, selection: { kinds: ['doc.term'], vertex: 'named-term' } });
       const savedHistory = await call('/api/fill-runs');
       expect(savedHistory.body.runs.filter((run: { runId: string }) => run.runId === 'newer-without-trace')).toHaveLength(1);
-      const savedDetail = await call('/api/fill-runs?run=newer-without-trace');
+      const savedDetail = await call('/api/fill-runs/newer-without-trace');
       expect(savedDetail.body.run).toMatchObject({ runId: 'newer-without-trace', state: 'created', selected: null, order: ['doc.term'], vertex: 'named-term', summary: newest.body.run });
       const named = await call('/api/run?run=older-without-trace');
       expect(named.body.run.runId).toBe('older-without-trace');
@@ -312,12 +312,12 @@ describe.skipIf(sandboxProblem !== undefined)('the fill page request', () => {
     // Keep the checkout valid while the committed workflow exercises that later failure.
     writeFileSync(workflow, previous);
     try {
-      const pressed = await call('/api/fill-selected', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected: ['code.directory'] }) });
+      const pressed = await call('/api/fill-runs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected: ['code.directory'] }) });
       expect(pressed.status, JSON.stringify(pressed.body)).toBe(202);
       const runId = pressed.body.runId as string;
       let detail: any;
       for (let attempt = 0; attempt < 120; attempt += 1) {
-        detail = (await call(`/api/fill-runs?run=${encodeURIComponent(runId)}`)).body.run;
+        detail = (await call(`/api/fill-runs/${encodeURIComponent(runId)}`)).body.run;
         if (detail.state === 'failed') break;
         await new Promise((rest) => setTimeout(rest, 250));
       }

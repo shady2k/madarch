@@ -244,7 +244,7 @@ beforeEach(async () => {
           ? { open: 3, closed: 0, dismissed: 0, sections: { code: 3, documents: 0, wiki: 0 } }
           : path.includes('/api/status')
             ? { fill: { state: 'idle' } }
-            : path.includes('/api/fill-plan') ? { order: [], kinds: [], catalogue: [], requiresAgent: false, unproduced: [] } : {};
+            : path.includes('/api/fill-plans') ? { order: [], kinds: [], catalogue: [], requiresAgent: false, unproduced: [] } : {};
       return new Response(JSON.stringify(command), { status: 200, headers: { 'content-type': 'application/json' } });
     }
     const body = JSON.parse(init?.body ?? '{}') as { query: string; variables?: Record<string, unknown> };
@@ -1185,7 +1185,7 @@ function commandAnswerFor(path: string): Record<string, unknown> {
     : path.includes('/api/problems')
       ? { open: 0, closed: 0, dismissed: 0, sections: {} }
       : path.includes('/api/status') ? { fill: { state: 'idle' } }
-        : path.includes('/api/fill-plan') ? { order: [], kinds: [], catalogue: [], requiresAgent: false, unproduced: [] } : {};
+        : path.includes('/api/fill-plans') ? { order: [], kinds: [], catalogue: [], requiresAgent: false, unproduced: [] } : {};
 }
 
 /** The graph an app reads when a case holds the page's own answer back: the frame's reads answer, the page's wait. */
@@ -1397,7 +1397,7 @@ test('a fact notice reads the page whatever kinds it names', async () => {
         ? { role: 'everything', asked: true, roles: ['everything'] }
         : path.includes('/api/problems') ? { open: 0, closed: 0, dismissed: 0, sections: {} }
           : path.includes('/api/status') ? { fill: { state: 'idle' } }
-            : path.includes('/api/fill-plan') ? { order: [], kinds: [], catalogue: [], requiresAgent: false, unproduced: [] } : {};
+            : path.includes('/api/fill-plans') ? { order: [], kinds: [], catalogue: [], requiresAgent: false, unproduced: [] } : {};
       return new Response(JSON.stringify(command), { status: 200, headers: { 'content-type': 'application/json' } });
     }
     const body = JSON.parse(init?.body ?? '{}') as { query: string; variables?: Record<string, unknown> };
@@ -1438,7 +1438,7 @@ test('a retained citation names its file in the wiki tab and in the document', a
         ? { role: 'everything', asked: true, roles: ['everything'] }
         : path.includes('/api/problems') ? { open: 0, closed: 0, dismissed: 0, sections: {} }
           : path.includes('/api/status') ? { fill: { state: 'idle' } }
-            : path.includes('/api/fill-plan') ? { order: [], kinds: [], catalogue: [], requiresAgent: false, unproduced: [] } : {};
+            : path.includes('/api/fill-plans') ? { order: [], kinds: [], catalogue: [], requiresAgent: false, unproduced: [] } : {};
       return new Response(JSON.stringify(command), { status: 200, headers: { 'content-type': 'application/json' } });
     }
     const body = JSON.parse(init?.body ?? '{}') as { query: string; variables?: Record<string, unknown> };
@@ -1505,7 +1505,7 @@ sections:
         : path.includes('/api/problems') ? { open: 0, closed: 0, dismissed: 0, sections: {} }
           : path.includes('/api/status') ? { fill: { state: 'idle' } }
             : path.includes('/api/fill-runs') ? (runs += 1, { run: null })
-              : path.includes('/api/fill-plan') ? { order: [], kinds: [], catalogue: [], requiresAgent: false, unproduced: [] } : {};
+              : path.includes('/api/fill-plans') ? { order: [], kinds: [], catalogue: [], requiresAgent: false, unproduced: [] } : {};
       return new Response(JSON.stringify(command), { status: 200, headers: { 'content-type': 'application/json' } });
     }
     const body = JSON.parse(init?.body ?? '{}') as { query: string; variables?: Record<string, unknown> };

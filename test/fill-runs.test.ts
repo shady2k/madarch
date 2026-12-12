@@ -1,3 +1,4 @@
+import { operationRequest } from './operation-request.js';
 import { existsSync, mkdirSync, mkdtempSync, readSync, renameSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -104,12 +105,12 @@ test('native scoped stop requires confirmation before invoking control', async (
   let calls = 0;
   const product = { folder: '/tmp/scoped-fill-control-fixture', controlFillRun: async () => { calls += 1; return { ok: true, runId: 'named' }; } } as unknown as KnowledgeProduct;
   const part = createKnowledgePart({ json: (status, body) => Response.json(body, { status }), refused: (status, error) => ({ response: Response.json({ error }, { status }) }), errorLog: () => undefined }, product, () => []);
-  const request = (confirm: boolean) => new Request('http://wiki.test/api/stop?run=named', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ confirm }) });
-  const refused = await part.stop(request(false));
+  const request = (confirm: boolean) => new Request('http://wiki.test/api/fill-runs/named/stop', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ confirm }) });
+  const refused = await operationRequest(part, request(false));
   expect(refused.response.status).toBe(409);
-  expect((await refused.response.json()).error.message).toMatch(/knowledge\.ts:[1-9][0-9]+:/);
+  expect((await refused.response.json()).error).toMatchObject({ code: 'FILL_CONFLICT', path: '/confirm' });
   expect(calls).toBe(0);
-  expect((await part.stop(request(true))).response.status).toBe(200);
+  expect((await operationRequest(part, request(true))).response.status).toBe(200);
   expect(calls).toBe(1);
 });
 
@@ -309,14 +310,14 @@ test('the run history batches spend in one SQL statement and the named run reads
     let now = 4000;
     Object.assign(product, {
       options: { productFolder: store, now: () => new Date(now) }, open: async () => counted, openStore: async () => counted,
-      product: () => ({ name: 'usage-fixture' }), storeFolder: () => store, storeRunOf: async () => null,
+      product: () => ({ name: 'usage-fixture', folder: store }), storeFolder: () => store, storeRunOf: async () => null,
     });
     const part = createKnowledgePart({
       json: (status, body) => Response.json(body, { status }),
       refused: (status, error) => ({ response: Response.json({ error }, { status }) }),
       errorLog: () => undefined,
     }, product, () => []);
-    const requestList = async () => (await part.fillRuns(new Request('http://wiki.test/api/fill-runs'))).response;
+    const requestList = async () => (await operationRequest(part, new Request('http://wiki.test/api/fill-runs'))).response;
     const [list, concurrent] = await Promise.all([requestList(), requestList()]);
     expect(list.status).toBe(200);
     const listing = await list.text();
@@ -349,7 +350,7 @@ test('the run history batches spend in one SQL statement and the named run reads
     expect(usageQueries).toBe(2);
     usageQueries = 0;
     expect(existsSync(join(store, 'traces'))).toBe(false);
-    const named = (await part.fillRuns(new Request('http://wiki.test/api/fill-runs?run=run-a'))).response;
+    const named = (await operationRequest(part, new Request('http://wiki.test/api/fill-runs/run-a'))).response;
     expect(named.status).toBe(200);
     const { run } = await named.json();
     expect(run.agentUsage).toMatchObject({ totalTokens: 155, turns: 1 });
@@ -390,21 +391,21 @@ test('a named run keeps its durable detail when the trace changes during both re
     const product = Object.create(KnowledgeProduct.prototype) as KnowledgeProduct;
     Object.assign(product, {
       options: { productFolder: store }, open: async () => owner, openStore: async () => owner,
-      product: () => ({ name: 'trace-fixture' }), storeFolder: () => store,
+      product: () => ({ name: 'trace-fixture', folder: store }), storeFolder: () => store,
     });
     const part = createKnowledgePart({
       json: (status, body) => Response.json(body, { status }),
       refused: (status, error) => ({ response: Response.json({ error }, { status }) }),
       errorLog: () => undefined,
     }, product, () => []);
-    const request = () => new Request(`http://wiki.test/api/fill-runs?run=${runId}`);
-    const during = (await part.fillRuns(request())).response;
+    const request = () => new Request(`http://wiki.test/api/fill-runs/${runId}`);
+    const during = (await operationRequest(part, request())).response;
     expect(during.status, await during.clone().text()).toBe(200);
     expect(changes).toBe(2);
     expect((await during.json()).run).toMatchObject({
       runId, state: 'created', selected: ['doc.term'], summary: { spans: 0, steps: [], slowest: [] },
     });
-    const after = (await part.fillRuns(request())).response;
+    const after = (await operationRequest(part, request())).response;
     expect(after.status).toBe(200);
     expect((await after.json()).run.summary).toMatchObject({ spans: 1, slowest: [{ name: 'generation-2', count: 1 }] });
   } finally {
@@ -451,7 +452,7 @@ test('one run reads the agent exchanges madarch kept beside its trace', async ()
     recorder.finish();
     const product = Object.create(KnowledgeProduct.prototype) as KnowledgeProduct;
     Object.assign(product as unknown as Record<string, unknown>, {
-      open: async () => owner, product: () => ({ name: 'shop' }), runViewOf: async () => undefined, storeFolder: () => store, options: {},
+      open: async () => owner, product: () => ({ name: 'shop', folder: store }), runViewOf: async () => undefined, storeFolder: () => store, options: { productFolder: store },
     });
     const runs = await product.fillRuns('agent-run');
     expect(runs).toHaveLength(1);
@@ -657,7 +658,7 @@ test('the named run explains a skipped agent turn with zero facts and no agent s
     const product = Object.create(KnowledgeProduct.prototype) as KnowledgeProduct;
     Object.assign(product, {
       options: { productFolder: f.product }, open: async () => graph,
-      product: () => ({ name: original!.product }), storeFolder: () => f.home, storeRunOf: async () => null,
+      product: () => ({ name: original!.product, folder: f.product }), storeFolder: () => f.home, storeRunOf: async () => null,
     });
     const part = createKnowledgePart({
       json: (status, body) => Response.json(body, { status }),
@@ -666,7 +667,7 @@ test('the named run explains a skipped agent turn with zero facts and no agent s
     }, product, () => []);
     for (const runId of ['before-skip', 'repeat-skip']) {
       if (runId === 'repeat-skip') expect(await press(['X', 'B'], runId, {pluginAgent})).toMatchObject({ok:true,state:'succeeded'});
-      const response = (await part.fillRuns(new Request(`http://wiki.test/api/fill-runs?run=${runId}`))).response;
+      const response = (await operationRequest(part, new Request(`http://wiki.test/api/fill-runs/${runId}`))).response;
       expect(response.status).toBe(200);
       const {run} = await response.json();
       expect(run.outcomes.find((outcome: {kind:string}) => outcome.kind === 'B')).toMatchObject({
