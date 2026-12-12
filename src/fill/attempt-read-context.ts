@@ -52,6 +52,7 @@ export function attemptReadContext(source: {
     show: async (kind: string) => {
       const entries = await paths.inventory();
       return await graph(async (read, manifest) => {
+        const limit = 20;
         const declaration = manifest.kinds.get(kind);
         if (declaration === undefined) return null;
         const file = resolveFileText(manifest);
@@ -62,25 +63,34 @@ export function attemptReadContext(source: {
         if (kind === file.kind) for (const path of entries.keys()) names.add(path);
         else if (kind === repository?.kind) for (const item of scopedFiles) names.add(item.reader.repository);
         else if (kind === directory?.kind) {
-          for (const path of entries.keys()) {
-            const boundary = path.lastIndexOf('/');
-            if (boundary !== -1) names.add(path.slice(0, boundary));
+          for (const { path, entry } of scopedFiles) {
+            const repositoryPrefixLength = path.length - entry.path.length;
+            for (let boundary = path.indexOf('/', repositoryPrefixLength); boundary !== -1; boundary = path.indexOf('/', boundary + 1)) {
+              names.add(path.slice(0, boundary));
+            }
           }
         } else if (declaration.evidence?.immutable !== true) {
-          const matches = await read.developmentMatches('', [kind], 21, { offset: 0 });
+          const pageSize = limit + 1;
           const pins = (source.reads?.identity.linked ?? []).map(id => ({ id }));
-          for (const match of matches) {
-            if (declaration.keyEdges?.length) {
-              const resolved = await agentEntityIdentity(read, { uid: match.node.uid });
-              if (resolved === undefined || !agentTargetInScope({
-                manifest, fileText: file, pins, withinPaths: permitsPath ?? (() => true), candidate: resolved.ref,
-              })) continue;
+          const withinPaths = permitsPath ?? (() => true);
+          // Read pages in one snapshot until the scoped, distinct labels fill the view.
+          for (let offset = 0; names.size <= limit; offset += pageSize) {
+            const matches = await read.developmentMatches('', [kind], pageSize, { offset });
+            for (const match of matches) {
+              if (declaration.keyEdges?.length) {
+                const resolved = await agentEntityIdentity(read, { uid: match.node.uid });
+                if (resolved === undefined || !agentTargetInScope({
+                  manifest, fileText: file, pins, withinPaths, candidate: resolved.ref,
+                })) continue;
+              }
+              const label = match.labelAssertion === null ? match.match.value : match.label;
+              if (label) names.add(label.replaceAll('\r', ' ').replaceAll('\n', ' '));
+              if (names.size > limit) break;
             }
-            const label = match.labelAssertion === null ? match.match.value : match.label;
-            if (label) names.add(label.replaceAll('\r', ' ').replaceAll('\n', ' '));
+            if (matches.length < pageSize || offset + matches.length >= (matches[0]?.total ?? Infinity)) break;
           }
         }
-        const rows = [...names].slice(0, 20);
+        const rows = [...names].slice(0, limit);
         if (names.size > rows.length) rows.push('[more entries available]');
         return paths.show(kind, declaration.descriptions?.en, rows);
       });

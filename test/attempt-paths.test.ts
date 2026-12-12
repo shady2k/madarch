@@ -1,15 +1,24 @@
 import { expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { attemptPaths } from '../src/fill/attempt-paths.js';
+import { attemptReadContext } from '../src/fill/attempt-read-context.js';
+import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
+import { withManifestContract } from '../src/graph/manifest-contract.js';
+import { publishValidatedManifests, validateProductManifests } from '../src/graph/manifest-publication.js';
+import { publishGraphDrafts } from '../src/graph/write.js';
 import { createGitSnapshotSource, type RepositoryPin } from '../src/plugin/repository-snapshot.js';
+import { writeFolderManifest } from './catalog-folder-fixture.js';
+import { createTestDatabaseOwner } from './test-database.js';
+
+function git(folder: string, ...args: string[]): string {
+  return execFileSync('git', ['-C', folder, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', ...args], { encoding: 'utf8' }).trim();
+}
 
 test('a path grant stays pinned after the checkout moves and excludes other paths and object types', async () => {
   const root = mkdtempSync(join(tmpdir(), 'madarch-path-grant-'));
-  const git = (folder: string, ...args: string[]) =>
-    execFileSync('git', ['-C', folder, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', ...args], { encoding: 'utf8' }).trim();
   function repository(id: string): RepositoryPin {
     const folder = join(root, id);
     mkdirSync(join(folder, 'docs'), { recursive: true });
@@ -49,5 +58,102 @@ test('a path grant stays pinned after the checkout moves and excludes other path
       await expect(reads.cat([path])).rejects.toThrow();
       await expect(reads.ls(path, undefined)).rejects.toThrow();
     }
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('show applies the repository grant before the limit and lists each pinned directory level', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'madarch-show-grant-'));
+  try {
+    mkdirSync(join(root, 'madarch'));
+    writeFolderManifest(root, `value-types:
+  path:
+    storage: text
+    schema:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      $id: urn:fixture:path
+      type: string
+kinds:
+  sample.repository:
+    source: graph
+    key: [name]
+    fields: [{ name: name, type: text, producers: [fixture] }]
+  sample.directory:
+    source: graph
+    key: [path]
+    fields: [{ name: path, type: path, producers: [fixture] }]
+  sample.section:
+    source: graph
+    key: [path]
+    key-edges: [{ role: repository, edge: sample.section-owner, side: from }]
+    fields: [{ name: path, type: path, producers: [fixture] }]
+semantic-bindings:
+  directory: { kind: sample.directory, fields: {} }
+  repository: { kind: sample.repository, fields: { name: name } }
+edges:
+  - name: sample.section-owner
+    from: [sample.section]
+    to: [sample.repository]
+    on-parent-delete: restrict
+    cardinality: { from: { min: 1, max: 1 }, to: { min: 0, max: null } }
+    labels: { en: { out: repository, in: sections }, ru: { out: репозиторий, in: разделы } }
+`);
+    git(root, 'init', '-q', '-b', 'main');
+    git(root, 'add', 'madarch');
+    git(root, 'commit', '-qm', 'Declare fixture catalogue');
+    const validated = validateProductManifests(root);
+    if (!validated.ok || validated.value === undefined) throw new Error(JSON.stringify(validated));
+    const contract = withManifestContract(graphContractOf(validated.value.manifest));
+    const owner = await createTestDatabaseOwner({ graphContract: contract });
+    try {
+      await publishValidatedManifests(owner, validated.value, contract);
+      const producer = { producer: 'fixture', producerVersion: '1' };
+      const repository = (name: string) => ({ kind: 'sample.repository', key: { name } });
+      const numbered = (prefix: string) => Array.from({ length: 22 }, (_, index) => `${prefix}-${String(index).padStart(2, '0')}`);
+      const visible = numbered('visible');
+      await owner.transaction('write', tx => publishGraphDrafts(tx, contract, {
+        vertices: [
+          ...['app', 'library', 'ungranted'].map(name => ({ ...repository(name), ...producer })),
+          ...numbered('hidden').map(path => ({
+            kind: 'sample.section', key: { path }, keyEdges: { repository: repository('ungranted') }, ...producer,
+          })),
+          ...visible.map(path => ({
+            kind: 'sample.section', key: { path }, keyEdges: { repository: repository('app') }, ...producer,
+          })),
+        ],
+        removals: [],
+      }));
+
+      const pins: RepositoryPin[] = [];
+      for (const [id, paths] of [
+        ['app', ['README.md', 'src/orders/details/deep/source.txt', 'private/internal.txt']],
+        ['library', ['guides/reference/topic.txt']],
+      ] as const) {
+        const folder = join(root, id);
+        mkdirSync(folder);
+        for (const path of paths) {
+          const file = join(folder, path);
+          mkdirSync(dirname(file), { recursive: true });
+          writeFileSync(file, 'pinned source\n');
+        }
+        git(folder, 'init', '-q', '-b', 'main');
+        git(folder, 'add', '.');
+        git(folder, 'commit', '-qm', 'Pin source');
+        pins.push({ id, root: folder, form: 'code', commit: git(folder, 'rev-parse', 'HEAD') });
+      }
+      const reads = attemptReadContext({
+        owner, folder: root, reads: {
+          identity: { own: '', linked: pins.map(pin => pin.id) },
+          snapshots: createGitSnapshotSource(pins), exclusions: [],
+          readText: async () => undefined, readPinnedText: async () => undefined,
+        },
+      }, path => !path.startsWith('private/'));
+      expect((await reads.show('sample.directory'))?.text.trimEnd().split('\n')).toEqual([
+        'sample.directory', 'app/src', 'app/src/orders', 'app/src/orders/details', 'app/src/orders/details/deep',
+        'library/guides', 'library/guides/reference',
+      ]);
+      expect((await reads.show('sample.section'))?.text.trimEnd().split('\n')).toEqual([
+        'sample.section', ...visible.slice(0, 20), '[more entries available]',
+      ]);
+    } finally { await owner.close(); }
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

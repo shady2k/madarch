@@ -312,6 +312,18 @@ describe('madarch init', () => {
     expect(stdout).toContain('madarch <command> --help'); expect(stdout).not.toContain('--home'); expect(stdout).not.toContain('bun link');
   });
 
+  test('attempt root help lists the registered attempt commands', () => {
+    const environment = { MADARCH_RUN_TOKEN: 'fixture-token' };
+    const help = runCommand(['--help'], environment);
+    expect(help.status).toBe(0);
+    expect(help.stderr).toBe('');
+    for (const command of ['ls', 'cat', 'grep', 'show', 'fill']) {
+      expect(help.stdout).toMatch(new RegExp(`^  ${command}\\b`, 'm'));
+    }
+    expect(help.stdout).not.toMatch(/^\s*(?:graph|describe|init|work)\b/m);
+    expect(runCommand([], environment)).toEqual(help);
+  });
+
   // One child per command: a command added to the list adds its own start-up, and
   // the default per-test limit is five seconds.
   test('every command has focused help with usage, flags and example', () => {

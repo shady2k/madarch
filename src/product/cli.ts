@@ -385,7 +385,9 @@ export function createProductCommand(
   args: readonly string[], specs = Object.entries(COMMANDS),
 ) {
   const given = args.slice(1);
-  const native = usesNativeCommands(args);
+  const attempt = process.env.MADARCH_RUN_TOKEN !== undefined;
+  const attemptRoot = attempt && args.length === 0;
+  const native = attemptRoot || usesNativeCommands(args);
   const program = new Command('madarch').enablePositionalOptions().helpCommand(false).helpOption(native)
     .showSuggestionAfterError(false).configureOutput({
       outputError: (message, write) => { if (native) write(`${import.meta.path}:452: ${message}`); },
@@ -394,10 +396,10 @@ export function createProductCommand(
   let parsed: Parsed | undefined;
   let exit = 0;
   for (const [name, spec] of specs) {
-    if (native && name !== args[0]) continue;
-    if (native && process.env.MADARCH_RUN_TOKEN !== undefined &&
+    if (native && !attemptRoot && name !== args[0]) continue;
+    if (native && attempt &&
         !operations.some(entry => entry.command?.[0] === name && entry.audiences.includes('attempt'))) continue;
-    if (native && process.env.MADARCH_RUN_TOKEN === undefined &&
+    if (native && !attempt &&
         !operations.some(entry => entry.command?.[0] === name && (entry.audiences.includes('published') || entry.audiences.includes('local')))) continue;
     configureProductCommand(program, name, spec, given, input, value => { parsed = value; }, native
       ? { acceptExit: code => { exit = code; } } : undefined);
@@ -586,7 +588,8 @@ export async function main(args: readonly string[], deps: CliDeps = {}): Promise
   }
   if (args.length === 1 && (args[0] === '--version' || args[0] === '-v')) return versionCommand();
   if (args.length === 0 || args[0] === 'help' || args[0] === '--help' || args[0] === '-h') {
-    console.log(args.length === 0 ? `${await whereHelp()}\n\n${SHORT_HELP}` : SHORT_HELP);
+    if (process.env.MADARCH_RUN_TOKEN !== undefined) createProductCommand([]).program.outputHelp();
+    else console.log(args.length === 0 ? `${await whereHelp()}\n\n${SHORT_HELP}` : SHORT_HELP);
     return 0;
   }
   const command = args[0]!;
