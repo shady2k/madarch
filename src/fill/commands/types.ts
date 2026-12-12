@@ -6,8 +6,7 @@ export interface CommandDefinition {
 }
 
 /**
- * The shortest citation a write row accepts, in the words the agent reads in `madarch fill unit put-entities --help` and in a refused
- * row (ALX-3803): the pinned read answers `evidenceBase`, and the citation copies it instead of a bare uid.
+ * The shape of a normalized pinned citation at the Graph writer boundary.
  */
 export const evidenceFormat =
   'Copy the file’s evidenceBase from data.files in madarch cat --json into the row’s evidence and add the inclusive lineStart and lineEnd you read. evidence.target accepts kind, key and optional keyEdges.';

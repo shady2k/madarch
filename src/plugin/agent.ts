@@ -192,7 +192,7 @@ export class PluginAgentBridge {
           line: read.lineStart, limit: Math.max(1, read.lineEnd - read.lineStart + 1), bytes: read.bytes,
         });
       }
-      const scope = this.options.recovery;
+      const scope = collectFacts === undefined ? this.options.recovery : undefined;
       let recovery: AcpRecovery | undefined;
       const meterIdentity = {};
       let connection: PluginAgentConnection | undefined;

@@ -204,7 +204,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
 `;
 
 /** The product, its linked fixture repository and the scripted agent. */
-function fixture(journal = false, extraFiles: Readonly<Record<string, string>> = {}) {
+function fixture(journal = false, extraFiles: Readonly<Record<string, string>> = {}, excludedPath?: string) {
   const root = mkdtempSync(join(tmpdir(), 'madarch-agent-graph-'));
   roots.push(root);
   const repository = join(root, 'app');
@@ -243,6 +243,12 @@ function fixture(journal = false, extraFiles: Readonly<Record<string, string>> =
   if (description !== undefined) description.binding = { agent: 'Describe the shared responsibility in one sentence.' };
   domain.description.en = 'A domain is an area of the business with its own responsibilities and language.';
   writeFileSync(domainPath, stringify(domain));
+  if (excludedPath !== undefined) {
+    const fileKindPath = join(product, 'madarch/kinds/code/structure/code.file.yaml');
+    const fileKind = parse(readFileSync(fileKindPath, 'utf8'));
+    fileKind.exclude = [...(fileKind.exclude ?? []), excludedPath];
+    writeFileSync(fileKindPath, stringify(fileKind));
+  }
   const modulePath = join(product, 'madarch/kinds/code/structure/code.module.yaml');
   const module = parse(readFileSync(modulePath, 'utf8'));
   module['derives-from'] = [...new Set([...(module['derives-from'] ?? []), 'domain'])];
@@ -604,14 +610,14 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
   test('a malformed answer with entries that stand publishes those entries, and the run says it answered partly', async () => {
     // Owner's rule (2026-11-15): a produced result is never discarded, even incomplete — the entries the contract and
     // the graph can take are published, the rest are named with the reason, and the run says the answer was partial.
-    const f = fixture();
+    const f = fixture(false, {}, 'README.md');
     const declarations = readKinds(f.product);
     if (!declarations.present) return;
     const owner = await createTestDatabaseOwner({ btreeGist: true, graphContract: await readPinnedGraphContract(f.product) });
     try {
       const run = await runFill({
         product: f.product, targets: { kinds: ['domain'], requested: ['domain'] },
-        paths: ['src'], tokenCap: 200_000, database: owner,
+        tokenCap: 200_000, database: owner,
         prepareContract: async (contract) => { await prepareTestStore(owner, { contract }); },
         home: f.home, steps: ['plugin-turns'], workers: 1,
         unconfined: true,

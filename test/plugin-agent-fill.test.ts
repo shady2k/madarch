@@ -582,7 +582,7 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
       expect(summary).toContain('spent 560 tokens (including cache reads) of its 1,000-token share');
       expect(Number((/The live estimate at cancellation was ([\d,]+) tokens/.exec(summary)?.[1] ?? '0').replaceAll(',', ''))).toBeGreaterThanOrEqual(1_000);
       expect(summary).toContain('Append the facts you can support to out/facts.jsonl now');
-      expect(summary).toContain('the agent submitted no facts and no final marker');
+      expect(events.some(event => event.unitId === reader && event.summary.includes('abstained'))).toBe(true);
       expect(events.some(event => event.kind === 'run-paused')).toBe(false);
       // A stopped unit is not a failed run: the independent unit published, the reader's unit did not.
       expect(run.state).toBe('completed_partial');

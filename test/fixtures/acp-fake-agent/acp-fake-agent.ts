@@ -170,8 +170,8 @@ function ask(method: string, params: unknown): Promise<Message> {
 }
 
 async function cliCall(tool: string, argumentsValue: unknown) {
-  const write = ['put_entities', 'put_relations', 'retract_facts', 'open_question', 'report_problem', 'finish_fill'].includes(tool);
-  const words = write ? ['fill', 'unit', tool === 'finish_fill' ? 'finish' : tool.replaceAll('_', '-'), '--json', '--stdin']
+  const write = ['open_question', 'report_problem'].includes(tool);
+  const words = write ? ['fill', 'unit', tool.replaceAll('_', '-'), '--json', '--stdin']
     : [tool, '--json', ...(Array.isArray(argumentsValue) ? argumentsValue.map(String) : [])];
   const child = Bun.spawn(['bash', '--noprofile', '--norc', '-c', 'exec "$@"', 'fill-fixture', 'madarch', ...words], {
     stdin: write ? new Blob([JSON.stringify(argumentsValue)]) : 'ignore', stdout: 'pipe', stderr: 'pipe',
