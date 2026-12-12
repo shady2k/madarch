@@ -3,6 +3,8 @@ import {execFileSync} from 'node:child_process';
 import {mkdtemp, readFile, readdir, rm, stat} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import {parse} from 'yaml';
+import {edgeKey, matchEdges, matchNodes, readScoring, type ReferenceEdge, type ReferenceEntry} from '../../scripts/reference-graph-by-place.js';
 // @ts-expect-error the plan is plain JavaScript
 import {AUTHORS, COMMITS, SNAPSHOTS, TAGGED_FILES} from './history.mjs';
 
@@ -147,6 +149,58 @@ describe('the answer key', () => {
       expect(key.snapshots[name], name).toBe(shaOf(a, id));
     }
     expect(key.snapshots['snapshot-final']).toBe(git(a, 'rev-parse', 'main'));
+  });
+
+  test('the domain and glossary reference is pinned and scores the control facts', async () => {
+    const reference = path.join(root, 'reference-graph');
+    const rubric = await readFile(path.join(reference, 'SCORING.md'), 'utf8');
+    const scoring = readScoring(rubric);
+    const commit = key.snapshots['snapshot-final'];
+    for (const name of ['domain', 'doc.term', 'term.in-domain']) {
+      expect(scoring.get(name)).toMatchObject({scored: true, recall: true});
+    }
+    expect(rubric).toContain(`\`answer-key.json\` v${key.fixtureVersion}`);
+    expect(rubric).toContain(commit);
+
+    type Evidence = {path: string; startLine: number; endLine: number; quote: string; commit: string; blob: string};
+    type ReferenceFile = {
+      nodes: (ReferenceEntry & {evidence: Evidence[]})[];
+      edges: (ReferenceEdge & {evidence: Evidence[]})[];
+    };
+    const documents: ReferenceFile[] = await Promise.all(
+      ['docs/vision.md.yaml', 'docs/glossary.md.yaml'].map(async (file) =>
+        parse(await readFile(path.join(reference, file), 'utf8')) as ReferenceFile),
+    );
+    const entries = documents.flatMap(({nodes}) => nodes).filter(({kind}) => kind === 'domain' || kind === 'doc.term');
+    const edges = documents.flatMap(({edges}) => edges).filter(({relation}) => relation === 'term.in-domain');
+    const glossaryLines = git(a, 'show', `${commit}:docs/glossary.md`).split('\n');
+    const terms = glossaryLines.flatMap((line) => /^- \*\*(.+?)\*\* - /u.exec(line)?.[1] ?? []);
+    expect(entries.filter(({kind}) => kind === 'doc.term').map(({id}) => id).sort()).toEqual(
+      terms.map((term) => `doc.term:${term}`).sort(),
+    );
+    expect(edges.map(({from}) => from).sort()).toEqual(terms.map((term) => `doc.term:${term}`).sort());
+    const domainIds = new Set(entries.filter(({kind}) => kind === 'domain').map(({id}) => id));
+    for (const edge of edges) expect(domainIds.has(edge.to), edge.to).toBe(true);
+    for (const record of [...entries, ...edges]) {
+      expect(record.evidence.length).toBeGreaterThan(0);
+      for (const item of record.evidence) {
+        const location = `${item.path}:${item.startLine}-${item.endLine}`;
+        expect(item.commit, location).toBe(commit);
+        expect(item.blob, location).toBe(git(a, 'rev-parse', `${commit}:${item.path}`));
+        expect(git(a, 'show', `${commit}:${item.path}`).split('\n').slice(item.startLine - 1, item.endLine).join('\n'), location).toBe(item.quote);
+      }
+    }
+    const records = [
+      {key: 'payments', kind: 'domain', name: 'Payments', place: {path: 'docs/vision.md', startLine: 13, endLine: 13}},
+      {key: 'capture', kind: 'doc.term', name: 'Capture', place: {path: 'docs/glossary.md', startLine: 8, endLine: 8}},
+    ];
+    const nodes = matchNodes(entries, records);
+    expect(nodes.recordToEntry.get('capture')).toBe('doc.term:Capture');
+    expect(nodes.recordToEntry.get('payments')).toBe('domain:Payments');
+    const relation = 'term.in-domain';
+    const memberships = matchEdges(edges, [{relation, from: 'capture', to: 'payments'}], nodes.recordToEntry);
+    expect([...memberships.matched]).toEqual([edgeKey(relation, 'doc.term:Capture', 'domain:Payments')]);
+    expect(memberships.extra.size).toBe(0);
   });
 
   test('planted counts match the plan and git', async () => {

@@ -2,7 +2,7 @@
 
 What the generated repository really says, read from its files with real
 parsers and from Git, without the fill's output. A score compares a filled
-graph with this reference (`scripts/score-reference-graph.ts`), so the
+graph with this reference (`scripts/reference-graph-by-place.ts`), so the
 reference must stand on its own: every entry cites the lines it rests on.
 
 ## Layout
@@ -52,6 +52,8 @@ one line (`startLine` equals `endLine`) and a fact that needs several lines
 carries several items, so a quote is always one line of a file. A fact read
 from Git carries `{ command, quote }` instead: `command` is the exact git
 command, run in the repository, and `quote` is one line of its output.
+The v4 domain and glossary entries also record `commit` (the snapshot SHA)
+and `blob` (the Git object ID of the cited file at that snapshot).
 
 `reading` is:
 
@@ -98,6 +100,8 @@ files, because an id names one thing in the repository.
 | `code.commit` | `code.commit:<sha>` | `code.commit:0657ebc...` |
 | `code.author` | `code.author:<email>` | `code.author:avery@example.com` |
 | `code.task` | `code.task:<key>` | `code.task:ORD-113` |
+| `doc.term` | `doc.term:<glossary label>` | `doc.term:Capture` |
+| `domain` | `domain:<business area>` | `domain:Payments` |
 
 The remaining kinds (`code.service`, `code.package`, `code.dockerfile`,
 `code.image`, `code.compose-service`, `code.k8s-deployment`, `code.k8s-service`,
@@ -120,6 +124,10 @@ inverse and is not written twice), a document holds a section
 (`code.contains`), a commit touched a file (`code.touched`), a commit is
 authored by an author (`code.authored`), a commit follows its parent
 (`code.parent`).
+
+The fill vocabulary supplies `term.in-domain`, from a `doc.term` to its
+canonical `domain`. See [SCORING.md](SCORING.md) for the domain and glossary
+acceptance criteria.
 
 ## Optional fields the scorer honours
 
