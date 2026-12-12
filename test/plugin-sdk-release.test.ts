@@ -29,6 +29,9 @@ test.skipIf(sandboxProblem !== undefined)('the compiled CLI publishes an SDK glo
   const work = mkdtempSync(join(tmpdir(), 'madarch-plugin-sdk-release-'));
   const home = join(work, 'home');
   const storeRoot = knowledgeRootOf(home);
+  let binary: string | undefined;
+  let env: NodeJS.ProcessEnv | undefined;
+  let daemonStarted = false;
   try {
     const definition = 'A graph fact retained after the plugin finishes.';
     const repository = join(work, 'source');
@@ -53,24 +56,40 @@ test.skipIf(sandboxProblem !== undefined)('the compiled CLI publishes an SDK glo
     writeFileSync(fileKind, fileDefinition.toString());
     commitProduct(folder, 'Connect the source of the glossary');
 
-    const binary = join(work, 'madarch');
+    binary = join(work, 'madarch');
     const build = Bun.spawnSync([process.execPath, 'build', '--compile', '--compile-autoload-package-json',
       join(import.meta.dir, '../scripts/madarch.ts'), join(import.meta.dir, '../src/graph/read-worker.ts'), '--outfile', binary]);
     expect(build.exitCode, build.stderr.toString()).toBe(0);
 
     // The SDK reads the pinned blob through the host and submits the term through facts.apply before the unit closes.
-    const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, MADARCH_PLUGIN_CGROUP: parent };
+    const app = join(work, 'app');
+    mkdirSync(join(app, 'dist'), { recursive: true });
+    writeFileSync(join(app, 'dist', 'index.html'), '<!doctype html><title>Fixture</title>');
+    env = { ...process.env, HOME: home, MADARCH_APP: app, MADARCH_PLUGIN_CGROUP: parent };
     delete env.MADARCH_PLUGIN_SANDBOX;
     delete env.MADARCH_STORE_OWNER_URL;
     delete env.MADARCH_STORE_OWNER_TOKEN;
     const contract = JSON.parse(readFileSync(join(folder, 'plugins/glossary/contract.json'), 'utf8'));
     expect(contract.rights.network).toBe('none');
-    const fill = Bun.spawn([binary, 'fill', '--product', folder, '--home', home, '--entity', 'doc.term'], {
+    const started = Bun.spawnSync([binary, 'start', '--home', home, '--port', '0'], { env, stdout: 'pipe', stderr: 'pipe' });
+    expect(started.exitCode, `${started.stdout.toString()}\n${started.stderr.toString()}`).toBe(0);
+    daemonStarted = true;
+    const address = /https?:\/\/\S+/u.exec(started.stdout.toString())?.[0];
+    if (address === undefined) throw new Error(`Daemon printed no address: ${started.stdout}`);
+    const deadline = Date.now() + 120_000;
+    let published = false;
+    while (Date.now() < deadline) {
+      const response = await fetch(`${address}/products/glossary/api/status`).catch(() => undefined);
+      if (response?.ok && (await response.json() as { publication?: string }).publication === 'done') { published = true; break; }
+      await Bun.sleep(250);
+    }
+    expect(published, 'The daemon did not publish the catalogue').toBe(true);
+    const fill = Bun.spawn([binary, 'fill', 'start', '--product', folder, '--home', home, '--kind', 'doc.term', '--plugins-only', '--wait', '--json'], {
       env, stdout: 'pipe', stderr: 'pipe', signal: AbortSignal.timeout(150_000),
     });
     const [status, stdout, stderr] = await Promise.all([fill.exited, new Response(fill.stdout).text(), new Response(fill.stderr).text()]);
     expect(status, `${stdout}\n${stderr}`).toBe(0);
-    const runId = /^Fill (\S+):/mu.exec(stdout)?.[1];
+    const runId = (JSON.parse(stdout) as { runId?: string }).runId;
     if (runId === undefined) throw new Error(`The compiled CLI printed no fill ID: ${stdout}`);
 
     const owner = Object.assign(await createDatabaseOwner({ store: storeDatabasePath(productStoreFolder(folder, storeRoot)), btreeGist: true }),
@@ -86,6 +105,7 @@ test.skipIf(sandboxProblem !== undefined)('the compiled CLI publishes an SDK glo
       expect(facts).toMatchObject([{ key: { name: 'Receipt' }, values: { $exists: true, definition } }]);
     } finally { await owner.close(); }
   } finally {
+    if (daemonStarted && binary !== undefined) Bun.spawnSync([binary, 'stop', '--home', home], { env, stdout: 'pipe', stderr: 'pipe' });
     try { await stopDatabasesUnder(storeRoot); }
     finally { rmSync(work, { recursive: true, force: true }); }
   }
