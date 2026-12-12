@@ -216,7 +216,7 @@ export class RunBudgetPause {
    * that it crossed the cap.
    */
   async overrun(overrun: { readonly limit: number; readonly estimateAtStop: number; readonly reported: number }, afterCancellation: boolean): Promise<void> {
-    const reason = `Run token overrun: cap ${String(overrun.limit)}, estimate at stop ${String(overrun.estimateAtStop)}, reported run spend ${String(overrun.reported)}.`;
+    const reason = `Run new-token overrun: cap ${String(overrun.limit)}, estimate at stop ${String(overrun.estimateAtStop)}, reported new tokens ${String(overrun.reported)}.`;
     await appendProgress(this.#options.owner, { runId: this.#options.run, at: this.#options.clock?.() ?? Date.now(), stage: '', unitId: '', generation: null, kind: 'run-token-overrun', summary: reason });
     if (!afterCancellation || overrun.estimateAtStop > overrun.limit) return;
 

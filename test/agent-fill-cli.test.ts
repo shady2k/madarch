@@ -24,6 +24,7 @@ import { executeGraphql } from '../src/graph/graphql-execute.js';
 import { byCodePoint } from '../src/model/order.js';
 import { readProgress, readRunPauseSetting, readUnitReads } from '../src/graph/fill-orchestration.js';
 import { readPinnedGraphContract } from '../src/product/fill-stages.js';
+import { readAgentUsageRows } from '../src/adapters/agent-usage.js';
 import { readKinds } from '../src/product/manifest/kinds.js';
 import { createTestDatabaseOwner, prepareTestStore } from './test-database.js';
 import { makeProduct } from './knowledge-fixture.js';
@@ -246,8 +247,10 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     send({ id: m.id, result: { stopReason: 'end_turn', usage: { inputTokens: 43319, outputTokens: 8129, cachedWriteTokens: 0, cachedReadTokens: 463872, totalTokens: 515320 } } });
     return;
   }
+  // Two reports of the same size: cache-heavy re-sent a million cached tokens, while new-heavy states new input.
   const cachedReadTokens = process.argv[3] === 'cache-heavy' ? 1_000_000 : 0;
-  send({ id: m.id, result: { stopReason: 'end_turn', usage: { inputTokens: 300, outputTokens: 150, cachedWriteTokens: 10, cachedReadTokens, totalTokens: 460 + cachedReadTokens } } });
+  const inputTokens = process.argv[3] === 'new-heavy' ? 1_000_000 : 300;
+  send({ id: m.id, result: { stopReason: 'end_turn', usage: { inputTokens, outputTokens: 150, cachedWriteTokens: 10, cachedReadTokens, totalTokens: inputTokens + 160 + cachedReadTokens } } });
 });
 `;
 
@@ -579,7 +582,7 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
   }, 300_000);
 
   test('a result past the run cap is kept, and the next unit asks for no prompt', async () => {
-    // The cap counts the whole provider report, including cache reads. Already admitted facts stand.
+    // The cap counts the new tokens of the report — input, output and cache writes. Already admitted facts stand.
     const f = fixture();
     const declarations = readKinds(f.product);
     if (!declarations.present) return;
@@ -591,7 +594,7 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
         prepareContract: async (contract) => { await prepareTestStore(owner, { contract }); },
         home: f.home, steps: ['plugin-turns'], workers: 1,
         unconfined: true,
-        pluginAgent: { adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake, 'cap', 'cache-heavy'] }, connect: connectRecordingAgent(f.record) },
+        pluginAgent: { adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake, 'cap', 'new-heavy'] }, connect: connectRecordingAgent(f.record) },
       });
       expect(run.ok).toBe(true);
       if (!run.ok) return;
@@ -609,13 +612,49 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
       // The run says it went over, and the unit that went over the cap says why it ended.
       const events = await readProgress(owner, run.runId);
       expect(events.some((event) => event.kind === 'unit-progress' && event.summary.includes('went over its bound after producing'))).toBe(true);
-      expect(events.find((event) => event.kind === 'run-token-overrun')?.summary).toContain('reported run spend 1000460');
+      expect(events.find((event) => event.kind === 'run-token-overrun')?.summary).toContain('reported new tokens 1000160');
       const failed = events.find((event) => event.kind === 'unit-failed' && event.unitId === units.find((unit) => unit.state === 'failed')?.unitId);
       expect(failed?.summary).toContain('was stopped by its tokens bound and is not retried');
-      expect(failed?.summary).toContain('1,000,460 tokens (including cache reads)');
+      expect(failed?.summary).toContain('1,000,160 tokens (input, output and cache writes; cache reads are not counted)');
       // Only one turn asked the model anything: the second unit ended before its prompt.
       const turns = readFileSync(f.record, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as { task: { kind: string } });
       expect(turns.map((turn) => turn.task.kind)).toHaveLength(1);
+    } finally {
+      await owner.close();
+    }
+  }, 180_000);
+
+  test('a cache-heavy report of a million tokens stops nothing and both units publish', async () => {
+    // The profile ALX-3859 was filed for: 1,000,460 tokens reported, 1,000,000 of them cache reads the provider re-sent.
+    // The run's cap counts the 460 new tokens, so neither the cap nor either unit's share is crossed.
+    const f = fixture();
+    const declarations = readKinds(f.product);
+    if (!declarations.present) return;
+    const owner = await createTestDatabaseOwner({ btreeGist: true, graphContract: await readPinnedGraphContract(f.product) });
+    try {
+      const run = await runFill({
+        product: f.product, targets: { kinds: ['domain', 'code.module'], requested: ['domain', 'code.module'] },
+        tokenCap: 300_000, database: owner,
+        prepareContract: async (contract) => { await prepareTestStore(owner, { contract }); },
+        home: f.home, steps: ['plugin-turns'], workers: 1,
+        unconfined: true,
+        pluginAgent: { adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake, 'cap', 'cache-heavy'] }, connect: connectRecordingAgent(f.record) },
+      });
+      expect(run.ok).toBe(true);
+      if (!run.ok) return;
+      expect(run.state).toBe('succeeded');
+      expect(run.units.filter((unit) => unit.unitId.startsWith('plugin-turns/agent-fill:')).map((unit) => unit.state))
+        .toEqual(['published', 'published']);
+      const events = await readProgress(owner, run.runId);
+      expect(events.some((event) => event.kind === 'run-token-overrun' || event.kind === 'run-paused')).toBe(false);
+      // The report's tokens are kept whole for the reader: only the bounds count the new ones.
+      const rows = await Promise.all(['agent-fill:domain', 'agent-fill:code.module']
+        .map(async (unit) => await readAgentUsageRows(owner, run.runId, unit)));
+      expect(rows.map((row) => row.length)).toEqual([1, 1]);
+      for (const [input, output, cachedWrite, cachedRead, total] of rows.map((row) => [row[0]?.inputTokens, row[0]?.outputTokens,
+        row[0]?.cachedWriteTokens, row[0]?.cachedReadTokens, row[0]?.totalTokens])) {
+        expect([input, output, cachedWrite, cachedRead, total]).toEqual([300, 150, 10, 1_000_000, 1_000_460]);
+      }
     } finally {
       await owner.close();
     }
@@ -640,7 +679,7 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
       });
       expect(run).toMatchObject({ ok: true, state: 'paused' });
       if (!run.ok) throw new Error(JSON.stringify(run));
-      const reason = 'Run token overrun: cap 4, estimate at stop 2, reported run spend 42.';
+      const reason = 'Run new-token overrun: cap 4, estimate at stop 2, reported new tokens 42.';
       expect(await readRunPauseSetting(owner, run.runId)).toMatchObject({ afterTokens: null, reason });
       const events = await readProgress(owner, run.runId);
       expect(events.filter(event => event.kind === 'run-token-overrun')).toEqual([expect.objectContaining({ summary: reason })]);
