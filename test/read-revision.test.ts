@@ -138,13 +138,15 @@ test('a search continues across the bookkeeping the engine writes between two of
     const cursor = first._meta!.nextCursor;
     expect(cursor).toBeString();
     // The bookkeeping an active fill writes about itself between the two pages: a run, a unit, the relation between
-    // them, and the turn's own `agent-usage` counter — the assertions the live run's five 409s were made of.
+    // them and one record of the attempt's journal, plus the turn's own `agent-usage` counter below — the assertions
+    // the live run's five 409s were made of.
     const run = '00000000-0000-4000-8000-0000000000aa';
     const unit = '00000000-0000-4000-8000-0000000000bb';
     await store.write({
       vertices: [
         { kind: 'system.run', uid: run, key: {}, values: { run_name: 'run-a', state: 'running' }, ...producer },
         { kind: 'system.unit', uid: unit, key: {}, values: { unit_name: 'run-a/one', scope: 'one' }, ...producer },
+        { kind: 'system.agent-journal-entry', key: {}, values: { position: 1, kind: 'tool', state: 'completed', tool: 'graph.show', label: 'graph.show' }, ...producer },
       ],
       edges: [{ kind: 'system.unit-run', from: { kind: 'system.unit', uid: unit, key: {} }, to: { kind: 'system.run', uid: run, key: {} }, ...producer }],
       removals: [],
