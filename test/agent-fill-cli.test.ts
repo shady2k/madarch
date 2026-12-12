@@ -71,7 +71,16 @@ let clientCapabilities;
 const calls = [];
 const tool = async (name, args) => {
   const response = await invoke(name, args);
-  calls.push({ tool: name, arguments: args, isError: response.failed, answer: response.text, bytes: Buffer.byteLength(response.text) });
+  let rest;
+  const path = { read_text: '/api/graph/text:read', get_entities: '/api/graph/entities:lookup' }[name];
+  if (path) {
+    const reply = await fetch(process.env.MADARCH_API_URL + path, {
+      method: 'POST', headers: { authorization: 'Bearer ' + process.env.MADARCH_RUN_TOKEN, 'content-type': 'application/json' },
+      body: JSON.stringify(args),
+    });
+    rest = { status: reply.status, answer: await reply.json() };
+  }
+  calls.push({ tool: name, arguments: args, isError: response.failed, answer: response.text, bytes: Buffer.byteLength(response.text), rest });
   return response.data;
 };
 const capitalised = (word) => word.slice(0, 1).toUpperCase() + word.slice(1);
@@ -302,7 +311,7 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
       // What the agent was given: the kind and what it means, and nothing of the graph.
       const turns = readFileSync(f.record, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as {
         prompt: string; task: { kind: string; what: string; fields: { name: string; meaning: string }[]; relations: { kind: string }[] };
-        tools: string[]; calls: { tool: string; arguments: unknown; isError: boolean; answer: string; bytes: number }[]; answer: { vertices: unknown[]; edges: unknown[]; end: { state: string } };
+        tools: string[]; calls: { tool: string; arguments: unknown; isError: boolean; answer: string; bytes: number; rest?: { status: number; answer: unknown } }[]; answer: { vertices: unknown[]; edges: unknown[]; end: { state: string } };
         source: unknown;
         clientCapabilities: unknown;
         fileRead?: { error?: { message: string }; result?: unknown };
@@ -329,7 +338,7 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
         opened: exchanges.find(exchange => exchange.unit.endsWith(':domain'))?.opened.map(open => open.path ?? null),
       }).toEqual({
         compactOverview: true, finalReadCursor: null, pathSearch: ['handbook/overview.md', 'handbook/archive/releases.md'],
-        clampedRead: { lineStart: 1, lineEnd: 3 }, opened: ['src/orders/create-order.ts', 'src/identity/login.ts'],
+        clampedRead: { lineStart: 1, lineEnd: 3 }, opened: ['src/orders/create-order.ts', 'src/orders/create-order.ts', 'src/identity/login.ts', 'src/identity/login.ts'],
       });
       expect(domainTurn.fileRead?.result).toBeUndefined();
       expect(JSON.stringify(domainTurn.fileRead?.error)).toContain('code is read through the session\'s Graph CLI');
@@ -355,6 +364,12 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
           const schema = call.isError ? operation!.error : operation!.output;
           const parsed = schema.safeParse(wire);
           expect(parsed.success, `${operation!.id}: ${JSON.stringify(parsed)}`).toBe(true);
+          if (call.rest !== undefined) {
+            const restSchema = call.rest.status < 400 ? operation!.output : operation!.error;
+            expect(restSchema.safeParse(call.rest.answer).success).toBe(true);
+            expect(call.rest.status < 400).toBe(!call.isError);
+            expect(call.rest.answer).toEqual(wire);
+          }
         }
         const failedCalls = turn.calls.filter(call => call.isError);
         expect(failedCalls.map(call => call.tool), JSON.stringify(failedCalls)).toEqual(turn === domainTurn ? ['put_entities', 'get_entities', 'put_entities', 'open_question', 'open_question'] : ['put_entities']);
