@@ -632,7 +632,7 @@
     "test/import-beads.test.ts": 26963,
     "test/manifest-mapping.test.ts": 20626,
     "test/server-observability.test.ts": 29186,
-    "test/agent-ux.test.ts": 5405,
+    "test/agent-ux.test.ts": 5069,
     "test/architecture-surfaces.test.ts": 8751
   }
 }
