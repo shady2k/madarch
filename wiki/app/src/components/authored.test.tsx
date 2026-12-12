@@ -88,8 +88,8 @@ test('authored creation places validation on the field and sends only supplied v
     await view.type('count', '');
     await view.click(view.button('Save')!);
     expect(calls).toEqual([
-      { url: '/products/sample/api/authored?kind=note', method: 'POST', values: { title: 'New note', count: 99999999999 } },
-      { url: '/products/sample/api/authored?kind=note', method: 'POST', values: { title: 'New note' } },
+      { url: '/products/sample/api/entities', method: 'POST', kind: 'note', values: { title: 'New note', count: 99999999999 } },
+      { url: '/products/sample/api/entities', method: 'POST', kind: 'note', values: { title: 'New note' } },
     ]);
     expect(opened).toEqual(['/e/note/new-uid']);
   } finally {
@@ -123,8 +123,8 @@ test('an open editor retains its old revision and reloading a conflict keeps the
     expect(view.field('description').value).toBe('My description');
     await view.click(view.button('Save')!);
     expect(calls).toEqual([
-      { revision: '"41"', values: { title: 'My title', description: 'My description' } },
-      { revision: '"42"', values: { description: 'My description' } },
+      { revision: '"41"', kind: 'note', values: { title: 'My title', description: 'My description' } },
+      { revision: '"42"', kind: 'note', values: { description: 'My description' } },
     ]);
   } finally {
     await view.close();

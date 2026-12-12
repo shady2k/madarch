@@ -554,6 +554,24 @@ export function upgradeLegacyCatalogueHeader(body: string, name: string): string
   return doc.toString();
 }
 
+/** Bind the previously shipped results section to the same search as newly created products. */
+export function upgradeLegacySearch(body: string, name: string): string {
+  if (name !== 'search') return body;
+  const doc = parseDocument(body);
+  if (doc.errors.length > 0 || !isMap(doc.contents) || doc.get('template') !== name) return body;
+  const sections = doc.get('sections');
+  if (!isSeq(sections)) return body;
+  const results = sections.items.find(item => isMap(item) && item.get('id') === 'results' && item.get('component') === 'search');
+  if (!isMap(results)) return body;
+  const query = results.get('query');
+  if (typeof query !== 'string' || !asksField(query, 'searchGroups')) return body;
+  results.delete('query');
+  const params = results.get('params');
+  if (isMap(params)) params.set('results', true);
+  else results.set('params', { results: true });
+  return doc.toString();
+}
+
 /** Upgrade the previous stock binding before parsing the effective published template. */
 export function upgradeLegacyDiagram(body: string, name: string, upgradeQuery: (query: string) => string): string {
   const doc = parseDocument(body);

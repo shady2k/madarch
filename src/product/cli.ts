@@ -22,8 +22,9 @@ import { stopChildWithin } from './child-stop.js';
 import { Command, CommanderError, Option } from 'commander';
 import { fillCommandNames, registerFillCommands } from './fill-cli.js';
 import { configureOperationCommands } from './graph-cli.js';
+import { operations } from '../operations/registry.js';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { createInterface } from 'node:readline/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { STARTER_TEMPLATES, starterTemplateIds, starterTemplateOf, templateMenuLines } from '../knowledge/starter-templates.js';
@@ -169,6 +170,8 @@ export const COMMANDS: Record<string, CommandSpec> = {
   // wiki's button starts, over the store the wiki reads. It serves nothing and takes no agent.
   fill: { positionals: [], flags: { json: true, home: true, product: true, port: false, open: false, branch: false, yes: false, workers: true, probe: true, agent: true, tokenCap: true, entity: true, vertex: true, maxUnits: true, retries: true } },
   graph: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
+  entity: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
+  work: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
   describe: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
   // Where the time went, read from a run's trace and nothing else (madarch-8bdc.2.5, item 2).
   trace: { positionals: [], flags: { home: true, product: false, port: false, open: false, branch: false, yes: false, store: true, run: true, slow: true } },
@@ -436,8 +439,10 @@ type CommanderOptions = Omit<Parsed, 'words' | 'open' | 'yes' | 'probe' | 'json'
   open?: boolean; yes?: boolean; probeAcp?: boolean; json?: boolean; entity?: string[];
 };
 
+const operationGroups = new Set(operations.map(entry => entry.command[0]));
+
 function usesNativeCommands(args: readonly string[]): boolean {
-  return args[0] === 'graph' || args[0] === 'describe' || args[0] === 'fill' && args[1] !== undefined && !args[1].startsWith('-');
+  return operationGroups.has(args[0]) || args[0] === 'fill' && args[1] !== undefined && !args[1].startsWith('-');
 }
 
 async function parseProductCommand(
@@ -599,20 +604,6 @@ export async function main(args: readonly string[], deps: CliDeps = {}): Promise
     const result = await parseProductCommand(args);
     if (typeof result === 'number') return result;
     throw new Error(`${import.meta.path}:604: the command group did not dispatch`);
-  }
-  if (args[0] === 'entity') {
-    const { entityCommand } = await import('./entity-cli.js');
-    return await entityCommand(args.slice(1));
-  }
-  if (args[0] === 'work') {
-    const { workCommand } = await import('./work-cli.js');
-    return await workCommand(args.slice(1), {
-      readExport: file => withSpan('fs.read', { 'file.path': file }, async span => {
-        const bytes = await readFile(file);
-        span.setAttribute('file.bytes', bytes.length);
-        return bytes;
-      }),
-    });
   }
   // `madarch plugin check|run` (decision 0035, item 8) is a command group of its own, parsed by its module: the
   // conformance kit and the local runner are the host's production callers, and neither takes a product.

@@ -4,10 +4,12 @@ import { productWikiBase } from '../knowledge/addresses.js';
 import { failure, type Operation } from '../operations/contract.js';
 import { decodeValue, operationPath } from '../operations/http-values.js';
 import { operations } from '../operations/registry.js';
+import type { WorkImportReport } from '../operations/work.js';
 import { withSpan } from '../obs/trace.js';
 import { daemonUrl } from './daemon.js';
 import { productsHome } from './home.js';
 import { productInHome } from './list.js';
+import { whereAmI } from './lifecycle.js';
 
 interface LocationOptions {
   product?: string;
@@ -24,16 +26,18 @@ interface GraphAnswer {
     entities?: { ref: { uid: string }; identity: { kind: string }; label: string }[];
     text?: string;
   };
-  error?: { message: string; path?: string };
+  error?: { code?: string; message: string; path?: string };
   _meta?: { ignored_arguments?: { path: string; value: string }[]; truncated?: boolean };
 }
 
-function printAnswer(answer: GraphAnswer, json: boolean): void {
-  if (json) { console.log(JSON.stringify(answer)); return; }
+function printAnswer(value: unknown, json: boolean, graph = true): void {
+  if (json) { console.log(JSON.stringify(value)); return; }
+  const answer = value as GraphAnswer;
   if (answer.error !== undefined) {
     console.error(`${answer.error.message}${answer.error.path === undefined ? '' : ` (${answer.error.path})`}`);
     return;
   }
+  if (!graph) { console.log(JSON.stringify(value, null, 2)); return; }
   if (answer.data?.text !== undefined) { process.stdout.write(answer.data.text); return; }
   if (Array.isArray(answer.data) || (answer.data !== undefined && 'command' in answer.data)) {
     console.log(JSON.stringify(answer.data, null, 2));
@@ -76,17 +80,43 @@ function cliValue(value: string | boolean, type: import('../operations/contract.
   return type === 'strings' ? value.split(',').map(word => word.trim()) : decodeValue(value, type);
 }
 
+function assignments(entries: string[]): Record<string, unknown> {
+  const result: Record<string, unknown> = Object.create(null);
+  for (const entry of entries) {
+    const equals = entry.indexOf('=');
+    const name = entry.slice(0, equals);
+    if (equals <= 0 || Object.hasOwn(result, name)) throw new Error('--field requires a unique name=value.');
+    const value = entry.slice(equals + 1);
+    try { result[name] = JSON.parse(value); }
+    catch { result[name] = value; }
+  }
+  return result;
+}
+
 async function request(entry: Operation, options: LocationOptions, input: Record<string, unknown>, argv: readonly string[]): Promise<number> {
   let productRoute: string | undefined;
   if (process.env.MADARCH_RUN_TOKEN === undefined && (options.apiUrl ?? process.env.MADARCH_API_URL) === undefined) {
     const folder = resolve(options.product ?? process.cwd());
     const home = resolve(productsHome(process.env, options.home));
-    const product = productInHome(folder, home);
+    let product = productInHome(folder, home);
+    if (product === undefined && (entry.command[0] === 'entity' || entry.command[0] === 'work')) {
+      const located = whereAmI({ folder });
+      if (located.outcome !== 'none' && located.outcome !== 'refused') product = productInHome(located.product, home);
+    }
     if (product === undefined) {
       printAnswer(failure('OPERATION_UNAVAILABLE', `The folder ${JSON.stringify(folder)} is not a product in ${JSON.stringify(home)}.`, '/product').answer as GraphAnswer, options.json === true);
       return 2;
     }
     productRoute = productWikiBase(basename(product.folder));
+  }
+  for (const segment of entry.path.split('/')) {
+    if (!segment.startsWith(':')) continue;
+    const name = segment.slice(1);
+    const value = input[name];
+    if (typeof value !== 'string' || value === '' || value === '.' || value === '..') {
+      printAnswer(failure('INVALID_ARGUMENT', `Supply a valid ${name} for the URL path.`, '/' + name).answer, options.json === true);
+      return 2;
+    }
   }
   let response: Response;
   try {
@@ -117,26 +147,51 @@ async function request(entry: Operation, options: LocationOptions, input: Record
       headers.set('authorization', `Bearer ${token}`);
       headers.set('x-madarch-argv', Buffer.from(JSON.stringify(argv), 'utf8').toString('base64url'));
     }
-    if (entry.method === 'POST') headers.set('content-type', 'application/json');
+    if (entry.method !== 'GET') headers.set('content-type', 'application/json');
     response = await withSpan('cli.operation.request', { 'operation.id': entry.id }, () => fetch(url, {
       method: entry.method, headers, redirect: 'error',
-      ...(entry.method === 'POST' ? { body: JSON.stringify(input) } : {}),
+      ...(entry.method === 'GET' ? {} : { body: JSON.stringify(Object.fromEntries(Object.entries(input).filter(([key]) => !pathNames.has(key)))) }),
     }));
   } catch (error) {
     printAnswer(failure('OPERATION_UNAVAILABLE', error instanceof Error ? error.message : String(error)).answer as GraphAnswer, options.json === true);
     return 1;
   }
-  const responseValue = await response.json().catch(() => undefined) as GraphAnswer | undefined;
-  if (responseValue === undefined || (!response.ok && typeof responseValue?.error?.message !== 'string')) {
+  const responseValue: unknown = await response.json().catch(() => undefined);
+  const error = (responseValue as GraphAnswer | null | undefined)?.error;
+  if (responseValue === null || typeof responseValue !== 'object' || (!response.ok && typeof error?.message !== 'string')) {
     printAnswer(failure('OPERATION_UNAVAILABLE', `The API did not return an operation response (HTTP ${response.status}). Check the product address.`).answer as GraphAnswer, options.json === true);
     return 1;
   }
-  printAnswer(responseValue, options.json === true);
-  return response.ok ? 0 : response.status >= 500 ? 1 : 2;
+  if (response.ok && entry.id === 'work.import-beads' && !options.json) {
+    const report = responseValue as WorkImportReport;
+    const row = (title: string, counts: WorkImportReport['tasks']) =>
+      `${title}: ${counts.inFile} in file, ${counts.inStore} in store, ${counts.skipped} skipped, ${counts.unmapped} unmapped, ${counts.created} created, ${counts.updated} updated`;
+    console.log([
+      `Beads import ${report.ok ? 'reconciled' : 'did not reconcile'} ${report.file}`,
+      row('Tasks', report.tasks), row('Comments', report.comments), row('Links', report.links),
+      ...Object.entries(report.relations).map(([kind, counts]) => row(kind, counts)),
+      ...report.diagnostics,
+    ].join('\n'));
+  } else {
+    printAnswer(responseValue, options.json === true, entry.command[0] === 'graph' || entry.command[0] === 'describe');
+  }
+  if (!response.ok) {
+    const code = error?.code;
+    if (entry.command[0] === 'work') {
+      if (code === 'CONFLICT') return 3;
+      if (code === 'WORK_REFUSED') return 4;
+      if (code === 'RESERVATION_REFUSED') return 5;
+      if (code === 'FORBIDDEN') return 1;
+    }
+    return response.status >= 500 ? 1 : 2;
+  }
+  if (entry.id === 'work.import-beads' && (responseValue as WorkImportReport).ok === false) return 2;
+  if (entry.id === 'entity.import' && ((responseValue as { errors?: unknown[] }).errors?.length ?? 0) > 0) return 2;
+  return 0;
 }
 
 export function configureOperationCommands(root: Command, name: string, accept: (exit: number) => void, argv: readonly string[]): void {
-  root.description(name === 'graph' ? 'Read the product graph and pinned source text' : 'Discover the operation contract');
+  root.description(({ graph: 'Read the product graph and pinned source text', describe: 'Discover the operation contract', entity: 'List and author entities', work: 'List, author and reserve work' } as Record<string, string>)[name] ?? name);
   const commands = new Map<Command, Operation[]>();
   for (const entry of operations.filter(entry => entry.command[0] === name)) {
     let command = root;
@@ -155,26 +210,48 @@ export function configureOperationCommands(root: Command, name: string, accept: 
       .option('--api-url <url>', 'HTTP base URL of the product')
       .option('--json', 'Print the JSON response');
     if (entry.stdin) command.option('--stdin', 'Read one JSON request from standard input');
-    if (argument !== undefined) command.argument(`[${argument.name}]`, argument.help);
+    const args = [argument, entry.trailingArgument].filter(arg => arg !== undefined);
+    for (const arg of args) command.argument(`[${arg.name}]`, arg.help);
     for (const option of entry.options ?? []) {
       const flag = Array.from(option.name, letter => letter >= 'A' && letter <= 'Z' ? '-' + letter.toLowerCase() : letter).join('');
-      command.option(`--${flag}${option.type === 'boolean' ? '' : ' <value>'}`, option.help);
+      const spelling = `--${flag}${option.type === 'boolean' ? '' : ' <value>'}`;
+      if (option.repeat) command.option(spelling, option.help, (value: string, prior: string[]) => [...prior, value], []);
+      else command.option(spelling, option.help);
     }
     command.action(async (...values: unknown[]) => {
       const value = argument === undefined ? undefined : values[0] as string | undefined;
-      const options = command.opts<LocationOptions & Record<string, string | boolean>>();
-      const parameters = (entry.options ?? []).filter(option => options[option.name] !== undefined);
+      const options = command.opts<LocationOptions & Record<string, string | boolean | string[]>>();
+      const parameters = (entry.options ?? []).filter(option => {
+        const value = options[option.name];
+        return value !== undefined && (!Array.isArray(value) || value.length > 0);
+      });
       let input: Record<string, unknown> = {};
       try {
         if (options.stdin) {
-          if (value !== undefined || parameters.length !== 0) throw new Error('--stdin cannot be combined with arguments or operation options.');
+          if (args.some((_, index) => values[index] !== undefined) || parameters.length !== 0) throw new Error('--stdin cannot be combined with arguments or operation options.');
           const held: unknown = JSON.parse(await Bun.stdin.text());
           if (held === null || typeof held !== 'object' || Array.isArray(held)) throw new Error('--stdin requires one JSON object.');
           input = held as Record<string, unknown>;
         } else {
-          if (argument?.required && value === undefined) throw new Error(`Supply ${argument.name} or --stdin.`);
-          if (argument !== undefined && value !== undefined) setInput(input, argument.path ?? [argument.name], cliValue(value, argument.type));
-          for (const option of parameters) setInput(input, option.path ?? [option.name], cliValue(options[option.name]!, option.type));
+          for (const [index, arg] of args.entries()) {
+            const given = values[index] as string | undefined;
+            if (arg.required && given === undefined) throw new Error(`Supply ${arg.name}${entry.stdin ? ' or --stdin' : ''}.`);
+            if (given !== undefined) setInput(input, arg.path ?? [arg.name], cliValue(given, arg.type));
+          }
+          for (const option of parameters) {
+            const given = options[option.name]!;
+            setInput(input, option.path ?? [option.name], Array.isArray(given) ? option.type === 'assignments' ? assignments(given) : given : cliValue(given, option.type));
+          }
+          if (entry.stdinText !== undefined) input[entry.stdinText] = process.stdin.isTTY ? '' : new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(await Bun.stdin.arrayBuffer());
+          if (entry.fileArgument !== undefined) {
+            const file = resolve(String(input[entry.fileArgument]));
+            input[entry.fileArgument] = file;
+            input.content = await withSpan('fs.read', { 'file.path': file }, async span => {
+              const bytes = await Bun.file(file).arrayBuffer();
+              span.setAttribute('file.bytes', bytes.byteLength);
+              return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+            });
+          }
         }
       } catch (error) {
         printAnswer(failure('INVALID_ARGUMENT', error instanceof Error ? error.message : String(error)).answer as GraphAnswer, options.json === true);
