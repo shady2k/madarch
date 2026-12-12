@@ -6,8 +6,7 @@
  * are read by the dependency rules beside them (dependency-rules.ts), whose
  * `http-no-storage-owner` rule governs the app's boundary with the storage layer.
  * The rules do not govern `test/` — a test holds a database and starts a fill to
- * exercise the product, so it stands beside the architecture, not in it — nor
- * `.shady2k/` (the tracker's tooling); the dependency rules
+ * exercise the product, so it stands beside the architecture, not in it. The dependency rules
  * (.dependency-cruiser.mjs) say the same in their own words, and knip covers all
  * of them for reachability, because dead code is waste wherever it lies.
  */

@@ -70,6 +70,7 @@ interface Surface {
 }
 
 export interface Operation extends Surface {
+  readonly tool?: string;
   readonly input: z.ZodType;
   allowed(context: OperationContext): boolean;
   dispatch(context: OperationContext, input: unknown): Promise<UnitToolAnswer>;
@@ -89,7 +90,7 @@ export function operation<T extends z.ZodType>(
   const errors = [...transportCodes, ...surface.errors ?? []];
   const audiences = surface.audiences ?? ['published', 'attempt'];
   const allowed = (context: OperationContext) => audiences.includes(context.audience) && context.permissions.includes(surface.permission);
-  return { ...entry, error: operationError, errors, audiences, allowed, async dispatch(context, input) {
+  return { ...entry, ...(tool === undefined ? {} : { tool }), error: operationError, errors, audiences, allowed, async dispatch(context, input) {
     if (!allowed(context)) return failure('OPERATION_UNAVAILABLE', 'This operation is unavailable in this context.');
     const execute = async () => {
       const parsed = surface.input.safeParse(input);

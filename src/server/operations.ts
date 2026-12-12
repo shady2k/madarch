@@ -1,6 +1,6 @@
 import type { Hono } from 'hono';
 import type { UnitToolAnswer } from '../fill/commands/types.js';
-import { failure, operationError, type OperationContext } from '../operations/contract.js';
+import { failure, operationError, type Operation, type OperationContext } from '../operations/contract.js';
 import { decodeValue, operationPath } from '../operations/http-values.js';
 import { describeOperation, visibleOperations } from '../operations/registry.js';
 
@@ -24,66 +24,70 @@ export function operationResponse(result: UnitToolAnswer, statusCode = 200): Res
 
 export function mountOperations<E extends import('hono').Env>(
   app: Hono<E>, scope: OperationContext, report?: (error: unknown) => void,
+  observe?: (entry: Operation, request: Request, respond: () => Promise<Response>) => Promise<Response>,
 ): void {
   const entries = visibleOperations(scope);
   for (const entry of entries) app.on(entry.method, entry.path, async context => {
-    try {
-      const { raw } = context.req;
-      const params = context.req.param();
-      const bodyMethod = entry.method !== 'GET';
-      if (bodyMethod && (entry.permission === 'author' || entry.permission === 'work')) {
-        const site = raw.headers.get('sec-fetch-site');
-        if (site !== null && site !== 'same-origin' && site !== 'none') {
-          return operationResponse(failure('FORBIDDEN', 'Use the product’s own site to perform this operation.'));
-        }
-      }
-      let input: Record<string, unknown>;
-      if (bodyMethod) {
-        if ((entry.permission === 'author' || entry.permission === 'work') && new URL(raw.url).search !== '') {
-          return operationResponse(failure('INVALID_ARGUMENT', 'Supply operation fields in the JSON body.', ''));
-        }
-        if (raw.body === null && entry.method === 'DELETE') input = {};
-        else {
-          const type = raw.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
-          if ((entry.permission === 'author' || entry.permission === 'work') && type !== 'application/json') return operationResponse(failure('UNSUPPORTED_MEDIA_TYPE', 'Expected application/json.'));
-          let body: unknown;
-          try { body = await context.req.json(); }
-          catch { return operationResponse(failure('INVALID_ARGUMENT', 'Expected one JSON request body.', '')); }
-          if (body === null || typeof body !== 'object' || Array.isArray(body)) {
-            return operationResponse(failure('INVALID_ARGUMENT', 'Expected one JSON object.', ''));
+    const respond = async (): Promise<Response> => {
+      try {
+        const { raw } = context.req;
+        const params = context.req.param();
+        const bodyMethod = entry.method !== 'GET';
+        if (bodyMethod && (entry.permission === 'author' || entry.permission === 'work')) {
+          const site = raw.headers.get('sec-fetch-site');
+          if (site !== null && site !== 'same-origin' && site !== 'none') {
+            return operationResponse(failure('FORBIDDEN', 'Use the product\u2019s own site to perform this operation.'));
           }
-          input = body as Record<string, unknown>;
         }
-        if (entry.revision) {
-          const match = raw.headers.get('if-match');
-          if (match !== null) {
-            if (match.length < 3 || !match.startsWith('"') || !match.endsWith('"') || Object.hasOwn(input, 'ifRevision')) {
-              return operationResponse(failure('INVALID_ARGUMENT', 'Supply one quoted If-Match revision or ifRevision.', '/ifRevision'));
+        let input: Record<string, unknown>;
+        if (bodyMethod) {
+          if ((entry.permission === 'author' || entry.permission === 'work') && new URL(raw.url).search !== '') {
+            return operationResponse(failure('INVALID_ARGUMENT', 'Supply operation fields in the JSON body.', ''));
+          }
+          if (raw.body === null && entry.method === 'DELETE') input = {};
+          else {
+            const type = raw.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
+            if ((entry.permission === 'author' || entry.permission === 'work') && type !== 'application/json') return operationResponse(failure('UNSUPPORTED_MEDIA_TYPE', 'Expected application/json.'));
+            let body: unknown;
+            try { body = await context.req.json(); }
+            catch { return operationResponse(failure('INVALID_ARGUMENT', 'Expected one JSON request body.', '')); }
+            if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+              return operationResponse(failure('INVALID_ARGUMENT', 'Expected one JSON object.', ''));
             }
-            input.ifRevision = match.slice(1, -1);
+            input = body as Record<string, unknown>;
           }
+          if (entry.revision) {
+            const match = raw.headers.get('if-match');
+            if (match !== null) {
+              if (match.length < 3 || !match.startsWith('"') || !match.endsWith('"') || Object.hasOwn(input, 'ifRevision')) {
+                return operationResponse(failure('INVALID_ARGUMENT', 'Supply one quoted If-Match revision or ifRevision.', '/ifRevision'));
+              }
+              input.ifRevision = match.slice(1, -1);
+            }
+          }
+        } else {
+          input = Object.fromEntries(Object.entries(context.req.queries()).map(([key, values = []]) => {
+            const type = entry.query !== undefined && Object.hasOwn(entry.query, key) ? entry.query[key] : undefined;
+            return [key, type === 'strings' ? values : values.length === 1 && type !== undefined ? decodeValue(values[0]!, type) : values];
+          }));
         }
-      } else {
-        input = Object.fromEntries(Object.entries(context.req.queries()).map(([key, values = []]) => {
-          const type = entry.query !== undefined && Object.hasOwn(entry.query, key) ? entry.query[key] : undefined;
-          return [key, type === 'strings' ? values : values.length === 1 && type !== undefined ? decodeValue(values[0]!, type) : values];
-        }));
+        for (const [name, value] of Object.entries(params)) {
+          if (Object.hasOwn(input, name)) return operationResponse(failure('INVALID_ARGUMENT', 'Supply this field in the URL path.', '/' + name));
+          input[name] = value;
+        }
+        const result = await entry.dispatch(scope, input);
+        const response = operationResponse(result, entry.successStatus ?? 200);
+        if (!result.isError && entry.permission === 'author') {
+          const revision = (result.answer as { entity?: { revision?: string } }).entity?.revision;
+          if (revision !== undefined) response.headers.set('ETag', `"${revision}"`);
+        }
+        return response;
+      } catch (error) {
+        report?.(error);
+        return operationResponse(failure('INTERNAL', 'The operation could not be completed.'));
       }
-      for (const [name, value] of Object.entries(params)) {
-        if (Object.hasOwn(input, name)) return operationResponse(failure('INVALID_ARGUMENT', 'Supply this field in the URL path.', '/' + name));
-        input[name] = value;
-      }
-      const result = await entry.dispatch(scope, input);
-      const response = operationResponse(result, entry.successStatus ?? 200);
-      if (!result.isError && entry.permission === 'author') {
-        const revision = (result.answer as { entity?: { revision?: string } }).entity?.revision;
-        if (revision !== undefined) response.headers.set('ETag', `"${revision}"`);
-      }
-      return response;
-    } catch (error) {
-      report?.(error);
-      return operationResponse(failure('INTERNAL', 'The operation could not be completed.'));
-    }
+    };
+    return await (observe === undefined ? respond() : observe(entry, context.req.raw, respond));
   });
 
   app.get('/api/openapi.json', context => {

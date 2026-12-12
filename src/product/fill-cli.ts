@@ -15,7 +15,7 @@ function refusal(message: string): Error {
   return new Error(`${import.meta.path}:15: ${message}`);
 }
 
-async function callFillRun(name: string, body: string): Promise<number> {
+async function callFillRun(name: string, body: string, argv: readonly string[]): Promise<number> {
   const token = process.env.MADARCH_RUN_TOKEN;
   const url = process.env.MADARCH_API_URL;
   if (!token || !url) throw refusal('A live fill requires MADARCH_RUN_TOKEN and MADARCH_API_URL.');
@@ -25,7 +25,10 @@ async function callFillRun(name: string, body: string): Promise<number> {
   }
   const response = await withSpan('fill.command.request', { 'fill.command': name }, () => fetch(new URL(`/fill/${name}`, endpoint), {
     method: 'POST',
-    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    headers: {
+      authorization: `Bearer ${token}`, 'content-type': 'application/json',
+      'x-madarch-argv': Buffer.from(JSON.stringify(argv), 'utf8').toString('base64url'),
+    },
     redirect: 'error',
     body,
   }));
@@ -37,7 +40,7 @@ async function callFillRun(name: string, body: string): Promise<number> {
   return 0;
 }
 
-function fillCommands(): Command[] {
+function fillCommands(argv: readonly string[]): Command[] {
   return Object.entries(fillNames).map(([name, endpoint]) => new Command(name)
     .exitOverride()
     .configureOutput({ writeErr: message => process.stderr.write(`${refusal(message.trim()).message}\n`) })
@@ -45,13 +48,13 @@ function fillCommands(): Command[] {
     .option('--json', 'Write JSON to standard output')
     .action(async () => {
       const body = endpoint === 'describe' ? '{}' : await Bun.stdin.text();
-      const code = await callFillRun(endpoint, body);
+      const code = await callFillRun(endpoint, body, argv);
       if (code !== 0) throw new CommanderError(code, 'madarch.fill-run', '');
     }));
 }
 
-export function registerFillCommands(parent: Command): void {
-  for (const command of fillCommands()) parent.addCommand(command);
+export function registerFillCommands(parent: Command, argv: readonly string[]): void {
+  for (const command of fillCommands(argv)) parent.addCommand(command);
 }
 
 export function fillCommandNames(): string {

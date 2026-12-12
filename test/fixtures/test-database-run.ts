@@ -3,7 +3,7 @@
  * commonly opens — the run's default empty contract and one explicit contract —
  * closes them, and names in its output that no case database is left once they
  * closed. `test/test-database-cleanliness.test.ts` runs it as `bun test` and
- * checks the run's folder with `.shady2k/run-scratch-check.mjs`.
+ * checks the run's folder with `scripts/ci/run-scratch-check.mjs`.
  */
 import { expect, test } from 'bun:test';
 import { Client } from 'pg';

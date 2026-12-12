@@ -91,12 +91,9 @@ as contradicted by the later accepted decision, not silently treated as current.
   (`docs/glossary.md:228-230`) but no document names Node as a
   requirement of the wiki build (the vendored `vendor/archify/README.md`
   does, and it is upstream's own text). Modelled as the external `node`.
-- **The shady2k workflow tooling** (`.shady2k/`, `.githooks/`,
-  `.github/workflows/ci.yml`, `.beads/`): the tracker integration, its
-  checks, the git hooks and CI are a working system in this repository
-  that no document under `docs/` claims; `AGENTS.md` and
-  `.shady2k/integration.md` (its own document) describe them. Modelled as
-  `build-tooling` under the `toolchain` layer.
+- **Build tooling** (`.githooks/`, `.github/workflows/`, `scripts/ci/`):
+  the privacy guard and CI checks are modelled as `build-tooling` under
+  the `toolchain` layer.
 
 ## Assignment
 
@@ -105,10 +102,9 @@ as contradicted by the later accepted decision, not silently treated as current.
 | `Formula/` | build-tooling | Homebrew formula packaging the release |
 | `.beads/` | excluded | the tracker export; owned by the run's coordinator |
 | `.gitattributes` | build-tooling | line-ending and diff rules |
-| `.githooks/` | build-tooling | the local hooks of the shady2k workflow |
+| `.githooks/` | build-tooling | the local privacy guard |
 | `.github/` | build-tooling | the CI workflow |
 | `.gitignore` | build-tooling | ignored paths |
-| `.shady2k/` | build-tooling | the workflow integration and its checks |
 | `AGENTS.md` | build-tooling | the machine-facing instructions; read for claims |
 | `CLAUDE.md` | build-tooling | a pointer for agents |
 | `README.md` | product-docs | the repository's front page; read for claims |

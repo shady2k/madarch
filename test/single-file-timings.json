@@ -3,6 +3,7 @@
   "files": {
     "test/acp-plugin-files.test.ts": 6700,
     "test/agent-exchange.test.ts": 6000,
+    "test/agent-phase.test.ts": 3191,
     "test/agent-fill-bundle.test.ts": 12000,
     "test/agent-fill-e2e.test.ts": 35760,
     "test/agent-fill-cli.test.ts": 163304,
