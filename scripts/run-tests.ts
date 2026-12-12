@@ -27,13 +27,17 @@
  * names what exists, and a deleted test does not stay silently excluded.
  *
  * An entry may declare the one case its file must always run: `anchor` names the
- * case exactly as its test does, and `cases` states how many cases the file
- * holds. Such a file's output is captured (and printed unchanged) so the runner
- * can count what bun reported: a run that does not print the anchor's name as
- * exactly one pass, or that prints fewer passes than the entry declares, exits 1
- * with the `::error file=<path>,line=<line>::` form GitHub renders, whatever
- * `bun test` answered. An entry without an anchor is run and answered exactly as
- * before.
+ * case as bun prints it — the suite path in front of the case, ` > ` separated,
+ * when the case lives in a `describe` — and `cases` states how many cases the
+ * file holds. Such a run is given a JUnit report of its own
+ * (`--reporter=junit --reporter-outfile=<the runner's own file>`), which is the
+ * one place the runner counts what bun reported: test output reaches no case of
+ * it, and the anchor's printed name is compared exactly, so a case in another
+ * suite cannot stand in for it. A run whose report holds no case for the file,
+ * that does not report the anchor's printed name as exactly one pass, or that
+ * passes fewer cases than the entry declares, exits 1 with the
+ * `::error file=<path>,line=<line>::` form GitHub renders, whatever `bun test`
+ * answered. An entry without an anchor is run and answered exactly as before.
  */
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -69,9 +73,11 @@ export interface SlowFile {
    */
   readonly cases?: number;
   /**
-   * The one case the file must always run, named exactly as its `test(...)`
-   * names it. An entry that declares an anchor must also declare its `cases`,
-   * and the runner fails a run in which the anchor is not exactly one pass.
+   * The one case the file must always run, named exactly as bun prints it: the
+   * case's name, and — when the case lives in a `describe` — the suites it lives
+   * in front of it, ` > ` separated, outermost first. An entry that declares an
+   * anchor must also declare its `cases`, and the runner fails a run in which the
+   * anchor is not exactly one pass.
    */
   readonly anchor?: string;
   readonly result?: 'green' | 'red';
@@ -163,49 +169,134 @@ export function bunArguments(files: readonly string[], forwarded: readonly strin
   return ['test', ...files.map((path) => `./${path}`), ...forwarded, ...guard];
 }
 
-/** The case name one `(pass)` line of bun's report carries, with the duration bun appends to some lines taken off. */
-function passName(line: string): string | undefined {
-  const marker = '(pass) ';
-  if (!line.startsWith(marker)) return undefined;
-  return line.slice(marker.length).replace(/\s+\[[0-9]+(?:\.[0-9]+)?m?s\]$/, '');
+/** One case bun's JUnit report holds, with the suites it lives in, outermost first. */
+interface ReportedCase {
+  readonly file: string;
+  readonly suites: readonly string[];
+  readonly name: string;
+  readonly passed: boolean;
+}
+
+/** The elements a JUnit report puts inside a `<testcase>` that mean it did not pass. */
+const NOT_PASSED = new Set(['skipped', 'failure', 'error']);
+
+/** The entities a JUnit attribute may hold, read back to the characters they stand for. */
+const ENTITIES: Readonly<Record<string, string>> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+
+function decoded(value: string): string {
+  return value.replace(/&(#x[0-9a-fA-F]+|#[0-9]+|[a-zA-Z]+);/g, (whole, entity: string) => {
+    const code = entity.startsWith('#x') ? Number.parseInt(entity.slice(2), 16) : entity.startsWith('#') ? Number.parseInt(entity.slice(1), 10) : Number.NaN;
+    // A code point outside Unicode would throw; a report that carries one keeps its text as written.
+    if (code >= 0 && code <= 0x10ffff) return String.fromCodePoint(code);
+    return ENTITIES[entity] ?? whole;
+  });
+}
+
+interface XmlTag {
+  readonly name: string;
+  readonly closing: boolean;
+  readonly selfClosing: boolean;
+  readonly attributes: ReadonlyMap<string, string>;
+  readonly end: number;
+}
+
+/** The tag that starts at `start`, or undefined when the `<` opens something else (a declaration, a comment). */
+function readTag(source: string, start: number): XmlTag | undefined {
+  const opening = /^<(\/?)([A-Za-z][\w.:-]*)/.exec(source.slice(start, start + 128));
+  if (opening === null) return undefined;
+  const attributes = new Map<string, string>();
+  // A message may carry `>` and quotes, so a tag ends at an unquoted `>`, never at the first one.
+  const attribute = /\s+([A-Za-z][\w.:-]*)\s*=\s*("([^"]*)"|'([^']*)')/y;
+  let index = start + opening[0].length;
+  for (;;) {
+    attribute.lastIndex = index;
+    const found = attribute.exec(source);
+    if (found !== null) {
+      attributes.set(found[1]!, decoded(found[3] ?? found[4] ?? ''));
+      index = attribute.lastIndex;
+      continue;
+    }
+    if (source.startsWith('/>', index)) return { name: opening[2]!, closing: opening[1] === '/', selfClosing: true, attributes, end: index + 2 };
+    if (source[index] === '>') return { name: opening[2]!, closing: opening[1] === '/', selfClosing: false, attributes, end: index + 1 };
+    if (index >= source.length) return undefined;
+    index += 1;
+  }
 }
 
 /**
- * The case names bun reported passing for one file of the run, or undefined when
- * the output carries no header line for it. Bun writes `<path>:` once per file
- * and then that file's cases, until the next header or the run's summary; the
- * path is printed without the `./` the runner passes it with, and a case inside a
- * `describe` is printed as `<the suite> > <the case>`.
+ * Every case bun's JUnit report holds, in the order the report lists them. The
+ * report is the runner's own artefact, so nothing a test prints can become a case
+ * here: a test's output reaches the console, not this file. A case's printed name
+ * is the names of the `<testsuite>` elements it lives in, outermost first, then
+ * its own — leaving out the one bun names for the file, which is the file and not
+ * a path bun prints in front of a case. Bun writes `classname` in the opposite
+ * order, and the enclosing suites are the order bun prints.
  */
-function reportedPasses(output: string, path: string): string[] | undefined {
-  const lines = output.split('\n');
-  const start = lines.indexOf(`${path.replace(/^\.\//, '')}:`);
-  if (start < 0) return undefined;
-  const names: string[] = [];
-  for (const line of lines.slice(start + 1)) {
-    const nextHeader = !line.startsWith('(') && line.endsWith('.test.ts:');
-    if (nextHeader || /^\s*[0-9]+ (?:pass|fail)$/.test(line) || line.startsWith('Ran ')) break;
-    const name = passName(line);
-    if (name !== undefined) names.push(name);
+function reportedCases(report: string): ReportedCase[] {
+  const cases: ReportedCase[] = [];
+  /** The suites the reader is inside, outermost first; `printed` is false for the `<testsuite>` named for the file. */
+  const open: { readonly name: string; readonly file: string | undefined; readonly printed: boolean }[] = [];
+  let current: { file: string; suites: readonly string[]; name: string; passed: boolean } | undefined;
+  let index = report.indexOf('<');
+  while (index >= 0) {
+    const tag = readTag(report, index);
+    if (tag === undefined) {
+      index = report.indexOf('<', index + 1);
+      continue;
+    }
+    if (tag.name === 'testsuite') {
+      if (tag.closing) open.pop();
+      else if (!tag.selfClosing) {
+        const name = tag.attributes.get('name') ?? '';
+        const file = tag.attributes.get('file');
+        // Bun nests every case under a `<testsuite>` named for the file it runs, and that name is the file, not a suite
+        // the case lives in: bun prints no such path in front of a case.
+        open.push({ name, file, printed: file === undefined || name !== file });
+      }
+    } else if (tag.name === 'testcase') {
+      if (tag.closing) {
+        if (current !== undefined) cases.push(current);
+        current = undefined;
+      } else {
+        const file = tag.attributes.get('file') ?? open[open.length - 1]?.file ?? '';
+        const suites = open.filter((suite) => suite.printed).map((suite) => suite.name).filter((name) => name !== '');
+        current = { file, suites, name: tag.attributes.get('name') ?? '', passed: true };
+        if (tag.selfClosing) {
+          cases.push(current);
+          current = undefined;
+        }
+      }
+    } else if (current !== undefined && !tag.closing && NOT_PASSED.has(tag.name)) {
+      current.passed = false;
+    }
+    index = report.indexOf('<', tag.end);
   }
-  return names;
+  return cases;
+}
+
+/** The name bun prints for one case: its suites, outermost first, then the case. */
+function printedName(reported: ReportedCase): string {
+  return [...reported.suites, reported.name].join(' > ');
 }
 
 /**
  * What a run of one anchor-declaring file does not prove: the anchor passing
- * exactly once, and the number of passing cases the entry declares.
+ * exactly once, and the number of passing cases the entry declares. The anchor is
+ * compared with the case's whole printed name, so a case that carries the
+ * anchor's name inside another suite does not stand in for it.
  */
-function anchorProblems(output: string, entry: SlowFile): string[] {
+function anchorProblems(report: string | undefined, entry: SlowFile): string[] {
   const anchor = entry.anchor as string;
   const cases = entry.cases as number;
-  const names = reportedPasses(output, entry.path);
-  if (names === undefined) return [`printed no ${JSON.stringify(`${entry.path.replace(/^\.\//, '')}:`)} header line, so the run cannot show that this file ran`];
+  const path = entry.path.replace(/^\.\//, '');
+  if (report === undefined) return [`wrote no JUnit report, so the run cannot show that this file ran`];
+  const own = reportedCases(report).filter((reported) => reported.file.replace(/^\.\//, '') === path);
+  if (own.length === 0) return [`reported no case for ${path} in the JUnit report, so the run cannot show that this file ran`];
+  const passed = own.filter((reported) => reported.passed);
   const problems: string[] = [];
-  // A case inside a `describe` is reported as `<the suite> > <the case>`, so the entry names the case itself and the
-  // match keeps whatever suite path bun prints in front of it.
-  const passes = names.filter((name) => name === anchor || name.endsWith(` > ${anchor}`)).length;
-  if (passes !== 1) problems.push(`ran the anchor case ${JSON.stringify(anchor)} ${passes} times as a pass; the slow list requires exactly one, so a skipped, renamed, deleted or failing anchor fails here`);
-  if (names.length < cases) problems.push(`ran ${names.length} passing cases; the slow list declares ${cases}, so a case that no longer runs fails here`);
+  const anchorPasses = passed.filter((reported) => printedName(reported) === anchor).length;
+  if (anchorPasses !== 1) problems.push(`ran the anchor case ${JSON.stringify(anchor)} ${anchorPasses} times as a pass; the slow list requires exactly one, so a skipped, renamed, moved, deleted or failing anchor fails here`);
+  if (passed.length < cases) problems.push(`ran ${passed.length} passing cases; the slow list declares ${cases}, so a case that no longer runs fails here`);
   return problems;
 }
 
@@ -293,17 +384,21 @@ function main(): void {
     else args[timingIndex] = `--timings=${target}`;
   }
   const anchored = slow.files.filter((entry) => entry.anchor !== undefined && files.includes(entry.path));
-  // Only an anchored run is captured: it is the one whose report the runner reads, and it is printed unchanged. The
-  // bound is room for a long file's report, where spawnSync's default of 1 MiB would end a talkative child.
-  const result = anchored.length === 0
-    ? spawnSync('bun', bunArguments(files, args), { cwd: root, stdio: 'inherit', env: process.env })
-    : spawnSync('bun', bunArguments(files, args), { cwd: root, stdio: ['inherit', 'pipe', 'pipe'], env: process.env, maxBuffer: 16 * 1024 * 1024 });
-  const reported = anchored.length === 0 ? '' : `${result.stdout?.toString() ?? ''}${result.stderr?.toString() ?? ''}`;
-  if (anchored.length > 0) {
-    const out = result.stdout?.toString() ?? '';
-    const errors = result.stderr?.toString() ?? '';
-    if (out !== '') process.stdout.write(out);
-    if (errors !== '') process.stderr.write(errors);
+  // An anchored run carries a JUnit report of its own: it is the one artefact the runner counts, and a test's output,
+  // which reaches the console and not this file, cannot stand in for a case the run did not prove.
+  const reports = anchored.length === 0 ? undefined : mkdtempSync(join(tmpdir(), 'madarch-anchor-report-'));
+  const reportPath = reports === undefined ? undefined : join(reports, 'report.xml');
+  if (reportPath !== undefined) args.push('--reporter=junit', `--reporter-outfile=${reportPath}`);
+  const result = spawnSync('bun', bunArguments(files, args), { cwd: root, stdio: 'inherit', env: process.env });
+  let report: string | undefined;
+  if (reports !== undefined) {
+    try {
+      report = reportPath === undefined ? undefined : readFileSync(reportPath, 'utf8');
+    } catch {
+      report = undefined;
+    } finally {
+      rmSync(reports, { recursive: true, force: true });
+    }
   }
   if (measurement !== undefined) {
     try {
@@ -322,7 +417,7 @@ function main(): void {
   }
   let anchorFailed = false;
   for (const entry of anchored) {
-    for (const problem of anchorProblems(reported, entry)) {
+    for (const problem of anchorProblems(report, entry)) {
       anchorFailed = true;
       console.error(`::error file=${entry.path},line=1::${entry.path} ${problem}`);
     }
