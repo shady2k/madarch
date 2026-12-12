@@ -149,8 +149,9 @@ describe.skipIf(sandboxProblem !== undefined)('the imports plugin on a source th
       if (outcome.state !== 'extracted') throw new Error(outcome.cause.message);
       expect(outcome.result.problems).toContainEqual({
         repository: 'app', path: 'src/absent.ts', line: 1,
-        message: expect.stringContaining('the host holds no text for src/absent.ts'),
+        message: expect.stringContaining('SOURCE_UNAVAILABLE at /blob'),
       });
+      expect(outcome.result.end.state).toBe('partial');
       expect(operations.flatMap(operation => operation.vertices ?? []).map(vertex => vertex.key['name'])).toEqual(['pg']);
       expect(operations.flatMap(operation => operation.removals ?? [])).toEqual([]);
     } finally { broken = false; }
