@@ -1,3 +1,4 @@
+import { EMPTY_CONTRACT } from '../src/graph/contract.js';
 /**
  * The hard loop breaker of one agent turn (madarch-stm0.15, PR 1 section 2; owner's decision, 2026-11-30): it works
  * whether or not the run has a token bound. The cases here prove the counting before dispatch, the checkpoint that only
@@ -11,9 +12,9 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startAgentGraph } from '../src/fill/agent-graph.js';
+import { startAgentGraph } from '../src/fill/attempt-api.js';
 import { TurnBreaker, breakerLimitsOf, type TurnBreakerStop } from '../src/fill/turn-breaker.js';
-import type { AgentGraphSource } from '../src/fill/agent-graph.js';
+import type { AgentGraphSource } from '../src/fill/attempt-api.js';
 import { parseKinds } from '../src/product/manifest/kinds.js';
 
 /** The folders the cases make, removed when the file ends. */
@@ -217,17 +218,19 @@ describe('the bounds follow the unit\'s own work and its refusals (review ALX-22
     const breaker = new TurnBreaker({ calls: 100, idleCalls: 100, repeatedFailures: 2 });
     const calls: string[] = [];
     const opened = startAgentGraph(source(() => { throw new Error('malformed input reached the graph'); }), {
-      runId: 'malformed-json', breaker, onToolCall: (tool, isError) => calls.push(`${tool}:${isError}`),
+      runId: 'malformed-json', breaker,
+      commands: { contract: EMPTY_CONTRACT, revision: 'fixture', relations: [], canAsk: false, canRetract: false,
+        execute: async () => { throw new Error('Malformed submission reached the unit'); } }, onToolCall: (tool, isError) => calls.push(`${tool}:${isError}`),
     });
-    const request = (body: string) => fetch(new URL('/fill/finish_fill', opened.endpoint.url), {
+    const request = (body: string) => fetch(new URL('/api/fill-runs/malformed-json/units/malformed-json/finish', opened.endpoint.url), {
       method: 'POST', headers: { authorization: 'Bearer ' + opened.endpoint.token }, body,
     });
     try {
       const first = await request('{');
       expect(first.status).toBe(400);
-      expect(await first.text()).toContain('Expected one JSON value');
+      expect(await first.text()).toContain('operation input schema');
       const second = await request('not JSON');
-      expect(second.status).toBe(400);
+      expect(second.status).toBe(422);
       expect(await second.text()).toContain('TURN_CUT');
       expect(calls).toEqual(['finish_fill:true', 'finish_fill:true']);
       expect(breaker.stop()?.bound).toBe('repeated-failure');

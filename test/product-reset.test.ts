@@ -37,17 +37,20 @@ for (const running of [false, true]) test(`reset starts a filled fixture over ${
     // The deterministic fill this case starts from: the repository producers only, so no field waits for an agent.
     useFixturePlugins(folder, ['disk', 'git']);
     commitProduct(folder, 'Link fixture source');
-    // The deterministic fill of this case: `madarch fill`, the one fill entry the CLI keeps (ALX-3153).
-    const filled = await command(home, 'fill', '--product', folder, '--json');
+    const app = join(root, 'app'); mkdirSync(join(app, 'dist'), { recursive: true }); writeFileSync(join(app, 'dist', 'index.html'), '<html>Fixture</html>');
+    const seed = await ensureDaemon({ home, port: 0, appFolder: app, env: { ...process.env }, print: () => {} });
+    if (!seed.ok) throw new Error(JSON.stringify(seed));
+    started = true;
+    const filled = await command(home, 'fill', 'start', '--product', folder, '--wait', '--json');
     expect(filled.code, JSON.stringify(filled)).toBe(0);
-    expect(JSON.parse(filled.out.trim().split('\n').at(-1)!).state).toBe('succeeded');
+    expect(JSON.parse(filled.out)).toHaveProperty('runId');
+    if (!running) { stopDaemon({ home }); started = false; }
     const filledOwner = await createDatabaseOwner({ store: storeDatabasePath(productStoreFolder(folder, knowledgeRootOf(home))) });
     try {
       await filledOwner.ready;
       const rows = await filledOwner.run((tx) => tx.query<{ count: string }>("SELECT count(*) FROM node n JOIN entity e ON e.id=n.entity_id WHERE NOT n.removed AND e.name NOT LIKE 'manifest.%'"));
       expect(Number(rows.rows[0]!.count)).toBeGreaterThan(0);
     } finally { await filledOwner.close(); }
-    const app = join(root, 'app'); mkdirSync(join(app, 'dist'), { recursive: true }); writeFileSync(join(app, 'dist', 'index.html'), '<html>Fixture</html>');
     if (running) {
       const daemon = await ensureDaemon({ home, port: 0, appFolder: app, env: { ...process.env }, print: () => {} });
       expect(daemon.ok, JSON.stringify(daemon)).toBe(true);

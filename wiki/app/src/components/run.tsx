@@ -2,7 +2,7 @@
 /**
  * The run page (decision 0036, sections 7 and 8): one fill run's progress per kind and plugin, its result, the reader's
  * pause and stop, and a log written for a person — no engine trace, no machine path and no internal id. The run is the
- * server's durable state (`/api/fill-runs?run=<id>`); the page follows it through `/api/events` and a one-second tick
+ * server's durable state (`/api/fill-runs/<id>`); the page follows it through `/api/events` and a one-second tick
  * while the run is live.
  */
 import { useEffect, useState, type ReactElement } from 'react';

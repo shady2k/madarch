@@ -20,7 +20,7 @@ async function openPreparationOwner(): Promise<void> {
  * The expectations come from the requirement: the update is a run of the product's
  * fill (it publishes facts), it is the person's own fill repeated on the new commit
  * (the units whose bytes did not move are inherited, not recomputed), and a
- * watching person finds it in `GET /api/fill` — the same answer the panel shows.
+ * watching person finds it in `GET /api/fill-runs` — the same answer the panel shows.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { runGit } from '../src/product/git.js';

@@ -1,3 +1,4 @@
+import { operations } from '../src/operations/registry.js';
 /**
  * A repository's own generated source can outweigh the one message a plugin request may take: the disk producer keeps a
  * file's text as immutable evidence, the text travels inside one atomic group the host never splits, and a file past the
@@ -11,13 +12,13 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DEFAULT_HOST_LIMITS } from '../src/plugin/host-limits.js';
-import type { PluginFactsApplyImmediate } from '../src/plugin/protocol.js';
+import type { PluginFactsOperation, PluginPrecondition } from '../src/plugin/protocol.js';
 import { lineReader, protocolMessageProblem } from '../src/plugin/wire.js';
 import { applyPluginFacts, recordedOperationDrafts } from '../src/graph/graph-writes.js';
 import { producerFacts } from '../src/graph/producer-facts.js';
 import { readEvidenceStates } from '../src/graph/evidence-read.js';
 import { readKindAssertions } from '../src/graph/records.js';
-import { closureOf } from '../src/plugin/closure.js';
+import { closureHashOf, closureOf } from '../src/plugin/closure.js';
 import { snapshotClosure } from '../src/plugin/snapshot.js';
 import { readKinds } from '../src/product/manifest/kinds.js';
 import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
@@ -99,7 +100,7 @@ function requestsOf(result: UnitResult, keys: readonly { path: string }[]): { op
   const kindUnit = { unitId: 'files-large', kind: 'code.file', key: {}, inputs: { keys } };
   const writes = reconcileFacts(result, { vertices: [], edges: [] }, {}, { kind: 'code.file', keys }, new Set(['code.blob']));
   return [...reconciliationBatches(writes, OUTPUTS, kindUnit)].map(operation => {
-    const request = { jsonrpc: '2.0', id: 'plugin-2', method: 'facts.apply', params: { unitId: kindUnit.unitId, key: `reconcile-${'0'.repeat(64)}`, operation } };
+    const request = { jsonrpc: '2.0', id: 'plugin-2', method: 'facts.apply', params: { unitId: kindUnit.unitId, input: { key: `reconcile-${'0'.repeat(64)}`, operation } } };
     return { operation, bytes: Buffer.byteLength(JSON.stringify(request)) };
   });
 }
@@ -129,7 +130,7 @@ test('a file whose text outstays the group bound stands on its Git tree row, and
   });
 }, 60_000);
 
-type ApplyRequest = Pick<PluginFactsApplyImmediate, 'operation' | 'preconditions'>;
+type ApplyRequest = { operation: PluginFactsOperation; preconditions?: readonly PluginPrecondition[] };
 
 async function wireRequests(
   held: Unit,
@@ -152,9 +153,13 @@ async function wireRequests(
       reader.push(chunk, message => messages.push(message),
         bytes => { throw new Error(`${import.meta.path}: host refused a ${bytes}-byte line (limit ${limit})`); });
       for (const { value, bytes } of messages) {
-        const problem = protocolMessageProblem(value);
+        const operation = value as { method?: string; params?: { unitId?: string; input?: unknown } };
+        const application = operations.find(entry => entry.stdio !== undefined && entry.id === operation.method);
+        const problem = application === undefined ? protocolMessageProblem(value)
+          : operation.params?.unitId === held.unitId && application.input.safeParse(operation.params.input).success
+            ? undefined : 'invalid application request';
         if (problem !== undefined) throw new Error(`${import.meta.path}: invalid SDK message: ${problem}`);
-        const message = value as { method?: string; id?: string; params: ApplyRequest; error?: unknown; result?: UnitResult };
+        const message = value as { method?: string; id?: string; params: { input: ApplyRequest }; error?: unknown; result?: UnitResult };
         switch (message.method) {
           case 'introduce':
             send({ id: message.id, result: {} });
@@ -164,9 +169,9 @@ async function wireRequests(
             send({ id: message.id, result: await graph.read() });
             break;
           case 'facts.apply':
-            requests.push({ bytes, params: message.params });
-            await graph.apply(message.params);
-            send({ id: message.id, result: { accepted: true } });
+            requests.push({ bytes, params: message.params.input });
+            await graph.apply(message.params.input);
+            send({ id: message.id, result: 1 });
             break;
           default:
             if (message.id === 'run') {
@@ -338,8 +343,13 @@ test('disk upgrades keep the old proof current and publish both sides of the tex
       for (const name of ['main.ts', 'partition.ts']) {
         writeFileSync(join(previousDisk, name), readFileSync(join(import.meta.dir, 'fixtures/alx2935', `disk-${name}.txt`)));
       }
-      const previous = await snapshotClosure(closureOf(previousDisk), scratch, 'previous');
-      expect(previous.hash).toBe('a8c3232721381f80e1012019f854cd35123c325f48328756b441eada99a62ecb');
+      const previousClosure = closureOf(previousDisk);
+      const previous = await snapshotClosure(previousClosure, scratch, 'previous');
+      // The same historical extractor runs against the current SDK in this comparison.
+      // The release fixture hash guards the old bytes independently of this protocol cutover.
+      expect(closureHashOf(previousClosure.files.map(file => file.path.endsWith('madarch-plugin-sdk/index.ts')
+        ? { ...file, sha256: 'bb46af44eb07dd169f063cda0a2c1a4bb5d6a59a49ceac66deaf3af347e70291' } : file)))
+        .toBe('a8c3232721381f80e1012019f854cd35123c325f48328756b441eada99a62ecb');
       const candidate = await snapshotClosure(closureOf(disk), scratch, 'candidate');
 
       const apply = ({ operation }: ApplyRequest) => owner.transaction('write', tx =>

@@ -19,7 +19,7 @@ import { z } from 'zod';
 import { fits, GraphRefusal } from './validation.js';
 import type { OuterTransaction } from '../adapters/database-owner.js';
 import { assertionValueTableName, type FieldType, type VertexContract } from '../graph/contract.js';
-import { activeExistenceSql, activeSubjectsSql, assertionRevision, assertionSelectionSql, loadAssertions, loadAssertionsBatch, vertexAssertionCandidatesSql, type StoredAssertion } from './assertion-read.js';
+import { activeExistenceSql, activeSubjectsSql, assertionRevision, assertionSelectionSql, loadAssertions, loadAssertionsBatch, type StoredAssertion } from './assertion-read.js';
 import type { DevelopmentLinkProof } from './door-contract.js';
 import { listDisputeSlots, loadResolutionAssertion, scopedDisputeAnchorsSql, type DisputeSlot, type DisputeSlotScope } from './dispute-read.js';
 import { contextLayers } from './context.js';
@@ -33,7 +33,7 @@ import { withSpan } from '../obs/trace.js';
 import { byCodePoint } from '../model/order.js';
 import { homeKind, isPersonAuthored, synonymFieldOf, type KindsManifest } from '../product/manifest/kinds.js';
 import { OWNED_LINK_COUNT_FIELD, RELATION_COUNT_FIELD, entityTypeNameOf, fieldNameOf, kindTypeNameOf, typeNameOf } from '../graphql/names.js';
-import { COCHANGE_ROWS, MAX_TRAIL_ROWS, RANKED_ROWS, SEARCH_GROUP_ROWS } from '../graphql/read-limits.js';
+import { COCHANGE_ROWS, MAX_TRAIL_ROWS, RANKED_ROWS } from '../graphql/read-limits.js';
 import { publishedRelationWords, type PublishedEdge, type PublishedField, type PublishedKind, type PublishedManifest } from '../graphql/manifest.js';
 import { templatesOf, type ProductTemplates } from './product-templates.js';
 import { withManifestContract, MANIFEST_DEPENDS_ON, MANIFEST_RELATION_EDGE } from './manifest-contract.js';
@@ -200,35 +200,6 @@ interface RelatedQuestion {
   readonly orderBy?: readonly Readonly<Record<string, unknown>>[];
   readonly first: number;
   readonly after?: string | null;
-}
-
-/** How much of a matched field a search row carries: the whole excerpt, and the context before its first match. */
-const SEARCH_EXCERPT_LENGTH = 240;
-const SEARCH_EXCERPT_LEADING_CONTEXT = 60;
-
-/**
- * The bounded excerpt of a matched field: up to 240 characters with up to 60 before the first match, a marker
- * wherever an end is cut. A query carrying an `ILIKE` pattern has no single match position, so its excerpt
- * starts at the field's beginning.
- */
-export function searchExcerpt(value: string, text: string): string {
-  const points = Array.from(value);
-  if (points.length <= SEARCH_EXCERPT_LENGTH) return value;
-  const pattern = text.includes('%') || text.includes('_') || text.includes('\\');
-  const at = pattern ? -1 : value.toLowerCase().indexOf(text.toLowerCase());
-  const match = at < 0 ? 0 : Array.from(value.slice(0, at)).length;
-  const start = Math.max(0, match - SEARCH_EXCERPT_LEADING_CONTEXT);
-  const end = start + SEARCH_EXCERPT_LENGTH;
-  return `${start > 0 ? '…' : ''}${points.slice(start, end).join('')}${end < points.length ? '…' : ''}`;
-}
-
-/** The line a search row is shown by: the label, and the matched text beside it when the label is a hash. */
-export function searchLine(label: string, value: string): string {
-  const short = /^[0-9a-f]{7,64}$/u.test(label) ? label.slice(0, 7) : label;
-  if (value === '' || value === label) return short;
-  const first = value.split('\n')[0]!.trim();
-  const cut = first.length > 90 ? `${first.slice(0, 90).replace(/\s+\S*$/u, '')}…` : first;
-  return `${short} — ${cut}`;
 }
 
 /** A parameterised statement under construction. */
@@ -495,7 +466,6 @@ export class ReadContext {
     private readonly sourceProduct?: { readonly own: string; readonly linked: readonly string[] },
     private readonly readPinnedText?: (repository: string, path: string, exclude: readonly string[], range: SourceRange) => Promise<Record<string, unknown> | undefined>,
     private readonly publication?: string,
-    private readonly querySearch?: OuterTransaction['query'],
   ) {
     this.validAt = selectors.validAt ?? new Date().toISOString();
     this.recordedAt = selectors.recordedAt ?? new Date().toISOString();
@@ -1188,6 +1158,22 @@ export class ReadContext {
       ? [...new Set([field(declared?.title), ...kind.key.map(field).filter(key => key?.type === 'text')])]
       : [field(naming.label)];
     return { labels: labels.filter(label => label !== undefined), synonyms };
+  }
+
+  /** The catalogue's published entries can answer a search for a kind's name or definition. */
+  async developmentCatalogueMatches(text: string) {
+    const needle = text.toLowerCase();
+    const { byName } = await this.catalogueData();
+    return [...byName.values()].flatMap(entry => {
+      const label = this.catalogueTitle(entry, undefined);
+      const definition = this.catalogueDefinition(entry, undefined) ?? '';
+      const words = label.toLowerCase();
+      if (words === needle) return [{ uid: entry.uid, label, preview: label, rank: 0 }];
+      if (words.startsWith(needle)) return [{ uid: entry.uid, label, preview: label, rank: 1 }];
+      if (words.includes(needle)) return [{ uid: entry.uid, label, preview: label, rank: 2 }];
+      if (definition.toLowerCase().includes(needle)) return [{ uid: entry.uid, label, preview: definition, rank: 3 }];
+      return [];
+    });
   }
 
   /** Filter and order visible names in SQL. Only the requested page and one overflow row leave PostgreSQL. */
@@ -2349,8 +2335,6 @@ export class ReadContext {
       if (field === 'allCatalogueEntity') return this.allCatalogue(args as ConnectionArgs, lang);
       if (field === 'home') return this.home(lang);
       if (field === 'source') return await this.sourceOf(args);
-      if (field === 'search') return this.search(args, lang);
-      if (field === 'searchGroups') return this.searchGroups(args, lang);
       if (field === 'bootstrap') return this.bootstrap();
       if (field === 'navigation') return this.navigation(lang);
       if (field === 'catalogueIndex') return this.catalogueIndex(lang);
@@ -2479,244 +2463,6 @@ export class ReadContext {
       [names],
     ));
     return new Set(rows.map(({ name }) => name));
-  }
-
-  /** Search over labels and text fields. The count precedes the result bound. */
-  private async searchHits(text: string, wanted: ReadonlySet<string> | undefined, lang: string | undefined, limit: number, grouped = false): Promise<{ nodeId: string; uid: string; key: Readonly<Record<string, unknown>>; kind: string; field: string; assertionId: string; rank: number; total: number }[]> {
-    if (text.trim() === '') return [];
-    const kinds = searchableKinds(this.published, this.manifest.kinds).filter(({ name }) =>
-      wanted === undefined || wanted.has(name) || wanted.has(kindTypeNameOf(name)));
-    if (kinds.length === 0) return [];
-    const present = await this.kindsWithRecords(kinds.map(({ name }) => name));
-    const fields = kinds.flatMap(kind => {
-      if (!present.has(kind.name)) return [];
-      const declaration = this.manifest.kinds.get(kind.name);
-      // Immutable content belongs to the source-text reader.
-      return kind.fields.filter(field => field.type === 'text' && field.name !== declaration?.evidence?.contentField)
-        .map(field => ({ kind: kind.name, property: field.name, is_key: kind.key.includes(field.name), title: field.name === declaration?.title }));
-    });
-    if (fields.length === 0) return [];
-    const names = new Set(fields.map(field => field.kind));
-    const sql = new Sql();
-    const prefix = fields.some(field => field.title) ? sql.param(`${text}%`, '::text') : undefined;
-    const titles = prefix === undefined ? undefined : sql.param(JSON.stringify(Object.fromEntries(
-      fields.filter(field => field.title).map(field => [field.kind, field.property]),
-    )), '::jsonb');
-    // A literal ASCII needle can use PostgreSQL's substring search on the same lowered text.
-    // Preserve ILIKE's pattern and escape rules for all other input.
-    const literal = Array.from(text).every(character => character <= '\x7f' && !'%_\\'.includes(character));
-    const predicate = literal
-      ? `strpos(lower(v.value), lower(${sql.param(text, '::text')})) > 0`
-      : `v.value ILIKE ${sql.param(`%${text}%`, '::text')}`;
-    const matching = this.searchCandidatesSql(fields, sql, () => predicate);
-    const languages = [lang ?? this.lang, this.fallbackLang];
-    const primary = sql.param(languages[0], '::text');
-    const fallback = sql.param(languages[1], '::text');
-    const instant = sql.param(this.recordedAt, '::timestamptz');
-    const contexts = sql.param(this.contexts, '::bigint[]');
-    const headers = this.hasMerges
-      ? `FROM (${vertexAssertionCandidatesSql('SELECT DISTINCT subject_id AS id FROM candidate_fields')}) candidate
-         JOIN assertion a USING (assertion_id)
-         JOIN assertion_vertex_subject attachment USING (assertion_id)
-         JOIN edge link ON link.id=attachment.subject_edge_id
-         JOIN node original_node ON original_node.id=link.to_node
-         JOIN entity original_kind ON original_kind.id=original_node.entity_id
-         JOIN (SELECT DISTINCT kind,property,is_key FROM candidate_fields) field
-           ON field.kind=original_kind.name AND field.property=a.property`
-      : `FROM candidate_fields field
-         CROSS JOIN LATERAL (
-           SELECT header.*, link.to_node FROM edge link
-           JOIN assertion_vertex_subject attachment ON attachment.subject_edge_id=link.id
-           JOIN assertion header ON header.assertion_id=attachment.assertion_id
-           WHERE link.to_node=field.subject_id AND link.entity_id=(SELECT id FROM entity WHERE name='system.assertion-subject')
-             AND header.property=field.property OFFSET 0
-         ) a`;
-    const original = this.hasMerges ? 'link.to_node' : 'a.to_node';
-    const subject = this.hasMerges
-      ? `CASE WHEN field.is_key THEN ${original} ELSE graph_assertion_target(${original},a.assertion_id,${this.contexts[0]},${sql.param(this.validAt, '::timestamptz')},${instant}) END`
-      : original;
-    const selection = assertionSelectionSql(`
-      SELECT p.* FROM projected p JOIN candidate_fields f
-        ON p.subject_id=f.subject_id AND p.property=f.property AND p.is_key=f.is_key`, {
-      validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts,
-      contextRecordedThrough: this.contextRecordedThrough, projectMergedSubjects: this.hasMerges,
-      resolvedAssertionIds: this.resolutionAssertionIds, currentValues: true, selectedOnly: true,
-    }, value => sql.param(value, ''));
-    const rank = prefix === undefined ? '3' : `CASE WHEN m.property=${titles}->>m.kind
-      THEN CASE WHEN m.value ILIKE ${prefix} THEN 0 ELSE 1 END ELSE 3 END`;
-    const bound = sql.param(limit, '::int');
-    const answer = await withSpan('db.query', { 'db.system': 'postgres' }, async (span) => {
-      // Existence assertions and merges stay within their kind, so only the selected kinds can affect this read.
-      const statementSql = `WITH hits AS (
-         WITH matching AS MATERIALIZED (${matching}),
-         candidate_fields AS MATERIALIZED (
-           SELECT DISTINCT subject_id, kind, property, is_key FROM matching
-         ), projected AS MATERIALIZED (
-           SELECT 0 AS request_index, a.assertion_id, statement.uid::text AS id, ${original} AS original_subject_id,
-             ${subject} AS subject_id, field.is_key, a.property, a.context_id, a.language, a.operation,
-             a.valid_from, a.valid_to, a.recorded_at, a.recorded_sequence, source.to_node AS source,
-             CASE a.language WHEN ${primary} THEN 0 WHEN ${fallback} THEN 1 ELSE 2 END AS language_rank
-           ${headers}
-           JOIN node statement ON statement.id=a.assertion_id
-           JOIN edge source ON source.from_node=a.assertion_id AND source.entity_id=(SELECT id FROM entity WHERE name='system.assertion-source')
-           WHERE a.context_id=ANY(${contexts}) AND a.recorded_at<=${instant}
-             AND (a.language IS NULL OR a.language IN (${primary}, ${fallback}))
-         ), preferred AS MATERIALIZED (
-           SELECT DISTINCT ON (subject_id, property) subject_id, property, assertion_id
-           FROM (${selection}) selected WHERE selected.selected
-           ORDER BY subject_id, property, language_rank, valid_from DESC, recorded_sequence DESC, id COLLATE "C" DESC
-         ), matching_hits AS MATERIALIZED (
-           SELECT m.* FROM preferred p JOIN matching m USING (subject_id,property,assertion_id)
-         ), candidate_ids AS MATERIALIZED (
-           SELECT DISTINCT subject_id FROM matching_hits
-         ), active_vertices AS (
-           ${this.activeSet('vertex', names, names.has('system.assertion'), undefined, 'SELECT subject_id FROM candidate_ids')}
-         )
-         SELECT n.id AS node_id, n.uid, n.key, m.kind, m.property, m.assertion_id, m.value, ${rank} AS rank
-         FROM matching_hits m JOIN node n ON n.id=m.subject_id
-         WHERE (m.subject_id IN (SELECT subject_id FROM active_vertices)) IS TRUE${this.canonicalAlias('n')}
-       ),
-       multiplicities AS (
-         SELECT hits.*, count(*) OVER (PARTITION BY node_id) AS matches FROM hits
-       ), unique_hits AS (
-         SELECT DISTINCT ON (node_id) * FROM multiplicities
-         ORDER BY node_id, rank, CASE WHEN matches > 1 THEN length(value) END,
-                  (CASE WHEN matches > 1 THEN value END) COLLATE "C"
-       ), counted AS (
-         SELECT unique_hits.*, count(*) OVER (${grouped ? 'PARTITION BY kind' : ''})::int AS total,
-                row_number() OVER (${grouped ? 'PARTITION BY kind' : ''} ORDER BY rank, ${grouped ? '' : 'length(value), '}node_id) AS result_row
-         FROM unique_hits
-       )
-       SELECT node_id::text, uid::text, key, kind, property, assertion_id::text, rank, total FROM counted
-       WHERE result_row <= ${bound}
-       ORDER BY rank, ${grouped ? '' : 'length(value), '}counted.node_id`;
-      span.setAttribute('db.sql.bytes', Buffer.byteLength(statementSql));
-      const query = this.querySearch ?? this.tx.query.bind(this.tx);
-      const answer = await query<Record<string, unknown>>(statementSql, sql.params);
-      span.setAttribute('db.rows', answer.rows.length);
-      return answer;
-    });
-    return answer.rows.map((row) => ({
-      nodeId: String(row['node_id']),
-      uid: String(row['uid']),
-      key: (row['key'] ?? {}) as Readonly<Record<string, unknown>>,
-      kind: String(row['kind']),
-      field: String(row['property']),
-      assertionId: String(row['assertion_id']),
-      rank: Number(row['rank'] ?? 3),
-      total: Number(row['total'] ?? 0),
-    }));
-  }
-
-  /** Only the rows displayed by the grouped search need their full matched text. */
-  private async searchValues(hits: readonly { kind: string; field: string; assertionId: string }[]): Promise<Map<string, string>> {
-    const fields = new Map<string, string[]>();
-    for (const hit of hits) {
-      const table = assertionValueTableName(hit.kind, 'vertex', hit.field);
-      const ids = fields.get(table) ?? [];
-      ids.push(hit.assertionId);
-      fields.set(table, ids);
-    }
-    if (fields.size === 0) return new Map();
-    const sql = new Sql();
-    const query = Array.from(fields, ([table, ids]) =>
-      `SELECT assertion_id::text, value::text FROM "${table}" WHERE assertion_id=ANY(${sql.param(ids, '::bigint[]')})`).join(' UNION ALL ');
-    const { rows } = await withSpan('graph.search.values', {}, () =>
-      this.tx.query<{ assertion_id: string; value: string }>(query, sql.params));
-    return new Map(rows.map(row => [row.assertion_id, row.value]));
-  }
-
-  private async search(args: Record<string, unknown>, lang: string | undefined): Promise<unknown> {
-    const text = typeof args['text'] === 'string' ? args['text'] : '';
-    const wanted = Array.isArray(args['kinds']) ? new Set((args['kinds'] as unknown[]).filter((one): one is string => typeof one === 'string')) : undefined;
-    const first = clampFirst(typeof args['first'] === 'number' ? args['first'] : null);
-    const hits = await this.searchHits(text, wanted, lang, Math.max(first, 1));
-    const total = hits[0]?.total ?? 0;
-    const values = hits.slice(0, first).map((hit) => this.entityFromRow({ node_id: hit.nodeId, uid: hit.uid, key: hit.key, entity: hit.kind }, lang)).filter((one): one is EntityValue => one !== undefined);
-    return {
-      edges: values.map((node) => ({ cursor: encodeCursor({ k: hits.find((hit) => hit.nodeId === node.nodeId)?.kind ?? '', id: node.nodeId }), node })),
-      pageInfo: { endCursor: null, hasNextPage: total > first },
-      totalCount: total,
-    };
-  }
-
-  /**
-   * The search's answers grouped by kind, as a reader meets them (decision 0036, section 7): each kind's word, how many
-   * answers it holds and its best `perKind` rows — the row's line being the entity's label, and for an entity named by a
-   * hash the matched text beside it (a commit's short hash and the first line of its message).
-   */
-  private async searchGroups(args: Record<string, unknown>, lang: string | undefined): Promise<unknown[]> {
-    const text = typeof args['text'] === 'string' ? args['text'] : '';
-    const wanted = Array.isArray(args['kinds']) ? new Set((args['kinds'] as unknown[]).filter((one): one is string => typeof one === 'string')) : undefined;
-    const perKind = boundedInteger(args['perKind'], SEARCH_GROUP_ROWS.default, 1, SEARCH_GROUP_ROWS.max, '/perKind');
-    const hits = await this.searchHits(text, wanted, lang, Math.max(perKind * 4, 40), true);
-    const groups = new Map<string, { rows: Map<string, { hit: (typeof hits)[number]; best: number }> }>();
-    for (const hit of hits) {
-      const held = groups.get(hit.kind) ?? { rows: new Map() };
-      const row = held.rows.get(hit.nodeId) ?? { hit, best: 3 };
-      if (hit.rank < row.best) { row.hit = hit; row.best = hit.rank; }
-      held.rows.set(hit.nodeId, row);
-      groups.set(hit.kind, held);
-    }
-    const retained: {
-      kind: string; count: number; best: number;
-      results: { node: EntityValue; label: string; hit: (typeof hits)[number]; best: number }[];
-    }[] = [];
-    for (const [kind, group] of groups) {
-      // The rows a reader meets first: the label matches, and among them the shorter label (a path's own file before a
-      // folder that holds it), then the answer's own order. Labels are read for the candidates, not for the whole kind.
-      const candidates = [...group.rows.values()].sort((left, right) => left.best - right.best || Number(left.hit.nodeId) - Number(right.hit.nodeId)).slice(0, Math.max(perKind * 4, 40));
-      const named: (typeof retained)[number]['results'] = [];
-      for (const row of candidates) {
-        const node = this.entityFromRow({ node_id: row.hit.nodeId, uid: row.hit.uid, key: row.hit.key, entity: row.hit.kind }, lang);
-        if (node === undefined) continue;
-        const label = await this.labelOf(node);
-        named.push({ node, label, hit: row.hit, best: row.best });
-      }
-      named.sort((left, right) => left.best - right.best || left.label.length - right.label.length || byCodePoint(left.label, right.label));
-      const results = named.slice(0, perKind);
-      if (results.length === 0) continue;
-      retained.push({ kind, count: group.rows.values().next().value?.hit.total ?? 0, best: results[0]!.best, results });
-    }
-    const values = await this.searchValues(retained.flatMap(group => group.results.map(row => row.hit)));
-    const out: { kind: string; label: string; count: number; best: number; results: unknown[] }[] = retained.map(group => ({
-      kind: group.kind, label: this.kindWord(group.kind, lang), count: group.count, best: group.best,
-      results: group.results.map(row => {
-        const matched = values.get(row.hit.assertionId);
-        if (matched === undefined) throw new Error(`${import.meta.path}: the matched assertion ${row.hit.assertionId} has no text value`);
-        return { node: row.node, line: searchLine(row.label, matched), matched: searchExcerpt(matched, text) };
-      }),
-    }));
-    // The catalogue's own kinds answer too: a reader who types a kind's word means the kind, not only its records.
-    const catalogue = await this.catalogueSearchGroup(text, wanted, lang, perKind);
-    if (catalogue !== undefined) out.push(catalogue);
-    // The kind whose best answer ranks highest leads; the fuller kind leads among equals.
-    return out
-      .sort((left, right) => left.best - right.best || right.count - left.count || byCodePoint(left.label, right.label))
-      .map(({ kind, label, count, results }) => ({ kind, label, count, results }));
-  }
-
-  /** The catalogue entries whose own word or definition holds the words asked: the kinds a reader may mean. */
-  private async catalogueSearchGroup(text: string, wanted: ReadonlySet<string> | undefined, lang: string | undefined, perKind: number): Promise<{ kind: string; label: string; count: number; best: number; results: unknown[] } | undefined> {
-    if (wanted !== undefined && !wanted.has('catalogue')) return undefined;
-    const needle = text.trim().toLowerCase();
-    if (needle === '') return undefined;
-    const data = await this.catalogueData();
-    const rows: { best: number; label: string; line: string; matched: string; value: EntityValue }[] = [];
-    for (const entry of data.byName.values()) {
-      const words = this.catalogueTitle(entry, lang);
-      const definition = this.catalogueDefinition(entry, lang) ?? '';
-      const lower = words.toLowerCase();
-      const best = lower === needle ? 0 : lower.startsWith(needle) ? 1 : lower.includes(needle) ? 2 : definition.toLowerCase().includes(needle) ? 3 : 9;
-      if (best === 9) continue;
-      const node = this.catalogueEntityValue(entry, lang);
-      // The field the words were found in: the kind's own word, or the definition that holds them.
-      const matched = best === 3 && definition !== '' ? definition : words;
-      rows.push({ best, label: words, line: `${words}${definition === '' ? '' : ` — ${definition.length > 90 ? `${definition.slice(0, 90).replace(/\s+\S*$/u, '')}…` : definition}`}`, matched, value: node });
-    }
-    if (rows.length === 0) return undefined;
-    rows.sort((left, right) => left.best - right.best || left.label.length - right.label.length || byCodePoint(left.label, right.label));
-    return { kind: 'catalogue', label: 'catalogue', count: rows.length, best: rows[0]!.best, results: rows.slice(0, perKind).map((row) => ({ node: row.value, line: row.line, matched: searchExcerpt(row.matched, text) })) };
   }
 
   /** The catalogue's word for a kind in the reader's language, else its English word, else the kind's name. */
@@ -4107,16 +3853,6 @@ export class ReadContext {
     if (!this.kindByType.has(typeName)) return undefined;
     return { nodeId, uid, kind: entityName, key, typeName, ...(lang === undefined ? {} : { lang }) };
   }
-}
-
-/**
- * The kinds a reader's search covers: the ones the product declares. The engine's own records — an operation, a unit, an
- * assertion, a chain — are bookkeeping of the execution, not entities a reader looks for, and their values are machine
- * words (a key, a raw request, an escaped payload) that would fill the answer ahead of what was meant (ALX-3426). The
- * fill's `madarch graph search` is not narrowed this way: an agent reads the whole graph it was given.
- */
-export function searchableKinds(published: PublishedManifest, declared: ReadonlyMap<string, unknown>): readonly PublishedKind[] {
-  return published.kinds.filter((kind) => declared.has(kind.name));
 }
 
 /** The `<field>Where` operators, as a SQL clause over one expression. */
