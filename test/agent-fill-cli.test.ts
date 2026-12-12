@@ -1,3 +1,4 @@
+import './fixtures/pinned-text-gate.js';
 import { gitBlobIdOf } from '../src/knowledge/product-pinned-source.js';
 /**
  * The agent fill reads the graph through madarch’s CLI (owner's decision, 2026-11-15): the task it is given is
