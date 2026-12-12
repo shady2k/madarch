@@ -12,7 +12,7 @@ import { startupBegin, withStartupRole } from '../obs/log.js';
  * Facts go to standard output, one per line.
  */
 import { withSpan, withSpanSync } from '../obs/trace.js';
-import { publishStoreOwner, withStorePreparationOwner } from './store-preparation.js';
+import { withStorePreparationOwner } from './store-preparation.js';
 import { roleWordOf } from './role-word.js';
 import { selfCommand } from './self-command.js';
 import { MANIFESTS_GUIDE } from './guides.js';
@@ -609,14 +609,12 @@ export async function main(args: readonly string[], deps: CliDeps = {}): Promise
   if (typeof parsed === 'number') return parsed;
   if (command === 'daemon-serve' && !args.includes('--role') && process.env.MADARCH_ROLE !== 'api' && process.env.MADARCH_ROLE !== 'fill' && process.env.MADARCH_STORE_OWNER_URL === undefined) {
     return await withStorePreparationOwner(async () => {
-      const home = productHomeOf(parsed.home);
       // The daemon API validates every product before binding, and it prepares the stores of the products it serves:
       // the launcher repeats neither in the preparation service process.
       // The launcher must leave the scope root before it spawns the API role.
       const layout: NodeJS.ProcessEnv = { ...process.env };
       const { prepareSandboxCgroupForChild, CGROUP_ANSWER } = await import('../plugin/sandbox-delegation.js');
       const cgroup = await prepareSandboxCgroupForChild(layout);
-      const unpublish = publishStoreOwner(home);
       const { command, args: childArgs } = selfCommand(['--role', 'api', ...args]);
       // The role's environment is this one as it stands now — the store owner's address and token are set since the
       // layout was made — with the layout the launcher made for it.
@@ -641,7 +639,7 @@ export async function main(args: readonly string[], deps: CliDeps = {}): Promise
       };
       process.once('SIGTERM', stop); process.once('SIGINT', stop);
       try { return await child.exited; }
-      finally { process.off('SIGTERM', stop); process.off('SIGINT', stop); unpublish?.(); }
+      finally { process.off('SIGTERM', stop); process.off('SIGINT', stop); }
     });
   }
   const { home, port } = parsed;
