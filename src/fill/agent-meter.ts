@@ -246,8 +246,8 @@ export interface AgentMeterOptions {
    * replacing the stream's estimate — is a negative delta.
    */
   readonly onSpend?: (tokens: number, reported: boolean) => void;
-  /** Persist a late run-cap overrun before this turn can finish. */
-  readonly onOverrun?: (overrun: { readonly limit: number; readonly estimateAtStop: number; readonly reported: number }) => Promise<void>;
+  /** Persist a run-cap overrun before this turn can finish. Only a cancelled turn requires a hard-cap pause. */
+  readonly onOverrun?: (overrun: { readonly limit: number; readonly estimateAtStop: number; readonly reported: number }, afterCancellation: boolean) => Promise<void>;
   /** Spend already durable from earlier attempts, used for the plugin's own bounds. */
   readonly adopted?: readonly AgentUsageRecord[];
 }
@@ -386,7 +386,7 @@ export class AgentMeter {
     return await this.#end(turn, result.usage, accounting);
   }
 
-  async #end(turn: Turn, usage?: AcpUsageReport, accounting?: AcpUsageAccounting): Promise<AgentUsageStop | undefined> {
+  async #end(turn: Turn, usage?: AcpUsageReport, accounting?: AcpUsageAccounting, afterCancellation = false): Promise<AgentUsageStop | undefined> {
     const normalized = usage === undefined ? undefined : usageIncrement(turn.baseline.tokens, usage, accounting);
     if (normalized !== undefined) {
       const liveEstimate = this.#tokens.totalTokens;
@@ -424,7 +424,7 @@ export class AgentMeter {
     this.#writeSpan(turn, record);
     if (this.#options.save !== undefined) this.#pending.set(turn.id, turn);
     await this.flush();
-    if (turn.overrun !== undefined) await this.#options.onOverrun?.(turn.overrun);
+    if (turn.overrun !== undefined) await this.#options.onOverrun?.(turn.overrun, afterCancellation);
     return this.#stop;
   }
 
@@ -535,7 +535,7 @@ export class AgentMeter {
       const usage = await this.#lateUsage(session, usageAfterCancel);
       if (usage !== undefined) answer.usage = usage;
     }
-    const stop = await this.#end(turn, answer.usage, options.accounting);
+    const stop = await this.#end(turn, answer.usage, options.accounting, answer.stopReason === 'cancelled');
     return { result: answer, stop };
   }
 

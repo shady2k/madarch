@@ -215,16 +215,22 @@ export class RunBudgetPause {
   }
 
   /**
-   * Asks the run to pause: the control a person's «Пауза» writes, the threshold and the reason kept on the run's own
-   * record, and one durable progress event in the run's journal. The write is idempotent, and a run that is no longer
-   * running takes nothing.
+   * Journal every reported overrun. A normal final report leaves the current attempt free to publish its admitted
+   * facts. The shared cap already refuses later prompts. Pause only if a cancelled turn's report first reveals
+   * that it crossed the cap.
    */
-  async overrun(overrun: { readonly limit: number; readonly estimateAtStop: number; readonly reported: number }): Promise<void> {
-    if (this.#checking !== undefined) await this.#checking;
+  async overrun(overrun: { readonly limit: number; readonly estimateAtStop: number; readonly reported: number }, afterCancellation: boolean): Promise<void> {
     const reason = `Run token overrun: cap ${String(overrun.limit)}, estimate at stop ${String(overrun.estimateAtStop)}, reported run spend ${String(overrun.reported)}.`;
-    await recordRunPauseSetting(this.#options.owner, { runId: this.#options.run, afterTokens: this.#afterTokens, reason });
-    if (this.#state !== 'paused') await this.#pause(overrun.reported, reason);
-    else await appendProgress(this.#options.owner, { runId: this.#options.run, at: this.#options.clock?.() ?? Date.now(), stage: '', unitId: '', generation: null, kind: 'run-paused', summary: reason });
+    await appendProgress(this.#options.owner, { runId: this.#options.run, at: this.#options.clock?.() ?? Date.now(), stage: '', unitId: '', generation: null, kind: 'run-token-overrun', summary: reason });
+    if (!afterCancellation || overrun.estimateAtStop > overrun.limit) return;
+
+    // Use the same in-flight check as the soft threshold so both paths request the pause only once.
+    while (this.#checking !== undefined) await this.#checking;
+    if (this.#state === 'paused') return;
+    this.#checking = this.#pause(overrun.reported, reason)
+      .then(() => this.#state)
+      .finally(() => { this.#checking = undefined; });
+    await this.#checking;
   }
 
   async #pause(tokens: number, overrideReason?: string): Promise<void> {
