@@ -1,7 +1,8 @@
 /**
  * Where one run's own records stand beside its trace (madarch-64o5.88): a folder per run, named by the run id's stem,
- * holding one file per agent unit attempt's exchange and one per plugin run's standard error. The trace's trimming takes the
- * folders with the trace, and the logs page reads them from the same place the trace stands under.
+ * holding one file per agent unit attempt's exchange, one per plugin run's standard error, and one per unit of the
+ * refusals the attempt recorded for replay (ALX-3711). The trace's trimming takes the folders with the trace, and the
+ * logs page reads them from the same place the trace stands under.
  */
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
@@ -15,6 +16,14 @@ export function agentExchangeFolder(tracesFolder: string, run: string): string {
 /** One run's plugin logs: one text file per unit, the tail of what the plugin wrote on standard error. */
 export function pluginLogFolder(tracesFolder: string, run: string): string {
   return join(tracesFolder, `${traceStem(run)}.plugins`);
+}
+
+/**
+ * One run's recorded refusals (ALX-3711): one JSON line per command the fill attempt refused, with the argv and the
+ * standard input the agent sent, so the same request answers again on a clean snapshot without a model.
+ */
+export function agentFailureFolder(tracesFolder: string, run: string): string {
+  return join(tracesFolder, `${traceStem(run)}.failures`);
 }
 
 /**

@@ -36,8 +36,9 @@ export interface RetentionSweep {
   readonly keptRuns: number;
 }
 
-/** The folders a run's record keeps beside its trace: its agent units' exchanges and its plugin runs' standard error. */
-const SIDE_SUFFIXES: readonly string[] = ['.agents', '.plugins'];
+/** The folders a run's record keeps beside its trace: its agent units' exchanges, its plugin runs' standard error, and
+ * the refusals its attempt recorded for replay (ALX-3711). */
+const SIDE_SUFFIXES: readonly string[] = ['.agents', '.plugins', '.failures'];
 
 /**
  * The trace files a writer holds open in this process (ALX-2211): a sweep leaves every one of them alone, not only the

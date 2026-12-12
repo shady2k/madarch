@@ -143,7 +143,7 @@ run('the restored items', () => {
       await page.keyboard.press('Escape');
 
       // The home: the live fill line while a fill runs, then the incomplete card after a later commit.
-      await fetch(`${base}products/alpha/api/fill-selected`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected: ['code.file'], pluginsOnly: true }) }).catch(() => undefined);
+      await fetch(`${base}products/alpha/api/fill-runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected: ['code.file'], pluginsOnly: true }) }).catch(() => undefined);
       await open('products/alpha/');
       // The home's sections stand as soon as their answer comes; a slow read under a running fill shows its shapes, and
       // the picture waits for the sections themselves (madarch-64o5.136).

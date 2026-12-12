@@ -5,6 +5,13 @@ export interface CommandDefinition {
   readonly annotations?: { readonly readOnlyHint?: boolean; readonly destructiveHint?: boolean };
 }
 
+/**
+ * The shortest citation a write row accepts, in the words the agent reads in `madarch fill describe` and in a refused
+ * row (ALX-3803): the pinned read answers `evidenceBase`, and the citation copies it instead of a bare uid.
+ */
+export const evidenceFormat =
+  'Copy the evidenceBase that madarch graph text returned: pass evidence.target = evidenceBase.target, and evidenceBase.path, commit and digest with the lineStart and lineEnd you read. A bare uid under evidence.target names no pinned text and is not a citation.';
+
 export interface UnitToolAnswer {
   readonly answer: unknown;
   readonly isError: boolean;

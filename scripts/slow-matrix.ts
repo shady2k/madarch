@@ -2,18 +2,16 @@
 /**
  * `bun scripts/slow-matrix.ts`: the matrix of the `slow-files` job, read from the
  * slow list. The `slow-plan` job of `.github/workflows/ci.yml` asks for it and the
- * `slow-files` job takes it through `fromJson`, so the required per-file jobs are
+ * `slow-files` job takes it through `fromJson`, so the required tests are
  * data of `test/slow-files.json` instead of a list written into the workflow: a
  * probe adds or moves a required file with a data change, and `.github/workflows/`
  * stays as it is.
  *
- *   bun scripts/slow-matrix.ts    {"include":[{"file":"test/a.test.ts","cases":2}]}
- *
- * An entry that carries `cases` holds a required job of its own: the shards leave
- * every listed file out, so that job is the file's blocking coverage, and it proves
- * that many cases ran (`expect_cases`). An entry without `cases` runs only in the
+ * An entry that carries `cases` runs in one of up to five required batches. The
+ * shards leave every listed file out, so the batch proves that many cases ran
+ * for each of its files. An entry without `cases` runs only in the
  * nightly `slow-tests.yml`, or in a named step of `ci.yml` that is not this
- * matrix (`partition-bootstrap`). The entries keep the list's order; the check
+ * matrix (`partition-bootstrap`). The check
  * command refuses a `cases` value that is not a positive whole number
  * (`scripts/run-tests.ts`) and one on a red entry (`scripts/check-slow-tests.ts`).
  *
@@ -31,6 +29,7 @@ import { parseArgs } from 'node:util';
 import { readSlowList, SLOW_LIST, testFiles, type SlowList } from './run-tests.js';
 
 const USAGE = 'usage: bun scripts/slow-matrix.ts';
+const BATCH_COUNT = 5;
 
 /** The script names itself the way its own messages always have: by its path in the checkout. */
 function fail(message: string): never {
@@ -38,20 +37,32 @@ function fail(message: string): never {
   process.exit(2);
 }
 
-export interface SlowMatrixEntry {
+interface SlowMatrixEntry {
   readonly file: string;
   readonly cases: number;
 }
-export interface SlowMatrix {
-  readonly include: readonly SlowMatrixEntry[];
-}
-
-/** The required jobs the slow list names: every entry that carries its cases, in list order. */
-export function slowMatrix(slow: SlowList): SlowMatrix {
+/** Start with the longest files and always add to the least-loaded batch. */
+export function slowMatrix(slow: SlowList) {
+  const required = slow.files.flatMap(({ path, cases, seconds }) =>
+    cases === undefined ? [] : [{ file: path, cases, seconds }],
+  ).sort((left, right) => right.seconds - left.seconds);
+  const batches = Array.from({ length: Math.min(BATCH_COUNT, required.length) },
+    () => ({ files: [] as SlowMatrixEntry[], seconds: 0 }),
+  );
+  for (const { file, cases, seconds } of required) {
+    const batch = batches.reduce((least, candidate) =>
+      candidate.seconds < least.seconds ? candidate : least,
+    );
+    batch.files.push({ file, cases });
+    batch.seconds += seconds;
+  }
   return {
-    include: slow.files
-      .filter(entry => entry.cases !== undefined)
-      .map(entry => ({ file: entry.path, cases: entry.cases! })),
+    include: batches.map(({ files, seconds }, index) => ({
+      batch: index + 1,
+      estimatedSeconds: Math.ceil(seconds),
+      // Pass this JSON string through the step environment as a single value.
+      files: JSON.stringify(files),
+    })),
   };
 }
 

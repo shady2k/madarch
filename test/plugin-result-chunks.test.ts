@@ -32,7 +32,7 @@ send({jsonrpc:'2.0',id:'introduce',method:'introduce',params:{protocol:${JSON.st
   let session;
   try {
     session=await new PluginHost({pluginFolder:root,repository:root,workRoot:join(root,'work'),trust:'validation',env:{...process.env,MADARCH_PLUGIN_SANDBOX:'off'},graph:{ownFacts:async()=>({vertices:[],edges:[]}),files:async()=>[],value:async()=>null},requests,...(options.trusted===false?{}:{operations:{async apply(unitId,key,operation,preconditions,contractVersion){calls.push({unitId,key,operation,preconditions,contractVersion});if(options.providerDelayMs)await Bun.sleep(options.providerDelayMs);if(options.fail)throw new Error('fixture admission refused');if (typeof operation !== 'object' || operation === null || !('vertices' in operation)) throw new Error('expected vertices operation');
-      operations.push(operation);return {operationUid:key,accepted:true};}}}),limits:{unitMs:3000,...(options.maxUnitOutputBytes===undefined?{}:{maxUnitOutputBytes:options.maxUnitOutputBytes})}}).open();
+      operations.push(operation);return 1;}}}),limits:{unitMs:3000,...(options.maxUnitOutputBytes===undefined?{}:{maxUnitOutputBytes:options.maxUnitOutputBytes})}}).open();
     if(options.planning){
       let refusal:unknown;
       try{await session.planOutput({unitId:'transport',kind:'item',key:{id:'all'}});}catch(error){refusal=error;}
@@ -69,7 +69,7 @@ test('one operation above the message bound refuses in the SDK before anything i
 },15_000);
 
 test('the host stops a plugin that writes a line above the message bound itself',async()=>{
-  const {outcome}=await operationRun({raw:`send({jsonrpc:'2.0',id:'write',method:'facts.apply',params:{unitId:message.params.unit.unitId,key:'one',operation:{vertices:[{kind:'item',key:{id:'one'},values:{text:'x'.repeat(1_200_000)}}]}}});`});
+  const {outcome}=await operationRun({raw:`send({jsonrpc:'2.0',id:'write',method:'facts.apply',params:{unitId:message.params.unit.unitId,input:{key:'one',operation:{vertices:[{kind:'item',key:{id:'one'},values:{text:'x'.repeat(1_200_000)}}]}}}});`});
   expect(outcome.state).toBe('not-extracted');
   if(outcome.state==='not-extracted')expect(outcome.cause.code).toBe('message-too-large');
 },15_000);
@@ -84,21 +84,21 @@ test('immediate writes cannot bypass the per-unit output cap',async()=>{
 test('trusted admission failure refuses the unit without accepting an operation',async()=>{
   const {outcome,operations}=await operationRun({count:1,textBytes:10,fail:true});
   expect(outcome.state).toBe('not-extracted');
-  if(outcome.state==='not-extracted')expect(outcome.cause.message).toContain('fixture admission refused');
+  if(outcome.state==='not-extracted')expect(outcome.cause.message).toContain('INTERNAL');
   expect(operations).toEqual([]);
 },15_000);
 
 test('a writing plugin cannot apply facts without a trusted operation provider',async()=>{
   const {outcome,operations}=await operationRun({count:1,textBytes:10,trusted:false});
   expect(outcome.state).toBe('not-extracted');
-  if(outcome.state==='not-extracted')expect(outcome.cause.message).toContain('trusted operation host');
+  if(outcome.state==='not-extracted')expect(outcome.cause.message).toContain('OPERATION_UNAVAILABLE');
   expect(operations).toEqual([]);
 },15_000);
 
 test('an empty idempotency key is refused before reaching the trusted provider',async()=>{
   const {outcome,operations}=await operationRun({count:0,script:"await context.facts.apply('',{vertices:[]});"});
   expect(outcome.state).toBe('not-extracted');
-  if(outcome.state==='not-extracted')expect(outcome.cause.code).toBe('malformed-message');
+  if(outcome.state==='not-extracted')expect(outcome.cause.message).toContain('INVALID_ARGUMENT at /key');
   expect(operations).toEqual([]);
 },15_000);
 
@@ -110,14 +110,14 @@ test('facts in a final unit summary are refused rather than published',async()=>
 },15_000);
 
 test('facts.apply cannot name a unit that is not active',async()=>{
-  const {outcome,operations,requests}=await operationRun({raw:"send({jsonrpc:'2.0',id:'write',method:'facts.apply',params:{unitId:'inactive',key:'one',operation:{vertices:[]}}});send({jsonrpc:'2.0',id:message.id,result:{unitId:message.params.unit.unitId,end:{state:'complete'}}});"});
+  const {outcome,operations,requests}=await operationRun({raw:"send({jsonrpc:'2.0',id:'write',method:'facts.apply',params:{unitId:'inactive',input:{key:'one',operation:{vertices:[]}}}});send({jsonrpc:'2.0',id:message.id,result:{unitId:message.params.unit.unitId,end:{state:'complete'}}});"});
   expect(outcome.state).toBe('extracted');
   expect(operations).toEqual([]);
-  expect(requests.finish()).toContainEqual(expect.objectContaining({method:'facts.apply',outcome:'refused',cause:'operation-not-bound'}));
+  expect(requests.finish()).toContainEqual(expect.objectContaining({method:'facts.apply',outcome:'refused',cause:'ATTEMPT_ENDED'}));
 },15_000);
 
 test('completion cannot overtake an unanswered atomic operation',async()=>{
-  const {outcome}=await operationRun({providerDelayMs:100,raw:"send({jsonrpc:'2.0',id:'write',method:'facts.apply',params:{unitId:message.params.unit.unitId,key:'one',operation:{vertices:[]}}});send({jsonrpc:'2.0',id:message.id,result:{unitId:message.params.unit.unitId,end:{state:'complete'}}});"});
+  const {outcome}=await operationRun({providerDelayMs:100,raw:"send({jsonrpc:'2.0',id:'write',method:'facts.apply',params:{unitId:message.params.unit.unitId,input:{key:'one',operation:{vertices:[]}}}});send({jsonrpc:'2.0',id:message.id,result:{unitId:message.params.unit.unitId,end:{state:'complete'}}});"});
   expect(outcome.state).toBe('not-extracted');
   if(outcome.state==='not-extracted')expect(outcome.cause.code).toBe('operation-pending');
 },15_000);
@@ -134,5 +134,5 @@ test('output planning cannot admit facts before extraction starts',async()=>{
   const {refusal,operations,requests}=await operationRun({count:0,planning:true});
   expect(refusal).toBeDefined();
   expect(operations).toEqual([]);
-  expect(requests.finish()).toContainEqual(expect.objectContaining({method:'facts.apply',outcome:'refused',cause:'operation-not-bound'}));
+  expect(requests.finish()).toContainEqual(expect.objectContaining({method:'facts.apply',outcome:'refused',cause:'OPERATION_UNAVAILABLE'}));
 },15_000);

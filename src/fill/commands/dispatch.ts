@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { endpointKindNames, type FieldContract, type GraphContract } from '../../graph/contract.js';
 import { catalogueFields, inputSchema } from '../../graph/door-contract.js';
 import { graphRef } from '../../graph/read-reference-argument.js';
-import type { CommandDefinition, UnitToolAnswer } from './types.js';
+import { evidenceFormat, type CommandDefinition, type UnitToolAnswer } from './types.js';
 
 import type { CommandName, FillCommandPort } from './port.js';
 
@@ -16,9 +16,13 @@ const nonempty = z.string().min(1);
 const prose = nonempty.trim().refine(value => value !== '' && Buffer.byteLength(value) <= 1024, '1–1024 UTF-8 bytes')
   .meta({ minLength: 1, maxLength: 1024 });
 const citation = z.strictObject({
-  target: graphRef, path: nonempty.optional(), commit: nonempty.optional(), digest: nonempty.optional(),
-  lineStart: positive, lineEnd: positive,
-});
+  target: graphRef.describe('The immutable pinned-text target: evidenceBase.target from madarch graph text, never a bare uid'),
+  path: nonempty.describe('The pinned source path: evidenceBase.path').optional(),
+  commit: nonempty.describe('The pinned commit: evidenceBase.commit').optional(),
+  digest: nonempty.describe('The content digest: evidenceBase.digest').optional(),
+  lineStart: positive.describe('First cited line, counted from 1'),
+  lineEnd: positive.describe('Last cited line, inclusive'),
+}).describe(evidenceFormat);
 const rows = <Schema extends z.ZodType>(schema: Schema) => z.array(schema).min(1).max(20);
 const relationRef = { from: graphRef, to: graphRef };
 const task = [
@@ -88,7 +92,7 @@ export function fillCommands(port: FillCommandPort) {
       evidence: citation,
       ...nestedRows,
     });
-    add('put_entities', `Publish 1–20 entities of ${primary.name}. Supply each declared key and cite exact immutable lines. Read each row's status and correct rejected rows.`,
+    add('put_entities', `Publish 1–20 entities of ${primary.name}. Supply each declared key and cite exact immutable lines. Read each row's status and correct rejected rows. ${evidenceFormat}`,
       z.strictObject({ entities: rows(row) }), z.strictObject({ entities: rows(z.unknown()) }), [...keys, ...values, ...required.flatMap(relation => relation.fields)]);
   }
   const relations = contract.edge.flatMap(kind => {
@@ -104,7 +108,7 @@ export function fillCommands(port: FillCommandPort) {
       ...(kind.repeats ? { discriminator: nonempty } : {}),
       values: catalogueFields(contract, fields, false).optional(), evidence: citation,
     }));
-    add('put_relations', 'Publish 1–20 declared relations between visible entities. Use a discriminator for repeating edges and cite exact lines.',
+    add('put_relations', `Publish 1–20 declared relations between visible entities. Use a discriminator for repeating edges and cite exact lines. ${evidenceFormat}`,
       z.strictObject({ relations: rows(byKind.length === 1 ? byKind[0]! : z.discriminatedUnion('kind', [byKind[0]!, ...byKind.slice(1)])) }),
       z.strictObject({ relations: rows(z.unknown()) }), relations.flatMap(relation => relation.fields));
   }
@@ -128,23 +132,12 @@ export function fillCommands(port: FillCommandPort) {
     z.strictObject({ place: z.strictObject({ target: graphRef, line: positive, column: positive.optional() }), message: prose }));
   add('finish_fill', 'State the unit end. Use partial with its cause when scope remains unread. Use inapplicable with searched scope and citations when a complete search found no instance.',
     z.discriminatedUnion('status', task));
-  let previous = Promise.resolve();
   return {
-    definitions: [...commands.values()].map(command => command.definition),
-    async call(name: string, input: unknown): Promise<UnitToolAnswer> {
-      const command = commands.get(name as CommandName);
+    get: (name: CommandName) => commands.get(name),
+    async execute(name: CommandName, input: unknown): Promise<UnitToolAnswer> {
+      const result = await port.execute(name, input);
       const _meta = { catalogueRevision: port.revision, truncated: false };
-      const request = command?.request.safeParse(input);
-      if (request === undefined || !request.success) {
-        const pointer = request?.error?.issues[0]?.path.map(part => String(part).replaceAll('~', '~0').replaceAll('/', '~1')).join('/');
-        return { isError: true, answer: { error: {
-          code: 'INVALID_ARGUMENT', message: 'The arguments do not match the command.',
-          fixHint: 'Run madarch fill describe for the required fields and bounds.', path: pointer ? `/${pointer}` : '', retryable: false,
-        }, _meta } };
-      }
-      const current = previous.then(() => port.execute(name as CommandName, request.data));
-      previous = current.then(() => undefined, () => undefined);
-      const result = await current;
+
       return 'error' in result
         ? { isError: true, answer: { ...result, _meta } }
         : { isError: false, answer: { data: result, _meta } };

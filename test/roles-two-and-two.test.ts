@@ -113,7 +113,7 @@ describe.skipIf(skip)('two api and two fill instances against one store', () => 
     expect(absent.status).toBe(200);
     expect(await absent.json()).toEqual({ data: { entity: null } });
     // The press goes to the first api instance; the fill is claimed by one of the two fill processes.
-    const press = await fetch(`${base(api[0]!)}/api/fill`, { method: 'POST' });
+    const press = await fetch(`${base(api[0]!)}/api/fill-runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
     expect(press.status).toBe(202);
     const started = Date.now();
     // The other instance answers "idle" until the fill process has written the run: the press answers before the run

@@ -229,88 +229,11 @@ jobs:
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
           echo "slow-files matrix: $matrix" >> "$GITHUB_STEP_SUMMARY"
 
-  # The twenty green-slow files test/slow-files.json lists that this matrix runs,
-  # measured over 30 seconds alone (on a runner, or on a box for the newest entry),
-  # run here one job each. Nine are the
-  # speed-up stream's: they measured alone in three samples of the F4 tree (runs
-  # 46044618928, 46045922097 and 46046625374; every entry also names its earlier
-  # run), and eight of the nine were above the bound in every sample. The ninth,
-  # test/agent-fill-e2e.test.ts, measured 24.18 s, 36.96 s and 35.76 s — median
-  # 35.76 s, both of its cases in every sample — so its job rests on that median and
-  # on its shard sample, not on an arithmetic impossibility.
-  # test/fill-run-recovery.test.ts is the fill-retry work's;
-  # test/architecture-repository.test.ts passed in 33.971 s alone and 31.354 s in
-  # shard 1 of run 46085362733. test/fill-role-service.test.ts is
-  # madarch-47vw.7's own: one real confined fill through the role that replaced an
-  # ended one, 146 444 ms alone on box alx2078-review-fix (2 vCPU) and about 19 s
-  # owed to the fill on a runner, which is why it cannot sit in a blocking shard and
-  # keeps this named required job. test/graph-mentions-fill.test.ts
-  # is madarch-47vw.9's own: one confined plugins-only fill whose later stage reads
-  # the files the first one published, 40.059 s for the file and 36.5 s of it the
-  # case, alone on box alx2082-review-fix (2 vCPU), which is the number
-  # test/single-file-timings.json holds for it.
-  # Two entries joined this matrix with ALX-1937 (2026-11-28).
-  # test/fill-updates-run.test.ts drives one declared repository commit through the
-  # watcher, 167.43 s on box alx1937 (4 vCPU, 8 GiB). test/product-catalogue-code-boundary.test.ts
-  # holds five cases that each press a real fill on their own product, and the
-  # shards exclude it because the list names it, so this job is its blocking
-  # coverage; the complete file measured 432 630 ms on box alx1937, its plugins
-  # unconfined because the box delegates no cgroup, where the two managed presses
-  # with the fake ACP adapter are the new cost.
-  # test/agent-fill-e2e.test.ts stays here after a return attempt on 2026-11-28: two
-  # further required runs of main measured it at or below the bound alone
-  # (46099717218 at f2c55b343: 26.76 s; 46102135712 at c94b578ec: 27.38 s), but the
-  # returning pull request's first required run measured it 35 185 ms in shard 1
-  # (46105327705), above the bound; it ran in this job in the four runs after that
-  # attempt, 26.75 s, 39.19 s, 34.05 s and 38.47 s, both cases each time, and the
-  # decision to keep it as a separate required check is ALX-2061 (2026-11-28).
-  # test/catalogue-kind-relations.test.ts left this matrix on the same day: 28.01 s
-  # and 27.63 s alone in those two runs, and 27 119 / 26 506 / 24 486 / 28 437 /
-  # 24 820 ms in shard 1 of 46105327705, 46107475379, 46108016522, 46108461893 and
-  # 46108978562 (the reviewed head eac39521e). test/fill-trace.test.ts left this
-  # matrix on 2026-12-02 (madarch-stm0.14): two fresh required runner samples of its
-  # complete file met the 15 s exit, 8.11 s in job 143278242313 of PR #465
-  # (48e3bf0ea3) and 10.97 s in job 143285061742 of run 46830197579 on main
-  # (e881c09cfa), so it returns to the blocking shards and needs no named job here.
-  # test/manifest-publication.test.ts is madarch-mmzn's own and joined on 2026-12-01:
-  # its 42 cases sit at the bound on a runner, 32 463 ms alone and 30 785 ms in
-  # shard 3 in job 142752743479 of PR #441 against the 27 064 ms committed, so it
-  # moves here instead of hiding behind the gate, and this job is its blocking
-  # coverage; on box alx1717-manifest-slow (2 vCPU, arm64) the complete file is
-  # 12.66-12.77 s, and PR #441 did not change it (its base 3d3317746 measures
-  # 12.69 s there).
-  # test/producer-lifecycle.test.ts joined this matrix on 2026-12-08 (madarch-huq3.2):
-  # it drives one producer's whole lifecycle as eight real fills of its own product —
-  # bad, cached, partial, good, bad-again, inapplicable, bad-before-failed and failed —
-  # which is its subject, and it sits at the bound: the committed single-file evidence
-  # on main is 29 288 ms, and the required run of PR #553 (48129816035, job test)
-  # measured it 30 471 ms in shard 4 and 35 765 ms in the gate's own confirmation run.
-  # That pull request does not pay for it: on box alx3151-stand (4 vCPU, 8 GiB, idle,
-  # bun 1.4.2) two interleaved rounds measured main 61f9d36c9 at 141.0 s and 122.5 s
-  # and its head 297dc3b7e at 123.5 s and 121.7 s, so the warm samples differ by 0.8 s
-  # and the slower one is main's. The entry's defect, replacement and exit are in
-  # test/slow-files.json, and this job is the file's blocking coverage.
-  # The shards leave out every file the
-  # list names (the shard step here and scripts/run-tests.ts), so this required
-  # matrix is the blocking coverage of these files. Four fixtures of the list run in
-  # partition-bootstrap, not in `checks`: git-partition-bootstrap,
-  # h3-real-reconciliation, disk-support-ownership and agent-fill-cli. Every
-  # other green-slow entry runs only in the nightly slow-tests.yml, as do main's
-  # own entries in the list.
-  # Two more green entries here joined on 2026-12-08 with ALX-3270
-  # (beads madarch-x9a7.15, which owns both entries; the gate's own
-  # load-dependent margin is madarch-slow-file-budget-flakes-u3sht):
-  # test/owner-daemon-stop.test.ts and test/h3-real-disk-reconciliation.test.ts were
-  # green in shard 3 of run 48085373871 of PR #555 and over the bound alone there,
-  # 34 685 ms and 35 336 ms (30 971 ms and 30 496 ms in that shard; run 48081259284
-  # of PR #552 measured them 34 152 ms and 32 247 ms alone, and on box alx3157-src2
-  # the disk file is 42.3 s at base 783d56119 and 40.9 s at that PR's head), so a
-  # loaded runner pushed both past the bound without a change of theirs.
-  # A job fails when its run selected no file, did not name it once as the run's
-  # own header, reported fewer passing cases than the file holds, or reported a
-  # failure: a green job that cannot show the file ran is not coverage.
+  # The shards omit every path in the slow list. The matrix runs each entry
+  # with a case count in one required batch, balanced by its recorded duration.
+  # Each file gets a separate Bun process and case-count proof.
   slow-files:
-    name: slow file ${{ matrix.file }}
+    name: slow batch ${{ matrix.batch }}
     needs: slow-plan
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -336,39 +259,10 @@ jobs:
           sudo mkdir -p /sys/fs/cgroup/madarch-test
           echo '+memory +cpu +pids' | sudo tee /sys/fs/cgroup/madarch-test/cgroup.subtree_control
           sudo chown -R "$(id -u):$(id -g)" /sys/fs/cgroup/madarch-test
-      - name: Run the complete file and prove its cases ran
-        # The file and its case count reach the shell as environment data, never as
-        # the `run` text: a path with a quote in it would otherwise end the
-        # assignment, and the list is data a probe may push.
+      - name: Run the batch and prove each file's cases ran
         env:
-          SLOW_FILE: ${{ matrix.file }}
-          SLOW_CASES: ${{ matrix.cases }}
-        run: |
-          expect_cases() {
-            local log=$1 path=$2 least=$3 pass fail files headers
-            pass=$(awk '$2 == "pass" && $1 ~ /^[0-9]+$/ { n += $1 } END { print n + 0 }' "$log")
-            fail=$(awk '$2 == "fail" && $1 ~ /^[0-9]+$/ { n += $1 } END { print n + 0 }' "$log")
-            files=$(awk '/^Ran [0-9]+ tests? across [0-9]+ files?\./ { n=$5 } END { print n + 0 }' "$log")
-            headers=$(grep -Fxc "$path:" "$log" || true)
-            if [ "$files" -ne 1 ] || [ "$headers" -ne 1 ]; then
-              echo "::error file=$path,line=1::$path expected exact header once and exactly one file; files=$files headers=$headers" >&2
-              return 1
-            fi
-            if [ "$pass" -lt "$least" ] || [ "$fail" -ne 0 ]; then
-              echo "::error file=$path,line=1::$path ran $pass passing cases and $fail failures; expected at least $least passes and zero failures" >&2
-              return 1
-            fi
-          }
-          path="$SLOW_FILE"
-          log="$RUNNER_TEMP/slow-file.log"
-          set +e
-          scripts/plugin-sandbox-cgroup.sh bun run test --slow --only "$path" 2>&1 | tee "$log"
-          status=${PIPESTATUS[0]}
-          expect_cases "$log" "$path" "$SLOW_CASES"
-          checked=$?
-          set -e
-          [ "$status" -eq 0 ] || exit "$status"
-          exit "$checked"
+          SLOW_BATCH: ${{ matrix.files }}
+        run: bash scripts/ci/run-slow-batch.sh
 
   checks:
     runs-on: ubuntu-24.04

@@ -1,4 +1,4 @@
-import type { FillRunEndpoint } from '../fill/run-http.js';
+import type { FillRunEndpoint } from '../fill/attempt-listener.js';
 /** Host-side ACP agent bridge: graph-only reads, explicit writes and validated extraction results. */
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -223,6 +223,7 @@ export class PluginAgentBridge {
           cwd: workspace,
           env: run === undefined ? this.options.environment : {
             ...this.options.environment, MADARCH_API_URL: run.url, MADARCH_RUN_TOKEN: run.token,
+            MADARCH_RUN_ID: run.runId, MADARCH_UNIT_ID: run.unitId,
           },
           ...(run === undefined ? {} : { fillSandbox: true, exactEnv: true }),
           ...(acpReadFiles ? { files: {
@@ -405,8 +406,8 @@ export class PluginAgentBridge {
         if (submitted === undefined) throw unusable('this host gives the unit no submission, so no answer of its agent can be taken');
         if (submitted.end === undefined) {
           throw unusable(submitted.vertices.length + submitted.edges.length === 0
-            ? 'the agent submitted no facts and no final marker: state the unit’s end through madarch fill finish'
-            : 'the agent submitted facts and no final marker: a batch and an end of the turn prove no coverage, so state the unit’s end through madarch fill finish');
+            ? 'the agent submitted no facts and no final marker: state the unit’s end through madarch fill unit finish --stdin'
+            : 'the agent submitted facts and no final marker: a batch and an end of the turn prove no coverage, so state the unit’s end through madarch fill unit finish --stdin');
         }
         const result: unknown = {
           unitId,

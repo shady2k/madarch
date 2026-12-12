@@ -70,7 +70,7 @@ test('the answer form writes the person\'s words through the authored path, and 
     const json = (payload: unknown): Response => new Response(JSON.stringify(payload), { status: 200, headers: { 'content-type': 'application/json' } });
     if (url.pathname.endsWith('/graphql')) return json({ data: { entity: { revision: 'rev-7' } } });
     if (url.pathname.endsWith('/api/problems')) return json(listingOf(!answered));
-    if (url.pathname.endsWith('/api/authored') && method === 'PATCH') {
+    if (url.pathname.endsWith('/api/entities/q-1') && method === 'PATCH') {
       answered = true;
       return json({ entity: { uid: 'q-1' } });
     }
@@ -94,10 +94,8 @@ test('the answer form writes the person\'s words through the authored path, and 
     await act(async () => { save.click(); await new Promise((resolve) => setTimeout(resolve, 20)); });
 
     // The write is the one authored path: the question's own revision, and the person's answer as the value.
-    const write = requests.find((request) => request.path.includes('/api/authored') && request.method === 'PATCH');
-    expect(write?.path).toContain('kind=question');
-    expect(write?.path).toContain('uid=q-1');
-    expect(write?.body).toEqual({ values: { answer: 'The domains are checkout, billing and identity.' } });
+    const write = requests.find((request) => request.path.includes('/api/entities/q-1') && request.method === 'PATCH');
+    expect(write?.body).toEqual({ kind: 'question', values: { answer: 'The domains are checkout, billing and identity.' } });
     // The listing is read again: the row is closed and «Ждёт вас» counts one fewer.
     expect(page.container.querySelector('[data-testid="problem-row"]')).toBeNull();
     expect(page.container.querySelector('[data-testid="problems-total"]')?.textContent).toContain('0');

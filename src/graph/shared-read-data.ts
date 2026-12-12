@@ -1,3 +1,4 @@
+import { MANIFEST_KIND } from '../graphql/names.js';
 import { byCodePoint } from '../model/order.js';
 import { declaredKindFields, fileTextKind, type KindsManifest } from '../product/manifest/kinds.js';
 import { resolveFileText } from '../knowledge/file-text-kind.js';
@@ -313,7 +314,11 @@ export async function search(
   read: ReadContext, manifest: KindsManifest, contract: GraphContract, args: SharedReadInput<'search_entities'>, page: ReadPage,
   sourceText?: SourceTextPort, transaction?: OuterTransaction,
 ) {
-  const { selection, extra } = selectedKinds(args.kinds, contract.vertex.map(kind => kind.name).sort(byCodePoint));
+  const names = contract.vertex.map(kind => kind.name).filter(name => !args.declaredOnly || manifest.kinds.has(name));
+  const catalogueRequested = args.includeCatalogue && args.mode !== 'paths';
+  const includeCatalogue = catalogueRequested && (args.kinds === undefined || args.kinds.includes('catalogue'));
+  const { selection: selected, extra } = selectedKinds(args.kinds, (catalogueRequested ? [...names, 'catalogue'] : names).sort(byCodePoint));
+  const selection = selected.filter(name => name !== 'catalogue' && (!includeCatalogue || name !== MANIFEST_KIND));
   const limit = args.limit ?? 10;
   const { offset } = page.position;
   // The page's last needed row is read from both sources; the bound limits the statements' own work.
@@ -324,18 +329,23 @@ export async function search(
   const fileKind = resolveFileText(manifest).kind;
   // The caller's kinds reach the index as they reach the graph: a search of other kinds has no file text to look at.
   const pathOnly = args.mode === 'paths';
-  const sourceApplicable = !pathOnly && selection.includes(fileKind);
+  // An empty phrase is a listing: it names no text to find, so only the graph's names answer it (ALX-3803).
+  const listing = (args.query ?? '') === '';
+  const sourceApplicable = !pathOnly && !listing && selection.includes(fileKind);
   // The page argument keeps the graph's statement to the kinds that hold records, as a sparse catalogue's search must.
-  const found = await read.developmentMatches(args.query, pathOnly ? selection.filter(kind => kind === fileKind) : selection,
+  const found = await read.developmentMatches(args.query ?? '', pathOnly ? selection.filter(kind => kind === fileKind) : selection,
     SEARCH_SQL_BOUND, { offset: 0, ...(pathOnly ? { pathOnly: true, pathSuffix: args.pathSuffix } : {}) });
-  const graphTotal = found[0]?.total ?? 0;
+  const catalogue = includeCatalogue ? await read.developmentCatalogueMatches(args.query ?? '') : [];
+  const graphTotal = (found[0]?.total ?? 0) + catalogue.length;
   const text = pathOnly
     ? { coverage: 'unavailable' as const, excludedReasons: ['PINNED_TEXT_NOT_REQUESTED'], total: 0, matches: [] }
-    : sourceText === undefined || transaction === undefined
-      ? undefined
-      : sourceApplicable
-        ? await sourceText({ transaction, manifest, needle: args.query, limit: SEARCH_SQL_BOUND, kinds: selection })
-        : { coverage: 'complete' as const, excludedReasons: [], total: 0, matches: [] };
+    : listing
+      ? { coverage: 'unavailable' as const, excludedReasons: ['NO_PHRASE_TO_SEARCH'], total: 0, matches: [] }
+      : sourceText === undefined || transaction === undefined
+        ? undefined
+        : sourceApplicable
+          ? await sourceText({ transaction, manifest, needle: args.query!, limit: SEARCH_SQL_BOUND, kinds: selection })
+          : { coverage: 'complete' as const, excludedReasons: [], total: 0, matches: [] };
   const graphRows = found.map((hit): SearchUnionRow => ({
     rank: hit.rank ?? 4, kind: hit.node.kind, uid: hit.node.uid,
     ...(hit.path === undefined ? {} : { path: hit.path }),
@@ -347,8 +357,14 @@ export async function search(
         assertionUid: hit.matchAssertion },
     },
   }));
+  for (const hit of catalogue) {
+    graphRows.push({
+      rank: hit.rank, uid: hit.uid, kind: 'catalogue',
+      row: { ref: { uid: hit.uid }, kind: 'catalogue', label: clip(hit.label), match: { field: hit.rank === 3 ? 'definition' : 'label', preview: clip(hit.preview) } },
+    });
+  }
   const union = searchUnion({
-    graph: graphRows, graphTotal, text, query: args.query,
+    graph: graphRows, graphTotal, text, query: args.query ?? '',
     fileKind, fileSelector: sourceSelector(manifest, fileKind) ?? 'source',
   });
   const pageRows = union.rows.slice(offset, offset + limit);
@@ -359,6 +375,10 @@ export async function search(
       'Narrow the query instead of paging deeper than the search reads.', '/cursor'));
   }
   const kinds = new Map(read.published.kinds.map(kind => [kind.name, kind]));
+  const counts = new Map<string, number>();
+  if (args.declaredOnly && union.total === union.rows.length) {
+    for (const row of union.rows) counts.set(row.kind, (counts.get(row.kind) ?? 0) + 1);
+  }
   return page.items(pageRows, result => ({
     hits: result.map(row => row.row),
     textFields: Object.fromEntries([...new Set(result.map(row => row.kind))].map(kind => {
@@ -368,6 +388,7 @@ export async function search(
       return [kind, fields.sort(byCodePoint)];
     })),
     total: union.total, coverage: union.coverage,
+    ...(counts.size === 0 ? {} : { kindCounts: Object.fromEntries(counts) }),
   }), {
     next: union.rows.length > offset + limit,
     extra,

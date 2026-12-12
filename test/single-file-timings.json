@@ -3,6 +3,7 @@
   "files": {
     "test/acp-plugin-files.test.ts": 6700,
     "test/agent-exchange.test.ts": 6000,
+    "test/agent-phase.test.ts": 3191,
     "test/agent-fill-bundle.test.ts": 12000,
     "test/agent-fill-e2e.test.ts": 35760,
     "test/agent-fill-cli.test.ts": 163304,
@@ -41,6 +42,7 @@
     "test/authored-import.test.ts": 10407,
     "test/authored-remove-notify.test.ts": 2199,
     "test/authored.test.ts": 22400,
+    "test/fill-surface.test.ts": 4783,
     "test/native-task-identity.test.ts": 26032,
     "test/bounded-read.test.ts": 16610,
     "test/bulk-file-opinions.test.ts": 11800,
@@ -377,6 +379,7 @@
     "test/plugin-result-chunks.test.ts": 8500,
     "test/plugin-retraction-identities.test.ts": 6007,
     "test/plugin-snapshot-time.test.ts": 4353,
+    "test/plugin-sdk-release.test.ts": 117344,
     "test/plugin-source-binding.test.ts": 5031,
     "test/plugin-support-reconciliation.test.ts": 11487,
     "test/plugin-turn-exclusions.test.ts": 11537,
@@ -628,6 +631,8 @@
     "test/work-cli.test.ts": 17025,
     "test/import-beads.test.ts": 26963,
     "test/manifest-mapping.test.ts": 20626,
-    "test/server-observability.test.ts": 29186
+    "test/server-observability.test.ts": 29186,
+    "test/agent-ux.test.ts": 5069,
+    "test/architecture-surfaces.test.ts": 8751
   }
 }

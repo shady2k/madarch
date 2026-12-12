@@ -1,8 +1,8 @@
 # Fill CLI
 
 A fill agent uses `madarch graph` for reads and `madarch fill` for the
-attempt's submissions. The host supplies `MADARCH_API_URL` and
-`MADARCH_RUN_TOKEN`. The loopback listener authenticates every request
+attempt's submissions. The host supplies `MADARCH_API_URL`,
+`MADARCH_RUN_TOKEN`, `MADARCH_RUN_ID` and `MADARCH_UNIT_ID`. The loopback listener authenticates every request
 against the live attempt. A retry receives a fresh token. Abort or close
 revokes the attempt token.
 
@@ -23,18 +23,49 @@ Graph commands accept `--stdin` for a single structured JSON request.
 or the first populated text field in code-point order. A refusal exits
 nonzero and `--json` keeps its machine-readable code and field path.
 
+A phrase is optional beside a filter: `madarch graph search --mode paths
+--path-suffix .md --json` lists pinned file paths and `madarch graph search
+--kinds <kind> --json` lists the entities of those kinds, so an agent can
+look at the graph without guessing a word. A refusal names the field, the
+bound it broke and, for an unknown key, the keys the operation accepts
+(`--help` and `madarch describe <operationId> --json` state the same
+bounds). Cite a write row with the `evidenceBase` object `graph text`
+returns (`target`, `path`, `commit`, `digest`) plus the lines read — never
+a bare uid under `evidence.target`.
+
 The same graph commands can run against a product daemon. Start the
 daemon with `madarch start` and use the product folder as the working
 directory, or pass `--product <folder>`. To reach a remote product,
 pass its full base address with `--api-url`.
 
-Use `madarch fill describe --json` for the attempt's submission schemas.
-Submit facts with `madarch fill put-entities` and
-`madarch fill put-relations`. Finish with `madarch fill finish`, including
-for partial results. These commands read one JSON request from stdin.
+## Manage fills
+
+Use the same product address options with the fill commands.
 
 ```sh
-madarch fill finish --json <<'JSON'
+madarch fill plan --kind doc.term --json
+madarch fill start --kind doc.term --wait --json
+madarch fill list --json
+madarch fill show "$run_id" --json
+madarch fill pause "$run_id"
+madarch fill resume "$run_id" --add-tokens 1000 --revision "$revision"
+madarch fill stop "$run_id" --confirm
+madarch fill finish-partial "$run_id"
+```
+
+Start returns the single queued run ID. With `--wait`, the CLI reads that
+run's status until it ends or pauses. Resume adds to the pause budget for
+the selected run revision.
+
+## Submit from a fill attempt
+
+Use `madarch describe --json` for the attempt's submission schemas.
+Submit facts with `madarch fill unit put-entities --stdin` and
+`madarch fill unit put-relations --stdin`. Use `madarch fill unit finish --stdin`
+to record the unit's final status, including partial results. These commands read one JSON request from stdin.
+
+```sh
+madarch fill unit finish --stdin --json <<'JSON'
 {"status":"complete"}
 JSON
 ```

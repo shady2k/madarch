@@ -10,6 +10,10 @@
  * any of them. It also proves the sixty-second hang guard: the runner adds
  * `--timeout=60000` when the caller names no timeout of its own and leaves a
  * caller's `--timeout` flag alone (madarch-x9a7.5).
+ *
+ * The stand-in answers a report the case writes, so the anchor a slow entry
+ * declares is proved the way the runner reads it: the anchor's name exactly once
+ * as a pass, and at least the cases the entry declares (ALX-3787).
  */
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -35,12 +39,25 @@ writeFileSync(join(fixture, 'test', 'slow-files.json'), JSON.stringify({
   files: [{ path: 'test/c.test.ts', seconds: 31, reason: 'green-slow', result: 'green' }],
 }, null, 2));
 const fakeBun = join(bin, 'bun');
-writeFileSync(fakeBun, `#!/bin/sh\nprintf '%s\\n' "$@" > "$BUN_ARGS_LOG"\nexit 0\n`);
+// The stand-in prints whatever report the case hands it on BUN_REPORT, so a case can prove what the runner reads in
+// bun's answer without running the file the answer describes.
+writeFileSync(fakeBun, `#!/bin/sh\nprintf '%s\\n' "$@" > "$BUN_ARGS_LOG"\n[ -n "$BUN_REPORT" ] && cat "$BUN_REPORT"\nexit "${'${BUN_EXIT:-0}'}"\n`);
 chmodSync(fakeBun, 0o755);
 
 afterAll(() => rmSync(fixture, { recursive: true, force: true }));
 
 function run(...args: string[]) {
+  return standIn({}, args);
+}
+
+/** The same runner with a stand-in bun that answers the given report, and exits with the given status. */
+function runReport(report: string, ...args: string[]) {
+  const file = join(fixture, 'report.txt');
+  writeFileSync(file, report);
+  return standIn({ BUN_REPORT: file }, args);
+}
+
+function standIn(extra: Record<string, string>, args: readonly string[]) {
   rmSync(argsLog, { force: true });
   const result = Bun.spawnSync([process.execPath, RUNNER, ...args], {
     cwd: fixture,
@@ -48,6 +65,7 @@ function run(...args: string[]) {
       ...process.env,
       PATH: `${bin}:${process.env['PATH'] ?? ''}`,
       BUN_ARGS_LOG: argsLog,
+      ...extra,
     },
     stdout: 'pipe',
     stderr: 'pipe',
@@ -205,6 +223,74 @@ describe('the test runner', () => {
     } finally {
       writeFileSync(manifest, original);
     }
+  });
+
+  describe('the anchor case a slow entry declares', () => {
+    const manifest = join(fixture, 'test', 'slow-files.json');
+    const original = readFileSync(manifest, 'utf8');
+    const anchor = 'graph.search finds pinned source and its citation survives fill through REST, CLI and bwrap';
+    const others = [
+      'a missing-kind unit receives no plugin authority',
+      'the agent reads with tools',
+      'a result past the run cap is kept',
+      'a malformed answer with entries that stand publishes those entries',
+    ];
+    /** Bun's report for one file: its header, one line per case, then the run's summary. A case inside a `describe` is printed as `<the suite> > <the case>`. */
+    const report = (names: readonly string[], suite?: string): string => ['bun test v1.4.2', '', 'test/c.test.ts:', ...names.map((name) => `(pass) ${suite === undefined ? '' : `${suite} > `}${name}${name === anchor ? ' [12.34ms]' : ''}`), '', ` ${names.length} pass`, ' 0 fail', `Ran ${names.length} tests across 1 file. [2.50s]`, ''].join('\n');
+    const writeManifest = (fields: object): void => {
+      writeFileSync(manifest, `{"files":[\n${JSON.stringify({ path: 'test/c.test.ts', reason: 'green-slow', seconds: 31, result: 'green', ...fields })}\n]}`);
+    };
+    afterAll(() => writeFileSync(manifest, original));
+
+    test('passes the anchor once and the cases the entry declares, with or without the suite path bun prints', () => {
+      writeManifest({ cases: 5, anchor });
+      for (const suite of [undefined, 'the agent fill reads the graph through the madarch CLI']) {
+        const result = runReport(report([...others, anchor], suite), '--slow');
+        expect(result.status).toBe(0);
+        expect(result.stdout).toContain(`(pass) ${suite === undefined ? '' : `${suite} > `}${anchor} [12.34ms]`);
+        expect(result.stderr).not.toContain('::error');
+      }
+    });
+
+    test('fails when the anchor line is not in the output, and when it appears twice', () => {
+      writeManifest({ cases: 5, anchor });
+      const missing = runReport(report(others), '--slow');
+      expect(missing.status).toBe(1);
+      expect(missing.stderr).toContain(`::error file=test/c.test.ts,line=1::test/c.test.ts ran the anchor case ${JSON.stringify(anchor)} 0 times as a pass`);
+      const twice = runReport(report([anchor, ...others, anchor]), '--slow');
+      expect(twice.status).toBe(1);
+      expect(twice.stderr).toContain(`ran the anchor case ${JSON.stringify(anchor)} 2 times as a pass`);
+    });
+
+    test('fails when fewer cases pass than the entry declares', () => {
+      writeManifest({ cases: 5, anchor });
+      const result = runReport(report([...others.slice(0, 3), anchor]), '--slow');
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('::error file=test/c.test.ts,line=1::test/c.test.ts ran 4 passing cases; the slow list declares 5');
+      expect(result.stderr).not.toContain('the anchor case');
+    });
+
+    test('an entry without an anchor is answered exactly as before', () => {
+      writeManifest({});
+      const result = runReport('', '--slow');
+      expect(result.status).toBe(0);
+      expect(result.stderr).not.toContain('::error');
+      expect(result.called).toEqual(['test', './test/c.test.ts', '--timeout=60000']);
+    });
+
+    test('refuses an anchor that names no case, and one without the cases it is checked against', () => {
+      for (const [fields, message] of [
+        [{ anchor }, 'test/c.test.ts names an anchor case but no cases; the anchor is checked against the number of cases the entry declares'],
+        [{ cases: 2, anchor: '' }, 'test/c.test.ts names no anchor case; an anchor names the one case its file must always run'],
+        [{ cases: 2, anchor: 7 }, 'test/c.test.ts names no anchor case; an anchor names the one case its file must always run'],
+      ] as const) {
+        writeManifest(fields);
+        const result = run('--slow');
+        expect(result.status).toBe(2);
+        expect(result.stderr).toContain(`${manifest}:2: ${message}`);
+        expect(result.called).toEqual([]);
+      }
+    });
   });
 
   test('refuses unreadable or malformed manifests with an absolute source location', () => {

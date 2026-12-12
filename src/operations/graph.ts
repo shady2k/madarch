@@ -14,7 +14,7 @@ const target = ['UNKNOWN_KIND', 'AMBIGUOUS_TARGET', 'TARGET_UNAVAILABLE'] as con
 const read = (tool: SharedReadTool) => async (context: OperationContext, input: import('../graph/read-reference-argument.js').SharedReadInput<SharedReadTool>) => {
   const refusal = context.graphReadRefusal?.();
   if (refusal !== undefined) return failure('CATALOGUE_UNAVAILABLE', refusal.message, undefined, refusal.retryable);
-  return await (await context.read())(tool, input);
+  return await (await context.read!())(tool, input);
 };
 
 export const graphSchema = operation({
@@ -25,7 +25,7 @@ export const graphSchema = operation({
   options: [
     { name: 'kind', type: 'strings', path: ['kinds'], help: 'Kind names whose declared fields should be shown' },
     { name: 'includeEmpty', type: 'boolean', help: 'Include kinds with no entities' },
-    { name: 'limit', type: 'integer', help: 'Maximum kinds per page' },
+    { name: 'limit', type: 'integer', help: 'Maximum kinds per page (1–100)' },
     { name: 'cursor', type: 'string', help: 'Continue the previous page' },
   ],
   output: success(z.strictObject({
@@ -41,13 +41,16 @@ export const graphSearch = operation({
   id: 'graph.search', command: ['graph', 'search'], method: 'GET', path: '/api/graph/search', permission: 'read',
   input: sharedReadRequests.search_entities.schema, run: read('search_entities'), tool: 'search_entities', errors: common,
   help: sharedReadRequests.search_entities.description, example: 'madarch graph search "payment schedule" --limit 10',
-  query: { query: 'string', mode: 'string', pathSuffix: 'string', kinds: 'strings', limit: 'integer', cursor: 'string' },
-  argument: { name: 'query', type: 'string', help: 'Search phrase', required: true }, stdin: true,
+  query: { query: 'string', mode: 'string', pathSuffix: 'string', kinds: 'strings', limit: 'integer', cursor: 'string', declaredOnly: 'boolean', includeCatalogue: 'boolean', lang: 'string' },
+  argument: { name: 'query', type: 'string', help: 'Search phrase; omit it with a filter (--mode paths, --path-suffix, --kinds) to list', required: false }, stdin: true,
   options: [
     { name: 'kinds', type: 'strings', help: 'Comma-separated kind names' },
-    { name: 'mode', type: 'string', help: 'Search all evidence (all) or file paths (paths)' },
-    { name: 'pathSuffix', type: 'string', help: 'File suffix to match in paths mode' },
-    { name: 'limit', type: 'integer', help: 'Maximum hits' },
+    { name: 'mode', type: 'string', help: 'Search all evidence (all) or list file paths (paths)' },
+    { name: 'pathSuffix', type: 'string', help: 'File suffix to match in paths mode (requires --mode paths)' },
+    { name: 'declaredOnly', type: 'boolean', help: 'Only kinds declared by the product' },
+    { name: 'includeCatalogue', type: 'boolean', help: 'Include matches in the catalogue’s kind names and definitions' },
+    { name: 'lang', type: 'string', help: 'Preferred language for graph text' },
+    { name: 'limit', type: 'integer', help: 'Maximum hits (1–50)' },
     { name: 'cursor', type: 'string', help: 'Continue the previous page' },
   ],
   output: success(z.strictObject({
@@ -58,7 +61,7 @@ export const graphSearch = operation({
         lineEnd: z.number().optional(), assertionUid: z.string().nullable().optional(),
       }),
     })),
-    textFields: z.record(z.string(), names), total: counts,
+    textFields: z.record(z.string(), names), total: counts, kindCounts: z.record(z.string(), counts).optional(),
     coverage: z.strictObject({ graph: z.enum(['complete', 'partial']), sourceText: z.enum(['complete', 'partial', 'unavailable']), excludedReasons: names }),
   })),
 });

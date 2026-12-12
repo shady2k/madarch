@@ -15,7 +15,7 @@ import { byCodePoint } from '../model/order.js';
 import { activeExistenceSql, loadAssertions } from './assertion-read.js';
 import { selectAssertions } from './assertion-selection.js';
 import { withSpan } from '../obs/trace.js';
-import type { PluginGraphAddress, PluginGraphRemovedEnd } from '../plugin/protocol.js';
+import type { PluginGraphAddress, PluginGraphRemovedEnd } from '../operations/plugin-stdio.js';
 
 /** How many rows one page holds unless the caller asks for fewer; a read past this asks again with a cursor. */
 export const CONSISTENCY_PAGE = 200;
