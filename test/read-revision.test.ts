@@ -11,6 +11,7 @@
  * assertions move the revision, not how the pinned index is built.
  */
 import { expect, test } from 'bun:test';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -36,11 +37,12 @@ const matches: readonly PinnedTextReadMatch[] = paths.map((path, index) => ({
   uid: `00000000-0000-4000-8000-00000000000${index + 1}`, path, lineStart: 1, lineEnd: 1, preview: 'readme',
 }));
 
-type Answer = UnitToolAnswer['answer'] as {
-  data?: { hits: { label: string }[]; total: number; coverage: { sourceText: string } };
-  error?: { code: string };
-  _meta?: { nextCursor?: string };
-};
+/** The page a search answers, as the cases read it. */
+interface Answer {
+  readonly data?: { readonly hits: readonly { readonly label: string }[]; readonly total: number; readonly coverage: { readonly sourceText: string } };
+  readonly error?: { readonly code: string };
+  readonly _meta?: { readonly nextCursor?: string };
+}
 
 interface Fixture {
   /** The reader's own path: the fill attempt's read over one product's store. */
@@ -107,7 +109,7 @@ async function fixture(): Promise<Fixture> {
 
 /** The page's answer, insisting the read failed for no reason: a refusal here is the defect the case states. */
 function page(answer: UnitToolAnswer): Answer {
-  const held = answer.answer as Answer;
+  const held = answer.answer as unknown as Answer;
   if (held.error !== undefined) throw new Error(`The page was refused: ${JSON.stringify(held.error)}`);
   return held;
 }
@@ -149,9 +151,11 @@ test('a statement of the product between two pages still refuses the continuatio
     const cursor = first._meta!.nextCursor;
     expect(cursor).toBeString();
     // The product's own content: a page after it would state rows the cursor was not taken against.
-    await store.write({ vertices: [{ kind: store.blobKind, key: { digest: 'a'.repeat(64) }, values: { content: 'readme changed' }, ...producer }], removals: [] });
+    const content = 'readme changed\n';
+    const digest = createHash('sha256').update(content, 'utf8').digest('hex');
+    await store.write({ vertices: [{ kind: store.blobKind, key: { digest }, values: { content }, ...producer }], removals: [] });
     const refused = await store.read('search_entities', { query: 'readme', limit: 2, cursor });
-    expect((refused.answer as Answer).error?.code).toBe('CURSOR_STALE');
+    expect((refused.answer as unknown as Answer).error?.code).toBe('CURSOR_STALE');
   } finally {
     store.dispose();
   }
