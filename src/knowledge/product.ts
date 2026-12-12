@@ -113,6 +113,7 @@ import { problemFingerprint, problemTaskLanguage, problemTaskRecord, problemTask
 import type { Author } from '../loop/entities.js';
 import type { ProblemLink } from '../problems/types.js';
 import { entityPageAddress } from './addresses.js';
+import { reportedNewTokens } from '../fill/agent-meter.js';
 import { noRunUsage, readKindUsage, readRunObservedUsage, readRunObservedUsages, type KindUsageView } from '../adapters/agent-usage.js';
 import type { AgentUsageReport } from '../graph/agent-usage.js';
 import { personBinding, personDecisionBinding, personOperationBinding, agentBinding } from '../graph/system-installation.js';
@@ -3353,12 +3354,12 @@ export class KnowledgeProduct {
     if (options.revision !== undefined && setting.resumeRevision !== null && options.revision <= setting.resumeRevision) {
       return { ok: false as const, status: 409, message: `${here()}: the click at revision ${String(options.revision)} is stale — the run's resume at revision ${String(setting.resumeRevision)} already applies, and this pause is not the one it was made against` };
     }
-    const observed = await readRunObservedUsage(owner, runId);
+    const observed = reportedNewTokens((await readRunObservedUsage(owner, runId)).rows);
     // A spend the agent never reported is unknown, never a zero one: no added budget can be shown to stand above it.
     if (!observed.reported) return { ok: false as const, status: 409, message: `${here()}: the run's observed spend is unknown — its agent reported no usage — so no new bound can stand above it` };
     const next = (setting.afterTokens ?? 0) + options.addTokens;
-    const spent = observed.totalTokens;
-    if (next <= spent) return { ok: false as const, status: 409, message: `${here()}: the new pause bound ${String(next)} does not stand above the run's observed spend ${String(spent)}: add more than ${String(spent - (setting.afterTokens ?? 0))} tokens` };
+    const spent = observed.tokens;
+    if (next <= spent) return { ok: false as const, status: 409, message: `${here()}: the new pause bound ${String(next)} does not stand above the run's ${String(spent)} confirmed new tokens: add more than ${String(spent - (setting.afterTokens ?? 0))} tokens` };
     try {
       this.fillQueue ??= await openFillRunQueue(owner);
     } catch (error) {

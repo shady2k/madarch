@@ -125,12 +125,12 @@ describe('the meter counts what the agent reports', () => {
     await connection.initialize();
     const session = await connection.newSession({ cwd });
     const budget = new AgentRunBudget({ tokens: 1 });
-    const charges: [number, boolean][] = [];
-    const meter = meterOf({ budget, onSpend: (tokens, reported) => { charges.push([tokens, reported]); } });
+    const charges: number[] = [];
+    const meter = meterOf({ budget, onReportedNewTokens: tokens => { charges.push(tokens); } });
     const { result } = await meter.runTurn(session, 'Measure a cancelled turn.');
     expect(result.stopReason).toBe('cancelled');
     expect(meter.rows()).toMatchObject([{ inputTokens: 30, outputTokens: 12, totalTokens: 42, reported: true, final: true }]);
-    expect(charges).toEqual([[2, false], [-2, false], [42, true]]);
+    expect(charges).toEqual([42]);
     expect(budget.tokens).toBe(42);
   });
   test('a late report records a run cap overrun before the next unit can start', async () => {
@@ -203,10 +203,10 @@ describe('the meter counts what the agent reports', () => {
   test('cache reads are shown and a plugin manifest bound counts input, output and cache writes', async () => {
     const session = await sessionOf({ steps: [{ end: { stopReason: 'end_turn', usage: { inputTokens: 100, outputTokens: 50, cachedWriteTokens: 30, cachedReadTokens: 1_000_000, totalTokens: 1_000_180 } } }] });
     const charged: number[] = [];
-    const meter = meterOf({ bounds: { tokens: 200 }, onSpend: (tokens) => { charged.push(tokens); } });
+    const meter = meterOf({ bounds: { tokens: 200 }, onReportedNewTokens: tokens => { charged.push(tokens); } });
     const turn = await meter.runTurn(session, 'a turn that re-reads its cache', { field: 'definition' });
     expect(turn.stop).toBeUndefined();
-    expect(charged.reduce((total, delta) => total + delta, 0)).toBe(1_000_180);
+    expect(charged).toEqual([180]);
     expect(meter.spent()).toEqual({
       tokens: 180, inputTokens: 100, outputTokens: 50, cachedWriteTokens: 30, cachedReadTokens: 1_000_000, totalTokens: 1_000_180,
       cost: [],

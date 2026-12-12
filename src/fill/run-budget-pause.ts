@@ -25,6 +25,7 @@
  */
 import { appendProgress, askRunControl, recordRunPauseSetting, type OrchestratorDatabase } from '../graph/fill-orchestration.js';
 import type { RunObservedUsage } from '../adapters/agent-usage.js';
+import { reportedNewTokens } from './agent-meter.js';
 
 /** The site every message of this module names. */
 const WHERE = 'src/fill/run-budget-pause.ts';
@@ -142,20 +143,15 @@ export class RunBudgetPause {
     return this.#state === 'paused';
   }
 
-  /**
-   * The spend one meter charged this turn, as a delta: what the meter's rows added — an estimate as the stream charged
-   * it, or the turn's report — and what its correction took back. The gate adds it to the store's figure, so no
-   * checkpoint reads the run's whole spend again (review ALX-2214, item 11). A negative delta is a correction.
-   */
-  charge(tokens: number, reported = false): void {
-    if (tokens === 0 && !reported) return;
+  /** Add one provider report's new tokens, without rereading the run's rows. */
+  charge(tokens: number): void {
     if (this.#observedTokens === undefined) {
       this.#pendingTokens += tokens;
-      this.#pendingReported = this.#pendingReported || reported;
+      this.#pendingReported = true;
       return;
     }
-    this.#observedTokens = Math.max(0, this.#observedTokens + tokens);
-    this.#observedReported = this.#observedReported || reported;
+    this.#observedTokens += tokens;
+    this.#observedReported = true;
   }
 
   /**
@@ -164,8 +160,8 @@ export class RunBudgetPause {
    */
   async initialize(): Promise<void> {
     if (this.#observedTokens !== undefined) return;
-    const observed = await this.#options.observe();
-    this.#observedTokens = observed.totalTokens + this.#pendingTokens;
+    const observed = reportedNewTokens((await this.#options.observe()).rows);
+    this.#observedTokens = observed.tokens + this.#pendingTokens;
     this.#observedReported = observed.reported || this.#pendingReported;
     this.#pendingTokens = 0;
     this.#pendingReported = false;
@@ -209,7 +205,7 @@ export class RunBudgetPause {
     if (this.#notice === undefined && tokens >= afterTokens * PAUSE_WRAP_AT) {
       const percent = Math.floor((tokens / afterTokens) * 100);
       this.#state = 'notice';
-      this.#notice = `You have spent ${tokensText(tokens)} tokens of the ${tokensText(afterTokens)}-token pause threshold (${String(percent)}%). Finish with what you have: state every entity and relation you have already established, with its evidence, and end your answer now.`;
+      this.#notice = `You have spent ${tokensText(tokens)} new tokens of the ${tokensText(afterTokens)}-token pause threshold (${String(percent)}%). Finish with what you have: state every entity and relation you have already established, with its evidence, and end your answer now.`;
     }
     return this.#state;
   }
@@ -237,7 +233,7 @@ export class RunBudgetPause {
     const at = this.#options.clock?.() ?? Date.now();
     const afterTokens = this.#afterTokens;
     if (afterTokens === null && overrideReason === undefined) return;
-    const reason = overrideReason ?? `${WHERE}: the run paused by its budget: the agent had observed ${tokensText(tokens)} tokens of the ${tokensText(afterTokens!)} it was set to pause after`;
+    const reason = overrideReason ?? `${WHERE}: the run paused by its budget: the agent had confirmed ${tokensText(tokens)} new tokens of the ${tokensText(afterTokens!)} it was set to pause after`;
     await recordRunPauseSetting(this.#options.owner, { runId: this.#options.run, afterTokens, reason });
     // The authority goes first: the turn's tool calls are refused from here on, its batch admission is closed and its ACP
     // turn is cancelled. Only then is the pause asked for and shown — a status written while a turn could still write

@@ -1,3 +1,4 @@
+import type { UnitToolAnswer } from '../fill/commands/types.js';
 import { MANIFEST_KIND } from '../graphql/names.js';
 import { byCodePoint } from '../model/order.js';
 import { declaredKindFields, fileTextKind, type KindsManifest } from '../product/manifest/kinds.js';
@@ -312,7 +313,7 @@ function byRow(left: SearchUnionRow, right: SearchUnionRow): number {
 
 export async function search(
   read: ReadContext, manifest: KindsManifest, contract: GraphContract, args: SharedReadInput<'search_entities'>, page: ReadPage,
-  sourceText?: SourceTextPort, transaction?: OuterTransaction,
+  sourceText?: SourceTextPort, transaction?: OuterTransaction, retain?: (render: (page: ReadPage) => UnitToolAnswer) => void,
 ) {
   const names = contract.vertex.map(kind => kind.name).filter(name => !args.declaredOnly || manifest.kinds.has(name));
   const catalogueRequested = args.includeCatalogue && args.mode !== 'paths';
@@ -322,7 +323,7 @@ export async function search(
   const limit = args.limit ?? 10;
   const { offset } = page.position;
   // The page's last needed row is read from both sources; the bound limits the statements' own work.
-  if (offset + limit + 1 > SEARCH_SQL_BOUND) {
+  if (retain === undefined && offset + limit + 1 > SEARCH_SQL_BOUND) {
     return page.failure(readError('CURSOR_INVALID', 'This page lies beyond the window one search reads.',
       'Narrow the query instead of paging deeper than the search reads.', '/cursor'));
   }
@@ -367,33 +368,39 @@ export async function search(
     graph: graphRows, graphTotal, text, query: args.query ?? '',
     fileKind, fileSelector: sourceSelector(manifest, fileKind) ?? 'source',
   });
-  const pageRows = union.rows.slice(offset, offset + limit);
-  // A page the read bound could not reach is refused rather than answered from the rows the bound happened to keep:
-  // only the graph can leave rows unread here, and its own count says so.
-  if (union.coverage.graph === 'partial' && offset + limit > union.rows.length) {
-    return page.failure(readError('CURSOR_INVALID', 'This page lies beyond the window one search reads.',
-      'Narrow the query instead of paging deeper than the search reads.', '/cursor'));
-  }
   const kinds = new Map(read.published.kinds.map(kind => [kind.name, kind]));
   const counts = new Map<string, number>();
   if (args.declaredOnly && union.total === union.rows.length) {
     for (const row of union.rows) counts.set(row.kind, (counts.get(row.kind) ?? 0) + 1);
   }
-  return page.items(pageRows, result => ({
-    hits: result.map(row => row.row),
-    textFields: Object.fromEntries([...new Set(result.map(row => row.kind))].map(kind => {
-      const selector = sourceSelector(manifest, kind);
-      const fields = kinds.get(kind)?.fields.filter(field => field.type === 'text').map(field => field.name) ?? [];
-      if (selector !== undefined) fields.push(selector);
-      return [kind, fields.sort(byCodePoint)];
-    })),
-    total: union.total, coverage: union.coverage,
-    ...(counts.size === 0 ? {} : { kindCounts: Object.fromEntries(counts) }),
-  }), {
-    next: union.rows.length > offset + limit,
-    extra,
-    fixHint: 'Use a narrower search or look up the entity by UID.',
-  });
+  function render(page: ReadPage): UnitToolAnswer {
+    const { offset } = page.position;
+    const pageRows = union.rows.slice(offset, offset + limit);
+    // A page the read bound could not reach is refused rather than answered from the rows the bound happened to keep:
+    // only the graph can leave rows unread here, and its own count says so.
+    if (retain === undefined && union.coverage.graph === 'partial' && offset + limit > union.rows.length) {
+      return page.failure(readError('CURSOR_INVALID', 'This page lies beyond the window one search reads.',
+        'Narrow the query instead of paging deeper than the search reads.', '/cursor'));
+    }
+    return page.items(pageRows, result => ({
+      hits: result.map(row => row.row),
+      textFields: Object.fromEntries([...new Set(result.map(row => row.kind))].map(kind => {
+        const selector = sourceSelector(manifest, kind);
+        const fields = kinds.get(kind)?.fields.filter(field => field.type === 'text').map(field => field.name) ?? [];
+        if (selector !== undefined) fields.push(selector);
+        return [kind, fields.sort(byCodePoint)];
+      })),
+      total: union.total, coverage: union.coverage,
+      ...(counts.size === 0 ? {} : { kindCounts: Object.fromEntries(counts) }),
+    }), {
+      next: union.rows.length > offset + limit,
+      extra,
+      fixHint: 'Use a narrower search or look up the entity by UID.',
+    });
+  }
+  const answer = render(page);
+  if (!answer.isError && (answer.answer as { _meta?: { nextCursor?: string } })._meta?.nextCursor !== undefined) retain?.(render);
+  return answer;
 }
 
 export function targetError(result: 'invalid' | 'unknown' | 'ambiguous' | undefined, path: string) {
