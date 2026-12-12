@@ -95,7 +95,7 @@ export async function runReleasePinnedTextGate(
     expect(daemon.code, daemon.stdout + daemon.stderr).toBe(0);
     started = true;
     const address = /https?:\/\/\S+/u.exec(daemon.stdout)?.[0];
-    if (address === undefined) throw new Error(`${import.meta.path}: The daemon printed no address: ${daemon.stdout}`);
+    if (address === undefined) throw new Error(`${import.meta.path}:98: The daemon printed no address: ${daemon.stdout}`);
     const statusUrl = new URL('/products/graph-agent/api/status', address);
     const deadline = Date.now() + 60_000;
     let published = false;
@@ -111,7 +111,7 @@ export async function runReleasePinnedTextGate(
 
     const fill = await runCli([binary, 'fill', 'start', '--product', product, '--home', home,
       '--kind', 'domain', '--agent', 'codex', '--retries', '0', '--wait', '--json'], env);
-    if (gate === undefined) throw new Error(`${import.meta.path}: The confined ACP peer never reached its prompt. ${fill.stdout} ${fill.stderr}`);
+    if (gate === undefined) throw new Error(`${import.meta.path}:114: The confined ACP peer never reached its prompt. ${fill.stdout} ${fill.stderr}`);
     const uid = await gate;
     expect(fill.code, fill.stdout + fill.stderr).toBe(0);
     const runId = (JSON.parse(fill.stdout) as { runId: string }).runId;
@@ -127,13 +127,13 @@ export async function runReleasePinnedTextGate(
 
 function operation(id: string): Operation {
   const entry = operations.find(entry => entry.id === id);
-  if (entry === undefined) throw new Error(`${import.meta.path}:39: Operation ${id} is missing from the registry.`);
+  if (entry === undefined) throw new Error(`${import.meta.path}:130: Operation ${id} is missing from the registry.`);
   return entry;
 }
 
 async function runPinnedTextGate(binary: string, attempt: Attempt, route: string, owner: TestDatabaseOwner): Promise<string> {
   const { port, url, token, run, unit } = attempt;
-  if (!port || !url || !token || !run || !unit) throw new Error(`${import.meta.path}: The fill did not grant an attempt endpoint.`);
+  if (!port || !url || !token || !run || !unit) throw new Error(`${import.meta.path}:136: The fill did not grant an attempt endpoint.`);
   const cliEnv = { MADARCH_API_URL: url, MADARCH_RUN_TOKEN: token, MADARCH_RUN_ID: run, MADARCH_UNIT_ID: unit };
   const origins = ['REST', 'CLI', 'bwrap'] as const;
   type Origin = typeof origins[number];
@@ -222,7 +222,7 @@ async function runPinnedTextGate(binary: string, attempt: Attempt, route: string
   expect(text.range).toEqual({ lineStart: 2, lineEnd: 2 });
   expect(text.text.trim()).toBe(PINNED_PHRASE);
   if (text.evidenceBase === undefined || text.source === undefined) {
-    throw new Error(`${import.meta.path}:148: The graph text has no pinned source citation.`);
+    throw new Error(`${import.meta.path}:225: The graph text has no pinned source citation.`);
   }
   const evidence = { ...text.evidenceBase, ...text.range };
   const key = { name: 'Invoice reconciliation' };
