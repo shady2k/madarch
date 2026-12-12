@@ -82,8 +82,10 @@ export function failure(code: z.output<typeof operationErrorCode>, message: stri
   return { isError: true, answer: { error: { code, message, path, fixHint: 'See madarch describe for the operation contract.', retryable } } };
 }
 
-export function operation<T extends z.ZodType>(
-  surface: Omit<Surface, 'error' | 'errors' | 'audiences'> & {
+export function operation<T extends z.ZodType, O extends z.ZodType, const I extends string>(
+  surface: Omit<Surface, 'error' | 'errors' | 'audiences' | 'id' | 'output'> & {
+    id: I;
+    output: O;
     input: T;
     tool?: string;
     authorize?: (context: OperationContext) => boolean;
@@ -92,7 +94,7 @@ export function operation<T extends z.ZodType>(
     audiences?: Surface['audiences'];
     run(context: OperationContext, input: z.output<T>): Promise<UnitToolAnswer>;
   },
-): Operation {
+): Operation & { readonly id: I; readonly input: T; readonly output: O } {
   const { run, tool, authorize, outputFor, ...entry } = surface;
   const errors = [...transportCodes, ...surface.errors ?? []];
   const audiences = surface.audiences ?? ['published', 'attempt'];
@@ -105,7 +107,7 @@ export function operation<T extends z.ZodType>(
       return failure('ATTEMPT_ENDED', 'The plugin unit has ended.');
     }
     if (!allowed(context)) return failure('OPERATION_UNAVAILABLE', 'This operation is unavailable in this context.');
-    let output = surface.output;
+    let output: z.ZodType = surface.output;
     const execute = async () => {
       const parsed = surface.input.safeParse(input);
       if (!parsed.success) {
