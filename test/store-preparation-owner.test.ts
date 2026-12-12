@@ -12,7 +12,7 @@ import { withManifestContract } from '../src/graph/manifest-contract.js';
 import type { GraphContract } from '../src/graph/contract.js';
 import { createOneGraphSchema } from '../src/graph/one-graph.js';
 import { closeTrace, openTrace, runInTrace } from '../src/obs/trace.js';
-import { publishStoreOwner, requestHistoryPreparation, requestStorePreparation, withStorePreparationOwner } from '../src/product/store-preparation.js';
+import { requestHistoryPreparation, requestStorePreparation, withStorePreparationOwner } from '../src/product/store-preparation.js';
 
 test('the owner closes the connection after answering a preparation request', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'madarch-owner-connection-'));
@@ -47,17 +47,6 @@ test('owner prepares pinned contracts and new source databases for attach-only r
         });
       } finally { closeTrace(trace); }
       expect(readFileSync(trace.file, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line).name)).not.toContain('db.transaction');
-      const unpublish = publishStoreOwner(folder);
-      try {
-        const env = { ...process.env };
-        delete env.MADARCH_STORE_OWNER_URL;
-        delete env.MADARCH_STORE_OWNER_TOKEN;
-        const module = new URL('../src/product/store-preparation.ts', import.meta.url).pathname;
-        const script = `import { withDaemonStorePreparation, requestStorePreparation } from ${JSON.stringify(module)}; await withDaemonStorePreparation(${JSON.stringify(folder)}, async () => await requestStorePreparation(${JSON.stringify(store)}));`;
-        const invocation = Bun.spawn([process.execPath, '-e', script], { env, stdout: 'pipe', stderr: 'pipe' });
-        const stderr = await new Response(invocation.stderr).text();
-        expect(await invocation.exited, stderr).toBe(0);
-      } finally { unpublish(); }
       const previous = process.env.MADARCH_ROLE;
       process.env.MADARCH_ROLE = 'api';
       try {

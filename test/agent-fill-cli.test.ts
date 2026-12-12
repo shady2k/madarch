@@ -1,4 +1,3 @@
-import { gitBlobIdOf } from '../src/knowledge/product-pinned-source.js';
 /**
  * The agent fill reads the graph through madarch’s CLI (owner's decision, 2026-11-15): the task it is given is
  * the kind it fills and what that kind means, nothing of the graph stands in the prompt, and the agent's tool calls read
@@ -8,6 +7,8 @@ import { gitBlobIdOf } from '../src/knowledge/product-pinned-source.js';
  * The fixture publishes through the CLI from a confined ACP agent. The test collects its observations after exit.
  */
 import { fillCliPeer } from './fill-cli-peer.js';
+import { PINNED_PHRASE, runReleasePinnedTextGate } from './fixtures/pinned-text-gate.js';
+import { gitBlobIdOf } from '../src/knowledge/product-pinned-source.js';
 import { afterAll, describe, expect, spyOn, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -33,6 +34,7 @@ import { authoredEntity } from '../src/graph/authored.js';
 import { personBinding } from '../src/graph/system-installation.js';
 import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import { startPreparedServer } from './prepared-server.js';
+import { operations } from '../src/operations/registry.js';
 
 const roots: string[] = [];
 afterAll(() => { for (const root of roots) rmSync(root, { recursive: true, force: true }); });
@@ -70,7 +72,7 @@ let clientCapabilities;
 const calls = [];
 const tool = async (name, args) => {
   const response = await invoke(name, args);
-  calls.push({ tool: name, arguments: args, isError: response.failed, answer: response.text.slice(0, 4000), bytes: Buffer.byteLength(response.text) });
+  calls.push({ tool: name, arguments: args, isError: response.failed, answer: response.text, bytes: Buffer.byteLength(response.text) });
   return response.data;
 };
 const capitalised = (word) => word.slice(0, 1).toUpperCase() + word.slice(1);
@@ -217,11 +219,11 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
 `;
 
 /** The product, its linked fixture repository and the scripted agent. */
-function fixture(journal = false) {
+function fixture(journal = false, extraFiles: Readonly<Record<string, string>> = {}) {
   const root = mkdtempSync(join(tmpdir(), 'madarch-agent-graph-'));
   roots.push(root);
   const repository = join(root, 'app');
-  for (const [path, content] of Object.entries(FILES)) {
+  for (const [path, content] of Object.entries({ ...FILES, ...extraFiles })) {
     mkdirSync(join(repository, path, '..'), { recursive: true });
     writeFileSync(join(repository, path), content);
   }
@@ -261,7 +263,7 @@ function fixture(journal = false) {
   git(product, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'the product');
   const fake = join(root, 'fake-acp.ts');
   writeFileSync(fake, FAKE);
-  return { root, home, product, fake, record: join(root, 'turns.jsonl') };
+  return { root, repository, home, product, fake, record: join(root, 'turns.jsonl') };
 }
 
 describe('the agent fill reads the graph through the madarch CLI', () => {
@@ -347,6 +349,14 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
         expect(turn.calls.at(-1)?.tool).toBe('finish_fill');
         expect(turn.calls.some((call) => call.answer.includes('src/orders'))).toBe(true);
         expect(turn.calls.some((call) => call.answer.includes('createOrder'))).toBe(true);
+        for (const call of turn.calls) {
+          const operation = operations.find(entry => entry.tool === call.tool);
+          expect(operation, `No registry operation for ${call.tool}`).toBeDefined();
+          const wire = JSON.parse(call.answer);
+          const schema = call.isError ? operation!.error : operation!.output;
+          const parsed = schema.safeParse(wire);
+          expect(parsed.success, `${operation!.id}: ${JSON.stringify(parsed)}`).toBe(true);
+        }
         const failedCalls = turn.calls.filter(call => call.isError);
         expect(failedCalls.map(call => call.tool), JSON.stringify(failedCalls)).toEqual(turn === domainTurn ? ['put_entities', 'get_entities', 'put_entities', 'open_question', 'open_question'] : ['put_entities']);
         // Query.source answered the file's own bytes from the pinned commit, not from a working copy.
@@ -485,6 +495,44 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
         { name: 'Identity', evidence: [{ kind: 'code.blob', digest: createHash('sha256').update(FILES['src/identity/login.ts']!).digest('hex'), path: 'src/identity/login.ts', lineStart: 1, lineEnd: 2, files: [{ repository: 'app', path: 'src/identity/login.ts' }] }] },
         { name: 'Orders', evidence: [{ kind: 'code.blob', digest: createHash('sha256').update(FILES['src/orders/create-order.ts']!).digest('hex'), path: 'src/orders/create-order.ts', lineStart: 1, lineEnd: 2, files: [{ repository: 'app', path: 'src/orders/create-order.ts' }] }] },
       ]);
+    } finally {
+      await owner.close();
+    }
+  }, 300_000);
+
+  test('graph.search finds pinned source and its citation survives fill through REST, CLI and bwrap', async () => {
+    const sourcePath = 'src/orders/settlement.txt';
+    const source = `Settlement routine\n${PINNED_PHRASE}\n`;
+    const f = fixture(false, { [sourcePath]: source });
+    writeFileSync(join(f.repository, sourcePath), 'Uncommitted replacement\n');
+    const knowledgeRoot = knowledgeRootOf(f.home);
+    const store = productStoreFolder(f.product, knowledgeRoot);
+    const owner = await createTestDatabaseOwner({
+      store: storeDatabasePath(store),
+      graphContract: await readPinnedGraphContract(f.product),
+    });
+    try {
+      await runReleasePinnedTextGate(f, owner, async uid => {
+        const declarations = readKinds(f.product);
+        if (!declarations.present) throw new Error(`${f.product}:1: The fixture has no graph catalogue.`);
+        const result = await executeGraphql(owner, { manifest: declarations.manifest, folder: f.product }, {
+          query: `{
+            allDomain(first: 10) { edges { node {
+              id description
+              domainCoversFolder(first: 10) { edges { node { node { ... on KindCodeDirectory { path } } } } }
+              descriptionAssertions { selected evidence { locator target { kind ... on KindCodeBlob { digest } } } }
+            } } }
+          }`,
+        });
+        expect(result.status, JSON.stringify(result.body)).toBe(200);
+        expect(result.body).toMatchObject({ data: { allDomain: { edges: [{ node: {
+          id: uid, description: PINNED_PHRASE,
+          domainCoversFolder: { edges: [{ node: { node: { path: 'src/orders' } } }] },
+          descriptionAssertions: [{ selected: true, evidence: [{ locator: {
+            path: sourcePath, lineStart: 2, lineEnd: 2,
+          }, target: { kind: 'code.blob', digest: createHash('sha256').update(source).digest('hex') } }] }],
+        } }] } } });
+      });
     } finally {
       await owner.close();
     }

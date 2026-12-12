@@ -32,7 +32,7 @@ await definePlugin({readOnly:true,name:'reader',version:'1.0.0',contract:${JSON.
     expect(whole).toEqual({ text: '# Notes\n\nThe first line.\nThe second line.\n', lines: 4, bytes: 64, binary: false });
     const range = await session.readBlob({ repository: root, blob: 'a'.repeat(40), from: 3, to: 3 });
     expect(range.text).toBe('The first line.\n');
-    expect(PROTOCOL_VERSION).toBe('madarch.plugins/3');
+    expect(PROTOCOL_VERSION).toBe('madarch.plugins/4');
   } finally {
     await session?.close();
     rmSync(root, { recursive: true, force: true });

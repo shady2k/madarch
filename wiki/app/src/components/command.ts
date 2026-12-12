@@ -62,7 +62,7 @@ export interface FillPlanError {
   readonly message: string;
 }
 
-/** `POST /api/fill-plan`: the plan of one press, before any unit runs. */
+/** `POST /api/fill-plans`: the plan of one press, before any unit runs. */
 export interface FillPlanAnswer {
   readonly plan: FillPlanView;
 }
@@ -548,7 +548,7 @@ export interface FillRunSummary extends FillRunHeader {
   readonly recordCount: number;
 }
 
-/** `GET /api/fill-runs?run=<id>`: the run's units, journal, usage and agent exchanges. */
+/** `GET /api/fill-runs/<id>`: the run's units, journal, usage and agent exchanges. */
 export interface FillRunDetail extends FillRunHeader {
   readonly units: readonly {
     readonly unitId: string; readonly stage: string; readonly scope: string; readonly status: string; readonly phase: string; readonly skippedBecause?: string;
@@ -629,7 +629,8 @@ function errorOf(body: unknown, status: number): CommandError {
       return new CommandError(refusal, 'SCHEMA_INVALID', status, field);
     }
     if (typeof error?.message === 'string') {
-      const field = typeof error.field === 'string' ? error.field : undefined;
+      const [, root, name] = typeof error.path === 'string' ? error.path.split('/') : [];
+      const field = typeof error.field === 'string' ? error.field : root === 'values' ? name?.replaceAll('~1', '/').replaceAll('~0', '~') : undefined;
       const code = typeof error.code === 'string' ? error.code : undefined;
       const conflict = error.conflict;
       return new CommandError(error.message, code, status, field, typeof conflict?.field === 'string' && typeof conflict.author === 'string'
@@ -644,7 +645,7 @@ function errorOf(body: unknown, status: number): CommandError {
 /** How many changes the tab's stream has seen; a read is fresh only at the count it answered under. */
 let changes = 0;
 
-async function command<T>(base: string, path: string, init: RequestInit = {}): Promise<T> {
+export async function command<T>(base: string, path: string, init: RequestInit = {}): Promise<T> {
   let response: Response;
   try {
     response = await withSpan('net.fetch', { 'http.method': init.method ?? 'GET', 'http.url': `${base}${path}` }, async (span) => {
@@ -702,9 +703,9 @@ export function planKindsOf(run: Pick<FillRunDetail, 'selected' | 'order'> | nul
   return run?.order?.filter((kind) => !kind.startsWith('system.')) ?? [];
 }
 
-/** The plan of one press of these kinds (`POST /api/fill-plan`): producers, agent fields and abnormal errors. */
+/** The plan of one press of these kinds (`POST /api/fill-plans`): producers, agent fields and abnormal errors. */
 export function readFillPlan(base: string, selected: readonly string[], signal?: AbortSignal, pluginsOnly = false): Promise<FillPlanAnswer> {
-  return command<FillPlanAnswer>(base, '/api/fill-plan', { method: 'POST', body: JSON.stringify({ selected, ...(pluginsOnly ? { pluginsOnly: true } : {}) }), ...(signal === undefined ? {} : { signal }) });
+  return command<FillPlanAnswer>(base, '/api/fill-plans', { method: 'POST', body: JSON.stringify({ selected, ...(pluginsOnly ? { pluginsOnly: true } : {}) }), ...(signal === undefined ? {} : { signal }) });
 }
 
 /** The guarded authored command. Existing entities always carry the revision the reader opened. */
@@ -713,10 +714,10 @@ export function writeAuthored(base: string, kind: string, action:
   | { readonly method: 'PATCH'; readonly uid: string; readonly revision: string; readonly values: Readonly<Record<string, unknown>> }
   | { readonly method: 'DELETE'; readonly uid: string; readonly revision: string },
 ): Promise<{ readonly entity: { readonly uid: string } }> {
-  return command(base, `/api/authored${searchString({ kind, uid: 'uid' in action ? action.uid : undefined })}`, {
+  return command(base, 'uid' in action ? `/api/entities/${encodeURIComponent(action.uid)}` : '/api/entities', {
     method: action.method,
     ...('revision' in action ? { headers: { 'if-match': `"${action.revision}"` } } : {}),
-    body: JSON.stringify('values' in action ? { values: action.values } : {}),
+    body: JSON.stringify({ kind, ...('values' in action ? { values: action.values } : {}) }),
   });
 }
 
@@ -776,25 +777,25 @@ export const readFillStatus = (base: string, signal?: AbortSignal): Promise<Fill
 export const readFillRuns = (base: string, signal?: AbortSignal): Promise<{ runs: readonly FillRunSummary[] }> => command(base, '/api/fill-runs', signal === undefined ? {} : { signal });
 
 /** One run, by its id. */
-export const readFillRun = (base: string, runId: string, signal?: AbortSignal): Promise<{ run: FillRunDetail }> => command(base, `/api/fill-runs${searchString({ run: runId })}`, signal === undefined ? {} : { signal });
+export const readFillRun = (base: string, runId: string, signal?: AbortSignal): Promise<{ run: FillRunDetail }> => command(base, `/api/fill-runs/${encodeURIComponent(runId)}`, signal === undefined ? {} : { signal });
 
 /** Starts the fill of the kinds checked: their dependencies and order are the server's. */
 export const startFillSelection = (base: string, selection: { readonly selected: readonly string[]; readonly agent: string | null; readonly model?: string | null; readonly reasoning?: string | null; readonly tokenCap: number | null; readonly pluginsOnly?: boolean }): Promise<{ runId: string; order: readonly string[] }> =>
-  command(base, '/api/fill-selected', { method: 'POST', body: JSON.stringify(selection) });
+  command(base, '/api/fill-runs', { method: 'POST', body: JSON.stringify(selection) });
 
 /** A person's «Пауза». */
-export const pauseFillRun = (base: string, runId: string): Promise<unknown> => command(base, `/api/pause${searchString({ run: runId })}`, { method: 'POST', body: '{}' });
+export const pauseFillRun = (base: string, runId: string): Promise<unknown> => command(base, `/api/fill-runs/${encodeURIComponent(runId)}/pause`, { method: 'POST', body: '{}' });
 
 /** A person's «Остановить», after the second press that confirms it. */
-export const stopFillRun = (base: string, runId: string): Promise<unknown> => command(base, `/api/stop${searchString({ run: runId })}`, { method: 'POST', body: JSON.stringify({ confirm: true }) });
+export const stopFillRun = (base: string, runId: string): Promise<unknown> => command(base, `/api/fill-runs/${encodeURIComponent(runId)}/stop`, { method: 'POST', body: JSON.stringify({ confirm: true }) });
 
 /** A person's «Добавить бюджет и продолжить»: the same paused run continues under a bound above what it has spent. */
 export const resumeFillRun = (base: string, runId: string, asked: { readonly addTokens: number; readonly revision?: number }): Promise<{ readonly runId: string; readonly afterTokens: number | null; readonly applied: boolean }> =>
-  command(base, `/api/resume${searchString({ run: runId })}`, { method: 'POST', body: JSON.stringify(asked) });
+  command(base, `/api/fill-runs/${encodeURIComponent(runId)}/resume`, { method: 'POST', body: JSON.stringify(asked) });
 
 /** A person's «Завершить с тем, что собрано»: the same paused run ends as partial, keeping everything it published. */
 export const finishFillRunPartial = (base: string, runId: string): Promise<{ readonly runId: string; readonly state: string; readonly skipped: readonly string[] }> =>
-  command(base, `/api/partial${searchString({ run: runId })}`, { method: 'POST', body: '{}' });
+  command(base, `/api/fill-runs/${encodeURIComponent(runId)}/finish-partial`, { method: 'POST', body: '{}' });
 
 /** The product's one change stream, for a page that stays open while a fill runs. */
 export const eventsAddress = (base: string): string => `${base}/api/events`;

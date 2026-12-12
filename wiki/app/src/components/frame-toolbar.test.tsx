@@ -27,23 +27,19 @@ function type(input: HTMLInputElement, value: string): void {
   input.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
-const GROUPS = [{
-  kind: 'demo.commit',
-  label: 'Commits',
-  count: 1,
-  results: [{ node: { id: 'c1', kind: 'demo.commit', label: 'abcdef1234567890', template: 'entity' }, line: 'abcdef1 — Fix the thing', matched: 'Fix the thing' }],
+const HITS = [{
+  ref: { uid: 'c1' }, kind: 'demo.commit', label: 'abcdef1234567890', match: { preview: 'Fix the thing' },
 }];
 
-let answer: { data?: unknown; errors?: { message: string }[] } = { data: { searchGroups: GROUPS } };
+let answer: { data?: unknown; error?: { message: string } };
 const asked: string[] = [];
 
 beforeEach(() => {
   asked.length = 0;
-  answer = { data: { searchGroups: GROUPS } };
-  (globalThis as { fetch: typeof fetch }).fetch = (async (_url: string, init?: { body?: string }) => {
-    const body = JSON.parse(init?.body ?? '{}') as { query: string };
-    asked.push(body.query);
-    return new Response(JSON.stringify(answer), { status: 200, headers: { 'content-type': 'application/json' } });
+  answer = { data: { hits: HITS, total: HITS.length } };
+  (globalThis as { fetch: typeof fetch }).fetch = (async (url: string) => {
+    asked.push(url);
+    return new Response(JSON.stringify(answer), { status: answer.error ? 500 : 200, headers: { 'content-type': 'application/json' } });
   }) as unknown as typeof fetch;
 });
 
@@ -107,8 +103,8 @@ test('the answers are grouped by kind, each with its title and the matched excer
     const field = page.container.querySelector('[data-testid="top-search"]') as HTMLInputElement;
     await act(async () => { type(field, 'fix'); });
     await settle();
-    expect(asked[0]).toContain('searchGroups');
-    expect(asked[0]).toContain('matched');
+    expect(asked[0]).toContain('/api/graph/search?');
+    expect(asked[0]).toContain('declaredOnly=true');
     expect(page.container.querySelector('[data-testid="search-results"]')).not.toBeNull();
     expect(page.container.querySelector('[data-testid="search-title"]')?.textContent).toBe('abcdef1234567890');
     expect(page.container.querySelector('[data-testid="search-excerpt"]')?.textContent).toBe('Fix the thing');
@@ -120,7 +116,7 @@ test('the answers are grouped by kind, each with its title and the matched excer
 test('nothing found and a failed search each say so in the frame\'s words', async () => {
   const empty = await render();
   try {
-    answer = { data: { searchGroups: [] } };
+    answer = { data: { hits: [], total: 0 } };
     const field = empty.container.querySelector('[data-testid="top-search"]') as HTMLInputElement;
     await act(async () => { type(field, 'zzz'); });
     await settle();
@@ -130,7 +126,7 @@ test('nothing found and a failed search each say so in the frame\'s words', asyn
   }
   const failed = await render();
   try {
-    answer = { errors: [{ message: 'the graph answered 500' }] };
+    answer = { error: { message: 'the graph answered 500' } };
     const field = failed.container.querySelector('[data-testid="top-search"]') as HTMLInputElement;
     await act(async () => { type(field, 'fix'); });
     await settle();

@@ -38,7 +38,7 @@ const get = async (path: string): Promise<{ status: number; body: any }> => {
 
 /** Presses the refresh the Sync button presses and waits for its end; answers the status it ended on. */
 async function refresh(product: string): Promise<any> {
-  const press = await fetch(`${server.url}/products/${product}/api/fill`, { method: 'POST' });
+  const press = await fetch(`${server.url}/products/${product}/api/fill-runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
   expect(press.status).toBe(202);
   let status: any;
   for (let tries = 0; tries < 900; tries += 1) {

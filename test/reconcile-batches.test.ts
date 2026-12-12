@@ -18,7 +18,7 @@ import {readKindAssertions} from '../src/graph/records.js';
 
 const facts=(count:number,text=''):VertexResult[]=>Array.from({length:count},(_,id)=>({kind:'item',key:{id:String(id).padStart(4,'0')},values:{text}}));
 interface RunOptions{readonly inputs?:Record<string,unknown>}
-async function run(vertices:VertexResult[],ownFacts:()=>Promise<OwnFacts>,apply:(key:string,operation:FactsOperation,preconditions?:readonly Precondition[])=>Promise<unknown>,options:RunOptions={}){
+async function run(vertices:VertexResult[],ownFacts:()=>Promise<OwnFacts>,apply:(key:string,operation:FactsOperation,preconditions?:readonly Precondition[])=>Promise<number>,options:RunOptions={}){
  const folder=mkdtempSync(join(tmpdir(),'reconcile-batches-'));
  const outputs={vertices:[{kind:'item',key:['id'],fields:[{name:'text',type:'text',meaning:'text',example:'',required:false}]}],edges:[]};
  writeFileSync(join(folder,'plugin.json'),JSON.stringify({name:'batch',version:'1',entry:'main.ts',runtime:{name:'bun',version:Bun.version},produces:[{kind:'item',fields:'*'}]}));
@@ -26,14 +26,14 @@ async function run(vertices:VertexResult[],ownFacts:()=>Promise<OwnFacts>,apply:
  writeFileSync(join(folder,'main.ts'),`import {definePlugin} from 'madarch-plugin-sdk'; await definePlugin({name:'batch',version:'1',contract:${JSON.stringify(outputs)},graph:true,graphReads:['ownFacts'],finalReconciliation:true,async extract(){return {vertices:${JSON.stringify(vertices)},end:{state:'complete'}};}});`);
  let session;
  try{
-  session=await new PluginHost({pluginFolder:folder,repository:folder,workRoot:join(folder,'work'),trust:'validation',env:{...process.env,MADARCH_PLUGIN_SANDBOX:'off'},graph:{ownFacts:async()=>JSON.parse(JSON.stringify(await ownFacts())),files:async()=>[],value:async()=>null},operations:{apply:async(_unit,key,operation,preconditions)=>await apply(key,operation as FactsOperation,preconditions as readonly Precondition[]|undefined),applyFinal:async(_unit,key,groups)=>{for(const group of groups)await apply(key,group.operation as FactsOperation,group.preconditions as readonly Precondition[]|undefined);return {};}},limits:{unitMs:120000}}).open();
+  session=await new PluginHost({pluginFolder:folder,repository:folder,workRoot:join(folder,'work'),trust:'validation',env:{...process.env,MADARCH_PLUGIN_SANDBOX:'off'},graph:{ownFacts:async()=>JSON.parse(JSON.stringify(await ownFacts())),files:async()=>[],value:async()=>null},operations:{apply:async(_unit,key,operation,preconditions)=>await apply(key,operation as FactsOperation,preconditions as readonly Precondition[]|undefined),applyFinal:async(_unit,key,groups)=>{const receipts=[];for(const group of groups)receipts.push({key:group.key,status:'applied',written:await apply(key,group.operation as FactsOperation,group.preconditions as readonly Precondition[]|undefined)});return {groups:receipts};}},limits:{unitMs:120000}}).open();
   return await session.runUnit({unitId:'batch',kind:'item',key:{},...(options.inputs===undefined?{}:{inputs:options.inputs})});
  }finally{await session?.close();rmSync(folder,{recursive:true,force:true});}
 }
 /** One unit whose single fact is `text`, and what the host was asked to write, or the refusal the plugin named. */
 async function single(text:string,options:RunOptions={}):Promise<{readonly state:string;readonly cause?:string;readonly operations:FactsOperation[]}>{
  const operations:FactsOperation[]=[];
- const outcome=await run([{kind:'item',key:{id:'big'},values:{text}}],async()=>({vertices:[],edges:[]}),async(_key,operation)=>{operations.push(operation);return {};},options);
+ const outcome=await run([{kind:'item',key:{id:'big'},values:{text}}],async()=>({vertices:[],edges:[]}),async(_key,operation)=>{operations.push(operation);return 1;},options);
  return {state:outcome.state,...(outcome.state==='not-extracted'?{cause:outcome.cause.message}:{}),operations};
 }
 test('1000 facts use two bounded content-addressed operations',async()=>{
@@ -45,7 +45,7 @@ test('1000 facts use two bounded content-addressed operations',async()=>{
   expect(key).toBe('reconcile-'+createHash('sha256').update(canonicalJson({operation,preconditions:[]})).digest('hex'));
   expect(Buffer.byteLength(JSON.stringify(operation))).toBeLessThanOrEqual(512*1024);
   expect(operation.vertices?.length).toBeLessThanOrEqual(500);
-  return {};
+  return 1;
  });
  expect(outcome.state).toBe('extracted');
  expect(operations).toHaveLength(2);
@@ -53,7 +53,7 @@ test('1000 facts use two bounded content-addressed operations',async()=>{
 },30000);
 test('byte bound counts UTF-8 and keeps ordinary facts inside the 512 KiB target',async()=>{
  const operations:FactsOperation[]=[];
- const outcome=await run(facts(3,'界'.repeat(90000)),async()=>({vertices:[],edges:[]}),async(_key,operation)=>{operations.push(operation);return {};});
+ const outcome=await run(facts(3,'界'.repeat(90000)),async()=>({vertices:[],edges:[]}),async(_key,operation)=>{operations.push(operation);return 1;});
  expect(outcome.state).toBe('extracted');
  expect(operations).toHaveLength(3);
  expect(operations.every(op=>Buffer.byteLength(JSON.stringify(op))<=512*1024)).toBe(true);
@@ -100,7 +100,7 @@ async function finalRetirement(key:string):Promise<{readonly state:string;readon
  const stale={kind:'item',key:{id:key},values:{text:''}};
  // A read that recorded this subject's position: the group's terms are the subject itself, so the key travels twice.
  const revisions=[{subject:{sort:'vertex' as const,kind:'item',key:{id:key}},recordedSequence:'7'}];
- const outcome=await run([],async()=>({vertices:[stale],edges:[],revisions}),async(_key,operation)=>{operations.push(operation);return {};},{inputs:{finalReconciliation:true}});
+ const outcome=await run([],async()=>({vertices:[stale],edges:[],revisions}),async(_key,operation)=>{operations.push(operation);return 1;},{inputs:{finalReconciliation:true}});
  return {state:outcome.state,...(outcome.state==='not-extracted'?{cause:outcome.cause.message}:{}),operations};
 }
 test('the final pass weighs the whole request, its terms included, before it writes anything',async()=>{
@@ -134,11 +134,11 @@ test('an ordinary pack is measured with its terms: two large independent facts t
  // requests the host takes (ALX-2170, ALX-2173 review).
  const operations:FactsOperation[]=[];const terms:(readonly Precondition[])[]=[];
  const vertices=[0,1].map(index=>({kind:'item',key:{id:String(index).repeat(262_050)},values:{text:'x'}}));
- const outcome=await run(vertices,async()=>({vertices:[],edges:[],coverage:{vertices:{kind:'item'},edges:[]}}),async(_key,operation,preconditions)=>{operations.push(operation);terms.push(preconditions??[]);return{};});
+ const outcome=await run(vertices,async()=>({vertices:[],edges:[],coverage:{vertices:{kind:'item'},edges:[]}}),async(_key,operation,preconditions)=>{operations.push(operation);terms.push(preconditions??[]);return 1;});
  expect(outcome.state).toBe('extracted');
  expect(operations.map(operation=>(operation.vertices??[]).length)).toEqual([1,1]);
  expect(terms.map(one=>one.length)).toEqual([1,1]);
- const request=(operation:FactsOperation,preconditions:readonly Precondition[])=>Buffer.byteLength(JSON.stringify({jsonrpc:'2.0',id:'plugin-2',method:'facts.apply',params:{unitId:'batch',key:`reconcile-${'0'.repeat(64)}`,operation,...(preconditions.length===0?{}:{preconditions})}}));
+ const request=(operation:FactsOperation,preconditions:readonly Precondition[])=>Buffer.byteLength(JSON.stringify({jsonrpc:'2.0',id:'plugin-2',method:'facts.apply',params:{unitId:'batch',input:{key:`reconcile-${'0'.repeat(64)}`,operation,...(preconditions.length===0?{}:{preconditions})}}}));
  expect(operations.map((operation,index)=>request(operation,terms[index]!)).every(bytes=>bytes<=PLUGIN_MESSAGE_BYTES)).toBe(true);
  // Glued into one pack, the same facts and terms form a request the host cannot read: the split is the difference.
  expect(request({vertices:operations.flatMap(operation=>operation.vertices??[])},terms.flat())).toBeGreaterThan(PLUGIN_MESSAGE_BYTES);
@@ -174,7 +174,7 @@ test('retry after committed prefix sends only remainder without conflicting rece
  const read=async()=>({vertices:(await owner.run(tx=>readKindAssertions(tx,'vertex','item',['id','text'],{contract}))).map(row=>({kind:'item',key:{id:String(row.key['id'])},values:{text:row.values['text']}})),edges:[]});
  const apply=async(key:string,operation:FactsOperation)=>await host.execute({key,request:operation},async(tx,context)=>{
   await publishGraphDrafts(tx,contract,{vertices:(operation.vertices??[]).map(v=>({kind:v.kind,key:v.key,values:v.values,producer:context.binding.sourceUid,producerVersion:'1'})),removals:[]});
-  return {accepted:true};
+  return 1;
  });
  let calls=0;
  const first=await run(facts(501),read,async(key,operation)=>{if(++calls===2)throw new Error(`${import.meta.path}:82: simulated crash after committed prefix`);return await apply(key,operation);});
@@ -189,12 +189,12 @@ test('retry after committed prefix sends only remainder without conflicting rece
 test('verbatim batch repeat returns receipt without adding assertions',async()=>await database(async(host,owner)=>{
  const captured:{key:string;operation:FactsOperation}[]=[];let applies=0;
  const apply=async(key:string,operation:FactsOperation)=>await host.execute({key,request:operation},async(tx,context)=>{
-  applies++;await publishGraphDrafts(tx,contract,{vertices:(operation.vertices??[]).map(v=>({kind:v.kind,key:v.key,values:v.values,producer:context.binding.sourceUid,producerVersion:'1'})),removals:[]});return {accepted:applies};
+  applies++;await publishGraphDrafts(tx,contract,{vertices:(operation.vertices??[]).map(v=>({kind:v.kind,key:v.key,values:v.values,producer:context.binding.sourceUid,producerVersion:'1'})),removals:[]});return applies;
  });
  const first=await run(facts(2),async()=>({vertices:[],edges:[]}),async(key,operation)=>{captured.push({key,operation});return await apply(key,operation);});
  expect(first.state).toBe('extracted');expect(captured).toHaveLength(1);
  const count=async()=>(await owner.run(tx=>tx.query<{count:string}>('SELECT count(*)::text AS count FROM assertion'))).rows[0]!.count;
  const before=await count();
- expect(await apply(captured[0]!.key,captured[0]!.operation)).toEqual({accepted:1});
+ expect(await apply(captured[0]!.key,captured[0]!.operation)).toBe(1);
  expect(applies).toBe(1);expect(await count()).toBe(before);
 }),60000);

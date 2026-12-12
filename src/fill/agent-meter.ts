@@ -654,7 +654,7 @@ export class AgentMeter {
    */
   #submitNow(): string {
     return this.#options.plugin === 'agent-fill'
-      ? 'Submit a supported batch now, or open a question on the nearest relevant entity if the evidence is incomplete. Then call madarch fill finish.'
+      ? 'Submit a supported batch now, or open a question on the nearest relevant entity if the evidence is incomplete. Then call madarch fill unit finish --stdin.'
       : 'Submit the facts your evidence supports now, with the commands this fill granted, or report the problem that keeps you from it, and end your answer.';
   }
 
