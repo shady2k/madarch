@@ -146,7 +146,7 @@ export function fillCommands(port: FillCommandPort) {
         return { isError: true, answer: { error: {
           code: 'INVALID_ARGUMENT',
           message: `The arguments do not match the command${issue === undefined ? '' : `: ${issue.message}`}`,
-          fixHint: `${evidenceFormat} Run madarch fill describe for every required field and bound.`,
+          fixHint: `${name === 'put_entities' || name === 'put_relations' ? `${evidenceFormat} ` : ''}Run madarch fill describe for every required field and bound.`,
           path: pointer ? `/${pointer}` : '', retryable: false,
         }, _meta } };
       }
