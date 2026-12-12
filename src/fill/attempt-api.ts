@@ -55,7 +55,7 @@ export function startAgentGraph(source: AgentGraphSource, options: {
    */
   readonly onTextRead?: AgentGraphReadSink['tell'];
   readonly phases?: AgentPhaseRecorder;
-}): { readonly endpoint: FillRunEndpoint; readonly workspaceGuide: string; close(): Promise<void> } {
+}): { readonly endpoint: FillRunEndpoint; readonly workspaceGuide: string; routes(): readonly { method: string; path: string }[]; close(): Promise<void> } {
   const commands = options.commands === undefined ? undefined : fillCommands(options.commands);
   const shared = sharedGraphRead({
     owner: source.owner, folder: source.folder, scope: source.reads?.identity, note: options.notice !== undefined,
@@ -127,7 +127,7 @@ export function startAgentGraph(source: AgentGraphSource, options: {
     'Run madarch describe --json to see the exact operations this attempt accepts.',
     'State the unit’s end with madarch fill unit finish --stdin, even if the result is partial.',
   ].join('\n');
-  return { endpoint: http, close: http.close, workspaceGuide };
+  return { endpoint: http, close: http.close, workspaceGuide, routes: () => app.routes };
 }
 
 /** Record the entity, field, range and bytes of a successful graph text read. */

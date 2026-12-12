@@ -4,12 +4,10 @@
  * Two things the decision asks of the server's page and API layer are about text rather than about the import graph,
  * so they are read here from the syntax tree:
  *
- * - **graphql-only-reads**: every route the server answers is `/graphql`, `/graphql/schema`, or one of the routes
- *   section 8 keeps because it is not graph data — the product identity and status, the event stream, a source file's
- *   text, the fill, its plan and its runs, the run's trace, the agents and settings, the journal, the kind usage, the refresh plan,
- *   the resets, the graph verdicts and the start-fresh command, the answer/correction and problem/task
- *   writes, and the model mode's `/models`, `/views` and `/sources`. A read of a page, a block, a catalogue, a search, a
- *   statement, a neighborhood, a view or a document is GraphQL's.
+ * - **route policy**: every address the server answers is a route of the one operation registry or one of the service
+ *   addresses the structural gate names with its reason (scripts/check/architecture/surfaces.ts). This module keeps
+ *   the reader of the server's route table, `registrationsOf`, which the dead-route policy and the structural gate
+ *   share; the policy itself went with the hand-kept ledger it grew from.
  * - **no-kind-names**: the server and the GraphQL layer name no kind. The kinds are the product's data, declared in its
  *   catalogue; a route, a status or a schema that names one is a second source of truth. (Starter data may name them:
  *   `catalog/` is data.)
@@ -24,56 +22,12 @@ import { existsSync } from 'node:fs';
 import { absolutePathOf, moduleSet, type ModuleSet } from './sources.js';
 import { orderedViolations, type ArchitectureViolation } from './violation.js';
 
-/**
- * The routes section 8 keeps, with the graph's own one: everything else is read through `/graphql`. `*` is a route kept
- * for every method; an entry with a method keeps only that method.
+/*
+ * The reads and names of decision 0036, section 8, read from the source. The route policy of the one operation registry
+ * is the structural gate's (scripts/check/architecture/surfaces.ts): it holds every address the server registers to the
+ * registry's routes and to the short list of service addresses that names each one's reason. This module keeps the
+ * reader of that table, `registrationsOf`, which the dead-route policy and the structural gate share.
  */
-export interface AllowedRoute {
-  readonly method: string;
-  readonly path: string;
-}
-
-export const ALLOWED_ROUTES: readonly AllowedRoute[] = [
-  { method: '*', path: '/graphql' },
-  { method: '*', path: '/graphql/schema' },
-  // A rendered diagram (decision 0036, sections 7 and 8): a picture served to clients on request, built by the
-  // renderer from the graph read layer — not a read surface of its own, and the same answer for the same revision.
-  { method: '*', path: '/render/diagram' },
-  // The daemon's own proof (madarch-64o5.80): a start asks the process that answers on its port for an HMAC of a nonce,
-  // so a stranger's server on the port is not read as the child. It reads no graph at all — it is the process's own
-  // identity, like the product's identity and status beside it.
-  { method: '*', path: '/api/daemon' },
-  { method: '*', path: '/api/events' },
-  { method: '*', path: '/api/product' },
-  { method: '*', path: '/api/products' },
-  { method: '*', path: '/api/status' },
-  { method: '*', path: '/api/source' },
-  { method: '*', path: '/api/kind-usage' },
-  { method: '*', path: '/api/run' },
-  // Every log madarch keeps, one page at a time (madarch-64o5.88): the server's records, the fills', each plugin's
-  // standard error, the agent units' exchanges, the store's PostgreSQL log and a run's spans — the machine's evidence,
-  // not graph data.
-  { method: '*', path: '/api/logs' },
-  { method: '*', path: '/api/problems' },
-  { method: '*', path: '/api/sources' },
-  { method: '*', path: '/api/agents' },
-  { method: '*', path: '/api/agent' },
-  { method: '*', path: '/api/agent-choices' },
-  { method: '*', path: '/api/model-role' },
-  { method: '*', path: '/api/settings' },
-  { method: '*', path: '/api/product-settings' },
-  { method: '*', path: '/api/journal' },
-  { method: '*', path: '/api/refresh-plan' },
-  { method: '*', path: '/api/reset' },
-  { method: '*', path: '/api/graph-verdicts' },
-  { method: '*', path: '/api/start-fresh' },
-  { method: '*', path: '/api/problem-dismiss' },
-  { method: '*', path: '/api/problem-task' },
-  // The authored writes are commands section 8 keeps; the authored reads are GraphQL's.
-  { method: '*', path: '/models' },
-  { method: '*', path: '/views' },
-  { method: '*', path: '/sources' },
-];
 
 /** The route table's module: where every HTTP route stands, one entry each. */
 const ROUTE_MODULE = 'src/server/http.ts';
@@ -247,24 +201,6 @@ function methodsOf(expression: Node | undefined): string[] | undefined {
   return methods.length === 0 ? undefined : methods;
 }
 
-/**
- * The addresses the products home's own app answers: the page that opens a product, the app's built files at the
- * home's root, the products its selector offers, the process's own unit tool and daemon proof, and each product's
- * wiki under `/products/<folder>/`. The home is not the API app; a new address there is a deliberate line in this
- * list, in the commit that adds it, so no home route answers without this check reading it.
- */
-export const ALLOWED_HOME_ROUTES: readonly AllowedRoute[] = [
-  { method: '*', path: '/' },
-  { method: '*', path: '/assets' },
-  { method: '*', path: '/assets/*' },
-  { method: '*', path: '/fonts/*' },
-  { method: 'GET', path: '/api/products' },
-  // The daemon's own proof answers for the process, not for one product (madarch-64o5.80).
-  { method: '*', path: '/api/daemon' },
-  { method: '*', path: '/products/:product' },
-  { method: '*', path: '/products/:product/*' },
-];
-
 /** The handler names Hono's app answers with, beside `on`: a route registered on an app is one of these calls. */
 const HONO_METHODS: readonly string[] = ['on', 'get', 'post', 'put', 'patch', 'delete', 'all'];
 
@@ -300,7 +236,7 @@ function routeHelperRange(ast: Node): { start: number; end: number } | undefined
 }
 
 /** One route the server answers, read from the syntax tree of the module that registers it. */
-interface Registration {
+export interface Registration {
   /** The module the registration is written in: a mounted child app keeps its own. */
   readonly source: string;
   readonly line: number;
@@ -380,7 +316,7 @@ function joinPath(prefix: string, path: string): string {
  * `homeApp.route(...)`, each with its mount prefix applied. Both policies of this module read this one tree, so a
  * route one policy reads is a route the other reads too, and a mount is read rather than refused.
  */
-function registrationsOf(root: string): Registration[] {
+export function registrationsOf(root: string): Registration[] {
   const api = apiRoutesOf(root);
   const found: Registration[] = [];
   const visited = new Set<string>();
@@ -463,60 +399,6 @@ function registrationsOf(root: string): Registration[] {
   walk(ROUTE_MODULE, 'app', '', 'api');
   walk(ROUTE_MODULE, 'homeApp', '', 'home');
   return found;
-}
-
-/**
- * Every route of the server's route table that section 8 does not keep: a route outside `/graphql` and the kept list is
- * refused even when its handler is a stub, because a second read surface is the thing the decision deletes. A route whose
- * path or method this check cannot read (a computed path, a variable) is refused too: an unreadable route is not a pass.
- * A route registered on the API app outside the one `route(...)` helper is refused the same way: the helper is what
- * makes every route readable. A child app mounted on either app is read through, with its mount prefix applied.
- */
-export function routeViolations(root: string): ArchitectureViolation[] {
-  const registrations = registrationsOf(root);
-  const violations: ArchitectureViolation[] = [];
-  if (!registrations.some((one) => one.callName === 'route')) {
-    violations.push({ rule: 'graphql-only-reads', file: ROUTE_MODULE, line: 1, symbol: 'no route(...) registration is readable: the server\'s routes are registered through the one helper' });
-  }
-  for (const one of registrations) {
-    if (one.outsideHelper) {
-      violations.push({ rule: 'graphql-only-reads', file: one.source, line: one.line, symbol: `app.${one.callName}(...): a route registered outside the one route(...) helper` });
-      continue;
-    }
-    if (one.unresolvedMount) {
-      violations.push({ rule: 'graphql-only-reads', file: one.source, line: one.line, symbol: `${one.app === 'home' ? 'homeApp' : 'app'}.${one.callName}(...)${one.app === 'home' ? ' on the products home' : ''}: a mounted child app whose routes no rule reads` });
-      continue;
-    }
-    const home = one.app === 'home';
-    const kept = home ? ALLOWED_HOME_ROUTES : ALLOWED_ROUTES;
-    if (one.path === undefined) {
-      violations.push({
-        rule: 'graphql-only-reads',
-        file: one.source,
-        line: one.line,
-        symbol: home
-          ? `homeApp.${one.callName}(${one.written}): not a literal path on the products home`
-          : `${one.methods?.join(',') ?? '<computed method>'} ${one.written}: not a literal path`,
-      });
-      continue;
-    }
-    if (one.methods === undefined) {
-      violations.push({
-        rule: 'graphql-only-reads',
-        file: one.source,
-        line: one.line,
-        symbol: home
-          ? `homeApp.${one.callName}(...): not a literal method on the products home`
-          : `${one.writtenMethod} ${one.path}: not a literal method`,
-      });
-      continue;
-    }
-    for (const method of one.methods) {
-      if (kept.some((entry) => entry.path === one.path && (entry.method === '*' || entry.method === method))) continue;
-      violations.push({ rule: 'graphql-only-reads', file: one.source, line: one.line, symbol: `${method} ${one.path}${home ? ' on the products home' : ''}` });
-    }
-  }
-  return orderedViolations(violations);
 }
 
 /**
@@ -626,7 +508,9 @@ export function deadHttpViolations(root: string): ArchitectureViolation[] {
  * preparation owner, a fill unit's graph server, the wiki's own standalone serve, and the fill listener, whose HTTP
  * transport answers the Model Context Protocol and no product page or API of this server (decision 0036, ALX-3151).
  */
-const INTERNAL_SERVERS = new Set(['src/server/http.ts', 'src/adapters/store-preparation-owner.ts', 'src/product-wiki/serve.ts', 'src/fill/attempt-listener.ts']);
+const INTERNAL_SERVERS = new Set([
+  'src/server/http.ts', 'src/adapters/store-preparation-owner.ts', 'src/product-wiki/serve.ts', 'src/fill/attempt-listener.ts',
+]);
 export function singleHttpServerViolations(root: string): ArchitectureViolation[] {
   const found: ArchitectureViolation[] = [];
   for (const file of moduleSet(root, ['src', 'scripts']).modules) {

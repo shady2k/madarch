@@ -1108,7 +1108,11 @@ async function openOnce(dataDir: string, options: OpenClusterOptions): Promise<R
           ...(options.initdbTimeoutMs === undefined ? {} : { initdbTimeoutMs: options.initdbTimeoutMs }),
         });
         const failing = await answerFailure(socketDir);
-        if (failing !== undefined) {
+        if (failing === 'timeout expired') {
+          // pg_ctl has reported readiness, but an authenticated connection can
+          // time out while startup competes for CPU. Retry only this transient failure.
+          await awaitServerAnswering({ dataDir, socketDir, boundMs: 10_000, say: log });
+        } else if (failing !== undefined) {
           throw new Error(`${join(dataDir, '..', 'postgres.log')}:1: the PostgreSQL server started on ${dataDir} does not answer on ${socketDir}, and the last attempt said: ${failing} (src/adapters/postgres-cluster.ts)`);
         }
         terminal('ok', startIdentity(dataDir));
