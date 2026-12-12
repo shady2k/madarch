@@ -239,6 +239,7 @@ describe('submit_result leaves an entry it cannot take out, and names it', () =>
     expect(answer.error?.fixHint).toContain('evidenceBase');
     expect(answer.error?.items[0]).toMatchObject({ status: 'rejected', path: '/entities/0/evidence' });
     expect(answer.error?.items[0]?.reason).toContain('evidenceBase');
+    expect(answer.error?.items[0]?.reason).toContain('evidence.target accepts kind, key and optional keyEdges');
   });
 
   test('a row without a usable citation names the evidenceBase it must copy', async () => {

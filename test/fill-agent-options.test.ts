@@ -23,20 +23,19 @@ test('fill exposes agent and cap and promises prerequisites only', async () => {
   expect(text).not.toContain('kinds that need it');
 });
 
-for (const [flag, value] of [['--max-units', '0'], ['--max-units', '-1'], ['--max-units', '1.5'], ['--max-units', 'two'], ['--retries', '-1'], ['--retries', '1.5'], ['--retries', 'two']] as const) {
-  test(`fill refuses ${flag} ${value} before execution`, async () => {
-    const child = Bun.spawn([process.execPath, join(import.meta.dir, '../scripts/madarch.ts'), 'fill', 'start', flag, value, '--api-url', api.url.origin], { stdout: 'pipe', stderr: 'pipe' });
-    const [status, error] = await Promise.all([child.exited, new Response(child.stderr).text()]);
-    expect(status).toBe(2);
-    expect(error).toContain('operation input schema');
-  });
-}
-
-for (const cap of ['0', '-1', '1.5', 'NaN']) {
-  test(`fill refuses invalid token cap ${cap} before execution`, async () => {
-    const child = Bun.spawn([process.execPath, join(import.meta.dir, '../scripts/madarch.ts'), 'fill', 'start', '--token-cap', cap, '--api-url', api.url.origin], { stdout: 'pipe', stderr: 'pipe' });
-    const [status, error] = await Promise.all([child.exited, new Response(child.stderr).text()]);
-    expect(status).toBe(2);
-    expect(error).toContain('operation input schema');
-  });
+for (const [flag, path, invalidValues] of [
+  ['--max-units', '/maxUnits', ['0', '-1', '1.5', 'two']],
+  ['--retries', '/retries', ['-1', '1.5', 'two']],
+  ['--token-cap', '/tokenCap', ['0', '-1', '1.5', 'NaN']],
+] as const) {
+  for (const value of invalidValues) {
+    test(`fill refuses ${flag} ${value} before execution`, async () => {
+      const child = Bun.spawn([process.execPath, join(import.meta.dir, '../scripts/madarch.ts'), 'fill', 'start', flag, value, '--api-url', api.url.origin, '--json'], { stdout: 'pipe', stderr: 'pipe' });
+      const [status, output] = await Promise.all([child.exited, new Response(child.stdout).text()]);
+      expect(status).toBe(2);
+      const { error } = JSON.parse(output);
+      expect(error).toMatchObject({ code: 'INVALID_ARGUMENT', path });
+      if (value === '0') expect(error.message).toContain('Too small: expected number to be >0');
+    });
+  }
 }

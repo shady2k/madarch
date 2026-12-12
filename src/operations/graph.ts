@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { evidenceExample } from '../fill/commands/types.js';
 import { sharedReadRequests, type SharedReadTool } from '../graph/read-reference-argument.js';
 import { failure, operation, readMeta, errorDetail, type OperationContext } from './contract.js';
 
@@ -69,7 +70,8 @@ export const graphSearch = operation({
 export const graphShow = operation({
   id: 'graph.show', command: ['graph', 'show'], method: 'POST', path: '/api/graph/entities:lookup', permission: 'read',
   input: sharedReadRequests.get_entities.schema, run: read('get_entities'), tool: 'get_entities', errors: [...common, ...target],
-  help: sharedReadRequests.get_entities.description, example: 'madarch graph show 155f9750-6f70-440f-97c3-950256355101',
+  help: sharedReadRequests.get_entities.description,
+  example: `madarch graph show 155f9750-6f70-440f-97c3-950256355101\n\n${evidenceExample}`,
   argument: { name: 'uid', type: 'string', path: ['targets', 0, 'uid'], help: 'Entity UID', required: true }, stdin: true,
   options: [
     { name: 'include', type: 'strings', help: 'Comma-separated sections: fields, edges, backlinks, opinions, evidence' },
@@ -87,7 +89,8 @@ export const graphShow = operation({
 export const graphText = operation({
   id: 'graph.text', command: ['graph', 'text'], method: 'POST', path: '/api/graph/text:read', permission: 'read',
   input: sharedReadRequests.read_text.schema, run: read('read_text'), tool: 'read_text', errors: [...common, ...target, 'RANGE_INVALID', 'TEXT_CONFLICT'],
-  help: sharedReadRequests.read_text.description, example: 'madarch graph text 155f9750-6f70-440f-97c3-950256355101 --line-start 1 --line-end 10',
+  help: sharedReadRequests.read_text.description,
+  example: `madarch graph text 155f9750-6f70-440f-97c3-950256355101 --line-start 1 --line-end 1 --json\n\n${evidenceExample}`,
   argument: { name: 'uid', type: 'string', path: ['target', 'uid'], help: 'Entity UID', required: true }, stdin: true,
   options: [
     { name: 'field', type: 'string', help: 'Text field selector' },

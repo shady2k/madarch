@@ -10,7 +10,11 @@ export interface CommandDefinition {
  * row (ALX-3803): the pinned read answers `evidenceBase`, and the citation copies it instead of a bare uid.
  */
 export const evidenceFormat =
-  'Copy the evidenceBase that madarch graph text returned: pass evidence.target = evidenceBase.target, and evidenceBase.path, commit and digest with the lineStart and lineEnd you read. A bare uid under evidence.target names no pinned text and is not a citation.';
+  'Copy data.evidenceBase from madarch graph text --json into the row’s evidence and add the inclusive lineStart and lineEnd you read. evidence.target accepts kind, key and optional keyEdges.';
+
+export const evidenceExample =
+  'After reading pinned source with madarch graph text --json, use this evidence value in a write row (JavaScript, line 1 shown):\n' +
+  '  { ...data.evidenceBase, lineStart: 1, lineEnd: 1 }';
 
 export interface UnitToolAnswer {
   readonly answer: unknown;

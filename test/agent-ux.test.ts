@@ -42,6 +42,33 @@ test('a refused request names the field, the bound and the keys the operation ac
   expect(wrongKey.message).toContain('targets');
 });
 
+test('an unknown nested key reports the keys of the object that rejected it', async () => {
+  const uid = '155f9750-6f70-440f-97c3-950256355101';
+  const wrongKey = errorOf((await graphShow.dispatch(scope, {
+    targets: [{ kind: 'code.file', key: { path: 'docs/a.md' }, keyEdges: { repository: { uid, 'a/b~c': true } } }],
+  })).answer);
+  expect(wrongKey).toMatchObject({ code: 'INVALID_ARGUMENT', path: '/targets/0/keyEdges/repository/a~1b~0c' });
+  expect(wrongKey.message).toContain('Accepted keys: uid.');
+  const wrongIdentityKey = errorOf((await graphShow.dispatch(scope, {
+    targets: [{ kind: 'code.file', key: { path: 'docs/a.md' }, extra: true }],
+  })).answer);
+  expect(wrongIdentityKey).toMatchObject({ code: 'INVALID_ARGUMENT', path: '/targets/0/extra' });
+  expect(wrongIdentityKey.message).toContain('Accepted keys: kind, key, keyEdges.');
+});
+
+test('the CLI help shows how to turn pinned text into a citation', async () => {
+  for (const command of [['fill', 'unit', 'put-entities'], ['fill', 'unit', 'put-relations'], ['graph', 'show'], ['graph', 'text']]) {
+    const child = Bun.spawn([process.execPath, 'scripts/madarch.ts', ...command, '--help'], {
+      cwd: `${import.meta.dir}/..`, env: { ...process.env, MADARCH_RUN_TOKEN: 'fixture' }, stdout: 'pipe', stderr: 'pipe',
+    });
+    const [status, help, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+    expect({ status, stderr }).toEqual({ status: 0, stderr: '' });
+    expect(help).toContain(`Usage: madarch ${command.join(' ')} [options]`);
+    expect(help.replaceAll(/\s+/g, ' ')).toContain('madarch graph text');
+    expect(help).toContain('{ ...data.evidenceBase, lineStart: 1, lineEnd: 1 }');
+  }
+});
+
 test('describe and --help state the limits and the shape --stdin takes', () => {
   const described = describeOperation(graphSearch).input as unknown as { properties: { limit: { maximum?: number } } };
   expect(described.properties.limit.maximum).toBe(50);
