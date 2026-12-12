@@ -1,5 +1,53 @@
 path: 'docs/vision.md'
 nodes:
+  - id: 'domain:Orders'
+    kind: 'domain'
+    label: 'Orders'
+    acceptedNames: ['Orders', 'Ordering']
+    evidence:
+      - path: 'docs/vision.md'
+        startLine: 24
+        endLine: 24
+        commit: '0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e'
+        blob: '67713d1f5072ea97a512a8c6ea1a1db17978001c'
+        quote: '1. **Place an order** - the shopper checks out; checkout prices the cart,'
+      - path: 'docs/vision.md'
+        startLine: 25
+        endLine: 25
+        commit: '0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e'
+        blob: '67713d1f5072ea97a512a8c6ea1a1db17978001c'
+        quote: '   places the order with the orders service and moves on to the payment.'
+      - path: 'docs/architecture.md'
+        startLine: 7
+        endLine: 7
+        commit: '0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e'
+        blob: '18b62ed0c784174f37e624c7abe6af7dc8b3ee03'
+        quote: '| orders | Go | Orders and their state machine; HTTP API; outbox relay | 8080 |'
+    reading: 'judgement'
+  - id: 'domain:Payments'
+    kind: 'domain'
+    label: 'Payments'
+    acceptedNames: ['Payments', 'Card payments']
+    evidence:
+      - path: 'docs/vision.md'
+        startLine: 26
+        endLine: 26
+        commit: '0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e'
+        blob: '67713d1f5072ea97a512a8c6ea1a1db17978001c'
+        quote: '2. **Pay** - checkout asks the payments service to authorize the card; the'
+      - path: 'docs/vision.md'
+        startLine: 28
+        endLine: 28
+        commit: '0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e'
+        blob: '67713d1f5072ea97a512a8c6ea1a1db17978001c'
+        quote: '3. **Get a refund** - support refunds a captured payment, in part or in full,'
+      - path: 'docs/architecture.md'
+        startLine: 8
+        endLine: 8
+        commit: '0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e'
+        blob: '18b62ed0c784174f37e624c7abe6af7dc8b3ee03'
+        quote: '| payments | TypeScript | Charges and refunds behind a provider adapter; HTTP and gRPC | 8081, 50051 |'
+    reading: 'judgement'
   - id: 'code.document-section:docs/vision.md#Journeys'
     kind: 'code.document-section'
     label: 'Journeys'
