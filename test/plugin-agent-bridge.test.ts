@@ -135,8 +135,9 @@ describe('plugin agent graph bridge', () => {
     // A host whose submission tool exists but whose agent never stated its end fails the same way, and names the tool.
     const stated = setup(async () => ({ vertices: [result.vertices![0]], end: undefined }));
     const ended = await stated.bridge.run('unit', {}).then(() => null, (error: Error) => error);
+    expect(ended?.message.startsWith('src/plugin/agent.ts:1:')).toBe(true);
     expect(ended?.message).toContain('no final marker');
-    expect(ended?.message).toContain('madarch fill finish');
+    expect(ended?.message).toContain('madarch fill unit finish --stdin');
   });
 
   test('retains failed prompt errors and counts the attempted turn', async () => {
