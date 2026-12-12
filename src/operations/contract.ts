@@ -70,12 +70,12 @@ export function failure(code: z.output<typeof operationErrorCode>, message: stri
  * failing object accepts when the issue is an unknown one. A client that reads only the message still learns which
  * field and which bound it broke, instead of guessing a smaller number call after call (ALX-3803).
  */
-export function inputRefusal(surface: Surface, error: z.ZodError, hint: string): UnitToolAnswer {
+export function inputRefusal(input: z.ZodType, error: z.ZodError, hint: string): UnitToolAnswer {
   const issue = error.issues.find(one => one.code === 'unrecognized_keys') ?? error.issues[0]!;
   const parts: readonly (string | number | symbol)[] = issue.code === 'unrecognized_keys' ? [...issue.path, issue.keys[0]!] : issue.path;
   const path = parts.map(part => '/' + String(part).replaceAll('~', '~0').replaceAll('/', '~1')).join('');
-  const accepted = issue.code === 'unrecognized_keys' && issue.path.length === 0 && isObjectSchema(surface.input)
-    ? ` Accepted keys: ${Object.keys(surface.input.shape).join(', ')}.` : '';
+  const accepted = issue.code === 'unrecognized_keys' && issue.path.length === 0 && isObjectSchema(input)
+    ? ` Accepted keys: ${Object.keys(input.shape).join(', ')}.` : '';
   return failure('INVALID_ARGUMENT', `${issue.message}${accepted}`, path.slice(0, 512), false, hint);
 }
 
@@ -97,7 +97,7 @@ export function operation<T extends z.ZodType>(
     if (!allowed(context)) return failure('OPERATION_UNAVAILABLE', 'This operation is unavailable in this context.');
     const execute = async () => {
       const parsed = surface.input.safeParse(input);
-      if (!parsed.success) return inputRefusal(surface, parsed.error, `Run madarch describe ${surface.id} --json for the accepted keys and bounds.`);
+      if (!parsed.success) return inputRefusal(surface.input, parsed.error, `Run madarch describe ${surface.id} --json for the accepted keys and bounds.`);
       return await run(context, parsed.data);
     };
     const result = await (tool === undefined || context.invoke === undefined ? execute() : context.invoke(tool, input, execute));

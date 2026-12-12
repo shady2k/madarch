@@ -329,7 +329,8 @@ test('graph search lists file paths and entities without a guess word', async ()
     const identity = readProduct(folder);
     if (!identity.ok) throw new Error(`${identity.file}:${identity.line}: ${identity.message}`);
     const opened = owner;
-    const read = productGraphRead({ owner: opened, folder, product: () => identity.product });
+    const read = productGraphRead({ owner: opened, folder, product: () => identity.product,
+      fileTextQueue: async () => { throw new Error('This listing case reads no pinned text.'); } });
     const app = new Hono();
     mountOperations(app, { audience: 'published', permissions: ['read', 'discover'], read: async () => read.validated });
     server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: app.fetch });

@@ -43,7 +43,7 @@ test('a refused request names the field, the bound and the keys the operation ac
 });
 
 test('describe and --help state the limits and the shape --stdin takes', () => {
-  const described = describeOperation(graphSearch).input as { properties: { limit: { maximum?: number } } };
+  const described = describeOperation(graphSearch).input as unknown as { properties: { limit: { maximum?: number } } };
   expect(described.properties.limit.maximum).toBe(50);
 
   const root = new Command('graph');

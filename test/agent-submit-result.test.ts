@@ -233,23 +233,20 @@ describe('submit_result leaves an entry it cannot take out, and names it', () =>
   test('a bare uid as the evidence target is refused with the evidenceBase shape to copy (ALX-3803)', async () => {
     const { submission, committed } = setup();
     const bare = { ...vertex, evidence: { ...vertex.evidence, target: { uid: '00000000-0000-4000-8000-000000000000' } } };
-    const answer = await submission.putBatch('vertices', [bare]);
+    const answer = await submission.putBatch('vertices', [bare]) as { error?: { code: string; fixHint: string; items: { status: string; path?: string; reason?: string }[] } };
     expect(committed).toHaveLength(0);
-    expect(answer.isError).toBe(true);
-    const error = (answer.answer as { error: { code: string; fixHint: string; items: { status: string; path?: string; reason?: string }[] } }).error;
-    expect(error.code).toBe('INVALID_ARGUMENT');
-    expect(error.fixHint).toContain('evidenceBase');
-    expect(error.items[0]).toMatchObject({ status: 'rejected', path: '/entities/0/evidence' });
-    expect(error.items[0]?.reason).toContain('evidenceBase');
+    expect(answer.error?.code).toBe('INVALID_ARGUMENT');
+    expect(answer.error?.fixHint).toContain('evidenceBase');
+    expect(answer.error?.items[0]).toMatchObject({ status: 'rejected', path: '/entities/0/evidence' });
+    expect(answer.error?.items[0]?.reason).toContain('evidenceBase');
   });
 
   test('a row without a usable citation names the evidenceBase it must copy', async () => {
     const { submission, committed } = setup();
-    const answer = await submission.putBatch('vertices', [{ ...vertex, evidence: undefined }]);
+    const answer = await submission.putBatch('vertices', [{ ...vertex, evidence: undefined }]) as { error?: { fixHint: string; items: { reason?: string }[] } };
     expect(committed).toHaveLength(0);
-    const error = (answer.answer as { error: { fixHint: string; items: { reason?: string }[] } }).error;
-    expect(error.fixHint).toContain('evidenceBase');
-    expect(error.items[0]?.reason).toContain('evidenceBase');
+    expect(answer.error?.fixHint).toContain('evidenceBase');
+    expect(answer.error?.items[0]?.reason).toContain('evidenceBase');
   });
 });
 
