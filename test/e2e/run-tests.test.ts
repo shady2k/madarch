@@ -12,8 +12,10 @@
  * caller's `--timeout` flag alone (madarch-x9a7.5).
  *
  * The stand-in answers a report the case writes, so the anchor a slow entry
- * declares is proved the way the runner reads it: the anchor's name exactly once
- * as a pass, and at least the cases the entry declares (ALX-3787).
+ * declares is proved the way the runner reads it: a JUnit report of the run's own
+ * (`--reporter=junit --reporter-outfile`), in which the anchor's printed name —
+ * the suites in front of it, ` > ` separated — is exactly one pass, and at least
+ * the cases the entry declares pass (ALX-3787, ALX-3811).
  */
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -39,9 +41,10 @@ writeFileSync(join(fixture, 'test', 'slow-files.json'), JSON.stringify({
   files: [{ path: 'test/c.test.ts', seconds: 31, reason: 'green-slow', result: 'green' }],
 }, null, 2));
 const fakeBun = join(bin, 'bun');
-// The stand-in prints whatever report the case hands it on BUN_REPORT, so a case can prove what the runner reads in
-// bun's answer without running the file the answer describes.
-writeFileSync(fakeBun, `#!/bin/sh\nprintf '%s\\n' "$@" > "$BUN_ARGS_LOG"\n[ -n "$BUN_REPORT" ] && cat "$BUN_REPORT"\nexit "${'${BUN_EXIT:-0}'}"\n`);
+// The stand-in prints whatever output the case hands it on BUN_REPORT — where a test's own writing goes — and copies the
+// report on BUN_JUNIT to the `--reporter-outfile` the runner asked for — the artefact the runner counts. The two are
+// separate on purpose: a case proves that one cannot stand in for the other.
+writeFileSync(fakeBun, `#!/bin/sh\nprintf '%s\\n' "$@" > "$BUN_ARGS_LOG"\nfor argument in "$@"; do\n  case "$argument" in\n    --reporter-outfile=*) [ -n "$BUN_JUNIT" ] && cp "$BUN_JUNIT" "$(printf '%s' "$argument" | cut -d= -f2-)";;\n  esac\ndone\n[ -n "$BUN_REPORT" ] && cat "$BUN_REPORT"\nexit "${'${BUN_EXIT:-0}'}"\n`);
 chmodSync(fakeBun, 0o755);
 
 afterAll(() => rmSync(fixture, { recursive: true, force: true }));
@@ -50,11 +53,13 @@ function run(...args: string[]) {
   return standIn({}, args);
 }
 
-/** The same runner with a stand-in bun that answers the given report, and exits with the given status. */
-function runReport(report: string, ...args: string[]) {
+/** The same runner with a stand-in bun that prints the given output and answers the JUnit report of the run's own. */
+function runReport(output: string, junit: string, ...args: string[]) {
   const file = join(fixture, 'report.txt');
-  writeFileSync(file, report);
-  return standIn({ BUN_REPORT: file }, args);
+  writeFileSync(file, output);
+  const report = join(fixture, 'junit.xml');
+  writeFileSync(report, junit);
+  return standIn({ BUN_REPORT: file, BUN_JUNIT: report }, args);
 }
 
 function standIn(extra: Record<string, string>, args: readonly string[]) {
@@ -228,51 +233,109 @@ describe('the test runner', () => {
   describe('the anchor case a slow entry declares', () => {
     const manifest = join(fixture, 'test', 'slow-files.json');
     const original = readFileSync(manifest, 'utf8');
-    const anchor = 'graph.search finds pinned source and its citation survives fill through REST, CLI and bwrap';
+    const suite = 'the agent fill reads the graph through the madarch CLI';
+    const anchorCase = 'graph.search finds pinned source and its citation survives fill through REST, CLI and bwrap';
+    /** The anchor's printed name: the suite bun prints in front of it, then the case. */
+    const anchor = `${suite} > ${anchorCase}`;
     const others = [
       'a missing-kind unit receives no plugin authority',
       'the agent reads with tools',
       'a result past the run cap is kept',
       'a malformed answer with entries that stand publishes those entries',
     ];
-    /** Bun's report for one file: its header, one line per case, then the run's summary. A case inside a `describe` is printed as `<the suite> > <the case>`. */
-    const report = (names: readonly string[], suite?: string): string => ['bun test v1.4.2', '', 'test/c.test.ts:', ...names.map((name) => `(pass) ${suite === undefined ? '' : `${suite} > `}${name}${name === anchor ? ' [12.34ms]' : ''}`), '', ` ${names.length} pass`, ' 0 fail', `Ran ${names.length} tests across 1 file. [2.50s]`, ''].join('\n');
+    interface Case {
+      readonly name: string;
+      readonly suite?: string;
+      readonly skipped?: boolean;
+      readonly failing?: boolean;
+    }
+    /**
+     * Bun's JUnit report for one file: a `<testsuite>` for the file, one nested per suite, and a `<testcase>` per case; a
+     * case bun did not pass carries `<skipped>` or `<failure>` inside it. Bun writes `classname` in the reverse suite
+     * order, and the report below keeps only the enclosing suites, which is what the runner reads a printed name from.
+     */
+    const report = (cases: readonly Case[]): string => {
+      const groups = new Map<string | undefined, string[]>();
+      for (const one of cases) {
+        const inside = one.skipped === true ? '<skipped />' : one.failing === true ? '<failure type="Error" message="boom">Error: boom</failure>' : '';
+        const testcase = `<testcase name="${one.name}" file="test/c.test.ts" line="2"${inside === '' ? ' />' : `>${inside}</testcase>`}`;
+        groups.set(one.suite, [...(groups.get(one.suite) ?? []), testcase]);
+      }
+      const elements = [...groups].map(([name, testcases]) => name === undefined ? testcases.join('\n') : `<testsuite name="${name}" file="test/c.test.ts" line="2">\n${testcases.join('\n')}\n</testsuite>`);
+      return `<?xml version="1.0" encoding="UTF-8"?>\n<testsuites name="bun test" tests="${cases.length}">\n<testsuite name="test/c.test.ts" file="test/c.test.ts" tests="${cases.length}">\n${elements.join('\n')}\n</testsuite>\n</testsuites>\n`;
+    };
+    /** The file's console report, exactly as bun prints it: this is output a test can print itself, and not what is counted. */
+    const consoleReport = (names: readonly string[]): string => ['', 'test/c.test.ts:', ...names.map((name) => `(pass) ${name}`), '', ` ${names.length} pass`, ' 0 fail', `Ran ${names.length} tests across 1 file. [2.50s]`, ''].join('\n');
     const writeManifest = (fields: object): void => {
       writeFileSync(manifest, `{"files":[\n${JSON.stringify({ path: 'test/c.test.ts', reason: 'green-slow', seconds: 31, result: 'green', ...fields })}\n]}`);
     };
     afterAll(() => writeFileSync(manifest, original));
 
-    test('passes the anchor once and the cases the entry declares, with or without the suite path bun prints', () => {
+    test('passes the anchor once, in the suite bun prints in front of it, and the cases the entry declares', () => {
       writeManifest({ cases: 5, anchor });
-      for (const suite of [undefined, 'the agent fill reads the graph through the madarch CLI']) {
-        const result = runReport(report([...others, anchor], suite), '--slow');
-        expect(result.status).toBe(0);
-        expect(result.stdout).toContain(`(pass) ${suite === undefined ? '' : `${suite} > `}${anchor} [12.34ms]`);
-        expect(result.stderr).not.toContain('::error');
-      }
+      const result = runReport('', report([...others.map((name) => ({ name })), { name: anchorCase, suite }]), '--slow');
+      expect(result.status).toBe(0);
+      expect(result.stderr).not.toContain('::error');
+      expect(result.called).toContain('--reporter=junit');
+      expect(result.called.some((argument) => argument.startsWith('--reporter-outfile='))).toBe(true);
     });
 
-    test('fails when the anchor line is not in the output, and when it appears twice', () => {
+    test('a case at the top level is named by its case name alone', () => {
+      writeManifest({ cases: 2, anchor: 'a case at the top level' });
+      const result = runReport('', report([{ name: 'a case at the top level' }, { name: 'another case' }]), '--slow');
+      expect(result.status).toBe(0);
+      expect(result.stderr).not.toContain('::error');
+    });
+
+    test('fails when the anchor name appears inside another suite', () => {
       writeManifest({ cases: 5, anchor });
-      const missing = runReport(report(others), '--slow');
+      const result = runReport('', report([...others.map((name) => ({ name })), { name: anchorCase, suite: 'replacement' }]), '--slow');
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(`::error file=test/c.test.ts,line=1::test/c.test.ts ran the anchor case ${JSON.stringify(anchor)} 0 times as a pass`);
+      expect(result.stderr).not.toContain('passing cases; the slow list declares');
+    });
+
+    test('fails when a test prints a fabricated report and bun did not pass the anchor', () => {
+      writeManifest({ cases: 5, anchor });
+      const fabricated = consoleReport([...others, anchor]);
+      const result = runReport(fabricated, report([...others.map((name) => ({ name })), { name: anchorCase, suite, skipped: true }]), '--slow');
+      expect(result.status).toBe(1);
+      expect(result.stdout).toContain(fabricated);
+      expect(result.stderr).toContain(`ran the anchor case ${JSON.stringify(anchor)} 0 times as a pass`);
+      expect(result.stderr).toContain('ran 4 passing cases; the slow list declares 5');
+    });
+
+    test('fails when the anchor is not one pass, and when it is two', () => {
+      writeManifest({ cases: 5, anchor });
+      const missing = runReport('', report(others.map((name) => ({ name }))), '--slow');
       expect(missing.status).toBe(1);
       expect(missing.stderr).toContain(`::error file=test/c.test.ts,line=1::test/c.test.ts ran the anchor case ${JSON.stringify(anchor)} 0 times as a pass`);
-      const twice = runReport(report([anchor, ...others, anchor]), '--slow');
+      const twice = runReport('', report([{ name: anchorCase, suite }, { name: anchorCase, suite }, ...others.map((name) => ({ name }))]), '--slow');
       expect(twice.status).toBe(1);
       expect(twice.stderr).toContain(`ran the anchor case ${JSON.stringify(anchor)} 2 times as a pass`);
     });
 
     test('fails when fewer cases pass than the entry declares', () => {
       writeManifest({ cases: 5, anchor });
-      const result = runReport(report([...others.slice(0, 3), anchor]), '--slow');
+      const result = runReport('', report([...others.slice(0, 3).map((name) => ({ name })), { name: anchorCase, suite }]), '--slow');
       expect(result.status).toBe(1);
       expect(result.stderr).toContain('::error file=test/c.test.ts,line=1::test/c.test.ts ran 4 passing cases; the slow list declares 5');
       expect(result.stderr).not.toContain('the anchor case');
     });
 
+    test('fails when the run writes no report, and when the report holds no case for the file', () => {
+      writeManifest({ cases: 5, anchor });
+      const none = standIn({}, ['--slow']);
+      expect(none.status).toBe(1);
+      expect(none.stderr).toContain('::error file=test/c.test.ts,line=1::test/c.test.ts wrote no JUnit report, so the run cannot show that this file ran');
+      const elsewhere = runReport('', report([{ name: anchorCase, suite }]).replaceAll('test/c.test.ts', 'test/other.test.ts'), '--slow');
+      expect(elsewhere.status).toBe(1);
+      expect(elsewhere.stderr).toContain('test/c.test.ts reported no case for test/c.test.ts in the JUnit report');
+    });
+
     test('an entry without an anchor is answered exactly as before', () => {
       writeManifest({});
-      const result = runReport('', '--slow');
+      const result = runReport('', '', '--slow');
       expect(result.status).toBe(0);
       expect(result.stderr).not.toContain('::error');
       expect(result.called).toEqual(['test', './test/c.test.ts', '--timeout=60000']);

@@ -29,7 +29,7 @@
     {
       "path": "test/agent-fill-cli.test.ts",
       "cases": 5,
-      "anchor": "graph.search finds pinned source and its citation survives fill through REST, CLI and bwrap",
+      "anchor": "the agent fill reads the graph through the madarch CLI > graph.search finds pinned source and its citation survives fill through REST, CLI and bwrap",
       "seconds": 163.3,
       "reason": "green-slow",
       "result": "green",

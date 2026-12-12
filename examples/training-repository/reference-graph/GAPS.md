@@ -13,9 +13,6 @@ Every item names the line it would rest on.
   `doc.*` key), so these paragraphs are not nodes. Their section is a
   `code.document-section`, and the code each rule names is a judgement
   `code.mentions` edge from it.
-- **The glossary terms** (`docs/glossary.md`:3 to 9). A term of the product's
-  language has no kind; the terms are judgement mentions from the glossary
-  section.
 - **The OpenAPI schemas** `PlaceOrder`, `Item`, `Order`, `OrderPage` and
   `Error` (`contracts/openapi/orders.yaml`:159 to 227), the reusable
   `OrderId` parameter (:152), the request parameters of `createOrder`
