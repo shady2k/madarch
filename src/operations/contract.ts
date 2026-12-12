@@ -7,7 +7,7 @@ import type { sharedGraphRead } from '../graph/shared-reads.js';
 const transportCodes = ['INVALID_ARGUMENT', 'OPERATION_UNAVAILABLE', 'ATTEMPT_ENDED', 'INVALID_TOKEN', 'INTERNAL'] as const;
 export const operationErrorCode = z.enum([
   ...transportCodes, 'UNKNOWN_KIND', 'AMBIGUOUS_TARGET', 'TARGET_UNAVAILABLE', 'CURSOR_INVALID', 'CURSOR_STALE',
-  'SOURCE_UNAVAILABLE', 'TEXT_CONFLICT', 'RANGE_INVALID', 'ITEM_TOO_LARGE', 'TURN_CUT', 'CATALOGUE_UNAVAILABLE', 'REVISION_CONFLICT', 'FACTS_REFUSED', 'REQUIRED_PARENT', 'PARENT_DELETE_RESTRICTED', 'PLUGIN_NEEDS_APPROVAL',
+  'SOURCE_UNAVAILABLE', 'TEXT_CONFLICT', 'RANGE_INVALID', 'ITEM_TOO_LARGE', 'TURN_CUT', 'CATALOGUE_UNAVAILABLE', 'REVISION_CONFLICT', 'FACTS_REFUSED', 'REQUIRED_PARENT', 'PARENT_DELETE_RESTRICTED', 'PLUGIN_NEEDS_APPROVAL', 'MISSING_ENDPOINT',
 ]);
 export const errorDetail = z.strictObject({
   code: operationErrorCode, message: z.string(), path: z.string().optional(), fixHint: z.string(), retryable: z.boolean(),

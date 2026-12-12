@@ -62,7 +62,7 @@ const written = z.int().min(0);
 const blocker = z.strictObject({
   subject: entity, role: name, edge: name, child: name, reason: z.enum(['restrict', 'dependency']), counterpart: entity.optional(),
 });
-const writeRefusal = z.enum(['FACTS_REFUSED', 'REQUIRED_PARENT', 'PARENT_DELETE_RESTRICTED']);
+const writeRefusal = z.enum(['FACTS_REFUSED', 'REQUIRED_PARENT', 'PARENT_DELETE_RESTRICTED', 'MISSING_ENDPOINT']);
 const finalReceipt = z.strictObject({ groups: z.array(z.discriminatedUnion('status', [
   z.strictObject({ key: name, status: z.literal('applied'), written }),
   z.strictObject({ key: name, status: z.literal('deferred'), blockers: z.array(blocker) }),

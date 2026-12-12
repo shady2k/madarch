@@ -40,7 +40,7 @@ function isFillControlEndpoint(relation: string, kind: string): boolean {
  return fillControlRelations.has(relation) && fillControlEndpoints.has(kind);
 }
 
-interface ActivityTarget { uid: string; kind: string; error?: string; code?: 'REQUIRED_PARENT'; currentFillState?: boolean; validAt?: string }
+interface ActivityTarget { uid: string; kind: string; error?: string; code?: 'REQUIRED_PARENT' | 'MISSING_ENDPOINT'; currentFillState?: boolean; validAt?: string }
 const activityKey = (uid: string, currentFillState?: boolean, validAt?: string): string => validAt !== undefined ? `${uid}@${validAt}` : currentFillState ? `fill:${uid}` : uid;
 
 /** A kind whose fields a write may scan for mention tokens, as the writer declares them. */
@@ -620,7 +620,7 @@ async function publishBatch(executor:SqlExecutor,prepared:PreparedContract,draft
  const activeBirths=new Set(drafts.vertices.flatMap((draft,index)=>(draft.validFrom===undefined||Date.parse(draft.validFrom)<=instant)&&(draft.validTo==null||Date.parse(draft.validTo)>instant)?[vertexUids[index]!]:[]));
  const needActive=new Map<string,ActivityTarget>();
  const openedAt=new Date(instant).toISOString();
- const getEndpoint=async(ref:EntityRefDraft,error='MISSING_ENDPOINT',currentFillState=false,validAt?:string,code?:ActivityTarget['code']):Promise<BatchNode>=>{
+ const getEndpoint=async(ref:EntityRefDraft,error='MISSING_ENDPOINT',currentFillState=false,validAt?:string,code:ActivityTarget['code']='MISSING_ENDPOINT'):Promise<BatchNode>=>{
   const uid=await referenceUid(ref);const node=nodes.get(uid);if(!node||node.kind!==ref.kind)throw Object.assign(new Error(`${WHERE}:73: ${error} ${ref.kind} ${uid}`), { code });
   const activeBirth = validAt === undefined ? activeBirths.has(uid) : uid === startup?.vertex.uid;
   if(!activeBirth)needActive.set(activityKey(uid,currentFillState,validAt),{uid,kind:ref.kind,error,code,currentFillState,validAt});return node;
@@ -656,7 +656,7 @@ async function publishBatch(executor:SqlExecutor,prepared:PreparedContract,draft
  }
  for(const plan of plans){
   for(const mention of scansPublishedMentions(contract[plan.sort].find(kind=>kind.name===plan.kind),plan.property,plan.sort==='vertex'?literal:undefined)?scanMentions(plan.value,`/values/${plan.property.split('~').join('~0').split('/').join('~1')}`):[]){const node=nodes.get(mention.uid);if(!node)throw new Error(`${WHERE}:120: TARGET_MISSING ${mention.path} ${mention.uid}`);if(!(activeBirths.has(node.uid)))needActive.set(node.uid,{uid:node.uid,kind:node.kind,error:`TARGET_MISSING ${mention.path}`});}
-  for(const evidence of plan.evidence??[]){try{validateEvidenceLocator(evidence.locator??{});if(!kinds.get(evidence.target.kind)?.evidence?.immutable)throw new Error(`${WHERE}:151: EVIDENCE_INVALID target must declare immutable evidence support`);await getEndpoint(evidence.target);}catch(error){throw new Error(`${String(error)}; subject ${plan.kind} ${[...nodes.values()].find(node=>node.id===plan.subjectId)?.uid??plan.subjectId}`);}}
+  for(const evidence of plan.evidence??[]){try{validateEvidenceLocator(evidence.locator??{});if(!kinds.get(evidence.target.kind)?.evidence?.immutable)throw new Error(`${WHERE}:151: EVIDENCE_INVALID target must declare immutable evidence support`);await getEndpoint(evidence.target);}catch(error){throw Object.assign(new Error(`${String(error)}; subject ${plan.kind} ${[...nodes.values()].find(node=>node.id===plan.subjectId)?.uid??plan.subjectId}`), { code: error instanceof Error && 'code' in error ? error.code : undefined });}}
  }
  const edgeRows=edgeInputs.length?(await executor.query<{id:string;uid:string}>(`INSERT INTO edge(uid,entity_id,from_node,to_node,discriminator,context_id)
  SELECT DISTINCT input.uid,k.id,input.f,input.t,input.discriminator,$2::bigint FROM jsonb_to_recordset($1::jsonb) input(uid uuid,kind text,f bigint,t bigint,discriminator text) JOIN entity k ON k.name=input.kind AND k.sort='edge' ON CONFLICT DO NOTHING RETURNING id::text,uid::text`,[JSON.stringify(edgeInputs.map(edge=>({...edge,f:edge.from,t:edge.to}))),context])).rows:[];
