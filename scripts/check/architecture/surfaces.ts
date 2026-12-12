@@ -52,7 +52,6 @@ import { orderedViolations, type ArchitectureViolation } from './violation.js';
 export const SURFACE_RULE = 'one-operation-surface' as const;
 
 // Published-only groups still have a help page when invoked from a fill attempt.
-const ATTEMPT_HELP_GROUPS = ['entity', 'work'];
 
 /** One address a surface answers. */
 export interface SurfaceRoute {
@@ -201,7 +200,7 @@ export interface ScopePermission {
  */
 export const SCOPES: readonly ScopePermission[] = [
   { audience: 'published', permissions: ['read', 'discover', 'author', 'work', 'fill'] },
-  { audience: 'attempt', permissions: ['read', 'discover', 'submit'] },
+  { audience: 'attempt', permissions: ['read', 'submit'] },
   { audience: 'plugin', permissions: ['discover', 'plugin-read', 'plugin-write'] },
   { audience: 'local', permissions: ['local', 'discover'] },
 ];
@@ -334,6 +333,23 @@ export function registryTableViolations(entries: readonly Operation[]): Architec
   return orderedViolations(found);
 }
 
+/** Detect an audience regression even when every generated surface agrees with the registry. */
+export function attemptReadAudienceViolations(entries: readonly Operation[]): ArchitectureViolation[] {
+  const findings: ArchitectureViolation[] = [];
+  const file = 'src/operations/registry.ts';
+  for (const id of ['graph.schema', 'graph.search', 'graph.show', 'graph.text', 'operations.list', 'operations.describe']) {
+    const entry = entries.find(operation => operation.id === id);
+    if (entry?.audiences.includes('attempt')) findings.push(violationOf(file, 1, `${id} must not be offered to a fill attempt`));
+  }
+  for (const id of ['attempt.ls', 'attempt.cat', 'attempt.grep', 'attempt.show']) {
+    const entry = entries.find(operation => operation.id === id);
+    if (entry?.permission !== 'read' || !same(entry.audiences, ['attempt'])) {
+      findings.push(violationOf(file, 1, `${id} must be a read operation exclusive to fill attempts`));
+    }
+  }
+  return findings;
+}
+
 /** The routes the registry allows in one context, in registry order. */
 export function expectedRoutes(entries: readonly Operation[], scope: OperationContext): SurfaceRoute[] {
   return visibleOf(entries, scope)
@@ -441,7 +457,7 @@ export function openApiViolations(entries: readonly Operation[], scope: Operatio
 export function describeViolations(entries: readonly Operation[], scope: OperationContext, built: BuiltSurface): ArchitectureViolation[] {
   const found: ArchitectureViolation[] = [];
   const file = 'src/operations/registry.ts';
-  const expected = visibleOf(entries, scope);
+  const expected = scope.audience === 'attempt' ? [] : visibleOf(entries, scope);
   if (built.described.length !== expected.length) {
     found.push(violationOf(file, 1, `the ${scope.audience} discovery record lists ${built.described.length} operations, and the registry allows ${expected.length}`));
   }
@@ -509,12 +525,11 @@ export function builtCommandViolations(entries: readonly Operation[], leaves: re
   // One Commander command per command word: `describe` and `describe <operationId>` share the word, and the builder
   // makes one leaf of it — the variants are told apart by the argument at dispatch.
   const expected = [...new Set(entries
-    .filter((entry) => entry.command !== undefined && (entry.audiences.includes(audience) || entry.audiences.includes('local')))
+    .filter((entry) => entry.command !== undefined && (entry.audiences.includes(audience) || audience === 'published' && entry.audiences.includes('local')))
     .map((entry) => entry.command!.join(' ')))];
   const built = leaves.map((leaf) => leaf.join(' '));
   for (const command of expected) if (!built.includes(command)) found.push(violationOf(file, 1, `the ${audience} command line answers no "${command}"`));
-  for (const command of built) if (!expected.includes(command) && !SERVICE_COMMANDS.some(service => service.command === command)
-    && !(audience === 'attempt' && ATTEMPT_HELP_GROUPS.includes(command))) found.push(violationOf(file, 1, `the ${audience} command line answers "${command}", and the registry allows no such command`));
+  for (const command of built) if (!expected.includes(command) && !SERVICE_COMMANDS.some(service => service.command === command)) found.push(violationOf(file, 1, `the ${audience} command line answers "${command}", and the registry allows no such command`));
   const counts = new Map<string, number>();
   for (const command of built) counts.set(command, (counts.get(command) ?? 0) + 1);
   for (const [command, count] of counts) if (count > 1) found.push(violationOf(file, 1, `the ${audience} command line answers "${command}" ${count} times`));
@@ -1207,7 +1222,7 @@ export async function surfaceViolations(root: string): Promise<ArchitectureViola
     found.push(...builtCommandViolations(operations, commanderLeaves(audience), audience));
   }
 
-  found.push(...pluginSurfaceViolations(operations, pluginSource(root)));
+  found.push(...attemptReadAudienceViolations(operations), ...pluginSurfaceViolations(operations, pluginSource(root)));
 
   const registryGroups = [...new Set(operations.flatMap((entry) => (entry.command === undefined ? [] : [entry.command[0]!])))].sort();
   const command = commandSource(root);

@@ -144,6 +144,10 @@ export const COMMANDS: Record<string, CommandSpec> = {
   plugin: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
   fill: { positionals: [], flags: { json: true, home: true, product: true, port: false, open: false, branch: false, yes: false } },
   graph: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
+  ls: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
+  cat: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
+  grep: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
+  show: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
   entity: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
   work: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
   describe: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
@@ -381,7 +385,9 @@ export function createProductCommand(
   args: readonly string[], specs = Object.entries(COMMANDS),
 ) {
   const given = args.slice(1);
-  const native = usesNativeCommands(args);
+  const attempt = process.env.MADARCH_RUN_TOKEN !== undefined;
+  const attemptRoot = attempt && args.length === 0;
+  const native = attemptRoot || usesNativeCommands(args);
   const program = new Command('madarch').enablePositionalOptions().helpCommand(false).helpOption(native)
     .showSuggestionAfterError(false).configureOutput({
       outputError: (message, write) => { if (native) write(`${import.meta.path}:452: ${message}`); },
@@ -390,7 +396,11 @@ export function createProductCommand(
   let parsed: Parsed | undefined;
   let exit = 0;
   for (const [name, spec] of specs) {
-    if (native && name !== args[0]) continue;
+    if (native && !attemptRoot && name !== args[0]) continue;
+    if (native && attempt &&
+        !operations.some(entry => entry.command?.[0] === name && entry.audiences.includes('attempt'))) continue;
+    if (native && !attempt &&
+        !operations.some(entry => entry.command?.[0] === name && (entry.audiences.includes('published') || entry.audiences.includes('local')))) continue;
     configureProductCommand(program, name, spec, given, input, value => { parsed = value; }, native
       ? { acceptExit: code => { exit = code; } } : undefined);
   }
@@ -578,7 +588,8 @@ export async function main(args: readonly string[], deps: CliDeps = {}): Promise
   }
   if (args.length === 1 && (args[0] === '--version' || args[0] === '-v')) return versionCommand();
   if (args.length === 0 || args[0] === 'help' || args[0] === '--help' || args[0] === '-h') {
-    console.log(args.length === 0 ? `${await whereHelp()}\n\n${SHORT_HELP}` : SHORT_HELP);
+    if (process.env.MADARCH_RUN_TOKEN !== undefined) createProductCommand([]).program.outputHelp();
+    else console.log(args.length === 0 ? `${await whereHelp()}\n\n${SHORT_HELP}` : SHORT_HELP);
     return 0;
   }
   const command = args[0]!;

@@ -62,7 +62,7 @@ test('graph subcommands and their help are available through the public entry po
   expect(missingQuery.stderr).toContain('query');
 });
 
-test('graph and fill share the public CLI and the scoped run client', async () => {
+test('path reads and fill writes share the scoped run client', async () => {
   const received: unknown[] = [];
   const run = startFillRunHttp('commander-fixture', 'unit', undefined, async request => {
     const url = new URL(request.url);
@@ -71,20 +71,20 @@ test('graph and fill share the public CLI and the scoped run client', async () =
   });
   try {
     for (const [args, input] of [
-      [['graph', 'search', '--json', '--stdin'], { query: 'Orchid' }],
-      [['graph', 'show', '--json', '--stdin'], { targets: [{ kind: 'sample.entry', key: { name: 'Orchid' } }] }],
+      [['grep', 'Orchid', 'docs', '--json'], undefined],
+      [['cat', 'docs/a.md:1-2', 'docs/b.md', '--json'], undefined],
       [['fill', 'unit', 'finish', '--json', '--stdin'], { status: 'complete' }],
     ] as const) {
       const child = Bun.spawn([process.execPath, 'scripts/madarch.ts', ...args], {
         env: { ...process.env, MADARCH_API_URL: run.url, MADARCH_RUN_TOKEN: run.token, MADARCH_RUN_ID: run.runId, MADARCH_UNIT_ID: run.unitId },
-        stdin: new Blob([JSON.stringify(input)]), stdout: 'pipe', stderr: 'pipe',
+        stdin: input === undefined ? 'ignore' : new Blob([JSON.stringify(input)]), stdout: 'pipe', stderr: 'pipe',
       });
       const [code, out, error] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
       expect({ code, out, error }).toEqual({ code: 0, out: '{"data":"accepted"}\n', error: '' });
     }
     expect(received).toEqual([
-      ['/api/graph/search', { query: 'Orchid' }],
-      ['/api/graph/entities:lookup', { targets: [{ kind: 'sample.entry', key: { name: 'Orchid' } }] }],
+      ['/api/attempt/source/grep', { text: 'Orchid', path: 'docs' }],
+      ['/api/attempt/source/cat', { paths: ['docs/a.md:1-2', 'docs/b.md'] }],
       ['/api/fill-runs/commander-fixture/units/unit/finish', { status: 'complete' }],
     ]);
   } finally {
@@ -119,7 +119,7 @@ test('every graph and describe operation has one CLI invocation, route, OpenAPI 
     'operations.list': [],
     'operations.describe': ['graph.search'],
   } as const;
-  const entries = operations.filter(entry => entry.permission === 'read' || entry.permission === 'discover');
+  const entries = operations.filter(entry => entry.audiences.includes('published') && (entry.permission === 'read' || entry.permission === 'discover'));
   const expectedCommands = ['describe', 'graph schema', 'graph search', 'graph show', 'graph text'];
   const commands = new Command();
   for (const name of ['graph', 'describe']) configureOperationCommands(commands.command(name), name, () => {}, [name]);
@@ -131,7 +131,8 @@ test('every graph and describe operation has one CLI invocation, route, OpenAPI 
     audience: 'published', permissions: ['read', 'discover'],
     read: async () => async () => failure('SOURCE_UNAVAILABLE', 'No graph in this structural test'),
   };
-  for (const audience of ['published', 'attempt'] as const) {
+  {
+    const audience = 'published' as const;
     const app = new Hono();
     mountOperations(app, { ...scope, audience });
     expect(app.routes.map(route => [route.method, route.path])).toEqual([
@@ -168,22 +169,14 @@ test('every graph and describe operation has one CLI invocation, route, OpenAPI 
   }
 });
 
-test('attempt discovery lists only operations allowed by its scope', async () => {
+test('attempts have path reads and no published discovery or graph route', async () => {
   const app = new Hono();
-  mountOperations(app, {
-    audience: 'attempt',
-    permissions: ['discover', 'author', 'work'],
-    read: async () => { throw new Error('Discovery must not read the graph'); },
-  });
-
-  const list = await app.request('/api/operations');
-  expect(list.status).toBe(200);
-  const { data } = await list.json();
-  expect(data.map((entry: { id: string }) => entry.id)).toEqual(['operations.list', 'operations.describe']);
-
-  const hidden = await app.request('/api/operations/graph.search');
-  expect(hidden.status).toBe(404);
-  expect(await hidden.json()).toMatchObject({ error: { code: 'OPERATION_UNAVAILABLE' } });
+  mountOperations(app, { audience: 'attempt', permissions: ['discover', 'read'] });
+  const openapi = await (await app.request('/api/openapi.json')).json();
+  expect(Object.keys(openapi.paths)).toEqual(['ls', 'cat', 'grep', 'show'].map(name => `/api/attempt/source/${name}`));
+  for (const path of ['/api/operations', '/api/operations/graph.search', '/api/graph/search']) {
+    expect((await app.request(path)).status).toBe(404);
+  }
 });
 
 test('graph reads a real product store and emits the shared port JSON', async () => {
@@ -390,7 +383,8 @@ test('plugin commands are local Commander operations with scoped discovery and J
     for (const args of [['describe', '--local'], ['plugin', 'check', '/missing']]) {
       const refused = await runGraph([...args, '--json'], undefined, main);
       expect(refused.status).toBe(2);
-      expect(run.error.parse(JSON.parse(refused.stdout)).error.code).toBe('OPERATION_UNAVAILABLE');
+      expect(refused.stdout).toBe('');
+      expect(refused.stderr).toContain('error:');
     }
   } finally {
     if (token === undefined) delete process.env.MADARCH_RUN_TOKEN;

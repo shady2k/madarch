@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { CommandName } from '../fill/commands/port.js';
-import { evidenceExample } from '../fill/commands/types.js';
+import { attemptEvidenceExample } from '../fill/commands/types.js';
 import { batchItem, operation, readMeta } from './contract.js';
 
 const batch = z.strictObject({ receipt: z.string().optional(), items: z.array(batchItem).min(1).max(20) });
@@ -8,7 +8,7 @@ const marker = z.enum(['complete', 'partial', 'inapplicable']);
 
 function unit(name: string, tool: CommandName, help: string, output: z.ZodType) {
   const command = `madarch fill unit ${name} --stdin --json < request.json`;
-  const example = tool === 'put_entities' || tool === 'put_relations' ? `${command}\n\n${evidenceExample}` : command;
+  const example = tool === 'put_entities' || tool === 'put_relations' ? `${command}\n\n${attemptEvidenceExample}` : command;
   return operation({
     id: `fill.unit.${name}`, command: ['fill', 'unit', name], method: 'POST',
     path: `/api/fill-runs/:run/units/:unit/${name}`, permission: 'submit', audiences: ['attempt'],

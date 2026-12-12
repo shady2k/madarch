@@ -167,18 +167,25 @@ describe('the agent graph server keeps no tool authority once the breaker trippe
   test('the call that crosses is refused, the read behind it does not run, and the caller is told the stop', async () => {
     const trips: TurnBreakerStop[] = [];
     const breaker = new TurnBreaker({ calls: 1, idleCalls: 5, repeatedFailures: 3 });
-    const opened = startAgentGraph(source(() => { throw new Error('the graph was read after the breaker tripped'); }), { runId: 'breaker', breaker, onTrip: (stop) => trips.push(stop) });
+    let graphReads = 0;
+    const opened = startAgentGraph(source(() => {
+      graphReads += 1;
+      throw new Error('fixture graph read');
+    }), { runId: 'breaker', breaker, onTrip: (stop) => trips.push(stop) });
     const client = opened;
     try {
-      expect((await call(client, '/api/operations')).isError).toBe(false);
+      // ADR 0047 retires attempt discovery at /api/operations. OpenAPI still describes the routes without spending a call.
+      expect((await call(client, '/api/openapi.json')).isError).toBe(false);
       expect(breaker.calls).toBe(0);
-      const allowed = await call(client, '/api/graph/schema');
+      const allowed = await call(client, '/api/attempt/source/show?kind=demo.page');
       expect(allowed.isError).toBe(true);
       expect(allowed.text).toContain('INTERNAL');
-      const refused = await call(client, '/api/graph/schema');
+      expect(graphReads).toBe(1);
+      const refused = await call(client, '/api/attempt/source/show?kind=demo.page');
       expect(refused.isError).toBe(true);
       expect(refused.text).toContain('TURN_CUT');
       expect(refused.text).toContain('src/fill/turn-breaker.ts:TurnBreaker');
+      expect(graphReads).toBe(1);
       expect(trips.map((stop) => stop.bound)).toEqual(['calls']);
     } finally {
       await opened.close();
@@ -191,7 +198,7 @@ describe('the agent graph server keeps no tool authority once the breaker trippe
     const opened = startAgentGraph(source(() => { throw new Error('the graph was read under a cut turn'); }), { runId: 'breaker', breaker });
     const client = opened;
     try {
-      const refused = await call(client, '/api/graph/search?query=Demo');
+      const refused = await call(client, '/api/attempt/source/show?kind=demo.page');
       expect(refused.isError).toBe(true);
       expect(refused.text).toContain('the run spent its pause threshold');
     } finally {

@@ -10,7 +10,8 @@
 import { expect, test } from 'bun:test';
 import { parseKinds } from '../src/product/manifest/kinds.js';
 import { resolveFileText } from '../src/knowledge/file-text-kind.js';
-import { questionTargetInScope, recordedRepositoryOf, retainedWithdrawals } from '../src/fill/plugin-turns.js';
+import { retainedWithdrawals } from '../src/fill/plugin-turns.js';
+import { agentTargetInScope, recordedRepositoryOf } from '../src/fill/agent-command-targets.js';
 import { canonicalEntity } from '../src/plugin/results.js';
 import { canonicalJson } from '../src/model/canonical.js';
 import type { PluginEdgeResult, PluginEntityRef } from '../src/plugin/protocol.js';
@@ -75,7 +76,7 @@ test('ALX-3329: a recorded repository is found through a chain of two or three p
 test('ALX-3329: open_question accepts a nested derivative inside the pins and the selected paths', () => {
   const { manifest, fileText } = catalogue();
   const inScope = (candidate: PluginEntityRef, pins = ['app'], paths = ['src']) =>
-    questionTargetInScope({ manifest, fileText, pins: pins.map(id => ({ id })), withinPaths: path => paths.some(prefix => path === prefix || path.startsWith(`${prefix}/`)), candidate });
+    agentTargetInScope({ manifest, fileText, pins: pins.map(id => ({ id })), withinPaths: path => paths.some(prefix => path === prefix || path.startsWith(`${prefix}/`)), candidate });
   expect(inScope(symbol('createOrder', 'src/orders.ts'))).toBe(true);
   expect(inScope(field('sku', 'src/orders.ts'))).toBe(true);
   expect(inScope(file('src/orders.ts'))).toBe(true);
@@ -84,7 +85,7 @@ test('ALX-3329: open_question accepts a nested derivative inside the pins and th
 test('ALX-3329: open_question refuses a nested derivative of an unpinned repository, an excluded file or an unselected path', () => {
   const { manifest, fileText } = catalogue();
   const inScope = (candidate: PluginEntityRef, pins = ['app'], paths = ['src']) =>
-    questionTargetInScope({ manifest, fileText, pins: pins.map(id => ({ id })), withinPaths: path => paths.some(prefix => path === prefix || path.startsWith(`${prefix}/`)), candidate });
+    agentTargetInScope({ manifest, fileText, pins: pins.map(id => ({ id })), withinPaths: path => paths.some(prefix => path === prefix || path.startsWith(`${prefix}/`)), candidate });
   // The file is pinned, but the file it names stands in a repository this run did not pin.
   expect(inScope(symbol('createOrder', 'src/orders.ts', 'other'))).toBe(false);
   expect(inScope(field('sku', 'src/orders.ts', 'other'))).toBe(false);
@@ -95,8 +96,8 @@ test('ALX-3329: open_question refuses a nested derivative of an unpinned reposit
   expect(inScope(symbol('createOrder', 'src/orders.ts'), ['app'], ['docs'])).toBe(false);
   expect(inScope(field('sku', 'src/orders.ts'), ['app'], ['docs'])).toBe(false);
   // A file names no repository at all: it is out, while a product vertex that stands in no repository stays question-worthy.
-  expect(questionTargetInScope({ manifest, fileText, pins: [{ id: 'app' }], withinPaths: () => true, candidate: { kind: 'fixture.file', key: { path: 'src/orders.ts' } } })).toBe(false);
-  expect(questionTargetInScope({ manifest, fileText, pins: [], withinPaths: () => true, candidate: { kind: 'fixture.symbol', key: { name: 'product' } } })).toBe(true);
+  expect(agentTargetInScope({ manifest, fileText, pins: [{ id: 'app' }], withinPaths: () => true, candidate: { kind: 'fixture.file', key: { path: 'src/orders.ts' } } })).toBe(false);
+  expect(agentTargetInScope({ manifest, fileText, pins: [], withinPaths: () => true, candidate: { kind: 'fixture.symbol', key: { name: 'product' } } })).toBe(true);
 });
 
 test('ALX-3329: a withdrawal row whose ends did not resolve names no retained fact and leaves its neighbours standing', () => {

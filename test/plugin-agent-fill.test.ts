@@ -1,6 +1,6 @@
 import { startAgentFixtureObserver } from './agent-fixture-observer.js';
 import { fillCliPeer } from './fill-cli-peer.js';
-import { graphSchema, graphText } from '../src/operations/graph.js';
+import { attemptReadOperations } from '../src/operations/attempt-read.js';
 import { readFolderManifestText, starterManifestText, writeFolderManifest } from './catalog-folder-fixture.js';
 import { useRepositoryPlugins } from './enabled-plugins-fixture.js';
 import { RELEASE_CLOSURE_HASHES } from '../src/plugin/release-closures.js';
@@ -63,8 +63,8 @@ const graphRequest = (op, args) => fetch(new URL(op.path, process.env.MADARCH_AP
   headers: { authorization: 'Bearer ' + process.env.MADARCH_RUN_TOKEN, 'content-type': 'application/json' },
   ...(args === undefined ? {} : { body: JSON.stringify(args) }),
 });
-const graphSchema = ${JSON.stringify({ method: graphSchema.method, path: graphSchema.path })};
-const graphText = ${JSON.stringify({ method: graphText.method, path: graphText.path })};
+const list = ${JSON.stringify(attemptReadOperations.find(entry => entry.id === 'attempt.ls'))};
+const cat = ${JSON.stringify(attemptReadOperations.find(entry => entry.id === 'attempt.cat'))};
 let cancelledPrompt;
 /** The cancellation the host sent for the prompt in flight, as an event and never as a clock. */
 let cancelArrived = () => undefined;
@@ -96,7 +96,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       for (let i = 0; i < 2; i++) {
         send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'usage_update', used: 131_401, size: 200_000 } } });
         send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'tool_call', toolCallId: 'read-' + i, title: 'Read the graph', kind: 'read', status: 'pending' } } });
-        const reply = await graphRequest(graphSchema);
+        const reply = await graphRequest(list);
         if (!reply.ok) throw new Error('The live estimate should leave the read admitted');
         const response = await reply.json();
         if (i === 1 && !response.note?.includes('Submit a supported batch now')) {
@@ -115,7 +115,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       for (let i = 0; i < 12 && cancelledPrompt !== undefined; i++) {
         send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'usage_update', used: 400, size: 200_000 } } });
         send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'tool_call', toolCallId: 'read-' + i, title: 'Read the graph', kind: 'read', status: 'pending' } } });
-        const reply = await graphRequest(graphSchema);
+        const reply = await graphRequest(list);
         await reply.text();
         if (!reply.ok) return;
         // Wait for the host's cancellation itself, never for a clock: the bound cuts the turn from inside.
@@ -135,18 +135,16 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     }
     const read = async (path) => {
       if (process.argv[2] !== 'graph') return await ask('fs/read_text_file', { sessionId, path: '/repo/' + path });
-      const target = { kind: 'code.file', key: { path }, keyEdges: { 'code.file-repository': { kind: 'code.repository', key: { name: 'repo' } } } };
-      const answer = await tool('read_text', { target, field: 'source' });
-      return { result: { content: answer.data?.text }, error: answer.error };
+      const answer = await tool('cat', [path]);
+      return { result: { content: unnumber(answer.data?.text) }, error: answer.error };
     };
     const a = await read('docs/a.md');
     const b = await read('docs/b.md');
     if (process.argv[3] === 'long-research') {
-      const target = { kind: 'code.file', key: { path: 'docs/a.md' }, keyEdges: { 'code.file-repository': { kind: 'code.repository', key: { name: 'repo' } } } };
       for (let i = 0; i < 28; i++) {
-        const response = await graphRequest(graphText, { target, field: 'source' });
+        const response = await graphRequest(cat, { paths: ['docs/a.md'] });
         const extra = await response.json();
-        if (!response.ok || extra.data?.text !== 'Alpha\\n') throw new Error('Source read ' + (i + 3) + ' was refused before the first batch');
+        if (!response.ok || unnumber(extra.data?.text) !== 'Alpha\\n') throw new Error('Source read ' + (i + 3) + ' was refused before the first batch');
       }
     }
     const outside = process.argv[2] === 'graph' ? undefined : await read('private.md');

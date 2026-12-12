@@ -9,7 +9,6 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AgentExchangeRecorder, MAX_STEPS, agentExchangeFile, agentExchangeFolder, readRunAgentExchanges } from '../src/fill/agent-exchange.js';
-import { recordTextRead } from '../src/fill/attempt-api.js';
 import { connectAcpAgent, type AcpConnection, type AcpAgentSpec, type AcpSession, type ConnectAcpOptions } from '../src/fill/acp.js';
 import { PluginAgentBridge, type PluginAgentOptions } from '../src/plugin/agent.js';
 import type { PluginUnitResult } from '../src/plugin/protocol.js';
@@ -224,20 +223,5 @@ describe('the exchange records what the agent actually read and wrote', () => {
       { at: expect.any(String), repository: 'repo', path: 'docs/a.md', line: 1, limit: 2, bytes: 12 },
       { at: expect.any(String), graph: { kind: 'doc.page', key: '{"path":"docs/b.md"}', field: 'content' }, line: 1, limit: 40, bytes: 900 },
     ]);
-  });
-});
-
-describe('a graph text read reaches the exchange', () => {
-  test('ALX-3124: graph text is told with its entity, field, range and bytes, and no other tool is', () => {
-    const told: unknown[] = [];
-    const tell = (read: unknown) => { told.push(read); };
-    const uid = '155f9750-6f70-440f-97c3-950256355101';
-    recordTextRead(tell, 'read_text', { data: {
-      ref: { uid }, kind: 'doc.page', label: 'A page', field: 'content',
-      range: { lineStart: 3, lineEnd: 9 }, text: 'one\ntwo',
-    } });
-    recordTextRead(tell, 'search_entities', { data: { total: 0, hits: [] } });
-    recordTextRead(tell, 'read_text', { error: { message: 'refused' } });
-    expect(told).toEqual([{ kind: 'doc.page', key: uid, label: 'A page', field: 'content', lineStart: 3, lineEnd: 9, bytes: 7 }]);
   });
 });
