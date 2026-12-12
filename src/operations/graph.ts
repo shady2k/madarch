@@ -14,20 +14,20 @@ const target = ['UNKNOWN_KIND', 'AMBIGUOUS_TARGET', 'TARGET_UNAVAILABLE'] as con
 const read = (tool: SharedReadTool) => async (context: OperationContext, input: import('../graph/read-reference-argument.js').SharedReadInput<SharedReadTool>) => {
   const refusal = context.graphReadRefusal?.();
   if (refusal !== undefined) return failure('CATALOGUE_UNAVAILABLE', refusal.message, undefined, refusal.retryable);
-  return await (await context.read())(tool, input);
+  return await (await context.read!())(tool, input);
 };
 
 export const graphSchema = operation({
-  id: 'graph.schema', stdin: true, command: ['graph', 'schema'], method: 'GET', path: '/api/graph/schema', permission: 'read',
-  input: sharedReadRequests.graph_overview.schema, run: read('graph_overview'), tool: 'graph_overview', errors: common,
-  help: sharedReadRequests.graph_overview.description, example: 'madarch graph schema --include-empty',
-  query: { kinds: 'strings', includeEmpty: 'boolean', limit: 'integer', cursor: 'string' },
-  options: [
+  id: 'graph.schema', permission: 'read',
+  http: { method: 'GET', path: '/api/graph/schema', query: { kinds: 'strings', includeEmpty: 'boolean', limit: 'integer', cursor: 'string' } },
+  cli: { command: ['graph', 'schema'], stdin: true, options: [
     { name: 'kind', type: 'strings', path: ['kinds'], help: 'Kind names whose declared fields should be shown' },
     { name: 'includeEmpty', type: 'boolean', help: 'Include kinds with no entities' },
     { name: 'limit', type: 'integer', help: 'Maximum kinds per page' },
     { name: 'cursor', type: 'string', help: 'Continue the previous page' },
-  ],
+  ] },
+  input: sharedReadRequests.graph_overview.schema, run: read('graph_overview'), tool: 'graph_overview', errors: common,
+  help: sharedReadRequests.graph_overview.description, example: 'madarch graph schema --include-empty',
   output: success(z.strictObject({
     kinds: z.array(z.strictObject({
       kind: z.string(), label: z.string(), count: counts, description: z.string().optional(), relations: records.optional(),
@@ -38,18 +38,17 @@ export const graphSchema = operation({
 });
 
 export const graphSearch = operation({
-  id: 'graph.search', command: ['graph', 'search'], method: 'GET', path: '/api/graph/search', permission: 'read',
-  input: sharedReadRequests.search_entities.schema, run: read('search_entities'), tool: 'search_entities', errors: common,
-  help: sharedReadRequests.search_entities.description, example: 'madarch graph search "payment schedule" --limit 10',
-  query: { query: 'string', mode: 'string', pathSuffix: 'string', kinds: 'strings', limit: 'integer', cursor: 'string' },
-  argument: { name: 'query', type: 'string', help: 'Search phrase', required: true }, stdin: true,
-  options: [
+  id: 'graph.search', permission: 'read',
+  http: { method: 'GET', path: '/api/graph/search', query: { query: 'string', mode: 'string', pathSuffix: 'string', kinds: 'strings', limit: 'integer', cursor: 'string' } },
+  cli: { command: ['graph', 'search'], stdin: true, argument: { name: 'query', type: 'string', help: 'Search phrase', required: true }, options: [
     { name: 'kinds', type: 'strings', help: 'Comma-separated kind names' },
     { name: 'mode', type: 'string', help: 'Search all evidence (all) or file paths (paths)' },
     { name: 'pathSuffix', type: 'string', help: 'File suffix to match in paths mode' },
     { name: 'limit', type: 'integer', help: 'Maximum hits' },
     { name: 'cursor', type: 'string', help: 'Continue the previous page' },
-  ],
+  ] },
+  input: sharedReadRequests.search_entities.schema, run: read('search_entities'), tool: 'search_entities', errors: common,
+  help: sharedReadRequests.search_entities.description, example: 'madarch graph search "payment schedule" --limit 10',
   output: success(z.strictObject({
     hits: z.array(z.strictObject({
       ref, kind: z.string(), label: z.string(),
@@ -64,14 +63,14 @@ export const graphSearch = operation({
 });
 
 export const graphShow = operation({
-  id: 'graph.show', command: ['graph', 'show'], method: 'POST', path: '/api/graph/entities:lookup', permission: 'read',
-  input: sharedReadRequests.get_entities.schema, run: read('get_entities'), tool: 'get_entities', errors: [...common, ...target],
-  help: sharedReadRequests.get_entities.description, example: 'madarch graph show 155f9750-6f70-440f-97c3-950256355101',
-  argument: { name: 'uid', type: 'string', path: ['targets', 0, 'uid'], help: 'Entity UID', required: true }, stdin: true,
-  options: [
+  id: 'graph.show', permission: 'read',
+  http: { method: 'POST', path: '/api/graph/entities:lookup' },
+  cli: { command: ['graph', 'show'], stdin: true, argument: { name: 'uid', type: 'string', path: ['targets', 0, 'uid'], help: 'Entity UID', required: true }, options: [
     { name: 'include', type: 'strings', help: 'Comma-separated sections: fields, edges, backlinks, opinions, evidence' },
     { name: 'cursor', type: 'string', help: 'Continue the previous page' },
-  ],
+  ] },
+  input: sharedReadRequests.get_entities.schema, run: read('get_entities'), tool: 'get_entities', errors: [...common, ...target],
+  help: sharedReadRequests.get_entities.description, example: 'madarch graph show 155f9750-6f70-440f-97c3-950256355101',
   output: success(z.strictObject({
     entities: z.array(z.strictObject({
       index: counts, ref, identity: z.record(z.string(), z.json()), label: z.string(), textFields: z.array(field),
@@ -82,16 +81,16 @@ export const graphShow = operation({
 });
 
 export const graphText = operation({
-  id: 'graph.text', command: ['graph', 'text'], method: 'POST', path: '/api/graph/text:read', permission: 'read',
-  input: sharedReadRequests.read_text.schema, run: read('read_text'), tool: 'read_text', errors: [...common, ...target, 'RANGE_INVALID', 'TEXT_CONFLICT'],
-  help: sharedReadRequests.read_text.description, example: 'madarch graph text 155f9750-6f70-440f-97c3-950256355101 --line-start 1 --line-end 10',
-  argument: { name: 'uid', type: 'string', path: ['target', 'uid'], help: 'Entity UID', required: true }, stdin: true,
-  options: [
+  id: 'graph.text', permission: 'read',
+  http: { method: 'POST', path: '/api/graph/text:read' },
+  cli: { command: ['graph', 'text'], stdin: true, argument: { name: 'uid', type: 'string', path: ['target', 'uid'], help: 'Entity UID', required: true }, options: [
     { name: 'field', type: 'string', help: 'Text field selector' },
     { name: 'lineStart', type: 'integer', help: 'First line, inclusive' },
     { name: 'lineEnd', type: 'integer', help: 'Last line, inclusive' },
     { name: 'cursor', type: 'string', help: 'Continue the previous page' },
-  ],
+  ] },
+  input: sharedReadRequests.read_text.schema, run: read('read_text'), tool: 'read_text', errors: [...common, ...target, 'RANGE_INVALID', 'TEXT_CONFLICT'],
+  help: sharedReadRequests.read_text.description, example: 'madarch graph text 155f9750-6f70-440f-97c3-950256355101 --line-start 1 --line-end 10',
   output: success(z.strictObject({
     ref, kind: z.string(), field: z.string(), label: z.string(), text: z.string(), lines: counts,
     range: z.strictObject({ lineStart: z.number(), lineEnd: z.number(), startsMidLine: z.boolean().optional(), endsMidLine: z.boolean().optional() }),

@@ -1,3 +1,7 @@
+import { factsInput, ownFactsOutput } from '../src/operations/plugin-stdio.js';
+import { renderPluginProtocol } from '../scripts/render-plugin-protocol.js';
+import { receivePluginOperation } from '../src/plugin/stdio-operations.js';
+import { operations } from '../src/operations/registry.js';
 /**
  * The protocol, the result validation and the closure (decision 0035, items
  * 4 and 7): the published schema is the module's own render, a kind or field
@@ -12,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Value } from 'typebox/value';
-import { graphReadsOf, PluginContractFile, PluginGraphOwnFactsResult, PluginProtocolMessage, PluginUnitResult, PluginEvidence, PluginContractDeclaration } from '../src/plugin/protocol.js';
+import { graphReadsOf, PluginContractFile, PluginProtocolMessage, PluginUnitResult, PluginEvidence, PluginContractDeclaration } from '../src/plugin/protocol.js';
 import { canonicalKey, validateUnitResult, CONTRACT_REFUSAL_CODES, ContractRefusal, contractRefusalOf, isContractRefusal } from '../src/plugin/results.js';
 import { closureHashOf, closureOf, interpreterPinProblem, readPluginManifest, parsePluginManifest, sdkClosureFiles, ClosureRefusal } from '../src/plugin/closure.js';
 import { closureTrustProblem, isReleaseClosure, snapshotClosure } from '../src/plugin/snapshot.js';
@@ -21,7 +25,7 @@ import { bundledClosureHashes } from '../src/plugin/bundled.js';
 import { seccompFilter, refusedCallNames } from '../src/plugin/seccomp.js';
 import { checkCgroupDelegation, checkUserNamespaces } from '../src/plugin/cgroup.js';
 import { probeUnit } from '../src/plugin/conformance.js';
-import { errorReportOf, failureText, heartbeatOf, isNotification, isRequest, isResponse, lineReader, progressOf, protocolMessageProblem, requestText, successText } from '../src/plugin/wire.js';
+import { errorReportOf, failureText, heartbeatOf, isNotification, isRequest, isResponse, lineReader, progressOf, requestText, successText } from '../src/plugin/wire.js';
 import { byCodePoint } from '../src/model/order.js';
 
 const FIXTURES = fileURLToPath(new URL('./fixtures', import.meta.url));
@@ -57,14 +61,16 @@ function answer(overrides: Record<string, unknown> = {}): Parameters<typeof vali
   } as Parameters<typeof validateUnitResult>[1];
 }
 
-test('a malformed known graph method names its own field instead of another method constant', () => {
-  const message = { jsonrpc: '2.0', id: 'read-1', method: 'graph.value', params: { kind: 'code.file', key: { repository: 'source', path: 'private-path.ts' }, field: 42 } };
-  expect(Value.Check(PluginProtocolMessage, message)).toBe(false);
-  const problem = protocolMessageProblem(message);
-  expect(problem).toContain('graph.value: params/field');
-  expect(problem).not.toContain('constant');
-  expect(problem).not.toContain('private-path.ts');
-  expect(protocolMessageProblem({ ...message, params: { ...message.params, field: 'content' } })).toBeUndefined();
+test('a malformed graph operation names the invalid input field without exposing its value', async () => {
+  const message = { jsonrpc: '2.0', id: 'read-1', method: 'graph.value', params: {
+    unitId: 'u1', input: { kind: 'code.file', key: { path: 'private-path.ts' }, field: 42 },
+  } };
+  const reply = await receivePluginOperation(message, unitId => ({
+    audience: 'plugin', permissions: ['plugin-read'],
+    plugin: { unitId, active: () => true, graph: { value: async () => null }, rights: { network: 'none', graph: true }, finalReconciliation: false },
+  }));
+  expect(reply.error?.data.error).toMatchObject({ code: 'INVALID_ARGUMENT', path: '/field' });
+  expect(JSON.stringify(reply)).not.toContain('private-path.ts');
 });
 
 describe('the graph reads a contract declares', () => {
@@ -86,7 +92,7 @@ describe('the graph reads a contract declares', () => {
 describe('the published schema is the module render', () => {
   test('schema/plugin-protocol.schema.json holds exactly what protocol.ts renders', () => {
     const file = readFileSync(fileURLToPath(new URL('../schema/plugin-protocol.schema.json', import.meta.url)), 'utf8');
-    expect(JSON.parse(file)).toEqual(JSON.parse(JSON.stringify(PluginProtocolMessage)));
+    expect(JSON.parse(file)).toEqual(JSON.parse(JSON.stringify(renderPluginProtocol())));
   });
 
   test('an introduction and a unit result validate against the committed file', () => {
@@ -96,7 +102,7 @@ describe('the published schema is the module render', () => {
       id: 'introduce',
       method: 'introduce',
       params: {
-        protocol: 'madarch.plugins/3',
+        protocol: 'madarch.plugins/4',
         name: 'plugin-probe',
         version: '1.0.0',
         rights: { network: 'none' },
@@ -443,10 +449,10 @@ describe('the wire', () => {
 void REPO;
 
 test('facts.apply is an immediate bounded operation request and retired chunks are refused', () => {
-  const request = { jsonrpc: '2.0', id: 1, method: 'facts.apply', params: { unitId: 'unit', key: 'logical-key', operation: { vertices: [{ kind: 'item', key: { name: 'x' } }] } } };
-  expect(Value.Check(PluginProtocolMessage, request)).toBe(true);
-  expect(Value.Check(PluginProtocolMessage, { ...request, params: { ...request.params, operation: { arbitrary: [] } } })).toBe(false);
-  expect(Value.Check(PluginProtocolMessage, { ...request, params: { ...request.params, key: '' } })).toBe(false);
+  const request = { jsonrpc: '2.0', id: 1, method: 'facts.apply', params: { unitId: 'unit', input: { key: 'logical-key', operation: { vertices: [{ kind: 'item', key: { name: 'x' } }] } } } };
+  expect(factsInput.safeParse(request.params.input).success).toBe(true);
+  expect(factsInput.safeParse({ ...request.params.input, operation: { arbitrary: [] } }).success).toBe(false);
+  expect(factsInput.safeParse({ ...request.params.input, key: '' }).success).toBe(false);
   expect(Value.Check(PluginProtocolMessage, { jsonrpc: '2.0', method: 'unit.resultChunk', params: { unitId: 'unit', sequence: 0, data: 'e30=' } })).toBe(false);
 });
 
@@ -458,21 +464,21 @@ test('unit completion is terminal status only, never a delayed facts transport',
 
 test('facts.apply preconditions name a subject and the sequence the read saw, never a graph fact', () => {
   const subject = { sort: 'vertex' as const, kind: 'sample', key: { id: 'a' } };
-  const request = { jsonrpc: '2.0', id: 1, method: 'facts.apply', params: { unitId: 'unit', key: 'logical', operation: {}, preconditions: [{ subject, recordedSequence: '4' }], contractVersion: 'version' } };
-  expect(Value.Check(PluginProtocolMessage, request)).toBe(true);
+  const request = { jsonrpc: '2.0', id: 1, method: 'facts.apply', params: { unitId: 'unit', input: { key: 'logical', operation: {}, preconditions: [{ subject, recordedSequence: '4' }], contractVersion: 'version' } } };
+  expect(factsInput.safeParse(request.params.input).success).toBe(true);
   // An absent sequence states the absence a batch was decided from: this source never asserted the subject.
-  expect(Value.Check(PluginProtocolMessage, { ...request, params: { ...request.params, preconditions: [{ subject }] } })).toBe(true);
-  expect(Value.Check(PluginProtocolMessage, { ...request, params: { ...request.params, preconditions: [{ subject, recordedSequence: '4.5' }] } })).toBe(false);
-  expect(Value.Check(PluginProtocolMessage, { ...request, params: { ...request.params, preconditions: [{ uid: 'entity', recordedSequence: '4' }] } })).toBe(false);
-  expect(Value.Check(PluginProtocolMessage, { ...request, params: { ...request.params, operation: { preconditions: [] } } })).toBe(false);
+  expect(factsInput.safeParse({ ...request.params.input, preconditions: [{ subject }] }).success).toBe(true);
+  expect(factsInput.safeParse({ ...request.params.input, preconditions: [{ subject, recordedSequence: '4.5' }] }).success).toBe(false);
+  expect(factsInput.safeParse({ ...request.params.input, preconditions: [{ uid: 'entity', recordedSequence: '4' }] }).success).toBe(false);
+  expect(factsInput.safeParse({ ...request.params.input, operation: { preconditions: [] } }).success).toBe(false);
 });
 
 test('an own-facts answer states the coverage it speaks for, and a key list is its only bound', () => {
   const coverage = { vertices: { kind: 'code.file', keys: [{ path: 'src/a.ts' }] }, edges: ['code.file-link'] };
-  expect(Value.Check(PluginGraphOwnFactsResult, { vertices: [], edges: [], coverage })).toBe(true);
-  expect(Value.Check(PluginGraphOwnFactsResult, { vertices: [], edges: [] })).toBe(true);
-  expect(Value.Check(PluginGraphOwnFactsResult, { vertices: [], edges: [], coverage: { ...coverage, vertices: { kind: 'code.file', keys: 'every' } } })).toBe(false);
-  expect(Value.Check(PluginGraphOwnFactsResult, { vertices: [], edges: [], coverage: { ...coverage, edges: 'code.file-link' } })).toBe(false);
+  expect(ownFactsOutput.safeParse({ vertices: [], edges: [], coverage }).success).toBe(true);
+  expect(ownFactsOutput.safeParse({ vertices: [], edges: [] }).success).toBe(true);
+  expect(ownFactsOutput.safeParse({ vertices: [], edges: [], coverage: { ...coverage, vertices: { kind: 'code.file', keys: 'every' } } }).success).toBe(false);
+  expect(ownFactsOutput.safeParse({ vertices: [], edges: [], coverage: { ...coverage, edges: 'code.file-link' } }).success).toBe(false);
 });
 
 test('evidence names its actual entity target including recursive key edges, never a repository alias', () => {
@@ -494,9 +500,9 @@ test('result evidence is one full evidence object, not a map of per-field locato
 });
 
 test('facts.apply accepts ordinary blob facts and refuses a privileged snapshot side channel', () => {
-  const request = { jsonrpc: '2.0', id: 1, method: 'facts.apply', params: { unitId: 'unit', key: 'logical', operation: { vertices: [{ kind: 'code.blob', key: { hash: 'actual-content-hash' }, values: { content: 'source text' } }] } } };
-  expect(Value.Check(PluginProtocolMessage, request)).toBe(true);
-  expect(Value.Check(PluginProtocolMessage, { ...request, params: { ...request.params, operation: { snapshots: [] } } })).toBe(false);
+  const request = { jsonrpc: '2.0', id: 1, method: 'facts.apply', params: { unitId: 'unit', input: { key: 'logical', operation: { vertices: [{ kind: 'code.blob', key: { hash: 'actual-content-hash' }, values: { content: 'source text' } }] } } } };
+  expect(factsInput.safeParse(request.params.input).success).toBe(true);
+  expect(factsInput.safeParse({ ...request.params.input, operation: { snapshots: [] } }).success).toBe(false);
 });
 
 test('evidence declarations require explicit sha256 only when content is declared', () => {
@@ -541,4 +547,40 @@ test('plugin selected outputs declare a closed ordinary support closure explicit
   const base = { name: 'example', version: '1.0.0', entry: 'main.ts', runtime: { name: 'bun', version: Bun.version }, produces: [{ kind: 'file', fields: '*', support: { vertices: ['blob'], edges: ['blob-about'] } }] };
   expect(parsePluginManifest(JSON.stringify(base), '/plugin/plugin.json').produces[0]?.support).toEqual({ vertices: ['blob'], edges: ['blob-about'] });
   expect(() => parsePluginManifest(JSON.stringify({ ...base, produces: [{ ...base.produces[0], support: { vertices: ['blob'], edges: [], snapshots: true } }] }), '/plugin/plugin.json')).toThrow();
+});
+
+test('stdio dispatch uses the registry for grants, input, results and machine errors', async () => {
+  const list = operations.find(entry => entry.id === 'operations.list')!;
+  const files = operations.find(entry => entry.id === 'graph.files')!;
+  const facts = operations.find(entry => entry.id === 'facts.apply')!;
+  let writes = 0;
+  const call = (method: string, input: unknown, unitId = 'current', write = false) =>
+    receivePluginOperation({ jsonrpc: '2.0', id: 'request', method, params: { unitId, input } }, selected => ({
+      audience: 'plugin', permissions: ['discover', 'plugin-read', 'plugin-write'],
+      plugin: {
+        unitId: selected, active: () => selected === 'current', finalReconciliation: false,
+        rights: { network: 'none', graph: true },
+        graph: { files: async () => [{ kind: 'file', key: { name: 'schema.sql' } }] },
+        writer: () => write ? { apply: async () => ++writes } : undefined,
+      },
+    }));
+  const projected = list.output.parse((await call(list.id, {})).result) as { data: { id: string; stdio: boolean }[] };
+  expect(projected.data.map(entry => [entry.id, entry.stdio])).toEqual([
+    ['operations.list', true], ['operations.describe', true], ['graph.files', true],
+  ]);
+  expect(files.output.parse((await call(files.id, { pattern: '*.sql' })).result)).toEqual({
+    files: [{ kind: 'file', key: { name: 'schema.sql' } }],
+  });
+  for (const name of ['graph.search', 'plugin.check', 'unknown']) {
+    expect(files.error.parse((await call(name, {})).error?.data).error.code).toBe('OPERATION_UNAVAILABLE');
+  }
+  expect(files.error.parse((await call(files.id, { pattern: 1 })).error?.data).error).toMatchObject({
+    code: 'INVALID_ARGUMENT', path: '/pattern',
+  });
+  expect(files.error.parse((await call(files.id, { pattern: '*' }, 'ended')).error?.data).error.code).toBe('ATTEMPT_ENDED');
+  expect(facts.error.parse((await call(facts.id, { key: 'batch', operation: {} })).error?.data).error.code).toBe('OPERATION_UNAVAILABLE');
+  expect(facts.error.parse((await call(facts.id, { key: 'batch', reconciliation: 'final', groups: [{ key: 'group', operation: {} }] }, 'current', true)).error?.data).error.code).toBe('OPERATION_UNAVAILABLE');
+  expect(writes).toBe(0);
+  expect(facts.output.parse((await call(facts.id, { key: 'batch', operation: {} }, 'current', true)).result)).toBe(1);
+  expect(writes).toBe(1);
 });

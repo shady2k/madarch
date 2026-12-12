@@ -110,7 +110,7 @@ async function run(sources: readonly Source[], patterns: readonly string[], opti
     captured.call(this, value, bytes);
   };
   const host = new PluginHost({
-    operations: { async apply(_unitId, _key, operation) { operations.push(operation as FactsOperation); return { accepted: true }; } },
+    operations: { async apply(_unitId, _key, operation) { operations.push(operation as FactsOperation); return 1; } },
     pluginFolder, closure, repository: work, workRoot: join(work, 'host'),
     trust: 'production', releaseHashes: [closure.hash],
     ...(cgroupParent() === undefined ? {} : { cgroupParent: cgroupParent() }),

@@ -14,7 +14,7 @@ async function run(source: string, readOnly = false, graph?: GraphAnswerer, reta
     let removed = false;
     let applyCalls = 0;
     const liveGraph = graph === undefined ? undefined : { ...graph, ownFacts: async (query: Parameters<NonNullable<GraphAnswerer['ownFacts']>>[0]) => retainApplied ? { vertices: operations.flatMap(operation => operation.vertices ?? []), edges: [] } : removed ? { vertices: [], edges: [] } : await graph.ownFacts!(query) };
-    const host = new PluginHost({ operations: { async apply(_unit, _key, operation) { if (++applyCalls === failApplyAt) throw new Error('injected batch failure'); operations.push(operation as import('../src/plugin-sdk.js').FactsOperation); removed = true; return { accepted: true }; } }, pluginFolder: root, closure, repository: root, workRoot: join(root, 'work'), trust: 'production', releaseHashes: [closure.hash], env: { ...process.env, MADARCH_PLUGIN_SANDBOX: 'off' }, graph: liveGraph });
+    const host = new PluginHost({ operations: { async apply(_unit, _key, operation) { if (++applyCalls === failApplyAt) throw new Error('injected batch failure'); operations.push(operation as import('../src/plugin-sdk.js').FactsOperation); removed = true; return 1; } }, pluginFolder: root, closure, repository: root, workRoot: join(root, 'work'), trust: 'production', releaseHashes: [closure.hash], env: { ...process.env, MADARCH_PLUGIN_SANDBOX: 'off' }, graph: liveGraph });
     const session = await host.open();
     try { const outcome = await session.runUnit({ unitId: 'u1', kind: 'Probe', key: { id: 'one' }, inputs: { repositories: [{ repository: 'sample', commit: 'current' }] } }); return { outcome, operations }; }
     finally { await session.close(); }
@@ -75,7 +75,7 @@ function streamWriter() {
       const receipt = receipts.get(key);
       if (receipt !== undefined) {
         if (receipt !== request) throw new Error('IDEMPOTENCY_CONFLICT');
-        return { receipt: true };
+        return 1;
       }
       hooks.onApply?.(calls);
       for (const condition of preconditions ?? []) {
@@ -90,7 +90,7 @@ function streamWriter() {
       operations.push(operation);
       for (const vertex of operation.vertices ?? []) write(vertex.kind, vertex.key, vertex.values, true);
       for (const removal of operation.removals ?? []) write(removal.kind, removal.key, undefined, false);
-      return { accepted: true };
+      return 1;
     },
   };
 }
@@ -123,7 +123,7 @@ test('own facts are answered for the active unit through declared graph access',
 test('read-only plugins cannot stage reconciliation writes', async () => {
   const { outcome } = await run(`await context.reconcile({vertices:[{kind:'Probe',key:{id:'one'},evidence:{target:{kind:'blob',key:{digest:'retained'}},path:'source.md'}}],end:{state:'complete'}},{}); return {end:{state:'complete'}};`, true, graph);
   expect(outcome.state).toBe('not-extracted');
-  if (outcome.state === 'not-extracted') expect(outcome.cause.message).toContain('read-only');
+  if (outcome.state === 'not-extracted') expect(outcome.cause.message).toContain('OPERATION_UNAVAILABLE');
 });
 
 test('explicit edge removals retain operation and immutable historical evidence', async () => {
@@ -193,7 +193,7 @@ test('a later reconciliation can retire a previously confirmed unchanged fact', 
 });
 
 test('a caught failure in the second reconciliation batch retains only accepted facts', async () => {
-  const { outcome, operations } = await run(`let failed=false; try { await context.reconcile({vertices:Array.from({length:501},(_,i)=>({kind:'Probe',key:{id:String(i).padStart(3,'0')}})),end:{state:'complete'}},{}); } catch(error) { if(!error.message.includes('injected batch failure')) throw error; failed=true; } if(!failed) throw new Error('expected batch failure'); return {vertices:[{kind:'Probe',key:{id:'terminal'}}],end:{state:'complete'}};`, false, graph, true, 2);
+  const { outcome, operations } = await run(`let failed=false; try { await context.reconcile({vertices:Array.from({length:501},(_,i)=>({kind:'Probe',key:{id:String(i).padStart(3,'0')}})),end:{state:'complete'}},{}); } catch(error) { if(error.code !== 'INTERNAL') throw error; failed=true; } if(!failed) throw new Error('expected batch failure'); return {vertices:[{kind:'Probe',key:{id:'terminal'}}],end:{state:'complete'}};`, false, graph, true, 2);
   expect(outcome.state).toBe('extracted');
   expect(operations).toEqual([
     { vertices: Array.from({ length: 500 }, (_, i) => ({ kind: 'Probe', key: { id: String(i).padStart(3, '0') } })) },
