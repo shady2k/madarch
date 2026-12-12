@@ -3,7 +3,6 @@ import { startupEnabled, startupIdentifiers } from '../obs/startup-context.js';
 import { startupOperation, startupBegin, withStartupContext } from '../obs/log.js';
 /** Owner-only schema service. API and fill processes request preparation over an authenticated loopback channel. */
 import { withSpan } from '../obs/trace.js';
-import { join } from 'node:path';
 import { resolve } from 'node:path';
 import type { GraphContract } from '../graph/contract.js';
 
