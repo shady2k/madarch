@@ -1,12 +1,14 @@
-import { unitOperations } from './fill-unit.js';
 import { z } from 'zod';
+import { entityOperations } from './entity.js';
+import { unitOperations } from './fill-unit.js';
+import { workOperations } from './work.js';
 import { fillOperations } from './fill.js';
 import { graphSchema, graphSearch, graphShow, graphText } from './graph.js';
-import { failure, operation, operationErrorCode, operationPermission, type Operation, type OperationContext } from './contract.js';
+import { failure, operation, operationErrorCode, operationMethods, operationPermissions, type Operation, type OperationContext } from './contract.js';
 
 const description = z.strictObject({
-  id: z.string(), command: z.array(z.string()), method: z.enum(['GET', 'POST']), path: z.string(),
-  help: z.string(), example: z.string(), permission: operationPermission, success: z.number(),
+  id: z.string(), command: z.array(z.string()), method: z.enum(operationMethods), path: z.string(),
+  help: z.string(), example: z.string(), permission: z.enum(operationPermissions), success: z.number(),
   input: z.record(z.string(), z.json()), output: z.record(z.string(), z.json()),
   error: z.record(z.string(), z.json()), errors: z.array(operationErrorCode),
 });
@@ -30,7 +32,7 @@ const describeOne = operation({
   },
 });
 
-export const operations: readonly Operation[] = [graphSchema, graphSearch, graphShow, graphText, ...fillOperations, ...unitOperations, describe, describeOne];
+export const operations: readonly Operation[] = [graphSchema, graphSearch, graphShow, graphText, ...fillOperations, ...unitOperations, ...entityOperations, ...workOperations, describe, describeOne];
 
 export function visibleOperations(context: OperationContext): readonly Operation[] {
   return operations.filter(entry => entry.allowed(context));
@@ -39,7 +41,7 @@ export function visibleOperations(context: OperationContext): readonly Operation
 export function describeOperation(entry: Operation, context?: OperationContext) {
   return {
     id: entry.id, command: [...entry.command], method: entry.method, path: entry.path,
-    help: entry.help, example: entry.example, permission: entry.permission, success: entry.success ?? 200, errors: [...entry.errors],
+    help: entry.help, example: entry.example, permission: entry.permission, success: entry.successStatus ?? 200, errors: [...entry.errors],
     input: entry.inputDescription(context),
     output: z.toJSONSchema(entry.output),
     error: z.toJSONSchema(entry.error),

@@ -629,7 +629,8 @@ function errorOf(body: unknown, status: number): CommandError {
       return new CommandError(refusal, 'SCHEMA_INVALID', status, field);
     }
     if (typeof error?.message === 'string') {
-      const field = typeof error.field === 'string' ? error.field : undefined;
+      const [, root, name] = typeof error.path === 'string' ? error.path.split('/') : [];
+      const field = typeof error.field === 'string' ? error.field : root === 'values' ? name?.replaceAll('~1', '/').replaceAll('~0', '~') : undefined;
       const code = typeof error.code === 'string' ? error.code : undefined;
       const conflict = error.conflict;
       return new CommandError(error.message, code, status, field, typeof conflict?.field === 'string' && typeof conflict.author === 'string'
@@ -644,7 +645,7 @@ function errorOf(body: unknown, status: number): CommandError {
 /** How many changes the tab's stream has seen; a read is fresh only at the count it answered under. */
 let changes = 0;
 
-async function command<T>(base: string, path: string, init: RequestInit = {}): Promise<T> {
+export async function command<T>(base: string, path: string, init: RequestInit = {}): Promise<T> {
   let response: Response;
   try {
     response = await withSpan('net.fetch', { 'http.method': init.method ?? 'GET', 'http.url': `${base}${path}` }, async (span) => {
@@ -713,10 +714,10 @@ export function writeAuthored(base: string, kind: string, action:
   | { readonly method: 'PATCH'; readonly uid: string; readonly revision: string; readonly values: Readonly<Record<string, unknown>> }
   | { readonly method: 'DELETE'; readonly uid: string; readonly revision: string },
 ): Promise<{ readonly entity: { readonly uid: string } }> {
-  return command(base, `/api/authored${searchString({ kind, uid: 'uid' in action ? action.uid : undefined })}`, {
+  return command(base, 'uid' in action ? `/api/entities/${encodeURIComponent(action.uid)}` : '/api/entities', {
     method: action.method,
     ...('revision' in action ? { headers: { 'if-match': `"${action.revision}"` } } : {}),
-    body: JSON.stringify('values' in action ? { values: action.values } : {}),
+    body: JSON.stringify({ kind, ...('values' in action ? { values: action.values } : {}) }),
   });
 }
 

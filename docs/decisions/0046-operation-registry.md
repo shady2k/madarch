@@ -35,6 +35,13 @@ evidence, revision checks and transactions remain with the existing services.
 Use Commander and Hono for routing. GraphQL serves composition of published
 wiki templates under ADR 0036.
 
+Authored entities and work use the product API's configured Git author. The
+attempt scope has neither permission. Use `graph show` and `graph schema` for
+entity discovery, `work list --ready` for the queue, and `work status` with a
+declared closed status. The wiki's search box and results page use
+`GET /api/graph/search` with the product's declared kinds. Work reservations,
+requests and comments remain in the shared graph.
+
 For source search, a product reader resolves published pins. A fill reader
 uses the repositories and path scope of the attempt, and accepts a source
 projection only for the exact pins granted to it. Resolve the publication

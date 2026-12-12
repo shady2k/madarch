@@ -2,12 +2,17 @@ import { z } from 'zod';
 import type { UnitToolAnswer } from '../fill/commands/types.js';
 import type { sharedGraphRead } from '../graph/shared-reads.js';
 import { operationPath } from './http-values.js';
+import type { KnowledgeProduct } from '../knowledge/product.js';
 
-const transportCodes = ['INVALID_ARGUMENT', 'OPERATION_UNAVAILABLE', 'ATTEMPT_ENDED', 'INVALID_TOKEN', 'INTERNAL'] as const;
+export const operationMethods = ['GET', 'POST', 'PATCH', 'DELETE'] as const;
+export const operationPermissions = ['read', 'discover', 'author', 'work', 'fill', 'submit'] as const;
+
+const transportCodes = ['INVALID_ARGUMENT', 'OPERATION_UNAVAILABLE', 'ATTEMPT_ENDED', 'INVALID_TOKEN', 'INTERNAL', 'FORBIDDEN', 'UNSUPPORTED_MEDIA_TYPE'] as const;
 export const operationErrorCode = z.enum([
   ...transportCodes, 'UNKNOWN_KIND', 'AMBIGUOUS_TARGET', 'TARGET_UNAVAILABLE', 'CURSOR_INVALID', 'CURSOR_STALE',
-  'FILL_CONFLICT', 'FILL_AGENT_REQUIRED', 'ATTEMPT_MISMATCH', 'CROSS_SITE', 'UNSUPPORTED_MEDIA_TYPE', 'UNIT_FINALIZED', 'NOT_COMMITTED', 'EVIDENCE_INVALID', 'NOT_AUTHORIZED',
+  'FILL_CONFLICT', 'FILL_AGENT_REQUIRED', 'ATTEMPT_MISMATCH', 'CROSS_SITE', 'UNIT_FINALIZED', 'NOT_COMMITTED', 'EVIDENCE_INVALID', 'NOT_AUTHORIZED',
   'SOURCE_UNAVAILABLE', 'TEXT_CONFLICT', 'RANGE_INVALID', 'ITEM_TOO_LARGE', 'TURN_CUT', 'CATALOGUE_UNAVAILABLE',
+  'REVISION_CONFLICT', 'CONFLICT', 'WORK_REFUSED', 'RESERVATION_REFUSED',
 ]);
 export const batchItem = z.strictObject({
   index: z.int().nonnegative(), key: z.json().optional(),
@@ -17,6 +22,7 @@ export const batchItem = z.strictObject({
 });
 export const errorDetail = z.strictObject({
   code: operationErrorCode, message: z.string(), path: z.string().optional(), fixHint: z.string(), retryable: z.boolean(), items: z.array(batchItem).optional(),
+  conflict: z.strictObject({ field: z.string(), current: z.json().optional(), author: z.string() }).optional(),
 });
 export const readMeta = z.strictObject({
   catalogueRevision: z.string(), truncated: z.boolean(), nextCursor: z.string().optional(),
@@ -25,18 +31,18 @@ export const readMeta = z.strictObject({
 });
 export const operationError = z.strictObject({ error: errorDetail, _meta: readMeta.optional(), note: z.string().optional() });
 
-export type WireType = 'string' | 'strings' | 'integer' | 'boolean';
+export type WireType = 'string' | 'strings' | 'integer' | 'boolean' | 'assignments';
 export interface CliValue {
   readonly name: string;
   readonly help: string;
   readonly type: WireType;
   readonly path?: readonly (string | number)[];
+  readonly repeat?: boolean;
 }
 export interface CliArgument extends CliValue {
   readonly required?: boolean;
 }
-export const operationPermission = z.enum(['read', 'discover', 'fill', 'submit']);
-type Permission = z.output<typeof operationPermission>;
+type Permission = typeof operationPermissions[number];
 
 interface Invocation {
   readonly params: Readonly<Record<string, string>>;
@@ -46,6 +52,7 @@ interface Invocation {
 export interface OperationContext {
   readonly audience: 'published' | 'attempt';
   readonly permissions: readonly Permission[];
+  readonly product?: KnowledgeProduct;
   readonly attempt?: { readonly run: string; readonly unit: string; readonly commands?: ReturnType<typeof import('../fill/commands/dispatch.js').fillCommands> };
   readonly fill?: import('./fill.js').FillOperations;
   readonly graphReadRefusal?: () => { message: string; retryable: boolean } | undefined;
@@ -57,11 +64,15 @@ interface Surface {
   readonly id: string;
   readonly command: readonly string[];
   readonly argument?: CliArgument;
+  readonly trailingArgument?: CliArgument;
   readonly options?: readonly CliValue[];
   readonly stdin?: boolean;
-  readonly method: 'GET' | 'POST';
+  readonly stdinText?: string;
+  readonly fileArgument?: string;
+  readonly revision?: boolean;
+  readonly successStatus?: 201 | 202;
+  readonly method: typeof operationMethods[number];
   readonly path: string;
-  readonly success?: 200 | 202;
   readonly query?: Readonly<Record<string, WireType>>;
   readonly help: string;
   readonly example: string;

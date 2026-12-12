@@ -72,7 +72,7 @@ const plan = operation({
 });
 
 const start = operation({
-  id: 'fill.start', command: ['fill', 'start'], method: 'POST', path: '/api/fill-runs', success: 202, permission, audiences,
+  id: 'fill.start', command: ['fill', 'start'], method: 'POST', path: '/api/fill-runs', successStatus: 202, permission, audiences,
   help: 'Queue one fill and return its run ID', example: 'madarch fill start --kind doc.term --json',
   input: z.strictObject({
     ...selection, agent: choice, expectAgent: choice, model: choice, reasoning: choice,
@@ -168,7 +168,7 @@ const control = (name: 'pause' | 'stop') => operation({
 });
 
 const resume = operation({
-  id: 'fill.resume', command: ['fill', 'resume'], method: 'POST', path: '/api/fill-runs/:run/resume', success: 202,
+  id: 'fill.resume', command: ['fill', 'resume'], method: 'POST', path: '/api/fill-runs/:run/resume', successStatus: 202,
   permission, audiences, help: 'Add budget and continue a paused fill', example: 'madarch fill resume run-example --add-tokens 1000',
   argument: runArgument, options: [
     { name: 'addTokens', type: 'integer', help: 'Tokens to add to the pause bound' },

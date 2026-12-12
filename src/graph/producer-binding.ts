@@ -86,9 +86,15 @@ export function requirePublicationBinding(executor: SqlExecutor, contract: Graph
   return binding;
 }
 
+export class ProducerActionRefusal extends Error {
+  constructor(action: ProducerAction) {
+    super(`${WHERE}: source binding does not permit ${action}`);
+  }
+}
+
 export function requireProducerAction(binding: ProducerBinding, action: ProducerAction): void {
   const state = BINDINGS.get(binding);
-  if (state === undefined || !state.actions.has(action)) throw new Error(`${WHERE}: source binding does not permit ${action}`);
+  if (state === undefined || !state.actions.has(action)) throw new ProducerActionRefusal(action);
 }
 
 /** A queue candidate can be claimed only when the host grant includes its status. */
@@ -105,7 +111,7 @@ export function requireProducerBinding(executor: SqlExecutor, contract: GraphCon
   if (state.contract !== contractFingerprint(contract)) throw new Error(`${WHERE}: source binding belongs to another contract`);
   if (state.contextId !== contextId) throw new Error(`${WHERE}: source binding belongs to another context`);
   if ((producer !== undefined && producer !== state.principal.producer) || (version !== undefined && version !== state.principal.version)) throw new Error(`${WHERE}: caller producer differs from its host-issued source binding`);
-  if (!state.actions.has(action)) throw new Error(`${WHERE}: source binding does not permit ${action}`);
+  if (!state.actions.has(action)) throw new ProducerActionRefusal(action);
   const permitted = (sort === 'vertex' ? state.vertices : state.edges).get(kind);
   if (permitted === undefined) throw new Error(`${WHERE}: source cannot write ${sort} ${kind}`);
   for (const field of fields) if (!permitted.has(field)) throw new Error(`${WHERE}: source cannot write property ${kind}.${field}`);

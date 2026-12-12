@@ -26,7 +26,7 @@ import { orderedViolations, type ArchitectureViolation } from './violation.js';
 
 /**
  * The routes section 8 keeps, with the graph's own one: everything else is read through `/graphql`. `*` is a route kept
- * for every method; an entry with a method keeps only that method (`/api/authored` keeps its writes and not its read).
+ * for every method; an entry with a method keeps only that method.
  */
 export interface AllowedRoute {
   readonly method: string;
@@ -70,9 +70,6 @@ export const ALLOWED_ROUTES: readonly AllowedRoute[] = [
   { method: '*', path: '/api/problem-dismiss' },
   { method: '*', path: '/api/problem-task' },
   // The authored writes are commands section 8 keeps; the authored reads are GraphQL's.
-  { method: 'POST', path: '/api/authored' },
-  { method: 'PATCH', path: '/api/authored' },
-  { method: 'DELETE', path: '/api/authored' },
   { method: '*', path: '/models' },
   { method: '*', path: '/views' },
   { method: '*', path: '/sources' },

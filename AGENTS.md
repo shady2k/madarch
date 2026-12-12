@@ -4,8 +4,8 @@ Artifacts (documents, tasks, commit messages, code comments) are written in Engl
 
 ## Tracking work
 
-Use `madarch work list`, `madarch work ready`, `madarch work show <id>`, and
-`madarch work close <id>` in the connected product.
+Use `madarch work list`, `madarch work list --ready`, `madarch work show <id>`, and
+`madarch work status <id> <closed-status>` in the connected product.
 
 ## Git hooks
 

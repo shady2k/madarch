@@ -1392,24 +1392,6 @@ describe('the reads and names of decision 0036, section 8', () => {
     expect(retired[0]).toContain('answers the route GET /api/page');
   });
 
-  test('the authored reads are GraphQL\'s and its writes are kept: GET fails, POST, PATCH and DELETE pass', async () => {
-    const root = readFixture();
-    const authored = (method: string): string[] => registrations(`route('${method}', '/api/authored', handle);`);
-    writeModule(root, 'src/server/http.ts', authored('GET'));
-    const refused = architectureProblemLines(await architectureCheck({ root, rules: ['graphql-only-reads'] }));
-    expect(refused).toHaveLength(1);
-    expect(refused[0]).toContain('answers the route GET /api/authored');
-    for (const method of ['POST', 'PATCH', 'DELETE']) {
-      writeModule(root, 'src/server/http.ts', authored(method));
-      expect(architectureProblemLines(await architectureCheck({ root, rules: ['graphql-only-reads'] })), method).toEqual([]);
-    }
-    // A list of methods is read as each of them: the writes pass and the read inside the list does not.
-    writeModule(root, 'src/server/http.ts', registrations("route(['GET', 'POST'], '/api/authored', handle);"));
-    const listed = architectureProblemLines(await architectureCheck({ root, rules: ['graphql-only-reads'] }));
-    expect(listed).toHaveLength(1);
-    expect(listed[0]).toContain('answers the route GET /api/authored');
-  });
-
   test('a route registered on the app outside the one helper is refused, whichever method it answers', async () => {
     const root = readFixture();
     writeModule(root, 'src/server/http.ts', [...registrations("route('GET', '/api/kind-usage', handle);"), "app.get('/api/page', handle);"]);
