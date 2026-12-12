@@ -1343,10 +1343,10 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
               ? await Promise.all(requiredRelations.map(relation => attachedRelation(relation, self, citation))) : [];
             result = await submission!.putEntities([{ vertex: { ...fields, ...self, evidence: citation }, requiredRelations: attached }]);
           }
-          const refuse = result.error as { code?: string; message?: string; items?: { reason?: string; path?: string }[] } | undefined;
+          const refuse = result.error as { code?: string; message?: string; items?: { reason?: string; path?: string; fixHint?: string }[] } | undefined;
           if (refuse === undefined) return undefined;
           const item = refuse.items?.[0];
-          return item === undefined ? (refuse.message ?? 'The fact was refused.') : [item.path, item.reason].filter(Boolean).join(' ');
+          return item === undefined ? (refuse.message ?? 'The fact was refused.') : [item.path, item.reason, item.fixHint].filter(Boolean).join(' ');
         },
       });
     } finally { collecting = false; }

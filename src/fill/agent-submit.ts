@@ -522,7 +522,7 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
     const result = await accept(batch, refused => {
       rejected = new Map(refused.map(entry => [entry.where, entry]));
     }, requiredRelations);
-    const answer = result.answer as { receipt?: string | null; duplicate?: boolean; error?: { code?: string; message?: string } };
+    const answer = result.answer as { receipt?: string | null; duplicate?: boolean; error?: { code?: string } };
     const failedCommit = result.isError && answer.error?.code === 'not-committed';
     const omissions: RejectedEntry[] = [];
     const items: BatchItem[] = rows.map(({ list, index, identity }) => {
@@ -538,8 +538,8 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
           : code === 'CONFLICT'
             ? ['The batch conflicts with an earlier row for this identity.', 'Keep one consistent row per identity.']
             : code === 'NOT_COMMITTED'
-              ? [answer.error?.message ?? 'The writer refused this row.', 'Check the identity, values and write scope.']
-              : [refused?.reason ?? 'The row does not satisfy the unit contract.', 'Check the unit schema and supply all required values.'];
+              ? ['The writer did not commit this row.', 'Check the identity, values and write scope.']
+              : ['The row does not satisfy the unit contract.', 'Check the unit schema and supply all required values.'];
         if (failedCommit && (refused !== undefined || identity === undefined || !previouslyStated.has(identity))) {
           omissions.push({ where, identity, reason: detail[0]! });
         }
