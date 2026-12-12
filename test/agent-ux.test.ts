@@ -100,7 +100,7 @@ test('a phrase may be left out beside a filter, and never alone', () => {
 test('the fill guide names the catalogue and the path listing, never a product domain', () => {
   const guide = fillWorkspaceGuide();
   expect(guide).toContain('madarch graph schema --json');
-  expect(guide).toContain('madarch graph search --mode paths --json');
+  expect(guide).toContain('madarch graph search --mode paths --limit 50 --json');
   expect(guide).not.toMatch(/payment/i);
 });
 

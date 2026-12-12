@@ -794,12 +794,20 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
             {t('knowledge.fillRun.elapsed', { seconds: seconds(elapsed) })}{terminal ? null : <>{t('common.separator')}{run.remainingMs === null ? t('knowledge.fillRun.remainingUnknown') : t('knowledge.fillRun.remaining', { seconds: seconds(run.remainingMs) })}</>}
           </Paragraph>
           <SegmentedBar {...tokens} space={{ top: 2, bottom: 2 }} data-testid="fill-run-tokens" />
+          {agentUsage?.newTokens == null ? null : (
+            <Paragraph small>{t('knowledge.fillRun.newTokens', { tokens: formatExactNumber(agentUsage.newTokens, language) })}</Paragraph>
+          )}
+          {(agentUsage?.cost ?? []).map(({ amount, currency }) => (
+            <Paragraph key={currency} small>{t('knowledge.fillRun.reportedCost', { amount: new Intl.NumberFormat(language, { maximumFractionDigits: 6 }).format(amount), currency })}</Paragraph>
+          ))}
           <Paragraph small data-testid="fill-run-records">{t('knowledge.fillRun.records', { count: run.records })}</Paragraph>
           {run.phase !== 'paused' ? null : (
             <Paragraph small data-testid="fill-run-paused-reason">
               {run.pauseReason === undefined
                 ? t('knowledge.fillRun.pausedByPerson')
-                : run.pauseAfterTokens === undefined ? run.pauseReason : t('knowledge.fillRun.pausedByBudget', { tokens: run.pauseAfterTokens })}
+                : run.pauseAfterTokens === undefined || run.pauseReason.startsWith('Run token overrun:')
+                  ? run.pauseReason
+                  : t('knowledge.fillRun.pausedByBudget', { tokens: run.pauseAfterTokens })}
             </Paragraph>
           )}
           <Stack row wrap gap={2} space={{ top: 4 }}>

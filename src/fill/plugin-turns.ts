@@ -787,22 +787,12 @@ async function pluginUnitMeter(wiring: PluginTurnWiring, unit: PluginTurnUnit): 
     throw new Error(`${wiring.manifest.file}:1: usage publication authority unavailable for ${usage.run}/${unit.id} (${import.meta.path}:454)`);
   }
   const adopted = await readAgentUsageRows(wiring.owner, usage.run, unit.id);
-  // The run's own soft pause hears every increment this meter charges, so the bound cuts a long turn while it runs and not
-  // only after it answered (review ALX-2214). The check costs a threshold read, so it is made at most once a second; the
-  // turn's own end checks once more.
-  let checkedAt = 0;
+  // A provider report charges the soft pause. Check after saving the report so the pause and any resume see durable spend.
   const pause = wiring.pause;
   const runCap = usage.budget?.limit;
   // One agent unit may not spend the run's whole cap on reading (madarch-hud54): the cap is shared between the agent
   // units the plan names, at most a quarter each, and a plan of one agent unit has nothing to share (review ALX-3632).
   const unitTokenShare = runCap === undefined ? undefined : unitTokenShareOf(runCap, plannedAgentUnits(wiring));
-  const onSpend = pause === undefined ? undefined : (tokens: number, reported: boolean): void => {
-    pause.charge(tokens, reported);
-    const at = Date.now();
-    if (at - checkedAt < 1_000) return;
-    checkedAt = at;
-    void pause.checkpoint().catch(() => undefined);
-  };
   return new AgentMeter({
     run: usage.run, unit: unit.id, plugin: unit.plugin.id, pluginVersion: unit.lock.version, kind: unit.kind.name,
     ...attempt, adopted,
@@ -810,11 +800,11 @@ async function pluginUnitMeter(wiring: PluginTurnWiring, unit: PluginTurnUnit): 
     ...(usage.budget === undefined ? {} : { budget: usage.budget }),
     ...(unitTokenShare === undefined ? {} : { unitTokenShare }),
     ...(pause === undefined ? {} : { onOverrun: async (overrun, afterCancellation) => await pause.overrun(overrun, afterCancellation) }),
-    save: pause === undefined ? write : async (rows) => {
-      await write(rows);
+    save: write,
+    ...(pause === undefined ? {} : { onReportedNewTokens: async (tokens: number) => {
+      pause.charge(tokens);
       await pause.checkpoint();
-    },
-    ...(onSpend === undefined ? {} : { onSpend }),
+    } }),
   });
 }
 
@@ -841,7 +831,7 @@ export function agentTaskOf(kind: KindDecl, outputs: PluginContractDeclaration, 
     kind: kind.name,
     what: kind.descriptions?.['en'] ?? kind.name,
     key: [...(vertex?.key ?? kind.key ?? [])],
-    firstBatch: 'Submit your first supported batch within the first 10 tool calls. Start with the most relevant pinned source and use madarch fill unit put-entities --stdin as soon as you have evidence. Use madarch fill unit open-question --stdin on the nearest relevant entity if the evidence leaves a gap. A supported provisional entity is enough to start. Continue researching after that first submission.',
+    firstBatch: 'Submit your first supported batch within the first 10 tool calls. Start with the most relevant pinned source and use madarch fill unit put-entities --stdin as soon as you have evidence. Use madarch fill unit open-question --stdin on the nearest relevant entity if the evidence leaves a gap. A supported provisional entity is enough to start. After a receipt, continue only to address a specific unmet unit requirement. Otherwise call madarch fill unit finish --stdin and explicitly state what remains unread or only partly covered.',
     fields: (vertex?.fields ?? []).map((field) => ({ name: field.name, meaning: field.meaning })),
     // A required parent role is part of the answer, not an optional relation: a vertex without it is refused by the
     // graph writer, so the agent reads the role, the edge, the side it stands on and the kinds the parent may be.
@@ -1557,6 +1547,8 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   // The graph reads this turn makes are told here; the bridge points the sink at its exchange recorder when it starts
   // the turn, so a read is recorded as it happens and no read waits for the end (ALX-3124).
   const graphReads: AgentGraphReadSink | undefined = exchange === undefined ? undefined : {};
+  // Resolve the product's bound graph entity under the same read scope as the attempt.
+  const product = productEntityOf(wiring.productFolder, { home: homeKind(wiring.manifest) }, undefined);
   const agentGraph = wiring.agent === undefined
     ? undefined
     : startAgentGraph({
@@ -1567,6 +1559,8 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         ...(recordGraphSource === undefined ? {} : { onSourceRead: recordGraphSource }),
       }, {
         runId: runId ?? id, unitId: id,
+        ...(unit.plugin.contract?.agent?.catalogue !== true || product === undefined || product.kind === unit.kind.name
+          ? {} : { productParent: { kind: product.kind, key: product.key } }),
         ...(signal === undefined ? {} : { signal }),
         notice: () => [meter?.wrapNotice(), wiring.pause?.takeNotice()].filter((one) => one !== undefined).join('\n\n') || undefined,
         ...(commands === undefined ? {} : { commands }),
@@ -1614,7 +1608,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       outputs,
       fileText,
       evidenceContracts: wiring.contract.vertex,
-      ...(agentGraph === undefined ? {} : { runEndpoint: agentGraph.endpoint, workspaceGuide: agentGraph.workspaceGuide }),
+      ...(agentGraph === undefined ? {} : { runEndpoint: agentGraph.endpoint, workspaceGuide: await agentGraph.workspaceGuide() }),
       ...(submission === undefined ? {} : { readSubmission: () => submission.read() }),
       ...(graphReads === undefined ? {} : { graphReads }),
       ...(meter === undefined ? {} : { meter }),
@@ -1760,10 +1754,6 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       const agentInputs = unit.plugin.contract?.agent === undefined ? undefined : catalogueAgent
         ? agentTaskOf(unit.kind, outputs, wiring.contract.edge.map((edge) => ({ kind: edge.name, from: edge.from, to: edge.to })))
         : { contract: outputs, kinds: [unit.kind], kind: unit.kind, files: [] };
-      // The product's own vertex is the fact a producer needs to state a reference from the product to what it reads
-      // (0039, item 1): the start wrote that vertex under the same identity, and a product with no home kind in the
-      // graph has none to name, so the plugin is handed no product and states no such edge.
-      const product = productEntityOf(wiring.productFolder, { home: homeKind(wiring.manifest) }, undefined);
       const inventoryDigests = await publishedInventories(wiring, unit, supportOutputs, codePins, runId);
       const request = { unitId: id, kind: unit.kind.name, key: { pattern: patterns[0] ?? '' }, inputs: catalogueAgent && agentInputs !== undefined ? agentInputs : { ...(agentInputs ?? { ...(patterns[0] === undefined ? {} : { pattern: patterns[0] }), patterns: [...patterns] }), ...(companionSelection === undefined ? {} : { companionSelection }),
         ...(vertexSelection === undefined ? {} : { vertexSelection }),

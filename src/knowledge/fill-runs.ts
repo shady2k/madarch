@@ -1,3 +1,4 @@
+import { reportedNewTokens } from '../fill/agent-meter.js';
 /** A named run's durable projection; trace usage never supplies lifecycle or identity. */
 import { type FillStateSnapshotDatabase, readRun, readRunUnitHistory, type RunRecord } from '../graph/fill-state.js';
 import { readProgress, readRunEntityCounts, readRunListFacts, readRunPauseSetting, readRunPlans, readRunPublicationTotals, type RunPauseSetting } from '../graph/fill-orchestration.js';
@@ -85,8 +86,9 @@ export function usageReportOf(usage: RunObservedUsage): AgentUsageReport {
   });
   const order = (left: { kind: string; field: string; model: string }, right: { kind: string; field: string; model: string }) =>
     byCodePoint(left.kind, right.kind) || byCodePoint(left.field, right.field) || byCodePoint(left.model, right.model);
+  const newTokens = reportedNewTokens(usage.rows);
   return {
-    lines: lines.sort(order),
+    lines: lines.sort(order), newTokens: newTokens.reported ? newTokens.tokens : null,
     inputTokens: usage.inputTokens, outputTokens: usage.outputTokens,
     cachedWriteTokens: usage.cachedWriteTokens, cachedReadTokens: usage.cachedReadTokens, totalTokens: usage.totalTokens,
     cost: usage.cost, turns: usage.turns, stops: stops.sort(order), ...accuracyOf(usage.rows),

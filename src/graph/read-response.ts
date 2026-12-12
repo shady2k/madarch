@@ -54,16 +54,21 @@ interface ReadCursor extends Position {
 const invalidCursor = () => new ReadRefusal(readError('CURSOR_INVALID',
   'This cursor does not belong to these arguments or this session.', 'Send the original arguments and the latest cursor, or restart without it.', '/cursor'));
 
+export interface ReadRevision {
+  readonly catalogueRevision: string;
+  readonly revision: string;
+  readonly at: string;
+}
+
 export class ReadPage {
   readonly position: Position;
   readonly at: string;
   private readonly selection: string;
+  private readonly revision: ReadRevision;
 
   constructor(
     private readonly secret: Uint8Array,
-    private readonly catalogueRevision: string,
-    private readonly revision: string,
-    at: string,
+    revision: ReadRevision | ((revision: string) => ReadRevision | undefined),
     context: unknown,
     argumentsWithoutCursor: unknown,
     cursor: string | undefined,
@@ -72,7 +77,9 @@ export class ReadPage {
     this.selection = canonicalJsonDigest(JSON.parse(JSON.stringify([context, argumentsWithoutCursor])));
     if (cursor === undefined) {
       this.position = { offset: 0 };
-      this.at = at;
+      if (typeof revision === 'function') throw invalidCursor();
+      this.revision = revision;
+      this.at = revision.at;
       return;
     }
     const [body, encoded, extra] = cursor.split('.');
@@ -83,8 +90,16 @@ export class ReadPage {
       !timingSafeEqual(signature, expected)) throw invalidCursor();
     const held = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as ReadCursor;
     if (held.selection !== this.selection) throw invalidCursor();
-    if (held.revision !== this.revision) throw new ReadRefusal(readError('CURSOR_STALE',
-      'The catalogue or graph changed after the previous page.', 'Restart the read without a cursor.', '/cursor'));
+    if (typeof revision === 'function') {
+      const retained = revision(held.revision);
+      if (retained === undefined) throw new ReadRefusal(readError('CURSOR_STALE',
+        'The original file listing is no longer available.', 'Restart the file listing without a cursor.', '/cursor'));
+      this.revision = retained;
+    } else {
+      if (held.revision !== revision.revision) throw new ReadRefusal(readError('CURSOR_STALE',
+        'The catalogue or graph changed after the previous page.', 'Restart the read without a cursor.', '/cursor'));
+      this.revision = revision;
+    }
     const { selection: _selection, revision: _revision, at: _at, ...position } = held;
     this.position = position;
     this.at = held.at;
@@ -96,15 +111,15 @@ export class ReadPage {
 
   failure(error: ReadError, omissions?: ReadMeta['omissions']): UnitToolAnswer {
     return readFailure(error, {
-      catalogueRevision: this.catalogueRevision, truncated: false,
+      catalogueRevision: this.revision.catalogueRevision, truncated: false,
       ...(omissions === undefined ? {} : { omissions }),
     });
   }
 
   success(data: unknown, next?: Position, extra?: Pick<ReadMeta, 'ignored_arguments' | 'omissions'>): UnitToolAnswer {
-    const meta: ReadMeta = { catalogueRevision: this.catalogueRevision, truncated: next !== undefined, ...extra };
+    const meta: ReadMeta = { catalogueRevision: this.revision.catalogueRevision, truncated: next !== undefined, ...extra };
     if (next === undefined) return { answer: { data, _meta: meta }, isError: false };
-    const body = Buffer.from(JSON.stringify({ ...next, selection: this.selection, revision: this.revision, at: this.at })).toString('base64url');
+    const body = Buffer.from(JSON.stringify({ ...next, selection: this.selection, revision: this.revision.revision, at: this.at })).toString('base64url');
     return { answer: { data, _meta: { ...meta, nextCursor: `${body}.${this.signature(body).toString('base64url')}` } }, isError: false };
   }
 

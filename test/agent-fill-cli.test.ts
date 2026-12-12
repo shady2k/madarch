@@ -11,7 +11,7 @@ import { PINNED_PHRASE, runReleasePinnedTextGate } from './fixtures/pinned-text-
 import { gitBlobIdOf } from '../src/knowledge/product-pinned-source.js';
 import { afterAll, describe, expect, spyOn, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { connectRecordingAgent } from './confined-agent-record.js';
@@ -161,8 +161,32 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       if (fabricated.error?.items?.[0]?.code !== 'EVIDENCE_INVALID') throw new Error('The altered digest was not refused: ' + JSON.stringify(fabricated));
       const outside = await tool('open_question', { target: { uid: '00000000-0000-4000-8000-000000000001' }, question: 'Is this in scope?' });
       if (outside.error?.code !== 'TARGET_UNAVAILABLE') throw new Error('The hidden target was not refused');
+      const context = prompt.split('\\n').find(line => line.startsWith('Product context: '));
+      if (!context) throw new Error('The unit has no bound product parent in its prompt');
+      const parent = JSON.parse(context.slice('Product context: '.length));
+      for (const operation of ['graph.show', 'graph.text']) {
+        const help = await runCommand('describe', operation, {});
+        if (help.failed) throw new Error('The scoped operation could not be described: ' + operation);
+      }
+      const shown = await tool('get_entities', { targets: [{ uid: parent.uid }] });
+      if (shown.data?.entities[0]?.identity.kind !== parent.kind) throw new Error('The bound product parent could not be read');
+      const listing = { mode: 'paths', limit: 2 };
+      const firstPage = await tool('search_entities', listing);
+      const expectedPaths = (await tool('search_entities', { ...listing, limit: 20 })).data.hits.map(hit => hit.label);
       const written = await tool('put_entities', { entities: domains.map(({ kind, ...row }) => row) });
       if (written.data?.items?.[0]?.status !== 'accepted') throw new Error('The corrected citation was not accepted: ' + JSON.stringify(written));
+      const paths = firstPage.data.hits.map(hit => hit.label);
+      let cursor = firstPage._meta.nextCursor;
+      while (cursor) {
+        const next = await tool('search_entities', { ...listing, cursor });
+        if (next.error) throw new Error('File listing could not continue after the write: ' + JSON.stringify(next.error));
+        paths.push(...next.data.hits.map(hit => hit.label));
+        cursor = next._meta.nextCursor;
+      }
+      if (!firstPage._meta.nextCursor || new Set(paths).size !== paths.length ||
+          JSON.stringify(paths) !== JSON.stringify(expectedPaths)) {
+        throw new Error('File listing changed across pages: ' + JSON.stringify({ paths, expectedPaths }));
+      }
       const targets = await tool('get_entities', { targets: [{ kind: 'domain', key: domains[0].key }], include: ['evidence'] });
       if (!JSON.stringify(targets).includes('src/identity/login.ts')) throw new Error('The admitted citation cannot be read: ' + JSON.stringify(targets));
       // The receipt states the canonical uid of the row it accepted, so the agent names it without a second read.
@@ -180,13 +204,16 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       const update = (update) => send({ method: 'session/update', params: { sessionId: m.params.sessionId, update } });
       update({ sessionUpdate: 'tool_call', toolCallId: 'unverified', title: '${JOURNAL_MARKER}', status: 'completed' });
       update({ sessionUpdate: 'plan', entries: Array.from({ length: 319 }, () => ({ content: '${JOURNAL_MARKER}', priority: 'medium', status: 'pending' })) });
-      journal = { opened, targetUid };
+      journal = { opened, targetUid, cursor: firstPage._meta.nextCursor };
       answer = { vertices: domains, edges, end: { state: 'complete' } };
     }
     if (process.argv[2] === 'journal' && task.kind === 'code.module') {
       const { kind, requiredRelations, ...unlinked } = answer.vertices[0];
       const rejected = await tool('put_entities', { entities: [unlinked] });
       if (rejected.error?.code !== 'NOT_COMMITTED') throw new Error('PostgreSQL allowed a module without required relations: ' + JSON.stringify(rejected));
+      const previous = readFileSync('previous-turns.jsonl', 'utf8').trim().split('\\n').map(JSON.parse).find(turn => turn.journal?.cursor);
+      const foreign = await tool('search_entities', { mode: 'paths', limit: 2, cursor: previous?.journal.cursor });
+      if (foreign.error?.code !== 'CURSOR_INVALID') throw new Error('A cursor from another attempt was accepted');
       const found = await tool('search_entities', { kinds: ['question'], query: 'confirm' });
       journal = { data: { allQuestion: { totalCount: found.data?.total } } };
       if (found.data?.total !== 2) throw new Error('The next agent could not find the question: ' + JSON.stringify(found));
@@ -214,6 +241,11 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   const submitted = await tool('finish_fill', { status: state, ...end });
   appendFileSync(recordPath, JSON.stringify({ prompt, task, tools, calls, answer, submitted, source, journal, clientCapabilities, fileRead }) + '\\n');
   send({ method: 'session/update', params: { sessionId: m.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Submitted ' + String(answer.vertices?.length ?? 0) + ' vertices and ' + String(answer.edges?.length ?? 0) + ' edges: ' + JSON.stringify(submitted).slice(0, 200) } } } });
+  if (process.argv[2] === 'journal' && task.kind === 'domain') {
+    // Observed cache-heavy turn, replayed as a provider report with no model call.
+    send({ id: m.id, result: { stopReason: 'end_turn', usage: { inputTokens: 43319, outputTokens: 8129, cachedWriteTokens: 0, cachedReadTokens: 463872, totalTokens: 515320 } } });
+    return;
+  }
   const cachedReadTokens = process.argv[3] === 'cache-heavy' ? 1_000_000 : 0;
   send({ id: m.id, result: { stopReason: 'end_turn', usage: { inputTokens: 300, outputTokens: 150, cachedWriteTokens: 10, cachedReadTokens, totalTokens: 460 + cachedReadTokens } } });
 });
@@ -288,13 +320,19 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
         runId: 'fixture-graph-agent',
         sink: (event) => { if (event.kind === 'unit-failed' || event.kind === 'unit-blocked') console.error(event.summary); },
         product: f.product, targets: { kinds: ['domain', 'code.module'], requested: ['domain', 'code.module'] },
-        tokenCap: 200_000, database: owner,
+        tokenCap: 3_000_000, pauseAfterTokens: 200_000, database: owner,
         prepareContract: async (contract) => { await prepareTestStore(owner, { contract }); },
         home: f.home, steps: ['plugin-turns'], workers: 1,
         // The fill's own choice, never the test process's environment: a leaked variable would run every later plugin
         // of the run unconfined (decision 0038).
         unconfined: true,
-        pluginAgent: { adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake, 'journal'] }, connect: connectRecordingAgent(f.record) },
+        pluginAgent: {
+          adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake, 'journal'] },
+          connect: async (spec, options) => {
+            if (existsSync(f.record)) copyFileSync(f.record, join(options.cwd, 'previous-turns.jsonl'));
+            return await connectRecordingAgent(f.record)(spec, options);
+          },
+        },
       });
       expect(run.ok).toBe(true);
       if (!run.ok) return;
@@ -315,7 +353,8 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
       if (domainTurn === undefined || moduleTurn === undefined) throw new Error(`the fill ran no turn for both kinds: ${JSON.stringify(turns.map((turn) => turn.task.kind))}`);
       const calls = domainTurn.calls;
       const overview = calls.filter(call => call.tool === 'graph_overview')[1]!;
-      const shortest = calls.filter(call => call.tool === 'search_entities').at(-1)!;
+      const shortest = calls.find(call => call.tool === 'search_entities' &&
+        (call.arguments as { pathSuffix?: string }).pathSuffix === '.MD')!;
       console.info('Fill discovery fixture', {
         promptBytes: Buffer.byteLength(domainTurn.prompt), overview: overview.bytes,
         searches: calls.filter(call => call.tool === 'search_entities').map(call => call.bytes),
@@ -359,7 +398,7 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
           expect(parsed.success, `${operation!.id}: ${JSON.stringify(parsed)}`).toBe(true);
         }
         const failedCalls = turn.calls.filter(call => call.isError);
-        expect(failedCalls.map(call => call.tool), JSON.stringify(failedCalls)).toEqual(turn === domainTurn ? ['put_entities', 'get_entities', 'put_entities', 'open_question', 'open_question'] : ['put_entities']);
+        expect(failedCalls.map(call => call.tool), JSON.stringify(failedCalls)).toEqual(turn === domainTurn ? ['put_entities', 'get_entities', 'put_entities', 'open_question', 'open_question'] : ['put_entities', 'search_entities']);
         // Query.source answered the file's own bytes from the pinned commit, not from a working copy.
         const read = turn.source as { data: { text: string; lines: number; evidenceBase: { digest: string } } };
         expect(read.data.text).toContain('export function');
