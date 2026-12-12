@@ -164,6 +164,31 @@ export const SYSTEM_CONTRACT: GraphContract = {
   ], dictionary: [],
 };
 
+/**
+ * The capability a kind the engine writes about its own work carries: a lock, a run, a unit, an attempt's spend, a
+ * journal record. A product's manifest cannot declare it (protected identity, `inheritProtectedContract`), so the
+ * capability names the engine's bookkeeping wherever a kind is read.
+ */
+export const SYSTEM_CAPABILITY = 'system';
+
+/** Every kind of the protected contract that carries the engine's own capability, by name. */
+const BOOKKEEPING_KINDS: readonly string[] = [...SYSTEM_CONTRACT.vertex, ...SYSTEM_CONTRACT.edge, ...vertices, ...SYSTEM_EDGE_DEFINITIONS([])]
+  .filter(kind => kind.capability === SYSTEM_CAPABILITY).map(kind => kind.name);
+
+/**
+ * The kinds an assertion about the engine's own work names, rather than about the product: the protected contract's
+ * bookkeeping and any kind this contract takes on a system base, which carries that base's capability.
+ *
+ * A graph read's revision counts the product's statements alone (`graphReadRevision`): a run's progress or an attempt's
+ * journal is not content a page shows, so writing one must not invalidate a reader's next page. A statement of a
+ * product kind is content, and it still moves the revision.
+ */
+export function bookkeepingKindNames(contract?: GraphContract): readonly string[] {
+  const declared = [...contract?.vertex ?? [], ...contract?.edge ?? []]
+    .filter(kind => kind.capability === SYSTEM_CAPABILITY).map(kind => kind.name);
+  return [...new Set([...BOOKKEEPING_KINDS, ...declared])].sort();
+}
+
 /** Reserved names cannot be replaced by a product's declaration. */
 export function withSystemContract(contract: GraphContract): GraphContract {
   return inheritProtectedContract(contract, SYSTEM_CONTRACT);

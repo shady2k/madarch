@@ -32,7 +32,7 @@ export async function sharedReadSnapshot<T>(
     const contract = graphContractOf(manifest);
     return await read({
       transaction: tx,
-      ...await graphReadRevision(tx),
+      ...await graphReadRevision(tx, contract),
       catalogueRevision: publication.revision,
       manifest,
       contract,

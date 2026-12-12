@@ -31,10 +31,12 @@ const pictures = new Map<string, DiagramAnswer>();
 const manifests = new Map<string, KindsManifest>();
 /**
  * Answers by the graph's own write revision, checked before the read. `assertion.recorded_sequence` is assigned by the
- * database on every write and is unique, so its maximum names the revision a freshly read graph is at: the same
- * revision is the same graph, and a picture of it is the same picture (decision 0036, sections 7 and 8). The bounded
- * map keeps a warm read worker from paying the whole catalogue read again for a page it has just drawn; any write
- * moves the revision and the next request reads afresh.
+ * database on every write and is unique, so the highest sequence of a product statement names the revision a freshly
+ * read graph is at: the same revision is the same graph, and a picture of it is the same picture (decision 0036,
+ * sections 7 and 8). Only the engine's own bookkeeping — a run's progress, an attempt's journal, a usage counter — is
+ * no part of that picture, so it moves neither the revision nor the picture. The bounded
+ * map keeps a warm read worker from paying the whole catalogue read again for a page it has just drawn; any product
+ * write moves the revision and the next request reads afresh.
  */
 const warm = new Map<string, DiagramAnswer>();
 async function graphRevision(owner: DatabaseOwner): Promise<string> {
