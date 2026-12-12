@@ -19,6 +19,7 @@ import { createDraft } from '../src/product/draft.js';
 import { homeKind } from '../src/product/manifest/kinds.js';
 import { writeContractOf } from '../src/graph/graph-writes.js';
 import { publishValidatedManifests, validateProductManifests } from '../src/graph/manifest-publication.js';
+import { publishAgentUsage } from '../src/graph/agent-usage.js';
 import { publishGraphDrafts, type GraphDrafts } from '../src/graph/write.js';
 import { sharedGraphRead } from '../src/graph/shared-reads.js';
 import type { PinnedTextReadMatch } from '../src/knowledge/pinned-text-read.js';
@@ -49,6 +50,8 @@ interface Fixture {
   readonly read: (tool: string, input: unknown) => Promise<UnitToolAnswer>;
   /** One write of the product's graph, as a producer of the fixture states it. */
   readonly write: (drafts: GraphDrafts) => Promise<void>;
+  /** One turn's spend, as the run states it about itself: the `agent-usage` counter of the run's own telemetry. */
+  readonly usage: (runUid: string) => Promise<void>;
   readonly fileKind: string;
   readonly blobKind: string;
   readonly dispose: () => void;
@@ -96,13 +99,25 @@ async function fixture(): Promise<Fixture> {
     await bindTestWriteCapability(tx, contract);
     await publishGraphDrafts(tx, contract, drafts);
   });
+  const usage: Fixture['usage'] = async runUid => await store.transaction('write', async tx => {
+    const binding = await bindTestWriteCapability(tx, contract);
+    await publishAgentUsage(tx, contract, binding, [{
+      runUid,
+      record: {
+        run: 'run-a', unit: 'run-a/one', plugin: 'agent', pluginVersion: '1', kind: fileKind, field: 'path',
+        model: 'model-a', inputTokens: 120, outputTokens: 30, cachedWriteTokens: 0, cachedReadTokens: 0,
+        totalTokens: 150, cost: null, turns: 1, reported: true, stopped: null, stoppedScope: null,
+        updatedAt: '2026-12-12T17:39:20Z',
+      },
+    }]);
+  });
   const read = sharedGraphRead({
     owner: store, folder,
     // The index's own rows: five files, whatever the page asks of them.
     sourceText: async ask => ({ coverage: 'complete' as const, excludedReasons: [], total: matches.length, matches: matches.slice(0, ask.limit) }),
   });
   return {
-    read: async (tool, input) => await read(tool, input), write, fileKind, blobKind,
+    read: async (tool, input) => await read(tool, input), write, usage, fileKind, blobKind,
     dispose: () => { rmSync(home, { recursive: true, force: true }); },
   };
 }
@@ -122,8 +137,8 @@ test('a search continues across the bookkeeping the engine writes between two of
     expect(first.data!.hits).toHaveLength(2);
     const cursor = first._meta!.nextCursor;
     expect(cursor).toBeString();
-    // A run states its own bookkeeping between the two pages: a run, a unit and the relation between them, exactly the
-    // kinds an active fill writes about itself while an agent pages a search.
+    // The bookkeeping an active fill writes about itself between the two pages: a run, a unit, the relation between
+    // them, and the turn's own `agent-usage` counter — the assertions the live run's five 409s were made of.
     const run = '00000000-0000-4000-8000-0000000000aa';
     const unit = '00000000-0000-4000-8000-0000000000bb';
     await store.write({
@@ -134,6 +149,7 @@ test('a search continues across the bookkeeping the engine writes between two of
       edges: [{ kind: 'system.unit-run', from: { kind: 'system.unit', uid: unit, key: {} }, to: { kind: 'system.run', uid: run, key: {} }, ...producer }],
       removals: [],
     });
+    await store.usage(run);
     const second = page(await store.read('search_entities', { query: 'readme', limit: 2, cursor }));
     const third = page(await store.read('search_entities', { query: 'readme', limit: 2, cursor: second._meta!.nextCursor }));
     // Every row of the listing was read exactly once, in the order the whole search states it.

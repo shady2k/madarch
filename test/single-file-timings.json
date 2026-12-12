@@ -634,6 +634,6 @@
     "test/server-observability.test.ts": 29186,
     "test/agent-ux.test.ts": 18522,
     "test/architecture-surfaces.test.ts": 8751,
-    "test/read-revision.test.ts": 12750
+    "test/read-revision.test.ts": 13563
   }
 }
