@@ -1,5 +1,4 @@
 import { attemptOutput } from '../src/plugin/agent-sandbox.js';
-import { symlinkSync as linkOutput } from 'node:fs';
 import { expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -180,7 +179,7 @@ test('collection refuses a symlink in the output area', () => {
   try {
     const collect = attemptOutput(root);
     writeFileSync(join(root, 'outside'), 'This must never enter the attempt.');
-    linkOutput('../outside', join(root, 'out/facts.jsonl'));
+    symlinkSync('../outside', join(root, 'out/facts.jsonl'));
     expect(collect).toThrow();
   } finally {
     rmSync(root, { recursive: true, force: true });

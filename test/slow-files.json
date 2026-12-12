@@ -18,7 +18,7 @@
     {
       "path": "test/agent-fill-e2e.test.ts",
       "cases": 2,
-      "seconds": 35.76,
+      "seconds": 219.054,
       "reason": "green-slow",
       "result": "green",
       "owner": "madarch-64o5.176",
@@ -30,7 +30,7 @@
       "path": "test/agent-fill-cli.test.ts",
       "cases": 7,
       "anchor": "the agent fill reads the graph through the madarch CLI > path reads and their citations survive fill through REST, CLI and bwrap",
-      "seconds": 219.05,
+      "seconds": 419.672,
       "reason": "green-slow",
       "result": "green",
       "owner": "madarch-x9a7.3",
