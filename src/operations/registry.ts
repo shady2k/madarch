@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { pluginCheck, pluginRun } from './plugin.js';
+import { pluginStdioOperations } from './plugin-stdio.js';
 import { entityOperations } from './entity.js';
 import { unitOperations } from './fill-unit.js';
 import { workOperations } from './work.js';
@@ -7,21 +9,21 @@ import { graphSchema, graphSearch, graphShow, graphText } from './graph.js';
 import { failure, operation, operationErrorCode, operationMethods, operationPermissions, type Operation, type OperationContext } from './contract.js';
 
 const description = z.strictObject({
-  id: z.string(), command: z.array(z.string()), method: z.enum(operationMethods), path: z.string(),
+  id: z.string(), command: z.array(z.string()).optional(), method: z.enum(operationMethods).optional(), path: z.string().optional(), stdio: z.literal(true).optional(),
   help: z.string(), example: z.string(), permission: z.enum(operationPermissions), success: z.number(),
   input: z.record(z.string(), z.json()), output: z.record(z.string(), z.json()),
   error: z.record(z.string(), z.json()), errors: z.array(operationErrorCode),
 });
 
 const describe = operation({
-  id: 'operations.list', command: ['describe'], method: 'GET', path: '/api/operations', permission: 'discover',
+  id: 'operations.list', command: ['describe'], method: 'GET', path: '/api/operations', permission: 'discover', stdio: {}, audiences: ['published', 'attempt', 'plugin', 'local'],
   help: 'List the operations available in this context', example: 'madarch describe --json',
   input: z.strictObject({}), output: z.strictObject({ data: z.array(description) }),
   async run(context) { return { isError: false, answer: { data: visibleOperations(context).map(entry => describeOperation(entry, context)) } }; },
 });
 
 const describeOne = operation({
-  id: 'operations.describe', command: ['describe'], method: 'GET', path: '/api/operations/:operationId', permission: 'discover',
+  id: 'operations.describe', command: ['describe'], method: 'GET', path: '/api/operations/:operationId', permission: 'discover', stdio: {}, audiences: ['published', 'attempt', 'plugin', 'local'],
   help: 'Describe one operation available in this context', example: 'madarch describe graph.search --json',
   argument: { name: 'operationId', type: 'string', help: 'Stable operation ID' },
   input: z.strictObject({ operationId: z.string().min(1) }), output: z.strictObject({ data: description }),
@@ -32,7 +34,7 @@ const describeOne = operation({
   },
 });
 
-export const operations: readonly Operation[] = [graphSchema, graphSearch, graphShow, graphText, ...fillOperations, ...unitOperations, ...entityOperations, ...workOperations, describe, describeOne];
+export const operations: readonly Operation[] = [graphSchema, graphSearch, graphShow, graphText, ...fillOperations, ...unitOperations, ...entityOperations, ...workOperations, describe, describeOne, pluginCheck, pluginRun, ...pluginStdioOperations];
 
 export function visibleOperations(context: OperationContext): readonly Operation[] {
   return operations.filter(entry => entry.allowed(context));
@@ -40,8 +42,8 @@ export function visibleOperations(context: OperationContext): readonly Operation
 
 export function describeOperation(entry: Operation, context?: OperationContext) {
   return {
-    id: entry.id, command: [...entry.command], method: entry.method, path: entry.path,
-    help: entry.help, example: entry.example, permission: entry.permission, success: entry.successStatus ?? 200, errors: [...entry.errors],
+    id: entry.id, ...(context?.audience === 'plugin' ? { stdio: true as const } : { ...(entry.command === undefined ? {} : { command: [...entry.command] }), ...(context?.audience === 'local' ? {} : { method: entry.method, path: entry.path }) }),
+    help: entry.help, example: context?.audience === 'plugin' ? JSON.stringify(entry.id === 'operations.describe' ? { operationId: 'operations.list' } : {}) : entry.example, permission: entry.permission, success: entry.successStatus ?? 200, errors: [...entry.errors],
     input: entry.inputDescription(context),
     output: z.toJSONSchema(entry.output),
     error: z.toJSONSchema(entry.error),

@@ -74,8 +74,8 @@ describe('startup manifest publication', () => {
       const pending = state.status === 'pending';
       setManifestPublicationState(folder, state);
       for (const [operation, query, body] of requests) {
-        const request = new Request(`http://localhost${operation.path}${query}`, {
-          method: operation.method,
+        const request = new Request(`http://localhost${operation.path!}${query}`, {
+          method: operation.method!,
           ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }),
         });
         const response = await handler(request);

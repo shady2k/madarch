@@ -45,7 +45,7 @@ async function run(folder: string, limits: { readonly unitMs: number; readonly a
     // The fixture reconciles its output (decision 0039): the host answers the unit's own facts, none here, and admits
     // the operations the plugin's reconciliation sends.
     graph: { ownFacts: async () => ({ vertices: [], edges: [] }), files: async () => [], value: async () => null },
-    operations: { async apply() { return { accepted: true }; } },
+    operations: { async apply() { return 1; } },
   });
   const session = await host.open();
   try {

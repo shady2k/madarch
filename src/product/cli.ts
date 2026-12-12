@@ -141,6 +141,7 @@ export const COMMANDS: Record<string, CommandSpec> = {
   status: { positionals: [], flags: { home: true, product: false, port: false, open: false, branch: false, yes: false } },
   'daemon-serve': { positionals: [], flags: { home: true, product: false, port: true, open: false, branch: false, yes: false, host: true } },
   // The application operations below are assembled by Commander from the operation registry.
+  plugin: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
   fill: { positionals: [], flags: { json: true, home: true, product: true, port: false, open: false, branch: false, yes: false } },
   graph: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
   entity: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
@@ -370,10 +371,10 @@ type CommanderOptions = Omit<Parsed, 'words' | 'open' | 'yes' | 'json'> & {
   open?: boolean; yes?: boolean; json?: boolean;
 };
 
-const operationGroups = new Set(operations.map(entry => entry.command[0]));
+const operationGroups = new Set(operations.flatMap(entry => entry.command === undefined ? [] : [entry.command[0]!]));
 
 function usesNativeCommands(args: readonly string[]): boolean {
-  return operationGroups.has(args[0]);
+  return operationGroups.has(args[0]!);
 }
 
 async function parseProductCommand(
@@ -538,10 +539,6 @@ export async function main(args: readonly string[], deps: CliDeps = {}): Promise
   }
   // `madarch plugin check|run` (decision 0035, item 8) is a command group of its own, parsed by its module: the
   // conformance kit and the local runner are the host's production callers, and neither takes a product.
-  if (args[0] === 'plugin') {
-    const { pluginCommand } = await import('../plugin/cli.js');
-    return await pluginCommand(args.slice(1));
-  }
   // The role of this process (madarch-8bdc.9): `--role fill` runs the fill role and nothing else, and `--role api` is the
   // api role alone — the server that answers pages and presses, which reads the store and never fills it. The word is
   // read by the one reader the entry labels the start-up with too (`./role-word.ts`), so a role can never be labelled

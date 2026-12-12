@@ -1,3 +1,4 @@
+import type { PluginGraphOwnFactsResult } from '../operations/plugin-stdio.js';
 /**
  * The conformance kit (decision 0035, item 8): a plugin is held to the
  * protocol and to its own contract inside the sandbox, publishing nothing. It
@@ -9,11 +10,10 @@
  * publishes nothing (decision 0035, item 4).
  */
 import { join, resolve } from 'node:path';
-import type { PluginVertexResult, PluginEdgeResult, PluginGraphOwnFactsResult } from './protocol.js';
+import type { PluginVertexResult, PluginEdgeResult } from './protocol.js';
 import { PluginHost, type GraphAnswerer, type HostLimits, type UnitOutcome } from './host.js';
-import { PluginFactsApplyRequest, type PluginContractDeclaration, type PluginUnitRequest } from './protocol.js';
-import { Value } from 'typebox/value';
-import { validateUnitResult } from './results.js';
+import { type PluginContractDeclaration, type PluginUnitRequest } from './protocol.js';
+import { ContractRefusal, validateUnitResult } from './results.js';
 import { byCodePoint } from '../model/order.js';
 import { readPluginManifest } from './closure.js';
 import type { PluginAgentOptions } from './agent.js';
@@ -143,12 +143,11 @@ export async function checkConformance(options: ConformanceOptions): Promise<Con
       ...(options.platform === undefined ? {} : { platform: options.platform }),
       ...(options.releaseHashes === undefined ? {} : { releaseHashes: options.releaseHashes }),
 
-      operations: { apply: async (unitId, key, operation, preconditions, contractVersion) => {
-        if (!Value.Check(PluginFactsApplyRequest, { unitId, key, operation, ...(preconditions === undefined ? {} : { preconditions }), ...(contractVersion === undefined ? {} : { contractVersion }) })) throw new Error('conformance facts.apply has malformed parameters');
+      operations: { apply: async (unitId, _key, operation) => {
         if (declaration === undefined) throw new Error('conformance facts.apply precedes the introduction');
         const checked = validateUnitResult(declaration, { unitId, ...(operation as import('./protocol.js').PluginFactsOperation), end: { state: 'complete' } });
-        if (!checked.ok) throw new Error(checked.refusal.message);
-        return { validation: true, key };
+        if (!checked.ok) throw new ContractRefusal(checked.refusal.code, checked.refusal.message);
+        return Object.values(operation).reduce((sum, facts) => sum + facts.length, 0);
       } },
       graph: options.graph ?? EMPTY_GRAPH,
       ...(options.readBlob === undefined ? {} : { readBlob: options.readBlob }),
@@ -223,7 +222,7 @@ export async function checkReconciliationConformance(options: ConformanceOptions
         for (const edge of operation.edges ?? []) applied.push({ operation: current.edges.some(held => held.kind === edge.kind && JSON.stringify([held.from, held.to, held.discriminator ?? '']) === JSON.stringify([edge.from, edge.to, edge.discriminator ?? ''])) ? 'update' : 'add', edge, evidence: edge.evidence });
         for (const vertex of operation.removals ?? []) applied.push({ operation: 'remove', vertex, evidence: vertex.evidence });
         for (const edge of operation.edgeRemovals ?? []) applied.push({ operation: 'remove', edge, evidence: edge.evidence });
-        return { accepted: true };
+        return Object.values(operation).reduce((sum, facts) => sum + facts.length, 0);
       } },
       ...(options.env === undefined ? {} : { env: options.env }),
       ...(options.limits === undefined ? {} : { limits: options.limits }),

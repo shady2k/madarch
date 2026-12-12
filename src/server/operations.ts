@@ -29,7 +29,7 @@ export function mountOperations<E extends import('hono').Env>(
   app: Hono<E>, scope: OperationContext, report?: (error: unknown) => void,
   observe?: (entry: Operation, request: Request, respond: () => Promise<Response>) => Promise<Response>,
 ): void {
-  const entries = visibleOperations(scope);
+  const entries = visibleOperations(scope).filter((entry): entry is typeof entry & { method: NonNullable<typeof entry.method>; path: string } => entry.method !== undefined && entry.path !== undefined);
   for (const entry of entries) app.on(entry.method, entry.path, async context => {
     const respond = async (): Promise<Response> => {
       try {

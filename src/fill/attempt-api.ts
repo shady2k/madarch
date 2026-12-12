@@ -114,8 +114,8 @@ export function startAgentGraph(source: AgentGraphSource, options: {
     audience: 'attempt', permissions: ['read', 'discover', 'submit'], read: async () => shared.validated,
     invoke, attempt,
   }, undefined, options.phases === undefined ? undefined : (entry, request, respond) =>
-    observeAttemptCommand(options.phases, request, entry.path.slice(1), entry.tool ?? entry.id, respond,
-      operationPath(entry.path, name => encodeURIComponent(attempt[name as 'run' | 'unit']))));
+    observeAttemptCommand(options.phases, request, entry.path!.slice(1), entry.tool ?? entry.id, respond,
+      operationPath(entry.path!, name => encodeURIComponent(attempt[name as 'run' | 'unit']))));
   app.notFound(context => observeAttemptCommand(options.phases, context.req.raw, 'unknown-operation', 'unknown_operation',
     async () => operationResponse(await invoke('unknown_operation', { path: context.req.path },
       async () => failure('OPERATION_UNAVAILABLE', 'There is no operation at this address.')))));

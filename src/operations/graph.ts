@@ -14,7 +14,7 @@ const target = ['UNKNOWN_KIND', 'AMBIGUOUS_TARGET', 'TARGET_UNAVAILABLE'] as con
 const read = (tool: SharedReadTool) => async (context: OperationContext, input: import('../graph/read-reference-argument.js').SharedReadInput<SharedReadTool>) => {
   const refusal = context.graphReadRefusal?.();
   if (refusal !== undefined) return failure('CATALOGUE_UNAVAILABLE', refusal.message, undefined, refusal.retryable);
-  return await (await context.read())(tool, input);
+  return await (await context.read!())(tool, input);
 };
 
 export const graphSchema = operation({

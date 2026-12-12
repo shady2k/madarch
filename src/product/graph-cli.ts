@@ -17,6 +17,7 @@ interface LocationOptions {
   apiUrl?: string;
   json?: boolean;
   stdin?: boolean;
+  local?: boolean;
   wait?: boolean;
 }
 
@@ -100,7 +101,7 @@ async function request(entry: Operation, options: LocationOptions, input: Record
     const folder = resolve(options.product ?? process.cwd());
     const home = resolve(productsHome(process.env, options.home));
     let product = productInHome(folder, home);
-    if (product === undefined && (entry.command[0] === 'entity' || entry.command[0] === 'work')) {
+    if (product === undefined && (entry.command![0] === 'entity' || entry.command![0] === 'work')) {
       const located = whereAmI({ folder });
       if (located.outcome !== 'none' && located.outcome !== 'refused') product = productInHome(located.product, home);
     }
@@ -110,7 +111,7 @@ async function request(entry: Operation, options: LocationOptions, input: Record
     }
     productRoute = productWikiBase(basename(product.folder));
   }
-  if (entry.command[1] !== 'unit') for (const segment of entry.path.split('/')) {
+  if (entry.command![1] !== 'unit') for (const segment of entry.path!.split('/')) {
     if (!segment.startsWith(':')) continue;
     const name = segment.slice(1);
     const value = input[name];
@@ -127,9 +128,9 @@ async function request(entry: Operation, options: LocationOptions, input: Record
     productBase = new URL(url);
     const pathNames = new Set<string>();
     const base = url.pathname.endsWith('/') ? url.pathname.slice(0, -1) : url.pathname;
-    url.pathname = base + operationPath(entry.path, key => {
+    url.pathname = base + operationPath(entry.path!, key => {
       pathNames.add(key);
-      const value = entry.command[1] === 'unit'
+      const value = entry.command![1] === 'unit'
         ? (key === 'run' ? process.env.MADARCH_RUN_ID : process.env.MADARCH_UNIT_ID) : input[key];
       if (typeof value !== 'string' || value.trim() === '' || value === '.' || value === '..') {
         throw new Error(`Supply a valid ${key} identity.`);
@@ -157,12 +158,12 @@ async function request(entry: Operation, options: LocationOptions, input: Record
       headers.set('x-madarch-argv', Buffer.from(JSON.stringify(argv), 'utf8').toString('base64url'));
     }
     fetchOperation = (operation, address, body) => withSpan('cli.operation.request', { 'operation.id': operation.id }, () => fetch(address, {
-      method: operation.method, headers, redirect: 'error',
-      ...(operation.method !== 'GET' ? {
+      method: operation.method!, headers, redirect: 'error',
+      ...(operation.method! !== 'GET' ? {
         body, headers: new Headers([...headers, ['content-type', 'application/json']]),
       } : {}),
     }));
-    const body = entry.command[1] === 'unit' ? stdin
+    const body = entry.command![1] === 'unit' ? stdin
       : entry.method !== 'GET' ? JSON.stringify(Object.fromEntries(Object.entries(input).filter(([key]) => !pathNames.has(key))))
         : undefined;
     response = await fetchOperation(entry, url, body);
@@ -187,11 +188,11 @@ async function request(entry: Operation, options: LocationOptions, input: Record
       ...report.diagnostics,
     ].join('\n'));
   } else {
-    printAnswer(responseValue, options.json === true || entry.command[1] === 'unit', entry.command[0] === 'graph' || entry.command[0] === 'describe');
+    printAnswer(responseValue, options.json === true || entry.command![1] === 'unit', entry.command![0] === 'graph' || entry.command![0] === 'describe');
   }
   if (!response.ok) {
     const code = error?.code;
-    if (entry.command[0] === 'work') {
+    if (entry.command![0] === 'work') {
       if (code === 'CONFLICT') return 3;
       if (code === 'WORK_REFUSED') return 4;
       if (code === 'RESERVATION_REFUSED') return 5;
@@ -204,7 +205,7 @@ async function request(entry: Operation, options: LocationOptions, input: Record
     if (typeof runId !== 'string') return 1;
     const show = operations.find(operation => operation.id === 'fill.show')!;
     const base = productBase.pathname;
-    productBase.pathname = (base.endsWith('/') ? base.slice(0, -1) : base) + operationPath(show.path, () => encodeURIComponent(runId));
+    productBase.pathname = (base.endsWith('/') ? base.slice(0, -1) : base) + operationPath(show.path!, () => encodeURIComponent(runId));
     while (true) {
       await Bun.sleep(1000);
       const status = await fetchOperation(show, productBase);
@@ -224,8 +225,49 @@ async function request(entry: Operation, options: LocationOptions, input: Record
   return 0;
 }
 
+async function localRequest(entry: Operation, options: LocationOptions, input: unknown): Promise<number> {
+  let result;
+  try {
+    if (process.env.MADARCH_RUN_TOKEN !== undefined) {
+      result = failure('OPERATION_UNAVAILABLE', 'Local operations are unavailable during a fill attempt.');
+    } else {
+      const localPlugin = {
+        check: async (input: Parameters<typeof import('../plugin/cli.js').checkPlugin>[0]) => {
+          const { checkPlugin } = await import('../plugin/cli.js');
+          return await checkPlugin(input);
+        },
+        run: async (input: Parameters<typeof import('../plugin/cli.js').runPlugin>[0]) => {
+          const { runPlugin } = await import('../plugin/cli.js');
+          return await runPlugin(input);
+        },
+      };
+      result = await entry.dispatch({ audience: 'local', permissions: ['local', 'discover'], localPlugin }, input);
+    }
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    result = failure('INTERNAL', 'The local operation could not be completed.');
+  }
+  if (result.isError) {
+    const answer = result.answer as GraphAnswer & { error: { code: string } };
+    printAnswer(answer, options.json === true);
+    return ['INVALID_ARGUMENT', 'OPERATION_UNAVAILABLE'].includes(answer.error.code) ? 2 : 1;
+  }
+  const answer = result.answer as { ok?: boolean; work?: string; lines?: { ok: boolean; text: string }[]; plugins?: { pluginFolder: string; closureHash: string; units: { unitId: string; state: string; cause?: { message: string } }[] }[] };
+  if (options.json || answer.ok === undefined) printAnswer(answer as GraphAnswer, options.json === true);
+  else {
+    console.log(`work: ${answer.work}`);
+    for (const line of answer.lines ?? []) console.log(`${line.ok ? 'ok  ' : 'fail'} ${line.text}`);
+    for (const plugin of answer.plugins ?? []) {
+      console.log(`plugin ${plugin.pluginFolder} (closure ${plugin.closureHash})`);
+      for (const unit of plugin.units) console.log(`  ${unit.unitId}: ${unit.cause?.message ?? unit.state}`);
+    }
+    if (answer.lines !== undefined) console.log(answer.ok ? 'check: conforms' : 'check: does not conform');
+  }
+  return answer.ok === false ? 1 : 0;
+}
+
 export function configureOperationCommands(root: Command, name: string, accept: (exit: number) => void, argv: readonly string[]): void {
-  root.description(({ graph: 'Read the product graph and pinned source text', describe: 'Discover the operation contract', entity: 'List and author entities', work: 'List, author and reserve work', fill: 'Plan, start, inspect and control product fills' } as Record<string, string>)[name] ?? name);
+  root.description(({ graph: 'Read the product graph and pinned source text', describe: 'Discover the operation contract', entity: 'List and author entities', work: 'List, author and reserve work', plugin: 'Check and run local extraction plugins', fill: 'Plan, start, inspect and control product fills' } as Record<string, string>)[name] ?? name);
   const audience = process.env.MADARCH_RUN_TOKEN === undefined ? 'published' : 'attempt';
   if (name === 'fill' && audience === 'published') {
     root.option('--probe-acp', 'Report the agents available on this machine').option('--json', 'Print JSON');
@@ -237,9 +279,9 @@ export function configureOperationCommands(root: Command, name: string, accept: 
     });
   }
   const commands = new Map<Command, Operation[]>();
-  for (const entry of operations.filter(entry => entry.command[0] === name && entry.audiences.includes(audience))) {
+  for (const entry of operations.filter(entry => entry.command?.[0] === name && (entry.audiences.includes(audience) || entry.audiences.includes('local')))) {
     let command = root;
-    for (const word of entry.command.slice(1)) command = command.commands.find(child => child.name() === word) ?? command.command(word);
+    for (const word of entry.command!.slice(1)) command = command.commands.find(child => child.name() === word) ?? command.command(word);
     const variants = commands.get(command) ?? [];
     variants.push(entry);
     commands.set(command, variants);
@@ -253,6 +295,7 @@ export function configureOperationCommands(root: Command, name: string, accept: 
       .option('--home <folder>', 'Products home for local daemon discovery')
       .option('--api-url <url>', 'HTTP base URL of the product')
       .option('--json', 'Print the JSON response');
+    if (entry.audiences.includes('local') && entry.method !== undefined) command.option('--local', 'Discover local operator commands');
     if (entry.id === 'fill.start') command.option('--wait', 'Wait for this run by reading its status');
     if (entry.stdin) command.option('--stdin', 'Read one JSON request from standard input');
     const args = [argument, entry.trailingArgument].filter(arg => arg !== undefined);
@@ -260,7 +303,7 @@ export function configureOperationCommands(root: Command, name: string, accept: 
     for (const option of entry.options ?? []) {
       const flag = Array.from(option.name, letter => letter >= 'A' && letter <= 'Z' ? '-' + letter.toLowerCase() : letter).join('');
       const spelling = `--${flag}${option.type === 'boolean' ? '' : ' <value>'}`;
-      if (option.repeat) command.option(spelling, option.help, (value: string, prior: string[]) => [...prior, value], []);
+      if (option.repeat || option.repeatJson) command.option(spelling, option.help, (value: string, prior: string[]) => [...prior, value], []);
       else command.option(spelling, option.help);
     }
     command.action(async (...values: unknown[]) => {
@@ -276,13 +319,13 @@ export function configureOperationCommands(root: Command, name: string, accept: 
         if (options.stdin) {
           if (args.some((_, index) => values[index] !== undefined) || parameters.length !== 0) throw new Error('--stdin cannot be combined with arguments or operation options.');
           stdin = await Bun.stdin.text();
-          if (entry.command[1] !== 'unit') {
+          if (entry.command![1] !== 'unit') {
             const held: unknown = JSON.parse(stdin);
             if (held === null || typeof held !== 'object' || Array.isArray(held)) throw new Error('--stdin requires one JSON object.');
             input = held as Record<string, unknown>;
           }
         } else {
-          if (entry.command[1] === 'unit') throw new Error('Supply --stdin with one JSON request.');
+          if (entry.command![1] === 'unit') throw new Error('Supply --stdin with one JSON request.');
           for (const [index, arg] of args.entries()) {
             const given = values[index] as string | undefined;
             if (arg.required && given === undefined) throw new Error(`Supply ${arg.name}${entry.stdin ? ' or --stdin' : ''}.`);
@@ -290,7 +333,7 @@ export function configureOperationCommands(root: Command, name: string, accept: 
           }
           for (const option of parameters) {
             const given = options[option.name]!;
-            setInput(input, option.path ?? [option.name], Array.isArray(given) ? option.type === 'assignments' ? assignments(given) : given : cliValue(given, option.type));
+            setInput(input, option.path ?? [option.name], Array.isArray(given) ? option.type === 'assignments' ? assignments(given) : option.repeatJson ? given.map(word => JSON.parse(word)) : given : cliValue(given, option.type));
           }
           if (entry.stdinText !== undefined) input[entry.stdinText] = process.stdin.isTTY ? '' : new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(await Bun.stdin.arrayBuffer());
           if (entry.fileArgument !== undefined) {
@@ -309,7 +352,7 @@ export function configureOperationCommands(root: Command, name: string, accept: 
         return;
       }
       const selected = value === undefined && variants.length > 1 ? variants[0]! : entry;
-      accept(await withSpan('cli.operation', { 'operation.id': selected.id }, () => request(selected, options, input, argv, stdin)));
+      accept(await withSpan('cli.operation', { 'operation.id': selected.id }, () => selected.method === undefined || options.local ? localRequest(selected, options, input) : request(selected, options, input, argv, stdin)));
     });
   }
 }

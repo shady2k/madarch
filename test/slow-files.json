@@ -529,6 +529,17 @@
       "exit": "Rewrite test/plugin-read.test.ts to cover the behavior above, pass the rewritten file and its affected cases in the blocking suite, then remove this entry after a green single-file run at or below 30 seconds."
     },
     {
+      "path": "test/plugin-sdk-release.test.ts",
+      "seconds": 117.344,
+      "reason": "green-slow",
+      "result": "green",
+      "owner": "madarch-2546",
+      "cases": 1,
+      "defect": "This acceptance case compiles the release entry point, creates a fresh product store and fills a pinned glossary through the confined bundled SDK. The complete isolated run exceeded the 30-second shard budget.",
+      "replacement": "Reuse a release binary built by CI if it can be supplied to the test without removing the compiled runtime, the sandbox, or the graph assertion.",
+      "exit": "Return the file to the blocking shards after a green isolated measurement at or below 30 seconds and verified required coverage."
+    },
+    {
       "path": "test/postgres-cluster-owner.test.ts",
       "seconds": 89.8,
       "reason": "green-slow",

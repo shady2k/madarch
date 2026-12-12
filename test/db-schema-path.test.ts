@@ -122,7 +122,7 @@ describe.skipIf(sandboxProblem !== undefined)('the db-schema plugin on a source 
           expect(edge.values).toMatchObject({ target_column: 'id' });
         }
         operations.push(facts);
-        return { accepted: true };
+        return 1;
       } },
       pluginFolder: folder,
       closure,
@@ -209,7 +209,7 @@ describe.skipIf(sandboxProblem !== undefined)('declared SQL scope and explicit p
     const work = mkdtempSync(join(tmpdir(), 'madarch-schema-scope-'));
     const operations: FactsOperation[] = [];
     const host = new PluginHost({
-      operations: {async apply(_unitId,_key,operation){operations.push(operation as FactsOperation);return {accepted:true};}},
+      operations: {async apply(_unitId,_key,operation){operations.push(operation as FactsOperation);return 1;}},
       pluginFolder: join(PLUGINS, 'plugins', 'db-schema'), closure, repository: work, workRoot: join(work, 'host'),
       trust: 'production', releaseHashes: [closure.hash],
       ...(cgroupParent() === undefined ? {} : { cgroupParent: cgroupParent() }),
@@ -859,7 +859,7 @@ describe.skipIf(sandboxProblem !== undefined)('db-schema output in the table pag
     const repository = { kind: 'code.repository', key: { name: 'app' } };
     const file = { kind: 'code.file', key: { path: 'src/schema.ts' }, keyEdges: { 'code.file-repository': repository } };
     const host = new PluginHost({
-      operations: { async apply(_unitId, _key, operation) { operations.push(operation as FactsOperation); return { accepted: true }; } },
+      operations: { async apply(_unitId, _key, operation) { operations.push(operation as FactsOperation); return 1; } },
       pluginFolder, closure, repository: folder, workRoot: join(work, 'host'),
       trust: 'production', releaseHashes: [closure.hash],
       ...(cgroupParent() === undefined ? {} : { cgroupParent: cgroupParent() }),

@@ -26,7 +26,6 @@ export function protocolMessageProblem(value: unknown): string | undefined {
 /** The JSON-RPC error codes this protocol uses (the specification's own, and the plugin's range). */
 export const RPC_PARSE_ERROR = -32700;
 export const RPC_INVALID_REQUEST = -32600;
-export const RPC_METHOD_NOT_FOUND = -32601;
 export const RPC_INVALID_PARAMS = -32602;
 
 /** One message read off the wire: its text, and what it weighed. */

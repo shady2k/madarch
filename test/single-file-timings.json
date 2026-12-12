@@ -379,6 +379,7 @@
     "test/plugin-result-chunks.test.ts": 8500,
     "test/plugin-retraction-identities.test.ts": 6007,
     "test/plugin-snapshot-time.test.ts": 4353,
+    "test/plugin-sdk-release.test.ts": 117344,
     "test/plugin-source-binding.test.ts": 5031,
     "test/plugin-support-reconciliation.test.ts": 11487,
     "test/plugin-turn-exclusions.test.ts": 11537,

@@ -94,5 +94,5 @@ export function lockedClosureOf(pluginFolder: string, locked: Pick<PluginLockEnt
   const closure = closureOf(pluginFolder, options);
   if (closure.hash === locked.closure) return closure;
   const restored = options.dependencies === undefined ? '' : ` with its dependencies restored at ${options.dependencies}`;
-  throw new ClosureRefusal('closure-lock', `${where}:1: the plugin ${locked.id} at ${pluginFolder}${restored} hashes to ${closure.hash}, and ${PLUGINS_LOCK_FILE} locks ${locked.closure}: a run executes exactly the closure the lock names, and a changed closure needs a person's approval`, join(pluginFolder, 'plugin.json'));
+  throw new ClosureRefusal('closure-lock', `${where}:1: the plugin ${locked.id} at ${pluginFolder}${restored} hashes to ${closure.hash}, and ${PLUGINS_LOCK_FILE} locks ${locked.closure}: a run executes exactly the closure the lock names, and a changed closure needs a person's approval. After a protocol update, merge the matching plugin sources and refresh the lock together`, join(pluginFolder, 'plugin.json'));
 }
