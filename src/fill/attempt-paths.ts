@@ -43,6 +43,14 @@ interface PinnedFile {
   readonly entry: SnapshotEntry;
 }
 
+interface CatRequest {
+  readonly path: string;
+  readonly first: number;
+  readonly last?: number;
+  readonly file: PinnedFile;
+  readonly field: string;
+}
+
 interface Citation {
   readonly target: object;
   readonly path: string;
@@ -150,7 +158,7 @@ export function attemptPaths(
 
     async cat(inputs: readonly string[]) {
       const visible = await inventory();
-      const requests = inputs.map((input, index) => {
+      const requests = inputs.map((input, index): CatRequest => {
         const field = `/paths/${index}`;
         // An exact file name wins if it happens to end in a colon and digits.
         const range = visible.has(input) ? { path: input, first: 1 } : rangeOf(input, field);
@@ -158,7 +166,13 @@ export function attemptPaths(
         if (file === undefined) throw new PathReadRefusal(field, `File ${JSON.stringify(range.path)} is unavailable in this attempt.`);
         return { ...range, file, field };
       });
-      const groups = Map.groupBy(requests, entry => entry.file.reader);
+      const groups = new Map<SnapshotReader, CatRequest[]>();
+      for (const request of requests) {
+        const { reader } = request.file;
+        const group = groups.get(reader) ?? [];
+        group.push(request);
+        groups.set(reader, group);
+      }
       const blobs = new Map<PinnedFile, Buffer>();
       await Promise.all([...groups].map(async ([reader, group]) => {
         const files = [...new Set(group.map(request => request.file))];
@@ -211,13 +225,19 @@ export function attemptPaths(
         throw new PathReadRefusal('/from', 'Use a visible file and line within the search path (path:line).', true);
       }
       const remaining = resume === undefined ? entries : entries.filter(file => byCodePoint(file.path, resume.path) >= 0);
+      const groups = new Map<SnapshotReader, PinnedFile[]>();
+      for (const file of remaining) {
+        const group = groups.get(file.reader) ?? [];
+        group.push(file);
+        groups.set(file.reader, group);
+      }
       const output = new Output();
-      for (const [reader, group] of Map.groupBy(remaining, file => file.reader)) {
+      for (const [reader, group] of groups) {
         const matches = await reader.grep(group.map(file => file.entry.path), text);
         for (const file of group) {
           const header = `==> ${file.path} <==`;
           let began = false;
-          const start = file.path === resume?.path ? resume.first : 1;
+          const start = resume !== undefined && file.path === resume.path ? resume.first : 1;
           for (const row of matches.get(file.entry.path) ?? []) {
             if (row.line < start) continue;
             const displayed = displayLine(`${file.path}:${row.line}:`, row.text, header);
