@@ -216,6 +216,8 @@ interface Turn {
   reported: boolean;
   final: boolean;
   stop?: AgentUsageStop;
+  overrun?: { readonly limit: number; readonly estimateAtStop: number; readonly reported: number };
+  runEstimateAtStop?: number;
 }
 
 export interface AgentMeterOptions {
@@ -244,6 +246,8 @@ export interface AgentMeterOptions {
    * replacing the stream's estimate — is a negative delta.
    */
   readonly onSpend?: (tokens: number, reported: boolean) => void;
+  /** Persist a late run-cap overrun before this turn can finish. */
+  readonly onOverrun?: (overrun: { readonly limit: number; readonly estimateAtStop: number; readonly reported: number }) => Promise<void>;
   /** Spend already durable from earlier attempts, used for the plugin's own bounds. */
   readonly adopted?: readonly AgentUsageRecord[];
 }
@@ -386,6 +390,8 @@ export class AgentMeter {
     const normalized = usage === undefined ? undefined : usageIncrement(turn.baseline.tokens, usage, accounting);
     if (normalized !== undefined) {
       const liveEstimate = this.#tokens.totalTokens;
+      const runEstimateAtStop = turn.runEstimateAtStop ?? this.#options.budget?.tokens;
+      const stoppedBeforeReport = turn.stop !== undefined;
       this.#tokens.inputTokens -= turn.estimated;
       this.#tokens.totalTokens -= turn.estimated;
       turn.spend.inputTokens -= turn.estimated;
@@ -404,9 +410,10 @@ export class AgentMeter {
         turn.stop = this.#stop = { ...turn.stop, message };
       }
       const budget = this.#options.budget;
-      if (turn.stop?.scope === 'unit' && budget?.limit !== undefined && budget.tokens > budget.limit) {
-        // The diagnostic belongs to the unit, but the whole report still counts against the run.
-        const message = `${turn.stop.message} The run spent ${tokensText(budget.tokens)} tokens against its ${tokensText(budget.limit)}-token cap.`;
+      if (stoppedBeforeReport && turn.stop !== undefined && budget?.limit !== undefined && budget.tokens > budget.limit) {
+        const estimateAtStop = runEstimateAtStop ?? 0;
+        turn.overrun = { limit: budget.limit, estimateAtStop, reported: budget.tokens };
+        const message = `${turn.stop.message} Run token overrun: cap ${tokensText(budget.limit)}, estimate at stop ${tokensText(estimateAtStop)}, reported run spend ${tokensText(budget.tokens)}.`;
         turn.stop = this.#stop = { ...turn.stop, message };
       }
     }
@@ -416,6 +423,7 @@ export class AgentMeter {
     this.#writeSpan(turn, record);
     if (this.#options.save !== undefined) this.#pending.set(turn.id, turn);
     await this.flush();
+    if (turn.overrun !== undefined) await this.#options.onOverrun?.(turn.overrun);
     return this.#stop;
   }
 
@@ -604,10 +612,12 @@ export class AgentMeter {
     const share = this.#options.unitTokenShare;
     if (share !== undefined && this.#tokens.totalTokens >= share) {
       turn.stop = this.#stop = this.#unitStop(share, turn.kind, estimated);
+      turn.runEstimateAtStop = this.#options.budget?.tokens;
       return;
     }
     if (shared !== undefined) {
       turn.stop = this.#stop = this.#stopOf('run', shared, estimated, turn.kind);
+      turn.runEstimateAtStop = shared.spent;
       return;
     }
     const spent = cappedTokensOf(this.#tokens);
@@ -710,6 +720,12 @@ export class AgentMeter {
     if (turn.context !== undefined) {
       attributes['agent.context.used'] = turn.context.used;
       attributes['agent.context.size'] = turn.context.size;
+    }
+    if (turn.overrun !== undefined) {
+      attributes['agent.budget.overrun'] = true;
+      attributes['agent.budget.limit'] = turn.overrun.limit;
+      attributes['agent.budget.estimate_at_stop'] = turn.overrun.estimateAtStop;
+      attributes['agent.budget.reported'] = turn.overrun.reported;
     }
     if (turn.stop !== undefined) {
       attributes['agent.bound.stop'] = turn.stop.bound;

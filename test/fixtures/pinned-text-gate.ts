@@ -59,13 +59,14 @@ export async function runReleasePinnedTextGate(
   // The ACP peer accepts fixture commands only after the real session prompts it.
   const route = '/' + randomUUID();
   let gate: Promise<string> | undefined;
+  let publicUrl = '';
   const rendezvous = Bun.serve({
     hostname: '127.0.0.1', port: 0, idleTimeout: 180,
     async fetch(request) {
       if (request.method !== 'POST' || new URL(request.url).pathname !== route) return new Response(null, { status: 404 });
       if (gate !== undefined) return new Response('The gate already has its attempt.', { status: 409 });
       const attempt = await request.json() as Attempt;
-      gate = runPinnedTextGate(binary, attempt, route, owner);
+      gate = runPinnedTextGate(binary, attempt, route, owner, publicUrl);
       try {
         await gate;
         return new Response(null, { status: 204 });
@@ -96,6 +97,7 @@ export async function runReleasePinnedTextGate(
     started = true;
     const address = /https?:\/\/\S+/u.exec(daemon.stdout)?.[0];
     if (address === undefined) throw new Error(`${import.meta.path}:98: The daemon printed no address: ${daemon.stdout}`);
+    publicUrl = new URL('/products/graph-agent', address).href;
     const statusUrl = new URL('/products/graph-agent/api/status', address);
     const deadline = Date.now() + 60_000;
     let published = false;
@@ -131,7 +133,7 @@ function operation(id: string): Operation {
   return entry;
 }
 
-async function runPinnedTextGate(binary: string, attempt: Attempt, route: string, owner: TestDatabaseOwner): Promise<string> {
+async function runPinnedTextGate(binary: string, attempt: Attempt, route: string, owner: TestDatabaseOwner, publicUrl: string): Promise<string> {
   const { port, url, token, run, unit } = attempt;
   if (!port || !url || !token || !run || !unit) throw new Error(`${import.meta.path}:136: The fill did not grant an attempt endpoint.`);
   const cliEnv = { MADARCH_API_URL: url, MADARCH_RUN_TOKEN: token, MADARCH_RUN_ID: run, MADARCH_UNIT_ID: unit };
@@ -216,6 +218,15 @@ async function runPinnedTextGate(binary: string, attempt: Attempt, route: string
   const [hit] = ready.hits;
   expect(ready.total).toBe(1);
   expect(hit?.match.field).toBe('source');
+  // The ACP peer is blocked on this request, so the fill is still running while the public route reads the pinned blob.
+  const publicRead = await fetch(`${publicUrl}/api/graph/text:read`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ target: { uid: hit!.ref.uid }, field: hit!.match.field, lineStart: 2, lineEnd: 2 }),
+    signal: AbortSignal.timeout(45_000),
+  });
+  const publicBody = await publicRead.json();
+  expect(publicRead.status, JSON.stringify(publicBody)).toBe(200);
+  expect((graphText.output.parse(publicBody).data as TextData).text.trim()).toBe(PINNED_PHRASE);
   const text = graphText.output.parse(await parity(graphText, {
     target: { uid: hit!.ref.uid }, field: hit!.match.field, lineStart: 2, lineEnd: 2,
   })).data as TextData;
