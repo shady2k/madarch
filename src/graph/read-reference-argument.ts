@@ -20,8 +20,12 @@ const words = (min: number, max: number) => z.string().trim()
 const literal = words(1, 256);
 
 /** A phrase, or a filter beside an empty one: listing needs no guessed word (ALX-3803). */
-export const hasSearchPhraseOrFilter = (args: { readonly query?: string; readonly mode?: 'all' | 'paths'; readonly pathSuffix?: string; readonly kinds?: readonly string[] }) =>
-  (args.query ?? '') !== '' || args.mode === 'paths' || args.pathSuffix !== undefined || args.kinds !== undefined;
+export const hasSearchPhraseOrFilter = (args: {
+  readonly query?: string; readonly mode?: 'all' | 'paths'; readonly pathSuffix?: string; readonly kinds?: readonly string[];
+  readonly declaredOnly?: boolean; readonly includeCatalogue?: boolean;
+}) =>
+  (args.query ?? '') !== '' || args.mode === 'paths' || args.pathSuffix !== undefined || args.kinds !== undefined ||
+  args.declaredOnly === true || args.includeCatalogue === true;
 
 export const sharedReadRequests = {
   graph_overview: {
@@ -36,7 +40,7 @@ export const sharedReadRequests = {
       kinds: kinds(32), limit: positive.max(50).optional(), cursor, declaredOnly: z.boolean().optional(),
       includeCatalogue: z.boolean().optional(), lang: z.string().min(1).max(32).optional(),
     }).refine(hasSearchPhraseOrFilter, {
-      path: ['query'], message: 'Supply a search phrase, or a filter (mode paths, pathSuffix, kinds) to list without one.',
+      path: ['query'], message: 'Supply a search phrase, or a filter (mode paths, pathSuffix, kinds, declaredOnly, includeCatalogue) to list without one.',
     }).refine(args => args.pathSuffix === undefined || args.mode === 'paths', {
       path: ['pathSuffix'], message: 'pathSuffix requires paths mode.',
     }),

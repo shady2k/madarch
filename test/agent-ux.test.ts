@@ -60,6 +60,8 @@ test('a phrase may be left out beside a filter, and never alone', () => {
   expect(graphSearch.input.safeParse({ mode: 'paths', pathSuffix: '.md' }).success).toBe(true);
   expect(graphSearch.input.safeParse({ kinds: ['code.file'] }).success).toBe(true);
   expect(graphSearch.input.safeParse({ mode: 'paths' }).success).toBe(true);
+  expect(graphSearch.input.safeParse({ includeCatalogue: true }).success).toBe(true);
+  expect(graphSearch.input.safeParse({ declaredOnly: true }).success).toBe(true);
   expect(hasSearchPhraseOrFilter({ query: 'ledger' })).toBe(true);
   expect(hasSearchPhraseOrFilter({ mode: 'paths' })).toBe(true);
   expect(hasSearchPhraseOrFilter({})).toBe(false);
