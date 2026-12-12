@@ -90,7 +90,7 @@ test('a pack is measured with the terms attached to it, so two large facts are n
   const result = [...reconciliationBatches([large('a'.repeat(262_050)), large('b'.repeat(262_050))], contract(), scanning, terms)];
   expect(result).toHaveLength(2);
   expect(result.map(operation => operation.vertices!.length)).toEqual([1, 1]);
-  const request = (operation: FactsOperation, preconditions: readonly Precondition[]): number => Buffer.byteLength(JSON.stringify({ jsonrpc: '2.0', id: 'plugin-2', method: 'facts.apply', params: { unitId: 'batch', key: `reconcile-${'0'.repeat(64)}`, operation, ...(preconditions.length === 0 ? {} : { preconditions }) } }));
+  const request = (operation: FactsOperation, preconditions: readonly Precondition[]): number => Buffer.byteLength(JSON.stringify({ jsonrpc: '2.0', id: 'plugin-2', method: 'facts.apply', params: { unitId: 'batch', input: { key: `reconcile-${'0'.repeat(64)}`, operation, ...(preconditions.length === 0 ? {} : { preconditions }) } } }));
   expect(result.every(operation => request(operation, terms(operation)) <= PLUGIN_MESSAGE_BYTES)).toBe(true);
   // The same facts in one pack weigh more than the host reads, so the terms are what decides where the pack ends.
   expect(request({ vertices: result.flatMap(operation => operation.vertices ?? []) }, result.flatMap(operation => terms(operation)))).toBeGreaterThan(PLUGIN_MESSAGE_BYTES);

@@ -108,7 +108,7 @@ export function startAgentGraph(source: AgentGraphSource, options: {
   const app = new Hono();
   mountOperations(app, { audience: 'attempt', permissions: ['read', 'discover'], read: async () => shared.validated, invoke }, undefined,
     options.phases === undefined ? undefined : (entry, request, respond) =>
-      observeAttemptCommand(options.phases, request, entry.path.slice(1), entry.tool ?? entry.id, respond));
+      observeAttemptCommand(options.phases, request, entry.http!.path.slice(1), entry.tool ?? entry.id, respond));
   app.notFound(context => observeAttemptCommand(options.phases, context.req.raw, 'unknown-operation', 'unknown_operation',
     async () => operationResponse(await invoke('unknown_operation', { path: context.req.path },
       async () => failure('OPERATION_UNAVAILABLE', 'There is no operation at this address.')))));

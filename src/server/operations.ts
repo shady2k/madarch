@@ -26,13 +26,13 @@ export function mountOperations<E extends import('hono').Env>(
   app: Hono<E>, scope: OperationContext, report?: (error: unknown) => void,
   observe?: (entry: Operation, request: Request, respond: () => Promise<Response>) => Promise<Response>,
 ): void {
-  const entries = visibleOperations(scope);
-  for (const entry of entries) app.on(entry.method, entry.path, async context => {
+  const entries = visibleOperations(scope).flatMap(entry => entry.http === undefined ? [] : [{ entry, http: entry.http }]);
+  for (const { entry, http } of entries) app.on(http.method, http.path, async context => {
     const respond = async (): Promise<Response> => {
       try {
         const { raw } = context.req;
         const params = context.req.param();
-        const bodyMethod = entry.method !== 'GET';
+        const bodyMethod = http.method !== 'GET';
         if (bodyMethod && (entry.permission === 'author' || entry.permission === 'work')) {
           const site = raw.headers.get('sec-fetch-site');
           if (site !== null && site !== 'same-origin' && site !== 'none') {
@@ -44,7 +44,7 @@ export function mountOperations<E extends import('hono').Env>(
           if ((entry.permission === 'author' || entry.permission === 'work') && new URL(raw.url).search !== '') {
             return operationResponse(failure('INVALID_ARGUMENT', 'Supply operation fields in the JSON body.', ''));
           }
-          if (raw.body === null && entry.method === 'DELETE') input = {};
+          if (raw.body === null && http.method === 'DELETE') input = {};
           else {
             const type = raw.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
             if ((entry.permission === 'author' || entry.permission === 'work') && type !== 'application/json') return operationResponse(failure('UNSUPPORTED_MEDIA_TYPE', 'Expected application/json.'));
@@ -56,7 +56,7 @@ export function mountOperations<E extends import('hono').Env>(
             }
             input = body as Record<string, unknown>;
           }
-          if (entry.revision) {
+          if (http.revision) {
             const match = raw.headers.get('if-match');
             if (match !== null) {
               if (match.length < 3 || !match.startsWith('"') || !match.endsWith('"') || Object.hasOwn(input, 'ifRevision')) {
@@ -67,7 +67,7 @@ export function mountOperations<E extends import('hono').Env>(
           }
         } else {
           input = Object.fromEntries(Object.entries(context.req.queries()).map(([key, values = []]) => {
-            const type = entry.query !== undefined && Object.hasOwn(entry.query, key) ? entry.query[key] : undefined;
+            const type = http.query !== undefined && Object.hasOwn(http.query, key) ? http.query[key] : undefined;
             return [key, type === 'strings' ? values : values.length === 1 && type !== undefined ? decodeValue(values[0]!, type) : values];
           }));
         }
@@ -76,7 +76,7 @@ export function mountOperations<E extends import('hono').Env>(
           input[name] = value;
         }
         const result = await entry.dispatch(scope, input);
-        const response = operationResponse(result, entry.successStatus ?? 200);
+        const response = operationResponse(result, http.successStatus ?? 200);
         if (!result.isError && entry.permission === 'author') {
           const revision = (result.answer as { entity?: { revision?: string } }).entity?.revision;
           if (revision !== undefined) response.headers.set('ETag', `"${revision}"`);
@@ -93,9 +93,9 @@ export function mountOperations<E extends import('hono').Env>(
   app.get('/api/openapi.json', context => {
     const paths: Record<string, Record<string, unknown>> = {};
     const schemas: Record<string, unknown> = {};
-    for (const entry of entries) {
+    for (const { entry, http } of entries) {
       const described = describeOperation(entry);
-      const path = operationPath(entry.path, name => `{${name}}`);
+      const path = operationPath(http.path, name => `{${name}}`);
       const schemaRef = (name: 'input' | 'output' | 'error', schema = described[name]) => {
         const key = `${entry.id}.${name}`;
         const ref = `#/components/schemas/${key}`;
@@ -105,22 +105,22 @@ export function mountOperations<E extends import('hono').Env>(
       };
       const properties = described.input.properties;
       const required = described.input['required'] as string[] | undefined;
-      const queryOrPath = Object.entries(properties ?? {}).filter(([name]) => entry.method === 'GET' || path.includes(`{${name}}`));
+      const queryOrPath = Object.entries(properties ?? {}).filter(([name]) => http.method === 'GET' || path.includes(`{${name}}`));
       const bodyProperties = Object.fromEntries(Object.entries(properties ?? {}).filter(([name]) => !path.includes(`{${name}}`)));
       const bodyRequired = required?.filter(name => Object.hasOwn(bodyProperties, name)) ?? [];
-      (paths[path] ??= {})[entry.method.toLowerCase()] = {
+      (paths[path] ??= {})[http.method.toLowerCase()] = {
         operationId: entry.id, description: entry.help,
         parameters: queryOrPath.map(([name, schema]) => ({
           name, in: path.includes(`{${name}}`) ? 'path' : 'query', required: path.includes(`{${name}}`) || (required?.includes(name) ?? false), schema,
         })),
-        ...(entry.method === 'GET' || (entry.method === 'DELETE' && Object.keys(bodyProperties).length === 0) ? {} : {
+        ...(http.method === 'GET' || (http.method === 'DELETE' && Object.keys(bodyProperties).length === 0) ? {} : {
           requestBody: {
-            required: entry.method !== 'DELETE' || bodyRequired.length > 0,
+            required: http.method !== 'DELETE' || bodyRequired.length > 0,
             content: { 'application/json': { schema: schemaRef('input', { ...described.input, properties: bodyProperties, required: bodyRequired }) } },
           },
         }),
         responses: {
-          [entry.successStatus ?? 200]: { description: 'Success', content: { 'application/json': { schema: schemaRef('output') } } },
+          [http.successStatus ?? 200]: { description: 'Success', content: { 'application/json': { schema: schemaRef('output') } } },
           default: { description: 'Operation refused', content: { 'application/json': { schema: schemaRef('error') } } },
         },
       };

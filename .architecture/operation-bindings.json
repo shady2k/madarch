@@ -15,6 +15,38 @@
         "file": "test/pinned-text-acceptance.test.ts",
         "name": "graph.search finds a pinned blob through REST, the release CLI and a bwrap attempt"
       }
+    },
+    {
+      "id": "plugin-stdio-operation-surface",
+      "symbol": "src/plugin/stdio-operations.ts#receivePluginOperation",
+      "test": {
+        "file": "test/plugin-protocol.test.ts",
+        "name": "stdio dispatch uses the registry for grants, input, results and machine errors"
+      }
+    },
+    {
+      "id": "plugin-local-operation-surface",
+      "symbol": "src/operations/plugin.ts#pluginCheck",
+      "test": {
+        "file": "test/graph-cli.test.ts",
+        "name": "plugin commands are local Commander operations with scoped discovery and JSON refusals"
+      }
+    },
+    {
+      "id": "plugin-local-run-operation",
+      "symbol": "src/operations/plugin.ts#pluginRun",
+      "test": {
+        "file": "test/graph-cli.test.ts",
+        "name": "plugin commands are local Commander operations with scoped discovery and JSON refusals"
+      }
+    },
+    {
+      "id": "plugin-stdio-network-none",
+      "symbol": "src/plugin/host.ts#PluginHost",
+      "test": {
+        "file": "test/plugin-host.test.ts",
+        "name": "a network-isolated plugin reads a Git blob and submits facts through the operation registry"
+      }
     }
   ]
 }

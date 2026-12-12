@@ -31,32 +31,32 @@ function authored(context: OperationContext, action: 'list' | 'create' | 'update
 
 export const entityOperations = [
   operation({
-    id: 'entity.list', command: ['entity', 'list'], method: 'GET', path: '/api/entities', permission: 'author', audiences: published,
+    id: 'entity.list', cli: { command: ['entity', 'list'], argument: kindArgument }, http: { method: 'GET', path: '/api/entities', query: { kind: 'string' } }, permission: 'author', audiences: published,
     help: 'List authored entities of a declared kind', example: 'madarch entity list doc.term --json',
-    argument: kindArgument, query: { kind: 'string' }, errors: productErrors,
+    errors: productErrors,
     input: z.strictObject({ kind }), output: z.strictObject({ ...result, entities: z.array(entity) }),
     run: (context, input) => authored(context, 'list', input),
   }),
   operation({
-    id: 'entity.create', command: ['entity', 'create'], method: 'POST', path: '/api/entities', permission: 'author', audiences: published,
+    id: 'entity.create', cli: { command: ['entity', 'create'], argument: kindArgument, options: valueOptions, stdin: true }, http: { method: 'POST', path: '/api/entities', successStatus: 201 }, permission: 'author', audiences: published,
     help: 'Create one authored entity', example: 'madarch entity create doc.term --field title=Queue',
-    argument: kindArgument, options: valueOptions, stdin: true, errors: productErrors, successStatus: 201,
+    errors: productErrors,
     input: z.strictObject({ kind, values, words }), output: changedEntity, run: (context, input) => authored(context, 'create', input),
   }),
   operation({
-    id: 'entity.update', command: ['entity', 'update'], method: 'PATCH', path: '/api/entities/:uid', permission: 'author', audiences: published,
+    id: 'entity.update', cli: { command: ['entity', 'update'], argument: kindArgument, trailingArgument: uidArgument, options: [...valueOptions, revisionOption], stdin: true }, http: { method: 'PATCH', path: '/api/entities/:uid', revision: true }, permission: 'author', audiences: published,
     help: 'Update one authored entity', example: 'madarch entity update doc.term <uid> --field title=Queue --if-revision 10',
-    argument: kindArgument, trailingArgument: uidArgument, options: [...valueOptions, revisionOption], stdin: true, revision: true, errors: productErrors,
+    errors: productErrors,
     input: z.strictObject({ uid, kind, values, words, ifRevision }), output: changedEntity, run: (context, input) => authored(context, 'update', input),
   }),
   operation({
-    id: 'entity.delete', command: ['entity', 'delete'], method: 'DELETE', path: '/api/entities/:uid', permission: 'author', audiences: published,
+    id: 'entity.delete', cli: { command: ['entity', 'delete'], argument: kindArgument, trailingArgument: uidArgument, options: [valueOptions[1], revisionOption], stdin: true }, http: { method: 'DELETE', path: '/api/entities/:uid', revision: true }, permission: 'author', audiences: published,
     help: 'Delete one authored entity', example: 'madarch entity delete doc.term <uid> --if-revision 10',
-    argument: kindArgument, trailingArgument: uidArgument, options: [valueOptions[1], revisionOption], stdin: true, revision: true, errors: productErrors,
+    errors: productErrors,
     input: z.strictObject({ uid, kind, words, ifRevision }), output: changedEntity, run: (context, input) => authored(context, 'delete', input),
   }),
   operation({
-    id: 'entity.import', command: ['entity', 'import'], method: 'POST', path: '/api/entities:import', permission: 'author', audiences: published,
+    id: 'entity.import', cli: { command: ['entity', 'import'] }, http: { method: 'POST', path: '/api/entities:import' }, permission: 'author', audiences: published,
     help: 'Import authored entities from the product’s declared Markdown sources', example: 'madarch entity import --json',
     input: z.strictObject({}), output: z.record(z.string(), z.json()), errors: productErrors,
     run: context => productAnswer(() => context.product!.importAuthored()),

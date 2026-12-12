@@ -21,6 +21,7 @@ import { wikiWords } from './wiki-words.js';
 import { stopChildWithin } from './child-stop.js';
 import { Command, CommanderError, Option } from 'commander';
 import { fillCommandNames, registerFillCommands } from './fill-cli.js';
+import { failure } from '../operations/contract.js';
 import { configureOperationCommands } from './graph-cli.js';
 import { operations } from '../operations/registry.js';
 import { existsSync } from 'node:fs';
@@ -166,6 +167,7 @@ export const COMMANDS: Record<string, CommandSpec> = {
   stop: { positionals: [], flags: { home: true, product: false, port: false, open: false, branch: false, yes: false } },
   status: { positionals: [], flags: { home: true, product: false, port: false, open: false, branch: false, yes: false } },
   'daemon-serve': { positionals: [], flags: { home: true, product: false, port: true, open: false, branch: false, yes: false, host: true } },
+  plugin: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
   // One product's knowledge store, filled by the one orchestrator (decision 0033, item 1): the same fill the
   // wiki's button starts, over the store the wiki reads. It serves nothing and takes no agent.
   fill: { positionals: [], flags: { json: true, home: true, product: true, port: false, open: false, branch: false, yes: false, workers: true, probe: true, agent: true, tokenCap: true, entity: true, vertex: true, maxUnits: true, retries: true } },
@@ -339,8 +341,8 @@ function configureProductCommand(
 ): void {
   const child = program.command(name);
   if (native !== undefined) {
-    if (name !== 'fill') configureOperationCommands(child, name, native.acceptExit, [name, ...given]);
-    else registerFillCommands(child, [name, ...given]);
+    if (name === 'fill') registerFillCommands(child, [name, ...given]);
+    else configureOperationCommands(child, name, native.acceptExit, [name, ...given]);
     return;
   }
   child.helpOption(false).allowUnknownOption().allowExcessArguments();
@@ -439,7 +441,7 @@ type CommanderOptions = Omit<Parsed, 'words' | 'open' | 'yes' | 'probe' | 'json'
   open?: boolean; yes?: boolean; probeAcp?: boolean; json?: boolean; entity?: string[];
 };
 
-const operationGroups = new Set(operations.map(entry => entry.command[0]));
+const operationGroups = new Set(operations.flatMap(entry => entry.cli === undefined ? [] : [entry.cli.command[0]]));
 
 function usesNativeCommands(args: readonly string[]): boolean {
   return operationGroups.has(args[0]) || args[0] === 'fill' && args[1] !== undefined && !args[1].startsWith('-');
@@ -450,6 +452,7 @@ async function parseProductCommand(
 ): Promise<Parsed | number> {
   const given = args.slice(1);
   const native = usesNativeCommands(args);
+  const jsonPlugin = args[0] === 'plugin' && args.slice(1).includes('--json');
   const program = new Command('madarch').enablePositionalOptions().helpCommand(false).helpOption(native)
     .showSuggestionAfterError(false).configureOutput({
       outputError: (message, write) => { if (native) write(`${import.meta.path}:452: ${message}`); },
@@ -467,7 +470,10 @@ async function parseProductCommand(
   } catch (error) {
     if (error instanceof CliRefusal) return printRefusal(error.message, error.withHelp);
     if (native) {
-      if (error instanceof CommanderError) return error.code === 'madarch.fill-run' || error.exitCode === 0 ? error.exitCode : 2;
+      if (error instanceof CommanderError) {
+        if (jsonPlugin && error.exitCode !== 0) console.log(JSON.stringify(failure('INVALID_ARGUMENT', error.message).answer));
+        return error.code === 'madarch.fill-run' || error.exitCode === 0 ? error.exitCode : 2;
+      }
       console.error(`${import.meta.path}:468: ${error instanceof Error ? error.message : String(error)}`);
       return 1;
     }
@@ -604,12 +610,6 @@ export async function main(args: readonly string[], deps: CliDeps = {}): Promise
     const result = await parseProductCommand(args);
     if (typeof result === 'number') return result;
     throw new Error(`${import.meta.path}:604: the command group did not dispatch`);
-  }
-  // `madarch plugin check|run` (decision 0035, item 8) is a command group of its own, parsed by its module: the
-  // conformance kit and the local runner are the host's production callers, and neither takes a product.
-  if (args[0] === 'plugin') {
-    const { pluginCommand } = await import('../plugin/cli.js');
-    return await pluginCommand(args.slice(1));
   }
   // The role of this process (madarch-8bdc.9): `--role fill` runs the fill role and nothing else, and `--role api` is the
   // api role alone — the server that answers pages and presses, which reads the store and never fills it. The word is

@@ -25,7 +25,7 @@
 import { createHash } from 'node:crypto';
 
 /** The protocol version this SDK speaks. */
-export const PROTOCOL_VERSION = 'madarch.plugins/3';
+export const PROTOCOL_VERSION = 'madarch.plugins/4';
 
 /** The reader's request, as the host names it (decision 0037): a repository root the plugin sees, a blob id and lines. */
 export interface PluginReadRequest {
@@ -576,7 +576,7 @@ function* reconciliationPacking(writes: readonly ReconciliationWrite[], contract
     // its canonical key, its body and its revision terms, inside the request that carries it — so a group whose terms
     // push it past the packing target travels alone instead of being glued to a neighbour (ALX-2107, ALX-2170).
     const decidedOf = decide ?? ((group: ReconciliationGroup): DecidedReconciliationGroup => ({ key: group.key, operation: group.operation }));
-    const envelope = Buffer.byteLength(JSON.stringify({ unitId: unit.unitId, key: `reconcile-final-${'0'.repeat(64)}`, reconciliation: 'final', groups: [] }));
+    const envelope = factsApplyFrameBytes(unit.unitId, { key: `reconcile-final-${'0'.repeat(64)}`, reconciliation: 'final', groups: [] });
     // Only a group's own removals are classified, so a group that retires no vertex can never answer `deferred`. Adjacent
     // such groups travel as ONE group inside the same bounds: the writer admits and applies a whole run of them in one
     // call under the write lock, instead of one call per group — the facts keep the order the dependency graph decided,
@@ -998,9 +998,31 @@ interface HostQuestion {
  * that forms several questions weighs them all before writing the first, so a unit the host can never answer fails
  * before any earlier part of it was published.
  */
+type StdioOperation = typeof import('./operations/plugin-stdio.js').pluginStdioOperations[number];
+type DeepReadonly<T> = T extends readonly (infer V)[] ? readonly DeepReadonly<V>[] : T extends object ? { readonly [P in keyof T]: DeepReadonly<T[P]> } : T;
+type OperationInput = { [O in StdioOperation as O['id']]: DeepReadonly<import('zod').input<O['input']>> };
+type OperationOutput = { [O in StdioOperation as O['id']]: import('zod').output<O['output']> };
+
+function requestLine(id: string, method: string, params: unknown): string {
+  return JSON.stringify({ jsonrpc: '2.0', id, method, params });
+}
+
+/** Full facts.apply frame size, using the longest SDK request ID for conservative planning. */
+export function factsApplyFrameBytes(unitId: string, input: OperationInput['facts.apply']): number {
+  return Buffer.byteLength(requestLine('plugin-9007199254740991', 'facts.apply', { unitId, input }));
+}
+
+function operationQuestion<K extends keyof OperationInput>(method: K, unitId: string, input: OperationInput[K], description?: string): HostQuestion {
+  return question(method, { unitId, input }, description);
+}
+
+function askOperation<K extends keyof OperationInput>(method: K, unitId: string, input: OperationInput[K]): Promise<OperationOutput[K]> {
+  return askQuestion<OperationOutput[K]>(operationQuestion(method, unitId, input));
+}
+
 function question(method: string, params: unknown, description?: string): HostQuestion {
   const id = `plugin-${String((askedHost += 1))}`;
-  const line = JSON.stringify({ jsonrpc: '2.0', id, method, params });
+  const line = requestLine(id, method, params);
   const bytes = Buffer.byteLength(line);
   if (bytes > PLUGIN_MESSAGE_BYTES) {
     throw new Error(`${import.meta.filename}:654: ${description ?? `the ${method} request ${id}`} weighs ${String(bytes)} bytes as request ${id}, more than the ${String(PLUGIN_MESSAGE_BYTES)} byte message limit the host reads: an atomic group is never split and a message is never written over that limit, so the request is refused before it is written`);
@@ -1028,7 +1050,7 @@ interface Incoming {
   readonly method?: string;
   readonly params?: Record<string, unknown>;
   readonly result?: unknown;
-  readonly error?: { code: number; message: string; data?: { cause?: string; unitId?: string } };
+  readonly error?: { code: number; message: string; data?: { cause?: string; unitId?: string; error?: { code: string; path?: string; fixHint: string; retryable: boolean } } };
 }
 
 const RPC_METHOD_NOT_FOUND = -32601;
@@ -1144,7 +1166,7 @@ export async function definePlugin(definition: PluginDefinition): Promise<void> 
           await new Promise<void>(resolve => setImmediate(resolve));
           let desired = source;
           for (let attempt = 1; ; attempt += 1) {
-            const current = await askHost<OwnFacts>('graph.ownFacts', { unitId: unit.unitId, scope });
+            const current = await askOperation('graph.ownFacts', unit.unitId, { scope });
             desired = retainApplied ? {
               ...source,
               vertices: [...new Map([...current.vertices.filter(vertex => appliedVertices.has(vertexIdentity(vertex))), ...(source.vertices ?? [])].map(vertex => [vertexIdentity(vertex), vertex])).values()],
@@ -1171,9 +1193,9 @@ export async function definePlugin(definition: PluginDefinition): Promise<void> 
                 // Every request of the pass is weighed before the first is written: a group the host could not read whole
                 // fails the unit with its own request named, and never after an earlier pack of it was published.
                 const prepared = [...reconciliationGroupBatches(planned, definition.contract, unit, decideGroup)].map((decided) => {
-                  const request = { unitId: unit.unitId, key: `reconcile-final-${createHash('sha256').update(canonical(decided)).digest('hex')}`, reconciliation: 'final' as const, groups: decided };
+                  const request = { key: `reconcile-final-${createHash('sha256').update(canonical(decided)).digest('hex')}`, reconciliation: 'final' as const, groups: decided };
                   const facts = decided.reduce((sum, one) => sum + factsOf(one.operation), 0);
-                  return { request, asked: question('facts.apply', request, `reconciliation unit ${unit.unitId} ${unit.kind} ${describeKey(canonical(unit.key))} group ${describeKey(decided.map(one => one.key).join(', '))} of ${String(facts)} facts`) };
+                  return { request, asked: operationQuestion('facts.apply', unit.unitId, request, `reconciliation unit ${unit.unitId} ${unit.kind} ${describeKey(canonical(unit.key))} group ${describeKey(decided.map(one => one.key).join(', '))} of ${String(facts)} facts`) };
                 });
                 for (const { request, asked } of prepared) {
                   if (controller.signal.aborted) throw new Error(`${import.meta.filename}:639: reconciliation cancelled for unit ${unit.unitId}`);
@@ -1201,8 +1223,8 @@ export async function definePlugin(definition: PluginDefinition): Promise<void> 
                 controller.signal.throwIfAborted();
                 await new Promise<void>(resolve => setImmediate(resolve));
                 const preconditions = terms(operation);
-                const request = { unitId: unit.unitId, key: `reconcile-${createHash('sha256').update(canonical({ operation, preconditions })).digest('hex')}`, operation, ...(preconditions.length === 0 ? {} : { preconditions }) };
-                prepared.push({ operation, asked: question('facts.apply', request, `reconciliation unit ${unit.unitId} ${unit.kind} ${describeKey(canonical(unit.key))} operation ${request.key} of ${String(factsOf(operation))} facts`) });
+                const request = { key: `reconcile-${createHash('sha256').update(canonical({ operation, preconditions })).digest('hex')}`, operation, ...(preconditions.length === 0 ? {} : { preconditions }) };
+                prepared.push({ operation, asked: operationQuestion('facts.apply', unit.unitId, request, `reconciliation unit ${unit.unitId} ${unit.kind} ${describeKey(canonical(unit.key))} operation ${request.key} of ${String(factsOf(operation))} facts`) });
               }
               for (const { operation, asked } of prepared) {
                 if (controller.signal.aborted) throw new Error(`${import.meta.filename}:639: reconciliation cancelled for unit ${unit.unitId}`);
@@ -1231,7 +1253,7 @@ export async function definePlugin(definition: PluginDefinition): Promise<void> 
           reconcile: async (source, scope) => { await reconcile(source, scope); explicitlyReconciled = true; },
           signal: controller.signal,
           facts: { apply: async (key, operation, options) => {
-            const response = await askHost('facts.apply', { unitId: unit.unitId, key, operation, ...options });
+            const response = await askOperation('facts.apply', unit.unitId, { key, operation, ...options });
             for (const vertex of operation.vertices ?? []) appliedVertices.add(vertexIdentity(vertex));
             for (const edge of operation.edges ?? []) appliedEdges.add(edgeIdentity(edge));
             for (const vertex of operation.removals ?? []) appliedVertices.delete(vertexIdentity(vertex));
@@ -1241,13 +1263,13 @@ export async function definePlugin(definition: PluginDefinition): Promise<void> 
           agent: async (task) => await askHost<UnitResult>('agent.run', { unitId: unit.unitId, ...(task === undefined ? {} : { task }) }),
           heartbeat,
           progress: (done, total, note) => send({ jsonrpc: '2.0', method: 'progress', params: { unitId: unit.unitId, done, ...(total === undefined ? {} : { total }), ...(note === undefined ? {} : { note }) } }),
-          read: async (request) => await askHost<PluginReadResult>('file.read', { ...request }),
+          read: async (request) => await askOperation('file.read', unit.unitId, request),
           graph: {
-            ownFacts: async (scope) => await askHost<OwnFacts>('graph.ownFacts', { unitId: unit.unitId, scope }),
-            files: async (pattern, paths) => await askHost<{ files: GraphVertex[] }>('graph.files', { pattern, ...(paths === undefined ? {} : { paths }) }).then((answer) => answer.files),
-            value: async (kind, key, field, keyEdges) => await askHost<{ value: unknown }>('graph.value', { kind, key, field, ...(keyEdges === undefined ? {} : { keyEdges }) }).then((answer) => answer.value as never),
-            removedEnds: async (query) => await askHost<{ edges: GraphRemovedEnd[]; next?: string }>('graph.removedEnds', query ?? {}).then((answer) => ({ rows: answer.edges, ...(answer.next === undefined ? {} : { next: answer.next }) })),
-            unevidenced: async (query) => await askHost<{ assertions: GraphUnevidencedAssertion[]; next?: string }>('graph.unevidenced', query ?? {}).then((answer) => ({ rows: answer.assertions, ...(answer.next === undefined ? {} : { next: answer.next }) })),
+            ownFacts: async (scope) => await askOperation('graph.ownFacts', unit.unitId, { scope }),
+            files: async (pattern, paths) => await askOperation('graph.files', unit.unitId, { pattern, ...(paths === undefined ? {} : { paths }) }).then((answer) => answer.files),
+            value: async (kind, key, field, keyEdges) => await askOperation('graph.value', unit.unitId, { kind, key, field, ...(keyEdges === undefined ? {} : { keyEdges }) }).then((answer) => answer.value as never),
+            removedEnds: async (query) => await askOperation('graph.removedEnds', unit.unitId, query ?? {}).then((answer) => ({ rows: answer.edges, ...(answer.next === undefined ? {} : { next: answer.next }) })),
+            unevidenced: async (query) => await askOperation('graph.unevidenced', unit.unitId, query ?? {}).then((answer) => ({ rows: answer.assertions, ...(answer.next === undefined ? {} : { next: answer.next }) })),
           },
         }, typeof params?.['cursor'] === 'string' ? params['cursor'] : undefined);
         if (!running.has(id)) return;
@@ -1322,12 +1344,22 @@ export async function definePlugin(definition: PluginDefinition): Promise<void> 
       if (waiter !== undefined) {
         pendingOfHost.delete(message.id);
         if (message.error === undefined) waiter.resolve(message.result);
-        else waiter.reject(new HostRefusal(message.error.message, message.error.data?.cause));
+        else {
+          const detail = message.error.data?.error;
+          const location = detail?.path ? ` at ${detail.path}` : '';
+          const description = detail === undefined ? message.error.message : `${detail.code}${location}: ${message.error.message}`;
+          waiter.reject(new HostRefusal(description, detail?.code ?? message.error.data?.cause));
+        }
       }
       return;
     }
     // The host's answer to the introduction: nothing to do, the loop is already taking units.
-  }, () => finish());
+  }, () => {
+    for (const controller of running.values()) controller.abort();
+    for (const waiter of pendingOfHost.values()) waiter.reject(new Error('The host closed the plugin transport.'));
+    pendingOfHost.clear();
+    finish();
+  });
 
   const introduce = {
     jsonrpc: '2.0',

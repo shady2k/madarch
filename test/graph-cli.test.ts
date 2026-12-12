@@ -137,14 +137,14 @@ test('every graph and describe operation has one CLI invocation, route, OpenAPI 
     const app = new Hono();
     mountOperations(app, { ...scope, audience });
     expect(app.routes.map(route => [route.method, route.path])).toEqual([
-      ...entries.map(entry => [entry.method, entry.path]), ['GET', '/api/openapi.json'],
+      ...entries.map(entry => [entry.http!.method, entry.http!.path]), ['GET', '/api/openapi.json'],
     ]);
     const openapi = await (await app.request('/api/openapi.json')).json();
     expect(Object.entries(openapi.paths).flatMap(([path, methods]) =>
       Object.entries(methods as Record<string, { operationId: string }>).map(([method, value]) => [method, path, value.operationId]),
-    )).toEqual(entries.map(entry => [entry.method.toLowerCase(), operationPath(entry.path, name => `{${name}}`), entry.id]));
+    )).toEqual(entries.map(entry => [entry.http!.method.toLowerCase(), operationPath(entry.http!.path, name => `{${name}}`), entry.id]));
     const described = await (await app.request('/api/operations')).json();
-    expect(described.data).toEqual(entries.map(describeOperation));
+    expect(described.data).toEqual(entries.map(entry => describeOperation(entry, audience)));
 
     const requests: string[][] = [];
     const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch(request) {
@@ -154,9 +154,9 @@ test('every graph and describe operation has one CLI invocation, route, OpenAPI 
     try {
       for (const entry of entries) {
         const words = invocation[entry.id as keyof typeof invocation];
-        const result = await runGraph([...entry.command, ...words, '--json', '--api-url', server.url.origin], undefined, main);
-        const path = operationPath(entry.path, () => words[0]!);
-        expect(requests.splice(0)).toEqual([[entry.method, path]]);
+        const result = await runGraph([...entry.cli!.command, ...words, '--json', '--api-url', server.url.origin], undefined, main);
+        const path = operationPath(entry.http!.path, () => words[0]!);
+        expect(requests.splice(0)).toEqual([[entry.http!.method, path]]);
         const answer = JSON.parse(result.stdout);
         if (entry.permission === 'discover') {
           expect(result.status).toBe(0);
@@ -289,3 +289,34 @@ test('graph reads a real product store and emits the shared port JSON', async ()
     rmSync(home, { recursive: true, force: true });
   }
 }, 60_000);
+
+test('plugin commands are local Commander operations with scoped discovery and JSON refusals', async () => {
+  const root = new Command();
+  const group = root.command('plugin');
+  configureOperationCommands(group, 'plugin', () => {}, ['plugin']);
+  expect(group.commands.map(command => command.name())).toEqual(['check', 'run']);
+  const listed = await runGraph(['describe', '--local', '--json'], undefined, main);
+  expect(listed.status).toBe(0);
+  const local = JSON.parse(listed.stdout).data;
+  expect(local.map((entry: { id: string }) => entry.id)).toEqual([
+    'operations.list', 'operations.describe', 'plugin.check', 'plugin.run',
+  ]);
+  for (const entry of local) expect(entry).not.toHaveProperty('method');
+  const invalid = await runGraph(['plugin', 'run', '/missing', '--repo', '.', '--plugins', '65', '--unit', '{"kind":"file","unitId":"u1","key":{}}', '--json'], undefined, main);
+  expect(invalid.status).toBe(2);
+  const run = operations.find(entry => entry.id === 'plugin.run')!;
+  expect(run.error.parse(JSON.parse(invalid.stdout)).error).toMatchObject({ code: 'INVALID_ARGUMENT', path: '/plugins' });
+
+  const token = process.env.MADARCH_RUN_TOKEN;
+  try {
+    process.env.MADARCH_RUN_TOKEN = 'attempt-token';
+    for (const args of [['describe', '--local'], ['plugin', 'check', '/missing']]) {
+      const refused = await runGraph([...args, '--json'], undefined, main);
+      expect(refused.status).toBe(2);
+      expect(run.error.parse(JSON.parse(refused.stdout)).error.code).toBe('OPERATION_UNAVAILABLE');
+    }
+  } finally {
+    if (token === undefined) delete process.env.MADARCH_RUN_TOKEN;
+    else process.env.MADARCH_RUN_TOKEN = token;
+  }
+});
