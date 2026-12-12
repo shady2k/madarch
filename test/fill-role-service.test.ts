@@ -110,7 +110,7 @@ test('the role replaced by the server serves a queued confined fill to its end, 
 
   // The queue the daemon serves is taken again: the press reaches the replacement, which claims it and runs it.
   const pressedAt = Date.now();
-  const pressed = await fetch(`${url}/api/fill`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agent: null }) });
+  const pressed = await fetch(`${url}/api/fill-runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agent: null }) });
   expect(pressed.status).toBe(202);
   let state = '';
   const finishedBy = Date.now() + 300_000;

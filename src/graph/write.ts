@@ -40,7 +40,7 @@ function isFillControlEndpoint(relation: string, kind: string): boolean {
  return fillControlRelations.has(relation) && fillControlEndpoints.has(kind);
 }
 
-interface ActivityTarget { uid: string; kind: string; error?: string; currentFillState?: boolean; validAt?: string }
+interface ActivityTarget { uid: string; kind: string; error?: string; code?: 'REQUIRED_PARENT' | 'MISSING_ENDPOINT'; currentFillState?: boolean; validAt?: string }
 const activityKey = (uid: string, currentFillState?: boolean, validAt?: string): string => validAt !== undefined ? `${uid}@${validAt}` : currentFillState ? `fill:${uid}` : uid;
 
 /** A kind whose fields a write may scan for mention tokens, as the writer declares them. */
@@ -237,7 +237,7 @@ async function refUid(executor:SqlExecutor,contract:GraphContract,ref:EntityRefD
  for(const role of Object.keys(ref.keyEdges??{}))if(!kind.keyEdges?.some(edge=>edge.role===role))throw new Error(`${WHERE}:62: UNKNOWN_KEY_EDGE_ROLE ${kind.name}.${role}`);
  for(const role of kind.keyEdges??[]){
   const parent=ref.keyEdges?.[role.role];
-  if(!parent)throw new Error(`${WHERE}:61: REQUIRED_PARENT ${kind.name}.${role.role}`);
+  if(!parent)throw Object.assign(new Error(`${WHERE}:61: REQUIRED_PARENT ${kind.name}.${role.role}`), { code: 'REQUIRED_PARENT' });
   const parentKind=parent.uid===undefined?undefined:contract.vertex.find(vertex=>vertex.name===parent.kind);
   const hasNaturalKey=parentKind!==undefined&&(parentKind.key.length>0||(parentKind.keyEdges?.length??0)>0);
   const resolved=hasNaturalKey?await storedReference(executor,contract,parent):parent;
@@ -261,7 +261,7 @@ async function storedReference(executor:SqlExecutor,contract:GraphContract,ref:E
  for(const role of kind.keyEdges??[]){
   const from=role.direction==='from'?'from_node':'to_node';const to=role.direction==='from'?'to_node':'from_node';
   const parents=(await withSpan('graph.write.storedReference', { 'db.system': 'postgres' }, async () => await executor.query<{uid:string;kind:string}>(`SELECT parent.uid::text,pk.name AS kind FROM edge e JOIN entity ek ON ek.id=e.entity_id JOIN node parent ON parent.id=e.${to} JOIN entity pk ON pk.id=parent.entity_id WHERE e.${from}=$1::bigint AND ek.name=$2`,[held.id,role.edge]))).rows;
-  if(parents.length!==1)throw new Error(`${WHERE}:74: REQUIRED_PARENT ${ref.kind}.${role.role}`);
+  if(parents.length!==1)throw Object.assign(new Error(`${WHERE}:74: REQUIRED_PARENT ${ref.kind}.${role.role}`), { code: 'REQUIRED_PARENT' });
   keyEdges[role.role]=await storedReference(executor,contract,{kind:parents[0]!.kind,key:{},uid:parents[0]!.uid},[...visited,ref.uid]);
  }
  return {...ref,key:held.key,...(Object.keys(keyEdges).length?{keyEdges}:{} )};
@@ -334,7 +334,7 @@ function resolveStoredReference(contract:GraphContract,nodes:ReadonlyMap<string,
   if(visited.includes(uid))throw new Error(`${WHERE}:74: KEY_EDGE_CYCLE ${ref.kind}`);
   const held=nodes.get(uid);if(!held||held.kind!==ref.kind)throw new Error(`${WHERE}:74: MISSING_ENDPOINT ${ref.kind} ${uid}`);
   const keyEdges:Record<string,EntityRefDraft>={};
-  for(const role of kind.keyEdges??[]){const parents=held.parents.filter(parent=>parent.edge===role.edge&&parent.direction===role.direction);if(parents.length!==1)throw new Error(`${WHERE}:74: REQUIRED_PARENT ${ref.kind}.${role.role}`);const parent=parents[0]!;keyEdges[role.role]=resolveStoredReference(contract,nodes,{kind:parent.kind,uid:parent.uid,key:{}},[...visited,uid]);}
+  for(const role of kind.keyEdges??[]){const parents=held.parents.filter(parent=>parent.edge===role.edge&&parent.direction===role.direction);if(parents.length!==1)throw Object.assign(new Error(`${WHERE}:74: REQUIRED_PARENT ${ref.kind}.${role.role}`), { code: 'REQUIRED_PARENT' });const parent=parents[0]!;keyEdges[role.role]=resolveStoredReference(contract,nodes,{kind:parent.kind,uid:parent.uid,key:{}},[...visited,uid]);}
   return {...ref,key:held.key as EntityRefDraft['key'],...(Object.keys(keyEdges).length?{keyEdges}:{})};
 }
 
@@ -620,10 +620,10 @@ async function publishBatch(executor:SqlExecutor,prepared:PreparedContract,draft
  const activeBirths=new Set(drafts.vertices.flatMap((draft,index)=>(draft.validFrom===undefined||Date.parse(draft.validFrom)<=instant)&&(draft.validTo==null||Date.parse(draft.validTo)>instant)?[vertexUids[index]!]:[]));
  const needActive=new Map<string,ActivityTarget>();
  const openedAt=new Date(instant).toISOString();
- const getEndpoint=async(ref:EntityRefDraft,error='MISSING_ENDPOINT',currentFillState=false,validAt?:string):Promise<BatchNode>=>{
-  const uid=await referenceUid(ref);const node=nodes.get(uid);if(!node||node.kind!==ref.kind)throw new Error(`${WHERE}:73: ${error} ${ref.kind} ${uid}`);
+ const getEndpoint=async(ref:EntityRefDraft,error='MISSING_ENDPOINT',currentFillState=false,validAt?:string,code:ActivityTarget['code']='MISSING_ENDPOINT'):Promise<BatchNode>=>{
+  const uid=await referenceUid(ref);const node=nodes.get(uid);if(!node||node.kind!==ref.kind)throw Object.assign(new Error(`${WHERE}:73: ${error} ${ref.kind} ${uid}`), { code });
   const activeBirth = validAt === undefined ? activeBirths.has(uid) : uid === startup?.vertex.uid;
-  if(!activeBirth)needActive.set(activityKey(uid,currentFillState,validAt),{uid,kind:ref.kind,error,currentFillState,validAt});return node;
+  if(!activeBirth)needActive.set(activityKey(uid,currentFillState,validAt),{uid,kind:ref.kind,error,code,currentFillState,validAt});return node;
  };
  const edgeInputs:{uid:string;kind:string;from:string;to:string;discriminator:string}[]=[];
  const addEdge=(kind:string,from:BatchNode,to:BatchNode,discriminator:string)=>{const uid=edgeUid(kind,from.uid,to.uid,discriminator);edgeInputs.push({uid,kind,from:from.id,to:to.id,discriminator});return uid;};
@@ -636,7 +636,7 @@ async function publishBatch(executor:SqlExecutor,prepared:PreparedContract,draft
   for(const [property,value] of Object.entries(draft.values??{})){plans.push({...common,property,value,language:draft.lang});written++;}
   for(const role of kind.keyEdges??[]){
    const ref=draft.keyEdges![role.role]!;
-   const parent=await getEndpoint(ref,`REQUIRED_PARENT ${kind.name}.${role.role}`);const uid=addEdge(role.edge,role.direction==='from'?node:parent,role.direction==='from'?parent:node,'');plans.push({...common,sort:'edge',kind:role.edge,subjectId:'',edgeUid:uid,property:'$exists',value:true});}
+   const parent=await getEndpoint(ref,`REQUIRED_PARENT ${kind.name}.${role.role}`,false,undefined,'REQUIRED_PARENT');const uid=addEdge(role.edge,role.direction==='from'?node:parent,role.direction==='from'?parent:node,'');plans.push({...common,sort:'edge',kind:role.edge,subjectId:'',edgeUid:uid,property:'$exists',value:true});}
  }
  for(const draft of drafts.edges??[]){const kind=contract.edge.find(k=>k.name===draft.kind)!;
   if(!endpointKindNames(kind.from,contract.vertex).includes(draft.from.kind)||!endpointKindNames(kind.to,contract.vertex).includes(draft.to.kind))throw new Error(`${WHERE}:158: ENDPOINT_KIND ${draft.kind}`);
@@ -656,7 +656,7 @@ async function publishBatch(executor:SqlExecutor,prepared:PreparedContract,draft
  }
  for(const plan of plans){
   for(const mention of scansPublishedMentions(contract[plan.sort].find(kind=>kind.name===plan.kind),plan.property,plan.sort==='vertex'?literal:undefined)?scanMentions(plan.value,`/values/${plan.property.split('~').join('~0').split('/').join('~1')}`):[]){const node=nodes.get(mention.uid);if(!node)throw new Error(`${WHERE}:120: TARGET_MISSING ${mention.path} ${mention.uid}`);if(!(activeBirths.has(node.uid)))needActive.set(node.uid,{uid:node.uid,kind:node.kind,error:`TARGET_MISSING ${mention.path}`});}
-  for(const evidence of plan.evidence??[]){try{validateEvidenceLocator(evidence.locator??{});if(!kinds.get(evidence.target.kind)?.evidence?.immutable)throw new Error(`${WHERE}:151: EVIDENCE_INVALID target must declare immutable evidence support`);await getEndpoint(evidence.target);}catch(error){throw new Error(`${String(error)}; subject ${plan.kind} ${[...nodes.values()].find(node=>node.id===plan.subjectId)?.uid??plan.subjectId}`);}}
+  for(const evidence of plan.evidence??[]){try{validateEvidenceLocator(evidence.locator??{});if(!kinds.get(evidence.target.kind)?.evidence?.immutable)throw new Error(`${WHERE}:151: EVIDENCE_INVALID target must declare immutable evidence support`);await getEndpoint(evidence.target);}catch(error){throw Object.assign(new Error(`${String(error)}; subject ${plan.kind} ${[...nodes.values()].find(node=>node.id===plan.subjectId)?.uid??plan.subjectId}`), { code: error instanceof Error && 'code' in error ? error.code : undefined });}}
  }
  const edgeRows=edgeInputs.length?(await executor.query<{id:string;uid:string}>(`INSERT INTO edge(uid,entity_id,from_node,to_node,discriminator,context_id)
  SELECT DISTINCT input.uid,k.id,input.f,input.t,input.discriminator,$2::bigint FROM jsonb_to_recordset($1::jsonb) input(uid uuid,kind text,f bigint,t bigint,discriminator text) JOIN entity k ON k.name=input.kind AND k.sort='edge' ON CONFLICT DO NOTHING RETURNING id::text,uid::text`,[JSON.stringify(edgeInputs.map(edge=>({...edge,f:edge.from,t:edge.to}))),context])).rows:[];
@@ -711,7 +711,7 @@ async function checkBatchActivity(executor:SqlExecutor,needActive:Map<string,Act
  if(inactive.length){
   const missing=new Set(inactive.map(node=>activityKey(node.uid,node.current_fill,node.valid_at ?? undefined)));
   const first=[...needActive].find(([key,target])=>target.error!==undefined&&missing.has(key))?.[1];
-  if(first)throw new Error(`${WHERE}:599: ${first.error} ${first.kind} ${first.uid}`);
+  if(first)throw Object.assign(new Error(`${WHERE}:599: ${first.error} ${first.kind} ${first.uid}`), { code: first.code });
   return Number(inactive[0]!.checked_at);
  }
  });
@@ -1098,7 +1098,7 @@ async function retireVertex(executor:SqlExecutor,contract:GraphContract,binding:
     WHERE ek.name=$1 AND e.${parentEnd}=$2::bigint AND ck.name=$3
       AND graph_edge_active(e.id,ek.name,$4::bigint) AND graph_vertex_active(child.id,ck.name,$4::bigint)
     ORDER BY e.id`,[role.edge,id,childKind,context]))).rows;
-  if(children.length&&role.onDelete==='restrict')throw new Error(`${WHERE}:199: PARENT_DELETE_RESTRICTED ${childKind}.${role.role}`);
+  if(children.length&&role.onDelete==='restrict')throw Object.assign(new Error(`${WHERE}:199: PARENT_DELETE_RESTRICTED ${childKind}.${role.role}`), { code: 'PARENT_DELETE_RESTRICTED' });
   for(const child of children){
    await retireVertex(executor,contract,binding,childKind,child.id,context,evidence,visited,effects);
    cascaded=true;

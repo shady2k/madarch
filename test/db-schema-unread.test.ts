@@ -19,7 +19,7 @@ import { closureOf } from '../src/plugin/closure.js';
 import { checkCgroupDelegation, cgroupParent } from '../src/plugin/cgroup.js';
 import { PluginHost } from '../src/plugin/host.js';
 import { sandboxSetupProblem } from '../src/plugin/sandbox.js';
-import { codePointOrder, PLUGIN_MESSAGE_BYTES, type FactsOperation, type UnitResult } from '../src/plugin-sdk.js';
+import { codePointOrder, operationFrameBytes, PLUGIN_MESSAGE_BYTES, type FactsOperation, type UnitResult } from '../src/plugin-sdk.js';
 
 const PLUGINS = fileURLToPath(new URL('..', import.meta.url));
 
@@ -110,7 +110,7 @@ async function run(sources: readonly Source[], patterns: readonly string[], opti
     captured.call(this, value, bytes);
   };
   const host = new PluginHost({
-    operations: { async apply(_unitId, _key, operation) { operations.push(operation as FactsOperation); return { accepted: true }; } },
+    operations: { async apply(_unitId, _key, operation) { operations.push(operation as FactsOperation); return 1; } },
     pluginFolder, closure, repository: work, workRoot: join(work, 'host'),
     trust: 'production', releaseHashes: [closure.hash],
     ...(cgroupParent() === undefined ? {} : { cgroupParent: cgroupParent() }),
@@ -326,9 +326,7 @@ describe.skipIf(sandboxProblem !== undefined)('the database reader states a sele
     // One path longer than the answer's room for a record, and short enough that the read naming it still crosses the
     // protocol whole: the longest path that request holds is measured here, so the case fails wherever either bound stops
     // holding rather than at a length written down by hand.
-    const requestRoom = (path: string): number => Buffer.byteLength(JSON.stringify({
-      jsonrpc: '2.0', id: 'plugin-1', method: 'graph.value', params: { kind: 'code.file', key: { path }, field: 'blob' },
-    }), 'utf8');
+    const requestRoom = (path: string): number => operationFrameBytes('graph.value', 'schema', { kind: 'code.file', key: { path }, field: 'blob' });
     const longest = PLUGIN_MESSAGE_BYTES - requestRoom('') - 100;
     const path = `src/${'p'.repeat(longest - 'src/'.length - '.ts'.length)}.ts`;
     expect(requestRoom(path)).toBeLessThanOrEqual(PLUGIN_MESSAGE_BYTES);

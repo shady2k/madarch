@@ -82,7 +82,7 @@ async function run(fixture: ReturnType<typeof product>, readBlob?: ConstructorPa
     pluginFolder: fixture.reader, repository: fixture.folder, workRoot: mkdtempSync(join(tmpdir(), 'madarch-plugin-file-read-work-')),
     trust: 'production', releaseHashes: [closureOf(fixture.reader).hash],
     ...(readBlob === undefined ? {} : { readBlob }),
-    operations: { async apply(_unitId, _key, operation) { operations.push(operation as FactsOperation); return { accepted: true }; } },
+    operations: { async apply(_unitId, _key, operation) { operations.push(operation as FactsOperation); return 1; } },
     env: { ...process.env, MADARCH_PLUGIN_SANDBOX: 'off' },
     // The reader reconciles what it produced before (decision 0039): the host answers the unit's own facts, none here.
     graph: { ownFacts: async () => ({ vertices: [], edges: [] }), files: async () => [], value: async () => null },
@@ -104,15 +104,15 @@ test('a plugin reads a file through the host, and a range past the byte bound is
   expect(answer.length).toBe(fixture.bytes);
 }, 60_000);
 
-test('a structured failure from the blob reader keeps its code, location and details through file.read', async () => {
+test('a failed blob read returns an operation error without the host filesystem path', async () => {
   const fixture = product();
   const file = join(fixture.folder, 'repos', 'sample', 'long.txt');
   const answer = await run(fixture, async () => {
     throw { code: 'missing-blob', message: 'the pinned object is absent', file, line: 7, details: { object: fixture.blob } };
   });
   expect(answer.state).toBe('partial');
-  expect(answer.cause).toContain(`${file}:7: [missing-blob] the pinned object is absent`);
-  expect(answer.cause).toContain(`object: '${fixture.blob}'`);
+  expect(answer.cause).toContain('SOURCE_UNAVAILABLE at /blob');
+  expect(answer.cause).not.toContain(file);
 }, 60_000);
 
 const confinedReader = process.platform === 'linux' && await sandboxSetupProblem() === undefined;
@@ -170,7 +170,7 @@ test('an unconfined host reads a blob through its core reader where nothing conf
       workRoot: ${JSON.stringify(join(work, 'host'))}, trust: 'production', unconfined: true,
       releaseHashes: [closureOf(${JSON.stringify(fixture.reader)}).hash],
       env: { ...process.env },
-      operations: { async apply() { return { accepted: true }; } },
+      operations: { async apply() { return 1; } },
       graph: { ownFacts: async () => ({ vertices: [], edges: [] }), files: async () => [], value: async () => null },
     });
     const session = await host.open();
@@ -245,7 +245,7 @@ test('a failed read keeps its live reader and a process exit replaces it on the 
   expect((await readBlobThroughPlugin(ask, options)).text).toBe(replacement.text);
 }, 60_000);
 
-test('the same confinement refuses a repository that links out of the product, naming it', async () => {
+test('the same confinement refuses a repository that links out of the product', async () => {
   const outside = mkdtempSync(join(tmpdir(), 'madarch-plugin-file-read-outside-'));
   roots.push(outside);
   git(outside, 'init', '--quiet', '--initial-branch=main');
@@ -255,8 +255,7 @@ test('the same confinement refuses a repository that links out of the product, n
   const answer = await run(fixture);
   expect(answer.state).toBe('partial');
   // The one guard of `readBlobThroughPlugin` (realpath, madarch-u3vw.16's review) answers, not a second check in the host.
-  expect(answer.cause).toContain('resolves to');
-  expect(answer.cause).toContain(outside);
-  expect(answer.cause).toContain('a read follows no link out of the product');
+  expect(answer.cause).toContain('SOURCE_UNAVAILABLE');
+  expect(answer.cause).not.toContain(outside);
   rmSync(outside, { recursive: true, force: true });
 }, 60_000);

@@ -2,7 +2,7 @@
 /**
  * The command pages with mocked command reads (decision 0036, section 7): the fill page's catalogue, its search, the
  * dependency the server adds, the agent and its cap, and the run page's progress, controls and readable log. The route
- * answers here are the ones `/api/fill-plan`, `/api/agents`, `/api/fill-runs` and the run's controls give.
+ * answers here are the ones `/api/fill-plans`, `/api/agents`, `/api/fill-runs` and the run's controls give.
  */
 import { afterAll, beforeEach, expect, test } from 'bun:test';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
@@ -638,7 +638,7 @@ beforeEach(async () => {
       if (operation.includes('products')) return answer(url.pathname, { data: { products: { current: 'portal', products: [] } } });
       return answer(url.pathname, { data: {} });
     }
-    if (url.pathname.endsWith('/api/fill-plan')) {
+    if (url.pathname.endsWith('/api/fill-plans')) {
       if (planFailure) return new Response(JSON.stringify({ error: 'the fill plan is unavailable' }), { status: 500, headers: { 'content-type': 'application/json' } });
       return answer(url.pathname, planAnswer ?? planFor(((body as { selected?: string[]; pluginsOnly?: boolean } | undefined)?.selected ?? []), (body as { pluginsOnly?: boolean } | undefined)?.pluginsOnly === true));
     }
@@ -664,12 +664,12 @@ beforeEach(async () => {
       if (holdSettings !== null) return await new Promise<Response>((resolve) => { holdSettings = () => resolve(answer(url.pathname, productSettings)); });
       return answer(url.pathname, productSettings);
     }
-    if (url.pathname.endsWith('/api/fill-runs') && url.searchParams.has('run')) return answer(url.pathname, { run: runAnswer });
-    if (url.pathname.endsWith('/api/fill-runs')) return answer(url.pathname, { runs: [summary] });
-    if (url.pathname.endsWith('/api/fill-selected')) return fillSelectionFailure === null
+    if (url.pathname.endsWith('/api/fill-runs/fill-run-1')) return answer(url.pathname, { run: runAnswer });
+    if (method === 'GET' && url.pathname.endsWith('/api/fill-runs')) return answer(url.pathname, { runs: [summary] });
+    if (url.pathname.endsWith('/api/fill-runs')) return fillSelectionFailure === null
       ? answer(url.pathname, { runId: 'fill-run-2', order: ['demo.gamma'] })
       : new Response(JSON.stringify(fillSelectionFailure.body), { status: fillSelectionFailure.status, headers: { 'content-type': 'application/json' } });
-    if (url.pathname.endsWith('/api/pause') || url.pathname.endsWith('/api/stop')) return answer(url.pathname, {});
+    if (url.pathname.endsWith('/pause') || url.pathname.endsWith('/stop')) return answer(url.pathname, {});
     return answer(url.pathname, {});
   }) as unknown as typeof fetch;
 });
@@ -799,7 +799,7 @@ test('preparation sends the selected agent for a conditional skip from the serve
     expect(button.disabled).toBe(false);
     await act(async () => { button.click(); });
     await settle();
-    const pressed = requests.find(one => one.path.endsWith('/api/fill-selected'));
+    const pressed = requests.find(one => one.method === 'POST' && one.path.endsWith('/api/fill-runs'));
     expect(pressed?.body).toMatchObject({ selected: ['demo.alpha', 'demo.beta'], agent: 'claude-code', pluginsOnly: false });
   } finally { await page.close(); }
 });
@@ -1334,7 +1334,7 @@ test('the preparation panel names a whole unfilled kind and lets a newly picked 
     expect(run.disabled).toBe(false);
     await act(async () => { run.click(); });
     await settle();
-    expect(requests.find((request) => request.path.endsWith('/api/fill-selected'))?.body).toMatchObject({ selected: ['demo.beta'], agent: 'claude-code' });
+    expect(requests.find((request) => request.method === 'POST' && request.path.endsWith('/api/fill-runs'))?.body).toMatchObject({ selected: ['demo.beta'], agent: 'claude-code' });
     expect(page.opened).toContain('/p/run?run=fill-run-2');
   } finally { await page.close(); }
 });
@@ -1391,7 +1391,7 @@ test('the preparation panel shows every installed agent beside plugins-only, pic
     expect(page.container.querySelector('[data-testid="prepare-pause-note"]')?.textContent).toContain('на паузу после');
     await act(async () => { (page.container.querySelector('[data-testid="prepare-run"]') as HTMLButtonElement).click(); });
     await settle();
-    const pressed = requests.find((one) => one.path.endsWith('/api/fill-selected'));
+    const pressed = requests.find((one) => one.method === 'POST' && one.path.endsWith('/api/fill-runs'));
     expect(pressed?.body).toEqual({ selected: ['demo.gamma'], agent: 'claude-code', model: 'sonnet', reasoning: 'medium', tokenCap: null, pluginsOnly: false });
     expect(page.opened).toContain('/p/run?run=fill-run-2');
   } finally {
@@ -1416,7 +1416,7 @@ test('Run waits for the product\'s saved model, so a press never sends the adapt
     expect((page.container.querySelector('[data-testid="prepare-run"]') as HTMLButtonElement).disabled).toBe(false);
     await act(async () => { (page.container.querySelector('[data-testid="prepare-run"]') as HTMLButtonElement).click(); });
     await settle();
-    const pressed = requests.find((one) => one.path.endsWith('/api/fill-selected'));
+    const pressed = requests.find((one) => one.method === 'POST' && one.path.endsWith('/api/fill-runs'));
     expect(pressed?.body).toEqual({ selected: ['demo.gamma'], agent: 'claude-code', model: 'sonnet', reasoning: 'high', tokenCap: null, pluginsOnly: false });
   } finally {
     await page.close();
@@ -1442,7 +1442,7 @@ test('the choices of another agent never stand in for the one just picked', asyn
     expect(page.container.querySelector('[data-testid="prepare-model"]')?.textContent).toContain('GPT-5 Codex');
     await act(async () => { (page.container.querySelector('[data-testid="prepare-run"]') as HTMLButtonElement).click(); });
     await settle();
-    const pressed = requests.find((one) => one.path.endsWith('/api/fill-selected'));
+    const pressed = requests.find((one) => one.method === 'POST' && one.path.endsWith('/api/fill-runs'));
     expect(pressed?.body).toEqual({ selected: ['demo.gamma'], agent: 'codex', model: 'gpt-5-codex', reasoning: 'high', tokenCap: null, pluginsOnly: false });
   } finally {
     await page.close();
@@ -1503,7 +1503,7 @@ test('a server refusal is shown in the reader\'s language by its code', async ()
     await settle();
     // A fill takes no cap any more (owner's decision, 2026-11-30): the refusal the page translates is the one an agent
     // fill still gives when the selected kinds leave fields to an agent and none is chosen.
-    fillSelectionFailure = { status: 409, body: { error: { message: 'these kinds write their fields to an agent, and none is chosen', code: 'fill/agent-required' } } };
+    fillSelectionFailure = { status: 409, body: { error: { message: 'these kinds write their fields to an agent, and none is chosen', code: 'FILL_AGENT_REQUIRED' } } };
     await act(async () => { (page.container.querySelector('[data-testid="prepare-run"]') as HTMLButtonElement).click(); });
     await settle();
     const text = page.container.textContent ?? '';
@@ -1631,14 +1631,14 @@ test('the run page shows progress per kind and plugin, a readable log, and contr
     const pause = page.container.querySelector('[data-testid="run-pause"]') as HTMLButtonElement;
     await act(async () => { pause.click(); });
     await settle();
-    expect(requests.some((one) => one.path.endsWith('/api/pause?run=fill-run-1') && one.method === 'POST')).toBe(true);
+    expect(requests.some((one) => one.path.endsWith('/api/fill-runs/fill-run-1/pause') && one.method === 'POST')).toBe(true);
     await act(async () => { (page.container.querySelector('[data-testid="run-stop"]') as HTMLButtonElement).click(); });
     await settle();
     const confirm = document.querySelector('[data-testid="stop-confirm"]') as HTMLButtonElement;
     expect(confirm).not.toBeNull();
     await act(async () => { confirm.click(); });
     await settle();
-    const stop = requests.find((one) => one.path.endsWith('/api/stop?run=fill-run-1'));
+    const stop = requests.find((one) => one.path.endsWith('/api/fill-runs/fill-run-1/stop'));
     expect(stop?.body).toEqual({ confirm: true });
   } finally {
     await page.close();
@@ -1652,7 +1652,7 @@ test('the run page asks its plan for the press, never for the run order with its
   runAnswer = { ...RUN, selected: ['demo.alpha'], order: ['system.product', 'demo.alpha'] };
   const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
   try {
-    const asked = requests.filter((one) => one.path.endsWith('/api/fill-plan')).map((one) => (one.body as { selected?: readonly string[] }).selected);
+    const asked = requests.filter((one) => one.path.endsWith('/api/fill-plans')).map((one) => (one.body as { selected?: readonly string[] }).selected);
     expect(asked).toEqual([['demo.alpha']]);
     // What the engine refuses: a kind the product's manifest does not declare (src/knowledge/fill-targets.ts).
     const undeclared = (asked as (readonly string[])[]).flatMap((kinds) => kinds.filter((kind) => !NAVIGATION.kinds.some((one) => one.kind === kind)));
@@ -1669,7 +1669,7 @@ test('an older run without its original selection asks for the public kinds in i
   runAnswer = { ...RUN, selected: null, order: ['system.product', 'demo.alpha'] };
   const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
   try {
-    const asked = requests.filter((one) => one.path.endsWith('/api/fill-plan')).map((one) => one.body);
+    const asked = requests.filter((one) => one.path.endsWith('/api/fill-plans')).map((one) => one.body);
     expect(asked).toEqual([{ selected: ['demo.alpha'] }]);
   } finally {
     await page.close();
@@ -1685,10 +1685,10 @@ test('the stop confirmation is disabled while the link is away', async () => {
     await act(async () => { reportOffline(); await Promise.resolve(); });
     await settle();
     expect((document.querySelector('[data-testid="stop-confirm"]') as HTMLButtonElement).disabled).toBe(true);
-    const before = requests.filter((one) => one.path.endsWith('/api/stop')).length;
+    const before = requests.filter((one) => one.path.endsWith('/stop')).length;
     await act(async () => { (document.querySelector('[data-testid="stop-confirm"]') as HTMLButtonElement).click(); });
     await settle();
-    expect(requests.filter((one) => one.path.endsWith('/api/stop'))).toHaveLength(before);
+    expect(requests.filter((one) => one.path.endsWith('/stop'))).toHaveLength(before);
   } finally {
     await page.close();
     reportOnline();

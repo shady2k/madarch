@@ -3,7 +3,7 @@
  * one record type per edge kind, the `Entity` interface, connections with `first`/`after`, a filter and an order
  * per type, the fields of section 2 (`<field>`, `<field>Assertions`, `contested`), the edges both ways with a
  * record that keeps each repeated edge apart, the inverse of every reference, the backlinks, and the roots
- * `entity`, `all<Type>`, `search`, `bootstrap`, `navigation` and `cochange`, the aggregates of section 4 over every kind
+ * `entity`, `all<Type>`, `bootstrap`, `navigation` and `cochange`, the aggregates of section 4 over every kind
  * and over a catalogue entry's records, and the page templates' sections. A page reads its entity's relations both ways — `backlinks` for the
  * edges that reach it, `outgoing` for the ones it leads out with — and a catalogue entity lists the records of its kind
  * through `instances`, so a template asks the graph without naming a kind. The schema is a function of the manifest alone: two machines
@@ -13,7 +13,7 @@
 import { byCodePoint } from '../model/order.js';
 import { type FieldType } from '../graph/contract.js';
 import { OWNED_LINK_COUNT_FIELD, RELATION_COUNT_FIELD, SCALAR_NAMES, SchemaRefusal, NameRegistry, fieldNameOf, kindTypeNameOf, typeNameOf } from './names.js';
-import { RANKED_ROWS, SEARCH_GROUP_ROWS } from './read-limits.js';
+import { RANKED_ROWS } from './read-limits.js';
 import type { PublishedEdge, PublishedField, PublishedKind, PublishedManifest } from './manifest.js';
 
 interface ArgumentDef {
@@ -214,7 +214,7 @@ class Builder {
     for (const name of ['Entity', 'Query', 'PageInfo', 'AssertionSubject', 'AssertionOperation', 'EvidenceHistoricalValidity', 'EvidenceCurrentApplicability', 'EvidenceAvailability', 'AssertionQuestionState', 'Backlink', 'BacklinkEdge', 'BacklinkConnection',
       'EntityEdge', 'EntityConnection', 'Outgoing', 'OutgoingEdge', 'OutgoingConnection', 'CatalogueEntity', 'CatalogueField',
       'CatalogueEntityEdge', 'CatalogueEntityConnection', 'PageTemplate', 'Bootstrap', 'BootstrapHome', 'RecordTemplate', 'OwnTemplate', 'RoleLead',
-      'TemplateFinding', 'Navigation', 'NavigationGroup', 'NavigationKind', 'NavigationPurpose', 'Aggregate', 'Group', 'Bucket', 'Ranked', 'Cochange', 'SearchHit', 'SearchGroup',
+      'TemplateFinding', 'Navigation', 'NavigationGroup', 'NavigationKind', 'NavigationPurpose', 'Aggregate', 'Group', 'Bucket', 'Ranked', 'Cochange',
       'SourceText', 'SourceTextNext', 'RelationProjectionMode', 'RelationProjectionDirection', 'RelationProjectionStep',
       'RelationProjectionRowType', 'RelationProjectionRow', 'RelationProjectionEdge', 'RelationProjectionConnection', 'RelationProjectionEvidence',
       'String', 'Int', 'Boolean', 'ID', 'Float', 'BigInt', 'DateTime', 'JSON']) {
@@ -386,15 +386,6 @@ class Builder {
       { name: 'topN', type: '[Ranked!]!', args: [{ name: 'field', type: 'String!' }, { name: 'n', type: 'Int', defaultValue: String(RANKED_ROWS.default) }] },
     ]);
     this.type('Cochange', [{ name: 'node', type: 'Entity!' }, { name: 'count', type: 'Int!' }, { name: 'total', type: 'Int' }, { name: 'share', type: 'Float' }]);
-    // The search's answers as a reader meets them: each kind's word, how many it holds, and the rows with the line a
-    // result is shown by (a file's path, a commit's short hash and its message).
-    this.type('SearchHit', [{ name: 'node', type: 'Entity!' }, { name: 'line', type: 'String!' }, { name: 'matched', type: 'String!' }]);
-    this.type('SearchGroup', [
-      { name: 'kind', type: 'String!' },
-      { name: 'label', type: 'String!' },
-      { name: 'count', type: 'Int!' },
-      { name: 'results', type: '[SearchHit!]!' },
-    ]);
     // The rows of one relation of one entity, ordered by the other end's own fields: what a page of an entity's
     // history, its containers or its importers asks for, without the page naming the kind at the other end.
     this.input('RelatedOrder', [
@@ -623,7 +614,6 @@ class Builder {
     this.registry.claimField('Query', 'related', 'the rows of one relation of one entity');
     this.registry.claimField('Query', 'relationProjection', 'the boxes, fields and links of a bounded relation projection');
     this.registry.claimField('Query', 'entityByKey', 'an entity by its declared kind and stable key');
-    this.registry.claimField('Query', 'searchGroups', 'the search grouped by kind');
     this.registry.claimField('Query', 'catalogueDependencies', 'the catalogue graph of kinds');
     this.registry.claimField('Query', 'logs', 'one page of every log madarch keeps');
     this.registry.claimField('Query', 'products', 'the products this server serves, and the one in front');
@@ -639,7 +629,6 @@ class Builder {
       { name: 'entityByKey', type: 'Entity', args: [{ name: 'kind', type: 'String!' }, { name: 'key', type: 'JSON!' }, { name: 'lang', type: 'String' }] },
       { name: 'home', type: 'Entity', args: [{ name: 'lang', type: 'String' }] },
       { name: 'pageJournal', type: 'PageJournal', args: [{ name: 'id', type: 'ID!' }, { name: 'run', type: 'String' }, { name: 'lang', type: 'String' }] },
-      { name: 'search', type: 'EntityConnection!', args: [{ name: 'text', type: 'String!' }, { name: 'kinds', type: '[String!]' }, { name: 'first', type: 'Int' }, { name: 'after', type: 'String' }, { name: 'lang', type: 'String' }] },
       { name: 'bootstrap', type: 'Bootstrap!', args: [{ name: 'lang', type: 'String' }] },
       { name: 'navigation', type: 'Navigation!', args: [{ name: 'lang', type: 'String' }] },
       { name: 'catalogueIndex', type: 'CatalogueIndex!', args: [{ name: 'lang', type: 'String' }] },
@@ -664,10 +653,6 @@ class Builder {
       { name: 'fillStatus', type: 'JSON' },
       { name: 'fillRuns', type: 'JSON', args: [{ name: 'run', type: 'String' }] },
       { name: 'fillPlan', type: 'JSON', args: [{ name: 'selected', type: '[String!]' }, { name: 'pluginsOnly', type: 'Boolean' }] },
-      { name: 'searchGroups', type: '[SearchGroup!]!', args: [
-        { name: 'text', type: 'String!' }, { name: 'kinds', type: '[String!]' },
-        { name: 'perKind', type: 'Int', defaultValue: String(SEARCH_GROUP_ROWS.default) }, { name: 'lang', type: 'String' },
-      ] },
       { name: 'related', type: 'EntityConnection!', args: [{ name: 'id', type: 'ID!' }, ...relatedArgs(), { name: 'lang', type: 'String' }] },
       { name: 'relationProjection', type: 'RelationProjectionConnection!', args: [
         { name: 'id', type: 'ID!' }, { name: 'mode', type: 'RelationProjectionMode!' },

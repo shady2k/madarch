@@ -621,11 +621,6 @@
   },
   {
     "rule": "no-product-data",
-    "file": "src/product/entity-cli.ts",
-    "symbol": "product"
-  },
-  {
-    "rule": "no-product-data",
     "file": "src/product/fill-stages.ts",
     "symbol": "product"
   },
@@ -838,16 +833,6 @@
     "rule": "no-regex",
     "file": "src/graph/graphql-read.ts",
     "symbol": "/[.*+?^${}()|[\\]\\\\]/"
-  },
-  {
-    "rule": "no-regex",
-    "file": "src/graph/graphql-read.ts",
-    "symbol": "/\\s+\\S*$/"
-  },
-  {
-    "rule": "no-regex",
-    "file": "src/graph/graphql-read.ts",
-    "symbol": "/^[0-9a-f]{7,64}$/"
   },
   {
     "rule": "no-regex",
@@ -1127,16 +1112,6 @@
   {
     "rule": "no-regex",
     "file": "src/product/cli.ts",
-    "symbol": "/Z$/"
-  },
-  {
-    "rule": "no-regex",
-    "file": "src/product/cli.ts",
-    "symbol": "/[-:.]/"
-  },
-  {
-    "rule": "no-regex",
-    "file": "src/product/cli.ts",
     "symbol": "/\\s+/"
   },
   {
@@ -1158,11 +1133,6 @@
     "rule": "no-regex",
     "file": "src/product/draft.ts",
     "symbol": "/^\\d{4}-\\d{2}-\\d{2}$/"
-  },
-  {
-    "rule": "no-regex",
-    "file": "src/product/entity-cli.ts",
-    "symbol": "/^field \"([^\"]+)\"/"
   },
   {
     "rule": "no-regex",
@@ -1443,11 +1413,6 @@
     "rule": "no-regex",
     "file": "src/server/http.ts",
     "symbol": "/^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2}):(\\d{2})(?:\\.(\\d{1,9}))?(Z|[+-]\\d{2}:\\d{2})$/"
-  },
-  {
-    "rule": "no-regex",
-    "file": "src/server/knowledge.ts",
-    "symbol": "/^\"[0-9]+\"$/"
   },
   {
     "rule": "no-regex",

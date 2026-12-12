@@ -12,7 +12,6 @@ export type WorkCommand =
   | { action: 'claim'; id: string; override?: string; allowBlockers?: readonly string[] }
   | { action: 'release-hold'; id: string }
   | { action: 'status'; id: string; status: string }
-  | { action: 'close'; id: string }
   | { action: 'add-comment'; id: string; text: string };
 
 export async function changeWork(owner: DatabaseOwner, manifest: KindsManifest, prefix: string, actor: ProducerBinding, command: WorkCommand) {
@@ -72,17 +71,7 @@ export async function changeWork(owner: DatabaseOwner, manifest: KindsManifest, 
     }
     const workflow = contract.vertex.find(vertex => vertex.name === target.kind)?.statusWorkflow;
     if (workflow === undefined) throw new AuthoredRefusal(400, `kind "${target.kind}": no work status workflow`);
-    let status: string;
-    if (command.action === 'status') status = command.status;
-    else {
-      const current = (await authoredEntity(tx, manifest, prefix, undefined, 'read', target.kind, { uid: target.uid })).entity!.values[workflow.field];
-      const closed = workflow.satisfies ?? [];
-      const available = closed.filter(to => current == null || workflow.transitions.some(rule => rule.from === current && rule.to === to));
-      const wanted = typeof current === 'string' && closed.includes(current) ? current : available[0];
-      if (wanted === undefined) throw new AuthoredRefusal(400, `${workflow.file}:${workflow.line}: kind "${target.kind}", no closing transition from ${JSON.stringify(current)}`);
-      status = wanted;
-    }
-    const entity = (await authoredEntity(tx, manifest, prefix, actor, 'edit', target.kind, { uid: target.uid, values: { [workflow.field]: status } })).entity!;
+    const entity = (await authoredEntity(tx, manifest, prefix, actor, 'edit', target.kind, { uid: target.uid, values: { [workflow.field]: command.status } })).entity!;
     return { ...entity, id: entityId(prefix, entity.uid, await workIdentities(tx)) };
   });
 }

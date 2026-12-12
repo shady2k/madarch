@@ -56,7 +56,7 @@ for(const scenario of cases)test(scenario.name,async()=>{
    delete (output as {evidence?:unknown}).evidence;
   }
   let admitted=0;
-  const run=runPluginTurn({productFolder:root,manifest:read.manifest,locks:new Map([['history',{id:'history',path:'plugins/history',version:'1.0.0',closure,line:1}]]),owner,snapshots:{pins:async()=>[],open:async()=>{throw new Error('no repository access expected');}},contract:graphContractOf(read.manifest),releaseHashes:[closure],sourceUid:'fixture',executeOperation:async(_unit,key)=>{if(key==='facts')admitted++;return {} as never;}},'history:code.commit',()=>{},undefined,undefined,{files:async()=>[],value:async()=>undefined},undefined,{keys:[{hash:'selected'}]});
+  const run=runPluginTurn({productFolder:root,manifest:read.manifest,locks:new Map([['history',{id:'history',path:'plugins/history',version:'1.0.0',closure,line:1}]]),owner,snapshots:{pins:async()=>[],open:async()=>{throw new Error('no repository access expected');}},contract:graphContractOf(read.manifest),releaseHashes:[closure],sourceUid:'fixture',executeOperation:async(_unit,key)=>{if(key==='facts')admitted++;return 1 as never;}},'history:code.commit',()=>{},undefined,undefined,{files:async()=>[],value:async()=>undefined},undefined,{keys:[{hash:'selected'}]});
   if(scenario.allowed){await run;expect(admitted).toBe(1);}
   else{await expect(run).rejects.toThrow('foreignSupport' in scenario&&!scenario.foreignSupport&&scenario.vertices.some(vertex=>vertex.kind==='foreign')?/plugins\/history\/plugin.json:\d+: vertices\[0\]\.kind: vertices\[0\]\.kind: the plugin declares no vertex kind "foreign"; it declares code\.commit/:/plugins\/history\/plugin.json:\d+: operation writes outside selected partition keys/);expect(admitted).toBe(0);}
  }finally{await owner.close();rmSync(root,{recursive:true,force:true});}
@@ -140,7 +140,7 @@ test('a file edge-only output owns the declared end for insertion and deletion',
       snapshots: { pins: async () => [], open: async (): Promise<never> => { throw new Error('no repository access expected'); } },
       executeOperation: async (_unit: string, key: string) => {
         if (key === 'fixture-operation') admitted += 1;
-        return { accepted: true } as never;
+        return 1 as never;
       },
     };
     const authority = pluginTurnAuthority(wiring, 'relations:code.file')!;

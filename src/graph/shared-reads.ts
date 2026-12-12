@@ -196,18 +196,19 @@ export function sharedGraphRead(source: SharedGraphSource) {
         // cannot be continued against another, and a projection that moved is `CURSOR_STALE`, never a shift. A search
         // whose kinds exclude the file kind has no source scope at all, so it neither reads nor binds the projection.
         const requestedKinds = (args as { kinds?: readonly string[] }).kinds;
-        const asksFileText = tool === 'search_entities' && (args as SharedReadInput<'search_entities'>).mode !== 'paths' &&
-          (requestedKinds === undefined || requestedKinds.includes(resolveFileText(manifest).kind));
+        const file = tool === 'search_entities' ? resolveFileText(manifest) : undefined;
+        const asksFileText = tool === 'search_entities' && (args as SharedReadInput<'search_entities'>).mode !== 'paths'
+          && file !== undefined && file.repositories.size > 0 && (requestedKinds === undefined || requestedKinds.includes(file.kind));
         const projection = asksFileText && source.sourceTextStamp !== undefined
           ? `|text:${await source.sourceTextStamp(transaction, manifest)}` : '';
         const page = new ReadPage(secret, catalogueRevision, `${catalogueRevision}:${revision}${projection}`, at,
           [tool, source.folder, source.scope], normalized(args, tool), cursor, source.note ? READ_NOTE_BYTES : 0);
         if (tool === 'graph_overview') return await overview(manifest, contract, args as SharedReadInput<'graph_overview'>, page, countKinds);
-        const read = atTime(page.at);
+        const read = atTime(page.at, tool === 'search_entities' ? (args as SharedReadInput<'search_entities'>).lang : undefined);
         if (tool === 'search_entities') {
           let build: PinnedTextBuildJob | undefined;
           const answer = await search(read, manifest, contract, args as SharedReadInput<'search_entities'>, page,
-            source.sourceText === undefined ? undefined : async ask => {
+            source.sourceText === undefined || file?.repositories.size === 0 ? undefined : async ask => {
               const result = await source.sourceText!({ ...ask, manifest });
               build ??= result.build;
               return result;

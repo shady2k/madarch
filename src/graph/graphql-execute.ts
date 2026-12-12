@@ -18,7 +18,7 @@ import type { KindsManifest } from '../product/manifest/kinds.js';
 import { readPublishedManifestWithRevision } from './manifest-publication.js';
 import { publishedManifestOf } from '../graphql/manifest.js';
 import { OWNED_LINK_COUNT_FIELD, RELATION_COUNT_FIELD, SchemaRefusal } from '../graphql/names.js';
-import { COCHANGE_ROWS, MAX_TRAIL_ROWS, RANKED_ROWS, SEARCH_GROUP_ROWS } from '../graphql/read-limits.js';
+import { COCHANGE_ROWS, MAX_TRAIL_ROWS, RANKED_ROWS } from '../graphql/read-limits.js';
 import { ReadContext, entityOf } from './graphql-read.js';
 import { graphqlSchemaOf, SCHEMA_GENERATOR_VERSION } from '../graphql/schema.js';
 import { readPublishedTemplates, templateAssertionsRevision, templateBootstrap, templatesOf } from './product-templates.js';
@@ -236,7 +236,7 @@ function boundedRows(value: unknown, limits: { readonly default: number; readonl
 }
 
 /** Ordinary lists that can reach an Entity without passing through a connection. */
-function entityListRows(schema: GraphQLSchema, parent: GraphQLNamedType | undefined, type: GraphQLOutputType | undefined, field: FieldNode, variables: Readonly<Record<string, unknown>> | undefined): number {
+function entityListRows(parent: GraphQLNamedType | undefined, type: GraphQLOutputType | undefined, field: FieldNode, variables: Readonly<Record<string, unknown>> | undefined): number {
   if (type === undefined || !isListType(getNullableType(type))) return 1;
   // Connection edges already carry the connection's first in the ordinary multiplier.
   if (field.name.value === 'edges' && parent?.name.endsWith('Connection')) return 1;
@@ -244,17 +244,6 @@ function entityListRows(schema: GraphQLSchema, parent: GraphQLNamedType | undefi
     case 'Cochange': return boundedRows(argumentOf(field, 'first', variables), COCHANGE_ROWS);
     case 'Ranked': return boundedRows(argumentOf(field, 'n', variables), RANKED_ROWS);
     case 'Entity': return MAX_TRAIL_ROWS;
-    case 'SearchHit': return 1; // The searchGroups field budgets each group's results.
-    case 'SearchGroup': {
-      // Grouped search reaches entities only through results. Bound both the groups and each group's results.
-      const kinds = argumentOf(field, 'kinds', variables);
-      const entity = schema.getType('Entity');
-      // The catalogue can also contribute its own group beside the grouped hits.
-      const allGroups = (isInterfaceType(entity) ? schema.getPossibleTypes(entity).length : 0) + 1;
-      const selected = Array.isArray(kinds) ? kinds : typeof kinds === 'string' ? [kinds] : undefined;
-      const groups = selected === undefined ? allGroups : Math.min(selected.length + Number(selected.includes('catalogue')), allGroups);
-      return groups * boundedRows(argumentOf(field, 'perKind', variables), SEARCH_GROUP_ROWS);
-    }
     // An unbounded list, such as assertion history, cannot safely host an ownership count.
     default: return MAX_NODES;
   }
@@ -296,7 +285,7 @@ export function queryCost(document: DocumentNode, schema: GraphQLSchema, variabl
           : multiplier * (relationCount ? listMultiplier * RELATION_COUNT_COST : projection ? Math.max(1, first) : first);
         if (selection.selectionSet !== undefined) {
           total += costOf(selection.selectionSet, type, multiplier * first, seen, multiplier,
-            listMultiplier * entityListRows(schema, parent, output, selection, variables));
+            listMultiplier * entityListRows(parent, output, selection, variables));
         }
       } else if (selection.kind === Kind.INLINE_FRAGMENT) {
         total += costOf(selection.selectionSet, typeOfName(selection.typeCondition?.name.value) ?? parent, multiplier, seen, connectionParent, listMultiplier);
@@ -396,9 +385,7 @@ function selectsField(document: DocumentNode, names: readonly string[]): boolean
   return found;
 }
 
-const SEARCH_PLANNER_SETTINGS = ['min_parallel_table_scan_size', 'parallel_setup_cost', 'parallel_tuple_cost'] as const;
-
-async function withSerialReads<T>(tx: OuterTransaction, read: (serial: OuterTransaction, querySearch: OuterTransaction['query']) => Promise<T>, signal?: AbortSignal): Promise<T> {
+async function withSerialReads<T>(tx: OuterTransaction, read: (serial: OuterTransaction) => Promise<T>, signal?: AbortSignal): Promise<T> {
   // One connection, one statement at a time: resolvers of one level run together.
   let queue: Promise<unknown> = Promise.resolve();
   let closed = false;
@@ -418,17 +405,6 @@ async function withSerialReads<T>(tx: OuterTransaction, read: (serial: OuterTran
     span.setAttribute('db.rows', result.rows.length);
     return result;
   }));
-  const querySearch: OuterTransaction['query'] = <Row extends object>(sql: string, params?: readonly unknown[]) => enqueue(async () => {
-    // Heap estimates exclude out-of-line text. Apply the parallel scan costs to this statement alone.
-    const { rows: [previous] } = await tx.query<Record<string, string>>(
-      `SELECT ${SEARCH_PLANNER_SETTINGS.map(name => `current_setting('${name}') AS ${name}`).join(', ')}`);
-    await tx.query(`SELECT ${SEARCH_PLANNER_SETTINGS.map(name => `set_config('${name}', '0', true)`).join(', ')}`);
-    // A failed SQL statement aborts the snapshot, so its transaction-local settings roll back with it.
-    const result = await tx.query<Row>(sql, params);
-    await tx.query(`SELECT ${SEARCH_PLANNER_SETTINGS.map((name, index) => `set_config('${name}', $${index + 1}, true)`).join(', ')}`,
-      SEARCH_PLANNER_SETTINGS.map(name => previous![name]));
-    return result;
-  });
   const transaction = new Proxy(tx, {
     get(target, property, receiver) {
       if (property === 'query') return query;
@@ -437,7 +413,7 @@ async function withSerialReads<T>(tx: OuterTransaction, read: (serial: OuterTran
     },
   });
   try {
-    return await read(transaction, querySearch);
+    return await read(transaction);
   } finally {
     closed = true;
     await queue;
@@ -525,7 +501,7 @@ export async function executeGraphql(owner: DatabaseOwner, product: GraphqlProdu
     }
   }
   const refusal = new AbortController();
-  const work = owner.transaction('snapshot', tx => withSerialReads(tx, async (serial, querySearch) => {
+  const work = owner.transaction('snapshot', tx => withSerialReads(tx, async serial => {
     await withSpan('db.query', { 'db.system': 'postgres' }, async (span) => {
       const sql = "SELECT set_config('statement_timeout', $1, true)";
       span.setAttribute('db.sql.bytes', Buffer.byteLength(sql));
@@ -563,7 +539,7 @@ export async function executeGraphql(owner: DatabaseOwner, product: GraphqlProdu
     }
     const { manifest, published, sdl, schema } = see;
     const structure = structureRevisionOf(sdl, templates.templates.templates);
-    const context = new ReadContext(serial, manifest, published, product.folder, operation.lang, structure, templates.templates, templates.files, new Map(templates.templates.templates.map((one) => [one.name, one.body])), templates.findings, product.readText, product.logs, {}, product.sourceProduct, product.readPinnedText, see.revision, querySearch);
+    const context = new ReadContext(serial, manifest, published, product.folder, operation.lang, structure, templates.templates, templates.files, new Map(templates.templates.templates.map((one) => [one.name, one.body])), templates.findings, product.readText, product.logs, {}, product.sourceProduct, product.readPinnedText, see.revision);
     const result = await execute({
       schema,
       document,

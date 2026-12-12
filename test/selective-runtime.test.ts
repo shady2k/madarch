@@ -1,3 +1,4 @@
+import { operationRequest } from './operation-request.js';
 import { writeFolderManifest } from './catalog-folder-fixture.js';
 import { afterAll, expect, test } from 'bun:test';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
@@ -16,15 +17,24 @@ afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
 test('a selected fill forwards agent and cap to the run without starting an adapter', async () => {
   const parsed = readKinds(folder);
-  if (parsed.present) expect(parsed.manifest.findings).toEqual([]);
-  const presses: unknown[] = [];
-  const product = { folder, fillPlan: () => ({ selectedKinds: ['probe.summary'], order: [], units: [], kinds: [], needsAgent: [], errors: [] }), startFill: async (press: unknown) => { presses.push(press); return { started: true, fill: { state: 'running' } }; } } as unknown as KnowledgeProduct;
+  if (!parsed.present) throw new Error('Expected a kinds manifest');
+  expect(parsed.manifest.findings).toEqual([]);
+  const presses: Parameters<KnowledgeProduct['startFill']>[0][] = [];
+  const product = new KnowledgeProduct({ productFolder: folder, storeRoot: join(folder, 'store'), fillQueued: true });
+  product.product = () => ({ folder } as ReturnType<KnowledgeProduct['product']>);
+  product.startFill = async press => {
+    presses.push(press);
+    return { started: true, runId: 'run-1', fill: { state: 'running', runId: 'run-1' } };
+  };
   const part = createKnowledgePart({ json: (status, body) => Response.json(body, { status }), refused: (status, error) => ({ response: Response.json({ error }, { status }) }), errorLog: () => undefined }, product, () => []);
-  const response = await part.fillSelected(new Request('http://wiki.test/api/fill-selected', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected: ['probe.summary'], agent: 'scripted', tokenCap: 200 }) }));
+  const response = await operationRequest(part, new Request('http://wiki.test/api/fill-runs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected: ['probe.summary'], agent: 'scripted', tokenCap: 200 }) }));
   const body = await response.response.json();
-  expect(body).not.toHaveProperty('error');
-  expect(response.response.status).toBe(202);
-  expect(presses).toEqual([{ selected: ['probe.summary'], agent: 'scripted', tokenCap: 200, pluginsOnly: false, targets: { kinds: ['probe.summary'], requested: ['probe.summary'] } }]);
+  expect(response.response.status, JSON.stringify(body)).toBe(202);
+  expect(body).toMatchObject({ runId: 'run-1', plan: { requestedKinds: ['probe.summary'] } });
+  expect(presses).toEqual([{
+    selected: ['probe.summary'], agent: 'scripted', tokenCap: 200, pluginsOnly: false,
+    targets: { kinds: ['probe.summary'], requested: ['probe.summary'], pluginsOnly: false },
+  }]);
 });
 
 test('the product refuses a disabled producer stage before queue acceptance', async () => {

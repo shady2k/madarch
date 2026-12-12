@@ -63,7 +63,7 @@ export interface SlowFile {
   readonly seconds: number;
   readonly reason: SlowReason;
   /**
-   * The cases the file holds, when a required job of its own runs it
+   * The cases the file holds, when the required slow-test matrix runs it
    * (`scripts/slow-matrix.ts`, the `slow-files` matrix of `.github/workflows/ci.yml`).
    * An entry without it runs only in the nightly slow run or in a named step.
    */

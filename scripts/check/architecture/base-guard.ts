@@ -153,7 +153,7 @@ export function baseGuardProblemLines(report: BaseGuardReport): string[] {
   const where = `${resolve(report.root, VIOLATION_LIST)}:1`;
   lines.push(...report.added.map((entry) =>
     NO_BASELINE_RULES.includes(entry.rule)
-      ? `${where}: ${entry.rule}: the entry ${entry.file}: ${entry.symbol ?? 'the file itself'} joined ${VIOLATION_LIST} since ${report.base}, and ${entry.rule} takes no baseline: dead code is fixed, never written into the list, and no owner decision keeps an entry of this rule`
+      ? `${where}: ${entry.rule}: the entry ${entry.file}: ${entry.symbol ?? 'the file itself'} joined ${VIOLATION_LIST} since ${report.base}, and ${entry.rule} takes no baseline: violations are fixed, never written into the list, and no owner decision keeps an entry of this rule`
       : `${where}: ${entry.rule}: the entry ${entry.file}: ${entry.symbol ?? 'the file itself'} joined ${VIOLATION_LIST} since ${report.base}, and no commit of this branch carries "${OWNER_DECISION_PREFIX}"; the list only shrinks, so the violation is fixed rather than listed — or the owner decides`,
   ));
   return lines;
