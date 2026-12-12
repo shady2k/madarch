@@ -61,8 +61,26 @@ export interface Operation extends Surface {
   dispatch(context: OperationContext, input: unknown): Promise<UnitToolAnswer>;
 }
 
-export function failure(code: z.output<typeof operationErrorCode>, message: string, path?: string, retryable = false): UnitToolAnswer {
-  return { isError: true, answer: { error: { code, message, path, fixHint: 'See madarch describe for the operation contract.', retryable } } };
+export function failure(code: z.output<typeof operationErrorCode>, message: string, path?: string, retryable = false, fixHint = 'See madarch describe for the operation contract.'): UnitToolAnswer {
+  return { isError: true, answer: { error: { code, message, path, fixHint, retryable } } };
+}
+
+/**
+ * The refusal one failed parse states: the first issue's own words, the JSON pointer of the field, and the keys the
+ * failing object accepts when the issue is an unknown one. A client that reads only the message still learns which
+ * field and which bound it broke, instead of guessing a smaller number call after call (ALX-3803).
+ */
+export function inputRefusal(surface: Surface, error: z.ZodError, hint: string): UnitToolAnswer {
+  const issue = error.issues.find(one => one.code === 'unrecognized_keys') ?? error.issues[0]!;
+  const parts: readonly (string | number | symbol)[] = issue.code === 'unrecognized_keys' ? [...issue.path, issue.keys[0]!] : issue.path;
+  const path = parts.map(part => '/' + String(part).replaceAll('~', '~0').replaceAll('/', '~1')).join('');
+  const accepted = issue.code === 'unrecognized_keys' && issue.path.length === 0 && isObjectSchema(surface.input)
+    ? ` Accepted keys: ${Object.keys(surface.input.shape).join(', ')}.` : '';
+  return failure('INVALID_ARGUMENT', `${issue.message}${accepted}`, path.slice(0, 512), false, hint);
+}
+
+function isObjectSchema(schema: z.ZodType): schema is z.ZodObject {
+  return schema instanceof z.ZodObject;
 }
 
 export function operation<T extends z.ZodType>(
@@ -79,12 +97,7 @@ export function operation<T extends z.ZodType>(
     if (!allowed(context)) return failure('OPERATION_UNAVAILABLE', 'This operation is unavailable in this context.');
     const execute = async () => {
       const parsed = surface.input.safeParse(input);
-      if (!parsed.success) {
-        const issue = parsed.error.issues[0]!;
-        const parts = issue.code === 'unrecognized_keys' ? [...issue.path, issue.keys[0]!] : issue.path;
-        const path = parts.map(part => '/' + String(part).replaceAll('~', '~0').replaceAll('/', '~1')).join('');
-        return failure('INVALID_ARGUMENT', 'The request does not match the operation input schema.', path.slice(0, 512));
-      }
+      if (!parsed.success) return inputRefusal(surface, parsed.error, `Run madarch describe ${surface.id} --json for the accepted keys and bounds.`);
       return await run(context, parsed.data);
     };
     const result = await (tool === undefined || context.invoke === undefined ? execute() : context.invoke(tool, input, execute));

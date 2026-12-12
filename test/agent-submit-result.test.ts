@@ -192,12 +192,12 @@ describe('submit_result leaves an entry it cannot take out, and names it', () =>
   const { lineEnd: _lineEnd, ...noEnd } = vertex.evidence;
   const { evidence: _evidence, ...withoutEvidence } = vertex;
   test.each([
-    ['no evidence', undefined, 'immutable'],
-    ['no lineStart', noStart, 'line range'],
-    ['no lineEnd', noEnd, 'line range'],
-    ['mutable code.file', { ...vertex.evidence, target: { kind: 'code.file', key: { path: 'docs/a.md' } } }, 'immutable'],
+    ['no evidence', undefined, 'evidenceBase'],
+    ['no lineStart', noStart, 'lineStart'],
+    ['no lineEnd', noEnd, 'lineEnd'],
+    ['mutable code.file', { ...vertex.evidence, target: { kind: 'code.file', key: { path: 'docs/a.md' } } }, 'evidenceBase'],
     ['lineEnd past the file', { ...vertex.evidence, lineEnd: 3 }, 'outside the graph file'],
-    ['missing digest', { ...vertex.evidence, target: { ...evidenceTarget, key: { digest: 'missing' } } }, 'immutable'],
+    ['missing digest', { ...vertex.evidence, target: { ...evidenceTarget, key: { digest: 'missing' } } }, 'evidenceBase'],
   ])('%s is left out with its place', async (_case, evidence, reason) => {
     const { submission, committed } = setup({ evidenceContracts: [...evidenceContracts, { name: 'code.file', evidence: undefined }] });
     const answer = await submission.submit({ vertices: [{ ...withoutEvidence, ...(evidence === undefined ? {} : { evidence }) }] });
@@ -228,6 +228,28 @@ describe('submit_result leaves an entry it cannot take out, and names it', () =>
     const second = await submission.submit({ vertices: [{ ...vertex, values: { title: 'B' } }] });
     expect(committed).toHaveLength(1);
     expect(JSON.stringify(second.answer)).toContain('duplicate of vertices[0]');
+  });
+
+  test('a bare uid as the evidence target is refused with the evidenceBase shape to copy (ALX-3803)', async () => {
+    const { submission, committed } = setup();
+    const bare = { ...vertex, evidence: { ...vertex.evidence, target: { uid: '00000000-0000-4000-8000-000000000000' } } };
+    const answer = await submission.putBatch('vertices', [bare]);
+    expect(committed).toHaveLength(0);
+    expect(answer.isError).toBe(true);
+    const error = (answer.answer as { error: { code: string; fixHint: string; items: { status: string; path?: string; reason?: string }[] } }).error;
+    expect(error.code).toBe('INVALID_ARGUMENT');
+    expect(error.fixHint).toContain('evidenceBase');
+    expect(error.items[0]).toMatchObject({ status: 'rejected', path: '/entities/0/evidence' });
+    expect(error.items[0]?.reason).toContain('evidenceBase');
+  });
+
+  test('a row without a usable citation names the evidenceBase it must copy', async () => {
+    const { submission, committed } = setup();
+    const answer = await submission.putBatch('vertices', [{ ...vertex, evidence: undefined }]);
+    expect(committed).toHaveLength(0);
+    const error = (answer.answer as { error: { fixHint: string; items: { reason?: string }[] } }).error;
+    expect(error.fixHint).toContain('evidenceBase');
+    expect(error.items[0]?.reason).toContain('evidenceBase');
   });
 });
 

@@ -563,7 +563,7 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
       expect(partial?.summary).toContain('published what it held (4)');
       expect(partial?.summary).toContain('declares no field "colour"');
       expect(partial?.summary).toContain('it does not match the protocol for this list');
-      expect(partial?.summary).toContain('it names no declared immutable graph content and line range as its evidence');
+      expect(partial?.summary).toContain('it is not a citation');
       expect(partial?.summary).toContain('declares no edge kind "domain.links-to-nothing"');
       // The record holds the whole answer the agent gave: five vertices and three edges, of which the two that stand were kept.
       const turns = readFileSync(f.record, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as { answer: { vertices: unknown[]; edges: unknown[] } });

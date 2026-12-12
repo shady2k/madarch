@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { Command } from 'commander';
 import { basename, resolve } from 'node:path';
 import { productWikiBase } from '../knowledge/addresses.js';
@@ -132,6 +133,22 @@ async function request(entry: Operation, options: LocationOptions, input: Record
   return response.ok ? 0 : response.status >= 500 ? 1 : 2;
 }
 
+/** The top-level keys a `--stdin` request takes, read from the registry's own input schema. */
+function stdinKeys(entry: Operation): string[] {
+  try {
+    const schema = z.toJSONSchema(entry.input, { io: 'input' }) as { properties?: Record<string, unknown> };
+    return Object.keys(schema.properties ?? {});
+  } catch {
+    return [];
+  }
+}
+
+function stdinHelp(entry: Operation): string {
+  const keys = stdinKeys(entry);
+  return keys.length === 0 ? 'Read one JSON request from standard input'
+    : `Read one JSON request from standard input (top-level keys: ${keys.join(', ')})`;
+}
+
 export function configureOperationCommands(root: Command, name: string, accept: (exit: number) => void): void {
   root.description(name === 'graph' ? 'Read the product graph and pinned source text' : 'Discover the operation contract');
   const commands = new Map<Command, Operation[]>();
@@ -151,7 +168,7 @@ export function configureOperationCommands(root: Command, name: string, accept: 
       .option('--home <folder>', 'Products home for local daemon discovery')
       .option('--api-url <url>', 'HTTP base URL of the product')
       .option('--json', 'Print the JSON response');
-    if (entry.stdin) command.option('--stdin', 'Read one JSON request from standard input');
+    if (entry.stdin) command.option('--stdin', stdinHelp(entry));
     if (argument !== undefined) command.argument(`[${argument.name}]`, argument.help);
     for (const option of entry.options ?? []) {
       const flag = Array.from(option.name, letter => letter >= 'A' && letter <= 'Z' ? '-' + letter.toLowerCase() : letter).join('');
@@ -169,6 +186,9 @@ export function configureOperationCommands(root: Command, name: string, accept: 
           if (held === null || typeof held !== 'object' || Array.isArray(held)) throw new Error('--stdin requires one JSON object.');
           input = held as Record<string, unknown>;
         } else {
+          if (value === undefined && parameters.length === 0 && argument !== undefined && !argument.required) {
+            throw new Error(`Supply ${argument.name}, one of its filter options, or --stdin.`);
+          }
           if (argument?.required && value === undefined) throw new Error(`Supply ${argument.name} or --stdin.`);
           if (argument !== undefined && value !== undefined) setInput(input, argument.path ?? [argument.name], cliValue(value, argument.type));
           for (const option of parameters) setInput(input, option.path ?? [option.name], cliValue(options[option.name]!, option.type));

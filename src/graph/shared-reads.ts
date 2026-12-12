@@ -196,7 +196,8 @@ export function sharedGraphRead(source: SharedGraphSource) {
         // cannot be continued against another, and a projection that moved is `CURSOR_STALE`, never a shift. A search
         // whose kinds exclude the file kind has no source scope at all, so it neither reads nor binds the projection.
         const requestedKinds = (args as { kinds?: readonly string[] }).kinds;
-        const asksFileText = tool === 'search_entities' && (args as SharedReadInput<'search_entities'>).mode !== 'paths' &&
+        const askedSearch = args as SharedReadInput<'search_entities'>;
+        const asksFileText = tool === 'search_entities' && askedSearch.mode !== 'paths' && (askedSearch.query ?? '') !== '' &&
           (requestedKinds === undefined || requestedKinds.includes(resolveFileText(manifest).kind));
         const projection = asksFileText && source.sourceTextStamp !== undefined
           ? `|text:${await source.sourceTextStamp(transaction, manifest)}` : '';

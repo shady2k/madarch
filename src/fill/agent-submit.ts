@@ -38,6 +38,7 @@ import { PluginEdgeResult, PluginEntityRef, PluginRemoval, PluginUnitEnd, Plugin
 import type { PluginContractDeclaration, PluginEdgeResult as EdgeResult, PluginEvidence, PluginFactsOperation, PluginUnitProblem as UnitProblem, PluginVertexResult as VertexResult } from '../plugin/protocol.js';
 import type { VertexContract } from '../graph/contract.js';
 import type { UnitToolAnswer } from '../fill/commands/types.js';
+import { evidenceFormat } from '../fill/commands/types.js';
 
 /** Where this module's own failures stand: its source path, never the path of the file the engine was bundled into. */
 const WHERE = 'src/fill/agent-submit.ts';
@@ -192,6 +193,16 @@ function identityOf(name: FactList, entry: unknown): string | undefined {
     : undefined;
 }
 
+/** An evidence target a client wrote as a uid or a `{uid}` ref instead of the pinned read's `evidenceBase`. */
+function namesBareReference(entry: unknown): boolean {
+  if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) return false;
+  const evidence = (entry as { readonly evidence?: unknown }).evidence;
+  if (evidence === null || typeof evidence !== 'object' || Array.isArray(evidence)) return false;
+  const target = (evidence as { readonly target?: unknown }).target;
+  const bare = (value: unknown) => typeof value === 'string' || (value !== null && typeof value === 'object' && !Array.isArray(value) && 'uid' in value && !('kind' in value));
+  return bare(target);
+}
+
 /** The words the left-out entries are named in, as the answer and the run's record carry them. */
 function leftOutText(dropped: readonly LeftOutEntry[]): string {
   return `${String(dropped.length)} ${dropped.length === 1 ? 'entry was' : 'entries were'} left out: ${dropped.map((one) => `${one.where}: ${one.reason}`).join('; ')}`;
@@ -246,7 +257,7 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
 
   const evidenceReason = async (evidence: PluginEvidence | undefined): Promise<string | undefined> => {
     const descriptor = host.evidenceContracts.find((kind) => kind.name === evidence?.target?.kind && kind.evidence?.immutable === true)?.evidence;
-    const missing = 'it names no declared immutable graph content and line range as its evidence';
+    const missing = `it is not a citation: ${evidenceFormat}`;
     if (evidence?.target === undefined || evidence.lineStart === undefined || evidence.lineEnd === undefined || descriptor?.contentField === undefined) return missing;
     const { target, lineEnd } = evidence;
     if (evidence.lineStart > lineEnd) return 'its evidence line range is reversed';
@@ -289,6 +300,10 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
       const where = `${name}[${String(index)}]`;
       const identity = identityOf(name, entry);
       if (!Value.Check(factLists[name], entry) || identity === undefined) {
+        if (namesBareReference(entry)) {
+          leftOut.push({ where, identity, code: 'EVIDENCE_INVALID', path: `/${batchPaths[name]}/${String(index)}/evidence`, reason: `its evidence.target is a bare uid: ${evidenceFormat}` });
+          continue;
+        }
         leftOut.push({ where, identity, reason: 'it does not match the protocol for this list' });
         continue;
       }
@@ -519,7 +534,7 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
       if (refused !== undefined || result.isError) {
         const code = refused?.code ?? (failedCommit ? 'NOT_COMMITTED' : 'INVALID_ARGUMENT');
         const detail = code === 'EVIDENCE_INVALID'
-          ? ['The evidence is unavailable or invalid.', 'Cite a verified immutable target and line range.']
+          ? [`The evidence is unavailable or invalid: ${refused?.reason ?? 'it names no verified immutable target and line range'}`, evidenceFormat]
           : code === 'CONFLICT'
             ? ['The batch conflicts with an earlier row for this identity.', 'Keep one consistent row per identity.']
             : code === 'NOT_COMMITTED'
@@ -541,7 +556,9 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
       dropped = [...dropped.filter(item => !failedRows.has(item.identity ?? item.where)), ...omissions];
     }
     if (items.every(item => item.status === 'rejected')) {
-      const failure = commandFailure(failedCommit ? 'NOT_COMMITTED' : 'INVALID_ARGUMENT', 'The batch admitted no rows.', 'Check the row diagnostics before submitting a correction.');
+      const refusedEvidence = items.some(item => item.code === 'EVIDENCE_INVALID');
+      const failure = commandFailure(failedCommit ? 'NOT_COMMITTED' : 'INVALID_ARGUMENT', 'The batch admitted no rows.',
+        refusedEvidence ? evidenceFormat : 'Check the row diagnostics before submitting a correction.');
       return { error: { ...failure.error, items } };
     }
     return { ...(answer.receipt == null ? {} : { receipt: answer.receipt }), items };

@@ -25,7 +25,7 @@ export const graphSchema = operation({
   options: [
     { name: 'kind', type: 'strings', path: ['kinds'], help: 'Kind names whose declared fields should be shown' },
     { name: 'includeEmpty', type: 'boolean', help: 'Include kinds with no entities' },
-    { name: 'limit', type: 'integer', help: 'Maximum kinds per page' },
+    { name: 'limit', type: 'integer', help: 'Maximum kinds per page (1–100)' },
     { name: 'cursor', type: 'string', help: 'Continue the previous page' },
   ],
   output: success(z.strictObject({
@@ -42,12 +42,12 @@ export const graphSearch = operation({
   input: sharedReadRequests.search_entities.schema, run: read('search_entities'), tool: 'search_entities', errors: common,
   help: sharedReadRequests.search_entities.description, example: 'madarch graph search "payment schedule" --limit 10',
   query: { query: 'string', mode: 'string', pathSuffix: 'string', kinds: 'strings', limit: 'integer', cursor: 'string' },
-  argument: { name: 'query', type: 'string', help: 'Search phrase', required: true }, stdin: true,
+  argument: { name: 'query', type: 'string', help: 'Search phrase; omit it with a filter (--mode paths, --path-suffix, --kinds) to list', required: false }, stdin: true,
   options: [
     { name: 'kinds', type: 'strings', help: 'Comma-separated kind names' },
-    { name: 'mode', type: 'string', help: 'Search all evidence (all) or file paths (paths)' },
-    { name: 'pathSuffix', type: 'string', help: 'File suffix to match in paths mode' },
-    { name: 'limit', type: 'integer', help: 'Maximum hits' },
+    { name: 'mode', type: 'string', help: 'Search all evidence (all) or list file paths (paths)' },
+    { name: 'pathSuffix', type: 'string', help: 'File suffix to match in paths mode (requires --mode paths)' },
+    { name: 'limit', type: 'integer', help: 'Maximum hits (1–50)' },
     { name: 'cursor', type: 'string', help: 'Continue the previous page' },
   ],
   output: success(z.strictObject({

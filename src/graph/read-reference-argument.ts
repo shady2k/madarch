@@ -13,8 +13,15 @@ export const graphRef: z.ZodType<ReadRef> = z.lazy(() => z.union([
 const cursor = z.string().min(1).max(2048).optional();
 const kinds = (max: number) => z.array(z.string()).min(1).max(max).optional();
 const positive = z.int().positive();
-const literal = z.string().trim().refine(value => [...value].length >= 1 && [...value].length <= 256 && !value.includes('\0'),
-  '1–256 Unicode code points of text').meta({ minLength: 1, maxLength: 256 });
+const words = (min: number, max: number) => z.string().trim()
+  .refine(value => [...value].length >= min && [...value].length <= max && !value.includes('\0'),
+    `${min}–${max} Unicode code points of text`)
+  .meta({ minLength: min, maxLength: max });
+const literal = words(1, 256);
+
+/** A phrase may be empty only beside a filter: listing needs no guess word (ALX-3803). */
+export const hasSearchFilter = (args: { readonly mode?: 'all' | 'paths'; readonly pathSuffix?: string; readonly kinds?: readonly string[] }) =>
+  args.mode === 'paths' || args.pathSuffix !== undefined || args.kinds !== undefined;
 
 export const sharedReadRequests = {
   graph_overview: {
@@ -23,14 +30,16 @@ export const sharedReadRequests = {
   },
   search_entities: {
     schema: z.strictObject({
-      query: literal,
+      query: words(0, 256).optional(),
       mode: z.enum(['all', 'paths']).optional(),
       pathSuffix: literal.optional(),
       kinds: kinds(32), limit: positive.max(50).optional(), cursor,
+    }).refine(hasSearchFilter, {
+      path: ['query'], message: 'Supply a search phrase, or a filter (mode paths, pathSuffix, kinds) to list without one.',
     }).refine(args => args.pathSuffix === undefined || args.mode === 'paths', {
       path: ['pathSuffix'], message: 'pathSuffix requires paths mode.',
     }),
-    description: 'Search names, paths, aliases and text. Use paths mode and optional pathSuffix (e.g. ".md") for file paths. Text selectors are grouped by kind. Check coverage.',
+    description: 'Search names, paths, aliases and text. Leave the phrase empty with a filter to list: mode paths lists file paths (optionally only those with pathSuffix, e.g. ".md"), and kinds lists the entities of those kinds. Check coverage.',
   },
   get_entities: {
     schema: z.strictObject({
