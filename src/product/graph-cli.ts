@@ -186,7 +186,7 @@ export function configureOperationCommands(root: Command, name: string, accept: 
           if (held === null || typeof held !== 'object' || Array.isArray(held)) throw new Error('--stdin requires one JSON object.');
           input = held as Record<string, unknown>;
         } else {
-          if (value === undefined && parameters.length === 0 && argument !== undefined && !argument.required) {
+          if (variants.length === 1 && value === undefined && parameters.length === 0 && argument !== undefined && !argument.required) {
             throw new Error(`Supply ${argument.name}, one of its filter options, or --stdin.`);
           }
           if (argument?.required && value === undefined) throw new Error(`Supply ${argument.name} or --stdin.`);
