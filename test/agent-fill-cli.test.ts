@@ -16,12 +16,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { connectRecordingAgent } from './confined-agent-record.js';
 import { readRunAgentExchanges } from '../src/fill/agent-exchange.js';
+import { connectAcpAgent } from '../src/fill/acp.js';
 import { runFill } from '../src/fill/run.js';
 import { answerPluginGraphQuery, createPluginGraphCache, pluginGraphAnswerer, pluginTurnAuthority, type PluginTurnWiring } from '../src/fill/plugin-turns.js';
 import { answerMembership } from '../src/fill/read-record.js';
 import { executeGraphql } from '../src/graph/graphql-execute.js';
 import { byCodePoint } from '../src/model/order.js';
-import { readProgress, readUnitReads } from '../src/graph/fill-orchestration.js';
+import { readProgress, readRunPauseSetting, readUnitReads } from '../src/graph/fill-orchestration.js';
 import { readPinnedGraphContract } from '../src/product/fill-stages.js';
 import { readKinds } from '../src/product/manifest/kinds.js';
 import { createTestDatabaseOwner, prepareTestStore } from './test-database.js';
@@ -569,12 +570,43 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
       // The run says it went over, and the unit that went over the cap says why it ended.
       const events = await readProgress(owner, run.runId);
       expect(events.some((event) => event.kind === 'unit-progress' && event.summary.includes('went over its bound after producing'))).toBe(true);
+      expect(events.find((event) => event.kind === 'run-token-overrun')?.summary).toContain('reported run spend 1000460');
       const failed = events.find((event) => event.kind === 'unit-failed' && event.unitId === units.find((unit) => unit.state === 'failed')?.unitId);
       expect(failed?.summary).toContain('was stopped by its tokens bound and is not retried');
       expect(failed?.summary).toContain('1,000,460 tokens (including cache reads)');
       // Only one turn asked the model anything: the second unit ended before its prompt.
       const turns = readFileSync(f.record, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as { task: { kind: string } });
       expect(turns.map((turn) => turn.task.kind)).toHaveLength(1);
+    } finally {
+      await owner.close();
+    }
+  }, 180_000);
+
+  test('a report after cancellation pauses before the next agent unit starts', async () => {
+    const f = fixture();
+    const owner = await createTestDatabaseOwner({ btreeGist: true, graphContract: await readPinnedGraphContract(f.product) });
+    try {
+      const run = await runFill({
+        product: f.product, targets: { kinds: ['domain', 'code.module'], requested: ['domain', 'code.module'] },
+        tokenCap: 4, database: owner,
+        prepareContract: async (contract) => { await prepareTestStore(owner, { contract }); },
+        home: f.home, steps: ['plugin-turns'], workers: 1, unconfined: true,
+        pluginAgent: {
+          adapter: {
+            id: 'fixture-acp', command: process.execPath,
+            args: [join(import.meta.dir, 'fixtures/acp-fake-agent/acp-fake-agent.ts'), '--scenario', 'cancel-usage'],
+          },
+          connect: connectAcpAgent,
+        },
+      });
+      expect(run).toMatchObject({ ok: true, state: 'paused' });
+      if (!run.ok) throw new Error(JSON.stringify(run));
+      const reason = 'Run token overrun: cap 4, estimate at stop 2, reported run spend 42.';
+      expect(await readRunPauseSetting(owner, run.runId)).toMatchObject({ afterTokens: null, reason });
+      const events = await readProgress(owner, run.runId);
+      expect(events.filter(event => event.kind === 'run-token-overrun')).toEqual([expect.objectContaining({ summary: reason })]);
+      const started = new Set(events.filter(event => event.kind === 'unit-started' && event.unitId.startsWith('plugin-turns/agent-fill:')).map(event => event.unitId));
+      expect(started.size).toBe(1);
     } finally {
       await owner.close();
     }

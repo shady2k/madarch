@@ -809,6 +809,7 @@ async function pluginUnitMeter(wiring: PluginTurnWiring, unit: PluginTurnUnit): 
     ...(unit.plugin.bounds === undefined ? {} : { bounds: unit.plugin.bounds }),
     ...(usage.budget === undefined ? {} : { budget: usage.budget }),
     ...(unitTokenShare === undefined ? {} : { unitTokenShare }),
+    ...(pause === undefined ? {} : { onOverrun: async (overrun, afterCancellation) => await pause.overrun(overrun, afterCancellation) }),
     save: pause === undefined ? write : async (rows) => {
       await write(rows);
       await pause.checkpoint();

@@ -312,9 +312,10 @@ export function agentCommandFacts(tool: string, outcome: AgentCommandOutcome): R
   if (unavailableCode !== undefined) facts['madarch.evidence.unavailable'] = unavailableCode;
   // A write stands under one receipt, and its rows say what the writer took and what it left out, with the UID and
   // the place of each: the reader never has to open the graph to read the receipt.
-  const receipt = stringOf(answer?.['receipt']);
+  const writeAnswer = objectOf(answer?.['data']) ?? answer;
+  const receipt = stringOf(writeAnswer?.['receipt']);
   if (receipt !== undefined) facts['madarch.receipt'] = cut(receipt).text;
-  const items = Array.isArray(answer?.['items']) ? answer['items'] as unknown[] : [];
+  const items = Array.isArray(writeAnswer?.['items']) ? writeAnswer['items'] as unknown[] : [];
   const rows: ReceiptRow[] = items.map((entry) => {
     const held = objectOf(entry);
     const index = numberOf(held?.['index']);
@@ -345,15 +346,15 @@ export function agentCommandFacts(tool: string, outcome: AgentCommandOutcome): R
       if (held.cut) facts['madarch.receipt.rejected.rows.cut'] = true;
     }
   }
-  const dropped = Array.isArray(answer?.['dropped']) ? (answer['dropped'] as unknown[]).length : 0;
+  const dropped = Array.isArray(writeAnswer?.['dropped']) ? (writeAnswer['dropped'] as unknown[]).length : 0;
   if (dropped > 0) facts['madarch.receipt.dropped'] = dropped;
   // The final marker states what ended the unit, beside its receipt and its counts.
-  const requestedStatus = stringOf(answer?.['requestedStatus']);
-  const effectiveStatus = stringOf(answer?.['effectiveStatus']);
+  const requestedStatus = stringOf(writeAnswer?.['requestedStatus']);
+  const effectiveStatus = stringOf(writeAnswer?.['effectiveStatus']);
   if (requestedStatus !== undefined) facts['madarch.end.requested'] = requestedStatus;
   if (effectiveStatus !== undefined) facts['madarch.end.effective'] = effectiveStatus;
-  const acceptedCount = numberOf(answer?.['acceptedCount']);
-  const rejectedCount = numberOf(answer?.['rejectedCount']);
+  const acceptedCount = numberOf(writeAnswer?.['acceptedCount']);
+  const rejectedCount = numberOf(writeAnswer?.['rejectedCount']);
   if (acceptedCount !== undefined) facts['madarch.receipt.accepted'] = acceptedCount;
   if (rejectedCount !== undefined) facts['madarch.receipt.rejected'] = rejectedCount;
   if (agentPhaseOfTool(tool) === 'unknown') facts['madarch.phase.unmapped'] = true;

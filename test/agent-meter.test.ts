@@ -133,6 +133,43 @@ describe('the meter counts what the agent reports', () => {
     expect(charges).toEqual([[2, false], [-2, false], [42, true]]);
     expect(budget.tokens).toBe(42);
   });
+  test('a late report records a run cap overrun before the next unit can start', async () => {
+    const cwd = folder();
+    const trace = openTrace({ store: cwd, runId: 'fill-test' });
+    const connection = await connectAcpAgent({ id: 'fake', command: process.execPath, args: [FAKE_AGENT, '--scenario', 'cancel-usage'] }, { cwd });
+    connections.push(connection);
+    await connection.initialize();
+    const session = await connection.newSession({ cwd });
+    const budget = new AgentRunBudget({ tokens: 10 });
+    const saved: AgentUsageRecord[] = [];
+    const overruns: unknown[] = [];
+    const meter = meterOf({
+      budget, unitTokenShare: 1, save: rows => { saved.push(...rows); },
+      onOverrun: async (overrun, afterCancellation) => { overruns.push({ ...overrun, afterCancellation }); },
+    });
+    try {
+      const turn = await runInTrace(trace, async () => await meter.runTurn(session, 'Measure a cancelled turn.'));
+      expect(turn.stop?.message).toContain('overrun');
+      expect(turn.stop?.message).toContain('10');
+      expect(turn.stop?.message).toContain('42');
+      expect(saved.at(-1)?.final).toBe(true);
+      expect(overruns).toEqual([{ limit: 10, estimateAtStop: 2, reported: 42, afterCancellation: true }]);
+      expect(meterOf({ budget }).overBudget()).toMatchObject({ scope: 'run', spent: 42, limit: 10 });
+    } finally { closeTrace(trace); }
+    const span = readTraceSpans(trace.file).find(item => item.name === 'agent.usage');
+    expect(span?.attributes).toMatchObject({ 'agent.budget.overrun': true, 'agent.budget.limit': 10, 'agent.budget.estimate_at_stop': 2, 'agent.budget.reported': 42 });
+  });
+  test('a normal final report above the run cap records an overrun, unlike one within the cap', async () => {
+    const overruns: [number, boolean][] = [];
+    const budget = new AgentRunBudget({ tokens: 10 });
+    const meter = meterOf({ budget, onOverrun: async (item, afterCancellation) => { overruns.push([item.reported, afterCancellation]); } });
+    await meter.endTurn({ usage: { inputTokens: 11, totalTokens: 11 } });
+    expect(overruns).toEqual([[11, false]]);
+    expect(meterOf({ budget }).overBudget()).toMatchObject({ scope: 'run', limit: 10, spent: 11 });
+    const below = meterOf({ budget: new AgentRunBudget({ tokens: 10 }), onOverrun: async (item, afterCancellation) => { overruns.push([item.reported, afterCancellation]); } });
+    await below.endTurn({ usage: { inputTokens: 10, totalTokens: 10 } });
+    expect(overruns).toEqual([[11, false]]);
+  });
   test('a cumulative report is counted once: the second turn adds the difference, per field and model', async () => {
     const session = await sessionOf({
       byPrompt: [

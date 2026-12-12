@@ -350,7 +350,13 @@ export async function runFillRole(options: FillRoleOptions): Promise<number> {
           const indexing = (async () => {
             while (running) {
               await Bun.sleep(250);
-              if (running) await buildPinnedText(held, isolationForPass(), log);
+              if (running) {
+                const unconfined = isolationForPass();
+                await serveFileTexts(held.queue, { store: held.storeFolder, unconfined }).catch((error: unknown) => {
+                  log(`madarch fill: the store ${held.storeFolder} could not answer a file read: ${error instanceof Error ? error.message : String(error)}`);
+                });
+                await buildPinnedText(held, unconfined, log);
+              }
             }
           })();
           try {

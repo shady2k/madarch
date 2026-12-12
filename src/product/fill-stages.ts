@@ -243,7 +243,7 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
   const pauseDatabase = { transaction: options.database.transaction.bind(options.database), graphContract: contract };
   // The gate stands whenever this run could take a pause: a press that named a bound, or a resume that may add one to a run
   // paused by hand. A run that never had a threshold and is not resumed takes none (review ALX-2214).
-  const pause = options.runId === undefined || (options.pauseAfterTokens === undefined && options.resume !== true) ? undefined : new RunBudgetPause({
+  const pause = options.runId === undefined || (options.pauseAfterTokens === undefined && options.resume !== true && budget === undefined) ? undefined : new RunBudgetPause({
     run: options.runId,
     ...(options.pauseAfterTokens === undefined ? {} : { afterTokens: options.pauseAfterTokens }),
     // The run's own record is where a resume raises the bound: this gate is built before the resume lands, so it reads the
@@ -252,9 +252,6 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
     owner: pauseDatabase,
     observe: async () => await readRunObservedUsage(options.database, options.runId!),
   });
-  // The one full read of the run's spend this process makes (review ALX-2214, item 11): every later turn's spend is a
-  // delta the meters hand to the gate, so no checkpoint sums the run's rows again.
-  if (pause !== undefined) await pause.initialize();
   const agentUsage = options.runId === undefined ? undefined : {
     run: options.runId,
     ...(budget === undefined ? {} : { budget }),
@@ -265,6 +262,8 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
   if (metadata !== undefined && !metadata.ok) throw new Error(metadata.findings.map((one) => `${one.file}:${one.line}: ${one.message}`).join('\n'));
   if (options.prepareContract !== undefined) await options.prepareContract(withManifestContract(contract));
   await createOneGraphSchema(options.database, withManifestContract(contract));
+  // Read the run's existing spend once the graph schema is ready. Meters report only deltas from here on.
+  if (pause !== undefined) await pause.initialize();
   if (metadata?.ok && metadata.value !== undefined) await publishValidatedManifests(options.database, metadata.value, withManifestContract(contract));
   // Building the registry loads the stages' own modules and their parsers: one span names what that cost.
   let pluginWiring:import('../fill/plugin-turns.js').PluginTurnWiring|undefined;
