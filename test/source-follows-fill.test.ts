@@ -12,12 +12,11 @@ import { executeGraphql } from '../src/graph/graphql-execute.js';
 import { createTestDatabaseOwner } from './test-database.js';
 import { withManifestContract } from '../src/graph/manifest-contract.js';
 import { FILE_TEXT_MAX_BYTES } from '../src/knowledge/file-text-shape.js';
-import { closureOf } from '../src/plugin/closure.js';
 import { readFolderManifestText, writeFolderManifest } from './catalog-folder-fixture.js';
 import { afterAll, beforeAll, expect, test, spyOn } from 'bun:test';
 import { Client } from 'pg';
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDatabaseOwner, type DatabaseOwner } from '../src/adapters/database-owner.js';
@@ -161,20 +160,7 @@ beforeAll(async () => {
   }
   writeFolderManifest(folder, stringify(declaration));
   useFixturePlugins(folder, ['disk', 'git'], ['fixture-text']);
-  // Recreate the prior release's source-only plugins and their exact locks before the real fill and HTTP read.
-  const locks = parse(readFileSync(join(folder, 'madarch/plugins.lock'), 'utf8')) as { plugins: { id: string; closure: string }[] };
-  for (const name of ['git', 'disk'] as const) {
-    const plugin = join(folder, 'plugins', name);
-    for (const file of ['package.json', 'bun.lock', 'glob.ts', 'node_modules']) rmSync(join(plugin, file), { recursive: true, force: true });
-    for (const file of ['reader', 'main']) writeFileSync(join(plugin, `${file}.ts`), readFileSync(join(import.meta.dir, 'fixtures/glob-legacy', `${name}-${file}.ts.txt`)));
-    if (name === 'git') {
-      // Approval is for the exact closure bytes, including the legacy manifest's JSON representation.
-      copyFileSync(join(import.meta.dir, 'fixtures/glob-legacy/git-plugin.json.txt'), join(plugin, 'plugin.json'));
-    }
-    const entry = locks.plugins.find(item => item.id === name)!;
-    entry.closure = closureOf(plugin).hash;
-  }
-  writeFileSync(join(folder, 'madarch/plugins.lock'), stringify(locks));
+  // The source walk uses this release's protocol and its matching bundled plugin closures.
   writeFileSync(join(folder, 'madarch', 'workflows.yaml'), 'workflows:\n  first-fill:\n    status: implemented\n    stages: [plugin-turns]\n');
   git(folder, 'add', '-A');
   git(folder, 'commit', '-qm', 'the product and its one repository');
