@@ -96,7 +96,7 @@ confinedTest.each([
           && condition.recordedSequence === condition.subject.discriminator)).toBe(true);
       }
       accepted.push(...(operation.edges ?? []));
-      return { written: operation.edges?.length ?? 0 };
+      return operation.edges?.length ?? 0;
     } },
   });
   const unit = { unitId: 'usage', kind: 'code.file', key: {}, inputs: { contract: glossary.outputs } };

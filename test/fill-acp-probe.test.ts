@@ -425,7 +425,7 @@ describe('`madarch fill --probe-acp`', () => {
     const cli = join(import.meta.dir, '..', 'scripts', 'madarch.ts');
     const run = Bun.spawnSync([process.execPath, cli, 'fill', '--probe-acp', '--agent', 'omp'], { cwd: join(import.meta.dir, '..') });
     expect(run.exitCode).toBe(2);
-    expect(run.stderr.toString()).toContain('--probe-acp reports the agents on this machine and fills nothing: drop --agent');
+    expect(run.stderr.toString()).toContain("unknown option '--agent'");
   });
 
   test('--json prints one object whose findings are the catalogue\'s, and holds still on a PATH without adapters', () => {

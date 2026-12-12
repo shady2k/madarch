@@ -142,7 +142,7 @@ describe.skipIf(sandboxProblem !== undefined)('the restored closure at work', ()
       trust: 'production',
       releaseHashes: [closure.hash],
       ...(cgroupParent() === undefined ? {} : { cgroupParent: cgroupParent() }),
-      operations: { async apply(_unitId, _key, operation) { operations.push(operation as FactsOperation); return { accepted: true }; } },
+      operations: { async apply(_unitId, _key, operation) { operations.push(operation as FactsOperation); return 1; } },
       graph: {
         ownFacts: async () => ({ vertices: [], edges: [] }),
         files: async () => [file],

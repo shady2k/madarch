@@ -453,12 +453,22 @@ async function workDetails(tx: OuterTransaction, contract: GraphContract, manife
   };
 }
 
-export async function workView(tx: OuterTransaction, manifest: KindsManifest, prefix: string, reference?: string, details = false) {
+export interface WorkListFilters {
+  readonly kind?: string;
+  readonly parent?: string;
+  readonly priority?: string;
+  readonly status?: string;
+  readonly ready?: boolean;
+  readonly details?: boolean;
+}
+
+export async function workView(tx: OuterTransaction, manifest: KindsManifest, prefix: string, reference?: string, details = false, filters: WorkListFilters = {}) {
   const contract = graphContractOf(manifest);
   const snapshot = await readWork(tx, contract, manifest, true);
   const identities = await workIdentities(tx);
   const ids = entityIdMap(prefix, identities);
-  const readyIds = new Set(ready(snapshot, {}).map(item => item.uid));
+  const queue = ready(snapshot, {});
+  const readyIds = new Set(queue.map(item => item.uid));
   const summary = (item: WorkItem) => ({
     ...readyItem(item), id: ids.get(item.uid)!, status: typeof item.status === 'string' ? item.status : null,
     title: String(item.values[manifest.kinds.get(item.kind)?.title ?? 'title'] ?? item.values['name'] ?? item.kind),
@@ -469,7 +479,14 @@ export async function workView(tx: OuterTransaction, manifest: KindsManifest, pr
     || (a.queuePosition ?? Infinity) - (b.queuePosition ?? Infinity) || byCodePoint(a.uid, b.uid));
   if (reference === undefined) {
     const describe = details ? await workDetails(tx, contract, manifest, snapshot) : undefined;
-    return { items: ordered.map(item => ({ ...summary(item), ...describe?.(item) })), item: null, available: true };
+    const parent = filters.parent === undefined ? undefined : resolveEntityId(prefix, filters.parent, identities);
+    if (parent !== undefined && !snapshot.byUid.has(parent)) throw new WorkQueueRefusal(parent, 'no active work item has this identity');
+    const items = (filters.ready ? queue : ordered).map(item => ({ ...summary(item), ...describe?.(item) }))
+      .filter(item => (filters.kind === undefined || item.kind === filters.kind)
+        && (filters.priority === undefined || item.effectivePriority === filters.priority)
+        && (filters.status === undefined || item.status === filters.status)
+        && (parent === undefined || item.parent === parent));
+    return { items, item: null, available: true };
   }
   const uid = resolveEntityId(prefix, reference, identities);
   const item = snapshot.byUid.get(uid);

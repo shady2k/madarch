@@ -132,9 +132,9 @@ test('the owner starts a fresh product, serves it, plans and runs the code fill,
   });
 
   await step('3 the plugins-only fill plan leaves no field of the code kinds to the agent', async () => {
-    const planned = await fetch(`${address}/api/fill-plan`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected: ['code.repository', 'code.directory', 'code.file'], pluginsOnly: true }) });
+    const planned = await fetch(`${address}/api/fill-plans`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected: ['code.repository', 'code.directory', 'code.file'], pluginsOnly: true }) });
     const view = (await planned.json()) as { plan?: { needsAgent?: { kind: string; fields: string[] }[]; pluginsOnly?: boolean } };
-    if (planned.status !== 200) throw new Error(`POST /api/fill-plan answered ${String(planned.status)}: ${JSON.stringify(view)}`);
+    if (planned.status !== 200) throw new Error(`POST /api/fill-plans answered ${String(planned.status)}: ${JSON.stringify(view)}`);
     if (view.plan?.pluginsOnly !== true) throw new Error(`the plan is not plugins-only: ${JSON.stringify(view)}`);
     // Every field of the three code kinds is a producer's: the state machines are a kind of their own (madarch-64o5.114).
     const named = view.plan?.needsAgent?.find((need) => need.kind === 'code.file')?.fields ?? [];
@@ -143,9 +143,9 @@ test('the owner starts a fresh product, serves it, plans and runs the code fill,
   });
 
   await step('3 the fill plan names the code kinds and their product prerequisites, with plugin units and no agent', async () => {
-    const answer = await fetch(`${address}/api/fill-selected`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected: ['code.repository', 'code.directory', 'code.file'], agent: null, tokenCap: null, pluginsOnly: true }) });
+    const answer = await fetch(`${address}/api/fill-runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected: ['code.repository', 'code.directory', 'code.file'], agent: null, tokenCap: null, pluginsOnly: true }) });
     const body = (await answer.json()) as { runId?: string; order?: string[]; plan?: { needsAgent?: { kind: string; fields: string[] }[] }; error?: { message?: string } };
-    if (answer.status !== 202) throw new Error(`POST /api/fill-selected answered ${String(answer.status)}: ${body.error?.message ?? JSON.stringify(body)}`);
+    if (answer.status !== 202) throw new Error(`POST /api/fill-runs answered ${String(answer.status)}: ${body.error?.message ?? JSON.stringify(body)}`);
     if (body.runId === undefined) throw new Error('the fill press answered no run id');
     const left = body.plan?.needsAgent?.find((need) => need.kind === 'code.file')?.fields ?? [];
     if (left.length !== 0) throw new Error(`the press leaves code.file fields to the agent: ${JSON.stringify(left)}`);
@@ -157,7 +157,7 @@ test('the owner starts a fresh product, serves it, plans and runs the code fill,
     const start = Date.now();
     let detail: any;
     while (Date.now() - start < 30_000) {
-      detail = ((await (await fetch(`${address}/api/fill-runs?run=${encodeURIComponent(runId)}`)).json()) as any).run;
+      detail = ((await (await fetch(`${address}/api/fill-runs/${encodeURIComponent(runId)}`)).json()) as any).run;
       if ((detail?.units?.length ?? 0) > 0 || ['succeeded', 'completed_partial', 'failed', 'blocked', 'cancelled'].includes(detail?.state)) break;
       await Bun.sleep(100);
     }
@@ -171,7 +171,7 @@ test('the owner starts a fresh product, serves it, plans and runs the code fill,
     const start = Date.now();
     let detail: any;
     while (Date.now() - start < 180_000) {
-      detail = ((await (await fetch(`${address}/api/fill-runs?run=${encodeURIComponent(runId)}`)).json()) as any).run;
+      detail = ((await (await fetch(`${address}/api/fill-runs/${encodeURIComponent(runId)}`)).json()) as any).run;
       if (['succeeded', 'completed_partial', 'failed', 'blocked', 'cancelled'].includes(detail?.state)) break;
       await Bun.sleep(250);
     }

@@ -1,3 +1,4 @@
+import { factsApplyFrameBytes } from 'madarch-plugin-sdk';
 import type { Unit, UnitResult, KeyValues, EdgeResult, ExtractContext, FactsOperation, Precondition, VertexResult } from 'madarch-plugin-sdk';
 
 /** The disk packing target leaves 48,576 bytes below the host's 1 MiB message limit. */
@@ -14,9 +15,8 @@ export function retainedFileFits(blob: VertexResult, file: VertexResult, placeme
   const edgeTerm = ({ kind, from, to }: EdgeResult): Precondition => ({
     subject: { sort: 'edge', kind, from, to }, recordedSequence: sequence,
   });
-  const requestBytes = (operation: FactsOperation, preconditions?: readonly Precondition[]) => bytesOf({
-    jsonrpc: '2.0', id: 'plugin-0000000000000000', method: 'facts.apply',
-    params: { unitId: 'disk:code.file#' + '0'.repeat(64), key: 'reconcile-' + '0'.repeat(64), operation, preconditions },
+  const requestBytes = (operation: FactsOperation, preconditions?: readonly Precondition[]) => factsApplyFrameBytes('disk:code.file#' + '0'.repeat(64), {
+    key: 'reconcile-' + '0'.repeat(64), operation, preconditions,
   });
   const edges = [...placements, about];
   const preconditions: Precondition[] = [{

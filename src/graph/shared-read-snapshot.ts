@@ -17,7 +17,7 @@ interface SharedReadSnapshot {
   readonly at: string;
   readonly manifest: KindsManifest;
   readonly contract: ReturnType<typeof graphContractOf>;
-  readonly atTime: (at: string) => ReadContext;
+  readonly atTime: (at: string, lang?: string) => ReadContext;
   readonly countKinds: (names: readonly string[], at: string) => Promise<Map<string, number>>;
 }
 
@@ -36,7 +36,7 @@ export async function sharedReadSnapshot<T>(
       catalogueRevision: publication.revision,
       manifest,
       contract,
-      atTime: at => ReadContext.forDevelopment(tx, manifest, publishedManifestOf(manifest), folder, undefined, at),
+      atTime: (at, lang) => ReadContext.forDevelopment(tx, manifest, publishedManifestOf(manifest), folder, lang, at),
       countKinds: (names, at) => countEffectiveKinds(tx, names, contract, at),
     });
   });

@@ -1,3 +1,4 @@
+import { operationRequest } from './operation-request.js';
 /**
  * The db-schema path end to end (decision 0035, items 6, 7, 15, 17 and 18; task madarch-47vw.3): the plugin reads the SQL
  * its TypeScript literals hold with parsers — a TypeScript parser for the literals, libpg_query for the SQL — and answers
@@ -121,7 +122,7 @@ describe.skipIf(sandboxProblem !== undefined)('the db-schema plugin on a source 
           expect(edge.values).toMatchObject({ target_column: 'id' });
         }
         operations.push(facts);
-        return { accepted: true };
+        return 1;
       } },
       pluginFolder: folder,
       closure,
@@ -208,7 +209,7 @@ describe.skipIf(sandboxProblem !== undefined)('declared SQL scope and explicit p
     const work = mkdtempSync(join(tmpdir(), 'madarch-schema-scope-'));
     const operations: FactsOperation[] = [];
     const host = new PluginHost({
-      operations: {async apply(_unitId,_key,operation){operations.push(operation as FactsOperation);return {accepted:true};}},
+      operations: {async apply(_unitId,_key,operation){operations.push(operation as FactsOperation);return 1;}},
       pluginFolder: join(PLUGINS, 'plugins', 'db-schema'), closure, repository: work, workRoot: join(work, 'host'),
       trust: 'production', releaseHashes: [closure.hash],
       ...(cgroupParent() === undefined ? {} : { cgroupParent: cgroupParent() }),
@@ -595,7 +596,7 @@ describe.skipIf(sandboxProblem !== undefined)('a product database whose sources 
         tables.push({ name: String(row.properties['name']), uid: String(row.uid), values: row.properties, columns: held.sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0)) });
       }
       const part = createKnowledgePart({ json: (status: number, body: unknown) => Response.json(body, { status }), refused: (status: number, error: unknown) => ({ response: Response.json({ error }, { status }) }), errorLog: () => undefined } as never, product, () => []);
-      const response = (await part.fillRuns(new Request(`http://wiki.test/api/fill-runs?run=${encodeURIComponent(runId)}`))).response;
+      const response = (await operationRequest(part, new Request(`http://wiki.test/api/fill-runs/${encodeURIComponent(runId)}`))).response;
       const body = await response.json() as { run?: { outcomes?: readonly { plugin: string; kind: string; reason?: string }[] } };
       const listed = body.run?.outcomes?.find((one) => one.plugin === 'db-schema' && one.kind === 'code.database');
       return {
@@ -858,7 +859,7 @@ describe.skipIf(sandboxProblem !== undefined)('db-schema output in the table pag
     const repository = { kind: 'code.repository', key: { name: 'app' } };
     const file = { kind: 'code.file', key: { path: 'src/schema.ts' }, keyEdges: { 'code.file-repository': repository } };
     const host = new PluginHost({
-      operations: { async apply(_unitId, _key, operation) { operations.push(operation as FactsOperation); return { accepted: true }; } },
+      operations: { async apply(_unitId, _key, operation) { operations.push(operation as FactsOperation); return 1; } },
       pluginFolder, closure, repository: folder, workRoot: join(work, 'host'),
       trust: 'production', releaseHashes: [closure.hash],
       ...(cgroupParent() === undefined ? {} : { cgroupParent: cgroupParent() }),

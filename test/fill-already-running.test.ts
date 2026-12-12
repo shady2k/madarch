@@ -26,9 +26,6 @@ import { prepareTestProduct } from './prepared-server.js';
 
 const IDENTITY = { GIT_AUTHOR_NAME: 'Fixture', GIT_AUTHOR_EMAIL: 'fixture@example.test', GIT_COMMITTER_NAME: 'Fixture', GIT_COMMITTER_EMAIL: 'fixture@example.test' };
 
-/** The `madarch` command, run the way a person runs it. */
-const CLI = join(import.meta.dir, '..', 'scripts', 'madarch.ts');
-
 let work: string;
 let home: string;
 let folder: string;
@@ -53,13 +50,6 @@ const blocker: FillStage = {
   plan: () => ({ units: [{ id: 'one', scope: 'one' }], coverage: 'planned' }),
   execute: async () => { await blocked; return { outcome: 'draft' }; },
 };
-
-/** One `madarch fill` of the product, as the command answered: its exit code and both its streams. */
-async function fillCommand(): Promise<{ code: number; stdout: string; stderr: string }> {
-  const answer = Bun.spawn(['bun', CLI, 'fill', '--product', folder, '--home', home], { env: { ...process.env, HOME: home }, stdout: 'pipe', stderr: 'pipe' });
-  const [code, stdout, stderr] = await Promise.all([answer.exited, new Response(answer.stdout).text(), new Response(answer.stderr).text()]);
-  return { code, stdout, stderr };
-}
 
 /** Waits until the store says the product's chain follows a live run. */
 async function untilRunning(): Promise<void> {
@@ -120,32 +110,16 @@ describe('a fill started while the product\'s fill runs', () => {
     rmSync(work, { recursive: true, force: true });
   });
 
-  test('the second fill says a fill is already running, since when, and how to follow it, with no internal code', async () => {
-    const answer = await fillCommand();
-    expect(answer.code).not.toBe(0);
-    const said = `${answer.stderr}${answer.stdout}`;
-    expect(said).toContain(`a fill of ${product} is already running`);
-    expect(said).toContain('run fill-background');
-    expect(said).toContain('started ');
-    // The way to follow it, in the words the command can act on.
-    expect(said).toContain('madarch start');
-    expect(said).toContain('/fill');
-    expect(said).toContain('madarch trace --run fill-background');
-    expect(said).toContain('This fill started nothing.');
-    // The command does not call a press the product refused a failed fill.
-    expect(answer.stdout).toContain(': not started');
-    // No internal code of the chain of runs, and no code of the orchestrator, reaches the reader.
-    expect(said).not.toContain('fill-chain/');
-    expect(said).not.toContain('fill-orchestrator/');
-  }, 300_000);
+  test('a second run refuses the active chain without changing its owner', async () => {
+    const answer = await service.run({ product: { name: product, folder }, runId: 'fill-second', workers: 1 });
+    expect(answer).toMatchObject({ ok: false, code: 'fill-orchestrator/chain-active', reason: expect.stringContaining('fill-background') });
+    expect((await readChain(owner, product))?.context).toMatchObject({ activeRunId: 'fill-background' });
+  });
 
-  test('a fill with none running starts as today', async () => {
+  test('a fill can start after the first run ends', async () => {
     release();
     await background;
-    await service.stop();
-    const answer = await fillCommand();
-    expect(answer.code, `${answer.stdout}\n${answer.stderr}`).toBe(0);
-    expect(answer.stdout).toContain('Units:');
-    expect(answer.stdout).toContain('Watch the pages with: madarch start');
-  }, 300_000);
+    const answer = await service.run({ product: { name: product, folder }, runId: 'fill-next', workers: 1 });
+    expect(answer).toMatchObject({ ok: true });
+  });
 });

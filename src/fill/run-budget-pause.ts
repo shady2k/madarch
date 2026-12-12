@@ -219,11 +219,19 @@ export class RunBudgetPause {
    * record, and one durable progress event in the run's journal. The write is idempotent, and a run that is no longer
    * running takes nothing.
    */
-  async #pause(tokens: number): Promise<void> {
+  async overrun(overrun: { readonly limit: number; readonly estimateAtStop: number; readonly reported: number }): Promise<void> {
+    if (this.#checking !== undefined) await this.#checking;
+    const reason = `Run token overrun: cap ${String(overrun.limit)}, estimate at stop ${String(overrun.estimateAtStop)}, reported run spend ${String(overrun.reported)}.`;
+    await recordRunPauseSetting(this.#options.owner, { runId: this.#options.run, afterTokens: this.#afterTokens, reason });
+    if (this.#state !== 'paused') await this.#pause(overrun.reported, reason);
+    else await appendProgress(this.#options.owner, { runId: this.#options.run, at: this.#options.clock?.() ?? Date.now(), stage: '', unitId: '', generation: null, kind: 'run-paused', summary: reason });
+  }
+
+  async #pause(tokens: number, overrideReason?: string): Promise<void> {
     const at = this.#options.clock?.() ?? Date.now();
     const afterTokens = this.#afterTokens;
-    if (afterTokens === null) return;
-    const reason = `${WHERE}: the run paused by its budget: the agent had observed ${tokensText(tokens)} tokens of the ${tokensText(afterTokens)} it was set to pause after`;
+    if (afterTokens === null && overrideReason === undefined) return;
+    const reason = overrideReason ?? `${WHERE}: the run paused by its budget: the agent had observed ${tokensText(tokens)} tokens of the ${tokensText(afterTokens!)} it was set to pause after`;
     await recordRunPauseSetting(this.#options.owner, { runId: this.#options.run, afterTokens, reason });
     // The authority goes first: the turn's tool calls are refused from here on, its batch admission is closed and its ACP
     // turn is cancelled. Only then is the pause asked for and shown — a status written while a turn could still write

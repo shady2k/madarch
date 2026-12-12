@@ -1,12 +1,7 @@
-/**
- * The product's search (decision 0036, section 7): the `searchGroups` root over labels and text fields, its answers
- * grouped by the kind they belong to, each group wearing the catalogue's word and its count, and every row the line a
- * reader knows it by (a file's path, a commit's short hash and its message). The top bar asks as the reader types; Enter
- * opens the results page, which asks the same root for the text its address names.
- */
-import { useMemo, useState, type ReactElement } from 'react';
+import { useEffect, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
-import { postQuery } from '../client.js';
+import { command, CommandError } from './command.js';
+import type { Navigation } from '../client.js';
 import { Button } from './ui/button.js';
 import { FilterBar, FilterField } from './ui/filter-bar.js';
 import { Input } from './ui/input.js';
@@ -35,28 +30,44 @@ export interface SearchGroup {
   readonly results: readonly SearchHit[];
 }
 
-/** The query one search runs: the grouped root of section 7, over every kind or the ones a section names. */
-function searchQuery(kinds: readonly string[] | undefined): string {
-  const selection = 'kind label count results { node { id kind label template } line matched }';
-  return kinds === undefined
-    ? `query Search($text: String!, $perKind: Int, $lang: String) { searchGroups(text: $text, perKind: $perKind, lang: $lang) { ${selection} } }`
-    : `query Search($text: String!, $perKind: Int, $kinds: [String!], $lang: String) { searchGroups(text: $text, kinds: $kinds, perKind: $perKind, lang: $lang) { ${selection} } }`;
+interface GraphSearchAnswer {
+  readonly data: {
+    readonly hits: readonly {
+      readonly ref: { readonly uid: string };
+      readonly kind: string;
+      readonly label: string;
+      readonly match: { readonly preview?: unknown };
+    }[];
+    readonly total: number;
+    readonly kindCounts?: Readonly<Record<string, number>>;
+  };
 }
 
-/** One search over the graph, grouped by kind, or the words that refused it. */
-export async function askSearch(base: string, text: string, kinds: readonly string[] | undefined, perKind: number, lang: string): Promise<{ groups?: readonly SearchGroup[]; failure?: string }> {
+export async function askSearch(base: string, text: string, kinds: readonly string[] | undefined, perKind: number,
+  navigation: Navigation | null, lang: string, signal?: AbortSignal,
+): Promise<{ groups?: readonly SearchGroup[]; total?: number; failure?: string }> {
   const trimmed = text.trim();
-  if (trimmed === '') return { groups: [] };
-  const result = await postQuery<{ searchGroups?: SearchGroup[] }>(base, searchQuery(kinds), { text: trimmed, perKind, lang, ...(kinds === undefined ? {} : { kinds }) });
-  // The frame says the server cannot be reached; the search adds no second message in a request's words.
-  if (result.offline === true) return { groups: [] };
-  if (result.errors.length > 0) return { failure: result.errors.map((error) => error.message).join('; ') };
-  return { groups: result.data?.searchGroups ?? [] };
-}
-
-/** How many answers the groups hold together. */
-export function totalOfGroups(groups: readonly SearchGroup[]): number {
-  return groups.reduce((sum, group) => sum + group.count, 0);
+  if (trimmed === '') return { groups: [], total: 0 };
+  const params = new URLSearchParams({ query: trimmed, declaredOnly: 'true', includeCatalogue: 'true', limit: '50', lang });
+  for (const kind of kinds ?? []) params.append('kinds', kind);
+  try {
+    const { data } = await command<GraphSearchAnswer>(base, `/api/graph/search?${params}`, { signal });
+    const byKind = new Map<string, SearchHit[]>();
+    for (const hit of data.hits) {
+      const group = byKind.get(hit.kind) ?? [];
+      byKind.set(hit.kind, group);
+      const preview = hit.match.preview;
+      const matched = typeof preview === 'object' && preview !== null && 'preview' in preview ? preview.preview : preview;
+      group.push({ node: { id: hit.ref.uid, kind: hit.kind, label: hit.label }, line: hit.label, matched: typeof matched === 'string' ? matched : '' });
+    }
+    return { groups: [...byKind].map(([kind, hits]) => ({ kind,
+      label: navigation?.kinds.find(entry => entry.kind === kind)?.many ?? kind,
+      count: data.kindCounts?.[kind] ?? hits.length, results: hits.slice(0, perKind),
+    })), total: data.total };
+  } catch (error) {
+    if (signal?.aborted || (error instanceof CommandError && error.code === 'offline')) return { groups: [] };
+    return { failure: error instanceof Error ? error.message : String(error) };
+  }
 }
 
 /** One row of the answers as the reader walks them with the arrow keys. */
@@ -100,7 +111,7 @@ function titleOfHit(hit: SearchHit): ReactElement {
 }
 
 /** The answers grouped by kind: each kind's word and count, its best rows, and the way to the whole answer. */
-export function GroupsOf({ groups, base, open, resultsHref, testId, active = -1 }: {
+export function GroupsOf({ groups, base, open, resultsHref, testId, active = -1, total }: {
   readonly groups: readonly SearchGroup[];
   readonly base: string;
   readonly open: (path: string) => void;
@@ -109,9 +120,9 @@ export function GroupsOf({ groups, base, open, resultsHref, testId, active = -1 
   readonly testId?: string;
   /** The row the arrow keys stand on: it is drawn as the active one. */
   readonly active?: number;
+  readonly total?: number;
 }): ReactElement {
   const { t } = useTranslation();
-  const total = totalOfGroups(groups);
   let at = -1;
   return (
     <SearchResults data-testid={testId ?? 'search-results'}>
@@ -132,7 +143,7 @@ export function GroupsOf({ groups, base, open, resultsHref, testId, active = -1 
       ))}
       {resultsHref === undefined ? null : (
         <SearchResultLink active={false} href={base + resultsHref} {...follow(open, base + resultsHref)} data-testid="search-all">
-          {t('knowledge.searchAll', { count: total })}
+          {t('knowledge.searchAll', { count: total ?? groups.reduce((sum, group) => sum + group.count, 0) })}
         </SearchResultLink>
       )}
     </SearchResults>
@@ -140,29 +151,43 @@ export function GroupsOf({ groups, base, open, resultsHref, testId, active = -1 
 }
 
 /** The search of a results page: the text its address names, asked once, drawn as the groups of its kinds. */
-export function SearchPageSection({ context }: { readonly context: SectionContext }): ReactElement {
+function SearchPageSection({ context }: { readonly context: SectionContext }): ReactElement {
   const { t } = useTranslation();
-  const groups = useMemo(() => (Array.isArray(context.data) ? (context.data as SearchGroup[]) : []), [context.data]);
   // The words the address named, so the empty answer says what was searched rather than claiming nothing anywhere.
-  const words = typeof context.variables['text'] === 'string' ? context.variables['text'] : '';
+  const words = context.routeParams?.['text'] ?? '';
+  const [answer, setAnswer] = useState<Awaited<ReturnType<typeof askSearch>>>();
+  const { base, navigation, language } = context;
+  useEffect(() => {
+    const request = new AbortController();
+    setAnswer(undefined);
+    void askSearch(base, words, undefined, 20, navigation, language, request.signal).then(result => {
+      if (!request.signal.aborted) setAnswer(result);
+    });
+    return () => request.abort();
+  }, [base, words, navigation, language]);
+  const groups = answer?.groups ?? [];
   return (
     <Stack>
       <Metadata>{t('knowledge.searchResults')}</Metadata>
-      {groups.length === 0 ? <Paragraph>{t('knowledge.searchEmpty', { text: words })}</Paragraph> : <GroupsOf groups={groups} base={context.base} open={context.open} testId={RESULTS_CONTROL.testId} />}
+      {answer?.failure === undefined ? null : <Paragraph role="alert">{answer.failure}</Paragraph>}
+      {answer?.groups === undefined ? null : groups.length === 0 ? <Paragraph>{t('knowledge.searchEmpty', { text: words })}</Paragraph> : <GroupsOf groups={groups} base={context.base} open={context.open} testId={RESULTS_CONTROL.testId} />}
     </Stack>
   );
 }
 
 /** The search section of a template: its own field and answers, for a page that holds one. */
 export function SearchSection({ context }: { readonly context: SectionContext }): ReactElement {
+  return context.section.params['results'] === true ? <SearchPageSection context={context} /> : <SearchField context={context} />;
+}
+
+function SearchField({ context }: { readonly context: SectionContext }): ReactElement {
   const { t } = useTranslation();
-  if ((context.section.query ?? '').trim() !== '') return <SearchPageSection context={context} />;
   const [text, setText] = useState('');
   const [groups, setGroups] = useState<readonly SearchGroup[] | undefined>(undefined);
   const [failed, setFailed] = useState<string | undefined>(undefined);
   const kinds = Array.isArray(context.section.params['kinds']) ? (context.section.params['kinds'] as string[]).filter((one) => typeof one === 'string') : undefined;
   const ask = async (): Promise<void> => {
-    const result = await askSearch(context.base, text, kinds, 10, context.language);
+    const result = await askSearch(context.base, text, kinds, 10, context.navigation, context.language);
     if (result.failure !== undefined) { setFailed(result.failure); return; }
     setFailed(undefined);
     setGroups(result.groups);

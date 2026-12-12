@@ -55,7 +55,7 @@ test.skipIf(sandboxProblem !== undefined)('a unit over more files than the silen
     },
     // The plugin's reconciliation sends its facts through the trusted operation host (decision 0039); this case reads
     // whether the heartbeat keeps up, so the host admits each operation at once.
-    operations: { async apply() { return { accepted: true }; } },
+    operations: { async apply() { return 1; } },
     // The one blob read (decision 0038): the graph names the blob, and the host answers its text.
     readBlob: async (ask) => {
       const text = files.get(String(ask.blob).replace(/^blob-/u, '')) ?? '';

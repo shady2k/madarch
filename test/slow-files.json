@@ -28,11 +28,13 @@
     },
     {
       "path": "test/agent-fill-cli.test.ts",
+      "cases": 5,
+      "anchor": "graph.search finds pinned source and its citation survives fill through REST, CLI and bwrap",
       "seconds": 163.3,
       "reason": "green-slow",
       "result": "green",
       "owner": "madarch-x9a7.3",
-      "defect": "The four cases drive the same ACP turn through the fill CLI. Their real file, directory and content prerequisites are repeated test setup, not a shared filled store; the GitHub runner measurement confirms the complete file is green.",
+      "defect": "The five cases drive the same ACP turn through the fill CLI. Their real file, directory and content prerequisites are repeated test setup, not a shared filled store; the GitHub runner measurement confirms the complete file is green.",
       "replacement": "Use a minimal manifest with real file, directory and content prerequisites to drive the same ACP turn through the fill CLI, not a shared filled store; preserve assertions at test/agent-fill-cli.test.ts:189,193,292,337.",
       "exit": "Remove this entry only after a green complete-file runner measurement of test/agent-fill-cli.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the required job that runs this file stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
     },
@@ -527,6 +529,17 @@
       "defect": "Both blob-range and no-read cases time out after the host rejects rights-mismatch: the plugin announces graph read rights that its contract does not grant.",
       "replacement": "Align each fixture introduction with its declared rights and assert blob line ranges for the granted case and a plugin-named refusal for the no-read case.",
       "exit": "Rewrite test/plugin-read.test.ts to cover the behavior above, pass the rewritten file and its affected cases in the blocking suite, then remove this entry after a green single-file run at or below 30 seconds."
+    },
+    {
+      "path": "test/plugin-sdk-release.test.ts",
+      "seconds": 117.344,
+      "reason": "green-slow",
+      "result": "green",
+      "owner": "madarch-2546",
+      "cases": 1,
+      "defect": "This acceptance case compiles the release entry point, creates a fresh product store and fills a pinned glossary through the confined bundled SDK. The complete isolated run exceeded the 30-second shard budget.",
+      "replacement": "Reuse a release binary built by CI if it can be supplied to the test without removing the compiled runtime, the sandbox, or the graph assertion.",
+      "exit": "Return the file to the blocking shards after a green isolated measurement at or below 30 seconds and verified required coverage."
     },
     {
       "path": "test/postgres-cluster-owner.test.ts",

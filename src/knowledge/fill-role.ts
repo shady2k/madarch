@@ -350,7 +350,13 @@ export async function runFillRole(options: FillRoleOptions): Promise<number> {
           const indexing = (async () => {
             while (running) {
               await Bun.sleep(250);
-              if (running) await buildPinnedText(held, isolationForPass(), log);
+              if (running) {
+                const unconfined = isolationForPass();
+                await serveFileTexts(held.queue, { store: held.storeFolder, unconfined }).catch((error: unknown) => {
+                  log(`madarch fill: the store ${held.storeFolder} could not answer a file read: ${error instanceof Error ? error.message : String(error)}`);
+                });
+                await buildPinnedText(held, unconfined, log);
+              }
             }
           })();
           try {
@@ -524,7 +530,7 @@ async function runClaimedFill(options: FillRoleOptions, state: RoleState, held: 
       ...(data.retries === undefined ? {} : { retries: data.retries }),
       database: owner,
       prepareContract: async (contract) => await requestStorePreparation(join(held.storeFolder, 'graph'), contract, await readPinnedPluginInstallations(productFolder)),
-      // The language the press named, as `madarch fill --language` names it: a run that asks for another language
+      // The language the press named, as `madarch fill start --language` names it: a run that asks for another language
       // translates the pages it writes (madarch-8bdc.12).
       ...(data.language === undefined ? {} : { language: data.language }),
       // The entities the press asked for (madarch-stm0.6): the catalogue's selection, its dependencies added, in order.
