@@ -1,5 +1,33 @@
 # Which names this reference asks to be scored on
 
+This rubric accompanies `answer-key.json` v4 at `snapshot-final`
+(`0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e`).
+
+## Domains and glossary
+
+- **Required domains (2).** Orders covers placing orders and managing their
+  state. Payments covers charging cards and issuing refunds. The vision and
+  architecture describe these business responsibilities.
+- **Required terms (7).** Each definition in `docs/glossary.md:3–9` counts
+  once. The glossary line identifies the term and its meaning.
+- **Required memberships (8).** Orders uses Order, Outbox and Zero-rated.
+  Payments uses CardToken, PaymentToken and Capture. Both domains use
+  Idempotency key, for repeating order placement and preventing repeat charges.
+  Each membership is an outgoing `term.in-domain` edge to the named domain.
+- **Acceptable variants.** Equivalent names such as “Ordering” and “Card
+  payments”, and faithful paraphrases of the definitions, describe the same
+  facts. Cite any of the listed evidence locations for the same fact. The
+  reference leaves domain classifications and subdivisions to human review.
+
+The automated match compares kind and overlapping source lines. Domains also
+require a name from the entry's `acceptedNames` list. Review the semantic
+fit of definitions and evidence separately. For `term.in-domain` precision,
+divide the matched count by the sum of matches, extras and
+`unmatchedEndpoints.get('term.in-domain')` (zero when absent). For recall,
+divide by the sum of matches and missing links.
+
+## Scored kinds and relations
+
 One row per node kind and relation the reference uses, and `code.references`,
 which it does not state. `recall: no` prints `n/a` for that name's recall;
 `scored: no` keeps both sides of the name out of every count, because the
@@ -66,6 +94,8 @@ a lie.
 | `code.table` | yes | yes | |
 | `code.task` | yes | yes | |
 | `code.test-case` | yes | yes | |
+| `doc.term` | yes | yes | |
+| `domain` | yes | yes | |
 | `code.alters` | yes | yes | |
 | `code.authored` | yes | yes | |
 | `code.backed-by` | yes | yes | |
@@ -112,4 +142,5 @@ a lie.
 | `code.uses-database` | yes | yes | |
 | `code.uses-type` | yes | yes | |
 | `code.writes-table` | yes | yes | |
+| `term.in-domain` | yes | yes | |
 | `code.references` | no | no | the reference states calls (`code.calls`) and the types a signature names (`code.uses-type`); a name mention resolved to a symbol is an extraction reading the reference does not state, so the relation is not scored either way |

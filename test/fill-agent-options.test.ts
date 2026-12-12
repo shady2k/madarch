@@ -23,19 +23,44 @@ test('fill exposes agent and cap and promises prerequisites only', async () => {
   expect(text).not.toContain('kinds that need it');
 });
 
-for (const [flag, path, invalidValues] of [
-  ['--max-units', '/maxUnits', ['0', '-1', '1.5', 'two']],
-  ['--retries', '/retries', ['-1', '1.5', 'two']],
-  ['--token-cap', '/tokenCap', ['0', '-1', '1.5', 'NaN']],
+/**
+ * A refused run states the machine code and the field it refused (ALX-3803), so a client acts on the answer instead of
+ * guessing a smaller number; the reason names the bound the value broke (ALX-3700).
+ */
+async function refusalOf(...args: readonly string[]): Promise<{ code: string; message: string; path?: string }> {
+  const child = Bun.spawn([process.execPath, join(import.meta.dir, '../scripts/madarch.ts'), 'fill', 'start', ...args, '--api-url', api.url.origin, '--json'], { stdout: 'pipe', stderr: 'pipe' });
+  const [status, output, error] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+  expect({ status, stderr: error }).toEqual({ status: 2, stderr: '' });
+  return (JSON.parse(output) as { error: { code: string; message: string; path?: string } }).error;
+}
+
+for (const [flag, value, path, reason] of [
+  ['--max-units', '0', '/maxUnits', 'Too small: expected number to be >0'],
+  ['--max-units', '-1', '/maxUnits', 'Too small: expected number to be >0'],
+  ['--max-units', '1.5', '/maxUnits', 'Invalid input: expected number, received string'],
+  ['--max-units', 'two', '/maxUnits', 'Invalid input: expected number, received string'],
+  ['--retries', '-1', '/retries', 'Too small: expected number to be >=0'],
+  ['--retries', '1.5', '/retries', 'Invalid input: expected number, received string'],
+  ['--retries', 'two', '/retries', 'Invalid input: expected number, received string'],
 ] as const) {
-  for (const value of invalidValues) {
-    test(`fill refuses ${flag} ${value} before execution`, async () => {
-      const child = Bun.spawn([process.execPath, join(import.meta.dir, '../scripts/madarch.ts'), 'fill', 'start', flag, value, '--api-url', api.url.origin, '--json'], { stdout: 'pipe', stderr: 'pipe' });
-      const [status, output] = await Promise.all([child.exited, new Response(child.stdout).text()]);
-      expect(status).toBe(2);
-      const { error } = JSON.parse(output);
-      expect(error).toMatchObject({ code: 'INVALID_ARGUMENT', path });
-      if (value === '0') expect(error.message).toContain('Too small: expected number to be >0');
-    });
-  }
+  test(`fill refuses ${flag} ${value} before execution`, async () => {
+    const error = await refusalOf(flag, value);
+    expect(error.code).toBe('INVALID_ARGUMENT');
+    expect(error.path).toBe(path);
+    expect(error.message).toContain(reason);
+  });
+}
+
+for (const [cap, reason] of [
+  ['0', 'Too small: expected number to be >0'],
+  ['-1', 'Too small: expected number to be >0'],
+  ['1.5', 'Invalid input: expected number, received string'],
+  ['NaN', 'Invalid input: expected number, received string'],
+] as const) {
+  test(`fill refuses invalid token cap ${cap} before execution`, async () => {
+    const error = await refusalOf('--token-cap', cap);
+    expect(error.code).toBe('INVALID_ARGUMENT');
+    expect(error.path).toBe('/tokenCap');
+    expect(error.message).toContain(reason);
+  });
 }

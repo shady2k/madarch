@@ -1,5 +1,5 @@
 {
-  "fixtureVersion": 3,
+  "fixtureVersion": 4,
   "snapshots": {
     "snapshot-2026-05-01": "a5cd30ac38f956862c292bedfc9144288b4beb9a",
     "snapshot-2026-06-01": "c2e6657b75400db8cfec0c529600916635522c46",
@@ -5051,11 +5051,71 @@
     },
     {
       "id": "doc.glossary",
-      "location": {
-        "snapshot": "snapshot-final",
-        "path": "docs/glossary.md",
-        "anchor": "**Outbox**"
-      },
+      "locations": [
+        {
+          "snapshot": "snapshot-final",
+          "path": "docs/glossary.md",
+          "anchor": "**Order**",
+          "startLine": 3,
+          "endLine": 3,
+          "commit": "0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e",
+          "blob": "713f608099e85370142935ea912fa5ead6dda1ea"
+        },
+        {
+          "snapshot": "snapshot-final",
+          "path": "docs/glossary.md",
+          "anchor": "**Outbox**",
+          "startLine": 4,
+          "endLine": 4,
+          "commit": "0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e",
+          "blob": "713f608099e85370142935ea912fa5ead6dda1ea"
+        },
+        {
+          "snapshot": "snapshot-final",
+          "path": "docs/glossary.md",
+          "anchor": "**Idempotency key**",
+          "startLine": 5,
+          "endLine": 5,
+          "commit": "0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e",
+          "blob": "713f608099e85370142935ea912fa5ead6dda1ea"
+        },
+        {
+          "snapshot": "snapshot-final",
+          "path": "docs/glossary.md",
+          "anchor": "**CardToken**",
+          "startLine": 6,
+          "endLine": 6,
+          "commit": "0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e",
+          "blob": "713f608099e85370142935ea912fa5ead6dda1ea"
+        },
+        {
+          "snapshot": "snapshot-final",
+          "path": "docs/glossary.md",
+          "anchor": "**PaymentToken**",
+          "startLine": 7,
+          "endLine": 7,
+          "commit": "0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e",
+          "blob": "713f608099e85370142935ea912fa5ead6dda1ea"
+        },
+        {
+          "snapshot": "snapshot-final",
+          "path": "docs/glossary.md",
+          "anchor": "**Capture**",
+          "startLine": 8,
+          "endLine": 8,
+          "commit": "0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e",
+          "blob": "713f608099e85370142935ea912fa5ead6dda1ea"
+        },
+        {
+          "snapshot": "snapshot-final",
+          "path": "docs/glossary.md",
+          "anchor": "**Zero-rated**",
+          "startLine": 9,
+          "endLine": 9,
+          "commit": "0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e",
+          "blob": "713f608099e85370142935ea912fa5ead6dda1ea"
+        }
+      ],
       "expectedWikiStatement": "docs/glossary.md defines Order, Outbox, Idempotency key, CardToken, PaymentToken, Capture and Zero-rated.",
       "evidenceClass": "document-fact",
       "viewpoints": [
@@ -5067,7 +5127,196 @@
         "mustShow": [
           "seven terms"
         ],
-        "mustLink": [],
+        "mustLink": [
+          "the definition line of each glossary term"
+        ],
+        "mustNotClaim": []
+      }
+    },
+    {
+      "id": "doc.domains.orders",
+      "locations": [
+        {
+          "snapshot": "snapshot-final",
+          "path": "docs/vision.md",
+          "anchor": "places the order",
+          "startLine": 25,
+          "endLine": 25,
+          "commit": "0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e",
+          "blob": "67713d1f5072ea97a512a8c6ea1a1db17978001c"
+        },
+        {
+          "snapshot": "snapshot-final",
+          "path": "docs/architecture.md",
+          "anchor": "Orders and their state machine",
+          "startLine": 7,
+          "endLine": 7,
+          "commit": "0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e",
+          "blob": "18b62ed0c784174f37e624c7abe6af7dc8b3ee03"
+        }
+      ],
+      "expectedWikiStatement": "Orders covers placing and managing the state of orders.",
+      "evidenceClass": "inference",
+      "viewpoints": [
+        "newcomer",
+        "architect"
+      ],
+      "requiredNow": true,
+      "judge": {
+        "readerTask": "Find the business area that owns order placement and state.",
+        "mustShow": [
+          "the Orders business area"
+        ],
+        "mustLink": [
+          "the order journey or the Orders role"
+        ],
+        "mustNotClaim": []
+      }
+    },
+    {
+      "id": "doc.domains.payments",
+      "locations": [
+        {
+          "snapshot": "snapshot-final",
+          "path": "docs/vision.md",
+          "anchor": "authorize the card",
+          "startLine": 26,
+          "endLine": 26,
+          "commit": "0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e",
+          "blob": "67713d1f5072ea97a512a8c6ea1a1db17978001c"
+        },
+        {
+          "snapshot": "snapshot-final",
+          "path": "docs/architecture.md",
+          "anchor": "Charges and refunds",
+          "startLine": 8,
+          "endLine": 8,
+          "commit": "0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e",
+          "blob": "18b62ed0c784174f37e624c7abe6af7dc8b3ee03"
+        }
+      ],
+      "expectedWikiStatement": "Payments covers card charges, capture and refunds.",
+      "evidenceClass": "inference",
+      "viewpoints": [
+        "newcomer",
+        "architect"
+      ],
+      "requiredNow": true,
+      "judge": {
+        "readerTask": "Find the business area that owns capturing and refunding payments.",
+        "mustShow": [
+          "the Payments business area"
+        ],
+        "mustLink": [
+          "the payment and refund journey or the Payments role"
+        ],
+        "mustNotClaim": []
+      }
+    },
+    {
+      "id": "doc.glossary.capture-domain",
+      "locations": [
+        {
+          "snapshot": "snapshot-final",
+          "path": "docs/glossary.md",
+          "anchor": "**Capture**",
+          "startLine": 8,
+          "endLine": 8,
+          "commit": "0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e",
+          "blob": "713f608099e85370142935ea912fa5ead6dda1ea"
+        },
+        {
+          "snapshot": "snapshot-final",
+          "path": "docs/vision.md",
+          "anchor": "authorize the card",
+          "startLine": 26,
+          "endLine": 26,
+          "commit": "0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e",
+          "blob": "67713d1f5072ea97a512a8c6ea1a1db17978001c"
+        }
+      ],
+      "expectedWikiStatement": "Capture belongs to the Payments domain.",
+      "evidenceClass": "inference",
+      "viewpoints": [
+        "newcomer",
+        "architect"
+      ],
+      "requiredNow": true,
+      "judge": {
+        "readerTask": "Find the business area responsible for capturing a payment.",
+        "mustShow": [
+          "Capture is linked to Payments"
+        ],
+        "mustLink": [
+          "the glossary definition of Capture and the Payments journey"
+        ],
+        "mustNotClaim": []
+      }
+    },
+    {
+      "id": "doc.glossary.idempotency-domains",
+      "locations": [
+        {
+          "snapshot": "snapshot-final",
+          "path": "docs/glossary.md",
+          "anchor": "Idempotency key",
+          "startLine": 5,
+          "endLine": 5,
+          "commit": "0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e",
+          "blob": "713f608099e85370142935ea912fa5ead6dda1ea"
+        },
+        {
+          "snapshot": "snapshot-final",
+          "path": "contracts/openapi/orders.yaml",
+          "anchor": "Idempotency-Key",
+          "startLine": 19,
+          "endLine": 19,
+          "commit": "0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e",
+          "blob": "7ae3314abc2fb57163065222761818e4ea5f53e4"
+        },
+        {
+          "snapshot": "snapshot-final",
+          "path": "contracts/openapi/orders.yaml",
+          "anchor": "same key returns the first order",
+          "startLine": 22,
+          "endLine": 22,
+          "commit": "0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e",
+          "blob": "7ae3314abc2fb57163065222761818e4ea5f53e4"
+        },
+        {
+          "snapshot": "snapshot-final",
+          "path": "docs/requirements.md",
+          "anchor": "One charge per key",
+          "startLine": 28,
+          "endLine": 28,
+          "commit": "0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e",
+          "blob": "c570c2a9ccb48b1ee7b961367d333e81afe08471"
+        },
+        {
+          "snapshot": "snapshot-final",
+          "path": "docs/requirements.md",
+          "anchor": "returns the first payment",
+          "startLine": 29,
+          "endLine": 29,
+          "commit": "0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e",
+          "blob": "c570c2a9ccb48b1ee7b961367d333e81afe08471"
+        }
+      ],
+      "expectedWikiStatement": "Idempotency key belongs to both Orders and Payments. A repeat returns the original order or payment and avoids repeating the effect.",
+      "evidenceClass": "inference",
+      "viewpoints": [
+        "newcomer",
+        "architect"
+      ],
+      "requiredNow": true,
+      "judge": {
+        "readerTask": "Find where the system applies the idempotency key.",
+        "mustShow": [
+          "Idempotency key is linked to Orders and Payments"
+        ],
+        "mustLink": [
+          "the glossary definition, the Orders contract and the Payments rule"
+        ],
         "mustNotClaim": []
       }
     },
