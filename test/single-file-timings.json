@@ -635,6 +635,6 @@
     "test/agent-ux.test.ts": 18522,
     "test/architecture-surfaces.test.ts": 8751,
     "test/read-revision.test.ts": 13519,
-    "test/grade-fill-graph.test.ts": 9959
+    "test/grade-fill-graph.test.ts": 3345
   }
 }
