@@ -156,6 +156,17 @@ describe('the meter counts what the agent reports', () => {
     const span = readTraceSpans(trace.file).find(item => item.name === 'agent.usage');
     expect(span?.attributes).toMatchObject({ 'agent.budget.overrun': true, 'agent.budget.limit': 10, 'agent.budget.estimate_at_stop': 2, 'agent.budget.reported': 42 });
   });
+  test('a normal final report above the run cap records an overrun, unlike one within the cap', async () => {
+    const overruns: number[] = [];
+    const budget = new AgentRunBudget({ tokens: 10 });
+    const meter = meterOf({ budget, onOverrun: async item => { overruns.push(item.reported); } });
+    await meter.endTurn({ usage: { inputTokens: 11, totalTokens: 11 } });
+    expect(overruns).toEqual([11]);
+    expect(meterOf({ budget }).overBudget()).toMatchObject({ scope: 'run', limit: 10, spent: 11 });
+    const below = meterOf({ budget: new AgentRunBudget({ tokens: 10 }), onOverrun: async item => { overruns.push(item.reported); } });
+    await below.endTurn({ usage: { inputTokens: 10, totalTokens: 10 } });
+    expect(overruns).toEqual([11]);
+  });
   test('a cumulative report is counted once: the second turn adds the difference, per field and model', async () => {
     const session = await sessionOf({
       byPrompt: [

@@ -243,7 +243,7 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
   const pauseDatabase = { transaction: options.database.transaction.bind(options.database), graphContract: contract };
   // The gate stands whenever this run could take a pause: a press that named a bound, or a resume that may add one to a run
   // paused by hand. A run that never had a threshold and is not resumed takes none (review ALX-2214).
-  const pause = options.runId === undefined || (options.pauseAfterTokens === undefined && options.resume !== true) ? undefined : new RunBudgetPause({
+  const pause = options.runId === undefined || (options.pauseAfterTokens === undefined && options.resume !== true && budget === undefined) ? undefined : new RunBudgetPause({
     run: options.runId,
     ...(options.pauseAfterTokens === undefined ? {} : { afterTokens: options.pauseAfterTokens }),
     // The run's own record is where a resume raises the bound: this gate is built before the resume lands, so it reads the

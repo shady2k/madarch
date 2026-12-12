@@ -349,12 +349,12 @@ export function agentCommandFacts(tool: string, outcome: AgentCommandOutcome): R
   const dropped = Array.isArray(writeAnswer?.['dropped']) ? (writeAnswer['dropped'] as unknown[]).length : 0;
   if (dropped > 0) facts['madarch.receipt.dropped'] = dropped;
   // The final marker states what ended the unit, beside its receipt and its counts.
-  const requestedStatus = stringOf(answer?.['requestedStatus']);
-  const effectiveStatus = stringOf(answer?.['effectiveStatus']);
+  const requestedStatus = stringOf(writeAnswer?.['requestedStatus']);
+  const effectiveStatus = stringOf(writeAnswer?.['effectiveStatus']);
   if (requestedStatus !== undefined) facts['madarch.end.requested'] = requestedStatus;
   if (effectiveStatus !== undefined) facts['madarch.end.effective'] = effectiveStatus;
-  const acceptedCount = numberOf(answer?.['acceptedCount']);
-  const rejectedCount = numberOf(answer?.['rejectedCount']);
+  const acceptedCount = numberOf(writeAnswer?.['acceptedCount']);
+  const rejectedCount = numberOf(writeAnswer?.['rejectedCount']);
   if (acceptedCount !== undefined) facts['madarch.receipt.accepted'] = acceptedCount;
   if (rejectedCount !== undefined) facts['madarch.receipt.rejected'] = rejectedCount;
   if (agentPhaseOfTool(tool) === 'unknown') facts['madarch.phase.unmapped'] = true;

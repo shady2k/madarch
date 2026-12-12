@@ -391,7 +391,7 @@ export class AgentMeter {
     if (normalized !== undefined) {
       const liveEstimate = this.#tokens.totalTokens;
       const runEstimateAtStop = turn.runEstimateAtStop ?? this.#options.budget?.tokens;
-      const stoppedBeforeReport = turn.stop !== undefined;
+      const budgetBeforeReport = this.#options.budget?.tokens ?? 0;
       this.#tokens.inputTokens -= turn.estimated;
       this.#tokens.totalTokens -= turn.estimated;
       turn.spend.inputTokens -= turn.estimated;
@@ -410,11 +410,12 @@ export class AgentMeter {
         turn.stop = this.#stop = { ...turn.stop, message };
       }
       const budget = this.#options.budget;
-      if (stoppedBeforeReport && turn.stop !== undefined && budget?.limit !== undefined && budget.tokens > budget.limit) {
-        const estimateAtStop = runEstimateAtStop ?? 0;
+      if (budget?.limit !== undefined && budget.tokens > budget.limit) {
+        const estimateAtStop = runEstimateAtStop ?? budgetBeforeReport;
         turn.overrun = { limit: budget.limit, estimateAtStop, reported: budget.tokens };
-        const message = `${turn.stop.message} Run token overrun: cap ${tokensText(budget.limit)}, estimate at stop ${tokensText(estimateAtStop)}, reported run spend ${tokensText(budget.tokens)}.`;
-        turn.stop = this.#stop = { ...turn.stop, message };
+        const stop = turn.stop ?? this.#stopOf('run', { bound: 'tokens', spent: budget.tokens, limit: budget.limit, currency: null });
+        const message = `${stop.message} Run token overrun: cap ${tokensText(budget.limit)}, estimate at stop ${tokensText(estimateAtStop)}, reported run spend ${tokensText(budget.tokens)}.`;
+        turn.stop = this.#stop = { ...stop, message };
       }
     }
     turn.final = true;

@@ -52,6 +52,19 @@ test('a run with no rows is unknown, never a zero spend, and one reported row is
   expect(cappedTokensOf(reported)).toBe(0);
 });
 
+test('a late cap overrun pauses a run even without a soft threshold', async () => {
+  await runningRun('cap-overrun');
+  const pause = new RunBudgetPause({ run: 'cap-overrun', owner, observe: async () => await readRunObservedUsage(owner, 'cap-overrun') });
+  let cuts = 0;
+  pause.bindCut(() => { cuts += 1; });
+  await pause.overrun({ limit: 600, estimateAtStop: 590, reported: 630 });
+  expect(pause.paused).toBe(true);
+  expect(cuts).toBe(1);
+  expect(await peekRunControl(owner, 'cap-overrun')).toBe('pause');
+  expect((await readRunPauseSetting(owner, 'cap-overrun')).reason).toContain('overrun');
+  expect((await readProgress(owner, 'cap-overrun')).filter(event => event.kind === 'run-paused')).toHaveLength(1);
+});
+
 test('the plugin bound counts input, output and cache writes, and the soft pause uses the reported total', async () => {
   await runningRun('spending');
   await writeUsageFixture(owner, [

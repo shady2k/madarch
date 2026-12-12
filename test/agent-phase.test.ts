@@ -142,7 +142,7 @@ describe('the phase record of one attempt', () => {
       write.answer({ isError: false, answer: { data: { receipt: 'r-1', items: [{ index: 0, status: 'accepted', uid: 'uid-1' }] } } });
       answer('graph_overview', { isError: false, answer: { data: { kinds: [{}, {}] } } });
       const finish = recorder.begin({ command: 'fill/finish_fill', tool: 'finish_fill', stdin: '{"status":"complete"}' });
-      finish.answer({ isError: false, answer: { receipt: 'r-2', requestedStatus: 'complete', effectiveStatus: 'complete', acceptedCount: 1, rejectedCount: 0 } });
+      finish.answer({ isError: false, answer: { data: { receipt: 'r-2', requestedStatus: 'complete', effectiveStatus: 'complete', acceptedCount: 1, rejectedCount: 0 } } });
       answer('graph_query', { isError: false, answer: { data: {} } });
       recorder.close();
     } finally {
@@ -422,6 +422,24 @@ describe('the replay of a recorded refusal', () => {
 });
 
 describe('the attempt listener records what the agent asked', () => {
+  test('a successful finish records its real response envelope', async () => {
+    const store = folder();
+    const trace = openTrace({ store, runId: 'run-finish' });
+    const recorder = new AgentPhaseRecorder({ identity: { run: 'run-finish', unit: 'plugin:doc.file' }, traces: join(store, 'traces') });
+    const commands: FillCommandPort = { ...questionPort, async execute() { return { receipt: 'r-finish', requestedStatus: 'complete', effectiveStatus: 'complete', acceptedCount: 2, rejectedCount: 1, retractions: { applied: 0, dropped: 0 } }; } };
+    const listener = await attempt(store, recorder, commands);
+    try {
+      const response = await fetch(new URL('/api/fill-runs/run-finish/units/plugin%3Adoc.file/finish', listener.url), {
+        method: 'POST', headers: { authorization: `Bearer ${listener.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ status: 'complete' }),
+      });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ data: { receipt: 'r-finish', acceptedCount: 2 } });
+    } finally { await listener.close(); recorder.close(); closeTrace(trace); }
+    expect(spansOf(trace.file, 'fill.agent.command')[0]?.attributes).toMatchObject({
+      'madarch.receipt': 'r-finish', 'madarch.end.requested': 'complete', 'madarch.end.effective': 'complete',
+      'madarch.receipt.accepted': 2, 'madarch.receipt.rejected': 1,
+    });
+  });
   test('the listener writes the phase event, keeps the real argv, and a refusal keeps the standard input it was sent', async () => {
     const store = folder();
     const trace = openTrace({ store, runId: 'run-listener' });

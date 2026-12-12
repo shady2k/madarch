@@ -14,7 +14,6 @@ import type { PinnedTextBuildJob } from '../knowledge/pinned-text-build.js';
 import { fillProductProfile } from '../graph/product-profile.js';
 import { declareProducerScope, storedApplicability, assertApplicability, assertProducedApplicability, cascadeApplicability } from '../graph/applicability.js';
 import { readAgentUsageRows } from '../adapters/agent-usage.js';
-import { appendProgress, readRunPauseSetting, recordRunPauseSetting } from '../graph/fill-orchestration.js';
 import { AgentMeter, unitTokenShareOf, type AgentRunBudget, type AgentUsageStop } from './agent-meter.js';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -810,13 +809,7 @@ async function pluginUnitMeter(wiring: PluginTurnWiring, unit: PluginTurnUnit): 
     ...(unit.plugin.bounds === undefined ? {} : { bounds: unit.plugin.bounds }),
     ...(usage.budget === undefined ? {} : { budget: usage.budget }),
     ...(unitTokenShare === undefined ? {} : { unitTokenShare }),
-    onOverrun: async ({ limit, estimateAtStop, reported }) => {
-      const reason = `Run token overrun: cap ${String(limit)}, estimate at stop ${String(estimateAtStop)}, reported run spend ${String(reported)}.`;
-      const database = { transaction: wiring.owner.transaction.bind(wiring.owner), graphContract: wiring.contract };
-      const setting = await readRunPauseSetting(database, usage.run);
-      await recordRunPauseSetting(database, { runId: usage.run, afterTokens: setting.afterTokens, reason });
-      await appendProgress(database, { runId: usage.run, at: Date.now(), stage: '', unitId: unit.id, generation: null, kind: 'run-paused', summary: reason });
-    },
+    ...(pause === undefined ? {} : { onOverrun: async (overrun) => await pause.overrun(overrun) }),
     save: pause === undefined ? write : async (rows) => {
       await write(rows);
       await pause.checkpoint();
