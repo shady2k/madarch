@@ -1,0 +1,195 @@
+import { z } from 'zod';
+import type { KnowledgeProduct } from '../knowledge/product.js';
+import { RUN_PHASES } from '../fill/fsm.js';
+import { readFillTargets } from '../knowledge/fill-targets.js';
+import { readKinds } from '../product/manifest/kinds.js';
+import { failure, operation, type CliValue, type OperationContext } from './contract.js';
+
+export type FillOperations = Pick<KnowledgeProduct,
+  'folder' | 'fillPlan' | 'startFill' | 'fillRuns' | 'controlFillRun' | 'resumeFillRun' | 'finishFillRunPartial'>;
+
+const text = z.string().trim().min(1);
+const words = z.array(z.string());
+const choice = z.string().nullable().optional();
+const selection = { selected: z.array(text).min(1).optional(), vertex: text.optional(), pluginsOnly: z.boolean().optional() };
+const planView = z.strictObject({
+  selectedKinds: words, requestedKinds: words, order: words, pluginsOnly: z.boolean(),
+  plugins: z.array(z.strictObject({ name: z.string(), labels: z.record(z.string(), z.string()), agent: z.boolean() })),
+  added: z.array(z.strictObject({ kind: z.string(), neededBy: z.string() })),
+  units: z.array(z.strictObject({ plugin: z.string(), kind: z.string() })),
+  kinds: z.array(z.record(z.string(), z.json())),
+  emptyKinds: z.array(z.strictObject({ kind: z.string(), state: z.literal('no-producer-declared') })),
+  needsAgent: z.array(z.strictObject({ kind: z.string(), fields: words })),
+  errors: z.array(z.record(z.string(), z.json())),
+  skipped: z.array(z.record(z.string(), z.json())),
+});
+const fillState = z.looseObject({ state: z.enum(['idle', 'running', 'paused', 'stopped', 'done', 'failed']) }).catchall(z.json());
+const runView = z.looseObject({
+  runId: z.string(), state: z.string(), phase: z.enum(RUN_PHASES),
+  final: z.boolean(), revision: z.int(),
+}).catchall(z.json());
+
+const selectionOptions: readonly CliValue[] = [
+  { name: 'kind', type: 'strings', path: ['selected'], help: 'Kinds to fill, comma separated' },
+  { name: 'vertex', type: 'string', help: 'Rewrite only this entity, in kind:key form' },
+  { name: 'pluginsOnly', type: 'boolean', help: 'Run deterministic producers only' },
+];
+const runArgument = { name: 'run', type: 'string', required: true, help: 'Fill run ID' } as const;
+const permission = 'fill' as const;
+const audiences = ['published'] as const;
+const publication = (context: OperationContext, allowPending = false) => {
+  const refusal = context.graphReadRefusal?.();
+  return refusal === undefined || (allowPending && refusal.retryable)
+    ? undefined : failure('CATALOGUE_UNAVAILABLE', refusal.message, undefined, refusal.retryable);
+};
+const answer = (value: unknown) => ({ isError: false, answer: value });
+
+function resolveTargets(product: FillOperations, selected: readonly string[] | undefined, pluginsOnly: boolean, vertex?: string) {
+  const kinds = readKinds(product.folder);
+  if (!kinds.present) return { refusal: failure('FILL_CONFLICT', `${kinds.file}:1: the product has no kinds manifest.`) };
+  const targets = readFillTargets(kinds.manifest, { entities: selected ?? (vertex === undefined ? [...kinds.manifest.kinds.keys()] : []), vertex }, pluginsOnly);
+  if (!targets.ok) return { refusal: failure('INVALID_ARGUMENT', targets.message, vertex === undefined ? '/selected' : '/vertex') };
+  return { targets: targets.targets };
+}
+
+const plan = operation({
+  id: 'fill.plan', command: ['fill', 'plan'], method: 'POST', path: '/api/fill-plans', permission, audiences,
+  help: 'Plan a fill and show its dependencies', example: 'madarch fill plan --kind doc.term --json',
+  input: z.union([z.strictObject({ selected: z.array(text).min(1), pluginsOnly: selection.pluginsOnly }),
+    z.strictObject({ vertex: text, pluginsOnly: selection.pluginsOnly })]), output: z.strictObject({ plan: planView }), options: selectionOptions,
+  errors: ['CATALOGUE_UNAVAILABLE', 'FILL_CONFLICT'],
+  async run(context, input, { signal }) {
+    const blocked = publication(context);
+    if (blocked !== undefined) return blocked;
+    const product = context.fill!;
+    const selected = 'selected' in input ? input.selected : [];
+    const vertex = 'vertex' in input ? input.vertex : undefined;
+    const pluginsOnly = input.pluginsOnly ?? false;
+    const scope = resolveTargets(product, selected, pluginsOnly, vertex);
+    if (scope.refusal !== undefined) return scope.refusal;
+    return answer({ plan: await product.fillPlan(selected, pluginsOnly, signal, vertex) });
+  },
+});
+
+const start = operation({
+  id: 'fill.start', command: ['fill', 'start'], method: 'POST', path: '/api/fill-runs', successStatus: 202, permission, audiences,
+  help: 'Queue one fill and return its run ID', example: 'madarch fill start --kind doc.term --json',
+  input: z.strictObject({
+    ...selection, agent: choice, expectAgent: choice, model: choice, reasoning: choice,
+    language: z.enum(['en', 'ru']).optional(), tokenCap: z.int().positive().nullable().optional(),
+    maxUnits: z.int().positive().nullable().optional(), retries: z.int().nonnegative().nullable().optional(),
+  }),
+  output: z.strictObject({ runId: text, fill: fillState, order: words.optional(), vertex: text.optional(), plan: planView.optional() }),
+  options: [
+    ...selectionOptions,
+    { name: 'agent', type: 'string', help: 'Agent ID for this run' },
+    { name: 'model', type: 'string', help: 'Model for this run' },
+    { name: 'reasoning', type: 'string', help: 'Reasoning level for this run' },
+    { name: 'tokenCap', type: 'integer', help: 'Hard token cap' },
+    { name: 'maxUnits', type: 'integer', help: 'Maximum number of planned units' },
+    { name: 'retries', type: 'integer', help: 'Retries per unit generation' },
+    { name: 'language', type: 'string', help: 'Page language (en or ru)' },
+  ],
+  errors: ['CATALOGUE_UNAVAILABLE', 'FILL_CONFLICT', 'FILL_AGENT_REQUIRED'],
+  async run(context, input, { signal }) {
+    const blocked = publication(context, true);
+    if (blocked !== undefined) return blocked;
+    const product = context.fill!;
+    const { selected, vertex, pluginsOnly = false, model, reasoning, tokenCap, maxUnits, retries, ...options } = input;
+    const scope = selected === undefined && vertex === undefined && !pluginsOnly
+      ? undefined : resolveTargets(product, selected, pluginsOnly, vertex);
+    if (scope?.refusal !== undefined) return scope.refusal;
+    const requested = scope?.targets?.entries.filter(entry => entry.reason === 'requested').map(entry => entry.kind);
+    let plan;
+    if (requested !== undefined) {
+      try { plan = await product.fillPlan(vertex === undefined ? selected ?? requested : [], pluginsOnly, signal, vertex); }
+      catch (error) {
+        const unavailable = publication(context);
+        if (unavailable !== undefined && !signal?.aborted) return unavailable;
+        throw error;
+      }
+    }
+    const started = await product.startFill({
+      ...options, pluginsOnly, model: model ?? undefined, reasoning: reasoning ?? undefined,
+      tokenCap: tokenCap ?? undefined, maxUnits: maxUnits ?? undefined, retries: retries ?? undefined, selected,
+      targets: scope?.targets === undefined ? undefined : { kinds: scope.targets.order, requested: selected ?? requested, vertex: scope.targets.vertex, pluginsOnly },
+    });
+    if (!started.started) return failure(started.message.includes('to an agent, and none is chosen')
+      ? 'FILL_AGENT_REQUIRED' : 'FILL_CONFLICT', started.message);
+    return answer({ runId: started.runId, fill: started.fill, order: scope?.targets?.order, vertex: scope?.targets?.vertex, plan });
+  },
+});
+
+const list = operation({
+  id: 'fill.list', command: ['fill', 'list'], method: 'GET', path: '/api/fill-runs', permission, audiences,
+  help: 'List runs of this product', example: 'madarch fill list --json',
+  input: z.strictObject({}), output: z.strictObject({ runs: z.array(runView) }), errors: ['CATALOGUE_UNAVAILABLE'],
+  async run(context) {
+    return publication(context) ?? answer({ runs: await context.fill!.fillRuns() });
+  },
+});
+
+const show = operation({
+  id: 'fill.show', command: ['fill', 'show'], method: 'GET', path: '/api/fill-runs/:run', permission, audiences,
+  help: 'Show the durable status of one fill run', example: 'madarch fill show run-example --json', argument: runArgument,
+  input: z.strictObject({ run: text }), output: z.strictObject({ run: runView }),
+  errors: ['CATALOGUE_UNAVAILABLE', 'TARGET_UNAVAILABLE'],
+  async run(context, input) {
+    const blocked = publication(context);
+    if (blocked !== undefined) return blocked;
+    const [run] = await context.fill!.fillRuns(input.run);
+    return run === undefined ? failure('TARGET_UNAVAILABLE', 'This product holds no such fill run.', '/run') : answer({ run });
+  },
+});
+
+const controlResult = { ok: z.literal(true), runId: text };
+function controlled(result: { ok: true } | { ok: false; status: number; message: string }) {
+  return result.ok ? answer(result) : failure(
+    result.status === 404 ? 'TARGET_UNAVAILABLE' : result.status === 400 ? 'INVALID_ARGUMENT' : 'FILL_CONFLICT',
+    result.message,
+  );
+}
+const controlErrors = ['CATALOGUE_UNAVAILABLE', 'TARGET_UNAVAILABLE', 'FILL_CONFLICT'] as const;
+const control = (name: 'pause' | 'stop') => operation({
+  id: `fill.${name}`, command: ['fill', name], method: 'POST', path: `/api/fill-runs/:run/${name}`, permission, audiences,
+  help: name === 'pause' ? 'Pause a running fill at its next boundary' : 'Stop a fill and keep its published records',
+  example: `madarch fill ${name} run-example${name === 'stop' ? ' --confirm' : ''}`,
+  argument: runArgument, options: name === 'stop' ? [{ name: 'confirm', type: 'boolean', help: 'Confirm stopping this run' }] : [],
+  input: z.strictObject(name === 'stop' ? { confirm: z.boolean().optional() } : {}),
+  output: z.strictObject(controlResult), errors: controlErrors,
+  async run(context, input, { params }) {
+    const blocked = publication(context);
+    if (blocked !== undefined) return blocked;
+    if (name === 'stop' && (!('confirm' in input) || input.confirm !== true)) {
+      return failure('FILL_CONFLICT', 'Stopping this run requires confirmation. Its published records stay.', '/confirm');
+    }
+    return controlled(await context.fill!.controlFillRun(params.run!, name));
+  },
+});
+
+const resume = operation({
+  id: 'fill.resume', command: ['fill', 'resume'], method: 'POST', path: '/api/fill-runs/:run/resume', successStatus: 202,
+  permission, audiences, help: 'Add budget and continue a paused fill', example: 'madarch fill resume run-example --add-tokens 1000',
+  argument: runArgument, options: [
+    { name: 'addTokens', type: 'integer', help: 'Tokens to add to the pause bound' },
+    { name: 'revision', type: 'integer', help: 'Run revision this request was made against' },
+  ],
+  input: z.strictObject({ addTokens: z.int().positive(), revision: z.int().nonnegative().optional() }),
+  output: z.strictObject({ ...controlResult, applied: z.boolean(), afterTokens: z.int().nullable() }), errors: controlErrors,
+  async run(context, input, { params }) {
+    return publication(context) ?? controlled(await context.fill!.resumeFillRun(params.run!, input));
+  },
+});
+
+const partial = operation({
+  id: 'fill.finish-partial', command: ['fill', 'finish-partial'], method: 'POST', path: '/api/fill-runs/:run/finish-partial',
+  permission, audiences, help: 'Finish a paused fill with its published records', example: 'madarch fill finish-partial run-example',
+  argument: runArgument, input: z.strictObject({}),
+  output: z.strictObject({ ...controlResult, state: z.literal('completed_partial'), skipped: words }),
+  errors: controlErrors,
+  async run(context, _input, { params }) {
+    return publication(context) ?? controlled(await context.fill!.finishFillRunPartial(params.run!));
+  },
+});
+
+export const fillOperations = [plan, start, list, show, control('pause'), resume, control('stop'), partial];

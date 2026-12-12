@@ -1,3 +1,4 @@
+import { operationRequest } from './operation-request.js';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -68,15 +69,15 @@ async function claim(runId: string) {
 }
 
 // An old timestamp cannot turn a real, active claim into an orphan.
-test('both Stops leave control for the exact live claim', async () => {
+test('a repeated Stop leaves control for the exact live claim', async () => {
   const { api, folder, store } = productOver('held');
   await activeRun('held', 'held-run', orphanAt());
   await enqueueFillRun(queue, { product: folder, store, runId: 'held-run' });
   const job = await claim('held-run');
   try {
     expect(await owner.run((tx) => queue.isActive(job, tx))).toBe(true);
-    for (const path of ['/api/stop', '/api/stop?run=held-run']) {
-      expect((await api.stop(post(path, { confirm: true }))).response.status).toBe(200);
+    for (const path of ['/api/fill-runs/held-run/stop', '/api/fill-runs/held-run/stop']) {
+      expect((await operationRequest(api, post(path, { confirm: true }))).response.status).toBe(200);
       expect(await peekRunControl(owner, 'held-run')).toBe('stop');
       expect((await readRun(owner, 'held-run'))?.state).toBe('running');
       expect(await readFillEnd(owner, 'held-run')).toBeNull();
@@ -96,7 +97,7 @@ test('the API stops its own exhausted request and presses the next Fill on the f
   git('add', 'madarch');
   git('-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'Fixture catalogue');
   const local = product as unknown as { running?: Promise<void>; fillRunId?: string; fill: { state: string } };
-  const press = () => api.fill(post('/api/fill', { agent: null }));
+  const press = () => operationRequest(api, post('/api/fill-runs', { agent: null }));
   // Begin through the API so its local polling promise is real. Wait for the job, not for that poll's exhaustion check.
   const first = await press();
   expect(first.response.status, await first.response.clone().text()).toBe(202);
@@ -124,7 +125,7 @@ test('the API stops its own exhausted request and presses the next Fill on the f
     expect(await queue.fail(FILL_RUN_QUEUE, retry, 'last attempt ended')).toBe('failed');
     expect(local.running).toBeDefined();
     expect(local.fillRunId).toBe(runId);
-    expect((await api.stop(post('/api/stop', { confirm: true }))).response.status).toBe(200);
+    expect((await operationRequest(api, post(`/api/fill-runs/${runId}/stop`, { confirm: true }))).response.status).toBe(200);
     expect((await readFillEnd(owner, runId))?.state).toBe('cancelled');
     expect((await readProductFillState(owner, 'exhausted')).chain?.state).toBe('quiescent');
     await local.running;
@@ -153,7 +154,7 @@ test('a recent direct Fill progress event protects planning even without queue j
   await activeRun('direct', 'direct-run', orphanAt(), true);
   await appendProgress(owner, { runId: 'direct-run', at: Date.now(), stage: '', unitId: '', generation: null, kind: 'run-planned', summary: 'planning the direct fill' });
   const { api } = productOver('direct');
-  expect((await api.stop(post('/api/stop?run=direct-run', { confirm: true }))).response.status).toBe(200);
+  expect((await operationRequest(api, post('/api/fill-runs/direct-run/stop', { confirm: true }))).response.status).toBe(200);
   expect((await readRun(owner, 'direct-run'))?.state).toBe('planning');
   expect(await peekRunControl(owner, 'direct-run')).toBe('stop');
 });
@@ -179,10 +180,10 @@ test('a second Stop finishes cancellation after an API interruption, ignoring an
   });
   await enqueueFillRun(queue, { product: folder, store, runId: 'other-press' });
   try {
-    await expect(api.stop(post('/api/stop', { confirm: true }))).rejects.toThrow('API stopped between committing cancellation intent and settling it');
+    expect((await operationRequest(api, post(`/api/fill-runs/${runId}/stop`, { confirm: true }))).response.status).toBe(500);
     expect((await readRun(owner, runId))?.state).toBe('cancelling');
     expect(await readFillEnd(owner, runId)).toBeNull();
-    expect((await api.stop(post('/api/stop', { confirm: true }))).response.status).toBe(200);
+    expect((await operationRequest(api, post(`/api/fill-runs/${runId}/stop`, { confirm: true }))).response.status).toBe(200);
     expect((await readRun(owner, runId))?.state).toBe('cancelled');
     expect((await readFillEnd(owner, runId))?.state).toBe('cancelled');
     expect(await peekRunControl(owner, runId)).toBeNull();
@@ -207,7 +208,7 @@ test('a real PostgreSQL error in the queue read still commits Stop', async () =>
     }))),
   };
   const { api } = productOver('queue-error', undefined, { fillDatabase: async () => database });
-  expect((await api.stop(post('/api/stop', { confirm: true }))).response.status).toBe(200);
+  expect((await operationRequest(api, post(`/api/fill-runs/${runId}/stop`, { confirm: true }))).response.status).toBe(200);
   expect(failedRead).toBe(true);
   expect((await readRun(owner, runId))?.state).toBe('running');
   expect(await peekRunControl(owner, runId)).toBe('stop');

@@ -53,7 +53,7 @@ import { requiredEntityRelations } from './commands/dispatch.js';
 import type { FillCommandPort } from './commands/port.js';
 import type { ReadRef } from '../graph/read-reference.js';
 import { agentCommandTargets } from './agent-command-targets.js';
-import { startAgentGraph } from './agent-graph.js';
+import { startAgentGraph } from './attempt-api.js';
 import { AgentPhaseRecorder } from './agent-phase.js';
 import type { AgentGraphReadSink } from './agent-exchange.js';
 import { SubmissionRefused, createAgentSubmission } from './agent-submit.js';
@@ -840,7 +840,7 @@ export function agentTaskOf(kind: KindDecl, outputs: PluginContractDeclaration, 
     kind: kind.name,
     what: kind.descriptions?.['en'] ?? kind.name,
     key: [...(vertex?.key ?? kind.key ?? [])],
-    firstBatch: 'Submit your first supported batch within the first 10 tool calls. Start with the most relevant pinned source and use madarch fill put-entities as soon as you have evidence. Use madarch fill open-question on the nearest relevant entity if the evidence leaves a gap. A supported provisional entity is enough to start. Continue researching after that first submission.',
+    firstBatch: 'Submit your first supported batch within the first 10 tool calls. Start with the most relevant pinned source and use madarch fill unit put-entities --stdin as soon as you have evidence. Use madarch fill unit open-question --stdin on the nearest relevant entity if the evidence leaves a gap. A supported provisional entity is enough to start. Continue researching after that first submission.',
     fields: (vertex?.fields ?? []).map((field) => ({ name: field.name, meaning: field.meaning })),
     // A required parent role is part of the answer, not an optional relation: a vertex without it is refused by the
     // graph writer, so the agent reads the role, the edge, the side it stands on and the kinds the parent may be.
@@ -1565,7 +1565,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         } }),
         ...(recordGraphSource === undefined ? {} : { onSourceRead: recordGraphSource }),
       }, {
-        runId: runId ?? id,
+        runId: runId ?? id, unitId: id,
         ...(signal === undefined ? {} : { signal }),
         notice: () => [meter?.wrapNotice(), wiring.pause?.takeNotice()].filter((one) => one !== undefined).join('\n\n') || undefined,
         ...(commands === undefined ? {} : { commands }),

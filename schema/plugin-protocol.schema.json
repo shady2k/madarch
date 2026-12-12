@@ -3018,6 +3018,14 @@
                         "TARGET_UNAVAILABLE",
                         "CURSOR_INVALID",
                         "CURSOR_STALE",
+                        "FILL_CONFLICT",
+                        "FILL_AGENT_REQUIRED",
+                        "ATTEMPT_MISMATCH",
+                        "CROSS_SITE",
+                        "UNIT_FINALIZED",
+                        "NOT_COMMITTED",
+                        "EVIDENCE_INVALID",
+                        "NOT_AUTHORIZED",
                         "SOURCE_UNAVAILABLE",
                         "TEXT_CONFLICT",
                         "RANGE_INVALID",
@@ -3047,6 +3055,51 @@
                     "retryable": {
                       "type": "boolean"
                     },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "index": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "key": {
+                            "$ref": "#/anyOf/23/$defs/__schema0"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "accepted",
+                              "duplicate",
+                              "held",
+                              "rejected"
+                            ]
+                          },
+                          "uid": {
+                            "type": "string"
+                          },
+                          "code": {
+                            "type": "string"
+                          },
+                          "reason": {
+                            "type": "string"
+                          },
+                          "fixHint": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "index",
+                          "status"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "conflict": {
                       "type": "object",
                       "properties": {
@@ -3054,7 +3107,7 @@
                           "type": "string"
                         },
                         "current": {
-                          "$ref": "#/anyOf/23/$defs/__schema0"
+                          "$ref": "#/anyOf/23/$defs/__schema1"
                         },
                         "author": {
                           "type": "string"
@@ -3194,6 +3247,37 @@
               },
               "additionalProperties": {
                 "$ref": "#/anyOf/23/$defs/__schema0"
+              }
+            }
+          ]
+        },
+        "__schema1": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/anyOf/23/$defs/__schema1"
+              }
+            },
+            {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "$ref": "#/anyOf/23/$defs/__schema1"
               }
             }
           ]

@@ -9,12 +9,12 @@ import { publishValidatedManifests, validateProductManifests } from '../src/grap
 import { writeContractOf } from '../src/graph/graph-writes.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
 import { openFillRunQueue } from '../src/fill/run-jobs.js';
-import { startFillRunHttp } from '../src/fill/run-http.js';
+import { startFillRunHttp } from '../src/fill/attempt-listener.js';
 import { declareFileTextQueue } from '../src/knowledge/file-texts.js';
 import { productGraphRead } from '../src/knowledge/product-graph-read.js';
 import { main } from '../src/product/cli.js';
 import { configureOperationCommands } from '../src/product/graph-cli.js';
-import { operations, describeOperation } from '../src/operations/registry.js';
+import { operations as registry, describeOperation } from '../src/operations/registry.js';
 import { operationPath } from '../src/operations/http-values.js';
 import { failure, type OperationContext } from '../src/operations/contract.js';
 import { readProduct } from '../src/product/manifest.js';
@@ -64,22 +64,19 @@ test('graph subcommands and their help are available through the public entry po
 
 test('graph and fill share the public CLI and the scoped run client', async () => {
   const received: unknown[] = [];
-  const run = startFillRunHttp('commander-fixture', undefined, async (command, input) => {
-    received.push([command, input]);
-    return { answer: { data: 'accepted' }, isError: false };
-  }, { api: async request => {
+  const run = startFillRunHttp('commander-fixture', 'unit', undefined, async request => {
     const url = new URL(request.url);
     received.push([url.pathname, request.method === 'GET' ? Object.fromEntries(url.searchParams) : await request.json()]);
     return Response.json({ data: 'accepted' });
-  } });
+  });
   try {
     for (const [args, input] of [
       [['graph', 'search', '--json', '--stdin'], { query: 'Orchid' }],
       [['graph', 'show', '--json', '--stdin'], { targets: [{ kind: 'sample.entry', key: { name: 'Orchid' } }] }],
-      [['fill', 'finish', '--json'], { status: 'complete' }],
+      [['fill', 'unit', 'finish', '--json', '--stdin'], { status: 'complete' }],
     ] as const) {
       const child = Bun.spawn([process.execPath, 'scripts/madarch.ts', ...args], {
-        env: { ...process.env, MADARCH_API_URL: run.url, MADARCH_RUN_TOKEN: run.token },
+        env: { ...process.env, MADARCH_API_URL: run.url, MADARCH_RUN_TOKEN: run.token, MADARCH_RUN_ID: run.runId, MADARCH_UNIT_ID: run.unitId },
         stdin: new Blob([JSON.stringify(input)]), stdout: 'pipe', stderr: 'pipe',
       });
       const [code, out, error] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
@@ -88,7 +85,7 @@ test('graph and fill share the public CLI and the scoped run client', async () =
     expect(received).toEqual([
       ['/api/graph/search', { query: 'Orchid' }],
       ['/api/graph/entities:lookup', { targets: [{ kind: 'sample.entry', key: { name: 'Orchid' } }] }],
-      ['finish_fill', { status: 'complete' }],
+      ['/api/fill-runs/commander-fixture/units/unit/finish', { status: 'complete' }],
     ]);
   } finally {
     await run.close();
@@ -113,6 +110,7 @@ test('a local graph command refuses a different product with the same folder nam
 });
 
 test('every graph and describe operation has one CLI invocation, route, OpenAPI entry and discovery record', async () => {
+  const operations = registry.filter(entry => entry.command?.[0] !== 'fill' && entry.method !== undefined);
   const invocation = {
     'graph.schema': [],
     'graph.search': ['ledger'],
@@ -137,14 +135,14 @@ test('every graph and describe operation has one CLI invocation, route, OpenAPI 
     const app = new Hono();
     mountOperations(app, { ...scope, audience });
     expect(app.routes.map(route => [route.method, route.path])).toEqual([
-      ...entries.map(entry => [entry.http!.method, entry.http!.path]), ['GET', '/api/openapi.json'],
+      ...entries.map(entry => [entry.method!, entry.path!]), ['GET', '/api/openapi.json'],
     ]);
     const openapi = await (await app.request('/api/openapi.json')).json();
     expect(Object.entries(openapi.paths).flatMap(([path, methods]) =>
       Object.entries(methods as Record<string, { operationId: string }>).map(([method, value]) => [method, path, value.operationId]),
-    )).toEqual(entries.map(entry => [entry.http!.method.toLowerCase(), operationPath(entry.http!.path, name => `{${name}}`), entry.id]));
+    )).toEqual(entries.map(entry => [entry.method!.toLowerCase(), operationPath(entry.path!, name => `{${name}}`), entry.id]));
     const described = await (await app.request('/api/operations')).json();
-    expect(described.data).toEqual(entries.map(entry => describeOperation(entry, audience)));
+    expect(described.data).toEqual(entries.map(entry => describeOperation(entry, { ...scope, audience })));
 
     const requests: string[][] = [];
     const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch(request) {
@@ -154,9 +152,9 @@ test('every graph and describe operation has one CLI invocation, route, OpenAPI 
     try {
       for (const entry of entries) {
         const words = invocation[entry.id as keyof typeof invocation];
-        const result = await runGraph([...entry.cli!.command, ...words, '--json', '--api-url', server.url.origin], undefined, main);
-        const path = operationPath(entry.http!.path, () => words[0]!);
-        expect(requests.splice(0)).toEqual([[entry.http!.method, path]]);
+        const result = await runGraph([...entry.command!, ...words, '--json', '--api-url', server.url.origin], undefined, main);
+        const path = operationPath(entry.path!, () => words[0]!);
+        expect(requests.splice(0)).toEqual([[entry.method!, path]]);
         const answer = JSON.parse(result.stdout);
         if (entry.permission === 'discover') {
           expect(result.status).toBe(0);
@@ -304,7 +302,7 @@ test('plugin commands are local Commander operations with scoped discovery and J
   for (const entry of local) expect(entry).not.toHaveProperty('method');
   const invalid = await runGraph(['plugin', 'run', '/missing', '--repo', '.', '--plugins', '65', '--unit', '{"kind":"file","unitId":"u1","key":{}}', '--json'], undefined, main);
   expect(invalid.status).toBe(2);
-  const run = operations.find(entry => entry.id === 'plugin.run')!;
+  const run = registry.find(entry => entry.id === 'plugin.run')!;
   expect(run.error.parse(JSON.parse(invalid.stdout)).error).toMatchObject({ code: 'INVALID_ARGUMENT', path: '/plugins' });
 
   const token = process.env.MADARCH_RUN_TOKEN;

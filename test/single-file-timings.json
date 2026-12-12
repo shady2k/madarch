@@ -42,6 +42,7 @@
     "test/authored-import.test.ts": 10407,
     "test/authored-remove-notify.test.ts": 2199,
     "test/authored.test.ts": 22400,
+    "test/fill-surface.test.ts": 4783,
     "test/native-task-identity.test.ts": 26032,
     "test/bounded-read.test.ts": 16610,
     "test/bulk-file-opinions.test.ts": 11800,

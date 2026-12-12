@@ -12,7 +12,7 @@ import { startupBegin, withStartupRole } from '../obs/log.js';
  * Facts go to standard output, one per line.
  */
 import { withSpan, withSpanSync } from '../obs/trace.js';
-import { withDaemonStorePreparation, publishStoreOwner, requestStorePreparation, withStorePreparationOwner } from './store-preparation.js';
+import { withStorePreparationOwner } from './store-preparation.js';
 import { roleWordOf } from './role-word.js';
 import { selfCommand } from './self-command.js';
 import { MANIFESTS_GUIDE } from './guides.js';
@@ -20,8 +20,6 @@ import { commandLanguage, rememberedLanguage, type CommandLanguage } from './com
 import { wikiWords } from './wiki-words.js';
 import { stopChildWithin } from './child-stop.js';
 import { Command, CommanderError, Option } from 'commander';
-import { fillCommandNames, registerFillCommands } from './fill-cli.js';
-import { failure } from '../operations/contract.js';
 import { configureOperationCommands } from './graph-cli.js';
 import { operations } from '../operations/registry.js';
 import { existsSync } from 'node:fs';
@@ -31,7 +29,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { STARTER_TEMPLATES, starterTemplateIds, starterTemplateOf, templateMenuLines } from '../knowledge/starter-templates.js';
 import { listProducts, type ProductList } from './list.js';
 import { runningVersion } from './version.js';
-import { startDaemon, stopDaemon, daemonStatus, serveDaemon, ensureDaemon, daemonUrl, daemonIsRunning } from './daemon.js';
+import { startDaemon, stopDaemon, daemonStatus, serveDaemon, ensureDaemon, daemonUrl } from './daemon.js';
 import { API } from '../knowledge/addresses.js';
 import type { ResetPlan } from '../knowledge/reset.js';
 import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../product/store.js';
@@ -83,31 +81,7 @@ const SHORT_HELP = [
 function commandHelp(command: string): string {
   const spec = COMMANDS[command];
   if (spec === undefined) return `madarch ${command} is a command group.\nUse madarch repo add --help for its command.`;
-  if (command === 'fill') {
-    // The fill's own usage: the probe is part of it, and it takes no agent of its own (the product's fill runs the
-    // stages its workflow names; an agent's choice belongs to the wiki's wizard).
-    return [
-      'usage: madarch fill [--product <folder>] [--home <folder>] [--entity <kind>]... [--vertex <entity id>] [--workers <n>] [--agent <id>] [--token-cap <n>] [--max-units <n>] [--retries <n>] [--json] [--probe-acp]',
-      '',
-      'Options:',
-      '  --home <folder>       Products home',
-      '  --product <folder>    Product folder',
-      '  --entity <kind>       Fill this kind and its transitive derives-from prerequisites only; repeat it',
-      '  --vertex <entity id>  Rewrite only this one entity, such as doc.term:Fill',
-      '  --workers <n>         Units the run holds in hand at once (16 by default)',
-      '  --agent <id>          Fill every field no plugin fills with this agent; a fill that needs one and has none stops before a unit runs',
-      '  --token-cap <n>       Stop this smoke run when observed usage exceeds n tokens, including cache reads; a turn may report usage only when it ends',
-      '  --max-units <n>       Plan at most n units, every stage together; a plan that stops at the bound ends the run partial and names it',
-      '  --retries <n>         Attempts one generation of a unit gets (2 by default); 0 gives exactly one',
-      '  --json                Print one object of machine-readable facts',
-      '  --probe-acp           Report the agents on this machine that speak the Agent Client Protocol, and fill nothing',
-      '',
-      'Example: madarch fill --entity doc.term   (the glossary terms, with the files they read)',
-      '',
-      `Live fill commands: ${fillCommandNames()}`,
-      'Run madarch fill <command> --help for its JSON input and output.',
-    ].join('\n');
-  }
+
   const positionals = command === 'repo' ? ' add <name> <url>' : command === 'catalogue' ? ' update' : spec.positionals.length === 0 ? '' : ` ${spec.positionals.map((word) => word.endsWith('?') ? `[${word.slice(0, -1)}]` : `<${word}>`).join(' ')}`;
   const flags: string[] = [];
   if (spec.flags.home) flags.push('  --home <folder>       Products home');
@@ -129,7 +103,6 @@ function commandHelp(command: string): string {
   if (spec.flags.mode) flags.push('  --mode <mode>         link, move or clone the checkout');
   if (spec.flags.branch) flags.push('  --branch <name>       Branch to clone');
   if (spec.flags.run) flags.push('  --run <id>            The run to plan (one built from this moment by default)');
-  if (spec.flags.workers) flags.push('  --workers <n>         Units the run holds in hand at once (16 by default, 1 through 64)');
   if (spec.flags.yes) flags.push('  --yes                 Confirm without prompting');
   if (spec.flags.json) flags.push('  --json                Print machine-readable facts');
   const usage = `madarch ${command}${positionals}${command === 'repo' ? ' [--source <path>] [--mode <link|move|clone>] [--branch <name>] [--product <folder>]' : ''}`;
@@ -158,7 +131,7 @@ interface CommandSpec {
   /** The positional words it takes, in order; a trailing ? marks an optional word. */
   positionals: readonly string[];
   /** The flags it takes, beside the ones they both share. */
-  flags: { home: boolean; product: boolean; port: boolean; open: boolean; branch: boolean; yes: boolean; source?: boolean; mode?: boolean; host?: boolean; run?: boolean; workers?: boolean; store?: boolean; probe?: boolean; agent?: boolean; tokenCap?: boolean; entity?: boolean; vertex?: boolean; template?: boolean; slow?: boolean; json?: boolean; maxUnits?: boolean; retries?: boolean };
+  flags: { home: boolean; product: boolean; port: boolean; open: boolean; branch: boolean; yes: boolean; source?: boolean; mode?: boolean; host?: boolean; run?: boolean; store?: boolean; template?: boolean; slow?: boolean; json?: boolean };
 }
 
 /** The specs the subcommands answer to, whole. */
@@ -167,10 +140,9 @@ export const COMMANDS: Record<string, CommandSpec> = {
   stop: { positionals: [], flags: { home: true, product: false, port: false, open: false, branch: false, yes: false } },
   status: { positionals: [], flags: { home: true, product: false, port: false, open: false, branch: false, yes: false } },
   'daemon-serve': { positionals: [], flags: { home: true, product: false, port: true, open: false, branch: false, yes: false, host: true } },
+  // The application operations below are assembled by Commander from the operation registry.
   plugin: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
-  // One product's knowledge store, filled by the one orchestrator (decision 0033, item 1): the same fill the
-  // wiki's button starts, over the store the wiki reads. It serves nothing and takes no agent.
-  fill: { positionals: [], flags: { json: true, home: true, product: true, port: false, open: false, branch: false, yes: false, workers: true, probe: true, agent: true, tokenCap: true, entity: true, vertex: true, maxUnits: true, retries: true } },
+  fill: { positionals: [], flags: { json: true, home: true, product: true, port: false, open: false, branch: false, yes: false } },
   graph: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
   entity: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
   work: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
@@ -206,19 +178,7 @@ interface Parsed {
   mode: RepoConnectMode | undefined;
   host: string | undefined;
   run: string | undefined;
-  workers: number | undefined;
   store: string | undefined;
-  probe: boolean;
-  agent: string | undefined;
-  tokenCap?: number;
-  /** `--max-units`: the most units this run plans, every stage together (madarch-huq3.2). */
-  maxUnits?: number;
-  /** `--retries`: the attempts one generation of a unit gets; 0 gives exactly one (madarch-huq3.2). */
-  retries?: number;
-  /** `--entity`, repeated: the kinds a selective fill was asked for (madarch-stm0.6). */
-  entities?: readonly string[];
-  /** `--vertex`: the one entity a vertex fill rewrites, as `<kind>:<key values>`. */
-  vertex?: string;
   /** `--template`: the starter template `init` makes the product from. */
   template?: string;
   slow?: boolean | string;
@@ -235,15 +195,7 @@ const OPTIONS = {
   source: '--source <path>',
   mode: '--mode <mode>',
   run: '--run <id>',
-  workers: '--workers <n>',
   store: '--store <folder>',
-  probe: '--probe-acp',
-  agent: '--agent <id>',
-  tokenCap: '--token-cap <n>',
-  maxUnits: '--max-units <n>',
-  retries: '--retries <n>',
-  entity: '--entity <kind>',
-  vertex: '--vertex <uid>',
   template: '--template <id>',
   yes: '--yes',
   json: '--json',
@@ -251,7 +203,6 @@ const OPTIONS = {
 
 const NO_VALUE = new Map([
   ['--yes', 'it answers the prompt the command would ask'],
-  ['--probe-acp', 'it reports the agents on this machine'],
   ['--no-open', 'it says whether the browser is opened'],
 ]);
 
@@ -293,23 +244,11 @@ function productCommandWords(given: readonly string[]) {
   return { words, positions, indexes, values };
 }
 
-function checkedValue(name: string, value: string | undefined, flags: string): string | number | string[] {
-  if (name === '--port' || name === '--workers') {
+function checkedValue(name: string, value: string | undefined, flags: string): string | number {
+  if (name === '--port') {
     const number = value === undefined ? Number.NaN : Number(value);
-    const port = name === '--port';
-    if (!Number.isInteger(number) || number < (port ? 0 : 1) || number > (port ? 65535 : 64)) {
-      const rule = port ? 'a whole port number between 0 and 65535: the address is served at that port'
-        : 'a whole number from 1 through 64: the fill holds that many units in hand';
-      throw new CliRefusal(`${name} ${JSON.stringify(value ?? '')} is not ${rule}`);
-    }
-    return number;
-  }
-  if (name === '--token-cap' || name === '--max-units' || name === '--retries') {
-    const least = name === '--retries' ? 0 : 1;
-    const digits = value !== undefined && value !== '' && [...value].every(character => character >= '0' && character <= '9');
-    const number = digits ? Number(value) : Number.NaN;
-    if (!Number.isSafeInteger(number) || number < least || (name === '--token-cap' && value?.startsWith('0'))) {
-      throw new CliRefusal(`command line:1: ${name} must be ${least === 1 ? 'a positive integer' : 'a whole number, 0 or more'}`, false);
+    if (!Number.isInteger(number) || number < 0 || number > 65535) {
+      throw new CliRefusal(`${name} ${JSON.stringify(value ?? '')} is not a whole port number between 0 and 65535: the address is served at that port`);
     }
     return number;
   }
@@ -324,13 +263,6 @@ function checkedValue(name: string, value: string | undefined, flags: string): s
   if (name === '--template' && starterTemplateOf(trimmed) === undefined) {
     throw new CliRefusal(`--template ${JSON.stringify(trimmed)} is not a starter template: choose ${starterTemplateIds().join(', ')}`);
   }
-  if (name === '--entity') {
-    const kinds = trimmed.split(',').map(kind => kind.trim()).filter(kind => kind !== '');
-    if (kinds.length === 0) {
-      throw new CliRefusal(`--entity ${JSON.stringify(value ?? '')} names no entity: it takes a kind the product's manifest declares, such as doc.term`);
-    }
-    return kinds;
-  }
   return name === '--source' ? value! : trimmed;
 }
 
@@ -341,8 +273,7 @@ function configureProductCommand(
 ): void {
   const child = program.command(name);
   if (native !== undefined) {
-    if (name === 'fill') registerFillCommands(child, [name, ...given]);
-    else configureOperationCommands(child, name, native.acceptExit, [name, ...given]);
+    configureOperationCommands(child, name, native.acceptExit, [name, ...given]);
     return;
   }
   child.helpOption(false).allowUnknownOption().allowExcessArguments();
@@ -351,7 +282,7 @@ function configureProductCommand(
     .filter(key => spec.flags[key]).map(key => new Option(OPTIONS[key]));
   const flags = options.filter(option => option.long !== '--json')
     .map(option => option.long === '--no-open' ? option.long : `${option.long} <value>`).join(', ');
-  const repeatable = new Set(['--entity', '--no-open', '--json']);
+  const repeatable = new Set(['--no-open', '--json']);
   let earliest: { index: number; refusal: CliRefusal } | undefined;
   const refuseAt = (index: number, refusal: CliRefusal) => {
     if (earliest === undefined || index < earliest.index) earliest = { index, refusal };
@@ -428,23 +359,22 @@ function configureProductCommand(
   });
   child.action(() => {
     const words = validatedWords();
-    const { probeAcp, entity, ...options } = child.opts<CommanderOptions>();
+    const options = child.opts<CommanderOptions>();
     accept({
       ...options, words,
-      open: options.open ?? true, yes: options.yes ?? false, probe: probeAcp ?? false, json: options.json ?? false,
-      ...(entity === undefined ? {} : { entities: entity }),
+      open: options.open ?? true, yes: options.yes ?? false, json: options.json ?? false,
     });
   });
 }
 
-type CommanderOptions = Omit<Parsed, 'words' | 'open' | 'yes' | 'probe' | 'json' | 'entities'> & {
-  open?: boolean; yes?: boolean; probeAcp?: boolean; json?: boolean; entity?: string[];
+type CommanderOptions = Omit<Parsed, 'words' | 'open' | 'yes' | 'json'> & {
+  open?: boolean; yes?: boolean; json?: boolean;
 };
 
-const operationGroups = new Set(operations.flatMap(entry => entry.cli === undefined ? [] : [entry.cli.command[0]]));
+const operationGroups = new Set(operations.flatMap(entry => entry.command === undefined ? [] : [entry.command[0]!]));
 
 function usesNativeCommands(args: readonly string[]): boolean {
-  return operationGroups.has(args[0]) || args[0] === 'fill' && args[1] !== undefined && !args[1].startsWith('-');
+  return operationGroups.has(args[0]!);
 }
 
 async function parseProductCommand(
@@ -452,7 +382,6 @@ async function parseProductCommand(
 ): Promise<Parsed | number> {
   const given = args.slice(1);
   const native = usesNativeCommands(args);
-  const jsonPlugin = args[0] === 'plugin' && args.slice(1).includes('--json');
   const program = new Command('madarch').enablePositionalOptions().helpCommand(false).helpOption(native)
     .showSuggestionAfterError(false).configureOutput({
       outputError: (message, write) => { if (native) write(`${import.meta.path}:452: ${message}`); },
@@ -470,10 +399,7 @@ async function parseProductCommand(
   } catch (error) {
     if (error instanceof CliRefusal) return printRefusal(error.message, error.withHelp);
     if (native) {
-      if (error instanceof CommanderError) {
-        if (jsonPlugin && error.exitCode !== 0) console.log(JSON.stringify(failure('INVALID_ARGUMENT', error.message).answer));
-        return error.code === 'madarch.fill-run' || error.exitCode === 0 ? error.exitCode : 2;
-      }
+      if (error instanceof CommanderError) return error.exitCode === 0 ? error.exitCode : 2;
       console.error(`${import.meta.path}:468: ${error instanceof Error ? error.message : String(error)}`);
       return 1;
     }
@@ -611,6 +537,8 @@ export async function main(args: readonly string[], deps: CliDeps = {}): Promise
     if (typeof result === 'number') return result;
     throw new Error(`${import.meta.path}:604: the command group did not dispatch`);
   }
+  // `madarch plugin check|run` (decision 0035, item 8) is a command group of its own, parsed by its module: the
+  // conformance kit and the local runner are the host's production callers, and neither takes a product.
   // The role of this process (madarch-8bdc.9): `--role fill` runs the fill role and nothing else, and `--role api` is the
   // api role alone — the server that answers pages and presses, which reads the store and never fills it. The word is
   // read by the one reader the entry labels the start-up with too (`./role-word.ts`), so a role can never be labelled
@@ -653,7 +581,7 @@ export async function main(args: readonly string[], deps: CliDeps = {}): Promise
     console.log(commandHelp('repo'));
     return 0;
   }
-  if ((args[1] === '--help' || args[1] === '-h') && args.length === 2 && command in COMMANDS) {
+  if ((args[1] === '--help' || args[1] === '-h') && args.length === 2 && command in COMMANDS && !usesNativeCommands(args)) {
     console.log(commandHelp(command));
     return 0;
   }
@@ -676,48 +604,39 @@ export async function main(args: readonly string[], deps: CliDeps = {}): Promise
   }
   const parsed = await parseProductCommand(args);
   if (typeof parsed === 'number') return parsed;
-  if (['daemon-serve', 'fill'].includes(args[0] ?? '') && !parsed.probe && !args.includes('--role') && process.env.MADARCH_ROLE !== 'api' && process.env.MADARCH_ROLE !== 'fill' && process.env.MADARCH_STORE_OWNER_URL === undefined) {
-    const fillHome = productHomeOf(parsed.home);
-    if (command === 'fill' && daemonIsRunning({ home: fillHome })) {
-      return await withDaemonStorePreparation(fillHome, async () => await main(args, deps));
-    }
+  if (command === 'daemon-serve' && !args.includes('--role') && process.env.MADARCH_ROLE !== 'api' && process.env.MADARCH_ROLE !== 'fill' && process.env.MADARCH_STORE_OWNER_URL === undefined) {
     return await withStorePreparationOwner(async () => {
-      if (command === 'daemon-serve') {
-        const home = fillHome;
-        // The daemon API validates every product before binding, and it prepares the stores of the products it serves:
-        // the launcher repeats neither in the preparation service process.
-        // The launcher must leave the scope root before it spawns the API role.
-        const layout: NodeJS.ProcessEnv = { ...process.env };
-        const { prepareSandboxCgroupForChild, CGROUP_ANSWER } = await import('../plugin/sandbox-delegation.js');
-        const cgroup = await prepareSandboxCgroupForChild(layout);
-        const unpublish = publishStoreOwner(home);
-        const { command, args: childArgs } = selfCommand(['--role', 'api', ...args]);
-        // The role's environment is this one as it stands now — the store owner's address and token are set since the
-        // layout was made — with the layout the launcher made for it.
-        const roleEnv = startupChildEnv({
-          ...process.env,
-          MADARCH_API_PARENT: String(process.pid),
-          ...(layout['MADARCH_PLUGIN_CGROUP'] === undefined ? {} : { MADARCH_PLUGIN_CGROUP: layout['MADARCH_PLUGIN_CGROUP'] }),
-          ...(cgroup === undefined ? {} : { [CGROUP_ANSWER]: cgroup }),
-        });
-        const child = withStartupRole('launcher', () => {
-          const terminal = startupBegin('role.launcher');
-          try { const child = withSpanSync('process.run', { 'process.command': command, 'process.args': childArgs }, () => Bun.spawn([command, ...childArgs], { stdin: 'inherit', stdout: 'inherit', stderr: 'inherit', env: roleEnv })); terminal('ok'); return child; }
-          catch (error) { terminal('error'); throw error; }
-        });
-        // A role that will not leave — one inside a store's start, say — is killed rather than waited for: the child's
-        // output is this process's own, so a descendant of it holding that open would keep a stop from ever ending.
-        const stop = (): void => {
-          // One SIGTERM, sent by the bound itself: a second one would find the role's own handler already spent and
-          // end it mid-shutdown, before it has given its stores up.
-          void stopChildWithin({ pid: child.pid, kill: (signal) => { try { child.kill(signal as NodeJS.Signals); } catch { /* gone */ } }, exited: child.exited }, { what: 'the api role' })
-            .then((outcome) => { if (outcome === 'stuck') process.exitCode = 1; });
-        };
-        process.once('SIGTERM', stop); process.once('SIGINT', stop);
-        try { return await child.exited; }
-        finally { process.off('SIGTERM', stop); process.off('SIGINT', stop); unpublish?.(); }
-      }
-      return await main(args, deps);
+      // The daemon API validates every product before binding, and it prepares the stores of the products it serves:
+      // the launcher repeats neither in the preparation service process.
+      // The launcher must leave the scope root before it spawns the API role.
+      const layout: NodeJS.ProcessEnv = { ...process.env };
+      const { prepareSandboxCgroupForChild, CGROUP_ANSWER } = await import('../plugin/sandbox-delegation.js');
+      const cgroup = await prepareSandboxCgroupForChild(layout);
+      const { command, args: childArgs } = selfCommand(['--role', 'api', ...args]);
+      // The role's environment is this one as it stands now — the store owner's address and token are set since the
+      // layout was made — with the layout the launcher made for it.
+      const roleEnv = startupChildEnv({
+        ...process.env,
+        MADARCH_API_PARENT: String(process.pid),
+        ...(layout['MADARCH_PLUGIN_CGROUP'] === undefined ? {} : { MADARCH_PLUGIN_CGROUP: layout['MADARCH_PLUGIN_CGROUP'] }),
+        ...(cgroup === undefined ? {} : { [CGROUP_ANSWER]: cgroup }),
+      });
+      const child = withStartupRole('launcher', () => {
+        const terminal = startupBegin('role.launcher');
+        try { const child = withSpanSync('process.run', { 'process.command': command, 'process.args': childArgs }, () => Bun.spawn([command, ...childArgs], { stdin: 'inherit', stdout: 'inherit', stderr: 'inherit', env: roleEnv })); terminal('ok'); return child; }
+        catch (error) { terminal('error'); throw error; }
+      });
+      // A role that will not leave — one inside a store's start, say — is killed rather than waited for: the child's
+      // output is this process's own, so a descendant of it holding that open would keep a stop from ever ending.
+      const stop = (): void => {
+        // One SIGTERM, sent by the bound itself: a second one would find the role's own handler already spent and
+        // end it mid-shutdown, before it has given its stores up.
+        void stopChildWithin({ pid: child.pid, kill: (signal) => { try { child.kill(signal as NodeJS.Signals); } catch { /* gone */ } }, exited: child.exited }, { what: 'the api role' })
+          .then((outcome) => { if (outcome === 'stuck') process.exitCode = 1; });
+      };
+      process.once('SIGTERM', stop); process.once('SIGINT', stop);
+      try { return await child.exited; }
+      finally { process.off('SIGTERM', stop); process.off('SIGINT', stop); }
     });
   }
   const { home, port } = parsed;
@@ -760,7 +679,6 @@ function productHomeOf(named: string | undefined): string {
   return named !== undefined && named !== '' ? resolve(named) : productsHome(process.env);
 }
 
-  if (command === 'fill') return await fillCommand(parsed, home);
   if (command === 'trace') return traceCommand(parsed, home);
   if (command === 'init') {
     const { initLife } = await import('./lifecycle.js');
@@ -891,93 +809,6 @@ function renderFillProgress(progress: FillProgress): string {
   if (progress.last !== null) lines.push(`  last: ${progress.last}`);
   return `${lines.join('\n')}\n`;
 }
-
-/**
- * `madarch fill`: start or resume the local fill, or report which agents speak
- * ACP on this machine (`--probe-acp`, decision 0026: the fill drives agents
- * over the Agent Client Protocol). The probe sends no prompt and installs
- * nothing: it stops at the initialize handshake, and names what a missing
- * adapter would be installed with.
- */
-/**
- * `madarch fill`: one product's knowledge store, filled by the one orchestrator (decision 0033, item 1). It is the
- * same fill the wiki's button starts — the static stages the product's `madarch/workflows.yaml` names, over the store
- * the wiki reads (`<home>/.madarch/knowledge/<product id>`) — and it writes no page: a page is an agent's work and a
- * later stage's. `--probe-acp` reports the agents this machine speaks to, and fills nothing.
- */
-async function fillCommand(parsed: Parsed, home: string | undefined): Promise<number> {
-  const { startKnowledgeFill } = await import('../knowledge/fill-run.js');
-  const { createDatabaseOwner } = await import('../adapters/database-owner.js');
-  const probe = parsed.probe;
-  const json = parsed.json === true;
-  // A probe reports what this machine can connect and fills nothing: an agent named beside it has nothing to drive.
-  if (probe && (parsed.agent !== undefined || parsed.tokenCap !== undefined)) {
-    console.error('--probe-acp reports the agents on this machine and fills nothing: drop --agent and --token-cap');
-    return 2;
-  }
-  if (probe) {
-    try {
-      // The ACP client and its protocol library are loaded only here: every other command starts without them.
-      const acp = await import('../fill/acp-probe.js');
-      const report = await acp.probeAcpAgents({ cwd: process.cwd() });
-      console.log(json ? JSON.stringify(report) : acp.formatAcpProbe(report));
-      return 0;
-    } catch (error) { console.error((error as Error).message); return 1; }
-  }
-  const folder = resolve(parsed.product ?? process.cwd());
-  const identity = readProduct(folder);
-  if (!identity.ok) { console.error(`${identity.file}:${identity.line}: ${identity.message}`); return 1; }
-  const resolvedHome = resolve(productsHome(process.env as DraftEnv, home));
-  const storeFolder = productStoreFolder(folder, knowledgeRootOf(resolvedHome));
-  const runId = `fill-${new Date().toISOString().replace(/[-:.]/gu, '').replace(/Z$/u, 'Z')}`;
-  // A selective fill (madarch-stm0.6, decision 0035 items 11 and 31): the entities the person named, the kinds they need
-  // and the kinds that need them, in the dependency order the manifest declares. The command names what the request
-  // added before the run starts, so a press that fills more than it was asked for says so.
-  const { readKinds } = await import('./manifest/kinds.js');
-  const { readFillTargets } = await import('../knowledge/fill-targets.js');
-  const { readPinnedGraphContract, readPinnedPluginInstallations } = await import('./preparation-contract.js');
-  let targets: { kinds: readonly string[]; vertex?: string; requested?: readonly string[] } | undefined;
-  if (parsed.entities !== undefined || parsed.vertex !== undefined) {
-    const kinds = readKinds(folder);
-    if (!kinds.present) { console.error(`${kinds.file}:1: the product ${displayPath(folder)} has no manifest, so it declares no entity to fill: madarch init --template everything writes one`); return 1; }
-    const read = readFillTargets(kinds.manifest, { ...(parsed.entities === undefined ? {} : { entities: parsed.entities }), ...(parsed.vertex === undefined ? {} : { vertex: parsed.vertex }) });
-    if (!read.ok) { console.error(read.message); return 1; }
-    for (const entry of read.targets.entries) {
-      if (entry.reason === 'dependency') console.log(`Also filling ${entry.kind}, needed by ${entry.namedBy}.`);
-    }
-    console.log(read.targets.vertex === undefined
-      ? `Filling in dependency order: ${read.targets.order.join(', ')}.`
-      : `Rewriting only ${read.targets.vertex}, and nothing else.`);
-    targets = { kinds: read.targets.order, requested: read.targets.entries.filter((entry) => entry.reason === 'requested').map((entry) => entry.kind), ...(read.targets.vertex === undefined ? {} : { vertex: read.targets.vertex }) };
-  }
-  // An agent fill needs no cap (owner's decision, 2026-11-30): the run works until it has an answer. `--token-cap` is
-  // the explicit hard bound a smoke run takes, and the run's plan refuses nothing for its absence.
-  let run;
-  try {
-    await requestStorePreparation(storeDatabasePath(storeFolder), await readPinnedGraphContract(folder), await readPinnedPluginInstallations(folder));
-    const { pluginAgentOptions } = await import('../knowledge/agents.js');
-    const pluginAgent = parsed.agent === undefined ? undefined : pluginAgentOptions(parsed.agent, process.env as DraftEnv, join(storeFolder, 'agent-runs'));
-    run = await startKnowledgeFill({ ...(pluginAgent === undefined ? {} : { pluginAgent }), ...(parsed.tokenCap === undefined ? {} : { tokenCap: parsed.tokenCap }), ...(parsed.maxUnits === undefined ? {} : { maxUnits: parsed.maxUnits }), ...(parsed.retries === undefined ? {} : { retries: parsed.retries }), productFolder: folder, storeFolder, runId, prepareContract: async (contract) => await requestStorePreparation(storeDatabasePath(storeFolder), contract, await readPinnedPluginInstallations(folder)), database: await createDatabaseOwner({ store: storeDatabasePath(storeFolder), connectOnly: true }), ...(targets === undefined ? {} : { targets }), ...(parsed.workers === undefined ? {} : { workers: parsed.workers }) });
-  } catch (error) {
-    console.error((error as Error).message);
-    return 1;
-  }
-  const result = await run.done;
-  if (json) {
-    console.log(JSON.stringify({ product: { name: identity.product.name, folder }, runId, ...result }));
-    return result.ok ? 0 : 1;
-  }
-  // A press the product refused never started a run: saying "failed" there would read as a broken product, and the words
-  // after it say what is true (madarch-8bdc.2.18).
-  console.log(`Fill ${runId}: ${result.ok ? result.state : result.refused === true ? 'not started' : 'failed'}`);
-  console.log(`Product: ${identity.product.name} in ${displayPath(folder)}`);
-  console.log(`Store: ${displayPath(storeFolder)}`);
-  console.log(`Units: ${String(result.units)}`);
-  if (!result.ok) { if (result.message !== undefined) console.error(result.message); return 1; }
-  console.log('Watch the pages with: madarch start');
-  return 0;
-}
-
 
 function displayPath(folder: string): string {
   const home = process.env.HOME;

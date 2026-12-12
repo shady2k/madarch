@@ -3,18 +3,27 @@ import type { PluginOperationScope } from './plugin-stdio.js';
 import type { PluginLocalOperations } from './plugin.js';
 import type { UnitToolAnswer } from '../fill/commands/types.js';
 import type { sharedGraphRead } from '../graph/shared-reads.js';
-
+import { operationPath } from './http-values.js';
 import type { KnowledgeProduct } from '../knowledge/product.js';
 
 export const operationMethods = ['GET', 'POST', 'PATCH', 'DELETE'] as const;
+export const operationPermissions = ['read', 'discover', 'author', 'work', 'fill', 'submit', 'plugin-read', 'plugin-write', 'local'] as const;
 
 const transportCodes = ['INVALID_ARGUMENT', 'OPERATION_UNAVAILABLE', 'ATTEMPT_ENDED', 'INVALID_TOKEN', 'INTERNAL', 'FORBIDDEN', 'UNSUPPORTED_MEDIA_TYPE'] as const;
 export const operationErrorCode = z.enum([
   ...transportCodes, 'UNKNOWN_KIND', 'AMBIGUOUS_TARGET', 'TARGET_UNAVAILABLE', 'CURSOR_INVALID', 'CURSOR_STALE',
-  'SOURCE_UNAVAILABLE', 'TEXT_CONFLICT', 'RANGE_INVALID', 'ITEM_TOO_LARGE', 'TURN_CUT', 'CATALOGUE_UNAVAILABLE', 'REVISION_CONFLICT', 'CONFLICT', 'WORK_REFUSED', 'RESERVATION_REFUSED', 'FACTS_REFUSED', 'REQUIRED_PARENT', 'PARENT_DELETE_RESTRICTED', 'PLUGIN_NEEDS_APPROVAL', 'MISSING_ENDPOINT',
+  'FILL_CONFLICT', 'FILL_AGENT_REQUIRED', 'ATTEMPT_MISMATCH', 'CROSS_SITE', 'UNIT_FINALIZED', 'NOT_COMMITTED', 'EVIDENCE_INVALID', 'NOT_AUTHORIZED',
+  'SOURCE_UNAVAILABLE', 'TEXT_CONFLICT', 'RANGE_INVALID', 'ITEM_TOO_LARGE', 'TURN_CUT', 'CATALOGUE_UNAVAILABLE',
+  'REVISION_CONFLICT', 'CONFLICT', 'WORK_REFUSED', 'RESERVATION_REFUSED', 'FACTS_REFUSED', 'REQUIRED_PARENT', 'PARENT_DELETE_RESTRICTED', 'PLUGIN_NEEDS_APPROVAL', 'MISSING_ENDPOINT',
 ]);
+export const batchItem = z.strictObject({
+  index: z.int().nonnegative(), key: z.json().optional(),
+  status: z.enum(['accepted', 'duplicate', 'held', 'rejected']),
+  uid: z.string().optional(), code: z.string().optional(), reason: z.string().optional(),
+  fixHint: z.string().optional(), path: z.string().optional(),
+});
 export const errorDetail = z.strictObject({
-  code: operationErrorCode, message: z.string(), path: z.string().optional(), fixHint: z.string(), retryable: z.boolean(),
+  code: operationErrorCode, message: z.string(), path: z.string().optional(), fixHint: z.string(), retryable: z.boolean(), items: z.array(batchItem).optional(),
   conflict: z.strictObject({ field: z.string(), current: z.json().optional(), author: z.string() }).optional(),
 });
 export const readMeta = z.strictObject({
@@ -36,45 +45,41 @@ export interface CliValue {
 export interface CliArgument extends CliValue {
   readonly required?: boolean;
 }
-export const operationPermission = z.enum(['read', 'discover', 'author', 'work', 'plugin-read', 'plugin-write', 'local']);
-type Permission = z.infer<typeof operationPermission>;
-type Audience = 'published' | 'attempt' | 'plugin' | 'local';
+type Permission = typeof operationPermissions[number];
+
+interface Invocation {
+  readonly params: Readonly<Record<string, string>>;
+  readonly signal?: AbortSignal;
+}
 
 export interface OperationContext {
-  readonly audience: Audience;
-  readonly product?: KnowledgeProduct;
+  readonly audience: 'published' | 'attempt' | 'plugin' | 'local';
   readonly permissions: readonly Permission[];
+  readonly product?: KnowledgeProduct;
+  readonly attempt?: { readonly run: string; readonly unit: string; readonly commands?: ReturnType<typeof import('../fill/commands/dispatch.js').fillCommands> };
+  readonly fill?: import('./fill.js').FillOperations;
   readonly graphReadRefusal?: () => { message: string; retryable: boolean } | undefined;
-  readonly read?: () => Promise<ReturnType<typeof sharedGraphRead>['validated']>;
-  readonly invoke?: (tool: string, input: unknown, call: () => Promise<UnitToolAnswer>) => Promise<UnitToolAnswer>;
   readonly plugin?: PluginOperationScope;
   readonly localPlugin?: PluginLocalOperations;
-}
-
-export interface HttpProjection {
-  readonly method: typeof operationMethods[number];
-  readonly revision?: boolean;
-  readonly successStatus?: 201;
-  readonly path: string;
-  readonly query?: Readonly<Record<string, WireType>>;
-}
-
-interface CliProjection {
-  readonly command: readonly string[];
-  readonly argument?: CliArgument;
-  readonly trailingArgument?: CliArgument;
-  readonly stdinText?: string;
-  readonly fileArgument?: string;
-  readonly options?: readonly CliValue[];
-  readonly stdin?: boolean;
+  readonly read?: () => Promise<ReturnType<typeof sharedGraphRead>['validated']>;
+  readonly invoke?: (tool: string, input: unknown, call: () => Promise<UnitToolAnswer>) => Promise<UnitToolAnswer>;
 }
 
 interface Surface {
-  readonly tool?: string;
   readonly id: string;
-  readonly cli?: CliProjection;
-  readonly http?: HttpProjection;
+  readonly command?: readonly string[];
+  readonly argument?: CliArgument;
+  readonly trailingArgument?: CliArgument;
+  readonly options?: readonly CliValue[];
+  readonly stdin?: boolean;
+  readonly stdinText?: string;
+  readonly fileArgument?: string;
+  readonly revision?: boolean;
+  readonly successStatus?: 201 | 202;
+  readonly method?: typeof operationMethods[number];
+  readonly path?: string;
   readonly stdio?: { readonly recordsOutput?: true };
+  readonly query?: Readonly<Record<string, WireType>>;
   readonly help: string;
   readonly example: string;
   readonly permission: Permission;
@@ -85,9 +90,11 @@ interface Surface {
 }
 
 export interface Operation extends Surface {
+  readonly tool?: string;
   readonly input: z.ZodType;
+  inputDescription(context?: OperationContext): Record<string, unknown>;
   allowed(context: OperationContext): boolean;
-  dispatch(context: OperationContext, input: unknown): Promise<UnitToolAnswer>;
+  dispatch(context: OperationContext, input: unknown, invocation?: Invocation): Promise<UnitToolAnswer>;
 }
 
 export function failure(code: z.output<typeof operationErrorCode>, message: string, path?: string, retryable = false): UnitToolAnswer {
@@ -96,40 +103,51 @@ export function failure(code: z.output<typeof operationErrorCode>, message: stri
 
 export function operation<T extends z.ZodType, O extends z.ZodType, const I extends string>(
   surface: Omit<Surface, 'error' | 'errors' | 'audiences' | 'id' | 'output'> & {
-    id: I;
-    output: O;
-    input: T;
-    tool?: string;
-    authorize?: (context: OperationContext) => boolean;
-    outputFor?: (input: z.output<T>) => z.ZodType;
-    errors?: readonly z.output<typeof operationErrorCode>[];
-    audiences?: Surface['audiences'];
-    run(context: OperationContext, input: z.output<T>): Promise<UnitToolAnswer>;
+    id: I; output: O; authorize?: (context: OperationContext) => boolean; outputFor?: (input: z.output<T>) => z.ZodType;
+    input: T; tool?: string; unitTool?: import('../fill/commands/port.js').CommandName; errors?: readonly z.output<typeof operationErrorCode>[]; audiences?: Surface['audiences'];
+    run(context: OperationContext, input: z.output<T>, invocation: Invocation): Promise<UnitToolAnswer>;
   },
 ): Operation & { readonly id: I; readonly input: T; readonly output: O } {
-  const { run, tool, authorize, outputFor, ...entry } = surface;
-  const errors = [...transportCodes, ...surface.errors ?? []];
+  const { run, tool, unitTool, authorize, outputFor, ...entry } = surface;
+  const pathParameters: string[] = [];
+  if (entry.path !== undefined) operationPath(entry.path, name => { pathParameters.push(name); return name; });
+  const errors = [...transportCodes, ...(surface.method === 'POST' ? ['CROSS_SITE', 'UNSUPPORTED_MEDIA_TYPE'] as const : []), ...surface.errors ?? []];
   const audiences = surface.audiences ?? ['published', 'attempt'];
-  const allowed = (context: OperationContext) => audiences.includes(context.audience)
-    && (context.audience === 'plugin' ? surface.stdio !== undefined && context.plugin?.active() === true
-      : context.audience === 'local' ? surface.cli !== undefined : surface.http !== undefined)
-    && context.permissions.includes(surface.permission) && (authorize?.(context) ?? true);
-  return { ...entry, ...(tool === undefined ? {} : { tool }), error: operationError, errors, audiences, allowed, async dispatch(context, input) {
-    if (context.audience === 'plugin' && surface.stdio !== undefined && context.plugin?.active() !== true) {
-      return failure('ATTEMPT_ENDED', 'The plugin unit has ended.');
-    }
+  const allowed = (context: OperationContext) => audiences.includes(context.audience) && context.permissions.includes(surface.permission)
+    && (context.audience === 'plugin' ? surface.stdio !== undefined && context.plugin?.active() === true : context.audience === 'local' ? surface.command !== undefined : surface.method !== undefined && surface.path !== undefined)
+    && (authorize?.(context) ?? true)
+    && (unitTool === undefined || context.attempt?.commands?.get(unitTool) !== undefined);
+  return { ...entry, ...(tool === undefined ? {} : { tool }), error: operationError, errors, audiences, allowed,
+    inputDescription(context) {
+      return (unitTool === undefined ? undefined : context?.attempt?.commands?.get(unitTool)?.definition.inputSchema)
+        ?? z.toJSONSchema(surface.input, { io: 'input' });
+    },
+    async dispatch(context, input, invocation = { params: {} }) {
+    if (context.audience === 'plugin' && surface.stdio !== undefined && context.plugin?.active() !== true) return failure('ATTEMPT_ENDED', 'The plugin unit has ended.');
     if (!allowed(context)) return failure('OPERATION_UNAVAILABLE', 'This operation is unavailable in this context.');
+    const bound = unitTool === undefined ? undefined : context.attempt!.commands!.get(unitTool)!;
+    if (bound !== undefined) {
+      for (const key of ['run', 'unit'] as const) {
+        if (invocation.params[key] !== context.attempt![key]) {
+          return failure('ATTEMPT_MISMATCH', 'The address does not name this fill attempt.', '/' + key);
+        }
+      }
+    }
     let output: z.ZodType = surface.output;
     const execute = async () => {
-      const parsed = surface.input.safeParse(input);
+      if (surface.method === 'POST') {
+        const missing = pathParameters.find(name => !invocation.params[name]?.trim());
+        if (missing !== undefined) return failure('INVALID_ARGUMENT', 'The request must name a path parameter.', '/' + missing);
+      }
+      const parsed = (bound?.request ?? surface.input).safeParse(input);
       if (!parsed.success) {
         const issue = parsed.error.issues[0]!;
         const parts = issue.code === 'unrecognized_keys' ? [...issue.path, issue.keys[0]!] : issue.path;
         const path = parts.map(part => '/' + String(part).replaceAll('~', '~0').replaceAll('/', '~1')).join('');
         return failure('INVALID_ARGUMENT', 'The request does not match the operation input schema.', path.slice(0, 512));
       }
-      output = outputFor?.(parsed.data) ?? output;
-      return await run(context, parsed.data);
+      output = outputFor?.(parsed.data as z.output<T>) ?? output;
+      return await run(context, parsed.data as z.output<T>, invocation);
     };
     const result = await (tool === undefined || context.invoke === undefined ? execute() : context.invoke(tool, input, execute));
     const answer = JSON.parse(JSON.stringify(result.note === undefined ? result.answer : { ...Object(result.answer), note: result.note }));

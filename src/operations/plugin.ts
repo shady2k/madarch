@@ -39,7 +39,7 @@ const outcome = z.discriminatedUnion('state', [
 ]);
 
 export const pluginCheck = operation({
-  ...local, id: 'plugin.check', cli: { command: ['plugin', 'check'], argument, options },
+  ...local, id: 'plugin.check', command: ['plugin', 'check'], argument, options,
   help: 'Check a plugin in the sandbox without publishing facts',
   example: 'madarch plugin check ./plugins/example --json',
   input: pluginCheckInput,
@@ -52,11 +52,11 @@ export const pluginCheck = operation({
 
 export const pluginRun = operation({
   ...local, id: 'plugin.run',
-  cli: { command: ['plugin', 'run'], argument, options: [
+  command: ['plugin', 'run'], argument, options: [
     ...options,
     { name: 'plugins', type: 'integer', help: 'Maximum plugins running at once (1–64)' },
     { name: 'unitsPerPlugin', type: 'integer', help: 'Maximum active units per plugin (1–64)' },
-  ] },
+  ],
   help: 'Run declared plugin units under the production closure trust policy',
   example: `madarch plugin run ./plugins/example --repo . --unit '{"unitId":"u1","kind":"code.file","key":{"path":"schema.sql"}}'`,
   input: pluginRunInput,

@@ -31,6 +31,7 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, chmodSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { type AttributeValue } from '@opentelemetry/api';
+import { operationPath } from '../operations/http-values.js';
 import { byCodePoint } from '../model/order.js';
 import { noteSideBytes } from '../obs/retention.js';
 import { startSpan, withSpan, withSpanSync } from '../obs/trace.js';
@@ -760,9 +761,17 @@ export class AgentRefusals {
       throw new Error(`${WHERE}: the recorded refusal keeps no request to answer: ${failure.input.reason ?? 'the request was not kept'}`);
     }
     const origin = new URL(endpoint.url);
-    const url = new URL(`/${failure.command}`, origin);
+    const identity = { run: failure.run, unit: failure.unit };
+    const route = operationPath(failure.command, name => {
+      const value = identity[name as keyof typeof identity];
+      if (!Object.hasOwn(identity, name) || !value || value === '.' || value === '..') {
+        throw new Error(`${WHERE}: the recorded route names an invalid attempt parameter.`);
+      }
+      return encodeURIComponent(value);
+    });
+    const url = new URL(`/${route}`, origin);
     if (origin.protocol !== 'http:' || origin.hostname !== '127.0.0.1' || origin.username || origin.password ||
-      url.origin !== origin.origin || (!url.pathname.startsWith('/api/') && !url.pathname.startsWith('/fill/'))) {
+      url.origin !== origin.origin || !url.pathname.startsWith('/api/')) {
       throw new Error(`${WHERE}: replay requires a valid route on the loopback listener.`);
     }
     const method = failure.method ?? 'POST';

@@ -50,23 +50,12 @@ export const ALLOWED_ROUTES: readonly AllowedRoute[] = [
   { method: '*', path: '/api/source' },
   { method: '*', path: '/api/kind-usage' },
   { method: '*', path: '/api/run' },
-  { method: '*', path: '/api/fill' },
-  { method: '*', path: '/api/fill-plan' },
-  { method: '*', path: '/api/fill-selected' },
-  { method: '*', path: '/api/fill-runs' },
   // Every log madarch keeps, one page at a time (madarch-64o5.88): the server's records, the fills', each plugin's
   // standard error, the agent units' exchanges, the store's PostgreSQL log and a run's spans — the machine's evidence,
   // not graph data.
   { method: '*', path: '/api/logs' },
   { method: '*', path: '/api/problems' },
   { method: '*', path: '/api/sources' },
-  { method: '*', path: '/api/pause' },
-  { method: '*', path: '/api/stop' },
-  // The two commands a paused fill run takes (owner's decision, 2026-11-30): «Добавить бюджет и продолжить» and
-  // «Завершить с тем, что собрано». They are the same run's control as its pause and stop, not a read of graph data.
-  // The partial end's address is the one the decision's card names, `/api/partial` (review ALX-2214).
-  { method: '*', path: '/api/resume' },
-  { method: '*', path: '/api/partial' },
   { method: '*', path: '/api/agents' },
   { method: '*', path: '/api/agent' },
   { method: '*', path: '/api/agent-choices' },
@@ -637,7 +626,7 @@ export function deadHttpViolations(root: string): ArchitectureViolation[] {
  * preparation owner, a fill unit's graph server, the wiki's own standalone serve, and the fill listener, whose HTTP
  * transport answers the Model Context Protocol and no product page or API of this server (decision 0036, ALX-3151).
  */
-const INTERNAL_SERVERS = new Set(['src/server/http.ts', 'src/adapters/store-preparation-owner.ts', 'src/product-wiki/serve.ts', 'src/fill/run-http.ts']);
+const INTERNAL_SERVERS = new Set(['src/server/http.ts', 'src/adapters/store-preparation-owner.ts', 'src/product-wiki/serve.ts', 'src/fill/attempt-listener.ts']);
 export function singleHttpServerViolations(root: string): ArchitectureViolation[] {
   const found: ArchitectureViolation[] = [];
   for (const file of moduleSet(root, ['src', 'scripts']).modules) {
