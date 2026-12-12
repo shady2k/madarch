@@ -9,6 +9,8 @@
  * to the nearest place, then the lowest key — and the match is counted as
  * ambiguous for its kind, with the remaining records left unmatched. An entry
  * is matched at most once and a record at most once.
+ * An entry with `acceptedNames` also requires the record's name to match
+ * one of those names, ignoring case and surrounding whitespace.
  *
  * A record that states no place is never matched by a fallback: it is counted
  * per kind as `no place`. The one exception is a fact that has no file at all —
@@ -34,6 +36,7 @@ export interface ReferenceEntry {
   readonly id: string;
   readonly kind: string;
   readonly evidence: readonly EvidenceItem[];
+  readonly acceptedNames?: readonly string[];
   /** `scored: false` keeps the entry (and every edge touching it) out of every count. */
   readonly scored?: boolean;
 }
@@ -228,8 +231,10 @@ export function matchNodes(entries: readonly ReferenceEntry[], records: readonly
       if (entryToRecord.has(entry.id)) continue;
       const places = placesOf(entry);
       if (places.length === 0) continue;
+      const names = entry.acceptedNames?.map((name) => name.trim().toLowerCase());
       const candidates = kindRecords.filter((record) => {
         if (usedRecords.has(record.key) || record.place === undefined) return false;
+        if (names !== undefined && !names.includes(record.name?.trim().toLowerCase() ?? '')) return false;
         return places.some((evidence) => overlaps(record.place!, evidence));
       });
       if (candidates.length === 0) continue;
@@ -293,8 +298,10 @@ export interface ReferenceEdge {
 export interface EdgeMatch {
   /** Reference edges the graph states, as `relation\u0000from\u0000to`. */
   readonly matched: ReadonlySet<string>;
-  /** Graph edges that stand for no reference edge, by the same key. */
+  /** Graph edges with matched endpoints that stand for no reference edge, by the same key. */
   readonly extra: ReadonlySet<string>;
+  /** Published edges with at least one unmatched endpoint, counted by relation. */
+  readonly unmatchedEndpoints: ReadonlyMap<string, number>;
   /** Reference edges no graph edge states. */
   readonly missing: ReadonlySet<string>;
   /** The edges a scope other than `direct` keeps out of the direct counts, by scope. */
@@ -326,16 +333,20 @@ export function matchEdges(
   }
   const seen = new Set<string>();
   const extra = new Set<string>();
+  const unmatchedEndpoints = new Map<string, number>();
   for (const edge of graph) {
     const from = recordToEntry.get(edge.from);
     const to = recordToEntry.get(edge.to);
-    if (from === undefined || to === undefined) continue;
+    if (from === undefined || to === undefined) {
+      unmatchedEndpoints.set(edge.relation, (unmatchedEndpoints.get(edge.relation) ?? 0) + 1);
+      continue;
+    }
     const key = edgeKey(edge.relation, from, to);
     if (wanted.has(key)) seen.add(key);
     else extra.add(key);
   }
   const missing = new Set([...wanted].filter((key) => !seen.has(key)));
-  return { matched: seen, extra, missing, scopedApart, unscored };
+  return { matched: seen, extra, unmatchedEndpoints, missing, scopedApart, unscored };
 }
 
 /** One name's entry in a reference's `SCORING.md`. */

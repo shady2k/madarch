@@ -151,7 +151,7 @@ describe('the answer key', () => {
     expect(key.snapshots['snapshot-final']).toBe(git(a, 'rev-parse', 'main'));
   });
 
-  test('the domain and glossary reference is pinned and scores the control facts', async () => {
+  test('the pinned domain and glossary reference scores supported facts and rejects unsupported ones', async () => {
     const reference = path.join(root, 'reference-graph');
     const rubric = await readFile(path.join(reference, 'SCORING.md'), 'utf8');
     const scoring = readScoring(rubric);
@@ -178,7 +178,9 @@ describe('the answer key', () => {
     expect(entries.filter(({kind}) => kind === 'doc.term').map(({id}) => id).sort()).toEqual(
       terms.map((term) => `doc.term:${term}`).sort(),
     );
-    expect(edges.map(({from}) => from).sort()).toEqual(terms.map((term) => `doc.term:${term}`).sort());
+    const idempotency = 'doc.term:Idempotency key';
+    const relation = 'term.in-domain';
+    const idempotencyTargets = edges.filter(({from}) => from === idempotency).map(({to}) => to).sort();
     const domainIds = new Set(entries.filter(({kind}) => kind === 'domain').map(({id}) => id));
     for (const edge of edges) expect(domainIds.has(edge.to), edge.to).toBe(true);
     for (const record of [...entries, ...edges]) {
@@ -190,17 +192,38 @@ describe('the answer key', () => {
         expect(git(a, 'show', `${commit}:${item.path}`).split('\n').slice(item.startLine - 1, item.endLine).join('\n'), location).toBe(item.quote);
       }
     }
-    const records = [
-      {key: 'payments', kind: 'domain', name: 'Payments', place: {path: 'docs/vision.md', startLine: 13, endLine: 13}},
-      {key: 'capture', kind: 'doc.term', name: 'Capture', place: {path: 'docs/glossary.md', startLine: 8, endLine: 8}},
+    const rejectedDomains = [
+      {key: 'finance', kind: 'domain', name: 'Finance', place: {path: 'docs/vision.md', startLine: 13, endLine: 13}},
+      {key: 'wrong-name', kind: 'domain', name: 'Finance', place: {path: 'docs/architecture.md', startLine: 8, endLine: 8}},
+      {key: 'wrong-place', kind: 'domain', name: 'Payments', place: {path: 'docs/vision.md', startLine: 13, endLine: 13}},
     ];
-    const nodes = matchNodes(entries, records);
+    for (const record of rejectedDomains) {
+      expect(matchNodes(entries, [record]).recordToEntry.has(record.key), record.key).toBe(false);
+    }
+    const nodes = matchNodes(entries, [
+      {key: 'payments', kind: 'domain', name: 'Card payments', place: {path: 'docs/architecture.md', startLine: 8, endLine: 8}},
+      {key: 'orders', kind: 'domain', name: 'Ordering', place: {path: 'docs/architecture.md', startLine: 7, endLine: 7}},
+      {key: 'capture', kind: 'doc.term', name: 'Capture', place: {path: 'docs/glossary.md', startLine: 8, endLine: 8}},
+      {key: 'idempotency', kind: 'doc.term', name: 'Idempotency key', place: {path: 'docs/glossary.md', startLine: 5, endLine: 5}},
+    ]);
     expect(nodes.recordToEntry.get('capture')).toBe('doc.term:Capture');
     expect(nodes.recordToEntry.get('payments')).toBe('domain:Payments');
-    const relation = 'term.in-domain';
-    const memberships = matchEdges(edges, [{relation, from: 'capture', to: 'payments'}], nodes.recordToEntry);
+    const memberships = matchEdges(edges, [
+      {relation, from: 'capture', to: 'payments'},
+      {relation, from: 'capture', to: 'finance'},
+    ], nodes.recordToEntry);
     expect([...memberships.matched]).toEqual([edgeKey(relation, 'doc.term:Capture', 'domain:Payments')]);
     expect(memberships.extra.size).toBe(0);
+    const unmatched = memberships.unmatchedEndpoints.get(relation) ?? 0;
+    expect(memberships.matched.size + memberships.extra.size + unmatched).toBe(2);
+    expect(idempotencyTargets).toEqual(['domain:Orders', 'domain:Payments']);
+    const idempotencyLinks = matchEdges(edges, [
+      {relation, from: 'idempotency', to: 'orders'},
+      {relation, from: 'idempotency', to: 'payments'},
+    ], nodes.recordToEntry);
+    expect(idempotencyLinks.matched.size).toBe(2);
+    expect(idempotencyLinks.extra.size).toBe(0);
+    expect(edges.map(({from}) => from).sort()).toEqual([...terms.map((term) => `doc.term:${term}`), idempotency].sort());
   });
 
   test('planted counts match the plan and git', async () => {

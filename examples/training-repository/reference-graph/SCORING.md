@@ -10,21 +10,21 @@ This rubric accompanies `answer-key.json` v4 at `snapshot-final`
   architecture describe these business responsibilities.
 - **Required terms (7).** Each definition in `docs/glossary.md:3–9` counts
   once. The glossary line identifies the term and its meaning.
-- **Required memberships (7).** Orders owns Order, Outbox and Zero-rated.
-  Payments owns Idempotency key, CardToken, PaymentToken and Capture. The
-  idempotency link uses the one-charge-per-key rule as its canonical example.
+- **Required memberships (8).** Orders uses Order, Outbox and Zero-rated.
+  Payments uses CardToken, PaymentToken and Capture. Both domains use
+  Idempotency key, for repeating order placement and preventing repeat charges.
   Each membership is an outgoing `term.in-domain` edge to the named domain.
 - **Acceptable variants.** Equivalent names such as “Ordering” and “Card
   payments”, and faithful paraphrases of the definitions, describe the same
   facts. Cite any of the listed evidence locations for the same fact. The
   reference leaves domain classifications and subdivisions to human review.
-  An explanation may also discuss request idempotency in Orders. That
-  example does not replace the canonical Payments membership.
 
-The automated match compares kind and overlapping source lines, with labels
-used to break ties. Review the semantic fit of the names, definitions and
-evidence separately. Restrict the edge tally to `term.in-domain` and count
-predictions with unmatched endpoints in the precision denominator.
+The automated match compares kind and overlapping source lines. Domains also
+require a name from the entry's `acceptedNames` list. Review the semantic
+fit of definitions and evidence separately. For `term.in-domain` precision,
+divide the matched count by the sum of matches, extras and
+`unmatchedEndpoints.get('term.in-domain')` (zero when absent). For recall,
+divide by the sum of matches and missing links.
 
 ## Scored kinds and relations
 

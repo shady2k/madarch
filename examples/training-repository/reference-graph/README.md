@@ -131,8 +131,11 @@ acceptance criteria.
 
 ## Optional fields the scorer honours
 
-Three things a reference may state, none of them required:
+Optional scoring fields:
 
+- `acceptedNames` requires a node's name to be in the given list in addition
+  to overlapping its cited source. The comparison ignores case and surrounding
+  whitespace. Entries without the field use the usual by-place match.
 - `scored: false` on a node or an edge takes it, and every edge that touches
   it, out of every count; the scorer reports their number as a total.
 - `scope` on an edge: `direct` (or no `scope`) is scored; any other value keeps

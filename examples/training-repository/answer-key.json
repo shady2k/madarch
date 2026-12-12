@@ -5254,6 +5254,73 @@
       }
     },
     {
+      "id": "doc.glossary.idempotency-domains",
+      "locations": [
+        {
+          "snapshot": "snapshot-final",
+          "path": "docs/glossary.md",
+          "anchor": "Idempotency key",
+          "startLine": 5,
+          "endLine": 5,
+          "commit": "0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e",
+          "blob": "713f608099e85370142935ea912fa5ead6dda1ea"
+        },
+        {
+          "snapshot": "snapshot-final",
+          "path": "contracts/openapi/orders.yaml",
+          "anchor": "Idempotency-Key",
+          "startLine": 19,
+          "endLine": 19,
+          "commit": "0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e",
+          "blob": "7ae3314abc2fb57163065222761818e4ea5f53e4"
+        },
+        {
+          "snapshot": "snapshot-final",
+          "path": "contracts/openapi/orders.yaml",
+          "anchor": "same key returns the first order",
+          "startLine": 22,
+          "endLine": 22,
+          "commit": "0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e",
+          "blob": "7ae3314abc2fb57163065222761818e4ea5f53e4"
+        },
+        {
+          "snapshot": "snapshot-final",
+          "path": "docs/requirements.md",
+          "anchor": "One charge per key",
+          "startLine": 28,
+          "endLine": 28,
+          "commit": "0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e",
+          "blob": "c570c2a9ccb48b1ee7b961367d333e81afe08471"
+        },
+        {
+          "snapshot": "snapshot-final",
+          "path": "docs/requirements.md",
+          "anchor": "returns the first payment",
+          "startLine": 29,
+          "endLine": 29,
+          "commit": "0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e",
+          "blob": "c570c2a9ccb48b1ee7b961367d333e81afe08471"
+        }
+      ],
+      "expectedWikiStatement": "Idempotency key belongs to both Orders and Payments. A repeat returns the original order or payment and avoids repeating the effect.",
+      "evidenceClass": "inference",
+      "viewpoints": [
+        "newcomer",
+        "architect"
+      ],
+      "requiredNow": true,
+      "judge": {
+        "readerTask": "Find where the system applies the idempotency key.",
+        "mustShow": [
+          "Idempotency key is linked to Orders and Payments"
+        ],
+        "mustLink": [
+          "the glossary definition, the Orders contract and the Payments rule"
+        ],
+        "mustNotClaim": []
+      }
+    },
+    {
       "id": "doc.adr-broker",
       "location": {
         "snapshot": "snapshot-final",

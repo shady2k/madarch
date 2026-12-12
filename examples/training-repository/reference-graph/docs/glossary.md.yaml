@@ -141,6 +141,35 @@ edges:
     reading: 'judgement'
   - relation: 'term.in-domain'
     from: 'doc.term:Idempotency key'
+    to: 'domain:Orders'
+    evidence:
+      - path: 'docs/glossary.md'
+        startLine: 5
+        endLine: 5
+        commit: '0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e'
+        blob: '713f608099e85370142935ea912fa5ead6dda1ea'
+        quote: '- **Idempotency key** - a value the caller chooses so that repeating a request does not repeat its effect.'
+      - path: 'contracts/openapi/orders.yaml'
+        startLine: 19
+        endLine: 19
+        commit: '0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e'
+        blob: '7ae3314abc2fb57163065222761818e4ea5f53e4'
+        quote: '        - name: Idempotency-Key'
+      - path: 'contracts/openapi/orders.yaml'
+        startLine: 22
+        endLine: 22
+        commit: '0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e'
+        blob: '7ae3314abc2fb57163065222761818e4ea5f53e4'
+        quote: '          description: Placing twice with the same key returns the first order.'
+      - path: 'docs/requirements.md'
+        startLine: 7
+        endLine: 7
+        commit: '0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e'
+        blob: 'c570c2a9ccb48b1ee7b961367d333e81afe08471'
+        quote: '  Placing again with the same request id returns the first order.'
+    reading: 'judgement'
+  - relation: 'term.in-domain'
+    from: 'doc.term:Idempotency key'
     to: 'domain:Payments'
     evidence:
       - path: 'docs/glossary.md'
