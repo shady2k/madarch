@@ -46,6 +46,8 @@ export interface AgentUsageReport extends AgentUsageAccuracy {
   readonly outputTokens: number;
   readonly cachedWriteTokens: number;
   readonly cachedReadTokens: number;
+  /** Provider-confirmed new tokens used for the soft pause. Null when no turn reported token data. */
+  readonly newTokens: number | null;
   readonly totalTokens: number;
   readonly cost: readonly { readonly currency: string; readonly amount: number }[];
   readonly turns: number;

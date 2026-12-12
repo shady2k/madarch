@@ -573,6 +573,8 @@ export interface FillRunDetail extends FillRunHeader {
     readonly cachedWriteTokens: number;
     readonly cachedReadTokens: number;
     readonly totalTokens: number;
+    readonly newTokens?: number | null;
+    readonly cost?: readonly { readonly currency: string; readonly amount: number }[];
     readonly accuracy: 'reported' | 'estimated' | 'unknown';
     readonly incomplete: boolean;
     readonly stops?: readonly { readonly bound: 'tokens' | 'cost'; readonly scope: 'run' | 'plugin' | 'unit' }[];

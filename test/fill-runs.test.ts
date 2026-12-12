@@ -260,7 +260,7 @@ test('a run\'s spend is stated from the store\'s rows, with the bound that ended
     accuracy: 'reported', incomplete: false,
   }]);
   expect(report.stops).toEqual([{ kind: 'doc.term', field: 'definition', model: 'sonnet', bound: 'tokens', scope: 'plugin' }]);
-  expect([report.inputTokens, report.outputTokens, report.totalTokens, report.turns]).toEqual([800, 200, 1_000, 2]);
+  expect([report.inputTokens, report.outputTokens, report.newTokens, report.totalTokens, report.turns]).toEqual([800, 200, 1_050, 1_000, 2]);
 });
 
 test('the run history batches spend in one SQL statement and the named run reads it without a trace directory', async () => {

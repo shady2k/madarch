@@ -29,6 +29,7 @@ export interface AgentGraphSource {
 export function startAgentGraph(source: AgentGraphSource, options: {
   readonly runId: string;
   readonly unitId?: string;
+  readonly productParent?: { readonly kind: string; readonly key: Readonly<Record<string, unknown>> };
   readonly commands?: FillCommandPort;
   readonly pinnedText?: PinnedTextScope;
   readonly requestPinnedText?: (job: PinnedTextBuildJob) => Promise<void>;
@@ -55,10 +56,11 @@ export function startAgentGraph(source: AgentGraphSource, options: {
    */
   readonly onTextRead?: AgentGraphReadSink['tell'];
   readonly phases?: AgentPhaseRecorder;
-}): { readonly endpoint: FillRunEndpoint; readonly workspaceGuide: string; routes(): readonly { method: string; path: string }[]; close(): Promise<void> } {
+}): { readonly endpoint: FillRunEndpoint; workspaceGuide(): Promise<string>; routes(): readonly { method: string; path: string }[]; close(): Promise<void> } {
   const commands = options.commands === undefined ? undefined : fillCommands(options.commands);
   const shared = sharedGraphRead({
     owner: source.owner, folder: source.folder, scope: source.reads?.identity, note: options.notice !== undefined,
+    retainPathListings: true,
     readPinned: source.reads?.readText, onPinnedRead: source.onSourceRead, pinnedCommit: options.pinnedCommit,
     ...(options.pinnedText === undefined || options.pinnedCommit === undefined ? {} :
       pinnedTextProjection(() => options.pinnedText!, options.requestPinnedText, {
@@ -121,16 +123,32 @@ export function startAgentGraph(source: AgentGraphSource, options: {
       async () => failure('OPERATION_UNAVAILABLE', 'There is no operation at this address.')))));
   const http = startFillRunHttp(options.runId, unitId, options.signal,
     request => withSpan('fill.operation.request', {}, () => app.fetch(request)), options.phases);
-  const workspaceGuide = fillWorkspaceGuide();
+  async function workspaceGuide(): Promise<string> {
+    const target = options.productParent;
+    if (target === undefined || options.signal?.aborted) return fillWorkspaceGuide();
+    try {
+      const found = await shared('get_entities', { targets: [target], include: [] });
+      const entity = (found.answer as { data?: { entities: { ref: { uid: string }; identity: { kind: string } }[] } })
+        .data?.entities[0];
+      return fillWorkspaceGuide(entity?.identity.kind === target.kind ? { kind: target.kind, uid: entity.ref.uid } : undefined);
+    } catch (error) {
+      await http.close();
+      throw error;
+    }
+  }
   return { endpoint: http, close: http.close, workspaceGuide, routes: () => app.routes };
 }
 
 /** The words every fill attempt reads before its prompt: universal steps, no product or domain named (ALX-3803). */
-export function fillWorkspaceGuide(): string {
+export function fillWorkspaceGuide(parent?: { readonly kind: string; readonly uid: string }): string {
   return [
-    'Read the graph and pinned source with madarch graph. Run madarch describe --json for the exact operations.',
-    'Start with the catalogue and the file listing, not with a guessed word: madarch graph schema --json, then madarch graph search --mode paths --json.',
-    'Run madarch describe --json for every operation this attempt accepts.',
+    'Read the catalogue with madarch graph schema --json.',
+    'List pinned source files: madarch graph search --mode paths --limit 50 --json. Continue with the same arguments and --cursor from _meta.nextCursor.',
+    'Read the exact contracts with madarch describe graph.show --json and madarch describe graph.text --json.',
+    ...(parent === undefined ? ['No bound product parent is visible to this unit. Use the declared roles for required relations.'] : [
+      `Product context: ${JSON.stringify(parent)}`,
+      `Read it with madarch graph show ${parent.uid} --json. Use this reference for a parent only when the role accepts its kind.`,
+    ]),
     'State the unit’s end with madarch fill unit finish --stdin, even if the result is partial.',
   ].join('\n');
 }

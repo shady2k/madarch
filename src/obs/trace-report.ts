@@ -909,6 +909,7 @@ export function renderTraceReport(report: TraceReport, usage?: AgentUsageReport)
   for (const held of report.slowest) lines.push(`  ${ms(held.ms).padStart(11)}  ${held.name}  (${held.spanId})`);
   if (usage !== undefined && usage.lines.length > 0) {
     lines.push('', `Agent usage: ${usage.turns} prompt turns, ${usageFigures(usage)}`);
+    if (usage.newTokens !== null) lines.push(`  Confirmed new tokens for the soft pause: ${usage.newTokens}`);
     for (const line of usage.lines) {
       const field = line.field === '' ? '' : `/${line.field}`;
       lines.push(`  ${line.plugin} ${line.kind}${field} on ${line.model || 'an unreported model'}: ${usageFigures(line)}`);

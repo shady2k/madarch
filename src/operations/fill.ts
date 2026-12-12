@@ -171,7 +171,7 @@ const resume = operation({
   id: 'fill.resume', command: ['fill', 'resume'], method: 'POST', path: '/api/fill-runs/:run/resume', successStatus: 202,
   permission, audiences, help: 'Add budget and continue a paused fill', example: 'madarch fill resume run-example --add-tokens 1000',
   argument: runArgument, options: [
-    { name: 'addTokens', type: 'integer', help: 'Tokens to add to the pause bound' },
+    { name: 'addTokens', type: 'integer', help: 'New tokens to add to the soft pause threshold (input, output and cache writes)' },
     { name: 'revision', type: 'integer', help: 'Run revision this request was made against' },
   ],
   input: z.strictObject({ addTokens: z.int().positive(), revision: z.int().nonnegative().optional() }),

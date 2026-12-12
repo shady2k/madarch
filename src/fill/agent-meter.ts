@@ -33,11 +33,22 @@ export interface AgentUsageStop {
 }
 
 /**
- * The tokens counted by a plugin's manifest bound: input, output and cache writes.
- * The explicit run cap and the soft pause use the reported total instead.
+ * New tokens counted by a plugin's manifest bound and, when confirmed, by the run's soft pause.
  */
 export function cappedTokensOf(tokens: { readonly inputTokens: number; readonly outputTokens: number; readonly cachedWriteTokens: number }): number {
   return tokens.inputTokens + tokens.outputTokens + tokens.cachedWriteTokens;
+}
+
+/** Only provider-confirmed rows count toward the soft pause, including when the run resumes. */
+export function reportedNewTokens(rows: readonly AgentUsageRecord[]): { tokens: number; reported: boolean } {
+  let tokens = 0;
+  let reported = false;
+  for (const row of rows) {
+    if (!row.reported || row.estimate === true) continue;
+    tokens += cappedTokensOf(row);
+    reported = true;
+  }
+  return { tokens, reported };
 }
 
 /** The most a token bound may be reached before the agent is told to finish: four fifths (owner's decision, 2026-11-15). */
@@ -239,13 +250,8 @@ export interface AgentMeterOptions {
   readonly attempt?: number;
   /** Publishes the newest snapshot of each changed turn under the attempt's authority. */
   readonly save?: (rows: readonly AgentUsageRecord[]) => Promise<void> | void;
-  /**
-   * Every increment this meter charges, as a delta of total tokens and whether it came from a report: the run's own
-   * soft pause adds it to the spend the store stated, so the bound is checked while the turn runs and no checkpoint
-   * reads the run's whole spend again (owner's decision, 2026-11-30; review ALX-2214). A correction — the turn's report
-   * replacing the stream's estimate — is a negative delta.
-   */
-  readonly onSpend?: (tokens: number, reported: boolean) => void;
+  /** Confirmed new tokens for the run's soft pause. Estimates only reach the hard bounds. */
+  readonly onReportedNewTokens?: (tokens: number) => void | Promise<void>;
   /** Persist a run-cap overrun before this turn can finish. Only a cancelled turn requires a hard-cap pause. */
   readonly onOverrun?: (overrun: { readonly limit: number; readonly estimateAtStop: number; readonly reported: number }, afterCancellation: boolean) => Promise<void>;
   /** Spend already durable from earlier attempts, used for the plugin's own bounds. */
@@ -397,7 +403,6 @@ export class AgentMeter {
       turn.spend.inputTokens -= turn.estimated;
       turn.spend.totalTokens -= turn.estimated;
       this.#options.budget?.adjust(-turn.estimated);
-      this.#options.onSpend?.(-turn.estimated, false);
       turn.estimated = 0;
       turn.reported = true;
       const estimatedStop = turn.stop?.scope === 'unit' && turn.stop.estimated === true ? turn.stop : undefined;
@@ -421,9 +426,10 @@ export class AgentMeter {
     turn.final = true;
     const record = this.#record(turn);
     this.#settled.push(record);
-    this.#writeSpan(turn, record);
+    this.#writeSpan(turn, record, afterCancellation);
     if (this.#options.save !== undefined) this.#pending.set(turn.id, turn);
     await this.flush();
+    if (normalized !== undefined) await this.#options.onReportedNewTokens?.(cappedTokensOf(normalized));
     if (turn.overrun !== undefined) await this.#options.onOverrun?.(turn.overrun, afterCancellation);
     return this.#stop;
   }
@@ -603,7 +609,6 @@ export class AgentMeter {
       this.#tokens[field] += tokens[field];
       turn.spend[field] += tokens[field];
     }
-    this.#options.onSpend?.(tokens.totalTokens, !estimated);
     // A late report still spends against the shared cap after the turn has been stopped.
     this.#checkBounds(turn, this.#options.budget?.spend(tokens.totalTokens), estimated);
   }
@@ -707,7 +712,7 @@ export class AgentMeter {
     };
   }
 
-  #writeSpan(turn: Turn, record: AgentUsageRecord): void {
+  #writeSpan(turn: Turn, record: AgentUsageRecord, afterCancellation: boolean): void {
     const attributes: Record<string, string | number | boolean> = {
       'agent.run': record.run, 'agent.unit': record.unit, 'agent.plugin': record.plugin,
       'agent.plugin.version': record.pluginVersion, 'agent.turn': `${this.#id}.${turn.id}`,
@@ -715,7 +720,8 @@ export class AgentMeter {
       'agent.tokens.input': record.inputTokens, 'agent.tokens.output': record.outputTokens,
       'agent.tokens.cache_write': record.cachedWriteTokens, 'agent.tokens.cache_read': record.cachedReadTokens,
       'agent.tokens.total': record.totalTokens, 'agent.tokens.capped': cappedTokensOf(record),
-      'agent.reported': record.reported, 'agent.turns': record.turns,
+      ...(record.reported ? { 'agent.tokens.new_reported': cappedTokensOf(record), 'agent.usage.after_cancellation': afterCancellation } : {}),
+      'agent.reported': record.reported, 'agent.usage.estimated': record.estimate === true, 'agent.turns': record.turns,
     };
     for (const amount of record.costs ?? []) attributes[`agent.cost.${amount.currency}`] = amount.amount;
     if (turn.context !== undefined) {

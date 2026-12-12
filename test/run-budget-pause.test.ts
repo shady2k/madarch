@@ -65,27 +65,20 @@ test('a late cap overrun pauses a run even without a soft threshold', async () =
   expect((await readProgress(owner, 'cap-overrun')).map(event => event.kind)).toEqual(['run-token-overrun', 'run-paused']);
 });
 
-test('the plugin bound counts input, output and cache writes, and the soft pause uses the reported total', async () => {
+test('restart counts confirmed new tokens without cached reads or saved estimates', async () => {
   await runningRun('spending');
   await writeUsageFixture(owner, [
-    row('spending', 'agent-fill:doc.term', { input: 120, output: 30, write: 50, read: 90_000 }),
-    row('spending', 'agent-fill:doc.term#2', { input: 200, output: 100, write: 0, read: 110_000 }),
+    row('spending', 'agent-fill:topic', { input: 43_319, output: 8_129, write: 0, read: 463_872 }),
+    row('spending', 'agent-fill:topic#2', { input: 240_000, output: 0, write: 0, reported: false }),
   ]);
   const observed = await readRunObservedUsage(owner, 'spending');
-  expect(cappedTokensOf(observed)).toBe(500);
-  expect(observed.inputTokens).toBe(320);
-  expect(observed.outputTokens).toBe(130);
-  expect(observed.cachedReadTokens).toBe(200_000);
-  expect(observed.reported).toBe(true);
+  expect(observed.totalTokens).toBe(755_320);
   const pause = gate('spending', 200_000);
-  const cuts: string[] = [];
-  pause.bindCut((message) => { cuts.push(message); });
-  expect(await Promise.all([pause.checkpoint(), pause.checkpoint()])).toEqual(['paused', 'paused']);
-  expect(cuts).toHaveLength(1);
-  expect(cuts[0]).toContain('200,500 tokens');
-  const events = (await readProgress(owner, 'spending')).filter((event) => event.kind === 'run-paused');
-  expect(events).toHaveLength(1);
-  expect(events[0]?.summary).toContain('200,500 tokens');
+  expect(await pause.checkpoint()).toBe('none');
+  expect(pause.observed()).toEqual({ tokens: 51_448, reported: true });
+  pause.charge(148_552);
+  expect(await pause.checkpoint()).toBe('paused');
+  expect((await readRunPauseSetting(owner, 'spending')).reason).toContain('200,000 new tokens');
 });
 
 describe('the pause a run takes after a spend', () => {
@@ -105,7 +98,7 @@ describe('the pause a run takes after a spend', () => {
     const pause = gate('wrapping', 1_000);
     expect(await pause.checkpoint()).toBe('notice');
     const words = pause.noticeText ?? '';
-    expect(words).toContain('800 tokens');
+    expect(words).toContain('800 new tokens');
     expect(words).toContain('1,000-token pause threshold');
     expect(words).toContain('Finish with what you have');
     expect(pause.paused).toBe(false);
@@ -172,7 +165,7 @@ describe('the pause of a run whose spend grows while its turn runs (review ALX-2
     // The store's row is never written again: the turn's own charges are the whole growth.
     pause.charge(300);
     expect(await pause.checkpoint()).toBe('none');
-    pause.charge(100, true);
+    pause.charge(100);
     expect(await pause.checkpoint()).toBe('none');
     expect(reads).toBe(1);
     // At the bound the run pauses, decided from the store's figure plus the deltas, without another read.
@@ -180,22 +173,6 @@ describe('the pause of a run whose spend grows while its turn runs (review ALX-2
     expect(await pause.checkpoint()).toBe('paused');
     expect(reads).toBe(1);
     expect(await peekRunControl(owner, 'delta')).toBe('pause');
-  });
-
-  test('a charge taken back is the estimate the turn corrected, and a cancelled turn counts what it spent', async () => {
-    await runningRun('corrected');
-    await writeUsageFixture(owner, [row('corrected', 'agent-fill:doc.term', { input: 100, output: 0, write: 0 })]);
-    const pause = gate('corrected', 1_000);
-    await pause.initialize();
-    pause.charge(700);
-    expect(await pause.checkpoint()).toBe('notice');
-    // The report replaces the estimate: the stream charged too much, and the correction is the difference. The turn
-    // spent less than the estimate said, so the bound is not crossed and the run does not pause.
-    pause.charge(-700);
-    pause.charge(200, true);
-    expect(await pause.checkpoint()).toBe('notice');
-    expect(pause.paused).toBe(false);
-    expect(await peekRunControl(owner, 'corrected')).toBeNull();
   });
 
   test('the notice is delivered once, to whichever answer or prompt comes first', async () => {
