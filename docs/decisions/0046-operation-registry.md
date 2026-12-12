@@ -1,10 +1,10 @@
-# 0046. One operation contract for REST, CLI and fill agents
+# 0046. One operation contract for REST, CLI, fill agents, and extraction plugins
 
 Status: accepted
 Date: 2026-12-11
-Work: ALX-3693, ALX-3694
+Work: ALX-3693, ALX-3694, ALX-3717
 Supersedes: [0045](0045-one-madarch-cli.md) and the retired MCP interface of [0042](0042-task-oriented-graph-mcp.md).
-Extends: [0036](0036-one-page-mechanism-over-graphql.md) and [0037](0037-file-text-from-git-by-blob-id.md).
+Extends: [0036](0036-one-page-mechanism-over-graphql.md), [0037](0037-file-text-from-git-by-blob-id.md), and [0035](0035-extraction-plugins.md).
 
 ## Context
 
@@ -17,7 +17,7 @@ made it impossible to diagnose a fill with no output from its result alone.
 ## Decision
 
 Give each application operation a stable ID and one registry entry in
-`src/operations/`. The entry owns the Commander path, Hono method and path,
+`src/operations/`. The entry owns its HTTP, CLI and stdio projections,
 Zod input, output and error contracts, permission, example and handler.
 Generate Commander commands, OpenAPI and scoped discovery from these entries.
 Decode transport parameters at the edge. Dispatch checks authority, parses the
@@ -34,6 +34,30 @@ product, run and the attempt's authorized reads or writes. State transitions,
 evidence, revision checks and transactions remain with the existing services.
 Use Commander and Hono for routing. GraphQL serves composition of published
 wiki templates under ADR 0036.
+
+An extraction plugin calls the same dispatcher through bounded JSON-RPC
+over stdio. Its verified closure grants `PluginRights`. The host binds each
+request to a live unit in the session and supplies its graph bindings,
+repository pins, and write authority. Planning may read and discover its
+allowed operations. Only extraction may submit facts, and final
+reconciliation also requires the planned barrier. Lifecycle and the reverse
+Git blob provider call remain on the versioned plugin protocol. Network
+access stays at `none`, including loopback.
+
+`madarch plugin check` and `madarch plugin run` are local operator operations.
+Commander resolves their arguments and dispatches them locally, without a
+daemon. `madarch describe --local --json` lists their contracts. The
+published API and the fill attempt expose only their registered projections.
+
+Protocol `madarch.plugins/4` ships with the matching SDK. The SDK contributes
+to every plugin closure digest. To upgrade an existing product, keep a
+recoverable copy of its plugin sources and `madarch/plugins.lock` and merge
+the new release's plugin sources and matching lock together. A separate
+product initialized with the same template on the new release supplies
+the bundled sources and lock entries. Retain product-local edits and
+review each resulting third-party or edited closure before approval.
+A lock mismatch reports both digests. Rollback restores the previous binary,
+plugin sources and lock as a set.
 
 For source search, a product reader resolves published pins. A fill reader
 uses the repositories and path scope of the attempt, and accepts a source
@@ -53,10 +77,12 @@ retires the duplicate commands and routes it replaces.
 
 1. Structural CI reads the assembled Commander routes, Hono routes, OpenAPI
    and scoped discovery by operation ID. It checks schema and permission
-   parity, imports and executable bindings to the intended model's rules.
+   parity for each declared projection, imports and executable bindings to the intended model's rules.
 2. Behavioral CI uses REST, the compiled CLI and the CLI inside the native
    fill sandbox against the same fixture and grant. It covers cold and sealed
    pinned text, exact reads, submissions, finish and denied operations.
+   It also checks actual stdio results and errors in a network-isolated plugin
+   and exercises the local operations through the compiled CLI.
    Trace events attribute a failure to discovery, reading, writing or finish
    and to the run, unit, generation and attempt. Replay uses a deterministic
    client and consumes no model tokens.

@@ -1,6 +1,8 @@
 import { productGraphRead } from './product-graph-read.js';
 import { templatesOf } from '../graph/product-templates.js';
 import { readRunAgentExchanges } from '../fill/agent-exchange.js';
+import { AgentRefusals } from '../fill/agent-phase.js';
+import { agentFailureFolder } from '../fill/run-records.js';
 import { engineDisplay } from '../server/engine-location.js';
 import { repositoryCounts, repositoryPins } from '../graph/records.js';
 import { authoredImportHost } from '../adapters/authored-import.js';
@@ -3232,9 +3234,18 @@ export class KnowledgeProduct {
       ...(manifest.present ? { contract: graphContractOf(manifest.manifest) } : {}),
     }))!;
     const shown = engineDisplay(this.options.productFolder);
-    const agentExchanges = readRunAgentExchanges(join(this.storeFolder(), 'traces'), runId).units.map(exchange =>
+    const traces = join(this.storeFolder(), 'traces');
+    const agentExchanges = readRunAgentExchanges(traces, runId).units.map(exchange =>
       exchange.failure === null ? exchange : { ...exchange, failure: shown(exchange.failure) });
-    return [{ ...detail, agentExchanges }];
+    // The commands the run's attempts refused, as the phase record kept them (ALX-3711): the phase, the command, the
+    // machine code and the path a reader acts on. The standard input stays beside the trace, where a replay reads it.
+    const agentRefusals = new AgentRefusals(agentFailureFolder(traces, runId)).read().failures.map(failure => ({
+      at: failure.at, phase: failure.phase, command: failure.command, argv: failure.argv ?? [], status: failure.status,
+      ...(failure.generation === undefined ? {} : { generation: failure.generation }),
+      ...(failure.attempt === undefined ? {} : { attempt: failure.attempt }),
+      ...(failure.error === undefined ? {} : { error: failure.error }),
+    }));
+    return [{ ...detail, agentExchanges, agentRefusals }];
   }
 
   private async fillRunList(owner: DatabaseOwner, product: string) {

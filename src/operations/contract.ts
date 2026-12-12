@@ -1,11 +1,13 @@
 import { z } from 'zod';
+import type { PluginOperationScope } from './plugin-stdio.js';
+import type { PluginLocalOperations } from './plugin.js';
 import type { UnitToolAnswer } from '../fill/commands/types.js';
 import type { sharedGraphRead } from '../graph/shared-reads.js';
 
 const transportCodes = ['INVALID_ARGUMENT', 'OPERATION_UNAVAILABLE', 'ATTEMPT_ENDED', 'INVALID_TOKEN', 'INTERNAL'] as const;
 export const operationErrorCode = z.enum([
   ...transportCodes, 'UNKNOWN_KIND', 'AMBIGUOUS_TARGET', 'TARGET_UNAVAILABLE', 'CURSOR_INVALID', 'CURSOR_STALE',
-  'SOURCE_UNAVAILABLE', 'TEXT_CONFLICT', 'RANGE_INVALID', 'ITEM_TOO_LARGE', 'TURN_CUT', 'CATALOGUE_UNAVAILABLE',
+  'SOURCE_UNAVAILABLE', 'TEXT_CONFLICT', 'RANGE_INVALID', 'ITEM_TOO_LARGE', 'TURN_CUT', 'CATALOGUE_UNAVAILABLE', 'REVISION_CONFLICT', 'FACTS_REFUSED', 'REQUIRED_PARENT', 'PARENT_DELETE_RESTRICTED', 'PLUGIN_NEEDS_APPROVAL',
 ]);
 export const errorDetail = z.strictObject({
   code: operationErrorCode, message: z.string(), path: z.string().optional(), fixHint: z.string(), retryable: z.boolean(),
@@ -23,29 +25,44 @@ export interface CliValue {
   readonly help: string;
   readonly type: WireType;
   readonly path?: readonly (string | number)[];
+  readonly repeatJson?: boolean;
 }
 export interface CliArgument extends CliValue {
   readonly required?: boolean;
 }
-type Permission = 'read' | 'discover';
+export const operationPermission = z.enum(['read', 'discover', 'plugin-read', 'plugin-write', 'local']);
+type Permission = z.infer<typeof operationPermission>;
+type Audience = 'published' | 'attempt' | 'plugin' | 'local';
 
 export interface OperationContext {
-  readonly audience: 'published' | 'attempt';
+  readonly audience: Audience;
   readonly permissions: readonly Permission[];
   readonly graphReadRefusal?: () => { message: string; retryable: boolean } | undefined;
-  readonly read: () => Promise<ReturnType<typeof sharedGraphRead>['validated']>;
+  readonly read?: () => Promise<ReturnType<typeof sharedGraphRead>['validated']>;
   readonly invoke?: (tool: string, input: unknown, call: () => Promise<UnitToolAnswer>) => Promise<UnitToolAnswer>;
+  readonly plugin?: PluginOperationScope;
+  readonly localPlugin?: PluginLocalOperations;
 }
 
-interface Surface {
-  readonly id: string;
+export interface HttpProjection {
+  readonly method: 'GET' | 'POST';
+  readonly path: string;
+  readonly query?: Readonly<Record<string, WireType>>;
+}
+
+interface CliProjection {
   readonly command: readonly string[];
   readonly argument?: CliArgument;
   readonly options?: readonly CliValue[];
   readonly stdin?: boolean;
-  readonly method: 'GET' | 'POST';
-  readonly path: string;
-  readonly query?: Readonly<Record<string, WireType>>;
+}
+
+interface Surface {
+  readonly tool?: string;
+  readonly id: string;
+  readonly cli?: CliProjection;
+  readonly http?: HttpProjection;
+  readonly stdio?: { readonly recordsOutput?: true };
   readonly help: string;
   readonly example: string;
   readonly permission: Permission;
@@ -67,16 +84,28 @@ export function failure(code: z.output<typeof operationErrorCode>, message: stri
 
 export function operation<T extends z.ZodType>(
   surface: Omit<Surface, 'error' | 'errors' | 'audiences'> & {
-    input: T; tool?: string; errors?: readonly z.output<typeof operationErrorCode>[]; audiences?: Surface['audiences'];
+    input: T;
+    tool?: string;
+    authorize?: (context: OperationContext) => boolean;
+    outputFor?: (input: z.output<T>) => z.ZodType;
+    errors?: readonly z.output<typeof operationErrorCode>[];
+    audiences?: Surface['audiences'];
     run(context: OperationContext, input: z.output<T>): Promise<UnitToolAnswer>;
   },
 ): Operation {
-  const { run, tool, ...entry } = surface;
+  const { run, tool, authorize, outputFor, ...entry } = surface;
   const errors = [...transportCodes, ...surface.errors ?? []];
   const audiences = surface.audiences ?? ['published', 'attempt'];
-  const allowed = (context: OperationContext) => audiences.includes(context.audience) && context.permissions.includes(surface.permission);
-  return { ...entry, error: operationError, errors, audiences, allowed, async dispatch(context, input) {
+  const allowed = (context: OperationContext) => audiences.includes(context.audience)
+    && (context.audience === 'plugin' ? surface.stdio !== undefined && context.plugin?.active() === true
+      : context.audience === 'local' ? surface.cli !== undefined : surface.http !== undefined)
+    && context.permissions.includes(surface.permission) && (authorize?.(context) ?? true);
+  return { ...entry, ...(tool === undefined ? {} : { tool }), error: operationError, errors, audiences, allowed, async dispatch(context, input) {
+    if (context.audience === 'plugin' && surface.stdio !== undefined && context.plugin?.active() !== true) {
+      return failure('ATTEMPT_ENDED', 'The plugin unit has ended.');
+    }
     if (!allowed(context)) return failure('OPERATION_UNAVAILABLE', 'This operation is unavailable in this context.');
+    let output = surface.output;
     const execute = async () => {
       const parsed = surface.input.safeParse(input);
       if (!parsed.success) {
@@ -85,11 +114,12 @@ export function operation<T extends z.ZodType>(
         const path = parts.map(part => '/' + String(part).replaceAll('~', '~0').replaceAll('/', '~1')).join('');
         return failure('INVALID_ARGUMENT', 'The request does not match the operation input schema.', path.slice(0, 512));
       }
+      output = outputFor?.(parsed.data) ?? output;
       return await run(context, parsed.data);
     };
     const result = await (tool === undefined || context.invoke === undefined ? execute() : context.invoke(tool, input, execute));
     const answer = JSON.parse(JSON.stringify(result.note === undefined ? result.answer : { ...Object(result.answer), note: result.note }));
-    const checked = (result.isError ? operationError : surface.output).safeParse(answer);
+    const checked = (result.isError ? operationError : output).safeParse(answer);
     if (!checked.success || (result.isError && !errors.includes((answer as z.output<typeof operationError>).error.code))) {
       throw new Error(`The response for ${surface.id} violates its operation contract: ${checked.error?.message ?? 'undeclared error code'}`);
     }

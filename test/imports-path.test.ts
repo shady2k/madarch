@@ -79,7 +79,7 @@ describe.skipIf(sandboxProblem !== undefined)('the imports plugin on a source th
     work = mkdtempSync(join(tmpdir(), 'madarch-imports-unit-'));
     const closure = closureOf(join(PLUGINS, 'plugins', 'imports'));
     const host = new PluginHost({
-      operations:{async apply(_unitId,_key,operation){operations.push(operation as FactsOperation);return {accepted:true};}},
+      operations:{async apply(_unitId,_key,operation){operations.push(operation as FactsOperation);return 1;}},
       pluginFolder: join(PLUGINS, 'plugins', 'imports'),
       closure,
       repository: work,

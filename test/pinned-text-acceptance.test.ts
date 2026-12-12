@@ -193,7 +193,7 @@ test.skipIf(!ACCEPTANCE)('graph.search finds a pinned blob through REST, the rel
     };
     const needle = 'beta gamma';
     const searchArgs = ['graph', 'search', needle, '--limit', '20', '--json'];
-    const searchUrl = `${base}${graphSearch.path}?query=${encodeURIComponent(needle)}&limit=20`;
+    const searchUrl = `${base}${graphSearch.http!.path}?query=${encodeURIComponent(needle)}&limit=20`;
     const parity = async (mustQueue = false) => {
       const scoped = JSON.parse(await runCli(searchArgs, true));
       if (mustQueue) {
@@ -217,13 +217,13 @@ test.skipIf(!ACCEPTANCE)('graph.search finds a pinned blob through REST, the rel
     expect(scopedDescription).toEqual(JSON.parse(await runCli(['describe', 'graph.search', '--json'])));
     const openapiUrl = `${base}/api/openapi.json`;
     const openapi = await fetch(openapiUrl).then(result => result.json());
-    expect(openapi.paths[graphSearch.path].get.operationId).toBe(graphSearch.id);
+    expect(openapi.paths[graphSearch.http!.path].get.operationId).toBe(graphSearch.id);
     expect(new URL(openapi.servers[0].url, openapiUrl).href).toBe(base + '/');
     const old = await fetch(attempt.endpoint.url + '/graph/graph_query', {
       method: 'POST', headers: { authorization: 'Bearer ' + attempt.endpoint.token }, body: '{}',
     });
     expect(old.status).toBe(404);
-    const unauthorized = await fetch(attempt.endpoint.url + graphSearch.path + '?query=beta');
+    const unauthorized = await fetch(attempt.endpoint.url + graphSearch.http!.path + '?query=beta');
     expect(unauthorized.status).toBe(401);
     expect(graphSearch.error.parse(await unauthorized.json()).error.code).toBe('INVALID_TOKEN');
 
@@ -296,7 +296,7 @@ test.skipIf(!ACCEPTANCE)('graph.search finds a pinned blob through REST, the rel
       expect(ready.total).toBe(1);
       const restricted = startAgentGraph({ owner, folder: product, reads }, { ...grant, permitsPath: path => path.startsWith('src/') });
       try {
-        const response = await fetch(restricted.endpoint.url + graphSearch.path + '?query=' + encodeURIComponent(needle), {
+        const response = await fetch(restricted.endpoint.url + graphSearch.http!.path + '?query=' + encodeURIComponent(needle), {
           headers: { authorization: 'Bearer ' + restricted.endpoint.token },
         });
         const result = await response.json();
@@ -304,7 +304,7 @@ test.skipIf(!ACCEPTANCE)('graph.search finds a pinned blob through REST, the rel
         expect(result.data).toMatchObject({ hits: [], total: 0, coverage: { sourceText: 'complete', excludedReasons: [] } });
       } finally { await restricted.close(); }
       const uid = ready.hits[0]!.ref.uid;
-      const expectedText = await fetch(base + graphText.path, {
+      const expectedText = await fetch(base + graphText.http!.path, {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ target: { uid } }),
       }).then(response => response.json());
       expect(graphText.output.safeParse(expectedText).success).toBe(true);

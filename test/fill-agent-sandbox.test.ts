@@ -21,10 +21,10 @@ test.skipIf(!available).each(['confined', 'off'])('an ACP fill reads and finishe
   const endpoint = startFillRunHttp('isolation-test', undefined, async (command, input) => {
     seen.push([command, input]);
     return { answer: { data: { status: 'complete' } }, isError: false };
-  }, request => {
+  }, { api: request => {
     seen.push([new URL(request.url).pathname, {}]);
     return Response.json({ data: { kinds: [], total: 0 } });
-  });
+  } });
   let connection: Awaited<ReturnType<typeof connectAcpAgent>> | undefined;
   const savedMode = process.env.MADARCH_FILL_SANDBOX;
   if (mode === 'off') process.env.MADARCH_FILL_SANDBOX = 'off';

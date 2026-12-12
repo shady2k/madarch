@@ -1,6 +1,6 @@
 import type { Hono } from 'hono';
 import type { UnitToolAnswer } from '../fill/commands/types.js';
-import { failure, operationError, type OperationContext } from '../operations/contract.js';
+import { failure, operationError, type Operation, type OperationContext } from '../operations/contract.js';
 import { decodeValue, operationPath } from '../operations/http-values.js';
 import { describeOperation, visibleOperations } from '../operations/registry.js';
 
@@ -25,36 +25,40 @@ export function operationResponse(result: UnitToolAnswer): Response {
 
 export function mountOperations<E extends import('hono').Env>(
   app: Hono<E>, scope: OperationContext, report?: (error: unknown) => void,
+  observe?: (entry: Operation, request: Request, respond: () => Promise<Response>) => Promise<Response>,
 ): void {
-  const entries = visibleOperations(scope);
-  for (const entry of entries) app.on(entry.method, entry.path, async context => {
-    try {
-      let input: unknown;
-      if (entry.method === 'POST') {
-        try { input = await context.req.json(); }
-        catch { return operationResponse(failure('INVALID_ARGUMENT', 'Expected one JSON request body.', '')); }
-      } else {
-        input = Object.fromEntries([
-          ...Object.entries(context.req.queries()).map(([key, values = []]) => {
-            const type = entry.query !== undefined && Object.hasOwn(entry.query, key) ? entry.query[key] : undefined;
-            return [key, type === 'strings' ? values : values.length === 1 && type !== undefined ? decodeValue(values[0]!, type) : values];
-          }),
-          ...Object.entries(context.req.param()),
-        ]);
+  const entries = visibleOperations(scope).flatMap(entry => entry.http === undefined ? [] : [{ entry, http: entry.http }]);
+  for (const { entry, http } of entries) app.on(http.method, http.path, async context => {
+    const respond = async (): Promise<Response> => {
+      try {
+        let input: unknown;
+        if (http.method === 'POST') {
+          try { input = await context.req.json(); }
+          catch { return operationResponse(failure('INVALID_ARGUMENT', 'Expected one JSON request body.', '')); }
+        } else {
+          input = Object.fromEntries([
+            ...Object.entries(context.req.queries()).map(([key, values = []]) => {
+              const type = http.query !== undefined && Object.hasOwn(http.query, key) ? http.query[key] : undefined;
+              return [key, type === 'strings' ? values : values.length === 1 && type !== undefined ? decodeValue(values[0]!, type) : values];
+            }),
+            ...Object.entries(context.req.param()),
+          ]);
+        }
+        return operationResponse(await entry.dispatch(scope, input));
+      } catch (error) {
+        report?.(error);
+        return operationResponse(failure('INTERNAL', 'The operation could not be completed.'));
       }
-      return operationResponse(await entry.dispatch(scope, input));
-    } catch (error) {
-      report?.(error);
-      return operationResponse(failure('INTERNAL', 'The operation could not be completed.'));
-    }
+    };
+    return await (observe === undefined ? respond() : observe(entry, context.req.raw, respond));
   });
 
   app.get('/api/openapi.json', context => {
     const paths: Record<string, Record<string, unknown>> = {};
     const schemas: Record<string, unknown> = {};
-    for (const entry of entries) {
+    for (const { entry, http } of entries) {
       const described = describeOperation(entry);
-      const path = operationPath(entry.path, name => `{${name}}`);
+      const path = operationPath(http.path, name => `{${name}}`);
       const schemaRef = (name: 'input' | 'output' | 'error') => {
         const key = `${entry.id}.${name}`;
         const ref = `#/components/schemas/${key}`;
@@ -64,12 +68,12 @@ export function mountOperations<E extends import('hono').Env>(
       };
       const properties = described.input['properties'] as Record<string, unknown> | undefined;
       const required = described.input['required'] as string[] | undefined;
-      (paths[path] ??= {})[entry.method.toLowerCase()] = {
+      (paths[path] ??= {})[http.method.toLowerCase()] = {
         operationId: entry.id, description: entry.help,
-        parameters: Object.entries(entry.method === 'GET' ? properties ?? {} : {}).map(([name, schema]) => ({
+        parameters: Object.entries(http.method === 'GET' ? properties ?? {} : {}).map(([name, schema]) => ({
           name, in: path.includes(`{${name}}`) ? 'path' : 'query', required: required?.includes(name) ?? false, schema,
         })),
-        ...(entry.method === 'GET' ? {} : { requestBody: { required: true, content: { 'application/json': { schema: schemaRef('input') } } } }),
+        ...(http.method === 'GET' ? {} : { requestBody: { required: true, content: { 'application/json': { schema: schemaRef('input') } } } }),
         responses: {
           200: { description: 'Success', content: { 'application/json': { schema: schemaRef('output') } } },
           default: { description: 'Operation refused', content: { 'application/json': { schema: schemaRef('error') } } },
