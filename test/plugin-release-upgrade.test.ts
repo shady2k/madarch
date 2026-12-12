@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ClosureRefusal } from '../src/plugin/closure.js';
@@ -22,11 +22,26 @@ test('a protocol upgrade requires the plugin sources and lock to move together',
     const current = parsePluginLock(bundledLock, lockFile);
     if (!old.ok || !current.ok) throw new Error('Both release locks must parse');
 
+    // Restore actual source bytes from the previous release, not only its lock.
+    const diskFolder = join(product, 'plugins', 'disk');
+    rmSync(diskFolder, { recursive: true });
+    cpSync(join(import.meta.dir, 'fixtures/plugin-release-917462379/plugins/disk'), diskFolder, { recursive: true });
     writeFileSync(lockFile, previousLock);
-    for (const entry of old.entries) {
-      expect(() => lockedClosureOf(join(product, entry.path), entry, store)).toThrow(ClosureRefusal);
-    }
+    const oldDisk = old.entries.find(entry => entry.id === 'disk')!;
+    expect(() => lockedClosureOf(diskFolder, oldDisk, store)).toThrow(ClosureRefusal);
     expect(readFileSync(lockFile, 'utf8')).toBe(previousLock);
+    const oldMain = join(diskFolder, 'main.ts');
+    const oldEdit = readFileSync(oldMain, 'utf8') + '\n// Product-local change\n';
+    writeFileSync(oldMain, oldEdit);
+    expect(() => lockedClosureOf(diskFolder, oldDisk, store)).toThrow('approval');
+    expect(readFileSync(oldMain, 'utf8')).toBe(oldEdit);
+    // The upgrade supplies matching current source and lock together.
+    const currentDisk = mkdtempSync(join(tmpdir(), 'madarch-current-disk-'));
+    try {
+      seedStarterSet(currentDisk, 'everything');
+      rmSync(diskFolder, { recursive: true });
+      cpSync(join(currentDisk, 'plugins', 'disk'), diskFolder, { recursive: true });
+    } finally { rmSync(currentDisk, { recursive: true, force: true }); }
 
     // Applying the bundled lock trusts the bundled sources only. A local edit stays an intentional review.
     const localFile = join(product, 'plugins', 'disk', 'partition.ts');

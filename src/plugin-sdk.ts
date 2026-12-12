@@ -998,25 +998,10 @@ interface HostQuestion {
  * that forms several questions weighs them all before writing the first, so a unit the host can never answer fails
  * before any earlier part of it was published.
  */
-interface OperationInput {
-  'graph.ownFacts': { scope: ReconciliationScope };
-  'graph.files': { pattern: string; paths?: readonly string[] };
-  'graph.value': { kind: string; key: KeyValues; field: string; keyEdges?: Readonly<Record<string, EntityRef>> };
-  'graph.removedEnds': GraphPageQuery;
-  'graph.unevidenced': GraphPageQuery;
-  'file.read': PluginReadAsk;
-  'facts.apply': ({ operation: FactsOperation; preconditions?: readonly Precondition[] }
-    | { reconciliation: 'final'; groups: readonly DecidedReconciliationGroup[] }) & { key: string; contractVersion?: string };
-}
-interface OperationOutput {
-  'graph.ownFacts': OwnFacts;
-  'graph.files': { files: GraphVertex[] };
-  'graph.value': { value: unknown };
-  'graph.removedEnds': { edges: GraphRemovedEnd[]; next?: string };
-  'graph.unevidenced': { assertions: GraphUnevidencedAssertion[]; next?: string };
-  'file.read': PluginReadResult;
-  'facts.apply': number | { groups: readonly { key: string; status: 'applied' | 'deferred' }[] };
-}
+type StdioOperation = typeof import('./operations/plugin-stdio.js').pluginStdioOperations[number];
+type DeepReadonly<T> = T extends readonly (infer V)[] ? readonly DeepReadonly<V>[] : T extends object ? { readonly [P in keyof T]: DeepReadonly<T[P]> } : T;
+type OperationInput = { [O in StdioOperation as O['id']]: DeepReadonly<import('zod').input<O['input']>> };
+type OperationOutput = { [O in StdioOperation as O['id']]: import('zod').output<O['output']> };
 
 function requestLine(id: string, method: string, params: unknown): string {
   return JSON.stringify({ jsonrpc: '2.0', id, method, params });

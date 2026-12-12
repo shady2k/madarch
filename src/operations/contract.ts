@@ -7,7 +7,7 @@ import type { sharedGraphRead } from '../graph/shared-reads.js';
 const transportCodes = ['INVALID_ARGUMENT', 'OPERATION_UNAVAILABLE', 'ATTEMPT_ENDED', 'INVALID_TOKEN', 'INTERNAL'] as const;
 export const operationErrorCode = z.enum([
   ...transportCodes, 'UNKNOWN_KIND', 'AMBIGUOUS_TARGET', 'TARGET_UNAVAILABLE', 'CURSOR_INVALID', 'CURSOR_STALE',
-  'SOURCE_UNAVAILABLE', 'TEXT_CONFLICT', 'RANGE_INVALID', 'ITEM_TOO_LARGE', 'TURN_CUT', 'CATALOGUE_UNAVAILABLE', 'REVISION_CONFLICT', 'FACTS_REFUSED', 'REQUIRED_PARENT', 'PARENT_DELETE_RESTRICTED', 'PLUGIN_NEEDS_APPROVAL',
+  'SOURCE_UNAVAILABLE', 'TEXT_CONFLICT', 'RANGE_INVALID', 'ITEM_TOO_LARGE', 'TURN_CUT', 'CATALOGUE_UNAVAILABLE', 'REVISION_CONFLICT', 'FACTS_REFUSED', 'REQUIRED_PARENT', 'PARENT_DELETE_RESTRICTED', 'PLUGIN_NEEDS_APPROVAL', 'MISSING_ENDPOINT',
 ]);
 export const errorDetail = z.strictObject({
   code: operationErrorCode, message: z.string(), path: z.string().optional(), fixHint: z.string(), retryable: z.boolean(),
@@ -82,8 +82,10 @@ export function failure(code: z.output<typeof operationErrorCode>, message: stri
   return { isError: true, answer: { error: { code, message, path, fixHint: 'See madarch describe for the operation contract.', retryable } } };
 }
 
-export function operation<T extends z.ZodType>(
-  surface: Omit<Surface, 'error' | 'errors' | 'audiences'> & {
+export function operation<T extends z.ZodType, O extends z.ZodType, const I extends string>(
+  surface: Omit<Surface, 'error' | 'errors' | 'audiences' | 'id' | 'output'> & {
+    id: I;
+    output: O;
     input: T;
     tool?: string;
     authorize?: (context: OperationContext) => boolean;
@@ -92,7 +94,7 @@ export function operation<T extends z.ZodType>(
     audiences?: Surface['audiences'];
     run(context: OperationContext, input: z.output<T>): Promise<UnitToolAnswer>;
   },
-): Operation {
+): Operation & { readonly id: I; readonly input: T; readonly output: O } {
   const { run, tool, authorize, outputFor, ...entry } = surface;
   const errors = [...transportCodes, ...surface.errors ?? []];
   const audiences = surface.audiences ?? ['published', 'attempt'];
@@ -105,7 +107,7 @@ export function operation<T extends z.ZodType>(
       return failure('ATTEMPT_ENDED', 'The plugin unit has ended.');
     }
     if (!allowed(context)) return failure('OPERATION_UNAVAILABLE', 'This operation is unavailable in this context.');
-    let output = surface.output;
+    let output: z.ZodType = surface.output;
     const execute = async () => {
       const parsed = surface.input.safeParse(input);
       if (!parsed.success) {

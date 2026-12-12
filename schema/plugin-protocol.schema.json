@@ -3026,7 +3026,8 @@
                         "FACTS_REFUSED",
                         "REQUIRED_PARENT",
                         "PARENT_DELETE_RESTRICTED",
-                        "PLUGIN_NEEDS_APPROVAL"
+                        "PLUGIN_NEEDS_APPROVAL",
+                        "MISSING_ENDPOINT"
                       ]
                     },
                     "message": {
