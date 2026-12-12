@@ -7,6 +7,8 @@ import {parse} from 'yaml';
 import {edgeKey, matchEdges, matchNodes, readScoring, type ReferenceEdge, type ReferenceEntry} from '../../scripts/reference-graph-by-place.js';
 // @ts-expect-error the plan is plain JavaScript
 import {AUTHORS, COMMITS, SNAPSHOTS, TAGGED_FILES} from './history.mjs';
+// @ts-expect-error the generator is plain JavaScript
+import {directiveIds, render, templateFiles} from './generate.mjs';
 
 const root = path.dirname(new URL(import.meta.url).pathname);
 const generator = path.join(root, 'generate.mjs');
@@ -82,6 +84,25 @@ function planCounts() {
 }
 
 describe('the generator', () => {
+  test('a template file renders one text wherever the commits it names have reached the same point', async () => {
+    // The generator renders a file again only when the commits its directives name have moved (generate.mjs), so this
+    // holds for every reach set the plan walks through: nothing else in the history reaches a file's text.
+    const reached = (entry: PlanCommit): string => entry.id ?? `merge:${entry.merge}`;
+    const all = new Set(plan.map(reached));
+    for (const template of await templateFiles()) {
+      const text = await readFile(path.join(root, 'template', template), 'utf8');
+      const own = new Set<string>(directiveIds(text));
+      for (const count of [0, Math.floor(plan.length / 3), plan.length]) {
+        const prefix = new Set(plan.slice(0, count).map(reached));
+        const mine = [...own].filter((id) => prefix.has(id));
+        // Two reach sets that agree on the file's own commits: the prefix, and every commit of the plan except the
+        // file's own ones outside the prefix. Only the second part differs, and it must not reach the text.
+        const other = new Set([...all].filter((id) => !own.has(id) || mine.includes(id)));
+        expect(render(text, prefix, all, template), `${template}: ${String(count)} commits reached`).toBe(render(text, other, all, template));
+      }
+    }
+  });
+
   test('two generations have the same commits and the same tree', () => {
     expect(git(a, 'rev-parse', 'HEAD')).toBe(git(b, 'rev-parse', 'HEAD'));
     expect(git(a, 'rev-parse', 'HEAD^{tree}')).toBe(git(b, 'rev-parse', 'HEAD^{tree}'));

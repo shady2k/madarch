@@ -6,18 +6,8 @@ const text = z.string().trim().min(1);
 const choice = z.string().nullable().optional();
 const language = z.enum(['en', 'ru']);
 const plan = z.strictObject({ store: z.array(z.string()), agentPages: z.array(z.string()), keptPages: z.array(z.string()), unansweredQuestions: z.array(z.string()), keptAnswers: z.array(z.string()) });
-const fillBounds = { maxUnits: z.int().min(1).nullable().optional(), retries: z.int().min(0).nullable().optional() };
-const selection = z.strictObject({ selected: z.array(text), agent: choice, model: choice, reasoning: choice, tokenCap: z.int().min(1).nullable().optional(), ...fillBounds, pluginsOnly: z.boolean().optional() });
 const id = z.strictObject({ id: text });
 export const commandRequests: Readonly<Record<string, z.ZodType>> = {
-  'start the fill': z.strictObject({ agent: choice, language: language.optional(), ...fillBounds }),
-  'plan the fill': selection,
-  'fill the selected entities': selection,
-  'pause the fill': z.strictObject({}),
-  'stop the fill': z.strictObject({ confirm: z.boolean().optional() }),
-  // The two commands a paused run takes (owner's decision, 2026-11-30): add a budget and continue, or end with what it has.
-  'resume the paused fill': z.strictObject({ addTokens: z.int().min(1), revision: z.int().min(0).optional() }),
-  'finish the paused fill with what it has': z.strictObject({}),
   'choose the agent': z.strictObject({ agent: z.string().nullable(), install: z.boolean().optional() }),
   // The settings command is one answer of two: the reader's role, or this machine's isolation answer (madarch-64o5.86).
   'read the settings': z.strictObject({ role: text.optional(), pluginsUnconfined: z.boolean().optional() }).refine(value => (value.role === undefined) !== (value.pluginsUnconfined === undefined), 'role or pluginsUnconfined, and not both'),
@@ -35,7 +25,6 @@ export const commandRequests: Readonly<Record<string, z.ZodType>> = {
   'fix the pages of a task now': id,
 };
 
-const run = text;
 const flag = z.literal('1');
 const unsigned = z.string().refine(value => value !== '' && (value === '0' || !value.startsWith('0')) && [...value].every(char => char >= '0' && char <= '9'), 'unsigned integer');
 const letter = (char: string): boolean => (char >= 'A' && char <= 'Z') || (char >= 'a' && char <= 'z');
@@ -45,13 +34,8 @@ export const queryRequests: Readonly<Record<string, z.ZodType>> = {
   'render a diagram': z.strictObject({ entity: text, format: z.enum(['likec4', 'mermaid', 'archify']), section: sectionId.optional(), depth: z.literal('1').optional(), aggregateAbove: unsigned.refine(value => value !== '0', 'positive integer').optional(), lang: text.optional(), present: flag.optional(), hideIsolated: flag.optional(), role: text.optional(), params: text.optional() }),
   "read the kind's agent spend": z.strictObject({ kind: text }),
   'read the source': z.strictObject({ path: text, repo: text.optional(), at: text.optional() }),
-  'read the run': z.strictObject({ run: run.optional() }),
-  'read fill history': z.strictObject({ run: run.optional() }),
+  'read the run': z.strictObject({ run: text.optional() }),
   'list the problems': z.strictObject({ count: flag.optional() }),
-  'pause the fill': z.strictObject({ run: run.optional() }),
-  'stop the fill': z.strictObject({ run: run.optional() }),
-  'resume the paused fill': z.strictObject({ run }),
-  'finish the paused fill with what it has': z.strictObject({ run }),
   'plan the refresh': z.strictObject({ language: language.optional() }),
   'ask the agent for its models': z.strictObject({ agent: text.optional(), fresh: flag.optional() }),
   'read the graph verdicts': z.strictObject({ peek: flag.optional(), force: flag.optional(), verdict: z.enum(['valid', 'invalid', 'unreviewed', 'non-valid']).optional(), role: z.enum(['node', 'edge']).optional(), kind: text.optional(), limit: unsigned.optional(), offset: unsigned.optional() }),

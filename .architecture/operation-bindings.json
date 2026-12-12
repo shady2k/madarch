@@ -1,19 +1,91 @@
 {
   "rules": [
     {
-      "id": "one-operation-surface",
-      "symbol": "src/operations/registry.ts#operations",
+      "rule": "graph-search-pinned-text",
+      "symbol": "src/knowledge/pinned-text-read.ts#readResolvedPinnedText",
       "test": {
-        "file": "test/graph-cli.test.ts",
-        "name": "every graph and describe operation has one CLI invocation, route, OpenAPI entry and discovery record"
+        "file": "test/pinned-text-build.test.ts",
+        "name": "a build reads each missing blob once, stages and seals, and a search finds the exact lines"
       }
     },
     {
-      "id": "graph-search-pinned-text",
-      "symbol": "src/operations/graph.ts#graphSearch",
+      "rule": "one-operation-surface",
+      "symbol": "scripts/check/architecture/surfaces.ts#surfaceViolations",
       "test": {
-        "file": "test/pinned-text-acceptance.test.ts",
-        "name": "graph.search finds a pinned blob through REST, the release CLI and a bwrap attempt"
+        "file": "test/architecture-surfaces.test.ts",
+        "name": "one command and one route per operation in every built surface"
+      }
+    },
+    {
+      "rule": "operation-bindings",
+      "symbol": "scripts/check/architecture/bindings.ts#bindingViolations",
+      "test": {
+        "file": "test/architecture-surfaces.test.ts",
+        "name": "a surface rule without a binding, a missing symbol, a missing case and a test outside the run set are refused"
+      }
+    },
+    {
+      "rule": "operation-discovery-contract",
+      "symbol": "src/operations/registry.ts#describeOperation",
+      "test": {
+        "file": "test/architecture-surfaces.test.ts",
+        "name": "the discovery record states the schema the dispatcher validates, with its defaults and machine codes"
+      }
+    },
+    {
+      "rule": "operation-registry-source",
+      "symbol": "scripts/check/architecture/surfaces.ts#commandSourceViolations",
+      "test": {
+        "file": "test/architecture-surfaces.test.ts",
+        "name": "a command or a route outside the registry is refused at the source"
+      }
+    },
+    {
+      "rule": "operation-wire-contract",
+      "symbol": "scripts/check/architecture/surfaces.ts#wireViolations",
+      "test": {
+        "file": "test/architecture-surfaces.test.ts",
+        "name": "real wire answers and refusals pass the operation's own Zod schemas"
+      }
+    },
+    {
+      "rule": "plugin-local-operation-surface",
+      "symbol": "src/operations/plugin.ts#pluginCheck",
+      "test": {
+        "file": "test/graph-cli.test.ts",
+        "name": "plugin commands are local Commander operations with scoped discovery and JSON refusals"
+      }
+    },
+    {
+      "rule": "plugin-local-run-operation",
+      "symbol": "src/operations/plugin.ts#pluginRun",
+      "test": {
+        "file": "test/graph-cli.test.ts",
+        "name": "plugin commands are local Commander operations with scoped discovery and JSON refusals"
+      }
+    },
+    {
+      "rule": "plugin-stdio-network-none",
+      "symbol": "src/plugin/host.ts#PluginHost",
+      "test": {
+        "file": "test/plugin-sdk-release.test.ts",
+        "name": "the compiled CLI publishes an SDK glossary unit over isolated stdio and retains the facts"
+      }
+    },
+    {
+      "rule": "plugin-stdio-operation-surface",
+      "symbol": "src/plugin/stdio-operations.ts#receivePluginOperation",
+      "test": {
+        "file": "test/plugin-protocol.test.ts",
+        "name": "stdio dispatch uses the registry for grants, input, results and machine errors"
+      }
+    },
+    {
+      "rule": "plugin-stdio-operation-surface",
+      "symbol": "scripts/check/architecture/surfaces.ts#pluginSurfaceViolations",
+      "test": {
+        "file": "test/architecture-surfaces.test.ts",
+        "name": "the stdio adapter and madarch plugin answer only registry operations"
       }
     }
   ]

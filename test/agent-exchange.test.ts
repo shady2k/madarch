@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AgentExchangeRecorder, MAX_STEPS, agentExchangeFile, agentExchangeFolder, readRunAgentExchanges } from '../src/fill/agent-exchange.js';
-import { recordTextRead } from '../src/fill/agent-graph.js';
+import { recordTextRead } from '../src/fill/attempt-api.js';
 import { connectAcpAgent, type AcpConnection, type AcpAgentSpec, type AcpSession, type ConnectAcpOptions } from '../src/fill/acp.js';
 import { PluginAgentBridge, type PluginAgentOptions } from '../src/plugin/agent.js';
 import type { PluginUnitResult } from '../src/plugin/protocol.js';

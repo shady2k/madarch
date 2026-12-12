@@ -31,9 +31,10 @@ const ARCHITECTURE_HELP = [
   '  bun scripts/check-architecture.ts --rules <names>     run some of the rules, comma separated',
   '  bun scripts/check-architecture.ts --base-guard        fail when the list gained an entry, or the page\'s drawing names gained one no owner decision names, since the merge base',
   '  bun scripts/check-architecture.ts --base <rev>        the commit the guard compares against',
+  '  bun scripts/check-architecture.ts --run-bindings      run the case every surface rule is bound to',
   '  bun scripts/check-architecture.ts --help              print this help',
   '',
-  'the rules: app-graph-reads, catalogue-pointers, extraction-boundary, graph-single-writer, graph-writes-in-writer, graphql-only-reads, http-no-storage-owner, i18n-text, import-cycles, io-spans, no-dead-http-routes, no-kind-names, no-product-data, no-regex, no-retired-surfaces, no-test-file-imports, no-unreachable-code, one-command-list, one-fill-entry, one-manifest-binding, one-state-machine, one-table-source, product-file-readers, read-no-judgements, route-aliases, schema-preparation-only, single-http-server, sql-only-in-storage-layer, starter-data-when-copying, storage-no-stage-registration, ui-kit-only',
+  'the rules: app-graph-reads, catalogue-pointers, extraction-boundary, graph-single-writer, graph-writes-in-writer, http-no-storage-owner, i18n-text, import-cycles, io-spans, no-dead-http-routes, no-kind-names, no-product-data, no-regex, no-retired-surfaces, no-test-file-imports, no-unreachable-code, one-fill-entry, one-manifest-binding, one-operation-surface, one-state-machine, one-table-source, operation-bindings, product-file-readers, read-no-judgements, route-aliases, schema-preparation-only, single-http-server, sql-only-in-storage-layer, starter-data-when-copying, storage-no-stage-registration, ui-kit-only',
 ].join('\n');
 
 const TESTS_HELP = [

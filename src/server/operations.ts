@@ -1,18 +1,20 @@
 import type { Hono } from 'hono';
+import { stripEngineLocation } from './engine-location.js';
 import type { UnitToolAnswer } from '../fill/commands/types.js';
-import { failure, operationError, type OperationContext } from '../operations/contract.js';
+import { failure, operationError, type Operation, type OperationContext } from '../operations/contract.js';
 import { decodeValue, operationPath } from '../operations/http-values.js';
 import { describeOperation, visibleOperations } from '../operations/registry.js';
 
-const success = 200;
 const errorStatuses = {
   INVALID_ARGUMENT: 400, OPERATION_UNAVAILABLE: 404, ATTEMPT_ENDED: 410, INVALID_TOKEN: 401,
-  INTERNAL: 500, CURSOR_STALE: 409, TARGET_UNAVAILABLE: 404, CATALOGUE_UNAVAILABLE: 503,
+  FILL_CONFLICT: 409, FILL_AGENT_REQUIRED: 409, ATTEMPT_MISMATCH: 409, CROSS_SITE: 403,
+  INTERNAL: 500, FORBIDDEN: 403, UNSUPPORTED_MEDIA_TYPE: 415, REVISION_CONFLICT: 412, CONFLICT: 409, RESERVATION_REFUSED: 409, CURSOR_STALE: 409, TARGET_UNAVAILABLE: 404, CATALOGUE_UNAVAILABLE: 503,
 } as const;
 
-export function operationResponse(result: UnitToolAnswer): Response {
-  if (!result.isError) return Response.json(result.answer, { status: success });
+export function operationResponse(result: UnitToolAnswer, statusCode = 200): Response {
+  if (!result.isError) return Response.json(result.answer, { status: statusCode });
   const body = operationError.parse(result.answer);
+  body.error.message = stripEngineLocation(body.error.message);
   const code = body.error.code;
   const status = Object.hasOwn(errorStatuses, code) ? errorStatuses[code as keyof typeof errorStatuses] : 422;
   const response = Response.json(body, { status });
@@ -25,53 +27,117 @@ export function operationResponse(result: UnitToolAnswer): Response {
 
 export function mountOperations<E extends import('hono').Env>(
   app: Hono<E>, scope: OperationContext, report?: (error: unknown) => void,
+  observe?: (entry: Operation, request: Request, respond: () => Promise<Response>) => Promise<Response>,
 ): void {
-  const entries = visibleOperations(scope);
+  const entries = visibleOperations(scope).filter((entry): entry is typeof entry & { method: NonNullable<typeof entry.method>; path: string } => entry.method !== undefined && entry.path !== undefined);
   for (const entry of entries) app.on(entry.method, entry.path, async context => {
-    try {
-      let input: unknown;
-      if (entry.method === 'POST') {
-        try { input = await context.req.json(); }
-        catch { return operationResponse(failure('INVALID_ARGUMENT', 'Expected one JSON request body.', '')); }
-      } else {
-        input = Object.fromEntries([
-          ...Object.entries(context.req.queries()).map(([key, values = []]) => {
+    const respond = async (): Promise<Response> => {
+      try {
+        const { raw } = context.req;
+        const params = context.req.param();
+        const bodyMethod = entry.method !== 'GET';
+        const writesProduct = entry.permission === 'author' || entry.permission === 'work';
+        if (bodyMethod && scope.audience === 'published') {
+          const site = raw.headers.get('sec-fetch-site');
+          if (site !== null && site !== 'same-origin' && site !== 'none') {
+            return operationResponse(failure(writesProduct ? 'FORBIDDEN' : 'CROSS_SITE', 'Use the product’s own site to perform this operation.'));
+          }
+        }
+        let input: unknown;
+        if (bodyMethod) {
+          if (writesProduct && new URL(raw.url).search !== '') {
+            return operationResponse(failure('INVALID_ARGUMENT', 'Supply operation fields in the JSON body.', ''));
+          }
+          if (raw.body === null && (entry.method === 'DELETE' || entry.permission === 'fill')) input = {};
+          else {
+            const type = raw.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
+            if ((writesProduct || entry.permission === 'fill') && type !== 'application/json') {
+              return operationResponse(failure('UNSUPPORTED_MEDIA_TYPE', 'Expected application/json.'));
+            }
+            let body: unknown;
+            try { body = await context.req.json(); }
+            catch {
+              if (scope.invoke === undefined) return operationResponse(failure('INVALID_ARGUMENT', 'Expected one JSON request body.', ''));
+            }
+            if (scope.invoke === undefined && (body === null || typeof body !== 'object' || Array.isArray(body))) {
+              return operationResponse(failure('INVALID_ARGUMENT', 'Expected one JSON object.', ''));
+            }
+            input = body;
+          }
+          if (entry.revision) {
+            const match = raw.headers.get('if-match');
+            if (match !== null) {
+              if (match.length < 3 || !match.startsWith('"') || !match.endsWith('"') || Object.hasOwn(input as Record<string, unknown>, 'ifRevision')) {
+                return operationResponse(failure('INVALID_ARGUMENT', 'Supply one quoted If-Match revision or ifRevision.', '/ifRevision'));
+              }
+              (input as Record<string, unknown>).ifRevision = match.slice(1, -1);
+            }
+          }
+        } else {
+          input = Object.fromEntries(Object.entries(context.req.queries()).map(([key, values = []]) => {
             const type = entry.query !== undefined && Object.hasOwn(entry.query, key) ? entry.query[key] : undefined;
             return [key, type === 'strings' ? values : values.length === 1 && type !== undefined ? decodeValue(values[0]!, type) : values];
-          }),
-          ...Object.entries(context.req.param()),
-        ]);
+          }));
+        }
+        if (!bodyMethod || writesProduct) {
+          const fields = input as Record<string, unknown>;
+          for (const [name, value] of Object.entries(params)) {
+            if (Object.hasOwn(fields, name)) return operationResponse(failure('INVALID_ARGUMENT', 'Supply this field in the URL path.', '/' + name));
+            fields[name] = value;
+          }
+        }
+        const result = await entry.dispatch(scope, input, { params, signal: raw.signal });
+        const response = operationResponse(result, entry.successStatus ?? 200);
+        if (!result.isError && entry.permission === 'author') {
+          const revision = (result.answer as { entity?: { revision?: string } }).entity?.revision;
+          if (revision !== undefined) response.headers.set('ETag', `"${revision}"`);
+        }
+        return response;
+      } catch (error) {
+        report?.(error);
+        return operationResponse(failure('INTERNAL', 'The operation could not be completed.'));
       }
-      return operationResponse(await entry.dispatch(scope, input));
-    } catch (error) {
-      report?.(error);
-      return operationResponse(failure('INTERNAL', 'The operation could not be completed.'));
-    }
+    };
+    return await (observe === undefined ? respond() : observe(entry, context.req.raw, respond));
   });
 
   app.get('/api/openapi.json', context => {
     const paths: Record<string, Record<string, unknown>> = {};
     const schemas: Record<string, unknown> = {};
     for (const entry of entries) {
-      const described = describeOperation(entry);
+      const described = describeOperation(entry, scope);
       const path = operationPath(entry.path, name => `{${name}}`);
-      const schemaRef = (name: 'input' | 'output' | 'error') => {
+      const schemaRef = (name: 'input' | 'output' | 'error', schema = described[name]) => {
         const key = `${entry.id}.${name}`;
         const ref = `#/components/schemas/${key}`;
-        schemas[key] = JSON.parse(JSON.stringify(described[name], (property, value) =>
+        schemas[key] = JSON.parse(JSON.stringify(schema, (property, value) =>
           property === '$ref' && typeof value === 'string' && value.startsWith('#') ? ref + value.slice(1) : value));
         return { $ref: ref };
       };
-      const properties = described.input['properties'] as Record<string, unknown> | undefined;
-      const required = described.input['required'] as string[] | undefined;
+      const properties = described.input.properties as Record<string, unknown> | undefined;
+      const required = described.input.required as string[] | undefined;
+      const pathParameters: { name: string; in: string; required: boolean; schema: unknown }[] = [];
+      operationPath(entry.path, name => {
+        pathParameters.push({ name, in: 'path', required: true, schema: properties?.[name] ?? { type: 'string', minLength: 1 } });
+        return name;
+      });
+      const nonPath = Object.entries(properties ?? {}).filter(([name]) => !pathParameters.some(parameter => parameter.name === name));
+      const bodyRequired = required?.filter(name => nonPath.some(([key]) => key === name)) ?? [];
+      const bodySchema = properties === undefined ? described.input
+        : { ...described.input, properties: Object.fromEntries(nonPath), ...(required === undefined ? {} : { required: bodyRequired }) };
       (paths[path] ??= {})[entry.method.toLowerCase()] = {
         operationId: entry.id, description: entry.help,
-        parameters: Object.entries(entry.method === 'GET' ? properties ?? {} : {}).map(([name, schema]) => ({
-          name, in: path.includes(`{${name}}`) ? 'path' : 'query', required: required?.includes(name) ?? false, schema,
-        })),
-        ...(entry.method === 'GET' ? {} : { requestBody: { required: true, content: { 'application/json': { schema: schemaRef('input') } } } }),
+        parameters: [...pathParameters, ...(entry.method === 'GET' ? nonPath.map(([name, schema]) => ({
+          name, in: 'query', required: required?.includes(name) ?? false, schema,
+        })) : [])],
+        ...(entry.method === 'GET' || (entry.method === 'DELETE' && nonPath.length === 0) ? {} : {
+          requestBody: {
+            required: entry.method !== 'DELETE' && (entry.permission !== 'fill' || bodyRequired.length > 0 || properties === undefined),
+            content: { 'application/json': { schema: schemaRef('input', bodySchema) } },
+          },
+        }),
         responses: {
-          200: { description: 'Success', content: { 'application/json': { schema: schemaRef('output') } } },
+          [entry.successStatus ?? 200]: { description: 'Success', content: { 'application/json': { schema: schemaRef('output') } } },
           default: { description: 'Operation refused', content: { 'application/json': { schema: schemaRef('error') } } },
         },
       };

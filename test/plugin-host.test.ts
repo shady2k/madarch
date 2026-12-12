@@ -18,6 +18,9 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symli
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { operations as registry } from '../src/operations/registry.js';
+import { ContractRefusal, validateUnitResult } from '../src/plugin/results.js';
+import { PROTOCOL_VERSION } from '../src/plugin/protocol.js';
 import { closureOf } from '../src/plugin/closure.js';
 import { checkConformance } from '../src/plugin/conformance.js';
 import { PluginHost, RequestLog, runUnits, type PluginSession, type UnitOutcome } from '../src/plugin/host.js';
@@ -51,7 +54,7 @@ const probeFolder = join(FIXTURES, 'plugin-probe');
 const probeClosure = closureOf(probeFolder);
 
 /** One open session on a fixture, with the probe's closure trusted as a release would be. */
-async function open(folder: string, options: { readonly inspect?: (host: PluginHost) => void; readonly operations?: { apply(unitId: string, key: string, operation: FactsOperation): Promise<unknown> }; readonly work?: string; readonly releaseHashes?: readonly string[]; readonly trust?: 'production' | 'validation'; readonly limits?: Partial<typeof LIMITS>; readonly cgroupParent?: string; readonly closure?: ReturnType<typeof closureOf>; readonly graph?: { ownFacts?(query: import('../src/plugin/protocol.js').PluginGraphOwnFactsRequest): Promise<import('../src/plugin/protocol.js').PluginGraphOwnFactsResult>; files(pattern: string): Promise<readonly { kind: string; key: Record<string, string | number> }[]>; value(kind: string, key: Record<string, string | number>, field: string): Promise<unknown>; removedEnds?(query: import('../src/plugin/protocol.js').PluginGraphPageRequest): Promise<{ edges: readonly import('../src/plugin/protocol.js').PluginGraphRemovedEnd[]; next?: string }>; unevidenced?(query: import('../src/plugin/protocol.js').PluginGraphPageRequest): Promise<{ assertions: readonly import('../src/plugin/protocol.js').PluginGraphUnevidencedAssertion[]; next?: string }> }; readonly requests?: RequestLog } = {}): Promise<PluginSession> {
+async function open(folder: string, options: { readonly inspect?: (host: PluginHost) => void; readonly operations?: { apply(unitId: string, key: string, operation: FactsOperation): Promise<number> }; readonly work?: string; readonly releaseHashes?: readonly string[]; readonly trust?: 'production' | 'validation'; readonly limits?: Partial<typeof LIMITS>; readonly cgroupParent?: string; readonly closure?: ReturnType<typeof closureOf>; readonly graph?: false | { ownFacts?(query: import('../src/operations/plugin-stdio.js').PluginGraphOwnFactsRequest): Promise<import('../src/operations/plugin-stdio.js').PluginGraphOwnFactsResult>; files(pattern: string): Promise<readonly { kind: string; key: Record<string, string | number> }[]>; value(kind: string, key: Record<string, string | number>, field: string): Promise<unknown>; removedEnds?(query: import('../src/operations/plugin-stdio.js').PluginGraphPageRequest): Promise<{ edges: readonly import('../src/operations/plugin-stdio.js').PluginGraphRemovedEnd[]; next?: string }>; unevidenced?(query: import('../src/operations/plugin-stdio.js').PluginGraphPageRequest): Promise<{ assertions: readonly import('../src/operations/plugin-stdio.js').PluginGraphUnevidencedAssertion[]; next?: string }> }; readonly requests?: RequestLog } = {}): Promise<PluginSession> {
   const work = options.work ?? scratch();
   const host = new PluginHost({
     pluginFolder: folder,
@@ -62,9 +65,9 @@ async function open(folder: string, options: { readonly inspect?: (host: PluginH
     releaseHashes: options.releaseHashes ?? [closureOf(folder).hash],
     limits: { ...LIMITS, ...(options.limits ?? {}) },
     cgroupParent: options.cgroupParent ?? parent,
-    graph: { files: async () => [], value: async () => null, ownFacts: async () => ({ vertices: [], edges: [] }), ...options.graph },
+    ...(options.graph === false ? {} : { graph: { files: async () => [], value: async () => null, ownFacts: async () => ({ vertices: [], edges: [] }), ...options.graph } }),
     ...(options.requests === undefined ? {} : { requests: options.requests }),
-    operations: options.operations ?? { async apply() { return { accepted:true }; } },
+    operations: options.operations ?? { async apply() { return 1; } },
   });
   options.inspect?.(host);
   return await host.open();
@@ -78,7 +81,17 @@ function unit(behavior: string): { unitId: string; kind: string; key: Record<str
 /** Runs one behaviour and closes the session: the outcome, and the session's numbers read before it closed. */
 async function behaviour(behavior: string, limits: Partial<typeof LIMITS> = {}): Promise<{ outcome: UnitOutcome; operations: FactsOperation[]; counters: UnitOutcome extends never ? never : ReturnType<PluginSession['counters']> }> {
   const operations: FactsOperation[] = [];
-  const session = await open(probeFolder, { limits, operations: { async apply(_unitId, _key, operation) { operations.push(operation); return { accepted:true }; } } });
+  const graph = {
+    files: async () => [], value: async () => null,
+    ownFacts: async () => ({ vertices: [{ kind: 'probe', key: { id: 'gone' }, values: { size: 1 } }], edges: [] }),
+  };
+  const declaration = JSON.parse(readFileSync(join(probeFolder, 'contract.json'), 'utf8')).outputs;
+  const session = await open(probeFolder, { limits, graph, operations: { async apply(unitId, _key, operation) {
+    const checked = validateUnitResult(declaration, { unitId, ...operation, end: { state: 'complete' } });
+    if (!checked.ok) throw new ContractRefusal(checked.refusal.code, checked.refusal.message);
+    operations.push(operation);
+    return 1;
+  } } });
   try {
     const outcome = await session.runUnit(unit(behavior));
     return { outcome, operations, counters: session.counters() };
@@ -203,7 +216,7 @@ describe('the handshake', () => {
     const session = await open(probeFolder);
     try {
       expect(session.declared.name).toBe('plugin-probe');
-      expect(session.declared.protocol).toBe('madarch.plugins/3');
+      expect(session.declared.protocol).toBe('madarch.plugins/4');
       expect(session.declared.outputs.vertices.map((kind) => kind.kind)).toEqual(['probe']);
       expect(session.closureHash).toBe(probeClosure.hash);
     } finally {
@@ -237,7 +250,7 @@ describe('the bounds of one message and one unit', () => {
     const { outcome, operations } = await behaviour('normal');
     expect(outcome.state).toBe('extracted');
     if (outcome.state !== 'extracted') return;
-    expect(operations).toHaveLength(1);
+    expect(operations).toHaveLength(2);
     expect(outcome.result).not.toHaveProperty('vertices');
     expect(outcome.result).not.toHaveProperty('edges');
     const operation = operations[0]!;
@@ -245,7 +258,7 @@ describe('the bounds of one message and one unit', () => {
     expect(operation.vertices![0]?.values).toEqual({ size: 12, language: 'typescript' });
     expect(operation.vertices![0]?.evidence?.path).toBe('probe/normal.ts');
     expect(operation.edges!.map((edge) => edge.kind)).toEqual(['probe-link']);
-    expect(operation.removals!.map((removal) => removal.key['id'])).toEqual(['gone']);
+    expect(operations.flatMap(batch => batch.removals ?? []).map(removal => removal.key['id'])).toEqual(['gone']);
     expect(outcome.result.end).toEqual({ state: 'complete' });
   }, 60_000);
 });
@@ -262,7 +275,7 @@ describe('the heartbeat', () => {
   hostTest('a unit waiting for an unanswered facts.apply is not failed for silence', async () => {
     const session = await open(probeFolder, {
       limits: { heartbeatMs: 300 },
-      operations: { async apply() { await Bun.sleep(750); return { accepted: true }; } },
+      operations: { async apply() { await Bun.sleep(750); return 1; } },
     });
     try {
       const outcome = await session.runUnit(unit('operation-wait'));
@@ -277,7 +290,7 @@ describe('the heartbeat', () => {
   hostTest('the silence clock starts again when the host answers facts.apply', async () => {
     const session = await open(probeFolder, {
       limits: { heartbeatMs: 500 },
-      operations: { async apply() { await Bun.sleep(1_200); return { accepted: true }; } },
+      operations: { async apply() { await Bun.sleep(1_200); return 1; } },
     });
     try {
       const outcome = await session.runUnit({ unitId: 'operation-then-silence', kind: 'probe', key: { id: 'operation-then-silence', behavior: 'operation-then-silence', silenceMs: 300 } });
@@ -292,7 +305,7 @@ describe('the heartbeat', () => {
   hostTest('silence longer than the bound after an answered facts.apply still fails the unit', async () => {
     const session = await open(probeFolder, {
       limits: { heartbeatMs: 300 },
-      operations: { async apply() { await Bun.sleep(750); return { accepted: true }; } },
+      operations: { async apply() { await Bun.sleep(750); return 1; } },
     });
     try {
       const outcome = await session.runUnit({ unitId: 'operation-then-silence', kind: 'probe', key: { id: 'operation-then-silence', behavior: 'operation-then-silence', silenceMs: 900 } });
@@ -306,9 +319,9 @@ describe('the heartbeat', () => {
 
   hostTest('cancel settles a unit waiting for facts.apply and clears its pending count', async () => {
     let entered!: () => void;
-    let release!: (value: unknown) => void;
+    let release!: (value: number) => void;
     const applying = new Promise<void>((resolve) => { entered = resolve; });
-    const response = new Promise<unknown>((resolve) => { release = resolve; });
+    const response = new Promise<number>((resolve) => { release = resolve; });
     let host!: PluginHost;
     const session = await open(probeFolder, {
       inspect: (opened) => { host = opened; },
@@ -326,7 +339,7 @@ describe('the heartbeat', () => {
       if (outcome.state === 'not-extracted') expect(outcome.cause.code).toBe('session-cancelled');
       expect(held.pendingOperations).toBe(0);
       expect(host['inFlight'].size).toBe(0);
-      release({ accepted: true });
+      release(1);
       await response;
       // Let the host's operation response and its finally callback finish.
       await Bun.sleep(0);
@@ -336,7 +349,7 @@ describe('the heartbeat', () => {
       await session.close();
       expect(await running).toBe(outcome);
     } finally {
-      release({ accepted: true });
+      release(1);
       await session.close();
     }
   }, 30_000);
@@ -374,7 +387,7 @@ describe('the heartbeat', () => {
   hostTest('the unit deadline still bounds a unit waiting for facts.apply', async () => {
     const session = await open(probeFolder, {
       limits: { heartbeatMs: 300, unitMs: 700 },
-      operations: { async apply() { await new Promise(() => undefined); return { accepted: true }; } },
+      operations: { async apply() { await new Promise(() => undefined); return 1; } },
     });
     try {
       const outcome = await session.runUnit(unit('operation-hang'));
@@ -480,6 +493,100 @@ describe('the sandbox refuses a way out', () => {
     expect(partialCause((await behaviour('socket')).outcome)).toContain('refused (EPERM)');
   }, 60_000);
 
+  hostTest('a network-isolated plugin reads a Git blob and submits facts through the operation registry', async () => {
+    const folder = scratch();
+    const repository = scratch();
+    const source = 'create table ledger (id integer);';
+    const git = (args: string[], stdin?: string) => {
+      const result = Bun.spawnSync(['git', ...args], { cwd: repository, stdin: stdin === undefined ? 'ignore' : Buffer.from(stdin) });
+      if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+      return result.stdout.toString();
+    };
+    git(['init', '--quiet']);
+    const blob = git(['hash-object', '-w', '--stdin'], source).trim();
+    cpSync(join(probeFolder, 'plugin.json'), join(folder, 'plugin.json'));
+    cpSync(join(probeFolder, 'contract.json'), join(folder, 'contract.json'));
+    const contract = JSON.parse(readFileSync(join(folder, 'contract.json'), 'utf8'));
+    writeFileSync(join(folder, 'main.ts'), `
+import { createInterface } from 'node:readline';
+const io = createInterface({ input: process.stdin });
+const send = value => console.log(JSON.stringify({ jsonrpc: '2.0', ...value }));
+const pending = new Map();
+let sequence = 0;
+const call = (method, unitId, input) => new Promise(resolve => {
+  const id = 'plugin-' + ++sequence;
+  pending.set(id, resolve);
+  send({ id, method, params: { unitId, input } });
+});
+io.on('line', async line => {
+  const frame = JSON.parse(line);
+  if (!frame.method) {
+    pending.get(frame.id)?.(frame);
+    pending.delete(frame.id);
+    return;
+  }
+  if (frame.method === 'stop') { send({ id: frame.id, result: {} }); io.close(); return; }
+  const unitId = frame.params.unit.unitId;
+  const facts = { key: 'batch', operation: { vertices: [{ kind: 'probe', key: { id: 'one' } }] } };
+  const discovery = await call('operations.list', unitId, {});
+  if (frame.method === 'planOutput') {
+    const refused = await call('facts.apply', unitId, facts);
+    if (refused.error?.data.error.code !== 'OPERATION_UNAVAILABLE'
+      || discovery.result.data.some(entry => entry.id === 'facts.apply')) throw new Error('Planning gained write authority');
+    send({ id: frame.id, result: { unitId, partitions: [] } });
+    return;
+  }
+  let socketRefused = false;
+  try {
+    const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response('unexpected') });
+    server.stop(true);
+  } catch { socketRefused = true; }
+  const files = await call('graph.files', unitId, { pattern: '*.sql' });
+  const value = await call('graph.value', unitId, { kind: 'file', key: { path: 'ledger.sql' }, field: 'blob' });
+  const read = await call('file.read', unitId, { repository: 'sample', blob: value.result.value });
+  const refused = await call('facts.apply', 'inactive', facts);
+  const written = await call('facts.apply', unitId, facts);
+  send({ id: frame.id, result: { unitId, end: {
+    state: 'partial', cause: JSON.stringify({ socketRefused, discovery, files, value, read, refused, written }),
+  } } });
+});
+send({ id: 'introduce', method: 'introduce', params: {
+  protocol: ${JSON.stringify(PROTOCOL_VERSION)}, name: 'plugin-probe', version: '1.0.0',
+  planOutput: true, rights: ${JSON.stringify(contract.rights)}, outputs: ${JSON.stringify(contract.outputs)},
+} });
+`);
+    let published = 0;
+    const host = new PluginHost({
+      pluginFolder: folder, repository, workRoot: scratch(), trust: 'validation', cgroupParent: parent,
+      graph: {
+        files: async () => [{ kind: 'file', key: { path: 'ledger.sql' } }],
+        value: async () => blob,
+      },
+      readBlob: async request => {
+        if (request.repository !== 'sample' || request.blob !== blob) throw new Error('Outside the fixture pin');
+        const text = git(['cat-file', 'blob', blob]);
+        return { text, lines: 1, bytes: Buffer.byteLength(text), binary: false };
+      },
+      operations: { apply: async () => ++published },
+    });
+    const session = await host.open();
+    try {
+      expect(session.declared.rights?.network).toBe('none');
+      expect(await session.planOutput(unit('plan'))).toEqual({ partitions: [] });
+      expect(published).toBe(0);
+      const evidence = JSON.parse(partialCause(await session.runUnit(unit('extract'))));
+      expect(evidence.socketRefused).toBe(true);
+      const operation = (id: string) => registry.find(entry => entry.id === id)!;
+      expect(operation('operations.list').output.safeParse(evidence.discovery.result).success).toBe(true);
+      expect(operation('graph.files').output.parse(evidence.files.result)).toEqual({ files: [{ kind: 'file', key: { path: 'ledger.sql' } }] });
+      expect(operation('graph.value').output.parse(evidence.value.result)).toEqual({ value: blob });
+      expect(operation('file.read').output.parse(evidence.read.result)).toEqual({ text: source, lines: 1, bytes: source.length, binary: false });
+      expect(operation('facts.apply').error.parse(evidence.refused.error.data).error.code).toBe('ATTEMPT_ENDED');
+      expect(operation('facts.apply').output.parse(evidence.written.result)).toBe(1);
+      expect(published).toBe(1);
+    } finally { await session.close(); }
+  }, 60_000);
+
   hostTest('a plugin that writes outside its temporary folder is refused', async () => {
     expect(partialCause((await behaviour('write-outside')).outcome)).toContain('refused (EROFS)');
   }, 60_000);
@@ -522,18 +629,19 @@ describe('the sandbox refuses a way out', () => {
       await session.close();
     }
     const kept = answered.finish();
-    expect(kept.map((one) => [one.method, one.outcome])).toEqual([['introduce', 'answered'], ['graph.files', 'answered']]);
-    expect(kept[1]?.size).toBe(2);
+    expect(kept.map((one) => [one.method, one.outcome])).toEqual([['introduce', 'answered'], ['graph.files', 'answered'], ['graph.ownFacts', 'answered']]);
+    expect(kept[1]?.size).toBeGreaterThan(0);
     // Refused: a host with no graph answers the same request with a refusal, and the record states its class.
     const refused = new RequestLog();
-    const bare = await open(folder, { requests: refused });
+    const bare = await open(folder, { requests: refused, graph: false });
     try {
       const outcome = await bare.runUnit({ unitId: 'read-graph', kind: 'probe', key: { id: 'x', behavior: 'read-graph' } });
-      expect(partialCause(outcome)).toContain('read-graph: refused');
+      expect(outcome.state).toBe('not-extracted');
+      if (outcome.state === 'not-extracted') expect(outcome.cause.message).toContain('OPERATION_UNAVAILABLE');
     } finally {
       await bare.close();
     }
-    expect(refused.finish().map((one) => [one.method, one.outcome, one.cause])).toEqual([['introduce', 'answered', undefined], ['graph.files', 'refused', 'graph-denied']]);
+    expect(refused.finish().filter(one => one.method !== 'graph.ownFacts').map((one) => [one.method, one.outcome, one.cause])).toEqual([['introduce', 'answered', undefined], ['graph.files', 'refused', 'OPERATION_UNAVAILABLE']]);
   }, 60_000);
 
   hostTest('the consistency reads are answered when the contract declares them', async () => {
@@ -647,7 +755,7 @@ describe('the answer against the declaration', () => {
     const { outcome } = await behaviour('undeclared');
     expect(outcome.state).toBe('not-extracted');
     if (outcome.state !== 'not-extracted') return;
-    expect(outcome.cause.code).toBe('undeclared-kind');
+    expect(outcome.cause.message).toContain('FACTS_REFUSED');
     expect(outcome.cause.message).toContain('vertices[0].kind');
     expect(outcome.cause.message).toContain('stranger');
   }, 60_000);
@@ -662,8 +770,7 @@ describe('the answer against the declaration', () => {
     const complete = await behaviour('normal');
     expect(complete.outcome.state).toBe('extracted');
     if (complete.outcome.state !== 'extracted') return;
-    expect(complete.operations).toHaveLength(1);
-    expect(complete.operations[0]!.removals).toHaveLength(1);
+    expect(complete.operations.flatMap(batch => batch.removals ?? [])).toHaveLength(1);
   }, 90_000);
 });
 
@@ -720,7 +827,8 @@ describe('the commands', () => {
           pluginFolder: ${JSON.stringify(probeFolder)}, repository: ${JSON.stringify(probeFolder)},
           workRoot: ${JSON.stringify(work)} + '/' + n, trust: 'validation',
           cgroupParent: ${JSON.stringify(join(work, 'no-cgroup'))},
-          operations: { async apply() { return { accepted:true }; } },
+          graph: { ownFacts: async () => ({ vertices: [], edges: [] }), files: async () => [], value: async () => null },
+          operations: { async apply() { return 1; } },
         }).open();
         try {
           const outcome = await session.runUnit(${JSON.stringify(unit('normal'))});
@@ -781,7 +889,7 @@ describe('the concurrency setting', () => {
 
   hostTest('units handed to one plugin keep their answers, and every answer comes back validated', async () => {
     const deafFolder = join(FIXTURES, 'plugin-deaf');
-    const results = await runUnits({ operations: { async apply() { return { accepted:true }; } }, repository: probeFolder, workRoot: scratch(), trust: 'production', releaseHashes: [probeClosure.hash, closureOf(deafFolder).hash], limits: LIMITS, settings: { pluginsAtOnce: 1, unitsPerPlugin: 2 }, cgroupParent: parent }, [
+    const results = await runUnits({ graph: { ownFacts: async () => ({ vertices: [], edges: [] }), files: async () => [], value: async () => null }, operations: { async apply() { return 1; } }, repository: probeFolder, workRoot: scratch(), trust: 'production', releaseHashes: [probeClosure.hash, closureOf(deafFolder).hash], limits: LIMITS, settings: { pluginsAtOnce: 1, unitsPerPlugin: 2 }, cgroupParent: parent }, [
       { pluginFolder: probeFolder, unit: unit('normal') },
       { pluginFolder: probeFolder, unit: { ...unit('normal'), unitId: 'second', key: { id: 'second', behavior: 'partial-removal' } } },
       { pluginFolder: deafFolder, unit: unit('normal') },

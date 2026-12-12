@@ -35,6 +35,7 @@
     "commander": "15.0.0",
     "decode-named-character-reference": "1.2.0",
     "hono": "4.13.23",
+    "json-rpc-2.0": "1.8.1",
     "libpg-query": "18.2.1",
     "linguist-languages": "9.5.0",
     "pg": "8.23.1",

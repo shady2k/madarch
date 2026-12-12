@@ -10,7 +10,6 @@ import { dirname, join } from 'node:path';
 import {
   appGraphReadViolations,
   cataloguePointerViolations,
-  commandListViolations,
   extractionViolations,
   i18nViolations,
   ioSpansViolations,
@@ -234,7 +233,7 @@ describe('gate 1: the engine holds no product data', () => {
         "export const kind = 'demo.kind';",
       ].join('\n'),
     });
-    expect(productDataViolations(home).map((finding) => finding.line)).toEqual([3, 4]);
+    expect(productDataViolations(home).map((finding) => finding.line)).toEqual([1, 4]);
   });
 
   test('LikeC4 keywords require official grammar membership and the reserved-name adapter', () => {
@@ -696,28 +695,7 @@ describe('gate 5: extraction is plugins only', () => {
   });
 });
 
-describe('gate 6: one command list and one route list', () => {
-  test('a command the closed list does not hold is refused, and a declared command the line drops is too', async () => {
-    const home = fixture({ 'src/product/cli.ts': [
-      'export const COMMANDS = { start: {}, stop: {}, alias: {} };',
-    ].join('\n') });
-    const found = commandListViolations(home);
-    expect(found.some((violation) => violation.symbol === 'alias')).toBe(true);
-    expect(found.some((violation) => violation.symbol === 'declared bootstrap')).toBe(true);
-  });
-
-  test('Commander registration and aliases cannot bypass the closed list', () => {
-    const home = fixture({ 'src/product/cli.ts': [
-      'export const COMMANDS = { graph: {} };',
-      'function configureProductCommand(program: Command, name: string) { program.command(name); }',
-      "program.command('graph');",
-      "program.addCommand(new Command('new'));",
-      "program.alias('old');",
-    ].join('\n') });
-    expect(commandListViolations(home).filter(finding => finding.symbol?.startsWith('Commander'))
-      .map(finding => finding.line).sort((a, b) => a - b)).toEqual([3, 4, 5]);
-  });
-
+describe('gate 6: the route table names the one address map', () => {
   test('a route table entry that spells its path is an alias and is refused', async () => {
     // The server registers every route through the one `route(method, path, handler)` helper, so a path spelled as
     // the helper's second argument is an alias (the helper is the shape the rule reads, its body unread).

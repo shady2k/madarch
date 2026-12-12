@@ -3,6 +3,11 @@
 Status: accepted
 Date: 2026-11-09
 
+Amended by [ADR 0046](0046-operation-registry.md). The operation registry owns
+the application contracts used in items 7–8 and 15. Items 4–6 and 9 still
+govern closure trust, host lifecycle, unit fencing and confinement. The stdio
+projection runs independently of the optional proxy-only profile.
+
 Builds on 0034 (one graph schema; item 7 authoritative and claimed fields; item 14 a table per
 kind from its contract), 0033 (one workflow; capability boundaries of a stage), 0027 (registry,
 orchestrator, exactly-once publication) and 0024 (madarch installs its own pinned PostgreSQL).
@@ -104,14 +109,10 @@ file could not have it, and every new kind waits for a madarch release. The owne
 7. **One protocol, any language.** Host and plugin speak a published, versioned protocol
    (JSON-RPC over stdin and stdout). The plugin introduces itself with its contract, its version,
    the rights it needs (network profile, item 9) and its limits. The host hands it units; for a
-   unit the plugin answers with any of: vertices (kind and key values), edges (kind, ends by kind
-   and key, discriminator), attributes of authoritative fields, claims of claimed fields, evidence
-   for each (repository, commit or content digest, path, lines), removals (an entity, edge or
-   claim it produced before that the unit's input no longer holds), and the unit's end marked
-   complete or partial with the cause. References inside keys are kind and key values, never node
-   ids; the host resolves them (0034 item 14). The host validates every result against the
-   plugin's declared output: a kind, field or edge kind it does not produce is refused, and a
-   partial unit publishes no removals, so an interrupted unit never deletes what it did not see.
+   unit it submits vertices, edges, values, evidence and removals through the registered
+   `facts.apply` operation. References use kinds and key values. The host resolves them and
+   checks the plugin's declared output. The terminal `unit` result carries completion and
+   diagnostics. A partial unit cannot remove facts that it did not see.
    Progress and errors with their cause travel the same channel. madarch's own plugins are
    TypeScript and run on the Bun inside madarch's binary; Python plugins run on a pinned
    interpreter madarch downloads, with its version and hash, the first time a plugin needs it.

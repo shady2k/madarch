@@ -1,13 +1,13 @@
-import { expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { expect, spyOn, test } from 'bun:test';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { starterTemplateOf } from '../src/knowledge/starter-templates.js';
 import { KnowledgeProduct } from '../src/knowledge/product.js';
-import { workCommand } from '../src/product/work-cli.js';
+import { startServer } from '../src/server/http.js';
+import { main } from '../src/product/cli.js';
 import { prepareTestProduct } from './prepared-server.js';
 import { createDraft } from '../src/product/draft.js';
-import { KINDS_FILE } from '../src/product/manifest/kinds.js';
 import { setManifestPublicationState, type ManifestPublicationState } from '../src/product/manifest-publication-state.js';
 import { createDatabaseOwner, type DatabaseOwner } from '../src/adapters/database-owner.js';
 import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
@@ -32,29 +32,47 @@ test('work commands share a real product store and refuse invalid or ambiguous w
   if (draft.outcome !== 'created') throw new Error(`${home}:1: ${JSON.stringify(draft)}`);
   const prepare = await prepareTestProduct(draft.folder, home);
   const product = new KnowledgeProduct({ productFolder: draft.folder, storeRoot: knowledgeRootOf(home), env });
+  const app = join(home, 'app-test');
+  mkdirSync(app);
+  writeFileSync(join(app, 'index.html'), '<!doctype html>');
+  const server = await startServer({ productHome: home, appFolder: app, knowledgeRoot: knowledgeRootOf(home), port: 0, env, log: () => {} });
+  const url = `${server.url}/products/work-demo`;
   const run = async (args: string[], input = '', expected = 0) => {
-    const out: string[] = [];
-    const errors: string[] = [];
-    const status = await workCommand([...args, '--home', home, '--product', draft.folder, '--json'], {
-      product, input: async () => input, output: text => out.push(text), error: text => errors.push(text),
-    });
-    expect(status, errors.join('\n')).toBe(expected);
-    if (expected !== 0) {
-      expect(out).toEqual([]);
-      expect(errors).toHaveLength(1);
-      expect(errors[0]).toContain(draft.folder);
-      return { error: errors[0] };
+    const words = ['work', ...args, '--api-url', url, '--json'];
+    let status: number;
+    let stdout: string;
+    let stderr: string;
+    if (args[0] === 'create' || args[0] === 'comment') {
+      const child = Bun.spawn([process.execPath, new URL('../scripts/madarch.ts', import.meta.url).pathname, ...words],
+        { stdin: new Blob([input]), stdout: 'pipe', stderr: 'pipe' });
+      [status, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+    } else {
+      stdout = '';
+      stderr = '';
+      const out = spyOn(console, 'log').mockImplementation(value => { stdout += String(value); });
+      const err = spyOn(console, 'error').mockImplementation(value => { stderr += String(value); });
+      try { status = await main(words); }
+      finally { out.mockRestore(); err.mockRestore(); }
     }
-    expect(out).toHaveLength(1);
-    return JSON.parse(out[0]!);
+    expect(status, stdout + stderr).toBe(expected);
+    const answer = JSON.parse(stdout);
+    return expected === 0 ? answer : { error: answer.error.message };
+  };
+  const create = async (title: string, options: { priority?: string; parent?: string; blockers?: string[] } = {}) => {
+    const response = await fetch(`${url}/api/work`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title, words: title, ...options }),
+    });
+    const answer = await response.json() as { uid: string; values: Record<string, unknown> };
+    expect(response.status, JSON.stringify(answer)).toBe(201);
+    return answer;
   };
   try {
     const words = '  Exact request\r\nDetails with ё and trailing space \n';
     const first = await run(['create', '--title', 'Priority task', '--priority', 'p1', '--field', 'labels=["mvp","views"]'], words);
-    const next = await run(['create', '--title', 'Dependent', '--priority', 'p2', '--parent', first.uid, '--blocked-by', first.uid]);
-    const other = await run(['create', '--title', 'Unrelated', '--priority', 'p3']);
+    const next = await create('Dependent', { priority: 'p2', parent: first.uid, blockers: [first.uid] });
+    const other = await create('Unrelated', { priority: 'p3' });
     expect(await run(['list', '--status', 'open', '--priority', 'p2', '--kind', 'native-task', '--parent', first.uid])).toMatchObject([{ uid: next.uid }]);
-    expect(await run(['ready'])).toMatchObject([{ uid: first.uid }, { uid: other.uid }]);
+    expect(await run(['list', '--ready'])).toMatchObject([{ uid: first.uid }, { uid: other.uid }]);
     expect((await run(['claim', next.uid], '', 4)).error).toContain('blocked by');
     expect((await run(['claim', next.uid, '--allow-blocker', other.uid], '', 4)).error).toContain('blocked by');
     expect(await run(['list', '--details', '--parent', first.uid])).toMatchObject([{
@@ -88,7 +106,7 @@ test('work commands share a real product store and refuse invalid or ambiguous w
     expect(await product.graphql({ query: 'query($id: ID!) { entity(id: $id) { kind originalRequest clarifications } }', variables: { id: author } })).toMatchObject({
       status: 200, body: { data: { entity: { kind: 'person', originalRequest: null, clarifications: [] } } },
     });
-    expect(await run(['close', first.uid])).toMatchObject({ values: { status: 'closed' } });
+    expect(await run(['status', first.uid, 'closed'])).toMatchObject({ values: { status: 'closed' } });
     expect(await run(['release', reservationId])).toMatchObject({ released: [first.uid, next.uid].sort() });
     expect(await run(['show', next.uid])).toMatchObject({ ready: true, parentItem: { uid: first.uid }, blockedBy: [{ uid: first.uid }] });
     await run(['status', first.uid, 'open']);
@@ -141,16 +159,20 @@ test('work commands share a real product store and refuse invalid or ambiguous w
     ];
     for (const [state, message] of publicationRefusals) {
       setManifestPublicationState(draft.folder, state);
-      const { error } = await run(['create', '--title', `Refused task during ${state.status}`], '', 1);
-      expect(error).toBe(`${join(draft.folder, KINDS_FILE)}:1: ${message}`);
+      const response = await fetch(`${url}/api/work`, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: 'Refused task', words: '' }),
+      });
+      expect(response.status).toBe(503);
+      expect(await response.json()).toMatchObject({ error: { code: 'CATALOGUE_UNAVAILABLE', message: expect.stringContaining(message) } });
       expect(await run(['list'])).toEqual(before);
     }
     setManifestPublicationState(draft.folder, { status: 'published' });
-    expect(await run(['create', '--title', 'Task after publication'])).toMatchObject({
+    expect(await create('Task after publication')).toMatchObject({
       values: { title: 'Task after publication' },
     });
   } finally {
     setManifestPublicationState(draft.folder, { status: 'published' });
+    await server.stop();
     await product.close();
     await prepare();
     rmSync(home, { recursive: true, force: true });

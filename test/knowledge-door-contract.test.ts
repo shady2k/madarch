@@ -8,7 +8,6 @@ describe('HTTP command contracts', () => {
     ['save the answer', { question: 'q', text: 'answer', extra: true }, '/extra'],
     ['read the product settings', { language: 'en', pauseAfterTokens: -1 }, '/pauseAfterTokens'],
     ['choose the agent', { agent: null, install: 'yes' }, '/install'],
-    ['fill the selected entities', { selected: ['demo.file'], pluginsOnly: 'true' }, '/pluginsOnly'],
     ['start over', { preview: { store: [] } }, '/preview/agentPages'],
     ['propose the task of an answer', { question: 'q', choice: 'code', language: 'de' }, '/language'],
   ])('refuses %s', (command, body, path) => {
@@ -31,6 +30,7 @@ import { join } from 'node:path';
 import { createKnowledgePart } from '../src/server/knowledge.js';
 import type { KnowledgeProduct } from '../src/knowledge/product.js';
 import { readPluginsUnconfined } from '../src/knowledge/settings.js';
+import { operationRequest } from './operation-request.js';
 
 test('HTTP refuses malformed commands before any effect and unknown kind reads', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'door-http-'));
@@ -42,6 +42,7 @@ test('HTTP refuses malformed commands before any effect and unknown kind reads',
     setLanguage: async () => { effects++; return { ok: true }; },
     setPauseAfterTokens: async () => { effects++; return { ok: true }; },
     kindUsage: async () => { effects++; return {}; },
+    startFill: async () => { effects++; throw new Error('Unexpected fill start'); },
   } as unknown as KnowledgeProduct;
   const part = createKnowledgePart({
     json: (status, value) => Response.json(value, { status }),
@@ -55,6 +56,12 @@ test('HTTP refuses malformed commands before any effect and unknown kind reads',
     expect(response.status).toBe(400);
     expect((await response.json()).error).toMatchObject({ code: 'SCHEMA_INVALID', retryable: false });
   }
+  const { response: fill } = await operationRequest(part, new Request('http://localhost/api/fill-runs', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ selected: ['demo.file'], pluginsOnly: 'true' }),
+  }));
+  expect(fill.status).toBe(400);
+  expect((await fill.json()).error).toMatchObject({ code: 'INVALID_ARGUMENT', path: '/pluginsOnly', retryable: false });
   const answer = await part.kindUsage(new Request('http://localhost/kind-usage?kind=missing.kind'));
   expect(answer!.response.status).toBe(400);
   expect((await answer!.response.json()).error).toMatchObject({ code: 'SCHEMA_INVALID', path: '/kind', actual: 'missing.kind' });

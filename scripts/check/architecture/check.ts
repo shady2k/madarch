@@ -20,11 +20,10 @@ import { schemaPreparationViolations } from './schema-preparation.js';
 import { starterDataViolations } from './starter-data.js';
 import { testFileImportViolations } from './test-file-imports.js';
 import { productFileReaderViolations } from './product-file-readers.js';
-import { deadHttpViolations, kindNameViolations, routeViolations, singleHttpServerViolations, RULE_FOLDERS } from './read-surfaces.js';
+import { deadHttpViolations, kindNameViolations, singleHttpServerViolations, RULE_FOLDERS } from './read-surfaces.js';
 import {
   appGraphReadViolations,
   cataloguePointerViolations,
-  commandListViolations,
   extractionViolations,
   i18nViolations,
   ioSpansViolations,
@@ -36,6 +35,7 @@ import {
   tableSourceViolations,
 } from './gates.js';
 import { unreachableViolations } from './reachability.js';
+import { bindingViolations } from './bindings.js';
 import { moduleSet, repositoryRoot } from './sources.js';
 import {
   ARCHITECTURE_RULES,
@@ -97,7 +97,6 @@ export async function architectureCheck(options: ArchitectureCheckOptions = {}):
   if (rules.includes('schema-preparation-only')) found.push(...await schemaPreparationViolations(root));
   if (rules.includes('starter-data-when-copying')) found.push(...starterDataViolations(root));
   if (rules.includes('product-file-readers')) found.push(...productFileReaderViolations(root));
-  if (rules.includes('graphql-only-reads')) found.push(...routeViolations(root));
   if (rules.includes('no-dead-http-routes')) found.push(...deadHttpViolations(root));
   if (rules.includes('single-http-server')) found.push(...singleHttpServerViolations(root));
   if (rules.includes('no-kind-names')) found.push(...kindNameViolations(root, moduleSet(root, RULE_FOLDERS)));
@@ -106,7 +105,11 @@ export async function architectureCheck(options: ArchitectureCheckOptions = {}):
   if (rules.includes('one-table-source')) found.push(...await tableSourceViolations(root));
   if (rules.includes('catalogue-pointers')) found.push(...cataloguePointerViolations(root));
   if (rules.includes('extraction-boundary')) found.push(...extractionViolations(root));
-  if (rules.includes('one-command-list')) found.push(...commandListViolations(root));
+  if (rules.includes('one-operation-surface') && root === repositoryRoot()) {
+    const { surfaceViolations } = await import('./surfaces.js');
+    found.push(...await surfaceViolations(root));
+  }
+  if (rules.includes('operation-bindings')) found.push(...bindingViolations(root));
   if (rules.includes('route-aliases')) found.push(...routeAliasViolations(root));
   if (rules.includes('app-graph-reads')) found.push(...appGraphReadViolations(root));
   if (rules.includes('io-spans')) found.push(...ioSpansViolations(root));
@@ -247,16 +250,6 @@ function describe(violation: ArchitectureViolation): string {
       return violation.symbol === null
         ? `the module is unreachable from every declared entry point of knip.json`
         : `the export ${violation.symbol} is unreachable from every declared entry point of knip.json`;
-    case 'graphql-only-reads': {
-      const named = violation.symbol ?? '?';
-      if (named.includes(' on the products home')) {
-        return `${violation.file} registers ${named}, and the products home answers only the addresses this check keeps (ALLOWED_HOME_ROUTES): a new home address, a mounted child app or a registration that cannot be read is not a pass, so add it there in the same commit`;
-      }
-      if (named.endsWith(': not a literal path') || named.endsWith(': not a literal method')) {
-        return `${violation.file} registers the route ${named}, and a route this check cannot read is not a pass: name its path and method as literals, or add them to the routes section 8 keeps`;
-      }
-      return `${violation.file} answers the route ${named}, and section 8 keeps no such read: pages, catalogue, search, statements, neighborhoods, views and documents are read through /graphql`;
-    }
     case 'no-dead-http-routes':
       return `${violation.file} has an unregistered address or retired route: ${violation.symbol ?? '?'}`;
     case 'single-http-server':
@@ -281,10 +274,10 @@ function describe(violation: ArchitectureViolation): string {
       return `${violation.file} declares the field ${violation.symbol ?? '?'} as a reference or a free json value, and a pointer is an edge and structured data is a kind: the catalogue declares neither`;
     case 'extraction-boundary':
       return `${violation.file} reaches ${violation.symbol ?? '?'}, and only the plugin host and the named infrastructure modules read files or start processes: extraction is a plugin's`;
-    case 'one-command-list':
-      return violation.symbol?.startsWith('declared ') === true
-        ? `${violation.file} keeps the command ${JSON.stringify(violation.symbol.slice('declared '.length))} in the closed list and the command line no longer answers it: the list and the commands are one list, and a command that goes takes its line`
-        : `${violation.file} answers the command ${JSON.stringify(violation.symbol ?? '?')}, which the closed list does not hold: a command is added to the list on purpose, in the commit that adds it`;
+    case 'one-operation-surface':
+      return `${violation.file}: ${violation.symbol ?? 'the surface'} — one operation is one command, one route, one OpenAPI entry, one discovery record and one stdio message, built from the registry and from nothing else`;
+    case 'operation-bindings':
+      return `${violation.file}: ${violation.symbol ?? 'the bindings'} — a surface rule is bound to the symbol that states it and to the case that proves it, and a bound case is one the run selects`;
     case 'route-aliases':
       return `${violation.file} spells the route ${JSON.stringify(violation.symbol ?? '?')} itself, and every route is one entry of src/knowledge/addresses.ts: a path written twice is two lists`;
     case 'ui-kit-only':

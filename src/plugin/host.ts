@@ -19,28 +19,27 @@ import { snapshotTools, type TrustedTool } from './tools.js';
 import { snapshotFilesystemInputs } from './filesystem-inputs.js';
 import { PluginAgentBridge, type PluginAgentOptions, type PluginAgentReport } from './agent.js';
 import { basename, join, resolve } from 'node:path';
-import { Compile } from 'typebox/compile';
 import { Value } from 'typebox/value';
 import { byCodePoint } from '../model/order.js';
 import { log } from '../obs/log.js';
 import { annotateSpan, withSpan, withSpanSync } from '../obs/trace.js';
 import type { CgroupCounters } from './cgroup.js';
 import { ClosureRefusal, closureOf, interpreterPinProblem, PLUGIN_MANIFEST_FILE, pluginReadsOf, pluginRightsOf, type Closure } from './closure.js';
-import { finalFactsApply, PluginGraphOwnFactsRequest, type PluginGraphOwnFactsResult, graphReadsOf, PluginOutputPlan, PluginReadResult, PluginFileReadAsk, type PluginReadRequest, PluginFactsApplyRequest, type PluginFactsApplyFinal, type PluginFactsApplyImmediate, PluginFactsOperation, type PluginFactsGroup, type PluginPrecondition, PluginGraphFilesRequest, PluginAgentRunRequest, PluginGraphValueRequest, PluginUnitResult, PROTOCOL_VERSION, PluginGraphPageRequest, type PluginGraphRead, type PluginGraphRemovedEnd, type PluginGraphUnevidencedAssertion, type PluginIntroduce, type PluginProgress, type PluginUnitRequest, type PluginErrorReport, type PluginRights } from './protocol.js';
+import { PluginOutputPlan, PluginReadResult, type PluginReadRequest, PluginFactsOperation, type PluginFactsGroup, type PluginPrecondition, PluginAgentRunRequest, PluginUnitResult, PROTOCOL_VERSION, type PluginIntroduce, type PluginProgress, type PluginUnitRequest, type PluginErrorReport, type PluginRights } from './protocol.js';
+import type { PluginGraphOwnFactsRequest, PluginGraphOwnFactsResult, PluginFileReadAsk, PluginFileContents, PluginGraphPageRequest, PluginGraphRemovedEnd, PluginGraphUnevidencedAssertion } from '../operations/plugin-stdio.js';
+import type { OperationContext } from '../operations/contract.js';
+import { receivePluginOperation } from './stdio-operations.js';
 import { capabilityProblem, declarationOf, environmentOf, type PluginEnvironment } from './capabilities.js';
 import { closureTrustProblem, snapshotClosure, type ClosureTrust } from './snapshot.js';
 import { closureOptionsFor } from './dependency-store.js';
 import { startPluginProcess, type SandboxProcess, type SandboxSpec, type StderrLog } from './sandbox.js';
-import { describeReadFailure, errorReportOf, failureText, heartbeatOf, isNotification, isRequest, isResponse, lineReader, notificationText, progressOf, protocolMessageProblem, requestText, RPC_INVALID_PARAMS, RPC_INVALID_REQUEST, RPC_METHOD_NOT_FOUND, RPC_PARSE_ERROR, successText } from './wire.js';
+import { errorReportOf, failureText, heartbeatOf, isNotification, isRequest, isResponse, lineReader, notificationText, progressOf, protocolMessageProblem, requestText, RPC_INVALID_PARAMS, RPC_INVALID_REQUEST, RPC_PARSE_ERROR, successText } from './wire.js';
 
 import { DEFAULT_HOST_LIMITS, type HostLimits } from './host-limits.js';
 import { UnitBoundStop } from '../fill/unit-bound.js';
 
 /** Where a refusal stands. */
 const WHERE = 'src/plugin/host.ts';
-
-// Fact batches carry hundreds of nested endpoint references and preconditions.
-const factsApplyRequest = Compile(PluginFactsApplyRequest);
 
 /** How long one blob read may take: a repository on the machine answers in milliseconds, and a hang must not hold a page. */
 const READ_DEADLINE_MS = 20_000;
@@ -77,12 +76,6 @@ export interface UnitTrace {
 export type UnitOutcome =
   | (UnitTrace & { readonly state: 'extracted'; readonly unitId: string; readonly result: PluginUnitResult })
   | (UnitTrace & { readonly state: 'not-extracted'; readonly unitId: string; readonly cause: UnitCause });
-
-/** The graph request methods the host answers, and the capability each one needs from the contract. */
-type GraphMethod = 'graph.ownFacts' | 'graph.files' | 'graph.value' | 'graph.removedEnds' | 'graph.unevidenced';
-const GRAPH_READ_OF: Readonly<Record<GraphMethod, PluginGraphRead>> = {
-  'graph.ownFacts': 'ownFacts', 'graph.files': 'files', 'graph.value': 'value', 'graph.removedEnds': 'removedEnds', 'graph.unevidenced': 'unevidenced',
-};
 
 /**
  * The graph reads a plugin asks its host for (decision 0035, item 15): the file vertices a pattern names, and one field
@@ -201,7 +194,7 @@ export interface PluginHostOptions {
   readonly graph?: GraphAnswerer;
   /** Trusted host binding. The producer names no source, principal or attempt. */
   readonly operations?: {
-    apply(unitId: string, key: string, operation: PluginFactsOperation, preconditions?: readonly PluginPrecondition[], contractVersion?: string): Promise<unknown>;
+    apply(unitId: string, key: string, operation: PluginFactsOperation, preconditions?: readonly PluginPrecondition[], contractVersion?: string): Promise<number>;
     /** The final reconciliation pass: atomic groups the writer applies or defers, and never splits. */
     applyFinal?(unitId: string, key: string, groups: readonly PluginFactsGroup[], contractVersion?: string): Promise<unknown>;
   };
@@ -267,6 +260,7 @@ interface InFlight {
   readonly unitId: string;
   /** Whether a `facts.apply` is admitted now: a cut turn takes this away before its pause is published. */
   acceptsOperations: boolean;
+  readonly finalReconciliation: boolean;
   readonly startedAt: number;
   lastSign: number;
   pendingOperations: number;
@@ -472,53 +466,44 @@ ${text === '' ? '(empty)' : text}` };
     });
   }
 
-  private async answerOperation(id: string | number, params: unknown): Promise<{ outcome: 'answered' | 'refused' | 'failed'; size: number; cause?: string }> {
-    return await withSpan('plugin.operation.apply', {}, async (span) => {
-      if (!factsApplyRequest.Check(params)) {
-        this.write(failureText(id, RPC_INVALID_PARAMS, `${WHERE}:437: facts.apply requires unitId, nonempty key and operation`));
-        span.setAttribute('madarch.operation.outcome', 'refused');
-        return { outcome: 'refused', size: 0, cause: 'malformed-operation' };
+  private async answerApplication(value: { method: string }, bytes: number): Promise<void> {
+    const log = this.options.requests;
+    const slot = log?.begin(value.method);
+    let writing: InFlight | undefined;
+    try {
+      const response = await receivePluginOperation(value, (unitId, recordsOutput) => {
+        const held = this.inFlight.get(unitId);
+        if (recordsOutput && held !== undefined) {
+          this.countBytes(held, bytes);
+          held.pendingOperations += 1;
+          writing = held;
+        }
+        const active = () => held !== undefined && this.inFlight.get(unitId) === held
+          && this.declared !== undefined && this.failure === undefined && !this.closeRequested;
+        return {
+          audience: 'plugin',
+          permissions: active() ? ['discover', 'plugin-read', 'plugin-write'] : [],
+          plugin: {
+            unitId, active, finalReconciliation: held?.finalReconciliation === true,
+            ...(this.options.graph === undefined ? {} : { graph: this.options.graph }),
+            ...(this.declared?.rights === undefined ? {} : { rights: this.declared.rights }),
+            ...(this.accessesRepository() ? { readFile: (input: PluginFileReadAsk) => withSpan('plugin.file.read', {}, () => this.readFile(input)) } : {}),
+            writer: () => active() && held?.acceptsOperations && !this.closureManifest?.readOnly ? this.options.operations : undefined,
+          },
+        } satisfies OperationContext;
+      });
+      const data = response.error?.data as { error?: { code?: string } } | undefined;
+      const cause = data?.error?.code ?? (response.error === undefined ? undefined : 'malformed-message');
+      const outcome = cause === undefined ? 'answered' : cause === 'INTERNAL' ? 'failed' : 'refused';
+      log?.settle(slot, outcome, response.error === undefined ? Buffer.byteLength(JSON.stringify(response.result)) : 0, cause);
+      this.write(`${JSON.stringify(response)}
+`);
+    } finally {
+      if (writing !== undefined) {
+        writing.lastSign = Date.now();
+        writing.pendingOperations = Math.max(0, writing.pendingOperations - 1);
       }
-      const request = params;
-      const final: PluginFactsApplyFinal | undefined = finalFactsApply(request);
-      span.setAttribute('madarch.unit', request.unitId);
-      span.setAttribute('madarch.operation.reconciliation', final === undefined ? 'immediate' : 'final');
-      // Names only: diagnose missing fields at admission without recording graph values or keys.
-      const spans = final === undefined ? [(request as PluginFactsApplyImmediate).operation] : final.groups.map(group => group.operation);
-      span.setAttribute('madarch.operation.vertex_fields', JSON.stringify(spans.flatMap(operation => (operation.vertices ?? []).map(vertex => ({ kind: vertex.kind, fields: Object.keys(vertex.values ?? {}).sort(byCodePoint) })))));
-      span.setAttribute('madarch.operation.edge_fields', JSON.stringify(spans.flatMap(operation => (operation.edges ?? []).map(edge => ({ kind: edge.kind, fields: Object.keys(edge.values ?? {}).sort(byCodePoint) })))));
-      const operations = this.options.operations;
-      if (this.inFlight.get(request.unitId)?.acceptsOperations !== true || operations === undefined) {
-        this.write(failureText(id, RPC_INVALID_REQUEST, `${WHERE}:441: facts.apply requires an active unit and a trusted operation host`));
-        span.setAttribute('madarch.operation.outcome', 'refused');
-        return { outcome: 'refused', size: 0, cause: 'operation-not-bound' };
-      }
-      if (final !== undefined && operations.applyFinal === undefined) {
-        this.write(failureText(id, RPC_INVALID_REQUEST, `${WHERE}:442: facts.apply reconciliation "final" requires a host that applies or defers atomic groups`));
-        span.setAttribute('madarch.operation.outcome', 'refused');
-        return { outcome: 'refused', size: 0, cause: 'operation-not-bound' };
-      }
-      if (this.closureManifest?.readOnly === true) {
-        this.write(failureText(id, RPC_INVALID_REQUEST, `${WHERE}:1: read-only plugin cannot apply graph operations`));
-        span.setAttribute('madarch.operation.outcome', 'refused');
-        return { outcome: 'refused', size: 0, cause: 'writer-denied' };
-      }
-      try {
-        const answer = final === undefined
-          ? await operations.apply(request.unitId, request.key, (request as PluginFactsApplyImmediate).operation, (request as PluginFactsApplyImmediate).preconditions, request.contractVersion)
-          : await operations.applyFinal!(final.unitId, final.key, final.groups, final.contractVersion);
-        const size = Buffer.byteLength(JSON.stringify(answer));
-        this.write(successText(id, answer));
-        span.setAttribute('madarch.operation.outcome', 'answered');
-        return { outcome: 'answered', size };
-      } catch (error) {
-        // A stale precondition is no failure of the plugin: the cause names it, and the SDK rereads and replans (0039 item 24).
-        const cause = (error as { code?: unknown }).code === 'REVISION_CONFLICT' ? 'REVISION_CONFLICT' : undefined;
-        this.write(failureText(id, RPC_INVALID_REQUEST, `${WHERE}:451: operation refused: ${error instanceof Error ? error.message : String(error)}`, cause === undefined ? undefined : { cause }));
-        span.setAttribute('madarch.operation.outcome', 'failed');
-        return { outcome: 'failed', size: 0, cause: 'operation-failed' };
-      }
-    });
+    }
   }
 
   /** One message from the plugin: a request (its introduction), an answer to a unit, or a notification. */
@@ -529,6 +514,19 @@ ${text === '' ? '(empty)' : text}` };
       this.write(failureText(null, RPC_PARSE_ERROR, `${WHERE}:1: the plugin wrote a line that is not JSON: ${String(said)}`));
       this.fail({ code: 'malformed-message', message: `${WHERE}:1: the plugin wrote a line that is not JSON (${String(said)}): its messages are JSON-RPC over newline delimited JSON` });
       return;
+    }
+    if (isRequest(value) && value.method !== 'introduce' && value.method !== 'agent.run') {
+      void this.answerApplication(value, bytes).catch(() => {
+        this.fail({ code: 'plugin-error', message: `${WHERE}:1: failed to send the application response` });
+      });
+      return;
+    }
+    if (isRequest(value) && value.method === 'introduce') {
+      const protocol = (value.params as Partial<PluginIntroduce> | undefined)?.protocol;
+      if (typeof protocol === 'string' && protocol !== PROTOCOL_VERSION) {
+        this.takeIntroduction(value.id, value.params);
+        return;
+      }
     }
     const problem = protocolMessageProblem(value);
     if (problem !== undefined) {
@@ -552,42 +550,11 @@ ${text === '' ? '(empty)' : text}` };
         log?.settle(slot, taken ? 'answered' : 'refused', 0, taken ? undefined : 'introduce-refused');
         return;
       }
-      if (value.method === 'facts.apply') {
-        const slot = log?.begin(value.method);
-        const held = this.inFlight.get((value.params as { unitId: string }).unitId);
-        if (held !== undefined) this.countBytes(held, bytes);
-        if (this.failure !== undefined) {
-          log?.settle(slot, 'refused', 0, 'unit-output-too-large');
-          return;
-        }
-        if (held !== undefined) held.pendingOperations += 1;
-        void this.answerOperation(value.id, value.params).then((answer) => log?.settle(slot, answer.outcome, answer.size, answer.cause)).finally(() => {
-          if (held === undefined) return;
-          // The host has answered the operation: the unit's silence is measured from here, not from before the wait.
-          held.lastSign = Date.now();
-          held.pendingOperations = Math.max(0, held.pendingOperations - 1);
-        });
-        return;
-      }
       if (value.method === 'agent.run') {
         const slot = log?.begin(value.method);
         void this.answerAgent(value.id, value.params).then((answer) => log?.settle(slot, answer.outcome, answer.size, answer.cause));
         return;
       }
-      if (value.method === 'graph.ownFacts' || value.method === 'graph.files' || value.method === 'graph.value' || value.method === 'graph.removedEnds' || value.method === 'graph.unevidenced') {
-        const slot = log?.begin(value.method);
-        void this.answerGraph(value.id, value.method, value.params).then((answer) => log?.settle(slot, answer.outcome, answer.size, answer.cause));
-        return;
-      }
-      if (value.method === 'file.read') {
-        const slot = log?.begin(value.method);
-        void this.answerFileRead(value.id, value.params).then((answer) => log?.settle(slot, answer.outcome, answer.size, answer.cause));
-        return;
-      }
-      const slot = log?.begin(String(value.method));
-      this.write(failureText(value.id, RPC_METHOD_NOT_FOUND, `${WHERE}:1: the host knows no plugin request "${value.method}"; its requests are introduce, facts.apply, graph.files, graph.value, graph.removedEnds, graph.unevidenced, agent.run and file.read`));
-      log?.settle(slot, 'refused', 0, 'method-not-found');
-      return;
     }
     if (isNotification(value)) {
       const beat = heartbeatOf(value);
@@ -631,52 +598,25 @@ ${text === '' ? '(empty)' : text}` };
     }
   }
 
-  /**
-   * One file read a plugin asks of the host (owner's decision, 2026-11-15; decision 0038): an ordinary plugin holds no
-   * environment, so the text it reads is asked for here and routed to the core plugin that owns git's object store —
-   * the same read the page and the agent make (decision 0037). A plugin that declares no "repository" capability is
-   * refused, naming the plugin and the access.
-   */
-  private async answerFileRead(id: number | string, params: unknown): Promise<{ outcome: 'answered' | 'refused' | 'failed'; size: number; cause?: string }> {
-    const name = this.declared?.name ?? this.closureManifest?.name ?? 'unknown';
-    if (!this.accessesRepository()) {
-      this.write(failureText(id, RPC_INVALID_PARAMS, `${WHERE}:1: the plugin ${JSON.stringify(name)} declares neither the "repository" capability nor a tier that grants one, so it asks the host for no file text: declare "repository" in its capabilities, and the host routes the read to the plugin that owns git`, { cause: 'read-denied' }));
-      return { outcome: 'refused', size: 0, cause: 'read-denied' };
+  /** Continue through the existing bounded blob reader until the requested range is complete. */
+  private async readFile(params: PluginFileReadAsk): Promise<PluginFileContents> {
+    let text = '';
+    let from = params.from;
+    let fromColumn: number | undefined;
+    for (let step = 0; step < 1000; step += 1) {
+      const read = await this.readBlobThroughCore({
+        repository: params.repository, blob: params.blob,
+        ...(from === undefined ? {} : { from }),
+        ...(fromColumn === undefined ? {} : { fromColumn }),
+        ...(params.to === undefined ? {} : { to: params.to }),
+      });
+      text += read.text;
+      const next = read.next ?? null;
+      if (read.complete !== false || next === null) return { text, lines: read.lines, bytes: read.bytes, binary: read.binary };
+      from = next.line;
+      fromColumn = next.column === 1 ? undefined : next.column;
     }
-    if (!Value.Check(PluginFileReadAsk, params)) {
-      const first = [...Value.Errors(PluginFileReadAsk, params)][0];
-      this.write(failureText(id, RPC_INVALID_PARAMS, `${WHERE}:1: file.read takes { repository, blob, from?, to? }, and was given ${first === undefined ? 'another shape' : first.message}`, { cause: 'read-invalid' }));
-      return { outcome: 'refused', size: 0, cause: 'read-invalid' };
-    }
-    try {
-      // Its own environment reads git directly; an ordinary plugin's read is routed to the core plugin that owns it. The
-      // read is bounded in bytes, so a range past the bound is asked again from where it continued: the plugin's answer
-      // is the whole range it asked for, and no part of it is dropped (the owner's review of madarch-u3vw.16).
-      let text = '';
-      let lines = 0;
-      let bytes = 0;
-      let binary = false;
-      let from = params.from;
-      let fromColumn: number | undefined;
-      for (let step = 0; ; step += 1) {
-        if (step >= 1_000) throw new Error(`${WHERE}:1: the read of blob ${JSON.stringify(params.blob)} of ${JSON.stringify(params.repository)} for the plugin ${JSON.stringify(name)} did not reach its end in 1000 bounded reads`);
-        const read = await this.readBlobThroughCore({ repository: params.repository, blob: params.blob, ...(from === undefined ? {} : { from }), ...(fromColumn === undefined ? {} : { fromColumn }), ...(params.to === undefined ? {} : { to: params.to }) });
-        text += read.text;
-        lines = read.lines;
-        bytes = read.bytes;
-        binary = read.binary;
-        const next = read.next ?? null;
-        if (read.complete !== false || next === null) break;
-        from = next.line;
-        fromColumn = next.column === 1 ? undefined : next.column;
-      }
-      this.write(successText(id, { text, lines, bytes, binary }));
-      return { outcome: 'answered', size: text.length };
-    } catch (error) {
-      const message = describeReadFailure(error);
-      this.write(failureText(id, RPC_INVALID_PARAMS, `${WHERE}:1: the read of blob ${JSON.stringify(params.blob)} of ${JSON.stringify(params.repository)} for the plugin ${JSON.stringify(name)} failed: ${message}`, { cause: 'read-failed' }));
-      return { outcome: 'failed', size: 0, cause: 'read-failed' };
-    }
+    throw new Error(`${WHERE}:1: the blob read did not finish after 1000 bounded reads`);
   }
 
   /**
@@ -688,6 +628,9 @@ ${text === '' ? '(empty)' : text}` };
     if (this.options.readBlob !== undefined) return await this.options.readBlob(ask);
     const { readBlobThroughPlugin } = await import('./file-reads.js');
     // A connected repository lies under the product's repos/; the product's own repository is the product's folder.
+    if (basename(ask.repository) !== ask.repository || ask.repository === '.' || ask.repository === '..' || ask.repository.includes('\\')) {
+      throw new Error(`${WHERE}:1: file.read requires one repository name`);
+    }
     const connected = join(this.options.repository, 'repos', ask.repository);
     const root = existsSync(connected) || ask.repository !== basename(resolve(this.options.repository)) ? connected : this.options.repository;
     const pinnedRoot = await this.options.pinnedBlobRepository?.(ask.repository);
@@ -719,79 +662,6 @@ ${text === '' ? '(empty)' : text}` };
     return declaration.capabilities.includes('git');
   }
 
-  /**
-   * One graph read of a plugin (decision 0035, item 15; madarch-stm0.7.1, piece 2): answered from the graph when the
-   * plugin declared the right and the read, and the host was given an answerer; refused by name otherwise. The plugin
-   * never sees a folder or the store: a file's content comes through an answer, and so do the writer's consistency
-   * records.
-   */
-  private async answerGraph(id: number | string, method: GraphMethod, params: unknown): Promise<{ outcome: 'answered' | 'refused' | 'failed'; size: number; cause?: string }> {
-    const read = GRAPH_READ_OF[method];
-    const granted = graphReadsOf(this.declared?.rights);
-    if (this.declared?.rights?.graph !== true || !granted.includes(read)) {
-      const cause = this.declared?.rights?.graph !== true
-        ? `${WHERE}:1: the plugin declared no graph right in its introduction, so it may read nothing of the graph: declare "graph": true beside the rights it needs, or read no graph`
-        : `${WHERE}:1: the plugin declared the graph reads ${granted.map((one) => JSON.stringify(one)).join(', ') || 'none'}, and not ${JSON.stringify(read)}: a read its contract does not name is refused by name`;
-      this.write(failureText(id, RPC_INVALID_PARAMS, cause, { cause: 'graph-denied' }));
-      return { outcome: 'refused', size: 0, cause: 'graph-denied' };
-    }
-    if (this.options.graph === undefined) {
-      this.write(failureText(id, RPC_INVALID_PARAMS, `${WHERE}:1: the host was given no graph to answer from, so the query is refused`, { cause: 'graph-denied' }));
-      return { outcome: 'refused', size: 0, cause: 'graph-denied' };
-    }
-    try {
-      if (method === 'graph.ownFacts') {
-        if (!Value.Check(PluginGraphOwnFactsRequest, params) || !this.inFlight.has(params.unitId)) {
-          this.write(failureText(id, RPC_INVALID_PARAMS, `${WHERE}:1: graph.ownFacts requires {unitId,scope} naming an active unit`, { cause: 'graph-invalid' }));
-          return { outcome: 'refused', size: 0, cause: 'graph-invalid' };
-        }
-        if (this.options.graph.ownFacts === undefined) return this.graphUnavailable(id, method);
-        const answer = await this.options.graph.ownFacts(params);
-        this.write(successText(id, answer));
-        return { outcome: 'answered', size: answer.vertices.length + answer.edges.length };
-      }
-      if (method === 'graph.files') {
-        if (!Value.Check(PluginGraphFilesRequest, params)) {
-          const first = [...Value.Errors(PluginGraphFilesRequest, params)][0];
-          this.write(failureText(id, RPC_INVALID_PARAMS, `${WHERE}:1: graph.files takes { pattern, paths? }, and was given ${first === undefined ? 'another shape' : first.message}`, { cause: 'graph-invalid' }));
-          return { outcome: 'refused', size: 0, cause: 'graph-invalid' };
-        }
-        const files = await this.options.graph.files(params.pattern, undefined, params.paths);
-        this.write(successText(id, { files }));
-        return { outcome: 'answered', size: files.length };
-      }
-      if (method === 'graph.value') {
-        if (!Value.Check(PluginGraphValueRequest, params)) {
-          const first = [...Value.Errors(PluginGraphValueRequest, params)][0];
-          this.write(failureText(id, RPC_INVALID_PARAMS, `${WHERE}:1: graph.value takes { kind, key, field }, and was given ${first === undefined ? 'another shape' : first.message}`, { cause: 'graph-invalid' }));
-          return { outcome: 'refused', size: 0, cause: 'graph-invalid' };
-        }
-        const value = await this.options.graph.value(params.kind, params.key, params.field, params.keyEdges);
-        this.write(successText(id, { value }));
-        return { outcome: 'answered', size: typeof value === 'string' ? value.length : 0 };
-      }
-      // The three consistency reads take a page request and answer one page each.
-      if (!Value.Check(PluginGraphPageRequest, params)) {
-        const first = [...Value.Errors(PluginGraphPageRequest, params)][0];
-        this.write(failureText(id, RPC_INVALID_PARAMS, `${WHERE}:1: ${method} takes { after?, limit? }, and was given ${first === undefined ? 'another shape' : first.message}`, { cause: 'graph-invalid' }));
-        return { outcome: 'refused', size: 0, cause: 'graph-invalid' };
-      }
-      if (method === 'graph.removedEnds') {
-        if (this.options.graph.removedEnds === undefined) return this.graphUnavailable(id, method);
-        const answer = await this.options.graph.removedEnds(params);
-        this.write(successText(id, answer));
-        return { outcome: 'answered', size: answer.edges.length };
-      }
-      if (this.options.graph.unevidenced === undefined) return this.graphUnavailable(id, method);
-      const answer = await this.options.graph.unevidenced(params);
-      this.write(successText(id, answer));
-      return { outcome: 'answered', size: answer.assertions.length };
-    } catch (error) {
-      this.write(failureText(id, RPC_INVALID_PARAMS, `${WHERE}:1: the graph answered ${JSON.stringify(method)} with a failure: ${(error as Error).message}`, { cause: 'graph-failed' }));
-      return { outcome: 'failed', size: 0, cause: 'graph-failed' };
-    }
-  }
-
   /** Agent requests belong to an active unit and only the manifest's agent part can grant them. */
   private async answerAgent(id: number | string, params: unknown): Promise<{ outcome: 'answered' | 'refused' | 'failed'; size: number; cause?: string }> {
     if (!Value.Check(PluginAgentRunRequest, params) || !this.inFlight.has(params.unitId) || this.agentBridge === undefined) {
@@ -813,12 +683,6 @@ ${text === '' ? '(empty)' : text}` };
       this.write(failureText(id, RPC_INVALID_PARAMS, `${WHERE}:1: agent.run failed: ${(error as Error).message}`, { cause: 'agent-failed' }));
       return { outcome: 'failed', size: 0, cause: 'agent-failed' };
     }
-  }
-
-  /** A read the host's answerer has no way to answer: refused by name, never answered with an empty list. */
-  private graphUnavailable(id: number | string, method: GraphMethod): { outcome: 'refused'; size: number; cause: string } {
-    this.write(failureText(id, RPC_INVALID_PARAMS, `${WHERE}:1: the host was given no answer for ${JSON.stringify(method)}, so the query is refused`, { cause: 'graph-denied' }));
-    return { outcome: 'refused', size: 0, cause: 'graph-denied' };
   }
 
   /**
@@ -1018,11 +882,17 @@ ${text === '' ? '(empty)' : text}` };
 
   /** Runs one unit under its deadline and heartbeat, and holds the answer to the declaration. */
   async runUnit(unit: PluginUnitRequest): Promise<UnitOutcome> {
-    if (this.failure !== undefined) {
-      return { state: 'not-extracted', unitId: unit.unitId, cause: this.failure.cause, bytes: 0, durationMs: 0, counters: this.sandbox?.counters() ?? { memoryPeakBytes: 0, oomKills: 0, pidsMaxHits: 0, cpuMicros: 0, pidsCurrent: 0 }, stderr: this.sandbox?.stderr() ?? { file: '', totalBytes: 0, truncated: false } };
-    }
-    if (this.declared === undefined) {
-      return { state: 'not-extracted', unitId: unit.unitId, cause: { code: 'no-introduction', message: `${WHERE}:1: the plugin never introduced itself, and no unit is handed to a plugin whose contract is unknown` }, bytes: 0, durationMs: 0, counters: this.sandbox?.counters() ?? { memoryPeakBytes: 0, oomKills: 0, pidsMaxHits: 0, cpuMicros: 0, pidsCurrent: 0 }, stderr: this.sandbox?.stderr() ?? { file: '', totalBytes: 0, truncated: false } };
+    const refusal = this.failure?.cause ?? (this.declared === undefined
+      ? { code: 'no-introduction', message: `${WHERE}:1: the plugin never introduced itself, and no unit is handed to a plugin whose contract is unknown` }
+      : this.inFlight.has(unit.unitId)
+        ? { code: 'unit-busy', message: `${WHERE}:1: unit ${unit.unitId} is already active in this session` }
+        : undefined);
+    if (refusal !== undefined) {
+      return {
+        state: 'not-extracted', unitId: unit.unitId, cause: refusal, bytes: 0, durationMs: 0,
+        counters: this.sandbox?.counters() ?? { memoryPeakBytes: 0, oomKills: 0, pidsMaxHits: 0, cpuMicros: 0, pidsCurrent: 0 },
+        stderr: this.sandbox?.stderr() ?? { file: '', totalBytes: 0, truncated: false },
+      };
     }
     return await withSpan('plugin.unit', { 'madarch.plugin.unit': unit.unitId, 'madarch.plugin.kind': unit.kind }, async (span) => {
       const id = `unit-${String(this.nextId++)}`;
@@ -1030,7 +900,7 @@ ${text === '' ? '(empty)' : text}` };
       const now = Date.now();
       let settle: (outcome: UnitOutcome) => void = () => undefined;
       const answered = new Promise<UnitOutcome>((resolve) => { settle = resolve; });
-      const held: InFlight = { unitId: unit.unitId, acceptsOperations: true, startedAt: now, lastSign: now, pendingOperations: 0, bytes: 0, progress: [], error: undefined, settle };
+      const held: InFlight = { unitId: unit.unitId, acceptsOperations: true, finalReconciliation: (unit.inputs as { finalReconciliation?: unknown } | undefined)?.finalReconciliation === true, startedAt: now, lastSign: now, pendingOperations: 0, bytes: 0, progress: [], error: undefined, settle };
       this.inFlight.set(unit.unitId, held);
       const answer = new Promise<unknown>((resolve, reject) => {
         this.pending.set(id, { resolve, reject });
@@ -1098,7 +968,7 @@ ${text === '' ? '(empty)' : text}` };
     const now = Date.now();
     let failed!: (cause: UnitCause) => void;
     const failure = new Promise<never>((_resolve, reject) => { failed = reject; });
-    const held: InFlight = { unitId: unit.unitId, acceptsOperations: false, startedAt: now, lastSign: now, pendingOperations: 0, bytes: 0, progress: [], error: undefined, settle: (outcome) => { if (outcome.state === 'not-extracted') failed(outcome.cause); } };
+    const held: InFlight = { unitId: unit.unitId, acceptsOperations: false, finalReconciliation: false, startedAt: now, lastSign: now, pendingOperations: 0, bytes: 0, progress: [], error: undefined, settle: (outcome) => { if (outcome.state === 'not-extracted') failed(outcome.cause); } };
     this.inFlight.set(unit.unitId, held);
     this.unitByRequest.set(id, unit.unitId);
     const response = new Promise<unknown>((resolve, reject) => { this.pending.set(id, { resolve, reject }); });

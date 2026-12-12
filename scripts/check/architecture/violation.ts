@@ -36,7 +36,6 @@ export const ARCHITECTURE_RULES = [
   'extraction-boundary',
   'graph-single-writer',
   'graph-writes-in-writer',
-  'graphql-only-reads',
   'http-no-storage-owner',
   'i18n-text',
   'import-cycles',
@@ -48,11 +47,12 @@ export const ARCHITECTURE_RULES = [
   'no-retired-surfaces',
   'no-test-file-imports',
   'no-unreachable-code',
-  'one-command-list',
   'one-fill-entry',
   'one-manifest-binding',
+  'one-operation-surface',
   'one-state-machine',
   'one-table-source',
+  'operation-bindings',
   'product-file-readers',
   'read-no-judgements',
   'route-aliases',
@@ -70,9 +70,9 @@ export type ArchitectureRule = (typeof ARCHITECTURE_RULES)[number];
  * The rules that take no baseline: a violation they find is fixed, never written
  * into the list, and no commit's owner decision may keep one there. A kind name a
  * validation rule states is the one exception the owner may list as debt
- * (`no-kind-names`); a retired read route and dead code never are.
+ * (`no-kind-names`); a parallel operation surface, missing proof and dead code never are.
  */
-export const NO_BASELINE_RULES: readonly ArchitectureRule[] = ['graphql-only-reads', 'import-cycles', 'no-unreachable-code', 'one-command-list', 'read-no-judgements', 'schema-preparation-only', 'starter-data-when-copying'];
+export const NO_BASELINE_RULES: readonly ArchitectureRule[] = ['import-cycles', 'no-unreachable-code', 'one-operation-surface', 'operation-bindings', 'read-no-judgements', 'schema-preparation-only', 'starter-data-when-copying'];
 
 /**
  * One violation as a rule found it.

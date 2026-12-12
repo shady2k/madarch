@@ -18,7 +18,7 @@ import { journalFolder } from '../src/knowledge/journal.js';
 const REMOVED: readonly string[] = [
   '/api/page?id=product:shop',
   '/api/block?id=product:shop&block=body',
-  '/api/entities?kind=code.file',
+  '/api/authored?kind=note',
   '/api/catalog',
   '/api/search?q=shop',
   '/api/facts',
@@ -42,7 +42,6 @@ const REMOVED: readonly string[] = [
 const APP_PAGES: readonly string[] = ['/e/code.file/00000000-0000-0000-0000-000000000000', '/p/product-settings'];
 
 /** The paths whose writes section 8 keeps: their read methods answer 405, and no other method but the kept ones. */
-const WRITE_ONLY: readonly string[] = ['/api/authored?kind=note'];
 
 let work = '';
 let server: StartedServer | undefined;
@@ -82,13 +81,6 @@ test('the removed rewrite command answers 404 to its former POST client', async 
   const response = await fetch(`${server!.url}/products/shop/api/rewrite-pages`, { method: 'POST' });
   expect(response.status).toBe(404);
 });
-
-test('a path whose writes are kept answers no read: GET is method not allowed', async () => {
-  for (const path of WRITE_ONLY) {
-    const response = await fetch(`${server!.url}/products/shop${path}`);
-    expect({ path, status: response.status }).toEqual({ path, status: 405 });
-  }
-}, 60_000);
 
 test('the app addresses answer the app shell as HTML, not a page rendered by the server', async () => {
   for (const path of APP_PAGES) {

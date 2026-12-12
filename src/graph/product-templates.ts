@@ -8,7 +8,7 @@
  * kind's catalogue entry. The file's own name is its template name.
  */
 import type { Bootstrap } from '../page-contract/compose.js';
-import { readTemplate, type TemplateFile } from '../page-contract/template.js';
+import { readTemplate, upgradeLegacySearch, type TemplateFile } from '../page-contract/template.js';
 import { readKindAssertions } from './records.js';
 import { graphContractOf } from '../fill/stages/plugin-contract.js';
 import { withManifestContract } from './manifest-contract.js';
@@ -119,7 +119,7 @@ export async function readPublishedTemplates(executor: SqlExecutor, manifest: Ki
     // The file a template's name opens, product-relative as `templateFiles` names it: the findings' file names are read
     // against the product folder once, and the graph holds no second path.
     const file = typeof row.path === 'string' ? row.path : `templates/${row.name}.yaml`;
-    const body = upgradeStockCatalogue(row.name, upgradeStockErd(row.name, row.body));
+    const body = upgradeLegacySearch(upgradeStockCatalogue(row.name, upgradeStockErd(row.name, row.body)), row.name);
     const read = readTemplate(body, { name: row.name, file });
     findings.push(...read.findings);
     bodies.set(row.name, body);

@@ -176,7 +176,7 @@ async function cliCall(tool: string, argumentsValue: unknown) {
     get_entities: 'show', read_text: 'text',
   };
   const name = aliases[tool] ?? tool.replaceAll('_', '-');
-  const child = Bun.spawn(['bash', '--noprofile', '--norc', '-c', 'exec "$@"', 'fill-fixture', 'madarch', group, name, '--json', ...(group === 'graph' ? ['--stdin'] : [])], {
+  const child = Bun.spawn(['bash', '--noprofile', '--norc', '-c', 'exec "$@"', 'fill-fixture', 'madarch', group, ...(group === 'fill' ? ['unit'] : []), name, '--json', '--stdin'], {
     stdin: new Blob([JSON.stringify(argumentsValue)]), stdout: 'pipe', stderr: 'pipe',
   });
   const [text, diagnostic, code] = await Promise.all([
