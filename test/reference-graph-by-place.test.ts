@@ -125,13 +125,15 @@ describe('matchEdges', () => {
     expect(match.missing.size).toBe(0);
   });
 
-  test('a graph edge whose end no entry found, or whose relation differs, is an extra', () => {
+  test('unmatched endpoints are counted separately from extras with matched endpoints', () => {
     const edges: ReferenceEdge[] = [{ relation: 'code.calls', from: 'code.symbol:a.go#Apply', to: 'code.symbol:a.go#Percent' }];
     const unmatched = matchEdges(edges, [{ relation: 'code.calls', from: 'k1', to: 'k9' }], nodes.recordToEntry);
     expect(unmatched.extra.size).toBe(0);
+    expect(unmatched.unmatchedEndpoints.get('code.calls')).toBe(1);
     expect(unmatched.missing.size).toBe(1);
     const other = matchEdges(edges, [{ relation: 'code.uses-type', from: 'k1', to: 'k2' }], nodes.recordToEntry);
     expect(other.extra.size).toBe(1);
+    expect(other.unmatchedEndpoints.size).toBe(0);
     expect(other.missing.size).toBe(1);
   });
 

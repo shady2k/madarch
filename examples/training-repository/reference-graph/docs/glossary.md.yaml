@@ -1,6 +1,82 @@
 path: 'docs/glossary.md'
-notes: 'the glossary''s terms; the vocabulary has no kind for a term of the product''s language.'
 nodes:
+  - id: 'doc.term:Order'
+    kind: 'doc.term'
+    label: 'Order'
+    evidence:
+      - path: 'docs/glossary.md'
+        startLine: 3
+        endLine: 3
+        commit: '0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e'
+        blob: '713f608099e85370142935ea912fa5ead6dda1ea'
+        quote: '- **Order** - one purchase: its lines, prices and a status.'
+    reading: 'parsed'
+  - id: 'doc.term:Outbox'
+    kind: 'doc.term'
+    label: 'Outbox'
+    evidence:
+      - path: 'docs/glossary.md'
+        startLine: 4
+        endLine: 4
+        commit: '0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e'
+        blob: '713f608099e85370142935ea912fa5ead6dda1ea'
+        quote: '- **Outbox** - the table in which orders queues the messages it will publish.'
+    reading: 'parsed'
+  - id: 'doc.term:Idempotency key'
+    kind: 'doc.term'
+    label: 'Idempotency key'
+    evidence:
+      - path: 'docs/glossary.md'
+        startLine: 5
+        endLine: 5
+        commit: '0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e'
+        blob: '713f608099e85370142935ea912fa5ead6dda1ea'
+        quote: '- **Idempotency key** - a value the caller chooses so that repeating a request does not repeat its effect.'
+    reading: 'parsed'
+  - id: 'doc.term:CardToken'
+    kind: 'doc.term'
+    label: 'CardToken'
+    evidence:
+      - path: 'docs/glossary.md'
+        startLine: 6
+        endLine: 6
+        commit: '0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e'
+        blob: '713f608099e85370142935ea912fa5ead6dda1ea'
+        quote: '- **CardToken** - a reference to a card in the card vault. The services never see the card number.'
+    reading: 'parsed'
+  - id: 'doc.term:PaymentToken'
+    kind: 'doc.term'
+    label: 'PaymentToken'
+    evidence:
+      - path: 'docs/glossary.md'
+        startLine: 7
+        endLine: 7
+        commit: '0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e'
+        blob: '713f608099e85370142935ea912fa5ead6dda1ea'
+        quote: '- **PaymentToken** - the proof a provider returns when it captured money.'
+    reading: 'parsed'
+  - id: 'doc.term:Capture'
+    kind: 'doc.term'
+    label: 'Capture'
+    evidence:
+      - path: 'docs/glossary.md'
+        startLine: 8
+        endLine: 8
+        commit: '0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e'
+        blob: '713f608099e85370142935ea912fa5ead6dda1ea'
+        quote: '- **Capture** - the moment the money is taken from the card.'
+    reading: 'parsed'
+  - id: 'doc.term:Zero-rated'
+    kind: 'doc.term'
+    label: 'Zero-rated'
+    evidence:
+      - path: 'docs/glossary.md'
+        startLine: 9
+        endLine: 9
+        commit: '0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e'
+        blob: '713f608099e85370142935ea912fa5ead6dda1ea'
+        quote: '- **Zero-rated** - a product that is sold without sales tax.'
+    reading: 'parsed'
   - id: 'code.document-section:docs/glossary.md#Glossary'
     kind: 'code.document-section'
     label: 'Glossary'
@@ -29,6 +105,172 @@ nodes:
         quote: '# Glossary'
     reading: 'parsed'
 edges:
+  - relation: 'term.in-domain'
+    from: 'doc.term:Order'
+    to: 'domain:Orders'
+    evidence:
+      - path: 'docs/glossary.md'
+        startLine: 3
+        endLine: 3
+        commit: '0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e'
+        blob: '713f608099e85370142935ea912fa5ead6dda1ea'
+        quote: '- **Order** - one purchase: its lines, prices and a status.'
+      - path: 'docs/requirements.md'
+        startLine: 5
+        endLine: 5
+        commit: '0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e'
+        blob: 'c570c2a9ccb48b1ee7b961367d333e81afe08471'
+        quote: '- **UC-1 Place order.** A signed-in shopper submits a cart. The order is'
+    reading: 'judgement'
+  - relation: 'term.in-domain'
+    from: 'doc.term:Outbox'
+    to: 'domain:Orders'
+    evidence:
+      - path: 'docs/glossary.md'
+        startLine: 4
+        endLine: 4
+        commit: '0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e'
+        blob: '713f608099e85370142935ea912fa5ead6dda1ea'
+        quote: '- **Outbox** - the table in which orders queues the messages it will publish.'
+      - path: 'docs/architecture.md'
+        startLine: 7
+        endLine: 7
+        commit: '0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e'
+        blob: '18b62ed0c784174f37e624c7abe6af7dc8b3ee03'
+        quote: '| orders | Go | Orders and their state machine; HTTP API; outbox relay | 8080 |'
+    reading: 'judgement'
+  - relation: 'term.in-domain'
+    from: 'doc.term:Idempotency key'
+    to: 'domain:Orders'
+    evidence:
+      - path: 'docs/glossary.md'
+        startLine: 5
+        endLine: 5
+        commit: '0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e'
+        blob: '713f608099e85370142935ea912fa5ead6dda1ea'
+        quote: '- **Idempotency key** - a value the caller chooses so that repeating a request does not repeat its effect.'
+      - path: 'contracts/openapi/orders.yaml'
+        startLine: 19
+        endLine: 19
+        commit: '0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e'
+        blob: '7ae3314abc2fb57163065222761818e4ea5f53e4'
+        quote: '        - name: Idempotency-Key'
+      - path: 'contracts/openapi/orders.yaml'
+        startLine: 22
+        endLine: 22
+        commit: '0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e'
+        blob: '7ae3314abc2fb57163065222761818e4ea5f53e4'
+        quote: '          description: Placing twice with the same key returns the first order.'
+      - path: 'docs/requirements.md'
+        startLine: 7
+        endLine: 7
+        commit: '0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e'
+        blob: 'c570c2a9ccb48b1ee7b961367d333e81afe08471'
+        quote: '  Placing again with the same request id returns the first order.'
+    reading: 'judgement'
+  - relation: 'term.in-domain'
+    from: 'doc.term:Idempotency key'
+    to: 'domain:Payments'
+    evidence:
+      - path: 'docs/glossary.md'
+        startLine: 5
+        endLine: 5
+        commit: '0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e'
+        blob: '713f608099e85370142935ea912fa5ead6dda1ea'
+        quote: '- **Idempotency key** - a value the caller chooses so that repeating a request does not repeat its effect.'
+      - path: 'docs/requirements.md'
+        startLine: 28
+        endLine: 28
+        commit: '0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e'
+        blob: 'c570c2a9ccb48b1ee7b961367d333e81afe08471'
+        quote: '- **BR-3 One charge per key.** Paying with an idempotency key that was'
+      - path: 'docs/requirements.md'
+        startLine: 29
+        endLine: 29
+        commit: '0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e'
+        blob: 'c570c2a9ccb48b1ee7b961367d333e81afe08471'
+        quote: '  already used returns the first payment; the card is never charged twice.'
+    reading: 'judgement'
+  - relation: 'term.in-domain'
+    from: 'doc.term:CardToken'
+    to: 'domain:Payments'
+    evidence:
+      - path: 'docs/glossary.md'
+        startLine: 6
+        endLine: 6
+        commit: '0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e'
+        blob: '713f608099e85370142935ea912fa5ead6dda1ea'
+        quote: '- **CardToken** - a reference to a card in the card vault. The services never see the card number.'
+      - path: 'services/payments/src/domain/payment.ts'
+        startLine: 3
+        endLine: 3
+        commit: '0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e'
+        blob: '8497281f28162acdf16da7514ea1f3b64cdc22d1'
+        quote: '/** A reference to a card kept in the card vault. The payments service never sees the card number. */'
+    reading: 'judgement'
+  - relation: 'term.in-domain'
+    from: 'doc.term:PaymentToken'
+    to: 'domain:Payments'
+    evidence:
+      - path: 'docs/glossary.md'
+        startLine: 7
+        endLine: 7
+        commit: '0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e'
+        blob: '713f608099e85370142935ea912fa5ead6dda1ea'
+        quote: '- **PaymentToken** - the proof a provider returns when it captured money.'
+      - path: 'services/payments/src/domain/payment.ts'
+        startLine: 6
+        endLine: 6
+        commit: '0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e'
+        blob: '8497281f28162acdf16da7514ea1f3b64cdc22d1'
+        quote: '/** What a provider hands back when it captured the money: the proof of the capture. */'
+    reading: 'judgement'
+  - relation: 'term.in-domain'
+    from: 'doc.term:Capture'
+    to: 'domain:Payments'
+    evidence:
+      - path: 'docs/glossary.md'
+        startLine: 8
+        endLine: 8
+        commit: '0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e'
+        blob: '713f608099e85370142935ea912fa5ead6dda1ea'
+        quote: '- **Capture** - the moment the money is taken from the card.'
+      - path: 'docs/requirements.md'
+        startLine: 8
+        endLine: 8
+        commit: '0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e'
+        blob: 'c570c2a9ccb48b1ee7b961367d333e81afe08471'
+        quote: '- **UC-2 Pay.** Checkout asks payments to authorize the card for the order''s'
+      - path: 'docs/requirements.md'
+        startLine: 9
+        endLine: 9
+        commit: '0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e'
+        blob: 'c570c2a9ccb48b1ee7b961367d333e81afe08471'
+        quote: '  total. A captured payment confirms the order; a declined one cancels it'
+    reading: 'judgement'
+  - relation: 'term.in-domain'
+    from: 'doc.term:Zero-rated'
+    to: 'domain:Orders'
+    evidence:
+      - path: 'docs/glossary.md'
+        startLine: 9
+        endLine: 9
+        commit: '0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e'
+        blob: '713f608099e85370142935ea912fa5ead6dda1ea'
+        quote: '- **Zero-rated** - a product that is sold without sales tax.'
+      - path: 'docs/requirements.md'
+        startLine: 25
+        endLine: 25
+        commit: '0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e'
+        blob: 'c570c2a9ccb48b1ee7b961367d333e81afe08471'
+        quote: '  the nearest cent. Zero-rated lines pay no tax.'
+      - path: 'docs/requirements.md'
+        startLine: 26
+        endLine: 26
+        commit: '0657ebc0eb2b0fcf4f5364976f8e3eae0a41d42e'
+        blob: 'c570c2a9ccb48b1ee7b961367d333e81afe08471'
+        quote: '  Implemented in `services/orders/internal/pricing/tax.go` (`Tax`, `LineTax`); checkout previews it in'
+    reading: 'judgement'
   - relation: 'code.contains'
     from: 'code.document:docs/glossary.md'
     to: 'code.document-section:docs/glossary.md#Glossary'
