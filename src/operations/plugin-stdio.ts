@@ -59,8 +59,12 @@ const factsFinal = z.strictObject({
 });
 export const factsInput = z.union([factsImmediate, factsFinal]);
 const written = z.int().min(0);
+const receiptEntity: z.ZodType = z.strictObject({
+  kind: name, key, uid: z.string().optional(),
+  keyEdges: z.record(name, z.lazy(() => receiptEntity)).optional(),
+});
 const blocker = z.strictObject({
-  subject: entity, role: name, edge: name, child: name, reason: z.enum(['restrict', 'dependency']), counterpart: entity.optional(),
+  subject: receiptEntity, role: name, edge: name, child: name, reason: z.enum(['restrict', 'dependency']), counterpart: receiptEntity.optional(),
 });
 const writeRefusal = z.enum(['FACTS_REFUSED', 'REQUIRED_PARENT', 'PARENT_DELETE_RESTRICTED', 'MISSING_ENDPOINT']);
 const finalReceipt = z.strictObject({ groups: z.array(z.discriminatedUnion('status', [
