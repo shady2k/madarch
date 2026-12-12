@@ -29,7 +29,7 @@ const server = await startServer({
   env: { ...process.env, HOME: user, MADARCH_HOME: join(user, 'madarch') },
 });
 try {
-  const started = await fetch(`${server.url}/products/training/api/fill`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+  const started = await fetch(`${server.url}/products/training/api/fill-runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
   if (started.status !== 202) throw new Error(`the fill was refused: ${started.status} ${await started.text()}`);
   let done = false;
   for (let attempt = 0; attempt < 600; attempt += 1) {

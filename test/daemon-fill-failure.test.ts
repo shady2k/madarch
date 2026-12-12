@@ -52,7 +52,7 @@ async function serverFor(root: string, home: string) {
 }
 
 async function runDetail(url: string, product: string, run: string) {
-  const answer = await fetch(`${url}/products/${product}/api/fill-runs?run=${run}`);
+  const answer = await fetch(`${url}/products/${product}/api/fill-runs/${run}`);
   expect(answer.status).toBe(200);
   return (await answer.json()).run;
 }

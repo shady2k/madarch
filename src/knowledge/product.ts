@@ -1,6 +1,8 @@
 import { productGraphRead } from './product-graph-read.js';
 import { templatesOf } from '../graph/product-templates.js';
 import { readRunAgentExchanges } from '../fill/agent-exchange.js';
+import { AgentRefusals } from '../fill/agent-phase.js';
+import { agentFailureFolder } from '../fill/run-records.js';
 import { engineDisplay } from '../server/engine-location.js';
 import { repositoryCounts, repositoryPins } from '../graph/records.js';
 import { authoredImportHost } from '../adapters/authored-import.js';
@@ -115,7 +117,7 @@ import { noRunUsage, readKindUsage, readRunObservedUsage, readRunObservedUsages,
 import type { AgentUsageReport } from '../graph/agent-usage.js';
 import { personBinding, personDecisionBinding, personOperationBinding, agentBinding } from '../graph/system-installation.js';
 import { authoredEntity } from '../graph/authored.js';
-import { claimWork, readyWork, releaseWork, workView } from '../graph/work-queue.js';
+import { claimWork, readyWork, releaseWork, workView, type WorkListFilters } from '../graph/work-queue.js';
 import type { GraphContract } from '../graph/contract.js';
 import { importAuthored } from './import-authored.js';
 import { authoredHistoryPresent } from '../adapters/authored-import.js';
@@ -597,7 +599,7 @@ export class KnowledgeProduct {
 
 
   /** A person's explicit entity action never fills the product or installs a manifest. */
-  async authored(action: 'create' | 'show' | 'update' | 'delete' | 'list' | 'schema', kind: string, args: { uid?: string; values?: Readonly<Record<string, unknown>>; words?: string; ifRevision?: string } = {}) {
+  async authored(action: 'create' | 'update' | 'delete' | 'list', kind: string, args: { uid?: string; values?: Readonly<Record<string, unknown>>; words?: string; ifRevision?: string } = {}) {
     return await withSpan('authored.action', { 'authored.action': action, 'authored.kind': kind }, async () => {
       const owner: DatabaseOwner = await this.open();
       await this.followStoreFill();
@@ -614,7 +616,7 @@ export class KnowledgeProduct {
 
       const binding = by === undefined ? undefined : await personBinding(owner, graphContractOf(read.manifest), by.name);
       const answer = await owner.transaction(writing ? 'write' : 'snapshot', async (tx) => {
-        const result = await authoredEntity(tx, read.manifest, identity.name, binding, action === 'show' ? 'read' : action === 'update' ? 'edit' : action, kind, args);
+        const result = await authoredEntity(tx, read.manifest, identity.name, binding, action === 'update' ? 'edit' : action, kind, args);
         if (writing) {
           await tx.query('SET CONSTRAINTS ALL IMMEDIATE');
         }
@@ -650,7 +652,7 @@ export class KnowledgeProduct {
     };
   }
 
-  async workView(reference?: string, options: { publishedOnly?: boolean; details?: boolean } = {}) {
+  async workView(reference?: string, options: WorkListFilters & { publishedOnly?: boolean } = {}) {
     const owner = options.publishedOnly ? await this.openStore(true) : await this.open(true);
     if (owner === null) throw new WriteRefusal('the store has no published work catalogue; run madarch start first');
     const identity = this.product();
@@ -658,8 +660,12 @@ export class KnowledgeProduct {
     return owner.transaction('snapshot', async tx => {
       const manifest = await readPublishedManifest(tx);
       if (manifest === undefined) throw new WriteRefusal('the graph holds no published manifest');
-      return workView(tx, manifest, identity.name, reference, options.details);
+      return workView(tx, manifest, identity.name, reference, options.details, options);
     });
+  }
+
+  async listWork(filters: WorkListFilters) {
+    return (await this.workView(undefined, { ...filters, publishedOnly: true })).items!;
   }
 
   async importBeads(file: string, lines: readonly BeadsLine[]) {
@@ -1666,12 +1672,12 @@ export class KnowledgeProduct {
    * fields are the agent's, and which kinds the manifest holds no producer for. The fill route answers it, and a press
    * that names kinds the plan leaves to an agent stops here with the same words.
    */
-  async fillPlan(selected: readonly string[], pluginsOnly = false, signal?: AbortSignal): Promise<FillPlanView> {
+  async fillPlan(selected: readonly string[], pluginsOnly = false, signal?: AbortSignal, vertex?: string): Promise<FillPlanView> {
     const product = this.product();
     if ('message' in product) throw new WikiReadError(product.message);
     const read = readKinds(product.folder);
     if (!read.present) throw new WikiReadError(`${read.file}:1: the product has no kinds manifest: the catalogue shows the kinds that file declares`);
-    const targets = readFillTargets(read.manifest, { entities: selected }, pluginsOnly);
+    const targets = readFillTargets(read.manifest, { entities: selected, vertex }, pluginsOnly);
     if (!targets.ok) throw new WikiReadError(targets.message);
     const publication = await waitForManifestPublication(this.folder, signal);
     if (publication?.status === 'failed') throw new WikiReadError(`The catalogue could not be published: ${publication.message}`);
@@ -3232,9 +3238,18 @@ export class KnowledgeProduct {
       ...(manifest.present ? { contract: graphContractOf(manifest.manifest) } : {}),
     }))!;
     const shown = engineDisplay(this.options.productFolder);
-    const agentExchanges = readRunAgentExchanges(join(this.storeFolder(), 'traces'), runId).units.map(exchange =>
+    const traces = join(this.storeFolder(), 'traces');
+    const agentExchanges = readRunAgentExchanges(traces, runId).units.map(exchange =>
       exchange.failure === null ? exchange : { ...exchange, failure: shown(exchange.failure) });
-    return [{ ...detail, agentExchanges }];
+    // The commands the run's attempts refused, as the phase record kept them (ALX-3711): the phase, the command, the
+    // machine code and the path a reader acts on. The standard input stays beside the trace, where a replay reads it.
+    const agentRefusals = new AgentRefusals(agentFailureFolder(traces, runId)).read().failures.map(failure => ({
+      at: failure.at, phase: failure.phase, command: failure.command, argv: failure.argv ?? [], status: failure.status,
+      ...(failure.generation === undefined ? {} : { generation: failure.generation }),
+      ...(failure.attempt === undefined ? {} : { attempt: failure.attempt }),
+      ...(failure.error === undefined ? {} : { error: failure.error }),
+    }));
+    return [{ ...detail, agentExchanges, agentRefusals }];
   }
 
   private async fillRunList(owner: DatabaseOwner, product: string) {

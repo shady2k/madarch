@@ -11,7 +11,7 @@ import { expect, test } from 'bun:test';
 import { EMPTY_CONTRACT } from '../src/graph/contract.js';
 import { hasSearchPhraseOrFilter } from '../src/graph/read-reference-argument.js';
 import { fillCommands } from '../src/fill/commands/dispatch.js';
-import { fillWorkspaceGuide } from '../src/fill/agent-graph.js';
+import { fillWorkspaceGuide } from '../src/fill/attempt-api.js';
 import { failure, type OperationContext } from '../src/operations/contract.js';
 import { graphSearch, graphShow } from '../src/operations/graph.js';
 import { describeOperation } from '../src/operations/registry.js';
@@ -47,7 +47,7 @@ test('describe and --help state the limits and the shape --stdin takes', () => {
   expect(described.properties.limit.maximum).toBe(50);
 
   const root = new Command('graph');
-  configureOperationCommands(root, 'graph', () => {});
+  configureOperationCommands(root, 'graph', () => {}, ['graph']);
   const help = (name: string) => root.commands.find(command => command.name() === name)!.helpInformation();
   const search = help('search').replaceAll(/\s+/g, ' ');
   expect(search).toContain('1–50');
@@ -84,7 +84,7 @@ test('the write contract shows the evidenceBase a cited row copies', () => {
     contract, revision: 'fixture', primary: { kind: 'fixture.topic', fields: ['name'] },
     relations: [], canRetract: false, canAsk: false, execute: async () => ({}),
   });
-  const putEntities = commands.definitions.find(command => command.name === 'put_entities');
+  const putEntities = commands.get('put_entities')?.definition;
   expect(putEntities?.description).toContain('evidenceBase');
   expect(JSON.stringify(putEntities?.inputSchema)).toContain('evidenceBase');
 });

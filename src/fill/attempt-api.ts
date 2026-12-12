@@ -1,7 +1,9 @@
 import type { AgentGraphReadSink, AgentGraphTextRead } from './agent-exchange.js';
 import { sharedGraphRead } from '../graph/shared-reads.js';
 import { READ_NOTE_BYTES, readError, readFailure } from '../graph/read-response.js';
-import { startFillRunHttp, type FillRunEndpoint } from './run-http.js';
+import type { AgentPhaseRecorder } from './agent-phase.js';
+import { operationPath } from '../operations/http-values.js';
+import { observeAttemptCommand, startFillRunHttp, type FillRunEndpoint } from './attempt-listener.js';
 import type { TurnBreaker, TurnBreakerStop } from './turn-breaker.js';
 import { Hono } from 'hono';
 import { withSpan } from '../obs/trace.js';
@@ -26,6 +28,7 @@ export interface AgentGraphSource {
 /** Serve the graph and submission capabilities scoped to this fill attempt. */
 export function startAgentGraph(source: AgentGraphSource, options: {
   readonly runId: string;
+  readonly unitId?: string;
   readonly commands?: FillCommandPort;
   readonly pinnedText?: PinnedTextScope;
   readonly requestPinnedText?: (job: PinnedTextBuildJob) => Promise<void>;
@@ -51,7 +54,8 @@ export function startAgentGraph(source: AgentGraphSource, options: {
    * the agent read documents through the graph (ALX-3124).
    */
   readonly onTextRead?: AgentGraphReadSink['tell'];
-}): { readonly endpoint: FillRunEndpoint; readonly workspaceGuide: string; close(): Promise<void> } {
+  readonly phases?: AgentPhaseRecorder;
+}): { readonly endpoint: FillRunEndpoint; readonly workspaceGuide: string; routes(): readonly { method: string; path: string }[]; close(): Promise<void> } {
   const commands = options.commands === undefined ? undefined : fillCommands(options.commands);
   const shared = sharedGraphRead({
     owner: source.owner, folder: source.folder, scope: source.reads?.identity, note: options.notice !== undefined,
@@ -104,20 +108,21 @@ export function startAgentGraph(source: AgentGraphSource, options: {
     };
   }
   const app = new Hono();
-  mountOperations(app, { audience: 'attempt', permissions: ['read', 'discover'], read: async () => shared.validated, invoke });
-  app.notFound(async context => operationResponse(await invoke('unknown_operation', { path: context.req.path },
-    async () => failure('OPERATION_UNAVAILABLE', 'There is no operation at this address.'))));
-  const http = startFillRunHttp(options.runId, options.signal, async (tool, args, inputError) => {
-    if (tool === 'describe' && inputError === undefined) return { answer: { data: commands?.definitions ?? [] }, isError: false };
-    return await invoke(tool, args, async () => {
-      if (inputError !== undefined) return readFailure(readError('INVALID_ARGUMENT', inputError, 'Pass one JSON object on standard input.'));
-      return commands === undefined
-        ? readFailure(readError('INVALID_ARGUMENT', 'This fill attempt has no write commands.', 'Use madarch graph to read evidence.'))
-        : await commands.call(tool, args);
-    });
-  }, request => withSpan('fill.operation.request', {}, () => app.fetch(request)));
+  const unitId = options.unitId ?? options.runId;
+  const attempt = { run: options.runId, unit: unitId, commands };
+  mountOperations(app, {
+    audience: 'attempt', permissions: ['read', 'discover', 'submit'], read: async () => shared.validated,
+    invoke, attempt,
+  }, undefined, options.phases === undefined ? undefined : (entry, request, respond) =>
+    observeAttemptCommand(options.phases, request, entry.path!.slice(1), entry.tool ?? entry.id, respond,
+      operationPath(entry.path!, name => encodeURIComponent(attempt[name as 'run' | 'unit']))));
+  app.notFound(context => observeAttemptCommand(options.phases, context.req.raw, 'unknown-operation', 'unknown_operation',
+    async () => operationResponse(await invoke('unknown_operation', { path: context.req.path },
+      async () => failure('OPERATION_UNAVAILABLE', 'There is no operation at this address.')))));
+  const http = startFillRunHttp(options.runId, unitId, options.signal,
+    request => withSpan('fill.operation.request', {}, () => app.fetch(request)), options.phases);
   const workspaceGuide = fillWorkspaceGuide();
-  return { endpoint: { url: http.url, token: http.token }, close: http.close, workspaceGuide };
+  return { endpoint: http, close: http.close, workspaceGuide, routes: () => app.routes };
 }
 
 /** The words every fill attempt reads before its prompt: universal steps, no product or domain named (ALX-3803). */
@@ -125,9 +130,10 @@ export function fillWorkspaceGuide(): string {
   return [
     'Read the graph and pinned source with madarch graph. Run madarch describe --json for the exact operations.',
     'Start with the catalogue and the file listing, not with a guessed word: madarch graph schema --json, then madarch graph search --mode paths --json.',
-    'Run madarch fill describe --json to see the exact requests this attempt accepts.',
-    'State the unit’s end with madarch fill finish, even if the result is partial.',
+    'Run madarch describe --json for every operation this attempt accepts.',
+    'State the unit’s end with madarch fill unit finish --stdin, even if the result is partial.',
   ].join('\n');
+}:src/fill/attempt-api.ts
 }
 
 /** Record the entity, field, range and bytes of a successful graph text read. */

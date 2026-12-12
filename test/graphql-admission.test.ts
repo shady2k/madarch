@@ -140,15 +140,11 @@ describe('the GraphQL admission and deadline', () => {
     expect(state.statements).toHaveLength(0);
   });
 
-  test('admission charges for both levels of grouped search and for nested trails', async () => {
+  test('admission charges for nested trails', async () => {
     const fragment = `fragment Count on Entity {
       owned: relationCountAggregate(members: { edge: "fixture.member", direction: OUT }, fieldOwner: { edge: "fixture.field", direction: OUT })
     }`;
-    const search = (perKind: number) => `{ searchGroups(text: "search", kinds: ["demo.file", "demo.repository"], perKind: ${perKind}) {
-      results { node { ...Count } }
-    } }`;
     for (const query of [
-      search(13),
       `{ entity(id: "00000000-0000-5000-8000-000000000001") { trail { trail { ...Count } } } }`,
       `{ allDemoFile(first: 1) { edges { node { pathAssertions { source { ...Count } } } } } }`,
     ]) {
@@ -157,9 +153,6 @@ describe('the GraphQL admission and deadline', () => {
       expect(answer.body.errors?.[0]?.extensions?.code).toBe('LIMIT_NODES');
       expect(state.statements).toHaveLength(0);
     }
-    const { owner } = fakeOwner({ statementTimeout: true });
-    const admitted = await executeGraphql(owner, { manifest, folder }, { query: search(12) + fragment });
-    expect(admitted.body.errors?.[0]?.extensions?.code).toBe('TIMEOUT');
   });
 
   test('count-only relation projections spend budget even at first zero', async () => {

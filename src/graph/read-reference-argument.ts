@@ -33,7 +33,8 @@ export const sharedReadRequests = {
       query: words(0, 256).optional(),
       mode: z.enum(['all', 'paths']).optional(),
       pathSuffix: literal.optional(),
-      kinds: kinds(32), limit: positive.max(50).optional(), cursor,
+      kinds: kinds(32), limit: positive.max(50).optional(), cursor, declaredOnly: z.boolean().optional(),
+      includeCatalogue: z.boolean().optional(), lang: z.string().min(1).max(32).optional(),
     }).refine(hasSearchPhraseOrFilter, {
       path: ['query'], message: 'Supply a search phrase, or a filter (mode paths, pathSuffix, kinds) to list without one.',
     }).refine(args => args.pathSuffix === undefined || args.mode === 'paths', {

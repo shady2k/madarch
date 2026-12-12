@@ -232,9 +232,13 @@ async function checkCleanStartBrowser(base: string): Promise<void> {
 async function checkCleanStartApi(base: string): Promise<void> {
   const jsonHeaders = { 'content-type': 'application/json' };
   const read = async (path: string, init?: RequestInit): Promise<string> => {
-    const response = await fetch(new URL(path, base), { signal: AbortSignal.timeout(STATUS_TIMEOUT_MS), ...init });
+    const url = new URL(path, base);
+    const request = `${init?.method ?? 'GET'} ${url}`;
+    const response = await fetch(url, { signal: AbortSignal.timeout(STATUS_TIMEOUT_MS), ...init }).catch((error: unknown) => {
+      throw new Error(`${request} could not be fetched: ${String(error)}`, { cause: error });
+    });
     const body = await response.text();
-    if (response.status !== 200) throw new Error(`${init?.method ?? 'GET'} ${response.url} answered HTTP ${response.status}: ${body}`);
+    if (response.status !== 200) throw new Error(`${request} answered HTTP ${response.status}: ${body}`);
     return body;
   };
   const graphql = new URL('graphql', base);
@@ -259,11 +263,12 @@ async function checkCleanStartApi(base: string): Promise<void> {
   }
   if (!(await read('')).includes('<div id="root"')) throw new Error(`GET ${base} did not return the wiki app shell`);
   const selected = kinds.map(({ kind }) => kind);
+  const plansPath = 'api/fill-plans';
   for (const pluginsOnly of [false, true]) {
-    const body = await read('api/fill-plan', { method: 'POST', headers: jsonHeaders, body: JSON.stringify({ selected, pluginsOnly }) });
+    const body = await read(plansPath, { method: 'POST', headers: jsonHeaders, body: JSON.stringify({ selected, pluginsOnly }) });
     const { plan } = JSON.parse(body) as { plan?: { errors?: unknown } };
     if (!Array.isArray(plan?.errors) || plan.errors.length !== 0) {
-      throw new Error(`POST ${base}api/fill-plan with pluginsOnly=${pluginsOnly} expected a plan with an empty errors array: ${body}`);
+      throw new Error(`POST ${new URL(plansPath, base)} with pluginsOnly=${pluginsOnly} expected a plan with an empty errors array: ${body}`);
     }
   }
   const count = JSON.parse(await read('api/problems?count=1')) as { open?: number };
@@ -498,12 +503,15 @@ async function serveCheck(): Promise<void> {
     // The preparation page's isolation question, answered on that page just before the person presses Fill there.
     await answerIsolation(facts.url);
     // This is the first write and MUST open the installed store, even when the unfilled status is folder-only.
-    const pressed = await fetch(`${facts.url}api/fill`, {
+    const runsUrl = new URL('api/fill-runs', facts.url);
+    const pressed = await fetch(runsUrl, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agent: null }),
       signal: AbortSignal.timeout(180_000),
     });
     const pressBody = await pressed.text();
-    if (pressed.status !== 202) throw new Error(`${facts.folder}:1: Fill answered HTTP ${pressed.status}: ${pressBody}`);
+    if (pressed.status !== 202) throw new Error(`POST ${runsUrl} answered HTTP ${pressed.status}: ${pressBody}`);
+    const { runId } = JSON.parse(pressBody) as { runId?: unknown };
+    if (typeof runId !== 'string' || runId === '') throw new Error(`POST ${runsUrl} returned no run ID: ${pressBody}`);
     let completed = false;
     const fillDeadline = Date.now() + 180_000;
     while (Date.now() < fillDeadline) {
@@ -540,4 +548,9 @@ async function serveCheck(): Promise<void> {
   await removeWork();
 }
 
-serveCheck().catch(async (error: unknown) => { console.error(`${resolve('scripts/clean-install-walk.ts')}:1: ${(error as Error).stack ?? String(error)}`); try { await removeWork(); } catch (cleanupError) { console.error(`could not remove walk scratch ${work}: ${(cleanupError as Error).message}`); } process.exit(1); });
+serveCheck().catch(async (error: unknown) => {
+  console.error(`${resolve('scripts/clean-install-walk.ts')}:1:`, error);
+  try { await removeWork(); }
+  catch (cleanupError) { console.error(`could not remove walk scratch ${work}: ${(cleanupError as Error).message}`); }
+  process.exit(1);
+});
