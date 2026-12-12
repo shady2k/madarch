@@ -30,6 +30,11 @@ test('a protocol upgrade requires the plugin sources and lock to move together',
     const oldDisk = old.entries.find(entry => entry.id === 'disk')!;
     expect(() => lockedClosureOf(diskFolder, oldDisk, store)).toThrow(ClosureRefusal);
     expect(readFileSync(lockFile, 'utf8')).toBe(previousLock);
+    const oldMain = join(diskFolder, 'main.ts');
+    const oldEdit = readFileSync(oldMain, 'utf8') + '\n// Product-local change\n';
+    writeFileSync(oldMain, oldEdit);
+    expect(() => lockedClosureOf(diskFolder, oldDisk, store)).toThrow('approval');
+    expect(readFileSync(oldMain, 'utf8')).toBe(oldEdit);
     // The upgrade supplies matching current source and lock together.
     const currentDisk = mkdtempSync(join(tmpdir(), 'madarch-current-disk-'));
     try {
