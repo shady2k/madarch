@@ -250,7 +250,7 @@ test('a retry that crosses the token cap publishes the facts its generation alre
     if (!result.ok) throw new Error(JSON.stringify(result));
     expect(result.units.find(unit => unit.unitId === unitId)).toMatchObject({ state: 'published', generation: 1, attempts: 2 });
     expect(await readProducerOutcomes(owner, { runId, unitId })).toEqual([
-      expect.objectContaining({ outcome: 'completed', produced: 3, end: 'partial' }),
+      expect.objectContaining({ outcome: 'completed', produced: 3, end: 'complete' }),
     ]);
     expect(await admittedBodies(owner, unitId, 1)).toEqual([['alpha', 'beta', 'gamma']]);
     expect(await readAgentUsageRows(owner, runId, pluginUnitId)).toEqual([
