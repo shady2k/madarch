@@ -44,8 +44,8 @@
       "id": "plugin-stdio-network-none",
       "symbol": "src/plugin/host.ts#PluginHost",
       "test": {
-        "file": "test/plugin-host.test.ts",
-        "name": "a network-isolated plugin reads a Git blob and submits facts through the operation registry"
+        "file": "test/plugin-sdk-release.test.ts",
+        "name": "the compiled CLI publishes an SDK glossary unit over isolated stdio and retains the facts"
       }
     }
   ]

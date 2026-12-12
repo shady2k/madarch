@@ -65,6 +65,7 @@ sections:
 `;
 
 const ID = '00000000-0000-0000-0000-00000000dead';
+const searchReads: string[] = [];
 const SEARCH_TEMPLATE = readFileSync(new URL('../../../catalog/templates/pages/search.yaml', import.meta.url), 'utf8');
 /** A table's page with a projected ERD: the picture names the page's subject (ALX-3440, defect 1). */
 const ERD_TEMPLATE = `template: erd-probe
@@ -193,15 +194,6 @@ function answerFor(query: string, variables: Record<string, unknown>): unknown {
   } };
   // The frame's product menu reads the served products through the same API; it is the frame's answer, not a page's.
   if (query.includes('products')) return { data: { products: { current: 'shop', products: [] } } };
-  if (query.includes('s_results: searchGroups')) {
-    const node = { id: ID, kind: 'catalogue', label: 'Repository', template: 'probe' };
-    return { data: {
-      s_header: { id: ID, kind: 'system.product', label: 'Madarch' },
-      s_results: variables['text'] === 'repository'
-        ? [{ kind: 'catalogue', label: 'Catalogue', count: 1, results: [{ node, line: node.label }] }]
-        : [],
-    } };
-  }
   const after = variables['records_after'];
   return {
     data: {
@@ -227,6 +219,7 @@ function answerFor(query: string, variables: Record<string, unknown>): unknown {
 
 beforeEach(async () => {
   requests.length = 0;
+  searchReads.length = 0;
   diagramReads.length = 0;
   cataloguePage = undefined;
   catalogueTemplateName = 'catalogue-entity';
@@ -238,6 +231,12 @@ beforeEach(async () => {
   (globalThis as { EventSource?: unknown }).EventSource = undefined;
   (globalThis as { fetch: typeof fetch }).fetch = (async (url: string, init?: { body?: string }) => {
     const path = String(url);
+    if (path.includes('/api/graph/search?')) {
+      const query = new URL(path, 'http://localhost').searchParams.get('query')!;
+      searchReads.push(query);
+      const hits = query === 'repository' ? [{ ref: { uid: ID }, kind: 'demo.repository', label: 'Repository', match: {} }] : [];
+      return Response.json({ data: { hits, total: hits.length } });
+    }
     if (!path.endsWith('/graphql')) {
       const command = path.includes('/api/settings')
         ? { role: readerRole, asked: true, roles: ['analyst', 'everything'] }
@@ -536,8 +535,8 @@ test.each([
   try {
     const reads = pageReads();
     expect(reads).toHaveLength(1);
-    expect(reads[0]?.query).toContain('s_results: searchGroups(text: $text');
-    expect(reads[0]?.variables['text']).toBe(text);
+    expect(reads[0]?.query).toContain('s_header: home');
+    expect(searchReads).toEqual(text === '' ? [] : [text]);
     expect(page.container.querySelector('[data-section="results"]')?.textContent).toContain(expected);
     expect(page.container.querySelector('[data-testid="page-loading"], [data-testid="wiki-error"]')).toBeNull();
   } finally {
@@ -559,9 +558,7 @@ test('Enter in the toolbar opens the results page and searches the submitted wor
     await settle();
 
     expect(window.location.pathname + window.location.search).toBe('/p/search?text=repository');
-    const search = pageReads().filter(({ query }) => query.includes('s_results: searchGroups'));
-    expect(search).toHaveLength(1);
-    expect(search[0]?.variables['text']).toBe('repository');
+    expect(searchReads).toEqual(['repository']);
     expect(page.container.querySelector('[data-testid="search-page-results"] [data-testid="search-title"]')?.textContent).toBe('Repository');
   } finally {
     await page.close();

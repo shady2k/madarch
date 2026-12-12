@@ -35,6 +35,13 @@ evidence, revision checks and transactions remain with the existing services.
 Use Commander and Hono for routing. GraphQL serves composition of published
 wiki templates under ADR 0036.
 
+Authored entities and work use the product API's configured Git author. The
+attempt scope has neither permission. Use `graph show` and `graph schema` for
+entity discovery, `work list --ready` for the queue, and `work status` with a
+declared closed status. The wiki's search box and results page use
+`GET /api/graph/search` with the product's declared kinds. Work reservations,
+requests and comments remain in the shared graph.
+
 An extraction plugin calls the same dispatcher through bounded JSON-RPC
 over stdio. Its verified closure grants `PluginRights`. The host binds each
 request to a live unit in the session and supplies its graph bindings,

@@ -1,70 +1,130 @@
 import { expect, test } from 'bun:test';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ClosureRefusal } from '../src/plugin/closure.js';
+import { closureOf, type Closure } from '../src/plugin/closure.js';
 import { BUNDLED_PLUGINS, bundledClosureHashes } from '../src/plugin/bundled.js';
 import { closureTrustProblem, isReleaseClosure } from '../src/plugin/snapshot.js';
 import { RELEASE_CLOSURE_HASHES, SUPERSEDED_CLOSURE_HASHES } from '../src/plugin/release-closures.js';
-import { lockedClosureOf } from '../src/plugin/dependency-store.js';
+import { closureOptionsFor, lockedClosureOf } from '../src/plugin/dependency-store.js';
 import { parsePluginLock } from '../src/plugin/lock.js';
+import { PluginHost } from '../src/plugin/host.js';
+import { PROTOCOL_VERSION } from '../src/plugin/protocol.js';
+import { checkCgroupDelegation, cgroupParent } from '../src/plugin/cgroup.js';
+import { sandboxSetupProblem } from '../src/plugin/sandbox.js';
 import { seedStarterSet } from '../src/knowledge/seed.js';
+import { gitEnv } from './git-env.js';
+import { SAMPLE_IDENTITY } from './knowledge-fixture.js';
 
-test('a protocol upgrade requires the plugin sources and lock to move together', () => {
-  const product = mkdtempSync(join(tmpdir(), 'madarch-plugin-release-upgrade-'));
+const fixtures = join(import.meta.dir, 'fixtures');
+const previous = join(fixtures, 'plugin-release-917462379');
+const lockPath = join('madarch', 'plugins.lock');
+const parent = cgroupParent();
+const sandboxProblem = checkCgroupDelegation(parent) ?? await sandboxSetupProblem({ cgroupParent: parent }) ?? undefined;
+if (sandboxProblem !== undefined) {
+  if (process.env.MADARCH_SANDBOX_REQUIRED === '1') throw new Error(sandboxProblem.message);
+  console.log(`plugin upgrade sandbox cases skipped: ${sandboxProblem.message}`);
+}
+
+function lockOf(product: string) {
+  const file = join(product, lockPath);
+  const lock = parsePluginLock(readFileSync(file, 'utf8'), file);
+  if (!lock.ok) throw new Error(lock.message);
+  return lock.entries;
+}
+
+test('a release upgrade merges previous plugin sources and lock while preserving local edits and exact approvals', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'madarch-plugin-release-upgrade-'));
+  const product = join(root, 'product');
+  const store = join(root, 'store');
+  const git = (...args: string[]) => execFileSync('git', ['-C', product, ...args], { env: gitEnv(SAMPLE_IDENTITY), encoding: 'utf8' });
+  const commit = (message: string) => {
+    git('add', '-A');
+    git('-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', message);
+  };
+  const host = (closure: Closure, releaseHashes?: readonly string[]) => new PluginHost({
+    pluginFolder: closure.folder, closure, repository: product, trust: 'production',
+    workRoot: mkdtempSync(join(root, 'host-')), cgroupParent: parent, unconfined: false,
+    ...(releaseHashes === undefined ? {} : { releaseHashes }),
+  });
+
   try {
-    const previousLock = readFileSync(join(import.meta.dir, 'fixtures/plugin-release-917462379/plugins.lock'), 'utf8');
-    const lockFile = join(product, 'madarch', 'plugins.lock');
-    const store = join(product, 'store');
-    seedStarterSet(product, 'everything');
-    const bundledLock = readFileSync(lockFile, 'utf8');
-    const old = parsePluginLock(previousLock, lockFile);
-    const current = parsePluginLock(bundledLock, lockFile);
-    if (!old.ok || !current.ok) throw new Error('Both release locks must parse');
+    mkdirSync(join(product, 'madarch'), { recursive: true });
+    execFileSync('tar', ['-xzf', join(previous, 'plugins.tar.gz'), '-C', product]);
+    cpSync(join(previous, 'plugins.lock'), join(product, lockPath));
+    git('init', '--quiet', '--initial-branch=previous');
+    commit('Previous release sources and lock');
+    const oldLock = lockOf(product);
+    const oldDisk = oldLock.find(entry => entry.id === 'disk')!;
+    const diskFolder = join(product, oldDisk.path);
+    const diskMain = join(diskFolder, 'main.ts');
+    expect(() => lockedClosureOf(diskFolder, oldDisk, store)).toThrow('merge the matching plugin sources');
 
-    // Restore actual source bytes from the previous release, not only its lock.
-    const diskFolder = join(product, 'plugins', 'disk');
-    rmSync(diskFolder, { recursive: true });
-    cpSync(join(import.meta.dir, 'fixtures/plugin-release-917462379/plugins/disk'), diskFolder, { recursive: true });
-    writeFileSync(lockFile, previousLock);
-    const oldDisk = old.entries.find(entry => entry.id === 'disk')!;
-    expect(() => lockedClosureOf(diskFolder, oldDisk, store)).toThrow(ClosureRefusal);
-    expect(readFileSync(lockFile, 'utf8')).toBe(previousLock);
-    const oldMain = join(diskFolder, 'main.ts');
-    const oldEdit = readFileSync(oldMain, 'utf8') + '\n// Product-local change\n';
-    writeFileSync(oldMain, oldEdit);
-    expect(() => lockedClosureOf(diskFolder, oldDisk, store)).toThrow('approval');
-    expect(readFileSync(oldMain, 'utf8')).toBe(oldEdit);
-    // The upgrade supplies matching current source and lock together.
-    const currentDisk = mkdtempSync(join(tmpdir(), 'madarch-current-disk-'));
-    try {
-      seedStarterSet(currentDisk, 'everything');
-      rmSync(diskFolder, { recursive: true });
-      cpSync(join(currentDisk, 'plugins', 'disk'), diskFolder, { recursive: true });
-    } finally { rmSync(currentDisk, { recursive: true, force: true }); }
-
-    // Applying the bundled lock trusts the bundled sources only. A local edit stays an intentional review.
-    const localFile = join(product, 'plugins', 'disk', 'partition.ts');
-    const bundledText = readFileSync(localFile, 'utf8');
-    const customization = bundledText + '\n// Product-local change\n';
-    writeFileSync(localFile, customization);
-    const disk = current.entries.find(entry => entry.id === 'disk')!;
-    writeFileSync(lockFile, bundledLock);
-    expect(() => lockedClosureOf(join(product, disk.path), disk, store)).toThrow('merge the matching plugin sources');
-    expect(readFileSync(localFile, 'utf8')).toBe(customization);
-
-    writeFileSync(localFile, bundledText);
-    expect(current.entries.map(entry => entry.id).sort()).toEqual(BUNDLED_PLUGINS.map(plugin => plugin.id).sort());
-    for (const entry of current.entries) {
-      const folder = join(product, entry.path);
-      const closure = lockedClosureOf(folder, entry, store);
+    // Make a release commit from the previous tree and update its shipped sources and lock together.
+    const seeded = join(root, 'new-release');
+    mkdirSync(seeded);
+    seedStarterSet(seeded, 'everything');
+    git('switch', '--quiet', '-c', 'bundled-update');
+    rmSync(join(product, 'plugins'), { recursive: true });
+    cpSync(join(seeded, 'plugins'), join(product, 'plugins'), { recursive: true });
+    cpSync(join(seeded, lockPath), join(product, lockPath));
+    commit('Update the bundled sources and lock');
+    const newLock = lockOf(product);
+    const newDisk = newLock.find(entry => entry.id === 'disk')!;
+    const bundledDisk = readFileSync(diskMain, 'utf8');
+    expect(newLock.map(entry => entry.id).sort()).toEqual(oldLock.map(entry => entry.id).sort());
+    expect(newDisk.closure).not.toBe(oldDisk.closure);
+    for (const entry of newLock) {
+      const closure = lockedClosureOf(join(product, entry.path), entry, store);
       expect(closure.hash).toBe(BUNDLED_PLUGINS.find(plugin => plugin.id === entry.id)!.hash);
-      expect(closureTrustProblem(closure, 'production', join(folder, 'plugin.json'))).toBeUndefined();
+      expect(closureTrustProblem(closure, 'production', join(closure.folder, 'plugin.json'))).toBeUndefined();
+      if (sandboxProblem === undefined) {
+        const session = await host(closure).open();
+        try {
+          expect(session.declared).toMatchObject({ protocol: PROTOCOL_VERSION, name: entry.id, rights: { network: 'none' } });
+        } finally { await session.close(); }
+      }
     }
-  } finally {
-    rmSync(product, { recursive: true, force: true });
-  }
-});
+
+    // A real merge from the previous release retains the user's edit, but the distributed lock cannot approve it.
+    git('switch', '--quiet', '-c', 'customized', 'previous');
+    const edit = '// Product-local inventory policy\n';
+    const addEdit = (source: string) => source.replace('async function yieldToLoop()', edit + 'async function yieldToLoop()');
+    const oldDiskMain = readFileSync(diskMain, 'utf8');
+    expect(addEdit(oldDiskMain)).not.toBe(oldDiskMain);
+    writeFileSync(diskMain, addEdit(oldDiskMain));
+    commit('Customize the previous release');
+    git('-c', 'commit.gpgsign=false', 'merge', '--quiet', '--no-edit', 'bundled-update');
+    expect(readFileSync(diskMain, 'utf8')).toBe(addEdit(bundledDisk));
+    expect(lockOf(product)).toEqual(newLock);
+    expect(() => lockedClosureOf(diskFolder, newDisk, store)).toThrow('needs a person\'s approval');
+    const edited = closureOf(diskFolder, closureOptionsFor(diskFolder, store));
+    await expect(host(edited).open()).rejects.toMatchObject({ code: 'needs-approval' });
+
+    // An installed third-party plugin needs the new exact hash both in its lock and in the approved set.
+    const thirdParty = join(product, 'plugins', 'plugin-probe');
+    cpSync(join(fixtures, 'plugin-probe'), thirdParty, { recursive: true });
+    const original = closureOf(thirdParty);
+    const probe = join(thirdParty, 'main.ts');
+    const originalSource = readFileSync(probe, 'utf8');
+    writeFileSync(probe, originalSource + '\n// A new third-party revision\n');
+    const changed = closureOf(thirdParty);
+    expect(() => lockedClosureOf(thirdParty, { id: 'plugin-probe', closure: original.hash }, store)).toThrow('approval');
+    const refreshed = lockedClosureOf(thirdParty, { id: 'plugin-probe', closure: changed.hash }, store);
+    await expect(host(refreshed, [...RELEASE_CLOSURE_HASHES, original.hash]).open()).rejects.toMatchObject({ code: 'needs-approval' });
+    const approved = [...RELEASE_CLOSURE_HASHES, changed.hash];
+    expect(closureTrustProblem(refreshed, 'production', join(thirdParty, 'plugin.json'), approved)).toBeUndefined();
+    if (sandboxProblem === undefined) {
+      const session = await host(refreshed, approved).open();
+      try {
+        expect(session.declared).toMatchObject({ protocol: PROTOCOL_VERSION, name: 'plugin-probe' });
+        expect(session.closureHash).toBe(changed.hash);
+      } finally { await session.close(); }
+    }
+    expect(readFileSync(diskMain, 'utf8')).toBe(addEdit(bundledDisk));
+  } finally { rmSync(root, { recursive: true, force: true }); }
+}, 60_000);
 
 test('historical approvals remain exact hashes from their releases', () => {
   expect(RELEASE_CLOSURE_HASHES).toEqual([...bundledClosureHashes(), ...SUPERSEDED_CLOSURE_HASHES]);

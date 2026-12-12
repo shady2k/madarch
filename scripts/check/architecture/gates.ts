@@ -1864,12 +1864,11 @@ function externalProtocolLiteral(module: GateModule, node: Node, modules: Map<st
   if (value === undefined) return false;
   if (graphRefusalGuardLiteral(module, node, modules) || presentationProtocolLiteral(module, node, modules) || operationReceiptKeyLiteral(module, node, modules) || checkedBindingSlotLiteral(module, node, modules) || graphSelectorArgumentLiteral(module, node, modules) || tracePhaseLiteral(module, node) || graphSchemaTableLiteral(module, node, modules) || loopResultLiteral(module, node) || manifestContractLiteral(module, node) || checkedInterfaceKeyListLiteral(module, node, modules) || declarationProtocolLiteral(module, node, modules) || documentProjectionLiteral(module, node, modules) || semanticBindingLookupLiteral(module, node, modules) || interfaceMemberTypeLiteral(module, node, modules) || semanticRoleArgumentLiteral(module, node, modules) || conditionalSystemFieldsLiteral(module, node, modules) || protectedContractLiteral(module, node) || typedEngineComparisonLiteral(module, node, modules) || engineTypeLiteral(module, node) || ownerTransactionLiteral(module, node, modules) || checkedLocatorLiteral(module, node, modules) || protectedSelectionFieldLiteral(module, node, modules) || protectedRowFieldLiteral(module, node, modules) || machineStateSubsetLiteral(module, node, modules) || stateSelectorListLiteral(module, node, modules) || transactionModeLiteral(module, node, modules) || systemSelectorListLiteral(module, node, modules) || semanticRecordSlotsLiteral(module, node, modules) || semanticProjectionLiteral(module, node, modules) || systemRecordProjectionLiteral(module, node, modules) || systemEdgeRelationLiteral(module, node) || assertionSchemaLiteral(module, node) || systemFieldLiteral(module, node, modules) || likec4GrammarLiteral(module, node) || lifecycleOutcomeLiteral(module, node, modules) || closedCommandLiteral(module, node) || daemonMemberLiteral(module, node, modules) || indexedFileDiscriminant(module, node) || protocolSchemaLiteral(module, node) || pluginManifestDiagnostic(module, node)) return true;
   const ancestors = enclosing(module, node);
-  // Work subcommand words are literal Commander arguments, independent of catalogue kind names.
-  if (module.file === 'src/product/work-cli.ts' && (value === 'comment' || value === 'release')) {
-    const call = ancestors.find(entry => entry['type'] === 'CallExpression');
-    const callee = call?.['callee'] as Node | undefined;
-    if (callee?.['type'] === 'MemberExpression' && named(callee['object'], 'work') && named(callee['property'], 'command')
-      && (call?.['arguments'] as { expression: Node }[] | undefined)?.[0]?.expression === node) return true;
+  // The work registry's command path is part of the CLI protocol.
+  if (module.file === 'src/operations/work.ts' && (value === 'comment' || value === 'release')) {
+    const [list, property] = ancestors;
+    if (list?.['type'] === 'ArrayExpression' && property?.['type'] === 'KeyValueProperty'
+      && named(property['key'], 'command') && property['value'] === list) return true;
   }
   // Only the response predicate's property test, not arbitrary strings inside the predicate, has a wire role.
   if (module.file === 'src/plugin/wire.ts') {

@@ -21,7 +21,7 @@ import { graphqlSchemaOf } from '../src/graphql/schema.js';
 import type { KindsManifest } from '../src/product/manifest/kinds.js';
 import { composePage, splitResponse, type Bootstrap, type PageComposition } from '../src/page-contract/index.js';
 import { upgradeStockCatalogue } from '../src/graph/stock-catalogue-upgrade.js';
-import { readTemplate } from '../src/page-contract/template.js';
+import { readTemplate, upgradeLegacySearch } from '../src/page-contract/template.js';
 import { CATALOG_FILES } from '../src/knowledge/catalog-assets.js';
 import { byCodePoint } from '../src/model/order.js';
 import { createTestDatabaseOwner } from './test-database.js';
@@ -220,4 +220,25 @@ test('the upgrade keeps every authored byte and touches no section the product b
   expect(upgradeStockCatalogue('catalogue', removed)).toContain('- id: dependencies');
   // And a template of another name is another page: nothing of the catalogue is written into it.
   expect(upgradeStockCatalogue('entity', LEGACY)).toBe(LEGACY);
+});
+
+test('the previous results template uses REST after publication without rewriting the source', () => {
+  const legacy = `template: search
+variables:
+  text: { type: String!, default: '' }
+sections:
+  - id: results
+    component: search
+    on: root
+    query: |
+      searchGroups(text: $text, perKind: 20, lang: $lang) { kind count }
+    params: {}
+`;
+  const upgraded = upgradeLegacySearch(legacy, 'search');
+  expect(legacy).toContain('searchGroups');
+  expect(upgradeLegacySearch(upgraded, 'search')).toBe(upgraded);
+  const template = readTemplate(upgraded, { name: 'search' });
+  expect(template.findings).toEqual([]);
+  expect(template.template?.sections[0]).toMatchObject({ component: 'search', params: { results: true } });
+  expect(template.template?.sections[0]?.query).toBeUndefined();
 });

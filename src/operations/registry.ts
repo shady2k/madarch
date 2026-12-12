@@ -1,11 +1,13 @@
 import { z } from 'zod';
+import { entityOperations } from './entity.js';
+import { workOperations } from './work.js';
 import { graphSchema, graphSearch, graphShow, graphText } from './graph.js';
 import { pluginCheck, pluginRun } from './plugin.js';
 import { pluginStdioOperations } from './plugin-stdio.js';
-import { operationPermission, failure, operation, operationErrorCode, type Operation, type OperationContext } from './contract.js';
+import { operationPermission, operationMethods, failure, operation, operationErrorCode, type Operation, type OperationContext } from './contract.js';
 
 const description = z.strictObject({
-  id: z.string(), command: z.array(z.string()).optional(), method: z.enum(['GET', 'POST']).optional(), path: z.string().optional(), stdio: z.literal(true).optional(),
+  id: z.string(), command: z.array(z.string()).optional(), method: z.enum(operationMethods).optional(), path: z.string().optional(), stdio: z.literal(true).optional(),
   help: z.string(), example: z.string(), permission: operationPermission,
   input: z.record(z.string(), z.json()), output: z.record(z.string(), z.json()),
   error: z.record(z.string(), z.json()), errors: z.array(operationErrorCode),
@@ -32,7 +34,7 @@ const describeOne = operation({
   },
 });
 
-export const operations: readonly Operation[] = [graphSchema, graphSearch, graphShow, graphText, describe, describeOne, pluginCheck, pluginRun, ...pluginStdioOperations];
+export const operations: readonly Operation[] = [graphSchema, graphSearch, graphShow, graphText, ...entityOperations, ...workOperations, describe, describeOne, pluginCheck, pluginRun, ...pluginStdioOperations];
 
 export function visibleOperations(context: OperationContext): readonly Operation[] {
   return operations.filter(entry => entry.allowed(context));

@@ -351,7 +351,7 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
     },
     required: [],
   },
-  search: { parameters: { kinds: { type: 'array', items: { type: 'string' } } }, required: [] },
+  search: { parameters: { kinds: { type: 'array', items: { type: 'string' } }, results: { type: 'boolean' } }, required: [] },
   /** What the graph holds of each kind, the fullest first, each row opening the kind's catalogue page. */
   kinds: { parameters: {}, required: [] },
   catalogue: { parameters: {}, required: [] },

@@ -4,13 +4,18 @@ import type { PluginLocalOperations } from './plugin.js';
 import type { UnitToolAnswer } from '../fill/commands/types.js';
 import type { sharedGraphRead } from '../graph/shared-reads.js';
 
-const transportCodes = ['INVALID_ARGUMENT', 'OPERATION_UNAVAILABLE', 'ATTEMPT_ENDED', 'INVALID_TOKEN', 'INTERNAL'] as const;
+import type { KnowledgeProduct } from '../knowledge/product.js';
+
+export const operationMethods = ['GET', 'POST', 'PATCH', 'DELETE'] as const;
+
+const transportCodes = ['INVALID_ARGUMENT', 'OPERATION_UNAVAILABLE', 'ATTEMPT_ENDED', 'INVALID_TOKEN', 'INTERNAL', 'FORBIDDEN', 'UNSUPPORTED_MEDIA_TYPE'] as const;
 export const operationErrorCode = z.enum([
   ...transportCodes, 'UNKNOWN_KIND', 'AMBIGUOUS_TARGET', 'TARGET_UNAVAILABLE', 'CURSOR_INVALID', 'CURSOR_STALE',
-  'SOURCE_UNAVAILABLE', 'TEXT_CONFLICT', 'RANGE_INVALID', 'ITEM_TOO_LARGE', 'TURN_CUT', 'CATALOGUE_UNAVAILABLE', 'REVISION_CONFLICT', 'FACTS_REFUSED', 'REQUIRED_PARENT', 'PARENT_DELETE_RESTRICTED', 'PLUGIN_NEEDS_APPROVAL', 'MISSING_ENDPOINT',
+  'SOURCE_UNAVAILABLE', 'TEXT_CONFLICT', 'RANGE_INVALID', 'ITEM_TOO_LARGE', 'TURN_CUT', 'CATALOGUE_UNAVAILABLE', 'REVISION_CONFLICT', 'CONFLICT', 'WORK_REFUSED', 'RESERVATION_REFUSED', 'FACTS_REFUSED', 'REQUIRED_PARENT', 'PARENT_DELETE_RESTRICTED', 'PLUGIN_NEEDS_APPROVAL', 'MISSING_ENDPOINT',
 ]);
 export const errorDetail = z.strictObject({
   code: operationErrorCode, message: z.string(), path: z.string().optional(), fixHint: z.string(), retryable: z.boolean(),
+  conflict: z.strictObject({ field: z.string(), current: z.json().optional(), author: z.string() }).optional(),
 });
 export const readMeta = z.strictObject({
   catalogueRevision: z.string(), truncated: z.boolean(), nextCursor: z.string().optional(),
@@ -19,23 +24,25 @@ export const readMeta = z.strictObject({
 });
 export const operationError = z.strictObject({ error: errorDetail, _meta: readMeta.optional(), note: z.string().optional() });
 
-export type WireType = 'string' | 'strings' | 'integer' | 'boolean';
+export type WireType = 'string' | 'strings' | 'integer' | 'boolean' | 'assignments';
 export interface CliValue {
   readonly name: string;
   readonly help: string;
   readonly type: WireType;
   readonly path?: readonly (string | number)[];
+  readonly repeat?: boolean;
   readonly repeatJson?: boolean;
 }
 export interface CliArgument extends CliValue {
   readonly required?: boolean;
 }
-export const operationPermission = z.enum(['read', 'discover', 'plugin-read', 'plugin-write', 'local']);
+export const operationPermission = z.enum(['read', 'discover', 'author', 'work', 'plugin-read', 'plugin-write', 'local']);
 type Permission = z.infer<typeof operationPermission>;
 type Audience = 'published' | 'attempt' | 'plugin' | 'local';
 
 export interface OperationContext {
   readonly audience: Audience;
+  readonly product?: KnowledgeProduct;
   readonly permissions: readonly Permission[];
   readonly graphReadRefusal?: () => { message: string; retryable: boolean } | undefined;
   readonly read?: () => Promise<ReturnType<typeof sharedGraphRead>['validated']>;
@@ -45,7 +52,9 @@ export interface OperationContext {
 }
 
 export interface HttpProjection {
-  readonly method: 'GET' | 'POST';
+  readonly method: typeof operationMethods[number];
+  readonly revision?: boolean;
+  readonly successStatus?: 201;
   readonly path: string;
   readonly query?: Readonly<Record<string, WireType>>;
 }
@@ -53,6 +62,9 @@ export interface HttpProjection {
 interface CliProjection {
   readonly command: readonly string[];
   readonly argument?: CliArgument;
+  readonly trailingArgument?: CliArgument;
+  readonly stdinText?: string;
+  readonly fileArgument?: string;
   readonly options?: readonly CliValue[];
   readonly stdin?: boolean;
 }

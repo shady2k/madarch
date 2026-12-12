@@ -28,7 +28,7 @@ import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import { validateProductManifests, publishValidatedManifests } from '../src/graph/manifest-publication.js';
 import { readKinds, type KindsManifest } from '../src/product/manifest/kinds.js';
 import { executeGraphql, type MessageBody } from '../src/graph/graphql-execute.js';
-import { ReadContext, searchExcerpt, searchableKinds } from '../src/graph/graphql-read.js';
+import { ReadContext } from '../src/graph/graphql-read.js';
 import { publishedManifestOf } from '../src/graphql/manifest.js';
 import { readFolderTemplates, readTemplatesOf } from './page-templates-fixture.js';
 import { SQL_TRANSACTION_KINDS } from '../src/sql-driver.js';
@@ -624,18 +624,6 @@ describe('the GraphQL executor', () => {
     expect(refused?.extensions?.path).toBe('/where/lable');
   });
 
-  test('the wiki search covers the kinds the product declares, never the engine records published beside them', async () => {
-    // The published manifest carries the engine's own kinds beside the product's: an operation, a unit, a problem.
-    // Their values are machine words, and a reader's search answers the product's entities alone (ALX-3426).
-    const declared = new Map((manifest as unknown as KindsManifest).kinds);
-    const published = publishedManifestOf(manifest as unknown as KindsManifest);
-    const engine = published.kinds.map(kind => kind.name).filter(name => !declared.has(name));
-    expect(engine.length).toBeGreaterThan(0);
-    const covered = searchableKinds(published, declared).map(kind => kind.name).sort(byCodePoint);
-    expect(covered).toEqual([...declared.keys()].sort(byCodePoint));
-    for (const name of engine) expect(covered).not.toContain(name);
-  });
-
   test('an entity answers the relations it leads out with, as backlinks answer the ones it is reached by', async () => {
     const data = await graphql(`query ($id: ID!) { entity(id: $id) { outgoing(first: 10) { totalCount edges { node { relation to { kind ... on KindDemoFile { path } } } } } } }`, { id: repositoryId });
     const outgoing = (data['entity'] as Record<string, any>).outgoing;
@@ -889,77 +877,7 @@ describe('the GraphQL executor', () => {
   }, 60_000);
 });
 
-test('search accepts a kind filter when the selected kind has no declared title field', async () => {
-  expect(await graphql('{ search(text: "sample.ts", kinds: ["demo.source"], first: 10) { totalCount } }')).toEqual({
-    search: { totalCount: 1 },
-  });
-});
-
-test('search transfers only requested SQL rows while keeping exact distinct totals', async () => {
-  const repository = { kind: 'demo.repository', key: { name: 'search-bound' } };
-  await owner.transaction('write', async (tx) => { await bindTestWriteCapability(tx, contract); return await publishGraphDrafts(tx, contract, {
-    vertices: [{ ...repository, values: {}, producer: 'search', producerVersion: '1' }, ...Array.from({ length: 60 }, (_, at) => ({ kind: 'demo.file', keyEdges: { repository }, key: { path: `search-bound-${String(at)}.ts` }, values: {}, producer: 'search', producerVersion: '1' }))], edges: [], removals: [],
-  }, 1, { author: 'search@1' }); });
-  const transferred: number[] = [];
-  let searchStatement = '';
-  let searchParameters: readonly unknown[] = [];
-  const wrapped: DatabaseOwner = { ...owner, transaction: (kind, work) => owner.transaction(kind, (tx) => work({ ...tx, query: async (sql: string, values?: readonly unknown[]) => {
-    const answer = await tx.query(sql, values);
-    if (sql.startsWith('WITH hits AS')) {
-      transferred.push(answer.rows.length);
-      searchStatement = sql;
-      searchParameters = values ?? [];
-    }
-    return answer;
-  } } as OuterTransaction)) };
-  const run = async (query: string, searchManifest: KindsManifest = manifest) => {
-    const result = await executeGraphql(wrapped, { manifest: searchManifest, folder }, { query });
-    const body = result.body as MessageBody;
-    expect(body.errors).toBeUndefined();
-    return body.data as Record<string, unknown>;
-  };
-  const flat = await run('{ search(text: "search-bound", kinds: ["demo.file"], first: 2) { totalCount pageInfo { hasNextPage } edges { node { id } } } }');
-  expect(flat['search']).toMatchObject({ totalCount: 60, pageInfo: { hasNextPage: true } });
-  expect((flat['search'] as { edges: unknown[] }).edges).toHaveLength(2);
-  expect(transferred.pop()).toBeLessThanOrEqual(2);
-  // The stored repository owns the files, but its own existence cannot decide whether a file is active.
-  expect(searchStatement).toContain(assertionValueTableName('demo.file', 'vertex', '$exists'));
-  expect(searchStatement).not.toContain(assertionValueTableName('demo.repository', 'vertex', '$exists'));
-  const empty = await run('{ search(text: "search-bound", kinds: ["demo.file"], first: 0) { totalCount pageInfo { hasNextPage } edges { node { id } } } }');
-  expect(empty['search']).toMatchObject({ totalCount: 60, pageInfo: { hasNextPage: true }, edges: [] });
-  expect(transferred.pop()).toBeLessThanOrEqual(1);
-  const grouped = await run('{ searchGroups(text: "search-bound", kinds: ["demo.file"], perKind: 2) { kind count results { node { id } matched } } }');
-  expect(grouped['searchGroups']).toMatchObject([{ kind: 'demo.file', count: 60 }]);
-  expect((grouped['searchGroups'] as { results: unknown[] }[])[0]!.results).toHaveLength(2);
-  // Each answer names the text of the field the words were found in: the row's excerpt under its title.
-  for (const hit of (grouped['searchGroups'] as { results: { matched: string }[] }[])[0]!.results) expect(hit.matched).toContain('search-bound');
-  expect(transferred.pop()).toBeLessThanOrEqual(40);
-
-  // Like a fresh catalogue, the schema declares a searchable kind before it has any records.
-  const fixture = manifest as KindsManifest;
-  const kinds = new Map(fixture.kinds);
-  kinds.set('demo.empty', { ...kinds.get('demo.repository')!, name: 'demo.empty' });
-  searchParameters = [];
-  const unfiltered = await run('{ searchGroups(text: "search-bound", perKind: 2) { kind count } }', { ...fixture, kinds });
-  expect(unfiltered['searchGroups']).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'demo.file', count: 60 })]));
-  expect(searchParameters).toContain('demo.file');
-  expect(searchParameters).not.toContain('demo.empty');
-});
-
-
-test('a search excerpt keeps the match in a bounded window and marks each cut end', () => {
-  const needle = 'multi-field-needle';
-  expect(searchExcerpt(needle, needle)).toBe(needle);
-  expect(searchExcerpt('short', 'absent')).toBe('short');
-  // The match is found whatever its case, and sixty characters of context precede it.
-  expect(searchExcerpt(`${'a'.repeat(500)}Multi-Field-Needle`, needle)).toBe(`…${'a'.repeat(60)}Multi-Field-Needle`);
-  const middle = `${'a'.repeat(100)}${needle}${'b'.repeat(500)}`;
-  expect(searchExcerpt(middle, needle)).toBe(`…${'a'.repeat(60)}${needle}${'b'.repeat(240 - 60 - needle.length)}…`);
-  // A pattern has no single match position: the window starts at the field's beginning.
-  expect(searchExcerpt(middle, '%ne_dle%')).toBe(`${'a'.repeat(100)}${needle}${'b'.repeat(240 - 100 - needle.length)}…`);
-});
-
-test('search ranks title and body matches across kinds and bounds each matched excerpt around its match', async () => {
+test('search ranks title and body matches across kinds', async () => {
   const needle = 'multi-field-needle';
   const long = `${'x'.repeat(1_100)}${needle}`;
   await owner.transaction('write', async (tx) => {
@@ -978,37 +896,6 @@ test('search ranks title and body matches across kinds and bounds each matched e
     }, 1, { author: 'search@1' });
   });
 
-  const answer = await executeGraphql(owner, { manifest: searchManifest, folder }, { query: `{
-    flat: search(text: "${needle}", kinds: ["demo.repository", "demo.file"], first: 2) {
-      totalCount pageInfo { hasNextPage } edges { node { kind label } }
-    }
-    grouped: searchGroups(text: "${needle}", kinds: ["demo.repository", "demo.file"], perKind: 2) {
-      kind count results { matched }
-    }
-    numeric: search(text: "42", kinds: ["demo.metric"], first: 2) { totalCount }
-    metrics: allDemoMetric { totalCount }
-    stale: search(text: "superseded-candidate", kinds: ["demo.repository"]) { totalCount }
-    wildcard: searchGroups(text: "%multi-field-ne_dle", kinds: ["demo.repository"], perKind: 2) { count results { matched } }
-  }` });
-  const body = answer.body as MessageBody;
-  expect(body.errors).toBeUndefined();
-  const data = body.data as Record<string, unknown>;
-  expect(data['flat']).toEqual({
-    totalCount: 3, pageInfo: { hasNextPage: true }, edges: [
-      { node: { kind: 'demo.repository', label: needle } },
-      { node: { kind: 'demo.file', label: 'body-only.ts' } },
-    ],
-  });
-  expect(data['grouped']).toEqual([
-    { kind: 'demo.repository', count: 2, results: [{ matched: needle }, { matched: `…${'x'.repeat(60)}${needle}` }] },
-    { kind: 'demo.file', count: 1, results: [{ matched: needle }] },
-  ]);
-  expect(data['numeric']).toEqual({ totalCount: 0 });
-  expect(data['metrics']).toEqual({ totalCount: 1 });
-  expect(data['stale']).toEqual({ totalCount: 0 });
-  // A pattern carries no single match position, so its excerpt starts at the field's beginning.
-  expect(data['wildcard']).toEqual([{ count: 2, results: [{ matched: needle }, { matched: `${'x'.repeat(240)}…` }] }]);
-
   await owner.transaction('snapshot', async (tx) => {
     const read = ReadContext.forDevelopment(tx, searchManifest, publishedManifestOf(searchManifest), folder, 'en');
     const kinds = ['demo.repository', 'demo.file', 'demo.metric'];
@@ -1024,34 +911,6 @@ test('search ranks title and body matches across kinds and bounds each matched e
     expect(await read.developmentMatches('superseded-candidate', kinds, 2, { offset: 0 })).toEqual([]);
     expect(await read.developmentMatches('42', ['demo.metric'], 2, { offset: 0 })).toEqual([]);
   });
-});
-
-test('parallel scan costs belong to the search statement in a mixed operation', async () => {
-  const settings = new Map<string, string>();
-  const readCost = async (tx: OuterTransaction): Promise<string> =>
-    (await tx.query<{ cost: string }>("SELECT current_setting('parallel_setup_cost') AS cost")).rows[0]!.cost;
-  const instrumented: DatabaseOwner = {
-    ...owner,
-    transaction: (kind, work) => owner.transaction(kind, async tx => {
-      await tx.query("SELECT set_config('parallel_setup_cost', '713', true)");
-      const result = await work({
-        ...tx,
-        query: async <Row extends object>(sql: string, values?: readonly unknown[]) => {
-          if (sql.startsWith('WITH hits AS')) settings.set('search', await readCost(tx));
-          if (sql.includes('pg_backend_pid()')) settings.set('snapshot', await readCost(tx));
-          return await tx.query<Row>(sql, values);
-        },
-      });
-      settings.set('after', await readCost(tx));
-      return result;
-    }),
-  };
-  const answer = await executeGraphql(instrumented, { manifest, folder }, { query: `{
-    found: search(text: "r1", kinds: ["demo.repository"], first: 1) { totalCount }
-    allDemoFile { totalCount }
-  }` });
-  expect((answer.body as MessageBody).errors).toBeUndefined();
-  expect(Object.fromEntries(settings)).toEqual({ snapshot: '713', search: '0', after: '713' });
 });
 
 test('search uses the declared evidence content field rather than conventional property names', async () => {
@@ -1418,7 +1277,6 @@ test('source answers the canonical byte count through the actual GraphQL respons
 
 describe('read selectors are validated without partial data', () => {
   test.each([
-    ['{ search(text: "a", kinds: ["missing.kind"]) { totalCount } }', '/kinds/0'],
     ['{ allDemoFile(first: -1) { totalCount } }', '/first'],
     ['{ allDemoFile(after: "broken") { totalCount } }', '/after'],
     ['{ allDemoFile(orderBy: [{field: missing}]) { totalCount } }', '/query'],
@@ -1578,31 +1436,4 @@ test('navigation counts use one aggregate over active vertices, not one graph se
   expect(aggregates).toBe(1);
   expect(countStatements).toHaveLength(1);
   expect(countStatements[0]?.includes(assertionValueTableName('demo.empty', 'vertex', '$exists'))).toBe(false);
-});
-
-test('search shares one active vertex selector across kinds and text fields', async () => {
-  const statements: string[] = [];
-  const counted: DatabaseOwner = {
-    ...owner,
-    transaction: (kind, work) => owner.transaction(kind, tx => work({
-      ...tx,
-      query: async <Row extends object = Record<string, unknown>>(sql: string, values?: readonly unknown[]) => {
-        if (sql.startsWith('WITH hits AS')) {
-          statements.push(sql);
-          // The unfiltered catalogue case checks generation without executing every text selector.
-          if (statements.length === 3) return { rows: [] };
-        }
-        return await tx.query<Row>(sql, values);
-      },
-    })),
-  };
-  for (const kinds of ['kinds: ["demo.file"]', 'kinds: ["demo.file", "demo.repository", "demo.source"]', '']) {
-    const answer = await executeGraphql(counted, { manifest, folder }, { query: `{ search(text: "a", ${kinds}) { totalCount } }` });
-    expect(answer.body.errors).toBeUndefined();
-  }
-  expect(statements).toHaveLength(3);
-  // Field-value selectors also grow with the fields; count only the existence selector.
-  for (const sql of statements) {
-    expect(sql.match(/a\.property='\$exists'/g)).toHaveLength(1);
-  }
 });

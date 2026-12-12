@@ -3011,6 +3011,8 @@
                         "ATTEMPT_ENDED",
                         "INVALID_TOKEN",
                         "INTERNAL",
+                        "FORBIDDEN",
+                        "UNSUPPORTED_MEDIA_TYPE",
                         "UNKNOWN_KIND",
                         "AMBIGUOUS_TARGET",
                         "TARGET_UNAVAILABLE",
@@ -3023,6 +3025,9 @@
                         "TURN_CUT",
                         "CATALOGUE_UNAVAILABLE",
                         "REVISION_CONFLICT",
+                        "CONFLICT",
+                        "WORK_REFUSED",
+                        "RESERVATION_REFUSED",
                         "FACTS_REFUSED",
                         "REQUIRED_PARENT",
                         "PARENT_DELETE_RESTRICTED",
@@ -3041,6 +3046,25 @@
                     },
                     "retryable": {
                       "type": "boolean"
+                    },
+                    "conflict": {
+                      "type": "object",
+                      "properties": {
+                        "field": {
+                          "type": "string"
+                        },
+                        "current": {
+                          "$ref": "#/anyOf/23/$defs/__schema0"
+                        },
+                        "author": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "field",
+                        "author"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -3141,7 +3165,40 @@
         "id",
         "error"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "$defs": {
+        "__schema0": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/anyOf/23/$defs/__schema0"
+              }
+            },
+            {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "$ref": "#/anyOf/23/$defs/__schema0"
+              }
+            }
+          ]
+        }
+      }
     }
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema",

@@ -75,7 +75,6 @@ export const API = {
   product: '/api/product',
   status: '/api/status',
   kindUsage: '/api/kind-usage',
-  authored: '/api/authored',
   source: '/api/source',
   run: '/api/run',
   products: '/api/products',

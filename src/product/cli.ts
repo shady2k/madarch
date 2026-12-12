@@ -23,8 +23,9 @@ import { Command, CommanderError, Option } from 'commander';
 import { fillCommandNames, registerFillCommands } from './fill-cli.js';
 import { failure } from '../operations/contract.js';
 import { configureOperationCommands } from './graph-cli.js';
+import { operations } from '../operations/registry.js';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { createInterface } from 'node:readline/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { STARTER_TEMPLATES, starterTemplateIds, starterTemplateOf, templateMenuLines } from '../knowledge/starter-templates.js';
@@ -166,12 +167,14 @@ export const COMMANDS: Record<string, CommandSpec> = {
   stop: { positionals: [], flags: { home: true, product: false, port: false, open: false, branch: false, yes: false } },
   status: { positionals: [], flags: { home: true, product: false, port: false, open: false, branch: false, yes: false } },
   'daemon-serve': { positionals: [], flags: { home: true, product: false, port: true, open: false, branch: false, yes: false, host: true } },
-  graph: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
-  describe: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
   plugin: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
   // One product's knowledge store, filled by the one orchestrator (decision 0033, item 1): the same fill the
   // wiki's button starts, over the store the wiki reads. It serves nothing and takes no agent.
   fill: { positionals: [], flags: { json: true, home: true, product: true, port: false, open: false, branch: false, yes: false, workers: true, probe: true, agent: true, tokenCap: true, entity: true, vertex: true, maxUnits: true, retries: true } },
+  graph: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
+  entity: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
+  work: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
+  describe: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
   // Where the time went, read from a run's trace and nothing else (madarch-8bdc.2.5, item 2).
   trace: { positionals: [], flags: { home: true, product: false, port: false, open: false, branch: false, yes: false, store: true, run: true, slow: true } },
   init: { positionals: ['folder?'], flags: { json: true, home: true, product: false, port: true, open: true, branch: false, yes: false, template: true } },
@@ -438,8 +441,10 @@ type CommanderOptions = Omit<Parsed, 'words' | 'open' | 'yes' | 'probe' | 'json'
   open?: boolean; yes?: boolean; probeAcp?: boolean; json?: boolean; entity?: string[];
 };
 
+const operationGroups = new Set(operations.flatMap(entry => entry.cli === undefined ? [] : [entry.cli.command[0]]));
+
 function usesNativeCommands(args: readonly string[]): boolean {
-  return args[0] === 'graph' || args[0] === 'describe' || args[0] === 'plugin' || args[0] === 'fill' && args[1] !== undefined && !args[1].startsWith('-');
+  return operationGroups.has(args[0]) || args[0] === 'fill' && args[1] !== undefined && !args[1].startsWith('-');
 }
 
 async function parseProductCommand(
@@ -605,20 +610,6 @@ export async function main(args: readonly string[], deps: CliDeps = {}): Promise
     const result = await parseProductCommand(args);
     if (typeof result === 'number') return result;
     throw new Error(`${import.meta.path}:604: the command group did not dispatch`);
-  }
-  if (args[0] === 'entity') {
-    const { entityCommand } = await import('./entity-cli.js');
-    return await entityCommand(args.slice(1));
-  }
-  if (args[0] === 'work') {
-    const { workCommand } = await import('./work-cli.js');
-    return await workCommand(args.slice(1), {
-      readExport: file => withSpan('fs.read', { 'file.path': file }, async span => {
-        const bytes = await readFile(file);
-        span.setAttribute('file.bytes', bytes.length);
-        return bytes;
-      }),
-    });
   }
   // The role of this process (madarch-8bdc.9): `--role fill` runs the fill role and nothing else, and `--role api` is the
   // api role alone — the server that answers pages and presses, which reads the store and never fills it. The word is
