@@ -1007,6 +1007,11 @@ function requestLine(id: string, method: string, params: unknown): string {
   return JSON.stringify({ jsonrpc: '2.0', id, method, params });
 }
 
+/** Full operation frame size, using the longest SDK request ID for conservative planning. */
+export function operationFrameBytes(method: string, unitId: string, input: unknown): number {
+  return Buffer.byteLength(requestLine('plugin-9007199254740991', method, { unitId, input }));
+}
+
 /** Full facts.apply frame size, using the longest SDK request ID for conservative planning. */
 export function factsApplyFrameBytes(unitId: string, input: OperationInput['facts.apply']): number {
   return Buffer.byteLength(requestLine('plugin-9007199254740991', 'facts.apply', { unitId, input }));

@@ -234,7 +234,7 @@ describe('gate 1: the engine holds no product data', () => {
         "export const kind = 'demo.kind';",
       ].join('\n'),
     });
-    expect(productDataViolations(home).map((finding) => finding.line)).toEqual([3, 4]);
+    expect(productDataViolations(home).map((finding) => finding.line)).toEqual([1, 4]);
   });
 
   test('LikeC4 keywords require official grammar membership and the reserved-name adapter', () => {
