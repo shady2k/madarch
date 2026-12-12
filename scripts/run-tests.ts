@@ -25,6 +25,15 @@
  *
  * A path in the slow list that is not a test file of this tree exits 2: the list
  * names what exists, and a deleted test does not stay silently excluded.
+ *
+ * An entry may declare the one case its file must always run: `anchor` names the
+ * case exactly as its test does, and `cases` states how many cases the file
+ * holds. Such a file's output is captured (and printed unchanged) so the runner
+ * can count what bun reported: a run that does not print the anchor's name as
+ * exactly one pass, or that prints fewer passes than the entry declares, exits 1
+ * with the `::error file=<path>,line=<line>::` form GitHub renders, whatever
+ * `bun test` answered. An entry without an anchor is run and answered exactly as
+ * before.
  */
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -59,6 +68,12 @@ export interface SlowFile {
    * An entry without it runs only in the nightly slow run or in a named step.
    */
   readonly cases?: number;
+  /**
+   * The one case the file must always run, named exactly as its `test(...)`
+   * names it. An entry that declares an anchor must also declare its `cases`,
+   * and the runner fails a run in which the anchor is not exactly one pass.
+   */
+  readonly anchor?: string;
   readonly result?: 'green' | 'red';
   readonly owner?: string;
   readonly defect?: string;
@@ -118,6 +133,8 @@ export function readSlowList(root: string, all: readonly string[]): SlowList {
     if (!known.has(entry.path)) fail(`${entry.path} is in the slow list, but it is not a test file of this tree`, line);
     if (entry.reason !== 'green-slow' && entry.reason !== 'waits-timeout' && entry.reason !== 'red-defect') fail(`${entry.path} names no reason: green-slow, waits-timeout or red-defect`, line);
     if (entry.cases !== undefined && (!Number.isSafeInteger(entry.cases) || entry.cases < 1)) fail(`${entry.path} names ${String(entry.cases)} cases; a required job proves a positive whole number of them that a shell counts`, line);
+    if (entry.anchor !== undefined && (typeof entry.anchor !== 'string' || entry.anchor.trim() === '')) fail(`${entry.path} names no anchor case; an anchor names the one case its file must always run, exactly as its test names it`, line);
+    if (entry.anchor !== undefined && entry.cases === undefined) fail(`${entry.path} names an anchor case but no cases; the anchor is checked against the number of cases the entry declares`, line);
   }
   return list;
 }
@@ -144,6 +161,52 @@ export function namesTimeout(forwarded: readonly string[]): boolean {
 export function bunArguments(files: readonly string[], forwarded: readonly string[]): string[] {
   const guard = namesTimeout(forwarded) ? [] : [`--timeout=${DEFAULT_TIMEOUT_MS}`];
   return ['test', ...files.map((path) => `./${path}`), ...forwarded, ...guard];
+}
+
+/** The case name one `(pass)` line of bun's report carries, with the duration bun appends to some lines taken off. */
+function passName(line: string): string | undefined {
+  const marker = '(pass) ';
+  if (!line.startsWith(marker)) return undefined;
+  return line.slice(marker.length).replace(/\s+\[[0-9]+(?:\.[0-9]+)?m?s\]$/, '');
+}
+
+/**
+ * The case names bun reported passing for one file of the run, or undefined when
+ * the output carries no header line for it. Bun writes `<path>:` once per file
+ * and then that file's cases, until the next header or the run's summary; the
+ * path is printed without the `./` the runner passes it with, and a case inside a
+ * `describe` is printed as `<the suite> > <the case>`.
+ */
+function reportedPasses(output: string, path: string): string[] | undefined {
+  const lines = output.split('\n');
+  const start = lines.indexOf(`${path.replace(/^\.\//, '')}:`);
+  if (start < 0) return undefined;
+  const names: string[] = [];
+  for (const line of lines.slice(start + 1)) {
+    const nextHeader = !line.startsWith('(') && line.endsWith('.test.ts:');
+    if (nextHeader || /^\s*[0-9]+ (?:pass|fail)$/.test(line) || line.startsWith('Ran ')) break;
+    const name = passName(line);
+    if (name !== undefined) names.push(name);
+  }
+  return names;
+}
+
+/**
+ * What a run of one anchor-declaring file does not prove: the anchor passing
+ * exactly once, and the number of passing cases the entry declares.
+ */
+function anchorProblems(output: string, entry: SlowFile): string[] {
+  const anchor = entry.anchor as string;
+  const cases = entry.cases as number;
+  const names = reportedPasses(output, entry.path);
+  if (names === undefined) return [`printed no ${JSON.stringify(`${entry.path.replace(/^\.\//, '')}:`)} header line, so the run cannot show that this file ran`];
+  const problems: string[] = [];
+  // A case inside a `describe` is reported as `<the suite> > <the case>`, so the entry names the case itself and the
+  // match keeps whatever suite path bun prints in front of it.
+  const passes = names.filter((name) => name === anchor || name.endsWith(` > ${anchor}`)).length;
+  if (passes !== 1) problems.push(`ran the anchor case ${JSON.stringify(anchor)} ${passes} times as a pass; the slow list requires exactly one, so a skipped, renamed, deleted or failing anchor fails here`);
+  if (names.length < cases) problems.push(`ran ${names.length} passing cases; the slow list declares ${cases}, so a case that no longer runs fails here`);
+  return problems;
 }
 
 function main(): void {
@@ -229,7 +292,19 @@ function main(): void {
     if (timingArgument === '--timings') args[timingIndex + 1] = target;
     else args[timingIndex] = `--timings=${target}`;
   }
-  const result = spawnSync('bun', bunArguments(files, args), { cwd: root, stdio: 'inherit', env: process.env });
+  const anchored = slow.files.filter((entry) => entry.anchor !== undefined && files.includes(entry.path));
+  // Only an anchored run is captured: it is the one whose report the runner reads, and it is printed unchanged. The
+  // bound is room for a long file's report, where spawnSync's default of 1 MiB would end a talkative child.
+  const result = anchored.length === 0
+    ? spawnSync('bun', bunArguments(files, args), { cwd: root, stdio: 'inherit', env: process.env })
+    : spawnSync('bun', bunArguments(files, args), { cwd: root, stdio: ['inherit', 'pipe', 'pipe'], env: process.env, maxBuffer: 16 * 1024 * 1024 });
+  const reported = anchored.length === 0 ? '' : `${result.stdout?.toString() ?? ''}${result.stderr?.toString() ?? ''}`;
+  if (anchored.length > 0) {
+    const out = result.stdout?.toString() ?? '';
+    const errors = result.stderr?.toString() ?? '';
+    if (out !== '') process.stdout.write(out);
+    if (errors !== '') process.stderr.write(errors);
+  }
   if (measurement !== undefined) {
     try {
       if (result.status === 0) {
@@ -245,6 +320,14 @@ function main(): void {
     console.error(`${import.meta.path}:1: bun test did not start: ${result.error.message}`);
     process.exit(2);
   }
+  let anchorFailed = false;
+  for (const entry of anchored) {
+    for (const problem of anchorProblems(reported, entry)) {
+      anchorFailed = true;
+      console.error(`::error file=${entry.path},line=1::${entry.path} ${problem}`);
+    }
+  }
+  if (anchorFailed) process.exit(1);
   process.exit(result.status ?? 1);
 }
 
