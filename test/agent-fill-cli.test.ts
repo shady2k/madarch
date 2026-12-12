@@ -33,6 +33,7 @@ import { authoredEntity } from '../src/graph/authored.js';
 import { personBinding } from '../src/graph/system-installation.js';
 import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import { startPreparedServer } from './prepared-server.js';
+import { operations } from '../src/operations/registry.js';
 
 const roots: string[] = [];
 afterAll(() => { for (const root of roots) rmSync(root, { recursive: true, force: true }); });
@@ -70,7 +71,7 @@ let clientCapabilities;
 const calls = [];
 const tool = async (name, args) => {
   const response = await invoke(name, args);
-  calls.push({ tool: name, arguments: args, isError: response.failed, answer: response.text.slice(0, 4000), bytes: Buffer.byteLength(response.text) });
+  calls.push({ tool: name, arguments: args, isError: response.failed, answer: response.text, bytes: Buffer.byteLength(response.text) });
   return response.data;
 };
 const capitalised = (word) => word.slice(0, 1).toUpperCase() + word.slice(1);
@@ -347,6 +348,14 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
         expect(turn.calls.at(-1)?.tool).toBe('finish_fill');
         expect(turn.calls.some((call) => call.answer.includes('src/orders'))).toBe(true);
         expect(turn.calls.some((call) => call.answer.includes('createOrder'))).toBe(true);
+        for (const call of turn.calls) {
+          const operation = operations.find(entry => entry.tool === call.tool);
+          expect(operation, `No registry operation for ${call.tool}`).toBeDefined();
+          const wire = JSON.parse(call.answer);
+          const schema = call.isError ? operation!.error : operation!.output;
+          const parsed = schema.safeParse(wire);
+          expect(parsed.success, `${operation!.id}: ${JSON.stringify(parsed)}`).toBe(true);
+        }
         const failedCalls = turn.calls.filter(call => call.isError);
         expect(failedCalls.map(call => call.tool), JSON.stringify(failedCalls)).toEqual(turn === domainTurn ? ['put_entities', 'get_entities', 'put_entities', 'open_question', 'open_question'] : ['put_entities']);
         // Query.source answered the file's own bytes from the pinned commit, not from a working copy.
