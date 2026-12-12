@@ -44,7 +44,7 @@ export function describeOperation(entry: Operation, audience: OperationContext['
     ...(audience === 'plugin' ? { stdio: true as const } : entry.cli === undefined ? {} : { command: [...entry.cli.command] }),
     ...((audience === 'published' || audience === 'attempt') && entry.http !== undefined ? { method: entry.http.method, path: entry.http.path } : {}),
     help: entry.help, example: audience === 'plugin' && entry.permission === 'discover'
-      ? JSON.stringify(entry.cli?.argument === undefined ? {} : { operationId: 'graph.files' }) : entry.example, permission: entry.permission, errors: [...entry.errors],
+      ? JSON.stringify(entry.cli?.argument === undefined ? {} : { operationId: 'operations.list' }) : entry.example, permission: entry.permission, errors: [...entry.errors],
     input: z.toJSONSchema(entry.input, { io: 'input' }),
     output: z.toJSONSchema(entry.output),
     error: z.toJSONSchema(entry.error),

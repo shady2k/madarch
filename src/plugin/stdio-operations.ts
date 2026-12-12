@@ -15,6 +15,7 @@ const unavailable = () => failure('OPERATION_UNAVAILABLE', 'This operation is un
 function applicationResponse(id: string | number | null, result: Awaited<ReturnType<typeof operations[number]['dispatch']>>) {
   if (!result.isError) return createJSONRPCSuccessResponse(id, result.answer);
   const data = operationError.parse(result.answer);
+  data.error.fixHint = 'Call operations.list over stdio for the available operation contracts.';
   return createJSONRPCErrorResponse(id, -32000, data.error.message, data);
 }
 
