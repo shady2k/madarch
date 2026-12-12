@@ -1,6 +1,6 @@
 # 0026. The fill builds the product graph first, in bounded agent units that read and write it through checked tools
 
-Status: accepted
+Status: accepted (partially Superseded by [0047](0047-pinned-path-reads-and-file-submission-for-fill.md))
 Date: 2026-10-18
 
 Supersedes the stage design of docs/changes/fill-pipeline-monday (the Monday slice of the
@@ -8,6 +8,11 @@ self-filling milestone). Builds on 0004 (atomic facts with evidence), 0005 (laye
 0009 and 0024 (the bitemporal fact log and graph queries in PostgreSQL/PGlite), 0017 and 0023 (git is
 the truth for what people and agents write; derived indexes are rebuilt where needed) and 0018
 (madarch's own wiki app with its diagram renderers).
+
+> **Superseded by [0047](0047-pinned-path-reads-and-file-submission-for-fill.md) for fill-agent I/O:** the 8K tool-answer
+> and fixed code-span limits, the starting packet, the MCP/tool-disable
+> policy, and live tool writes and completion are historical. The Graph-first
+> stages, bounded units, provenance and checked publication remain.
 
 ## Context and problem
 
