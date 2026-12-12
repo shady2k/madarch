@@ -139,7 +139,7 @@ describe('the phase record of one attempt', () => {
       answer('search_entities', { isError: false, answer: { data: { hits: [{}], total: 1, coverage: { graph: 'complete', sourceText: 'complete', excludedReasons: [] } } } });
       answer('read_text', { isError: false, answer: { data: { ref: { uid: 'uid-1' }, range: { lineStart: 2, lineEnd: 3 }, evidenceBase: { target: { uid: 'blob-1' }, path: 'a.md', digest: 'sha256:ff' } } } });
       const write = recorder.begin({ command: 'fill/put_entities', tool: 'put_entities', stdin: '{"entities":[]}' });
-      write.answer({ isError: false, answer: { receipt: 'r-1', items: [{ index: 0, status: 'accepted', uid: 'uid-1' }] } });
+      write.answer({ isError: false, answer: { data: { receipt: 'r-1', items: [{ index: 0, status: 'accepted', uid: 'uid-1' }] } } });
       answer('graph_overview', { isError: false, answer: { data: { kinds: [{}, {}] } } });
       const finish = recorder.begin({ command: 'fill/finish_fill', tool: 'finish_fill', stdin: '{"status":"complete"}' });
       finish.answer({ isError: false, answer: { receipt: 'r-2', requestedStatus: 'complete', effectiveStatus: 'complete', acceptedCount: 1, rejectedCount: 0 } });
