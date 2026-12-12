@@ -67,11 +67,11 @@ test('graph and fill share the public CLI and the scoped run client', async () =
   const run = startFillRunHttp('commander-fixture', undefined, async (command, input) => {
     received.push([command, input]);
     return { answer: { data: 'accepted' }, isError: false };
-  }, async request => {
+  }, { api: async request => {
     const url = new URL(request.url);
     received.push([url.pathname, request.method === 'GET' ? Object.fromEntries(url.searchParams) : await request.json()]);
     return Response.json({ data: 'accepted' });
-  });
+  } });
   try {
     for (const [args, input] of [
       [['graph', 'search', '--json', '--stdin'], { query: 'Orchid' }],
@@ -123,7 +123,7 @@ test('every graph and describe operation has one CLI invocation, route, OpenAPI 
   } as const;
   const expectedCommands = ['describe', 'graph schema', 'graph search', 'graph show', 'graph text'];
   const commands = new Command();
-  for (const name of ['graph', 'describe']) configureOperationCommands(commands.command(name), name, () => {});
+  for (const name of ['graph', 'describe']) configureOperationCommands(commands.command(name), name, () => {}, [name]);
   expect(commands.commands.flatMap(root => root.commands.length === 0
     ? [root.name()] : root.commands.map(child => [root.name(), child.name()].join(' '))).sort()).toEqual(expectedCommands);
   const httpOperations = operations.filter(entry => entry.http !== undefined);
@@ -288,7 +288,7 @@ test('graph reads a real product store and emits the shared port JSON', async ()
 test('plugin commands are local Commander operations with scoped discovery and JSON refusals', async () => {
   const root = new Command();
   const group = root.command('plugin');
-  configureOperationCommands(group, 'plugin', () => {});
+  configureOperationCommands(group, 'plugin', () => {}, ['plugin']);
   expect(group.commands.map(command => command.name())).toEqual(['check', 'run']);
   const listed = await runGraph(['describe', '--local', '--json'], undefined, main);
   expect(listed.status).toBe(0);

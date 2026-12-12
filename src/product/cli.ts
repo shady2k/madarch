@@ -338,8 +338,8 @@ function configureProductCommand(
 ): void {
   const child = program.command(name);
   if (native !== undefined) {
-    if (name === 'fill') registerFillCommands(child);
-    else configureOperationCommands(child, name, native.acceptExit);
+    if (name === 'fill') registerFillCommands(child, [name, ...given]);
+    else configureOperationCommands(child, name, native.acceptExit, [name, ...given]);
     return;
   }
   child.helpOption(false).allowUnknownOption().allowExcessArguments();

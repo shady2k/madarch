@@ -58,6 +58,7 @@ interface CliProjection {
 }
 
 interface Surface {
+  readonly tool?: string;
   readonly id: string;
   readonly cli?: CliProjection;
   readonly http?: HttpProjection;
@@ -99,7 +100,7 @@ export function operation<T extends z.ZodType>(
     && (context.audience === 'plugin' ? surface.stdio !== undefined && context.plugin?.active() === true
       : context.audience === 'local' ? surface.cli !== undefined : surface.http !== undefined)
     && context.permissions.includes(surface.permission) && (authorize?.(context) ?? true);
-  return { ...entry, error: operationError, errors, audiences, allowed, async dispatch(context, input) {
+  return { ...entry, ...(tool === undefined ? {} : { tool }), error: operationError, errors, audiences, allowed, async dispatch(context, input) {
     if (context.audience === 'plugin' && surface.stdio !== undefined && context.plugin?.active() !== true) {
       return failure('ATTEMPT_ENDED', 'The plugin unit has ended.');
     }

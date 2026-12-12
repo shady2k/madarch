@@ -1,6 +1,6 @@
 import type { Hono } from 'hono';
 import type { UnitToolAnswer } from '../fill/commands/types.js';
-import { failure, operationError, type OperationContext } from '../operations/contract.js';
+import { failure, operationError, type Operation, type OperationContext } from '../operations/contract.js';
 import { decodeValue, operationPath } from '../operations/http-values.js';
 import { describeOperation, visibleOperations } from '../operations/registry.js';
 
@@ -25,28 +25,32 @@ export function operationResponse(result: UnitToolAnswer): Response {
 
 export function mountOperations<E extends import('hono').Env>(
   app: Hono<E>, scope: OperationContext, report?: (error: unknown) => void,
+  observe?: (entry: Operation, request: Request, respond: () => Promise<Response>) => Promise<Response>,
 ): void {
   const entries = visibleOperations(scope).flatMap(entry => entry.http === undefined ? [] : [{ entry, http: entry.http }]);
   for (const { entry, http } of entries) app.on(http.method, http.path, async context => {
-    try {
-      let input: unknown;
-      if (http.method === 'POST') {
-        try { input = await context.req.json(); }
-        catch { return operationResponse(failure('INVALID_ARGUMENT', 'Expected one JSON request body.', '')); }
-      } else {
-        input = Object.fromEntries([
-          ...Object.entries(context.req.queries()).map(([key, values = []]) => {
-            const type = http.query !== undefined && Object.hasOwn(http.query, key) ? http.query[key] : undefined;
-            return [key, type === 'strings' ? values : values.length === 1 && type !== undefined ? decodeValue(values[0]!, type) : values];
-          }),
-          ...Object.entries(context.req.param()),
-        ]);
+    const respond = async (): Promise<Response> => {
+      try {
+        let input: unknown;
+        if (http.method === 'POST') {
+          try { input = await context.req.json(); }
+          catch { return operationResponse(failure('INVALID_ARGUMENT', 'Expected one JSON request body.', '')); }
+        } else {
+          input = Object.fromEntries([
+            ...Object.entries(context.req.queries()).map(([key, values = []]) => {
+              const type = http.query !== undefined && Object.hasOwn(http.query, key) ? http.query[key] : undefined;
+              return [key, type === 'strings' ? values : values.length === 1 && type !== undefined ? decodeValue(values[0]!, type) : values];
+            }),
+            ...Object.entries(context.req.param()),
+          ]);
+        }
+        return operationResponse(await entry.dispatch(scope, input));
+      } catch (error) {
+        report?.(error);
+        return operationResponse(failure('INTERNAL', 'The operation could not be completed.'));
       }
-      return operationResponse(await entry.dispatch(scope, input));
-    } catch (error) {
-      report?.(error);
-      return operationResponse(failure('INTERNAL', 'The operation could not be completed.'));
-    }
+    };
+    return await (observe === undefined ? respond() : observe(entry, context.req.raw, respond));
   });
 
   app.get('/api/openapi.json', context => {
