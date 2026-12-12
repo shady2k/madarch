@@ -335,7 +335,7 @@ export async function search(
   // The page argument keeps the graph's statement to the kinds that hold records, as a sparse catalogue's search must.
   const found = await read.developmentMatches(args.query ?? '', pathOnly ? selection.filter(kind => kind === fileKind) : selection,
     SEARCH_SQL_BOUND, { offset: 0, ...(pathOnly ? { pathOnly: true, pathSuffix: args.pathSuffix } : {}) });
-  const catalogue = includeCatalogue ? await read.developmentCatalogueMatches(args.query) : [];
+  const catalogue = includeCatalogue ? await read.developmentCatalogueMatches(args.query ?? '') : [];
   const graphTotal = (found[0]?.total ?? 0) + catalogue.length;
   const text = pathOnly
     ? { coverage: 'unavailable' as const, excludedReasons: ['PINNED_TEXT_NOT_REQUESTED'], total: 0, matches: [] }
