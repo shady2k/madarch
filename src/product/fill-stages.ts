@@ -252,9 +252,6 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
     owner: pauseDatabase,
     observe: async () => await readRunObservedUsage(options.database, options.runId!),
   });
-  // The one full read of the run's spend this process makes (review ALX-2214, item 11): every later turn's spend is a
-  // delta the meters hand to the gate, so no checkpoint sums the run's rows again.
-  if (pause !== undefined) await pause.initialize();
   const agentUsage = options.runId === undefined ? undefined : {
     run: options.runId,
     ...(budget === undefined ? {} : { budget }),
@@ -265,6 +262,8 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
   if (metadata !== undefined && !metadata.ok) throw new Error(metadata.findings.map((one) => `${one.file}:${one.line}: ${one.message}`).join('\n'));
   if (options.prepareContract !== undefined) await options.prepareContract(withManifestContract(contract));
   await createOneGraphSchema(options.database, withManifestContract(contract));
+  // Read the run's existing spend once the graph schema is ready. Meters report only deltas from here on.
+  if (pause !== undefined) await pause.initialize();
   if (metadata?.ok && metadata.value !== undefined) await publishValidatedManifests(options.database, metadata.value, withManifestContract(contract));
   // Building the registry loads the stages' own modules and their parsers: one span names what that cost.
   let pluginWiring:import('../fill/plugin-turns.js').PluginTurnWiring|undefined;
