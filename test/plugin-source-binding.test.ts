@@ -7,8 +7,7 @@ import { publishGraphDrafts } from '../src/graph/write.js';
 import { readKindAssertions } from '../src/graph/records.js';
 import type { PluginLockEntry } from '../src/plugin/lock.js';
 import { withManifestContract } from '../src/graph/manifest-contract.js';
-import { PluginGraphValueRequest } from '../src/plugin/protocol.js';
-import { Value } from 'typebox/value';
+import { graphValueInput } from '../src/operations/plugin-stdio.js';
 
 test('plugin publication derives authority from installed declarations, not draft labels', async () => {
   const owner = await createTestDatabaseOwner({ graphContract: repositoryContract });
@@ -62,7 +61,7 @@ test('plugin file reads return parent keys that can be sent back through the pub
     expect(files).toEqual([file]);
     const found = files[0]!;
     const request = { kind: found.kind, key: found.key, keyEdges: found.keyEdges, field: 'language' };
-    expect(Value.Check(PluginGraphValueRequest, request)).toBe(true);
+    expect(graphValueInput.safeParse(request).success).toBe(true);
     expect(await graph.value(request.kind, request.key, request.field, request.keyEdges)).toBe('typescript');
   } finally { await owner.close(); }
 }, 30000);

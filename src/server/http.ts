@@ -836,6 +836,7 @@ function startFillRole(options: { readonly home: string; readonly root: string; 
 }
 
 export interface ServerHandler {
+  routes(): readonly { method: string; path: string }[];
   (request: Request): Promise<Response>;
   /** Waits for in-flight state requests before persistence closes. */
   drain(): Promise<void>;
@@ -954,23 +955,13 @@ export function createHandler(dependencies: {
       route('POST', '/graphql', (request) => knowledge.graphql(request));
       route('GET', '/render/diagram', (request) => knowledge.diagram(request));
       route('GET', API.status, (request) => knowledge.status(request));
-      route(['POST', 'PATCH', 'DELETE'], API.authored, (request) => knowledge.authored(request));
       route('GET', API.kindUsage, (request) => knowledge.kindUsage(request));
       route('GET', API.sources, (request) => knowledge.sources(request));
       route('GET', API.source, (request) => knowledge.source(request));
       route('GET', API.run, (request) => knowledge.run(request));
       route('GET', API.products, (request) => knowledge.products(request));
-      // Full fill preserves the existing programmatic command; selected fill carries the browser's explicit selection.
-      route('POST', API.fill, (request) => knowledge.fill(request));
-      route('POST', API.fillPlan, (request) => knowledge.fillPlan(request));
-      route('POST', API.fillSelected, (request) => knowledge.fillSelected(request));
       route('GET', API.problems, (request) => knowledge.problems(request));
-      route('GET', API.fillRuns, (request) => knowledge.fillRuns(request));
       route('GET', API.logs, (request) => knowledge.logs(request));
-      route('POST', API.pause, (request) => knowledge.pause(request));
-      route('POST', API.resume, (request) => knowledge.resume(request));
-      route('POST', API.partial, (request) => knowledge.partial(request));
-      route('POST', API.stop, (request) => knowledge.stop(request));
       route('GET', API.agents, (request) => knowledge.agents(request));
       route('POST', API.agent, (request) => knowledge.chooseAgent(request));
       route(['GET', 'POST'], API.settings, (request) => knowledge.settings(request));
@@ -1584,7 +1575,7 @@ export function createHandler(dependencies: {
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
   };
 
-  return Object.assign(handle, { drain: async () => { await stateTail; } });
+  return Object.assign(handle, { routes: registered, drain: async () => { await stateTail; } });
 }
 
 /** The escape itself: the readable forms for the line breaks and the tab, `\uXXXX` for every other control character. */

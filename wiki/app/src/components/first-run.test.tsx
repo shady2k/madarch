@@ -41,7 +41,7 @@ const status = (answer: Record<string, unknown>): void => {
     const json = (body: unknown): Response => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
     if (url.includes('/api/status')) return json(answer);
     if (url.includes('/api/agents')) return json({ agents: [], chosen: null });
-    if (url.includes('/api/fill-plan')) return json({ plan: PLAN });
+    if (url.includes('/api/fill-plans')) return json({ plan: PLAN });
     if (url.includes('/api/product-settings')) return json({ product: { name: 'shop', id: 'p1' }, language: 'en', pauseAfterTokens: null, bounds: {} });
     return json({});
   }) as unknown as typeof fetch;

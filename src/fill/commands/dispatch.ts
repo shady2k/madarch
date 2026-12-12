@@ -128,23 +128,11 @@ export function fillCommands(port: FillCommandPort) {
     z.strictObject({ place: z.strictObject({ target: graphRef, line: positive, column: positive.optional() }), message: prose }));
   add('finish_fill', 'State the unit end. Use partial with its cause when scope remains unread. Use inapplicable with searched scope and citations when a complete search found no instance.',
     z.discriminatedUnion('status', task));
-  let previous = Promise.resolve();
   return {
-    definitions: [...commands.values()].map(command => command.definition),
-    async call(name: string, input: unknown): Promise<UnitToolAnswer> {
-      const command = commands.get(name as CommandName);
+    get: (name: CommandName) => commands.get(name),
+    async execute(name: CommandName, input: unknown): Promise<UnitToolAnswer> {
+      const result = await port.execute(name, input);
       const _meta = { catalogueRevision: port.revision, truncated: false };
-      const request = command?.request.safeParse(input);
-      if (request === undefined || !request.success) {
-        const pointer = request?.error?.issues[0]?.path.map(part => String(part).replaceAll('~', '~0').replaceAll('/', '~1')).join('/');
-        return { isError: true, answer: { error: {
-          code: 'INVALID_ARGUMENT', message: 'The arguments do not match the command.',
-          fixHint: 'Run madarch fill describe for the required fields and bounds.', path: pointer ? `/${pointer}` : '', retryable: false,
-        }, _meta } };
-      }
-      const current = previous.then(() => port.execute(name as CommandName, request.data));
-      previous = current.then(() => undefined, () => undefined);
-      const result = await current;
       return 'error' in result
         ? { isError: true, answer: { ...result, _meta } }
         : { isError: false, answer: { data: result, _meta } };

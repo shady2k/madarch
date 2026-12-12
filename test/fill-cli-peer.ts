@@ -8,7 +8,7 @@ const writeCommands = {
   open_question: 'open-question', report_problem: 'report-problem', finish_fill: 'finish',
 };
 const runCommand = async (group, command, args) => {
-  const child = Bun.spawn(['madarch', ...[group, command].filter(Boolean), '--json', ...(group === 'graph' ? ['--stdin'] : [])], {
+  const child = Bun.spawn(['madarch', ...[group, group === 'fill' ? 'unit' : '', command].filter(Boolean), '--json', ...(group === 'describe' ? [] : ['--stdin'])], {
     stdin: new Blob([JSON.stringify(args)]), stdout: 'pipe', stderr: 'pipe',
   });
   const [text, diagnostic, code] = await Promise.all([
@@ -22,7 +22,9 @@ const invoke = async (name, args) => await runCommand(
   writeCommands[name] ?? graphCommands[name] ?? name, args,
 );
 const advertisedCommands = async () => {
-  const [graph, fill] = await Promise.all([runCommand('describe', '', {}), runCommand('fill', 'describe', {})]);
-  return [...graph.data.data.flatMap(entry => Object.keys(graphCommands).filter(tool => graphCommands[tool] === entry.command[1])), ...fill.data.data.map(command => command.name)];
+  const description = await runCommand('describe', '', {});
+  return description.data.data.flatMap(entry => entry.command[1] === 'unit'
+    ? Object.keys(writeCommands).filter(tool => writeCommands[tool] === entry.command[2])
+    : Object.keys(graphCommands).filter(tool => graphCommands[tool] === entry.command[1]));
 };
 `;

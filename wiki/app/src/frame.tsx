@@ -338,15 +338,17 @@ function LanguageMenu({ language, onLanguage }: { readonly language: 'en' | 'ru'
 }
 
 /**
- * The search in the top bar (the old portal's field): as the reader types, the graph's `searchGroups` root answers,
+ * The search in the top bar (the old portal's field): as the reader types, the graph search operation answers,
  * grouped by kind in the reader's language with each kind's count; Enter opens the results page, Escape closes them, the
  * arrows walk the rows, and the last row of the answers opens the whole answer. Ctrl+K (Cmd+K on a Mac) puts the field
  * in hand from anywhere, a press anywhere else closes the answers, and at a phone's width the field opens over the bar.
  */
-function SearchBox({ base, open }: { readonly base: string; readonly open: OpenPage }): ReactElement {
-  const { t, i18n } = useTranslation();
+function SearchBox({ base, open, navigation, language }: { readonly base: string; readonly open: OpenPage; readonly navigation: Navigation | null; readonly language: string }): ReactElement {
+  const { t } = useTranslation();
   const [text, setText] = useState('');
   const [groups, setGroups] = useState<readonly SearchGroup[] | undefined>(undefined);
+  const [total, setTotal] = useState<number>();
+  const request = useRef<AbortController | undefined>(undefined);
   const [shown, setShown] = useState(false);
   const [active, setActive] = useState(-1);
   const [failed, setFailed] = useState<string | undefined>(undefined);
@@ -354,7 +356,7 @@ function SearchBox({ base, open }: { readonly base: string; readonly open: OpenP
   const field = useRef<HTMLInputElement | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const alive = useRef(true);
-  useEffect(() => () => { alive.current = false; if (timer.current !== null) clearTimeout(timer.current); }, []);
+  useEffect(() => () => { alive.current = false; request.current?.abort(); if (timer.current !== null) clearTimeout(timer.current); }, []);
   // The one shortcut of the bar: Ctrl+K, or Cmd+K on a Mac, puts the field in hand from anywhere on the page.
   useEffect(() => {
     const shortcut = (event: KeyboardEvent): void => {
@@ -379,12 +381,16 @@ function SearchBox({ base, open }: { readonly base: string; readonly open: OpenP
   }, [shown]);
   const ask = (value: string): void => {
     if (timer.current !== null) clearTimeout(timer.current);
+    request.current?.abort();
+    const pending = new AbortController();
+    request.current = pending;
     timer.current = setTimeout(() => {
-      void askSearch(base, value, undefined, 3, (i18n.resolvedLanguage ?? 'en').startsWith('ru') ? 'ru' : 'en').then((result) => {
-        if (!alive.current) return;
+      void askSearch(base, value, undefined, 3, navigation, language, pending.signal).then((result) => {
+        if (!alive.current || pending.signal.aborted) return;
         if (result.failure !== undefined) { setFailed(result.failure); setGroups(undefined); setShown(true); return; }
         setFailed(undefined);
         setGroups(result.groups);
+        setTotal(result.total);
         setActive(-1);
         setShown(true);
       });
@@ -443,14 +449,14 @@ function SearchBox({ base, open }: { readonly base: string; readonly open: OpenP
         ? <SearchResults data-testid="search-results"><Paragraph data-testid="search-empty">{t('knowledge.searchEmpty', { text: words })}</Paragraph></SearchResults>
         : null}
       {shown && failed === undefined && groups !== undefined && groups.length > 0
-        ? <GroupsOf groups={groups} base={base} active={active} open={(path) => { setShown(false); open(path); }} resultsHref={words === '' ? undefined : `/p/search?text=${encodeURIComponent(words)}`} />
+        ? <GroupsOf groups={groups} base={base} active={active} total={total} open={(path) => { setShown(false); open(path); }} resultsHref={words === '' ? undefined : `/p/search?text=${encodeURIComponent(words)}`} />
         : null}
     </SearchContainer>
   );
 }
 
 /** The top bar: the search, then the way to the fill, the run, the role, the docs and the language. */
-export function FrameToolbar({ base, language, role, roles, busy, menu, open, run, products = null, currentProduct = null, onLanguage, onRole, onReload }: {
+export function FrameToolbar({ base, language, role, roles, busy, menu, open, run, products = null, currentProduct = null, navigation = null, onLanguage, onRole, onReload }: {
   readonly base: string;
   readonly language: 'en' | 'ru';
   readonly role: string;
@@ -473,7 +479,7 @@ export function FrameToolbar({ base, language, role, roles, busy, menu, open, ru
   return (
     <ShellToolbar>
       {menu}
-      <SearchBox base={base} open={open} />
+      <SearchBox base={base} open={open} navigation={navigation} language={language} />
       <ShellActions>
         <FillControl run={run} open={open} />
         <ProductMenu base={base} products={products} current={currentProduct} />

@@ -21,7 +21,7 @@ interface AgentLaunch {
 let sourceCli: Promise<string> | undefined;
 const certificateEnvs = ['SSL_CERT_FILE', 'SSL_CERT_DIR', 'NODE_EXTRA_CA_CERTS', 'CURL_CA_BUNDLE', 'REQUESTS_CA_BUNDLE'];
 const proxyEnvs = ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY'];
-const baseEnvs = ['MADARCH_API_URL', 'MADARCH_RUN_TOKEN', ...certificateEnvs, ...proxyEnvs,
+const baseEnvs = ['MADARCH_API_URL', 'MADARCH_RUN_TOKEN', 'MADARCH_RUN_ID', 'MADARCH_UNIT_ID', ...certificateEnvs, ...proxyEnvs,
   ...proxyEnvs.map(name => name.toLowerCase())];
 
 function failure(message: string): Error {

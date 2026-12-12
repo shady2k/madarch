@@ -26,7 +26,8 @@ export const sharedReadRequests = {
       query: literal,
       mode: z.enum(['all', 'paths']).optional(),
       pathSuffix: literal.optional(),
-      kinds: kinds(32), limit: positive.max(50).optional(), cursor,
+      kinds: kinds(32), limit: positive.max(50).optional(), cursor, declaredOnly: z.boolean().optional(),
+      includeCatalogue: z.boolean().optional(), lang: z.string().min(1).max(32).optional(),
     }).refine(args => args.pathSuffix === undefined || args.mode === 'paths', {
       path: ['pathSuffix'], message: 'pathSuffix requires paths mode.',
     }),

@@ -147,7 +147,7 @@ test('the first status answer on a 150 000-span store reads no byte of the trace
   expect(traceBytes, 'the second status poll read bytes of the run\'s trace').toBe(0);
   // The run's own page is where the trace is read, and there it is the whole record of the run.
   const runAt = Date.now();
-  const runAnswer = await fetch(`${server!.url}/api/fill-runs?run=fill-20261109T000000000Z`, { headers: { accept: 'application/json' } });
+  const runAnswer = await fetch(`${server!.url}/api/fill-runs/fill-20261109T000000000Z`, { headers: { accept: 'application/json' } });
   const runElapsed = Date.now() - runAt;
   expect(runAnswer.status).toBe(200);
   const run = (await runAnswer.json()) as { run: { summary: { spans: number; steps: { step: string }[] } } };
