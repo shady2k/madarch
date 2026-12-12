@@ -134,8 +134,19 @@ async function main(argv: readonly string[]): Promise<number> {
     let failed = 0;
     for (const command of bindingCommands(file)) {
       console.log(`binding ${command.rule}: ${command.argv.slice(2).join(' ')}`);
-      const result = bunSpawn(command.argv);
-      if (result !== 0) failed += 1;
+      const result = Bun.spawnSync({
+        cmd: [...command.argv], cwd: resolve('.'), stdout: 'pipe', stderr: 'pipe',
+        env: { ...process.env, NO_COLOR: '1' },
+      });
+      const output = result.stderr.toString();
+      process.stdout.write(result.stdout);
+      process.stderr.write(output);
+      const passed = output.split('\n').filter(line => line.startsWith('(pass) '));
+      // Bun can exit 0 when the name pattern selects a conditionally skipped case.
+      if (result.exitCode !== 0 || passed.length !== 1 || !passed[0]?.startsWith(`(pass) ${command.name} [`)) {
+        console.error(`${resolve(command.file)}:1: ${command.rule}: expected one passing case named ${JSON.stringify(command.name)}`);
+        failed += 1;
+      }
     }
     console.log(`bindings: ${file.rules.length} case${file.rules.length === 1 ? '' : 's'}, ${failed} failed`);
     return failed === 0 ? 0 : 1;
@@ -175,12 +186,6 @@ async function main(argv: readonly string[]): Promise<number> {
     `architecture: ${report.found.length} violations found (${summary}); ${report.listed.length} listed in ${VIOLATION_LIST}${problems.length === 0 ? '' : `, ${problems.length} problem${problems.length === 1 ? '' : 's'}`}`,
   );
   return architectureCheckPasses(report) ? 0 : 1;
-}
-
-/** The child's exit status: a case that fails fails the proof. */
-function bunSpawn(argv: readonly string[]): number {
-  const result = Bun.spawnSync({ cmd: [...argv], cwd: resolve('.'), stdout: 'inherit', stderr: 'inherit' });
-  return result.exitCode ?? 1;
 }
 
 process.exit(await main(process.argv.slice(2)));

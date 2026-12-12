@@ -15,18 +15,27 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { Hono } from 'hono';
-import { Command } from 'commander';
 import { z } from 'zod';
 import { operationError } from '../src/operations/contract.js';
 import { operations, describeOperation } from '../src/operations/registry.js';
-import { configureOperationCommands } from '../src/product/graph-cli.js';
 import { mountOperations } from '../src/server/operations.js';
-import { receivePluginOperation } from '../src/plugin/stdio-operations.js';
+import { startAgentGraph } from '../src/fill/attempt-api.js';
+import { sharedGraphRead } from '../src/graph/shared-reads.js';
+import { publishValidatedManifests, validateProductManifests } from '../src/graph/manifest-publication.js';
+import { writeContractOf } from '../src/graph/graph-writes.js';
+import { createDraft } from '../src/product/draft.js';
+import { homeKind } from '../src/product/manifest/kinds.js';
+import { createTestDatabaseOwner } from './test-database.js';
+import { gitEnv } from './git-env.js';
+import { SAMPLE_IDENTITY } from './knowledge-fixture.js';
+import { PluginHost } from '../src/plugin/host.js';
+import { PROTOCOL_VERSION } from '../src/plugin/protocol.js';
+import { probePluginSandbox } from '../src/plugin/sandbox-probe.js';
 import { bindingViolations, readBindings, type BindingFile } from '../scripts/check/architecture/bindings.js';
 import {
-  attemptScope, builtCommandViolations, builtRouteViolations, builtSurfaceOf, commandSource, commandSourceViolations,
-  describeViolations, LIFECYCLE_MESSAGES, openApiViolations, pluginScope, pluginSource, pluginSurfaceViolations,
-  publishedScope, registryTableViolations, routeSourceViolations, scopePermissionViolations, SERVICE_COMMANDS, surfaceImportViolations,
+  attemptScope, builtCommandViolations, builtRouteViolations, builtSurfaceOf, commanderLeaves, commandSource, commandSourceViolations,
+  describeViolations, openApiViolations, pluginScope, pluginSource, pluginSurfaceViolations,
+  publishedHandler, publishedScope, registryTableViolations, surfaceViolations, routeSourceViolations, SERVICE_COMMANDS, surfaceImportViolations,
   SERVICE_ROUTES, sourceRoutes, visibleOf, wireViolations, type BuiltSurface,
 } from '../scripts/check/architecture/surfaces.js';
 import { repositoryRoot } from '../scripts/check/architecture/sources.js';
@@ -40,53 +49,8 @@ async function builtSurface(scope = publishedScope()): Promise<{ app: Hono; buil
   return { app, built: await builtSurfaceOf(app) };
 }
 
-/** The leaves the product's own Commander builder makes for one audience. */
-function commanderLeaves(audience: 'published' | 'attempt'): string[][] {
-  const previous = process.env.MADARCH_RUN_TOKEN;
-  if (audience === 'attempt') process.env.MADARCH_RUN_TOKEN = 'test-attempt';
-  else delete process.env.MADARCH_RUN_TOKEN;
-  try {
-    const program = new Command();
-    const groups = [...new Set(operations
-      .filter((entry) => entry.command !== undefined && (entry.audiences.includes(audience) || entry.audiences.includes('local')))
-      .map((entry) => entry.command![0]!))].sort();
-    for (const group of groups) configureOperationCommands(program.command(group), group, () => {}, [group]);
-    const leaves: string[][] = [];
-    const walk = (command: Command, path: string[]): void => {
-      if (command.commands.length === 0) { leaves.push(path); return; }
-      for (const child of command.commands) walk(child, [...path, child.name()]);
-    };
-    for (const group of program.commands) walk(group, [group.name()]);
-    return leaves;
-  } finally {
-    if (previous === undefined) delete process.env.MADARCH_RUN_TOKEN;
-    else process.env.MADARCH_RUN_TOKEN = previous;
-  }
-}
-
 test('one command and one route per operation in every built surface', async () => {
-  expect(registryTableViolations(operations)).toEqual([]);
-  expect(scopePermissionViolations(root)).toEqual([]);
-  const scope = publishedScope();
-  const { built } = await builtSurface(scope);
-  // The counts say the gate reads a real tree rather than an empty one.
-  expect(visibleOf(operations, scope).length).toBeGreaterThan(20);
-  expect(built.routes.length).toBeGreaterThan(20);
-  expect(built.openapi.length).toBeGreaterThan(20);
-  expect(built.described.length).toBeGreaterThan(20);
-  expect(builtCommandViolations(operations, commanderLeaves('published'), 'published')).toEqual([]);
-  expect(builtCommandViolations(operations, commanderLeaves('attempt'), 'attempt')).toEqual([]);
-  expect(builtRouteViolations(operations, scope, built)).toEqual([]);
-  expect(openApiViolations(operations, scope, built)).toEqual([]);
-  expect(describeViolations(operations, scope, built)).toEqual([]);
-
-  // Every operation's route is one route of the app, and the app answers no other.
-  const ids = built.routes.map((route) => `${route.method} ${route.path}`).filter((key) => key !== 'GET /api/openapi.json');
-  expect(ids.length).toBe(new Set(ids).size);
-  const attempt = await builtSurface(attemptScope());
-  expect(builtRouteViolations(operations, attemptScope(), attempt.built)).toEqual([]);
-  expect(openApiViolations(operations, attemptScope(), attempt.built)).toEqual([]);
-  expect(describeViolations(operations, attemptScope(), attempt.built)).toEqual([]);
+  expect(await surfaceViolations(root)).toEqual([]);
 });
 
 test('a second route, a missing route, a wrong OpenAPI entry and a drifted discovery record are refused', async () => {
@@ -99,6 +63,30 @@ test('a second route, a missing route, a wrong OpenAPI entry and a drifted disco
   const missing = { ...built, routes: built.routes.filter((route) => route !== first) };
   expect(builtRouteViolations(operations, scope, missing).map((finding) => finding.symbol)).toContain(
     `the published app answers no ${first!.method} ${first!.path}`);
+
+  const duplicate = { ...built, routes: [...built.routes, { method: 'GET', path: '/api/graph/search' }] };
+  expect(builtRouteViolations(operations, scope, duplicate).map(finding => finding.symbol))
+    .toContain('the published app registers GET /api/graph/search 2 times');
+  const statusWrite = { ...built, routes: [...built.routes, { method: 'POST', path: '/api/status' }] };
+  expect(builtRouteViolations(operations, scope, statusWrite)).toHaveLength(1);
+
+  const missingCommand = operations.map(entry => {
+    if (entry.id !== 'graph.search') return entry;
+    const { command, ...withoutCommand } = entry;
+    return withoutCommand;
+  });
+  expect(registryTableViolations(missingCommand).map(finding => finding.symbol))
+    .toContain('graph.search must declare one HTTP method, path and command');
+
+  const missingInput = { ...built, openapi: built.openapi.map(entry => {
+    if (entry.operationId === 'graph.search') return { ...entry, parameters: [] };
+    if (entry.operationId === 'graph.show') return { ...entry, bodySchema: undefined, bodyRequired: undefined };
+    return entry;
+  }) };
+  expect(openApiViolations(operations, scope, missingInput).map(finding => finding.symbol)).toEqual([
+    'the OpenAPI parameters of graph.search differ from the operation input',
+    'the OpenAPI body of graph.show differs from the operation input',
+  ]);
 
   const invented = { ...built, openapi: [...built.openapi, { ...built.openapi[0]!, method: 'get', path: '/api/invented', operationId: 'invented.operation' }] };
   expect(openApiViolations(operations, scope, invented).map((finding) => finding.symbol)).toContain(
@@ -114,6 +102,9 @@ test('a second route, a missing route, a wrong OpenAPI entry and a drifted disco
       ? { ...record, help: 'A second contract' } : record),
   };
   expect(describeViolations(operations, scope, drifted).map((finding) => finding.symbol).some((symbol) => symbol?.includes('differs from the operation'))).toBe(true);
+  const repeated = { ...built, described: [...built.described, built.described[0]!] };
+  expect(describeViolations(operations, scope, repeated).map(finding => finding.symbol))
+    .toContain(`the published discovery record lists ${String(built.described[0]!['id'])} 2 times`);
   const unknown = { ...built, described: [...built.described, { id: 'invented.operation' }] };
   expect(describeViolations(operations, scope, unknown).map((finding) => finding.symbol)).toContain(
     'the published discovery record lists invented.operation, which the registry does not allow in this context');
@@ -122,7 +113,7 @@ test('a second route, a missing route, a wrong OpenAPI entry and a drifted disco
   const leaves = commanderLeaves('published');
   expect(builtCommandViolations(operations, [...leaves, ['graph', 'invented']], 'published').map((finding) => finding.symbol)).toContain(
     'the published command line answers "graph invented", and the registry allows no such command');
-  expect(builtCommandViolations(operations, leaves.slice(1), 'published').length).toBe(1);
+  expect(builtCommandViolations(operations, leaves.filter(leaf => leaf.join(' ') !== 'graph search'), 'published')).toHaveLength(1);
 });
 
 test('a command or a route outside the registry is refused at the source', () => {
@@ -157,7 +148,7 @@ test('a command or a route outside the registry is refused at the source', () =>
     .toHaveLength(1);
   // The service list is the product's own: a service address passes, and so does a home address of the home's list.
   const service = SERVICE_ROUTES[0]!;
-  expect(routeSourceViolations([{ file: 'src/server/http.ts', line: 1, app: 'api', call: 'get', methods: [service.method === '*' ? 'GET' : service.method], path: service.path, written: `GET ${service.path}` }], operationRoutes)).toEqual([]);
+  expect(routeSourceViolations([{ file: 'src/server/http.ts', line: 1, app: 'api', call: 'get', methods: [service.method], path: service.path, written: `GET ${service.path}` }], operationRoutes)).toEqual([]);
   expect(SERVICE_COMMANDS.length).toBeGreaterThan(10);
   expect(surfaceImportViolations(root)).toEqual([]);
 
@@ -175,79 +166,154 @@ test('a command or a route outside the registry is refused at the source', () =>
   ]);
 });
 
-test('the stdio adapter and madarch plugin answer only registry operations', async () => {
-  const scope = pluginScope();
-  const visible = visibleOf(operations, scope).map((entry) => entry.id);
-  const source = pluginSource(root);
-  expect(pluginSurfaceViolations(operations, source, visible, visible)).toEqual([]);
-  expect(source.registersFromRegistry).toBe(true);
-  expect(source.parserSites).toEqual([]);
-  // The protocol's own messages are the lifecycle list, and the parameterised `pause|resume|stop` helper resolves to them.
-  for (const method of source.protocolMethods.map((entry) => entry.method)) expect(LIFECYCLE_MESSAGES).toContain(method);
-
-  const list = await receivePluginOperation({ jsonrpc: '2.0', id: 1, method: 'operations.list', params: { unitId: 'unit', input: {} } }, () => scope);
-  const announced = ((list['result'] as { data?: { id?: string }[] }).data ?? []).map((entry) => String(entry.id));
-  expect(announced.sort()).toEqual([...visible].sort());
-  // A retired applied method is refused; an applied registry operation is dispatched.
-  const retired = await receivePluginOperation({ jsonrpc: '2.0', id: 2, method: 'putEntity', params: { unitId: 'unit', input: {} } }, () => scope);
-  expect((retired['error'] as { data?: { error?: { code?: string } } }).data?.error?.code).toBe('OPERATION_UNAVAILABLE');
-  // An applied registry operation is dispatched over the same door: the graph read answers the host's stub.
-  const granting = {
-    ...scope,
-    plugin: {
-      unitId: 'unit', active: () => true, finalReconciliation: false,
-      graph: { value: async () => 'the answer' },
-      rights: { graph: true, graphReads: ['value'] },
-    },
-  } as unknown as typeof scope;
-  const applied = await receivePluginOperation(
-    { jsonrpc: '2.0', id: 3, method: 'graph.value', params: { unitId: 'unit', input: { kind: 'code.file', key: { path: 'a.sql' }, field: 'content' } } },
-    () => granting,
-  );
-  expect(applied['result']).toEqual({ value: 'the answer' });
-
-  expect(pluginSurfaceViolations(operations, source, [...announced, 'putEntity'], visible).map((finding) => finding.symbol))
-    .toContain('the stdio adapter announces putEntity, which the registry does not allow in a plugin context');
-  expect(pluginSurfaceViolations(operations, { ...source, protocolMethods: [{ method: 'facts.legacy', line: 1 }] }, announced, visible)
-    .map((finding) => finding.symbol)).toContain('the plugin protocol states the message "facts.legacy", which is neither a lifecycle message nor a registry operation');
-  expect(pluginSurfaceViolations(operations, { ...source, manualMethods: [{ method: 'putEntity', line: 1 }] }, announced, visible)
-    .map((finding) => finding.symbol)).toContain('the stdio adapter registers the applied method "putEntity" by hand, and an applied method is a registry operation');
-  expect(pluginSurfaceViolations(operations, { ...source, parserSites: [{ what: 'the import commander', line: 1 }] }, announced, visible)
-    .map((finding) => finding.symbol)).toContain('the import commander parses the command line itself, and the plugin\'s commands are Commander commands of the registry');
-  expect(pluginSurfaceViolations(operations, { ...source, registersFromRegistry: false }, announced, visible)
-    .map((finding) => finding.symbol)).toContain('the stdio adapter does not build its applied methods from the registry\'s stdio operations');
-});
+const sandbox = await probePluginSandbox();
+test.skipIf(sandbox.state !== 'confined' && process.env.MADARCH_SANDBOX_REQUIRED !== '1')(
+  'the stdio adapter and madarch plugin answer only registry operations', async () => {
+    expect(sandbox.state, sandbox.reason).toBe('confined');
+    const home = fixture({
+      'plugin.json': JSON.stringify({
+        name: 'operation-probe', version: '1.0.0', entry: 'main.ts',
+        runtime: { name: 'bun', version: Bun.version }, description: 'Registry discovery probe.',
+        produces: [{ kind: 'example', fields: '*', reads: [] }],
+      }),
+      'contract.json': JSON.stringify({
+        id: 'operation-probe', version: '1.0.0', rights: { network: 'none' },
+        outputs: { vertices: [], edges: [] },
+      }),
+      'main.ts': `
+import { createInterface } from 'node:readline';
+const send = frame => console.log(JSON.stringify({ jsonrpc: '2.0', ...frame }));
+send({ id: 'hello', method: 'introduce', params: {
+  name: 'operation-probe', version: '1.0.0', protocol: ${JSON.stringify(PROTOCOL_VERSION)},
+  rights: { network: 'none' }, limits: { maxParallelUnits: 1 },
+  outputs: { vertices: [], edges: [] },
+} });
+let unit;
+let unitId;
+let list;
+let refusal;
+for await (const line of createInterface({ input: process.stdin })) {
+  const frame = JSON.parse(line);
+  if (frame.method === 'unit') {
+    unit = frame.id;
+    unitId = frame.params.unit.unitId;
+    const params = { unitId, input: {} };
+    send({ id: 'list', method: 'operations.list', params });
+    send({ id: 'unknown', method: 'putEntity', params });
+  }
+  if (frame.id === 'list') list = frame.result;
+  if (frame.id === 'unknown') refusal = frame.error?.data;
+  if (list && refusal) {
+    send({ id: unit, result: { unitId, end: { state: 'partial', cause: JSON.stringify({
+      names: list.data.map(entry => entry.id), code: refusal.error.code,
+    }) } } });
+    list = refusal = undefined;
+  }
+}
+`,
+    });
+    const host = new PluginHost({ pluginFolder: home, repository: home, workRoot: join(home, 'work'), trust: 'validation' });
+    try {
+      const session = await host.open();
+      const outcome = await session.runUnit({ unitId: 'probe', kind: 'example', key: { id: 'fixture' } });
+      expect(outcome.state).toBe('extracted');
+      if (outcome.state !== 'extracted' || outcome.result.end.state !== 'partial') throw new Error(JSON.stringify(outcome));
+      const result = JSON.parse(outcome.result.end.cause) as { names: string[]; code: string };
+      expect(result.code).toBe('OPERATION_UNAVAILABLE');
+      const visible = visibleOf(operations, pluginScope()).map(entry => entry.id);
+      const source = pluginSource(root);
+      expect(pluginSurfaceViolations(operations, source, result.names, visible)).toEqual([]);
+      expect(pluginSurfaceViolations(operations, source, [...result.names, 'operations.list'], visible).map(finding => finding.symbol))
+        .toContain('the stdio adapter announces operations.list 2 times');
+    } finally {
+      await host.close();
+      rmSync(home, { recursive: true, force: true });
+    }
+  },
+);
 
 test('real wire answers and refusals pass the operation\'s own Zod schemas', async () => {
-  const scope = publishedScope();
-  const { app } = await builtSurface(scope);
-  const answers: { id: string; status: number; body: unknown }[] = [];
-  const list = await app.request('/api/operations');
-  answers.push({ id: 'operations.list', status: list.status, body: await list.json() });
-  const one = await app.request('/api/operations/graph.search');
-  answers.push({ id: 'operations.describe', status: one.status, body: await one.json() });
-  const read = await app.request('/api/graph/search?query=gate');
-  answers.push({ id: 'graph.search', status: read.status, body: await read.json() });
-  const lookup = await app.request('/api/graph/entities:lookup', {
-    method: 'POST', headers: { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' }, body: '{}',
-  });
-  answers.push({ id: 'graph.show', status: lookup.status, body: await lookup.json() });
-  expect(wireViolations(operations, answers)).toEqual([]);
-  // The success and the refusal are both the schemas' own: the registry's output accepts the record, and the one
-  // operation error accepts the refusal with a code the operation declares.
-  const search = operations.find((entry) => entry.id === 'graph.search')!;
-  const refusal = operationError.parse(answers[2]!.body);
-  expect(search.errors).toContain(refusal.error.code);
-  expect((answers[0]!.body as { data?: unknown[] }).data?.length).toBe(visibleOf(operations, scope).length);
+  const home = fixture({});
+  const draft = createDraft({ home, name: 'wire', template: 'everything', gitEnv: gitEnv(SAMPLE_IDENTITY) });
+  if (draft.outcome !== 'created') throw new Error(JSON.stringify(draft));
+  const checked = validateProductManifests(draft.folder);
+  if (!checked.ok || checked.value === undefined) throw new Error(JSON.stringify(checked));
+  const validated = checked.value;
+  const declared = writeContractOf(validated.manifest);
+  const system = (kind: { name: string }) => kind.name.startsWith('system.') || kind.name.startsWith('manifest.');
+  const homeName = homeKind(validated.manifest)?.name;
+  const contract = {
+    ...declared, vertex: declared.vertex.filter(kind => system(kind) || kind.name === homeName),
+    edge: declared.edge.filter(system),
+  };
+  const catalogue = validated.vertices.find(vertex => vertex.kind === 'manifest.catalogue')!;
+  const repository = validated.vertices.find(vertex => vertex.kind === 'manifest.kind' && vertex.key['name'] === 'code.repository')!;
+  const digests = new Set([catalogue, repository].flatMap(vertex => vertex.evidence?.map(entry => entry.target.key.digest) ?? []));
+  const owner = await createTestDatabaseOwner({ graphContract: contract });
+  try {
+    await publishValidatedManifests(owner, {
+      ...validated, vertices: [catalogue, repository], edges: [], templates: [], starterValues: [],
+      snapshots: validated.snapshots.filter(snapshot => digests.has(snapshot.key.digest)),
+    }, contract);
+    const source = { owner, folder: draft.folder };
+    const read = sharedGraphRead(source);
+    const handler = publishedHandler(publishedScope(async () => read.validated));
+    const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: handler });
+    const attempt = startAgentGraph(source, { runId: 'wire-run', unitId: 'wire-unit' });
+    const search = operations.find(entry => entry.id === 'graph.search')!;
+    try {
+      const good = { query: 'repository', includeCatalogue: true, kinds: ['catalogue'] };
+      const bad = { ...good, limit: 51 };
+      const url = new URL('/api/graph/search', server.url);
+      url.search = new URLSearchParams({ query: good.query, includeCatalogue: 'true', kinds: 'catalogue' }).toString();
+      const ok = await fetch(url);
+      url.searchParams.set('limit', '51');
+      const refused = await fetch(url);
+      const success = await ok.json();
+      const error = await refused.json();
+      expect(ok.status, JSON.stringify(success)).toBe(200);
+      expect(refused.status).toBe(400);
+      expect(search.output.parse(success)).toMatchObject({ data: { hits: expect.arrayContaining([expect.objectContaining({ kind: 'catalogue' })]) } });
+      expect(operationError.parse(error).error).toMatchObject({ code: 'INVALID_ARGUMENT', path: '/limit' });
 
-  // A body the schema refuses, and a refusal whose code the operation never declares, are both refused.
-  const wrongOutput = [{ id: 'operations.list', status: 200, body: { data: 'not a list' } }];
-  expect(wireViolations(operations, wrongOutput)).toHaveLength(1);
-  const undeclared = [{ id: 'graph.search', status: 422, body: { error: { ...refusal.error, code: 'WORK_REFUSED' } } }];
-  expect(wireViolations(operations, undeclared).map((finding) => finding.symbol))
-    .toContain('the refusal of graph.search carries WORK_REFUSED, which the operation does not declare');
-  const malformed = [{ id: 'graph.search', status: 500, body: { message: 'a bare message' } }];
-  expect(wireViolations(operations, malformed).map((finding) => finding.symbol)).toContain('the refusal of graph.search does not pass the one operation error');
+      for (const scoped of [false, true]) {
+        const env = { ...process.env, MADARCH_API_URL: scoped ? attempt.endpoint.url : server.url.origin,
+          MADARCH_RUN_TOKEN: scoped ? attempt.endpoint.token : undefined,
+          MADARCH_RUN_ID: scoped ? attempt.endpoint.runId : undefined,
+          MADARCH_UNIT_ID: scoped ? attempt.endpoint.unitId : undefined,
+        };
+        const cli = async (args: string[], input?: object) => {
+          const child = Bun.spawn([process.execPath, 'scripts/madarch.ts', ...args, '--json'], {
+            cwd: root, env, stdin: input === undefined ? 'ignore' : new Blob([JSON.stringify(input)]), stdout: 'pipe', stderr: 'pipe',
+          });
+          const [exit, output, diagnostic] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+          if (output.trim() === '') throw new Error(diagnostic);
+          return { exit, body: JSON.parse(output) as unknown };
+        };
+        const passed = await cli(['graph', 'search', '--stdin'], good);
+        const failed = await cli(['graph', 'search', '--stdin'], bad);
+        expect(passed.exit, JSON.stringify(passed.body)).toBe(0);
+        expect(failed.exit).toBe(2);
+        expect(search.output.parse(passed.body)).toMatchObject({ data: (success as { data: unknown }).data });
+        expect(operationError.parse(failed.body).error).toMatchObject({ code: 'INVALID_ARGUMENT', path: '/limit' });
+        const description = await cli(['describe']);
+        const scope = scoped ? { audience: 'attempt' as const, permissions: attemptScope().permissions } : publishedScope();
+        expect(description.exit).toBe(0);
+        expect(description.body).toMatchObject({ data: visibleOf(operations, scope).map(entry => ({ id: entry.id })) });
+      }
+      expect(wireViolations(operations, [
+        { id: search.id, status: ok.status, body: success },
+        { id: search.id, status: refused.status, body: error },
+      ])).toEqual([]);
+      expect(wireViolations(operations, [{ id: search.id, status: 200, body: {} }])).toHaveLength(1);
+    } finally {
+      await attempt.close();
+      await server.stop(true);
+    }
+  } finally {
+    await owner.close();
+    rmSync(home, { recursive: true, force: true });
+  }
 });
 
 /** A fixture tree: a source module and a test folder, for the binding cases. */
@@ -274,7 +340,7 @@ test('a surface rule without a binding, a missing symbol, a missing case and a t
     'test/example.test.ts': [
       "import { test } from 'bun:test';",
       "test('the case that proves it', () => {});",
-      "test.skip('the case that is skipped', () => {});",
+      "test.skipIf(true)('the case that is skipped', () => {});",
       '',
     ].join('\n'),
     'scripts/not-a-test.ts': 'export const nothing = 1;\n',

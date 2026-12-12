@@ -377,9 +377,9 @@ function usesNativeCommands(args: readonly string[]): boolean {
   return operationGroups.has(args[0]!);
 }
 
-async function parseProductCommand(
+export function createProductCommand(
   args: readonly string[], specs = Object.entries(COMMANDS),
-): Promise<Parsed | number> {
+) {
   const given = args.slice(1);
   const native = usesNativeCommands(args);
   const program = new Command('madarch').enablePositionalOptions().helpCommand(false).helpOption(native)
@@ -394,8 +394,13 @@ async function parseProductCommand(
     configureProductCommand(program, name, spec, given, input, value => { parsed = value; }, native
       ? { acceptExit: code => { exit = code; } } : undefined);
   }
+  return { program, native, words: input.words, result: () => native ? exit : parsed };
+}
+
+async function parseProductCommand(args: readonly string[], specs = Object.entries(COMMANDS)): Promise<Parsed | number> {
+  const { program, native, words, result } = createProductCommand(args, specs);
   try {
-    await program.parseAsync(native ? [...args] : [args[0]!, ...input.words], { from: 'user' });
+    await program.parseAsync(native ? [...args] : [args[0]!, ...words], { from: 'user' });
   } catch (error) {
     if (error instanceof CliRefusal) return printRefusal(error.message, error.withHelp);
     if (native) {
@@ -406,7 +411,7 @@ async function parseProductCommand(
     if (error instanceof CommanderError) throw new Error(`Unexpected Commander diagnostic: ${error.message}`, { cause: error });
     throw error;
   }
-  if (native) return exit;
+  const parsed = result();
   if (parsed === undefined) throw new Error('The product command did not dispatch');
   return parsed;
 }

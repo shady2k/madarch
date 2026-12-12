@@ -204,7 +204,9 @@ function testCases(root: string, file: string): Map<string, TestCase> {
     const name = first?.['type'] === 'StringLiteral' && typeof first['value'] === 'string' ? first['value'] : undefined;
     if (name === undefined) return;
     cases.set(name, {
-      skipped: modifier === 'skip' || modifier === 'todo' || modifier === 'failing' || modifier === 'fail',
+      skipped: modifier === 'skip' || modifier === 'todo' || modifier === 'failing' || modifier === 'fail' ||
+        (modifier === 'skipIf' && (condition as { type?: string; value?: boolean } | undefined)?.type === 'BooleanLiteral' && (condition as { value: boolean }).value) ||
+        (modifier === 'if' && (condition as { type?: string; value?: boolean } | undefined)?.type === 'BooleanLiteral' && !(condition as { value: boolean }).value),
       env: modifier === 'skipIf' || modifier === 'if' ? environmentNames(condition, envOf) : [],
     });
   };
@@ -340,11 +342,13 @@ export function bindingViolations(root: string, file: BindingFile = readBindings
  * that passes, for `--run-bindings`. A test file's preload and its own fixtures are
  * the runner's, so the command is the runner's own invocation with the case named.
  */
-export function bindingCommands(file: BindingFile): { readonly rule: string; readonly argv: readonly string[] }[] {
-  return file.rules.map((binding) => ({
-    rule: binding.rule,
-    argv: ['bun', 'test', binding.test.file, `--test-name-pattern=${binding.test.name}`],
-  }));
+export function bindingCommands(file: BindingFile) {
+  return file.rules.map(({ rule, test }) => {
+    const pattern = [...test.name].map(char => '\\^$.*+?()[]{}|'.includes(char) ? '\\' + char : char).join('');
+    return { rule, name: test.name, file: test.file, argv: [
+      process.execPath, 'test', `./${test.file}`, '--timeout=60000', `--test-name-pattern=^${pattern}$`,
+    ] };
+  });
 }
 
 /** The bindings the repository states, for a caller that runs them. */

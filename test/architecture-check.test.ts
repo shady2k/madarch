@@ -1229,23 +1229,25 @@ describe('the base guard', () => {
     expect(baseGuardPasses(allowed)).toBe(true);
   });
 
-  test('an entry of a rule that takes no baseline fails even when the owner decided', () => {
-    const root = repository();
-    mkdirSync(join(root, '.architecture'), { recursive: true });
-    writeFileSync(join(root, VIOLATION_LIST), '[]\n');
-    commit(root, 'the list starts empty');
-    const base = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  test.each(['no-unreachable-code', 'one-operation-surface', 'operation-bindings'] as const)(
+    '%s takes no baseline even when the owner decided', (rule) => {
+      const root = repository();
+      mkdirSync(join(root, '.architecture'), { recursive: true });
+      writeFileSync(join(root, VIOLATION_LIST), '[]\n');
+      commit(root, 'the list starts empty');
+      const base = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
 
-    const entry: ListedViolation = { rule: 'no-unreachable-code', file: 'src/orphan.ts', symbol: null };
-    writeFileSync(join(root, VIOLATION_LIST), `${JSON.stringify([entry], null, 2)}\n`);
-    commit(root, 'list dead code\n\nOwner-decision: the owner allows this violation');
+      const entry: ListedViolation = { rule, file: 'src/orphan.ts', symbol: null };
+      writeFileSync(join(root, VIOLATION_LIST), `${JSON.stringify([entry], null, 2)}\n`);
+      commit(root, 'list dead code\n\nOwner-decision: the owner allows this violation');
 
-    const refused = baseGuard({ root, base });
-    expect(refused.added).toEqual([entry]);
-    expect(refused.ownerDecision).toContain('Owner-decision:');
-    expect(baseGuardPasses(refused)).toBe(false);
-    expect(baseGuardProblemLines(refused)[0]).toContain('takes no baseline');
-  });
+      const refused = baseGuard({ root, base });
+      expect(refused.added).toEqual([entry]);
+      expect(refused.ownerDecision).toContain('Owner-decision:');
+      expect(baseGuardPasses(refused)).toBe(false);
+      expect(baseGuardProblemLines(refused)[0]).toContain('takes no baseline');
+    },
+  );
 
   test('a list the branch only lost entries from passes, and a base that holds no list is not compared', () => {
     const root = repository();

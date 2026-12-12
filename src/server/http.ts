@@ -836,6 +836,7 @@ function startFillRole(options: { readonly home: string; readonly root: string; 
 }
 
 export interface ServerHandler {
+  routes(): readonly { method: string; path: string }[];
   (request: Request): Promise<Response>;
   /** Waits for in-flight state requests before persistence closes. */
   drain(): Promise<void>;
@@ -1574,7 +1575,7 @@ export function createHandler(dependencies: {
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
   };
 
-  return Object.assign(handle, { drain: async () => { await stateTail; } });
+  return Object.assign(handle, { routes: registered, drain: async () => { await stateTail; } });
 }
 
 /** The escape itself: the readable forms for the line breaks and the tab, `\uXXXX` for every other control character. */

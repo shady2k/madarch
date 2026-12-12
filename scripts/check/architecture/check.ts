@@ -36,7 +36,6 @@ import {
 } from './gates.js';
 import { unreachableViolations } from './reachability.js';
 import { bindingViolations } from './bindings.js';
-import { surfaceViolations } from './surfaces.js';
 import { moduleSet, repositoryRoot } from './sources.js';
 import {
   ARCHITECTURE_RULES,
@@ -106,7 +105,10 @@ export async function architectureCheck(options: ArchitectureCheckOptions = {}):
   if (rules.includes('one-table-source')) found.push(...await tableSourceViolations(root));
   if (rules.includes('catalogue-pointers')) found.push(...cataloguePointerViolations(root));
   if (rules.includes('extraction-boundary')) found.push(...extractionViolations(root));
-  if (rules.includes('one-operation-surface')) found.push(...await surfaceViolations(root));
+  if (rules.includes('one-operation-surface') && root === repositoryRoot()) {
+    const { surfaceViolations } = await import('./surfaces.js');
+    found.push(...await surfaceViolations(root));
+  }
   if (rules.includes('operation-bindings')) found.push(...bindingViolations(root));
   if (rules.includes('route-aliases')) found.push(...routeAliasViolations(root));
   if (rules.includes('app-graph-reads')) found.push(...appGraphReadViolations(root));

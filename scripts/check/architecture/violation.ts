@@ -70,9 +70,9 @@ export type ArchitectureRule = (typeof ARCHITECTURE_RULES)[number];
  * The rules that take no baseline: a violation they find is fixed, never written
  * into the list, and no commit's owner decision may keep one there. A kind name a
  * validation rule states is the one exception the owner may list as debt
- * (`no-kind-names`); a retired read route and dead code never are.
+ * (`no-kind-names`); a parallel operation surface, missing proof and dead code never are.
  */
-export const NO_BASELINE_RULES: readonly ArchitectureRule[] = ['import-cycles', 'no-unreachable-code', 'read-no-judgements', 'schema-preparation-only', 'starter-data-when-copying'];
+export const NO_BASELINE_RULES: readonly ArchitectureRule[] = ['import-cycles', 'no-unreachable-code', 'one-operation-surface', 'operation-bindings', 'read-no-judgements', 'schema-preparation-only', 'starter-data-when-copying'];
 
 /**
  * One violation as a rule found it.

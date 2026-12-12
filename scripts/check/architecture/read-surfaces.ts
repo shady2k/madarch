@@ -510,9 +510,6 @@ export function deadHttpViolations(root: string): ArchitectureViolation[] {
  */
 const INTERNAL_SERVERS = new Set([
   'src/server/http.ts', 'src/adapters/store-preparation-owner.ts', 'src/product-wiki/serve.ts', 'src/fill/attempt-listener.ts',
-  // The structural gate's own probe (ALX-3698): it serves the registry's app on loopback for one command-line wire answer
-  // and stops it. It is a check's instrument, not a server of the product, and it answers nothing outside that probe.
-  'scripts/check/architecture/surfaces.ts',
 ]);
 export function singleHttpServerViolations(root: string): ArchitectureViolation[] {
   const found: ArchitectureViolation[] = [];

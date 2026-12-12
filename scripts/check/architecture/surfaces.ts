@@ -1,13 +1,10 @@
 /**
  * The structural surface gate of the one operation registry (ALX-3693, ALX-3698).
  *
- * One operation is one entry of `src/operations/`, and the four surfaces are built
- * from it and from nothing else: the Commander tree, the Hono routes, the OpenAPI
- * document and `describe`, and the plugin protocol over stdio. This rule reads the
- * trees the product actually builds — it imports the registry, builds the Hono app
- * with `mountOperations` and the Commander tree with `configureOperationCommands`,
- * asks the app for its OpenAPI document and its discovery record, and calls the
- * stdio adapter — and holds every surface to the registry:
+ * One operation is one entry of `src/operations/`. It drives Commander, Hono,
+ * OpenAPI, discovery and the plugin protocol.
+ * Read registrations and discovery from the CLI and the product and attempt handlers.
+ * The bound cases exercise the graph and plugin on their real transports.
  *
  * - one operation = exactly one command, one route, one OpenAPI entry and one
  *   discovery record, and no surface answers an operation the registry does not hold;
@@ -30,29 +27,32 @@
  * surfaces themselves. The few things a list still names are named here, each with
  * the reason it stands outside the registry.
  *
- * A violation is debt of `.architecture/violations.json`, like every other rule's:
- * the list only shrinks, and an entry the list does not hold fails the check.
+ * Surface violations take no baseline. A new finding fails the check.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { posix, resolve } from 'node:path';
 import { parseSync } from '@swc/core';
-import { Command } from 'commander';
-import { Hono } from 'hono';
+import type { Command } from 'commander';
+import type { Hono } from 'hono';
+import { startAgentGraph, type AgentGraphSource } from '../../../src/fill/attempt-api.js';
+import { createHandler, type ServerHandler } from '../../../src/server/http.js';
+import { createProductCommand, COMMANDS } from '../../../src/product/cli.js';
 import { z } from 'zod';
 import { fillCommands } from '../../../src/fill/commands/dispatch.js';
-import type { CommandName, FillCommandPort } from '../../../src/fill/commands/port.js';
+import type { FillCommandPort } from '../../../src/fill/commands/port.js';
 import { operationError, type Operation, type OperationContext } from '../../../src/operations/contract.js';
 import { operationPath } from '../../../src/operations/http-values.js';
 import { describeOperation, operations } from '../../../src/operations/registry.js';
-import { receivePluginOperation } from '../../../src/plugin/stdio-operations.js';
-import { configureOperationCommands } from '../../../src/product/graph-cli.js';
-import { mountOperations } from '../../../src/server/operations.js';
 import { registrationsOf } from './read-surfaces.js';
 import { absolutePathOf, moduleSet, repositoryRoot } from './sources.js';
+import { byCodePoint } from '../../../src/model/order.js';
 import { orderedViolations, type ArchitectureViolation } from './violation.js';
 
 /** The rule this module states: one operation builds every surface, and nothing else does. */
 export const SURFACE_RULE = 'one-operation-surface' as const;
+
+// Published-only groups still have a help page when invoked from a fill attempt.
+const ATTEMPT_HELP_GROUPS = ['entity', 'work'];
 
 /** One address a surface answers. */
 export interface SurfaceRoute {
@@ -68,9 +68,8 @@ export interface OpenApiEntry {
   /** The response statuses the document states, the success one among them. */
   readonly responses: readonly string[];
   /** The parameters the document states, with whether each is required. */
-  readonly parameters: readonly { readonly name: string; readonly in: string; readonly required: boolean }[];
-  /** The properties of the request body's schema, when the entry states a body. */
-  readonly bodyProperties: readonly string[] | undefined;
+  readonly parameters: readonly { readonly name: string; readonly in: string; readonly required: boolean; readonly schema?: unknown }[];
+  readonly bodySchema: unknown;
   /** Whether the document states the body as required. */
   readonly bodyRequired: boolean | undefined;
 }
@@ -124,36 +123,41 @@ export const SERVICE_COMMANDS: readonly { readonly command: string; readonly why
  * operation, or it is not answered at all.
  */
 export const SERVICE_ROUTES: readonly (SurfaceRoute & { readonly why: string })[] = [
-  { method: '*', path: '/graphql', why: 'the page templates of decision 0036 are composed through GraphQL' },
-  { method: '*', path: '/graphql/schema', why: 'the schema the page templates are composed against' },
-  { method: '*', path: '/render/diagram', why: 'a diagram the reader asks for, built from the graph read layer' },
-  { method: '*', path: '/api/daemon', why: "the daemon's own proof of the process that answers on its port" },
-  { method: '*', path: '/api/events', why: "the browser's event stream" },
-  { method: '*', path: '/api/product', why: "the product's identity" },
-  { method: '*', path: '/api/products', why: 'the products the server answers for' },
-  { method: '*', path: '/api/status', why: "the server's status" },
-  { method: '*', path: '/api/source', why: "a source file's text, read for the reader's page" },
-  { method: '*', path: '/api/kind-usage', why: "a run's spend per kind, read from the trace" },
-  { method: '*', path: '/api/run', why: "a fill run's row, read from the store's own records" },
-  { method: '*', path: '/api/logs', why: 'the logs madarch keeps, one page at a time' },
-  { method: '*', path: '/api/problems', why: "the problems the reader's page lists" },
-  { method: '*', path: '/api/sources', why: 'the source repositories the product reads' },
-  { method: '*', path: '/api/agents', why: 'the agents the reader may choose' },
-  { method: '*', path: '/api/agent', why: "the reader's chosen agent" },
-  { method: '*', path: '/api/agent-choices', why: 'the agent choices of the settings page' },
-  { method: '*', path: '/api/model-role', why: 'the model role a run uses' },
-  { method: '*', path: '/api/settings', why: "the reader's settings" },
-  { method: '*', path: '/api/product-settings', why: "the product's settings" },
-  { method: '*', path: '/api/journal', why: "the product's journal row" },
-  { method: '*', path: '/api/refresh-plan', why: 'the refresh plan of decision 0036' },
-  { method: '*', path: '/api/reset', why: "the start-over command of the reader's page" },
-  { method: '*', path: '/api/graph-verdicts', why: 'the graph verdicts the reader answers' },
-  { method: '*', path: '/api/start-fresh', why: "the start-fresh command of the reader's page" },
-  { method: '*', path: '/api/problem-dismiss', why: "dismissing a problem of the reader's page" },
-  { method: '*', path: '/api/problem-task', why: "a problem's task, written to the tracker" },
-  { method: '*', path: '/models', why: "the store's model command" },
-  { method: '*', path: '/views', why: "the store's view command" },
-  { method: '*', path: '/sources', why: "the store's source rename and list commands" },
+  { method: 'POST', path: '/graphql', why: 'the page templates of decision 0036 are composed through GraphQL' },
+  { method: 'GET', path: '/graphql/schema', why: 'the schema the page templates are composed against' },
+  { method: 'GET', path: '/render/diagram', why: 'a diagram the reader asks for, built from the graph read layer' },
+  { method: 'GET', path: '/api/daemon', why: "the daemon's own proof of the process that answers on its port" },
+  { method: 'GET', path: '/api/events', why: "the browser's event stream" },
+  { method: 'GET', path: '/api/product', why: "the product's identity" },
+  { method: 'GET', path: '/api/products', why: 'the products the server answers for' },
+  { method: 'GET', path: '/api/status', why: "the server's status" },
+  { method: 'GET', path: '/api/source', why: "a source file's text, read for the reader's page" },
+  { method: 'GET', path: '/api/kind-usage', why: "a run's spend per kind, read from the trace" },
+  { method: 'GET', path: '/api/run', why: "a fill run's row, read from the store's own records" },
+  { method: 'GET', path: '/api/logs', why: 'the logs madarch keeps, one page at a time' },
+  { method: 'GET', path: '/api/problems', why: "the problems the reader's page lists" },
+  { method: 'GET', path: '/api/sources', why: 'the source repositories the product reads' },
+  { method: 'GET', path: '/api/agents', why: 'the agents the reader may choose' },
+  { method: 'POST', path: '/api/agent', why: "the reader's chosen agent" },
+  { method: 'GET', path: '/api/agent-choices', why: 'the agent choices of the settings page' },
+  { method: 'POST', path: '/api/model-role', why: 'the model role a run uses' },
+  { method: 'GET', path: '/api/settings', why: "the reader's settings" },
+  { method: 'POST', path: '/api/settings', why: "the reader's settings" },
+  { method: 'GET', path: '/api/product-settings', why: "the product's settings" },
+  { method: 'POST', path: '/api/product-settings', why: "the product's settings" },
+  { method: 'GET', path: '/api/journal', why: "the product's journal row" },
+  { method: 'GET', path: '/api/refresh-plan', why: 'the refresh plan of decision 0036' },
+  { method: 'GET', path: '/api/reset', why: "the start-over command of the reader's page" },
+  { method: 'POST', path: '/api/reset', why: "the start-over command of the reader's page" },
+  { method: 'GET', path: '/api/graph-verdicts', why: 'the graph verdicts the reader answers' },
+  { method: 'POST', path: '/api/graph-verdicts', why: 'the graph verdicts the reader answers' },
+  { method: 'POST', path: '/api/start-fresh', why: "the start-fresh command of the reader's page" },
+  { method: 'POST', path: '/api/problem-dismiss', why: "dismissing a problem of the reader's page" },
+  { method: 'POST', path: '/api/problem-task', why: "a problem's task, written to the tracker" },
+  { method: 'POST', path: '/models', why: "the store's model command" },
+  { method: 'POST', path: '/views', why: "the store's view command" },
+  { method: 'GET', path: '/sources', why: "the store's source rename and list commands" },
+  { method: 'POST', path: '/sources', why: "the store's source rename and list commands" },
 ];
 
 /**
@@ -162,14 +166,14 @@ export const SERVICE_ROUTES: readonly (SurfaceRoute & { readonly why: string })[
  * status, and each product's wiki under `/products/<folder>/`.
  */
 export const HOME_ROUTES: readonly (SurfaceRoute & { readonly why: string })[] = [
-  { method: '*', path: '/', why: "the home's page" },
-  { method: '*', path: '/assets', why: "the home app's built files" },
-  { method: '*', path: '/assets/*', why: "the home app's built files" },
-  { method: '*', path: '/fonts/*', why: "the home app's fonts" },
+  { method: 'ALL', path: '/', why: "the home's page" },
+  { method: 'ALL', path: '/assets', why: "the home app's built files" },
+  { method: 'ALL', path: '/assets/*', why: "the home app's built files" },
+  { method: 'ALL', path: '/fonts/*', why: "the home app's fonts" },
   { method: 'GET', path: '/api/products', why: 'the products the home offers' },
-  { method: '*', path: '/api/daemon', why: "the process's own unit tool and daemon proof" },
-  { method: '*', path: '/products/:product', why: "one product's wiki" },
-  { method: '*', path: '/products/:product/*', why: "one product's wiki" },
+  { method: 'ALL', path: '/api/daemon', why: "the process's own unit tool and daemon proof" },
+  { method: 'ALL', path: '/products/:product', why: "one product's wiki" },
+  { method: 'ALL', path: '/products/:product/*', why: "one product's wiki" },
 ];
 
 /**
@@ -202,44 +206,30 @@ export const SCOPES: readonly ScopePermission[] = [
   { audience: 'local', permissions: ['local', 'discover'] },
 ];
 
-/** A stub fill port: the gate checks the attempt's command surface, never a command's work. */
-const stubPort: FillCommandPort = {
-  contract: { vertex: [], edge: [] } as unknown as FillCommandPort['contract'],
+/** Fixture grants cover all six unit commands and use the real definition builder. */
+const attemptPort: FillCommandPort = {
+  contract: {
+    dictionary: [],
+    vertex: [{ name: 'example', table: 'example', capability: 'fixture', key: ['name'], fields: [{ name: 'name', type: 'text' }] }],
+    edge: [{ name: 'example-link', capability: 'fixture', from: ['example'], to: ['example'], fields: [], repeats: false,
+      labels: { en: { out: 'links', in: 'linked by' }, ru: { out: 'links', in: 'linked by' } }, cardinality: { from: 'many', to: 'many' } }],
+  },
   revision: 'gate',
-  relations: [],
-  canRetract: false,
-  canAsk: false,
-  execute: async () => ({}),
+  primary: { kind: 'example', fields: ['name'] },
+  relations: [{ kind: 'example-link', fields: [] }],
+  canRetract: true,
+  canAsk: true,
+  async execute() { throw new Error('No writes are issued by the structural gate.'); },
 };
 
-/**
- * The attempt's command port: the fill command registry, with a definition for every unit command the port declares.
- * A run grants its unit some of them; the structural gate checks that every one of the six has a command, a route, an
- * OpenAPI entry and a discovery record, whatever a particular run granted.
- */
-function attemptCommands(): NonNullable<OperationContext['attempt']>['commands'] {
-  const base = fillCommands(stubPort);
-  const get = (name: CommandName) => base.get(name) ?? {
-    definition: { name, description: `The unit command ${name}.`, inputSchema: {} },
-    request: z.unknown(),
-  };
-  return { get, execute: (name, input) => base.execute(name, input) };
+export function publishedScope(read?: OperationContext['read']): OperationContext {
+  return { audience: 'published', permissions: [...SCOPES[0]!.permissions], ...(read === undefined ? {} : { read }) };
 }
 
-/** The refusal a graph read answers when the context has no graph: a real answer of the read path, no stub body. */
-const noGraph = (): never => { throw new Error('The gate reads no graph.'); };
-
-/** The published scope of a product, as the server builds it (src/server/knowledge.ts). */
-export function publishedScope(read: () => Promise<never> = noGraph): OperationContext {
-  return { audience: 'published', permissions: [...SCOPES[0]!.permissions], read: async () => read as never };
-}
-
-/** The attempt scope, with the fill command port the run's units are bound to. */
 export function attemptScope(run = 'gate-run', unit = 'gate-unit'): OperationContext {
   return {
     audience: 'attempt', permissions: [...SCOPES[1]!.permissions],
-    attempt: { run, unit, commands: attemptCommands() },
-    read: async () => noGraph as never,
+    attempt: { run, unit, commands: fillCommands(attemptPort) },
   };
 }
 
@@ -249,22 +239,6 @@ export function pluginScope(unitId = 'gate-unit'): OperationContext {
     audience: 'plugin', permissions: [...SCOPES[2]!.permissions],
     plugin: { unitId, active: () => true, finalReconciliation: false },
   };
-}
-
-/** The local operator scope of `madarch plugin check|run`. */
-export function localScope(): OperationContext {
-  return {
-    audience: 'local', permissions: [...SCOPES[3]!.permissions],
-    localPlugin: { check: async () => ({}), run: async () => ({ ok: true }) },
-  };
-}
-
-/** The scope one audience's surface is built with. */
-export function scopeOf(audience: OperationContext['audience']): OperationContext {
-  if (audience === 'published') return publishedScope();
-  if (audience === 'attempt') return attemptScope();
-  if (audience === 'plugin') return pluginScope();
-  return localScope();
 }
 
 // ---- the pure checks, over data the caller supplies ----------------------------------------------
@@ -304,6 +278,13 @@ export function registryTableViolations(entries: readonly Operation[]): Architec
       commands.set(command, entry.id);
       if (entry.command.length === 0) found.push(violationOf(file, 1, `${entry.id} names an empty command`));
     }
+    if ((entry.method !== undefined || entry.path !== undefined) &&
+        (entry.method === undefined || entry.path === undefined || entry.command === undefined)) {
+      found.push(violationOf(file, 1, `${entry.id} must declare one HTTP method, path and command`));
+    }
+    if (entry.command !== undefined && !entry.audiences.includes('local') && entry.method === undefined) {
+      found.push(violationOf(file, 1, `${entry.id} has a command and no HTTP route`));
+    }
     if (entry.method !== undefined && entry.path !== undefined) {
       const route = `${entry.method} ${entry.path}`;
       const held = routes.get(route);
@@ -334,7 +315,7 @@ export function registryTableViolations(entries: readonly Operation[]): Architec
     }
     // The error schema is one schema for every operation: `operationError` is what the dispatcher validates a refusal
     // with, so an operation that states another shape states a shape nothing checks.
-    if (!same(entry.error, operationError)) found.push(violationOf(file, 1, `${entry.id} states an error schema other than the one operation error`));
+    if (entry.error !== operationError) found.push(violationOf(file, 1, `${entry.id} states an error schema other than the one operation error`));
     if (!entry.errors.includes('OPERATION_UNAVAILABLE')) {
       found.push(violationOf(file, 1, `${entry.id} declares no OPERATION_UNAVAILABLE code, and the dispatcher refuses with it`));
     }
@@ -368,16 +349,23 @@ export function expectedRoutes(entries: readonly Operation[], scope: OperationCo
  */
 export function builtRouteViolations(entries: readonly Operation[], scope: OperationContext, built: BuiltSurface): ArchitectureViolation[] {
   const found: ArchitectureViolation[] = [];
-  const file = 'src/server/operations.ts';
-  const expected = expectedRoutes(entries, scope);
-  const expectedKeys = new Set(expected.map((route) => `${route.method} ${route.path}`));
-  const answered = new Set(built.routes.map((route) => `${route.method} ${route.path}`));
+  const file = scope.audience === 'attempt' ? 'src/fill/attempt-api.ts' : 'src/server/http.ts';
+  const keyOf = (route: SurfaceRoute) => `${route.method} ${route.path}`;
+  const expectedKeys = new Set([...expectedRoutes(entries, scope).map(keyOf), 'GET /api/openapi.json']);
+  const allowed = new Set(scope.audience === 'published' ? SERVICE_ROUTES.map(keyOf) : []);
+  const answered = new Map<string, number>();
+  for (const route of built.routes) {
+    const key = keyOf(route);
+    answered.set(key, (answered.get(key) ?? 0) + 1);
+  }
   for (const key of expectedKeys) {
     if (!answered.has(key)) found.push(violationOf(file, 1, `the ${scope.audience} app answers no ${key}`));
   }
-  for (const key of answered) {
-    if (key === 'GET /api/openapi.json') continue;
-    if (!expectedKeys.has(key)) found.push(violationOf(file, 1, `the ${scope.audience} app answers ${key}, and the registry allows no such route`));
+  for (const [key, count] of answered) {
+    if (count > 1) found.push(violationOf(file, 1, `the ${scope.audience} app registers ${key} ${count} times`));
+    if (!expectedKeys.has(key) && !allowed.has(key)) {
+      found.push(violationOf(file, 1, `the ${scope.audience} app answers ${key}, and the registry allows no such route`));
+    }
   }
   return found;
 }
@@ -412,29 +400,31 @@ export function openApiViolations(entries: readonly Operation[], scope: Operatio
     if (!expected.some((route) => route.method === operation.method && route.path === operation.path)) {
       found.push(violationOf(file, 1, `the OpenAPI document states ${entry.operationId}, which the ${scope.audience} context does not allow`));
     }
-    // The required fields of the document are the required fields of the operation's schema: a path parameter is
-    // always required, a query parameter is required when the schema requires it, and the body states every field
-    // the schema names outside the path.
-    const schema = z.toJSONSchema(operation.input, { io: 'input' }) as { required?: string[]; properties?: Record<string, unknown> };
-    const required = schema.required ?? [];
-    const pathNames = new Set<string>();
-    operationPath(operation.path, (name) => { pathNames.add(name); return name; });
-    for (const parameter of entry.parameters) {
-      const wanted = parameter.in === 'path' || (parameter.in === 'query' && required.includes(parameter.name));
-      if (parameter.required !== wanted) {
-        found.push(violationOf(file, 1, `the OpenAPI entry ${entry.operationId} states its ${parameter.in} parameter ${parameter.name} as ${parameter.required ? 'required' : 'optional'} and the schema says ${wanted ? 'required' : 'optional'}`));
-      }
+    const schema = operation.inputDescription(scope) as { required?: string[]; properties?: Record<string, unknown> };
+    const parameters: OpenApiEntry['parameters'][number][] = [];
+    operationPath(operation.path, name => {
+      parameters.push({ name, in: 'path', required: true, schema: schema.properties?.[name] ?? { type: 'string', minLength: 1 } });
+      return name;
+    });
+    const nonPath = Object.entries(schema.properties ?? {}).filter(([name]) => !parameters.some(parameter => parameter.name === name));
+    const required = schema.required?.filter(name => nonPath.some(([key]) => key === name));
+    if (operation.method === 'GET') {
+      for (const [name, property] of nonPath) parameters.push({ name, in: 'query', required: required?.includes(name) ?? false, schema: property });
     }
-    const nonPath = Object.keys(schema.properties ?? {}).filter((name) => !pathNames.has(name));
-    const bodyMethod = operation.method !== 'GET';
-    if (bodyMethod && entry.bodyProperties !== undefined) {
-      const missing = nonPath.filter((name) => !entry.bodyProperties!.includes(name));
-      if (missing.length > 0) found.push(violationOf(file, 1, `the OpenAPI body of ${entry.operationId} states no ${missing.join(', ')}`));
-      const bodyRequired = required.filter((name) => nonPath.includes(name));
-      const wanted = operation.permission !== 'fill' || bodyRequired.length > 0 || schema.properties === undefined;
-      if (entry.bodyRequired !== wanted) {
-        found.push(violationOf(file, 1, `the OpenAPI body of ${entry.operationId} is ${entry.bodyRequired === true ? 'required' : 'optional'} and the schema says ${wanted ? 'required' : 'optional'}`));
-      }
+    const ordered = (items: typeof entry.parameters) => [...items].sort((a, b) =>
+      byCodePoint(`${a.in}:${a.name}`, `${b.in}:${b.name}`));
+    if (!same(ordered(entry.parameters), ordered(parameters))) {
+      found.push(violationOf(file, 1, `the OpenAPI parameters of ${entry.operationId} differ from the operation input`));
+    }
+    const expectsBody = operation.method !== 'GET' && (operation.method !== 'DELETE' || nonPath.length > 0);
+    const body = !expectsBody ? undefined : schema.properties === undefined ? schema : {
+      ...schema, properties: Object.fromEntries(nonPath), ...(required === undefined ? {} : { required }),
+    };
+    const bodyRequired = expectsBody
+      ? operation.method !== 'DELETE' && (operation.permission !== 'fill' || !!required?.length || schema.properties === undefined)
+      : undefined;
+    if (!same(entry.bodySchema, body) || entry.bodyRequired !== bodyRequired) {
+      found.push(violationOf(file, 1, `the OpenAPI body of ${entry.operationId} differs from the operation input`));
     }
     const success = String(operation.successStatus ?? 200);
     if (!entry.responses.includes(success)) found.push(violationOf(file, 1, `the OpenAPI entry ${entry.operationId} states no ${success} success response`));
@@ -456,7 +446,11 @@ export function describeViolations(entries: readonly Operation[], scope: Operati
     found.push(violationOf(file, 1, `the ${scope.audience} discovery record lists ${built.described.length} operations, and the registry allows ${expected.length}`));
   }
   for (const entry of expected) {
-    const stated = built.described.find((record) => record['id'] === entry.id);
+    const matches = built.described.filter(record => record?.['id'] === entry.id);
+    const [stated] = matches;
+    if (matches.length > 1) {
+      found.push(violationOf(file, 1, `the ${scope.audience} discovery record lists ${entry.id} ${matches.length} times`));
+    }
     if (stated === undefined) {
       found.push(violationOf(file, 1, `the ${scope.audience} discovery record does not list ${entry.id}`));
       continue;
@@ -483,8 +477,8 @@ export function describeViolations(entries: readonly Operation[], scope: Operati
     }
   }
   for (const stated of built.described) {
-    if (expected.some((entry) => entry.id === stated['id'])) continue;
-    found.push(violationOf(file, 1, `the ${scope.audience} discovery record lists ${String(stated['id'])}, which the registry does not allow in this context`));
+    if (expected.some((entry) => entry.id === stated?.['id'])) continue;
+    found.push(violationOf(file, 1, `the ${scope.audience} discovery record lists ${String(stated?.['id'])}, which the registry does not allow in this context`));
   }
   return found;
 }
@@ -519,7 +513,8 @@ export function builtCommandViolations(entries: readonly Operation[], leaves: re
     .map((entry) => entry.command!.join(' ')))];
   const built = leaves.map((leaf) => leaf.join(' '));
   for (const command of expected) if (!built.includes(command)) found.push(violationOf(file, 1, `the ${audience} command line answers no "${command}"`));
-  for (const command of built) if (!expected.includes(command)) found.push(violationOf(file, 1, `the ${audience} command line answers "${command}", and the registry allows no such command`));
+  for (const command of built) if (!expected.includes(command) && !SERVICE_COMMANDS.some(service => service.command === command)
+    && !(audience === 'attempt' && ATTEMPT_HELP_GROUPS.includes(command))) found.push(violationOf(file, 1, `the ${audience} command line answers "${command}", and the registry allows no such command`));
   const counts = new Map<string, number>();
   for (const command of built) counts.set(command, (counts.get(command) ?? 0) + 1);
   for (const [command, count] of counts) if (count > 1) found.push(violationOf(file, 1, `the ${audience} command line answers "${command}" ${count} times`));
@@ -622,7 +617,7 @@ export function routeSourceViolations(
     }
     const allowed = kept(serviceRoutes, route.app);
     for (const method of route.methods) {
-      if (allowed.some((entry) => entry.path === route.path && (entry.method === '*' || entry.method === method))) continue;
+      if (allowed.some((entry) => entry.path === route.path && entry.method === method)) continue;
       const twin = operationRoutes.find((entry) => entry.path === route.path && entry.method === method);
       if (twin !== undefined) {
         found.push(violationOf(route.file, route.line, `the route ${method} ${route.path} is registered by hand and by the registry`));
@@ -639,7 +634,7 @@ export interface PluginSource {
   readonly protocolFile: string;
   readonly protocolMethods: readonly { readonly method: string; readonly line: number }[];
   /** The applied methods `src/plugin/stdio-operations.ts` adds by name, if any. */
-  readonly manualMethods: readonly { readonly method: string; readonly line: number }[];
+  readonly manualMethods: readonly { readonly method: string; readonly line: number; readonly file?: string }[];
   readonly parserFile: string;
   readonly parserSites: readonly { readonly what: string; readonly line: number }[];
   /** Whether the adapter's applied methods are the registry's stdio operations, and no name of its own. */
@@ -655,21 +650,23 @@ export interface PluginSource {
 export function pluginSurfaceViolations(
   entries: readonly Operation[],
   source: PluginSource,
-  announced: readonly string[],
-  visible: readonly string[],
+  announced: readonly string[] = [],
+  visible: readonly string[] = [],
 ): ArchitectureViolation[] {
   const found: ArchitectureViolation[] = [];
   const file = 'src/plugin/stdio-operations.ts';
   const registryStdio = entries.filter((entry) => entry.stdio !== undefined).map((entry) => entry.id);
   const allowed = new Set([...registryStdio, ...LIFECYCLE_MESSAGES]);
   if (!source.registersFromRegistry) {
-    found.push(violationOf(file, 1, 'the stdio adapter does not build its applied methods from the registry\'s stdio operations'));
+    found.push(violationOf('src/plugin/host.ts', 1, 'the stdio adapter does not build its applied methods from the registry\'s stdio operations'));
   }
   for (const id of announced) {
     if (!visible.includes(id)) found.push(violationOf(file, 1, `the stdio adapter announces ${id}, which the registry does not allow in a plugin context`));
   }
   for (const id of visible) {
-    if (!announced.includes(id)) found.push(violationOf(file, 1, `the registry allows ${id} in a plugin context and the adapter does not announce it`));
+    const count = announced.filter(name => name === id).length;
+    if (count === 0) found.push(violationOf(file, 1, `the registry allows ${id} in a plugin context and the adapter does not announce it`));
+    if (count > 1) found.push(violationOf(file, 1, `the stdio adapter announces ${id} ${count} times`));
   }
   for (const method of source.protocolMethods) {
     if (!allowed.has(method.method)) {
@@ -677,9 +674,7 @@ export function pluginSurfaceViolations(
     }
   }
   for (const method of source.manualMethods) {
-    if (!registryStdio.includes(method.method)) {
-      found.push(violationOf(file, method.line, `the stdio adapter registers the applied method "${method.method}" by hand, and an applied method is a registry operation`));
-    }
+    found.push(violationOf(method.file ?? file, method.line, `the stdio adapter registers the applied method "${method.method}" by hand, and an applied method is a registry operation`));
   }
   for (const site of source.parserSites) {
     found.push(violationOf(source.parserFile, site.line, `${site.what} parses the command line itself, and the plugin's commands are Commander commands of the registry`));
@@ -857,14 +852,14 @@ function enclosingFunctions(node: Node): Node[] {
   const chain: Node[] = [];
   let current = node['parent'] as Node | undefined;
   while (current !== undefined) {
-    if (typeof current['type'] === 'string' && /Function|ArrowFunction/u.test(String(current['type']))) chain.push(current);
+    if (typeof current['type'] === 'string' && (/Function/u.test(current['type']) || current['type'] === 'ClassMethod')) chain.push(current);
     current = current['parent'] as Node | undefined;
   }
   return chain;
 }
 
 function functionName(node: Node): string | undefined {
-  const identifier = node['identifier'] as Node | undefined;
+  const identifier = (node['identifier'] ?? node['key']) as Node | undefined;
   if (identifier === undefined) return undefined;
   return identifier['type'] === 'Identifier' && typeof identifier['value'] === 'string' ? identifier['value'] : stringValue(identifier);
 }
@@ -976,7 +971,7 @@ export function pluginSource(root: string): PluginSource {
     }
   }
   const stdio = readModule(root, 'src/plugin/stdio-operations.ts');
-  const manualMethods: { method: string; line: number }[] = [];
+  const manualMethods: { method: string; line: number; file?: string }[] = [];
   for (const node of nodesOf(stdio.tree)) {
     if (node['type'] !== 'CallExpression') continue;
     const callee = node['callee'] as Node | undefined;
@@ -1007,6 +1002,29 @@ export function pluginSource(root: string): PluginSource {
     });
     registersFromRegistry = wired;
   }
+  const host = readModule(root, 'src/plugin/host.ts');
+  const forwards = new Set<string>();
+  for (const node of nodesOf(host.tree)) {
+    const names = enclosingFunctions(node).map(functionName);
+    if (node['type'] === 'CallExpression') {
+      const callee = node['callee'] as Node | undefined;
+      const member = callee?.['property'];
+      if (named(member, 'receive') && names.includes('open')) forwards.add('receive');
+      if (named(member, 'answerApplication') && names.includes('receive')) forwards.add('answerApplication');
+      if (named(callee, 'receivePluginOperation') && names.includes('answerApplication')) forwards.add('dispatch');
+    }
+    if (node['type'] === 'BinaryExpression' && ['===', '!==', '==', '!='].includes(String(node['operator']))) {
+      const methodComparedWith = (member: unknown, literal: unknown): string | undefined => {
+        const access = member as Node | undefined;
+        return access?.['type'] === 'MemberExpression' && named(access['property'], 'method') ? stringValue(literal) : undefined;
+      };
+      const method = methodComparedWith(node['left'], node['right']) ?? methodComparedWith(node['right'], node['left']);
+      if (method !== undefined && !LIFECYCLE_MESSAGES.includes(method)) {
+        manualMethods.push({ method, line: lineOf(host, node), file: host.file });
+      }
+    }
+  }
+  registersFromRegistry &&= forwards.size === 3;
   const parser = readModule(root, 'src/plugin/cli.ts');
   const parserSites: { what: string; line: number }[] = [];
   for (const node of nodesOf(parser.tree)) {
@@ -1049,7 +1067,7 @@ function parameterLiterals(node: Node, name: string): string[] {
 export function sourceRoutes(root: string): SourceRoute[] {
   return registrationsOf(root).map((registration) => ({
     file: registration.source, line: registration.line, app: registration.app, call: registration.callName,
-    methods: registration.methods ?? [],
+    methods: registration.methods?.map(method => method === '*' ? 'ALL' : method) ?? [],
     path: registration.path,
     // A mount or a registration beside the helper names one address; a route names its method and its address.
     written: registration.outsideHelper === true || registration.unresolvedMount === true
@@ -1062,141 +1080,91 @@ export function sourceRoutes(root: string): SourceRoute[] {
 
 // ---- the build, and the rule ---------------------------------------------------------------------
 
-/** Build one context's REST surface from the product's own adapter: the app, its OpenAPI document and its discovery. */
-async function buildRest(scope: OperationContext): Promise<{ app: Hono; built: BuiltSurface }> {
-  const app = new Hono();
-  mountOperations(app, scope);
-  return { app, built: await builtSurfaceOf(app) };
+export function publishedHandler(scope: OperationContext): ServerHandler {
+  return createHandler({
+    log: () => {}, errorLog: () => {},
+    // Discovery only needs the operation scope. Other wiki services are never invoked here.
+    wiki: {} as import('../../../src/server/wiki-app.js').WikiPart,
+    knowledge: { operations: scope } as import('../../../src/server/knowledge.js').KnowledgePart,
+  });
 }
 
-/** What an app built from the registry answers: its routes, its OpenAPI document and its discovery record. */
-export async function builtSurfaceOf(app: Hono): Promise<BuiltSurface> {
-  const routes = app.routes.filter((route) => route.method !== 'ALL').map((route) => ({ method: route.method, path: route.path }));
+/** Read the route table and the discovery resources from the same handler. */
+export async function readSurface(
+  routes: readonly SurfaceRoute[], request: (path: string) => Response | Promise<Response>,
+): Promise<BuiltSurface> {
   const openapi: OpenApiEntry[] = [];
   interface Documented {
     operationId?: string;
-    parameters?: { name?: string; in?: string; required?: boolean }[];
-    requestBody?: { required?: boolean; content?: Record<string, { schema?: { properties?: Record<string, unknown> } }> };
+    parameters?: { name?: string; in?: string; required?: boolean; schema?: unknown }[];
+    requestBody?: { required?: boolean; content?: Record<string, { schema?: { $ref?: string } }> };
     responses?: Record<string, unknown>;
   }
-  const document = await (await app.request('/api/openapi.json')).json() as { paths?: Record<string, Record<string, Documented>> };
-  for (const [path, methods] of Object.entries(document.paths ?? {})) {
+  const read = async <T>(path: string): Promise<T | undefined> => {
+    const answer = await request(path);
+    return answer.ok ? await answer.json().catch(() => undefined) as T | undefined : undefined;
+  };
+  const document = await read<{
+    paths?: Record<string, Record<string, Documented>>;
+    components?: { schemas?: Record<string, unknown> };
+  }>('/api/openapi.json');
+  for (const [path, methods] of Object.entries(document?.paths ?? {})) {
     for (const [method, entry] of Object.entries(methods)) {
-      const body = entry.requestBody === undefined ? undefined : Object.values(entry.requestBody.content ?? {})[0]?.schema;
+      const declared = entry.requestBody?.content?.['application/json']?.schema;
+      const prefix = '#/components/schemas/';
+      const ref = declared?.$ref;
+      const component = ref?.startsWith(prefix) ? document?.components?.schemas?.[ref.slice(prefix.length)] : undefined;
+      const body = component === undefined || ref === undefined ? declared : JSON.parse(JSON.stringify(component),
+        (key, value: unknown) => key === '$ref' && typeof value === 'string' && value.startsWith(ref + '/') ? '#' + value.slice(ref.length) : value);
       openapi.push({
         method, path, operationId: String(entry.operationId),
         responses: Object.keys(entry.responses ?? {}),
-        parameters: (entry.parameters ?? []).map((parameter) => ({ name: String(parameter.name), in: String(parameter.in), required: parameter.required === true })),
-        bodyProperties: body?.properties === undefined ? undefined : Object.keys(body.properties),
+        parameters: (entry.parameters ?? []).map(parameter => ({
+          name: String(parameter.name), in: String(parameter.in), required: parameter.required === true, schema: parameter.schema,
+        })),
+        bodySchema: body,
         bodyRequired: entry.requestBody?.required,
       });
     }
   }
-  const list = await (await app.request('/api/operations')).json() as { data?: Record<string, unknown>[] };
-  const described = list.data ?? [];
+  const list = await read<{ data?: Record<string, unknown>[] }>('/api/operations');
+  const described = Array.isArray(list?.data) ? list.data : [];
   const describedOne = new Map<string, Record<string, unknown>>();
   for (const record of described) {
-    if (typeof record['id'] !== 'string') continue;
-    const answer = await app.request(`/api/operations/${encodeURIComponent(record['id'])}`);
-    if (!answer.ok) continue;
-    const single = await answer.json() as { data?: Record<string, unknown> };
-    if (single.data !== undefined) describedOne.set(record['id'], single.data);
+    if (typeof record?.['id'] !== 'string') continue;
+    const single = await read<{ data?: Record<string, unknown> }>(`/api/operations/${encodeURIComponent(record['id'])}`);
+    if (single?.data !== undefined) describedOne.set(record['id'], single.data);
   }
-  return { routes: [...routes, { method: 'GET', path: '/api/openapi.json' }], openapi, described, describedOne };
+  return { routes, openapi, described, describedOne };
 }
 
-/** The Commander leaves the product's own builder makes for one audience. */
-function buildCommander(entries: readonly Operation[], audience: 'published' | 'attempt'): string[][] {
+export function builtSurfaceOf(app: Hono): Promise<BuiltSurface> {
+  return readSurface(app.routes.map(({ method, path }) => ({ method, path })), path => app.request(path));
+}
+
+/** Run the actual product parser's registration step for each command it accepts. */
+export function commanderLeaves(audience: 'published' | 'attempt'): string[][] {
   const previous = process.env.MADARCH_RUN_TOKEN;
   if (audience === 'attempt') process.env.MADARCH_RUN_TOKEN = 'gate-attempt';
   else delete process.env.MADARCH_RUN_TOKEN;
   try {
-    const program = new Command();
-    const groups = [...new Set(entries
-      .filter((entry) => entry.command !== undefined && (entry.audiences.includes(audience) || entry.audiences.includes('local')))
-      .map((entry) => entry.command![0]!))].sort();
-    for (const group of groups) configureOperationCommands(program.command(group), group, () => {}, [group]);
     const leaves: string[][] = [];
     const walk = (command: Command, path: string[]): void => {
-      if (command.commands.length === 0) {
-        if (path.length > 0) leaves.push(path);
-        return;
-      }
+      if (command.commands.length === 0) leaves.push(path);
       for (const child of command.commands) walk(child, [...path, child.name()]);
     };
-    for (const group of program.commands) walk(group, [group.name()]);
+    for (const name of Object.keys(COMMANDS)) {
+      const { program } = createProductCommand([name]);
+      for (const group of program.commands) {
+        // The legacy parser registers all service groups on each invocation.
+        if (group.name() === name) walk(group, [group.name()]);
+      }
+    }
     return leaves;
   } finally {
     if (previous === undefined) delete process.env.MADARCH_RUN_TOKEN;
     else process.env.MADARCH_RUN_TOKEN = previous;
   }
-}
-
-/** The stdio operations the adapter answers, asked the way a plugin asks: over one frame. */
-async function stdioAnswer(): Promise<{ names: string[]; unknownRefused: boolean }> {
-  const factory = (unitId: string): OperationContext => pluginScope(unitId);
-  const list = await receivePluginOperation({ jsonrpc: '2.0', id: 1, method: 'operations.list', params: { unitId: 'gate-unit', input: {} } }, factory);
-  const result = list['result'] as { data?: { id?: string }[] } | undefined;
-  const names = (result?.data ?? []).map((entry) => String(entry.id));
-  // A retired applied method — `putEntity` was a manual RPC before the registry carried the writes — is refused, never
-  // answered: the adapter's one door is the registry.
-  const retired = await receivePluginOperation({ jsonrpc: '2.0', id: 2, method: 'putEntity', params: { unitId: 'gate-unit', input: {} } }, factory);
-  const error = retired['error'] as { data?: { error?: { code?: string } } } | undefined;
-  return { names, unknownRefused: error?.data?.error?.code === 'OPERATION_UNAVAILABLE' };
-}
-
-/** The wire probe: one request per operation of the context, and the answer's own shape. */
-async function wireAnswers(app: Hono, entries: readonly Operation[], scope: OperationContext): Promise<{ id: string; status: number; body: unknown }[]> {
-  const answers: { id: string; status: number; body: unknown }[] = [];
-  for (const entry of visibleOf(entries, scope)) {
-    if (entry.method === undefined || entry.path === undefined) continue;
-    const path = operationPath(entry.path, () => 'gate-identity');
-    let answer: Response;
-    try {
-      answer = entry.method === 'GET'
-        ? await app.request(path)
-        : await app.request(path, { method: entry.method, headers: { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' }, body: '{}' });
-    } catch {
-      answers.push({ id: entry.id, status: 500, body: undefined });
-      continue;
-    }
-    let body: unknown;
-    try { body = await answer.json(); } catch { body = undefined; }
-    answers.push({ id: entry.id, status: answer.status, body });
-  }
-  return answers;
-}
-
-/** The CLI's own wire answer: the release command line, pointed at the app of one context. */
-async function cliWireAnswers(app: Hono, scope: OperationContext): Promise<{ id: string; status: number; body: unknown }[]> {
-  const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: (request) => app.fetch(request) });
-  const answers: { id: string; status: number; body: unknown }[] = [];
-  try {
-    const invocations: readonly { readonly id: string; readonly args: readonly string[] }[] = [
-      { id: 'operations.list', args: ['describe', '--json'] },
-      { id: 'graph.search', args: ['graph', 'search', 'gate-phrase', '--json', '--limit', '1'] },
-    ];
-    for (const invocation of invocations) {
-      const env = { ...process.env, MADARCH_API_URL: server.url.origin } as Record<string, string>;
-      // The attempt's scoped line reads the run and unit from the environment and its token as the authorization.
-      if (scope.audience === 'attempt') {
-        env['MADARCH_RUN_TOKEN'] = 'gate-token';
-        env['MADARCH_RUN_ID'] = 'gate-run';
-        env['MADARCH_UNIT_ID'] = 'gate-unit';
-      }
-      const child = Bun.spawn([process.execPath, 'scripts/madarch.ts', ...invocation.args], { env, stdout: 'pipe', stderr: 'pipe', cwd: repositoryRoot() });
-      const out = await new Response(child.stdout).text();
-      await child.exited;
-      const line = out.trim().split('\n').at(-1) ?? '';
-      let body: unknown;
-      try { body = JSON.parse(line); } catch { body = undefined; }
-      const error = (body as { error?: unknown } | undefined)?.error;
-      answers.push({ id: invocation.id, status: typeof error === 'object' && error !== null ? 500 : 200, body });
-    }
-  } finally {
-    server.stop(true);
-  }
-  return answers;
 }
 
 /**
@@ -1214,26 +1182,32 @@ export async function surfaceViolations(root: string): Promise<ArchitectureViola
   found.push(...scopePermissionViolations(root));
   found.push(...surfaceImportViolations(root));
 
+  const published = publishedScope();
+  const handler = publishedHandler(published);
+  const rest = await readSurface(handler.routes(), path => handler(new Request(`http://localhost${path}`)));
+  const attempt = attemptScope();
+  // Discovery reads grants, never the database. The bound wire case supplies an actual graph owner.
+  const source: AgentGraphSource = { folder: root, owner: { transaction: async () => {
+    throw new Error('Discovery must not open a graph transaction.');
+  } } };
+  const serving = startAgentGraph(source, { runId: attempt.attempt!.run, unitId: attempt.attempt!.unit, commands: attemptPort });
+  try {
+    const scoped = await readSurface(serving.routes(), path => fetch(serving.endpoint.url + path, {
+      headers: { authorization: `Bearer ${serving.endpoint.token}` },
+    }));
+    for (const [scope, built] of [[published, rest], [attempt, scoped]] as const) {
+      found.push(...builtRouteViolations(operations, scope, built));
+      found.push(...openApiViolations(operations, scope, built));
+      found.push(...describeViolations(operations, scope, built));
+    }
+  } finally {
+    await serving.close();
+  }
   for (const audience of ['published', 'attempt'] as const) {
-    const scope = scopeOf(audience);
-    const { app, built } = await buildRest(scope);
-    found.push(...builtRouteViolations(operations, scope, built));
-    found.push(...openApiViolations(operations, scope, built));
-    found.push(...describeViolations(operations, scope, built));
-    found.push(...wireViolations(operations, await wireAnswers(app, operations, scope)));
-    found.push(...wireViolations(operations, await cliWireAnswers(app, scope)));
-    found.push(...builtCommandViolations(operations, buildCommander(operations, audience), audience));
+    found.push(...builtCommandViolations(operations, commanderLeaves(audience), audience));
   }
 
-  const stdio = await stdioAnswer();
-  const pluginVisible = visibleOf(operations, scopeOf('plugin')).map((entry) => entry.id);
-  found.push(...pluginSurfaceViolations(operations, pluginSource(root), stdio.names, pluginVisible));
-  if (!stdio.names.includes('operations.list')) {
-    found.push(violationOf('src/plugin/stdio-operations.ts', 1, 'the stdio adapter does not answer operations.list, and a plugin discovers its contract through it'));
-  }
-  if (!stdio.unknownRefused) {
-    found.push(violationOf('src/plugin/stdio-operations.ts', 1, 'the stdio adapter answers an applied method outside the registry instead of refusing it'));
-  }
+  found.push(...pluginSurfaceViolations(operations, pluginSource(root)));
 
   const registryGroups = [...new Set(operations.flatMap((entry) => (entry.command === undefined ? [] : [entry.command[0]!])))].sort();
   const command = commandSource(root);
