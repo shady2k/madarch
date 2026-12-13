@@ -146,6 +146,33 @@ test('the logs page reads every source, filters through the route and opens a ro
   }
 });
 
+/**
+ * The trace is a source of its own (ALX-3959): the run's card links it by name, so the address binds the page's source,
+ * and the source menu's empty choice says what it leaves out rather than promising the trace under «Все».
+ */
+test('the address names the trace as the source, and the source menu says what «Все» leaves out', async () => {
+  await setWikiLanguage('ru');
+  window.history.replaceState({}, '', '/p/logs?run=fill-a&source=trace');
+  const page = await render();
+  try {
+    // The page's first read carries the source the address asked for, beside the run.
+    expect(variables[0]?.['sources']).toEqual(['trace']);
+    expect(variables[0]?.['run']).toBe('fill-a');
+    // The choice that keeps every source but the trace says so.
+    const trigger = page.container.querySelector('[data-testid="log-source"]') as HTMLElement | null;
+    expect(trigger).not.toBeNull();
+    await act(async () => {
+      trigger!.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true, button: 0, pointerType: 'mouse' }));
+      trigger!.click();
+    });
+    await settle(6);
+    expect(document.querySelector('[data-testid="log-source-"]')?.textContent).toBe('Все, кроме трассы');
+  } finally {
+    await page.close();
+    window.history.replaceState({}, '', '/p/logs');
+  }
+});
+
 test('the search is highlighted, the follow control pauses the tail, and an empty answer says so', async () => {
   await setWikiLanguage('ru');
   const page = await render();

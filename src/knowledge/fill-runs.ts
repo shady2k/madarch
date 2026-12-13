@@ -12,7 +12,7 @@ import { engineDisplay } from '../server/engine-location.js';
 import { blockCauseOf, skipCauseOf } from '../fill/wait-cause.js';
 import { producerSucceeded } from '../fill/producer-outcomes.js';
 import { refusalOf } from './refusal-code.js';
-import { readRunQuestions, type AskedQuestion } from '../graph/questions.js';
+import { readGenerationQuestions, readRunQuestions, type AskedQuestion } from '../graph/questions.js';
 import type { QuestionProjection } from './question-projection.js';
 import type { GraphContract } from '../graph/contract.js';
 
@@ -224,6 +224,7 @@ export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId:
     return {
       unitId: outcome.unitId, generation: outcome.generation, kind: outcome.kind, plugin: outcome.plugin,
       outcome: outcome.outcome, produced: outcome.produced,
+      ...(outcome.producedIn === undefined ? {} : { reused: true as const, producedIn: outcome.producedIn, ...(outcome.sourceOutcome === undefined ? {} : { answer: outcome.sourceOutcome }) }),
       ...(outcome.end === undefined ? {} : { end: outcome.end }),
       ...(outcome.problems === undefined ? {} : { problems: outcome.problems }),
       ...(outcome.reason === undefined ? {} : { reason: outcome.reason }),
@@ -282,16 +283,36 @@ export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId:
     const completion = events.findLast(event => event.kind === 'run-completed-partial')?.summary;
     return shown([completion, ...reasons].filter(Boolean).join('; ') || 'The run ended with incomplete coverage.');
   };
+  // Every unit's wait is worked out once: the rows below show it, and the questions a producer's generation asked are read
+  // from the same wait (ALX-3959).
+  const waits = new Map(facts.history.map(unit => [`${unit.unitId}@${String(unit.generation)}`, waitOf(unit)] as const));
+  /**
+   * The questions the producer generation each waiting unit names asked, whatever run asked them (ALX-3959): a run that
+   * inherited another run's answer shows the question that answer opened, and that question belongs to the earlier run's
+   * attempts. One read per named generation, and none when the page was not asked for questions.
+   */
+  const generationQuestions = question === undefined ? new Map<string, readonly AskedQuestion[]>() : await owner.transaction('snapshot', async executor => {
+    const held = new Map<string, readonly AskedQuestion[]>();
+    for (const wait of waits.values()) {
+      if (wait === undefined || !('unitId' in wait) || wait.unitId === undefined || !('generation' in wait) || wait.generation === undefined) continue;
+      const key = `${wait.unitId}@${String(wait.generation)}`;
+      if (held.has(key)) continue;
+      held.set(key, await readGenerationQuestions(executor, wait.unitId, wait.generation, question, options.contract));
+    }
+    return held;
+  });
   return {
     ...summary,
     ...(run.state === 'completed_partial' ? { error: partialReason() } : {}),
     units: facts.history.map((unit) => {
-      const wait = waitOf(unit);
+      const wait = waits.get(`${unit.unitId}@${String(unit.generation)}`);
+      const askedKey = wait === undefined || !('unitId' in wait) || wait.unitId === undefined || !('generation' in wait) || wait.generation === undefined ? undefined : `${wait.unitId}@${String(wait.generation)}`;
+      const asked = askedKey === undefined ? undefined : generationQuestions.get(askedKey);
       return {
         unitId: unit.unitId, stage: unit.stageId, scope: unit.scopeKey, status: unit.state, phase: unitPhaseOf(unit.state), final: isFinalUnitPhase(unitPhaseOf(unit.state)),
         ...(unit.context.skippedBecause === undefined || unit.context.skippedBecause === null ? {} : { skippedBecause: unit.context.skippedBecause }),
         ...(blockCause(unit) === undefined ? {} : { blockedBecause: blockCause(unit)! }),
-        ...(wait === undefined ? {} : { wait }),
+        ...(wait === undefined ? {} : { wait: { ...wait, ...(asked === undefined ? {} : { questions: asked }) } }),
         generation: unit.generation, attempts: unit.context.attempt,
       };
     }),

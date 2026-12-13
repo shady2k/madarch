@@ -771,6 +771,57 @@ test('a historical block without a generation names the unit and borrows no othe
 });
 
 /**
+ * A run that inherited its producer's generation answered nothing itself (ALX-3959): the projection marks the completion as
+ * the earlier run's, keeps the answer that run gave beside the alias the fill makes of it, and the dependant's wait carries
+ * both — so the page says the record was reused instead of presenting it as this run's finding.
+ */
+test('a run that inherited a producer\'s generation carries the answer of the run that produced it', async () => {
+  await createRun(owner, { runId: 'reuse-earlier', product: 'reuse-product', at: 40_000 });
+  await createRun(owner, { runId: 'reuse-later', product: 'reuse-product', at: 40_100 });
+  await advanceRun(owner, { runId: 'reuse-later', event: { type: 'plan', at: 40_101, configuration: 'fixture' } });
+  await advanceRun(owner, { runId: 'reuse-later', event: { type: 'start', at: 40_102, stages: 1 } });
+  await createUnit(owner, { unitId: 'plugin-turns/agent:reuse-B', product: 'reuse-product', runId: 'reuse-earlier', stageId: 'plugin-turns', scopeKey: 'B', inputsDigest: 'fixture', retries: 0, at: 40_003 });
+  await createUnit(owner, { unitId: 'plugin-turns/probe-agent:reuse-C', product: 'reuse-product', runId: 'reuse-later', stageId: 'plugin-turns', scopeKey: 'C', inputsDigest: 'fixture', retries: 0, at: 40_103 });
+  await owner.transaction('write', async (tx) => {
+    const earlierUid = await readRunGraphUidIn(tx, 'reuse-earlier');
+    const laterUid = await readRunGraphUidIn(tx, 'reuse-later');
+    const unitUid = await readUnitGraphUidIn(tx, 'plugin-turns/agent:reuse-B', 1);
+    if (earlierUid === undefined || laterUid === undefined || unitUid === undefined) throw new Error('fixture unit is absent');
+    // The earlier run answered that it found nothing, and the later run inherited that generation rather than asking again.
+    await putFillVertexIn(tx, 'system.unit', unitUid, {
+      unit_name: 'plugin-turns/agent:reuse-B', generation: 1, product_name: 'reuse-product', stage_name: 'plugin-turns',
+      produced_kind: 'demo.beta', producer: 'agent-fill', state: 'published', published_at: 40_010,
+      outcome: 'empty', produced: 0, reason: 'nothing in this partition',
+    }, [
+      fillEdge('system.unit-run', 'system.unit', unitUid, 'system.run', earlierUid),
+      fillEdge('system.run-inherited-unit', 'system.run', laterUid, 'system.unit', unitUid),
+    ]);
+  });
+  await owner.transaction('write', async (tx) => {
+    const dependant = await readUnitGraphUidIn(tx, 'plugin-turns/probe-agent:reuse-C', 1);
+    if (dependant === undefined) throw new Error('fixture unit is absent');
+    await putFillVertexIn(tx, 'system.unit', dependant, { state: 'blocked' });
+  });
+  const sentence = (await import('../src/fill/wait-cause.js')).producerBlockReason('plugin-turns/agent:reuse-B', 1, 'empty');
+  await appendProgress(owner, { runId: 'reuse-later', at: 40_011, stage: 'plugin-turns', unitId: 'plugin-turns/probe-agent:reuse-C', generation: 1, kind: 'unit-blocked', summary: sentence });
+  const detail = await readFillRunDetail(owner, 'reuse-later', { now: 40_020, detail: true }) as unknown as {
+    readonly outcomes: readonly Record<string, unknown>[];
+    readonly units: readonly Record<string, unknown>[];
+  };
+  // The alias is the fill's own bookkeeping, and the answer beside it is what the producing run said.
+  expect(detail.outcomes).toEqual([expect.objectContaining({
+    unitId: 'plugin-turns/agent:reuse-B', generation: 1, outcome: 'unchanged', answer: 'empty', reused: true, producedIn: 'reuse-earlier', produced: 0,
+  })]);
+  const blocked = detail.units.find((unit) => unit.unitId === 'plugin-turns/probe-agent:reuse-C');
+  expect(blocked).toMatchObject({
+    wait: {
+      cause: 'producer', unitId: 'plugin-turns/agent:reuse-B', generation: 1,
+      completion: expect.objectContaining({ reused: true, producedIn: 'reuse-earlier', answer: 'empty' }),
+    },
+  });
+});
+
+/**
  * A completion whose sentence is a closure refusal carries the refusal's code beside it (ALX-3148, item 5): the answer
  * names the code, so the page words it in the reader's language and the sentence — with the local path and the closure's
  * 64-character hash — stays in the technical layer. A completion of any other failure carries no code.

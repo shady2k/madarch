@@ -68,6 +68,12 @@ export interface LogViewerLabels {
   readonly to: string;
   readonly search: string;
   readonly all: string;
+  /**
+   * What the source filter's empty choice promises, where the page keeps a source back from it: the dedicated page a
+   * reader reaches the trace on is opened by name, so the choice says «every other source» rather than «all»
+   * (ALX-3959). Absent means the same word as `all`.
+   */
+  readonly sourcesAll?: string;
   readonly older: string;
   readonly empty: string;
   readonly loading: string;
@@ -211,7 +217,7 @@ export function LogViewer({ entries, filters, onFilters, sources, runs, labels, 
     <Stack className="grid gap-2" data-testid="log-viewer" data-live={live ? 'true' : 'false'}>
       <FilterBar data-testid="log-filters">
         <FilterField>{labels.source}
-          <ChoiceMenu label={labels.source} value={filters.source} options={[{ value: '', label: labels.all }, ...sources]} onChange={(value) => { change('source', value); }} testId="log-source" />
+          <ChoiceMenu label={labels.source} value={filters.source} options={[{ value: '', label: labels.sourcesAll ?? labels.all }, ...sources]} onChange={(value) => { change('source', value); }} testId="log-source" />
         </FilterField>
         <FilterField>{labels.level}
           <ChoiceMenu label={labels.level} value={filters.level} options={[{ value: '', label: labels.all }, ...(['error', 'warn', 'info', 'debug'] as const).map((level) => ({ value: level, label: labels.levels[level] }))]} onChange={(value) => { change('level', value); }} testId="log-level-filter" />

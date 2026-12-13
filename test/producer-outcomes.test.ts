@@ -111,10 +111,12 @@ describe('observable producer completion', () => {
         { runId: 'first', unitId: 'a-unit', generation: 2, plugin: 'check', kind: 'Problem', outcome: 'empty', produced: 0 },
         { runId: 'first', unitId: 'z-unit', generation: 1, plugin: 'check', kind: 'Problem', outcome: 'completed', produced: 2, reason: 'partial answer', producerVersion: 'v1' },
       ]);
+      // The alias a run that inherited a generation holds names the run that produced it, and keeps that run's own
+      // answer beside the fill's bookkeeping «unchanged» (ALX-3959).
       expect(await readProducerOutcomes(owner, { unitId: 'a-unit', generation: 2 })).toEqual([
         first[1]!, { runId: 'second', unitId: 'a-unit', generation: 2, plugin: 'check', kind: 'Problem', outcome: 'unchanged', produced: 1 },
       ]);
-      expect(await readProducerOutcomes(owner, { runId: 'second', unitId: 'z-unit' })).toEqual([{ ...first[2]!, runId: 'second', outcome: 'unchanged' }]);
+      expect(await readProducerOutcomes(owner, { runId: 'second', unitId: 'z-unit' })).toEqual([{ ...first[2]!, runId: 'second', outcome: 'unchanged', producedIn: 'first', sourceOutcome: 'completed' }]);
       expect(await readProducerOutcomes(owner, { runId: 'first' })).toEqual(first);
       expect(await readProducerOutcomes(owner, { runId: 'missing' })).toEqual([]);
       await owner.transaction('snapshot', async tx => {
@@ -128,7 +130,7 @@ describe('observable producer completion', () => {
         queries.length = 0;
         expect(await readProducerOutcomesIn(executor, { runId: 'second' })).toEqual([
           { runId: 'second', unitId: 'a-unit', generation: 2, plugin: 'check', kind: 'Problem', outcome: 'unchanged', produced: 1 },
-          { ...first[2]!, runId: 'second', outcome: 'unchanged' },
+          { ...first[2]!, runId: 'second', outcome: 'unchanged', producedIn: 'first', sourceOutcome: 'completed' },
         ]);
         const outcomeReads = queries.filter(({values}) =>
           values.some(value => Array.isArray(value) && value.includes('outcome')));

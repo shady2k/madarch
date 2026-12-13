@@ -33,6 +33,13 @@ export interface ProducerRunOutcome extends ProducerOutcomeDraft {
   readonly runId: string;
   readonly unitId: string;
   readonly generation: number;
+  /**
+   * The run that produced this generation, where the run asked about inherited it instead: the answer is that run's own
+   * and this one is only holding it (ALX-3959). Absent when the run asked about produced the generation itself.
+   */
+  readonly producedIn?: string;
+  /** The producing run's own answer, where the alias above replaced it with the fill's bookkeeping `unchanged`. */
+  readonly sourceOutcome?: ProducerOutcome;
 }
 
 export function producerSucceeded(outcome: ProducerOutcome): boolean {
