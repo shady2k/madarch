@@ -10,11 +10,8 @@
 import { expect, test } from 'bun:test';
 import { parseKinds } from '../src/product/manifest/kinds.js';
 import { resolveFileText } from '../src/knowledge/file-text-kind.js';
-import { retainedWithdrawals } from '../src/fill/plugin-turns.js';
 import { agentTargetInScope, recordedRepositoryOf } from '../src/fill/agent-command-targets.js';
-import { canonicalEntity } from '../src/plugin/results.js';
-import { canonicalJson } from '../src/model/canonical.js';
-import type { PluginEdgeResult, PluginEntityRef } from '../src/plugin/protocol.js';
+import type { PluginEntityRef } from '../src/plugin/protocol.js';
 
 /** A catalogue whose chains are as long as the stock one's: a field names a symbol, a symbol a file, a file a repository. */
 function catalogue() {
@@ -98,24 +95,4 @@ test('ALX-3329: open_question refuses a nested derivative of an unpinned reposit
   // A file names no repository at all: it is out, while a product vertex that stands in no repository stays question-worthy.
   expect(agentTargetInScope({ manifest, fileText, pins: [{ id: 'app' }], withinPaths: () => true, candidate: { kind: 'fixture.file', key: { path: 'src/orders.ts' } } })).toBe(false);
   expect(agentTargetInScope({ manifest, fileText, pins: [], withinPaths: () => true, candidate: { kind: 'fixture.symbol', key: { name: 'product' } } })).toBe(true);
-});
-
-test('ALX-3329: a withdrawal row whose ends did not resolve names no retained fact and leaves its neighbours standing', () => {
-  const retainedEdge: PluginEdgeResult = {
-    kind: 'fixture.symbol-file', from: { kind: 'fixture.symbol', key: { name: 'createOrder' } }, to: file('src/orders.ts'),
-  };
-  // The identity the retained facts are keyed by: the edge's kind, the identities of its ends and its discriminator.
-  const identity = (edge: PluginEdgeResult) => canonicalJson([edge.kind, canonicalEntity(edge.from), canonicalEntity(edge.to), edge.discriminator ?? '']);
-  const retained = new Map([[identity(retainedEdge), retainedEdge]]);
-  // A UID the view does not hold, a hidden entity and a malformed row keep the shape the command receives: the end stays
-  // the host's own `{uid}` object, or null, and neither is an identity the retained facts can be keyed by.
-  const unresolved = [
-    { kind: 'fixture.symbol-file', from: { uid: '00000000-0000-4000-8000-000000000001' }, to: file('src/orders.ts') },
-    { kind: 'fixture.symbol-file', from: null, to: null },
-    { kind: 'fixture.symbol-file', from: { kind: 'fixture.symbol', key: { name: 'createOrder' } }, to: { uid: '00000000-0000-4000-8000-000000000002' } },
-    null,
-  ];
-  const withheld = retainedWithdrawals([...unresolved, retainedEdge], retained);
-  // The unresolved rows name nothing, the valid neighbour is still the retained fact it names, and nothing throws.
-  expect(withheld).toEqual([undefined, undefined, undefined, undefined, retainedEdge]);
 });

@@ -49,6 +49,23 @@ export const PluginUnitProblem = Type.Object(
   { additionalProperties: false, description: 'One place a unit could not read: the file, its line and the cause. The unit states the rest it read.' },
 );
 
+/** The catalogue task carried through Plugin SDK agent.run in the first prompt. */
+export interface CatalogueAgentTask {
+  readonly kind: string;
+  readonly what: string;
+  readonly guidance?: string;
+  readonly key: readonly string[];
+  readonly fields: readonly { readonly name: string; readonly meaning: string }[];
+  readonly keyEdges: readonly { readonly role: string; readonly edge: string; readonly side: 'from' | 'to'; readonly parentKinds?: readonly string[] }[];
+  readonly relations: readonly { readonly kind: string; readonly from: string | readonly string[]; readonly to: string | readonly string[] }[];
+  readonly requiredRelations?: readonly {
+    readonly kind: string;
+    readonly side: 'from' | 'to';
+    readonly targetKinds: readonly string[];
+    readonly discriminatorRequired: boolean;
+  }[];
+}
+
 /** How a unit ended: complete, or partial with the cause. */
 export const PluginUnitEnd = Type.Union(
   [

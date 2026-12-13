@@ -41,14 +41,16 @@ describe('the phase of one command of a fill attempt', () => {
   test('every command the attempt offers has its phase, and an unknown name is marked unknown', () => {
     const phases: Record<string, string> = {
       ls: 'discover', show: 'discover', grep: 'read', cat: 'read',
-      put_entities: 'write', put_relations: 'write', retract_facts: 'write', open_question: 'write', report_problem: 'write',
-      finish_fill: 'finish',
+      open_question: 'write', report_problem: 'write',
     };
     for (const [tool, phase] of Object.entries(phases)) {
       expect([tool, agentPhaseOfTool(tool)]).toEqual([tool, phase]);
     }
     // A name the vocabulary does not hold is not guessed: the phase says so.
     expect(agentPhaseOfTool('graph_query')).toBe('unknown');
+    for (const retired of ['put_entities', 'put_relations', 'retract_facts', 'finish_fill']) {
+      expect(agentPhaseOfTool(retired)).toBe('unknown');
+    }
     expect(agentPhaseOfTool('something_else')).toBe('unknown');
   });
 
@@ -137,7 +139,7 @@ describe('the phase record of one attempt', () => {
       };
       answer('search_entities', { isError: false, answer: { data: { hits: [{}], total: 1, coverage: { graph: 'complete', sourceText: 'complete', excludedReasons: [] } } } });
       answer('read_text', { isError: false, answer: { data: { ref: { uid: 'uid-1' }, range: { lineStart: 2, lineEnd: 3 }, evidenceBase: { target: { uid: 'blob-1' }, path: 'a.md', digest: 'sha256:ff' } } } });
-      const write = recorder.begin({ command: 'fill/put_entities', tool: 'put_entities', stdin: '{"entities":[]}' });
+      const write = recorder.begin({ command: 'fill/report_problem', tool: 'report_problem', stdin: '{"entities":[]}' });
       write.answer({ isError: false, answer: { data: { receipt: 'r-1', items: [{ index: 0, status: 'accepted', uid: 'uid-1' }] } } });
       answer('graph_overview', { isError: false, answer: { data: { kinds: [{}, {}] } } });
       const finish = recorder.begin({ command: 'fill/finish_fill', tool: 'finish_fill', stdin: '{"status":"complete"}' });
@@ -150,7 +152,7 @@ describe('the phase record of one attempt', () => {
     const events = spansOf(trace.file, 'fill.agent.command');
     expect(events).toHaveLength(6);
     const phases = events.map((span) => span.attributes['madarch.phase']);
-    expect(phases).toEqual(['discover', 'read', 'write', 'discover', 'finish', 'unknown']);
+    expect(phases).toEqual(['discover', 'read', 'write', 'discover', 'unknown', 'unknown']);
     for (const span of events) {
       expect(span.attributes).toMatchObject({
         'madarch.run': 'run-phases', 'madarch.unit': 'plugin:doc.file', 'madarch.generation': 2, 'madarch.attempt': 3,
@@ -179,7 +181,7 @@ describe('the phase record of one attempt', () => {
         identity: { run: 'run-stop', unit: 'plugin:doc.file', generation: 1, attempt: 1 },
         traces: join(store, 'traces'),
       });
-      recorder.begin({ command: 'fill/put_entities', tool: 'put_entities', stdin: '{}' })
+      recorder.begin({ command: 'fill/report_problem', tool: 'report_problem', stdin: '{}' })
         .answer({ isError: false, answer: { receipt: 'r', items: [] } });
       recorder.noteStop({ bound: 'tokens', words: 'The fill passed its 200,000-token cap.' });
       recorder.close();
@@ -205,8 +207,8 @@ describe('the phase record of one attempt', () => {
         traces: join(store, 'traces'),
       });
       recorder.begin({
-        command: 'fill/put_entities', tool: 'put_entities', stdin,
-        argv: ['madarch', 'fill', 'put-entities', '--json'],
+        command: 'fill/report_problem', tool: 'report_problem', stdin,
+        argv: ['madarch', 'fill', 'report-problem', '--json'],
       }).answer({ isError: true, answer: { error: { code: 'INVALID_ARGUMENT', path: '/entities/0/evidence', message: 'bad evidence' } }, status: 422 });
       recorder.close();
     } finally {
@@ -219,8 +221,8 @@ describe('the phase record of one attempt', () => {
     expect(read.failures).toHaveLength(1);
     expect(read.failures[0]).toMatchObject({
       schema: AGENT_FAILURE_SCHEMA, run: 'run-refusal', unit: 'plugin:doc.file', generation: 1, attempt: 2,
-      phase: 'write', command: 'fill/put_entities', tool: 'put_entities',
-      argv: ['madarch', 'fill', 'put-entities', '--json'], status: 422,
+      phase: 'write', command: 'fill/report_problem', tool: 'report_problem',
+      argv: ['madarch', 'fill', 'report-problem', '--json'], status: 422,
       input: { stdin, exact: true, redacted: false, bytes: Buffer.byteLength(stdin), digest: expect.stringMatching(/^[0-9a-f]{64}$/u) },
       error: { code: 'INVALID_ARGUMENT', path: '/entities/0/evidence' },
     });
@@ -272,7 +274,7 @@ describe('the phase record of one attempt', () => {
         traces: join(store, 'traces'),
       });
       for (let index = 0; index < 210; index += 1) {
-        recorder.begin({ command: 'fill/put_entities', tool: 'put_entities', stdin: JSON.stringify({ index }) })
+        recorder.begin({ command: 'fill/report_problem', tool: 'report_problem', stdin: JSON.stringify({ index }) })
           .answer({ isError: true, answer: { error: { code: 'INVALID_ARGUMENT', path: `/entities/${String(index)}` } }, status: 422 });
       }
       recorder.close();
@@ -421,22 +423,22 @@ describe('the replay of a recorded refusal', () => {
 });
 
 describe('the attempt listener records what the agent asked', () => {
-  test('a successful finish records its real response envelope', async () => {
+  test('a successful problem report records its real response envelope', async () => {
     const store = folder();
-    const trace = openTrace({ store, runId: 'run-finish' });
-    const recorder = new AgentPhaseRecorder({ identity: { run: 'run-finish', unit: 'plugin:doc.file' }, traces: join(store, 'traces') });
-    const commands: FillCommandPort = { ...questionPort, async execute() { return { receipt: 'r-finish', requestedStatus: 'complete', effectiveStatus: 'complete', acceptedCount: 2, rejectedCount: 1, retractions: { applied: 0, dropped: 0 } }; } };
+    const trace = openTrace({ store, runId: 'run-report' });
+    const recorder = new AgentPhaseRecorder({ identity: { run: 'run-report', unit: 'plugin:doc.file' }, traces: join(store, 'traces') });
+    const commands: FillCommandPort = { ...questionPort, async execute() { return { status: 'accepted' }; } };
     const listener = await attempt(store, recorder, commands);
     try {
-      const response = await fetch(new URL('/api/fill-runs/run-finish/units/plugin%3Adoc.file/finish', listener.url), {
-        method: 'POST', headers: { authorization: `Bearer ${listener.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ status: 'complete' }),
+      const body = { place: { target: { kind: 'doc.file', key: { path: 'a.md' } }, line: 1 }, message: 'Unreadable source' };
+      const response = await fetch(new URL('/api/fill-runs/run-report/units/plugin%3Adoc.file/report-problem', listener.url), {
+        method: 'POST', headers: { authorization: 'Bearer ' + listener.token, 'content-type': 'application/json' }, body: JSON.stringify(body),
       });
       expect(response.status).toBe(200);
-      expect(await response.json()).toMatchObject({ data: { receipt: 'r-finish', acceptedCount: 2 } });
+      expect(await response.json()).toMatchObject({ data: { status: 'accepted' } });
     } finally { await listener.close(); recorder.close(); closeTrace(trace); }
     expect(spansOf(trace.file, 'fill.agent.command')[0]?.attributes).toMatchObject({
-      'madarch.receipt': 'r-finish', 'madarch.end.requested': 'complete', 'madarch.end.effective': 'complete',
-      'madarch.receipt.accepted': 2, 'madarch.receipt.rejected': 1,
+      'madarch.phase': 'write', 'madarch.ok': true, 'madarch.tool': 'report_problem',
     });
   });
   test('the listener writes the phase event, keeps the real argv, and a refusal keeps the standard input it was sent', async () => {

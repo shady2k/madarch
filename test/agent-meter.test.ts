@@ -265,9 +265,14 @@ describe('the meter counts what the agent reports', () => {
 
   test('a unit share counts the new tokens of this attempt and of the one a retry adopts', async () => {
     const budget = new AgentRunBudget({ tokens: 400 });
-    const first = meterOf({ budget, unitTokenShare: 100 });
+    // The share counts new tokens: the provider's 80 new tokens of this turn, not the 5,000 cache reads it re-sent, and
+    // the notice names what the bundled agent does with the rest of its share (ALX-3869, ALX-3871).
+    const first = meterOf({ budget, unitTokenShare: 100, plugin: 'agent-fill' });
     expect(await first.endTurn({ usage: { inputTokens: 40, outputTokens: 40, cachedReadTokens: 5_000 } })).toBeUndefined();
-    expect(first.wrapNotice()).toContain("80 tokens of this unit's 100-token share");
+    const notice = first.wrapNotice();
+    expect(notice).toContain("80 tokens of this unit's 100-token share");
+    expect(notice).toContain('out/facts.jsonl');
+    expect(notice).not.toContain('fill unit finish');
 
     const retry = meterOf({ budget, unitTokenShare: 100, adopted: first.rows() });
     const stop = await retry.endTurn({ usage: { inputTokens: 20 } });

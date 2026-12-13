@@ -1,3 +1,4 @@
+import { attemptOutput } from '../src/plugin/agent-sandbox.js';
 import { expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -41,11 +42,15 @@ test('a path grant stays pinned after the checkout moves and excludes other path
   }
   try {
     const pins = [repository('app'), repository('library')];
+    const citations: string[] = [];
     const reads = attemptPaths({
       identity: { own: '', linked: pins.map(pin => pin.id) },
       snapshots: createGitSnapshotSource(pins), exclusions: [],
       readText: async () => undefined, readPinnedText: async () => undefined,
-    }, path => path.startsWith('docs/'), async () => undefined);
+    }, path => path.startsWith('docs/'), async (file, _range, forSubmission) => {
+      if (forSubmission) citations.push(file.path);
+      return undefined;
+    });
     expect(await reads.ls(undefined, undefined)).toMatchObject({ text: 'app/\nlibrary/\n' });
     expect(await reads.ls('app/docs', 'txt')).toMatchObject({ text: 'app/docs/one.txt\n' });
     expect(await reads.grep('pinned', undefined, undefined)).toMatchObject({
@@ -58,6 +63,11 @@ test('a path grant stays pinned after the checkout moves and excludes other path
       await expect(reads.cat([path])).rejects.toThrow();
       await expect(reads.ls(path, undefined)).rejects.toThrow();
     }
+    for (const repo of ['app', 'library', 'app', 'library']) {
+      await expect(reads.evidence({ path: `${repo}/docs/one.txt`, lineStart: 1, lineEnd: 1, quote: `pinned ${repo}` }))
+        .rejects.toThrow('no usable graph evidence');
+    }
+    expect(citations).toEqual(['app/docs/one.txt', 'library/docs/one.txt']);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -156,4 +166,31 @@ edges:
       ]);
     } finally { await owner.close(); }
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('output is collected once and stays private to its attempt', () => {
+  const first = mkdtempSync(join(tmpdir(), 'madarch-output-first-'));
+  const second = mkdtempSync(join(tmpdir(), 'madarch-output-next-'));
+  try {
+    const collect = attemptOutput(first);
+    writeFileSync(join(first, 'out/facts.jsonl'), '{"key":{"name":"one"}}');
+    expect(collect().toString()).toBe('{"key":{"name":"one"}}');
+    expect(collect).toThrow('already collected');
+    expect(attemptOutput(second)()).toEqual(Buffer.alloc(0));
+  } finally {
+    rmSync(first, { recursive: true, force: true });
+    rmSync(second, { recursive: true, force: true });
+  }
+});
+
+test('collection refuses a symlink in the output area', () => {
+  const root = mkdtempSync(join(tmpdir(), 'madarch-output-link-'));
+  try {
+    const collect = attemptOutput(root);
+    writeFileSync(join(root, 'outside'), 'This must never enter the attempt.');
+    symlinkSync('../outside', join(root, 'out/facts.jsonl'));
+    expect(collect).toThrow();
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

@@ -237,9 +237,7 @@ test('a product that links no repository has its catalogue and no code entity at
 
 /**
  * The adapter a real one is found by (`claude-agent-acp` on the PATH), standing behind a scripted agent: it speaks the
- * session's own graph server over HTTP, writes what it saw to the record beside it, and
- * answers an empty complete result for the kind it was asked, through the unit's `submit_result` tool (ALX-2178, PR 1,
- * sections 3 and 4). It never streams what it read into its answer: the chat text is no channel for facts.
+ * scoped CLI, records what it read, and returns the `none` marker without submitting any facts.
  */
 const BOUNDARY_AGENT = String.raw`import { createInterface } from 'node:readline';
 ${fillCliPeer}
@@ -276,7 +274,8 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       seen.files.push({ path, content: unnumber(reply.data?.text)?.split('\n')[0] });
     }
   } catch (error) { seen.failed = String(error); }
-  seen.submitted = await tool('finish_fill', { status: 'complete' });
+  send({ method: 'session/update', params: { sessionId: message.params.sessionId,
+    update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'none' } } } });
   await fetch(observer + '/agent-turn', { method: 'POST', body: JSON.stringify(seen) });
   send({ id: message.id, result: { stopReason: 'end_turn', usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 } } });
 });
@@ -345,7 +344,7 @@ async function fillWithAgent(url: string, selected: readonly string[]) {
       } };
       const run = detail.run;
       if (run !== undefined && ['succeeded', 'completed_partial', 'failed', 'blocked', 'cancelled'].includes(run.state ?? '')) {
-        if (run.state !== 'succeeded') {
+        if (run.state !== 'completed_partial') {
           const units = (run.units ?? []).filter((unit) => unit.status !== 'published').map((unit) => `${unit.unitId}: ${unit.status}${unit.skippedBecause === undefined ? '' : ` (${unit.skippedBecause})`}`);
           throw new Error(`${import.meta.path}:1: the fill ended ${run.state}: ${run.summary?.error ?? run.error ?? 'no reason'}${units.length === 0 ? '' : `; ${units.join('; ')}`}`);
         }
@@ -392,6 +391,7 @@ for (const linked of [true, false]) test(`the managed press gives its agent the 
   try {
     const served = await serveReady(productFolder, base);
     const run = await fillWithAgent(served.url, ['domain']);
+    expect(run.error).toContain('plugin-turns/agent-fill:domain: The agent found no facts.');
     if (!linked) {
       expect(run.units?.filter(unit => unit.blockedBecause !== undefined)).toEqual([]);
       expect(run.outcomes).toContainEqual(expect.objectContaining({
@@ -408,9 +408,9 @@ for (const linked of [true, false]) test(`the managed press gives its agent the 
   const [turn] = turns as [AgentRecord];
   expect(turn.failed).toBeUndefined();
   // The agent starts in its own empty directory and reads the linked repository through the CLI.
-  expect(turn.cwd).toEqual([]);
+  expect(turn.cwd).toEqual(['out']);
   expect(turn.prompt).not.toContain(productFolder);
-  expect(turn.tools.filter(tool => tool !== 'put_relations')).toEqual(['ls', 'cat', 'grep', 'show', 'put_entities', 'open_question', 'report_problem', 'finish_fill']);
+  expect(turn.tools).toEqual(['ls', 'cat', 'grep', 'show', 'open_question', 'report_problem']);
   // The graph the agent reads holds the linked repository's code and no repository of the product's own checkout.
   expect(turn.graph.errors).toBeUndefined();
   const graph = turn.graph.data ?? {};

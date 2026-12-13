@@ -731,6 +731,7 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
           signalGroup(cancelTimedOut ? 'SIGKILL' : 'SIGTERM');
           if (!cancelTimedOut && process.platform !== 'win32') setTimeout(() => signalGroup('SIGKILL'), KILL_GRACE_MS).unref();
           if (!ended) await finished;
+          if (options.fillSandbox === true && process.platform !== 'win32') signalGroup('SIGKILL');
           child?.stdin?.destroy();
           child?.stdout?.destroy();
           child?.stderr?.destroy();

@@ -415,3 +415,13 @@ test('the gate rejects putting a retired graph operation back in the attempt aud
     'graph.search must not be offered to a fill attempt',
   ]);
 });
+
+test('the gate rejects live fact writes and finalization even with attempt read permission', () => {
+  const question = operations.find(entry => entry.id === 'fill.unit.open-question')!;
+  for (const verb of ['put-entities', 'put-relations', 'retract-facts', 'finish']) {
+    const id = 'fill.unit.' + verb;
+    const drifted = [...operations, { ...question, id, permission: 'read' as const }];
+    expect(attemptReadAudienceViolations(drifted).map(finding => finding.symbol))
+      .toEqual([id + ' must not submit facts or finalize a fill attempt']);
+  }
+});

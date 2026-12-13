@@ -1,8 +1,22 @@
 /** Embedded in fixture ACP peers so their reads and writes use the real CLI. */
 export const fillCliPeer = String.raw`
+import { appendFileSync as appendFixtureFact } from 'node:fs';
+const submitFixtureFacts = async (result) => {
+  for (const fact of [...(result.vertices ?? []), ...(result.edges ?? [])]) {
+    const { evidence, ...fields } = fact;
+    if (evidence?.path === undefined) {
+      appendFixtureFact('out/facts.jsonl', JSON.stringify(fact) + '\n');
+      continue;
+    }
+    const { path, lineStart, lineEnd } = evidence;
+    const read = await invoke('cat', [path + ':' + lineStart + '-' + lineEnd]);
+    const quote = unnumber(read.data?.data?.text)?.replace(/\n$/u, '');
+    appendFixtureFact('out/facts.jsonl', JSON.stringify({ ...fields, evidence: { path, lineStart, lineEnd, quote } }) + '\n');
+  }
+};
+
 const writeCommands = {
-  put_entities: 'put-entities', put_relations: 'put-relations', retract_facts: 'retract-facts',
-  open_question: 'open-question', report_problem: 'report-problem', finish_fill: 'finish',
+  open_question: 'open-question', report_problem: 'report-problem',
 };
 const readCommands = ['ls', 'cat', 'grep', 'show'];
 const runCli = async (words, args) => {

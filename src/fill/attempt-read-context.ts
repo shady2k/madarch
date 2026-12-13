@@ -1,4 +1,4 @@
-import { ReadContext } from '../graph/graphql-read.js';
+import { ReadContext, type EntityValue } from '../graph/graphql-read.js';
 import { evidenceSupport, sourceSelector } from '../graph/shared-read-data.js';
 import { withReadCatalogue, type GraphReadOwner } from '../graph/shared-read-snapshot.js';
 import { publishedManifestOf } from '../graphql/manifest.js';
@@ -7,6 +7,7 @@ import type { AgentSourceReads } from '../plugin/agent-source.js';
 import type { KindsManifest } from '../product/manifest/kinds.js';
 import { agentEntityIdentity, agentTargetInScope } from './agent-command-targets.js';
 import { attemptPaths } from './attempt-paths.js';
+import type { PluginEntityRef } from '../plugin/protocol.js';
 import type { AgentGraphReadSink } from './agent-exchange.js';
 
 export function attemptReadContext(source: {
@@ -21,7 +22,7 @@ export function attemptReadContext(source: {
       await answer(ReadContext.forDevelopment(tx, manifest, publishedManifestOf(manifest), source.folder, undefined), manifest));
   }
 
-  const paths = attemptPaths(source.reads, permitsPath, async ({ reader, entry }, range) => {
+  const paths = attemptPaths(source.reads, permitsPath, async ({ reader, entry }, range, forSubmission) => {
     const result = await graph(async (read, manifest) => {
       const file = resolveFileText(manifest);
       if (file.parent === undefined) return undefined;
@@ -35,6 +36,7 @@ export function attemptReadContext(source: {
       }
       return undefined;
     });
+    if (forSubmission === true) return result?.citation;
     const ask = { repository: reader.repository, path: entry.path, blob: entry.id, moved: false, from: range.first, to: range.last };
     await source.onSourceRead?.(ask);
     if (result !== undefined) onTextRead?.({
@@ -46,6 +48,36 @@ export function attemptReadContext(source: {
   });
 
   return {
+    inventory: paths.inventory,
+    evidence: paths.evidence,
+    summaryCounts: async () => await graph(async (read, manifest) => {
+      const file = resolveFileText(manifest);
+      const directory = manifest.semanticBindings?.get('directory')?.kind;
+      const repository = manifest.semanticBindings?.get('repository')?.kind;
+      const inventory = [...(await paths.inventory()).values()];
+      const kinds = [...manifest.kinds.values()].filter(kind => kind.name !== file.kind && kind.name !== directory &&
+        kind.name !== repository && kind.evidence?.immutable !== true && kind.systemBase === undefined);
+      const counts = await read.vertexCounts(kinds.filter(kind => !kind.keyEdges?.length).map(kind => kind.name));
+      const scoped = await read.taskEntities(kinds.filter(kind => kind.keyEdges?.length).map(kind => kind.name));
+      const references = await scopedReferences(read, scoped);
+      const pins = (source.reads?.identity.linked ?? []).map(id => ({ id }));
+      for (const candidate of references) {
+        if (!agentTargetInScope({ manifest, fileText: file, pins, withinPaths: permitsPath ?? (() => true), candidate })) continue;
+        counts.set(candidate.kind, (counts.get(candidate.kind) ?? 0) + 1);
+      }
+      counts.set(file.kind, inventory.length);
+      if (repository !== undefined) counts.set(repository, new Set(inventory.map(file => file.reader.repository)).size);
+      if (directory !== undefined) {
+        const folders = new Set<string>();
+        for (const file of inventory) {
+          for (let i = file.entry.path.indexOf('/'); i !== -1; i = file.entry.path.indexOf('/', i + 1)) {
+            folders.add(file.reader.repository + '/' + file.entry.path.slice(0, i));
+          }
+        }
+        counts.set(directory, folders.size);
+      }
+      return counts;
+    }),
     ls: paths.ls,
     cat: paths.cat,
     grep: paths.grep,
@@ -96,4 +128,40 @@ export function attemptReadContext(source: {
       });
     },
   };
+}
+
+/** Resolve each key role in batches over the same snapshot. No entity lookup per counted vertex. */
+async function scopedReferences(read: ReadContext, entities: readonly EntityValue[]): Promise<PluginEntityRef[]> {
+  const parents = new Map<string, Awaited<ReturnType<ReadContext['taskParentBatch']>>[number]>();
+  type Identity = Pick<EntityValue, 'nodeId' | 'kind' | 'key'>;
+  let pending = new Map<string, Identity>(entities.map(entity => [entity.nodeId, entity]));
+  for (let depth = 0; depth < 9 && pending.size > 0; depth++) {
+    const values = [...pending.values()];
+    const batches = await read.taskParentBatch(values);
+    pending = new Map();
+    for (const [index, entity] of values.entries()) {
+      const links = batches[index]!;
+      parents.set(entity.nodeId, links);
+      for (const { parent } of links) {
+        if (parent !== undefined && !parents.has(parent.nodeId)) pending.set(parent.nodeId, parent);
+      }
+    }
+    for (const entity of values) pending.delete(entity.nodeId);
+  }
+  function reference(entity: Identity, depth: number): PluginEntityRef | undefined {
+    const links = parents.get(entity.nodeId);
+    if (links === undefined || depth > 8) return undefined;
+    const keyEdges: Record<string, PluginEntityRef> = {};
+    for (const { role, parent } of links) {
+      if (parent === undefined) return undefined;
+      const ref = reference(parent, depth + 1);
+      if (ref === undefined) return undefined;
+      keyEdges[role] = ref;
+    }
+    return { kind: entity.kind, key: entity.key as PluginEntityRef['key'], keyEdges };
+  }
+  return entities.flatMap(entity => {
+    const ref = reference(entity, 0);
+    return ref === undefined ? [] : [ref];
+  });
 }

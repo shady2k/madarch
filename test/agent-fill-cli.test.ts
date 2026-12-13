@@ -112,7 +112,9 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     ];
     const evidenceOf = (area) => {
       if (area.read.evidenceBase === undefined) throw new Error('The pinned source supplied no citation: ' + JSON.stringify(area.read));
-      return { ...area.read.evidenceBase, lineStart: 1, lineEnd: 2 };
+      const text = content.text.split('==> ' + area.read.path + ' <==\\n')[1];
+      const quote = text.split('\\n').slice(0, 2).map(line => line.slice(line.indexOf(': ') + 2)).join('\\n');
+      return { path: area.read.path, lineStart: 1, lineEnd: 2, quote };
     };
     const domains = areas.map((area) => ({
       kind: 'domain',
@@ -141,19 +143,6 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       ] })), edges: [], end: { state: 'complete' } };
     if (process.argv[2] === 'journal' && task.kind === 'domain') {
       fileRead = await ask('fs/read_text_file', { sessionId: m.params.sessionId, path: '/app/' + first.path, line: 1, limit: 1 });
-      const optional = await tool('put_entities', { entities: [{
-        key: domains[0].key, values: domains[0].values, evidence: domains[0].evidence,
-        requiredRelations: [{ kind: 'domain.covers-folder', side: 'from', target: directoryOf(areas[0]) }],
-      }] });
-      if (optional.error?.items?.[0]?.path !== '/entities/0/requiredRelations/0') {
-        throw new Error('An optional relation was not refused in the entity row: ' + JSON.stringify(optional));
-      }
-      const unpublished = await tool('show', ['domain']);
-      if (unpublished.data?.text.includes(domains[0].key.name)) throw new Error('A rejected entity row reached the graph');
-      const fabricated = await tool('put_entities', { entities: [{
-        key: domains[0].key, values: domains[0].values, evidence: { ...domains[0].evidence, digest: '0'.repeat(64) },
-      }] });
-      if (fabricated.error?.items?.[0]?.code !== 'EVIDENCE_INVALID') throw new Error('The altered digest was not refused: ' + JSON.stringify(fabricated));
       const outside = await tool('open_question', { target: { uid: '00000000-0000-4000-8000-000000000001' }, question: 'Is this in scope?' });
       if (outside.error?.code !== 'TARGET_UNAVAILABLE') throw new Error('The hidden target was not refused');
       const context = prompt.split('\\n').find(line => line.startsWith('Product context: '));
@@ -161,33 +150,20 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       const parent = JSON.parse(context.slice('Product context: '.length));
       const shown = await tool('show', [parent.kind]);
       if (!shown.data?.text.startsWith(parent.kind)) throw new Error('The bound product kind could not be read');
-      const listing = await tool('ls', ['src']);
-      const written = await tool('put_entities', { entities: domains.map(({ kind, ...row }) => row) });
-      if (written.data?.items?.[0]?.status !== 'accepted') throw new Error('The corrected citation was not accepted: ' + JSON.stringify(written));
-      const listedAgain = await tool('ls', ['src']);
-      if (listing.data?.text !== listedAgain.data?.text) throw new Error('The pinned listing changed after a graph write');
-      const targets = await tool('show', ['domain']);
-      if (!targets.data?.text.includes(domains[0].key.name)) throw new Error('The admitted entity cannot be read');
-      const targetUid = written.data.items[0].uid;
-      if (typeof targetUid !== 'string') throw new Error('The accepted entity row stated no uid: ' + JSON.stringify(written));
-      const extra = await tool('open_question', { target: { uid: targetUid }, question: 'Confirm this area?', answer: 'unexpected' });
+      const file = { kind: 'code.file', key: { path: first.path }, keyEdges: { 'code.file-repository': { kind: 'code.repository', key: { name: 'app' } } } };
+      const asked = { target: file, question: 'Can you confirm the fact about this entity?' };
+      const extra = await tool('open_question', { ...asked, answer: 'unexpected' });
       if (extra.error?.code !== 'INVALID_ARGUMENT') throw new Error('A question accepted an answer');
-      const fileQuestion = (await tool('open_question', { target: { kind: 'code.file', key: { path: first.path }, keyEdges: { 'code.file-repository': { kind: 'code.repository', key: { name: 'app' } } } }, question: 'Can you confirm the file scope?' })).data;
-      if (fileQuestion?.status !== 'opened') throw new Error('The visible file could not be questioned');
-      const asked = { target: { uid: targetUid }, question: 'Can you confirm the fact about this entity?' };
       const opened = (await tool('open_question', asked)).data;
       const repeated = (await tool('open_question', { ...asked, question: ' Can  you confirm the fact about this entity? ' })).data;
       if (!opened?.uid || repeated?.uid !== opened.uid || repeated.status !== 'exists') throw new Error('Question replay failed: ' + JSON.stringify(opened));
       const update = (update) => send({ method: 'session/update', params: { sessionId: m.params.sessionId, update } });
       update({ sessionUpdate: 'tool_call', toolCallId: 'unverified', title: '${JOURNAL_MARKER}', status: 'completed' });
       update({ sessionUpdate: 'plan', entries: Array.from({ length: 319 }, () => ({ content: '${JOURNAL_MARKER}', priority: 'medium', status: 'pending' })) });
-      journal = { opened, targetUid };
+      journal = { opened };
       answer = { vertices: domains, edges, end: { state: 'complete' } };
     }
     if (process.argv[2] === 'journal' && task.kind === 'code.module') {
-      const { kind, requiredRelations, ...unlinked } = answer.vertices[0];
-      const rejected = await tool('put_entities', { entities: [unlinked] });
-      if (rejected.error?.code !== 'NOT_COMMITTED') throw new Error('PostgreSQL allowed a module without required relations: ' + JSON.stringify(rejected));
       const shown = await tool('show', ['question']);
       if (!shown.data?.text.startsWith('question\\n')) throw new Error('The next agent could not read question context');
     }
@@ -198,22 +174,26 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       answer.vertices.push(
         { kind: 'domain', key: { name: 'Ghost' }, values: { colour: 'red' }, evidence: domains[0].evidence },
         { kind: 'nonsense', key: { name: 'Nothing' }, values: {}, evidence: domains[0].evidence },
-        { kind: 'domain', key: { name: 'Absent' }, values: { description: 'read from a file that is not there' }, evidence: { target: { kind: 'code.blob', key: { digest: '0'.repeat(64) } }, path: 'src/absent.ts', lineStart: 1, lineEnd: 1 } },
+        { kind: 'domain', key: { name: 'Absent' }, values: { description: 'read from a file that is not there' }, evidence: { path: 'README.md', lineStart: 1, lineEnd: 1, quote: '# Orders and identity' } },
       );
-      answer.edges.push({ kind: 'domain.links-to-nothing', from: { kind: 'domain', key: domains[0].key }, to: { kind: 'domain', key: domains[0].key }, evidence: domains[0].evidence });
+      answer.vertices.push({ ...domains[0], key: { name: 'Wrong quote' }, evidence: { ...domains[0].evidence, quote: 'Wrong quote' } });
     }
   } catch (error) {
     answer = { vertices: [], edges: [], end: { state: 'partial', cause: String(error) } };
   }
-  // The facts and the final marker go through the typed tool (ALX-2178, PR 1, sections 3 and 4): the chat text is no
-  // channel for either, so a remark beside the work is read by nobody and the facts are acknowledged one batch at a time.
-  if (answer.vertices?.length) await tool('put_entities', { entities: answer.vertices.map(({ kind, ...row }) =>
-    kind === task.kind ? row : { ...row, kind }) });
-  if (answer.edges?.length) await tool('put_relations', { relations: answer.edges });
-  const { state, ...end } = answer.end;
-  const submitted = await tool('finish_fill', { status: state, ...end });
-  appendFileSync(recordPath, JSON.stringify({ prompt, task, tools, calls, answer, submitted, source, journal, clientCapabilities, fileRead }) + '\\n');
-  send({ method: 'session/update', params: { sessionId: m.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Submitted ' + String(answer.vertices?.length ?? 0) + ' vertices and ' + String(answer.edges?.length ?? 0) + ' edges: ' + JSON.stringify(submitted).slice(0, 200) } } } });
+  const mode = process.argv[2];
+  if (mode !== 'none') {
+    for (const fact of [...answer.vertices, ...answer.edges]) appendFileSync('out/facts.jsonl', JSON.stringify(fact) + '\\n');
+    if (mode === 'malformed') appendFileSync('out/facts.jsonl', '{"key":');
+  }
+  appendFileSync(recordPath, JSON.stringify({ prompt, task, tools, calls, answer, source, journal, clientCapabilities, fileRead }) + '\\n');
+  if (mode === 'malformed') {
+    send({ id: m.id, result: { stopReason: 'cancelled' } });
+    return;
+  }
+  if (mode === 'none' || answer.end.state === 'partial') {
+    send({ method: 'session/update', params: { sessionId: m.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: mode === 'none' ? 'none' : 'partial' } } } });
+  }
   if (process.argv[2] === 'journal' && task.kind === 'domain') {
     // Observed cache-heavy turn, replayed as a provider report with no model call.
     send({ id: m.id, result: { stopReason: 'end_turn', usage: { inputTokens: 43319, outputTokens: 8129, cachedWriteTokens: 0, cachedReadTokens: 463872, totalTokens: 515320 } } });
@@ -227,7 +207,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
 `;
 
 /** The product, its linked fixture repository and the scripted agent. */
-function fixture(journal = false, extraFiles: Readonly<Record<string, string>> = {}) {
+function fixture(journal = false, extraFiles: Readonly<Record<string, string>> = {}, excludedPath?: string) {
   const root = mkdtempSync(join(tmpdir(), 'madarch-agent-graph-'));
   roots.push(root);
   const repository = join(root, 'app');
@@ -261,8 +241,17 @@ function fixture(journal = false, extraFiles: Readonly<Record<string, string>> =
   const domainPath = join(product, 'madarch/kinds/strategy/product/domain.yaml');
   const domain = parse(readFileSync(domainPath, 'utf8'));
   domain['derives-from'] = [...new Set([...(domain['derives-from'] ?? []), 'code.directory'])];
+  domain.binding = { agent: 'Identify an area by its shared responsibilities.' };
+  const description = domain.fields.find((field: { name: string }) => field.name === 'description');
+  if (description !== undefined) description.binding = { agent: 'Describe the shared responsibility in one sentence.' };
   domain.description.en = 'A domain is an area of the business with its own responsibilities and language.';
   writeFileSync(domainPath, stringify(domain));
+  if (excludedPath !== undefined) {
+    const fileKindPath = join(product, 'madarch/kinds/code/structure/code.file.yaml');
+    const fileKind = parse(readFileSync(fileKindPath, 'utf8'));
+    fileKind.exclude = [...(fileKind.exclude ?? []), excludedPath];
+    writeFileSync(fileKindPath, stringify(fileKind));
+  }
   const modulePath = join(product, 'madarch/kinds/code/structure/code.module.yaml');
   const module = parse(readFileSync(modulePath, 'utf8'));
   module['derives-from'] = [...new Set([...(module['derives-from'] ?? []), 'domain'])];
@@ -323,9 +312,12 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
       const domainTurn = turns.find((turn) => turn.task.kind === 'domain');
       const moduleTurn = turns.find((turn) => turn.task.kind === 'code.module');
       if (domainTurn === undefined || moduleTurn === undefined) throw new Error(`the fill ran no turn for both kinds: ${JSON.stringify(turns.map((turn) => turn.task.kind))}`);
+      expect(moduleTurn.task).toMatchObject({ requiredRelations: expect.arrayContaining([
+        { kind: 'code.module-folder', side: 'from', targetKinds: ['code.directory'], discriminatorRequired: false },
+      ]) });
       const exchanges = readRunAgentExchanges(join(f.home, 'traces'), 'fixture-graph-agent').units;
       expect(exchanges.find(exchange => exchange.unit.endsWith(':domain'))?.opened.map(open => open.path ?? null))
-        .toEqual(['src/orders/create-order.ts', 'src/identity/login.ts']);
+        .toEqual(expect.arrayContaining(['src/orders/create-order.ts', 'src/identity/login.ts']));
       expect(domainTurn.fileRead?.result).toBeUndefined();
       expect(JSON.stringify(domainTurn.fileRead?.error)).toContain('read pinned code with madarch ls, cat and grep');
       for (const turn of [domainTurn, moduleTurn]) {
@@ -338,9 +330,14 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
         expect(turn.prompt).not.toMatch(/[\u0400-\u04FF]/u);
         expect(Math.ceil(turn.prompt.length / 4)).toBeLessThan(2000);
         // The tools are madarch's graph server's own, and the agent read the graph with them.
-        expect(turn.tools).toEqual(['ls', 'cat', 'grep', 'show', 'put_entities', 'put_relations', 'open_question', 'report_problem', 'finish_fill']);
+        expect(turn.tools).toEqual(['ls', 'cat', 'grep', 'show', 'open_question', 'report_problem']);
         expect(turn.calls.slice(0, 3).map((call) => call.tool)).toEqual(['ls', 'cat', 'grep']);
-        expect(turn.calls.at(-1)?.tool).toBe('finish_fill');
+        for (const section of ['Languages:', 'Files by type:', 'Top folders:', 'Entities by kind:', 'Filled dependencies:', 'Relation constraints:', 'Example:']) {
+          expect(turn.prompt).toContain(section);
+        }
+        expect(turn.prompt).toContain('out/facts.jsonl');
+        expect(turn.prompt).not.toMatch(/madarch (describe|graph schema|fill unit (put|finish))/u);
+        expect(turn.prompt).not.toContain('src/orders/create-order.ts');
         expect(turn.calls.some((call) => call.answer.includes('src/orders'))).toBe(true);
         expect(turn.calls.some((call) => call.answer.includes('createOrder'))).toBe(true);
         for (const call of turn.calls) {
@@ -352,7 +349,7 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
           expect(parsed.success, `${operation!.id}: ${JSON.stringify(parsed)}`).toBe(true);
         }
         const failedCalls = turn.calls.filter(call => call.isError);
-        expect(failedCalls.map(call => call.tool), JSON.stringify(failedCalls)).toEqual(turn === domainTurn ? ['put_entities', 'put_entities', 'open_question', 'open_question'] : ['put_entities']);
+        expect(failedCalls.map(call => call.tool), JSON.stringify(failedCalls)).toEqual(turn === domainTurn ? ['open_question', 'open_question'] : []);
         // Query.source answered the file's own bytes from the pinned commit, not from a working copy.
         const read = turn.source as { data: { text: string; files: { evidenceBase: { digest: string } }[] } };
         expect(read.data.text).toContain('export function');
@@ -400,7 +397,7 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
         return { question: question.rows, author: author.rows, reads: reads.rows };
       });
       expect(recorded.question.map(row => row.kind)).toEqual(['question-about', 'system.agent-journal-question-attempt']);
-      expect(recorded.question[0]?.target).toBe(domainTurn.journal?.targetUid);
+      expect(recorded.question[0]?.target).toEqual(expect.any(String));
       expect(recorded.author).toEqual([{ kind: 'agent' }]);
       expect(recorded.reads.sort((left, right) => byCodePoint(left.path, right.path))).toEqual([
         { path: 'src/identity/login.ts', property: 'blob', uid: expect.any(String) },
@@ -408,7 +405,10 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
       ]);
       const domainUnit = run.units.find(unit => unit.unitId === 'plugin-turns/agent-fill:domain')!;
       const dependencies = await readUnitReads(owner, domainUnit.unitId, domainUnit.generation);
-      const blobRead = dependencies.find(read => JSON.parse(read.query).method === 'valueWithAssertion');
+      const blobRead = dependencies.find(read => {
+        const request = JSON.parse(read.query);
+        return request.method === 'valueWithAssertion' && request.args[1]?.path === 'src/orders/create-order.ts';
+      });
       expect(blobRead).toBeDefined();
       const request = JSON.parse(blobRead!.query);
       expect(request.args.slice(0, 3)).toEqual(['code.file', { path: 'src/orders/create-order.ts' }, 'blob']);
@@ -437,6 +437,10 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
       expect(edited.entity?.values['answer']).toBe('Confirmed by the maintainer.');
       expect(edited.entity?.assertions).toContainEqual(expect.objectContaining({ property: 'answer', author: person.principalUid }));
 
+      expect(domainTurn.prompt).toContain('Identify an area by its shared responsibilities.');
+      expect(domainTurn.prompt).toContain('Describe the shared responsibility in one sentence.');
+      expect(moduleTurn.prompt).not.toContain('guidance');
+      expect(moduleTurn.prompt).toMatch(/Filled dependencies: .*"kind":"domain"/u);
       expect(domainTurn.task.what).toContain('area of the business');
       expect(domainTurn.task.fields.map((field) => field.name)).toEqual(['name', 'description', 'type']);
       // An edge between two kinds one agent fills belongs to the later unit's turn: the domain turn owns the edge to
@@ -510,7 +514,7 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
       graphContract: await readPinnedGraphContract(f.product),
     });
     try {
-      await runReleasePinnedTextGate(f, owner, async uid => {
+      await runReleasePinnedTextGate(f, owner, async () => {
         const declarations = readKinds(f.product);
         if (!declarations.present) throw new Error(`${f.product}:1: The fixture has no graph catalogue.`);
         const result = await executeGraphql(owner, { manifest: declarations.manifest, folder: f.product }, {
@@ -524,7 +528,7 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
         });
         expect(result.status, JSON.stringify(result.body)).toBe(200);
         expect(result.body).toMatchObject({ data: { allDomain: { edges: [{ node: {
-          id: uid, description: PINNED_PHRASE,
+          id: expect.any(String), description: PINNED_PHRASE,
           domainCoversFolder: { edges: [{ node: { node: { path: 'src/orders' } } }] },
           descriptionAssertions: [{ selected: true, evidence: [{ locator: {
             path: sourcePath, lineStart: 2, lineEnd: 2,
@@ -648,7 +652,7 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
   test('a malformed answer with entries that stand publishes those entries, and the run says it answered partly', async () => {
     // Owner's rule (2026-11-15): a produced result is never discarded, even incomplete — the entries the contract and
     // the graph can take are published, the rest are named with the reason, and the run says the answer was partial.
-    const f = fixture();
+    const f = fixture(false, {}, 'README.md');
     const declarations = readKinds(f.product);
     if (!declarations.present) return;
     const owner = await createTestDatabaseOwner({ btreeGist: true, graphContract: await readPinnedGraphContract(f.product) });
@@ -674,15 +678,38 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
       const events = await readProgress(owner, run.runId);
       const partial = events.find((event) => event.kind === 'unit-progress' && event.summary.includes('answered partly and published what it held'));
       expect(partial?.summary).toContain('published what it held (4)');
-      expect(partial?.summary).toContain('declares no field "colour"');
-      expect(partial?.summary).toContain('it does not match the protocol for this list');
-      expect(partial?.summary).toContain('it is not a citation');
-      expect(partial?.summary).toContain('declares no edge kind "domain.links-to-nothing"');
-      // The record holds the whole answer the agent gave: five vertices and three edges, of which the two that stand were kept.
-      const turns = readFileSync(f.record, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as { answer: { vertices: unknown[]; edges: unknown[] } });
-      expect([turns[0]?.answer.vertices.length, turns[0]?.answer.edges.length]).toEqual([5, 3]);
+      const diagnostics = events.filter(event => event.kind === 'unit-progress' && event.summary.startsWith('out/facts.jsonl:'));
+      expect(diagnostics.map(event => event.summary.split(' ')[0])).toEqual([3, 4, 5, 6, 9].map(line => 'out/facts.jsonl:' + line));
+      expect(diagnostics[0]?.summary).toContain('colour');
+      expect(diagnostics[0]?.summary).not.toContain('/entities/0');
+      expect(diagnostics[1]?.summary).toContain('outside the unit output');
+      expect(diagnostics[2]?.summary).toContain('/evidence/path');
+      expect(diagnostics[3]?.summary).toContain('/evidence/quote');
+      expect(diagnostics[4]?.summary).toContain('complete UTF-8 JSON');
+      expect(partial?.summary).toContain('cancelled');
     } finally {
       await owner.close();
     }
   }, 180_000);
+  test('none preserves an empty result without recording complete coverage', async () => {
+    const f = fixture();
+    const owner = await createTestDatabaseOwner({ btreeGist: true, graphContract: await readPinnedGraphContract(f.product) });
+    try {
+      const run = await runFill({
+        product: f.product, targets: { kinds: ['domain'], requested: ['domain'] },
+        tokenCap: 200_000, database: owner,
+        prepareContract: async contract => { await prepareTestStore(owner, { contract }); },
+        home: f.home, steps: ['plugin-turns'], workers: 1, unconfined: true,
+        pluginAgent: { adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake, 'none'] }, connect: connectRecordingAgent(f.record) },
+      });
+      if (!run.ok) throw new Error(JSON.stringify(run));
+      const events = await readProgress(owner, run.runId);
+      expect(events.some(event => event.kind === 'unit-progress' && event.summary.includes('The agent found no facts.'))).toBe(true);
+      const declaration = readKinds(f.product);
+      if (!declaration.present) throw new Error('Missing fixture manifest.');
+      const graph = await executeGraphql(owner, { manifest: declaration.manifest, folder: f.product }, { query: '{ allDomain { totalCount } }' });
+      expect(graph.body).toMatchObject({ data: { allDomain: { totalCount: 0 } } });
+    } finally { await owner.close(); }
+  }, 180_000);
+
 });

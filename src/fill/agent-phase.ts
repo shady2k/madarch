@@ -64,12 +64,8 @@ const PHASE_OF_TOOL: Readonly<Record<string, AgentPhase>> = {
   search_entities: 'discover',
   get_entities: 'read',
   read_text: 'read',
-  put_entities: 'write',
-  put_relations: 'write',
-  retract_facts: 'write',
   open_question: 'write',
   report_problem: 'write',
-  finish_fill: 'finish',
   describe: 'unknown',
 };
 

@@ -43,6 +43,7 @@ const DECISIONS = [
 
 /** A scripted ACP peer: it reads both decisions through the graph and answers them with evidence. */
 const FAKE = `import { createInterface } from 'node:readline';
+import { appendFileSync } from 'node:fs';
 ${fillCliPeer}
 const gate = undefined;
 const identity = crypto.randomUUID();
@@ -80,13 +81,11 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       const citation = read.data?.files[0]?.evidenceBase;
       if (citation !== undefined) rows.push({
         key: { legacy_id: file.id }, values: { title: file.title, body: file.body },
-        evidence: { ...citation, lineStart: 1, lineEnd: 3 },
+        evidence: { path: file.path, lineStart: 1, lineEnd: 3, quote: unnumber(read.data.text).split('\\n').slice(0, 3).join('\\n') },
       });
     }
-    if (rows.length > 0) await tool('put_entities', { entities: rows });
-    await tool('finish_fill', rows.length === files.length ? { status: 'complete' }
-      : { status: 'partial', cause: 'A decision file had no readable citation.' });
-    send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Submitted the decisions of ' + String(files.length) + ' files.' } } } });
+    for (const row of rows) appendFileSync('out/facts.jsonl', JSON.stringify(row) + '\\n');
+    send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: rows.length === files.length ? 'complete' : 'partial' } } } });
     send({ id: m.id, result: { stopReason: 'end_turn', usage: { totalTokens: 720, inputTokens: 100, outputTokens: 20, cachedReadTokens: 600 } } });
   }
 });

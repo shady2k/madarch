@@ -26,7 +26,6 @@ export interface AgentGraphSource {
 export function startAgentGraph(source: AgentGraphSource, options: {
   readonly runId: string;
   readonly unitId?: string;
-  readonly productParent?: { readonly kind: string; readonly key: Readonly<Record<string, unknown>> };
   readonly commands?: FillCommandPort;
   readonly permitsPath?: (path: string) => boolean;
   readonly signal?: AbortSignal;
@@ -50,7 +49,7 @@ export function startAgentGraph(source: AgentGraphSource, options: {
    */
   readonly onTextRead?: AgentGraphReadSink['tell'];
   readonly phases?: AgentPhaseRecorder;
-}): { readonly endpoint: FillRunEndpoint; workspaceGuide(): Promise<string>; routes(): readonly { method: string; path: string }[]; close(): Promise<void> } {
+}): { readonly endpoint: FillRunEndpoint; reads: ReturnType<typeof attemptReadContext>; routes(): readonly { method: string; path: string }[]; close(): Promise<void> } {
   const commands = options.commands === undefined ? undefined : fillCommands(options.commands);
   const attemptReads = attemptReadContext(source, options.permitsPath, options.onTextRead);
   function stopped(message: string): UnitToolAnswer {
@@ -108,22 +107,7 @@ export function startAgentGraph(source: AgentGraphSource, options: {
       async () => failure('OPERATION_UNAVAILABLE', 'There is no operation at this address.')))));
   const http = startFillRunHttp(options.runId, unitId, options.signal,
     request => withSpan('fill.operation.request', {}, () => app.fetch(request)), options.phases);
-  return { endpoint: http, close: http.close, workspaceGuide: async () => fillWorkspaceGuide(options.productParent), routes: () => app.routes };
-}
-
-/** The words every fill attempt reads before its prompt: universal steps, no product or domain named (ALX-3803). */
-export function fillWorkspaceGuide(parent?: { readonly kind: string; readonly key: Readonly<Record<string, unknown>> }): string {
-  return [
-    'List pinned source paths with madarch ls. Open a folder with madarch ls <path>. With several repositories, keep the prefix from ls.',
-    'Read numbered lines with madarch cat <path>:<first>-<last> or pass several paths. Follow line continuations on stderr.',
-    'Find literal text with madarch grep <text> [path].',
-    'See graph context for a declared kind with madarch show <kind>.',
-    'Use --help on any command for its syntax.',
-    ...(parent === undefined ? [] : [`Product context: ${JSON.stringify(parent)}`]),
-    'Use madarch cat --json <path> to obtain the file’s evidenceBase for write rows.',
-    'Write facts with madarch fill unit put-entities or put-relations --stdin. Use --help for citation examples.',
-    'State the unit’s end with madarch fill unit finish --stdin, even if the result is partial.',
-  ].join('\n');
+  return { endpoint: http, close: http.close, reads: attemptReads, routes: () => app.routes };
 }
 
 /** The words of a tool's own refusal, as its answer carries them; undefined when the answer is no refusal. */

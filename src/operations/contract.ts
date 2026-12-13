@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { PluginOperationScope } from './plugin-stdio.js';
 import type { PluginLocalOperations } from './plugin.js';
-import { evidenceFormat, type UnitToolAnswer } from '../fill/commands/types.js';
+import { type UnitToolAnswer } from '../fill/commands/types.js';
 import type { sharedGraphRead } from '../graph/shared-reads.js';
 import { operationPath } from './http-values.js';
 import type { KnowledgeProduct } from '../knowledge/product.js';
@@ -174,11 +174,10 @@ export function operation<T extends z.ZodType, O extends z.ZodType, const I exte
         },
       });
       if (!parsed.success) {
-        const evidence = unitTool === 'put_entities' || unitTool === 'put_relations' ? `${evidenceFormat} ` : '';
         const help = context.audience === 'attempt' && surface.command !== undefined
           ? `madarch ${surface.command.join(' ')} --help`
           : `madarch describe ${surface.id} --json`;
-        return inputRefusal(parsed.error, `${evidence}Run ${help} for the accepted keys and bounds.`);
+        return inputRefusal(parsed.error, `Run ${help} for the accepted keys and bounds.`);
       }
       output = outputFor?.(parsed.data as z.output<T>) ?? output;
       return await run(context, parsed.data as z.output<T>, invocation);

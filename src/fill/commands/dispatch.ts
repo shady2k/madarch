@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import { endpointKindNames, type FieldContract, type GraphContract } from '../../graph/contract.js';
-import { catalogueFields, inputSchema } from '../../graph/door-contract.js';
+import { inputSchema } from '../../graph/door-contract.js';
 import { graphRef } from '../../graph/read-reference-argument.js';
-import { evidenceFormat, type CommandDefinition, type UnitToolAnswer } from './types.js';
+import { type CommandDefinition, type UnitToolAnswer } from './types.js';
 
 import type { CommandName, FillCommandPort } from './port.js';
 
@@ -15,22 +15,6 @@ const positive = z.int().positive();
 const nonempty = z.string().min(1);
 const prose = nonempty.trim().refine(value => value !== '' && Buffer.byteLength(value) <= 1024, '1–1024 UTF-8 bytes')
   .meta({ minLength: 1, maxLength: 1024 });
-const citation = z.strictObject({
-  target: graphRef.describe('The immutable pinned-text target: the file’s evidenceBase.target from madarch cat --json, never a bare uid'),
-  path: nonempty.describe('The pinned source path: evidenceBase.path').optional(),
-  commit: nonempty.describe('The pinned commit: evidenceBase.commit').optional(),
-  digest: nonempty.describe('The content digest: evidenceBase.digest').optional(),
-  lineStart: positive.describe('First cited line, counted from 1'),
-  lineEnd: positive.describe('Last cited line, inclusive'),
-}).describe(evidenceFormat);
-const rows = <Schema extends z.ZodType>(schema: Schema) => z.array(schema).min(1).max(20);
-const relationRef = { from: graphRef, to: graphRef };
-const task = [
-  z.strictObject({ status: z.literal('complete') }),
-  z.strictObject({ status: z.literal('partial'), cause: prose }),
-  z.strictObject({ status: z.literal('inapplicable'), searched: prose, evidence: z.array(citation).min(1).max(10) }),
-] as const;
-
 function granted(fields: readonly FieldContract[], names: readonly string[]): readonly FieldContract[] {
   return fields.filter(field => names.includes(field.name));
 }
@@ -65,73 +49,12 @@ export function fillCommands(port: FillCommandPort) {
       request,
     });
   }
-  const primary = port.primary === undefined ? undefined : contract.vertex.find(kind => kind.name === port.primary?.kind);
-  if (port.primary !== undefined && primary === undefined) throw new Error('The fill plan does not name a declared vertex kind.');
-  if (primary !== undefined) {
-    const keys = granted(primary.fields, primary.key);
-    const values = granted(primary.fields, port.primary!.fields).filter(field => !primary.key.includes(field.name));
-    const parentRoles = primary.keyEdges ?? [];
-    const parents = z.strictObject(Object.fromEntries(parentRoles.map(role => [role.role, graphRef])));
-    const required = requiredEntityRelations(contract, primary.name, port.relations);
-    const nested = required.map(({ kind, sides, fields }) => z.strictObject({
-      kind: z.literal(kind.name),
-      side: sides.length === 1 ? z.literal(sides[0]!) : z.enum(['from', 'to']),
-      target: graphRef,
-      ...(kind.repeats ? { discriminator: nonempty } : {}),
-      values: catalogueFields(contract, fields, false).optional(),
-      evidence: citation.optional(),
-    }));
-    const nestedRows = nested.length === 0 ? {} : {
-      requiredRelations: rows(nested.length === 1 ? nested[0]! : z.discriminatedUnion('kind', [nested[0]!, ...nested.slice(1)]))
-        .optional().describe('Only mandatory non-key relations granted to this unit. The row occupies side; target identifies the other end that must stand at commit. Evidence defaults to this row’s citation. Supply the mandatory links when creating a new entity.'),
-    };
-    const row = z.strictObject({
-      key: catalogueFields(contract, keys, true),
-      ...(parentRoles.length === 0 ? {} : { keyEdges: parents }),
-      values: catalogueFields(contract, values, false).optional(),
-      evidence: citation,
-      ...nestedRows,
-    });
-    add('put_entities', `Publish 1–20 entities of ${primary.name}. Supply each declared key and cite exact immutable lines. Read each row's status and correct rejected rows. ${evidenceFormat}`,
-      z.strictObject({ entities: rows(row) }), z.strictObject({ entities: rows(z.unknown()) }), [...keys, ...values, ...required.flatMap(relation => relation.fields)]);
-  }
-  const relations = contract.edge.flatMap(kind => {
-    const grant = port.relations.find(one => one.kind === kind.name);
-    return grant === undefined ? [] : [{ kind, fields: granted(kind.fields, grant.fields) }];
-  });
-  if (relations.length !== new Set(port.relations.map(grant => grant.kind)).size) {
-    throw new Error('The fill plan names an undeclared relation kind.');
-  }
-  if (relations.length > 0) {
-    const byKind = relations.map(({ kind, fields }) => z.strictObject({
-      kind: z.literal(kind.name), ...relationRef,
-      ...(kind.repeats ? { discriminator: nonempty } : {}),
-      values: catalogueFields(contract, fields, false).optional(), evidence: citation,
-    }));
-    add('put_relations', `Publish 1–20 declared relations between visible entities. Use a discriminator for repeating edges and cite exact lines. ${evidenceFormat}`,
-      z.strictObject({ relations: rows(byKind.length === 1 ? byKind[0]! : z.discriminatedUnion('kind', [byKind[0]!, ...byKind.slice(1)])) }),
-      z.strictObject({ relations: rows(z.unknown()) }), relations.flatMap(relation => relation.fields));
-  }
-  if (port.canRetract) {
-    const schema = z.strictObject({
-      entities: rows(graphRef).optional(),
-      relations: rows(z.strictObject({ kind: nonempty, ...relationRef, discriminator: nonempty.optional() })).optional(),
-    });
-    const request = z.strictObject({ entities: rows(z.unknown()).optional(), relations: rows(z.unknown()).optional() });
-    add('retract_facts', 'Hold 1–20 withdrawals of this producer’s retained facts. The total includes both lists. A partial or stopped unit applies no withdrawals.',
-      schema, request.refine(value => {
-        const count = (value.entities?.length ?? 0) + (value.relations?.length ?? 0);
-        return count > 0 && count <= 20;
-      }));
-  }
   if (port.canAsk) {
     add('open_question', 'Ask a person a free-text question about a visible entity. A repeated question returns the standing UID; one attempt can open up to ten new questions.',
       z.strictObject({ target: graphRef, question: prose, reason: z.enum(['confirm_fact', 'clarify_scope', 'missing_context', 'conflict']).optional() }));
   }
   add('report_problem', 'Report an unreadable source place through its visible graph reference and a 1-based line. Describe the problem in plain text.',
     z.strictObject({ place: z.strictObject({ target: graphRef, line: positive, column: positive.optional() }), message: prose }));
-  add('finish_fill', 'State the unit end. Use partial with its cause when scope remains unread. Use inapplicable with searched scope and citations when a complete search found no instance.',
-    z.discriminatedUnion('status', task));
   return {
     get: (name: CommandName) => commands.get(name),
     async execute(name: CommandName, input: unknown): Promise<UnitToolAnswer> {

@@ -150,6 +150,7 @@ export interface AgentSubmissionHost {
   readonly onFactBatchCommitted?: () => void;
   /** Asked before a call does anything: an authority that was cut takes no new work. */
   readonly isToolAuthorityRevoked?: () => boolean;
+  readonly evidenceHint?: string;
 }
 
 /** The one client-visible refusal, as the model reads it: a tool's own failure, never a protocol error. */
@@ -234,6 +235,7 @@ function ack(receipt: string | null, written: number, duplicate: boolean, droppe
  * cancellation or a restart finds it there, never in this module.
  */
 export function createAgentSubmission(host: AgentSubmissionHost) {
+  const evidenceHint = host.evidenceHint ?? evidenceFormat;
   const vertices: VertexResult[] = [];
   const edges: EdgeResult[] = [];
   const removals: PluginRemoval[] = [];
@@ -257,7 +259,7 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
 
   const evidenceReason = async (evidence: PluginEvidence | undefined): Promise<string | undefined> => {
     const descriptor = host.evidenceContracts.find((kind) => kind.name === evidence?.target?.kind && kind.evidence?.immutable === true)?.evidence;
-    const missing = `it is not a citation: ${evidenceFormat}`;
+    const missing = `it is not a citation: ${evidenceHint}`;
     if (evidence?.target === undefined || evidence.lineStart === undefined || evidence.lineEnd === undefined || descriptor?.contentField === undefined) return missing;
     const { target, lineEnd } = evidence;
     if (evidence.lineStart > lineEnd) return 'its evidence line range is reversed';
@@ -301,7 +303,7 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
       const identity = identityOf(name, entry);
       if (!Value.Check(factLists[name], entry) || identity === undefined) {
         if (namesBareReference(entry)) {
-          leftOut.push({ where, identity, code: 'EVIDENCE_INVALID', path: `/${batchPaths[name]}/${String(index)}/evidence`, reason: `its evidence.target is a bare uid: ${evidenceFormat}` });
+          leftOut.push({ where, identity, code: 'EVIDENCE_INVALID', path: `/${batchPaths[name]}/${String(index)}/evidence`, reason: `its evidence.target is a bare uid: ${evidenceHint}` });
           continue;
         }
         leftOut.push({ where, identity, reason: 'it does not match the protocol for this list' });
@@ -522,8 +524,12 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
     const result = await accept(batch, refused => {
       rejected = new Map(refused.map(entry => [entry.where, entry]));
     }, requiredRelations);
-    const answer = result.answer as { receipt?: string | null; duplicate?: boolean; error?: { code?: string } };
+    const answer = result.answer as { receipt?: string | null; duplicate?: boolean; error?: { code?: string; message?: string } };
     const failedCommit = result.isError && answer.error?.code === 'not-committed';
+    const writerMessage = failedCommit ? answer.error?.message : undefined;
+    const writerParts = writerMessage?.split(': ') ?? [];
+    const writerCode = writerParts.findIndex(part => WRITER_REFUSAL_CODES.has(part.split(' ', 1)[0]!));
+    const writerDetail = writerCode < 0 ? undefined : writerParts.slice(writerCode).join(': ');
     const omissions: RejectedEntry[] = [];
     const items: BatchItem[] = rows.map(({ list, index, identity }) => {
       const identityKey = identity ?? String(index);
@@ -534,12 +540,12 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
       if (refused !== undefined || result.isError) {
         const code = refused?.code ?? (failedCommit ? 'NOT_COMMITTED' : 'INVALID_ARGUMENT');
         const detail = code === 'EVIDENCE_INVALID'
-          ? [`The evidence is unavailable or invalid: ${refused?.reason ?? 'it names no verified immutable target and line range'}`, evidenceFormat]
+          ? [`The evidence is unavailable or invalid: ${refused?.reason ?? 'it names no verified immutable target and line range'}`, evidenceHint]
           : code === 'CONFLICT'
             ? ['The batch conflicts with an earlier row for this identity.', 'Keep one consistent row per identity.']
             : code === 'NOT_COMMITTED'
-              ? ['The writer did not commit this row.', 'Check the identity, values and write scope.']
-              : ['The row does not satisfy the unit contract.', 'Check the unit schema and supply all required values.'];
+              ? [refused?.reason ?? writerDetail ?? 'The writer did not commit this row.', 'Check the identity, values and write scope.']
+              : [refused?.reason ?? answer.error?.message ?? 'The row does not satisfy the unit contract.', 'Check the unit schema and supply all required values.'];
         if (failedCommit && (refused !== undefined || identity === undefined || !previouslyStated.has(identity))) {
           omissions.push({ where, identity, reason: detail[0]! });
         }
@@ -558,7 +564,7 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
     if (items.every(item => item.status === 'rejected')) {
       const refusedEvidence = items.some(item => item.code === 'EVIDENCE_INVALID');
       const failure = commandFailure(failedCommit ? 'NOT_COMMITTED' : 'INVALID_ARGUMENT', 'The batch admitted no rows.',
-        refusedEvidence ? evidenceFormat : 'Check the row diagnostics before submitting a correction.');
+        refusedEvidence ? evidenceHint : 'Check the row diagnostics before submitting a correction.');
       return { error: { ...failure.error, items } };
     }
     return { ...(answer.receipt == null ? {} : { receipt: answer.receipt }), items };
