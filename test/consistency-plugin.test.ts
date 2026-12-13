@@ -1,4 +1,4 @@
-import { readFolderManifestText, starterManifestText, writeFolderManifest } from './catalog-folder-fixture.js';
+import { fixturePrefix, readFolderManifestText, starterManifestText, writeFolderManifest } from './catalog-folder-fixture.js';
 import { useFixturePlugins, useRepositoryPlugins } from './enabled-plugins-fixture.js';
 import { readPinnedGraphContract } from '../src/product/fill-stages.js';
 /**
@@ -122,6 +122,8 @@ problems:
   const declared = parseDocument(readFolderManifestText(folder));
   const starter = parseDocument(starterManifestText()).toJS();
   for (const section of ['catalog', 'value-types', 'properties', 'groups', 'purposes', 'roles']) declared.set(section, starter[section]);
+  // The probe kinds are concepts the fixture defines itself, so its catalogue declares their prefix.
+  declared.set('catalog', { ...starter.catalog, 'concept-prefixes': { probe: fixturePrefix('probe'), ...starter.catalog['concept-prefixes'] } });
   for (const name of ['product', 'product-profile', 'code.repository', 'code.directory', 'code.file', 'code.gitlink', 'code.commit', 'code.author', 'code.blob']) declared.setIn(['kinds', name], starter.kinds[name]);
   declared.setIn(['kinds', 'probe.referrer'], {
     source: 'graph', key: ['path'], 'key-edges': [{role:'repository',edge:'probe.referrer-repository',side:'from'}],
