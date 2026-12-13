@@ -1,4 +1,4 @@
-id: practice.note
+id: local.note
 purpose: structure
 definition: A note of the demo, with no declared field but its label.
 sources:

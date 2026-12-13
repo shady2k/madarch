@@ -1,4 +1,4 @@
-id: practice.ai-impact-assessment
+id: local.ai-impact-assessment
 purpose: quality
 audience: [security-engineer, product-lead, analyst]
 definition: An AI impact assessment studies how an AI system affects the people it is used on, and the measures that answer that.

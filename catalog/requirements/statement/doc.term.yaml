@@ -1,4 +1,4 @@
-id: practice.glossary-term
+id: local.glossary-term
 purpose: understand
 audience: [product, analyst, developer, architect, designer, tester]
 definition: A glossary term is a concept with a definition in one subject field, named by a preferred label and synonyms.

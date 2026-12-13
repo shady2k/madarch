@@ -1,4 +1,4 @@
-id: practice.directory
+id: local.directory
 purpose: structure
 audience: [developer, architect]
 definition: A directory is a folder in a code repository that holds files and further folders.

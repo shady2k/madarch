@@ -92,10 +92,10 @@ describe('the Work and Common areas of the catalog', () => {
     for (const merged of ['review-comment', 'review-approval', 'issue', 'workflow-definition']) expect(rows.has(merged)).toBe(false);
     // A defect is the ISTQB imperfection, not the tracker's work item: the two senses stay two kinds.
     expect(rows.get('defect')).toMatchObject({ group: 'testing.defect', id: 'istqb.defect' });
-    expect(rows.get('comment')).toMatchObject({ group: 'common.attachment', id: 'practice.comment' });
-    expect(rows.get('approval')).toMatchObject({ group: 'common.attachment', id: 'practice.approval' });
-    expect(rows.get('task')).toMatchObject({ group: 'work.execution', id: 'practice.product-task', policy: 'page' });
-    expect(rows.get('question')).toMatchObject({ group: 'work.coordination', id: 'practice.question', policy: 'page' });
+    expect(rows.get('comment')).toMatchObject({ group: 'common.attachment', id: 'local.comment' });
+    expect(rows.get('approval')).toMatchObject({ group: 'common.attachment', id: 'local.approval' });
+    expect(rows.get('task')).toMatchObject({ group: 'work.execution', id: 'local.product-task', policy: 'page' });
+    expect(rows.get('question')).toMatchObject({ group: 'work.coordination', id: 'local.question', policy: 'page' });
     expect(rows.get('epic')?.group).toBe('work.planning');
     expect(rows.get('feature')?.group).toBe('work.planning');
     expect(rows.get('workflow')).toMatchObject({ group: 'common.schema', id: 'manifest.workflows' });
@@ -104,7 +104,7 @@ describe('the Work and Common areas of the catalog', () => {
     expect(rows.has('tracker-task')).toBe(false);
     // One time kind: time-entry, time-cost and lifecycle-step are one work span.
     for (const old of ['time-entry', 'time-cost', 'lifecycle-step']) expect(rows.has(old)).toBe(false);
-    expect(rows.get('work-span')).toMatchObject({ group: 'work.execution', id: 'practice.work-span' });
+    expect(rows.get('work-span')).toMatchObject({ group: 'work.execution', id: 'local.work-span' });
     // One life cycle family: the state machine, its states and transitions; the manifest's statuses and transitions are those.
     for (const old of ['lifecycle', 'workflow-status', 'workflow-transition']) expect(rows.has(old)).toBe(false);
   });
@@ -121,7 +121,7 @@ describe('the Work and Common areas of the catalog', () => {
 
   test('a pending change is an approval package, and an approval is the decision on it', () => {
     const pack = rows.get('approval-package');
-    expect(pack).toMatchObject({ group: 'common.attachment', id: 'practice.approval-package', policy: 'none' });
+    expect(pack).toMatchObject({ group: 'common.attachment', id: 'local.approval-package', policy: 'none' });
     for (const word of ['created or altered', 'links', 'risks', 'approve']) expect(pack?.definition.includes(word)).toBe(true);
     expect(rows.get('approval')?.definition).toContain('approval package');
     expect(rows.get('approval')?.definition).toContain('refused with a reason');

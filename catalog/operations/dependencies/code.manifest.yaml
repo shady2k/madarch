@@ -1,4 +1,4 @@
-id: practice.package-manifest
+id: local.package-manifest
 purpose: structure
 audience: [developer, architect, platform-devops, security-engineer]
 definition: A manifest is a file that declares a package and its dependencies.

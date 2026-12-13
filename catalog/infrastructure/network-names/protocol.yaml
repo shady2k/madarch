@@ -1,4 +1,4 @@
-id: practice.protocol
+id: local.protocol
 purpose: structure
 audience: [developer, architect, operations, platform-devops]
 definition: A protocol is an agreed set of rules two parties speak, such as HTTP or SMTP.

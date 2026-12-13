@@ -1,4 +1,4 @@
-id: practice.health-endpoint
+id: local.health-endpoint
 purpose: operations
 audience: [developer, operations, platform-devops]
 definition: A health endpoint is the route that tells whether a service is alive.

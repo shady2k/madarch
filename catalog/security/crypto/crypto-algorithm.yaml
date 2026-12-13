@@ -1,4 +1,4 @@
-id: practice.crypto-algorithm
+id: local.crypto-algorithm
 purpose: structure
 audience: [security-engineer, architect, developer]
 definition: A cryptographic algorithm is a named method such as AES-256-GCM, with its strength and its status.

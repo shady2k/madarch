@@ -1,4 +1,4 @@
-id: practice.retirement-record
+id: local.retirement-record
 purpose: history
 audience: [operations, platform-devops, product-lead]
 definition: 'A retirement record states that a system was retired: when, by whom and what happened to its data.'

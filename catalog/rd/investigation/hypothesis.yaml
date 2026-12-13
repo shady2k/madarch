@@ -1,4 +1,4 @@
-id: practice.hypothesis
+id: local.hypothesis
 purpose: understand
 audience: [product, analyst, designer]
 definition: A hypothesis is a stated expectation about a benefit, which an experiment is meant to confirm or refute.

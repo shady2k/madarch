@@ -1,4 +1,4 @@
-id: practice.sms-message
+id: local.sms-message
 purpose: structure
 audience: [developer, architect, operations, platform-devops]
 definition: An SMS message is a short text a service sends over the mobile network, with its sender and its parts.

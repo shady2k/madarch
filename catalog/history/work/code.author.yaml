@@ -1,4 +1,4 @@
-id: practice.commit-author
+id: local.commit-author
 purpose: history
 audience: [developer, architect, product-lead]
 definition: An author is the person named as having made a commit.

@@ -1,4 +1,4 @@
-id: practice.value-set-entry
+id: local.value-set-entry
 purpose: structure
 audience: [product-lead, analyst, developer, architect]
 definition: A value set entry is one value of a value set, with its label in each language, its description and its order.

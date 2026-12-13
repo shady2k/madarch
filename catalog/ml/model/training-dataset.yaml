@@ -1,4 +1,4 @@
-id: practice.training-dataset
+id: local.training-dataset
 purpose: structure
 audience: [developer, architect, product-lead]
 definition: A training dataset is the data a model was trained on, with its source and its licence.

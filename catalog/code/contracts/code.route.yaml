@@ -1,4 +1,4 @@
-id: practice.http-route
+id: local.http-route
 purpose: structure
 audience: [developer, architect, analyst, tester]
 definition: 'An HTTP route is the address and method a service answers, such as GET /orders/{id}.'

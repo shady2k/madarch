@@ -1,4 +1,4 @@
-id: practice.escalation-policy
+id: local.escalation-policy
 purpose: operations
 audience: [operations, platform-devops]
 definition: An escalation policy is the order in which people are told about an unanswered alert, and after how long.

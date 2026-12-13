@@ -1,4 +1,4 @@
-id: practice.benchmark
+id: local.benchmark
 purpose: quality
 audience: [tester, developer]
 definition: A benchmark is a repeatable measurement of the product's speed or cost, kept so a change can be compared.

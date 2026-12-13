@@ -1,4 +1,4 @@
-id: practice.flaky-test
+id: local.flaky-test
 purpose: quality
 audience: [tester, developer]
 definition: A flaky test is a test whose result differs between runs of the same code.

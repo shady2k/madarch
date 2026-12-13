@@ -1,4 +1,4 @@
-id: practice.cache-policy
+id: local.cache-policy
 purpose: structure
 audience: [developer, architect, operations, platform-devops]
 definition: A cache policy is the rule that decides when a cached value is written, reused and dropped.

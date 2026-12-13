@@ -1,4 +1,4 @@
-id: practice.use-case-step
+id: local.use-case-step
 purpose: understand
 audience: [product, analyst, architect]
 definition: 'A use-case step is one action inside a use case: the actor does something, the system answers, or the flow takes an extension.'

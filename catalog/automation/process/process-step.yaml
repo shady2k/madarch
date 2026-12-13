@@ -1,4 +1,4 @@
-id: practice.process-step
+id: local.process-step
 purpose: operations
 audience: [analyst, platform-devops, operations]
 definition: A process step is one action in a business process, done by a person, by a program or by an agent.

@@ -1,4 +1,4 @@
-id: practice.network-port
+id: local.network-port
 purpose: operations
 audience: [developer, architect, operations, platform-devops]
 definition: A port is a numbered network endpoint a service listens on or publishes.

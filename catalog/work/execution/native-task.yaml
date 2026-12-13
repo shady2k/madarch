@@ -1,4 +1,4 @@
-id: practice.native-task
+id: local.native-task
 purpose: operations
 audience: [developer, product, product-lead, tester]
 definition: A native task is work authored in the product and identified from the time it is created.

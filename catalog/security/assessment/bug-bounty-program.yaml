@@ -1,4 +1,4 @@
-id: practice.bug-bounty-program
+id: local.bug-bounty-program
 purpose: quality
 audience: [security-engineer, tester, developer]
 definition: A bug bounty programme pays outside researchers for the vulnerabilities they report, under stated rules.

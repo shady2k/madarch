@@ -1,4 +1,4 @@
-id: practice.waf
+id: local.waf
 purpose: operations
 audience: [operations, platform-devops, security-engineer]
 definition: A WAF is a filter in front of a service that refuses requests matching an attack pattern.

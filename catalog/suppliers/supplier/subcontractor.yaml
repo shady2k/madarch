@@ -1,4 +1,4 @@
-id: practice.subcontractor
+id: local.subcontractor
 purpose: operations
 audience: [product-lead, operations, security-engineer]
 definition: A subcontractor is a party that a supplier passes part of its work to, and on which the product thereby depends.

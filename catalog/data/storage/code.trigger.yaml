@@ -1,4 +1,4 @@
-id: practice.database-trigger
+id: local.database-trigger
 purpose: structure
 audience: [analyst, architect, developer]
 definition: A database trigger calls a function when a declared event occurs on a named relation.

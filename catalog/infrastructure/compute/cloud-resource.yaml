@@ -1,4 +1,4 @@
-id: practice.cloud-resource
+id: local.cloud-resource
 purpose: structure
 audience: [operations, platform-devops, architect]
 definition: A cloud resource is a resource a cloud provider offers and the product uses, such as a virtual machine, a bucket or a managed database.

@@ -1,4 +1,4 @@
-id: practice.constitution
+id: local.constitution
 purpose: understand
 audience: [product-lead, developer, architect]
 definition: A constitution is the one document of a product that states the principles, practices and conventions in force and their order of precedence.

@@ -225,7 +225,7 @@ describe('the catalog check over the starter set', () => {
   test('a subgroup above its bound is refused, naming the subgroup and the kinds it holds', () => {
     let overflow = SMALL;
     for (let at = 0; at < 13; at += 1) {
-      overflow = appended(overflow, `tests.overflow${String(at)}`, { id: `practice.overflow-${String(at)}`, group: 'infrastructure.orchestration', acquisition: '["conversation", "not-implemented"]' });
+      overflow = appended(overflow, `tests.overflow${String(at)}`, { id: `local.overflow-${String(at)}`, group: 'infrastructure.orchestration', acquisition: '["conversation", "not-implemented"]' });
     }
     const message = findingsOf(product(overflow)).find((one) => one.includes('subgroup "infrastructure.orchestration": 13 kinds ('));
     expect(message).toContain(', above the bound of 12 a subgroup holds ("catalog: subgroup-kind-bound")');
@@ -244,7 +244,7 @@ describe('the catalog check over the starter set', () => {
   });
 
   test('an unknown origin mark is refused, naming the marks the catalog declares', () => {
-    const telepathy = appended(SMALL, 'tests.acquisition', { id: 'practice.acquired-by-telepathy', group: 'code.schema', acquisition: '["telepathy"]' });
+    const telepathy = appended(SMALL, 'tests.acquisition', { id: 'local.acquired-by-telepathy', group: 'code.schema', acquisition: '["telepathy"]' });
     expect(messagesOf(product(telepathy))).toContain('kind "tests.acquisition": "acquisition" holds "telepathy", which is not an acquisition of this catalog: "extractor <id>" or one of document, conversation, agent-from-graph, live-system, not-implemented');
   });
 

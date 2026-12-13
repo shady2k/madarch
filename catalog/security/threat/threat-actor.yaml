@@ -1,4 +1,4 @@
-id: practice.threat-actor
+id: local.threat-actor
 purpose: quality
 audience: [security-engineer, architect]
 definition: A threat actor is a person or a group whose capabilities and intentions the threat model reasons about.

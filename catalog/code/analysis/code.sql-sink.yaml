@@ -1,4 +1,4 @@
-id: practice.sql-sink
+id: local.sql-sink
 purpose: structure
 audience: [developer, architect]
 definition: An SQL sink is a call that sends SQL text to a database for execution.

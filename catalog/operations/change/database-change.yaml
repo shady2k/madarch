@@ -1,4 +1,4 @@
-id: practice.database-change
+id: local.database-change
 purpose: operations
 audience: [operations, platform-devops]
 definition: A database change is a change to a database's schema or its data, with the way back if it fails.

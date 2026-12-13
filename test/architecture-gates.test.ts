@@ -42,7 +42,7 @@ const catalogue = (kind: string, body: string): Record<string, string> => ({ [`c
 describe('gate 1: the engine holds no product data', () => {
   test('a literal naming a catalogue kind or field is refused, and a plain literal passes', async () => {
     const home = fixture({
-      ...catalogue('demo.task', 'id: practice.demo-task\nfields:\n  - name: statement\n    type: text\n    producers: [person]\n'),
+      ...catalogue('demo.task', 'id: local.demo-task\nfields:\n  - name: statement\n    type: text\n    producers: [person]\n'),
       'src/a.ts': "export const kind = 'demo.task';\nexport const field = 'statement';\nexport const fine = 'an ordinary word';\n",
     });
     const found = productDataViolations(home);
@@ -68,7 +68,7 @@ describe('gate 1: the engine holds no product data', () => {
   });
 
   test('a field word is product data only in a module that names the kind declaring it', () => {
-    const body = 'id: practice.demo-task\nfields:\n  - name: statement\n    type: text\n';
+    const body = 'id: local.demo-task\nfields:\n  - name: statement\n    type: text\n';
     const without = fixture({
       ...catalogue('demo.task', body),
       'src/without.ts': "export const field = 'statement';\n",
@@ -93,7 +93,7 @@ describe('gate 1: the engine holds no product data', () => {
         'export interface KindDecl { readonly descriptions?: Readonly<Record<string, string>>; }',
         '',
       ].join('\n'),
-      ...catalogue('demo.task', 'id: practice.demo-task\nfields:\n  - name: definition\n    type: text\n    producers: [person]\n  - name: labels\n    type: text\n    producers: [person]\n  - name: statement\n    type: text\n    producers: [person]\n'),
+      ...catalogue('demo.task', 'id: local.demo-task\nfields:\n  - name: definition\n    type: text\n    producers: [person]\n  - name: labels\n    type: text\n    producers: [person]\n  - name: statement\n    type: text\n    producers: [person]\n'),
       'src/a.ts': "export const format = ['definition', 'labels', 'descriptions'];\nexport const data = 'statement';\nexport const kind = 'demo.task';\n",
     });
     // `definition`, `labels` and `descriptions` are the format's; `statement` only the catalogue declares, so it is data.
@@ -581,7 +581,7 @@ describe('gate 1: the engine holds no product data', () => {
 
   test('system declarations do not make their words manifest format vocabulary', () => {
     const home = fixture({
-      ...catalogue('question', 'id: practice.question\n'),
+      ...catalogue('question', 'id: local.question\n'),
       'src/product/manifest/system-catalogue.ts': "export const declarations = [['question', 'Question']];\n",
       'src/a.ts': "export const literal = 'question';\n",
     });
@@ -639,7 +639,7 @@ describe('gate 2: everything is a vertex or an edge', () => {
 
   test('the catalogue refuses a reference field and a free json field', () => {
     const home = fixture(catalogue('demo.task', [
-      'id: practice.demo-task',
+      'id: local.demo-task',
       'fields:',
       '  - name: owner',
       '    type: json',

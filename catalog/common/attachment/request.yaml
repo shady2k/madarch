@@ -1,4 +1,4 @@
-id: practice.request
+id: local.request
 purpose: understand
 audience: [product-lead, analyst, developer]
 definition: A request is a person's utterance or an agent's proposal, kept verbatim, that may change something in the product; its consequences are reviewed and a responsible person approves them before they are applied.

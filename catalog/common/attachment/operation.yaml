@@ -1,4 +1,4 @@
-id: practice.operation
+id: local.operation
 extends: system:operation
 purpose: history
 audience: [product-lead, analyst, developer]

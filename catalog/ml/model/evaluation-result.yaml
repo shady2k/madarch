@@ -1,4 +1,4 @@
-id: practice.evaluation-result
+id: local.evaluation-result
 purpose: quality
 audience: [developer, tester, product-lead]
 definition: An evaluation result is what one evaluation measured, next to the threshold it was compared with.

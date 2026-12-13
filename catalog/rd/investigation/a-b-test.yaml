@@ -1,4 +1,4 @@
-id: practice.ab-test
+id: local.ab-test
 purpose: understand
 audience: [product, analyst, designer, tester]
 definition: An A/B test is an experiment that shows different variants to different people and compares how each did.

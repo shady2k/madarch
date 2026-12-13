@@ -1,4 +1,4 @@
-id: practice.domain-name
+id: local.domain-name
 purpose: operations
 audience: [operations, platform-devops, architect]
 definition: A domain name is a name the product answers to on the network, with the zone that holds it.

@@ -1,4 +1,4 @@
-id: practice.interface-contract
+id: local.interface-contract
 purpose: structure
 audience: [developer, architect, analyst, tester]
 definition: A contract is an OpenAPI, gRPC or AsyncAPI file that fixes an interface between systems.

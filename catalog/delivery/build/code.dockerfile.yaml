@@ -1,4 +1,4 @@
-id: practice.dockerfile
+id: local.dockerfile
 purpose: operations
 audience: [developer, platform-devops, operations]
 definition: A Dockerfile is a recipe that builds a container image.

@@ -1,4 +1,4 @@
-id: practice.cache-key
+id: local.cache-key
 purpose: structure
 audience: [developer, architect, operations, platform-devops]
 definition: A cache key is the name under which a cached value is stored, with its namespace and its lifetime.

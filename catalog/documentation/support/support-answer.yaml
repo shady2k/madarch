@@ -1,4 +1,4 @@
-id: practice.support-answer
+id: local.support-answer
 purpose: understand
 audience: [operations, product, developer]
 definition: A support answer is the answer support gave a request, and whether it solved the problem.

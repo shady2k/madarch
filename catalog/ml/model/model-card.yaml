@@ -1,4 +1,4 @@
-id: practice.model-card
+id: local.model-card
 purpose: understand
 audience: [product, analyst, developer, product-lead]
 definition: A model card documents a model's purpose, its limits and its evaluation, for the people who use it.

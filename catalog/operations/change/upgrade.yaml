@@ -1,4 +1,4 @@
-id: practice.upgrade
+id: local.upgrade
 purpose: operations
 audience: [operations, platform-devops]
 definition: An upgrade is a move of a component or a platform to a newer version, with what it requires first.

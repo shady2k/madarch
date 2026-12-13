@@ -1,4 +1,4 @@
-id: practice.information-flow
+id: local.information-flow
 purpose: structure
 audience: [analyst, architect, security-engineer]
 definition: An information flow is a movement of information from one place to another, item by item.

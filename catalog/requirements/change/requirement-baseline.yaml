@@ -1,4 +1,4 @@
-id: practice.requirement-baseline
+id: local.requirement-baseline
 purpose: history
 audience: [product, analyst, tester, architect, product-lead]
 definition: A requirements baseline is the agreed set of requirements at one point in time, against which changes are measured.

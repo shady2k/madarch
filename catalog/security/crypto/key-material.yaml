@@ -1,4 +1,4 @@
-id: practice.key-material
+id: local.key-material
 purpose: structure
 audience: [security-engineer, architect, developer]
 definition: Key material is a key the product uses to sign, encrypt or authenticate, with where it is kept and when it expires.

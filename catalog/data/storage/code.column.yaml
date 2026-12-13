@@ -1,5 +1,5 @@
 order: 3
-id: practice.column
+id: local.column
 purpose: structure
 audience: [analyst, architect, developer]
 definition: A column is a named field of a table, with its type and the constraints it holds.

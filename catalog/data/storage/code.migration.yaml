@@ -1,4 +1,4 @@
-id: practice.migration
+id: local.migration
 purpose: structure
 audience: [analyst, architect, developer]
 definition: A migration is a step that changes a database's schema, run in order with the other steps.
