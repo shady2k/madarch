@@ -1,7 +1,7 @@
 import { startAgentFixtureObserver } from './agent-fixture-observer.js';
 import { fillCliPeer } from './fill-cli-peer.js';
 import { attemptReadOperations } from '../src/operations/attempt-read.js';
-import { readFolderManifestText, starterManifestText, writeFolderManifest } from './catalog-folder-fixture.js';
+import { fixturePrefix, readFolderManifestText, starterManifestText, writeFolderManifest } from './catalog-folder-fixture.js';
 import { useRepositoryPlugins } from './enabled-plugins-fixture.js';
 import { RELEASE_CLOSURE_HASHES } from '../src/plugin/release-closures.js';
 /** Real sandboxed plugin turns and a fake ACP peer: no model, adapter install or credentials. */
@@ -258,7 +258,9 @@ plugins:
   writeFolderManifest(product, manifestText);
   const manifest = parseDocument(readFolderManifestText(product));
   const starter = parseDocument(starterManifestText()).toJS();
-  for (const key of ['catalog', 'value-types', 'groups', 'properties', 'purposes', 'roles']) manifest.set(key, starter[key]);
+  // The fixture's own kind is a concept the fixture defines, so its catalogue declares the prefix.
+  manifest.set('catalog', { ...starter['catalog'], 'concept-prefixes': { probe: fixturePrefix('probe'), ...starter['catalog']['concept-prefixes'] } });
+  for (const key of ['value-types', 'groups', 'properties', 'purposes', 'roles']) manifest.set(key, starter[key]);
   const semanticRoles = ['repository', 'directory', 'file', 'source', 'author', 'commit', 'evidence-support'];
   manifest.set('semantic-bindings', Object.fromEntries(semanticRoles.map((role) => [role, starter['semantic-bindings'][role]])));
   for (const name of ['code.repository', 'product-profile', 'code.directory', 'code.file', 'code.gitlink', 'code.commit', 'code.author', 'code.blob']) {

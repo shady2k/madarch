@@ -1,4 +1,4 @@
-id: practice.work-order-exception
+id: local.work-order-exception
 purpose: operations
 audience: [developer, product, product-lead, tester]
 definition: A queue exception records why the product owner permitted taking an item out of order.

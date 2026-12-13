@@ -1,4 +1,4 @@
-id: practice.security-advisory
+id: local.security-advisory
 purpose: quality
 audience: [security-engineer, architect]
 definition: A security advisory is a published notice of a vulnerability in the product, with the versions affected and the fix.

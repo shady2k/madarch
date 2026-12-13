@@ -1,4 +1,4 @@
-id: practice.license-agreement
+id: local.license-agreement
 purpose: operations
 audience: [product-lead, operations, security-engineer]
 definition: A licence agreement sets the terms on which a supplier lets the product use a component or a service.

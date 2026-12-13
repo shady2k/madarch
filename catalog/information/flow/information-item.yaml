@@ -1,4 +1,4 @@
-id: practice.information-item
+id: local.information-item
 purpose: structure
 audience: [analyst, architect, security-engineer]
 definition: An information item is one piece of information carried by an information flow, named by a glossary term.

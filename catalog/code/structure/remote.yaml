@@ -1,4 +1,4 @@
-id: practice.git-remote
+id: local.git-remote
 purpose: structure
 audience: [developer, platform-devops]
 definition: A remote is a published copy of a repository, reached by an address, from which changes are fetched and to which they are sent.

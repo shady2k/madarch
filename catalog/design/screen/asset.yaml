@@ -1,4 +1,4 @@
-id: practice.asset
+id: local.asset
 purpose: structure
 audience: [designer, developer]
 definition: An asset is a file a screen shows, such as an image, an icon or a font.

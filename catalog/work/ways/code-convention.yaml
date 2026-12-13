@@ -1,4 +1,4 @@
-id: practice.code-convention
+id: local.code-convention
 purpose: understand
 audience: [developer, architect, tester]
 definition: A code convention is a rule of how code is written, such as a naming scheme, a structure or a forbidden pattern, with the check that holds it.

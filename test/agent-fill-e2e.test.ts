@@ -169,7 +169,7 @@ function fixture(options: { readonly agent?: boolean } = {}) {
     .filter((name) => starter['kinds'][name] !== undefined);
   const kinds: Record<string, unknown> = Object.fromEntries(codeKinds.map((name) => [name, starter['kinds'][name]]));
   kinds['doc.decision'] = {
-    id: 'practice.decision',
+    id: 'local.decision',
     group: 'rd.decision',
     purpose: 'history',
     audience: ['developer'],

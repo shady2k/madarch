@@ -186,7 +186,7 @@ describe('the starter templates', () => {
   // work and one list template is the kind's catalogue page, both built from the components a product already has. They
   // compose against the starter schema — the list over `instances` and the card over the entity — and neither writes.
   describe('the tracker pages', () => {
-    // The graph's own kind names, which a record template binds; the kind's catalogue entry goes by `practice.<kind>`.
+    // The graph's own kind names, which a record template binds; the kind's catalogue entry goes by `local.<kind>`.
     const WORK_KINDS = ['native-task', 'task', 'epic', 'feature', 'milestone', 'stage'];
     const tracker: Bootstrap = {
       ...bootstrap,

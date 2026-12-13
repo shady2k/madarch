@@ -1,4 +1,4 @@
-id: practice.make-target
+id: local.make-target
 purpose: operations
 audience: [developer, platform-devops, operations]
 definition: A make target is a named target of a Makefile and the commands it runs.

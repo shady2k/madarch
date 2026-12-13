@@ -1,4 +1,4 @@
-id: practice.server
+id: local.server
 purpose: structure
 audience: [operations, platform-devops, architect]
 definition: A server is a machine the product runs on, physical or virtual, with the resources it offers.

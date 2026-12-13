@@ -1,4 +1,4 @@
-id: practice.screen
+id: local.screen
 purpose: structure
 audience: [designer, developer]
 definition: A screen is a view a person sees at one moment in the interface, made of interface components and reached through a route.

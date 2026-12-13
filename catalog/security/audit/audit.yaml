@@ -1,4 +1,4 @@
-id: practice.audit
+id: local.audit
 purpose: quality
 audience: [security-engineer, architect]
 definition: An audit is a recorded examination of the product or its process against a standard, with its findings.

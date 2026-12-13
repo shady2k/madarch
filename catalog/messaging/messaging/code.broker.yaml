@@ -1,4 +1,4 @@
-id: practice.broker
+id: local.broker
 purpose: structure
 audience: [developer, architect, operations, platform-devops]
 definition: A message broker is an intermediary that receives messages from sending programs and delivers them to the programs that asked for their topics or queues.

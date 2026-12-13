@@ -259,7 +259,7 @@ describe('a catalog is read as its manifest declares it', () => {
 
 describe('a schema the catalog cannot read is refused', () => {
   const cases: { what: string; manifest: string; message: string }[] = [
-    { what: 'an unknown field of the schema', manifest: line(SMALL, '  subgroup-kind-bound:', '  subgroup-kind-bound: 2\n  sub-groups: 4'), message: '"sub-groups" is not a field of the catalog: the fields are subgroup-kind-bound, attributes, origin-marks, extractor-mark, template-policies, relations' },
+    { what: 'an unknown field of the schema', manifest: line(SMALL, '  subgroup-kind-bound:', '  subgroup-kind-bound: 2\n  sub-groups: 4'), message: '"sub-groups" is not a field of the catalog: the fields are subgroup-kind-bound, attributes, origin-marks, extractor-mark, template-policies, concept-authorities, concept-prefixes, relations' },
     { what: 'a bound that is not a whole number above zero', manifest: line(SMALL, '  subgroup-kind-bound:', '  subgroup-kind-bound: 0'), message: '"subgroup-kind-bound" is the most kinds one subgroup holds, a whole number above zero, got 0' },
     { what: 'attributes that are not a list', manifest: line(SMALL, '  attributes:', '  attributes: version'), message: '"attributes" is a list of the values the catalog marks as attributes of a kind rather than kinds, such as "version" or "coverage"' },
     { what: 'origin marks that are not a list', manifest: line(SMALL, '  origin-marks:', '  origin-marks: []'), message: '"origin-marks" is a list of the ways a kind comes to be besides an extractor, such as "document" or "conversation"' },
@@ -371,13 +371,22 @@ describe('one defect in the manifest is one problem', () => {
       if (!replaceField(declaration)) throw new Error(`the isolated fixture holds no ${JSON.stringify(old)}`);
       const fixture = parseYaml(base);
       fixture.kinds['fixture.entry-point'] = declaration;
+      // The planted kind's id is the test's own vocabulary, declared so the plant is the manifest's only defect.
+      fixture.catalog['concept-prefixes'].fixture = { meaning: "The test's own kinds.", authority: 'local' };
       return stringify(fixture, { lineWidth: 0 });
     }
     return base.replace(old, written);
   }
+  /** The starter manifest with `prefix` declared, so a planted kind's id is not a second finding. */
+  function withPrefix(manifest: string, prefix: string): string {
+    const value = parseYaml(manifest);
+    value.catalog['concept-prefixes'][prefix] = { meaning: `The test's own ${prefix} concepts.`, authority: 'local' };
+    return stringify(value, { lineWidth: 0 });
+  }
+
   /** A catalogue-only kind appended to the `kinds:` section, for the plants that add one. */
   function appendedKind(name: string, id: string, group: string, extra: string[] = []): string {
-    const base = starterManifestText();
+    const base = withPrefix(starterManifestText(), id.split('.')[0]!);
     // A kind belongs under `kinds:`, whose section ends where `edges:` begins; the rest of the manifest stays whole.
     const head = base;
     const tail = '';
@@ -388,7 +397,7 @@ describe('one defect in the manifest is one problem', () => {
     ['a subgroup whose parent nobody declares, its kinds included', withPlant('  contracts: { en: "Interfaces", ru: "Интерфейсы", short: { en: "Interfaces", ru: "Интерфейсы" }, parent: code }', '  contracts: { en: "Interfaces", ru: "Интерфейсы", short: { en: "Interfaces", ru: "Интерфейсы" }, parent: nowhere }'), 'group "contracts": "parent" names a group of "groups"'],
     ['a kind in a group nobody declares', withPlant('    group: code.structure\n', '    group: nowhere.at-all\n'), 'kind "fixture.entry-point": "group" names the subgroup of the catalog the kind belongs to'],
     ['a kind in an area rather than a subgroup', withPlant('    group: code.structure\n', '    group: code\n'), 'kind "fixture.entry-point": "group" names "code", which no area holds'],
-    ['a subgroup over its bound', appendedKind('probe.overflow', 'practice.probe-overflow', 'infrastructure.orchestration'), 'subgroup "infrastructure.orchestration": 13 kinds'],
+    ['a subgroup over its bound', appendedKind('probe.overflow', 'local.probe-overflow', 'infrastructure.orchestration'), 'subgroup "infrastructure.orchestration": 13 kinds'],
     ['two kinds of one concept id', appendedKind('probe.duplicate', 'c4.container', 'code.schema'), 'kind "probe.duplicate": the concept id "c4.container" is the id of kind "code.service"'],
     ['a value the catalog marks as an attribute declared as a kind', appendedKind('probe.attribute', 'version', 'code.schema'), 'kind "probe.attribute": "version" is a value the catalog marks as an attribute'],
     ['an origin mark the catalog does not declare', withPlant('    acquisition:\n    - agent-from-graph\n    - extractor code\n', '    acquisition: ["telepathy"]\n'), 'kind "fixture.entry-point": "acquisition" holds "telepathy"'],
@@ -602,7 +611,7 @@ describe('the reader\'s own rules: an address, a list, an identifier and an extr
   test('a schema that is not a mapping, and constraints that are a list, are refused at the catalog\'s line and the kind\'s', () => {
     const read = parseKinds(block(SMALL, 'catalog:', 'catalog: []'), 'madarch/catalog.yaml', TEMPLATES);
     expect(read.findings.map((finding) => [finding.line, finding.message])).toEqual([
-      [read.findings[0]!.line, '"catalog" declares the schema of the entity catalog: subgroup-kind-bound, attributes, origin-marks, extractor-mark, template-policies and relations'],
+      [read.findings[0]!.line, '"catalog" declares the schema of the entity catalog: subgroup-kind-bound, attributes, origin-marks, extractor-mark, template-policies, concept-authorities, concept-prefixes and relations'],
     ]);
     expectRefused(withKind(SMALL, 'test.kind', { 'relation-constraints': '[]' }), 'kind "test.kind": "relation-constraints" is { out: [<relation>, ...], in: [<relation>, ...] }');
     expectRefused(withKind(SMALL, 'test.kind', { 'relation-constraints': '{ out: c4.uses, in: [] }' }), 'kind "test.kind": "out" is a list of the catalog\'s relations, empty when the kind carries none');

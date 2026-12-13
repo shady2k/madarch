@@ -969,6 +969,334 @@ catalog:
   origin-marks: [document, conversation, agent-from-graph, live-system, not-implemented]
   extractor-mark: extractor
   template-policies: [page, member, none]
+  # A canonical concept id begins with a prefix, and this registry says what the prefix means and who defines the
+  # concepts under it (ALX-3995). `concept-authorities` declares the words an entry may use; an authority whose
+  # `source-required` is true makes the entry name the standard that defines its concepts in `source`. A kind's
+  # own `sources` are supporting references, never the definition. A catalog that declares `concept-prefixes`
+  # refuses a kind whose id begins with a prefix it does not declare, so a new prefix is a declared decision;
+  # a product may declare a prefix before its first kind, as it may declare a group.
+  concept-authorities:
+    local:
+      description: The product defines the concepts itself; a kind's sources are supporting references, not the definition.
+      source-required: false
+    external:
+      description: One external standard defines every concept of the prefix, and the entry names it as the source.
+      source-required: true
+    mixed:
+      description: More than one standard, or a local extension of one, defines the concepts; the entry names the primary source and the rest as references.
+      source-required: true
+  concept-prefixes:
+    act:
+      meaning: "Accessibility rules as the W3C ACT Rules Format states them."
+      authority: external
+      source: "https://www.w3.org/TR/act-rules-format/"
+    alertmanager:
+      meaning: "Alert rules, routes, groups and receivers of Prometheus' alerting configuration."
+      authority: external
+      source: "https://prometheus.io/docs/alerting/latest/configuration/"
+    arc42:
+      meaning: "The sections, views and quality forms of the arc42 template."
+      authority: external
+      source: "https://arc42.org/overview"
+    archimate:
+      meaning: "The motivation, strategy and capability elements ArchiMate 3.2 states."
+      authority: external
+      source: "https://pubs.opengroup.org/architecture/archimate32-doc/"
+      references:
+        - "https://www.omg.org/spec/BMM/"
+        - "https://arc42.org/overview"
+    asvs:
+      meaning: "Security controls as OWASP ASVS states them."
+      authority: external
+      source: "https://github.com/OWASP/ASVS/tree/master/5.0/en"
+    backstage:
+      meaning: "Domains as Backstage's software catalog system model states them."
+      authority: external
+      source: "https://backstage.io/docs/features/software-catalog/system-model"
+    bpmn:
+      meaning: "The processes, events and gateways of BPMN 2.0."
+      authority: external
+      source: "https://www.omg.org/spec/BPMN/"
+    c4:
+      meaning: "The elements of the C4 model's abstractions and deployment diagrams."
+      authority: external
+      source: "https://c4model.com/abstractions"
+      references:
+        - "https://c4model.com/abstractions/components"
+        - "https://c4model.com/diagrams/deployment"
+    cldr:
+      meaning: "Locales as Unicode CLDR defines them."
+      authority: external
+      source: "https://unicode.org/reports/tr35/"
+    codeowners:
+      meaning: "Code owners as GitHub's CODEOWNERS documentation states them."
+      authority: external
+      source: "https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners"
+    cwe:
+      meaning: "Weaknesses as the Common Weakness Enumeration states them."
+      authority: external
+      source: "https://cwe.mitre.org/about/new_to_cwe.html"
+    cyclonedx:
+      meaning: "The components, cryptographic assets and models a CycloneDX bill of materials records."
+      authority: external
+      source: "https://cyclonedx.org/docs/1.6/json/"
+      references:
+        - "https://spdx.github.io/spdx-spec/v3.0.1/"
+        - "https://spdx.github.io/spdx-spec/v3.0.1/model/AI/"
+    dcat:
+      meaning: "The datasets, distributions, services and records of the W3C DCAT vocabulary."
+      authority: external
+      source: "https://www.w3.org/TR/vocab-dcat-3/"
+    ddd:
+      meaning: "Domain-driven design's building blocks as Eric Evans states them."
+      authority: external
+      source: "https://www.domainlanguage.com/ddd/reference/"
+    dqv:
+      meaning: "Data-quality measurements as the W3C DQV vocabulary states them."
+      authority: external
+      source: "https://www.w3.org/TR/vocab-dqv/"
+    dtcg:
+      meaning: "Design tokens, their sets and their groups as the Design Tokens Community Group format states them."
+      authority: external
+      source: "https://www.designtokens.org/TR/2025.10/format/"
+      references:
+        - "https://www.designtokens.org/TR/2025.10/resolver/"
+    earl:
+      meaning: "Evaluation results as the W3C EARL 1.0 schema states them."
+      authority: external
+      source: "https://www.w3.org/TR/EARL10-Schema/"
+    focus:
+      meaning: "Cost and usage records as the FinOps FOCUS specification states them."
+      authority: external
+      source: "https://focus.finops.org/"
+    gdpr:
+      meaning: "The processing records, purposes, recipients and personal-data categories of the GDPR."
+      authority: external
+      source: "https://gdpr-info.eu/art-30-gdpr/"
+      references:
+        - "https://gdpr-info.eu/art-4-gdpr/"
+        - "https://gdpr-info.eu/art-5-gdpr/"
+        - "https://gdpr-info.eu/art-7-gdpr/"
+        - "https://gdpr-info.eu/art-9-gdpr/"
+        - "https://w3c.github.io/dpv/2.0/dpv/"
+    graphql:
+      meaning: "Schema types and operations as the GraphQL specification states them."
+      authority: external
+      source: "https://spec.graphql.org/"
+    helm:
+      meaning: "Releases and charts as Helm's documentation states them."
+      authority: external
+      source: "https://helm.sh/docs/topics/charts/"
+    in-toto:
+      meaning: "Attestations and their statements as in-toto states them."
+      authority: external
+      source: "https://github.com/in-toto/attestation/blob/main/spec/README.md"
+    iso15408:
+      meaning: "Security targets and protection profiles as ISO/IEC 15408 states them."
+      authority: external
+      source: "https://www.iso.org/standard/72891.html"
+    iso25010:
+      meaning: "Quality characteristics as ISO/IEC 25010 states them."
+      authority: external
+      source: "https://committee.iso.org/standard/78176.html"
+    iso29148:
+      meaning: "Requirements and their specifications as ISO/IEC/IEEE 29148 states them."
+      authority: external
+      source: "https://standards.ieee.org/ieee/29148/6937/"
+    iso42010:
+      meaning: "Architecture descriptions and views as ISO/IEC/IEEE 42010 states them."
+      authority: external
+      source: "https://www.iso.org/standard/74393.html"
+    istqb:
+      meaning: "The vocabulary of software testing the ISTQB glossary states."
+      authority: external
+      source: "https://glossary.istqb.org/en_US/"
+    json-schema:
+      meaning: "JSON Schema documents as the JSON Schema specification states them."
+      authority: external
+      source: "https://json-schema.org/specification"
+    kubernetes:
+      meaning: "The objects of a Kubernetes cluster as its API reference states them."
+      authority: external
+      source: "https://kubernetes.io/docs/reference/kubernetes-api/"
+    local:
+      meaning: "Concepts the product's own catalogue declares: the artefacts and entities a team keeps while it shapes, builds, runs and retires the product, grouped by the catalogue's areas rather than by the id's second segment. A kind's sources are the ideas that inspired the form, not the definition."
+      authority: local
+      references:
+        - "https://github.com/shady2k/madarch/blob/main/docs/decisions/0033-one-workflow-by-entity-kinds.md"
+        - "https://github.com/shady2k/madarch/blob/main/docs/vision/architecture-talk-2026-11-01.md"
+    madr:
+      meaning: "Decision drivers and considered options as MADR records them."
+      authority: external
+      source: "https://adr.github.io/madr/"
+    manifest:
+      meaning: "The declaration forms of the product's own manifest: its kinds, link types, workflows and the parts of an entity's declaration. A kind's sources are the ideas that inspired the form, not the definition."
+      authority: local
+      references:
+        - "https://github.com/shady2k/madarch/blob/main/docs/decisions/0021-product-repository-contract.md"
+        - "https://doc.anytype.io/anytype/organize/properties"
+    mlmd:
+      meaning: "Training runs as machine-learning metadata models record them; ML Metadata and MLflow are the two the catalog read."
+      authority: mixed
+      source: "https://www.tensorflow.org/tfx/ml_metadata/api_docs/python/mlmd"
+      references:
+        - "https://mlflow.org/docs/latest/index.html"
+    nist-ai-rmf:
+      meaning: "AI systems and AI risks as the NIST AI Risk Management Framework states them."
+      authority: external
+      source: "https://www.nist.gov/itl/ai-risk-management-framework"
+    nist800-218:
+      meaning: "Secure development practices as the NIST SSDF (SP 800-218) states them."
+      authority: external
+      source: "https://csrc.nist.gov/projects/ssdf"
+    nist800-34:
+      meaning: "Contingency planning, backup and recovery as NIST SP 800-34 Rev. 1 states them."
+      authority: external
+      source: "https://csrc.nist.gov/pubs/sp/800/34/r1/upd1/final"
+    nist800-88:
+      meaning: "Data destruction as NIST SP 800-88 Rev. 1 states it."
+      authority: external
+      source: "https://csrc.nist.gov/pubs/sp/800/88/r1/final"
+    openapi:
+      meaning: "Webhooks and operations as the OpenAPI 3.1 specification states them."
+      authority: external
+      source: "https://spec.openapis.org/oas/v3.1.1.html"
+    openfeature:
+      meaning: "The flag evaluation vocabulary of the OpenFeature specification."
+      authority: external
+      source: "https://openfeature.dev/specification/glossary"
+    opengitops:
+      meaning: "Applications, sources and reconciliations as the OpenGitOps principles and vocabulary state them."
+      authority: external
+      source: "https://opengitops.dev/"
+    openlineage:
+      meaning: "Datasets, jobs and runs as the OpenLineage object model states them."
+      authority: external
+      source: "https://openlineage.io/docs/spec/object-model"
+    openssf:
+      meaning: "Scorecard checks of the OpenSSF Scorecard."
+      authority: external
+      source: "https://github.com/ossf/scorecard/blob/main/docs/checks.md"
+    openvex:
+      meaning: "Vulnerability statements as the OpenVEX specification states them."
+      authority: external
+      source: "https://github.com/openvex/spec/blob/main/OPENVEX-SPEC.md"
+    org:
+      meaning: "Organisations, their units, people, memberships, roles and permissions; the W3C ORG ontology names most, and a person and a permission come from Backstage and NIST RBAC."
+      authority: mixed
+      source: "https://www.w3.org/TR/vocab-org/"
+      references:
+        - "https://backstage.io/docs/features/software-catalog/well-known-relations"
+        - "https://csrc.nist.gov/projects/role-based-access-control"
+    oscal:
+      meaning: "The layers and models of the NIST OSCAL."
+      authority: external
+      source: "https://pages.nist.gov/OSCAL/learn/concepts/layer/"
+    osv:
+      meaning: "Vulnerabilities as the OSV schema states them."
+      authority: external
+      source: "https://ossf.github.io/osv-schema/"
+      references:
+        - "https://spdx.github.io/spdx-spec/v3.0.1/model/Security/Classes/Vulnerability/"
+    otel:
+      meaning: "OpenTelemetry's semantic conventions for changes and CI/CD, and the signals it names."
+      authority: external
+      source: "https://opentelemetry.io/docs/specs/semconv/registry/attributes/cicd/"
+      references:
+        - "https://opentelemetry.io/docs/specs/semconv/registry/attributes/vcs/"
+        - "https://opentelemetry.io/docs/concepts/signals/"
+        - "https://dora.dev/guides/dora-metrics/"
+    owasp:
+      meaning: "Threat models, threats and mitigations as OWASP's threat modelling guidance frames them."
+      authority: external
+      source: "https://community.owasp.org/Threat_Modeling"
+    pact:
+      meaning: "Consumer contracts and provider verification as Pact defines them."
+      authority: external
+      source: "https://docs.pact.io/"
+    prometheus:
+      meaning: "Alert rules of the Prometheus configuration."
+      authority: external
+      source: "https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/"
+    protobuf:
+      meaning: "Services and methods as Protocol Buffers declare them."
+      authority: external
+      source: "https://protobuf.dev/reference/protobuf/proto3-spec/"
+    sacm:
+      meaning: "The assurance case elements of the OMG SACM."
+      authority: external
+      source: "https://www.omg.org/spec/SACM/"
+    sarif:
+      meaning: "Scan results and suppressions as SARIF 2.1.0 states them."
+      authority: external
+      source: "https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html"
+    scim:
+      meaning: "Directories, accounts and groups as SCIM 2.0 (RFC 7644) states them."
+      authority: external
+      source: "https://www.rfc-editor.org/rfc/rfc7644.html"
+    scrum:
+      meaning: "The commitments, events and accountabilities of the Scrum Guide."
+      authority: external
+      source: "https://scrumguides.org/scrum-guide.html"
+    slsa:
+      meaning: "Build provenance as the SLSA v1.0 specification states it."
+      authority: external
+      source: "https://slsa.dev/spec/v1.0/provenance"
+    spdx:
+      meaning: "Files, packages and licences as the SPDX specification models them."
+      authority: external
+      source: "https://spdx.github.io/spdx-spec/v3.0.1/model/Software/Classes/Package/"
+      references:
+        - "https://spdx.github.io/spdx-spec/v3.0.1/model/Software/Classes/File/"
+        - "https://spdx.github.io/spdx-spec/v3.0.1/model/Licensing/"
+    sre:
+      meaning: "The service-level and incident vocabulary of Google's SRE book and workbook."
+      authority: external
+      source: "https://sre.google/sre-book/service-level-objectives/"
+      references:
+        - "https://sre.google/workbook/implementing-slos/"
+        - "https://sre.google/workbook/postmortem-culture/"
+    stix:
+      meaning: "Threat intelligence and indicators as STIX 2.1 states them."
+      authority: external
+      source: "https://docs.oasis-open.org/cti/stix/v2.1/stix-v2.1.html"
+    storybook:
+      meaning: "Stories and UI components as Storybook's Component Story Format declares them."
+      authority: external
+      source: "https://storybook.js.org/docs/api/csf"
+    stride:
+      meaning: "Threats in the STRIDE categories."
+      authority: external
+      source: "https://community.owasp.org/Threat_Modeling"
+    terraform:
+      meaning: "The resources, modules, providers, variables and state of the Terraform language."
+      authority: external
+      source: "https://developer.hashicorp.com/terraform/language/resources"
+      references:
+        - "https://developer.hashicorp.com/terraform/language/state"
+        - "https://developer.hashicorp.com/terraform/language/modules"
+        - "https://developer.hashicorp.com/terraform/language/values/variables"
+        - "https://developer.hashicorp.com/terraform/language/providers"
+    uml:
+      meaning: "UML 2.5's behaviour and structure diagram elements."
+      authority: external
+      source: "https://www.omg.org/spec/UML/"
+    unicode-mf2:
+      meaning: "Messages and their placeholders as Unicode MessageFormat 2 states them."
+      authority: external
+      source: "https://messageformat.unicode.org/"
+    wcag:
+      meaning: "Accessibility success criteria as WCAG 2.2 numbers them."
+      authority: external
+      source: "https://www.w3.org/TR/WCAG22/"
+    x509:
+      meaning: "Certificates as RFC 5280 states them."
+      authority: external
+      source: "https://www.rfc-editor.org/rfc/rfc5280.html"
+    xliff:
+      meaning: "Translation files as XLIFF 2.1 states them."
+      authority: external
+      source: "https://docs.oasis-open.org/xliff/xliff-core/v2.1/os/xliff-core-v2.1-os.html"
   relations:
     affects: {"source": "https://spdx.github.io/spdx-spec/v3.0.1/model/Core/Vocabularies/RelationshipType/", "labels": {"en": {"out": "affects", "in": "affected by"}, "ru": {"out": "влияет на", "in": "подвержен влиянию"}}}
     allocates: {"labels": {"en": {"out": "allocates", "in": "allocated to"}, "ru": {"out": "выделяет", "in": "выделено для"}}}

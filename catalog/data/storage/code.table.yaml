@@ -1,5 +1,5 @@
 order: 2
-id: practice.table
+id: local.table
 purpose: structure
 audience: [analyst, architect, developer]
 definition: A table is a named set of rows with the same columns, kept in a database.

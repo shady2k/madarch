@@ -1,4 +1,4 @@
-id: practice.sql-build
+id: local.sql-build
 purpose: structure
 audience: [developer, architect]
 definition: An SQL build is a function that assembles SQL text from strings and values.

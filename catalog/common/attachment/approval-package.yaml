@@ -1,4 +1,4 @@
-id: practice.approval-package
+id: local.approval-package
 purpose: quality
 audience: [product-lead, analyst, developer]
 definition: An approval package gathers the pending changes to one entity — what will be created or altered, with their links and risks — for a responsible person to approve.

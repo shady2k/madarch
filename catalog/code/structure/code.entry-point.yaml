@@ -1,4 +1,4 @@
-id: practice.entry-point
+id: local.entry-point
 purpose: structure
 audience: [developer, architect]
 definition: An entry point is where a process of the system starts running.

@@ -1,4 +1,4 @@
-id: practice.vcs-repository
+id: local.vcs-repository
 purpose: structure
 audience: [developer, architect, platform-devops]
 definition: A version control repository holds the source files and folders of a product together with the full history of their changes.

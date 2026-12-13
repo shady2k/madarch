@@ -1,4 +1,4 @@
-id: practice.prototype
+id: local.prototype
 purpose: understand
 audience: [product, designer, developer, architect]
 definition: A prototype is a quick build that explores an option before the product commits to it.

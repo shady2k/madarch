@@ -1,4 +1,4 @@
-id: practice.decommission-plan
+id: local.decommission-plan
 purpose: operations
 audience: [operations, platform-devops, product-lead]
 definition: A decommission plan says how a system is taken out of service without losing the data and knowledge it holds.

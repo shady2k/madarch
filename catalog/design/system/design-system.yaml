@@ -1,4 +1,4 @@
-id: practice.design-system
+id: local.design-system
 purpose: understand
 audience: [designer, developer, architect]
 definition: A design system is the tokens, components and rules a product draws its interface from.

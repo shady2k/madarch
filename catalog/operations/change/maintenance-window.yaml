@@ -1,4 +1,4 @@
-id: practice.maintenance-window
+id: local.maintenance-window
 purpose: operations
 audience: [operations, platform-devops]
 definition: A maintenance window is a period in which the service may be unavailable while work is done on it.

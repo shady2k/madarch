@@ -1,4 +1,4 @@
-id: practice.supplier-agreement
+id: local.supplier-agreement
 purpose: operations
 audience: [product-lead, operations, security-engineer]
 definition: A supplier agreement records the terms a supplier and the product agreed, including security, service levels and reporting.

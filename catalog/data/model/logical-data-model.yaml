@@ -1,4 +1,4 @@
-id: practice.logical-data-model
+id: local.logical-data-model
 purpose: structure
 audience: [analyst, architect, developer]
 definition: A logical data model is the set of data entities one domain holds, with the relations between them, drawn as one ER model.

@@ -1,4 +1,4 @@
-id: practice.capacity-test
+id: local.capacity-test
 purpose: quality
 audience: [tester, developer]
 definition: A capacity test finds how much load the product can take before it degrades.

@@ -1,4 +1,4 @@
-id: practice.scheduled-job
+id: local.scheduled-job
 purpose: operations
 audience: [operations, platform-devops]
 definition: A scheduled job is work the system runs on a timetable rather than in response to a request.

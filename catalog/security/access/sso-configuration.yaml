@@ -1,4 +1,4 @@
-id: practice.sso-configuration
+id: local.sso-configuration
 purpose: operations
 audience: [security-engineer, operations, platform-devops]
 definition: An SSO configuration records how a service trusts one identity provider to sign its users in.

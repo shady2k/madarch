@@ -126,7 +126,7 @@ function fixture() {
     .filter((name) => starter['kinds'][name] !== undefined);
   const kinds: Record<string, unknown> = Object.fromEntries(codeKinds.map((name) => [name, starter['kinds'][name]]));
   kinds['doc.decision'] = {
-    id: 'practice.decision', group: 'rd.decision', purpose: 'history', audience: ['developer'],
+    id: 'local.decision-fixture', group: 'rd.decision', purpose: 'history', audience: ['developer'],
     definition: 'An architecture decision record: what was decided, why, and what follows from it.',
     sources: ['https://adr.github.io/madr/'], acquisition: ['document', 'conversation'],
     'relation-constraints': { out: [], in: [] }, 'template-policy': 'page',
@@ -141,7 +141,7 @@ function fixture() {
   };
   // A second agent-filled kind: two agent units, so one can be held while the other answers.
   kinds['doc.term'] = {
-    id: 'practice.term', group: 'rd.decision', purpose: 'history', audience: ['developer'],
+    id: 'local.term-fixture', group: 'rd.decision', purpose: 'history', audience: ['developer'],
     definition: 'A term the documents define.', sources: ['https://adr.github.io/madr/'], acquisition: ['document'],
     'relation-constraints': { out: [], in: [] }, 'template-policy': 'page',
     labels: { en: { one: 'Term', many: 'Terms' }, ru: { one: 'Термин', many: 'Термины' } },

@@ -1,4 +1,4 @@
-id: practice.assessment-finding
+id: local.assessment-finding
 purpose: quality
 audience: [security-engineer, tester, developer]
 definition: A security assessment finding is what one assessment concluded, with its severity and the ground it rests on.

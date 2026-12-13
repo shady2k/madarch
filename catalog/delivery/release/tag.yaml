@@ -1,4 +1,4 @@
-id: practice.tag
+id: local.tag
 purpose: history
 audience: [developer, platform-devops, operations]
 definition: A tag is a name fixed to one revision, which a release or a build may be taken from.

@@ -1,4 +1,4 @@
-id: practice.review-finding
+id: local.review-finding
 purpose: quality
 audience: [developer, tester, product-lead]
 definition: A review finding is one problem a review raises about a change, with its severity and what was done about it.

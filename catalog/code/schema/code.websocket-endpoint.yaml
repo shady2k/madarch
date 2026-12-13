@@ -1,4 +1,4 @@
-id: practice.websocket-endpoint
+id: local.websocket-endpoint
 purpose: structure
 audience: [developer, architect, analyst]
 definition: A WebSocket endpoint is a two-way connection a service offers, with the messages both sides exchange.

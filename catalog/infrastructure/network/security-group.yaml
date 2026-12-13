@@ -1,4 +1,4 @@
-id: practice.security-group
+id: local.security-group
 purpose: operations
 audience: [operations, platform-devops, security-engineer]
 definition: A security group is a named set of firewall rules attached to the resources of one cloud network.

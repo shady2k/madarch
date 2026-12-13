@@ -1,4 +1,4 @@
-id: practice.evidence
+id: local.evidence
 purpose: quality
 audience: [developer, tester, product-lead]
 definition: Evidence is what acceptance checked and where the result can be seen, kept together with the check that produced it.

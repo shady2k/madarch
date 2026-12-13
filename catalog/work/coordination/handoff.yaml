@@ -1,4 +1,4 @@
-id: practice.handoff
+id: local.handoff
 purpose: operations
 audience: [developer, product, analyst, product-lead]
 definition: A handoff passes a branch and the work on it from one responsible person to another, with what is finished and what remains.

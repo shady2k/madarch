@@ -1,4 +1,4 @@
-id: practice.evaluation-run
+id: local.evaluation-run
 purpose: quality
 audience: [developer, tester, product-lead]
 definition: An evaluation run is one evaluation of a model against a dataset, judged by a stated metric.

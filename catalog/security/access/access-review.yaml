@@ -1,4 +1,4 @@
-id: practice.access-review
+id: local.access-review
 purpose: quality
 audience: [security-engineer, operations, product-lead]
 definition: An access review is a periodic check that every account still needs the access it has.

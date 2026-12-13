@@ -1,4 +1,4 @@
-id: practice.business-rule
+id: local.business-rule
 purpose: understand
 audience: [product, analyst, tester, developer, architect]
 definition: A business rule is a rule the product keeps, stated in the documents, which the code is meant to enforce.

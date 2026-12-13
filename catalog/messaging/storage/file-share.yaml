@@ -1,4 +1,4 @@
-id: practice.file-share
+id: local.file-share
 purpose: operations
 audience: [operations, platform-devops, architect]
 definition: A file share is a network file system that a service mounts and reads as a folder.

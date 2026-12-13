@@ -1,4 +1,4 @@
-id: practice.information-classification
+id: local.information-classification
 purpose: quality
 audience: [security-engineer, analyst, product-lead]
 definition: An information classification is the level assigned to a piece of information, which decides who may see it.

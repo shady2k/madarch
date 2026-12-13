@@ -1,4 +1,4 @@
-id: practice.asr
+id: local.asr
 purpose: quality
 audience: [architect, analyst, developer, tester]
 definition: An architecturally significant requirement is a requirement that measurably affects the architecture, so a decision answers it.

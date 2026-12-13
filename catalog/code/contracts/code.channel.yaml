@@ -1,4 +1,4 @@
-id: practice.channel
+id: local.channel
 purpose: structure
 audience: [developer, architect, analyst, tester]
 definition: A channel is a topic or a queue that services publish messages to and read them from.

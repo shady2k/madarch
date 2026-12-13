@@ -1,4 +1,4 @@
-id: practice.deprecation
+id: local.deprecation
 purpose: operations
 audience: [operations, platform-devops, product-lead]
 definition: A deprecation is the announcement that a part of the product will be withdrawn, together with its replacement and the date.

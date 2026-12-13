@@ -27,7 +27,7 @@ const SMALL = [
   '  area.two: { en: Two, ru: Два, short: { en: Two, ru: Два }, parent: area }',
   'kinds:',
   '  code.symbol:',
-  '    id: "practice.code-symbol"',
+  '    id: "local.code-symbol"',
   '    group: area.one',
   '    definition: "A symbol the extractor read."',
   '    sources: ["https://example.test/symbol"]',

@@ -1,4 +1,4 @@
-id: practice.style
+id: local.style
 purpose: structure
 audience: [designer, developer]
 definition: A style is a stylesheet or a set of style rules that applies to components and refers to design tokens.
