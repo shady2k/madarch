@@ -218,7 +218,7 @@ test('SIGTERM cancels a blocked watched catalogue before the daemon exits', asyn
   while (Date.now() < readyDeadline) {
     const response = await fetch(`${first.base}/products/${fix.name}/api/status`);
     const status = await response.json() as { publication?: string };
-    if (response.ok && status.publication === 'done') { published = true; break; }
+    if (response.ok && status.publication === 'published') { published = true; break; }
     await Bun.sleep(100);
   }
   if (!published) throw new Error(`${fix.folder}:1: the initial catalogue was not published within 30000 ms`);

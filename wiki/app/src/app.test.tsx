@@ -243,7 +243,7 @@ beforeEach(async () => {
         : path.includes('/api/problems')
           ? { open: 3, closed: 0, dismissed: 0, sections: { code: 3, documents: 0, wiki: 0 } }
           : path.includes('/api/status')
-            ? { fill: { state: 'idle' } }
+            ? { publication: 'published', fill: { state: 'idle' } }
             : path.includes('/api/fill-plans') ? { order: [], kinds: [], catalogue: [], requiresAgent: false, unproduced: [] } : {};
       return new Response(JSON.stringify(command), { status: 200, headers: { 'content-type': 'application/json' } });
     }
@@ -712,7 +712,7 @@ test('a change event refreshes the navigation and asks the current page again', 
   let pages = 0;
   (globalThis as { fetch: typeof fetch }).fetch = (async (url: string, init?: { body?: string }) => {
     const path = String(url);
-    if (!path.endsWith('/graphql')) return new Response(JSON.stringify(path.includes('/api/problems') ? { open: 3 } : { fill: { state: 'idle' } }), { status: 200, headers: { 'content-type': 'application/json' } });
+    if (!path.endsWith('/graphql')) return new Response(JSON.stringify(path.includes('/api/problems') ? { open: 3 } : { publication: 'published', fill: { state: 'idle' } }), { status: 200, headers: { 'content-type': 'application/json' } });
     const body = JSON.parse(init?.body ?? '{}') as { query: string; variables?: Record<string, unknown> };
     if (body.query.includes('bootstrap')) {
       bootstraps += 1;
@@ -763,7 +763,7 @@ test('a unit publication grows the sidebar before the run ends, without a reload
     if (!path.endsWith('/graphql')) {
       const command = path.includes('/api/settings')
         ? { role: readerRole, asked: true, roles: ['analyst', 'everything'] }
-        : path.includes('/api/problems') ? { open: 0, closed: 0, dismissed: 0, sections: {} } : { fill: { state: 'idle' } };
+        : path.includes('/api/problems') ? { open: 0, closed: 0, dismissed: 0, sections: {} } : { publication: 'published', fill: { state: 'idle' } };
       return new Response(JSON.stringify(command), { status: 200, headers: { 'content-type': 'application/json' } });
     }
     const body = JSON.parse(init?.body ?? '{}') as { query: string; variables?: Record<string, unknown> };
@@ -818,7 +818,7 @@ test('a catalogue entry page reads again when the kind it lists changed', async 
     if (!path.endsWith('/graphql')) {
       const command = path.includes('/api/settings')
         ? { role: readerRole, asked: true, roles: ['analyst', 'everything'] }
-        : path.includes('/api/problems') ? { open: 0, closed: 0, dismissed: 0, sections: {} } : { fill: { state: 'idle' } };
+        : path.includes('/api/problems') ? { open: 0, closed: 0, dismissed: 0, sections: {} } : { publication: 'published', fill: { state: 'idle' } };
       return new Response(JSON.stringify(command), { status: 200, headers: { 'content-type': 'application/json' } });
     }
     const body = JSON.parse(init?.body ?? '{}') as { query: string; variables?: Record<string, unknown> };
@@ -924,7 +924,7 @@ test('a page whose answer is on its way shows the frame\'s one cold mark, and th
     const path = String(url);
     if (!path.endsWith('/graphql')) {
       // A fill runs: the top bar shows its state, and the frame's one fill control is the indicator.
-      const command = path.includes('/api/status') ? { fill: { state: 'running', runPhase: 'running', runId: 'fill-1' }, filled: true }
+      const command = path.includes('/api/status') ? { publication: 'published', fill: { state: 'running', runPhase: 'running', runId: 'fill-1' }, filled: true }
         : path.includes('/api/settings') ? { role: readerRole, asked: true, roles: ['analyst', 'everything'] }
           : path.includes('/api/problems') ? { open: 1, closed: 0, dismissed: 0, sections: {} }
             : path.includes('/api/fill-runs') ? { run: { runId: 'fill-1', phase: 'running', publishedUnits: 0, units: [{}, {}], groups: [], events: [], order: [], selected: [] } } : {};
@@ -966,7 +966,7 @@ for (const obsoleteError of [false, true]) {
           ? { role: readerRole, asked: true, roles: ['analyst', 'everything'] }
           : path.includes('/api/problems')
             ? { open: 3, closed: 0, dismissed: 0, sections: { code: 3, documents: 0, wiki: 0 } }
-            : path.includes('/api/status') ? { fill: { state: 'idle' } } : {};
+            : path.includes('/api/status') ? { publication: 'published', fill: { state: 'idle' } } : {};
         return new Response(JSON.stringify(command), { status: 200, headers: { 'content-type': 'application/json' } });
       }
       const body = JSON.parse(init?.body ?? '{}') as { query: string; variables?: Record<string, unknown> };
@@ -1008,7 +1008,7 @@ test('a slow page holds the page the reader looks at, and the strip states the w
         ? { role: readerRole, asked: true, roles: ['analyst', 'everything'] }
         : path.includes('/api/problems')
           ? { open: 3, closed: 0, dismissed: 0, sections: { code: 3, documents: 0, wiki: 0 } }
-          : path.includes('/api/status') ? { fill: { state: 'idle' } } : {};
+          : path.includes('/api/status') ? { publication: 'published', fill: { state: 'idle' } } : {};
       return new Response(JSON.stringify(command), { status: 200, headers: { 'content-type': 'application/json' } });
     }
     const body = JSON.parse(init?.body ?? '{}') as { query: string; variables?: Record<string, unknown> };
@@ -1184,7 +1184,7 @@ function commandAnswerFor(path: string): Record<string, unknown> {
     ? { role: 'everything', asked: true, roles: ['everything'] }
     : path.includes('/api/problems')
       ? { open: 0, closed: 0, dismissed: 0, sections: {} }
-      : path.includes('/api/status') ? { fill: { state: 'idle' } }
+      : path.includes('/api/status') ? { publication: 'published', fill: { state: 'idle' } }
         : path.includes('/api/fill-plans') ? { order: [], kinds: [], catalogue: [], requiresAgent: false, unproduced: [] } : {};
 }
 
@@ -1287,33 +1287,49 @@ test('the brand is lowercase and the product block is a link with no chevron', a
   } finally { await page.close(); }
 });
 
-test('a catalogue being published says so in the reader\'s words, and the page comes once it is', async () => {
-  let published = false;
+test('a cold product opening waits for catalogue readiness before reading its graph and commands', async () => {
+  let publication: 'pending' | 'failed' | 'published' = 'pending';
+  const reads: string[] = [];
+  const errors: number[] = [];
   const real = globalThis.fetch;
+  const consoleError = spyOn(console, 'error').mockImplementation(() => undefined);
   (globalThis as { fetch: typeof fetch }).fetch = (async (url: string, init?: { body?: string }) => {
-    if (!String(url).endsWith('/graphql')) return new Response(JSON.stringify({ fill: { state: 'idle' } }), { status: 200, headers: { 'content-type': 'application/json' } });
-    if (!published) return new Response(JSON.stringify({ publication: 'pending', message: 'the catalogue is being published' }), { status: 503, headers: { 'content-type': 'application/json' } });
-    const body = JSON.parse(init?.body ?? '{}') as { query: string; variables?: Record<string, unknown> };
-    return new Response(JSON.stringify(answerFor(body.query, body.variables ?? {})), { status: 200, headers: { 'content-type': 'application/json' } });
+    const path = String(url);
+    reads.push(path);
+    if (path.endsWith('/api/status')) return Response.json({ publication, fill: { state: 'idle' }, ...(publication === 'failed' ? { publicationMessage: 'bad schema' } : {}) });
+    if (publication !== 'published' && ['/graphql', '/api/problems', '/api/settings'].some((route) => path.endsWith(route))) {
+      errors.push(503);
+      return Response.json({ publication, message: 'catalogue unavailable' }, { status: 503 });
+    }
+    const response = await real(url, init);
+    if (response.status >= 400) errors.push(response.status);
+    return response;
   }) as unknown as typeof fetch;
-  window.history.pushState({}, '', `/e/catalogue/${ID}`);
+  window.history.pushState({}, '', `/products/shop/e/catalogue/${ID}`);
   const page = await render();
   try {
     const note = page.container.querySelector('[data-publication="pending"]');
     expect(note?.getAttribute('role')).toBe('status');
     expect(note?.textContent).toContain('Publishing the catalogue. Please wait.');
     expect(page.container.querySelector('[data-testid="wiki-error"]')).toBeNull();
-    // The frame reads the product again by itself while the catalogue is being made.
-    published = true;
-    for (let at = 0; at < 20 && page.container.querySelector('[data-testid="wiki-app"]') === null; at += 1) {
-      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 150)); });
-    }
+    expect(reads[0]).toBe('/products/shop/api/status');
+    expect(reads.some((path) => path.endsWith('/graphql'))).toBe(false);
+    publication = 'failed';
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1100)); });
+    expect(page.container.querySelector('[data-publication="failed"]')?.textContent).toContain('bad schema');
+    expect(reads.some((path) => path.endsWith('/graphql'))).toBe(false);
+    publication = 'published';
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5100)); });
     expect(page.container.querySelector('[data-testid="wiki-app"]')).not.toBeNull();
     expect(page.container.querySelector('[data-publication]')).toBeNull();
     expect(page.container.querySelector('h1')?.textContent).toBe('A kind');
+    expect(errors).toEqual([]);
+    expect(consoleError).not.toHaveBeenCalled();
   } finally {
     (globalThis as { fetch: typeof fetch }).fetch = real;
+    consoleError.mockRestore();
     await page.close();
+    window.history.pushState({}, '', '/');
   }
 }, 10_000);
 
@@ -1396,7 +1412,7 @@ test('a fact notice reads the page whatever kinds it names', async () => {
       const command = path.includes('/api/settings')
         ? { role: 'everything', asked: true, roles: ['everything'] }
         : path.includes('/api/problems') ? { open: 0, closed: 0, dismissed: 0, sections: {} }
-          : path.includes('/api/status') ? { fill: { state: 'idle' } }
+          : path.includes('/api/status') ? { publication: 'published', fill: { state: 'idle' } }
             : path.includes('/api/fill-plans') ? { order: [], kinds: [], catalogue: [], requiresAgent: false, unproduced: [] } : {};
       return new Response(JSON.stringify(command), { status: 200, headers: { 'content-type': 'application/json' } });
     }
@@ -1437,7 +1453,7 @@ test('a retained citation names its file in the wiki tab and in the document', a
       const command = path.includes('/api/settings')
         ? { role: 'everything', asked: true, roles: ['everything'] }
         : path.includes('/api/problems') ? { open: 0, closed: 0, dismissed: 0, sections: {} }
-          : path.includes('/api/status') ? { fill: { state: 'idle' } }
+          : path.includes('/api/status') ? { publication: 'published', fill: { state: 'idle' } }
             : path.includes('/api/fill-plans') ? { order: [], kinds: [], catalogue: [], requiresAgent: false, unproduced: [] } : {};
       return new Response(JSON.stringify(command), { status: 200, headers: { 'content-type': 'application/json' } });
     }
@@ -1503,7 +1519,7 @@ sections:
       const command = path.includes('/api/settings')
         ? { role: 'everything', asked: true, roles: ['everything'] }
         : path.includes('/api/problems') ? { open: 0, closed: 0, dismissed: 0, sections: {} }
-          : path.includes('/api/status') ? { fill: { state: 'idle' } }
+          : path.includes('/api/status') ? { publication: 'published', fill: { state: 'idle' } }
             : path.includes('/api/fill-runs') ? (runs += 1, { run: null })
               : path.includes('/api/fill-plans') ? { order: [], kinds: [], catalogue: [], requiresAgent: false, unproduced: [] } : {};
       return new Response(JSON.stringify(command), { status: 200, headers: { 'content-type': 'application/json' } });

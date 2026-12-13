@@ -16,9 +16,9 @@ import { Card, CardContent, CardHeader, CardTitle } from './ui/card.js';
 import { INLINE_ALIGN, InlineGroup, Paragraph, Stack, TextLink } from './ui/typography.js';
 import {
   planKindsOf, readProblemsCount, useChangeStream, useCommandRead,
-  type FillPlanView, type FillStatusAnswer, type ProblemsCount,
+  type FillPlanView, type ProblemsCount,
 } from './command.js';
-import { fetchFillPlan, fetchFillRuns, fetchFillStatus } from '../client.js';
+import { fetchFillPlan, fetchFillRuns } from '../client.js';
 import { durationWords, momentWords } from './format.js';
 import { latestEventWords } from './run.js';
 import { useLiveRun } from './run-indicator.js';
@@ -38,12 +38,12 @@ export function ProductOverviewSection({ context }: { readonly context: SectionC
   const language = context.language !== undefined && context.language !== '' ? context.language : (i18n.resolvedLanguage ?? 'en').startsWith('ru') ? 'ru' : 'en';
   const problems = useCommandRead<ProblemsCount>('problems-count', (signal) => readProblemsCount(context.base, signal));
   const runs = useCommandRead('fill-runs', (signal) => fetchFillRuns(context.base, signal));
-  const status = useCommandRead<FillStatusAnswer>('fill-status', (signal) => fetchFillStatus(context.base, signal));
-  useChangeStream(context.base, () => { problems.reload(); runs.reload(); status.reload(); });
   const last = runs.data?.runs[0];
   // The live run is the frame's own read of it (`useLiveRun`): the top bar's indicator and this card share one entry, so
   // the same run is measured once and both places say the same count in the same words (madarch-64o5.136).
   const frameRun = useLiveRun(context.base);
+  const status = frameRun.status;
+  useChangeStream(context.base, () => { problems.reload(); runs.reload(); status.reload(); });
   const live = frameRun.live;
   const running = live ? frameRun.run ?? last : undefined;
   // The kind and plugin words of the last thing a running fill did, as its own run page writes them: the plan names the

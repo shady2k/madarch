@@ -248,7 +248,7 @@ export interface WikiStatus {
   /** `no-manifest` when `madarch/catalog.yaml` is absent. */
   manifest: 'ok' | 'not-filled' | 'no-manifest';
   /** Startup catalogue publication is separate from a fill and never opens a store for a poll. */
-  publication?: 'pending' | 'done' | 'failed';
+  publication: 'pending' | 'published' | 'failed';
   publicationMessage?: string;
   manifestFile: string;
   /** The guide that writes a product's manifests, for a product that has none (src/product/guides.ts). */

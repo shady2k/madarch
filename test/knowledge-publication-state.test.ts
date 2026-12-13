@@ -47,19 +47,33 @@ process.exit(1);
   return { folder: draft.folder, product, open, realOpen, queued, launched };
 }
 
-test('pending and failed status retain the full unfilled shape without opening the store', async () => {
+test('readiness answers HTTP 200 in all catalogue states without opening an unfilled store', async () => {
   const { folder, product, open } = fixture();
-  const status = await product.status();
+  const part = createKnowledgePart({
+    json: (status, body) => Response.json(body, { status }),
+    refused: (status, error) => ({ response: Response.json({ error }, { status }) }),
+    errorLog: () => undefined,
+  }, product, () => []);
+  const readStatus = async () => {
+    const { response } = await part.status(new Request('http://wiki.test/api/status'));
+    expect(response.status).toBe(200);
+    return await response.json() as Awaited<ReturnType<KnowledgeProduct['status']>>;
+  };
+  const status = await readStatus();
   expect(status).toMatchObject({ publication: 'pending', manifest: 'not-filled', fill: { state: 'idle' }, filled: false, incomplete: false, kinds: [], groups: [], repositories: [], roles: {} });
   expect(status.product.id).toBeString();
   expect(status.bounds).toBeDefined();
   expect(status.writer).toBeDefined();
   unlinkSync(join(folder, 'madarch/catalog.yaml'));
   rmSync(join(folder, 'madarch/kinds'), { recursive: true });
-  expect(await product.status()).toMatchObject({ publication: 'pending', manifest: 'no-manifest' });
+  expect(await readStatus()).toMatchObject({ publication: 'pending', manifest: 'no-manifest' });
   setManifestPublicationState(folder, { status: 'failed', message: 'bad schema' });
-  expect(await product.status()).toMatchObject({ publication: 'failed', publicationMessage: 'bad schema', fill: { state: 'idle' } });
+  expect(await readStatus()).toMatchObject({ publication: 'failed', publicationMessage: 'bad schema', fill: { state: 'idle' } });
   expect(await product.startFill()).toMatchObject({ started: false, message: expect.stringContaining('bad schema') });
+  setManifestPublicationState(folder, { status: 'published' });
+  const ready = await readStatus();
+  expect(ready).toMatchObject({ publication: 'published', manifest: 'no-manifest' });
+  expect(ready.publicationMessage).toBeUndefined();
   expect(open).not.toHaveBeenCalled();
 });
 

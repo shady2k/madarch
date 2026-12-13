@@ -1,9 +1,8 @@
 /**
  * The wiki's one page mechanism (decision 0036, sections 6 and 7) inside the product's frame: the product's card and its
  * sections in the sidebar, the breadcrumb and the reader's controls in the top bar, and below them the page the address
- * names. The app reads the product's bootstrap and its navigation once, composes the page its address names, and asks the
- * graph one operation for it. A press re-asks the same operation with the variables the press named; nothing of the
- * product is known here.
+ * names. Once the catalogue is published, the app reads the product's bootstrap and navigation, composes the page its
+ * address names, and asks the graph one operation for it. A press re-asks the operation with the variables it named.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -141,19 +140,29 @@ export function App(): ReactElement {
   const reader = `${language}\u0000${role}`;
   const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null);
   const [navigation, setNavigation] = useState<Navigation | null>(null);
-  /** The catalogue's publication, while the graph answers that it is being made or could not be: the frame says so. */
-  const [publication, setPublication] = useState<PublicationState | null>(null);
+  const [graphPublication, setGraphPublication] = useState<PublicationState | null>(null);
+  // The frame already reads status for the live run. The catalogue state in that answer also gates its first reads.
+  const liveRun = useLiveRun(base);
+  const { data: status, error: statusError, busy: statusBusy, reload: reloadStatus } = liveRun.status;
+  const publicationStatus = status?.publication;
+  const ready = publicationStatus === 'published';
+  const publication: PublicationState | null = publicationStatus === 'pending' || publicationStatus === 'failed'
+    ? { status: publicationStatus, message: status?.publicationMessage ?? null }
+    : graphPublication;
+  useEffect(() => {
+    if (ready || status === null || statusBusy || connection.offline) return;
+    const timer = setTimeout(reloadStatus, publicationStatus === 'pending' ? 1000 : 5000);
+    return () => { clearTimeout(timer); };
+  }, [connection.offline, publicationStatus, ready, reloadStatus, status, statusBusy]);
   // The run page polls its own run; the problems listing reads the whole product and would stand in its way while a
   // fill writes. Its count is read on every other page.
   const onRunPage = path.split('?')[0] === '/p/run';
-  const problems = useCommandRead<ProblemsCount>('problems-count', (signal) => readProblemsCount(base, signal), !onRunPage);
+  const problems = useCommandRead<ProblemsCount>('problems-count', (signal) => readProblemsCount(base, signal), ready && !onRunPage);
   const identity = useCommandRead<{ readonly id: string; readonly name: string }>('product', (signal) => readProduct(base, signal));
   // The products this server serves, for the top bar's switcher and the «?» of madarch's own docs.
-  const products = useCommandRead<ProductsAnswer>('products', (signal) => fetchProducts(base, signal));
-  // The live fill run: read once, for the top bar's indicator and the sidebar's «written by this run» counts.
-  const liveRun = useLiveRun(base);
+  const products = useCommandRead<ProductsAnswer>('products', (signal) => fetchProducts(base, signal), ready);
   const grown = useMemo(() => grownByKind(liveRun.run), [liveRun.run]);
-  const savedRole = useCommandRead<ReaderSettingsAnswer>('reader-settings', (signal) => readReaderSettings(base, signal));
+  const savedRole = useCommandRead<ReaderSettingsAnswer>('reader-settings', (signal) => readReaderSettings(base, signal), ready);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   // The page in front as the last answer left it, for the handlers that decide whether a notice moves it (ALX-3461): the
   // state the page holds and the kinds its answer shows.
@@ -271,16 +280,17 @@ export function App(): ReactElement {
   }, [path]);
 
   const loadBootstrap = useCallback(async (current: () => boolean = () => alive.current): Promise<Bootstrap | undefined> => {
+    if (!ready) return undefined;
     const read = await readBootstrap(base, language);
     if (!alive.current || !current()) return undefined;
     // The frame's calm state stands for an unreachable server; it is not a failure of the product's page.
     if (read.offline === true) return undefined;
     // A catalogue being published, or one that could not be, is the product's own state: the frame says it in its words.
     if (read.publication !== undefined) {
-      setPublication(read.publication);
+      setGraphPublication(read.publication);
       return undefined;
     }
-    setPublication(null);
+    setGraphPublication(null);
     bootstrapVersion.current += 1;
     if (read.bootstrap === undefined) {
       setNoManifest((read.codes ?? []).includes('NO_MANIFEST'));
@@ -295,17 +305,18 @@ export function App(): ReactElement {
     // speaks Russian, and a reader's saved choice always stands (madarch-64o5.84).
     await adoptProductLanguage(read.bootstrap.language);
     return read.bootstrap;
-  }, [base, language]);
+  }, [base, language, ready]);
 
   /** The frame's navigation alone: a unit publication changes its kind counts, not the product's templates. */
   const refreshNavigation = useCallback(async (): Promise<void> => {
+    if (!ready) return;
     const request = ++navigationRequest.current;
     const read = await readNavigation(base, language);
     if (!alive.current || request !== navigationRequest.current) return;
     if (read.navigation === undefined) return;
     setNavigation(read.navigation);
     setLastDataAt(Date.now());
-  }, [base, language]);
+  }, [base, language, ready]);
 
   // The probe that lifts the calm state: the product read the server answers first, without touching the graph.
   useEffect(() => setConnectionProbe(async () => {
@@ -344,6 +355,7 @@ export function App(): ReactElement {
   }, [savedRole.data]);
 
   const ask = useCallback(async (composition: PageComposition, variables: Record<string, unknown>, asked: string): Promise<void> => {
+    if (!ready) return;
     const request = ++pageRequest.current;
     const current = (): boolean => alive.current && request === pageRequest.current;
     setBusy(true);
@@ -353,10 +365,10 @@ export function App(): ReactElement {
     // The frame's calm state stands for the unreachable server, and the page keeps what it last held.
     if (answer.offline === true) return;
     if (answer.publication !== undefined) {
-      setPublication(answer.publication);
+      setGraphPublication(answer.publication);
       return;
     }
-    setPublication(null);
+    setGraphPublication(null);
     const codes = codesOf(answer.errors);
     if (answer.errors.length > 0) {
       if (codes.includes(STALE_STRUCTURE) && bootstrap !== null) {
@@ -374,7 +386,7 @@ export function App(): ReactElement {
     setLastDataAt(Date.now());
     const subject = address.home ? bootstrap?.home?.id : address.page.id;
     setLoaded({ composition, variables, data: splitResponse(composition, answer.data ?? {}), address: asked, reader, ...(subject === undefined ? {} : { subject }) });
-  }, [address, base, bootstrap, language, loadBootstrap, reader, role]);
+  }, [address, base, bootstrap, language, loadBootstrap, reader, ready, role]);
 
   // One page view, one operation: the page is composed from the bootstrap and the address, then asked once.
   const compositionKey = `${language}\u0000${role}\u0000${route}\u0000${bootstrap?.structureRevision ?? ''}\u0000${String(bootstrapVersion.current)}`;
@@ -480,7 +492,7 @@ export function App(): ReactElement {
   }, [address.home, address.page.kind, loadBootstrap, problems.reload, refreshNavigation, reload]);
 
   // The product's one event stream: a unit publication changes counts, a structure notice changes the frame.
-  useChangeStream(base, replyToNotice);
+  useChangeStream(base, replyToNotice, ready);
   useEffect(() => () => { if (highlightTimer.current !== undefined) clearTimeout(highlightTimer.current); }, []);
 
   const productName = identity.data?.name ?? navigation?.product ?? null;
@@ -527,10 +539,10 @@ export function App(): ReactElement {
   }, [knownTitle, language, navigation?.product, productName, t]);
   // A catalogue being published, or one that could not be, is read again by itself: the frame waits on the product it shows.
   useEffect(() => {
-    if (publication === null) return;
-    const timer = setTimeout(() => { void loadBootstrap(); }, publication.status === 'pending' ? 1000 : 5000);
+    if (graphPublication === null || !ready) return;
+    const timer = setTimeout(() => { void loadBootstrap(); }, graphPublication.status === 'pending' ? 1000 : 5000);
     return () => { clearTimeout(timer); };
-  }, [publication, loadBootstrap]);
+  }, [graphPublication, loadBootstrap, ready]);
   // This machine's plugin isolation is read here, once, beside the role: a page that offers the isolation choice reads
   // it from the runtime instead of asking the settings route for itself.
   const machine = savedRole.data === null ? undefined : { pluginIsolation: savedRole.data.pluginIsolation ?? null, pluginsUnconfined: savedRole.data.pluginsUnconfined, reload: savedRole.reload };
@@ -566,7 +578,7 @@ export function App(): ReactElement {
   }
   // The graph could not be read at all, the server cannot be reached, or the catalogue is being published: the frame
   // says so instead of a page.
-  const frameFailure = failure !== null && failure.address === undefined ? failure : null;
+  const frameFailure = failure !== null && failure.address === undefined ? failure.message : statusError;
   if (bootstrap === null && (frameFailure !== null || connection.offline || publication !== null)) {
     return (
       <ShellError>
@@ -574,7 +586,7 @@ export function App(): ReactElement {
           ? <ConnectionBanner lastDataAt={lastDataAt} />
           : publication !== null
             ? <PublicationNote publication={publication} />
-            : <Paragraph role="alert" data-testid="wiki-error">{frameFailure?.message}</Paragraph>}
+            : <Paragraph role="alert" data-testid="wiki-error">{frameFailure}</Paragraph>}
       </ShellError>
     );
   }

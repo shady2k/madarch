@@ -44,11 +44,10 @@ function answers(runs: readonly Record<string, unknown>[], status: Record<string
     // The frame's own live read (madarch-64o5.136): the bar and the card share it.
     if (url.includes('/api/status')) return new Response(JSON.stringify(status), { status: 200 });
     if (url.includes('/api/fill-runs/fill-1')) return new Response(JSON.stringify({ run: liveRun }), { status: 200 });
-    // The three state reads come through the one read API (madarch-64o5.136 restore).
+    // The overview reads fill history and plan through GraphQL.
     if (url.includes('/graphql')) {
       const operation = typeof init?.body === 'string' ? (JSON.parse(init.body) as { query?: string }).query ?? '' : '';
       if (operation.includes('fillRuns')) return new Response(JSON.stringify({ data: { fillRuns: runs } }), { status: 200 });
-      if (operation.includes('fillStatus')) return new Response(JSON.stringify({ data: { fillStatus: status } }), { status: 200 });
       if (operation.includes('fillPlan')) return new Response(JSON.stringify({ data: { fillPlan: { plugins: [{ name: 'disk', labels: { en: 'Disk', ru: 'Диск' } }], selectedKinds: [], requestedKinds: [], added: [], order: [], units: [], kinds: [], needsAgent: [], errors: [], skipped: [], pluginsOnly: true } } }), { status: 200 });
       if (operation.includes('products')) return new Response(JSON.stringify({ data: { products: { current: 'shop', products: [] } } }), { status: 200 });
       return new Response(JSON.stringify({ data: {} }), { status: 200 });
@@ -116,13 +115,15 @@ test('two readers of the same answer make one request and share one change strea
   }
   (globalThis as { EventSource?: unknown }).EventSource = FakeSource as unknown as typeof EventSource;
   let statusReads = 0;
-  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+  globalThis.fetch = (async (input: string | URL | Request) => {
     const url = String(input);
-    const operation = url.includes('/graphql') && typeof init?.body === 'string' ? (JSON.parse(init.body) as { query?: string }).query ?? '' : '';
-    if (operation.includes('fillStatus')) statusReads += 1;
+    if (url.endsWith('/api/status')) {
+      statusReads += 1;
+      return Response.json({ publication: 'published', fill: { state: 'idle' }, filled: true });
+    }
     const answer = url.includes('/api/problems')
       ? (problems += 1, { open: 2, closed: 0, dismissed: 0, sections: {} })
-      : url.includes('/graphql') ? (runs += 1, { data: { fillRuns: [], fillStatus: { fill: { state: 'idle' }, filled: true } } }) : {};
+      : url.endsWith('/graphql') ? (runs += 1, { data: { fillRuns: [] } }) : {};
     return new Response(JSON.stringify(answer), { status: 200, headers: { 'content-type': 'application/json' } });
   }) as typeof fetch;
   const host = document.createElement('div');
@@ -132,7 +133,7 @@ test('two readers of the same answer make one request and share one change strea
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
   try {
     expect(problems).toBe(1);
-    expect(runs).toBe(2);
+    expect(runs).toBe(1);
     expect(statusReads).toBe(1);
     expect(streams).toBe(1);
   } finally {
@@ -144,7 +145,7 @@ test('two readers of the same answer make one request and share one change strea
 
 
 test('a running fill states how far it is and the last thing it did, in the words of its run page', async () => {
-  answers([runOf({})], { fill: { state: 'running', runId: 'fill-1' }, filled: true }, {
+  answers([runOf({})], { publication: 'published', fill: { state: 'running', runId: 'fill-1' }, filled: true }, {
     ...runOf({}), units: [{}, {}], records: 3,
     events: [{ seq: 1, at: '2026-11-15T02:10:00.000Z', stage: '', unitId: 'disk:demo.file', type: 'unit-published', summary: 'disk:demo.file published 3 facts' }],
   });

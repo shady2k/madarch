@@ -2795,14 +2795,14 @@ export class KnowledgeProduct {
     if ('message' in product) throw new WikiReadError(product.message);
     const publication = manifestPublicationState(this.folder);
     if (publication !== undefined && publication.status !== 'published') {
-      const body = this.unpublishedStatus(product);
+      const body = this.localStatus(product);
       // A poll reads no byte of a run's trace (ALX-2211): the run's own page is where its trace is asked for.
       const run = await this.runViewOf(undefined, undefined, { traces: false });
-      return { ...body, fill: { ...body.fill, ...(run === null ? {} : { run }) }, publication: publication.status === 'failed' ? 'failed' : 'pending', ...(publication.status === 'failed' ? { publicationMessage: publication.message } : {}) };
+      return { ...body, fill: { ...body.fill, ...(run === null ? {} : { run }) }, publication: publication.status, ...(publication.status === 'failed' ? { publicationMessage: publication.message } : {}) };
     }
     // An unfilled product opens no store merely to answer a poll: without one, the manifest is the checkout's own file.
     const stored = existsSync(storeDatabasePath(this.storeFolder()));
-    if (!stored) return this.unpublishedStatus(product);
+    if (!stored) return { ...this.localStatus(product), publication: 'published' };
     const owner = await this.open();
     const openedSeq = this.reader?.seq ?? 0;
     // Reading an existing store can overlap its catalogue and counts with restoring the run. If following
@@ -2846,7 +2846,7 @@ export class KnowledgeProduct {
       bounds: { ...WRITER_BOUNDS, editorialRequestsPerPage: this.editorialRequestsPerPage() },
       chosenAgent: this.chosenAgent(),
       roles: {},
-      publication: 'done',
+      publication: 'published',
     };
     if (!read.present) return base;
     const manifest = read.manifest;
@@ -2981,8 +2981,8 @@ export class KnowledgeProduct {
     return { message, path: this.options.productFolder };
   }
 
-  /** A complete status before publication, built only from local product files (decision 0036, section 8). */
-  private unpublishedStatus(product: ProductIdentity): WikiStatus {
+  /** The status fields that can be read from local product files alone (decision 0036, section 8). */
+  private localStatus(product: ProductIdentity): Omit<WikiStatus, 'publication' | 'publicationMessage'> {
     const file = join(product.folder, KINDS_FILE);
     return {
       product: { name: product.name, id: product.id },

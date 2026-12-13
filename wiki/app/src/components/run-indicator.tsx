@@ -7,7 +7,7 @@
 import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from './ui/button.js';
-import { readFillRun, readFillStatus, useChangeStream, useCommandRead, type FillRunDetail, type FillStatusAnswer } from './command.js';
+import { readFillRun, readFillStatus, useChangeStream, useCommandRead, type CommandRead, type FillRunDetail, type FillStatusAnswer } from './command.js';
 import { RUNS_PAGE } from '../address.js';
 import { FillEntry } from './fill-entry.js';
 
@@ -18,11 +18,12 @@ export interface LiveRun {
 }
 
 /** The live run, read once for the whole frame: the top bar's indicator and the sidebar's pending counts. */
-export function useLiveRun(base: string): LiveRun {
+export function useLiveRun(base: string): LiveRun & { readonly status: CommandRead<FillStatusAnswer> } {
   const status = useCommandRead<FillStatusAnswer>('fill-status', (signal) => readFillStatus(base, signal));
+  const ready = status.data?.publication === 'published';
   const fill = status.data?.fill;
   const phase = fill?.runPhase ?? fill?.state;
-  const requested = phase === 'queued' || phase === 'running' || phase === 'paused';
+  const requested = ready && (phase === 'queued' || phase === 'running' || phase === 'paused');
   const detail = useCommandRead<{ run: FillRunDetail }>(`fill-run:${fill?.runId ?? ''}`, (signal) => readFillRun(base, fill!.runId as string, signal), requested && fill?.runId !== undefined);
   // The status poll can lag the run's own end; the run's state is the one that says whether it is still going.
   const runPhase = detail.data?.run.phase;
@@ -32,8 +33,8 @@ export function useLiveRun(base: string): LiveRun {
   // run again then, and nothing reads it on a timer while the fill writes.
   useChangeStream(base, (notice) => {
     if (notice.moved === undefined || notice.moved.includes('run') || notice.structure === true) { status.reload(); detail.reload(); }
-  });
-  return { live, run: live ? detail.data?.run ?? null : null };
+  }, ready);
+  return { live, run: live ? detail.data?.run ?? null : null, status };
 }
 
 /**

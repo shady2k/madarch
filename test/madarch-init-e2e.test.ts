@@ -164,7 +164,7 @@ describe('madarch init', () => {
     if (status.body.publication === 'pending') {
       expect(actualKinds).toEqual([]);
     } else {
-      expect(status.body.publication).toBe('done');
+      expect(status.body.publication).toBe('published');
       // Published navigation includes catalogue-only kinds, not just kinds with a page template.
       const expectedKinds = [...catalog.kinds.keys()].sort(byCodePoint);
       expect(actualKinds.map((kind) => kind.kind).sort(byCodePoint)).toEqual(expectedKinds);

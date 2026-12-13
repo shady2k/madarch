@@ -93,7 +93,7 @@ export async function runReleasePinnedTextGate(
     let published = false;
     while (Date.now() < deadline) {
       const response = await fetch(statusUrl).catch(() => undefined);
-      if (response?.ok && (await response.json() as { publication?: string }).publication === 'done') {
+      if (response?.ok && (await response.json() as { publication?: string }).publication === 'published') {
         published = true;
         break;
       }
