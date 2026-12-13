@@ -103,11 +103,17 @@ test('the settings route saves the bounds a preparation starts from, and refuses
     mkdirSync(join(folder, 'madarch'), { recursive: true });
     writeFileSync(join(folder, 'madarch/catalog.yaml'), 'name: demo\n');
     const saved: Array<[string, number | null]> = [];
+    let storeSaysNo = false;
+    const answer = (value: number | null, name: string) => {
+      if (storeSaysNo) return { ok: false as const, status: 400, message: `${name} is not one this store takes` };
+      saved.push([name, value]);
+      return { ok: true as const, value };
+    };
     const product = {
       folder,
-      setRunTokenCap: async (value: number | null) => { saved.push(['tokenCap', value]); return { ok: true }; },
-      setRunRetries: async (value: number | null) => { saved.push(['retries', value]); return { ok: true }; },
-      settingsView: async () => ({ language: 'ru', tokenCap: 300_000, retries: 0 }),
+      setRunTokenCap: async (value: number | null) => answer(value, 'tokenCap'),
+      setRunRetries: async (value: number | null) => answer(value, 'retries'),
+      settingsView: async () => ({ language: 'ru', tokenCap: 300_000, retries: 2 }),
     } as unknown as KnowledgeProduct;
     const part = createKnowledgePart({
       json: (status, value) => Response.json(value, { status }),
@@ -120,23 +126,28 @@ test('the settings route saves the bounds a preparation starts from, and refuses
     // The form's two numbers are the product's remembered ones, and the answer is what the next preparation starts from.
     const named = await post({ tokenCap: 300_000 });
     expect(named!.response.status).toBe(200);
-    expect(await named!.response.json()).toMatchObject({ tokenCap: 300_000, retries: 0 });
+    expect(await named!.response.json()).toMatchObject({ tokenCap: 300_000, retries: 2 });
     const cleared = await post({ tokenCap: null, retries: 0 });
     expect(cleared!.response.status).toBe(200);
-    // A bound the engine cannot take is refused by name, and nothing is written for the field that shared its body.
-    for (const [body, field] of [
-      [{ tokenCap: 0 }, 'tokenCap'],
-      [{ tokenCap: 1.5 }, 'tokenCap'],
-      [{ tokenCap: 'many' }, 'tokenCap'],
-      [{ retries: -1 }, 'retries'],
-      [{ retries: 2.5 }, 'retries'],
-      [{ retries: null, tokenCap: -1 }, 'tokenCap'],
-    ] as const) {
+    // A bound the engine cannot take is refused before anything is written, and the refusal names its field.
+    for (const body of [
+      { tokenCap: 0 },
+      { tokenCap: 1.5 },
+      { tokenCap: 'many' },
+      { retries: -1 },
+      { retries: 2.5 },
+      { retries: null, tokenCap: -1 },
+    ]) {
       const refused = await post(body);
       expect(refused!.response.status, JSON.stringify(body)).toBe(400);
-      expect((await refused!.response.json()).error).toMatchObject({ field });
+      expect((await refused!.response.json()).error, JSON.stringify(body)).toMatchObject({ code: 'SCHEMA_INVALID', retryable: false });
     }
     expect(saved).toEqual([['tokenCap', 300_000], ['tokenCap', null], ['retries', 0]]);
+    // A bound the store itself turns down reaches the reader under the field that was asked, not as a bare failure.
+    storeSaysNo = true;
+    const turned = await post({ retries: 5 });
+    expect(turned!.response.status).toBe(400);
+    expect(await turned!.response.json()).toMatchObject({ error: { field: 'retries' } });
   } finally { rmSync(folder, { recursive: true, force: true }); }
 });
 

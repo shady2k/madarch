@@ -491,18 +491,13 @@ export function createKnowledgePart(
         if (!saved.ok) return refused(saved.status, { field: 'pauseAfterTokens', message: saved.message });
       }
       // The bounds a preparation form starts from (ALX-3946): the product remembers them, and the form sends them in the
-      // press body. The engine reads neither from the settings.
+      // press body. The engine reads neither from the settings, so the shape of each is the door contract's and the
+      // bounds the store's own answer.
       if (asked.tokenCap !== undefined) {
-        if (asked.tokenCap !== null && (typeof asked.tokenCap !== 'number' || !Number.isSafeInteger(asked.tokenCap) || asked.tokenCap < 1)) {
-          return refused(400, { field: 'tokenCap', message: '"tokenCap" is the token limit a preparation starts from: a positive whole number, or null for no limit' });
-        }
         const saved = await product.setRunTokenCap(asked.tokenCap as number | null);
         if (!saved.ok) return refused(saved.status, { field: 'tokenCap', message: saved.message });
       }
       if (asked.retries !== undefined) {
-        if (asked.retries !== null && (typeof asked.retries !== 'number' || !Number.isSafeInteger(asked.retries) || asked.retries < 0)) {
-          return refused(400, { field: 'retries', message: '"retries" is the retries per unit a preparation starts from: a whole number of 0 or more, or null for the engine\u2019s own' });
-        }
         const saved = await product.setRunRetries(asked.retries as number | null);
         if (!saved.ok) return refused(saved.status, { field: 'retries', message: saved.message });
       }
