@@ -13,12 +13,16 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { LineCounter, parseDocument } from 'yaml';
 import { parseKinds } from '../src/product/manifest/kinds.js';
-import { conceptPrefixOf } from '../src/knowledge/catalog.js';
+import { conceptPrefixOf, readCatalogSchema, type CatalogSchema } from '../src/knowledge/catalog.js';
+import { CATALOG_FILES } from '../src/knowledge/catalog-assets.js';
+import { lineLocator } from '../src/model/yaml-position.js';
 import { createDraft } from '../src/product/draft.js';
 import { readKinds } from '../src/product/manifest/kinds.js';
 import { gitEnv } from './git-env.js';
 import { SAMPLE_IDENTITY } from './knowledge-fixture.js';
+import type { Finding } from '../src/product/manifest/kinds.js';
 
 const FOLDER = mkdtempSync(join(tmpdir(), 'madarch-concept-prefixes-'));
 mkdirSync(FOLDER, { recursive: true });
@@ -88,6 +92,26 @@ function replace(manifest: string, before: string, after: string | null): string
   return after === null ? [...lines.slice(0, at), ...lines.slice(at + 1)].join('\n') : [...lines.slice(0, at), after, ...lines.slice(at + 1)].join('\n');
 }
 
+/** The 1-based line of the first line of a manifest that starts with `start`: where a refusal must point. */
+function lineOf(manifest: string, start: string): number {
+  const at = manifest.split('\n').findIndex((text) => text.startsWith(start));
+  if (at < 0) throw new Error(`the fixture manifest holds no line starting ${start}`);
+  return at + 1;
+}
+
+/** What an iterable of declarations reads to, without the line each stands on: a registry changes lines, never a kind. */
+function withoutLines<T extends object>(entries: Iterable<[string, T]>): [string, Record<string, unknown>][] {
+  return [...entries].map(([name, declaration]) => [name, Object.fromEntries(Object.entries(declaration).filter(([key]) => key !== 'line'))]);
+}
+
+/** The catalog schema of a manifest text, read with the lines of that text, as the reader reads it. */
+function readCatalogText(text: string): { schema?: CatalogSchema; findings: Finding[] } {
+  const counter = new LineCounter();
+  const doc = parseDocument(text, { lineCounter: counter, uniqueKeys: true });
+  if (doc.errors.length > 0) throw new Error(`the manifest is not YAML: ${doc.errors[0]!.message}`);
+  return readCatalogSchema((doc.toJS() as { catalog: unknown }).catalog, lineLocator(doc, counter), 'madarch/catalog.yaml');
+}
+
 const tmp: string[] = [];
 const git = gitEnv(SAMPLE_IDENTITY);
 
@@ -128,14 +152,73 @@ describe('a catalog declares the prefixes of its canonical concept ids', () => {
     expect(refusals(unknownAuthority).join('\n')).toContain('authority names one of the catalog\'s concept authorities (local, standard)');
   });
 
+  test('a field left out is reported at the line of the entry that leaves it out, never the file\'s first line', () => {
+    const missingSource = replace(SMALL, '    std: {', '    std: { meaning: "A standard\'s concepts.", authority: standard }');
+    expect(refusals(missingSource)).toEqual([
+      `${lineOf(missingSource, '    std: {')}: concept prefix "std": its authority "standard" names the standard that defines its concepts, so the entry names that standard's address as source`,
+    ]);
+    const missingMeaning = replace(SMALL, '    x: {', '    x: { authority: local, references: ["https://example.test/widgets"] }');
+    expect(refusals(missingMeaning)).toEqual([
+      `${lineOf(missingMeaning, '    x: {')}: concept prefix "x": meaning is a sentence saying what the concepts under this prefix are`,
+    ]);
+    const missingDescription = replace(SMALL, '    standard: {', '    standard: { source-required: true }');
+    expect(refusals(missingDescription)).toEqual([
+      `${lineOf(missingDescription, '    standard: {')}: concept authority "standard": description is a sentence saying what a prefix of this authority means for its concepts`,
+    ]);
+    const missingSourceRequired = replace(SMALL, '    standard: {', '    standard: { description: "A standard defines the prefix\'s concepts." }');
+    expect(refusals(missingSourceRequired)).toEqual([
+      `${lineOf(missingSourceRequired, '    standard: {')}: concept authority "standard": source-required is true when a prefix of it names the standard that defines its concepts, false when the product defines them itself`,
+    ]);
+  });
+
+  test('a registry declared and left empty is refused, instead of reading as a decision to check nothing', () => {
+    const lines = SMALL.split('\n');
+    const start = lines.findIndex((text) => text.startsWith('  concept-prefixes:'));
+    const end = lines.findIndex((text) => text.startsWith('  relations: {}'));
+    const empty = [...lines.slice(0, start), '  concept-prefixes: {}', ...lines.slice(end)].join('\n');
+    expect(refusals(empty)).toEqual([
+      `${lineOf(empty, '  concept-prefixes: {}')}: "concept-prefixes" is declared and holds no prefix, and a registry with nothing in it leaves every concept id's prefix unchecked: a catalog that declares no registry leaves the field out`,
+    ]);
+  });
+
+  test('a prefix that names an authority nobody declares is reported once, however many prefixes name it', () => {
+    const twoUnknown = replace(replace(SMALL, '    x: {', '    x: { meaning: "The product\'s own widgets.", authority: ours }'), '    std: {', '    std: { meaning: "A standard\'s concepts.", authority: ours }');
+    expect(refusals(twoUnknown)).toEqual([
+      `${lineOf(twoUnknown, '    x: {')}: concept prefixes "x", "std": authority names one of the catalog's concept authorities (local, standard), got "ours"`,
+    ]);
+  });
+
+  test('one unreadable authority is one problem, however many prefixes of the starter catalog name it', () => {
+    // The reviewer's reproduction: one defect in the `external` authority used to leave a finding on each of the 63
+    // prefixes that name it. The starter catalog's own registry is read, with that one line broken.
+    const source = CATALOG_FILES['catalog.yaml']!;
+    const clean = readCatalogText(source);
+    expect(clean.findings).toEqual([]);
+    expect(clean.schema!.conceptPrefixes.size).toBe(67);
+    expect([...clean.schema!.conceptPrefixes.values()].filter((entry) => entry.authority === 'external')).toHaveLength(63);
+    const lines = source.split('\n');
+    const authority = lines.findIndex((text) => text === '    external:');
+    const defect = lines.findIndex((text, index) => index > authority && text.trim() === 'source-required: true');
+    if (authority < 0 || defect < 0) throw new Error('the starter catalog declares no "external" authority to break');
+    lines[defect] = '      source-required: sometimes';
+    expect(readCatalogText(lines.join('\n')).findings.map((finding) => `${finding.line}: ${finding.message}`)).toEqual([
+      `${defect + 1}: concept authority "external": source-required is true when a prefix of it names the standard that defines its concepts, false when the product defines them itself`,
+    ]);
+  });
+
   test('a catalog that declares no registry keeps the reading it had: an existing product manifest is not refused', () => {
     const lines = SMALL.split('\n');
     const start = lines.findIndex((text) => text.startsWith('  concept-authorities:'));
     const end = lines.findIndex((text) => text.startsWith('  relations: {}'));
     const withoutRegistry = [...lines.slice(0, start), ...lines.slice(end)].join('\n');
     const read = parseKinds(withoutRegistry, 'madarch/catalog.yaml', FOLDER);
+    expect(read.findings).toEqual([]);
     expect(read.catalog!.findings).toEqual([]);
     expect(read.catalog!.schema.conceptPrefixes.size).toBe(0);
+    // The registry declares meaning, never a kind: the same manifest reads to the same kinds either way.
+    const withRegistry = parseKinds(SMALL, 'madarch/catalog.yaml', FOLDER);
+    expect(withoutLines(read.kinds)).toEqual(withoutLines(withRegistry.kinds));
+    expect(withoutLines(read.catalog!.kinds)).toEqual(withoutLines(withRegistry.catalog!.kinds));
   });
 
   test('two kinds still share no canonical concept id', () => {
