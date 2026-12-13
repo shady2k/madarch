@@ -328,6 +328,9 @@ export class AgentMeter {
   }
 
   #begin(options: MeterTurnOptions, baseline: SessionBaseline): Turn {
+    // A turn starts with no answer of the last one pending: bytes an answer of a finished turn added are that turn's
+    // context, and charging them here would count the previous turn's reads against this one's share (review ALX-3897).
+    this.#answerTokens = 0;
     const model = typeof options.model === 'object' && options.model !== null ? options.model
       : { effective: options.model ?? null, confirmed: null, requested: null, reported: null };
     return {

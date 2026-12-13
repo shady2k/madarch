@@ -331,6 +331,18 @@ describe('the meter counts what the agent reports', () => {
     expect(meter.spent().totalTokens).toBe(500);
   });
 
+  test('an answer of a finished turn is not charged to the next one', async () => {
+    const budget = new AgentRunBudget({ tokens: 100_000 });
+    const meter = meterOf({ budget, unitTokenShare: 1_500 });
+    await meter.endTurn({ usage: { inputTokens: 40 } });
+    // The answer of the turn that just ended is read after its report: it is that turn's context, and no new material
+    // this share buys (review ALX-3897).
+    meter.meterToolAnswer(4_000);
+    meter.beginTurn({ field: 'definition' });
+    expect(meter.meterSessionUpdate(toolCall('read'))).toBeUndefined();
+    expect(meter.spent().totalTokens).toBe(40);
+  });
+
   test('a plugin other than the bundled agent is asked for what it can submit, not for a command it may not hold', () => {
     const budget = new AgentRunBudget({ tokens: 10_000 });
     const meter = meterOf({ budget, unitTokenShare: 100 });
