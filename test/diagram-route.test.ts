@@ -216,6 +216,24 @@ test('the archify renderer is taken from the vendor tree and run from the scratc
   expect(page).toContain('data-node-id');
 }, 60_000);
 
+test('a diagram still draws when the temporary folder the run was started with is gone', async () => {
+  // ALX-2962 and ALX-3957: a daemon started from a task run keeps the task's TMPDIR after the platform deletes it, and
+  // the scratch folder a render is made in moves into the madarch home instead of answering ENOENT.
+  const { archifyDocument, diagramGraphOf, renderArchify } = await import('../src/render/diagram.js');
+  const root = mkdtempSync(join(tmpdir(), 'madarch-diagram-dead-tmpdir-'));
+  try {
+    const env = { HOME: join(root, 'user'), TMPDIR: join(root, 'gone'), TMP: join(root, 'gone') };
+    const graph = diagramGraphOf(neighbourhood, 1, 12);
+    const document = await archifyDocument(graph);
+    let folder = '';
+    const page = await renderArchify(document, graph, { env, started: (_pid, made) => { folder = made; } });
+    expect(page).toContain('data-node-id');
+    expect(folder.startsWith(join(root, 'user', 'madarch', 'tmp') + '/')).toBe(true);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 60_000);
+
 test('an archify failure answers one sentence in the reader\'s language, never JSON or a bundle path', async () => {
   const { createKnowledgePart } = await import('../src/server/knowledge.js');
   const folder = mkdtempSync(join(tmpdir(), 'madarch-diagram-failure-'));

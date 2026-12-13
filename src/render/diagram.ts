@@ -11,6 +11,7 @@ import { withSpanSync } from '../obs/trace.js';
 import { byCodePoint } from '../model/order.js';
 import { entityAddress as pageOf } from '../page-contract/diagram-links.js';
 import type { DiagramNeighbourhood } from '../graph/graphql-read.js';
+import { scratchBase, type DraftEnv } from '../product/home.js';
 import { ARCHIFY_ERD_RENDERER, ARCHIFY_RENDERER, archifyVendorCandidates, archifyVendorFolder, copyArchifyVendor } from './archify-vendor.js';
 
 /** One node of a diagram: an entity, or the fold of several of one kind. */
@@ -384,15 +385,18 @@ export async function archifyDocument(graph: DiagramGraph, language = 'en'): Pro
 /**
  * Runs the vendored archify renderer (vendor/archify, unmodified) on one document and answers its self-contained page with
  * wiki frame sizing and a node-click forwarder appended. The renderer runs as its own process, and the whole call is bounded.
+ * The folder it runs in is made where the run can still write (ALX-2962, ALX-3957): a temporary folder the task that
+ * started the daemon named can be gone by the time a page draws, and `mkdtemp` there answers ENOENT. The environment the
+ * scratch folder is chosen from is the caller's to name (the process's own when left out); the renderer still runs in
+ * the process's environment.
  */
-export async function renderArchify(document: Record<string, unknown>, graph: DiagramGraph | undefined, options: { timeoutMs?: number; started?: (pid: number, folder: string) => void; stopped?: () => void } = {}): Promise<string> {
+export async function renderArchify(document: Record<string, unknown>, graph: DiagramGraph | undefined, options: { timeoutMs?: number; started?: (pid: number, folder: string) => void; stopped?: () => void; env?: DraftEnv } = {}): Promise<string> {
   const { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } = await import('node:fs');
-  const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');
   const entry = document['diagram_type'] === 'erd' ? ARCHIFY_ERD_RENDERER : ARCHIFY_RENDERER;
   const vendor = archifyVendorFolder(process.env, entry);
   if (vendor === undefined) throw new Error(`the vendored archify renderer is missing: neither the checkout's vendor/archify nor the wiki app's dist/archify carries it (looked in ${archifyVendorCandidates().join(', ')})`);
-  const folder = mkdtempSync(join(tmpdir(), 'madarch-diagram-'));
+  const folder = mkdtempSync(join(scratchBase(options.env ?? process.env), 'madarch-diagram-'));
   const timeout = options.timeoutMs ?? 30_000;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
