@@ -28,7 +28,8 @@ type Whole = { readonly kind: 'empty' } | { readonly kind: 'value'; readonly val
 const whole = (text: string): Whole => {
   const trimmed = text.trim();
   if (trimmed === '') return { kind: 'empty' };
-  if (!/^[0-9]+$/.test(trimmed)) return { kind: 'invalid' };
+  // The digits are read one character at a time: this project parses no text with a regular expression (decision 0033).
+  for (const char of trimmed) if (char < '0' || char > '9') return { kind: 'invalid' };
   const value = Number(trimmed);
   return Number.isSafeInteger(value) ? { kind: 'value', value } : { kind: 'invalid' };
 };
