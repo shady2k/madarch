@@ -29,6 +29,9 @@ function git(folder: string, ...args: readonly string[]): string {
   return answer.output;
 }
 
+/** The product the fixture's home holds, named by its folder and by its manifest alike. */
+const PRODUCT_NAME = 'shop';
+
 interface Fixture {
   readonly home: string;
   readonly product: string;
@@ -41,18 +44,18 @@ interface Fixture {
 
 /**
  * A products home with one product whose manifest declares one code repository, both of them Git checkouts. The code
- * repository is named `library` unless a test names it otherwise: a code repository may carry its product's own name,
- * and that is the case the identity of a watched repository has to survive.
+ * repository carries the name it is given: `fixture()` names it `library`, and `fixtureNamedLikeItsProduct()` gives it
+ * the product's own name, which is the case the identity of a watched repository has to survive.
  */
-function fixture(codeRepository = 'library'): Fixture {
+function homeWith(codeRepository: string): Fixture {
   const home = mkdtempSync(join(tmpdir(), 'madarch-update-watch-'));
-  const product = join(home, 'shop');
+  const product = join(home, PRODUCT_NAME);
   const codeRepo = join(product, 'repos', codeRepository);
   mkdirSync(codeRepo, { recursive: true });
   writeFileSync(join(product, 'workspace.yaml'), [
     'schemaVersion: 1',
     'id: 6f1d0a54-7c2b-4e18-9b6d-2f0c4a8e1b73',
-    'name: shop',
+    `name: ${PRODUCT_NAME}`,
     'repos:',
     `  - name: ${codeRepository}`,
     '    linked: true',
@@ -71,7 +74,7 @@ function fixture(codeRepository = 'library'): Fixture {
     git(folder, 'commit', '--quiet', '-m', message);
     return git(folder, 'rev-parse', 'HEAD');
   };
-  commit(product, 'README.md', '# shop\n', 'the product is created');
+  commit(product, 'README.md', `# ${PRODUCT_NAME}\n`, 'the product is created');
   commit(codeRepo, 'index.ts', 'export const one = 1;\n', `the ${codeRepository} repository is created`);
   return {
     home,
@@ -81,6 +84,16 @@ function fixture(codeRepository = 'library'): Fixture {
     commit,
     remove: () => rmSync(home, { recursive: true, force: true }),
   };
+}
+
+/** The home of the tests below: one product, `library` as its code repository. */
+function fixture(): Fixture {
+  return homeWith('library');
+}
+
+/** The same home, its code repository carrying the product's own name: two repositories of one name, never one head. */
+function fixtureNamedLikeItsProduct(): Fixture {
+  return homeWith(PRODUCT_NAME);
 }
 
 const pause = (ms: number): Promise<void> => new Promise((answer) => setTimeout(answer, ms));
@@ -524,7 +537,6 @@ describe('the update after commits to a default branch', () => {
   });
 });
 
-
 /**
  * A code repository may carry its product's own name — the manifest names it by the folder it is cloned into, and
  * nothing stops that folder from being called like the product. Each of the two repositories is its own source with
@@ -533,19 +545,19 @@ describe('the update after commits to a default branch', () => {
  */
 describe('a code repository named like its product', () => {
   test('the two repositories stand under different keys, whatever their names', () => {
-    const watched = repositoriesOf({ name: 'shop', folder: '/products/shop', repos: [{ name: 'shop', branch: 'main' }, { name: 'library', branch: 'main' }] });
-    expect(watched.map((repository) => repository.repository)).toEqual(['shop', 'shop', 'library']);
+    const watched = repositoriesOf({ name: PRODUCT_NAME, folder: `/products/${PRODUCT_NAME}`, repos: [{ name: PRODUCT_NAME, branch: 'main' }, { name: 'library', branch: 'main' }] });
+    expect(watched.map((repository) => repository.repository)).toEqual([PRODUCT_NAME, PRODUCT_NAME, 'library']);
     expect(watched.map((repository) => repository.source)).toEqual(['product-repository', 'code-repository', 'code-repository']);
     // The key of every watched repository is its own: two repositories of one name never share one.
     const keys = watched.map((repository) => seenKey(repository));
     expect(new Set(keys).size).toBe(keys.length);
     // A key names the repository it belongs to and never another's.
-    expect(keys[0]).not.toBe(keptKey('shop', 'code-repository', 'shop'));
-    expect(keys[1]).not.toBe(keptKey('shop', 'product-repository', 'shop'));
+    expect(keys[0]).not.toBe(keptKey(PRODUCT_NAME, 'code-repository', PRODUCT_NAME));
+    expect(keys[1]).not.toBe(keptKey(PRODUCT_NAME, 'product-repository', PRODUCT_NAME));
   });
 
   test('a fill leaves no run behind: each repository keeps its own head', async () => {
-    const world = fixture('shop');
+    const world = fixtureNamedLikeItsProduct();
     try {
       let filled = false;
       const run = recorder();
@@ -567,8 +579,8 @@ describe('a code repository named like its product', () => {
       const productHead = git(world.productRepo, 'rev-parse', 'HEAD');
       const codeHead = git(world.codeRepo, 'rev-parse', 'HEAD');
       expect(productHead).not.toBe(codeHead);
-      expect(keptHead(world.home, 'shop', 'product-repository', 'shop')).toEqual({ branch: 'main', commit: productHead });
-      expect(keptHead(world.home, 'shop', 'code-repository', 'shop')).toEqual({ branch: 'main', commit: codeHead });
+      expect(keptHead(world.home, PRODUCT_NAME, 'product-repository', PRODUCT_NAME)).toEqual({ branch: 'main', commit: productHead });
+      expect(keptHead(world.home, PRODUCT_NAME, 'code-repository', PRODUCT_NAME)).toEqual({ branch: 'main', commit: codeHead });
       // A pass after the write still asks for nothing: the kept record is read back as what it names.
       expect((await watch.pass()).asked).toEqual([]);
     } finally {
@@ -577,7 +589,7 @@ describe('a code repository named like its product', () => {
   });
 
   test('a commit in either of them still starts exactly one run, named after that commit', async () => {
-    const world = fixture('shop');
+    const world = fixtureNamedLikeItsProduct();
     try {
       const run = recorder();
       const watch = watcherOf(world, run.start);
@@ -587,8 +599,8 @@ describe('a code repository named like its product', () => {
       await watch.pass();
       await until(() => run.asked.length > 0, 'the run the code repository\'s commit asks for');
       expect(run.asked.map((request) => request.commit)).toEqual([codeCommit]);
-      expect(run.asked[0]?.runId).toBe(`update-shop-${codeCommit.slice(0, 12)}`);
-      // Both repositories are named `shop`, so the request's name alone does not tell them apart: its commit does, and
+      expect(run.asked[0]?.runId).toBe(`update-${PRODUCT_NAME}-${codeCommit.slice(0, 12)}`);
+      // Both repositories carry the product's name, so the request's name alone does not tell them apart: its commit does, and
       // that is the code repository's commit, not the product's head.
       expect(run.asked[0]?.commit).toBe(git(world.codeRepo, 'rev-parse', 'HEAD'));
       expect(run.asked[0]?.commit).not.toBe(git(world.productRepo, 'rev-parse', 'HEAD'));
@@ -598,7 +610,7 @@ describe('a code repository named like its product', () => {
       expect(run.asked.length).toBe(1);
       expect(git(world.productRepo, 'rev-parse', 'HEAD')).not.toBe(codeCommit);
       // The product repository moves in its turn: one run, named after the product's commit.
-      const productCommit = world.commit(world.productRepo, 'README.md', '# shop\n\nThe shop sells orders.\n', 'the product repository moves');
+      const productCommit = world.commit(world.productRepo, 'README.md', `# ${PRODUCT_NAME}\n\nThe ${PRODUCT_NAME} sells orders.\n`, 'the product repository moves');
       await watch.pass();
       await until(() => run.asked.length > 1, 'the run the product repository\'s commit asks for');
       expect(run.asked.map((request) => request.commit)).toEqual([codeCommit, productCommit]);
@@ -612,13 +624,13 @@ describe('a code repository named like its product', () => {
   });
 
   test('a kept-heads record of the older format is a baseline, never another source\'s head', async () => {
-    const world = fixture('shop');
+    const world = fixtureNamedLikeItsProduct();
     try {
       // The record the watcher wrote before its keys named a repository's source: one key answered for both
       // repositories, so the head it holds is nobody's in particular.
       mkdirSync(join(world.home, '.madarch'), { recursive: true });
       const stale = 'f'.repeat(40);
-      writeFileSync(join(world.home, UPDATE_STATE_FILE), `${JSON.stringify({ repositories: { 'shop/shop': { branch: 'main', commit: stale } } }, null, 2)}\n`);
+      writeFileSync(join(world.home, UPDATE_STATE_FILE), `${JSON.stringify({ repositories: { [`${PRODUCT_NAME}/${PRODUCT_NAME}`]: { branch: 'main', commit: stale } } }, null, 2)}\n`);
       expect(seenHeadsNote(world.home) ?? '').toContain(join(world.home, UPDATE_STATE_FILE));
       const lines: string[] = [];
       const run = recorder();
@@ -633,9 +645,9 @@ describe('a code repository named like its product', () => {
       expect(watch.pending()).toEqual([]);
       // The pass writes the record in the format the watcher reads now, each repository under its own key.
       const written = JSON.parse(readFileSync(join(world.home, UPDATE_STATE_FILE), 'utf8'));
-      expect(written.repositories[keptKey('shop', 'product-repository', 'shop')]).toEqual({ branch: 'main', commit: git(world.productRepo, 'rev-parse', 'HEAD') });
-      expect(written.repositories[keptKey('shop', 'code-repository', 'shop')]).toEqual({ branch: 'main', commit: git(world.codeRepo, 'rev-parse', 'HEAD') });
-      expect(Object.keys(written.repositories)).not.toContain('shop/shop');
+      expect(written.repositories[keptKey(PRODUCT_NAME, 'product-repository', PRODUCT_NAME)]).toEqual({ branch: 'main', commit: git(world.productRepo, 'rev-parse', 'HEAD') });
+      expect(written.repositories[keptKey(PRODUCT_NAME, 'code-repository', PRODUCT_NAME)]).toEqual({ branch: 'main', commit: git(world.codeRepo, 'rev-parse', 'HEAD') });
+      expect(Object.keys(written.repositories)).not.toContain(`${PRODUCT_NAME}/${PRODUCT_NAME}`);
       // The person is told once why their record was set aside.
       expect(lines.some((line) => line.includes('older format'))).toBe(true);
       watch.stop();
