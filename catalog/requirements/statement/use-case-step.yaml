@@ -30,7 +30,7 @@ key:
 member:
   relation: partOf
   direction: out
-  parentKind: use-case
+  parentKind: doc.use-case
 derives-from:
 - doc.use-case
 labels:

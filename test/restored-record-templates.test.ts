@@ -18,6 +18,7 @@ const bindings = [
   ['code-operation', 'code.operation'], ['code-contract', 'code.contract'],
   ['code-table', 'code.table'], ['code-index', 'code.index'], ['code-trigger', 'code.trigger'],
   ['code-database', 'code.database'], ['code-column', 'code.column'], ['code-file', 'code.file'],
+  ['use-case', 'doc.use-case'],
 ] as const;
 const templates = ['entity', ...bindings.map(([name]) => name)].map((name) => ({ name, body: readFileSync(join(folder, `${name}.yaml`), 'utf8') }));
 const bootstrap: Bootstrap = {

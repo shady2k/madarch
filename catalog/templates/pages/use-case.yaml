@@ -1,0 +1,25 @@
+template: use-case
+extends: entity
+records: [doc.use-case]
+sections:
+  - id: steps
+    component: table
+    after: details
+    'on': root
+    title: { en: Steps, ru: Шаги }
+    query: |
+      related(id: $id, edge: "use-case-step-use-case", inverse: true, kinds: ["use-case-step"], orderBy: [{field: "order"}], first: $steps_first, after: $steps_after) {
+        edges {
+          node {
+            ... on KindUseCaseStep { order action }
+          }
+        }
+        pageInfo { endCursor hasNextPage }
+        totalCount
+      }
+    params:
+      path: related
+      pageSize: 20
+      columns:
+        - { label: { en: Step, ru: Шаг }, path: node.order }
+        - { label: { en: Action, ru: Действие }, path: node.action }

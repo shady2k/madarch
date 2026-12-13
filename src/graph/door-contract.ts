@@ -218,7 +218,16 @@ export function catalogueRequests(contract: GraphContract) {
     return {
       put: z.strictObject({ ...identity, edges: attachedEdges, values: kind.key.length > 0 || (kind.keyEdges?.length ?? 0) > 0 ? fields(attributes, false) : fields(attributes, false).refine(value => Object.keys(value as object).length > 0, 'at least one declared field').meta({ minProperties: 1 }), evidence, words, ...operationOptions }).refine(identified, { path: ['key'], message: 'key or id' }).meta(kind.key.length === 0 ? {} : { anyOf: [{ required: ['key'] }, { required: ['id'] }] }),
       retract: z.strictObject({ ...identity, fields: z.array(z.enum(attributes.map(field => field.name))).min(1).optional() }).refine(identified, { path: ['key'], message: 'key or id' }).meta(kind.key.length === 0 ? {} : { anyOf: [{ required: ['key'] }, { required: ['id'] }] }),
-      authored: (action: string) => z.strictObject({ uid: text.optional(), values: action === 'create' && kind.fields.some(field => field.nullable !== true) ? fields(kind.fields, true) : fields(kind.fields, action === 'create').optional(), words, ifRevision: text.optional(), recordUnchanged: z.boolean().optional() }),
+      authored: (action: string, declared = kind.fields) => {
+        const creating = action === 'create';
+        const parents = Object.fromEntries((kind.keyEdges ?? []).map(role => [role.role, text]));
+        return z.strictObject({
+          uid: text.optional(),
+          values: creating && declared.some(field => field.nullable !== true) ? fields(declared, true) : fields(declared, creating).optional(),
+          ...(creating && Object.keys(parents).length > 0 ? { keyEdges: z.strictObject(parents) } : {}),
+          words, ifRevision: text.optional(), recordUnchanged: z.boolean().optional(),
+        });
+      },
       kind: kind.name,
     };
   });
@@ -236,8 +245,7 @@ export function catalogueRequests(contract: GraphContract) {
     authored(kind: string, action: string, fields?: readonly FieldContract[]): z.ZodType {
       const held = vertices.find(vertex => vertex.kind === kind);
       if (held === undefined) throw new GraphRefusal('/kind', 'declared kind', kind);
-      if (fields === undefined) return held.authored(action);
-      return z.strictObject({ uid: text.optional(), values: action === 'create' && fields.some(field => field.nullable !== true) ? catalogueFields(contract, fields, true) : catalogueFields(contract, fields, action === 'create').optional(), words, ifRevision: text.optional(), recordUnchanged: z.boolean().optional() });
+      return held.authored(action, fields);
     },
     kinds: z.enum(contract.vertex.map(kind => kind.name)),
   };

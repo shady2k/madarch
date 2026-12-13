@@ -54,6 +54,38 @@ const readNote = async (uid: string): Promise<{ id: string; revision: string; ti
   return answer.data!['entity'] as { id: string; revision: string; title: string; count: number | null } | null;
 };
 
+test('declared key edges scope identities and the parent page reads its own children in order', async () => {
+  async function create(body: object) {
+    const response = await send('POST', body);
+    expect(response.status, await response.clone().text()).toBe(201);
+    return (await response.json()).entity.uid as string;
+  }
+  const first = await create({ kind: 'notebook', values: { name: 'First notebook' } });
+  const second = await create({ kind: 'notebook', values: { name: 'Second notebook' } });
+  const entry = (order: number, action: string) => ({ kind: 'entry', values: { order, action } });
+  const attach = (notebook: string, order: number, action: string) => ({ ...entry(order, action), keyEdges: { notebook } });
+  await create(attach(first, 3, 'third'));
+  const one = await create(attach(first, 1, 'first'));
+  await create(attach(first, 2, 'second'));
+  expect(await create(attach(second, 1, 'other first'))).not.toBe(one);
+  expect((await send('POST', attach(first, 1, 'first'))).status).toBe(409);
+  expect((await send('POST', entry(4, 'orphan'))).status).toBe(400);
+  expect((await send('POST', attach(crypto.randomUUID(), 4, 'missing parent'))).status).toBe(404);
+  expect((await send('POST', attach(one, 4, 'wrong parent kind'))).status).toBe(400);
+  const children = async (id: string) => {
+    const answer = await graphql(`query ($id: ID!) {
+      related(id: $id, edge: "entry-notebook", inverse: true, kinds: ["entry"], orderBy: [{field: "order"}], first: 10) {
+        edges { node { ... on KindEntry { order action } } }
+      }
+    }`, { id });
+    expect(answer.errors, JSON.stringify(answer.errors)).toBeUndefined();
+    return answer.data?.['related'].edges.map((edge: { node: unknown }) => edge.node);
+  };
+  expect(await children(first)).toEqual([{ order: 1, action: 'first' }, { order: 2, action: 'second' }, { order: 3, action: 'third' }]);
+  expect(await children(second)).toEqual([{ order: 1, action: 'other first' }]);
+  expect((await (await fetch(`${base}?kind=entry`)).json()).entities).toHaveLength(4);
+});
+
 test('the authored entity is created, updated and deleted through the command API, and read through GraphQL', async () => {
   const invalid = await send('POST', { values: { title: 3 } });
   expect(invalid.status, JSON.stringify({ body: await invalid.clone().text(), errors })).toBe(400);

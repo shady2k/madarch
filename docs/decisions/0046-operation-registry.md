@@ -82,6 +82,26 @@ that request during a running fill. A cursor is bound to the Graph and index
 revision. Text selection follows the catalogue, preferring the pinned source,
 then the first populated text field in code-point order.
 
+### Amendment accepted on 2026-12-13 (ALX-3977)
+
+`entity.create` accepts declared key-edge roles mapped to parent UIDs. The
+published catalogue defines the roles and their permitted endpoint kinds. The
+graph writer commits the entity and its key edges together. The parent identities
+participate in the new entity's natural key.
+
+For network entity mutations, the approved contract replaces the configured Git
+author with a verified principal. A local installation administrator issues and
+revokes an OpenBot credential for one product. Its grant covers creating use
+cases and adding steps to scenarios the grant authorizes. The server resolves
+OpenBot as author and the installation's configured owner as the delegating
+initiator. The grant tracks delegation and conveys no approval of individual
+changes. Revocation ends the authority to make new writes and preserves
+historical attribution. Published reads and fill-attempt permissions are
+outside this amendment.
+
+The credential and provenance changes are pending. The existing Git author
+described above remains the current authoring behavior until they ship.
+
 ## Delivery and evaluation
 
 Start with graph reads and discovery. Migrate fill lifecycle and submission

@@ -18,7 +18,15 @@ export async function authoredFixture(home: string, name = 'authored', fill = tr
   // The authored-only product has no code kinds for the starter's file record page.
   rmSync(join(draft.folder, 'templates', 'code-file.yaml'));
   writeFolderManifest(draft.folder, stringify({
-    kinds: { note: { source: 'graph', origin: 'person', title: 'title', fields: [
+    edges: [{ name: 'entry-notebook', from: ['entry'], to: ['notebook'],
+      labels: { en: { out: 'Notebook', in: 'Entries' }, ru: { out: 'Тетрадь', in: 'Записи' } },
+      cardinality: { from: { min: 1, max: 1 }, to: { min: 0, max: null } }, 'on-parent-delete': 'restrict' }],
+    kinds: {
+      notebook: { source: 'graph', origin: 'person', key: ['name'], fields: [{ name: 'name', type: 'text', producers: ['person'] }] },
+      entry: { source: 'graph', origin: 'person', key: ['order'],
+        'key-edges': [{ role: 'notebook', edge: 'entry-notebook', side: 'from' }],
+        fields: [{ name: 'order', type: 'integer', producers: ['person'] }, { name: 'action', type: 'text', producers: ['person'] }] },
+      note: { source: 'graph', origin: 'person', title: 'title', fields: [
       { name: 'title', type: 'text', producers: ['person'] },
       { name: 'count', type: 'integer', nullable: true, producers: ['person'] },
     ] } },

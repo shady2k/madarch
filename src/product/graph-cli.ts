@@ -87,7 +87,7 @@ function assignments(entries: string[]): Record<string, unknown> {
   for (const entry of entries) {
     const equals = entry.indexOf('=');
     const name = entry.slice(0, equals);
-    if (equals <= 0 || Object.hasOwn(result, name)) throw new Error('--field requires a unique name=value.');
+    if (equals <= 0 || Object.hasOwn(result, name)) throw new Error('Supply each assignment as a unique name=value.');
     const value = entry.slice(equals + 1);
     try { result[name] = JSON.parse(value); }
     catch { result[name] = value; }
