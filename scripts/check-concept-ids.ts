@@ -22,8 +22,9 @@
  */
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { parse } from 'yaml';
+import { LineCounter, parse, parseDocument } from 'yaml';
 import { byCodePoint } from '../src/model/order.js';
+import { lineLocator } from '../src/model/yaml-position.js';
 import { CATALOG_FILES } from '../src/knowledge/catalog-assets.js';
 
 const ROOT = resolve(import.meta.dir, '..');
@@ -48,24 +49,23 @@ function nameOf(id: string): string {
 }
 
 /**
- * The concept a kind file declares at its top level: the file may write scalar keys before its `id:` (`order:` does),
- * and the top level ends at the first key that opens a block, a list item or an indented line — so an `id:` nested in a
- * mapping is never read as a concept's.
+ * The concept a kind file declares at its top level: the `id` pair the file's own document holds, read with the YAML
+ * parser the catalogue loader reads it with, so a key written in any order or a quoted id is the declaration it is. A
+ * file that nests `id` under a key (`template:`) declares no concept of its own, and neither does one that holds a
+ * sequence at its top level.
  */
 export function conceptIdOf(text: string): { id: string; line: number } | undefined {
-  const lines = text.split('\n');
-  for (const [index, line] of lines.entries()) {
-    if (/^id: \S/.test(line)) return { id: line.slice('id: '.length).trim(), line: index + 1 };
-    if (line === '' || line.startsWith('#')) continue;
-    // A top-level scalar is what a kind file writes before its id; anything else has left the top level.
-    if (!/^[A-Za-z][A-Za-z0-9-]*: \S/.test(line)) return undefined;
-  }
-  return undefined;
+  const lineCounter = new LineCounter();
+  const doc = parseDocument(text, { lineCounter });
+  const body = doc.toJS({ maxAliasCount: 100 }) as unknown;
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) return undefined;
+  const id = (body as Record<string, unknown>)['id'];
+  if (typeof id !== 'string' || id === '') return undefined;
+  return { id, line: lineLocator(doc, lineCounter)(['id']) };
 }
 
 /** Every concept a declaration writes at the top level of its file, with the file and the line. A kind file states its
- * concept's `id:` first or after its `order:`; a template page, whose `id:` stands under its `template:` key, is the
- * page's name, not a concept's. */
+ * concept's `id:`; a template page, whose `id:` stands under its `template:` key, is the page's name, not a concept's. */
 export function declarationsOf(files: Readonly<Record<string, string>>): Declaration[] {
   const found: Declaration[] = [];
   for (const [path, text] of Object.entries(files).sort(([a], [b]) => byCodePoint(a, b))) {
