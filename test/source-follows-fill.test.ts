@@ -12,7 +12,7 @@ import { executeGraphql } from '../src/graph/graphql-execute.js';
 import { createTestDatabaseOwner } from './test-database.js';
 import { withManifestContract } from '../src/graph/manifest-contract.js';
 import { FILE_TEXT_MAX_BYTES } from '../src/knowledge/file-text-shape.js';
-import { readFolderManifestText, writeFolderManifest } from './catalog-folder-fixture.js';
+import { declareFolderPrefixes, readFolderManifestText, writeFolderManifest } from './catalog-folder-fixture.js';
 import { afterAll, beforeAll, expect, test, spyOn } from 'bun:test';
 import { Client } from 'pg';
 import { execFileSync } from 'node:child_process';
@@ -159,6 +159,8 @@ beforeAll(async () => {
       ...(required ? { 'on-parent-delete': 'restrict' } : {}), labels: { en: { out: name, in: 'source text' }, ru: { out: 'источник', in: 'исходный текст' } } });
   }
   writeFolderManifest(folder, stringify(declaration));
+  // The kind this fixture adds is a concept of the fixture's own, so the catalogue it builds declares its prefix.
+  declareFolderPrefixes(folder, ['fixture']);
   useFixturePlugins(folder, ['disk', 'git'], ['fixture-text']);
   // The source walk uses this release's protocol and its matching bundled plugin closures.
   writeFileSync(join(folder, 'madarch', 'workflows.yaml'), 'workflows:\n  first-fill:\n    status: implemented\n    stages: [plugin-turns]\n');

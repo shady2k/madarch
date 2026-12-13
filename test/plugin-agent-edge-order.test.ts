@@ -1,5 +1,5 @@
 import { fillCliPeer } from './fill-cli-peer.js';
-import { readFolderManifestText, starterManifestText, writeFolderManifest } from './catalog-folder-fixture.js';
+import { fixturePrefix, readFolderManifestText, starterManifestText, writeFolderManifest } from './catalog-folder-fixture.js';
 import { useRepositoryPlugins } from './enabled-plugins-fixture.js';
 import { RELEASE_CLOSURE_HASHES } from '../src/plugin/release-closures.js';
 /** Real sandboxed plugin turns and a fake ACP peer: no model, adapter install or credentials. */
@@ -159,7 +159,11 @@ plugins:
   writeFolderManifest(product, manifestText);
   const manifest = parseDocument(readFolderManifestText(product));
   const starter = parseDocument(starterManifestText()).toJS();
-  for (const key of ['catalog', 'value-types', 'groups', 'properties', 'purposes', 'roles']) manifest.set(key, starter[key]);
+  // The kinds this fixture adds are concepts of its own, and the registry it inherits declares no prefix for them, so
+  // the catalogue it writes carries its own entry beside the starter's.
+  const catalog = starter['catalog'] as { 'concept-prefixes': Record<string, unknown> };
+  manifest.set('catalog', { ...starter['catalog'], 'concept-prefixes': { ...catalog['concept-prefixes'], probe: fixturePrefix('probe') } });
+  for (const key of ['value-types', 'groups', 'properties', 'purposes', 'roles']) manifest.set(key, starter[key]);
   // The engine reads files and repositories through its semantic roles, and the roles name the starter's edges
   // (madarch-64o5.74): without the bindings every file read fails at the manifest's first line.
   const bindings = starter['semantic-bindings'];
