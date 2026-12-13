@@ -1366,6 +1366,9 @@ test('the preparation panel shows every installed agent beside plugins-only, pic
     expect(page.container.querySelector('[data-testid="prepare-estimate"]')?.textContent).toBe('≈ 1 мин');
     expect((page.container.querySelector('[data-testid="prepare-run"]') as HTMLButtonElement).disabled).toBe(false);
     expect(page.container.querySelector('[data-testid="prepare-cap"]')).toBeNull();
+    // Plugins-only runs no agent, so the bounds of an agent's press are not there to name (ALX-3946).
+    expect(page.container.querySelector('[data-testid="prepare-token-cap"]')).toBeNull();
+    expect(page.container.querySelector('[data-testid="prepare-retries"]')).toBeNull();
     // Choose Claude Code: its model appears beside the cap.
     const claude = page.container.querySelector('[data-testid="prepare-agent-claude-code"] [role="radio"]') as HTMLButtonElement;
     await act(async () => { claude.click(); });
@@ -1394,6 +1397,83 @@ test('the preparation panel shows every installed agent beside plugins-only, pic
     const pressed = requests.find((one) => one.method === 'POST' && one.path.endsWith('/api/fill-runs'));
     expect(pressed?.body).toEqual({ selected: ['demo.gamma'], agent: 'claude-code', model: 'sonnet', reasoning: 'medium', tokenCap: null, pluginsOnly: false });
     expect(page.opened).toContain('/p/run?run=fill-run-2');
+  } finally {
+    await page.close();
+  }
+});
+
+test('the preparation names the token limit and the retries, and an empty form sends neither', async () => {
+  savedAgent = { id: 'claude-code', label: 'Claude Code' };
+  const page = await render([section('prepare', 'prepare', {})], { kinds: 'demo.gamma' });
+  try {
+    // With an agent the two bounds stand beside the pause (ALX-3946), in the kit's own field components.
+    const cap = page.container.querySelector<HTMLInputElement>('[data-testid="prepare-token-cap"]');
+    const retries = page.container.querySelector<HTMLInputElement>('[data-testid="prepare-retries"]');
+    expect(cap?.value).toBe('');
+    expect(retries?.value).toBe('');
+    expect(page.container.querySelector('[data-testid="prepare-bounds"]')?.textContent).toContain('Предел токенов');
+    expect(page.container.querySelector('[data-testid="prepare-bounds"]')?.textContent).toContain('Повторов на единицу');
+    // An untouched form is the press it was before the fields existed: no cap, and no retries at all.
+    await act(async () => { (page.container.querySelector('[data-testid="prepare-run"]') as HTMLButtonElement).click(); });
+    await settle();
+    expect(requests.find((one) => one.method === 'POST' && one.path.endsWith('/api/fill-runs'))?.body)
+      .toEqual({ selected: ['demo.gamma'], agent: 'claude-code', model: 'opus', reasoning: 'medium', tokenCap: null, pluginsOnly: false });
+    // What a person names travels in the press, and the product remembers it for the next preparation.
+    await act(async () => { type(cap!, '300000'); });
+    await act(async () => { type(retries!, '0'); });
+    await settle();
+    await act(async () => { (page.container.querySelector('[data-testid="prepare-run"]') as HTMLButtonElement).click(); });
+    await settle();
+    expect(requests.filter((one) => one.method === 'POST' && one.path.endsWith('/api/fill-runs')).at(-1)?.body)
+      .toEqual({ selected: ['demo.gamma'], agent: 'claude-code', model: 'opus', reasoning: 'medium', tokenCap: 300_000, retries: 0, pluginsOnly: false });
+    expect(requests.some((one) => one.method === 'POST' && one.path.endsWith('/api/product-settings')
+      && (one.body as { tokenCap?: number }).tokenCap === 300_000 && (one.body as { retries?: number }).retries === 0)).toBe(true);
+  } finally {
+    await page.close();
+  }
+});
+
+test('the bounds the product remembers stand in the next preparation', async () => {
+  savedAgent = { id: 'claude-code', label: 'Claude Code' };
+  productSettings = { pauseAfterTokens: 200_000, tokenCap: 600_000, retries: 0 };
+  const page = await render([section('prepare', 'prepare', {})], { kinds: 'demo.gamma' });
+  try {
+    await settle();
+    expect(page.container.querySelector<HTMLInputElement>('[data-testid="prepare-token-cap"]')?.value).toBe('600000');
+    expect(page.container.querySelector<HTMLInputElement>('[data-testid="prepare-retries"]')?.value).toBe('0');
+    await act(async () => { (page.container.querySelector('[data-testid="prepare-run"]') as HTMLButtonElement).click(); });
+    await settle();
+    expect(requests.find((one) => one.method === 'POST' && one.path.endsWith('/api/fill-runs'))?.body)
+      .toEqual({ selected: ['demo.gamma'], agent: 'claude-code', model: 'opus', reasoning: 'medium', tokenCap: 600_000, retries: 0, pluginsOnly: false });
+  } finally {
+    await page.close();
+  }
+});
+
+test('a bound the engine cannot take blocks the press and names the field', async () => {
+  savedAgent = { id: 'claude-code', label: 'Claude Code' };
+  const page = await render([section('prepare', 'prepare', {})], { kinds: 'demo.gamma' });
+  try {
+    const cap = page.container.querySelector<HTMLInputElement>('[data-testid="prepare-token-cap"]')!;
+    const retries = page.container.querySelector<HTMLInputElement>('[data-testid="prepare-retries"]')!;
+    for (const [field, element, value, reason] of [
+      ['tokenCap', cap, '0', 'Предел токенов'],
+      ['tokenCap', cap, '1.5', 'Предел токенов'],
+      ['tokenCap', cap, '-1', 'Предел токенов'],
+      ['retries', retries, '-1', 'Повторов на единицу'],
+      ['retries', retries, '2.5', 'Повторов на единицу'],
+    ] as const) {
+      await act(async () => { type(element, value); });
+      await settle();
+      const button = page.container.querySelector('[data-testid="prepare-run"]');
+      expect(button?.hasAttribute('disabled'), `${field}=${value}`).toBe(true);
+      expect(buttonReason(button)).toContain(reason);
+      expect(page.container.querySelector('[data-testid="prepare-bounds-note"]')?.textContent).toContain(reason);
+      await act(async () => { type(element, ''); });
+      await settle();
+    }
+    // An empty field is the engine's own bound again, so the press is free.
+    expect(page.container.querySelector('[data-testid="prepare-run"]')?.hasAttribute('disabled')).toBe(false);
   } finally {
     await page.close();
   }

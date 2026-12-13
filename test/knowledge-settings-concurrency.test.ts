@@ -153,6 +153,32 @@ test('switching the pause off removes only the pause, and the save wakes the pag
   }
 });
 
+test('the cap and the retries a preparation starts from are saved beside the pause, and an old hard cap is not one', async () => {
+  // ALX-3946: the form's two bounds are product settings. A `tokenCap` an older release stored as a hard cap is not a
+  // suggestion for the next preparation, so the form's own keys are `runTokenCap` and `runRetries`.
+  const { product, file, folder } = settingsProduct({ legacy: { tokenCap: 500 } });
+  try {
+    expect(await product.setPauseAfterTokens(111)).toEqual({ ok: true, value: 111 });
+    expect(await product.setRunTokenCap(300_000)).toEqual({ ok: true, value: 300_000 });
+    expect(await product.setRunRetries(0)).toEqual({ ok: true, value: 0 });
+    const view = await product.settingsView();
+    expect(view.pauseAfterTokens).toBe(111);
+    expect(view.tokenCap).toBe(300_000);
+    expect(view.retries).toBe(0);
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ pauseAfterTokens: 111, runTokenCap: 300_000, runRetries: 0, tokenCap: 500 });
+    // Null is no limit and the engine's own retries: the keys leave the record, and nothing stored reads as a bound.
+    expect(await product.setRunTokenCap(null)).toEqual({ ok: true, value: null });
+    expect(await product.setRunRetries(null)).toEqual({ ok: true, value: null });
+    expect(await product.settingsView()).toMatchObject({ tokenCap: null, retries: null });
+    for (const [save, value] of [[product.setRunTokenCap, 0], [product.setRunTokenCap, 1.5], [product.setRunRetries, -1], [product.setRunRetries, 2.5]] as const) {
+      expect(await save.call(product, value) as { ok: boolean }).toMatchObject({ ok: false, status: 400 });
+    }
+  } finally {
+    await product.close();
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
 test('the writer\'s settings of an older release are read as they were stored, and the roles keep them', async () => {
   // An older release stored the writer's pair at the top level and a hard cap as `tokenCap`; the pair is what the
   // choice reads, and a setting this method does not own is kept beside the roles it writes.
