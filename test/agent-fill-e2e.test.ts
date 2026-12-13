@@ -6,7 +6,7 @@ import { readFolderManifestText, writeFolderManifest } from './catalog-folder-fi
 /** End to end with a scripted ACP peer: one fill plans the agent for a kind's fields, runs it, and the graph carries it. */
 import { afterAll, describe, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { parseDocument, stringify } from 'yaml';
@@ -23,6 +23,7 @@ import { traceFiles } from '../src/obs/trace.js';
 import { checkCgroupDelegation, cgroupParent } from '../src/plugin/cgroup.js';
 import { sandboxSetupProblem } from '../src/plugin/sandbox.js';
 import { readKinds } from '../src/product/manifest/kinds.js';
+import { manifestWithRepo } from '../src/product/manifest.js';
 import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
 import { createDatabaseOwner } from '../src/adapters/database-owner.js';
 import { executeGraphql } from '../src/graph/graphql-execute.js';
@@ -289,11 +290,58 @@ describe.skipIf(sandboxProblem !== undefined)('the agent fills a kind the manife
     } finally { await reader.close(); }
   }, 300_000);
 
-  test('a turn over the run cap because of cache reads ends for the token bound without retrying', async () => {
+  test('pinned citations accept two or one confirming files and refuse a locator they cannot prove', async () => {
+    const f = fixture();
+    const workspace = join(f.product, 'workspace.yaml');
+    writeFileSync(workspace, manifestWithRepo(readFileSync(workspace, 'utf8'), { name: 'copy', linked: true }));
+    symlinkSync(f.repository, join(f.product, 'repos', 'copy'));
+    // A product that pins more than one repository names the repository in every read, so the fixture reads the
+    // decisions through the one the product was made with, and both repositories still pin the same blobs.
+    const code = FAKE
+      .replace("await tool('cat', [file.path + ':1-3'])", "await tool('cat', ['app/' + file.path + ':1-3'])")
+      .replace("    for (const row of rows) appendFileSync('out/facts.jsonl', JSON.stringify(row) + '\\n');", `
+    if (rows.length !== 2) throw new Error('Both source files must be read');
+    // A citation names its file the way this attempt names it, repository and path together. One more line names a path
+    // this attempt does not hold: the product cannot prove that locator, so the line is refused at the locator rather
+    // than taken on the digest it states, and the entity it names never reaches the graph (review ALX-3897).
+    const cited = rows.map(row => ({ ...row, evidence: { ...row.evidence, path: 'app/' + row.evidence.path } }));
+    appendFileSync('out/facts.jsonl', JSON.stringify({
+      key: { legacy_id: 'ADR-0003' }, values: { title: 'Use MySQL', body: 'Not a decision of this repository.' },
+      evidence: { ...cited[0].evidence, path: 'app/docs/decisions/0003-not-here.md' },
+    }) + '\\n');
+    for (const row of cited) appendFileSync('out/facts.jsonl', JSON.stringify(row) + '\\n');
+    `);
+    writeFileSync(f.fake, code);
+    const store = productStoreFolder(f.product, knowledgeRootOf(f.home));
+    const owner = await createDatabaseOwner({ store: storeDatabasePath(store), btreeGist: true });
+    try {
+      const run = await runFill({
+        product: f.product, targets: { kinds: ['doc.decision'], requested: ['doc.decision'] },
+        database: owner, prepareContract: async (contract) => { await prepareStore(owner, { contract }); },
+        home: f.home, store, steps: ['plugin-turns'],
+        pluginAgent: { adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake] }, connect: connectAcpAgent },
+      });
+      if (!run.ok) throw new Error(JSON.stringify(run));
+      // The refused line is named by its place and its reason, the two citations the product can prove still fill the
+      // kind, and the unit says how much it published against what it refused.
+      expect(run.state).toBe('succeeded');
+      expect(run.units.find(unit => unit.unitId === 'plugin-turns/agent-fill:doc.decision')).toMatchObject({ state: 'published', attempts: 1 });
+      const events = await readProgress(owner, run.runId);
+      expect(events.map(event => event.summary)).toContain('out/facts.jsonl:1 /evidence/path The path is unavailable in this attempt.');
+      expect(events.map(event => event.summary)).toContain('the plugin agent-fill answered partly and published what it held (2): 1 fact line(s) refused. See the output line diagnostics.');
+    } finally { await owner.close(); }
+  }, 180_000);
+
+  test('cache reads do not exhaust the run token cap', async () => {
     const f = fixture();
     const script = join(f.root, 'usage.json');
     const usage = { inputTokens: 18_631, outputTokens: 11_921, cachedReadTokens: 1_218_879, totalTokens: 1_249_431 };
-    writeFileSync(script, JSON.stringify({ steps: [{ end: { stopReason: 'end_turn', usage } }] }));
+    // The unit's final marker is the words of its answer, not a call: a scripted agent that states one and cites no
+    // facts still ends the turn, and what this case measures is the tokens the answer reports (review ALX-3897).
+    writeFileSync(script, JSON.stringify({ steps: [
+      { say: 'none' },
+      { end: { stopReason: 'end_turn', usage } },
+    ] }));
     const store = productStoreFolder(f.product, knowledgeRootOf(f.home));
     const owner = await createDatabaseOwner({ store: storeDatabasePath(store), btreeGist: true });
     try {
@@ -311,21 +359,21 @@ describe.skipIf(sandboxProblem !== undefined)('the agent fills a kind the manife
       });
       if (!run.ok) throw new Error(JSON.stringify(run));
       const unitId = 'plugin-turns/agent-fill:doc.decision';
+      // The agent states that it found no facts of this kind: the unit abstains and publishes its abstention, and the run
+      // is partial because its one kind stayed unfilled. What this case measures is the spend the answer reports.
       expect(run.state).toBe('completed_partial');
-      expect(run.units.find(unit => unit.unitId === unitId)).toMatchObject({ state: 'failed', attempts: 1 });
-      const failure = (await readProgress(owner, run.runId)).find(event => event.kind === 'unit-failed' && event.unitId === unitId);
-      expect(failure?.summary).toContain('was stopped by its tokens bound');
-      expect(failure?.summary).toContain('1,249,431 tokens');
-      expect(failure?.summary).toContain('300,000-token cap');
+      expect(run.units.find(unit => unit.unitId === unitId)).toMatchObject({ state: 'published', attempts: 1 });
+      // The run budget contract in src/fill/agent-meter.ts counts input, output and cache writes, not cache reads.
+      expect((await readProgress(owner, run.runId)).filter(event => event.kind === 'unit-failed' && event.unitId === unitId)).toEqual([]);
       expect((await readRunObservedUsage(owner, run.runId)).rows).toMatchObject([
-        { ...usage, stopped: 'tokens', stoppedScope: 'run', turns: 1, reported: true },
+        { ...usage, stopped: null, stoppedScope: null, turns: 1, reported: true },
       ]);
       const release = await retainTestStorePreparationOwner();
       const product = new KnowledgeProduct({ productFolder: f.product, storeRoot: knowledgeRootOf(f.home) });
       try {
         expect((await product.fillRuns(run.runId))[0]).toMatchObject({
           tokenCap: 300_000,
-          agentUsage: { ...usage, stops: [{ bound: 'tokens', scope: 'run' }] },
+          agentUsage: { ...usage, stops: [] },
         });
       } finally {
         try { await product.close(); } finally { await release(); }

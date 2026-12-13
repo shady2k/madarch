@@ -1,7 +1,7 @@
 import type { Command } from 'commander';
 import { basename, resolve } from 'node:path';
 import { productWikiBase } from '../knowledge/addresses.js';
-import { failure, type Operation } from '../operations/contract.js';
+import { failure, operationNoteHeader, type Operation } from '../operations/contract.js';
 import { decodeValue, operationPath } from '../operations/http-values.js';
 import { operations } from '../operations/registry.js';
 import type { WorkImportReport } from '../operations/work.js';
@@ -171,6 +171,14 @@ async function request(entry: Operation, options: LocationOptions, input: Record
     printAnswer(failure('OPERATION_UNAVAILABLE', error instanceof Error ? error.message : String(error)).answer as GraphAnswer, options.json === true);
     return 1;
   }
+  // A note about the fill's own limit rides the response beside the answer, never inside it: it goes to standard error,
+  // where a reader of the JSON does not mistake it for data (owner's decision, 2026-12-12, ALX-3869).
+  const note = response.headers.get(operationNoteHeader);
+  if (note !== null && note !== '') {
+    let words = note;
+    try { words = decodeURIComponent(note); } catch { /* an unreadable encoding is still the note the server sent */ }
+    console.error(words);
+  }
   const responseValue: unknown = await response.json().catch(() => undefined);
   const error = (responseValue as GraphAnswer | null | undefined)?.error;
   if (responseValue === null || typeof responseValue !== 'object' || (!response.ok && typeof error?.message !== 'string')) {
@@ -188,11 +196,10 @@ async function request(entry: Operation, options: LocationOptions, input: Record
       ...report.diagnostics,
     ].join('\n'));
   } else if (entry.textOutput) {
-    const { diagnostic, note, ...answer } = responseValue as GraphAnswer & { diagnostic?: string; note?: string };
+    const { diagnostic, ...answer } = responseValue as GraphAnswer & { diagnostic?: string };
     printAnswer(answer, options.json === true);
     if (!options.json && error?.fixHint !== undefined) console.error(error.fixHint);
     if (diagnostic !== undefined) console.error(diagnostic);
-    if (note !== undefined) console.error(note);
   } else {
     printAnswer(responseValue, options.json === true || entry.command![1] === 'unit', entry.command![0] === 'graph' || entry.command![0] === 'describe');
   }

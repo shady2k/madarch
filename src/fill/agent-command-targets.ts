@@ -100,7 +100,7 @@ export function agentCommandTargets(
       });
       // Follow the reader out of the graph snapshot and verify the pinned Git object.
       const verified = await Promise.all((matches ?? []).map(inPin));
-      return verified.filter(Boolean).length === 1;
+      return verified.some(Boolean);
     },
   };
 }

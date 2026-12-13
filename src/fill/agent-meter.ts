@@ -109,8 +109,11 @@ function sortedAmounts(cost: ReadonlyMap<string, number>): AgentUsageAmount[] {
 }
 
 /**
- * The explicit token cap shared by all plugin runs in a fill. It counts the provider's total, including cache reads,
- * and provisionally counts streamed text until a usage report replaces that estimate.
+ * The explicit token cap shared by all plugin runs in a fill. It counts the run's new tokens — input, output and cache
+ * writes, as `cappedTokensOf` reads a report — and provisionally counts the material a turn streams or reads until a
+ * usage report replaces that estimate. A cache read is the context the provider re-sent, not new work, and a cap that
+ * counted it would stop a run on the size of the conversation rather than on what the run added (owner's decision,
+ * 2026-12-12, ALX-3855).
  */
 export class AgentRunBudget {
   /** The tokens the run spent so far, as the meters reported them. */
@@ -289,11 +292,13 @@ export class AgentMeter {
   readonly #manualBaseline = newBaseline();
   #manualTurn: Turn | undefined;
   #context: { readonly used: number; readonly size: number } | undefined;
-  /** The context size the agent itself reported last, and the tokens madarch's own tool answers put in it. */
-  #reportedContext: number | undefined;
+  /** The tokens madarch's own tool answers put in the turn since the last charge, and never yet counted as spend. */
   #answerTokens = 0;
-  /** The tool calls already charged a round trip: one call's updates charge once, not once per update. */
-  readonly #requests = new Set<string>();
+  /**
+   * The new tokens the run's bounds count: what reports state as input, output and cache writes, plus the estimate of a
+   * turn still in flight. Cache reads stay in `#tokens` for the reader and count toward no bound.
+   */
+  #counted = 0;
   #stop: AgentUsageStop | undefined;
   #wrap: string | undefined;
   readonly #id = `${String(process.pid)}.${String(++meterSeq)}`;
@@ -311,6 +316,9 @@ export class AgentMeter {
     this.#prior = options.adopted ?? [];
     for (const record of this.#prior) {
       for (const field of tokenFields) this.#tokens[field] += record[field];
+      // A retry continues the unit the earlier attempt spent on: only a report is spend, and an unfinished estimate of
+      // the attempt that died is worth nothing.
+      if (record.reported) this.#counted += cappedTokensOf(record);
       for (const amount of record.costs ?? (record.cost === null ? [] : [record.cost])) this.#addCost(amount, this.#cost);
     }
   }
@@ -320,6 +328,9 @@ export class AgentMeter {
   }
 
   #begin(options: MeterTurnOptions, baseline: SessionBaseline): Turn {
+    // A turn starts with no answer of the last one pending: bytes an answer of a finished turn added are that turn's
+    // context, and charging them here would count the previous turn's reads against this one's share (review ALX-3897).
+    this.#answerTokens = 0;
     const model = typeof options.model === 'object' && options.model !== null ? options.model
       : { effective: options.model ?? null, confirmed: null, requested: null, reported: null };
     return {
@@ -330,10 +341,9 @@ export class AgentMeter {
   }
 
   /**
-   * One tool answer madarch itself served, sized in bytes: what the agent reads is what its next request carries, so the
-   * context grows by these tokens and every later tool call is charged the context it re-sends (madarch-hud54). This is
-   * the live signal a provider that reports its usage only when the turn ends gives us, and the adapter's own
-   * `usage_update` context is taken instead wherever it is larger.
+   * One tool answer madarch itself served, sized in bytes: it is new material the agent reads, so it is counted once, at
+   * the tokens it takes to read, and never as the whole conversation a later request re-sends (owner's decision,
+   * 2026-12-12, ALX-3855). It is the live signal a provider that reports its usage only when the turn ends gives us.
    */
   meterToolAnswer(bytes: number): void {
     if (Number.isFinite(bytes) && bytes > 0) this.#answerTokens += Math.ceil(bytes / 4);
@@ -346,9 +356,17 @@ export class AgentMeter {
 
   #update(turn: Turn, update: AcpUpdate): AgentUsageStop | undefined {
     if (turn.final) return this.#stop;
-    if (update.kind === 'usage' && update.contextUsed !== undefined) {
-      this.#reportedContext = update.contextUsed;
-      if (update.contextSize !== undefined) this.#context = turn.context = { used: update.contextUsed, size: update.contextSize };
+    if (update.kind === 'usage' && update.contextUsed !== undefined && update.contextSize !== undefined) {
+      this.#context = turn.context = { used: update.contextUsed, size: update.contextSize };
+    }
+    // What madarch's own answers added since the last update is new material, and it is charged once: a tool call that
+    // re-sends the whole conversation is the provider's cache to bill, not evidence that the run spent the cap.
+    if (this.#answerTokens > 0) {
+      const read = this.#answerTokens;
+      this.#answerTokens = 0;
+      turn.estimated += read;
+      this.#add(turn, { ...emptyCounts(), inputTokens: read, totalTokens: read }, true);
+      this.#schedule(turn);
     }
     if ((update.kind === 'message' || update.kind === 'thought') && typeof update.text === 'string' && update.text !== '') {
       for (const _point of update.text) turn.streamed += 1;
@@ -358,18 +376,6 @@ export class AgentMeter {
         turn.streamedEstimate = estimate;
         turn.estimated += delta;
         this.#add(turn, { ...emptyCounts(), inputTokens: delta, totalTokens: delta }, true);
-        this.#schedule(turn);
-      }
-    }
-    // One new tool call is one more request: it carries the whole context — the agent's reported size, or what madarch's
-    // own answers put there — and that is what the provider bills as input (madarch-hud54). The call's own updates reuse
-    // its id and charge nothing.
-    if (update.kind === 'tool-call' && update.toolCallId !== undefined && !this.#requests.has(update.toolCallId)) {
-      this.#requests.add(update.toolCallId);
-      const context = Math.max(this.#answerTokens, this.#reportedContext ?? 0);
-      if (context > 0) {
-        turn.estimated += context;
-        this.#add(turn, { ...emptyCounts(), inputTokens: context, totalTokens: context }, true);
         this.#schedule(turn);
       }
     }
@@ -395,13 +401,14 @@ export class AgentMeter {
   async #end(turn: Turn, usage?: AcpUsageReport, accounting?: AcpUsageAccounting, afterCancellation = false): Promise<AgentUsageStop | undefined> {
     const normalized = usage === undefined ? undefined : usageIncrement(turn.baseline.tokens, usage, accounting);
     if (normalized !== undefined) {
-      const liveEstimate = this.#tokens.totalTokens;
+      const liveEstimate = this.#counted;
       const runEstimateAtStop = turn.runEstimateAtStop ?? this.#options.budget?.tokens;
       const budgetBeforeReport = this.#options.budget?.tokens ?? 0;
       this.#tokens.inputTokens -= turn.estimated;
       this.#tokens.totalTokens -= turn.estimated;
       turn.spend.inputTokens -= turn.estimated;
       turn.spend.totalTokens -= turn.estimated;
+      this.#counted -= turn.estimated;
       this.#options.budget?.adjust(-turn.estimated);
       turn.estimated = 0;
       turn.reported = true;
@@ -419,7 +426,7 @@ export class AgentMeter {
         const estimateAtStop = runEstimateAtStop ?? budgetBeforeReport;
         turn.overrun = { limit: budget.limit, estimateAtStop, reported: budget.tokens };
         const stop = turn.stop ?? this.#stopOf('run', { bound: 'tokens', spent: budget.tokens, limit: budget.limit, currency: null });
-        const message = `${stop.message} Run token overrun: cap ${tokensText(budget.limit)}, estimate at stop ${tokensText(estimateAtStop)}, reported run spend ${tokensText(budget.tokens)}.`;
+        const message = `${stop.message} Run new-token overrun: cap ${tokensText(budget.limit)}, estimate at stop ${tokensText(estimateAtStop)}, reported new tokens ${tokensText(budget.tokens)}.`;
         turn.stop = this.#stop = { ...stop, message };
       }
     }
@@ -478,7 +485,7 @@ export class AgentMeter {
    * stop.
    */
   wrapNotice(): string | undefined {
-    if (this.#stop === undefined) this.#maybeWrap(this.spent().tokens, this.#options.bounds?.tokens);
+    if (this.#stop === undefined) this.#maybeWrap(this.#counted, this.#options.bounds?.tokens);
     return this.#wrap;
   }
 
@@ -493,11 +500,10 @@ export class AgentMeter {
       return this.#stopOf('run', { bound: 'tokens', spent: budget.tokens, limit: budget.limit, currency: null });
     }
     const share = this.#options.unitTokenShare;
-    if (share !== undefined && this.#tokens.totalTokens >= share) return this.#unitStop(share, this.#options.kind);
+    if (share !== undefined && this.#counted >= share) return this.#unitStop(share, this.#options.kind);
     const bounds = this.#options.bounds;
-    if (bounds?.tokens !== undefined) {
-      const spent = this.spent().tokens;
-      if (spent > bounds.tokens) return this.#stopOf('plugin', { bound: 'tokens', spent, limit: bounds.tokens, currency: null });
+    if (bounds?.tokens !== undefined && this.#counted > bounds.tokens) {
+      return this.#stopOf('plugin', { bound: 'tokens', spent: this.#counted, limit: bounds.tokens, currency: null });
     }
     return undefined;
   }
@@ -609,14 +615,18 @@ export class AgentMeter {
       this.#tokens[field] += tokens[field];
       turn.spend[field] += tokens[field];
     }
+    // A bound counts new tokens: a report's input, output and cache writes, or the estimate of a turn in flight until
+    // its report replaces it.
+    const counted = estimated ? tokens.totalTokens : cappedTokensOf(tokens);
+    this.#counted += counted;
     // A late report still spends against the shared cap after the turn has been stopped.
-    this.#checkBounds(turn, this.#options.budget?.spend(tokens.totalTokens), estimated);
+    this.#checkBounds(turn, this.#options.budget?.spend(counted), estimated);
   }
 
   #checkBounds(turn: Turn, shared?: { readonly bound: 'tokens'; readonly spent: number; readonly limit: number; readonly currency: null }, estimated = false): void {
     if (this.#stop !== undefined) return;
     const share = this.#options.unitTokenShare;
-    if (share !== undefined && this.#tokens.totalTokens >= share) {
+    if (share !== undefined && this.#counted >= share) {
       turn.stop = this.#stop = this.#unitStop(share, turn.kind, estimated);
       turn.runEstimateAtStop = this.#options.budget?.tokens;
       return;
@@ -626,7 +636,7 @@ export class AgentMeter {
       turn.runEstimateAtStop = shared.spent;
       return;
     }
-    const spent = cappedTokensOf(this.#tokens);
+    const spent = this.#counted;
     const bounds = this.#options.bounds;
     if (bounds?.tokens !== undefined && spent > bounds.tokens) {
       turn.stop = this.#stop = this.#stopOf('plugin', { bound: 'tokens', spent, limit: bounds.tokens, currency: null }, estimated, turn.kind);
@@ -652,7 +662,7 @@ export class AgentMeter {
     const share = this.#options.unitTokenShare;
     const limits = [
       ...(budget?.limit === undefined ? [] : [{ spent: budget.tokens, limit: budget.limit, words: `the fill run's ${tokensText(budget.limit)}-token cap`, scope: 'run' }]),
-      ...(share === undefined ? [] : [{ spent: this.#tokens.totalTokens, limit: share, words: `this unit's ${tokensText(share)}-token share`, scope: 'unit' }]),
+      ...(share === undefined ? [] : [{ spent: this.#counted, limit: share, words: `this unit's ${tokensText(share)}-token share`, scope: 'unit' }]),
       ...(pluginBound === undefined ? [] : [{ spent, limit: pluginBound, words: `the plugin's ${tokensText(pluginBound)}-token bound`, scope: 'plugin' }]),
     ];
     const nearest = limits.sort((left, right) => right.spent / right.limit - left.spent / left.limit)[0];
@@ -678,11 +688,12 @@ export class AgentMeter {
    * The tokens this turn was estimated to spend, or how its spend counts once a provider reported it.
    */
   #estimateBasis(estimated: boolean): string {
-    return estimated ? 'estimated from streamed text and the context each tool call re-sends' : 'including cache reads';
+    return estimated ? 'estimated from the streamed text and the answers madarch served, before the turn reported its usage'
+      : 'input, output and cache writes; cache reads are not counted';
   }
 
   #unitStop(limit: number, kind: string, estimated = false, estimateAtCut?: number): AgentUsageStop {
-    const spent = this.#tokens.totalTokens;
+    const spent = this.#counted;
     const basis = this.#estimateBasis(estimated);
     const cut = estimateAtCut === undefined ? '' : ` The live estimate at cancellation was ${tokensText(estimateAtCut)} tokens.`;
     return {
@@ -697,7 +708,7 @@ export class AgentMeter {
     const boundWords = scope === 'plugin'
       ? `${limitWords} bound the product's manifest declares for one run of the plugin`
       : `${limitWords} cap the fill's settings declare for the whole run`;
-    const tokenBasis = scope === 'run' ? 'including cache reads' : 'input, output and cache writes; cache reads are not counted';
+    const tokenBasis = 'input, output and cache writes; cache reads are not counted';
     const spentWords = crossed.bound === 'tokens' ? `${tokensText(crossed.spent)} tokens (${tokenBasis})` : `${String(crossed.spent)} ${String(crossed.currency)}`;
     return {
       scope,
@@ -708,7 +719,7 @@ export class AgentMeter {
       unit: this.#options.unit,
       plugin: this.#options.plugin,
       ...(estimated ? { estimated: true as const } : {}),
-      message: `${WHERE}:373: AgentMeter: the plugin run ${this.#options.unit} spent ${spentWords} in the kind ${kind}, past the ${boundWords}${estimated ? ` (reached by estimate from the streamed text and the context each tool call re-sends, before the turn reported its usage)` : ''}: the run stops with that reason`,
+      message: `${WHERE}:373: AgentMeter: the plugin run ${this.#options.unit} spent ${spentWords} in the kind ${kind}, past the ${boundWords}${estimated ? ' (reached by estimate from the streamed text and the answers madarch served, before the turn reported its usage)' : ''}: the run stops with that reason`,
     };
   }
 

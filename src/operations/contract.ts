@@ -31,7 +31,14 @@ export const readMeta = z.strictObject({
   ignored_arguments: z.array(z.strictObject({ path: z.string(), value: z.string(), suggestions: z.array(z.string()) })).optional(),
   omissions: z.array(z.strictObject({ section: z.string(), code: z.string(), count: z.number().optional() })).optional(),
 });
-export const operationError = z.strictObject({ error: errorDetail, _meta: readMeta.optional(), note: z.string().optional() });
+export const operationError = z.strictObject({ error: errorDetail, _meta: readMeta.optional() });
+
+/**
+ * The header a response carries the note `UnitToolAnswer.note` states, percent-encoded, beside a body that stays the
+ * operation's own answer: a signal about the fill's limit is not part of the data a client parses, so it never reaches
+ * the JSON a client reads from standard output (owner's decision, 2026-12-12, ALX-3869).
+ */
+export const operationNoteHeader = 'x-madarch-note';
 
 export type WireType = 'string' | 'strings' | 'integer' | 'boolean' | 'assignments';
 export interface CliValue {
@@ -176,11 +183,11 @@ export function operation<T extends z.ZodType, O extends z.ZodType, const I exte
       return await run(context, parsed.data as z.output<T>, invocation);
     };
     const result = await (tool === undefined || context.invoke === undefined ? execute() : context.invoke(tool, input, execute));
-    const answer = JSON.parse(JSON.stringify(result.note === undefined ? result.answer : { ...Object(result.answer), note: result.note }));
+    const answer = JSON.parse(JSON.stringify(result.answer));
     const checked = (result.isError ? operationError : output).safeParse(answer);
     if (!checked.success || (result.isError && !errors.includes((answer as z.output<typeof operationError>).error.code))) {
       throw new Error(`The response for ${surface.id} violates its operation contract: ${checked.error?.message ?? 'undeclared error code'}`);
     }
-    return { isError: result.isError, answer: checked.data };
+    return { isError: result.isError, answer: checked.data, ...(result.note === undefined ? {} : { note: result.note }) };
   } };
 }

@@ -219,16 +219,19 @@ describe('the meter counts what the agent reports', () => {
     expect(meter.overBudget()).toBeUndefined();
   });
 
-  test('the run cap counts the reported total when cache reads dominate it', async () => {
+  test('the run cap counts new tokens, not the cache the provider re-sent', async () => {
+    // The observed turn: 2,000,055 reported tokens of which 2,000,000 are the context the provider re-sent. A cache read
+    // is the conversation's size, not what the run added, so it crosses no cap (owner's decision, 2026-12-12, ALX-3855).
     const session = await sessionOf({ steps: [{ end: { stopReason: 'end_turn', usage: { inputTokens: 40, outputTokens: 15, cachedWriteTokens: 0, cachedReadTokens: 2_000_000, totalTokens: 2_000_055 } } }] });
     const budget = new AgentRunBudget({ tokens: 500 });
     const meter = meterOf({ budget });
-    const turn = await meter.runTurn(session, 'a turn past the cap', { field: 'definition' });
-    expect(turn.stop).toMatchObject({ scope: 'run', bound: 'tokens', spent: 2_000_055, limit: 500 });
-    expect(turn.stop?.message).toContain('2,000,055 tokens (including cache reads)');
-    expect(budget.tokens).toBe(2_000_055);
-    // A later unit of the same run asks for no prompt past the cap: its own meter reads the shared counter.
-    expect(meterOf({ budget }).overBudget()).toMatchObject({ scope: 'run', bound: 'tokens', spent: 2_000_055, limit: 500 });
+    const turn = await meter.runTurn(session, 'a turn whose cache reads dominate it', { field: 'definition' });
+    expect(turn.stop).toBeUndefined();
+    expect(budget.tokens).toBe(55);
+    // The reader still sees the whole report, cache reads included.
+    expect(meter.spent()).toMatchObject({ tokens: 55, totalTokens: 2_000_055, cachedReadTokens: 2_000_000 });
+    // A later unit of the same run asks its prompt: 55 tokens of the cap are spent, not two million.
+    expect(meterOf({ budget }).overBudget()).toBeUndefined();
   });
 
   test('a turn that streams text is counted live: the cap stops it before the turn ends, by estimate', async () => {
@@ -250,27 +253,29 @@ describe('the meter counts what the agent reports', () => {
     expect(meter.rows()[0]?.stopped).toBe('tokens');
   });
 
-  test('a cache-only report without a total still spends against the run cap', async () => {
+  test('a report of cache reads alone spends no new tokens against the run cap', async () => {
     const budget = new AgentRunBudget({ tokens: 100 });
     const meter = meterOf({ budget });
     const stop = await meter.endTurn({ usage: { cachedReadTokens: 1000 } });
-    expect(stop).toMatchObject({ scope: 'run', bound: 'tokens', spent: 1000, limit: 100 });
+    expect(stop).toBeUndefined();
     expect(meter.spent().tokens).toBe(0);
     expect(meter.spent().cachedReadTokens).toBe(1000);
-    expect(budget.tokens).toBe(1000);
+    expect(budget.tokens).toBe(0);
   });
 
-  test('a unit share includes cache reads and spend adopted by a retry', async () => {
+  test('a unit share counts the new tokens of this attempt and of the one a retry adopts', async () => {
     const budget = new AgentRunBudget({ tokens: 400 });
+    // The share counts new tokens: the provider's 80 new tokens of this turn, not the 5,000 cache reads it re-sent, and
+    // the notice names what the bundled agent does with the rest of its share (ALX-3869, ALX-3871).
     const first = meterOf({ budget, unitTokenShare: 100, plugin: 'agent-fill' });
-    expect(await first.endTurn({ usage: { cachedReadTokens: 80 } })).toBeUndefined();
+    expect(await first.endTurn({ usage: { inputTokens: 40, outputTokens: 40, cachedReadTokens: 5_000 } })).toBeUndefined();
     const notice = first.wrapNotice();
     expect(notice).toContain("80 tokens of this unit's 100-token share");
     expect(notice).toContain('out/facts.jsonl');
     expect(notice).not.toContain('fill unit finish');
 
     const retry = meterOf({ budget, unitTokenShare: 100, adopted: first.rows() });
-    const stop = await retry.endTurn({ usage: { cachedReadTokens: 20 } });
+    const stop = await retry.endTurn({ usage: { inputTokens: 20 } });
     expect(stop).toMatchObject({ scope: 'unit', bound: 'tokens', spent: 100, limit: 100 });
     expect(budget.tokens).toBe(100);
     expect(meterOf({ budget, unitTokenShare: 100, adopted: retry.rows() }).overBudget()).toMatchObject({ scope: 'unit' });
@@ -289,34 +294,37 @@ describe('the meter counts what the agent reports', () => {
     expect(unitTokenShareOf(3, 10)).toBe(1);
   });
 
-  test('a unit share stops a reading turn on the context each tool call re-sends', () => {
+  test('a unit share stops a reading turn on the answers madarch served, not on the conversation they ride in', () => {
     // The observed profile: 903,262 of 949,604 tokens came as cache reads the provider reported only when the turn ended,
-    // and the turn streamed almost no text to estimate. Every tool call is one request that carries the whole context, so
-    // the answers madarch itself returned — priced as that request's input — are the live signal.
+    // and the turn streamed almost no text. What madarch's own answers added is the live signal — charged once each, never
+    // multiplied by the context every later request re-sends (owner's decision, 2026-12-12, ALX-3855).
     const budget = new AgentRunBudget({ tokens: 100_000 });
-    const meter = meterOf({ budget, unitTokenShare: 1_000 });
+    const meter = meterOf({ budget, unitTokenShare: 1_500 });
     meter.beginTurn({ field: 'definition' });
     expect(meter.meterSessionUpdate(toolCall('read-1'))).toBeUndefined();
     meter.meterToolAnswer(4_000);
-    const stop = meter.meterSessionUpdate(toolCall('read-2'));
-    expect(stop).toMatchObject({ scope: 'unit', bound: 'tokens', limit: 1_000, estimated: true });
-    expect(stop?.message).toContain('estimated from streamed text and the context each tool call re-sends');
-    expect(stop?.message).toContain('of its 1,000-token share');
+    // One answer of 4,000 bytes is 1,000 tokens of the 1,500-token share, however many calls carry it after this one.
+    expect(meter.meterSessionUpdate(toolCall('read-2'))).toBeUndefined();
     expect(meter.spent().totalTokens).toBe(1_000);
+    meter.meterToolAnswer(2_000);
+    const stop = meter.meterSessionUpdate(toolCall('read-3'));
+    expect(stop).toMatchObject({ scope: 'unit', bound: 'tokens', limit: 1_500, estimated: true });
+    expect(stop?.message).toContain('estimated from the streamed text and the answers madarch served');
+    expect(stop?.message).toContain('of its 1,500-token share');
   });
 
-  test('the context an adapter reports is charged when it is larger than what madarch answered', () => {
+  test('the context an adapter reports is kept for the trace and spends nothing', () => {
     const budget = new AgentRunBudget({ tokens: 100_000 });
     const meter = meterOf({ budget, unitTokenShare: 2_000 });
     meter.beginTurn({ field: 'definition' });
     meter.meterSessionUpdate(reported(1_500));
-    meter.meterToolAnswer(400);
-    // The adapter's own figure is the context the second request carries: 1,500 tokens, and 3,000 after the next call.
+    // The adapter's figure says how full the window is; it is not work the run added.
     expect(meter.meterSessionUpdate(toolCall('a'))).toBeUndefined();
-    expect(meter.meterSessionUpdate(toolCall('b'))).toMatchObject({ scope: 'unit', spent: 3_000, limit: 2_000, estimated: true });
+    expect(meter.context()).toEqual({ used: 1_500, size: 200_000 });
+    expect(meter.spent().tokens).toBe(0);
   });
 
-  test('the updates of one tool call charge its request once', () => {
+  test('an answer madarch served is charged once, and the calls that follow it charge nothing', () => {
     const budget = new AgentRunBudget({ tokens: 100_000 });
     const meter = meterOf({ budget, unitTokenShare: 1_500 });
     meter.beginTurn({ field: 'definition' });
@@ -325,7 +333,19 @@ describe('the meter counts what the agent reports', () => {
     expect(meter.meterSessionUpdate(toolCall('one', 'tool-call-update'))).toBeUndefined();
     expect(meter.spent().totalTokens).toBe(500);
     expect(meter.meterSessionUpdate(toolCall('two'))).toBeUndefined();
-    expect(meter.meterSessionUpdate(toolCall('three'))).toMatchObject({ scope: 'unit', spent: 1_500 });
+    expect(meter.spent().totalTokens).toBe(500);
+  });
+
+  test('an answer of a finished turn is not charged to the next one', async () => {
+    const budget = new AgentRunBudget({ tokens: 100_000 });
+    const meter = meterOf({ budget, unitTokenShare: 1_500 });
+    await meter.endTurn({ usage: { inputTokens: 40 } });
+    // The answer of the turn that just ended is read after its report: it is that turn's context, and no new material
+    // this share buys (review ALX-3897).
+    meter.meterToolAnswer(4_000);
+    meter.beginTurn({ field: 'definition' });
+    expect(meter.meterSessionUpdate(toolCall('read'))).toBeUndefined();
+    expect(meter.spent().totalTokens).toBe(40);
   });
 
   test('a plugin other than the bundled agent is asked for what it can submit, not for a command it may not hold', () => {
@@ -670,7 +690,7 @@ describe('publishing prompt turns', () => {
       generation: 1, attempt: 1, turn: 1, estimate: false, final: true,
       model: 'sonnet', modelRequested: 'requested', modelConfirmed: 'sonnet', modelReported: 'legacy',
     }]);
-    expect(budget.tokens).toBe(214);
+    expect(budget.tokens).toBe(154);
   });
 
   test('delta reports keep cache buckets exclusive and context updates only contribute per-currency cost', async () => {
@@ -691,7 +711,7 @@ describe('publishing prompt turns', () => {
       inputTokens: 60, outputTokens: 20, cachedReadTokens: 80, cachedWriteTokens: 60, totalTokens: 220, turns: 2,
       cost: [{ currency: 'EUR', amount: 0.3 }, { currency: 'USD', amount: 0.2 }],
     });
-    expect(budget.tokens).toBe(220);
+    expect(budget.tokens).toBe(140);
     expect(meter.context()).toEqual({ used: 5000, size: 20_000 });
   });
 
@@ -713,7 +733,7 @@ describe('publishing prompt turns', () => {
     const kind = await readKindUsage(owner, 'doc.term');
     expect(kind.runs[0]?.rows).toMatchObject([{ attempt: 1, turn: 1, inputTokens: 100 }, { attempt: 2, turn: 1, inputTokens: 120 }]);
     expect(kind.total).toMatchObject({ inputTokens: 220, outputTokens: 20, cachedWriteTokens: 14, cachedReadTokens: 60, totalTokens: 314, runs: 1 });
-    expect(budget.tokens).toBe(314);
+    expect(budget.tokens).toBe(254);
   });
 
   test('a new meter charges only the advance in a restored ACP session from durable raw counters', async () => {
@@ -738,7 +758,7 @@ describe('publishing prompt turns', () => {
     const resumed = meterOf({ run, save, adopted, attempt: 2, budget });
     const turn = await resumed.runTurn(restored, 'again', { sessionId: restored.sessionId, resumedSession: true, accounting });
     expect(turn.stop).toBeUndefined();
-    expect(budget.tokens).toBe(120);
+    expect(budget.tokens).toBe(115);
     const observed = await readRunObservedUsage(owner, run);
     expect(observed).toMatchObject({ totalTokens: 120, inputTokens: 90, cachedReadTokens: 30, cost: [{ currency: 'USD', amount: 1.25 }] });
     expect(observed.rows).toMatchObject([{ attempt: 1, totalTokens: 100 }, { attempt: 2, totalTokens: 20 }]);

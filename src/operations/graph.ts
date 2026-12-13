@@ -3,7 +3,7 @@ import { evidenceExample } from '../fill/commands/types.js';
 import { sharedReadRequests, type SharedReadTool } from '../graph/read-reference-argument.js';
 import { failure, operation, readMeta, errorDetail, type OperationContext } from './contract.js';
 
-const success = (data: z.ZodType) => z.strictObject({ data, _meta: readMeta, note: z.string().optional() });
+const success = (data: z.ZodType) => z.strictObject({ data, _meta: readMeta });
 const ref = z.strictObject({ uid: z.string() });
 const field = z.strictObject({ field: z.string(), source: z.enum(['graph', 'pinned']), lines: z.number().optional(), citeable: z.boolean().optional() });
 const records = z.array(z.record(z.string(), z.json()));

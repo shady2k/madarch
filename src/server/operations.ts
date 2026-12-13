@@ -1,7 +1,7 @@
 import type { Hono } from 'hono';
 import { stripEngineLocation } from './engine-location.js';
 import type { UnitToolAnswer } from '../fill/commands/types.js';
-import { failure, operationError, type Operation, type OperationContext } from '../operations/contract.js';
+import { failure, operationError, operationNoteHeader, type Operation, type OperationContext } from '../operations/contract.js';
 import { decodeValue, operationPath } from '../operations/http-values.js';
 import { describeOperation, visibleOperations } from '../operations/registry.js';
 
@@ -12,8 +12,17 @@ const errorStatuses = {
 } as const;
 
 export function operationResponse(result: UnitToolAnswer, statusCode = 200): Response {
-  if (!result.isError) return Response.json(result.answer, { status: statusCode });
-  const body = operationError.parse(result.answer);
+  const response = result.isError ? refusalResponse(result.answer) : Response.json(result.answer, { status: statusCode });
+  // The note rides a refusal as well as an answer: a turn that spent four fifths of its share and reads a refused path
+  // must learn it should wrap up from that very answer. A note taken and dropped here is taken for good, and the agent
+  // would only hear of the limit when the hard stop cuts it (review ALX-3897).
+  if (result.note !== undefined) response.headers.set(operationNoteHeader, encodeURIComponent(result.note));
+  return response;
+}
+
+/** The refusal of one operation, with the status, cache and retry hints its own code states. */
+function refusalResponse(answer: unknown): Response {
+  const body = operationError.parse(answer);
   body.error.message = stripEngineLocation(body.error.message);
   const code = body.error.code;
   const status = Object.hasOwn(errorStatuses, code) ? errorStatuses[code as keyof typeof errorStatuses] : 422;

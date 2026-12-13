@@ -213,7 +213,7 @@ async function runFillTraced(options: RunFillOptions, runId: string, store: stri
       // The cap counts the run, never one process of it (ALX-3695): a resume, or a second attempt of the same run's job,
       // continues the run with the spend the store already recorded, so this process's budget starts from that spend rather
       // than from zero. Read after the store's schema stands, where nothing of this run has spent yet.
-      if (budget !== undefined) budget.restore((await readRunObservedUsage(options.database, runId)).totalTokens);
+      if (budget !== undefined) budget.restore(reportedNewTokens((await readRunObservedUsage(options.database, runId)).rows).tokens);
       wiring = fill.registry.all().every((stage) => wanted.has(stage.id)) ? fill.wiring : narrowed(fill.wiring, wanted, fill.registry);
       // Reading the pins is what names a checkout with no commit: the answer says what the run did for
       // it once the run has settled, and a run of this product still reads every other repository.

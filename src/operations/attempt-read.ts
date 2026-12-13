@@ -16,7 +16,7 @@ const file = z.strictObject({
 });
 const result = z.strictObject({
   data: z.strictObject({ text, files: z.array(file).optional() }),
-  diagnostic: text.optional(), note: text.optional(),
+  diagnostic: text.optional(),
 });
 const errors = ['SOURCE_UNAVAILABLE', 'UNKNOWN_KIND', 'CATALOGUE_UNAVAILABLE', 'TURN_CUT'] as const;
 type Reads = ReturnType<typeof attemptReadContext>;

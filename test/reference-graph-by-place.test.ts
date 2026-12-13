@@ -54,6 +54,31 @@ describe('matchNodes', () => {
     expect(match.unmatchedRecords).toEqual([]);
   });
 
+  test('a record citing several places matches through any one of them', () => {
+    // A term the graph confirms in its definition is the term the entry names at the line of its name (ALX-3869).
+    const one = entry('doc.term:docs/glossary.md#Idempotency key', 'doc.term', [['docs/glossary.md', 7, 7]]);
+    const citing: NodeRecord = {
+      key: 'k1', kind: 'doc.term', name: 'Idempotency key',
+      places: [{ path: 'docs/glossary.md', startLine: 1, endLine: 2 }, { path: 'docs/glossary.md', startLine: 7, endLine: 9 }],
+    };
+    const match = matchNodes([one], [citing]);
+    expect([...match.entryToRecord.entries()]).toEqual([['doc.term:docs/glossary.md#Idempotency key', 'k1']]);
+    expect(match.noPlace.size).toBe(0);
+    expect(match.ambiguous.size).toBe(0);
+  });
+
+  test('a record whose cited places overlap nothing is an extra that states a place', () => {
+    const one = entry('doc.term:docs/glossary.md#Idempotency key', 'doc.term', [['docs/glossary.md', 7, 7]]);
+    const citing: NodeRecord = {
+      key: 'k1', kind: 'doc.term', name: 'Idempotency key',
+      places: [{ path: 'docs/other.md', startLine: 1, endLine: 2 }, { path: 'docs/glossary.md', startLine: 20, endLine: 22 }],
+    };
+    const match = matchNodes([one], [citing]);
+    expect(match.entryToRecord.size).toBe(0);
+    expect(match.unmatchedRecords).toEqual(['k1']);
+    expect(match.noPlace.size).toBe(0);
+  });
+
   test('another file or another kind finds nothing', () => {
     const one = entry('code.symbol:a.go#Apply', 'code.symbol', [['a.go', 17, 17]]);
     expect(matchNodes([one], [record('k1', 'code.symbol', ['b.go', 17, 17])]).entryToRecord.size).toBe(0);

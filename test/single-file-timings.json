@@ -5,12 +5,12 @@
     "test/agent-exchange.test.ts": 6000,
     "test/agent-phase.test.ts": 3191,
     "test/agent-fill-bundle.test.ts": 12000,
-    "test/agent-fill-e2e.test.ts": 219054,
+    "test/agent-fill-e2e.test.ts": 238985,
     "test/agent-fill-cli.test.ts": 450392,
     "test/agent-instructions.test.ts": 4306,
     "test/agent-journal-collector.test.ts": 9349,
     "test/agent-journal-recording.test.ts": 12246,
-    "test/agent-meter.test.ts": 14800,
+    "test/agent-meter.test.ts": 17850,
     "test/agent-source.test.ts": 10564,
     "test/agent-submit-result.test.ts": 8731,
     "test/agent-unit-bound.test.ts": 2743,
@@ -626,7 +626,7 @@
     "test/person-request.test.ts": 15278,
     "test/work-rules.test.ts": 26811,
     "test/product-cli-parity.test.ts": 10153,
-    "test/graph-cli.test.ts": 18996,
+    "test/graph-cli.test.ts": 20010,
     "test/work-queue.test.ts": 22720,
     "test/work-queue-product.test.ts": 23765,
     "test/work-cli.test.ts": 17025,
@@ -635,6 +635,7 @@
     "test/server-observability.test.ts": 29186,
     "test/agent-ux.test.ts": 8973,
     "test/architecture-surfaces.test.ts": 8751,
-    "test/read-revision.test.ts": 13519
+    "test/read-revision.test.ts": 13519,
+    "test/grade-fill-graph.test.ts": 3380
   }
 }

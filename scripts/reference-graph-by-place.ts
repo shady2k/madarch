@@ -12,6 +12,11 @@
  * An entry with `acceptedNames` also requires the record's name to match
  * one of those names, ignoring case and surrounding whitespace.
  *
+ * A record that cites several sources stands at each of them: one confirmed
+ * place is enough to match, so a fact the graph confirms in its definition
+ * counts when the entry names the line of its name (owner's decision,
+ * 2026-12-12, ALX-3869).
+ *
  * A record that states no place is never matched by a fallback: it is counted
  * per kind as `no place`. The one exception is a fact that has no file at all —
  * a commit, a task, an author, a repository — which is matched by the identity
@@ -56,6 +61,11 @@ export interface NodeRecord {
   readonly name?: string;
   /** Where the record stands; absent when it states no place. */
   readonly place?: Place;
+  /**
+   * Every place the record cites, when it cites more than one: a record stands at each of them, and one overlap
+   * with the entry's evidence is a match.
+   */
+  readonly places?: readonly Place[];
   /** The identity the record states, for a kind of `IDENTITY_KINDS`. */
   readonly identity?: string;
 }
@@ -174,6 +184,16 @@ function overlaps(place: Place, evidence: Place): boolean {
   return place.path === evidence.path && place.startLine <= evidence.endLine && evidence.startLine <= place.endLine;
 }
 
+/** The places a record stands at: the one it states, or every one it cites. */
+function placesOfRecord(record: NodeRecord): readonly Place[] {
+  return record.places ?? (record.place === undefined ? [] : [record.place]);
+}
+
+/** The first line a record stands at, for choosing between several records that overlap one entry. */
+function firstLineOf(record: NodeRecord): number {
+  return Math.min(...placesOfRecord(record).map((place) => place.startLine));
+}
+
 /** The entries grouped by kind, in id order, scored only. */
 function entriesByKind(entries: readonly ReferenceEntry[]): Map<string, ReferenceEntry[]> {
   const out = new Map<string, ReferenceEntry[]>();
@@ -233,9 +253,11 @@ export function matchNodes(entries: readonly ReferenceEntry[], records: readonly
       if (places.length === 0) continue;
       const names = entry.acceptedNames?.map((name) => name.trim().toLowerCase());
       const candidates = kindRecords.filter((record) => {
-        if (usedRecords.has(record.key) || record.place === undefined) return false;
+        if (usedRecords.has(record.key)) return false;
+        const held = placesOfRecord(record);
+        if (held.length === 0) return false;
         if (names !== undefined && !names.includes(record.name?.trim().toLowerCase() ?? '')) return false;
-        return places.some((evidence) => overlaps(record.place!, evidence));
+        return places.some((evidence) => held.some((place) => overlaps(place, evidence)));
       });
       if (candidates.length === 0) continue;
       let chosen = candidates.length === 1 ? candidates[0]! : undefined;
@@ -243,7 +265,7 @@ export function matchNodes(entries: readonly ReferenceEntry[], records: readonly
         const named = candidates.filter((record) => record.name !== undefined && record.name === statedName(entry));
         if (named.length === 1) chosen = named[0]!;
         else {
-          const nearest = [...candidates].sort((left, right) => (left.place!.startLine - right.place!.startLine) || (left.key < right.key ? -1 : left.key > right.key ? 1 : 0));
+          const nearest = [...candidates].sort((left, right) => (firstLineOf(left) - firstLineOf(right)) || (left.key < right.key ? -1 : left.key > right.key ? 1 : 0));
           chosen = nearest[0]!;
           mark(kind, candidates.length - 1);
         }
@@ -258,7 +280,7 @@ export function matchNodes(entries: readonly ReferenceEntry[], records: readonly
   for (const [kind, kindRecords] of recordsOf) {
     if (byKind.get(kind) === undefined) continue;
     for (const record of kindRecords) {
-      if (usedRecords.has(record.key) || record.place !== undefined) continue;
+      if (usedRecords.has(record.key) || placesOfRecord(record).length > 0) continue;
       if (IDENTITY_KINDS[kind] !== undefined && record.identity !== undefined) continue;
       noPlace.set(kind, (noPlace.get(kind) ?? 0) + 1);
     }
