@@ -4,17 +4,62 @@
  * runs the rules that file declares. This command writes exactly the starter rules the product does not declare: the
  * product's own rules stand as written, a rule it switched off stays switched off, and its kinds, edges and words are
  * left alone.
+ *
+ * The same command carries the concept-id registry (ALX-3997): a product made before the starter set declared
+ * `catalog.concept-authorities` and `catalog.concept-prefixes` gains both maps with the starter's own words, and a
+ * product that declares either map keeps its own entries and gains only the starter's remaining ones.
  */
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { isMap, parseDocument } from 'yaml';
 import { updateProductCatalogue } from '../src/product/manifest.js';
 import { CATALOG_FILES } from '../src/knowledge/catalog-assets.js';
+import { readKinds } from '../src/product/manifest/kinds.js';
+import { createDraft } from '../src/product/draft.js';
+import { gitEnv } from './git-env.js';
+import { SAMPLE_IDENTITY } from './knowledge-fixture.js';
 
 const STARTER = CATALOG_FILES['catalog.yaml']!;
 /** The starter catalogue as it stood before this change: the same file without the rule an agent's question needs. */
 const OLD_STARTER = STARTER.split('\n').filter(line => !line.trimStart().startsWith('wiki.open-question:')).join('\n');
+/**
+ * A seeded product's manifest with the registry taken out: the catalogue as it stood before the starter set declared
+ * `catalog.concept-authorities` and `catalog.concept-prefixes`, with its kinds and edges as they are.
+ */
+function withoutRegistry(text: string): string {
+  const lines = text.split('\n');
+  const start = lines.indexOf('  concept-authorities:');
+  const end = lines.indexOf('  relations:', start);
+  if (start < 0 || end < 0) throw new Error('the manifest declares no registry to take out');
+  return [...lines.slice(0, start), ...lines.slice(end)].join('\n');
+}
+
+/** The registry section of the starter catalogue, as that file writes it. */
+function starterRegistry(): string {
+  const lines = STARTER.split('\n');
+  const start = lines.indexOf('  concept-authorities:');
+  const end = lines.indexOf('  relations:', start);
+  if (start < 0 || end < 0) throw new Error('the starter catalogue declares no registry');
+  return lines.slice(start, end).join('\n');
+}
+
+/** The prefixes a manifest's `catalog.concept-prefixes` declares, in the file's own order. */
+function declaredPrefixes(text: string): string[] {
+  const map = parseDocument(text).getIn(['catalog', 'concept-prefixes']);
+  return isMap(map) ? map.items.map(item => String(item.key)) : [];
+}
+
+const homes: string[] = [];
+/** The product the `everything` template makes: a product that already existed, with all of its kinds and edges. */
+function seededProduct(): string {
+  const home = mkdtempSync(join(tmpdir(), 'madarch-catalogue-update-home-'));
+  homes.push(home);
+  const made = createDraft({ home, name: 'registry-seeded', template: 'everything', gitEnv: gitEnv(SAMPLE_IDENTITY) });
+  if (made.outcome !== 'created') throw new Error(`the starter product was not made: ${JSON.stringify(made)}`);
+  return made.folder;
+}
 
 describe('updating a product catalogue', () => {
   let folder: string;
@@ -26,6 +71,7 @@ describe('updating a product catalogue', () => {
 
   afterEach(() => {
     rmSync(folder, { recursive: true, force: true });
+    for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true });
   });
 
   test('an existing product whose manifest lacks the rule gains it, and its own rules stay as written', () => {
@@ -59,6 +105,98 @@ describe('updating a product catalogue', () => {
     expect(before).toContain('enabled: false');
     updateProductCatalogue({ productFolder: folder });
     expect(readFileSync(join(folder, 'madarch/catalog.yaml'), 'utf8')).toContain('    wiki.correction: { predicate: wiki, kind: correction, sonar: bug, severity: major, section: wiki, action: task, enabled: false');
+  });
+
+  test('a product made before the registry gains both maps, and its concept ids then read clean', () => {
+    const product = seededProduct();
+    const manifest = join(product, 'madarch/catalog.yaml');
+    const before = withoutRegistry(readFileSync(manifest, 'utf8'));
+    expect(parseDocument(before).getIn(['catalog', 'concept-authorities'])).toBeUndefined();
+    expect(parseDocument(before).getIn(['catalog', 'concept-prefixes'])).toBeUndefined();
+    writeFileSync(manifest, before);
+
+    const outcome = updateProductCatalogue({ productFolder: product });
+    expect(outcome.exit).toBe(0);
+    expect(outcome.prints).toEqual([
+      'madarch/catalog.yaml: declares concept-authorities now',
+      'madarch/catalog.yaml: declares concept-prefixes now',
+    ]);
+
+    const after = readFileSync(manifest, 'utf8');
+    // Both maps arrive word for word as the starter writes them: its authorities first, then its prefixes.
+    expect(after).toContain(starterRegistry());
+    expect(after.indexOf('  concept-authorities:')).toBeLessThan(after.indexOf('  concept-prefixes:'));
+    // The registry is the starter's whole set, and the product's other declarations are the product's own.
+    expect(declaredPrefixes(after)).toHaveLength(67);
+    expect(after).toContain('    large-file:\n      predicate: large-file');
+
+    // The reader the registry turns on takes the written file: no entry is refused, no kind's prefix is undeclared.
+    const read = readKinds(product);
+    if (!read.present) throw new Error('the updated product has no manifest');
+    expect(read.manifest.findings).toEqual([]);
+    expect(read.manifest.catalog!.findings).toEqual([]);
+    expect(read.manifest.catalog!.schema.conceptAuthorities.size).toBe(3);
+    expect(read.manifest.catalog!.schema.conceptPrefixes.size).toBe(67);
+  });
+
+  test('a prefix the product declares keeps its own wording and only the starter\'s remaining prefixes are added', () => {
+    const product = seededProduct();
+    const manifest = join(product, 'madarch/catalog.yaml');
+    const own = [
+      '    c4:',
+      '      meaning: "The C4 model, as this product reads it."',
+      '      authority: external',
+      '      source: "https://c4model.com/"',
+    ].join('\n');
+    // A product that wrote a prefix of its own before its manifest declared a registry: the map stands, word for word.
+    const before = withoutRegistry(readFileSync(manifest, 'utf8'))
+      .replace('  relations:', `  concept-prefixes:\n${own}\n  relations:`);
+    writeFileSync(manifest, before);
+
+    const outcome = updateProductCatalogue({ productFolder: product });
+    expect(outcome.exit).toBe(0);
+    expect(outcome.prints).toEqual([
+      'madarch/catalog.yaml: declares concept-authorities now',
+      'madarch/catalog.yaml: declares concept-prefixes now',
+    ]);
+
+    const after = readFileSync(manifest, 'utf8');
+    // The prefix the product wrote stands word for word; the starter's entry of the same name does not replace it.
+    expect(after).toContain('    c4:\n      meaning: "The C4 model, as this product reads it."');
+    expect(after).not.toContain('The elements of the C4 model\'s abstractions and deployment diagrams.');
+    // The starter's remaining prefixes arrive beside it, and the map holds each prefix once.
+    expect(after).toContain('    act:\n      meaning: "Accessibility rules as the W3C ACT Rules Format states them."');
+    expect(declaredPrefixes(after)).toHaveLength(67);
+    expect(new Set(declaredPrefixes(after)).size).toBe(67);
+    expect(declaredPrefixes(after)[0]).toBe('c4');
+    const read = readKinds(product);
+    if (!read.present) throw new Error('the updated product has no manifest');
+    expect(read.manifest.findings).toEqual([]);
+    expect(read.manifest.catalog!.findings).toEqual([]);
+  });
+
+  test('a second run writes nothing and leaves the file byte-identical', () => {
+    const product = seededProduct();
+    const manifest = join(product, 'madarch/catalog.yaml');
+    writeFileSync(manifest, withoutRegistry(readFileSync(manifest, 'utf8')));
+    updateProductCatalogue({ productFolder: product });
+    const once = readFileSync(manifest, 'utf8');
+
+    const again = updateProductCatalogue({ productFolder: product });
+    expect(again).toMatchObject({ exit: 0, prints: ['madarch/catalog.yaml: every starter rule is declared; nothing changed'] });
+    expect(readFileSync(manifest, 'utf8')).toBe(once);
+  });
+
+  test('a product seeded from the current starter set already declares the registry, so the update is a no-op', () => {
+    const product = seededProduct();
+    const manifest = join(product, 'madarch/catalog.yaml');
+    const before = readFileSync(manifest, 'utf8');
+    // The seeded manifest already carries the registry the reader checks its concept ids against.
+    expect(declaredPrefixes(before)).toHaveLength(67);
+
+    const outcome = updateProductCatalogue({ productFolder: product });
+    expect(outcome).toMatchObject({ exit: 0, prints: ['madarch/catalog.yaml: every starter rule is declared; nothing changed'] });
+    expect(readFileSync(manifest, 'utf8')).toBe(before);
   });
 
   test('a product with no manifest is refused with its path, and nothing is written', () => {
