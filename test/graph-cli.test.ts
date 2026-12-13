@@ -415,11 +415,14 @@ test('plugin commands are local Commander operations with scoped discovery and J
   const group = root.command('plugin');
   configureOperationCommands(group, 'plugin', () => {}, ['plugin']);
   expect(group.commands.map(command => command.name())).toEqual(['check', 'run']);
+  const openbotHelp = await runGraph(['openbot', '--help'], undefined, main);
+  expect(openbotHelp.status).toBe(0);
+  expect(openbotHelp.stdout).toContain('Issue and revoke local OpenBot keys');
   const listed = await runGraph(['describe', '--local', '--json'], undefined, main);
   expect(listed.status).toBe(0);
   const local = JSON.parse(listed.stdout).data;
   expect(local.map((entry: { id: string }) => entry.id)).toEqual([
-    'operations.list', 'operations.describe', 'plugin.check', 'plugin.run',
+    'openbot.issue', 'openbot.revoke', 'operations.list', 'operations.describe', 'plugin.check', 'plugin.run',
   ]);
   for (const entry of local) expect(entry).not.toHaveProperty('method');
   const invalid = await runGraph(['plugin', 'run', '/missing', '--repo', '.', '--plugins', '65', '--unit', '{"kind":"file","unitId":"u1","key":{}}', '--json'], undefined, main);
