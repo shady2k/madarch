@@ -2117,7 +2117,7 @@ test('a skip caused by a reused producer names the generation, its answer and th
     ],
     entities: [], entityTotals: [], outcomes: [completion], events: [],
   };
-  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-20261213T122459163Z' }, navigation);
+  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' }, navigation);
   try {
     // The title states what the run waits on and what that producer answered, never that everything was already written.
     expect(page.container.querySelector('[data-testid="fill-run-result-title"]')?.textContent).toBe('Ничего не создано: ждёт «Домены» (ответ: не нашёл)');
@@ -2132,7 +2132,7 @@ test('a skip caused by a reused producer names the generation, its answer and th
     expect(page.container.querySelector('[data-testid="fill-run-unit-question-link"]')?.getAttribute('href')).toBe(`/e/question/${asked}`);
     expect(page.container.querySelector('[data-testid="fill-run-unit-question-link"]')?.textContent).toBe('Ответить на вопрос');
     // The trace is named by the run itself: «Все» in the source menu does not promise it.
-    expect(page.container.querySelector('[data-testid="fill-run-trace-link"]')?.getAttribute('href')).toBe('/p/logs?run=fill-20261213T122459163Z&source=trace');
+    expect(page.container.querySelector('[data-testid="fill-run-trace-link"]')?.getAttribute('href')).toBe('/p/logs?run=fill-run-1&source=trace');
   } finally { await page.close(); }
 });
 
