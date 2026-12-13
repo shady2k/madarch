@@ -302,8 +302,14 @@ describe.skipIf(sandboxProblem !== undefined)('the agent fills a kind the manife
       .replace("await tool('cat', [file.path + ':1-3'])", "await tool('cat', ['app/' + file.path + ':1-3'])")
       .replace("    if (rows.length > 0) await tool('put_entities', { entities: rows });", `
     if (rows.length !== 2) throw new Error('Both source files must be read');
-    const bad = await tool('put_entities', { entities: [{ ...rows[0], evidence: { ...rows[0].evidence, digest: '0'.repeat(64) } }] });
-    if (bad.error?.items?.[0]?.code !== 'EVIDENCE_INVALID') throw new Error('Missing EVIDENCE_INVALID: ' + JSON.stringify(bad));
+    // The target and the digest are the ones the source really holds; the commit is not a pinned one, so the citation
+    // names a locator this product cannot prove and is refused at the locator rather than at the digest (review
+    // ALX-3897).
+    const bad = await tool('put_entities', { entities: [{ ...rows[0], evidence: { ...rows[0].evidence, commit: 'f'.repeat(40) } }] });
+    const item = bad.error?.items?.[0];
+    if (item?.code !== 'EVIDENCE_INVALID' || !String(item.reason).includes('its locator does not match the authorized pinned source')) {
+      throw new Error('Missing the unproven locator refusal: ' + JSON.stringify(bad));
+    }
     const accepted = await tool('put_entities', { entities: rows });
     if (accepted.data?.items?.length !== 2 || accepted.data.items.some(item => item.status !== 'accepted')) throw new Error('Valid evidence rejected: ' + JSON.stringify(accepted));
     `);
