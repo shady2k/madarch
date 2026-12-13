@@ -180,6 +180,12 @@ function distinctStrings(value: unknown): string[] | undefined {
 /** One identifier: no whitespace, written as it is read. */
 const isIdentifier = (value: unknown): value is string => typeof value === 'string' && value !== '' && value.trim() === value && !/\s/.test(value);
 
+/** The keys a mapping writes, or none when the manifest writes no mapping there: what a reader tells apart from a value it refuses. */
+function writtenKeys(value: unknown): ReadonlySet<string> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return new Set<string>();
+  return new Set(Object.keys(value as Record<string, unknown>));
+}
+
 /** The last segment of a dotted name: `code.service` reads as `service`. */
 const lastSegment = (value: string): string => value.slice(value.lastIndexOf('.') + 1);
 
@@ -189,9 +195,29 @@ const lastSegment = (value: string): string => value.slice(value.lastIndexOf('.'
  */
 export function readCatalogSchema(value: unknown, at: (path: (string | number)[]) => number, file: string): { schema?: CatalogSchema; findings: CatalogFinding[] } {
   const findings: CatalogFinding[] = [];
+  /**
+   * The part of `path` the manifest writes: the fields a reader reports on are often absent, and a path whose last key
+   * is missing names no line of its own. The problem then stands at the deepest part that is there, so a missing
+   * `source` names the prefix's line rather than the file's first one (ALX-3995 review).
+   */
+  const writtenPath = (path: (string | number)[]): (string | number)[] => {
+    let node: unknown = value;
+    let written = 0;
+    while (written < path.length && node !== null && typeof node === 'object') {
+      const segment = path[written]!;
+      if (Array.isArray(node)) {
+        if (typeof segment !== 'number' || segment >= node.length) break;
+        node = node[segment];
+      } else {
+        if (!(String(segment) in (node as Record<string, unknown>))) break;
+        node = (node as Record<string, unknown>)[String(segment)];
+      }
+      written += 1;
+    }
+    return path.slice(0, written);
+  };
   const problem = (path: (string | number)[], message: string): void => {
-    const written = path.length === 0 || (value !== null && typeof value === 'object' && String(path[0]) in (value as object));
-    findings.push({ file, line: written ? at(['catalog', ...path]) : at(['catalog']), message });
+    findings.push({ file, line: at(['catalog', ...writtenPath(path)]), message });
   };
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     problem([], '"catalog" declares the schema of the entity catalog: subgroup-kind-bound, attributes, origin-marks, extractor-mark, template-policies, concept-authorities, concept-prefixes and relations');
@@ -213,7 +239,8 @@ export function readCatalogSchema(value: unknown, at: (path: (string | number)[]
   const templatePolicies = distinctStrings(body['template-policies']);
   if (templatePolicies === undefined) problem(['template-policies'], '"template-policies" is a list of the template policies a kind declares, such as "page", "member" and "none"');
   const conceptAuthorities = readConceptAuthorities(body['concept-authorities'], at, problem);
-  const conceptPrefixes = readConceptPrefixes(body['concept-prefixes'], conceptAuthorities, at, problem);
+  const writtenAuthorities = writtenKeys(body['concept-authorities']);
+  const conceptPrefixes = readConceptPrefixes(body['concept-prefixes'], conceptAuthorities, writtenAuthorities, at, problem);
   const relations = new Map<string, string | undefined>();
   const relationLabels = new Map<string, Readonly<Record<string, { out: string; in: string }>>>();
   const rawRelations = body['relations'];
@@ -305,6 +332,7 @@ function readConceptAuthorities(
 function readConceptPrefixes(
   value: unknown,
   authorities: ReadonlyMap<string, ConceptAuthority>,
+  writtenAuthorities: ReadonlySet<string>,
   at: (path: (string | number)[]) => number,
   problem: (path: (string | number)[], message: string) => void,
 ): ReadonlyMap<string, ConceptPrefix> {
@@ -314,9 +342,21 @@ function readConceptPrefixes(
     problem(['concept-prefixes'], '"concept-prefixes" maps each prefix the catalog\'s canonical concept ids begin with to { meaning, authority, source?, references? }: what the prefix means and who defines its concepts');
     return prefixes;
   }
-  const declared = [...authorities.keys()].join(', ') || 'none';
+  if (Object.keys(value as Record<string, unknown>).length === 0) {
+    // A registry declared and left empty would switch the check off while looking like a decision: a catalog that has
+    // no such convention leaves the field out (ALX-3995 review).
+    problem(['concept-prefixes'], '"concept-prefixes" is declared and holds no prefix, and a registry with nothing in it leaves every concept id\'s prefix unchecked: a catalog that declares no registry leaves the field out');
+    return prefixes;
+  }
+  const declaredAuthorities = [...authorities.keys()].join(', ') || 'none';
+  // A prefix naming an authority the manifest never writes is one defect, however many prefixes name it: one problem
+  // names them all, in the order the registry writes them (the starter catalog has 63 under one authority). A prefix
+  // naming an authority the manifest writes and the reader refuses carries no problem of its own: that authority's
+  // finding already names the defect (ALX-3995 review).
+  const unnamed = new Map<string, { readonly written: string; readonly prefixes: string[]; readonly line: number }>();
   for (const [prefix, raw] of Object.entries(value as Record<string, unknown>)) {
     if (!isIdentifier(prefix) || prefix.includes('.')) { problem(['concept-prefixes', prefix], `concept prefix ${JSON.stringify(prefix)}: a prefix is one word before the first dot of an id, such as "c4" in "c4.container"`); continue; }
+    const line = at(['catalog', 'concept-prefixes', prefix]);
     const declaration = raw as Record<string, unknown> | null;
     if (declaration === null || typeof declaration !== 'object' || Array.isArray(declaration)) {
       problem(['concept-prefixes', prefix], `concept prefix "${prefix}" is { meaning, authority, source?, references? }: what the prefix means and who defines its concepts`);
@@ -326,8 +366,16 @@ function readConceptPrefixes(
     const meaning = declaration['meaning'];
     if (typeof meaning !== 'string' || meaning.trim() === '' || meaning.trim() !== meaning) { problem(['concept-prefixes', prefix, 'meaning'], `concept prefix "${prefix}": meaning is a sentence saying what the concepts under this prefix are`); continue; }
     const authorityName = declaration['authority'];
-    if (typeof authorityName !== 'string' || !authorities.has(authorityName)) { problem(['concept-prefixes', prefix, 'authority'], `concept prefix "${prefix}": authority names one of the catalog\'s concept authorities (${declared}), got ${JSON.stringify(authorityName)}`); continue; }
-    const authority = authorities.get(authorityName)!;
+    const authority = typeof authorityName === 'string' ? authorities.get(authorityName) : undefined;
+    if (authority === undefined) {
+      if (!(typeof authorityName === 'string' && writtenAuthorities.has(authorityName))) {
+        const written = JSON.stringify(authorityName === undefined ? null : authorityName);
+        const held = unnamed.get(written) ?? { written, prefixes: [], line };
+        held.prefixes.push(prefix);
+        unnamed.set(written, held);
+      }
+      continue;
+    }
     const source = declaration['source'];
     if (source === undefined) {
       if (authority.sourceRequired) { problem(['concept-prefixes', prefix, 'source'], `concept prefix "${prefix}": its authority "${authority.name}" names the standard that defines its concepts, so the entry names that standard's address as source`); continue; }
@@ -338,7 +386,11 @@ function readConceptPrefixes(
       if (!Array.isArray(rawReferences) || rawReferences.length === 0 || rawReferences.some((entry) => !readableUrl(entry))) { problem(['concept-prefixes', prefix, 'references'], `concept prefix "${prefix}": references is a list of the addresses that support its concepts without defining them, or left out`); continue; }
       references = rawReferences as string[];
     }
-    prefixes.set(prefix, { prefix, meaning, authority: authority.name, ...(source === undefined ? {} : { source: source as string }), references, line: at(['catalog', 'concept-prefixes', prefix]) });
+    prefixes.set(prefix, { prefix, meaning, authority: authority.name, ...(source === undefined ? {} : { source: source as string }), references, line });
+  }
+  for (const held of unnamed.values()) {
+    const named = held.prefixes.length === 1 ? `concept prefix "${held.prefixes[0]}"` : `concept prefixes ${held.prefixes.map((prefix) => `"${prefix}"`).join(', ')}`;
+    problem(['concept-prefixes', held.prefixes[0]!], `${named}: authority names one of the catalog's concept authorities (${declaredAuthorities}), got ${held.written}`);
   }
   return prefixes;
 }

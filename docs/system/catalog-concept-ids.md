@@ -11,8 +11,9 @@ the word before the first dot: `c4` in `c4.container`, `practice` in `practice.p
 
 A prefix is not decoration. It says whose vocabulary the concept belongs to and where its meaning comes from, so the
 catalog now declares every prefix it uses in one place, with what the prefix means and who defines the concepts under
-it. A kind's name (`c4.container`) and a graph kind's name stay separate from the concept ID: the graph kind is named
-by the manifest's `kinds:` key, and the concept ID only ever states identity, never the page or the vertex name.
+it. The kind's name and its concept ID stay separate: the kind is named by the manifest's `kinds:` key (`code.service`),
+that name is what its page and its graph vertex are called, and the concept ID (`c4.container`, `practice.product`) only
+ever states identity.
 
 ## Source of definition versus supporting references
 
@@ -147,6 +148,13 @@ The two are distinct and stay distinct:
 - the two kinds of one canonical concept ID (unchanged from before);
 - an entry the registry cannot read: an unknown field, a missing meaning, an authority the catalog does not declare, a
   missing source where its authority requires one, or a reference that is not an http(s) address.
+
+One defect is one problem, and every problem names the line the reader can act on: a field the entry leaves out is
+reported at the entry's own line, never at the top of the file. A prefix naming an authority the manifest never writes
+is reported once, however many prefixes name it, and a prefix naming an authority the manifest writes and the reader
+refuses carries no problem of its own — that authority's finding already names the defect. A registry declared and left
+empty (`concept-prefixes: {}`) is refused rather than read as a decision to check nothing: a catalog with no such
+convention leaves the field out.
 
 The engine hardcodes no prefix, no authority and no standard: the words `local`, `external` and `mixed` are the
 catalog's own declaration, and a product that declares its own authority word is read the same way.
