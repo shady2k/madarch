@@ -8,10 +8,10 @@ test('the journal names the source and the person it represents when their ident
   await setWikiLanguage('en');
   const person = { id: 'person-id', label: 'Acceptance Person' };
   const agent = { id: 'agent-id', label: 'Local graph agent' };
-  const journal = (source: typeof person) => {
+  const journal = (source: typeof person, author = person, initiator?: typeof person) => {
     const context: SectionContext = {
       section: { id: 'details', alias: 'details', component: 'details', params: {}, on: 'subject', replace: false, line: 1 },
-      data: { details: [{ name: 'title', value: 'A note', assertions: [{ selected: true, source, author: person }] }] },
+      data: { details: [{ name: 'title', value: 'A note', assertions: [{ selected: true, source, author, initiator }] }] },
       language: 'en', base: '', busy: false, variables: {}, reload: () => {}, open: () => {}, renderSection: () => null,
       navigation: { product: 'Sample', groups: [], purposes: [], kinds: [] }, product: 'Sample', pageName: null,
     };
@@ -19,6 +19,8 @@ test('the journal names the source and the person it represents when their ident
   };
   expect(journal(person)).toContain('>Acceptance Person<');
   expect(journal(agent)).toContain('>Local graph agent on behalf of Acceptance Person<');
+  const openbot = { id: 'openbot-id', label: 'OpenBot' };
+  expect(journal(openbot, openbot, person)).toContain('>OpenBot on behalf of Acceptance Person<');
 });
 
 test('a value-set field reads as the words its template states for the token', async () => {

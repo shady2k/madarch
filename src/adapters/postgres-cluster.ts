@@ -461,6 +461,19 @@ function releaseLock(fd: number): void {
   closeLock(fd);
 }
 
+/** Serialize a short file update across processes without blocking the event loop. */
+export function withExclusiveFileLock<T>(path: string, work: () => T): T {
+  return withSpanSync('fs.exclusiveLock', { 'file.path': path }, () => {
+    const fd = openLock(path);
+    try {
+      if (flock(fd, LOCK_EX | LOCK_NB) !== 0) throw new Error(`${path}: another process is updating this file. Retry the operation.`);
+      return work();
+    } finally {
+      closeLock(fd);
+    }
+  });
+}
+
 /** A per-store lock for generated files that is independent of any graph lock. */
 export async function withInstructionFileLock<T>(store: string, work: () => Promise<T>): Promise<T> {
   const path = join(dirname(store), 'agent-instructions.lock');

@@ -49,6 +49,7 @@ sections:
           id
           source { id kind label }
           author { id kind label }
+          initiator { id kind label }
           recordedAt
           validFrom
           selected

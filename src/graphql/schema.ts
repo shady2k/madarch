@@ -61,7 +61,7 @@ export const ASSERTION_SCHEMA_TYPES: readonly TypeDef[] = [
       { name: 'id', type: 'ID!' }, { name: 'subject', type: 'AssertionSubject!' },
       { name: 'property', type: 'String!' }, { name: 'value', type: 'JSON' },
       { name: 'operation', type: 'AssertionOperation!' }, { name: 'source', type: 'Entity!' },
-      { name: 'author', type: 'Entity!' }, { name: 'unit', type: 'Entity' },
+      { name: 'author', type: 'Entity!' }, { name: 'initiator', type: 'Entity' }, { name: 'unit', type: 'Entity' },
       { name: 'validFrom', type: 'DateTime!' }, { name: 'validTo', type: 'DateTime' },
       { name: 'recordedAt', type: 'DateTime!' }, { name: 'evidence', type: '[AssertionEvidence!]!' },
       { name: 'selected', type: 'Boolean!' }, { name: 'question', type: 'AssertionQuestion' },
@@ -716,7 +716,7 @@ function renderEnum(enumeration: EnumDef): string {
  * generator never answers with a schema the running code no longer derives. Raise it whenever the SDL this module
  * derives from one catalogue changes.
  */
-export const SCHEMA_GENERATOR_VERSION = 7;
+export const SCHEMA_GENERATOR_VERSION = 8;
 
 /** The SDL of one published manifest; a name it cannot derive throws `SchemaRefusal` naming both declarations. */
 export function graphqlSchemaOf(manifest: PublishedManifest): string {

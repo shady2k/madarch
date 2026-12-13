@@ -10,6 +10,7 @@ import type { DatabaseOwner } from '../adapters/database-owner.js';
 import type { GraphContract, VertexDraft } from './contract.js';
 import { PERSON_DISPLAY_LABEL_VERSION, withSystemContract, withAssertionContract } from './system-contract.js';
 import { registerGraphPrincipal, bindGraphProducer, MERGE_ACTION, type GraphPrincipal, type ProducerBinding } from './producer-binding.js';
+import { openBotScope } from './openbot-scope.js';
 export interface InstalledSource {
   readonly producer: string;
   readonly version: string;
@@ -38,6 +39,7 @@ async function install(owner: DatabaseOwner, contract: GraphContract, kind: stri
     if (found.length > 1) throw new Error(`${import.meta.path}:38: duplicate retained ${kind} installation ${key}`);
     const existing = found[0];
     const uid = existing?.uid ?? installationUid();
+    if (kind === 'person' && existing?.values['scope'] === 'installation-owner' && values['scope'] === 'local-unverified') return uid;
     if (existing === undefined) {
       const draft: VertexDraft = { kind, key: {}, uid, values: metadata, selectedFields: fields, producer: 'system', producerVersion: '1' };
       await publishGraphDrafts(tx, installed.contract, { vertices: [draft], removals: [] });
@@ -58,7 +60,7 @@ async function install(owner: DatabaseOwner, contract: GraphContract, kind: stri
 }
 export async function registerSystemSource(owner: DatabaseOwner, contract: GraphContract, options: {
   readonly type: 'plugin' | 'agent' | 'system'; readonly installationKey: string; readonly scope: string;
-  readonly version: string; readonly label?: string; readonly principalUid?: string;
+  readonly version: string; readonly label?: string; readonly principalUid?: string; readonly sourceIsAuthor?: true;
 }): Promise<InstalledSource> {
   return await withSpan('graph.system.source', { 'graph.source.type': options.type }, async () => {
   const kind = options.type === 'system' ? 'source' : options.type;
@@ -74,19 +76,53 @@ export async function registerSystemSource(owner: DatabaseOwner, contract: Graph
     }));
   }
   const producer = options.type === 'system' || options.type === 'plugin' ? options.installationKey : `${kind}:${uid}`;
-  const principal = await registerGraphPrincipal(owner, { producer, version: options.version, kind, uid, sourceUid: uid, principalUid: options.principalUid ?? uid, scope: options.scope });
+  const principal = await registerGraphPrincipal(owner, { producer, version: options.version, kind, uid, sourceUid: uid, principalUid: options.sourceIsAuthor ? uid : options.principalUid ?? uid, scope: options.scope });
   return { producer, version: options.version, kind, uid, sourceUid: uid, principal };
   });
 }
-export async function installSystemSources(owner: DatabaseOwner, contract: GraphContract, authorName?: string): Promise<{ system: InstalledSource; person: InstalledSource }> {
+export async function installSystemSources(owner: DatabaseOwner, contract: GraphContract, authorName?: string, configuredOwner = false): Promise<{ system: InstalledSource; person: InstalledSource }> {
   const system = await registerSystemSource(owner, contract, { type: 'system', installationKey: 'madarch', scope: owner.location, version: '1', label: 'Madarch' });
   const uid = await install(owner, contract, 'person', localIdentity(), {
-    scope: 'local-unverified',
+    scope: configuredOwner ? 'installation-owner' : 'local-unverified',
     ...(authorName === undefined ? {} : { label: authorName, version: PERSON_DISPLAY_LABEL_VERSION }),
   });
   const producer = `person:${uid}`;
   const principal = await registerGraphPrincipal(owner, { producer, version: '1', kind: 'person', uid, sourceUid: uid, principalUid: uid, scope: 'local-unverified' });
   return { system, person: { producer, version: '1', kind: 'person', uid, sourceUid: uid, principal } };
+}
+
+/** Provision the two retained actors when the installation issues a credential. */
+export async function installOpenBot(owner: DatabaseOwner, contract: GraphContract, ownerName: string) {
+  const { person } = await installSystemSources(owner, withSystemContract(contract), ownerName, true);
+  const agent = await registerSystemSource(owner, contract, {
+    type: 'agent', label: 'OpenBot', installationKey: `openbot:${person.uid}`, scope: owner.location,
+    version: '1', principalUid: person.uid, sourceIsAuthor: true,
+  });
+  return { authorUid: agent.uid, initiatorUid: person.uid };
+}
+
+/** The retained agent is authorized to assert only the selected declared kind and its allowed key edge. */
+export async function openBotBinding(owner: DatabaseOwner, contract: GraphContract, kind: string, authorUid: string): Promise<ProducerBinding | undefined> {
+  const vertex = contract.vertex.find(one => one.name === kind);
+  if (vertex === undefined) return undefined;
+  const roles = vertex.keyEdges ?? [];
+  if (kind === openBotScope.step
+    ? roles.length !== 1 || roles[0]?.role !== openBotScope.parent || roles[0].edge !== openBotScope.parent || roles[0].direction !== 'from'
+    : kind !== openBotScope.scenario || roles.length !== 0) return undefined;
+  if (kind === openBotScope.step) {
+    const edge = contract.edge.find(one => one.name === openBotScope.parent);
+    if (edge?.to.length !== 1 || edge.to[0] !== openBotScope.scenario) return undefined;
+  }
+  const principal = await registerGraphPrincipal(owner, {
+    producer: `agent:${authorUid}`, version: '1', kind: 'agent', uid: authorUid, sourceUid: authorUid,
+    principalUid: authorUid, scope: owner.location,
+  });
+  return bindGraphProducer(owner, contract, {
+    principal,
+    vertices: { [kind]: vertex.fields.map(field => field.name) },
+    edges: Object.fromEntries(roles.map(role => [role.edge, []])),
+    actions: ['assert', 'create-authored'],
+  });
 }
 export async function installAgentSession(owner: DatabaseOwner, contract: GraphContract, session: string, authorName?: string): Promise<InstalledSource & { sessionUid: string }> {
   const { person } = await installSystemSources(owner, contract, authorName);

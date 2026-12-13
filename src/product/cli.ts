@@ -57,6 +57,7 @@ const SHORT_HELP = [
   '  clone     Clone a product',
   "  bootstrap Clone a product's code repositories",
   '  entity    Create, show, update, delete or list authored entities',
+  '  openbot   Issue or revoke a local OpenBot credential',
   '  fill      Fill this product wiki from its connected code repositories',
   '',
   'Server:',
@@ -149,6 +150,7 @@ export const COMMANDS: Record<string, CommandSpec> = {
   grep: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
   show: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
   entity: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
+  openbot: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
   work: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
   describe: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
   // Where the time went, read from a run's trace and nothing else (madarch-8bdc.2.5, item 2).

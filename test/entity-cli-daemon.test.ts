@@ -11,7 +11,7 @@ test('entity CLI explains how to start the local API when there is no daemon', a
   const work = mkdtempSync(join(tmpdir(), 'madarch-entity-daemon-'));
   try {
     const home = join(work, 'products');
-    const product = await authoredFixture(home, 'notes', false);
+    const product = await authoredFixture(home, 'notes');
     const child = Bun.spawnSync([process.execPath, join(ROOT, 'scripts', 'madarch.ts'),
       'entity', 'list', 'note', '--product', product, '--home', home, '--json'], { cwd: work });
     expect(child.exitCode).toBe(1);

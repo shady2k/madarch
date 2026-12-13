@@ -13,7 +13,7 @@ const entity = z.strictObject({
 });
 const result = { kind, fields: z.array(z.record(z.string(), z.json())) };
 const author = z.strictObject({ id: z.string(), label: z.string() });
-const changedEntity = z.strictObject({ ...result, entity, author });
+const changedEntity = z.strictObject({ ...result, entity, author, initiator: author.optional() });
 const published = ['published'] as const;
 const uidArgument = { name: 'uid', type: 'string', required: true, help: 'Entity UID or short ID' } as const;
 const kindArgument = { name: 'kind', type: 'string', required: true, help: 'A kind declared by this product' } as const;
@@ -25,9 +25,10 @@ const revisionOption = { name: 'ifRevision', type: 'string', help: 'Revision ret
 
 function authored(context: OperationContext, action: 'list' | 'create' | 'update' | 'delete', { kind, ...args }: {
   kind: string; uid?: string; values?: Record<string, unknown>; words?: string; ifRevision?: string; keyEdges?: Record<string, string>;
-}) {
+}, authorization?: string | null) {
   if (context.product === undefined) throw new Error('Published entity operation requires a product.');
-  return productAnswer(() => context.product!.authored(action, kind, args));
+  return productAnswer(() => context.product!.authored(action, kind, args,
+    action === 'list' ? undefined : { authorization: authorization ?? null }));
 }
 
 export const entityOperations = [
@@ -40,28 +41,32 @@ export const entityOperations = [
   }),
   operation({
     id: 'entity.create', command: ['entity', 'create'], method: 'POST', path: '/api/entities', permission: 'author', audiences: published,
-    help: 'Create one authored entity', example: 'madarch entity create doc.term --field title=Queue',
+    help: 'Create one authored entity with the product’s OpenBot key. Set MADARCH_OPENBOT_KEY_FILE to use a different key file.',
+    example: "madarch entity create doc.use-case --field identifier=UC-1 --field 'name=Inspect a report'",
     argument: kindArgument, options: [...valueOptions,
       { name: 'keyEdge', type: 'assignments', path: ['keyEdges'], help: 'Set a declared key edge as role=parent-uid (repeatable)', repeat: true },
     ], stdin: true, errors: productErrors, successStatus: 201,
-    input: z.strictObject({ kind, values, words, keyEdges }), output: changedEntity, run: (context, input) => authored(context, 'create', input),
+    input: z.strictObject({ kind, values, words, keyEdges }), output: changedEntity, run: (context, input, invocation) => authored(context, 'create', input, invocation.authorization),
   }),
   operation({
     id: 'entity.update', command: ['entity', 'update'], method: 'PATCH', path: '/api/entities/:uid', permission: 'author', audiences: published,
     help: 'Update one authored entity', example: 'madarch entity update doc.term <uid> --field title=Queue --if-revision 10',
     argument: kindArgument, trailingArgument: uidArgument, options: [...valueOptions, revisionOption], stdin: true, revision: true, errors: productErrors,
-    input: z.strictObject({ uid, kind, values, words, ifRevision }), output: changedEntity, run: (context, input) => authored(context, 'update', input),
+    input: z.strictObject({ uid, kind, values, words, ifRevision }), output: changedEntity, run: (context, input, invocation) => authored(context, 'update', input, invocation.authorization),
   }),
   operation({
     id: 'entity.delete', command: ['entity', 'delete'], method: 'DELETE', path: '/api/entities/:uid', permission: 'author', audiences: published,
     help: 'Delete one authored entity', example: 'madarch entity delete doc.term <uid> --if-revision 10',
     argument: kindArgument, trailingArgument: uidArgument, options: [valueOptions[1], revisionOption], stdin: true, revision: true, errors: productErrors,
-    input: z.strictObject({ uid, kind, words, ifRevision }), output: changedEntity, run: (context, input) => authored(context, 'delete', input),
+    input: z.strictObject({ uid, kind, words, ifRevision }), output: changedEntity, run: (context, input, invocation) => authored(context, 'delete', input, invocation.authorization),
   }),
   operation({
     id: 'entity.import', command: ['entity', 'import'], method: 'POST', path: '/api/entities:import', permission: 'author', audiences: published,
     help: 'Import authored entities from the product’s declared Markdown sources', example: 'madarch entity import --json',
     input: z.strictObject({}), output: z.record(z.string(), z.json()), errors: productErrors,
-    run: context => productAnswer(() => context.product!.importAuthored()),
+    run: (context, _input, invocation) => productAnswer(async () => {
+      context.product!.requireOpenBot(invocation.authorization ?? null, 'import');
+      throw new Error('The import transport must not admit an OpenBot grant.');
+    }),
   }),
 ];

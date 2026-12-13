@@ -4,6 +4,7 @@ import type { UnitToolAnswer } from '../fill/commands/types.js';
 import { failure, operationError, operationNoteHeader, type Operation, type OperationContext } from '../operations/contract.js';
 import { decodeValue, operationPath } from '../operations/http-values.js';
 import { describeOperation, visibleOperations } from '../operations/registry.js';
+import { isOpenBotAuthorization } from '../knowledge/openbot-access.js';
 
 const errorStatuses = {
   INVALID_ARGUMENT: 400, OPERATION_UNAVAILABLE: 404, ATTEMPT_ENDED: 410, INVALID_TOKEN: 401,
@@ -46,10 +47,14 @@ export function mountOperations<E extends import('hono').Env>(
         const params = context.req.param();
         const bodyMethod = entry.method !== 'GET';
         const writesProduct = entry.permission === 'author' || entry.permission === 'work';
+        const authorization = scope.audience === 'published' && bodyMethod ? raw.headers.get('authorization') : null;
         if (bodyMethod && scope.audience === 'published') {
           const site = raw.headers.get('sec-fetch-site');
           if (site !== null && site !== 'same-origin' && site !== 'none') {
             return operationResponse(failure(writesProduct ? 'FORBIDDEN' : 'CROSS_SITE', 'Use the product’s own site to perform this operation.'));
+          }
+          if (entry.permission !== 'author' && isOpenBotAuthorization(authorization)) {
+            return operationResponse(failure('FORBIDDEN', 'The OpenBot credential cannot authorize this operation.'));
           }
         }
         let input: unknown;
@@ -95,7 +100,7 @@ export function mountOperations<E extends import('hono').Env>(
             fields[name] = value;
           }
         }
-        const result = await entry.dispatch(scope, input, { params, signal: raw.signal });
+        const result = await entry.dispatch(scope, input, { params, signal: raw.signal, authorization });
         const response = operationResponse(result, entry.successStatus ?? 200);
         if (!result.isError && entry.permission === 'author') {
           const revision = (result.answer as { entity?: { revision?: string } }).entity?.revision;

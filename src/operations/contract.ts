@@ -58,6 +58,7 @@ type Permission = typeof operationPermissions[number];
 interface Invocation {
   readonly params: Readonly<Record<string, string>>;
   readonly signal?: AbortSignal;
+  readonly authorization?: string | null;
 }
 
 export interface OperationContext {
@@ -70,6 +71,7 @@ export interface OperationContext {
   readonly graphReadRefusal?: () => { message: string; retryable: boolean } | undefined;
   readonly plugin?: PluginOperationScope;
   readonly localPlugin?: PluginLocalOperations;
+  readonly localOpenBot?: ReturnType<typeof import('../product/openbot-admin.js').localOpenBot>;
   readonly read?: () => Promise<ReturnType<typeof sharedGraphRead>['validated']>;
   readonly invoke?: (tool: string, input: unknown, call: () => Promise<UnitToolAnswer>) => Promise<UnitToolAnswer>;
 }

@@ -1,0 +1,4 @@
+# The bundled, creation-only grant an installation can issue to OpenBot.
+scenario: doc.use-case
+step: use-case-step
+parent: use-case-step-use-case

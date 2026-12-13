@@ -116,8 +116,10 @@ import { entityPageAddress } from './addresses.js';
 import { reportedNewTokens } from '../fill/agent-meter.js';
 import { noRunUsage, readKindUsage, readRunObservedUsage, readRunObservedUsages, type KindUsageView } from '../adapters/agent-usage.js';
 import type { AgentUsageReport } from '../graph/agent-usage.js';
-import { personBinding, personDecisionBinding, personOperationBinding, agentBinding } from '../graph/system-installation.js';
-import { authoredEntity, checkAuthoredPublication, type AuthoredArguments } from '../graph/authored.js';
+import { personBinding, personDecisionBinding, personOperationBinding, agentBinding, installOpenBot, openBotBinding } from '../graph/system-installation.js';
+import { AuthoredRefusal, authoredEntity, checkAuthoredPublication, type AuthoredArguments, type AuthoredResult } from '../graph/authored.js';
+import { openBotScope } from '../graph/openbot-scope.js';
+import { authenticateOpenBot, configureOpenBotOwner, issueOpenBotKey } from './openbot-access.js';
 import { claimWork, readyWork, releaseWork, workView, type WorkListFilters } from '../graph/work-queue.js';
 import type { GraphContract } from '../graph/contract.js';
 import { importAuthored } from './import-authored.js';
@@ -599,9 +601,39 @@ export class KnowledgeProduct {
   }
 
 
-  /** A person's explicit entity action never fills the product or installs a manifest. */
-  async authored(action: 'create' | 'update' | 'delete' | 'list', kind: string, args: AuthoredArguments = {}) {
+  async issueOpenBot(configuredName?: string) {
+    const identity = this.product();
+    if ('message' in identity) throw new AuthoredRefusal(409, identity.message);
+    const owner = await this.openStore(true);
+    const manifest = await owner?.transaction('snapshot', tx => readPublishedManifest(tx));
+    if (owner === null || manifest === undefined) throw new AuthoredRefusal(409, 'Publish this product’s catalogue before issuing an OpenBot key.');
+    const contract = graphContractOf(manifest);
+    if (![openBotScope.scenario, openBotScope.step].every(kind => contract.vertex.some(vertex => vertex.name === kind))) {
+      throw new AuthoredRefusal(409, 'This product does not declare both kinds in the OpenBot grant.');
+    }
+    const name = configureOpenBotOwner(this.env, configuredName);
+    const actors = await installOpenBot(owner, contract, name);
+    return issueOpenBotKey(this.env, identity.id, actors, name);
+  }
+
+  requireOpenBot(authorization: string | null, action: string, kind?: string) {
+    const grant = authenticateOpenBot(this.env, authorization);
+    if (grant === undefined) throw new AuthoredRefusal(401, 'A valid OpenBot credential is required.');
+    const identity = this.product();
+    if ('message' in identity || identity.id !== grant.productId || action !== 'create' ||
+        kind === undefined || !grant.kinds.includes(kind) || (kind !== openBotScope.scenario && kind !== openBotScope.step)) {
+      throw new AuthoredRefusal(403, 'The credential does not authorize this product, operation or kind.');
+    }
+    return grant;
+  }
+
+  /** An explicit entity action never fills the product or installs a manifest. */
+  async authored(action: 'create' | 'update' | 'delete' | 'list', kind: string, args: AuthoredArguments = {}, network?: { authorization: string | null }): Promise<AuthoredResult & {
+    author?: { id: string; label: string };
+    initiator?: { id: string; label: string };
+  }> {
     return await withSpan('authored.action', { 'authored.action': action, 'authored.kind': kind }, async () => {
+      const grant = network === undefined ? undefined : this.requireOpenBot(network.authorization, action, kind);
       this.requireManifestPublication();
       const owner = await this.openStore(true);
       const identity = this.product();
@@ -613,11 +645,14 @@ export class KnowledgeProduct {
         throw new LoopRefusal(409, `${join(this.folder, KINDS_FILE)}:1: the graph has no permitted fill yet. Open the catalogue, select its kinds and press Fill first.`);
       }
       const writing = action === 'create' || action === 'update' || action === 'delete';
-      const by = writing ? await localIdentity(this.folder, { ...process.env, ...this.options.env }) : undefined;
+      const by = writing && grant === undefined ? await localIdentity(this.folder, { ...process.env, ...this.options.env }) : undefined;
 
-      const binding = by === undefined ? undefined : await personBinding(owner, graphContractOf(publication.manifest), by.name);
+      const binding = grant !== undefined ? await openBotBinding(owner, graphContractOf(publication.manifest), kind, grant.authorUid)
+        : by === undefined ? undefined : await personBinding(owner, graphContractOf(publication.manifest), by.name);
+      if (grant !== undefined && binding === undefined) throw new AuthoredRefusal(403, 'The published catalogue does not match the OpenBot grant.');
       const answer = await owner.transaction(writing ? 'write' : 'snapshot', async (tx) => {
         if (writing) await checkAuthoredPublication(tx, publication.revision, this.publishedManifests);
+        if (network !== undefined) this.requireOpenBot(network.authorization, action, kind);
         const current = writing ? publication : await readPublishedManifestWithRevision(tx, {}, this.publishedManifests);
         if (current === undefined) {
           throw new LoopRefusal(409, 'The published catalogue changed. Retry the operation.');
@@ -636,6 +671,8 @@ export class KnowledgeProduct {
         this.kindCountsCache.clear();
         this.notify();
       }
+      if (grant !== undefined) return { ...answer, author: { id: grant.authorUid, label: 'OpenBot' },
+        initiator: { id: grant.initiatorUid, label: grant.ownerName } };
       if (binding === undefined || by === undefined) return answer;
       return { ...answer, author: { id: producerIdentityOf(binding).principalUid, label: by.name } };
     });

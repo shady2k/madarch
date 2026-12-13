@@ -62,11 +62,13 @@ export function provenanceParts(value: unknown, base: string, translate: (key: s
   }
   const source = record(provenance['source']);
   const author = record(provenance['author']);
+  const initiator = record(provenance['initiator']);
   const label = text(source['label']) ?? text(provenance['source']);
   if (label !== undefined) {
-    const delegated = text(author['label']);
-    const represents = delegated !== undefined && typeof author['id'] === 'string' && typeof source['id'] === 'string'
-      && author['id'] !== source['id'];
+    const delegated = text(initiator['label']) ?? text(author['label']);
+    const delegatedId = initiator['id'] ?? author['id'];
+    const represents = delegated !== undefined && typeof delegatedId === 'string' && typeof source['id'] === 'string'
+      && delegatedId !== source['id'];
     const address = entityHref(source);
     parts.push({
       label: represents ? translate('knowledge.details.representing', { producer: label, author: delegated }) : label,

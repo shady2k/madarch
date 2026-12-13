@@ -11,12 +11,12 @@ import { isPersonAuthored, type KindDecl, type KindsManifest } from '../product/
 import { withSpan } from '../obs/trace.js';
 import { byCodePoint } from '../model/order.js';
 import { activeExistenceSql, assertionRevision, loadAssertions, type StoredAssertion } from './assertion-read.js';
-import { activateGraphProducer, producerIdentityOf, requirePublicationBinding, type ProducerBinding } from './producer-binding.js';
+import { activateGraphProducer, producerIdentityOf, requireProducerAction, requirePublicationBinding, type ProducerBinding } from './producer-binding.js';
 import { selectAssertions } from './assertion-selection.js';
 import { catalogueRequests, parseRequest } from './door-contract.js';
 import { fieldPath, fits, GraphRefusal } from './validation.js';
 import { entityId, EntityIdRefusal, resolveEntityId } from './entity-id.js';
-import { creatingOperationOf, personWordsOf, requestBytes, type PersonRequest, RequestRefusal } from './person-request.js';
+import { creatingAssertionOf, creatingOperationOf, personWordsOf, requestBytes, type PersonRequest, RequestRefusal } from './person-request.js';
 import { readPublishedManifestWithRevision } from './manifest-publication.js';
 
 export type AuthoredAction = 'list' | 'read' | 'create' | 'edit' | 'delete' | 'schema';
@@ -78,7 +78,7 @@ async function createAuthoredIdentity(tx: OuterTransaction, contract: GraphContr
   }
 }
 
-async function resolveAuthoredKeyEdges(tx: OuterTransaction, contract: GraphContract, manifest: KindsManifest, declaration: KindDecl, vertex: VertexContract, named: NonNullable<AuthoredArguments['keyEdges']>) {
+async function resolveAuthoredKeyEdges(tx: OuterTransaction, contract: GraphContract, manifest: KindsManifest, declaration: KindDecl, vertex: VertexContract, named: NonNullable<AuthoredArguments['keyEdges']>, ownerUid?: string) {
   const resolved: Record<string, EntityRefDraft> = Object.create(null);
   const roles = vertex.keyEdges ?? [];
   const member = declaration.member;
@@ -99,8 +99,8 @@ async function resolveAuthoredKeyEdges(tx: OuterTransaction, contract: GraphCont
         !(direction === 'out' ? entry.relationsOut : entry.relationsIn).includes(relation)) {
       throw new GraphRefusal(path, `a catalogue relation permitted ${direction} of ${vertex.name}`, relation);
     }
-    const found = (await withSpan('graph.authored.keyParent', { 'authored.role': role.role }, () => tx.query<{ kind: string }>(
-      `SELECT k.name AS kind FROM node n JOIN entity k ON k.id=n.entity_id
+    const found = (await withSpan('graph.authored.keyParent', { 'authored.role': role.role }, () => tx.query<{ id: string; kind: string }>(
+      `SELECT n.id::text, k.name AS kind FROM node n JOIN entity k ON k.id=n.entity_id
        WHERE n.uid=$1::uuid AND n.context_id=1 AND graph_vertex_active(n.id,k.name,1)`, [uid],
     ))).rows[0];
     if (found === undefined) {
@@ -110,6 +110,13 @@ async function resolveAuthoredKeyEdges(tx: OuterTransaction, contract: GraphCont
     const memberParent = matchesMember ? member.parentKind : undefined;
     if (!allowedKinds.includes(found.kind) || (memberParent !== undefined && found.kind !== memberParent)) {
       throw new GraphRefusal(path, (memberParent === undefined ? allowedKinds : [memberParent]).join(' or '), found.kind);
+    }
+    if (ownerUid !== undefined) {
+      const history = await loadAssertions(tx, 'vertex', found.kind, ['$exists'], [Number(found.id)]);
+      const birth = creatingAssertionOf(history);
+      if (birth?.author !== ownerUid || birth.source !== ownerUid) {
+        throw new AuthoredRefusal(403, 'This grant cannot add children to that parent.');
+      }
     }
     resolved[role.role] = { kind: found.kind, key: {}, uid };
   }
@@ -133,7 +140,12 @@ function validate(fields: readonly FieldContract[], values: Readonly<Record<stri
 export async function authoredEntity(tx: OuterTransaction, manifest: KindsManifest, prefix: string, person: ProducerBinding | undefined, action: AuthoredAction, kind: string, args: AuthoredArguments = {}, link?: (entity: EntityRefDraft) => readonly Omit<EdgeDraft, 'producer' | 'producerVersion'>[]): Promise<AuthoredResult> {
   return await withSpan('graph.authored', { 'authored.action': action, 'authored.kind': kind }, async () => {
   const declaration = manifest.kinds.get(kind);
-  if (!isPersonAuthored(declaration)) throw new AuthoredRefusal(400, `kind ${JSON.stringify(kind)}: this product does not let a person author it`);
+  const identity = person === undefined ? undefined : producerIdentityOf(person);
+  const delegated = identity?.kind === 'agent' && action === 'create';
+  if (delegated) requireProducerAction(person!, 'create-authored');
+  if (declaration === undefined || (!delegated && !isPersonAuthored(declaration))) {
+    throw new AuthoredRefusal(400, `kind ${JSON.stringify(kind)}: this product does not let a person author it`);
+  }
   const contract = withAssertionContract(writeContractOf(manifest));
   const vertex = contract.vertex.find((held) => held.name === kind);
   if (vertex === undefined) throw new AuthoredRefusal(400, `kind ${JSON.stringify(kind)}: no field contract is declared`);
@@ -149,12 +161,11 @@ export async function authoredEntity(tx: OuterTransaction, manifest: KindsManife
   if (action === 'create' && declaration.uidBirth === 'random' && args.uid !== undefined) {
     throw new AuthoredRefusal(400, 'uid: a new identity is assigned at birth');
   }
-  const identity = person === undefined ? undefined : producerIdentityOf(person);
   let admitted: WriteCapability | undefined;
   if (action !== 'list' && action !== 'read') {
     if (person !== undefined) {
       requirePublicationBinding(tx, graphContractOf(manifest), person, 1);
-      if (identity?.kind !== 'person') throw new AuthoredRefusal(403, 'authored writes require a person principal');
+      if (!delegated && identity?.kind !== 'person') throw new AuthoredRefusal(403, 'authored writes require a person principal');
     } else {
       admitted = requireWriteCapability(tx);
       const principal = await tx.query<{ kind: string }>('SELECT k.name AS kind FROM node n JOIN entity k ON k.id=n.entity_id WHERE n.uid=$1::uuid', [admitted.principalUid]);
@@ -240,11 +251,11 @@ export async function authoredEntity(tx: OuterTransaction, manifest: KindsManife
   let ref: EntityRefDraft;
   if (node === undefined) {
     const key = Object.fromEntries(vertex.key.map((name) => [name, values[name]])) as Record<string, KeyValueDraft>;
-    const keyEdges = args.keyEdges === undefined ? undefined : await resolveAuthoredKeyEdges(tx, contract, manifest, declaration, vertex, args.keyEdges);
+    const keyEdges = args.keyEdges === undefined ? undefined : await resolveAuthoredKeyEdges(tx, contract, manifest, declaration, vertex, args.keyEdges, delegated ? identity.uid : undefined);
     ref = { kind, key, ...(keyEdges === undefined ? {} : { keyEdges }) };
     await authorize();
     const made = await createAuthoredIdentity(tx, contract, ref, declaration.uidBirth === 'random');
-    if (!made.created && !made.revived) throw new AuthoredRefusal(409, 'key: an entity with these key values already exists');
+    if (!made.created && (delegated || !made.revived)) throw new AuthoredRefusal(409, 'key: an entity with these key values already exists');
     ref = { ...ref, uid: made.uid };
     node = { node_id: made.nodeId, uid: made.uid, key, removed: false };
     all.push(node.uid);

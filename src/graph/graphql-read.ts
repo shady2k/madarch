@@ -1540,14 +1540,34 @@ export class ReadContext {
     return pending;
   }
 
+  private readonly delegates = new Map<string, Promise<string | undefined>>();
+
+  private initiatorOf(source: EntityValue): Promise<string | undefined> {
+    let held = this.delegates.get(source.uid);
+    if (held === undefined) {
+      held = withSpan('graph.assertion.initiator', {}, async () => {
+        const answer = await this.tx.query<{ uid: string }>(
+          `SELECT n.uid::text FROM edge e JOIN node n ON n.id=e.to_node
+           WHERE e.from_node=$1::bigint AND e.entity_id=(SELECT id FROM entity WHERE name='source-principal')
+             AND ${this.active('edge', 'e', new Set(['source-principal']))}`, [source.nodeId]);
+        return answer.rows[0]?.uid;
+      });
+      this.delegates.set(source.uid, held);
+    }
+    return held;
+  }
+
   private async assertionValue(row: StoredAssertion, selected: boolean, lang: string | undefined, includeQuestion = true): Promise<unknown> {
     const evidencePromise = this.assertionEvidence(row);
     const entity = async (uid: string) => await this.root('entity', { id: uid, lang });
     const subject = row.subject.type === 'vertex'
       ? { __typename: 'VertexIdentity', id: row.subject.uid, entity: await entity(row.subject.uid) }
       : { __typename: 'GraphEdge', id: row.subject.id, kind: row.subject.kind, from: await entity(row.subject.from), to: await entity(row.subject.to) };
+    const source = await entity(row.source) as EntityValue | null;
+    const initiator = row.source === row.author && source?.kind === 'agent' ? await this.initiatorOf(source) : undefined;
     return { id: row.id, subject, property: row.property, value: row.value,
-      operation: row.operation.toUpperCase(), source: await entity(row.source), author: await entity(row.author),
+      operation: row.operation.toUpperCase(), source, author: row.author === row.source ? source : await entity(row.author),
+      initiator: initiator === undefined ? null : await entity(initiator),
       unit: row.unit === null ? null : await entity(row.unit), validFrom: row.validFrom, validTo: row.validTo,
       recordedAt: row.recordedAt, evidence: await Promise.all((await evidencePromise).map(async evidence => ({
         targetUid: evidence.uid, target: await entity(evidence.uid), relation: evidence.relation, locator: evidence.locator,

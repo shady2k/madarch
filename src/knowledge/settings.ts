@@ -6,7 +6,8 @@
  * (`asked`), and a skip means "everything".
  */
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { withExclusiveFileLock } from '../adapters/postgres-cluster.js';
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { withSpanSync } from '../obs/trace.js';
 import { madarchHome, type DraftEnv } from '../product/home.js';
@@ -73,6 +74,30 @@ function readRaw(file: string): Record<string, unknown> {
   }
 }
 
+export function readInstallationSettings(env: DraftEnv): Record<string, unknown> {
+  return readRaw(settingsPath(env));
+}
+
+/** Serialize updates made by the daemon and the local administration commands. */
+export function updateInstallationSettings<T>(env: DraftEnv, change: (raw: Record<string, unknown>, save: () => void) => T): T {
+  const file = settingsPath(env);
+  return withSpanSync('settings.update', { 'file.path': file }, () => {
+    mkdirSync(dirname(file), { recursive: true });
+    return withExclusiveFileLock(file + '.lock', () => {
+      const raw = readRaw(file);
+      return change(raw, () => {
+        const temporary = `${file}.${randomBytes(6).toString('hex')}.tmp`;
+        try {
+          writeFileSync(temporary, `${JSON.stringify(raw, null, 2)}\n`, { flag: 'wx', mode: 0o600 });
+          renameSync(temporary, file);
+        } finally {
+          rmSync(temporary, { force: true });
+        }
+      });
+    });
+  });
+}
+
 /** The settings as the file holds them; a missing file is a reader who was never asked. */
 export function readSettings(env: DraftEnv, roles: readonly string[]): Settings {
   const raw = readRaw(settingsPath(env));
@@ -89,41 +114,22 @@ export function readPluginsUnconfined(env: DraftEnv): boolean | undefined {
 
 /** Writes the isolation answer for this machine, keeping every other key of the file. */
 export function writePluginsUnconfined(env: DraftEnv, unconfined: boolean): boolean {
-  const file = settingsPath(env);
-  const raw = readRaw(file);
-  raw['pluginsUnconfined'] = unconfined;
-  withSpanSync('settings.mkdir', { 'file.path': dirname(file) }, () => mkdirSync(dirname(file), { recursive: true }));
-  const temporary = `${file}.${randomBytes(6).toString('hex')}.tmp`;
-  const text = `${JSON.stringify(raw, null, 2)}\n`;
-  try {
-    withSpanSync('settings.write', { 'file.path': temporary, 'file.bytes': Buffer.byteLength(text) }, () => writeFileSync(temporary, text, { flag: 'wx', mode: 0o600 }));
-    renameSync(temporary, file);
-  } catch (error) {
-    withSpanSync('settings.remove', { 'file.path': temporary }, () => rmSync(temporary, { force: true }));
-    throw new Error(`${file}: the settings could not be written: ${(error as Error).message}`);
-  }
-  return unconfined;
+  return updateInstallationSettings(env, (raw, save) => {
+    raw['pluginsUnconfined'] = unconfined;
+    save();
+    return unconfined;
+  });
 }
 
 /** Writes the role (and that the reader was asked), keeping every other key of the file. */
 export function writeRole(env: DraftEnv, role: string, roles: readonly string[]): Settings {
   if (!roles.includes(role)) throw new Error(`"${role}" is not a role: the roles are ${roles.join(', ')}`);
-  const file = settingsPath(env);
-  const raw = readRaw(file);
-  raw['role'] = role;
-  raw['roleAsked'] = true;
-  withSpanSync('settings.mkdir', { 'file.path': dirname(file) }, () => mkdirSync(dirname(file), { recursive: true }));
-  // A file of its own that did not exist (exclusive), so a link left at a guessable name is never written through.
-  const temporary = `${file}.${randomBytes(6).toString('hex')}.tmp`;
-  const text = `${JSON.stringify(raw, null, 2)}\n`;
-  try {
-    withSpanSync('settings.write', { 'file.path': temporary, 'file.bytes': Buffer.byteLength(text) }, () => writeFileSync(temporary, text, { flag: 'wx', mode: 0o600 }));
-    renameSync(temporary, file);
-  } catch (error) {
-    withSpanSync('settings.remove', { 'file.path': temporary }, () => rmSync(temporary, { force: true }));
-    throw new Error(`${file}: the settings could not be written: ${(error as Error).message}`);
-  }
-  return { role, asked: true };
+  return updateInstallationSettings(env, (raw, save) => {
+    raw['role'] = role;
+    raw['roleAsked'] = true;
+    save();
+    return { role, asked: true };
+  });
 }
 
 /** The language the machine speaks, when a person chose one on a first run (madarch-64o5.84); the same file as the role. */
@@ -134,18 +140,51 @@ export function readLanguage(env: DraftEnv): 'en' | 'ru' | undefined {
 
 /** Writes the language a first run chose, keeping every other key of the file. */
 export function writeLanguage(env: DraftEnv, language: 'en' | 'ru'): 'en' | 'ru' {
-  const file = settingsPath(env);
-  const raw = readRaw(file);
-  raw['language'] = language;
-  withSpanSync('settings.mkdir', { 'file.path': dirname(file) }, () => mkdirSync(dirname(file), { recursive: true }));
-  const temporary = `${file}.${randomBytes(6).toString('hex')}.tmp`;
-  const text = `${JSON.stringify(raw, null, 2)}\n`;
-  try {
-    withSpanSync('settings.write', { 'file.path': temporary, 'file.bytes': Buffer.byteLength(text) }, () => writeFileSync(temporary, text, { flag: 'wx', mode: 0o600 }));
-    renameSync(temporary, file);
-  } catch (error) {
-    withSpanSync('settings.remove', { 'file.path': temporary }, () => rmSync(temporary, { force: true }));
-    throw new Error(`${file}: the language could not be written: ${(error as Error).message}`);
-  }
-  return language;
+  return updateInstallationSettings(env, (raw, save) => {
+    raw['language'] = language;
+    save();
+    return language;
+  });
+}
+
+/** Create an owner-only credential file and discard it if its registry entry cannot be saved. */
+export function writeInstallationSecretFile(path: string, content: string, save: () => void): void {
+  withSpanSync('settings.secret.create', { 'file.path': path }, () => {
+    const folder = dirname(path);
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    const directory = lstatSync(folder);
+    if (!directory.isDirectory() || (process.getuid !== undefined &&
+        (directory.uid !== process.getuid() || (directory.mode & 0o777) !== 0o700))) {
+      throw new Error(`The key directory ${folder} must be owned by the account and have mode 0700.`);
+    }
+    const fd = openSync(path, 'wx', 0o600);
+    try {
+      try { writeFileSync(fd, content); }
+      finally { closeSync(fd); }
+      save();
+    } catch (error) {
+      rmSync(path, { force: true });
+      throw error;
+    }
+  });
+}
+
+/** Open an owned regular credential file without following a link at its path. */
+export function readInstallationSecretFile(path: string, bytes: number): string | undefined {
+  return withSpanSync('settings.secret.read', { 'file.path': path }, () => {
+    let fd: number;
+    try { fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+      throw error;
+    }
+    try {
+      const file = fstatSync(fd);
+      if (!file.isFile() || file.size !== bytes ||
+          (process.getuid !== undefined && (file.uid !== process.getuid() || (file.mode & 0o777) !== 0o600))) {
+        throw new Error(`The key at ${path} must be a valid, owned regular credential file with mode 0600.`);
+      }
+      return readFileSync(fd, 'utf8');
+    } finally { closeSync(fd); }
+  });
 }

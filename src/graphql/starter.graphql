@@ -78,6 +78,7 @@ type Assertion {
   operation: AssertionOperation!
   source: Entity!
   author: Entity!
+  initiator: Entity
   unit: Entity
   validFrom: DateTime!
   validTo: DateTime

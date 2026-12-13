@@ -1,5 +1,6 @@
 import type { Command } from 'commander';
 import { basename, resolve } from 'node:path';
+import { readOpenBotKey } from '../knowledge/openbot-access.js';
 import { productWikiBase } from '../knowledge/addresses.js';
 import { failure, operationNoteHeader, type Operation } from '../operations/contract.js';
 import { decodeValue, operationPath } from '../operations/http-values.js';
@@ -156,6 +157,14 @@ async function request(entry: Operation, options: LocationOptions, input: Record
     if (token !== undefined) {
       headers.set('authorization', `Bearer ${token}`);
       headers.set('x-madarch-argv', Buffer.from(JSON.stringify(argv), 'utf8').toString('base64url'));
+    } else if (entry.id === 'entity.create') {
+      const key = readOpenBotKey(process.env);
+      if (key !== undefined) {
+        if (url.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
+          throw new Error('Send an OpenBot credential over HTTPS or to the local loopback address.');
+        }
+        headers.set('authorization', `Bearer ${key}`);
+      }
     }
     fetchOperation = (operation, address, body) => withSpan('cli.operation.request', { 'operation.id': operation.id }, () => fetch(address, {
       method: operation.method!, headers, redirect: 'error',
@@ -270,7 +279,9 @@ async function localRequest(entry: Operation, options: LocationOptions, input: u
           return await runPlugin(input);
         },
       };
-      result = await entry.dispatch({ audience: 'local', permissions: ['local', 'discover'], localPlugin }, input);
+      const localOpenBot = entry.command?.[0] === 'openbot'
+        ? (await import('./openbot-admin.js')).localOpenBot(options.home) : undefined;
+      result = await entry.dispatch({ audience: 'local', permissions: ['local', 'discover'], localPlugin, localOpenBot }, input);
     }
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));

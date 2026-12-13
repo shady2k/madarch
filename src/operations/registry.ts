@@ -3,6 +3,7 @@ import { attemptReadOperations } from './attempt-read.js';
 import { pluginCheck, pluginRun } from './plugin.js';
 import { pluginStdioOperations } from './plugin-stdio.js';
 import { entityOperations } from './entity.js';
+import { openBotOperations } from './openbot.js';
 import { unitOperations } from './fill-unit.js';
 import { workOperations } from './work.js';
 import { fillOperations } from './fill.js';
@@ -35,7 +36,7 @@ const describeOne = operation({
   },
 });
 
-export const operations: readonly Operation[] = [graphSchema, graphSearch, graphShow, graphText, ...attemptReadOperations, ...fillOperations, ...unitOperations, ...entityOperations, ...workOperations, describe, describeOne, pluginCheck, pluginRun, ...pluginStdioOperations];
+export const operations: readonly Operation[] = [graphSchema, graphSearch, graphShow, graphText, ...attemptReadOperations, ...fillOperations, ...unitOperations, ...entityOperations, ...openBotOperations, ...workOperations, describe, describeOne, pluginCheck, pluginRun, ...pluginStdioOperations];
 
 export function visibleOperations(context: OperationContext): readonly Operation[] {
   return operations.filter(entry => entry.allowed(context));

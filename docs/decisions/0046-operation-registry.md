@@ -41,8 +41,9 @@ evidence, revision checks and transactions remain with the existing services.
 Use Commander and Hono for routing. GraphQL serves composition of published
 wiki templates under ADR 0036.
 
-Authored entities and work use the product API's configured Git author. The
-attempt scope has neither permission. Use `graph show` and `graph schema` for
+The original contract used the product API's configured Git author for authored
+entities and work. The amendment below replaces it for network entity mutations.
+The attempt scope has neither permission. Use `graph show` and `graph schema` for
 entity discovery, `work list --ready` for the queue, and `work status` with a
 declared closed status. The wiki's search box and results page use
 `GET /api/graph/search` with the product's declared kinds. Work reservations,
@@ -91,16 +92,31 @@ participate in the new entity's natural key.
 
 For network entity mutations, the approved contract replaces the configured Git
 author with a verified principal. A local installation administrator issues and
-revokes an OpenBot credential for one product. Its grant covers creating use
-cases and adding steps to scenarios the grant authorizes. The server resolves
-OpenBot as author and the installation's configured owner as the delegating
-initiator. The grant tracks delegation and conveys no approval of individual
-changes. Revocation ends the authority to make new writes and preserves
-historical attribution. Published reads and fill-attempt permissions are
-outside this amendment.
+revokes an OpenBot credential for one product. Its grant covers creating
+`doc.use-case` entities and adding `use-case-step` entities to scenarios created
+by that product's delegated OpenBot author. The server accepts the credential
+in the Authorization header and refuses missing, unknown or revoked credentials.
+The input schema rejects fields that try to select an author or initiator.
 
-The credential and provenance changes are pending. The existing Git author
-described above remains the current authoring behavior until they ship.
+The owner's identity is the installation's retained `person` vertex, identified
+by its operating-system account and home. `ownerName` in the installation's
+`settings.json` supplies its label. The retained OpenBot `agent` is the assertion
+author. Its `source-principal` edge identifies the person acting as the delegating
+initiator. The grant tracks delegation and conveys no approval of individual
+changes. Revocation ends the authority to make new writes and preserves historical
+attribution. Published reads and fill-attempt permissions are outside this
+amendment.
+
+The local commands are `madarch openbot issue <product-folder> --owner-name <name>`
+and `madarch openbot revoke <fingerprint>`. The first issuance requires an owner
+name. The installation stores the grant under the SHA-256 fingerprint in
+`settings.json`. Issuance writes the secret once to
+`${XDG_CONFIG_HOME:-$HOME/.config}/madarch/openbot.key` or the path in
+`MADARCH_OPENBOT_KEY_FILE`. The containing directory is mode 0700 and the file
+is mode 0600. The command prints the path and fingerprint. The CLI reads that
+file for `entity create` and sends the bearer over HTTPS or loopback HTTP.
+The API reads the installation settings for verification. After revocation the
+administrator can remove the old local key file before issuing its replacement.
 
 ## Delivery and evaluation
 

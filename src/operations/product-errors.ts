@@ -26,7 +26,7 @@ export async function productAnswer(call: () => Promise<unknown>): Promise<UnitT
     }
     const status = 'status' in error ? error.status : 400;
     const code = error instanceof GraphRefusal && error.code === 'SOURCE_FORBIDDEN' ? 'FORBIDDEN' : status === 412 ? 'REVISION_CONFLICT' : status === 409 ? 'CONFLICT'
-      : status === 404 ? 'TARGET_UNAVAILABLE' : status === 403 ? 'FORBIDDEN' : 'INVALID_ARGUMENT';
+      : status === 404 ? 'TARGET_UNAVAILABLE' : status === 403 ? 'FORBIDDEN' : status === 401 ? 'INVALID_TOKEN' : 'INVALID_ARGUMENT';
     const field = error instanceof AuthoredRefusal ? error.field : undefined;
     const path = error instanceof GraphRefusal ? error.path : error instanceof AuthoredRefusal ? error.refusal?.path : undefined;
     const result = failure(code, message, path ?? (field === undefined ? undefined : '/values/' + field.replaceAll('~', '~0').replaceAll('/', '~1')));

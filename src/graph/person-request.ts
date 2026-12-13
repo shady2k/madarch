@@ -87,9 +87,13 @@ export function personRequest(text: string, author: string, at: string, operatio
 
 /** The operation that made an entity's first existence assertion: the one that created it, and none when the history holds none. */
 export function creatingOperationOf(assertions: readonly StoredAssertion[]): string | undefined {
+  return creatingAssertionOf(assertions)?.operationUid;
+}
+
+export function creatingAssertionOf(assertions: readonly StoredAssertion[]): StoredAssertion | undefined {
   return assertions
     .filter((row) => row.property === '$exists' && row.operation === 'assert')
-    .sort((left, right) => left.recordedSequence < right.recordedSequence ? -1 : left.recordedSequence > right.recordedSequence ? 1 : 0)[0]?.operationUid;
+    .sort(byRecording)[0];
 }
 
 /** The rows in the order the store recorded them: the first is the one the record was written with. */
