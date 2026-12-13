@@ -1,13 +1,16 @@
 /**
  * Where madarch keeps its own things on a machine: the madarch home that
- * `MADARCH_HOME` names (else `~/madarch`), the products home under it, and the
- * home of the person the process runs for.
+ * `MADARCH_HOME` names (else `~/madarch`), the products home under it, the
+ * home of the person the process runs for, and the folder its throwaway folders
+ * are made in.
  *
- * One module holds these three readings so no two callers disagree about them:
- * `madarch init` writes its drafts under the products home, and the wizard
- * installs an agent's ACP adapter under the madarch home, beside them.
+ * One module holds these four readings so no two callers disagree about them:
+ * `madarch init` writes its drafts under the products home, the wizard installs
+ * an agent's ACP adapter under the madarch home, beside them, and a renderer
+ * makes its scratch folder where a run can still write.
  */
-import { homedir } from 'node:os';
+import { accessSync, constants, mkdirSync, statSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 /** The environment these homes are read from: the process's, or the caller's. */
@@ -45,6 +48,53 @@ export function productsHome(env: DraftEnv, given?: string, home = homeFromEnv(e
   const named = given?.trim();
   if (named !== undefined && named !== '') return named;
   return join(madarchHome(env, home), 'products');
+}
+
+/**
+ * The folder madarch makes its throwaway folders in (ALX-3957): `MADARCH_SCRATCH` when it names one, else the system's
+ * temporary folder when that folder is still there, else `tmp` under the madarch home. A daemon started from a task run
+ * keeps the task's `TMPDIR` after the platform deletes the folder it named, and `mkdtemp` under a folder that is gone
+ * answers ENOENT (ALX-2962, ALX-3957): the answer here is a folder that exists, and the path itself says which of the
+ * three it chose, so a log line or an error message shows where scratch landed. The folder is made when it is missing —
+ * a parent that is gone is made with it — and a folder that cannot be made is one error that names it.
+ */
+export function scratchBase(env: DraftEnv = process.env): string {
+  const named = env.MADARCH_SCRATCH?.trim();
+  if (named !== undefined && named !== '') return made(resolve(named));
+  const system = systemTemp(env);
+  if (writableFolder(system)) return system;
+  return made(join(madarchHome(env), 'tmp'));
+}
+
+/**
+ * The system's temporary folder as one environment names it: `os.tmpdir()` reads the process's own variables only, so a
+ * caller that names its environment — a test, a role — would otherwise be answered for the process's folder instead.
+ */
+function systemTemp(env: DraftEnv): string {
+  const named = [env.TMPDIR, env.TMP, env.TEMP]
+    .map((value) => value?.trim())
+    .find((value): value is string => value !== undefined && value !== '');
+  return named ?? tmpdir();
+}
+
+/** Whether the folder is a directory a run can write in: one that is gone, or is a file, is not. */
+function writableFolder(folder: string): boolean {
+  try {
+    if (!statSync(folder).isDirectory()) return false;
+    accessSync(folder, constants.W_OK);
+    return true;
+  } catch { return false; }
+}
+
+/** Makes the folder and every parent it is missing, and names itself in the one error it can answer with. */
+function made(folder: string): string {
+  try {
+    mkdirSync(folder, { recursive: true });
+  } catch (error) {
+    const reason = (error as { code?: unknown }).code ?? (error instanceof Error ? error.message : String(error));
+    throw new Error(`the scratch folder ${folder} could not be made (${String(reason)})`);
+  }
+  return folder;
 }
 
 /** A word a person can paste into a shell: quoted when a space or a quote would split it, and never altered otherwise. */

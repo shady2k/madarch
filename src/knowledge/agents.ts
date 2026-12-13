@@ -18,13 +18,12 @@ import { ACP_ADAPTERS, acpAdapterBinFolder, acpAgentFolder, acpAuthState, acpIns
 import { installAcpAdapter } from '../fill/acp-install.js';
 import { resolveExecutable } from '../fill/acp.js';
 import { DEFAULT_STAGE_LIMITS } from '../fill/stage.js';
-import { homeFromEnv, type DraftEnv } from '../product/home.js';
+import { homeFromEnv, scratchBase, type DraftEnv } from '../product/home.js';
 import { DEFAULT_UNIT_BOUNDS, MAX_DOMAINS } from '../knowledge/units.js';
 import { DEFAULT_EDITORIAL_REQUESTS_PER_PAGE } from '../knowledge/editorial.js';
 import { connectAcpAgent } from '../fill/acp.js';
 import { choicesOf, type AgentChoices, type AgentPreferences } from '../fill/acp-choices.js';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import type { UnitAgent } from '../knowledge/units.js';
 import type { Journal } from '../knowledge/journal.js';
 import type { AgentOffer, WriterBounds } from './model.js';
@@ -198,9 +197,15 @@ export async function queryAgentChoices(id: string, env: DraftEnv): Promise<{ ok
   const entry = adapterOf(id);
   if (entry === undefined) return { ok: false, message: `src/knowledge/agents.ts: madarch offers ${WRITER_AGENTS.join(' and ')}; ${JSON.stringify(id)} is none of them` };
   const launch = launchOf(entry, env);
-  try { } catch (error) { return { ok: false, message: error instanceof Error ? error.message : String(error) }; }
   if (launch === undefined) return { ok: false, message: `the ${entry.label} adapter is not installed: none of ${entry.launches.map((l) => l.binary).join(', ')} is on the PATH or in ${acpAgentFolder(entry, env, homeFromEnv(env))}` };
-  const scratch = await mkdtemp(path.join(tmpdir(), 'madarch-choices-'));
+  // The folder the agent is asked in is made where the run can still write (ALX-3957): a temporary folder the task that
+  // started the daemon named can be gone by the time the page asks, and a folder that cannot be made is a sentence here.
+  let scratch: string;
+  try {
+    scratch = await mkdtemp(path.join(scratchBase(env), 'madarch-choices-'));
+  } catch (error) {
+    return { ok: false, message: `madarch could not make the scratch folder the ${entry.label} adapter is asked in: ${error instanceof Error ? error.message : String(error)}` };
+  }
   let connection: Awaited<ReturnType<typeof connectAcpAgent>> | undefined;
   try {
     const queryLaunch = acpLaunchOf(entry, env, scratch, { PATH: searchPathOf(entry, env) }, launch.args);
