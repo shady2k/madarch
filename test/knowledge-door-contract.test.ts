@@ -97,6 +97,49 @@ test('the settings command saves the isolation answer the preparation page press
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
+test('the settings route saves the bounds a preparation starts from, and refuses a take the engine cannot honour by field', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'door-bounds-'));
+  try {
+    mkdirSync(join(folder, 'madarch'), { recursive: true });
+    writeFileSync(join(folder, 'madarch/catalog.yaml'), 'name: demo\n');
+    const saved: Array<[string, number | null]> = [];
+    const product = {
+      folder,
+      setRunTokenCap: async (value: number | null) => { saved.push(['tokenCap', value]); return { ok: true }; },
+      setRunRetries: async (value: number | null) => { saved.push(['retries', value]); return { ok: true }; },
+      settingsView: async () => ({ language: 'ru', tokenCap: 300_000, retries: 0 }),
+    } as unknown as KnowledgeProduct;
+    const part = createKnowledgePart({
+      json: (status, value) => Response.json(value, { status }),
+      refused: (status, error) => ({ response: Response.json({ error }, { status }) }),
+      errorLog: () => undefined,
+    }, product, () => []);
+    const post = async (body: unknown) => await part.productSettings(new Request('http://localhost/api/product-settings', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    }));
+    // The form's two numbers are the product's remembered ones, and the answer is what the next preparation starts from.
+    const named = await post({ tokenCap: 300_000 });
+    expect(named!.response.status).toBe(200);
+    expect(await named!.response.json()).toMatchObject({ tokenCap: 300_000, retries: 0 });
+    const cleared = await post({ tokenCap: null, retries: 0 });
+    expect(cleared!.response.status).toBe(200);
+    // A bound the engine cannot take is refused by name, and nothing is written for the field that shared its body.
+    for (const [body, field] of [
+      [{ tokenCap: 0 }, 'tokenCap'],
+      [{ tokenCap: 1.5 }, 'tokenCap'],
+      [{ tokenCap: 'many' }, 'tokenCap'],
+      [{ retries: -1 }, 'retries'],
+      [{ retries: 2.5 }, 'retries'],
+      [{ retries: null, tokenCap: -1 }, 'tokenCap'],
+    ] as const) {
+      const refused = await post(body);
+      expect(refused!.response.status, JSON.stringify(body)).toBe(400);
+      expect((await refused!.response.json()).error).toMatchObject({ field });
+    }
+    expect(saved).toEqual([['tokenCap', 300_000], ['tokenCap', null], ['retries', 0]]);
+  } finally { rmSync(folder, { recursive: true, force: true }); }
+});
+
 test('a disconnected Problems count is recorded as cancellation and genuine read errors stay visible', async () => {
   const controller = new AbortController();
   const reading = Promise.withResolvers<void>();
