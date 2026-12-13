@@ -2094,25 +2094,25 @@ test('a blocked dependant names the producer it waits on, its outcome and its ow
  * generation's attempt opened on the question's own page.
  */
 test('a skip caused by a reused producer names the generation, its answer and the question', async () => {
-  const domain = { ...NAVIGATION.kinds[0]!, kind: 'domain', one: 'Домен', many: 'Домены', definition: 'Домен продукта', group: 'demo.docs', taken: true, count: 0, entryId: 'e5' };
-  const term = { ...NAVIGATION.kinds[1]!, kind: 'doc.term', one: 'Термин', many: 'Термины', definition: 'Термин продукта', group: 'demo.docs', taken: true, count: 0, entryId: 'e6' };
+  const domain = { ...NAVIGATION.kinds[0]!, kind: 'demo.domain', one: 'Домен', many: 'Домены', definition: 'Домен продукта', group: 'demo.docs', taken: true, count: 0, entryId: 'e5' };
+  const term = { ...NAVIGATION.kinds[1]!, kind: 'demo.term', one: 'Термин', many: 'Термины', definition: 'Термин продукта', group: 'demo.docs', taken: true, count: 0, entryId: 'e6' };
   const navigation = { ...NAVIGATION, kinds: [domain, term] };
   const asked = 'fd3dc5be-8e95-5534-a97c-c059af4efa55';
   const completion = {
-    unitId: 'plugin-turns/agent-fill:domain', generation: 3, kind: 'domain', plugin: 'agent-fill',
+    unitId: 'plugin-turns/agent-fill:demo.domain', generation: 3, kind: 'demo.domain', plugin: 'agent-fill',
     outcome: 'abstained', answer: 'abstained', reused: true, producedIn: 'fill-20261210T063401705Z', produced: 0,
   };
   runAnswer = {
     ...RUN, state: 'completed_partial', phase: 'partial', final: true, finishedAt: new Date().toISOString(), remainingMs: null, publishedUnits: 1, records: 0,
-    selected: ['domain', 'doc.term'], order: ['domain', 'doc.term'],
+    selected: ['demo.domain', 'demo.term'], order: ['demo.domain', 'demo.term'],
     groups: [
-      { kind: 'domain', group: 'docs', plugin: 'agent-fill', done: 1, total: 1, state: 'published', phase: 'done' },
-      { kind: 'doc.term', group: 'docs', plugin: 'agent-fill', done: 0, total: 1, state: 'skipped', phase: 'skipped' },
+      { kind: 'demo.domain', group: 'docs', plugin: 'agent-fill', done: 1, total: 1, state: 'published', phase: 'done' },
+      { kind: 'demo.term', group: 'docs', plugin: 'agent-fill', done: 0, total: 1, state: 'skipped', phase: 'skipped' },
     ],
     units: [
-      { unitId: 'plugin-turns/agent-fill:domain', stage: 'plugin-turns', scope: 'domain', status: 'published', phase: 'done', generation: 3, attempts: 1 },
-      { unitId: 'plugin-turns/agent-fill:doc.term', stage: 'plugin-turns', scope: 'doc.term', status: 'skipped', phase: 'skipped', generation: 1, attempts: 0,
-        wait: { cause: 'producer', unitId: 'plugin-turns/agent-fill:domain', generation: 3, completion,
+      { unitId: 'plugin-turns/agent-fill:demo.domain', stage: 'plugin-turns', scope: 'demo.domain', status: 'published', phase: 'done', generation: 3, attempts: 1 },
+      { unitId: 'plugin-turns/agent-fill:demo.term', stage: 'plugin-turns', scope: 'demo.term', status: 'skipped', phase: 'skipped', generation: 1, attempts: 0,
+        wait: { cause: 'producer', unitId: 'plugin-turns/agent-fill:demo.domain', generation: 3, completion,
           questions: [{ kind: 'question', uid: asked, text: 'Which business areas does madarch serve, and which of them are in scope for the first release?', answer: null }] } },
     ],
     entities: [], entityTotals: [], outcomes: [completion], events: [],
@@ -2138,19 +2138,19 @@ test('a skip caused by a reused producer names the generation, its answer and th
 
 /** A generation whose attempts hold no question of its own says the record is missing instead of staying silent. */
 test('a reused generation without a recorded question states the limit', async () => {
-  const domain = { ...NAVIGATION.kinds[0]!, kind: 'domain', one: 'Домен', many: 'Домены', definition: 'Домен продукта', group: 'demo.docs', taken: true, count: 0, entryId: 'e5' };
-  const term = { ...NAVIGATION.kinds[1]!, kind: 'doc.term', one: 'Термин', many: 'Термины', definition: 'Термин продукта', group: 'demo.docs', taken: true, count: 0, entryId: 'e6' };
+  const domain = { ...NAVIGATION.kinds[0]!, kind: 'demo.domain', one: 'Домен', many: 'Домены', definition: 'Домен продукта', group: 'demo.docs', taken: true, count: 0, entryId: 'e5' };
+  const term = { ...NAVIGATION.kinds[1]!, kind: 'demo.term', one: 'Термин', many: 'Термины', definition: 'Термин продукта', group: 'demo.docs', taken: true, count: 0, entryId: 'e6' };
   const navigation = { ...NAVIGATION, kinds: [domain, term] };
   const completion = {
-    unitId: 'plugin-turns/agent-fill:domain', generation: 3, kind: 'domain', plugin: 'agent-fill',
+    unitId: 'plugin-turns/agent-fill:demo.domain', generation: 3, kind: 'demo.domain', plugin: 'agent-fill',
     outcome: 'abstained', answer: 'abstained', reused: true, producedIn: 'fill-20261210T063401705Z', produced: 0,
   };
   runAnswer = {
     ...RUN, state: 'completed_partial', phase: 'partial', final: true, finishedAt: new Date().toISOString(), remainingMs: null, publishedUnits: 1, records: 0,
-    selected: ['domain'], order: ['domain'],
-    groups: [{ kind: 'doc.term', group: 'docs', plugin: 'agent-fill', done: 0, total: 1, state: 'skipped', phase: 'skipped' }],
-    units: [{ unitId: 'plugin-turns/agent-fill:doc.term', stage: 'plugin-turns', scope: 'doc.term', status: 'skipped', phase: 'skipped', generation: 1, attempts: 0,
-      wait: { cause: 'producer', unitId: 'plugin-turns/agent-fill:domain', generation: 3, completion, questions: [] } }],
+    selected: ['demo.domain'], order: ['demo.domain'],
+    groups: [{ kind: 'demo.term', group: 'docs', plugin: 'agent-fill', done: 0, total: 1, state: 'skipped', phase: 'skipped' }],
+    units: [{ unitId: 'plugin-turns/agent-fill:demo.term', stage: 'plugin-turns', scope: 'demo.term', status: 'skipped', phase: 'skipped', generation: 1, attempts: 0,
+      wait: { cause: 'producer', unitId: 'plugin-turns/agent-fill:demo.domain', generation: 3, completion, questions: [] } }],
     entities: [], entityTotals: [], outcomes: [completion], events: [],
   };
   const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' }, navigation);
