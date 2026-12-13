@@ -5,7 +5,7 @@
     "test/agent-exchange.test.ts": 6000,
     "test/agent-phase.test.ts": 3191,
     "test/agent-fill-bundle.test.ts": 12000,
-    "test/agent-fill-e2e.test.ts": 307596,
+    "test/agent-fill-e2e.test.ts": 238985,
     "test/agent-fill-cli.test.ts": 219050,
     "test/agent-instructions.test.ts": 4306,
     "test/agent-journal-collector.test.ts": 9349,

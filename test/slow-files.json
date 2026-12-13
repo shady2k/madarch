@@ -18,7 +18,7 @@
     {
       "path": "test/agent-fill-e2e.test.ts",
       "cases": 2,
-      "seconds": 307.596,
+      "seconds": 238.985,
       "reason": "green-slow",
       "result": "green",
       "owner": "madarch-64o5.176",

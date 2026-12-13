@@ -296,7 +296,11 @@ describe.skipIf(sandboxProblem !== undefined)('the agent fills a kind the manife
     const workspace = join(f.product, 'workspace.yaml');
     writeFileSync(workspace, manifestWithRepo(readFileSync(workspace, 'utf8'), { name: 'copy', linked: true }));
     symlinkSync(f.repository, join(f.product, 'repos', 'copy'));
-    const code = FAKE.replace("    if (rows.length > 0) await tool('put_entities', { entities: rows });", `
+    // A product that pins more than one repository names the repository in every read, so the fixture reads the
+    // decisions through the one the product was made with, and both repositories still pin the same blobs.
+    const code = FAKE
+      .replace("await tool('cat', [file.path + ':1-3'])", "await tool('cat', ['app/' + file.path + ':1-3'])")
+      .replace("    if (rows.length > 0) await tool('put_entities', { entities: rows });", `
     if (rows.length !== 2) throw new Error('Both source files must be read');
     const bad = await tool('put_entities', { entities: [{ ...rows[0], evidence: { ...rows[0].evidence, digest: '0'.repeat(64) } }] });
     if (bad.error?.items?.[0]?.code !== 'EVIDENCE_INVALID') throw new Error('Missing EVIDENCE_INVALID: ' + JSON.stringify(bad));
