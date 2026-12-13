@@ -36,13 +36,9 @@ function withoutRegistry(text: string): string {
   return [...lines.slice(0, start), ...lines.slice(end)].join('\n');
 }
 
-/** The registry section of the starter catalogue, as that file writes it. */
-function starterRegistry(): string {
-  const lines = STARTER.split('\n');
-  const start = lines.indexOf('  concept-authorities:');
-  const end = lines.indexOf('  relations:', start);
-  if (start < 0 || end < 0) throw new Error('the starter catalogue declares no registry');
-  return lines.slice(start, end).join('\n');
+/** A manifest's `catalog:` section, keyed by the name the file writes. */
+function catalogOf(text: string): Record<string, unknown> {
+  return (parseDocument(text).toJS() as { catalog: Record<string, unknown> }).catalog;
 }
 
 /** The prefixes a manifest's `catalog.concept-prefixes` declares, in the file's own order. */
@@ -123,9 +119,14 @@ describe('updating a product catalogue', () => {
     ]);
 
     const after = readFileSync(manifest, 'utf8');
-    // Both maps arrive word for word as the starter writes them: its authorities first, then its prefixes.
-    expect(after).toContain(starterRegistry());
+    // Both maps arrive as the starter writes them: its authorities first, then its prefixes in its own key order.
     expect(after.indexOf('  concept-authorities:')).toBeLessThan(after.indexOf('  concept-prefixes:'));
+    const written = catalogOf(after);
+    const starter = catalogOf(STARTER);
+    expect(Object.keys(written['concept-authorities'] as object)).toEqual(Object.keys(starter['concept-authorities'] as object));
+    expect(Object.keys(written['concept-prefixes'] as object)).toEqual(Object.keys(starter['concept-prefixes'] as object));
+    expect(written['concept-authorities']).toEqual(starter['concept-authorities']);
+    expect(written['concept-prefixes']).toEqual(starter['concept-prefixes']);
     // The registry is the starter's whole set, and the product's other declarations are the product's own.
     expect(declaredPrefixes(after)).toHaveLength(67);
     expect(after).toContain('    large-file:\n      predicate: large-file');
@@ -165,7 +166,11 @@ describe('updating a product catalogue', () => {
     expect(after).toContain('    c4:\n      meaning: "The C4 model, as this product reads it."');
     expect(after).not.toContain('The elements of the C4 model\'s abstractions and deployment diagrams.');
     // The starter's remaining prefixes arrive beside it, and the map holds each prefix once.
-    expect(after).toContain('    act:\n      meaning: "Accessibility rules as the W3C ACT Rules Format states them."');
+    expect((catalogOf(after)['concept-prefixes'] as Record<string, unknown>).act).toEqual({
+      meaning: 'Accessibility rules as the W3C ACT Rules Format states them.',
+      authority: 'external',
+      source: 'https://www.w3.org/TR/act-rules-format/',
+    });
     expect(declaredPrefixes(after)).toHaveLength(67);
     expect(new Set(declaredPrefixes(after)).size).toBe(67);
     expect(declaredPrefixes(after)[0]).toBe('c4');
