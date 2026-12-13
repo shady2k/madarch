@@ -266,19 +266,14 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       ['code.directory', 'src', 'allCodeDirectory', 'path'],
       ['code.file', 'README.md', 'allCodeFile', 'path'],
     ]) {
-      const found = await tool('search_entities', { kinds: [kind], query });
-      const hits = found.data?.hits ?? [];
-      if (kind === 'code.file') {
-        const other = await tool('search_entities', { kinds: [kind], query: 'src/a.ts' });
-        hits.push(...(other.data?.hits ?? []));
-      }
-      const read = hits.length ? await tool('get_entities', { targets: hits.map(hit => hit.ref), include: ['fields'] }) : undefined;
-      seen.graph.data[connection] = { edges: (read?.data?.entities ?? []).map(entity => ({ node: { [field]: entity.identity.key[field] } })) };
+      const view = await tool('show', [kind]);
+      const rows = view.data?.text.trimEnd().split('\n').slice(1).filter(row =>
+        kind === 'code.file' ? row === 'README.md' || row === 'src/a.ts' : row === query);
+      seen.graph.data[connection] = { edges: (rows ?? []).map(row => ({ node: { [field]: row } })) };
     }
     for (const path of ['README.md', 'src/a.ts', 'workspace.yaml', 'madarch/catalog.yaml']) {
-      const target = { kind: 'code.file', key: { path }, keyEdges: { 'code.file-repository': { kind: 'code.repository', key: { name: 'source' } } } };
-      const reply = await tool('read_text', { target, field: 'source' });
-      seen.files.push({ path, content: reply.data?.text?.split('\n')[0] });
+      const reply = await tool('cat', [path]);
+      seen.files.push({ path, content: unnumber(reply.data?.text)?.split('\n')[0] });
     }
   } catch (error) { seen.failed = String(error); }
   seen.submitted = await tool('finish_fill', { status: 'complete' });
@@ -415,7 +410,7 @@ for (const linked of [true, false]) test(`the managed press gives its agent the 
   // The agent starts in its own empty directory and reads the linked repository through the CLI.
   expect(turn.cwd).toEqual([]);
   expect(turn.prompt).not.toContain(productFolder);
-  expect(turn.tools.filter(tool => tool !== 'put_relations')).toEqual(['graph_overview', 'search_entities', 'get_entities', 'read_text', 'put_entities', 'open_question', 'report_problem', 'finish_fill']);
+  expect(turn.tools.filter(tool => tool !== 'put_relations')).toEqual(['ls', 'cat', 'grep', 'show', 'put_entities', 'open_question', 'report_problem', 'finish_fill']);
   // The graph the agent reads holds the linked repository's code and no repository of the product's own checkout.
   expect(turn.graph.errors).toBeUndefined();
   const graph = turn.graph.data ?? {};

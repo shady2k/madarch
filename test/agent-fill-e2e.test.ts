@@ -76,11 +76,11 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     }
     const rows = [];
     for (const file of files) {
-      const target = { kind: 'code.file', key: { path: file.path }, keyEdges: { 'code.file-repository': { kind: 'code.repository', key: { name: 'app' } } } };
-      const read = await tool('read_text', { target, field: 'source', lineStart: 1, lineEnd: 3 });
-      if (read.data?.evidenceBase !== undefined) rows.push({
+      const read = await tool('cat', [file.path + ':1-3']);
+      const citation = read.data?.files[0]?.evidenceBase;
+      if (citation !== undefined) rows.push({
         key: { legacy_id: file.id }, values: { title: file.title, body: file.body },
-        evidence: { ...read.data.evidenceBase, lineStart: 1, lineEnd: 3 },
+        evidence: { ...citation, lineStart: 1, lineEnd: 3 },
       });
     }
     if (rows.length > 0) await tool('put_entities', { entities: rows });

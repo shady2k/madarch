@@ -140,26 +140,6 @@ export async function declarePinnedTextIndexQueue(queue: QueueService): Promise<
 
 const pinnedTextQueueDeclarations = new WeakMap<QueueService, Promise<void>>();
 
-/** One fill asks once for each revision it sees, even when several attempts poll that cold revision. */
-export function createPinnedTextBuildRequester(queue: () => Promise<QueueService>): (job: PinnedTextBuildJob) => Promise<void> {
-  const requests = new Map<string, Promise<void>>();
-  return async job => {
-    let pending = requests.get(job.revision);
-    if (pending === undefined) {
-      pending = (async () => {
-        const held = await queue();
-        await declarePinnedTextIndexQueue(held);
-        await requestPinnedTextBuild(held, job);
-      })().catch(error => {
-        requests.delete(job.revision);
-        throw error;
-      });
-      requests.set(job.revision, pending);
-    }
-    await pending;
-  };
-}
-
 /** Asks for one revision's build; nothing is created while an unfinished job already carries that revision. */
 export async function askPinnedTextIndex(queue: QueueService, job: PinnedTextBuildJob): Promise<string | null> {
   const held = await queue.enqueue({ queue: PINNED_TEXT_QUEUE, data: job, singletonKey: job.revision });

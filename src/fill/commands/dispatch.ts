@@ -16,7 +16,7 @@ const nonempty = z.string().min(1);
 const prose = nonempty.trim().refine(value => value !== '' && Buffer.byteLength(value) <= 1024, '1–1024 UTF-8 bytes')
   .meta({ minLength: 1, maxLength: 1024 });
 const citation = z.strictObject({
-  target: graphRef.describe('The immutable pinned-text target: evidenceBase.target from madarch graph text, never a bare uid'),
+  target: graphRef.describe('The immutable pinned-text target: the file’s evidenceBase.target from madarch cat --json, never a bare uid'),
   path: nonempty.describe('The pinned source path: evidenceBase.path').optional(),
   commit: nonempty.describe('The pinned commit: evidenceBase.commit').optional(),
   digest: nonempty.describe('The content digest: evidenceBase.digest').optional(),

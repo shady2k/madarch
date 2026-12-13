@@ -40,8 +40,7 @@ function spansOf(file: string, name: string): readonly { attributes: Record<stri
 describe('the phase of one command of a fill attempt', () => {
   test('every command the attempt offers has its phase, and an unknown name is marked unknown', () => {
     const phases: Record<string, string> = {
-      graph_overview: 'discover', search_entities: 'discover',
-      get_entities: 'read', read_text: 'read',
+      ls: 'discover', show: 'discover', grep: 'read', cat: 'read',
       put_entities: 'write', put_relations: 'write', retract_facts: 'write', open_question: 'write', report_problem: 'write',
       finish_fill: 'finish',
     };
@@ -451,7 +450,7 @@ describe('the attempt listener records what the agent asked', () => {
     const argv = ['fill', 'unit', 'open-question', '--stdin', '--json'];
     const listener = await attempt(store, recorder);
     const clean = await attempt(store, new AgentPhaseRecorder({ identity: recorder.identity }));
-    const cli = ['graph', 'search', 'payments', '--limit', '51', '--json'];
+    const cli = ['ls', '--type', 'not an extension', '--json'];
     try {
       const child = Bun.spawn([process.execPath, 'scripts/madarch.ts', ...cli], {
         env: { ...process.env, MADARCH_API_URL: listener.url, MADARCH_RUN_TOKEN: listener.token },
@@ -459,7 +458,7 @@ describe('the attempt listener records what the agent asked', () => {
       });
       const [code, answer] = await Promise.all([child.exited, new Response(child.stdout).json(), new Response(child.stderr).text()]);
       expect(code).toBe(2);
-      expect(answer).toMatchObject({ error: { code: 'INVALID_ARGUMENT', path: '/limit' } });
+      expect(answer).toMatchObject({ error: { code: 'INVALID_ARGUMENT', path: '/type' } });
 
       const writeChild = Bun.spawn([process.execPath, 'scripts/madarch.ts', ...argv], {
         env: {
@@ -476,16 +475,16 @@ describe('the attempt listener records what the agent asked', () => {
 
       const refusals = new AgentRefusals(agentFailureFolder(join(store, 'traces'), 'run-listener'));
       const [search, write] = refusals.read().failures;
-      expect(search).toMatchObject({ status: 400, command: 'api/graph/search', method: 'GET', argv: cli });
+      expect(search).toMatchObject({ status: 400, command: 'api/attempt/source/ls', method: 'GET', argv: cli });
       expect(await refusals.replay(search!, clean)).toMatchObject({
-        status: 400, code: 'INVALID_ARGUMENT', path: '/limit', exact: true, same: true,
+        status: 400, code: 'INVALID_ARGUMENT', path: '/type', exact: true, same: true,
       });
       expect(write).toMatchObject({ command: QUESTION_ROUTE, method: 'POST', argv, input: { stdin: question, exact: true } });
       expect(await refusals.replay(write!, clean)).toMatchObject({
         status: 400, code: 'INVALID_ARGUMENT', path: '/question', exact: true, same: true,
       });
 
-      const hidden = await fetch(new URL('/api/graph/search?query=payments&apiKey=fixture-secret', listener.url), {
+      const hidden = await fetch(new URL('/api/attempt/source/ls?path=fixtures&apiKey=fixture-secret', listener.url), {
         headers: { authorization: `Bearer ${listener.token}` },
       });
       expect(hidden.status).toBe(400);
@@ -511,7 +510,7 @@ describe('the attempt listener records what the agent asked', () => {
       'discover', 'write', 'discover', 'write', 'discover', 'unknown',
     ]);
     expect(events[0]!.attributes).toMatchObject({
-      'madarch.argv': cli.join(' '), 'madarch.error.path': '/limit', 'http.response.status_code': 400,
+      'madarch.argv': cli.join(' '), 'madarch.error.path': '/type', 'http.response.status_code': 400,
     });
     expect(events[1]!.attributes).toMatchObject({ 'madarch.error.code': 'INVALID_ARGUMENT', 'madarch.ok': false, 'http.response.status_code': 400 });
     rmSync(store, { recursive: true, force: true });

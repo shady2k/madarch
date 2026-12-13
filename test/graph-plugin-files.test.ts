@@ -1,3 +1,4 @@
+import { recordedRepositoryOf } from '../src/fill/agent-command-targets.js';
 /**
  * One plugin turn lists a product's file vertices through `graphFiles` (madarch-64o5.74). The read asks for the
  * repository, path and key edges of every file once: its statement count does not grow with the number of files,
@@ -15,7 +16,7 @@ import { graphFileBlobIn } from './source-lookup-fixture.js';
 import { GraphReader } from '../src/knowledge/graph-read.js';
 import { executeGraphql } from '../src/graph/graphql-execute.js';
 import { graphFiles } from '../src/graph/plugin-turns.js';
-import { answerPluginGraphQuery, createPluginTurnStage, pluginGraphAnswerer, recordedRepositoryOf, type PluginTurnWiring } from '../src/fill/plugin-turns.js';
+import { answerPluginGraphQuery, createPluginTurnStage, pluginGraphAnswerer, type PluginTurnWiring } from '../src/fill/plugin-turns.js';
 import { closeTrace, currentSpan, openTrace, runInTrace } from '../src/obs/trace.js';
 import { readTraceSpans } from '../src/obs/trace-report.js';
 import { bindTestWriteCapability, TEST_SOURCE_UID } from './write-capability-fixture.js';

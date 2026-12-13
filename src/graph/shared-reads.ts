@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { sharedReadSnapshot, type GraphReadOwner } from '../graph/shared-read-snapshot.js';
 import type { ReadContext } from '../graph/graphql-read.js';
 import { boundFileText, type FileTextResult } from '../knowledge/file-text-shape.js';
@@ -7,7 +6,7 @@ import { byCodePoint } from '../model/order.js';
 import type { KindsManifest } from '../product/manifest/kinds.js';
 import type { AgentSourceReads } from '../plugin/agent-source.js';
 import { sharedReadRequests, type SharedReadInput, type SharedReadTool } from './read-reference-argument.js';
-import { ReadPage, ReadRefusal, READ_BYTES, READ_NOTE_BYTES, readCursorSecret, readError, readFailure, type ReadRevision } from './read-response.js';
+import { ReadPage, ReadRefusal, READ_BYTES, READ_NOTE_BYTES, readCursorSecret, readError, readFailure } from './read-response.js';
 import { entities, evidenceSupport, graphText, overview, search, sourceSelector, targetError, textFields, type EvidenceSupport } from './shared-read-data.js';
 import type { UnitToolAnswer } from '../fill/commands/types.js';
 import type { PinnedTextBuildJob } from '../knowledge/pinned-text-build.js';
@@ -22,7 +21,6 @@ interface SharedGraphSource {
   readonly folder: string;
   readonly scope?: unknown;
   readonly note?: boolean;
-  readonly retainPathListings?: boolean;
   readonly publishedPins?: boolean;
   readonly pinnedCommit?: (repository: string) => string | undefined;
   readonly readPinned?: (ask: PinnedRequest) => ReturnType<AgentSourceReads['readText']>;
@@ -190,25 +188,13 @@ async function prepareText(
 export function sharedGraphRead(source: SharedGraphSource) {
   const secret = readCursorSecret();
   const manifests = new Map<string, KindsManifest>();
-  // Each attempt holds at most four search windows. Their pages need no live read transaction.
-  const pathListings = new Map<string, { revision: ReadRevision; render: (page: ReadPage) => UnitToolAnswer }>();
   const dispatch = async (tool: SharedReadTool, input: SharedReadInput<SharedReadTool>): Promise<UnitToolAnswer> => {
     try {
       const { cursor, ...args } = input;
       const askedSearch = args as SharedReadInput<'search_entities'>;
-      const retainPaths = source.retainPathListings === true && tool === 'search_entities' && askedSearch.mode === 'paths';
       const scope = [tool, source.folder, source.scope];
       const selection = normalized(args, tool);
       const noteReserve = source.note ? READ_NOTE_BYTES : 0;
-      if (retainPaths && cursor !== undefined) {
-        let render: ((page: ReadPage) => UnitToolAnswer) | undefined;
-        const page = new ReadPage(secret, revision => {
-          const held = pathListings.get(revision);
-          render = held?.render;
-          return held?.revision;
-        }, scope, selection, cursor, noteReserve);
-        return render!(page);
-      }
       const answer = await sharedReadSnapshot(source.owner, source.folder, manifests, async ({ catalogueRevision, revision, at, manifest, contract, countKinds, atTime, transaction }) => {
         // The continuation is bound to the text projection as well as to the graph: a page read against one publication
         // cannot be continued against another, and a projection that moved is `CURSOR_STALE`, never a shift. A search
@@ -219,7 +205,7 @@ export function sharedGraphRead(source: SharedGraphSource) {
           && file !== undefined && file.repositories.size > 0 && (requestedKinds === undefined || requestedKinds.includes(file.kind));
         const projection = asksFileText && source.sourceTextStamp !== undefined
           ? `|text:${await source.sourceTextStamp(transaction, manifest)}` : '';
-        const binding = { catalogueRevision, revision: `${catalogueRevision}:${revision}${projection}${retainPaths ? ':' + randomUUID() : ''}`, at };
+        const binding = { catalogueRevision, revision: `${catalogueRevision}:${revision}${projection}`, at };
         const page = new ReadPage(secret, binding, scope, selection, cursor, noteReserve);
         if (tool === 'graph_overview') return await overview(manifest, contract, args as SharedReadInput<'graph_overview'>, page, countKinds);
         const read = atTime(page.at, tool === 'search_entities' ? (args as SharedReadInput<'search_entities'>).lang : undefined);
@@ -230,10 +216,7 @@ export function sharedGraphRead(source: SharedGraphSource) {
               const result = await source.sourceText!({ ...ask, manifest });
               build ??= result.build;
               return result;
-            }, transaction, retainPaths ? render => {
-              pathListings.set(binding.revision, { revision: binding, render });
-              if (pathListings.size > 4) pathListings.delete(pathListings.keys().next().value!);
-            } : undefined);
+            }, transaction);
           const missing = build;
           if (missing === undefined || source.onSourceTextMissing === undefined) return answer;
           // The queue's job is its own write transaction: it is asked for only once this read's snapshot has closed.

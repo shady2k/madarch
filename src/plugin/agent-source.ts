@@ -21,6 +21,8 @@ import type { KindsManifest } from '../product/manifest/kinds.js';
 export interface AgentSourceReads {
   /** The scope the executor holds a read to: the product itself and the repositories it links. */
   readonly identity: { readonly own: string; readonly linked: readonly string[] };
+  readonly snapshots: ReturnType<typeof createGitSnapshotSource>;
+  readonly exclusions: readonly string[];
   readonly readText: (ask: { readonly repository: string; readonly path: string; readonly blob: string; readonly moved: boolean; readonly from: number; readonly to?: number; readonly fromColumn?: number }) => Promise<Record<string, unknown> | undefined>;
   readonly readPinnedText: (repository: string, path: string, exclude: readonly string[], range: SourceRange) => Promise<Record<string, unknown> | undefined>;
 }
@@ -67,6 +69,7 @@ export function agentSourceReads(pins: readonly RepositoryPin[], manifest: Kinds
     return await answerOf(reader, path, entry.id, range);
   };
   return {
+    snapshots, exclusions: excluded,
     identity: { own: '', linked: linked.map((pin) => pin.id).sort(byCodePoint) },
     readText: async (ask) => await readOf(ask.repository, ask.path, ask.blob, {
       blob: ask.blob,

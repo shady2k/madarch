@@ -29,12 +29,12 @@
     {
       "path": "test/agent-fill-cli.test.ts",
       "cases": 5,
-      "anchor": "the agent fill reads the graph through the madarch CLI > graph.search finds pinned source and its citation survives fill through REST, CLI and bwrap",
-      "seconds": 163.3,
+      "anchor": "the agent fill reads the graph through the madarch CLI > path reads and their citations survive fill through REST, CLI and bwrap",
+      "seconds": 219.05,
       "reason": "green-slow",
       "result": "green",
       "owner": "madarch-x9a7.3",
-      "defect": "The five cases drive the same ACP turn through the fill CLI. Their real file, directory and content prerequisites are repeated test setup, not a shared filled store; the GitHub runner measurement confirms the complete file is green.",
+      "defect": "The fill CLI cases repeatedly prepare real file, directory and content prerequisites. The complete file passed all six cases in 219.05 s on the GitHub runner in slow batch 5 of run 49024100952.",
       "replacement": "Use a minimal manifest with real file, directory and content prerequisites to drive the same ACP turn through the fill CLI, not a shared filled store; preserve assertions at test/agent-fill-cli.test.ts:189,193,292,337.",
       "exit": "Remove this entry only after a green complete-file runner measurement of test/agent-fill-cli.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the required job that runs this file stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
     },
