@@ -481,6 +481,17 @@
       "exit": "Rewrite test/plugin-agent-fill.test.ts to cover the behavior above, pass the rewritten file and its affected cases in the blocking suite, then remove this entry after a green single-file run at or below 30 seconds."
     },
     {
+      "path": "test/plugin-fill-retry-outcome.test.ts",
+      "cases": 5,
+      "seconds": 53.678,
+      "reason": "green-slow",
+      "result": "green",
+      "owner": "madarch-47vw.11",
+      "defect": "The five cases run real plugin turns and check persisted generation receipts, including an ACP retry with a token overrun. GitHub Actions run 49054595750 measured 30.436 s in the shard and 34.039 s alone. After the token settlement fix, all five passed in 53.678 s alone in the development box.",
+      "replacement": "Keep the five integration cases in the required slow matrix while they exceed the shard limit.",
+      "exit": "Return the file to the required shards after a green complete-file runner measurement at or below 30 seconds, confirmed on a fresh run."
+    },
+    {
       "path": "test/plugin-capabilities.test.ts",
       "seconds": 67.3,
       "reason": "red-defect",

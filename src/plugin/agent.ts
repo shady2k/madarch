@@ -437,9 +437,9 @@ export class PluginAgentBridge {
         if (submitted === undefined) throw unusable('this host gives the unit no submission, so no answer of its agent can be taken');
         if (collect !== undefined && submitted.vertices.length + submitted.edges.length === 0) {
           if (loopStop !== undefined) throw new UnitBoundStop(loopStop.bound === 'budget-pause' ? 'pause' : 'loop', loopStop.message);
-          if (stop !== undefined) throw new UnitBoundStop('tokens', stop.message);
           controller.signal.throwIfAborted();
-          if (answer.stopReason !== 'end_turn') throw unusable(`ACP stopped with ${answer.stopReason}.`);
+          // The fill owns token settlement because a retry can have receipts from an earlier attempt in this generation.
+          if (stop === undefined && answer.stopReason !== 'end_turn') throw unusable(`ACP stopped with ${answer.stopReason}.`);
         }
         if (submitted.end === undefined) {
           throw unusable(submitted.vertices.length + submitted.edges.length === 0
