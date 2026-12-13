@@ -832,11 +832,11 @@ test('a run names the generation an earlier run left, that run\'s answer and the
   });
   const sentence = (await import('../src/fill/wait-cause.js')).producerBlockReason(domain, 3, 'abstained');
   await appendProgress(owner, { runId: later, at: 50_011, stage: 'plugin-turns', unitId: term, generation: 1, kind: 'unit-blocked', summary: sentence });
-  // The store's question kind keeps its words in `label` and the person's answer in a field of its own, so the question
-  // reads as the open one it is.
+  // The store's question kind keeps its words in `label`; the case states no answer field, so the question reads as the
+  // open one it is until a person writes one.
   const detail = await readFillRunDetail(owner, later, {
     now: 50_020, detail: true, contract: store,
-    question: { kind: 'question', text: 'label', answer: 'answer' },
+    question: { kind: 'question', text: 'label' },
   }) as unknown as {
     readonly outcomes: readonly Record<string, unknown>[];
     readonly units: readonly Record<string, unknown>[];
