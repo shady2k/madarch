@@ -2796,8 +2796,8 @@ export class KnowledgeProduct {
     const publication = manifestPublicationState(this.folder);
     if (publication !== undefined && publication.status !== 'published') {
       const body = this.localStatus(product);
-      // Keep readiness available while the store is being prepared. The optional run summary reads no trace (ALX-2211).
-      const run = await this.runViewOf(undefined, undefined, { traces: false }).catch(() => null);
+      // A poll reads no byte of a run's trace (ALX-2211): the run's own page is where its trace is asked for.
+      const run = await this.runViewOf(undefined, undefined, { traces: false });
       return { ...body, fill: { ...body.fill, ...(run === null ? {} : { run }) }, publication: publication.status, ...(publication.status === 'failed' ? { publicationMessage: publication.message } : {}) };
     }
     // An unfilled product opens no store merely to answer a poll: without one, the manifest is the checkout's own file.
