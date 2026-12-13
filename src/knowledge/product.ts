@@ -117,8 +117,7 @@ import { reportedNewTokens } from '../fill/agent-meter.js';
 import { noRunUsage, readKindUsage, readRunObservedUsage, readRunObservedUsages, type KindUsageView } from '../adapters/agent-usage.js';
 import type { AgentUsageReport } from '../graph/agent-usage.js';
 import { personBinding, personDecisionBinding, personOperationBinding, agentBinding } from '../graph/system-installation.js';
-import { authoredEntity, type AuthoredArguments } from '../graph/authored.js';
-import { acquireGraphWriteLock } from '../graph/write.js';
+import { authoredEntity, checkAuthoredPublication, type AuthoredArguments } from '../graph/authored.js';
 import { claimWork, readyWork, releaseWork, workView, type WorkListFilters } from '../graph/work-queue.js';
 import type { GraphContract } from '../graph/contract.js';
 import { importAuthored } from './import-authored.js';
@@ -618,9 +617,9 @@ export class KnowledgeProduct {
 
       const binding = by === undefined ? undefined : await personBinding(owner, graphContractOf(publication.manifest), by.name);
       const answer = await owner.transaction(writing ? 'write' : 'snapshot', async (tx) => {
-        if (writing) await acquireGraphWriteLock(tx);
-        const current = await readPublishedManifestWithRevision(tx, {}, this.publishedManifests);
-        if (current === undefined || (writing && current.revision !== publication.revision)) {
+        if (writing) await checkAuthoredPublication(tx, publication.revision, this.publishedManifests);
+        const current = writing ? publication : await readPublishedManifestWithRevision(tx, {}, this.publishedManifests);
+        if (current === undefined) {
           throw new LoopRefusal(409, 'The published catalogue changed. Retry the operation.');
         }
         const result = await authoredEntity(tx, current.manifest, identity.name, binding, action === 'update' ? 'edit' : action, kind, args);

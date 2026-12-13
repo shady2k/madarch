@@ -17,6 +17,7 @@ import { catalogueRequests, parseRequest } from './door-contract.js';
 import { fieldPath, fits, GraphRefusal } from './validation.js';
 import { entityId, EntityIdRefusal, resolveEntityId } from './entity-id.js';
 import { creatingOperationOf, personWordsOf, requestBytes, type PersonRequest, RequestRefusal } from './person-request.js';
+import { readPublishedManifestWithRevision } from './manifest-publication.js';
 
 export type AuthoredAction = 'list' | 'read' | 'create' | 'edit' | 'delete' | 'schema';
 export interface AuthoredArguments {
@@ -54,6 +55,13 @@ export class AuthoredRefusal extends Error {
     super(`${import.meta.path}:1: ${message}`);
     this.field = message.startsWith('field "') ? message.slice(7, message.indexOf('"', 7)) : undefined;
   }
+}
+
+/** Fence a prepared author binding against catalogue updates until its write commits. */
+export async function checkAuthoredPublication(tx: OuterTransaction, expectedRevision: string, cache: Map<string, KindsManifest>): Promise<void> {
+  await acquireGraphWriteLock(tx);
+  const current = await readPublishedManifestWithRevision(tx, {}, cache);
+  if (current?.revision !== expectedRevision) throw new AuthoredRefusal(409, 'The published catalogue changed. Retry the operation.');
 }
 
 const UID_BIRTH_ATTEMPTS = 4;
