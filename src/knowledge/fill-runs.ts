@@ -289,18 +289,21 @@ export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId:
   /**
    * The questions the producer generation each waiting unit names asked, whatever run asked them (ALX-3959): a run that
    * inherited another run's answer shows the question that answer opened, and that question belongs to the earlier run's
-   * attempts. One read per named generation, and none when the page was not asked for questions.
+   * attempts. One read per named generation, and none at all when no wait names one: a healthy run pays for no
+   * transaction here, and the pairs are collected before it opens (the review of ALX-3959, finding 4).
    */
-  const generationQuestions = question === undefined ? new Map<string, readonly AskedQuestion[]>() : await owner.transaction('snapshot', async executor => {
-    const held = new Map<string, readonly AskedQuestion[]>();
-    for (const wait of waits.values()) {
-      if (wait === undefined || !('unitId' in wait) || wait.unitId === undefined || !('generation' in wait) || wait.generation === undefined) continue;
-      const key = `${wait.unitId}@${String(wait.generation)}`;
-      if (held.has(key)) continue;
-      held.set(key, await readGenerationQuestions(executor, wait.unitId, wait.generation, question, options.contract));
-    }
-    return held;
-  });
+  const askedPairs = question === undefined
+    ? []
+    : [...new Map([...waits.values()].flatMap(wait => wait === undefined || !('unitId' in wait) || wait.unitId === undefined || !('generation' in wait) || wait.generation === undefined
+      ? []
+      : [[`${wait.unitId}@${String(wait.generation)}`, { unitId: wait.unitId, generation: wait.generation }] as const])).values()];
+  const generationQuestions = askedPairs.length === 0
+    ? new Map<string, readonly AskedQuestion[]>()
+    : await owner.transaction('snapshot', async executor => {
+      const held = new Map<string, readonly AskedQuestion[]>();
+      for (const pair of askedPairs) held.set(`${pair.unitId}@${String(pair.generation)}`, await readGenerationQuestions(executor, pair.unitId, pair.generation, question!, options.contract));
+      return held;
+    });
   return {
     ...summary,
     ...(run.state === 'completed_partial' ? { error: partialReason() } : {}),

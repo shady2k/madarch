@@ -2101,6 +2101,7 @@ test('a skip caused by a reused producer names the generation, its answer and th
   const completion = {
     unitId: 'plugin-turns/agent-fill:demo.domain', generation: 3, kind: 'demo.domain', plugin: 'agent-fill',
     outcome: 'abstained', answer: 'abstained', reused: true, producedIn: 'fill-20261210T063401705Z', produced: 0,
+    reason: 'the agent found no domain in this repository',
   };
   runAnswer = {
     ...RUN, state: 'completed_partial', phase: 'partial', final: true, finishedAt: new Date().toISOString(), remainingMs: null, publishedUnits: 1, records: 0,
@@ -2111,8 +2112,10 @@ test('a skip caused by a reused producer names the generation, its answer and th
     ],
     units: [
       { unitId: 'plugin-turns/agent-fill:demo.domain', stage: 'plugin-turns', scope: 'demo.domain', status: 'published', phase: 'done', generation: 3, attempts: 1 },
+      // The wait the orchestrator records for a role a kind's key edges require: `missing-parent` names the role and the
+      // producer generation it checked, never the `producer` cause of an `after` edge (the review of ALX-3959, finding 1).
       { unitId: 'plugin-turns/agent-fill:demo.term', stage: 'plugin-turns', scope: 'demo.term', status: 'skipped', phase: 'skipped', generation: 1, attempts: 0,
-        wait: { cause: 'producer', unitId: 'plugin-turns/agent-fill:demo.domain', generation: 3, completion,
+        wait: { cause: 'missing-parent', parentKind: 'demo.domain', unitId: 'plugin-turns/agent-fill:demo.domain', generation: 3, completion,
           questions: [{ kind: 'question', uid: asked, text: 'Which business areas does madarch serve, and which of them are in scope for the first release?', answer: null }] } },
     ],
     entities: [], entityTotals: [], outcomes: [completion], events: [],
@@ -2121,16 +2124,24 @@ test('a skip caused by a reused producer names the generation, its answer and th
   try {
     // The title states what the run waits on and what that producer answered, never that everything was already written.
     expect(page.container.querySelector('[data-testid="fill-run-result-title"]')?.textContent).toBe('Ничего не создано: ждёт «Домены» (ответ: не нашёл)');
-    // The row names the producer, the generation it checked and that generation's own answer.
+    // The row states the role that stood empty, the producer the run checked, the generation and that generation's own
+    // answer — a card that names only the role leaves the reader without the facts the skip is about (finding 1).
     const waits = page.container.querySelector('[data-testid="fill-run-unit-waits"]')?.textContent ?? '';
-    expect(waits).toContain('Домены');
+    expect(waits).toContain('Нет обязательного родителя вида «Домены».');
+    expect(waits).toContain('Домены (agent-fill)');
     expect(waits).toContain('поколение 3');
     expect(waits).toContain('фактов нет: данных не нашлось');
+    // The producer's own reason follows it, as the run recorded it.
+    expect(waits).toContain('Причина производителя: «the agent found no domain in this repository»');
     // The record is the earlier run's, and the row says which run produced it.
     expect(page.container.querySelector('[data-testid="fill-run-unit-reused"]')?.textContent).toContain('fill-20261210T063401705Z');
     // The question that generation asked opens on its own page, the address the Problems listing links.
     expect(page.container.querySelector('[data-testid="fill-run-unit-question-link"]')?.getAttribute('href')).toBe(`/e/question/${asked}`);
     expect(page.container.querySelector('[data-testid="fill-run-unit-question-link"]')?.textContent).toBe('Ответить на вопрос');
+    // The question's own words stand beside the link: several questions of one generation are told apart, not three
+    // identical «Ответить на вопрос» rows (finding 5).
+    expect(page.container.querySelector('[data-testid="fill-run-unit-question-text"]')?.textContent)
+      .toBe('«Which business areas does madarch serve, and which of them are in scope for the first release?»');
     // The trace is named by the run itself: «Все» in the source menu does not promise it.
     expect(page.container.querySelector('[data-testid="fill-run-trace-link"]')?.getAttribute('href')).toBe('/p/logs?run=fill-run-1&source=trace');
   } finally { await page.close(); }
@@ -2150,13 +2161,71 @@ test('a reused generation without a recorded question states the limit', async (
     selected: ['demo.domain'], order: ['demo.domain'],
     groups: [{ kind: 'demo.term', group: 'docs', plugin: 'agent-fill', done: 0, total: 1, state: 'skipped', phase: 'skipped' }],
     units: [{ unitId: 'plugin-turns/agent-fill:demo.term', stage: 'plugin-turns', scope: 'demo.term', status: 'skipped', phase: 'skipped', generation: 1, attempts: 0,
-      wait: { cause: 'producer', unitId: 'plugin-turns/agent-fill:demo.domain', generation: 3, completion, questions: [] } }],
+      wait: { cause: 'missing-parent', parentKind: 'demo.domain', unitId: 'plugin-turns/agent-fill:demo.domain', generation: 3, completion, questions: [] } }],
     entities: [], entityTotals: [], outcomes: [completion], events: [],
   };
   const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' }, navigation);
   try {
     expect(page.container.querySelector('[data-testid="fill-run-unit-question-missing"]')?.textContent).toBe('Вопрос этого поколения в графе не записан.');
     expect(page.container.querySelector('[data-testid="fill-run-unit-question-link"]')).toBeNull();
+  } finally { await page.close(); }
+});
+
+/**
+ * A healthy repeat (the review of ALX-3959, finding 2): every unit was inherited from the run before, and each of those
+ * records says it found its entities already written. The title says the run changed nothing, never that a producer found
+ * no entity — that sentence contradicted the run's own rows.
+ */
+test('a healthy repeat whose every unit was inherited says nothing changed, never that nothing was found', async () => {
+  const outcome = {
+    unitId: 'disk:demo.alpha', generation: 1, kind: 'demo.alpha', plugin: 'disk',
+    outcome: 'unchanged', answer: 'unchanged', reused: true, producedIn: 'fill-20261210T063401705Z', produced: 12,
+  };
+  runAnswer = {
+    ...RUN, state: 'succeeded', phase: 'succeeded', final: true, finishedAt: new Date().toISOString(), remainingMs: 0, publishedUnits: 1, records: 0,
+    selected: ['demo.alpha'], order: ['demo.alpha'],
+    groups: [{ kind: 'demo.alpha', group: 'code', plugin: 'disk', done: 1, total: 1, state: 'published', phase: 'done' }],
+    units: [{ unitId: 'disk:demo.alpha', stage: 'disk:demo.alpha', scope: 'file', status: 'published', phase: 'done', generation: 1, attempts: 1 }],
+    entities: [], entityTotals: [], outcomes: [outcome], events: [],
+  };
+  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
+  try {
+    expect(page.container.querySelector('[data-testid="fill-run-result-title"]')?.textContent).toBe('Ничего не изменено: всё уже было записано');
+    expect(page.container.querySelector('[data-testid="fill-run-group-result"]')?.textContent).toBe('Ничего не изменено: всё уже было записано');
+  } finally { await page.close(); }
+});
+
+/**
+ * A blocked run whose prerequisite ran in this run and changed nothing (the review of ALX-3959, finding 2, case 2): the
+ * live `unchanged` record answers nothing about the skip the reader has to act on, so the title states the wait, and only
+ * a run that was not blocked says «ничего не изменено».
+ */
+test('a blocked run states what it waits on even when a prerequisite ran and changed nothing', async () => {
+  const domain = { ...NAVIGATION.kinds[0]!, kind: 'demo.domain', one: 'Домен', many: 'Домены', definition: 'Домен продукта', group: 'demo.docs', taken: true, count: 0, entryId: 'e5' };
+  const term = { ...NAVIGATION.kinds[1]!, kind: 'demo.term', one: 'Термин', many: 'Термины', definition: 'Термин продукта', group: 'demo.docs', taken: true, count: 0, entryId: 'e6' };
+  const navigation = { ...NAVIGATION, kinds: [domain, term] };
+  const prerequisite = { unitId: 'disk:demo.alpha', generation: 1, kind: 'demo.alpha', plugin: 'disk', outcome: 'unchanged', produced: 12 };
+  const completion = {
+    unitId: 'plugin-turns/agent-fill:demo.domain', generation: 1, kind: 'demo.domain', plugin: 'agent-fill',
+    outcome: 'abstained', answer: 'abstained', reused: true, producedIn: 'fill-20261210T063401705Z', produced: 0,
+  };
+  runAnswer = {
+    ...RUN, state: 'completed_partial', phase: 'partial', final: true, finishedAt: new Date().toISOString(), remainingMs: null, publishedUnits: 1, records: 0,
+    selected: ['demo.alpha', 'demo.domain', 'demo.term'], order: ['demo.alpha', 'demo.domain', 'demo.term'],
+    groups: [
+      { kind: 'demo.alpha', group: 'code', plugin: 'disk', done: 1, total: 1, state: 'published', phase: 'done' },
+      { kind: 'demo.term', group: 'docs', plugin: 'agent-fill', done: 0, total: 1, state: 'skipped', phase: 'skipped' },
+    ],
+    units: [
+      { unitId: 'disk:demo.alpha', stage: 'disk:demo.alpha', scope: 'file', status: 'published', phase: 'done', generation: 1, attempts: 1 },
+      { unitId: 'plugin-turns/agent-fill:demo.term', stage: 'plugin-turns', scope: 'demo.term', status: 'skipped', phase: 'skipped', generation: 1, attempts: 0,
+        wait: { cause: 'missing-parent', parentKind: 'demo.domain', unitId: completion.unitId, generation: completion.generation, completion } },
+    ],
+    entities: [], entityTotals: [], outcomes: [prerequisite, completion], events: [],
+  };
+  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' }, navigation);
+  try {
+    expect(page.container.querySelector('[data-testid="fill-run-result-title"]')?.textContent).toBe('Ничего не создано: ждёт «Домены» (ответ: не нашёл)');
   } finally { await page.close(); }
 });
 

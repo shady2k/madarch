@@ -219,23 +219,24 @@ export function runResultWords(run: FillRunDetail, agentOf: (plugin: string) => 
   // producers looked and found nothing.
   if (run.phase === 'failed' || run.phase === 'stopped') return t(`knowledge.fillRun.final.${run.phase}`);
   const outcomes = run.outcomes ?? [];
-  // A record this run inherited from an earlier one is that run's answer, not a finding of this one (ALX-3959): an
-  // inherited «unchanged» never tells a reader this run found everything already written.
-  const live = outcomes.filter((one) => one.reused !== true);
-  // A movement that wrote nothing is told as one when any unit's own answer says it read the product and found its
-  // entities already written (madarch-repeat-fill-unchanged-words-7wc96): a mixed repeat — one unit that found everything
-  // recorded, another that found nothing to write — changed nothing either, and «плагин не нашёл ни одной сущности» would
-  // contradict the row of the unit that did find them (the review of ALX-3478, finding 4). Only a run whose every unit
-  // found nothing says that.
-  if (live.some((one) => one.outcome === 'unchanged' || (one.produced ?? 0) > 0)) return t('knowledge.fillRun.result.unchanged');
   // A run that wrote nothing because a kind waited on a producer that answered without facts says what it waited on
   // (ALX-3959): «Ничего не создано: ждёт «Домены» (ответ: не нашёл)», never a bare «не нашёл ни одной сущности» that
-  // hides a skip the reader has to act on.
+  // hides a skip the reader has to act on. The block stands before any unit's finding: a prerequisite that ran in this
+  // run and changed nothing must not answer for the skip the reader has to act on (the review of ALX-3959, finding 2).
   const refused = runStopOf(run);
   if (refused.kind === 'dependency-blocked' && refused.producer !== undefined) {
     const kind = refused.producer.kind;
     return t('knowledge.fillRun.result.waitsFor', { kind: labelOf(kind) ?? kind, answer: answerWords(refused.producer, t) });
   }
+  // A movement that wrote nothing is told as one when any unit's own answer says it read the product and found its
+  // entities already written (madarch-repeat-fill-unchanged-words-7wc96): a mixed repeat — one unit that found everything
+  // recorded, another that found nothing to write — changed nothing either, and «плагин не нашёл ни одной сущности» would
+  // contradict the row of the unit that did find them (the review of ALX-3478, finding 4). Only a run whose every unit
+  // found nothing says that. A healthy repeat inherits every unit it found unchanged, and those records are the answer
+  // that nothing was written: filtering them out left the title of such a run saying «не нашёл ни одной сущности» against
+  // its own rows (the review of ALX-3959, finding 2). An inherited `abstained` states `abstained` and produced nothing,
+  // so it never reaches this branch.
+  if (outcomes.some((one) => one.outcome === 'unchanged' || (one.produced ?? 0) > 0)) return t('knowledge.fillRun.result.unchanged');
   const producers = new Set(run.groups.filter((group) => group.total > 0).map((group) => groupResultOf(run, group, agentOf).agent ? 'agent' : 'plugin'));
   if (producers.size === 1) return t(producers.has('agent') ? 'knowledge.fillRun.result.nothingAgent' : 'knowledge.fillRun.result.nothingPlugin');
   return t('knowledge.fillRun.result.nothing');
@@ -372,18 +373,27 @@ const STOP_ALARMING: readonly RunStopKind[] = ['partial-facts', 'partial', 'abst
  * completion, still names the unit and leaves the numbers to its own rows.
  */
 export function waitWords(wait: FillRunWait, labelOf: (kind: string) => string | undefined, pluginName: (name: string) => string | undefined, t: TFunction): string {
-  if (wait.cause === 'missing-parent') {
-    if (wait.parentKinds !== undefined) {
-      return t('knowledge.fillRun.missingParentAlternatives', { kinds: wait.parentKinds.map(kind => labelOf(kind) ?? kind).join(', ') });
-    }
-    return t('knowledge.fillRun.missingParent', { kind: labelOf(wait.parentKind ?? '') ?? wait.parentKind ?? '' });
-  }
+  // The role that stood empty is the block's own sentence, and the producer the run checked is a fact beside it (ALX-3959):
+  // a role a kind's key edges require is satisfied by a producer, so a card that names only the missing role leaves a
+  // reader without who answered it, which generation, and what that answer was — the very facts the skip is about.
+  const missing = wait.cause !== 'missing-parent'
+    ? undefined
+    : wait.parentKinds !== undefined
+      ? t('knowledge.fillRun.missingParentAlternatives', { kinds: wait.parentKinds.map(kind => labelOf(kind) ?? kind).join(', ') })
+      : t('knowledge.fillRun.missingParent', { kind: labelOf(wait.parentKind ?? '') ?? wait.parentKind ?? '' });
   if (wait.completion !== undefined) {
     const producer = producerWords(wait.completion, labelOf, pluginName, t);
+    const outcome = completionWords(wait.completion, t);
+    if (missing !== undefined) {
+      return wait.generation === undefined
+        ? t('knowledge.fillRun.missingParentWaits', { missing, producer, outcome })
+        : t('knowledge.fillRun.missingParentWaitsGeneration', { missing, producer, generation: wait.generation, outcome });
+    }
     return wait.generation === undefined
-      ? t('knowledge.fillRun.unitWaits', { producer, outcome: completionWords(wait.completion, t) })
-      : t('knowledge.fillRun.unitWaitsGeneration', { producer, generation: wait.generation, outcome: completionWords(wait.completion, t) });
+      ? t('knowledge.fillRun.unitWaits', { producer, outcome })
+      : t('knowledge.fillRun.unitWaitsGeneration', { producer, generation: wait.generation, outcome });
   }
+  if (missing !== undefined) return missing;
   const unit = wait.unitId === undefined ? '' : wait.generation === undefined ? wait.unitId : `${wait.unitId} (${t('knowledge.fillRun.generation', { generation: wait.generation })})`;
   if (wait.cause === 'child') return t('knowledge.fillRun.unitWaitsChild');
   return t(wait.cause === 'root' ? 'knowledge.fillRun.unitWaitsRoot' : 'knowledge.fillRun.unitWaitsUnknown', { unit });
@@ -981,10 +991,13 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
                     )}
                     {asked.map((question) => {
                       // The question's own page, the address the Problems listing itself links to: the reader reaches
-                      // the question that was asked, not a list they then have to search (ALX-3959, ALX-3472).
+                      // the question that was asked, not a list they then have to search (ALX-3959, ALX-3472). The
+                      // question's own words stand beside the link, so several questions of one generation are told apart
+                      // instead of reading as the same link several times (the review of ALX-3959, finding 5).
                       const href = entityAddress(question.kind, question.uid);
                       return (
                         <Paragraph small key={question.uid} data-testid="fill-run-unit-question">
+                          <Text data-testid="fill-run-unit-question-text">{t('common.quoted', { text: question.text })}</Text>{' '}
                           <TextLink
                             href={context.base + href}
                             onClick={(event) => { event.preventDefault(); context.open(href); }}

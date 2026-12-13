@@ -830,7 +830,9 @@ test('a run names the generation an earlier run left, that run\'s answer and the
       }],
     });
   });
-  const sentence = (await import('../src/fill/wait-cause.js')).producerBlockReason(domain, 3, 'abstained');
+  // The sentence the orchestrator itself writes for a role a kind's key edges require: the fill records the role and the
+  // producer generation it evaluated, never the `producer` cause of an `after` edge (the review of ALX-3959, finding 3).
+  const sentence = (await import('../src/fill/wait-cause.js')).missingParentReason([domain], [{ unitId: domain, generation: 3, outcome: 'abstained' }]);
   await appendProgress(owner, { runId: later, at: 50_011, stage: 'plugin-turns', unitId: term, generation: 1, kind: 'unit-blocked', summary: sentence });
   // The store's question kind keeps its words in `label`; the case states no answer field, so the question reads as the
   // open one it is until a person writes one.
@@ -853,12 +855,51 @@ test('a run names the generation an earlier run left, that run\'s answer and the
   expect(waiting).toMatchObject({
     status: 'skipped',
     wait: {
-      cause: 'producer', unitId: domain, generation: 3,
+      cause: 'missing-parent', parentKind: domain,
+      producers: [{ unitId: domain, generation: 3, outcome: 'abstained' }],
+      unitId: domain, generation: 3,
       completion: expect.objectContaining({ reused: true, producedIn: earlier, answer: 'abstained' }),
       questions: [{ kind: 'question', uid: asked, text: 'Which business areas does madarch serve, and which of them are in scope for the first release?', answer: null }],
     },
   });
 });
+
+/**
+ * Two real fills through the orchestrator (the review of ALX-3959, finding 3): the fixture's `key-parents` mode makes a
+ * kind's key edges require a parent role, so the first fill leaves a generation that answered nothing and the second run
+ * inherits it. Nothing here writes a run's state by hand — the sentence, the generation, the inheritance and the answer
+ * are what the fill recorded, which is the shape the card reads and the shape the manual case above had missed.
+ */
+test('two real fills leave the same generation to a dependant, with the run that answered and that answer', async () => {
+  const f = scenarioFixture('key-parents');
+  const { owner: graph, run } = await openScenario(f);
+  try {
+    const first = await run(['Ordering', 'Required'], 'real-key-parents-1');
+    expect(first).toMatchObject({ ok: true, state: 'completed_partial' });
+    const second = await run(['Ordering', 'Required'], 'real-key-parents-2');
+    expect(second.ok).toBe(true);
+    const detail = await readFillRunDetail(graph, 'real-key-parents-2', { now: Date.now(), detail: true }) as unknown as {
+      readonly outcomes: readonly Record<string, unknown>[];
+      readonly units: readonly Record<string, unknown>[];
+    };
+    // The second run holds the first run's generation as its own alias: the answer it shows is the answer that run gave.
+    expect(detail.outcomes).toContainEqual(expect.objectContaining({
+      unitId: 'plugin-turns/scenarios:Parent', generation: 1, kind: 'Parent', plugin: 'scenarios',
+      outcome: 'abstained', answer: 'abstained', reused: true, producedIn: 'real-key-parents-1', produced: 0,
+    }));
+    // The dependant's own record states the role that stood empty and the producer the run checked, and the projection
+    // hands the card that producer's completion — the same wait a real run of the shipped fill produced.
+    expect(detail.units.find((unit) => unit.unitId === 'plugin-turns/scenarios:Required')).toMatchObject({
+      status: 'skipped', phase: 'skipped',
+      wait: {
+        cause: 'missing-parent', parentKind: 'Alternative', parentKinds: ['Alternative', 'Parent'],
+        producers: [{ unitId: 'plugin-turns/scenarios:Parent', generation: 1, outcome: 'abstained' }],
+        unitId: 'plugin-turns/scenarios:Parent', generation: 1,
+        completion: expect.objectContaining({ kind: 'Parent', plugin: 'scenarios', outcome: 'abstained', answer: 'abstained', reused: true, producedIn: 'real-key-parents-1', produced: 0 }),
+      },
+    });
+  } finally { await graph.close(); }
+}, 180_000);
 
 /**
  * A completion whose sentence is a closure refusal carries the refusal's code beside it (ALX-3148, item 5): the answer
