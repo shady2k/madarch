@@ -2,7 +2,7 @@
 import { afterAll, expect, test } from 'bun:test';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { readFileSync } from 'node:fs';
-import { composePage, splitResponse, type Bootstrap } from '../../../src/page-contract/index.js';
+import { composePage, readTemplate, splitResponse, type Bootstrap } from '../../../src/page-contract/index.js';
 GlobalRegistrator.register({ url: 'http://localhost/e/sample.reader/owner' });
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const { act, createElement } = await import('react');
@@ -13,15 +13,20 @@ await import('./i18n.js');
 afterAll(() => { GlobalRegistrator.unregister(); });
 
 test('the composed use-case page renders its steps in numeric order', async () => {
+  const templateName = 'use-case';
+  const templates = [templateName, 'entity'].map(name => ({
+    name, body: readFileSync(new URL(`../../../catalog/templates/pages/${name}.yaml`, import.meta.url), 'utf8'),
+  }));
+  const declaration = readTemplate(templates[0]!.body, { name: templateName });
+  expect(declaration.findings).toEqual([]);
+  const kind = declaration.template!.records[0]!;
+  expect(kind).toBeDefined();
   const bootstrap: Bootstrap = {
-    structureRevision: 'fixture', home: null, catalogueTemplate: 'entity',
-    templates: ['entity', 'use-case'].map(name => ({
-      name, body: readFileSync(new URL(`../../../catalog/templates/pages/${name}.yaml`, import.meta.url), 'utf8'),
-    })),
-    recordTemplates: [{ kind: 'doc.use-case', template: 'use-case' }],
+    structureRevision: 'fixture', home: null, catalogueTemplate: 'entity', templates,
+    recordTemplates: [{ kind, template: templateName }],
     ownTemplates: [], roles: [], roleLeads: [],
   };
-  const page = composePage(bootstrap, { kind: 'doc.use-case', id: 'scenario-1' });
+  const page = composePage(bootstrap, { kind, id: 'scenario-1' });
   expect(page.findings).toEqual([]);
   const steps = page.sections.find(section => section.id === 'steps')!;
   expect(steps.query).toContain('orderBy: [{field: "order"}]');
