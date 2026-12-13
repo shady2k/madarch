@@ -77,7 +77,7 @@ test('legacy model selection preserves the independently reported model', async 
 });
 
 describe('asking an installed adapter', () => {
-  function adapter(extra: string): { env: Record<string, string>; record: string } {
+  function adapter(extra: string): { env: { HOME: string; PATH: string }; record: string } {
     const where = folder();
     const bin = join(where, 'bin');
     mkdirSync(bin);
