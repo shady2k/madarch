@@ -40,6 +40,9 @@ export async function agentSummary(
   });
   const key = Object.fromEntries((kind.key ?? []).map(name => [name, '<' + name + '>']));
   const example = { key, evidence: { path: 'path/to/source', lineStart: 1, lineEnd: 1, quote: 'Exact source line' } };
+  const relatedExample = { ...example, requiredRelations: [
+    { kind: '<relation kind>', side: 'from', target: { kind: '<target kind>', key: { name: '<target key>' } } },
+  ] };
   return [
     'Graph summary',
     'Languages: ' + JSON.stringify({ product: manifest.language ?? 'en', catalogue: Object.keys(entry?.labels ?? {}).sort(byCodePoint) }),
@@ -59,8 +62,10 @@ export async function agentSummary(
     'madarch show <kind> gives scoped Graph context.',
     'Append one JSON fact per line to out/facts.jsonl. Keep evidence.path, lineStart, lineEnd and the exact quote.',
     'Entity lines have key, optional keyEdges and values. Relation lines have kind, from, to and optional values.',
-    'Use kind and key to refer to an existing entity. Use requiredRelations to include a mandatory link with its entity.',
+    'Include each mandatory link listed in Task.requiredRelations in the same entity row. The side is the endpoint occupied by the entity on that row.',
     'Example: ' + JSON.stringify(example),
-    'Finish the turn normally, or reply with the single word complete, partial or none.',
+    'Example with a mandatory link: ' + JSON.stringify(relatedExample),
+    'A requiredRelations item may include values and evidence. It inherits the row evidence if omitted. Include a discriminator only when the task requires it.',
+    'If any assigned scope is unread, reply with exactly partial. After a complete search reply with exactly complete when you found facts, or exactly none when you found none.',
   ].join('\n');
 }

@@ -309,6 +309,9 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
       const domainTurn = turns.find((turn) => turn.task.kind === 'domain');
       const moduleTurn = turns.find((turn) => turn.task.kind === 'code.module');
       if (domainTurn === undefined || moduleTurn === undefined) throw new Error(`the fill ran no turn for both kinds: ${JSON.stringify(turns.map((turn) => turn.task.kind))}`);
+      expect(moduleTurn.task).toMatchObject({ requiredRelations: expect.arrayContaining([
+        { kind: 'code.module-folder', side: 'from', targetKinds: ['code.directory'], discriminatorRequired: false },
+      ]) });
       const exchanges = readRunAgentExchanges(join(f.home, 'traces'), 'fixture-graph-agent').units;
       expect(exchanges.find(exchange => exchange.unit.endsWith(':domain'))?.opened.map(open => open.path ?? null))
         .toEqual(expect.arrayContaining(['src/orders/create-order.ts', 'src/identity/login.ts']));
@@ -638,6 +641,9 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
       expect(partial?.summary).toContain('published what it held (4)');
       const diagnostics = events.filter(event => event.kind === 'unit-progress' && event.summary.startsWith('out/facts.jsonl:'));
       expect(diagnostics.map(event => event.summary.split(' ')[0])).toEqual([3, 4, 5, 6, 9].map(line => 'out/facts.jsonl:' + line));
+      expect(diagnostics[0]?.summary).toContain('colour');
+      expect(diagnostics[0]?.summary).not.toContain('/entities/0');
+      expect(diagnostics[1]?.summary).toContain('outside the unit output');
       expect(diagnostics[2]?.summary).toContain('/evidence/path');
       expect(diagnostics[3]?.summary).toContain('/evidence/quote');
       expect(diagnostics[4]?.summary).toContain('complete UTF-8 JSON');

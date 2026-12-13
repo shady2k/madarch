@@ -501,6 +501,17 @@ describe('task-oriented batch receipts', () => {
     expect(JSON.stringify(answer)).not.toContain('/private/store');
     expect(submission.read().vertices).toHaveLength(0);
   });
+
+  test('a recognized graph refusal keeps its reason without the writer location', async () => {
+    const { submission } = setup({ commit: async () => {
+      throw new Error('/private/store/writer.ts:16: REQUIRED_PARENT Supply the owning repository.');
+    } });
+    const answer = await submission.putBatch('vertices', [vertex]);
+    expect(answer).toMatchObject({ error: { code: 'NOT_COMMITTED', items: [
+      { status: 'rejected', reason: 'REQUIRED_PARENT Supply the owning repository.' },
+    ] } });
+    expect(JSON.stringify(answer)).not.toContain('/private/store');
+  });
 });
 
 test('resolved problems deduplicate and participate in final coverage', async () => {

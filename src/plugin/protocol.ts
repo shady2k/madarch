@@ -58,6 +58,12 @@ export interface CatalogueAgentTask {
   readonly fields: readonly { readonly name: string; readonly meaning: string }[];
   readonly keyEdges: readonly { readonly role: string; readonly edge: string; readonly side: 'from' | 'to'; readonly parentKinds?: readonly string[] }[];
   readonly relations: readonly { readonly kind: string; readonly from: string | readonly string[]; readonly to: string | readonly string[] }[];
+  readonly requiredRelations?: readonly {
+    readonly kind: string;
+    readonly side: 'from' | 'to';
+    readonly targetKinds: readonly string[];
+    readonly discriminatorRequired: boolean;
+  }[];
 }
 
 /** How a unit ended: complete, or partial with the cause. */

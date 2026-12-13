@@ -33,14 +33,17 @@ export async function settleAgentFacts(turn: AgentFileTurn, host: {
     line++;
     const newline = turn.bytes.indexOf(10, start);
     const end = newline === -1 ? turn.bytes.length : newline;
+    const bytes = turn.bytes.subarray(start, end);
+    start = end + 1;
     let body: unknown;
     let problem: string | undefined;
     try {
-      body = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(turn.bytes.subarray(start, end)));
+      const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+      if (text.trim() === '') continue;
+      body = JSON.parse(text);
     } catch {
       problem = 'Expected one complete UTF-8 JSON fact.';
     }
-    start = end + 1;
     if (problem === undefined) {
       try { problem = await host.accept(body); }
       catch (error) {
@@ -59,7 +62,7 @@ export async function settleAgentFacts(turn: AgentFileTurn, host: {
   const submitted = host.read();
   const marker = turn.text.trim();
   const hasFacts = submitted.vertices.length + submitted.edges.length > 0;
-  const cleanNone = marker === 'none' && !hasFacts && line === 0;
+  const cleanNone = marker === 'none' && !hasFacts && accepted === 0 && rejected === 0;
   const cause = turn.bound ?? (turn.stopReason !== 'end_turn' ? 'ACP stopped with ' + turn.stopReason + '.' :
     rejected > 0 ? String(rejected) + ' fact line(s) refused. See the output line diagnostics.' :
     host.incomplete ?? (submitted.problems.length > 0 ? 'The attempt reported places it could not read.' :

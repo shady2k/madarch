@@ -395,6 +395,10 @@ export class PluginAgentBridge {
           if (collect === undefined || !promptSent || (!(error instanceof AcpConnectionLost) && !(error instanceof UnitBoundStop) && !controller.signal.aborted)) throw error;
           exchange?.cancelled();
           const submitted = await settle('interrupted', '', cut?.message ?? (error instanceof Error ? error.message : String(error)));
+          if (submitted.vertices.length + submitted.edges.length === 0) {
+            if (cut !== undefined) throw new UnitBoundStop(cut.bound === 'budget-pause' ? 'pause' : 'loop', cut.message);
+            throw error;
+          }
           completed = true;
           return { submitted } as const;
         });
@@ -431,6 +435,12 @@ export class PluginAgentBridge {
         const submitted = collect === undefined ? this.options.readSubmission?.() :
           await settle(controller.signal.aborted ? 'cancelled' : answer.stopReason, answer.text, loopStop?.message ?? stop?.message);
         if (submitted === undefined) throw unusable('this host gives the unit no submission, so no answer of its agent can be taken');
+        if (collect !== undefined && submitted.vertices.length + submitted.edges.length === 0) {
+          if (loopStop !== undefined) throw new UnitBoundStop(loopStop.bound === 'budget-pause' ? 'pause' : 'loop', loopStop.message);
+          if (stop !== undefined) throw new UnitBoundStop('tokens', stop.message);
+          controller.signal.throwIfAborted();
+          if (answer.stopReason !== 'end_turn') throw unusable(`ACP stopped with ${answer.stopReason}.`);
+        }
         if (submitted.end === undefined) {
           throw unusable(submitted.vertices.length + submitted.edges.length === 0
             ? 'the agent submitted no facts and no result status'

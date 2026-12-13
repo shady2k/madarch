@@ -674,17 +674,15 @@ export function trackedPluginAnswerer(graph: { query(text: string): Promise<read
 
 /**
  * The hard loop breaker of one plugin turn (owner's decision, 2026-11-30): its bounds come from the unit's own plan —
- * the output kinds it fills, the relations it may state and the fields of its named outputs — so an agent that reads
- * without ever committing a batch, or repeats one refusal at unchanged inputs, is cut whatever the run's budget says.
+ * the output kinds it fills, the relations it may state and the fields of its named outputs.
  * It is created for every attempt of an agent unit and no other: a deterministic turn makes no tool call to guard.
  */
 function pluginUnitBreaker(unit: PluginTurnUnit, outputs: { readonly vertices: readonly { readonly fields: readonly unknown[] }[]; readonly edges: readonly unknown[] }, inputs: number): TurnBreaker | undefined {
   if (unit.plugin.contract?.agent === undefined) return undefined;
   const fields = outputs.vertices.reduce((sum, vertex) => sum + vertex.fields.length, 0);
-  // Two live domain turns exhausted 24 calls before a batch. Allow 30 research calls plus ten for a first
-  // submission and follow-up, within the existing whole-turn bound (madarch-y2tz0).
-  const researchCalls = unit.plugin.id === 'agent-fill' ? 40 : 0;
-  return new TurnBreaker(breakerLimitsOf({ kinds: Math.max(1, outputs.vertices.length), relations: outputs.edges.length, fields, inputs, researchCalls }));
+  // File submissions are admitted after the turn. Only total calls and repeated refusals can bound it while it runs.
+  const { calls, repeatedFailures } = breakerLimitsOf({ kinds: Math.max(1, outputs.vertices.length), relations: outputs.edges.length, fields, inputs });
+  return new TurnBreaker({ calls, repeatedFailures });
 }
 
 /** The agent units this run's plan names: one per kind each plugin that declares an agent fills. */
@@ -745,7 +743,10 @@ function unitStopped(id: string, code: string, message: string): Error {
  * source text through the pinned path commands.
  */
 type TaskEdge = { readonly kind: string; readonly from: string | readonly string[]; readonly to: string | readonly string[] };
-export function agentTaskOf(kind: KindDecl, outputs: PluginContractDeclaration, edges: readonly TaskEdge[] = outputs.edges): CatalogueAgentTask {
+export function agentTaskOf(
+  kind: KindDecl, outputs: PluginContractDeclaration, edges: readonly TaskEdge[] = outputs.edges,
+  requiredRelations: NonNullable<CatalogueAgentTask['requiredRelations']> = [],
+): CatalogueAgentTask {
   const vertex = outputs.vertices.find((held) => held.kind === kind.name);
   return {
     kind: kind.name,
@@ -762,6 +763,7 @@ export function agentTaskOf(kind: KindDecl, outputs: PluginContractDeclaration, 
       return { role: role.role, edge: role.edge, side: role.direction, ...(parentKinds === undefined ? {} : { parentKinds }) };
     }),
     relations: outputs.edges.map((edge) => ({ kind: edge.kind, from: edge.from, to: edge.to })),
+    ...(requiredRelations.length === 0 ? {} : { requiredRelations }),
   };
 }
 
@@ -1230,6 +1232,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         unitId: id,
         outputs,
         evidenceContracts: wiring.contract.vertex,
+        evidenceHint: 'Use evidence.path, lineStart, lineEnd and the exact raw quote from the pinned path.',
         ...(incompleteFiles ? { incompleteCoverage: 'The file producer reported incomplete source coverage.' } : {}),
         validateRow: operation => {
           if (operation.edges?.some(edge => agentKeyEdges.has(edge.kind)) === true) {
@@ -1239,7 +1242,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
             checkOperation(id, undefined, operation, false);
           } catch (error) {
             if (!(error instanceof Error)) throw error;
-            throw new SubmissionRefused(error.message);
+            throw new SubmissionRefused(error.message.replace(location + ': ', ''));
           }
         },
         isToolAuthorityRevoked: () => !collecting && (signal?.aborted === true || breaker?.stop() !== undefined),
@@ -1324,7 +1327,8 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
           const { evidence: locator, ...row } = parsed.data;
           const citation = await agentGraph!.reads.evidence(locator);
           let result: Record<string, unknown>;
-          if ('from' in row || 'to' in row) {
+          const isRelation = 'from' in row || 'to' in row;
+          if (isRelation) {
             const { from, to, ...fields } = row;
             const first = await asReference(from);
             const second = await asReference(to);
@@ -1346,7 +1350,11 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
           const refuse = result.error as { code?: string; message?: string; items?: { reason?: string; path?: string; fixHint?: string }[] } | undefined;
           if (refuse === undefined) return undefined;
           const item = refuse.items?.[0];
-          return item === undefined ? (refuse.message ?? 'The fact was refused.') : [item.path, item.reason, item.fixHint].filter(Boolean).join(' ');
+          const prefix = isRelation ? '/edges/0' : '/entities/0';
+          const path = item?.path === prefix || item?.path?.startsWith(prefix + '/') === true
+            ? item.path.slice(prefix.length)
+            : item?.path;
+          return item === undefined ? (refuse.message ?? 'The fact was refused.') : [path, item.reason, item.fixHint].filter(Boolean).join(' ');
         },
       });
     } finally { collecting = false; }
@@ -1636,7 +1644,15 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       // checkout and no locale map is handed to it. Another plugin's agent part keeps its own inputs.
       const catalogueAgent = unit.plugin.contract?.agent?.catalogue === true;
       const agentInputs = unit.plugin.contract?.agent === undefined ? undefined : catalogueAgent
-        ? agentTaskOf(unit.kind, outputs, wiring.contract.edge.map((edge) => ({ kind: edge.name, from: edge.from, to: edge.to })))
+        ? agentTaskOf(unit.kind, outputs, wiring.contract.edge.map((edge) => ({ kind: edge.name, from: edge.from, to: edge.to })),
+            mandatory.flatMap(({ kind, sides }) => sides.map(side => ({
+              kind: kind.name,
+              side,
+              targetKinds: [...new Set(relationGrants.filter(grant => grant.kind === kind.name)
+                .flatMap(grant => grant.ends.filter(pair => pair[side] === unit.kind.name)
+                  .map(pair => pair[side === 'from' ? 'to' : 'from'])))].sort(byCodePoint),
+              discriminatorRequired: kind.repeats === true,
+            }))))
         : { contract: outputs, kinds: [unit.kind], kind: unit.kind, files: [] };
       const inventoryDigests = await publishedInventories(wiring, unit, supportOutputs, codePins, runId);
       const request = { unitId: id, kind: unit.kind.name, key: { pattern: patterns[0] ?? '' }, inputs: catalogueAgent && agentInputs !== undefined ? agentInputs : { ...(agentInputs ?? { ...(patterns[0] === undefined ? {} : { pattern: patterns[0] }), patterns: [...patterns] }), ...(companionSelection === undefined ? {} : { companionSelection }),
@@ -1734,12 +1750,13 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
       // successors may still use those vertices. The finalizer still sees the partial end.
       if (partialReason !== undefined && producedEntries === 0 && (!fileInventory || priorFactCount === 0)) {
         const cut = breaker?.stop();
-        if (cut?.bound === 'budget-pause') throw new UnitBoundStop('pause', cut.message);
-        completeOutcome( { plugin: unit.plugin.id, kind: unit.kind.name, outcome: 'abstained', produced: 0, end: 'partial', problems: problems.length, reason: partialReason });
-        progress?.(`the plugin ${unit.plugin.id} abstained: ${partialReason}`);
+        if (cut !== undefined) throw new UnitBoundStop(cut.bound === 'budget-pause' ? 'pause' : 'loop', cut.message);
+        signal?.throwIfAborted();
         await meter?.flush();
         const stop = meter?.stop();
         if (stop !== undefined) throw unitStopped(id, 'agent-budget', stop.message);
+        completeOutcome( { plugin: unit.plugin.id, kind: unit.kind.name, outcome: 'abstained', produced: 0, end: 'partial', problems: problems.length, reason: partialReason });
+        progress?.(`the plugin ${unit.plugin.id} abstained: ${partialReason}`);
         return;
       }
       if (partialReason !== undefined) progress?.(`the plugin ${unit.plugin.id} answered partly and published what it held (${String(producedEntries)}): ${partialReason}`);

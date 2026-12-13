@@ -2615,6 +2615,7 @@ export class ReadContext {
    * Count visible vertices in one aggregate. Narrow its existence tables to kinds with identities in the snapshot.
    */
   async vertexCounts(wanted: readonly string[]): Promise<Map<string, number>> {
+    await this.developmentSnapshot();
     const published = new Set(this.published.kinds.map(kind => kind.name));
     const candidates = wanted.filter(kind => published.has(kind));
     if (candidates.length === 0) return new Map();

@@ -106,7 +106,7 @@ export function attemptPaths(
   cite: (file: PinnedFile, range: ReadRange, forSubmission?: boolean) => Promise<Citation | undefined>,
 ) {
   let files: Promise<ReadonlyMap<string, PinnedFile>> | undefined;
-  let evidenceFile: { file: PinnedFile; lines: readonly string[]; citation?: Promise<Citation | undefined> } | undefined;
+  const evidenceFiles = new Map<PinnedFile, { lines: readonly string[]; citation?: Promise<Citation | undefined> }>();
   function inventory() {
     files ??= (async () => {
       if (source === undefined) return new Map();
@@ -142,14 +142,16 @@ export function attemptPaths(
       const path = pathOf(locator.path, '/evidence/path');
       const file = (await inventory()).get(path);
       if (file === undefined) throw new PathReadRefusal('/evidence/path', 'The path is unavailable in this attempt.');
-      if (evidenceFile?.file !== file) {
+      let evidenceFile = evidenceFiles.get(file);
+      if (evidenceFile === undefined) {
         const [bytes] = await file.reader.readBlobs([file.entry.path]);
         let content: string;
         try { content = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); }
         catch { throw new PathReadRefusal('/evidence/path', 'The pinned blob is not UTF-8 text.'); }
         if (content.includes('\0')) throw new PathReadRefusal('/evidence/path', 'The pinned blob is binary.');
         const lines = content === '' ? [] : (content.endsWith('\n') ? content.slice(0, -1) : content).split('\n');
-        evidenceFile = { file, lines };
+        evidenceFile = { lines };
+        evidenceFiles.set(file, evidenceFile);
       }
       const { lines } = evidenceFile;
       if (locator.lineEnd > lines.length ||
