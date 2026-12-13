@@ -53,6 +53,34 @@ test('a scratch folder that cannot be made anywhere is one error that names it',
   expect(() => scratchBase({ TMPDIR: join(where, 'gone'), TMP: join(where, 'gone'), MADARCH_HOME: blocked, HOME: join(where, 'user') })).toThrow(join(blocked, 'tmp'));
 });
 
+test('a process whose own temporary folder is gone answers in words instead of failing at mkdtemp', () => {
+  // The case as production meets it (ALX-3957): the daemon's own TMPDIR names a folder the platform deleted, so the
+  // process that asks is the one whose `os.tmpdir()` is gone. The child answers one JSON sentence, and the folder it
+  // could not make is in it — before the fix it died at `mkdtemp` with ENOENT and the route answered 500.
+  const where = folder();
+  const bin = join(where, 'bin');
+  mkdirSync(bin);
+  const record = join(where, 'record.jsonl');
+  writeFileSync(record, '');
+  writeFileSync(join(bin, 'claude-agent-acp'), `#!/bin/sh\nexec ${process.execPath} ${FAKE_AGENT} --record ${record} --models\n`);
+  chmodSync(join(bin, 'claude-agent-acp'), 0o755);
+  const blocked = join(where, 'blocked');
+  writeFileSync(blocked, '');
+  const program = join(where, 'program.ts');
+  writeFileSync(program, `import { queryAgentChoices } from ${JSON.stringify(join(import.meta.dir, '..', 'src', 'knowledge', 'agents.ts'))};\nconsole.log(JSON.stringify(await queryAgentChoices('claude-code', process.env)));\n`);
+  const child = Bun.spawnSync({
+    cmd: [process.execPath, program],
+    env: { HOME: join(where, 'user'), PATH: `${bin}:${process.env.PATH ?? ''}`, TMPDIR: join(where, 'gone'), TMP: join(where, 'gone'), MADARCH_HOME: blocked },
+    stdout: 'pipe', stderr: 'pipe',
+  });
+  const said = child.stdout.toString().trim().split('\n').at(-1) ?? '';
+  expect(child.stderr.toString(), said).toBe('');
+  expect(child.exitCode).toBe(0);
+  const answer = JSON.parse(said) as { ok?: boolean; message?: string };
+  expect(answer.ok).toBe(false);
+  expect(answer.message ?? '').toContain(join(blocked, 'tmp'));
+}, 30_000);
+
 test('the agent choices route answers 409 with the folder it could not make, never a 500', async () => {
   const where = folder();
   const bin = join(where, 'bin');
