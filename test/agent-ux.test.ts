@@ -105,12 +105,19 @@ test('a phrase may be left out beside a filter, and never alone', () => {
 
 test('the fill summary names the pinned reads and file handoff', async () => {
   const manifest = parseKinds('kinds: {}', 'fixture.yaml', '/fixture');
+  const product = {
+    kind: 'product', key: { name: 'example' },
+    evidence: [{ repository: '/fixture/private-product', path: '.', lineStart: 1, lineEnd: 1 }],
+  };
   const guide = await agentSummary(manifest, { name: 'example', source: 'graph', line: 1, title: 'name', relations: [] }, {
     inventory: async () => new Map(),
     summaryCounts: async () => new Map([['fixture.kind', 3]]),
-  }, new Map());
+  }, new Map(), product);
   for (const command of ['ls', 'cat', 'grep', 'show']) expect(guide).toContain('madarch ' + command);
   expect(guide).toContain('out/facts.jsonl');
   expect(guide).toContain('"fixture.kind":3');
+  expect(guide.split('\n').find(line => line.startsWith('Product context: '))).toBe(
+    'Product context: {"kind":"product","key":{"name":"example"}}',
+  );
   expect(guide).not.toMatch(/madarch (graph|describe|fill unit)|cursor/u);
 });

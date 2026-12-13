@@ -719,7 +719,7 @@
     {
       "path": "test/product-catalogue-code-boundary.test.ts",
       "cases": 5,
-      "seconds": 432.63,
+      "seconds": 181.689,
       "reason": "green-slow",
       "result": "green",
       "owner": "madarch-64o5.208",

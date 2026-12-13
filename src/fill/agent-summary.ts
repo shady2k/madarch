@@ -48,7 +48,9 @@ export async function agentSummary(
     'Entities by kind: ' + JSON.stringify(sorted(entities ?? [])),
     'Filled dependencies: ' + JSON.stringify(dependencies),
     'Relation constraints: ' + JSON.stringify(relations),
-    ...(product === undefined || product.kind === kind.name ? [] : ['Product context: ' + JSON.stringify(product)]),
+    ...(product === undefined || product.kind === kind.name ? [] : [
+      'Product context: ' + JSON.stringify({ kind: product.kind, key: product.key }),
+    ]),
     '',
     'Use repository-root-relative paths. With several repositories, keep the name prefix shown by ls.',
     'madarch ls [path] [--type <extension>] lists paths in the pinned scope.',

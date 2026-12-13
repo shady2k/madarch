@@ -62,30 +62,38 @@ test('graph subcommands and their help are available through the public entry po
   expect(missingQuery.stderr).toContain('query');
 });
 
-test('path reads and fill writes share the scoped run client', async () => {
+test('path reads and problem reports share the scoped run client', async () => {
   const received: unknown[] = [];
   const run = startFillRunHttp('commander-fixture', 'unit', undefined, async request => {
     const url = new URL(request.url);
     received.push([url.pathname, request.method === 'GET' ? Object.fromEntries(url.searchParams) : await request.json()]);
     return Response.json({ data: 'accepted' });
   });
+  const invoke = async (args: readonly string[], input?: unknown) => {
+    const child = Bun.spawn([process.execPath, 'scripts/madarch.ts', ...args], {
+      env: { ...process.env, MADARCH_API_URL: run.url, MADARCH_RUN_TOKEN: run.token, MADARCH_RUN_ID: run.runId, MADARCH_UNIT_ID: run.unitId },
+      stdin: input === undefined ? 'ignore' : new Blob([JSON.stringify(input)]), stdout: 'pipe', stderr: 'pipe',
+    });
+    const [code, out, error] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+    return { code, out, error };
+  };
+  const problem = { place: { target: { kind: 'code.file', key: { path: 'docs/a.md' } }, line: 1 }, message: 'The source is unreadable.' };
   try {
     for (const [args, input] of [
       [['grep', 'Orchid', 'docs', '--json'], undefined],
       [['cat', 'docs/a.md:1-2', 'docs/b.md', '--json'], undefined],
-      [['fill', 'unit', 'finish', '--json', '--stdin'], { status: 'complete' }],
+      [['fill', 'unit', 'report-problem', '--json', '--stdin'], problem],
     ] as const) {
-      const child = Bun.spawn([process.execPath, 'scripts/madarch.ts', ...args], {
-        env: { ...process.env, MADARCH_API_URL: run.url, MADARCH_RUN_TOKEN: run.token, MADARCH_RUN_ID: run.runId, MADARCH_UNIT_ID: run.unitId },
-        stdin: input === undefined ? 'ignore' : new Blob([JSON.stringify(input)]), stdout: 'pipe', stderr: 'pipe',
-      });
-      const [code, out, error] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
-      expect({ code, out, error }).toEqual({ code: 0, out: '{"data":"accepted"}\n', error: '' });
+      expect(await invoke(args, input)).toEqual({ code: 0, out: '{"data":"accepted"}\n', error: '' });
     }
+    const finish = await invoke(['fill', 'unit', 'finish', '--json', '--stdin'], { status: 'complete' });
+    expect(finish.code).toBe(2);
+    expect(finish.out).toBe('');
+    expect(finish.error).toContain("unknown command 'finish'");
     expect(received).toEqual([
       ['/api/attempt/source/grep', { text: 'Orchid', path: 'docs' }],
       ['/api/attempt/source/cat', { paths: ['docs/a.md:1-2', 'docs/b.md'] }],
-      ['/api/fill-runs/commander-fixture/units/unit/finish', { status: 'complete' }],
+      ['/api/fill-runs/commander-fixture/units/unit/report-problem', problem],
     ]);
   } finally {
     await run.close();

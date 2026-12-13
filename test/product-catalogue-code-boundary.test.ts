@@ -237,9 +237,7 @@ test('a product that links no repository has its catalogue and no code entity at
 
 /**
  * The adapter a real one is found by (`claude-agent-acp` on the PATH), standing behind a scripted agent: it speaks the
- * session's own graph server over HTTP, writes what it saw to the record beside it, and
- * answers an empty complete result for the kind it was asked, through the unit's `submit_result` tool (ALX-2178, PR 1,
- * sections 3 and 4). It never streams what it read into its answer: the chat text is no channel for facts.
+ * scoped CLI, records what it read, and returns the `none` marker without submitting any facts.
  */
 const BOUNDARY_AGENT = String.raw`import { createInterface } from 'node:readline';
 ${fillCliPeer}
@@ -346,7 +344,7 @@ async function fillWithAgent(url: string, selected: readonly string[]) {
       } };
       const run = detail.run;
       if (run !== undefined && ['succeeded', 'completed_partial', 'failed', 'blocked', 'cancelled'].includes(run.state ?? '')) {
-        if (run.state !== 'succeeded') {
+        if (run.state !== 'completed_partial') {
           const units = (run.units ?? []).filter((unit) => unit.status !== 'published').map((unit) => `${unit.unitId}: ${unit.status}${unit.skippedBecause === undefined ? '' : ` (${unit.skippedBecause})`}`);
           throw new Error(`${import.meta.path}:1: the fill ended ${run.state}: ${run.summary?.error ?? run.error ?? 'no reason'}${units.length === 0 ? '' : `; ${units.join('; ')}`}`);
         }
@@ -393,6 +391,7 @@ for (const linked of [true, false]) test(`the managed press gives its agent the 
   try {
     const served = await serveReady(productFolder, base);
     const run = await fillWithAgent(served.url, ['domain']);
+    expect(run.error).toContain('plugin-turns/agent-fill:domain: The agent found no facts.');
     if (!linked) {
       expect(run.units?.filter(unit => unit.blockedBecause !== undefined)).toEqual([]);
       expect(run.outcomes).toContainEqual(expect.objectContaining({
