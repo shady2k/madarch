@@ -50,6 +50,17 @@ const digest = createHash('sha256').update(alpha).digest('hex');
 const answer = { vertices: [{ kind: 'probe.summary', key: { id: 'joined' }, values: { title: 'Alpha and Beta' }, evidence: { target: { kind: 'code.blob', key: { digest } }, path: 'docs/a.md', lineStart: 1, lineEnd: 1 } }], end: { state: 'complete' } };
 
 /** Independent ACP framing; each assertion is conditional on actual host file answers. */
+/**
+ * The address the fixture's client needs, and nothing else: an operation descriptor carries Zod schemas whose internals
+ * are not JSON, and a run that has rendered them holds back references, so the whole descriptor is not a value to embed
+ * in the fixture's source (ALX-3869).
+ */
+const addressOf = (id: string): { readonly method: string; readonly path: string } => {
+  const entry = attemptReadOperations.find((candidate) => candidate.id === id);
+  if (entry === undefined || entry.method === undefined || entry.path === undefined) throw new Error('the attempt reads name no operation ' + id);
+  return { method: entry.method, path: entry.path };
+};
+
 const FAKE = `import { createInterface } from 'node:readline';
 ${fillCliPeer}
 const observer = undefined;
@@ -64,8 +75,8 @@ const graphRequest = (op, args) => fetch(new URL(op.path, process.env.MADARCH_AP
   headers: { authorization: 'Bearer ' + process.env.MADARCH_RUN_TOKEN, 'content-type': 'application/json' },
   ...(args === undefined ? {} : { body: JSON.stringify(args) }),
 });
-const list = ${JSON.stringify(attemptReadOperations.find(entry => entry.id === 'attempt.ls'))};
-const cat = ${JSON.stringify(attemptReadOperations.find(entry => entry.id === 'attempt.cat'))};
+const list = ${JSON.stringify(addressOf('attempt.ls'))};
+const cat = ${JSON.stringify(addressOf('attempt.cat'))};
 let cancelledPrompt;
 /** The cancellation the host sent for the prompt in flight, as an event and never as a clock. */
 let cancelArrived = () => undefined;
