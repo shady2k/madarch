@@ -33,7 +33,7 @@ import { PROTOCOL_VERSION } from '../src/plugin/protocol.js';
 import { probePluginSandbox } from '../src/plugin/sandbox-probe.js';
 import { bindingViolations, readBindings, type BindingFile } from '../scripts/check/architecture/bindings.js';
 import {
-  attemptScope, builtCommandViolations, builtRouteViolations, builtSurfaceOf, commanderLeaves, commandSource, commandSourceViolations,
+  attemptReadAudienceViolations, builtCommandViolations, builtRouteViolations, builtSurfaceOf, commanderLeaves, commandSource, commandSourceViolations,
   describeViolations, openApiViolations, pluginScope, pluginSource, pluginSurfaceViolations,
   publishedHandler, publishedScope, registryTableViolations, surfaceViolations, routeSourceViolations, SERVICE_COMMANDS, surfaceImportViolations,
   SERVICE_ROUTES, sourceRoutes, visibleOf, wireViolations, type BuiltSurface,
@@ -276,12 +276,8 @@ test('real wire answers and refusals pass the operation\'s own Zod schemas', asy
       expect(search.output.parse(success)).toMatchObject({ data: { hits: expect.arrayContaining([expect.objectContaining({ kind: 'catalogue' })]) } });
       expect(operationError.parse(error).error).toMatchObject({ code: 'INVALID_ARGUMENT', path: '/limit' });
 
-      for (const scoped of [false, true]) {
-        const env = { ...process.env, MADARCH_API_URL: scoped ? attempt.endpoint.url : server.url.origin,
-          MADARCH_RUN_TOKEN: scoped ? attempt.endpoint.token : undefined,
-          MADARCH_RUN_ID: scoped ? attempt.endpoint.runId : undefined,
-          MADARCH_UNIT_ID: scoped ? attempt.endpoint.unitId : undefined,
-        };
+      {
+        const env = { ...process.env, MADARCH_API_URL: server.url.origin, MADARCH_RUN_TOKEN: undefined };
         const cli = async (args: string[], input?: object) => {
           const child = Bun.spawn([process.execPath, 'scripts/madarch.ts', ...args, '--json'], {
             cwd: root, env, stdin: input === undefined ? 'ignore' : new Blob([JSON.stringify(input)]), stdout: 'pipe', stderr: 'pipe',
@@ -297,10 +293,14 @@ test('real wire answers and refusals pass the operation\'s own Zod schemas', asy
         expect(search.output.parse(passed.body)).toMatchObject({ data: (success as { data: unknown }).data });
         expect(operationError.parse(failed.body).error).toMatchObject({ code: 'INVALID_ARGUMENT', path: '/limit' });
         const description = await cli(['describe']);
-        const scope = scoped ? { audience: 'attempt' as const, permissions: attemptScope().permissions } : publishedScope();
+        const scope = publishedScope();
         expect(description.exit).toBe(0);
         expect(description.body).toMatchObject({ data: visibleOf(operations, scope).map(entry => ({ id: entry.id })) });
       }
+      const scoped = await fetch(attempt.endpoint.url + search.path! + '?query=repository', {
+        headers: { authorization: `Bearer ${attempt.endpoint.token}` },
+      });
+      expect(scoped.status).toBe(404);
       expect(wireViolations(operations, [
         { id: search.id, status: ok.status, body: success },
         { id: search.id, status: refused.status, body: error },
@@ -405,4 +405,13 @@ test('the discovery record states the schema the dispatcher validates, with its 
   // A path parameter is required in the record, and the route states it as a path parameter of its own.
   const show = operations.find((entry) => entry.id === 'graph.show')!;
   expect((show.inputDescription() as { required?: string[] }).required).toContain('targets');
+});
+
+test('the gate rejects putting a retired graph operation back in the attempt audience', () => {
+  expect(attemptReadAudienceViolations(operations)).toEqual([]);
+  const drifted = operations.map(entry => entry.id === 'graph.search'
+    ? { ...entry, audiences: [...entry.audiences, 'attempt' as const] } : entry);
+  expect(attemptReadAudienceViolations(drifted).map(finding => finding.symbol)).toEqual([
+    'graph.search must not be offered to a fill attempt',
+  ]);
 });

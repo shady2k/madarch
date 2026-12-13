@@ -25,6 +25,9 @@ Target architecture principles that govern all changes in this repository (devia
 - **Single fill entry point and orchestrator** — Filling runs only through the declared stage registry and the orchestrator's `pg-boss` queue, with no alternative fill pipelines (ADR 0027, 0033).
   In practice: Run fills through the stage registry and the orchestrator's `pg-boss` queue.
   Carried by: [ADR 0027](../decisions/0027-fill-orchestrator.md), [ADR 0033](../decisions/0033-one-workflow-by-entity-kinds.md).
+- **One operation registry; one checked fill handoff** — Platform operations project from one registry. A fill agent reads authorized pinned paths through that registry and hands facts back to the engine, which validates and publishes through the single Graph writer (ADR 0046, 0047).
+  In practice: Give the attempt only its scoped reads and collect proposed facts from its output file; preserve the existing publication barrier and source checks.
+  Carried by: [ADR 0046](../decisions/0046-operation-registry.md), [ADR 0047](../decisions/0047-pinned-path-reads-and-file-submission-for-fill.md).
 - **Sandboxed plugins and one gateway per external source** — Ordinary plugins have no host access by default; git objects (by blob id), the filesystem, the network, and agents are each accessed only through one trusted core plugin for that boundary (ADR 0035, 0037, 0038).
   In practice: Keep ordinary plugins sandboxed and route git, filesystem, network, and agent access through their respective trusted core plugins.
   Carried by: [ADR 0035](../decisions/0035-extraction-plugins.md), [ADR 0037](../decisions/0037-file-text-from-git-by-blob-id.md), [ADR 0038](../decisions/0038-core-plugins-and-capabilities.md).

@@ -27,8 +27,6 @@ import { createStagesFill, type StagesFillOptions, type UnreadRepository } from 
 import type { PluginAgentOptions } from '../plugin/agent.js';
 import { AgentRunBudget, reportedNewTokens } from './agent-meter.js';
 import { readRunObservedUsage } from '../adapters/agent-usage.js';
-import { openFillRunQueue } from './run-jobs.js';
-import { createPinnedTextBuildRequester } from '../knowledge/pinned-text-build.js';
 
 /** What one fill is asked for. */
 export interface RunFillOptions {
@@ -184,15 +182,6 @@ async function runFillTraced(options: RunFillOptions, runId: string, store: stri
   const unknown = [...wanted].filter((step) => !held.has(step));
   if (unknown.length > 0) throw new Error(`runFill: ${unknown.map((step) => JSON.stringify(step)).join(', ')} is not a step of this fill; its steps are ${[...held].sort().join(', ')} (src/fill/run.ts)`);
   const repositoryInputs = createRunRepositoryInputs();
-  let indexQueue: ReturnType<typeof openFillRunQueue> | undefined;
-  const requestPinnedText = createPinnedTextBuildRequester(async () => {
-    if (options.claim !== undefined) return options.claim.queueService;
-    indexQueue ??= openFillRunQueue(options.database).catch(error => {
-      indexQueue = undefined;
-      throw error;
-    });
-    return await indexQueue;
-  });
   try {
     let fill: Awaited<ReturnType<typeof createStagesFill>>;
     let wiring: Awaited<ReturnType<typeof createStagesFill>>['wiring'];
@@ -208,7 +197,7 @@ async function runFillTraced(options: RunFillOptions, runId: string, store: stri
       };
       const budget = options.tokenCap === undefined ? undefined : new AgentRunBudget({ tokens: options.tokenCap });
       fill = await createStagesFill({
-        product, database: options.database, store, runId, requestPinnedText,
+        product, database: options.database, store, runId,
         prepareRepositoryInputs: repositoryInputs.prepare,
         ...(Object.keys(press).length === 0 ? {} : { press }),
         ...(options.pauseAfterTokens === undefined ? {} : { pauseAfterTokens: options.pauseAfterTokens }),
@@ -224,7 +213,7 @@ async function runFillTraced(options: RunFillOptions, runId: string, store: stri
       // The cap counts the run, never one process of it (ALX-3695): a resume, or a second attempt of the same run's job,
       // continues the run with the spend the store already recorded, so this process's budget starts from that spend rather
       // than from zero. Read after the store's schema stands, where nothing of this run has spent yet.
-      if (budget !== undefined) budget.restore((await readRunObservedUsage(options.database, runId)).totalTokens);
+      if (budget !== undefined) budget.restore(reportedNewTokens((await readRunObservedUsage(options.database, runId)).rows).tokens);
       wiring = fill.registry.all().every((stage) => wanted.has(stage.id)) ? fill.wiring : narrowed(fill.wiring, wanted, fill.registry);
       // Reading the pins is what names a checkout with no commit: the answer says what the run did for
       // it once the run has settled, and a run of this product still reads every other repository.
@@ -275,7 +264,6 @@ async function runFillTraced(options: RunFillOptions, runId: string, store: stri
       if (options.keepService !== true) await service.stop();
     }
   } finally {
-    try { await (await indexQueue)?.stop(); }
-    finally { await repositoryInputs.close(); }
+    await repositoryInputs.close();
   }
 }

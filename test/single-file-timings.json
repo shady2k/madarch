@@ -5,8 +5,8 @@
     "test/agent-exchange.test.ts": 6000,
     "test/agent-phase.test.ts": 3191,
     "test/agent-fill-bundle.test.ts": 12000,
-    "test/agent-fill-e2e.test.ts": 35760,
-    "test/agent-fill-cli.test.ts": 163304,
+    "test/agent-fill-e2e.test.ts": 238985,
+    "test/agent-fill-cli.test.ts": 219050,
     "test/agent-instructions.test.ts": 4306,
     "test/agent-journal-collector.test.ts": 9349,
     "test/agent-journal-recording.test.ts": 12246,
@@ -15,6 +15,7 @@
     "test/agent-submit-result.test.ts": 8731,
     "test/agent-unit-bound.test.ts": 2743,
     "test/agent-usage-page.test.ts": 59100,
+    "test/attempt-paths.test.ts": 6600,
     "test/alx-1098-reconciliation.test.ts": 2804,
     "test/alx-1114-batching.test.ts": 5586,
     "test/alx-1114-owner-reconcile.test.ts": 3731,
@@ -634,6 +635,7 @@
     "test/server-observability.test.ts": 29186,
     "test/agent-ux.test.ts": 18522,
     "test/architecture-surfaces.test.ts": 8751,
-    "test/read-revision.test.ts": 13519
+    "test/read-revision.test.ts": 13519,
+    "test/grade-fill-graph.test.ts": 3345
   }
 }

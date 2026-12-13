@@ -2,7 +2,9 @@ import { Value } from 'typebox/value';
 import type { ReadContext } from '../graph/graphql-read.js';
 import type { ReadRef } from '../graph/read-reference.js';
 import { sharedReadSnapshot, type GraphReadOwner } from '../graph/shared-read-snapshot.js';
-import { resolveFileText } from '../knowledge/file-text-kind.js';
+import { fileRepositoryOf, resolveFileText, type FileTextRole } from '../knowledge/file-text-kind.js';
+import { visibleSourcePath } from '../knowledge/product-pinned-source.js';
+import { byCodePoint } from '../model/order.js';
 import type { AgentSourceReads } from '../plugin/agent-source.js';
 import { canonicalEntity } from '../plugin/results.js';
 import type { KindsManifest } from '../product/manifest/kinds.js';
@@ -11,7 +13,7 @@ import type { RepositoryPin } from '../plugin/repository-snapshot.js';
 import { graphRef } from '../graph/read-reference-argument.js';
 import { evidenceSupport } from '../graph/shared-read-data.js';
 
-async function identity(read: ReadContext, ref: ReadRef, depth = 0): Promise<{ uid: string; ref: PluginEntityRef } | undefined> {
+export async function agentEntityIdentity(read: ReadContext, ref: ReadRef, depth = 0): Promise<{ uid: string; ref: PluginEntityRef } | undefined> {
   if (depth >= 16) return undefined;
   const entity = await read.taskEntity(ref);
   if (entity === undefined || typeof entity === 'string') return undefined;
@@ -19,7 +21,7 @@ async function identity(read: ReadContext, ref: ReadRef, depth = 0): Promise<{ u
   if (address === undefined || !Value.Check(PluginKeyValues, address.key)) return undefined;
   const parents: Record<string, PluginEntityRef> = {};
   for (const [role, parent] of Object.entries(address.keyEdges ?? {})) {
-    const held = await identity(read, parent, depth + 1);
+    const held = await agentEntityIdentity(read, parent, depth + 1);
     if (held === undefined) return undefined;
     parents[role] = held.ref;
   }
@@ -52,14 +54,14 @@ export function agentCommandTargets(
       if (!parsed.success) return undefined;
       if (naturalReference(parsed.data)) return parsed.data;
       return await sharedReadSnapshot(owner, folder, manifests, async ({ at, atTime }) =>
-        (await identity(atTime(at), parsed.data))?.ref);
+        (await agentEntityIdentity(atTime(at), parsed.data))?.ref);
     },
     async target(ref: unknown) {
       const parsed = graphRef.safeParse(ref);
       if (!parsed.success) return undefined;
       const resolved = await sharedReadSnapshot(owner, folder, manifests, async ({ at, atTime }) => {
         const read = atTime(at);
-        const held = await identity(read, parsed.data);
+        const held = await agentEntityIdentity(read, parsed.data);
         if (held === undefined) return undefined;
         const entity = await read.taskEntity({ uid: held.uid });
         if (entity === undefined || typeof entity === 'string') return undefined;
@@ -90,7 +92,7 @@ export function agentCommandTargets(
             if (file === undefined || file.repository !== pin.id || file.path !== path) continue;
             const support = await evidenceSupport(read, manifest, entity, { ...file, commit: pin.commit });
             if (support === undefined || (digest !== undefined && support.digest !== digest)) continue;
-            const target = await identity(read, support.target as ReadRef);
+            const target = await agentEntityIdentity(read, support.target as ReadRef);
             if (target !== undefined && canonicalEntity(target.ref) === canonicalEntity(evidence.target)) proven.set(entity.uid, file);
           }
         }
@@ -98,7 +100,70 @@ export function agentCommandTargets(
       });
       // Follow the reader out of the graph snapshot and verify the pinned Git object.
       const verified = await Promise.all((matches ?? []).map(inPin));
-      return verified.filter(Boolean).length === 1;
+      return verified.some(Boolean);
     },
   };
+}
+
+/**
+ * How many parent roles a recorded key-edge chain may name before the check stops trusting it: a catalogue's chains are
+ * short (`code.field` -> `code.symbol` -> `code.file` -> `code.repository`), and a chain deeper than this is no scope a
+ * question can be proven to stand in (ALX-3329).
+ */
+const recordedKeyEdgeDepth = 8;
+
+/** The nearest ancestor one recorded key-edge chain names by `matches`, walked to its ends within the bounded depth. */
+function nearestRecordedAncestor(
+  keyEdges: Readonly<Record<string, PluginEntityRef>>, matches: (parent: PluginEntityRef) => boolean, depth = 0,
+): PluginEntityRef | undefined {
+  if (depth > recordedKeyEdgeDepth) return undefined;
+  const parents = Object.keys(keyEdges).sort(byCodePoint).flatMap(role => {
+    const parent = keyEdges[role];
+    return parent === undefined ? [] : [parent];
+  });
+  const direct = parents.find(matches);
+  if (direct !== undefined) return direct;
+  for (const parent of parents) {
+    const found = nearestRecordedAncestor(parent.keyEdges ?? {}, matches, depth + 1);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
+/**
+ * The repository a file stands in as a RECORDED input names it: read from the key edges the row itself carries, never
+ * from a second look at the graph, so an earlier-version snapshot keeps the identity and the time it recorded while the
+ * run's pin set still decides whether it is an input of this run (ALX-2113). The chain is followed to its ends: a symbol
+ * or a field names its file through a parent role, and the file names its repository (ALX-3329).
+ */
+export function recordedRepositoryOf(manifest: KindsManifest, keyEdges: Readonly<Record<string, PluginEntityRef>>): string | undefined {
+  const binding = manifest.semanticBindings?.get('repository');
+  const field = binding?.fields['name'];
+  if (binding === undefined || field === undefined) return undefined;
+  const name = nearestRecordedAncestor(keyEdges, parent => parent.kind === binding.kind)?.key[field];
+  return typeof name === 'string' ? name : undefined;
+}
+
+/**
+ * Whether this visible entity stands inside the unit's read scope (ALX-3329): the repository the entity
+ * was recorded under is one of this run's pins, and the file it was read from is visible and inside the selected paths.
+ * The entity's own key-edge chain decides, so a derivative of an unpinned repository, of an excluded file or of a file
+ * outside `wiring.paths` is no target of a question — a check of the direct parents alone let those through.
+ */
+export function agentTargetInScope(input: {
+  readonly manifest: KindsManifest;
+  readonly fileText: FileTextRole;
+  readonly pins: readonly { readonly id: string }[];
+  readonly withinPaths: (path: string) => boolean;
+  readonly candidate: PluginEntityRef;
+}): boolean {
+  const { manifest, fileText, pins, withinPaths, candidate } = input;
+  const keyEdges = candidate.keyEdges ?? {};
+  const file = candidate.kind === fileText.kind ? candidate : nearestRecordedAncestor(keyEdges, parent => parent.kind === fileText.kind);
+  const repository = recordedRepositoryOf(manifest, keyEdges)
+    ?? (file === undefined ? undefined : fileRepositoryOf(fileText, file.keyEdges ?? {}));
+  if (repository === undefined) return candidate.kind !== fileText.kind;
+  const path = file?.key[fileText.path];
+  return pins.some(pin => pin.id === repository) &&
+    (typeof path !== 'string' || (visibleSourcePath(path, fileText.exclusions) && withinPaths(path)));
 }

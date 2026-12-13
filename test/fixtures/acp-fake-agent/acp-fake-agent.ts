@@ -170,14 +170,11 @@ function ask(method: string, params: unknown): Promise<Message> {
 }
 
 async function cliCall(tool: string, argumentsValue: unknown) {
-  const group = ['put_entities', 'put_relations', 'retract_facts', 'open_question', 'report_problem', 'finish_fill'].includes(tool) ? 'fill' : 'graph';
-  const aliases: Readonly<Record<string, string>> = {
-    finish_fill: 'finish', graph_overview: 'schema', search_entities: 'search',
-    get_entities: 'show', read_text: 'text',
-  };
-  const name = aliases[tool] ?? tool.replaceAll('_', '-');
-  const child = Bun.spawn(['bash', '--noprofile', '--norc', '-c', 'exec "$@"', 'fill-fixture', 'madarch', group, ...(group === 'fill' ? ['unit'] : []), name, '--json', '--stdin'], {
-    stdin: new Blob([JSON.stringify(argumentsValue)]), stdout: 'pipe', stderr: 'pipe',
+  const write = ['put_entities', 'put_relations', 'retract_facts', 'open_question', 'report_problem', 'finish_fill'].includes(tool);
+  const words = write ? ['fill', 'unit', tool === 'finish_fill' ? 'finish' : tool.replaceAll('_', '-'), '--json', '--stdin']
+    : [tool, '--json', ...(Array.isArray(argumentsValue) ? argumentsValue.map(String) : [])];
+  const child = Bun.spawn(['bash', '--noprofile', '--norc', '-c', 'exec "$@"', 'fill-fixture', 'madarch', ...words], {
+    stdin: write ? new Blob([JSON.stringify(argumentsValue)]) : 'ignore', stdout: 'pipe', stderr: 'pipe',
   });
   const [text, diagnostic, code] = await Promise.all([
     new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited,
@@ -317,7 +314,7 @@ async function runPrompt(id: number | string, sessionId: string, text: string): 
       sessionId, toolCall: { toolCallId: 'sandbox-bash', title: 'Run bash', kind: 'execute' },
       options: [{ optionId: 'once', name: 'Allow once', kind: 'allow_once' }],
     });
-    const read = await cliCall('graph_overview', {});
+    const read = await cliCall('ls', []);
     const result = await cliCall('finish_fill', { status: 'complete' });
     chunk(sessionId, JSON.stringify({ outsideReadable, permission: permission.result, read, result }));
     respond(id, { stopReason: 'end_turn' });

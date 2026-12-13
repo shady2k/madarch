@@ -1,7 +1,7 @@
 import type { Hono } from 'hono';
 import { stripEngineLocation } from './engine-location.js';
 import type { UnitToolAnswer } from '../fill/commands/types.js';
-import { failure, operationError, type Operation, type OperationContext } from '../operations/contract.js';
+import { failure, operationError, operationNoteHeader, type Operation, type OperationContext } from '../operations/contract.js';
 import { decodeValue, operationPath } from '../operations/http-values.js';
 import { describeOperation, visibleOperations } from '../operations/registry.js';
 
@@ -12,7 +12,11 @@ const errorStatuses = {
 } as const;
 
 export function operationResponse(result: UnitToolAnswer, statusCode = 200): Response {
-  if (!result.isError) return Response.json(result.answer, { status: statusCode });
+  if (!result.isError) {
+    const response = Response.json(result.answer, { status: statusCode });
+    if (result.note !== undefined) response.headers.set(operationNoteHeader, encodeURIComponent(result.note));
+    return response;
+  }
   const body = operationError.parse(result.answer);
   body.error.message = stripEngineLocation(body.error.message);
   const code = body.error.code;

@@ -1,6 +1,6 @@
 import { startAgentFixtureObserver } from './agent-fixture-observer.js';
 import { fillCliPeer } from './fill-cli-peer.js';
-import { graphSchema, graphText } from '../src/operations/graph.js';
+import { attemptReadOperations } from '../src/operations/attempt-read.js';
 import { readFolderManifestText, starterManifestText, writeFolderManifest } from './catalog-folder-fixture.js';
 import { useRepositoryPlugins } from './enabled-plugins-fixture.js';
 import { RELEASE_CLOSURE_HASHES } from '../src/plugin/release-closures.js';
@@ -21,6 +21,7 @@ import { runFill, type RunFillOptions } from '../src/fill/run.js';
 import { readPinnedGraphContract } from '../src/product/fill-stages.js';
 import { prepareStore } from '../src/adapters/prepare-store.js';
 import { readAgentUsageRows, readRunObservedUsage } from '../src/adapters/agent-usage.js';
+import { reportedNewTokens } from '../src/fill/agent-meter.js';
 import type { DatabaseOwner } from '../src/adapters/database-owner.js';
 import type { GraphContract } from '../src/graph/contract.js';
 import { readRunPauseSetting, readProgress } from '../src/graph/fill-orchestration.js';
@@ -49,6 +50,17 @@ const digest = createHash('sha256').update(alpha).digest('hex');
 const answer = { vertices: [{ kind: 'probe.summary', key: { id: 'joined' }, values: { title: 'Alpha and Beta' }, evidence: { target: { kind: 'code.blob', key: { digest } }, path: 'docs/a.md', lineStart: 1, lineEnd: 1 } }], end: { state: 'complete' } };
 
 /** Independent ACP framing; each assertion is conditional on actual host file answers. */
+/**
+ * The address the fixture's client needs, and nothing else: an operation descriptor carries Zod schemas whose internals
+ * are not JSON, and a run that has rendered them holds back references, so the whole descriptor is not a value to embed
+ * in the fixture's source (ALX-3869).
+ */
+const addressOf = (id: string): { readonly method: string; readonly path: string } => {
+  const entry = attemptReadOperations.find((candidate) => candidate.id === id);
+  if (entry === undefined || entry.method === undefined || entry.path === undefined) throw new Error('the attempt reads name no operation ' + id);
+  return { method: entry.method, path: entry.path };
+};
+
 const FAKE = `import { createInterface } from 'node:readline';
 ${fillCliPeer}
 const observer = undefined;
@@ -63,8 +75,8 @@ const graphRequest = (op, args) => fetch(new URL(op.path, process.env.MADARCH_AP
   headers: { authorization: 'Bearer ' + process.env.MADARCH_RUN_TOKEN, 'content-type': 'application/json' },
   ...(args === undefined ? {} : { body: JSON.stringify(args) }),
 });
-const graphSchema = ${JSON.stringify({ method: graphSchema.method, path: graphSchema.path })};
-const graphText = ${JSON.stringify({ method: graphText.method, path: graphText.path })};
+const list = ${JSON.stringify(addressOf('attempt.ls'))};
+const cat = ${JSON.stringify(addressOf('attempt.cat'))};
 let cancelledPrompt;
 /** The cancellation the host sent for the prompt in flight, as an event and never as a clock. */
 let cancelArrived = () => undefined;
@@ -96,12 +108,11 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       for (let i = 0; i < 2; i++) {
         send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'usage_update', used: 131_401, size: 200_000 } } });
         send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'tool_call', toolCallId: 'read-' + i, title: 'Read the graph', kind: 'read', status: 'pending' } } });
-        const reply = await graphRequest(graphSchema);
+        const reply = await graphRequest(list);
         if (!reply.ok) throw new Error('The live estimate should leave the read admitted');
-        const response = await reply.json();
-        if (i === 1 && !response.note?.includes('Submit a supported batch now')) {
-          throw new Error('The second graph answer did not tell the agent to wrap: ' + JSON.stringify(response.note));
-        }
+        await reply.text();
+        const note = reply.headers.get('x-madarch-note');
+        if (note !== null) throw new Error('A cache read spends nothing, so no answer should wrap: ' + decodeURIComponent(note));
       }
       send({ id: m.id, result: { stopReason: 'end_turn', usage: delayedUsage } });
       return;
@@ -109,19 +120,22 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     if (process.argv[3] === 'unit-share' && m.params.prompt[0].text.includes('Task: {"kind":"probe.reader"')) {
       cancelledPrompt = m.id;
       const cancelled = cancelSignal();
-      // The agent reads and reads without submitting. It reports the context its adapter holds between steps and sends
-      // no answer text at all, which is the profile the unit share exists for: 903,262 of 949,604 tokens came as cache
-      // reads the provider reported only when the turn ended.
-      for (let i = 0; i < 12 && cancelledPrompt !== undefined; i++) {
-        send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'usage_update', used: 400, size: 200_000 } } });
-        send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'tool_call', toolCallId: 'read-' + i, title: 'Read the graph', kind: 'read', status: 'pending' } } });
-        const reply = await graphRequest(graphSchema);
-        await reply.text();
-        if (!reply.ok) return;
-        // Wait for the host's cancellation itself, never for a clock: the bound cuts the turn from inside.
-        await Promise.race([cancelled, new Promise(resolve => setTimeout(resolve, 2_000))]);
+      const say = (text) => send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } } });
+      // The agent reads and reads without submitting, and streams what it reads into its answer: 850 tokens of text,
+      // which is four fifths of its 1,000-token share, and the context its adapter reports is 200,000 tokens of a
+      // conversation the provider re-sends, which spends nothing (owner's decision, 2026-12-12, ALX-3859).
+      send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'usage_update', used: 200_000, size: 200_000 } } });
+      say('reading '.repeat(148)); // 296 characters
+      say('words '.repeat(680)); // 4,080 characters, 1,020 tokens with the line above
+      const reply = await graphRequest(graphSchema);
+      await reply.text();
+      const note = reply.headers.get('x-madarch-note');
+      if (note === null || !decodeURIComponent(note).includes('Submit a supported batch now')) {
+        throw new Error('The graph answer near the share did not carry the wrap notice in its header: ' + String(note));
       }
-      // The bound cut the turn: the host cancels and takes the cancelled answer. A turn the bound let finish submits.
+      // The bound cuts the turn from inside: the host cancels, and the cancelled answer is taken with its report.
+      say('words '.repeat(200));
+      await Promise.race([cancelled, new Promise(resolve => setTimeout(resolve, 5_000))]);
       if (cancelledPrompt === undefined) return;
       cancelledPrompt = undefined;
       send({ id: m.id, result: { stopReason: 'end_turn', usage: shareUsage } });
@@ -135,18 +149,16 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     }
     const read = async (path) => {
       if (process.argv[2] !== 'graph') return await ask('fs/read_text_file', { sessionId, path: '/repo/' + path });
-      const target = { kind: 'code.file', key: { path }, keyEdges: { 'code.file-repository': { kind: 'code.repository', key: { name: 'repo' } } } };
-      const answer = await tool('read_text', { target, field: 'source' });
-      return { result: { content: answer.data?.text }, error: answer.error };
+      const answer = await tool('cat', [path]);
+      return { result: { content: unnumber(answer.data?.text) }, error: answer.error };
     };
     const a = await read('docs/a.md');
     const b = await read('docs/b.md');
     if (process.argv[3] === 'long-research') {
-      const target = { kind: 'code.file', key: { path: 'docs/a.md' }, keyEdges: { 'code.file-repository': { kind: 'code.repository', key: { name: 'repo' } } } };
       for (let i = 0; i < 28; i++) {
-        const response = await graphRequest(graphText, { target, field: 'source' });
+        const response = await graphRequest(cat, { paths: ['docs/a.md'] });
         const extra = await response.json();
-        if (!response.ok || extra.data?.text !== 'Alpha\\n') throw new Error('Source read ' + (i + 3) + ' was refused before the first batch');
+        if (!response.ok || unnumber(extra.data?.text) !== 'Alpha\\n') throw new Error('Source read ' + (i + 3) + ' was refused before the first batch');
       }
     }
     const outside = process.argv[2] === 'graph' ? undefined : await read('private.md');
@@ -561,8 +573,10 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
       const paused = await runFill({ ...options, tokenCap: cap, pauseAfterTokens: cap, pluginAgent: agentFor('budget-report') });
       if (!paused.ok) throw new Error(paused.reason);
       expect(paused.state).toBe('paused');
-      const spent = (await readRunObservedUsage(owner, paused.runId)).totalTokens;
-      expect(spent).toBeGreaterThan(cap);
+      // The report states 201,601 input tokens and 189,760 cache reads: only the new tokens count against the cap.
+      const spent = reportedNewTokens(await readAgentUsageRows(owner, paused.runId, 'agent-fill:probe.summary')).tokens;
+      expect(spent).toBe(201_601);
+      expect(spent).toBeLessThan((await readRunObservedUsage(owner, paused.runId)).totalTokens);
       const eventsBefore = (await readProgress(owner, paused.runId)).length;
       // The resume continues the same run: its cap counts the spend the run already holds, so the new process's budget
       // starts from it rather than from zero, and the run cannot spend the whole cap a second time.
@@ -573,7 +587,7 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
       const stopped = resumedEvents
         .filter(event => event.unitId === 'plugin-turns/agent-fill:probe.summary' && (event.kind === 'unit-failed' || event.kind === 'unit-cancelled'))
         .map(event => event.summary ?? '').join(' | ');
-      expect(stopped).toContain(`${spent.toLocaleString('en-US')} tokens (including cache reads)`);
+      expect(stopped).toContain(`${spent.toLocaleString('en-US')} tokens (input, output and cache writes; cache reads are not counted)`);
       expect(stopped).toContain(`${cap.toLocaleString('en-US')}-token cap the fill's settings declare for the whole run`);
       expect(resumed.state).toBe('completed_partial');
       // The resumed attempt asked the agent nothing: the whole cap was spent before it began.
@@ -582,8 +596,8 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
   }, 120_000);
 
   test.each([
-    ['a reading agent is cancelled on the live estimate and an independent unit publishes', 'unit-share', 2_000, 800],
-    ['a normal final cache-heavy report crosses the hard bounds and prevents another prompt', 'delayed-share', 600_000, 200_000],
+    ['a reading agent is cancelled on the new tokens it states and an independent unit publishes', 'unit-share', 2_000, 800],
+    ['a cache-heavy final report spends only its new tokens and stops nothing', 'delayed-share', 600_000, 200_000],
   ] as const)('%s', async (_name, mode, tokenCap, pauseAfterTokens) => {
     const f = fixture(true);
     const manifest = parseDocument(readFolderManifestText(f.product));
@@ -623,17 +637,16 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
       if (!run.ok) throw new Error(run.reason);
       const events = await readProgress(owner, run.runId);
       if (mode === 'delayed-share') {
+        // 974,677 tokens reported, of which 960,384 are cache reads the provider re-sent: 14,293 new tokens of a
+        // 600,000-token cap and a 300,000-token share. Nothing is stopped, and the run never says a bound was crossed.
         expect(run.state).toBe('completed_partial');
         expect(events.some(event => event.kind === 'run-paused')).toBe(false);
-        const stopped = events.find(event => event.kind === 'unit-failed' && event.unitId === reader);
-        expect(stopped?.summary).toContain('spent 974,677 tokens (including cache reads) of its 300,000-token share');
-        expect(stopped?.summary).toContain('The live estimate was 262,802 tokens. The provider reported the overrun after the prompt ended');
-        expect(stopped?.summary).toContain('Run token overrun: cap 600,000, estimate at stop 262,802, reported run spend 974,677.');
-        expect(stopped?.summary).toContain('Submit a supported batch now');
-        expect(events.find(event => event.kind === 'unit-failed' && event.unitId === writer)?.summary)
-          .toContain('600,000-token cap');
+        expect(events.some(event => event.kind === 'run-token-overrun')).toBe(false);
+        expect(events.find(event => event.kind === 'unit-failed' && event.unitId === reader)?.summary)
+          .toContain('the agent submitted no facts and no final marker');
+        expect(events.find(event => event.kind === 'unit-published' && event.unitId === writer)).toBeDefined();
         expect(await readAgentUsageRows(owner, run.runId, 'agent-fill:probe.reader')).toEqual([
-          expect.objectContaining({ totalTokens: 974_677, cachedReadTokens: 960_384, stopped: 'tokens', stoppedScope: 'unit' }),
+          expect.objectContaining({ totalTokens: 974_677, cachedReadTokens: 960_384, stopped: null, stoppedScope: null }),
         ]);
         return;
       }
@@ -641,11 +654,11 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
       const published = events.findIndex(event => event.kind === 'unit-published' && event.unitId === writer);
       expect(failed).toBeGreaterThanOrEqual(0);
       expect(published).toBeGreaterThan(failed);
-      // The cut is the live estimate on the context each tool call re-sent; the provider's later report corrects the
-      // unit's spend to 560 tokens and leaves the cancellation standing, with the estimate it was taken at. Two planned
-      // agent units split a 2,000-token cap in half.
+      // The cut is the estimate of the text the agent streamed, before its report; the provider's later report corrects
+      // the unit's spend to 40 new tokens and leaves the cancellation standing, with the estimate it was taken at. Two
+      // planned agent units split a 2,000-token cap in half.
       const summary = events[failed]?.summary ?? '';
-      expect(summary).toContain('spent 560 tokens (including cache reads) of its 1,000-token share');
+      expect(summary).toContain('spent 40 tokens (input, output and cache writes; cache reads are not counted) of its 1,000-token share');
       expect(Number((/The live estimate at cancellation was ([\d,]+) tokens/.exec(summary)?.[1] ?? '0').replaceAll(',', ''))).toBeGreaterThanOrEqual(1_000);
       expect(summary).toContain('Submit a supported batch now');
       expect(summary).toContain('the agent submitted no facts and no final marker');

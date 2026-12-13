@@ -3194,9 +3194,6 @@
                     "truncated"
                   ],
                   "additionalProperties": false
-                },
-                "note": {
-                  "type": "string"
                 }
               },
               "required": [

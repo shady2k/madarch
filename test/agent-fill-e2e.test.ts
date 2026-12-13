@@ -6,7 +6,7 @@ import { readFolderManifestText, writeFolderManifest } from './catalog-folder-fi
 /** End to end with a scripted ACP peer: one fill plans the agent for a kind's fields, runs it, and the graph carries it. */
 import { afterAll, describe, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { parseDocument, stringify } from 'yaml';
@@ -23,6 +23,7 @@ import { traceFiles } from '../src/obs/trace.js';
 import { checkCgroupDelegation, cgroupParent } from '../src/plugin/cgroup.js';
 import { sandboxSetupProblem } from '../src/plugin/sandbox.js';
 import { readKinds } from '../src/product/manifest/kinds.js';
+import { manifestWithRepo } from '../src/product/manifest.js';
 import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
 import { createDatabaseOwner } from '../src/adapters/database-owner.js';
 import { executeGraphql } from '../src/graph/graphql-execute.js';
@@ -75,11 +76,11 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     }
     const rows = [];
     for (const file of files) {
-      const target = { kind: 'code.file', key: { path: file.path }, keyEdges: { 'code.file-repository': { kind: 'code.repository', key: { name: 'app' } } } };
-      const read = await tool('read_text', { target, field: 'source', lineStart: 1, lineEnd: 3 });
-      if (read.data?.evidenceBase !== undefined) rows.push({
+      const read = await tool('cat', [file.path + ':1-3']);
+      const citation = read.data?.files[0]?.evidenceBase;
+      if (citation !== undefined) rows.push({
         key: { legacy_id: file.id }, values: { title: file.title, body: file.body },
-        evidence: { ...read.data.evidenceBase, lineStart: 1, lineEnd: 3 },
+        evidence: { ...citation, lineStart: 1, lineEnd: 3 },
       });
     }
     if (rows.length > 0) await tool('put_entities', { entities: rows });
@@ -290,11 +291,46 @@ describe.skipIf(sandboxProblem !== undefined)('the agent fills a kind the manife
     } finally { await reader.close(); }
   }, 300_000);
 
-  test('a turn over the run cap because of cache reads ends for the token bound without retrying', async () => {
+  test('pinned citations accept two or one confirming files and reject none', async () => {
+    const f = fixture();
+    const workspace = join(f.product, 'workspace.yaml');
+    writeFileSync(workspace, manifestWithRepo(readFileSync(workspace, 'utf8'), { name: 'copy', linked: true }));
+    symlinkSync(f.repository, join(f.product, 'repos', 'copy'));
+    // A product that pins more than one repository names the repository in every read, so the fixture reads the
+    // decisions through the one the product was made with, and both repositories still pin the same blobs.
+    const code = FAKE
+      .replace("await tool('cat', [file.path + ':1-3'])", "await tool('cat', ['app/' + file.path + ':1-3'])")
+      .replace("    if (rows.length > 0) await tool('put_entities', { entities: rows });", `
+    if (rows.length !== 2) throw new Error('Both source files must be read');
+    const bad = await tool('put_entities', { entities: [{ ...rows[0], evidence: { ...rows[0].evidence, digest: '0'.repeat(64) } }] });
+    if (bad.error?.items?.[0]?.code !== 'EVIDENCE_INVALID') throw new Error('Missing EVIDENCE_INVALID: ' + JSON.stringify(bad));
+    const accepted = await tool('put_entities', { entities: rows });
+    if (accepted.data?.items?.length !== 2 || accepted.data.items.some(item => item.status !== 'accepted')) throw new Error('Valid evidence rejected: ' + JSON.stringify(accepted));
+    `);
+    writeFileSync(f.fake, code);
+    const store = productStoreFolder(f.product, knowledgeRootOf(f.home));
+    const owner = await createDatabaseOwner({ store: storeDatabasePath(store), btreeGist: true });
+    try {
+      const run = await runFill({
+        product: f.product, targets: { kinds: ['doc.decision'], requested: ['doc.decision'] },
+        database: owner, prepareContract: async (contract) => { await prepareStore(owner, { contract }); },
+        home: f.home, store, steps: ['plugin-turns'],
+        pluginAgent: { adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake] }, connect: connectAcpAgent },
+      });
+      if (!run.ok) throw new Error(JSON.stringify(run));
+      expect(run.state).toBe('succeeded');
+      expect(run.units.find(unit => unit.unitId === 'plugin-turns/agent-fill:doc.decision')).toMatchObject({ state: 'published', attempts: 1 });
+    } finally { await owner.close(); }
+  }, 180_000);
+
+  test('cache reads do not exhaust the run token cap', async () => {
     const f = fixture();
     const script = join(f.root, 'usage.json');
     const usage = { inputTokens: 18_631, outputTokens: 11_921, cachedReadTokens: 1_218_879, totalTokens: 1_249_431 };
-    writeFileSync(script, JSON.stringify({ steps: [{ end: { stopReason: 'end_turn', usage } }] }));
+    writeFileSync(script, JSON.stringify({ steps: [
+      { call: { tool: 'finish_fill', arguments: { status: 'complete' } } },
+      { end: { stopReason: 'end_turn', usage } },
+    ] }));
     const store = productStoreFolder(f.product, knowledgeRootOf(f.home));
     const owner = await createDatabaseOwner({ store: storeDatabasePath(store), btreeGist: true });
     try {
@@ -312,21 +348,19 @@ describe.skipIf(sandboxProblem !== undefined)('the agent fills a kind the manife
       });
       if (!run.ok) throw new Error(JSON.stringify(run));
       const unitId = 'plugin-turns/agent-fill:doc.decision';
-      expect(run.state).toBe('completed_partial');
-      expect(run.units.find(unit => unit.unitId === unitId)).toMatchObject({ state: 'failed', attempts: 1 });
-      const failure = (await readProgress(owner, run.runId)).find(event => event.kind === 'unit-failed' && event.unitId === unitId);
-      expect(failure?.summary).toContain('was stopped by its tokens bound');
-      expect(failure?.summary).toContain('1,249,431 tokens');
-      expect(failure?.summary).toContain('300,000-token cap');
+      expect(run.state).toBe('succeeded');
+      expect(run.units.find(unit => unit.unitId === unitId)).toMatchObject({ state: 'published', attempts: 1 });
+      // The run budget contract in src/fill/agent-meter.ts counts input, output and cache writes, not cache reads.
+      expect((await readProgress(owner, run.runId)).filter(event => event.kind === 'unit-failed' && event.unitId === unitId)).toEqual([]);
       expect((await readRunObservedUsage(owner, run.runId)).rows).toMatchObject([
-        { ...usage, stopped: 'tokens', stoppedScope: 'run', turns: 1, reported: true },
+        { ...usage, stopped: null, stoppedScope: null, turns: 1, reported: true },
       ]);
       const release = await retainTestStorePreparationOwner();
       const product = new KnowledgeProduct({ productFolder: f.product, storeRoot: knowledgeRootOf(f.home) });
       try {
         expect((await product.fillRuns(run.runId))[0]).toMatchObject({
           tokenCap: 300_000,
-          agentUsage: { ...usage, stops: [{ bound: 'tokens', scope: 'run' }] },
+          agentUsage: { ...usage, stops: [] },
         });
       } finally {
         try { await product.close(); } finally { await release(); }

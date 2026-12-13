@@ -293,7 +293,7 @@ describe('the agent cannot access host file or terminal methods', () => {
     const result = await session.prompt('read a file');
     expect(result.stopReason).toBe('end_turn');
     expect(result.text).toContain('the agent called fs/read_text_file, which madarch does not offer');
-    expect(result.text).toContain('code is read through the session\'s Graph CLI');
+    expect(result.text).toContain('read pinned code with madarch ls, cat and grep');
   });
 
   test('a file write the agent asks the client for is refused too, naming the method', async () => {
@@ -303,7 +303,7 @@ describe('the agent cannot access host file or terminal methods', () => {
     const result = await session.prompt('write a file');
     expect(result.stopReason).toBe('end_turn');
     expect(result.text).toContain('the agent called fs/write_text_file, which madarch does not offer');
-    expect(result.text).toContain('writes go through the session\'s Graph CLI');
+    expect(result.text).toContain('submit through madarch fill unit');
   });
 
   test('a permission request is answered cancelled', async () => {

@@ -202,6 +202,7 @@ export function codeRepositoryPins(pins: readonly RepositoryPin[]): readonly Rep
 /** What one git call answered, whether it succeeded or not: the reader decides what a failure means. */
 interface GitAnswer {
   readonly ok: boolean;
+  readonly exitCode?: number;
   readonly stdout: Buffer;
   readonly stderr: string;
   /** What the call itself failed with when it never answered — a buffer past this reader's own, a git that could not start. */
@@ -220,6 +221,7 @@ function git(root: string, args: readonly string[], input?: string): Promise<Git
       if (typeof error?.code === 'number') span.setAttribute('process.exit_code', error.code);
       resolve({
         ok: error === null && inputFailure === undefined,
+        ...(typeof error?.code === 'number' ? { exitCode: error.code } : {}),
         stdout: out,
         stderr: err.trim(),
         ...(error === null || error.message === '' ? {} : { failure: error.message }),
@@ -461,6 +463,15 @@ export class SnapshotReader {
 
   /** Reads several files in one bounded git call, returning text in the caller's order. */
   async readTexts(paths: readonly string[]): Promise<readonly string[]> {
+    return (await this.blobBatch(paths, false)).map(raw => raw.toString('utf8'));
+  }
+
+  /** Read raw blobs by verified tree entries, in the order requested. */
+  async readBlobs(paths: readonly string[]): Promise<readonly Buffer[]> {
+    return await this.blobBatch(paths, true);
+  }
+
+  private async blobBatch(paths: readonly string[], commands: boolean): Promise<readonly Buffer[]> {
     const entries = paths.map((path) => this.requireEntry(path));
     for (const entry of entries) {
       if (entry.form === 'commit') {
@@ -471,8 +482,10 @@ export class SnapshotReader {
       }
     }
     if (entries.length === 0) return [];
-    const answered = await git(this.pin.root, ['cat-file', '--batch'], entries.map((entry) => entry.id + '\n').join(''));
-    const texts: string[] = [];
+    const args = ['cat-file', commands ? '--batch-command' : '--batch'];
+    const requests = entries.map(entry => (commands ? 'contents ' : '') + entry.id + '\n').join('');
+    const answered = await git(this.pin.root, args, requests);
+    const blobs: Buffer[] = [];
     let offset = 0;
     for (const entry of entries) {
       const unreadable = (detail: string): SnapshotError => new SnapshotError({
@@ -498,7 +511,7 @@ export class SnapshotReader {
           detail: `the tree states ${entry.bytes} bytes for ${JSON.stringify(entry.path)} and git answered ${size}: the bytes of a commit do not change`,
         });
       }
-      texts.push(answered.stdout.toString('utf8', start, next));
+      blobs.push(answered.stdout.subarray(start, next));
       offset = next + 1;
     }
     if (offset !== answered.stdout.length) {
@@ -507,7 +520,36 @@ export class SnapshotReader {
         refusal: 'object-unreadable', detail: 'git answered extra bytes after the requested batch',
       });
     }
-    return texts;
+    return blobs;
+  }
+
+  /** Search only the supplied regular files inside the pinned tree. NULs delimit the path and line fields. */
+  async grep(paths: readonly string[], text: string): Promise<Map<string, { line: number; text: string }[]>> {
+    const matches = new Map<string, { line: number; text: string }[]>();
+    const allowed = new Set(paths.filter(path => this.entry(path)?.form === 'blob'));
+    const files = [...allowed];
+    // Keep pathspec argv below platform limits even when the scope contains many long paths.
+    for (let start = 0, end = 0; start < files.length; start = end) {
+      let bytes = 0;
+      while (end < files.length && bytes < 64_000) bytes += Buffer.byteLength(files[end++]!) + 1;
+      const result = await git(this.pin.root, ['--literal-pathspecs', 'grep', '--no-color', '--no-textconv', '-I',
+        '-F', '-n', '-z', '-C', '1', '-e', text, this.treeId, '--', ...files.slice(start, end)]);
+      if (result.exitCode === 1) continue;
+      if (!result.ok) throw new SnapshotError({
+        repository: this.repository, commit: this.commit, refusal: 'object-unreadable', detail: why(result),
+      });
+      for (const row of result.stdout.toString('utf8').split('\n')) {
+        const first = row.indexOf('\0');
+        const second = row.indexOf('\0', first + 1);
+        const path = row.slice(this.treeId.length + 1, first);
+        if (first < 0 || second < 0 || !allowed.has(path)) continue;
+        const line = Number(row.slice(first + 1, second));
+        const current = matches.get(path) ?? [];
+        current.push({ line, text: row.slice(second + 1) });
+        matches.set(path, current);
+      }
+    }
+    return matches;
   }
 
   /** The entry at the path, refused where the tree holds none: the read path's own lookup. */

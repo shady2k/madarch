@@ -1,5 +1,5 @@
-import type { AgentGraphReadSink, AgentGraphTextRead } from './agent-exchange.js';
-import { sharedGraphRead } from '../graph/shared-reads.js';
+import type { AgentGraphReadSink } from './agent-exchange.js';
+import { attemptReadContext } from './attempt-read-context.js';
 import { READ_NOTE_BYTES, readError, readFailure } from '../graph/read-response.js';
 import type { AgentPhaseRecorder } from './agent-phase.js';
 import { operationPath } from '../operations/http-values.js';
@@ -11,9 +11,6 @@ import type { GraphReadOwner } from '../graph/shared-read-snapshot.js';
 import type { AgentSourceReads } from '../plugin/agent-source.js';
 import { mountOperations, operationResponse } from '../server/operations.js';
 import { failure } from '../operations/contract.js';
-import { pinnedTextProjection } from '../knowledge/product-graph-read.js';
-import type { PinnedTextScope } from '../knowledge/pinned-text-read.js';
-import type { PinnedTextBuildJob } from '../knowledge/pinned-text-build.js';
 import { fillCommands } from './commands/dispatch.js';
 import type { FillCommandPort } from './commands/port.js';
 import type { UnitToolAnswer } from './commands/types.js';
@@ -31,10 +28,7 @@ export function startAgentGraph(source: AgentGraphSource, options: {
   readonly unitId?: string;
   readonly productParent?: { readonly kind: string; readonly key: Readonly<Record<string, unknown>> };
   readonly commands?: FillCommandPort;
-  readonly pinnedText?: PinnedTextScope;
-  readonly requestPinnedText?: (job: PinnedTextBuildJob) => Promise<void>;
   readonly permitsPath?: (path: string) => boolean;
-  readonly pinnedCommit?: (repository: string) => string | undefined;
   readonly signal?: AbortSignal;
   readonly notice?: () => string | undefined;
   readonly breaker?: TurnBreaker;
@@ -50,23 +44,15 @@ export function startAgentGraph(source: AgentGraphSource, options: {
    */
   readonly onToolAnswer?: (bytes: number) => void;
   /**
-   * A `graph text` read this server answered: the entity and field it took, the line range and the bytes of text. The
+   * A pinned file read this server answered: the entity and field it took, the line range and the bytes of text. The
    * turn's exchange records it as a read, so a panel that counts what the agent read does not say "no file opened" while
-   * the agent read documents through the graph (ALX-3124).
+   * the agent read pinned documents (ALX-3124).
    */
   readonly onTextRead?: AgentGraphReadSink['tell'];
   readonly phases?: AgentPhaseRecorder;
 }): { readonly endpoint: FillRunEndpoint; workspaceGuide(): Promise<string>; routes(): readonly { method: string; path: string }[]; close(): Promise<void> } {
   const commands = options.commands === undefined ? undefined : fillCommands(options.commands);
-  const shared = sharedGraphRead({
-    owner: source.owner, folder: source.folder, scope: source.reads?.identity, note: options.notice !== undefined,
-    retainPathListings: true,
-    readPinned: source.reads?.readText, onPinnedRead: source.onSourceRead, pinnedCommit: options.pinnedCommit,
-    ...(options.pinnedText === undefined || options.pinnedCommit === undefined ? {} :
-      pinnedTextProjection(() => options.pinnedText!, options.requestPinnedText, {
-        commit: options.pinnedCommit, permitsPath: options.permitsPath,
-      })),
-  });
+  const attemptReads = attemptReadContext(source, options.permitsPath, options.onTextRead);
   function stopped(message: string): UnitToolAnswer {
     return readFailure(readError('TURN_CUT', message, 'Start a new authorized fill turn.'));
   }
@@ -94,7 +80,6 @@ export function startAgentGraph(source: AgentGraphSource, options: {
       const bytes = Buffer.byteLength(JSON.stringify(held.answer));
       if (bytes > 0) options.onToolAnswer(bytes);
     }
-    if (!held.isError && options.onTextRead !== undefined) recordTextRead(options.onTextRead, tool, held.answer);
     const message = refusalWordsOf(held.answer);
     const answer = breaker?.afterToolCall(tool, args, { isError: held.isError, ...(message === undefined ? {} : { message }) });
     if (answer !== undefined && !answer.allowed) {
@@ -113,7 +98,7 @@ export function startAgentGraph(source: AgentGraphSource, options: {
   const unitId = options.unitId ?? options.runId;
   const attempt = { run: options.runId, unit: unitId, commands };
   mountOperations(app, {
-    audience: 'attempt', permissions: ['read', 'discover', 'submit'], read: async () => shared.validated,
+    audience: 'attempt', permissions: ['read', 'submit'], attemptReads,
     invoke, attempt,
   }, undefined, options.phases === undefined ? undefined : (entry, request, respond) =>
     observeAttemptCommand(options.phases, request, entry.path!.slice(1), entry.tool ?? entry.id, respond,
@@ -123,46 +108,22 @@ export function startAgentGraph(source: AgentGraphSource, options: {
       async () => failure('OPERATION_UNAVAILABLE', 'There is no operation at this address.')))));
   const http = startFillRunHttp(options.runId, unitId, options.signal,
     request => withSpan('fill.operation.request', {}, () => app.fetch(request)), options.phases);
-  async function workspaceGuide(): Promise<string> {
-    const target = options.productParent;
-    if (target === undefined || options.signal?.aborted) return fillWorkspaceGuide();
-    try {
-      const found = await shared('get_entities', { targets: [target], include: [] });
-      const entity = (found.answer as { data?: { entities: { ref: { uid: string }; identity: { kind: string } }[] } })
-        .data?.entities[0];
-      return fillWorkspaceGuide(entity?.identity.kind === target.kind ? { kind: target.kind, uid: entity.ref.uid } : undefined);
-    } catch (error) {
-      await http.close();
-      throw error;
-    }
-  }
-  return { endpoint: http, close: http.close, workspaceGuide, routes: () => app.routes };
+  return { endpoint: http, close: http.close, workspaceGuide: async () => fillWorkspaceGuide(options.productParent), routes: () => app.routes };
 }
 
 /** The words every fill attempt reads before its prompt: universal steps, no product or domain named (ALX-3803). */
-export function fillWorkspaceGuide(parent?: { readonly kind: string; readonly uid: string }): string {
+export function fillWorkspaceGuide(parent?: { readonly kind: string; readonly key: Readonly<Record<string, unknown>> }): string {
   return [
-    'Read the catalogue with madarch graph schema --json.',
-    'List pinned source files: madarch graph search --mode paths --limit 50 --json. Continue with the same arguments and --cursor from _meta.nextCursor.',
-    'Read the exact contracts with madarch describe graph.show --json and madarch describe graph.text --json.',
-    ...(parent === undefined ? ['No bound product parent is visible to this unit. Use the declared roles for required relations.'] : [
-      `Product context: ${JSON.stringify(parent)}`,
-      `Read it with madarch graph show ${parent.uid} --json. Use this reference for a parent only when the role accepts its kind.`,
-    ]),
+    'List pinned source paths with madarch ls. Open a folder with madarch ls <path>. With several repositories, keep the prefix from ls.',
+    'Read numbered lines with madarch cat <path>:<first>-<last> or pass several paths. Follow line continuations on stderr.',
+    'Find literal text with madarch grep <text> [path].',
+    'See graph context for a declared kind with madarch show <kind>.',
+    'Use --help on any command for its syntax.',
+    ...(parent === undefined ? [] : [`Product context: ${JSON.stringify(parent)}`]),
+    'Use madarch cat --json <path> to obtain the file’s evidenceBase for write rows.',
+    'Write facts with madarch fill unit put-entities or put-relations --stdin. Use --help for citation examples.',
     'State the unit’s end with madarch fill unit finish --stdin, even if the result is partial.',
   ].join('\n');
-}
-
-/** Record the entity, field, range and bytes of a successful graph text read. */
-export function recordTextRead(tell: AgentGraphReadSink['tell'], tool: string, answer: unknown): void {
-  if (tool !== 'read_text' || tell === undefined || answer === null || typeof answer !== 'object') return;
-  const { data } = answer as { data?: {
-    ref: { uid: string }; kind: string; label: string; field: string; text: string; range: { lineStart: number; lineEnd: number };
-    source?: AgentGraphTextRead['source'];
-  } };
-  if (data === undefined) return;
-  tell({ kind: data.kind, key: data.ref.uid, field: data.field,
-    ...data.range, label: data.label, ...(data.source === undefined ? {} : { source: data.source }), bytes: Buffer.byteLength(data.text, 'utf8') });
 }
 
 /** The words of a tool's own refusal, as its answer carries them; undefined when the answer is no refusal. */

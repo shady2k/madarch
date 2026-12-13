@@ -1,4 +1,3 @@
-import type { PinnedTextBuildJob } from '../knowledge/pinned-text-build.js';
 /**
  * The plugin turn (decision 0035, items 1, 6, 9, 15 and 16): one fill step that runs each plugin
  * the product holds for a kind, once for the kind. A unit is not a path: the plugin asks its host
@@ -52,7 +51,7 @@ import type { PluginAgentOptions, PluginAgentReport } from '../plugin/agent.js';
 import { requiredEntityRelations } from './commands/dispatch.js';
 import type { FillCommandPort } from './commands/port.js';
 import type { ReadRef } from '../graph/read-reference.js';
-import { agentCommandTargets } from './agent-command-targets.js';
+import { agentCommandTargets, agentTargetInScope } from './agent-command-targets.js';
 import { startAgentGraph } from './attempt-api.js';
 import { AgentPhaseRecorder } from './agent-phase.js';
 import type { AgentGraphReadSink } from './agent-exchange.js';
@@ -64,7 +63,7 @@ import { SYSTEM_QUESTION } from '../graph/system-contract.js';
 import { installsAgentQuestions, type AgentQuestionScope } from '../graph/agent-journal.js';
 import { AgentJournalRecorder } from './agent-journal.js';
 import type { RunBudgetPause } from './run-budget-pause.js';
-import type { PluginContractDeclaration, PluginEdgeRange, PluginEntityRef, PluginEvidence } from '../plugin/protocol.js';
+import type { PluginContractDeclaration, PluginEdgeRange, PluginEvidence } from '../plugin/protocol.js';
 import { PluginEdgeResult } from '../plugin/protocol.js';
 import { Value } from 'typebox/value';
 import { readUnitOperationFacts, type OperationPrecondition } from '../graph/operation-host.js';
@@ -74,7 +73,6 @@ export type GraphOwner = Parameters<typeof producerEntities>[0];
 
 /** What the plugin turn reads: the product's manifest, its lock, its checkouts and the graph the fill writes. */
 export interface PluginTurnWiring {
-  readonly requestPinnedText?: (job: PinnedTextBuildJob) => Promise<void>;
   readonly sourceUid?: string;
   /**
    * Whether THIS run's plan holds the finalizing barrier (decision 0027, the stage barrier). A final `facts.apply` is
@@ -448,69 +446,6 @@ async function producerOwnFacts(wiring: Pick<PluginTurnWiring, 'owner' | 'manife
   const edges = [...new Set((scope?.ownedEdges ?? []).map(edge => edge.kind))].filter(kind => !keyEdges.has(kind));
   if (wiring.sourceUid === undefined) throw new Error(`${import.meta.path}:1: authenticated producer source is unavailable`);
   return await producerFacts(wiring.owner, wiring.contract, wiring.sourceUid, scope?.edgeOnly === true ? [] : [kindName], edges, scope);
-}
-
-/**
- * How many parent roles a recorded key-edge chain may name before the check stops trusting it: a catalogue's chains are
- * short (`code.field` -> `code.symbol` -> `code.file` -> `code.repository`), and a chain deeper than this is no scope a
- * question can be proven to stand in (ALX-3329).
- */
-const recordedKeyEdgeDepth = 8;
-
-/** The nearest ancestor one recorded key-edge chain names by `matches`, walked to its ends within the bounded depth. */
-function nearestRecordedAncestor(
-  keyEdges: Readonly<Record<string, PluginEntityRef>>, matches: (parent: PluginEntityRef) => boolean, depth = 0,
-): PluginEntityRef | undefined {
-  if (depth > recordedKeyEdgeDepth) return undefined;
-  const parents = Object.keys(keyEdges).sort(byCodePoint).flatMap(role => {
-    const parent = keyEdges[role];
-    return parent === undefined ? [] : [parent];
-  });
-  const direct = parents.find(matches);
-  if (direct !== undefined) return direct;
-  for (const parent of parents) {
-    const found = nearestRecordedAncestor(parent.keyEdges ?? {}, matches, depth + 1);
-    if (found !== undefined) return found;
-  }
-  return undefined;
-}
-
-/**
- * The repository a file stands in as a RECORDED input names it: read from the key edges the row itself carries, never
- * from a second look at the graph, so an earlier-version snapshot keeps the identity and the time it recorded while the
- * run's pin set still decides whether it is an input of this run (ALX-2113). The chain is followed to its ends: a symbol
- * or a field names its file through a parent role, and the file names its repository (ALX-3329).
- */
-export function recordedRepositoryOf(manifest: KindsManifest, keyEdges: Readonly<Record<string, PluginEntityRef>>): string | undefined {
-  const binding = manifest.semanticBindings?.get('repository');
-  const field = binding?.fields['name'];
-  if (binding === undefined || field === undefined) return undefined;
-  const name = nearestRecordedAncestor(keyEdges, parent => parent.kind === binding.kind)?.key[field];
-  return typeof name === 'string' ? name : undefined;
-}
-
-/**
- * Whether a question about this visible entity stands inside the unit's read scope (ALX-3329): the repository the entity
- * was recorded under is one of this run's pins, and the file it was read from is visible and inside the selected paths.
- * The entity's own key-edge chain decides, so a derivative of an unpinned repository, of an excluded file or of a file
- * outside `wiring.paths` is no target of a question — a check of the direct parents alone let those through.
- */
-export function questionTargetInScope(input: {
-  readonly manifest: KindsManifest;
-  readonly fileText: FileTextRole;
-  readonly pins: readonly { readonly id: string }[];
-  readonly withinPaths: (path: string) => boolean;
-  readonly candidate: PluginEntityRef;
-}): boolean {
-  const { manifest, fileText, pins, withinPaths, candidate } = input;
-  const keyEdges = candidate.keyEdges ?? {};
-  const file = candidate.kind === fileText.kind ? candidate : nearestRecordedAncestor(keyEdges, parent => parent.kind === fileText.kind);
-  const repository = recordedRepositoryOf(manifest, keyEdges)
-    ?? (file === undefined ? undefined : fileRepositoryOf(fileText, file.keyEdges ?? {}));
-  if (repository === undefined) return candidate.kind !== fileText.kind;
-  const path = file?.key[fileText.path];
-  return pins.some(pin => pin.id === repository) &&
-    (typeof path !== 'string' || (visibleSourcePath(path, fileText.exclusions) && withinPaths(path)));
 }
 
 /** One recorded edge's identity: its kind, the identities of its ends and its discriminator. */
@@ -1483,7 +1418,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
           allows(candidate) {
             access.assertAllowed();
             if (signal?.aborted === true || breaker?.stop() !== undefined) return false;
-            return questionTargetInScope({
+            return agentTargetInScope({
               manifest: wiring.manifest, fileText, pins: codePins, withinPaths: targets.withinPaths,
               candidate: sdkReference(candidate),
             });
@@ -1553,9 +1488,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
     ? undefined
     : startAgentGraph({
         owner: wiring.owner, folder: wiring.productFolder,
-        ...(agentReads === undefined ? {} : { reads: {
-          ...agentReads, readText: async ask => targets.withinPaths(ask.path) ? await agentReads.readText(ask) : undefined,
-        } }),
+        ...(agentReads === undefined ? {} : { reads: agentReads }),
         ...(recordGraphSource === undefined ? {} : { onSourceRead: recordGraphSource }),
       }, {
         runId: runId ?? id, unitId: id,
@@ -1564,20 +1497,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         ...(signal === undefined ? {} : { signal }),
         notice: () => [meter?.wrapNotice(), wiring.pause?.takeNotice()].filter((one) => one !== undefined).join('\n\n') || undefined,
         ...(commands === undefined ? {} : { commands }),
-        pinnedCommit: repository => codePins.find(pin => pin.id === repository)?.commit,
-        ...(agentReads === undefined ? {} : {
-          pinnedText: {
-            // A complete linked-repository scope can reuse the publication a product reader builds.
-            domain: codePins.length === wiring.expectedCodeRepositories
-              ? `product:${wiring.productFolder}`
-              : `fill:${wiring.productFolder}:${JSON.stringify(codePins.map(pin => pin.id).sort(byCodePoint))}`,
-            product: wiring.productFolder,
-            roots: Object.fromEntries(codePins.map(pin => [pin.id, pin.root])),
-            repositories: codePins.map(pin => pin.id).sort(byCodePoint),
-          },
-          ...(wiring.paths === undefined ? {} : { permitsPath: targets.withinPaths }),
-          ...(wiring.requestPinnedText === undefined ? {} : { requestPinnedText: wiring.requestPinnedText }),
-        }),
+        permitsPath: targets.withinPaths,
         ...(journal === undefined ? {} : { onToolCall: (tool: string, isError: boolean) => {
           journal.toolResult(tool, isError ? 'failed' : 'completed');
         } }),
@@ -1585,7 +1505,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         // (madarch-hud54), so a unit that reads without submitting is stopped inside its own turn.
         ...(meter === undefined ? {} : { onToolAnswer: (bytes: number) => { meter.meterToolAnswer(bytes); } }),
         // What the agent read of the graph is part of its exchange: without this a run whose reads all went through
-        // `read_text` reported "no file opened" while its steps showed the documents it read (ALX-3124).
+        // `cat` reported "no file opened" while its steps showed the documents it read (ALX-3124).
         ...(graphReads === undefined ? {} : { onTextRead: (read) => graphReads.tell?.(read) }),
         ...(phases === undefined ? {} : { phases }),
         ...(breaker === undefined ? {} : { breaker, onTrip }),
@@ -1601,7 +1521,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         plugin: unit.plugin.id,
         run: runId,
         // Each generation has its own receipts and starts its own conversation. Keep the original key for generation one.
-        inputs: JSON.stringify([unit.lock, codePins, wiring.agent.preferences, 'fill-commands-v1',
+        inputs: JSON.stringify([unit.lock, codePins, wiring.agent.preferences, 'fill-commands-v2',
           commands?.revision, commands?.primary, commands?.relations, commands?.canRetract, commands?.canAsk,
           ...(attempt === undefined || attempt.generation === 1 ? [] : [attempt.generation])]),
       } }),

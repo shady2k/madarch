@@ -1,7 +1,7 @@
 import type { Command } from 'commander';
 import { basename, resolve } from 'node:path';
 import { productWikiBase } from '../knowledge/addresses.js';
-import { failure, type Operation } from '../operations/contract.js';
+import { failure, operationNoteHeader, type Operation } from '../operations/contract.js';
 import { decodeValue, operationPath } from '../operations/http-values.js';
 import { operations } from '../operations/registry.js';
 import type { WorkImportReport } from '../operations/work.js';
@@ -28,7 +28,7 @@ interface GraphAnswer {
     entities?: { ref: { uid: string }; identity: { kind: string }; label: string }[];
     text?: string;
   };
-  error?: { code?: string; message: string; path?: string };
+  error?: { code?: string; message: string; path?: string; fixHint?: string };
   _meta?: { ignored_arguments?: { path: string; value: string }[]; truncated?: boolean };
 }
 
@@ -171,6 +171,14 @@ async function request(entry: Operation, options: LocationOptions, input: Record
     printAnswer(failure('OPERATION_UNAVAILABLE', error instanceof Error ? error.message : String(error)).answer as GraphAnswer, options.json === true);
     return 1;
   }
+  // A note about the fill's own limit rides the response beside the answer, never inside it: it goes to standard error,
+  // where a reader of the JSON does not mistake it for data (owner's decision, 2026-12-12, ALX-3869).
+  const note = response.headers.get(operationNoteHeader);
+  if (note !== null && note !== '') {
+    let words = note;
+    try { words = decodeURIComponent(note); } catch { /* an unreadable encoding is still the note the server sent */ }
+    console.error(words);
+  }
   const responseValue: unknown = await response.json().catch(() => undefined);
   const error = (responseValue as GraphAnswer | null | undefined)?.error;
   if (responseValue === null || typeof responseValue !== 'object' || (!response.ok && typeof error?.message !== 'string')) {
@@ -187,6 +195,12 @@ async function request(entry: Operation, options: LocationOptions, input: Record
       ...Object.entries(report.relations).map(([kind, counts]) => row(kind, counts)),
       ...report.diagnostics,
     ].join('\n'));
+  } else if (entry.textOutput) {
+    const { diagnostic, note, ...answer } = responseValue as GraphAnswer & { diagnostic?: string; note?: string };
+    printAnswer(answer, options.json === true);
+    if (!options.json && error?.fixHint !== undefined) console.error(error.fixHint);
+    if (diagnostic !== undefined) console.error(diagnostic);
+    if (note !== undefined) console.error(note);
   } else {
     printAnswer(responseValue, options.json === true || entry.command![1] === 'unit', entry.command![0] === 'graph' || entry.command![0] === 'describe');
   }
@@ -296,7 +310,7 @@ export function configureOperationCommands(root: Command, name: string, accept: 
   }
 
   const commands = new Map<Command, Operation[]>();
-  for (const entry of operations.filter(entry => entry.command?.[0] === name && (entry.audiences.includes(audience) || entry.audiences.includes('local')))) {
+  for (const entry of operations.filter(entry => entry.command?.[0] === name && (entry.audiences.includes(audience) || audience === 'published' && entry.audiences.includes('local')))) {
     let command = root;
     for (const word of entry.command!.slice(1)) command = command.commands.find(child => child.name() === word) ?? command.command(word);
     const variants = commands.get(command) ?? [];
@@ -316,7 +330,7 @@ export function configureOperationCommands(root: Command, name: string, accept: 
     if (entry.id === 'fill.start') command.option('--wait', 'Wait for this run by reading its status');
     if (entry.stdin) command.option('--stdin', stdinHelp(entry));
     const args = [argument, entry.trailingArgument].filter(arg => arg !== undefined);
-    for (const arg of args) command.argument(`[${arg.name}]`, arg.help);
+    for (const arg of args) command.argument(`[${arg.name}${arg.variadic ? '...' : ''}]`, arg.help);
     for (const option of entry.options ?? []) {
       const flag = Array.from(option.name, letter => letter >= 'A' && letter <= 'Z' ? '-' + letter.toLowerCase() : letter).join('');
       const spelling = `--${flag}${option.type === 'boolean' ? '' : ' <value>'}`;
@@ -324,7 +338,7 @@ export function configureOperationCommands(root: Command, name: string, accept: 
       else command.option(spelling, option.help);
     }
     command.action(async (...values: unknown[]) => {
-      const value = argument === undefined ? undefined : values[0] as string | undefined;
+      const value = argument === undefined ? undefined : values[0];
       const options = command.opts<LocationOptions & Record<string, string | boolean | string[]>>();
       const parameters = (entry.options ?? []).filter(option => {
         const value = options[option.name];
@@ -344,11 +358,11 @@ export function configureOperationCommands(root: Command, name: string, accept: 
         } else {
           if (entry.command![1] === 'unit') throw new Error('Supply --stdin with one JSON request.');
           for (const [index, arg] of args.entries()) {
-            const given = values[index] as string | undefined;
-            if (arg.required && given === undefined) throw new Error(`Supply ${arg.name}${entry.stdin ? ' or --stdin' : ''}.`);
-            if (given !== undefined) setInput(input, arg.path ?? [arg.name], cliValue(given, arg.type));
+            const given = values[index] as string | string[] | undefined;
+            if (arg.required && (given === undefined || Array.isArray(given) && given.length === 0)) throw new Error(`Supply ${arg.name}${entry.stdin ? ' or --stdin' : ''}.`);
+            if (given !== undefined) setInput(input, arg.path ?? [arg.name], (Array.isArray(given) ? given : cliValue(given, arg.type)));
           }
-          if (variants.length === 1 && args.length > 0 && args.every(arg => arg.required !== true)
+          if (entry.stdin && variants.length === 1 && args.length > 0 && args.every(arg => arg.required !== true)
             && args.every((_, index) => values[index] === undefined) && parameters.length === 0) {
             throw new Error(`Supply ${args[0]!.name}, one of its filter options, or --stdin.`);
           }
@@ -368,7 +382,9 @@ export function configureOperationCommands(root: Command, name: string, accept: 
           }
         }
       } catch (error) {
-        printAnswer(failure('INVALID_ARGUMENT', error instanceof Error ? error.message : String(error)).answer as GraphAnswer, options.json === true);
+        const hint = `Run madarch ${entry.command!.join(' ')} --help.`;
+        printAnswer(failure('INVALID_ARGUMENT', error instanceof Error ? error.message : String(error), undefined, false, hint).answer, options.json === true);
+        if (entry.textOutput && !options.json) console.error(hint);
         accept(2);
         return;
       }
