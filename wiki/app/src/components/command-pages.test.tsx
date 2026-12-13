@@ -2100,7 +2100,7 @@ test('a skip caused by a reused producer names the generation, its answer and th
   const asked = 'fd3dc5be-8e95-5534-a97c-c059af4efa55';
   const completion = {
     unitId: 'plugin-turns/agent-fill:domain', generation: 3, kind: 'domain', plugin: 'agent-fill',
-    outcome: 'unchanged', answer: 'abstained', reused: true, producedIn: 'fill-20261210T063401705Z', produced: 0,
+    outcome: 'abstained', answer: 'abstained', reused: true, producedIn: 'fill-20261210T063401705Z', produced: 0,
   };
   runAnswer = {
     ...RUN, state: 'completed_partial', phase: 'partial', final: true, finishedAt: new Date().toISOString(), remainingMs: null, publishedUnits: 1, records: 0,
@@ -2143,7 +2143,7 @@ test('a reused generation without a recorded question states the limit', async (
   const navigation = { ...NAVIGATION, kinds: [domain, term] };
   const completion = {
     unitId: 'plugin-turns/agent-fill:domain', generation: 3, kind: 'domain', plugin: 'agent-fill',
-    outcome: 'unchanged', answer: 'abstained', reused: true, producedIn: 'fill-20261210T063401705Z', produced: 0,
+    outcome: 'abstained', answer: 'abstained', reused: true, producedIn: 'fill-20261210T063401705Z', produced: 0,
   };
   runAnswer = {
     ...RUN, state: 'completed_partial', phase: 'partial', final: true, finishedAt: new Date().toISOString(), remainingMs: null, publishedUnits: 1, records: 0,

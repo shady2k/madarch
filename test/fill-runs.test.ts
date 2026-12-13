@@ -841,10 +841,12 @@ test('a run names the generation an earlier run left, that run\'s answer and the
     readonly outcomes: readonly Record<string, unknown>[];
     readonly units: readonly Record<string, unknown>[];
   };
-  // The alias is the fill's own bookkeeping, and the answer beside it is what the producing run said.
+  // The alias names the run that answered and keeps that run's own answer beside it: the producing run abstained, so the
+  // inheriting run holds no `unchanged` bookkeeping to show, and its answer stays «не нашёл».
   expect(detail.outcomes).toEqual([expect.objectContaining({
-    unitId: domain, generation: 3, outcome: 'unchanged', answer: 'abstained', reused: true,
+    unitId: domain, generation: 3, outcome: 'abstained', answer: 'abstained', reused: true,
     producedIn: earlier, produced: 0, kind: 'domain', plugin: 'agent-fill',
+    reason: 'the agent found no domain in this repository',
   })]);
   // The dependant names the generation it checked, that generation's completion and the question the attempt opened.
   const waiting = detail.units.find((unit) => unit.unitId === term);
