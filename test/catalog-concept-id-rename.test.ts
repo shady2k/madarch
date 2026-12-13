@@ -8,73 +8,12 @@
  * reader takes the registry from that copy rather than from the engine, and the product still reads with no finding.
  */
 import { expect, test } from 'bun:test';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { EdgeDraft, VertexDraft } from '../src/graph/contract.js';
-import { validateProductManifests, type ValidatedManifests } from '../src/graph/manifest-publication.js';
 import { SYSTEM_VERTEX_DEFINITIONS } from '../src/graph/system-contract.js';
-import { createDraft } from '../src/product/draft.js';
-import { gitEnv } from './git-env.js';
-import { SAMPLE_IDENTITY } from './knowledge-fixture.js';
-
-const NEW = 'local.';
-const OLD = 'practice.';
-const NEW_KEY = 'local';
-const OLD_KEY = 'practice';
-
-function validated(folder: string): ValidatedManifests {
-  const read = validateProductManifests(folder);
-  if (!read.ok) throw new Error(read.findings.map(one => `${one.file}:${one.line}: ${one.message}`).join('\n'));
-  if (read.value === undefined) throw new Error(`${folder}:1: no manifest`);
-  return read.value;
-}
-
-/** A product of the `everything` template: its catalogue, its templates and the commit its manifest opinions read. */
-function seeded(home: string): string {
-  const draft = createDraft({ home, name: 'concept-rename', template: 'everything', gitEnv: gitEnv(SAMPLE_IDENTITY) });
-  if (draft.outcome !== 'created') throw new Error(`the fixture product was not made: ${String(draft.outcome)}`);
-  return draft.folder;
-}
-
-function filesBelow(folder: string): string[] {
-  const found: string[] = [];
-  const visit = (path: string): void => {
-    for (const entry of readdirSync(path, { withFileTypes: true })) {
-      const file = join(path, entry.name);
-      if (entry.isDirectory()) {
-        if (entry.name !== '.git') visit(file);
-      } else if (entry.isFile()) found.push(file);
-    }
-  };
-  visit(folder);
-  return found.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-}
-
-/** The registry entry the rename moved, as the catalogue writes it: the meaning line names it uniquely. */
-const REGISTRY_LOCAL = '    local:\n      meaning: "Concepts the product\'s own catalogue declares';
-const REGISTRY_OLD = '    practice:\n      meaning: "Concepts the product\'s own catalogue declares';
-
-/**
- * Rewrite a seeded product back to the state it had before the rename: every `id:` keeps its name and takes the
- * `practice` prefix, and the product's own registry entry is renamed with them. Nothing else in a file is touched.
- */
-function toBeforeRename(folder: string): void {
-  let ids = 0;
-  let registries = 0;
-  for (const file of filesBelow(folder)) {
-    const text = readFileSync(file, 'utf8');
-    const declarations = text.split('\n').map((line) => {
-      if (!line.startsWith(`id: ${NEW}`)) return line;
-      ids += 1;
-      return `id: ${OLD}${line.slice(`id: ${NEW}`.length)}`;
-    }).join('\n');
-    const registry = declarations.includes(REGISTRY_LOCAL) ? declarations.replace(REGISTRY_LOCAL, REGISTRY_OLD) : declarations;
-    if (registry.includes(REGISTRY_OLD)) registries += 1;
-    if (registry !== text) writeFileSync(file, registry);
-  }
-  if (ids === 0 || registries !== 1) throw new Error(`${folder}:1: the fixture rewrote ${String(ids)} ids and ${String(registries)} registries`);
-}
+import { NEW, NEW_KEY, OLD, OLD_KEY, seeded, toBeforeRename, validated } from './catalog-rename-fixture.js';
 
 /** The same declaration with the concept id's first segment named `local`, and the registry's entry renamed with it. */
 function uniform(value: unknown): unknown {
