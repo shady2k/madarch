@@ -149,7 +149,7 @@ test('conditional deletes reject every intervening change and invalid revisions 
 });
 
 
-test('authored mutations reject absent, forged and non-person host bindings', async () => {
+test('authored mutations reject missing and forged bindings and agents without creation permission', async () => {
   const before = await owner.run((tx) => tx.query('SELECT * FROM assertion ORDER BY recorded_sequence'));
   for (const binding of [undefined, { producer: 'person:forged', version: '1' } as ProducerBinding]) {
     await expect(owner.transaction('write', (tx) => authoredEntity(tx, manifest, 'fixture', binding, 'create', 'note', { values: { title: 'Refused' } }))).rejects.toThrow(binding === undefined ? 'AUTH_REQUIRED' : 'host-issued');
@@ -158,6 +158,6 @@ test('authored mutations reject absent, forged and non-person host bindings', as
   const contract = graphContractOf(manifest);
   const installed = await installAgentSession(owner, withSystemContract(contract), 'authored-refusal');
   const agent = bindGraphProducer(owner, contract, { principal: installed.principal, vertices: { note: ['title', 'count', 'flag'] }, edges: {} });
-  await expect(owner.transaction('write', (tx) => authoredEntity(tx, manifest, 'fixture', agent, 'create', 'note', { values: { title: 'Refused' } }))).rejects.toThrow('person principal');
+  await expect(owner.transaction('write', (tx) => authoredEntity(tx, manifest, 'fixture', agent, 'create', 'note', { values: { title: 'Refused' } }))).rejects.toThrow('source binding does not permit create-authored');
   expect((await owner.transaction('snapshot', (tx) => authoredEntity(tx, manifest, 'fixture', undefined, 'schema', 'note'))).kind).toBe('note');
 });
