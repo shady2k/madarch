@@ -120,13 +120,20 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       cancelledPrompt = m.id;
       const cancelled = cancelSignal();
       const say = (text) => send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } } });
-      // The agent reads and reads without submitting, and streams what it reads into its answer: 949 tokens of text,
-      // which is past four fifths of its 1,000-token share and still under it, and the context its adapter reports is
-      // 200,000 tokens of a conversation the provider re-sends, which spends nothing (owner's decision, 2026-12-12,
-      // ALX-3859).
+      // The agent reads and reads without submitting, and streams what it reads into its answer: 3,584 characters is
+      // 896 tokens, which is past four fifths of its 1,000-token share and still under it, and the context its adapter
+      // reports is 200,000 tokens of a conversation the provider re-sends, which spends nothing (owner's decision,
+      // 2026-12-12, ALX-3859).
       send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'usage_update', used: 200_000, size: 200_000 } } });
-      say('reading '.repeat(148)); // 296 characters
-      say('words '.repeat(700)); // 3,500 characters, 949 tokens with the line above
+      say('reading '.repeat(148)); // 1,184 characters: 296 tokens
+      say('words '.repeat(400)); // 2,400 characters, so 3,584 in all: 896 tokens
+      // The meter takes one chunk at a time and the client reads this pipe in order, so an answer to a request written
+      // after the chunks cannot come back before those chunks were metered: this exchange is the wait that makes the
+      // checks below reachable, and the host refuses the permission it is asked for (review ALX-3904).
+      const waited = await ask('session/request_permission', {
+        sessionId, toolCall: { toolCallId: 'share-wait', title: 'Read the next document', kind: 'read' }, options: [],
+      });
+      if (waited.result === undefined) throw new Error('The host answered no permission request: ' + JSON.stringify(waited.error));
       // The first answer after four fifths spent is a refusal: the notice must ride it too. A note taken and dropped
       // with a refused answer is taken for good, and the agent would only hear of the limit at the hard stop (review
       // ALX-3897).
@@ -134,7 +141,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       await refused.text();
       if (refused.ok) throw new Error('A read of a path the repository does not hold should be refused');
       const refusedNote = refused.headers.get('x-madarch-note');
-      if (refusedNote === null || !decodeURIComponent(refusedNote).includes('Submit a supported batch now')) {
+      if (refusedNote === null || !decodeURIComponent(refusedNote).includes('Append the facts you can support to out/facts.jsonl now')) {
         throw new Error('The refused answer near the share did not carry the wrap notice in its header: ' + String(refusedNote));
       }
       // The answer that follows carries it as well, and the body stays the operation's own data: the note never reaches
@@ -144,11 +151,12 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       if (!reply.ok) throw new Error('The graph listing near the share should be answered: ' + JSON.stringify(answered));
       if (Object.hasOwn(answered, 'note')) throw new Error('The note belongs in the header, not in the body: ' + JSON.stringify(answered));
       const note = reply.headers.get('x-madarch-note');
-      if (note === null || !decodeURIComponent(note).includes('Submit a supported batch now')) {
+      if (note === null || !decodeURIComponent(note).includes('Append the facts you can support to out/facts.jsonl now')) {
         throw new Error('The graph answer near the share did not carry the wrap notice in its header: ' + String(note));
       }
-      // The bound cuts the turn from inside: the host cancels, and the cancelled answer is taken with its report.
-      say('words '.repeat(200));
+      // The bound cuts the turn from inside: 1,200 further characters take the answer to 1,196 tokens, the host
+      // cancels, and the cancelled answer is taken with its report.
+      say('words '.repeat(200)); // 1,200 characters: 300 tokens
       await Promise.race([cancelled, new Promise(resolve => setTimeout(resolve, 5_000))]);
       if (cancelledPrompt === undefined) return;
       cancelledPrompt = undefined;
@@ -617,7 +625,7 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
         expect(events.some(event => event.kind === 'run-paused')).toBe(false);
         expect(events.some(event => event.kind === 'run-token-overrun')).toBe(false);
         expect(events.find(event => event.kind === 'unit-failed' && event.unitId === reader)?.summary)
-          .toContain('the agent submitted no facts and no final marker');
+          .toContain('the agent submitted no facts and a final marker');
         expect(events.find(event => event.kind === 'unit-published' && event.unitId === writer)).toBeDefined();
         expect(await readAgentUsageRows(owner, run.runId, 'agent-fill:probe.reader')).toEqual([
           expect.objectContaining({ totalTokens: 974_677, cachedReadTokens: 960_384, stopped: null, stoppedScope: null }),
