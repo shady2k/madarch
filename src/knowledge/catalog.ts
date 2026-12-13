@@ -45,6 +45,36 @@ export interface CatalogFinding {
   message: string;
 }
 
+/**
+ * One authority a concept id's prefix can have, as the catalog declares it (`catalog.concept-authorities`): what it means,
+ * and whether an entry of it names the standard that defines its concepts. The engine holds no authority of its own: a
+ * product that declares its own word for a local vocabulary is read the same way (ALX-3995).
+ */
+export interface ConceptAuthority {
+  readonly name: string;
+  /** What the authority says about the concepts under a prefix of it. */
+  readonly description: string;
+  /** Whether a prefix of this authority must name the address of the standard that defines its concepts. */
+  readonly sourceRequired: boolean;
+  readonly line: number;
+}
+
+/**
+ * One prefix of the catalog's canonical concept ids (`catalog.concept-prefixes`): what the prefix means, who defines the
+ * concepts under it, and the addresses that support them without defining them. A kind's own `sources` are such
+ * supporting references; the source of definition stands here, once per prefix (ALX-3995).
+ */
+export interface ConceptPrefix {
+  readonly prefix: string;
+  readonly meaning: string;
+  readonly authority: string;
+  /** The address of the standard that defines the concepts of this prefix; absent where the product defines them itself. */
+  readonly source?: string;
+  /** The addresses that support a concept of this prefix without defining it. */
+  readonly references: readonly string[];
+  readonly line: number;
+}
+
 /** The schema a catalog declares about itself (`catalog:` of the manifest); every rule below reads it, none is in the engine. */
 export interface CatalogSchema {
   /** The most kinds one subgroup holds (decision 0033, item 8: "about 12"). */
@@ -61,6 +91,13 @@ export interface CatalogSchema {
   readonly relations: ReadonlyMap<string, string | undefined>;
   /** The words the product gives each relation in each reading direction and language. */
   readonly relationLabels: ReadonlyMap<string, Readonly<Record<string, { readonly out: string; readonly in: string }>>>;
+  /** The authorities a concept id's prefix can have, by name (ALX-3995). */
+  readonly conceptAuthorities: ReadonlyMap<string, ConceptAuthority>;
+  /**
+   * The prefixes the catalog's canonical concept ids begin with, by prefix. A catalog that declares none keeps the
+   * reading it had before the registry: every kind's id stands as it does (ALX-3995).
+   */
+  readonly conceptPrefixes: ReadonlyMap<string, ConceptPrefix>;
   /** The line the `catalog:` mapping stands at. */
   readonly line: number;
 }
@@ -157,11 +194,11 @@ export function readCatalogSchema(value: unknown, at: (path: (string | number)[]
     findings.push({ file, line: written ? at(['catalog', ...path]) : at(['catalog']), message });
   };
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    problem([], '"catalog" declares the schema of the entity catalog: subgroup-kind-bound, attributes, origin-marks, extractor-mark, template-policies and relations');
+    problem([], '"catalog" declares the schema of the entity catalog: subgroup-kind-bound, attributes, origin-marks, extractor-mark, template-policies, concept-authorities, concept-prefixes and relations');
     return { findings };
   }
   const body = value as Record<string, unknown>;
-  const known = new Set(['subgroup-kind-bound', 'attributes', 'origin-marks', 'extractor-mark', 'template-policies', 'relations']);
+  const known = new Set(['subgroup-kind-bound', 'attributes', 'origin-marks', 'extractor-mark', 'template-policies', 'concept-authorities', 'concept-prefixes', 'relations']);
   for (const key of Object.keys(body)) if (!known.has(key)) problem([key], `"${key}" is not a field of the catalog: the fields are ${[...known].join(', ')}`);
   const before = findings.length;
   const bound = body['subgroup-kind-bound'];
@@ -175,6 +212,8 @@ export function readCatalogSchema(value: unknown, at: (path: (string | number)[]
   else if ((originMarks ?? []).includes(extractorMark)) problem(['extractor-mark'], `"extractor-mark" is ${JSON.stringify(extractorMark)}, and "origin-marks" declares it as a mark of its own: an extractor's mark is followed by its id`);
   const templatePolicies = distinctStrings(body['template-policies']);
   if (templatePolicies === undefined) problem(['template-policies'], '"template-policies" is a list of the template policies a kind declares, such as "page", "member" and "none"');
+  const conceptAuthorities = readConceptAuthorities(body['concept-authorities'], at, problem);
+  const conceptPrefixes = readConceptPrefixes(body['concept-prefixes'], conceptAuthorities, at, problem);
   const relations = new Map<string, string | undefined>();
   const relationLabels = new Map<string, Readonly<Record<string, { out: string; in: string }>>>();
   const rawRelations = body['relations'];
@@ -217,10 +256,97 @@ export function readCatalogSchema(value: unknown, at: (path: (string | number)[]
       templatePolicies: templatePolicies!,
       relations,
       relationLabels,
+      conceptAuthorities,
+      conceptPrefixes,
       line: at(['catalog']),
     },
     findings,
   };
+}
+
+/**
+ * The authorities a concept id's prefix can have (`catalog.concept-authorities`): each one's meaning and whether a prefix
+ * of it must name the standard that defines its concepts. A mapping absent means the catalog declares no registry; a
+ * malformed one is a finding, and an entry left out is a prefix no kind may use.
+ */
+function readConceptAuthorities(
+  value: unknown,
+  at: (path: (string | number)[]) => number,
+  problem: (path: (string | number)[], message: string) => void,
+): ReadonlyMap<string, ConceptAuthority> {
+  const authorities = new Map<string, ConceptAuthority>();
+  if (value === undefined) return authorities;
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    problem(['concept-authorities'], '"concept-authorities" maps each authority a concept id prefix can have to { description, source-required }: what the authority says of its concepts, and whether a prefix of it names the standard that defines them');
+    return authorities;
+  }
+  for (const [name, raw] of Object.entries(value as Record<string, unknown>)) {
+    if (!isIdentifier(name) || name.includes('.')) { problem(['concept-authorities', name], `concept authority ${JSON.stringify(name)}: an authority is one word, such as "local" or "external"`); continue; }
+    const declaration = raw as Record<string, unknown> | null;
+    if (declaration === null || typeof declaration !== 'object' || Array.isArray(declaration)) {
+      problem(['concept-authorities', name], `concept authority "${name}" is { description, source-required }: what it says of its concepts, and whether a prefix of it names the standard that defines them`);
+      continue;
+    }
+    for (const key of Object.keys(declaration)) if (key !== 'description' && key !== 'source-required') problem(['concept-authorities', name, key], `concept authority "${name}": unknown field "${key}"; expected description or source-required`);
+    const description = declaration['description'];
+    const sourceRequired = declaration['source-required'];
+    if (typeof description !== 'string' || description.trim() === '' || description.trim() !== description) { problem(['concept-authorities', name, 'description'], `concept authority "${name}": description is a sentence saying what a prefix of this authority means for its concepts`); continue; }
+    if (typeof sourceRequired !== 'boolean') { problem(['concept-authorities', name, 'source-required'], `concept authority "${name}": source-required is true when a prefix of it names the standard that defines its concepts, false when the product defines them itself`); continue; }
+    authorities.set(name, { name, description, sourceRequired, line: at(['catalog', 'concept-authorities', name]) });
+  }
+  return authorities;
+}
+
+/**
+ * The prefixes the catalog's canonical concept ids begin with (`catalog.concept-prefixes`): what each means, who defines
+ * the concepts under it, and what supports them without defining them. An entry whose authority is declared to name its
+ * standard must name it, so the source of definition never hides among a kind's supporting references (ALX-3995).
+ */
+function readConceptPrefixes(
+  value: unknown,
+  authorities: ReadonlyMap<string, ConceptAuthority>,
+  at: (path: (string | number)[]) => number,
+  problem: (path: (string | number)[], message: string) => void,
+): ReadonlyMap<string, ConceptPrefix> {
+  const prefixes = new Map<string, ConceptPrefix>();
+  if (value === undefined) return prefixes;
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    problem(['concept-prefixes'], '"concept-prefixes" maps each prefix the catalog\'s canonical concept ids begin with to { meaning, authority, source?, references? }: what the prefix means and who defines its concepts');
+    return prefixes;
+  }
+  const declared = [...authorities.keys()].join(', ') || 'none';
+  for (const [prefix, raw] of Object.entries(value as Record<string, unknown>)) {
+    if (!isIdentifier(prefix) || prefix.includes('.')) { problem(['concept-prefixes', prefix], `concept prefix ${JSON.stringify(prefix)}: a prefix is one word before the first dot of an id, such as "c4" in "c4.container"`); continue; }
+    const declaration = raw as Record<string, unknown> | null;
+    if (declaration === null || typeof declaration !== 'object' || Array.isArray(declaration)) {
+      problem(['concept-prefixes', prefix], `concept prefix "${prefix}" is { meaning, authority, source?, references? }: what the prefix means and who defines its concepts`);
+      continue;
+    }
+    for (const key of Object.keys(declaration)) if (key !== 'meaning' && key !== 'authority' && key !== 'source' && key !== 'references') problem(['concept-prefixes', prefix, key], `concept prefix "${prefix}": unknown field "${key}"; expected meaning, authority, source or references`);
+    const meaning = declaration['meaning'];
+    if (typeof meaning !== 'string' || meaning.trim() === '' || meaning.trim() !== meaning) { problem(['concept-prefixes', prefix, 'meaning'], `concept prefix "${prefix}": meaning is a sentence saying what the concepts under this prefix are`); continue; }
+    const authorityName = declaration['authority'];
+    if (typeof authorityName !== 'string' || !authorities.has(authorityName)) { problem(['concept-prefixes', prefix, 'authority'], `concept prefix "${prefix}": authority names one of the catalog\'s concept authorities (${declared}), got ${JSON.stringify(authorityName)}`); continue; }
+    const authority = authorities.get(authorityName)!;
+    const source = declaration['source'];
+    if (source === undefined) {
+      if (authority.sourceRequired) { problem(['concept-prefixes', prefix, 'source'], `concept prefix "${prefix}": its authority "${authority.name}" names the standard that defines its concepts, so the entry names that standard's address as source`); continue; }
+    } else if (!readableUrl(source)) { problem(['concept-prefixes', prefix, 'source'], `concept prefix "${prefix}": source is the address of the standard that defines its concepts, such as "https://c4model.com/abstractions", got ${JSON.stringify(source)}`); continue; }
+    const rawReferences = declaration['references'];
+    let references: string[] = [];
+    if (rawReferences !== undefined) {
+      if (!Array.isArray(rawReferences) || rawReferences.length === 0 || rawReferences.some((entry) => !readableUrl(entry))) { problem(['concept-prefixes', prefix, 'references'], `concept prefix "${prefix}": references is a list of the addresses that support its concepts without defining them, or left out`); continue; }
+      references = rawReferences as string[];
+    }
+    prefixes.set(prefix, { prefix, meaning, authority: authority.name, ...(source === undefined ? {} : { source: source as string }), references, line: at(['catalog', 'concept-prefixes', prefix]) });
+  }
+  return prefixes;
+}
+
+/** The prefix of a canonical concept id: the word before its first dot, or the whole id when it holds none. */
+export function conceptPrefixOf(id: string): string {
+  const dot = id.indexOf('.');
+  return dot === -1 ? id : id.slice(0, dot);
 }
 
 /** The ways a kind's row can be acquired, as the schema allows them: `extractor <id>`, or a declared mark. */
@@ -402,6 +528,15 @@ export function catalogFindings(
   for (const entry of entries.values()) {
     const attribute = [entry.id, lastSegment(entry.id), lastSegment(entry.name)].find((value) => attributes.has(value));
     if (attribute !== undefined) findings.push({ file, line: entry.line, message: `kind "${entry.name}": "${attribute}" is a value the catalog marks as an attribute ("catalog.attributes"), not a kind` });
+  }
+  // A catalog that declares its prefixes refuses an id whose prefix it does not declare: the registry says what the
+  // prefix means and who defines its concepts, so a new prefix is a declared decision, never a typo (ALX-3995).
+  if (schema.conceptPrefixes.size > 0) {
+    for (const entry of [...entries.values()].sort((left, right) => order(left.name, right.name))) {
+      const prefix = conceptPrefixOf(entry.id);
+      if (schema.conceptPrefixes.has(prefix)) continue;
+      findings.push({ file, line: entry.line, message: `kind "${entry.name}": the concept id "${entry.id}" begins with "${prefix}", and "catalog.concept-prefixes" declares no such prefix: every canonical concept id begins with a prefix whose meaning and authority the catalog states` });
+    }
   }
   return findings;
 }
