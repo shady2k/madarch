@@ -80,7 +80,7 @@ test.skipIf(sandboxProblem !== undefined)('the compiled CLI publishes an SDK glo
     let published = false;
     while (Date.now() < deadline) {
       const response = await fetch(`${address}/products/glossary/api/status`).catch(() => undefined);
-      if (response?.ok && (await response.json() as { publication?: string }).publication === 'done') { published = true; break; }
+      if (response?.ok && (await response.json() as { publication?: string }).publication === 'published') { published = true; break; }
       await Bun.sleep(250);
     }
     expect(published, 'The daemon did not publish the catalogue').toBe(true);

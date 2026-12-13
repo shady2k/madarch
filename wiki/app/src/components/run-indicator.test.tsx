@@ -15,7 +15,7 @@ function run(state: string) {
 
 function productResponse(input: string | URL | Request, runState: string): Response {
   const url = new URL(String(input), 'http://localhost');
-  if (url.pathname === '/api/status') return Response.json({ fill: { state: 'running', runId: 'run-1' } });
+  if (url.pathname === '/api/status') return Response.json({ publication: 'published', fill: { state: 'running', runId: 'run-1' } });
   if (url.pathname === '/api/fill-runs/run-1') return Response.json({ run: run(runState) });
   return new Response(null, { status: 404 });
 }

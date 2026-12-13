@@ -109,7 +109,7 @@ test('the owner starts a fresh product, serves it, plans and runs the code fill,
         const status = await fetch(`${address}api/status`);
         if (status.ok) {
           const state = await status.json() as { publication?: string };
-          if (state.publication === 'done') { published = true; break; }
+          if (state.publication === 'published') { published = true; break; }
         }
       } catch { /* not listening yet */ }
       await Bun.sleep(100);

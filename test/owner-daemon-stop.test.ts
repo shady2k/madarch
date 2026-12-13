@@ -47,7 +47,7 @@ for (const restart of ['daemon', 'foreground'] as const) test(`live daemon stop 
         try {
           const response = await fetch(`${url}/api/status`);
           const status = await response.json() as { publication?: string };
-          if (response.ok && status.publication === 'done') return url;
+          if (response.ok && status.publication === 'published') return url;
         } catch { /* not listening yet */ }
         await Bun.sleep(100);
       }
@@ -60,7 +60,7 @@ for (const restart of ['daemon', 'foreground'] as const) test(`live daemon stop 
     while (Date.now() < deadline) {
       const response = await fetch(`${url}/api/status`);
       const status = await response.json() as { publication?: string };
-      if (response.ok && status.publication === 'done') return url;
+      if (response.ok && status.publication === 'published') return url;
       await Bun.sleep(100);
     }
     throw new Error('the minimal catalogue was not published within 30000 ms');

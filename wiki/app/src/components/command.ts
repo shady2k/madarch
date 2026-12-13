@@ -355,6 +355,8 @@ export interface SourcesAnswer {
 /** The product's fill state, as much as the fill page and its button read (`GET /api/status`). */
 export interface FillStatusAnswer {
   readonly fill: { readonly state: string; readonly runPhase?: string; readonly runId?: string };
+  readonly publication: 'pending' | 'published' | 'failed';
+  readonly publicationMessage?: string;
   readonly product?: { readonly name: string; readonly id: string };
   readonly repositories?: readonly { readonly name: string; readonly filled: boolean }[];
   /** Whether a fill ever succeeded on this product. */
@@ -773,7 +775,7 @@ export const makeProblemTask = (base: string, id: string): Promise<ProblemTaskAn
 export const readSources = (base: string, signal?: AbortSignal): Promise<SourcesAnswer> => command(base, '/api/sources', signal === undefined ? {} : { signal });
 
 /** The product's own fill state, for the page's lock and the top bar's button. */
-export const readFillStatus = (base: string, signal?: AbortSignal): Promise<FillStatusAnswer> => command<FillStatusAnswer>(base, '/api/status', signal === undefined ? {} : { signal });
+export const readFillStatus = (base: string, signal?: AbortSignal): Promise<FillStatusAnswer> => command<FillStatusAnswer>(base, '/api/status', { cache: 'no-store', ...(signal === undefined ? {} : { signal }) });
 
 /** The past runs, newest first. */
 export const readFillRuns = (base: string, signal?: AbortSignal): Promise<{ runs: readonly FillRunSummary[] }> => command(base, '/api/fill-runs', signal === undefined ? {} : { signal });
@@ -1087,12 +1089,12 @@ function reopenChangeStream(base: string): void {
 }
 
 /** Calls the listener whenever the product's change stream says something changed; one stream is shared by every caller. */
-export function useChangeStream(base: string, onChange: (notice: ChangeNotice) => void): void {
+export function useChangeStream(base: string, onChange: (notice: ChangeNotice) => void, enabled = true): void {
   const listener = useRef(onChange);
   listener.current = onChange;
   const connection = useConnection();
   useEffect(() => {
-    if (typeof EventSource === 'undefined') return;
+    if (!enabled || typeof EventSource === 'undefined') return;
     const stream = streamFor(base);
     const call = (notice: ChangeNotice): void => { listener.current(notice); };
     stream.listeners.add(call);
@@ -1104,11 +1106,11 @@ export function useChangeStream(base: string, onChange: (notice: ChangeNotice) =
         forgetReadsWhenIdle();
       }
     };
-  }, [base]);
+  }, [base, enabled]);
   useEffect(() => {
-    if (typeof EventSource === 'undefined') return;
+    if (!enabled || typeof EventSource === 'undefined') return;
     if (connection.generation > 0) reopenChangeStream(base);
-  }, [base, connection.generation]);
+  }, [base, connection.generation, enabled]);
 }
 
 /** A tab with no reader and no stream forgets what it read: the next app on the page starts from nothing. */

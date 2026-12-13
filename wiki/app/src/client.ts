@@ -4,7 +4,7 @@
  */
 import type { Bootstrap } from '../../../src/page-contract/index.js';
 import { reportOffline, reportOnline } from './connection.js';
-import { CommandError, offlineWords, type FillPlanView, type FillRunSummary, type FillStatusAnswer } from './components/command.js';
+import { CommandError, offlineWords, type FillPlanView, type FillRunSummary } from './components/command.js';
 import { withSpan } from './trace.js';
 import { graphRefusalMessage } from './graph-refusal.js';
 
@@ -222,11 +222,6 @@ async function serviceField<T>(base: string, query: string, variables: Record<st
 /** The products the server serves, for the product menu and madarch's own docs. */
 export async function fetchProducts(base: string, signal?: AbortSignal): Promise<ProductsAnswer> {
   return await serviceField<ProductsAnswer>(base, 'query Products { products }', {}, 'products', signal);
-}
-
-/** The product's fill state, as the home and the missing-manifest page read it. */
-export async function fetchFillStatus(base: string, signal?: AbortSignal): Promise<FillStatusAnswer> {
-  return await serviceField<FillStatusAnswer>(base, 'query FillStatus { fillStatus }', {}, 'fillStatus', signal);
 }
 
 /** The product's fill runs, newest first, or one run by its id. */

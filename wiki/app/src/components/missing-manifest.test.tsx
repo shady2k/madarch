@@ -17,6 +17,7 @@ afterAll(() => { GlobalRegistrator.unregister(); });
 
 const STATUS = {
   fill: { state: 'idle' },
+  publication: 'published' as const,
   filled: false,
   manifest: 'no-manifest' as const,
   manifestFile: '/products/draft/madarch/catalog.yaml',

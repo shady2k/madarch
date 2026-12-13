@@ -99,7 +99,7 @@ describe('a status answer reads the manifest once per key', () => {
     for (let attempt = 0; attempt < 200; attempt += 1) {
       const answer = await get('/api/status');
       expect(answer.status).toBe(200);
-      if ((answer.body as { publication?: string }).publication === 'done' && manifestReads === settled) break;
+      if ((answer.body as { publication?: string }).publication === 'published' && manifestReads === settled) break;
       settled = manifestReads;
     }
     manifestReads = 0;
