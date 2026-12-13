@@ -17,6 +17,7 @@ import { renderDiagram } from '../src/render/diagram-render.js';
 import type { KnowledgeProduct } from '../src/knowledge/product.js';
 import { CLUSTER_PORT } from '../src/adapters/postgres-cluster.js';
 import { createTestDatabaseOwner } from './test-database.js';
+import { declareFolderPrefixes } from './catalog-folder-fixture.js';
 import { gitEnv } from './git-env.js';
 import { SAMPLE_IDENTITY } from './knowledge-fixture.js';
 
@@ -27,6 +28,8 @@ test('the real File catalogue page shares dependency and declared-relation edges
     const draft = createDraft({ home: root, name: 'catalogue-fixture', template: 'everything', gitEnv: gitEnv(SAMPLE_IDENTITY) });
     if (draft.outcome !== 'created') throw new Error(JSON.stringify(draft));
     const folder = draft.folder;
+    // The fixture's own kinds are concepts the fixture defines, so its catalogue declares their prefix.
+    declareFolderPrefixes(folder, ['fixture']);
     const validated = () => {
       const validation = validateProductManifests(folder);
       if (!validation.ok) throw new Error(validation.findings.map(one => `${one.file}:${String(one.line)}: ${one.message}`).join('\n'));

@@ -1,4 +1,4 @@
-import { starterManifestText } from './catalog-folder-fixture.js';
+import { fixturePrefix, starterManifestText } from './catalog-folder-fixture.js';
 import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -35,6 +35,8 @@ plugins:
     try {
       seedStarterSet(root);
       const document = parse(starterManifestText());
+      // The example kinds are concepts the fixture defines itself, so its catalogue declares their prefix.
+      document.catalog['concept-prefixes'].example = fixturePrefix('example');
       // The examples supply their own fields and key and declare no term relations.
       const {
         terms: _terms, semantics: _semantics, naming: _naming,
