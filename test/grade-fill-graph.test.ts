@@ -13,7 +13,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  citedPlaces, confirmerOf, gradeOf, type Citation, type GradingScope, type ListedEntity, type Locator,
+  citedPlaces, confirmerOf, gradeOf, USAGE, type Citation, type GradingScope, type ListedEntity, type Locator,
 } from '../scripts/grade-fill-graph.js';
 import type { ReferenceEdge, ReferenceEntry } from '../scripts/reference-graph-by-place.js';
 
@@ -142,4 +142,23 @@ describe('the grade', () => {
     // The citation is still reported, so a reader sees which source the graph stated and the grader refused.
     expect(grade.citations[0]?.evidence).toEqual([{ field: 'definition', validity: undefined, source: null }]);
   });
+});
+
+test('the grader reads the flags every madarch command reads', () => {
+  // The grader writes JSON and nothing else, so a caller that names the format must not be refused as unknown (review
+  // ALX-3897); `--help` states the one form of the command instead of grading. A child process is the only way to read
+  // what the script does with its own arguments, and it reads no product and runs no model.
+  const run = (...args: string[]) => Bun.spawnSync(
+    [process.execPath, join(import.meta.dir, '..', 'scripts', 'grade-fill-graph.ts'), ...args],
+    { stdout: 'pipe', stderr: 'pipe' },
+  );
+  const text = (stream: Uint8Array) => new TextDecoder().decode(stream);
+  const help = run('--help');
+  expect(help.exitCode).toBe(0);
+  expect(text(help.stdout)).toContain(USAGE);
+  expect(text(help.stderr)).toBe('');
+  const bare = run('--json');
+  expect(bare.exitCode).toBe(2);
+  expect(text(bare.stderr)).toContain('give at least one listing answer');
+  expect(text(bare.stderr)).not.toContain('Unknown option');
 });

@@ -11,16 +11,20 @@
  * Nothing here runs a model or reads a product: the input is the listing answer the capture wrote to `graph.json`, and
  * the only outside command is `git show` of the pinned commit in a checkout of the fixture.
  *
- * Usage: bun scripts/grade-fill-graph.ts <graph.json or folder>... --repository <checkout> [--json]
+ * Usage: bun scripts/grade-fill-graph.ts <graph.json or folder>... --repository <checkout> [--fixture <folder>] [--json]
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
 import { parse } from 'yaml';
 import {
   matchEdges, matchNodes, readScoring,
   type GraphEdge, type NodeRecord, type Place, type ReferenceEdge, type ReferenceEntry,
 } from './reference-graph-by-place';
+
+/** What `--help` prints: the one form of the command this grader reads. */
+export const USAGE = 'Usage: bun scripts/grade-fill-graph.ts <graph.json or folder>... --repository <checkout at the pinned commit> [--fixture <folder>] [--json]';
 
 /** One place a graph states for a fact, as a locator names it: the file, the commit and the bytes it read. */
 export interface Locator {
@@ -214,23 +218,44 @@ function listingAt(path: string): ListedEntity[] {
   return entities;
 }
 
+/**
+ * The flags this grader reads, stated once so the command answers the ones every other madarch command answers:
+ * `--repository` and `--fixture` name its input, `--json` names the only format it writes, and `--help` states the usage
+ * instead of grading (review ALX-3897: a hand-rolled loop refused `--json` and `--help` as unknown options).
+ */
+export function parseGraderArguments(argv: readonly string[]):
+  | { readonly help: true }
+  | { readonly help?: undefined; readonly samples: readonly string[]; readonly repository: string; readonly fixture: string } {
+  const { values, positionals } = parseArgs({
+    args: [...argv],
+    allowPositionals: true,
+    options: {
+      repository: { type: 'string' },
+      fixture: { type: 'string' },
+      json: { type: 'boolean' },
+      help: { type: 'boolean' },
+    },
+  });
+  if (values.help === true) return { help: true };
+  const repository = values.repository ?? '';
+  if (positionals.length === 0 || repository === '') {
+    throw new Error(`${import.meta.path}: give at least one listing answer and --repository <checkout at the pinned commit>\n${USAGE}`);
+  }
+  return {
+    samples: positionals, repository,
+    fixture: values.fixture === undefined ? join(import.meta.dir, '..', 'examples', 'training-repository') : resolve(values.fixture),
+  };
+}
+
 function main(argv: readonly string[]): number {
-  const samples: string[] = [];
-  let repository = '';
-  let fixture = join(import.meta.dir, '..', 'examples', 'training-repository');
-  for (let at = 0; at < argv.length; at += 1) {
-    const word = argv[at]!;
-    if (word === '--repository') repository = argv[++at] ?? '';
-    else if (word === '--fixture') fixture = resolve(argv[++at] ?? '');
-    else if (word.startsWith('--')) throw new Error(`${import.meta.path}: unknown option ${word}`);
-    else samples.push(word);
+  const parsed = parseGraderArguments(argv);
+  if (parsed.help === true) {
+    console.log(USAGE);
+    return 0;
   }
-  if (samples.length === 0 || repository === '') {
-    throw new Error(`${import.meta.path}: give at least one listing answer and --repository <checkout at the pinned commit>`);
-  }
-  const scope = readScope(resolve(fixture));
-  const confirm = confirmerOf(repository, scope.pin);
-  for (const sample of samples) {
+  const scope = readScope(parsed.fixture);
+  const confirm = confirmerOf(parsed.repository, scope.pin);
+  for (const sample of parsed.samples) {
     const grade = gradeOf(sample, listingAt(sample), scope, confirm);
     console.log(JSON.stringify({
       ...grade, ...grade.counts, counts: undefined,
