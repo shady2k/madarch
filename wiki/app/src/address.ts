@@ -32,14 +32,16 @@ export const PAGE_ADDRESSES = {
 } as const;
 
 /**
- * The Logs page: every log madarch keeps, filtered and followed live. A `run` filters it to one run, and `q` and `level`
- * narrow it further — the run journal links a failure straight to the row that states it.
+ * The Logs page: every log madarch keeps, filtered and followed live. A `run` filters it to one run, and `q`, `level` and
+ * `source` narrow it further — the run journal links a failure straight to the row that states it, and the run page's own
+ * link names the trace, which the source menu's «Все» does not promise (ALX-3959).
  */
-export function logsAddress(run?: string, options: { readonly q?: string; readonly level?: string } = {}): string {
+export function logsAddress(run?: string, options: { readonly q?: string; readonly level?: string; readonly source?: string } = {}): string {
   const query = new URLSearchParams();
   if (run !== undefined && run !== '') query.set('run', run);
   if (options.q !== undefined && options.q !== '') query.set('q', options.q);
   if (options.level !== undefined && options.level !== '') query.set('level', options.level);
+  if (options.source !== undefined && options.source !== '') query.set('source', options.source);
   const text = query.toString();
   return text === '' ? PAGE_ADDRESSES.logs : `${PAGE_ADDRESSES.logs}?${text}`;
 }

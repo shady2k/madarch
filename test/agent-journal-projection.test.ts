@@ -7,7 +7,7 @@ import { prepareQueueSchema } from '../src/adapters/schemas/queue.js';
 import type { DatabaseOwner } from '../src/adapters/database-owner.js';
 import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import { AGENT_JOURNAL_ATTEMPT, AGENT_JOURNAL_QUESTION_ATTEMPT, publishAgentJournal, type AgentJournalEntry } from '../src/graph/agent-journal.js';
-import { readRunQuestions, readWaitingQuestions } from '../src/graph/questions.js';
+import { readGenerationQuestions, readRunQuestions, readWaitingQuestions } from '../src/graph/questions.js';
 import { readSubjectsByValueIn } from '../src/graph/fill-state.js';
 import { loadAssertions } from '../src/graph/assertion-read.js';
 import { assertionValueTableName, type EdgeDraft } from '../src/graph/contract.js';
@@ -266,6 +266,40 @@ test('a run reads the questions its own agent attempts opened, with the answer o
   ].sort((left, right) => String(left[0]) < String(right[0]) ? -1 : 1));
   // Another run of the same store opened no question of its own: the read never borrows one by its kind.
   expect(await owner.transaction('snapshot', async tx => await readRunQuestions(tx, 'run-without-question', question, contract))).toEqual([]);
+});
+
+/**
+ * The questions of one unit generation are read whatever run asked them (ALX-3959): a run that inherited a producer's
+ * generation shows the question that generation opened, and that question belongs to the earlier run's attempt — so the
+ * read is by the unit's name and the generation it names, never by a run.
+ */
+test('the questions of one unit generation are read whatever run asked them', async () => {
+  const question = { kind: 'question', text: 'question', answer: 'answer' } as const;
+  await record('run-with-question', 'first', 'a value');
+  const attempts = await owner.transaction('snapshot', async tx => await readSubjectsByValueIn(tx, AGENT_JOURNAL_ATTEMPT, 'run_name', 'run-with-question'));
+  const attemptUid = attempts[0]!.uid;
+  await owner.transaction('write', async tx => {
+    await startupBinding(tx, contract, source.producer);
+    await publishGraphDrafts(tx, contract, {
+      vertices: [], removals: [],
+      edges: [openQuestion, answeredQuestion].map(uid => ({
+        kind: AGENT_JOURNAL_QUESTION_ATTEMPT,
+        from: { kind: 'question', uid, key: {} },
+        to: { kind: AGENT_JOURNAL_ATTEMPT, uid: attemptUid, key: {} },
+        ...source,
+      })),
+    });
+  });
+  // The fixture's attempt is generation 0 of the unit, and its questions are read through the generation alone.
+  const held = await owner.transaction('snapshot', async tx => await readGenerationQuestions(tx, 'write-page', 0, question, contract));
+  expect(held.map(row => [row.uid, row.text, row.answer]).sort((left, right) => String(left[0]) < String(right[0]) ? -1 : 1)).toEqual([
+    [answeredQuestion, 'Which value is correct?', 'Use the second value.'],
+    [openQuestion, 'Can you check this?', null],
+  ].sort((left, right) => String(left[0]) < String(right[0]) ? -1 : 1));
+  // A generation that unit never had answers with nothing, and so does a unit no attempt names: the generation bounds
+  // the read as firmly as the unit does, so an answer is never borrowed from a neighbour.
+  expect(await owner.transaction('snapshot', async tx => await readGenerationQuestions(tx, 'write-page', 1, question, contract))).toEqual([]);
+  expect(await owner.transaction('snapshot', async tx => await readGenerationQuestions(tx, 'no-such-unit', 0, question, contract))).toEqual([]);
 });
 
 /**

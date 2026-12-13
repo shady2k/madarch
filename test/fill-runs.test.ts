@@ -771,6 +771,137 @@ test('a historical block without a generation names the unit and borrows no othe
 });
 
 /**
+ * The run the owner pressed on 13.12 (ALX-3959): «Термины» waited on «Домены» generation 3, a generation an earlier run had
+ * left with the answer that it found none, and the card has to say so instead of «everything was already written». The
+ * question that answer opened belongs to the earlier run's attempts, and the card of the later run shows it all the same.
+ */
+test('a run names the generation an earlier run left, that run\'s answer and the question it opened', async () => {
+  const earlier = 'fill-20261210T063401705Z';
+  const later = 'fill-20261213T122459163Z';
+  const domain = 'plugin-turns/agent-fill:domain';
+  const term = 'plugin-turns/agent-fill:doc.term';
+  const asked = 'fd3dc5be-8e95-5534-a97c-c059af4efa55';
+  await createRun(owner, { runId: earlier, product: 'shop', at: 50_000 });
+  await createRun(owner, { runId: later, product: 'shop', at: 50_100 });
+  await advanceRun(owner, { runId: later, event: { type: 'plan', at: 50_101, configuration: 'fixture' } });
+  await advanceRun(owner, { runId: later, event: { type: 'start', at: 50_102, stages: 1 } });
+  await createUnit(owner, { unitId: domain, product: 'shop', runId: earlier, stageId: 'plugin-turns', scopeKey: 'domain', inputsDigest: 'fixture', retries: 0, at: 50_003 });
+  await createUnit(owner, { unitId: term, product: 'shop', runId: later, stageId: 'plugin-turns', scopeKey: 'doc.term', inputsDigest: 'fixture', retries: 0, at: 50_103 });
+  await owner.transaction('write', async (tx) => {
+    const produced = await readRunGraphUidIn(tx, earlier);
+    const reusing = await readRunGraphUidIn(tx, later);
+    const unit = await readUnitGraphUidIn(tx, domain, 1);
+    if (produced === undefined || reusing === undefined || unit === undefined) throw new Error('fixture lineage is missing');
+    // The earlier run's agent was asked about the repository's domains and answered that it found none; the later run
+    // inherited that generation rather than asking again, and the store numbers it generation 3.
+    await putFillVertexIn(tx, 'system.unit', unit, {
+      unit_name: domain, generation: 3, product_name: 'shop', stage_name: 'plugin-turns',
+      produced_kind: 'domain', producer: 'agent-fill', state: 'published', published_at: 50_010,
+      outcome: 'abstained', produced: 0, reason: 'the agent found no domain in this repository',
+    }, [
+      fillEdge('system.unit-run', 'system.unit', unit, 'system.run', produced),
+      fillEdge('system.run-inherited-unit', 'system.run', reusing, 'system.unit', unit),
+    ]);
+  });
+  await owner.transaction('write', async (tx) => {
+    const waiting = await readUnitGraphUidIn(tx, term, 1);
+    if (waiting === undefined) throw new Error('fixture unit is absent');
+    await putFillVertexIn(tx, 'system.unit', waiting, { state: 'skipped' });
+  });
+  // The question that generation's attempt opened: the journal keeps it by unit and generation, and the attempt that asked
+  // it belongs to the earlier run.
+  const { bindTestWriteCapability } = await import('./write-capability-fixture.js');
+  const { publishGraphDrafts } = await import('../src/graph/write.js');
+  const { SYSTEM_CONTRACT } = await import('../src/graph/system-contract.js');
+  const store = SYSTEM_CONTRACT;
+  const { AGENT_JOURNAL_ATTEMPT, AGENT_JOURNAL_QUESTION_ATTEMPT } = await import('../src/graph/agent-journal.js');
+  const attempt = newUid();
+  await owner.transaction('write', async (tx) => {
+    await bindTestWriteCapability(tx, store);
+    await publishGraphDrafts(tx, store, {
+      vertices: [
+        { kind: 'question', key: {}, uid: asked, producer: 'fixture', producerVersion: '1', values: { label: 'Which business areas does madarch serve, and which of them are in scope for the first release?' } },
+        { kind: AGENT_JOURNAL_ATTEMPT, key: {}, uid: attempt, producer: 'fixture', producerVersion: '1', values: { unit_name: domain, run_name: earlier, unit_generation: 3, job: 'agent-fill:domain', job_attempt: 1 } },
+      ],
+      removals: [],
+      edges: [{
+        kind: AGENT_JOURNAL_QUESTION_ATTEMPT, from: { kind: 'question', key: {}, uid: asked },
+        to: { kind: AGENT_JOURNAL_ATTEMPT, key: {}, uid: attempt }, producer: 'fixture', producerVersion: '1',
+      }],
+    });
+  });
+  // The sentence the orchestrator itself writes for a role a kind's key edges require: the fill records the role and the
+  // producer generation it evaluated, never the `producer` cause of an `after` edge (the review of ALX-3959, finding 3).
+  const sentence = (await import('../src/fill/wait-cause.js')).missingParentReason([domain], [{ unitId: domain, generation: 3, outcome: 'abstained' }]);
+  await appendProgress(owner, { runId: later, at: 50_011, stage: 'plugin-turns', unitId: term, generation: 1, kind: 'unit-blocked', summary: sentence });
+  // The store's question kind keeps its words in `label`; the case states no answer field, so the question reads as the
+  // open one it is until a person writes one.
+  const detail = await readFillRunDetail(owner, later, {
+    now: 50_020, detail: true, contract: store,
+    question: { kind: 'question', text: 'label' },
+  }) as unknown as {
+    readonly outcomes: readonly Record<string, unknown>[];
+    readonly units: readonly Record<string, unknown>[];
+  };
+  // The alias names the run that answered and keeps that run's own answer beside it: the producing run abstained, so the
+  // inheriting run holds no `unchanged` bookkeeping to show, and its answer stays «не нашёл».
+  expect(detail.outcomes).toEqual([expect.objectContaining({
+    unitId: domain, generation: 3, outcome: 'abstained', answer: 'abstained', reused: true,
+    producedIn: earlier, produced: 0, kind: 'domain', plugin: 'agent-fill',
+    reason: 'the agent found no domain in this repository',
+  })]);
+  // The dependant names the generation it checked, that generation's completion and the question the attempt opened.
+  const waiting = detail.units.find((unit) => unit.unitId === term);
+  expect(waiting).toMatchObject({
+    status: 'skipped',
+    wait: {
+      cause: 'missing-parent', parentKind: domain,
+      producers: [{ unitId: domain, generation: 3, outcome: 'abstained' }],
+      unitId: domain, generation: 3,
+      completion: expect.objectContaining({ reused: true, producedIn: earlier, answer: 'abstained' }),
+      questions: [{ kind: 'question', uid: asked, text: 'Which business areas does madarch serve, and which of them are in scope for the first release?', answer: null }],
+    },
+  });
+});
+
+/**
+ * Two real fills through the orchestrator (the review of ALX-3959, finding 3): the fixture's `key-parents` mode makes a
+ * kind's key edges require a parent role, so the first fill leaves a generation that answered nothing and the second run
+ * inherits it. Nothing here writes a run's state by hand — the sentence, the generation, the inheritance and the answer
+ * are what the fill recorded, which is the shape the card reads and the shape the manual case above had missed.
+ */
+test('two real fills leave the same generation to a dependant, with the run that answered and that answer', async () => {
+  const f = scenarioFixture('key-parents');
+  const { owner: graph, run } = await openScenario(f);
+  try {
+    const first = await run(['Ordering', 'Required'], 'real-key-parents-1');
+    expect(first).toMatchObject({ ok: true, state: 'completed_partial' });
+    const second = await run(['Ordering', 'Required'], 'real-key-parents-2');
+    expect(second.ok).toBe(true);
+    const detail = await readFillRunDetail(graph, 'real-key-parents-2', { now: Date.now(), detail: true }) as unknown as {
+      readonly outcomes: readonly Record<string, unknown>[];
+      readonly units: readonly Record<string, unknown>[];
+    };
+    // The second run holds the first run's generation as its own alias: the answer it shows is the answer that run gave.
+    expect(detail.outcomes).toContainEqual(expect.objectContaining({
+      unitId: 'plugin-turns/scenarios:Parent', generation: 1, kind: 'Parent', plugin: 'scenarios',
+      outcome: 'abstained', answer: 'abstained', reused: true, producedIn: 'real-key-parents-1', produced: 0,
+    }));
+    // The dependant's own record states the role that stood empty and the producer the run checked, and the projection
+    // hands the card that producer's completion — the same wait a real run of the shipped fill produced.
+    expect(detail.units.find((unit) => unit.unitId === 'plugin-turns/scenarios:Required')).toMatchObject({
+      status: 'skipped', phase: 'skipped',
+      wait: {
+        cause: 'missing-parent', parentKind: 'Alternative', parentKinds: ['Alternative', 'Parent'],
+        producers: [{ unitId: 'plugin-turns/scenarios:Parent', generation: 1, outcome: 'abstained' }],
+        unitId: 'plugin-turns/scenarios:Parent', generation: 1,
+        completion: expect.objectContaining({ kind: 'Parent', plugin: 'scenarios', outcome: 'abstained', answer: 'abstained', reused: true, producedIn: 'real-key-parents-1', produced: 0 }),
+      },
+    });
+  } finally { await graph.close(); }
+}, 180_000);
+
+/**
  * A completion whose sentence is a closure refusal carries the refusal's code beside it (ALX-3148, item 5): the answer
  * names the code, so the page words it in the reader's language and the sentence — with the local path and the closure's
  * 64-character hash — stays in the technical layer. A completion of any other failure carries no code.

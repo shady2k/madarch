@@ -25,7 +25,7 @@ import {
   type FillPlanView, type FillRunCompletion, type FillRunDetail, type FillRunGroup, type FillRunWait,
 } from './command.js';
 import { Input } from './ui/input.js';
-import { logsAddress, PAGE_ADDRESSES, prepareAddress, RUNS_PAGE } from '../address.js';
+import { entityAddress, logsAddress, PAGE_ADDRESSES, prepareAddress, RUNS_PAGE } from '../address.js';
 import { InlineCode } from './ui/inline-content.js';
 import { OfflineAction } from './ui/offline-action.js';
 import { useConnection } from '../connection.js';
@@ -219,11 +219,23 @@ export function runResultWords(run: FillRunDetail, agentOf: (plugin: string) => 
   // producers looked and found nothing.
   if (run.phase === 'failed' || run.phase === 'stopped') return t(`knowledge.fillRun.final.${run.phase}`);
   const outcomes = run.outcomes ?? [];
+  // A run that wrote nothing because a kind waited on a producer that answered without facts says what it waited on
+  // (ALX-3959): «Ничего не создано: ждёт «Домены» (ответ: не нашёл)», never a bare «не нашёл ни одной сущности» that
+  // hides a skip the reader has to act on. The block stands before any unit's finding: a prerequisite that ran in this
+  // run and changed nothing must not answer for the skip the reader has to act on (the review of ALX-3959, finding 2).
+  const refused = runStopOf(run);
+  if (refused.kind === 'dependency-blocked' && refused.producer !== undefined) {
+    const kind = refused.producer.kind;
+    return t('knowledge.fillRun.result.waitsFor', { kind: labelOf(kind) ?? kind, answer: answerWords(refused.producer, t) });
+  }
   // A movement that wrote nothing is told as one when any unit's own answer says it read the product and found its
   // entities already written (madarch-repeat-fill-unchanged-words-7wc96): a mixed repeat — one unit that found everything
   // recorded, another that found nothing to write — changed nothing either, and «плагин не нашёл ни одной сущности» would
   // contradict the row of the unit that did find them (the review of ALX-3478, finding 4). Only a run whose every unit
-  // found nothing says that.
+  // found nothing says that. A healthy repeat inherits every unit it found unchanged, and those records are the answer
+  // that nothing was written: filtering them out left the title of such a run saying «не нашёл ни одной сущности» against
+  // its own rows (the review of ALX-3959, finding 2). An inherited `abstained` states `abstained` and produced nothing,
+  // so it never reaches this branch.
   if (outcomes.some((one) => one.outcome === 'unchanged' || (one.produced ?? 0) > 0)) return t('knowledge.fillRun.result.unchanged');
   const producers = new Set(run.groups.filter((group) => group.total > 0).map((group) => groupResultOf(run, group, agentOf).agent ? 'agent' : 'plugin'));
   if (producers.size === 1) return t(producers.has('agent') ? 'knowledge.fillRun.result.nothingAgent' : 'knowledge.fillRun.result.nothingPlugin');
@@ -301,13 +313,30 @@ export function runStopOf(run: FillRunDetail): RunStop {
 
 /** One producer completion in the reader's words: what that producer's own answer came to, never an engine state. */
 export function completionWords(completion: FillRunCompletion, t: TFunction): string {
-  if (completion.outcome === 'failed') return t('knowledge.fillRun.completion.failed');
-  if (completion.outcome === 'abstained' || completion.outcome === 'empty') return t('knowledge.fillRun.completion.abstained');
-  if (completion.outcome === 'inapplicable') return t('knowledge.fillRun.completion.inapplicable');
-  if (completion.outcome === 'unchanged') return t('knowledge.fillRun.completion.unchanged');
+  // A completion a run inherited carries the producing run's own answer (ALX-3959): the alias «unchanged» is the fill's
+  // own bookkeeping, and the row states what the producer actually said.
+  const outcome = completion.answer ?? completion.outcome;
+  if (outcome === 'failed') return t('knowledge.fillRun.completion.failed');
+  if (outcome === 'abstained' || outcome === 'empty') return t('knowledge.fillRun.completion.abstained');
+  if (outcome === 'inapplicable') return t('knowledge.fillRun.completion.inapplicable');
+  if (outcome === 'unchanged') return t('knowledge.fillRun.completion.unchanged');
   if (completion.end === 'partial') return t('knowledge.fillRun.completion.partialWithFacts');
   if ((completion.problems ?? 0) > 0) return t('knowledge.fillRun.completion.withProblems');
   return t('knowledge.fillRun.completion.completed');
+}
+
+/**
+ * A producer's answer as a short clause, for a sentence that already says nothing was created: «ответ: не нашёл»
+ * (ALX-3959). It is the producer's own answer, so an inherited completion states what the run that answered said.
+ */
+export function answerWords(completion: FillRunCompletion, t: TFunction): string {
+  const outcome = completion.answer ?? completion.outcome;
+  if (outcome === 'failed') return t('knowledge.fillRun.answer.failed');
+  if (outcome === 'abstained' || outcome === 'empty') return t('knowledge.fillRun.answer.abstained');
+  if (outcome === 'inapplicable') return t('knowledge.fillRun.answer.inapplicable');
+  if (outcome === 'unchanged') return t('knowledge.fillRun.answer.unchanged');
+  if (completion.end === 'partial' || (completion.problems ?? 0) > 0) return t('knowledge.fillRun.answer.partial');
+  return t('knowledge.fillRun.answer.completed');
 }
 
 /** The producer a completion belongs to, as one phrase: the kind it fills and the plugin or agent that filled it. */
@@ -344,15 +373,27 @@ const STOP_ALARMING: readonly RunStopKind[] = ['partial-facts', 'partial', 'abst
  * completion, still names the unit and leaves the numbers to its own rows.
  */
 export function waitWords(wait: FillRunWait, labelOf: (kind: string) => string | undefined, pluginName: (name: string) => string | undefined, t: TFunction): string {
-  if (wait.cause === 'missing-parent') {
-    if (wait.parentKinds !== undefined) {
-      return t('knowledge.fillRun.missingParentAlternatives', { kinds: wait.parentKinds.map(kind => labelOf(kind) ?? kind).join(', ') });
-    }
-    return t('knowledge.fillRun.missingParent', { kind: labelOf(wait.parentKind ?? '') ?? wait.parentKind ?? '' });
-  }
+  // The role that stood empty is the block's own sentence, and the producer the run checked is a fact beside it (ALX-3959):
+  // a role a kind's key edges require is satisfied by a producer, so a card that names only the missing role leaves a
+  // reader without who answered it, which generation, and what that answer was — the very facts the skip is about.
+  const missing = wait.cause !== 'missing-parent'
+    ? undefined
+    : wait.parentKinds !== undefined
+      ? t('knowledge.fillRun.missingParentAlternatives', { kinds: wait.parentKinds.map(kind => labelOf(kind) ?? kind).join(', ') })
+      : t('knowledge.fillRun.missingParent', { kind: labelOf(wait.parentKind ?? '') ?? wait.parentKind ?? '' });
   if (wait.completion !== undefined) {
-    return t('knowledge.fillRun.unitWaits', { producer: producerWords(wait.completion, labelOf, pluginName, t), outcome: completionWords(wait.completion, t) });
+    const producer = producerWords(wait.completion, labelOf, pluginName, t);
+    const outcome = completionWords(wait.completion, t);
+    if (missing !== undefined) {
+      return wait.generation === undefined
+        ? t('knowledge.fillRun.missingParentWaits', { missing, producer, outcome })
+        : t('knowledge.fillRun.missingParentWaitsGeneration', { missing, producer, generation: wait.generation, outcome });
+    }
+    return wait.generation === undefined
+      ? t('knowledge.fillRun.unitWaits', { producer, outcome })
+      : t('knowledge.fillRun.unitWaitsGeneration', { producer, generation: wait.generation, outcome });
   }
+  if (missing !== undefined) return missing;
   const unit = wait.unitId === undefined ? '' : wait.generation === undefined ? wait.unitId : `${wait.unitId} (${t('knowledge.fillRun.generation', { generation: wait.generation })})`;
   if (wait.cause === 'child') return t('knowledge.fillRun.unitWaitsChild');
   return t(wait.cause === 'root' ? 'knowledge.fillRun.unitWaitsRoot' : 'knowledge.fillRun.unitWaitsUnknown', { unit });
@@ -916,9 +957,16 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
                 const failedUnit = unit.wait?.cause !== 'failed-unit' || unit.wait.unitId === undefined
                   ? undefined
                   : `${labelOf(unit.wait.completion?.kind ?? '') ?? unit.wait.unitId}${unit.wait.completion === undefined ? '' : ` · ${pluginName(unit.wait.completion.plugin) ?? unit.wait.completion.plugin}`}`;
-                const because = unit.phase === 'skipped'
-                  ? failedUnit === undefined ? t('knowledge.fillRun.phase.skippedBecauseRunEnded') : t('knowledge.fillRun.phase.skippedBecause', { unit: failedUnit })
-                  : null;
+                const because = unit.phase !== 'skipped'
+                  ? null
+                  : unit.wait !== undefined && unit.wait.cause !== 'failed-unit'
+                    // A generation the run left unstarted because its producer answered for an earlier run states that
+                    // producer's own result in the wait paragraph below, never a bare «запуск завершился» (ALX-3959).
+                    ? null
+                    : failedUnit === undefined ? t('knowledge.fillRun.phase.skippedBecauseRunEnded') : t('knowledge.fillRun.phase.skippedBecause', { unit: failedUnit });
+                // The questions the waiting producer generation asked: an inherited generation's question belongs to the
+                // earlier run, and its row is where a person answers it (ALX-3959).
+                const asked = unit.wait?.questions ?? [];
                 return (
                   <ListItem key={`${unit.unitId}@${String(unit.generation)}:${unit.scope}`} small data-testid="fill-run-unit" data-phase={unit.phase}>
                     {t(`knowledge.fillRun.phase.${unit.phase}`, { defaultValue: unit.phase })}{words === undefined ? null : ` · ${words}`}
@@ -929,6 +977,35 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
                         {unit.wait.completion?.reason === undefined || unit.wait.completion.reason.trim() === '' ? null : <> {inlineReasonOf(unit.wait.completion.reason, unit.wait.completion.refusal, t)}</>}
                       </Paragraph>
                     )}
+                    {unit.wait?.completion?.reused !== true ? null : (
+                      <Paragraph small tone="muted" data-testid="fill-run-unit-reused">
+                        {unit.wait.completion.producedIn === undefined
+                          ? t('knowledge.fillRun.waitReusedAnon')
+                          : t('knowledge.fillRun.waitReused', { run: unit.wait.completion.producedIn })}
+                      </Paragraph>
+                    )}
+                    {unit.wait === undefined || asked.length > 0 || unit.wait.completion?.reused !== true ? null : (
+                      // An inherited generation whose attempts hold no question says so: silence would read as «nothing
+                      // was asked» when the record was simply not kept (ALX-3959).
+                      <Paragraph small tone="muted" data-testid="fill-run-unit-question-missing">{t('knowledge.fillRun.questionNotRecorded')}</Paragraph>
+                    )}
+                    {asked.map((question) => {
+                      // The question's own page, the address the Problems listing itself links to: the reader reaches
+                      // the question that was asked, not a list they then have to search (ALX-3959, ALX-3472). The
+                      // question's own words stand beside the link, so several questions of one generation are told apart
+                      // instead of reading as the same link several times (the review of ALX-3959, finding 5).
+                      const href = entityAddress(question.kind, question.uid);
+                      return (
+                        <Paragraph small key={question.uid} data-testid="fill-run-unit-question">
+                          <Text data-testid="fill-run-unit-question-text">{t('common.quoted', { text: question.text })}</Text>{' '}
+                          <TextLink
+                            href={context.base + href}
+                            onClick={(event) => { event.preventDefault(); context.open(href); }}
+                            data-testid="fill-run-unit-question-link"
+                          >{t(question.answer === null ? 'knowledge.fillRun.answerQuestion' : 'knowledge.fillRun.openQuestion')}</TextLink>
+                        </Paragraph>
+                      );
+                    })}
                     {unit.wait?.unitId === undefined ? null : (
                       <Paragraph small>
                         <TextLink
@@ -1087,6 +1164,12 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
             </Stack>
           )}
           <Paragraph space={{ top: 3 }}><TextLink href={context.base + logsAddress(runId)} onClick={(event) => { event.preventDefault(); context.open(logsAddress(runId)); }} data-testid="fill-run-logs-link">{t('knowledge.fillRun.logsLink')}</TextLink></Paragraph>
+          {/*
+            The trace is the run's technical record, and the source menu's «Все» leaves it out on purpose (ALX-3959): the
+            run names it here, so a reader who needs the machine's spans reaches them in one press rather than concluding
+            the run kept no trace.
+          */}
+          <Paragraph><TextLink href={context.base + logsAddress(runId, { source: 'trace' })} onClick={(event) => { event.preventDefault(); context.open(logsAddress(runId, { source: 'trace' })); }} data-testid="fill-run-trace-link">{t('knowledge.fillRun.traceLink')}</TextLink></Paragraph>
         </CardContent>
       </Card>
 

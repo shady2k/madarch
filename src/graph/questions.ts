@@ -208,6 +208,28 @@ export async function readRunQuestions(executor: SqlExecutor, runId: string, que
 }
 
 /**
+ * The questions the attempts of ONE unit generation opened, whatever run those attempts belong to (ALX-3959): a run that
+ * inherited a producer's generation shows the question that generation asked, and that question belongs to an earlier
+ * run. The attempts are met at the generation's own unit name — an indexed lookup — and kept by the generation the card
+ * names, so the read costs that unit's attempts and never a walk of the run or of the kind.
+ */
+export async function readGenerationQuestions(executor: SqlExecutor, unitId: string, generation: number, question: QuestionProjection, contract?: GraphContract): Promise<AskedQuestion[]> {
+  const subjects = await readSubjectsByValueIn(executor, AGENT_JOURNAL_ATTEMPT, 'unit_name', unitId);
+  if (subjects.length === 0) return [];
+  const attempts = await readRecordsIn(executor, 'vertex', AGENT_JOURNAL_ATTEMPT, ['unit_generation'], subjects.map(subject => subject.id), contract);
+  const held = attempts.filter(record => Number(record.values['unit_generation']) === generation).map(record => record.id);
+  if (held.length === 0) return [];
+  const links = await edgeRowsIn(executor, AGENT_JOURNAL_QUESTION_ATTEMPT, 'to', held);
+  if (links.length === 0) return [];
+  const records = await readRecordsIn(executor, 'vertex', question.kind, questionFields(question), [...new Set(links.map(link => link.from))], contract);
+  return records.flatMap((record): AskedQuestion[] => {
+    const values = valuesOf(record, question);
+    if (values === undefined) return [];
+    return [{ kind: question.kind, uid: values.uid, text: values.text, answer: values.answer, asked: null }];
+  }).sort((left, right) => byCodePoint(left.uid, right.uid));
+}
+
+/**
  * The questions one page's journal shows: the questions whose `about` edge names the page or one of its merge members,
  * read at the journal's own moment. Each row says whether an agent asked it, so the page labels the agent's words as the
  * agent's on the same fact the run's page and the Problems listing use.

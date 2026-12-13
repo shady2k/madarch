@@ -96,8 +96,10 @@ async function producerOutcomesOfIn(executor: SqlExecutor, selected: readonly Ou
       if (inheritingRun === undefined) throw new Error(`${import.meta.path}:30: inherited producer unit ${unit.uid} has no active run endpoint`);
       // The alias renames the run and, where the producer succeeded, the outcome — never the completion's own
       // decorations: `end` and `problems` stay what the run that produced the answer recorded, so an answer a
-      // finalizer may not act on stays that way through the inheritance.
-      return { ...outcome, runId: String(inheritingRun.values['run_name']), ...(producerSucceeded(outcome.outcome) ? { outcome: 'unchanged' as const } : {}) };
+      // finalizer may not act on stays that way through the inheritance. The run that answered keeps its own name
+      // beside the alias, so a reader of the inheriting run can say the generation was reused from an earlier run
+      // (ALX-3959).
+      return { ...outcome, runId: String(inheritingRun.values['run_name']), producedIn: outcome.runId, sourceOutcome: outcome.outcome, ...(producerSucceeded(outcome.outcome) ? { outcome: 'unchanged' as const } : {}) };
     });
     return [outcome, ...aliases].filter(result => options.runId === undefined || result.runId === options.runId);
   });

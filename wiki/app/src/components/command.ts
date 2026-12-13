@@ -485,6 +485,17 @@ export interface FillRunOutcome {
    * the reader's language and keeps the sentence — with its local path and the closure's hash — in the technical layer.
    */
   readonly refusal?: { readonly code: string };
+  /**
+   * The run that produced this generation, where the run whose page shows it inherited the answer instead (ALX-3959): the
+   * completion is that earlier run's own, and the row says so rather than passing it off as this run's finding.
+   */
+  readonly reused?: boolean;
+  readonly producedIn?: string;
+  /**
+   * The producing run's own answer, where the alias above replaced it with the fill's bookkeeping «unchanged»: the row
+   * states what that run said rather than this run's own alias (ALX-3959).
+   */
+  readonly answer?: string;
 }
 
 /**
@@ -499,6 +510,11 @@ export interface FillRunWait {
   readonly unitId?: string;
   readonly generation?: number;
   readonly completion?: FillRunCompletion;
+  /**
+   * The questions the producer generation asked, read from its own attempts whatever run holds them (ALX-3959): an
+   * inherited generation's question belongs to the earlier run, and this is the link a reader follows to answer it.
+   */
+  readonly questions?: readonly { readonly kind: string; readonly uid: string; readonly text: string; readonly answer: string | null }[];
 }
 
 /** The completion of the producer a waiting unit waits on, from the same run (ADR 0042, U1). */

@@ -67,15 +67,16 @@ function momentOf(value: string): number | undefined {
 }
 
 /**
- * What an address asks the page for, from its query: the run page's journal opens the page filtered to one run, a text
- * and a level, so the row a failure names is the one the reader lands on.
+ * What an address asks the page for, from its query: the run page's journal opens the page filtered to one run, a text,
+ * a level and a source, so the row a failure names is the one the reader lands on — and the trace, which the reader
+ * reaches from the run's own link, is opened by its source instead of waiting behind «Все» (ALX-3959).
  */
-function askedOf(): { readonly run: string; readonly query: string; readonly level: string } {
+function askedOf(): { readonly run: string; readonly query: string; readonly level: string; readonly source: string } {
   try {
     const query = new URLSearchParams(window.location.search);
-    return { run: query.get('run') ?? '', query: query.get('q') ?? '', level: query.get('level') ?? '' };
+    return { run: query.get('run') ?? '', query: query.get('q') ?? '', level: query.get('level') ?? '', source: query.get('source') ?? '' };
   } catch {
-    return { run: '', query: '', level: '' };
+    return { run: '', query: '', level: '', source: '' };
   }
 }
 
@@ -107,11 +108,11 @@ function mergedLogs(held: HeldLogs | null, answer: LogsAnswer, at: 'start' | 'en
 }
 
 /** One page of the logs, with the kit's viewer. */
-function LogsView({ base, initialRun, open, locale, title }: { readonly base: string; readonly initialRun: string; readonly open?: (path: string) => void; readonly locale: string; readonly title: boolean }): ReactElement {
+function LogsView({ base, initialRun, initialSource, open, locale, title }: { readonly base: string; readonly initialRun: string; readonly initialSource: string; readonly open?: (path: string) => void; readonly locale: string; readonly title: boolean }): ReactElement {
   const { t } = useTranslation();
   const [filters, setFilters] = useState<LogViewerFilters>(() => {
     const asked = askedOf();
-    return { source: '', level: asked.level, run: initialRun === '' ? asked.run : initialRun, from: '', to: '', query: asked.query };
+    return { source: initialSource === '' ? asked.source : initialSource, level: asked.level, run: initialRun === '' ? asked.run : initialRun, from: '', to: '', query: asked.query };
   });
   const [live, setLive] = useState(true);
   const [held, setHeld] = useState<HeldLogs | null>(null);
@@ -185,7 +186,7 @@ function LogsView({ base, initialRun, open, locale, title }: { readonly base: st
   };
   const labels: LogViewerLabels = {
     source: t('logs.filters.source'), level: t('logs.filters.level'), run: t('logs.filters.run'),
-    from: t('logs.filters.from'), to: t('logs.filters.to'), search: t('logs.filters.search'), all: t('logs.filters.all'),
+    from: t('logs.filters.from'), to: t('logs.filters.to'), search: t('logs.filters.search'), all: t('logs.filters.all'), sourcesAll: t('logs.filters.sourcesAll'),
     older: t('logs.filters.older'), empty: t('logs.empty'), loading: t('logs.loading'),
     follow: t('logs.filters.follow'), pause: t('logs.filters.pause'), copy: t('logs.filters.copy'), copied: t('logs.filters.copied'),
     context: t('logs.filters.context'), details: t('logs.filters.details'), quoted: t('logs.quoted'),
@@ -271,5 +272,5 @@ function languageOf(given: string | undefined, resolved: string | undefined): st
 export function LogsSection({ context }: { readonly context: SectionContext }): ReactElement {
   const { i18n } = useTranslation();
   const bound = context.variables['run'];
-  return <LogsView base={context.base} initialRun={typeof bound === 'string' ? bound : askedOf().run} open={context.open} locale={languageOf(context.language, i18n.resolvedLanguage)} title={false} />;
+  return <LogsView base={context.base} initialRun={typeof bound === 'string' ? bound : askedOf().run} initialSource={askedOf().source} open={context.open} locale={languageOf(context.language, i18n.resolvedLanguage)} title={false} />;
 }
