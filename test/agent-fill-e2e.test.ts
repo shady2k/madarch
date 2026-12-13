@@ -290,7 +290,7 @@ describe.skipIf(sandboxProblem !== undefined)('the agent fills a kind the manife
     } finally { await reader.close(); }
   }, 300_000);
 
-  test('pinned citations accept two or one confirming files and reject none', async () => {
+  test('pinned citations accept two or one confirming files and refuse a locator they cannot prove', async () => {
     const f = fixture();
     const workspace = join(f.product, 'workspace.yaml');
     writeFileSync(workspace, manifestWithRepo(readFileSync(workspace, 'utf8'), { name: 'copy', linked: true }));
@@ -299,18 +299,17 @@ describe.skipIf(sandboxProblem !== undefined)('the agent fills a kind the manife
     // decisions through the one the product was made with, and both repositories still pin the same blobs.
     const code = FAKE
       .replace("await tool('cat', [file.path + ':1-3'])", "await tool('cat', ['app/' + file.path + ':1-3'])")
-      .replace("    if (rows.length > 0) await tool('put_entities', { entities: rows });", `
+      .replace("    for (const row of rows) appendFileSync('out/facts.jsonl', JSON.stringify(row) + '\\n');", `
     if (rows.length !== 2) throw new Error('Both source files must be read');
-    // The target and the digest are the ones the source really holds; the commit is not a pinned one, so the citation
-    // names a locator this product cannot prove and is refused at the locator rather than at the digest (review
-    // ALX-3897).
-    const bad = await tool('put_entities', { entities: [{ ...rows[0], evidence: { ...rows[0].evidence, commit: 'f'.repeat(40) } }] });
-    const item = bad.error?.items?.[0];
-    if (item?.code !== 'EVIDENCE_INVALID' || !String(item.reason).includes('its locator does not match the authorized pinned source')) {
-      throw new Error('Missing the unproven locator refusal: ' + JSON.stringify(bad));
-    }
-    const accepted = await tool('put_entities', { entities: rows });
-    if (accepted.data?.items?.length !== 2 || accepted.data.items.some(item => item.status !== 'accepted')) throw new Error('Valid evidence rejected: ' + JSON.stringify(accepted));
+    // A citation names its file the way this attempt names it, repository and path together. One more line names a path
+    // this attempt does not hold: the product cannot prove that locator, so the line is refused at the locator rather
+    // than taken on the digest it states, and the entity it names never reaches the graph (review ALX-3897).
+    const cited = rows.map(row => ({ ...row, evidence: { ...row.evidence, path: 'app/' + row.evidence.path } }));
+    appendFileSync('out/facts.jsonl', JSON.stringify({
+      key: { legacy_id: 'ADR-0003' }, values: { title: 'Use MySQL', body: 'Not a decision of this repository.' },
+      evidence: { ...cited[0].evidence, path: 'app/docs/decisions/0003-not-here.md' },
+    }) + '\\n');
+    for (const row of cited) appendFileSync('out/facts.jsonl', JSON.stringify(row) + '\\n');
     `);
     writeFileSync(f.fake, code);
     const store = productStoreFolder(f.product, knowledgeRootOf(f.home));
@@ -323,8 +322,13 @@ describe.skipIf(sandboxProblem !== undefined)('the agent fills a kind the manife
         pluginAgent: { adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake] }, connect: connectAcpAgent },
       });
       if (!run.ok) throw new Error(JSON.stringify(run));
+      // The refused line is named by its place and its reason, the two citations the product can prove still fill the
+      // kind, and the unit says how much it published against what it refused.
       expect(run.state).toBe('succeeded');
       expect(run.units.find(unit => unit.unitId === 'plugin-turns/agent-fill:doc.decision')).toMatchObject({ state: 'published', attempts: 1 });
+      const events = await readProgress(owner, run.runId);
+      expect(events.map(event => event.summary)).toContain('out/facts.jsonl:1 /evidence/path The path is unavailable in this attempt.');
+      expect(events.map(event => event.summary)).toContain('the plugin agent-fill answered partly and published what it held (2): 1 fact line(s) refused. See the output line diagnostics.');
     } finally { await owner.close(); }
   }, 180_000);
 
@@ -332,8 +336,10 @@ describe.skipIf(sandboxProblem !== undefined)('the agent fills a kind the manife
     const f = fixture();
     const script = join(f.root, 'usage.json');
     const usage = { inputTokens: 18_631, outputTokens: 11_921, cachedReadTokens: 1_218_879, totalTokens: 1_249_431 };
+    // The unit's final marker is the words of its answer, not a call: a scripted agent that states one and cites no
+    // facts still ends the turn, and what this case measures is the tokens the answer reports (review ALX-3897).
     writeFileSync(script, JSON.stringify({ steps: [
-      { call: { tool: 'finish_fill', arguments: { status: 'complete' } } },
+      { say: 'none' },
       { end: { stopReason: 'end_turn', usage } },
     ] }));
     const store = productStoreFolder(f.product, knowledgeRootOf(f.home));
@@ -353,7 +359,9 @@ describe.skipIf(sandboxProblem !== undefined)('the agent fills a kind the manife
       });
       if (!run.ok) throw new Error(JSON.stringify(run));
       const unitId = 'plugin-turns/agent-fill:doc.decision';
-      expect(run.state).toBe('succeeded');
+      // The agent states that it found no facts of this kind: the unit abstains and publishes its abstention, and the run
+      // is partial because its one kind stayed unfilled. What this case measures is the spend the answer reports.
+      expect(run.state).toBe('completed_partial');
       expect(run.units.find(unit => unit.unitId === unitId)).toMatchObject({ state: 'published', attempts: 1 });
       // The run budget contract in src/fill/agent-meter.ts counts input, output and cache writes, not cache reads.
       expect((await readProgress(owner, run.runId)).filter(event => event.kind === 'unit-failed' && event.unitId === unitId)).toEqual([]);

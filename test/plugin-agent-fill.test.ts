@@ -378,8 +378,10 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
       expect(rows).toHaveLength(1);
       expect(rows[0]?.values.title).toBe('Alpha and Beta');
       const title = rows[0]?.selectedAssertions.find((assertion) => assertion.property === 'title');
+      // A citation names its file, its lines and the blob of those lines, and the commit the product pinned that blob at.
+      const head = execFileSync('git', ['-C', f.repo, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
       expect(title?.evidenceAttachments.map((attachment) => ({ key: attachment.key, locator: JSON.parse(attachment.locator).locator }))).toEqual([
-        { key: { digest }, locator: { path: 'docs/a.md', lineStart: 1, lineEnd: 1 } },
+        { key: { digest }, locator: { commit: head, digest, path: 'docs/a.md', lineStart: 1, lineEnd: 1 } },
       ]);
       expect(readFileSync(join(f.repo, 'docs/a.md'), 'utf8')).toBe('Alpha\n');
       expect(sessions.length).toBeGreaterThanOrEqual(1);
@@ -404,9 +406,12 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
       expect(unit?.given.prompt).toContain('Read both allowed documents and state one evidenced summary.');
       expect(unit?.given.prompt).toContain('Task:');
       expect(unit?.given.files).toEqual(['repo/docs/a.md', 'repo/docs/b.md']);
+      // The two allowed documents, and the first of them again: the product reads it once more to prove the quote the
+      // fact cites, and nothing outside the two files is ever opened, however often it is read.
       expect(unit?.opened.map(({ repository, path }) => ({ repository, path }))).toEqual([
         { repository: 'repo', path: 'docs/a.md' },
         { repository: 'repo', path: 'docs/b.md' },
+        { repository: 'repo', path: 'docs/a.md' },
       ]);
       expect(unit?.returned?.text).toContain('Submitted the summary');
       expect(unit?.usage?.context).toEqual({ used: 31, size: 1000 });
@@ -624,8 +629,11 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
         expect(run.state).toBe('completed_partial');
         expect(events.some(event => event.kind === 'run-paused')).toBe(false);
         expect(events.some(event => event.kind === 'run-token-overrun')).toBe(false);
-        expect(events.find(event => event.kind === 'unit-failed' && event.unitId === reader)?.summary)
-          .toContain('the agent submitted no facts and a final marker');
+        // The reading turn states no fact and no marker, which is an abstention the unit publishes and no failure: the
+        // run stops nothing, and every read it took was one the share left open.
+        expect(run.units.find(unit => unit.unitId === reader)).toMatchObject({ state: 'published', attempts: 1 });
+        expect(events.find(event => event.kind === 'unit-progress' && event.unitId === reader)?.summary)
+          .toContain('abstained: The attempt supplied no usable facts.');
         expect(events.find(event => event.kind === 'unit-published' && event.unitId === writer)).toBeDefined();
         expect(await readAgentUsageRows(owner, run.runId, 'agent-fill:probe.reader')).toEqual([
           expect.objectContaining({ totalTokens: 974_677, cachedReadTokens: 960_384, stopped: null, stoppedScope: null }),
