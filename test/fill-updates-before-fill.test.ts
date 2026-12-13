@@ -54,7 +54,7 @@ test('repo add with the server running advances only the baseline before the fir
     const head = runGit(draft.folder, ['rev-parse', 'HEAD']);
     expect(head.ok).toBe(true);
     if (!head.ok) throw new Error(head.output);
-    expect(readSeenHeads(home)[seenKey('shop', 'shop')]?.commit).toBe(head.output);
+    expect(readSeenHeads(home)[seenKey({ product: 'shop', source: 'product-repository', repository: 'shop' })]?.commit).toBe(head.output);
     expect(await fills.progress(draft.folder)).toBeNull();
     const status = await fetch(`${server.url}/api/status`);
     expect(status.status).toBe(200);

@@ -19,9 +19,15 @@
  * **What it remembers.** The head it last read of each repository, kept in
  * `<home>/.madarch/updates.json` beside the fill's own state, so a server
  * restarted after a commit starts that commit's update once rather than never or
- * twice. A repository the file holds no head for — a product watched for the
- * first time — takes its first read as the baseline: the server starts no run for
- * work that stood before it looked, which is the first fill's own job.
+ * twice. A repository is remembered under its identity: the product, which of the
+ * product's repositories it is — the product repository itself or one of its code
+ * repositories — and its name, so a code repository named like its product keeps
+ * its own head and no head of one repository is ever compared with another's. A
+ * repository the file holds no head for — a product watched for the first time, and
+ * every repository of a home whose record was written by an older madarch, whose
+ * keys could not tell the two apart — takes its first read as the baseline: the
+ * server starts no run for work that stood before it looked, which is the first
+ * fill's own job.
  *
  * **When it may start a run.** Only after a successful fill; before it, heads
  * advance as baselines and no repository content is read. Only after the wizard was run in this home: the
@@ -44,12 +50,28 @@ import { here } from '../model/raise.js';
 import type { FillProduct } from '../fill/orchestrator-host.js';
 import { listProducts } from './list.js';
 
-/** One repository of one product, as the watcher names it in its lines. */
-interface WatchedRepository {
-  /** The product's name, as its manifest names it. */
+/**
+ * Which of a product's two kinds of repository one watched head belongs to: the
+ * product repository — the checkout of the product's own folder — or one of the
+ * code repositories its manifest declares under `repos/`.
+ */
+export type RepositorySource = 'product-repository' | 'code-repository';
+
+/**
+ * What one watched repository is: the product it belongs to, which kind of
+ * repository it is, and the name it is known by. The source is what tells a code
+ * repository named like its product from the product repository itself — one name
+ * serves both, and each has its own head.
+ */
+export interface RepositoryIdentity {
   readonly product: string;
-  /** The repository's id: the product's own name for the product repository, the manifest's name for a code repository. */
+  readonly source: RepositorySource;
+  /** The product's own name for the product repository, the manifest's name for a code repository. */
   readonly repository: string;
+}
+
+/** One repository of one product, as the watcher names it in its lines. */
+interface WatchedRepository extends RepositoryIdentity {
   /** The full path of the checkout. */
   readonly folder: string;
   /** The branch the manifest declares for a code repository; the checkout's own HEAD branch where it declares none. */
@@ -90,6 +112,8 @@ type UpdateRunStarter = (request: UpdateRunRequest) => Promise<UpdateRunAnswer>;
 
 /** One commit waiting for its debounce to end. */
 interface PendingUpdate {
+  /** The identity of the repository whose head moved: the key its kept head stands under. */
+  readonly key: string;
   readonly product: string;
   readonly repository: string;
   readonly commit: string;
@@ -147,7 +171,7 @@ export interface UpdateWatch {
 }
 
 /** The heads this watcher last saw, as they are kept under the products home. */
-interface SeenHeads { readonly repositories: Record<string, { readonly branch: string; readonly commit: string }> }
+interface SeenHeads { readonly version: number; readonly repositories: Record<string, { readonly branch: string; readonly commit: string }> }
 
 const DEFAULT_DEBOUNCE_MS = 5_000;
 const DEFAULT_INTERVAL_MS = 60_000;
@@ -156,9 +180,22 @@ const COALESCE_MS = 25;
 /** The file the last heads are kept in, under the products home. */
 export const UPDATE_STATE_FILE = join('.madarch', 'updates.json');
 
-/** The key one repository's last head stands under: `product/repository`, which no two pairs share. */
-export function seenKey(product: string, repository: string): string {
-  return `${product}/${repository}`;
+/**
+ * The version of the kept-heads record this reader writes and reads. A key names a
+ * repository's source as well as its names, so two repositories of one name keep
+ * their own heads; a record of any other version is read as no record at all.
+ */
+export const SEEN_HEADS_VERSION = 2;
+
+/**
+ * The key one repository's last head stands under: `<source>:<product>/<repository>`.
+ * The source is part of the key, so a code repository named like its product and the
+ * product repository stand under different keys and never read one another's head.
+ * Neither name holds a `/` — a product is a folder of the home, a code repository one
+ * segment of `repos/` — so the key names exactly one repository of one product.
+ */
+export function seenKey(repository: RepositoryIdentity): string {
+  return `${repository.source}:${repository.product}/${repository.repository}`;
 }
 
 /** One ref's value, read from its file in a Git folder, or from `packed-refs` where the ref stands packed. */
@@ -288,10 +325,11 @@ function watchedPathsOf(folder: string, declaredBranch?: string): readonly strin
 
 /** The repositories one product's update watches: its product repository and every code repository its manifest declares. */
 export function repositoriesOf(product: { readonly name: string; readonly folder: string; readonly repos: readonly { readonly name: string; readonly branch?: string }[] }): readonly WatchedRepository[] {
-  const watched: WatchedRepository[] = [{ product: product.name, repository: product.name, folder: product.folder }];
+  const watched: WatchedRepository[] = [{ product: product.name, source: 'product-repository', repository: product.name, folder: product.folder }];
   for (const repo of product.repos) {
     watched.push({
       product: product.name,
+      source: 'code-repository',
       repository: repo.name,
       folder: resolve(product.folder, 'repos', repo.name),
       ...(repo.branch === undefined ? {} : { declaredBranch: repo.branch }),
@@ -300,16 +338,20 @@ export function repositoriesOf(product: { readonly name: string; readonly folder
   return watched;
 }
 
-/** Reads the heads this watcher last saw, or none where it never wrote one. */
+/** Reads the heads this watcher last saw, or none where it never wrote one, or wrote one in another version. */
 export function readSeenHeads(home: string): Record<string, { branch: string; commit: string }> {
   const file = join(home, UPDATE_STATE_FILE);
-  let parsed: Partial<SeenHeads>;
+  let parsed: Partial<SeenHeads> | null;
   try {
-    parsed = JSON.parse(withSpanSync('fs.read', { 'file.path': file }, (span) => { const held = readFileSync(file, 'utf8'); span.setAttribute('file.bytes', Buffer.byteLength(held)); return held; })) as Partial<SeenHeads>;
+    parsed = JSON.parse(withSpanSync('fs.read', { 'file.path': file }, (span) => { const held = readFileSync(file, 'utf8'); span.setAttribute('file.bytes', Buffer.byteLength(held)); return held; })) as Partial<SeenHeads> | null;
   } catch {
     // A file that is not there yet, and one that cannot be read, answer the same: nothing has been watched.
     return {};
   }
+  if (parsed === null || typeof parsed !== 'object') return {};
+  // A record of an older version keyed its heads in a way that could not tell a product repository from a code
+  // repository of the same name: no head of it names a repository this watcher knows, so it is read as none.
+  if (parsed.version !== SEEN_HEADS_VERSION) return {};
   const repositories = parsed.repositories;
   if (repositories === undefined || repositories === null || typeof repositories !== 'object') return {};
   const read: Record<string, { branch: string; commit: string }> = {};
@@ -338,11 +380,13 @@ export function seenHeadsNote(home: string): string | undefined {
     return `the heads the watcher keeps in ${file} cannot be read, so every repository is read as a baseline and a commit that waited there is not asked for again: ${(error as Error).message}`;
   }
   try {
-    JSON.parse(text);
-    return undefined;
+    const parsed = JSON.parse(text) as Partial<SeenHeads> | null;
+    if (parsed === null || typeof parsed !== 'object') return `the heads the watcher keeps in ${file} are not a JSON record, so every repository is read as a baseline and a commit that waited there is not asked for again`;
+    if (parsed.version === SEEN_HEADS_VERSION) return undefined;
   } catch (error) {
     return `the heads the watcher keeps in ${file} are not a JSON record, so every repository is read as a baseline and a commit that waited there is not asked for again: ${(error as Error).message}`;
   }
+  return `the heads the watcher keeps in ${file} were written in an older format, whose keys could not tell a product's repository from a code repository of the same name, so every repository is read as a baseline and a commit that waited there is not asked for again`;
 }
 
 /** Writes the heads, whole, through a temporary file: a reader never sees half a record. */
@@ -350,7 +394,8 @@ function writeSeenHeads(home: string, seen: Record<string, { branch: string; com
   const file = join(home, UPDATE_STATE_FILE);
   withSpanSync('fs.mkdir', { 'file.path': dirname(file) }, () => mkdirSync(dirname(file), { recursive: true }));
   const temp = `${file}.${String(process.pid)}.tmp`;
-  withSpanSync('fs.write', { 'file.path': temp, 'file.bytes': Buffer.byteLength(`${JSON.stringify({ repositories: seen }, null, 2)}\n`) }, () => writeFileSync(temp, `${JSON.stringify({ repositories: seen }, null, 2)}\n`));
+  const record = `${JSON.stringify({ version: SEEN_HEADS_VERSION, repositories: seen }, null, 2)}\n`;
+  withSpanSync('fs.write', { 'file.path': temp, 'file.bytes': Buffer.byteLength(record) }, () => writeFileSync(temp, record));
   renameSync(temp, file);
 }
 
@@ -456,7 +501,7 @@ export function createUpdateWatch(options: UpdateWatchOptions): UpdateWatch {
       }
       said.delete(`fill:${product.name}`);
       for (const repository of repositoriesOf(product)) {
-        const key = seenKey(product.name, repository.repository);
+        const key = seenKey(repository);
         // The branch watched is the one the product declares, else the one this repository stood on when it was
         // first read: a person switching branches changes HEAD, never which branch this watcher follows.
         const branch = repository.declaredBranch ?? seen[key]?.branch;
@@ -493,7 +538,7 @@ export function createUpdateWatch(options: UpdateWatchOptions): UpdateWatch {
         const held = waiting.get(key);
         // A branch that moved twice before its run starts is one commit waiting, counted from the first read of it.
         const since = held !== undefined && held.commit === read.head.commit ? held.since : now;
-        waiting.set(key, { product: product.name, repository: repository.repository, commit: read.head.commit, branch: read.head.branch, since });
+        waiting.set(key, { key, product: product.name, repository: repository.repository, commit: read.head.commit, branch: read.head.branch, since });
         if (held === undefined || held.commit !== read.head.commit) {
           log(`the repository ${JSON.stringify(repository.repository)} of the product ${JSON.stringify(product.name)} moved on ${read.head.branch}: ${before.commit} -> ${read.head.commit} (${read.head.file})`);
         }
@@ -526,7 +571,7 @@ export function createUpdateWatch(options: UpdateWatchOptions): UpdateWatch {
       if (!enabled) {
         say(disabled, `no update runs by itself for ${JSON.stringify(product.name)} in ${home}: choose an agent in the product settings to enable updates`);
         for (const candidate of dueNow) {
-          if (candidate.product === entry.product) waiting.delete(seenKey(candidate.product, candidate.repository));
+          if (candidate.product === entry.product) waiting.delete(candidate.key);
         }
         continue;
       }
@@ -550,8 +595,8 @@ export function createUpdateWatch(options: UpdateWatchOptions): UpdateWatch {
       if (answer.started) {
         for (const candidate of [...waiting.values()]) {
           if (candidate.product !== entry.product) continue;
-          waiting.delete(seenKey(candidate.product, candidate.repository));
-          handled[seenKey(candidate.product, candidate.repository)] = { branch: candidate.branch, commit: candidate.commit };
+          waiting.delete(candidate.key);
+          handled[candidate.key] = { branch: candidate.branch, commit: candidate.commit };
         }
         said.delete(`deferred:${entry.product}`);
         log(`the update of the product ${JSON.stringify(entry.product)} started as ${request.runId} at ${entry.branch} ${entry.commit}`);
@@ -568,8 +613,8 @@ export function createUpdateWatch(options: UpdateWatchOptions): UpdateWatch {
       const refusal = answer as { readonly started: false; readonly code: string; readonly reason: string };
       for (const candidate of [...waiting.values()]) {
         if (candidate.product !== entry.product) continue;
-        waiting.delete(seenKey(candidate.product, candidate.repository));
-        handled[seenKey(candidate.product, candidate.repository)] = { branch: candidate.branch, commit: candidate.commit };
+        waiting.delete(candidate.key);
+        handled[candidate.key] = { branch: candidate.branch, commit: candidate.commit };
       }
       log(`the update of the product ${JSON.stringify(entry.product)} at ${entry.commit} was not started: ${refusal.code}: ${refusal.reason}`);
     }
