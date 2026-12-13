@@ -812,14 +812,15 @@ test('a run names the generation an earlier run left, that run\'s answer and the
   // it belongs to the earlier run.
   const { bindTestWriteCapability } = await import('./write-capability-fixture.js');
   const { publishGraphDrafts } = await import('../src/graph/write.js');
-  const { EMPTY_CONTRACT } = await import('../src/graph/contract.js');
+  const { SYSTEM_CONTRACT } = await import('../src/graph/system-contract.js');
+  const store = SYSTEM_CONTRACT;
   const { AGENT_JOURNAL_ATTEMPT, AGENT_JOURNAL_QUESTION_ATTEMPT } = await import('../src/graph/agent-journal.js');
   const attempt = newUid();
   await owner.transaction('write', async (tx) => {
-    await bindTestWriteCapability(tx, EMPTY_CONTRACT);
-    await publishGraphDrafts(tx, EMPTY_CONTRACT, {
+    await bindTestWriteCapability(tx, store);
+    await publishGraphDrafts(tx, store, {
       vertices: [
-        { kind: 'question', key: {}, uid: asked, producer: 'fixture', producerVersion: '1', values: { question: 'Which business areas does madarch serve, and which of them are in scope for the first release?', answer: '' } },
+        { kind: 'question', key: {}, uid: asked, producer: 'fixture', producerVersion: '1', values: { label: 'Which business areas does madarch serve, and which of them are in scope for the first release?' } },
         { kind: AGENT_JOURNAL_ATTEMPT, key: {}, uid: attempt, producer: 'fixture', producerVersion: '1', values: { unit_name: domain, run_name: earlier, unit_generation: 3, job: 'agent-fill:domain', job_attempt: 1 } },
       ],
       removals: [],
@@ -831,9 +832,10 @@ test('a run names the generation an earlier run left, that run\'s answer and the
   });
   const sentence = (await import('../src/fill/wait-cause.js')).producerBlockReason(domain, 3, 'abstained');
   await appendProgress(owner, { runId: later, at: 50_011, stage: 'plugin-turns', unitId: term, generation: 1, kind: 'unit-blocked', summary: sentence });
+  // The store's question kind keeps its words in `label` and the person's answer in a field of its own, so the question
+  // reads as the open one it is.
   const detail = await readFillRunDetail(owner, later, {
-    now: 50_020, detail: true, contract: EMPTY_CONTRACT,
-    question: { kind: 'question', text: 'question', answer: 'answer' },
+    now: 50_020, detail: true, question: { kind: 'question', text: 'label', answer: 'answer' },
   }) as unknown as {
     readonly outcomes: readonly Record<string, unknown>[];
     readonly units: readonly Record<string, unknown>[];
