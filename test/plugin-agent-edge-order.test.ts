@@ -89,15 +89,10 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     const edges = contract.edges.filter((edge) => edge.kind.startsWith('probe.')).map((edge) => ({ kind: edge.kind, from: { kind: edge.from, key: keyOf(edge.from) }, to: { kind: edge.to, key: keyOf(edge.to) }, evidence: vertex.evidence }));
     const result = ok ? { vertices: [vertex], edges, end: { state: 'complete' } } : { end: { state: 'partial', cause: JSON.stringify({ kind, a, b, outside, write }) } };
     send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'usage_update', used: 31, size: 1000 } } });
-    const submitted = result.vertices?.length
-      ? await tool('put_entities', { entities: result.vertices.map(({ kind, ...row }) => row) }) : undefined;
-    if (result.edges?.length) await tool('put_relations', { relations: result.edges });
-    const { state, ...end } = result.end;
-    await tool('finish_fill', { status: state, ...end });
+    await submitFixtureFacts(result);
     if (process.argv[2] === 'third-party-questions') {
-      if (!submitted?.data?.receipt) throw new Error('fixture submission was refused: ' + JSON.stringify(submitted));
       const tools = await advertisedCommands();
-      if (!tools.includes('finish_fill') || tools.includes('open_question')) {
+      if (!tools.includes('report_problem') || tools.includes('open_question')) {
         throw new Error('wrong tools for a third-party plugin: ' + JSON.stringify(tools));
       }
     }

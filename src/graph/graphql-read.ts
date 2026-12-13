@@ -915,22 +915,44 @@ export class ReadContext {
     return { ...this.catalogueEntityValue(entry, undefined), kind: 'manifest.kind' };
   }
 
-  async taskIdentities(entities: readonly EntityValue[]) {
+  /** Read active identities across the supplied kinds in one snapshot. */
+  async taskEntities(kinds: readonly string[]): Promise<EntityValue[]> {
+    await this.developmentSnapshot();
+    const present = await this.kindsWithRecords(kinds);
+    const wanted = new Set(kinds.filter(kind => present.has(kind)));
+    if (wanted.size === 0) return [];
+    const query = [
+      'WITH active AS (' + this.activeSet('vertex', wanted) + ')',
+      'SELECT n.id::text AS node_id, n.uid::text AS uid, n.key, en.name AS entity',
+      'FROM node n JOIN entity en ON en.id = n.entity_id JOIN active ON active.subject_id = n.id',
+      'WHERE en.name = ANY($1::text[])' + this.canonicalAlias('n'),
+    ].join(' ');
+    const { rows } = await withSpan('graph.task.entities', {}, () =>
+      this.tx.query<Record<string, unknown>>(query, [[...wanted]]));
+    return rows.flatMap(row => {
+      const entity = this.entityFromRow(row);
+      return entity === undefined ? [] : [entity];
+    });
+  }
+
+  async taskParentBatch(entities: readonly Pick<EntityValue, 'nodeId' | 'kind'>[]) {
     const requests: TaskLinkRequest[] = [];
-    const keys = entities.map(entity => (this.declaredContract.vertex.find(kind => kind.name === entity.kind)?.keyEdges ?? []).map(role => {
+    const roles = entities.map(entity => (this.declaredContract.vertex.find(kind => kind.name === entity.kind)?.keyEdges ?? []).map(role => {
       const index = requests.length;
       requests.push({ nodeId: entity.nodeId, side: role.direction, kinds: [role.edge], limit: 1 });
       return { role: role.role, index };
     }));
     const links = await this.taskLinkBatch(requests);
+    return roles.map(group => group.map(({ role, index }) => ({ role, parent: links[index]?.[0]?.other })));
+  }
+
+  async taskIdentities(entities: readonly EntityValue[]) {
+    const parents = await this.taskParentBatch(entities);
     return entities.map((entity, index) => {
-      const roles = keys[index]!;
+      const roles = parents[index]!;
       return {
         kind: entity.kind, key: entity.key,
-        ...(roles.length === 0 ? {} : { keyEdges: Object.fromEntries(roles.flatMap(({ role, index }) => {
-          const parent = links[index]?.[0]?.other;
-          return parent === undefined ? [] : [[role, { uid: parent.uid }]];
-        })) }),
+        ...(roles.length === 0 ? {} : { keyEdges: Object.fromEntries(roles.flatMap(({ role, parent }) => parent === undefined ? [] : [[role, { uid: parent.uid }]])) }),
       };
     });
   }
@@ -2592,7 +2614,8 @@ export class ReadContext {
   /**
    * Count visible vertices in one aggregate. Narrow its existence tables to kinds with identities in the snapshot.
    */
-  private async vertexCounts(wanted: readonly string[]): Promise<Map<string, number>> {
+  async vertexCounts(wanted: readonly string[]): Promise<Map<string, number>> {
+    await this.developmentSnapshot();
     const published = new Set(this.published.kinds.map(kind => kind.name));
     const candidates = wanted.filter(kind => published.has(kind));
     if (candidates.length === 0) return new Map();

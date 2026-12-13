@@ -696,6 +696,7 @@ function requestDeclarationsDigest(declarations: RequestDeclarations, kindName: 
       name: kind.name,
       key: [...(kind.key ?? [])],
       exclude: exclusionsOf(kind),
+      ...(kind.binding === undefined ? {} : { binding: kind.binding }),
       ...(kind.classes === undefined ? {} : { classes: kind.classes }),
       terms: [...(kind.terms ?? [])],
       fields: [...(kind.fields ?? [])].sort((left, right) => byCodePoint(left.name, right.name))

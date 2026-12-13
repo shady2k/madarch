@@ -10,7 +10,7 @@ import { darwinFillProfile } from '../src/plugin/sandbox-darwin.js';
 const available = process.platform === 'linux' ? Bun.which('bwrap') !== null
   : process.platform === 'darwin';
 
-test.skipIf(!available).each(['confined', 'off'])('an ACP fill reads and finishes through madarch in mode %s', async (mode) => {
+test.skipIf(!available).each(['confined', 'off'])('an ACP fill reads and reports through madarch in mode %s', async (mode) => {
   const scratch = mkdtempSync(join(tmpdir(), 'fill-agent-boundary-'));
   const outside = join(scratch, 'private.txt');
   const cwd = join(scratch, 'workspace');
@@ -44,7 +44,7 @@ test.skipIf(!available).each(['confined', 'off'])('an ACP fill reads and finishe
       read: { isError: false },
       result: { isError: false },
     });
-    expect(seen).toEqual([['/api/attempt/source/ls', {}], ['/api/fill-runs/isolation-test/units/unit/finish', { status: 'complete' }]]);
+    expect(seen).toEqual([['/api/attempt/source/ls', {}], ['/api/fill-runs/isolation-test/units/unit/report-problem', { place: { target: { kind: 'fixture', key: { name: 'fixture' } }, line: 1 }, message: 'Fixture report' }]]);
   } finally {
     if (savedMode === undefined) delete process.env.MADARCH_FILL_SANDBOX;
     else process.env.MADARCH_FILL_SANDBOX = savedMode;

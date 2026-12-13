@@ -28,9 +28,9 @@ interface Attempt {
   unit: string;
 }
 
-async function runCli(argv: string[], env: NodeJS.ProcessEnv, body?: unknown) {
+async function runCli(argv: string[], env: NodeJS.ProcessEnv, body?: unknown, timeout = 150_000) {
   const child = Bun.spawn(argv, {
-    stdout: 'pipe', stderr: 'pipe', env, signal: AbortSignal.timeout(150_000),
+    stdout: 'pipe', stderr: 'pipe', env, signal: AbortSignal.timeout(timeout),
     stdin: body === undefined ? 'ignore' : new Blob([JSON.stringify(body)]),
   });
   const [code, stdout, stderr] = await Promise.all([
@@ -42,25 +42,24 @@ async function runCli(argv: string[], env: NodeJS.ProcessEnv, body?: unknown) {
 export async function runReleasePinnedTextGate(
   fixture: { root: string; home: string; product: string },
   owner: TestDatabaseOwner,
-  verify: (uid: string) => Promise<void>,
+  verify: () => Promise<void>,
 ): Promise<void> {
   const { root, home, product } = fixture;
   const binary = join(root, 'madarch');
   compile(binary, 'scripts/madarch.ts', 'src/graph/read-worker.ts');
   // The ACP peer accepts fixture commands only after the real session prompts it.
   const route = '/' + randomUUID();
-  let gate: Promise<string> | undefined;
+  let gate: Promise<readonly object[]> | undefined;
   let publicUrl = '';
   const rendezvous = Bun.serve({
-    hostname: '127.0.0.1', port: 0, idleTimeout: 180,
+    hostname: '127.0.0.1', port: 0, idleTimeout: 185,
     async fetch(request) {
       if (request.method !== 'POST' || new URL(request.url).pathname !== route) return new Response(null, { status: 404 });
       if (gate !== undefined) return new Response('The gate already has its attempt.', { status: 409 });
       const attempt = await request.json() as Attempt;
       gate = runPinnedTextGate(binary, attempt, route, owner, publicUrl);
       try {
-        await gate;
-        return new Response(null, { status: 204 });
+        return Response.json(await gate);
       } catch (error) {
         return new Response(String(error), { status: 500 });
       }
@@ -103,15 +102,15 @@ export async function runReleasePinnedTextGate(
     expect(published, `${statusUrl}: The daemon did not publish the catalogue.`).toBe(true);
 
     const fill = await runCli([binary, 'fill', 'start', '--product', product, '--home', home,
-      '--kind', 'domain', '--agent', 'codex', '--retries', '0', '--wait', '--json'], env);
+      '--kind', 'domain', '--agent', 'codex', '--retries', '0', '--wait', '--json'], env, undefined, 240_000);
     if (gate === undefined) throw new Error(`${import.meta.path}:114: The confined ACP peer never reached its prompt. ${fill.stdout} ${fill.stderr}`);
-    const uid = await gate;
+    await gate;
     expect(fill.code, fill.stdout + fill.stderr).toBe(0);
     const runId = (JSON.parse(fill.stdout) as { runId: string }).runId;
     const run = await runCli([binary, 'fill', 'show', runId, '--product', product, '--home', home, '--json'], env);
     expect(run.code, run.stdout + run.stderr).toBe(0);
     expect(JSON.parse(run.stdout)).toMatchObject({ run: { state: 'succeeded' } });
-    await verify(uid);
+    await verify();
   } finally {
     await rendezvous.stop(true);
     if (started) await runCli([binary, 'stop', '--home', home], env);
@@ -126,7 +125,7 @@ function operation(id: string): Operation {
 
 async function runPinnedTextGate(
   binary: string, attempt: Attempt, route: string, owner: TestDatabaseOwner, publicUrl: string,
-): Promise<string> {
+): Promise<readonly object[]> {
   const { port, url, token, run, unit } = attempt;
   if (!port || !url || !token || !run || !unit) throw new Error(`${import.meta.path}:136: The fill did not grant an attempt endpoint.`);
   const cliEnv = { MADARCH_API_URL: url, MADARCH_RUN_TOKEN: token, MADARCH_RUN_ID: run, MADARCH_UNIT_ID: unit };
@@ -217,7 +216,7 @@ async function runPinnedTextGate(
   expect(source).toMatchObject({ path: sourcePath, first: 2, last: 2, evidenceBase: { path: sourcePath } });
   const citation = source?.evidenceBase;
   if (citation === undefined || typeof citation.commit !== 'string') throw new Error('The pinned source did not provide a commit citation.');
-  const evidence = { ...citation, lineStart: 2, lineEnd: 2 };
+  const evidence = { path: sourcePath, lineStart: 2, lineEnd: 2, quote: PINNED_PHRASE };
   await parity(cat, { paths: ['src/orders/new-untracked.txt'] }, 422);
   await parity(cat, { paths: ['src/orders/link.txt'] }, 422);
   await parity(cat, { paths: ['../outside.txt'] }, 400);
@@ -228,20 +227,6 @@ async function runPinnedTextGate(
   expect(literal.text).toBe('');
 
   const key = { name: 'Invoice reconciliation' };
-  const publish = async (entry: Operation, input: Record<string, unknown>, primary: Origin) => {
-    const answer = await call(primary, entry, input);
-    const data = (answer as { data: { receipt: string; items: { status: string; uid?: string }[] } }).data;
-    expect(typeof data.receipt).toBe('string');
-    expect(data.items.map(item => item.status)).toEqual(['accepted']);
-    for (const origin of origins.filter(origin => origin !== primary)) {
-      expect(await call(origin, entry, input)).toEqual({
-        ...(answer as object), data: { ...data, items: data.items.map(item => ({ ...item, status: 'duplicate' })) },
-      });
-    }
-    return data.items[0]?.uid;
-  };
-  let uid: string | undefined;
-
   // The published API and CLI still share the text index. The attempt's Git search already answered while it was cold.
   const publicSearch = async () => {
     const args = ['graph', 'search', PINNED_PHRASE, '--limit', '20', '--json', '--api-url', publicUrl];
@@ -309,27 +294,26 @@ async function runPinnedTextGate(
       if (resumed !== undefined) expect(resumed).toBeGreaterThan(next);
       next = resumed;
       expect(++pageCount).toBeLessThan(8);
-      if (name === 'cat' && pageCount === 1) {
-        uid = await publish(operation('fill.unit.put-entities'), {
-          entities: [{ key, values: { description: PINNED_PHRASE }, evidence }],
-        }, 'bwrap');
-        expect(uid).toEqual(expect.any(String));
-      }
     }
     expect(numbers).toEqual(LONG_LINES.map((_, index) => index + 1));
     expect(pageCount).toBeGreaterThan(1);
   }
-  await publish(operation('fill.unit.put-relations'), {
-    relations: [{
-      kind: 'domain.covers-folder', from: { uid },
+  const base = '/api/fill-runs/' + encodeURIComponent(run) + '/units/' + encodeURIComponent(unit);
+  const unitCommands = await fetch(new URL('/api/openapi.json', url), { headers: { authorization: 'Bearer ' + token } });
+  expect(unitCommands.status).toBe(200);
+  const advertised = JSON.stringify(await unitCommands.json());
+  for (const name of ['put-entities', 'put-relations', 'retract-facts', 'finish']) {
+    expect(advertised).not.toContain('/units/{unit}/' + name);
+  }
+  const retired = await fetch(new URL(base + '/put-entities', url), {
+    method: 'POST', headers: { authorization: 'Bearer ' + token },
+  });
+  expect(retired.status).toBe(404);
+  return [
+    { key, values: { description: PINNED_PHRASE }, evidence },
+    { kind: 'domain.covers-folder', from: { kind: 'domain', key },
       to: { kind: 'code.directory', key: { path: dirname(sourcePath) }, keyEdges: {
         'code.directory-repository': { kind: 'code.repository', key: { name: 'app' } },
-      } },
-      evidence,
-    }],
-  }, 'CLI');
-  expect(await parity(operation('fill.unit.finish'), { status: 'complete' })).toMatchObject({
-    data: { requestedStatus: 'complete', effectiveStatus: 'complete', acceptedCount: 2, rejectedCount: 0 },
-  });
-  return uid!;
+      } }, evidence },
+  ];
 }

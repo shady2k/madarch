@@ -132,12 +132,11 @@ describe('plugin agent graph bridge', () => {
     const failure = await bridge.run('unit', {}).then(() => null, (error: Error) => error);
     expect(failure?.message).toBe('src/plugin/agent.ts:1: this host gives the unit no submission, so no answer of its agent can be taken');
     expect(failure?.message).not.toContain('bunfs');
-    // A host whose submission tool exists but whose agent never stated its end fails the same way, and names the tool.
+    // A host that provides a result without a coverage status reports the invalid result.
     const stated = setup(async () => ({ vertices: [result.vertices![0]], end: undefined }));
     const ended = await stated.bridge.run('unit', {}).then(() => null, (error: Error) => error);
     expect(ended?.message.startsWith('src/plugin/agent.ts:1:')).toBe(true);
-    expect(ended?.message).toContain('no final marker');
-    expect(ended?.message).toContain('madarch fill unit finish --stdin');
+    expect(ended?.message).toContain('the result has no coverage status');
   });
 
   test('retains failed prompt errors and counts the attempted turn', async () => {

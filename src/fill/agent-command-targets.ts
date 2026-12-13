@@ -160,10 +160,13 @@ export function agentTargetInScope(input: {
   const { manifest, fileText, pins, withinPaths, candidate } = input;
   const keyEdges = candidate.keyEdges ?? {};
   const file = candidate.kind === fileText.kind ? candidate : nearestRecordedAncestor(keyEdges, parent => parent.kind === fileText.kind);
-  const repository = recordedRepositoryOf(manifest, keyEdges)
+  const repoBinding = manifest.semanticBindings?.get('repository');
+  const directory = manifest.semanticBindings?.get('directory');
+  const selfRepository = repoBinding?.kind === candidate.kind ? candidate.key[repoBinding.fields['name'] ?? ''] : undefined;
+  const repository = typeof selfRepository === 'string' ? selfRepository : recordedRepositoryOf(manifest, keyEdges)
     ?? (file === undefined ? undefined : fileRepositoryOf(fileText, file.keyEdges ?? {}));
   if (repository === undefined) return candidate.kind !== fileText.kind;
-  const path = file?.key[fileText.path];
+  const path = directory?.kind === candidate.kind ? candidate.key[directory.fields['path'] ?? ''] : file?.key[fileText.path];
   return pins.some(pin => pin.id === repository) &&
     (typeof path !== 'string' || (visibleSourcePath(path, fileText.exclusions) && withinPaths(path)));
 }

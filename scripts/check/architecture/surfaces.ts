@@ -341,6 +341,13 @@ export function attemptReadAudienceViolations(entries: readonly Operation[]): Ar
     const entry = entries.find(operation => operation.id === id);
     if (entry?.audiences.includes('attempt')) findings.push(violationOf(file, 1, `${id} must not be offered to a fill attempt`));
   }
+  for (const entry of entries) {
+    if (entry.audiences.includes('attempt') &&
+        (/^fill[.]unit[.]/u.test(entry.id) || entry.permission === 'submit') &&
+        !['fill.unit.open-question', 'fill.unit.report-problem'].includes(entry.id)) {
+      findings.push(violationOf(file, 1, entry.id + ' must not submit facts or finalize a fill attempt'));
+    }
+  }
   for (const id of ['attempt.ls', 'attempt.cat', 'attempt.grep', 'attempt.show']) {
     const entry = entries.find(operation => operation.id === id);
     if (entry?.permission !== 'read' || !same(entry.audiences, ['attempt'])) {

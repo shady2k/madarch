@@ -52,8 +52,8 @@ export interface TurnPlanShape {
 export interface TurnBreakerLimits {
   /** The most tool calls one turn may make, its refusals included. */
   readonly calls: number;
-  /** The most tool calls one turn may make without a committed batch moving the checkpoint. */
-  readonly idleCalls: number;
+  /** The optional tool-call limit between committed batches. */
+  readonly idleCalls?: number;
   /** How many times one normalized refusal may repeat before the turn is cut. */
   readonly repeatedFailures: number;
 }
@@ -80,7 +80,7 @@ const HEADROOM = 4;
 const REPEATED_FAILURES = 3;
 
 /** The bounds a unit's plan derives: the initial research and the whole turn's headroom, both from what it must answer. */
-export function breakerLimitsOf(shape: TurnPlanShape): TurnBreakerLimits {
+export function breakerLimitsOf(shape: TurnPlanShape) {
   const declared = shape.kinds + shape.relations + shape.fields;
   const idleCalls = BASELINE_READS + READS_PER_DECLARED * declared + READS_PER_INPUT * (shape.inputs ?? 0);
   const calls = HEADROOM * idleCalls;
@@ -216,9 +216,10 @@ export class TurnBreaker {
   beforeToolCall(tool: string): TurnBreakerVerdict {
     if (this.#stop !== undefined) return { allowed: false, stop: this.#stop };
     this.#calls += 1;
-    this.#idleCalls += 1;
+    const idleLimit = this.#limits.idleCalls;
+    if (idleLimit !== undefined) this.#idleCalls += 1;
     if (this.#calls > this.#limits.calls) return this.#trip('calls', tool, this.#limits.calls);
-    if (this.#idleCalls > this.#limits.idleCalls) return this.#trip('idle-calls', tool, this.#limits.idleCalls);
+    if (idleLimit !== undefined && this.#idleCalls > idleLimit) return this.#trip('idle-calls', tool, idleLimit);
     return { allowed: true };
   }
 
@@ -266,8 +267,11 @@ export class TurnBreaker {
       : bound === 'idle-calls'
         ? `the turn asked for ${String(limit)} tool calls without a committed batch since the last checkpoint`
         : `the same refusal repeated ${String(limit)} times at unchanged inputs`;
-    const allowance = `${this.#limits.calls} calls total, ${this.#limits.idleCalls} between batches, ${this.#limits.repeatedFailures} matching refusals`;
-    this.#stop = this.#stopOf(bound, tool, limit, `${WHERE}:TurnBreaker: ${words} (call ${String(this.#calls)} of the turn, ${String(this.#idleCalls)} since the checkpoint): the turn is cut and its unit ends with this reason. Allowed: ${allowance}.`);
+    const idleLimit = this.#limits.idleCalls;
+    const checkpoint = idleLimit === undefined ? '' : `, ${String(this.#idleCalls)} since the checkpoint`;
+    const betweenBatches = idleLimit === undefined ? '' : `, ${idleLimit} between batches`;
+    const allowance = `${this.#limits.calls} calls total${betweenBatches}, ${this.#limits.repeatedFailures} matching refusals`;
+    this.#stop = this.#stopOf(bound, tool, limit, `${WHERE}:TurnBreaker: ${words} (call ${String(this.#calls)} of the turn${checkpoint}): the turn is cut and its unit ends with this reason. Allowed: ${allowance}.`);
     return { allowed: false, stop: this.#stop };
   }
 

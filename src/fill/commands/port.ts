@@ -1,6 +1,6 @@
 import type { GraphContract } from '../../graph/contract.js';
 
-export type CommandName = 'put_entities' | 'put_relations' | 'retract_facts' | 'open_question' | 'report_problem' | 'finish_fill';
+export type CommandName = 'open_question' | 'report_problem';
 
 interface KindGrant {
   readonly kind: string;

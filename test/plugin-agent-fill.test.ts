@@ -26,7 +26,6 @@ import type { GraphContract } from '../src/graph/contract.js';
 import { readRunPauseSetting, readProgress } from '../src/graph/fill-orchestration.js';
 import { readProducerOutcomes } from '../src/graph/producer-outcomes.js';
 import { readKindAssertions } from '../src/graph/records.js';
-import { publishGraphDrafts } from '../src/graph/write.js';
 import { byCodePoint } from '../src/model/order.js';
 import { closureOf } from '../src/plugin/closure.js';
 import { checkCgroupDelegation, cgroupParent } from '../src/plugin/cgroup.js';
@@ -63,8 +62,8 @@ const graphRequest = (op, args) => fetch(new URL(op.path, process.env.MADARCH_AP
   headers: { authorization: 'Bearer ' + process.env.MADARCH_RUN_TOKEN, 'content-type': 'application/json' },
   ...(args === undefined ? {} : { body: JSON.stringify(args) }),
 });
-const list = ${JSON.stringify(attemptReadOperations.find(entry => entry.id === 'attempt.ls'))};
-const cat = ${JSON.stringify(attemptReadOperations.find(entry => entry.id === 'attempt.cat'))};
+const list = ${JSON.stringify(attemptReadOperations.find(entry => entry.id === 'attempt.ls'), ['path', 'method'])};
+const cat = ${JSON.stringify(attemptReadOperations.find(entry => entry.id === 'attempt.cat'), ['path', 'method'])};
 let cancelledPrompt;
 /** The cancellation the host sent for the prompt in flight, as an event and never as a clock. */
 let cancelArrived = () => undefined;
@@ -99,7 +98,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
         const reply = await graphRequest(list);
         if (!reply.ok) throw new Error('The live estimate should leave the read admitted');
         const response = await reply.json();
-        if (i === 1 && !response.note?.includes('Submit a supported batch now')) {
+        if (i === 1 && !response.note?.includes('Append the facts you can support to out/facts.jsonl now')) {
           throw new Error('The second graph answer did not tell the agent to wrap: ' + JSON.stringify(response.note));
         }
       }
@@ -154,12 +153,8 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     const ok = a.result?.content === 'Alpha\\n' && b.result?.content === 'Beta\\n' && (outside === undefined || outside.error) && write.error && shell.error;
     const result = ok ? ${JSON.stringify(answer)} : { vertices: [{ kind: 'fixture-read-refusal', key: {}, values: { detail: JSON.stringify({ a, b, outside, write, shell }) } }], end: { state: 'complete' } };
     send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'usage_update', used: 31, size: 1000 } } });
-    const submitted = result.vertices?.length
-      ? await tool('put_entities', { entities: result.vertices.map(({ kind, ...row }) => row) }) : undefined;
-    if (result.edges?.length) await tool('put_relations', { relations: result.edges });
-    const { state, ...end } = result.end;
-    await tool('finish_fill', { status: state, ...end });
-    send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Submitted the summary: ' + JSON.stringify(submitted).slice(0, 200) } } } });
+    await submitFixtureFacts(result);
+    send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Submitted the summary' } } } });
     const usage = process.argv[3] === 'long-research' ? {
       inputTokens: 8500, cachedWriteTokens: 500, cachedReadTokens: 189760, totalTokens: 198760,
     } : undefined;
@@ -243,12 +238,11 @@ plugins:
   return { root, home, product, repo, closure, fake, manifestText };
 }
 
-/** A scripted peer that submits through the real fill CLI without reading the fixture files. */
+/** A scripted peer that leaves the fixture output under ACP control. */
 const submissionPeer = (prompt: string) => `import { createInterface } from 'node:readline';
 ${fillCliPeer}
 const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\\n');
 let sequence = 0;
-const call = async (name, args) => (await invoke(name, args)).data;
 createInterface({ input: process.stdin }).on('line', async (line) => {
   const m = JSON.parse(line);
   if (!m.method) return;
@@ -260,7 +254,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
 });
 `;
 
-const MALFORMED = submissionPeer("await call('put_entities', { entities: 'malformed' });");
+const MALFORMED = submissionPeer("appendFixtureFact('out/facts.jsonl', '{');");
 
 async function readSummaries(owner: DatabaseOwner, contract: GraphContract) {
   return await owner.transaction('snapshot', (tx) => readKindAssertions(tx, 'vertex', 'probe.summary', ['title'], { contract }));
@@ -278,85 +272,53 @@ async function readSummaryOpinions(owner: DatabaseOwner, contract: GraphContract
 }
 
 describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fill', () => {
-  test('an agent retry counts the standing receipt for a fact citing immutable evidence with a key edge', async () => {
+  test.each(['partial', 'empty', 'long', 'loop'] as const)('file submission preserves the outcome of the %s ACP turn', async (mode) => {
     const f = fixture(true);
-    const parent = { kind: 'probe.document', key: { name: 'source' } };
-    const target = { kind: 'probe.snapshot', key: { digest }, keyEdges: { document: parent } };
-    const manifest = parseDocument(readFolderManifestText(f.product));
-    const sourceKind = {
-      source: 'graph', group: 'code.structure', purpose: 'structure', audience: ['developer'],
-      sources: ['https://example.test/probe-summary'], acquisition: ['agent-from-graph'],
-      'relation-constraints': { out: [], in: [] }, 'template-policy': 'page',
-    };
-    manifest.setIn(['kinds', parent.kind], {
-      ...sourceKind, id: parent.kind, definition: 'A document with immutable snapshots.',
-      description: { en: 'A document with immutable snapshots.', ru: 'Документ с неизменяемыми снимками.' },
-      labels: { en: { one: 'Document', many: 'Documents' }, ru: { one: 'Документ', many: 'Документы' } },
-      key: ['name'], fields: [{ name: 'name', type: 'text', producers: ['person'] }],
-    });
-    manifest.setIn(['kinds', target.kind], {
-      ...sourceKind, id: target.kind, definition: 'Immutable document content keyed by document and digest.',
-      description: { en: 'Immutable document content keyed by document and digest.', ru: 'Неизменяемое содержимое документа с ключом из документа и хеша.' },
-      labels: { en: { one: 'Snapshot', many: 'Snapshots' }, ru: { one: 'Снимок', many: 'Снимки' } },
-      key: ['digest'],
-      'key-edges': [{ role: 'document', edge: 'probe.snapshot-document', side: 'from' }],
-      fields: [{ name: 'digest', type: 'text', producers: ['person'] }, { name: 'content', type: 'text', producers: ['person'] }],
-      evidence: { immutable: true, digestField: 'digest', contentField: 'content', digestAlgorithm: 'sha256' },
-    });
-    manifest.addIn(['edges'], {
-      name: 'probe.snapshot-document', from: [target.kind], to: [parent.kind], 'on-parent-delete': 'restrict',
-      cardinality: { from: { min: 1, max: 1 }, to: { min: 0, max: null } },
-      labels: { en: { out: 'snapshot of', in: 'snapshots' }, ru: { out: 'снимок', in: 'снимки' } },
-    });
-    writeFolderManifest(f.product, manifest.toString());
-    const declarations = readKinds(f.product);
-    if (!declarations.present) throw new Error('the fixture manifest is absent');
-    expect(declarations.manifest.findings).toEqual([]);
-    execFileSync('git', ['-C', f.product, 'add', '-A']);
-    execFileSync('git', ['-C', f.product, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'declare keyed evidence']);
-
-    const { kind: _kind, ...vertex } = answer.vertices[0]!;
-    const fact = { ...vertex, evidence: { ...answer.vertices[0]!.evidence, target } };
     const contract = await readPinnedGraphContract(f.product);
     const owner = await createTestDatabaseOwner({ btreeGist: true, graphContract: contract });
-    const observer = startAgentFixtureObserver<{ data: unknown }>();
-    writeFileSync(f.fake, submissionPeer(`
-  const ack = await call('put_entities', ${JSON.stringify({ entities: [fact] })});
-  const observed = await fetch(${JSON.stringify(observer.url + '/receipt')}, { method: 'POST', body: JSON.stringify(ack) });
-  if ((await observed.json()).count === 1) process.exit(1);
-  await call('finish_fill', { status: 'complete' });`));
-
+    const fact = { ...answer.vertices[0]!, evidence: { path: 'docs/a.md', lineStart: 1, lineEnd: 1, quote: 'Alpha' } };
+    const write = 'appendFixtureFact("out/facts.jsonl", ' + JSON.stringify('  \n' + JSON.stringify(fact) + '\n\n') + ');';
+    const read = `for (let i = 0; i < 41; i++) {
+      const reply = await fetch(process.env.MADARCH_API_URL + '/api/attempt/source/ls', {
+        headers: { authorization: 'Bearer ' + process.env.MADARCH_RUN_TOKEN },
+      });
+      if (!reply.ok) return;
+    }`;
+    const repeatedRefusal = `for (let i = 0; i < 3; i++) {
+      await fetch(process.env.MADARCH_API_URL + '/api/attempt/source/ls?path=missing', {
+        headers: { authorization: 'Bearer ' + process.env.MADARCH_RUN_TOKEN },
+      }).then(reply => reply.text());
+    }`;
+    const scenarios = { empty: 'process.exit(17);', partial: write + 'process.exit(17);', long: write + read, loop: repeatedRefusal };
+    writeFileSync(f.fake, submissionPeer(scenarios[mode]));
     try {
-      await owner.transaction('write', (tx) => publishGraphDrafts(tx, contract, {
-        vertices: [
-          { ...parent, producer: 'fixture', producerVersion: '1' },
-          { ...target, producer: 'fixture', producerVersion: '1', values: { content: alpha } },
-        ],
-        removals: [],
-      }));
       const run = await runFill({
         product: f.product, targets: { kinds: ['probe.summary'] }, tokenCap: 10_000, database: owner, home: f.home,
-        prepareContract: async (contract) => { await prepareStore(owner, { contract }); },
-        releaseHashes: [...RELEASE_CLOSURE_HASHES, f.closure], steps: ['plugin-turns'], limits: { retryDelayMs: 0 },
+        prepareContract: async contract => { await prepareStore(owner, { contract }); },
+        releaseHashes: [...RELEASE_CLOSURE_HASHES, f.closure], steps: ['plugin-turns'], limits: { retries: 1, retryDelayMs: 0 },
         pluginAgent: { adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake] }, connect: connectAcpAgent },
       });
       if (!run.ok) throw new Error(JSON.stringify(run));
       const unitId = 'plugin-turns/probe-summary:probe.summary';
-      expect(run.state).toBe('succeeded');
-      expect(run.units.find((unit) => unit.unitId === unitId)).toMatchObject({ state: 'published', attempts: 2 });
-      const acks = observer.observations('receipt').map(line => line.data) as { receipt?: string }[];
-      expect(acks).toEqual([
-        expect.objectContaining({ receipt: expect.any(String), items: [expect.objectContaining({ status: 'accepted' })] }),
-        expect.objectContaining({ receipt: acks[0]?.receipt, items: [expect.objectContaining({ status: 'duplicate' })] }),
-      ]);
+      if (mode === 'empty') {
+        expect(run.units.find(unit => unit.unitId === unitId)).toMatchObject({ state: 'failed', attempts: 2 });
+        expect((await readProducerOutcomes(owner, { runId: run.runId, unitId })).at(-1))
+          .toMatchObject({ outcome: 'failed', reason: expect.stringContaining('session/prompt') });
+        return;
+      }
+      if (mode === 'loop') {
+        expect(run.units.find(unit => unit.unitId === unitId)).toMatchObject({ state: 'failed', attempts: 1 });
+        expect((await readProgress(owner, run.runId)).find(event => event.kind === 'unit-failed' && event.unitId === unitId)?.summary)
+          .toContain('stopped by its loop bound');
+        return;
+      }
+      expect(run.units.find(unit => unit.unitId === unitId)).toMatchObject({ state: 'published', attempts: 1 });
       const outcomes = await readProducerOutcomes(owner, { runId: run.runId, unitId });
-      expect(outcomes.at(-1)).toMatchObject({ outcome: 'completed', produced: 1, end: 'complete' });
+      expect(outcomes.at(-1)).toMatchObject({ outcome: 'completed', produced: 1, end: mode === 'long' ? 'complete' : 'partial' });
       const [summary] = await readSummaries(owner, contract);
-      const [snapshot] = await owner.transaction('snapshot', (tx) => readKindAssertions(tx, 'vertex', target.kind, ['content'], { contract }));
-      expect(snapshot?.values.content).toBe(alpha);
-      expect(summary?.selectedAssertions.find((assertion) => assertion.property === 'title')?.evidenceAttachments[0])
-        .toMatchObject({ targetUid: snapshot?.uid, key: target.key });
-    } finally { await observer.close(); await owner.close(); }
+      expect(summary?.selectedAssertions.find(assertion => assertion.property === 'title')?.evidenceAttachments[0])
+        .toMatchObject({ key: { digest } });
+    } finally { await owner.close(); }
   }, 120_000);
 
   test('a pressed fill runs ACP over two graph files, denies outside reads and writes, and publishes evidence', async () => {
@@ -457,7 +419,7 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
     } finally { await owner.close(); }
   }, 120_000);
 
-  test('the packaged agent resumes after a refused load, publishes after 30 reads and pauses on new tokens', async () => {
+  test('a paused agent starts a new attempt and publishes after 30 reads', async () => {
     const f = fixture(true);
     const manifest = parseDocument(readFolderManifestText(f.product));
     manifest.setIn(['plugins'], [{ id: 'agent-fill', version: 1, path: 'plugins/agent-fill', inputs: [], outputs: [], closure: ['plugins/agent-fill/contract.json', 'plugins/agent-fill/main.ts', 'plugins/agent-fill/plugin.json', 'plugins/agent-fill/prompt.md'] }]);
@@ -498,10 +460,7 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
       expect(events.some((event) => event.kind === 'run-paused' && event.summary.includes('active work drained'))).toBe(true);
       expect(events.find((event) => event.kind === 'unit-cancelled')?.summary).toContain("run's spend bound");
       expect(await readSummaryOpinions(owner, contract)).toEqual([]);
-      const recovery = join(f.home, 'agent', 'recovery');
-      const checkpoint = readdirSync(recovery, { recursive: true }).map(String).find(file => file.endsWith('.json') && file.includes('sessions'));
-      expect(checkpoint).toBeDefined();
-      expect(JSON.parse(readFileSync(join(recovery, checkpoint!), 'utf8'))).toMatchObject({ sessionId: 'fixture-session', promptStarted: true });
+
       const resumed = await runFill({ ...options, runId: paused.runId, resume: { addTokens: 10_000 }, pluginAgent: agentFor('long-research') });
       if (!resumed.ok) throw new Error(resumed.reason);
       if (resumed.state !== 'paused') {
@@ -516,7 +475,7 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
       expect(resumedEvents.filter((event) => event.kind === 'run-started')).toHaveLength(2);
       expect(await readSummaryOpinions(owner, contract)).toEqual([{ title: 'Alpha and Beta', producer: 'agent-fill' }]);
       expect(observer.observations('session')).toEqual(['session/new', 'session/new']);
-      expect(observer.observations('prompt')[0]).toContain('within the first 10 tool calls');
+      expect(observer.observations('prompt')[0]).toContain('out/facts.jsonl');
       expect(observer.observations('prompt')[1]).toContain('Task: {"kind":"probe.summary"');
     } finally { await observer.close(); await owner.close(); }
   }, 120_000);
@@ -627,7 +586,7 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
         expect(stopped?.summary).toContain('spent 974,677 tokens (including cache reads) of its 300,000-token share');
         expect(stopped?.summary).toContain('The live estimate was 262,802 tokens. The provider reported the overrun after the prompt ended');
         expect(stopped?.summary).toContain('Run token overrun: cap 600,000, estimate at stop 262,802, reported run spend 974,677.');
-        expect(stopped?.summary).toContain('Submit a supported batch now');
+        expect(stopped?.summary).toContain('Append the facts you can support to out/facts.jsonl now');
         expect(events.find(event => event.kind === 'unit-failed' && event.unitId === writer)?.summary)
           .toContain('600,000-token cap');
         expect(await readAgentUsageRows(owner, run.runId, 'agent-fill:probe.reader')).toEqual([
@@ -645,8 +604,8 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
       const summary = events[failed]?.summary ?? '';
       expect(summary).toContain('spent 560 tokens (including cache reads) of its 1,000-token share');
       expect(Number((/The live estimate at cancellation was ([\d,]+) tokens/.exec(summary)?.[1] ?? '0').replaceAll(',', ''))).toBeGreaterThanOrEqual(1_000);
-      expect(summary).toContain('Submit a supported batch now');
-      expect(summary).toContain('the agent submitted no facts and no final marker');
+      expect(summary).toContain('Append the facts you can support to out/facts.jsonl now');
+      expect(events.some(event => event.unitId === reader && event.summary.includes('abstained'))).toBe(false);
       expect(events.some(event => event.kind === 'run-paused')).toBe(false);
       // A stopped unit is not a failed run: the independent unit published, the reader's unit did not.
       expect(run.state).toBe('completed_partial');
@@ -674,7 +633,7 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
     } finally { await owner.close(); }
   }, 120_000);
 
-  test('a unit whose agent submits nothing it can take fails, and retracts nothing', async () => {
+  test('a unit with a malformed result reports partial coverage and retracts nothing', async () => {
     const f = fixture(true);
     const contract = await readPinnedGraphContract(f.product);
     const owner = await createTestDatabaseOwner({ btreeGist: true, graphContract: contract });
@@ -698,10 +657,12 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
       expect(second.ok).toBe(true);
       if (!second.ok) return;
       // One failed unit, the run partial, and the answer's malformed collection named in the run's own words.
-      expect(second.state).toBe('completed_partial');
-      expect(second.units.find((unit) => unit.unitId === 'plugin-turns/probe-summary:probe.summary')).toMatchObject({ state: 'failed', attempts: 1 });
+      const unitId = 'plugin-turns/probe-summary:probe.summary';
+      expect(second.units.find(unit => unit.unitId === unitId)?.attempts).toBe(1);
+      expect((await readProducerOutcomes(owner, { runId: second.runId, unitId })).at(-1))
+        .toMatchObject({ outcome: 'abstained', produced: 0, end: 'partial' });
       const events = await readProgress(owner, second.runId);
-      expect(events.find((event) => event.kind === 'unit-failed' && event.unitId === 'plugin-turns/probe-summary:probe.summary')?.summary).toContain('submitted no facts and no final marker');
+      expect(events.some(event => event.summary.startsWith('out/facts.jsonl:1 '))).toBe(true);
       // The producer's earlier entity stands: a malformed answer names nothing, so it retracts nothing.
       expect((await readSummaries(owner, contract)).map((row) => row.values.title)).toEqual(['Alpha and Beta']);
     } finally { await owner.close(); }

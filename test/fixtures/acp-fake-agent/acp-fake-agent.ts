@@ -170,8 +170,8 @@ function ask(method: string, params: unknown): Promise<Message> {
 }
 
 async function cliCall(tool: string, argumentsValue: unknown) {
-  const write = ['put_entities', 'put_relations', 'retract_facts', 'open_question', 'report_problem', 'finish_fill'].includes(tool);
-  const words = write ? ['fill', 'unit', tool === 'finish_fill' ? 'finish' : tool.replaceAll('_', '-'), '--json', '--stdin']
+  const write = ['open_question', 'report_problem'].includes(tool);
+  const words = write ? ['fill', 'unit', tool.replaceAll('_', '-'), '--json', '--stdin']
     : [tool, '--json', ...(Array.isArray(argumentsValue) ? argumentsValue.map(String) : [])];
   const child = Bun.spawn(['bash', '--noprofile', '--norc', '-c', 'exec "$@"', 'fill-fixture', 'madarch', ...words], {
     stdin: write ? new Blob([JSON.stringify(argumentsValue)]) : 'ignore', stdout: 'pipe', stderr: 'pipe',
@@ -315,7 +315,7 @@ async function runPrompt(id: number | string, sessionId: string, text: string): 
       options: [{ optionId: 'once', name: 'Allow once', kind: 'allow_once' }],
     });
     const read = await cliCall('ls', []);
-    const result = await cliCall('finish_fill', { status: 'complete' });
+    const result = await cliCall('report_problem', { place: { target: { kind: 'fixture', key: { name: 'fixture' } }, line: 1 }, message: 'Fixture report' });
     chunk(sessionId, JSON.stringify({ outsideReadable, permission: permission.result, read, result }));
     respond(id, { stopReason: 'end_turn' });
     return;

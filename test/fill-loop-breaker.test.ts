@@ -229,7 +229,7 @@ describe('the bounds follow the unit\'s own work and its refusals (review ALX-22
       commands: { contract: EMPTY_CONTRACT, revision: 'fixture', relations: [], canAsk: false, canRetract: false,
         execute: async () => { throw new Error('Malformed submission reached the unit'); } }, onToolCall: (tool, isError) => calls.push(`${tool}:${isError}`),
     });
-    const request = (body: string) => fetch(new URL('/api/fill-runs/malformed-json/units/malformed-json/finish', opened.endpoint.url), {
+    const request = (body: string) => fetch(new URL('/api/fill-runs/malformed-json/units/malformed-json/report-problem', opened.endpoint.url), {
       method: 'POST', headers: { authorization: 'Bearer ' + opened.endpoint.token }, body,
     });
     try {
@@ -241,7 +241,7 @@ describe('the bounds follow the unit\'s own work and its refusals (review ALX-22
       const second = await request('not JSON');
       expect(second.status).toBe(422);
       expect(await second.text()).toContain('TURN_CUT');
-      expect(calls).toEqual(['finish_fill:true', 'finish_fill:true']);
+      expect(calls).toEqual(['report_problem:true', 'report_problem:true']);
       expect(breaker.stop()?.bound).toBe('repeated-failure');
     } finally {
       await opened.close();
