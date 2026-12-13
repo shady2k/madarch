@@ -19,7 +19,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runGit } from '../src/product/git.js';
-import { createUpdateWatch, headCommitOf, headOf, readSeenHeads, repositoriesOf, seenHeadsNote, seenKey, UPDATE_STATE_FILE, type UpdateRunAnswer, type UpdateRunRequest } from '../src/product/fill-updates.js';
+import { createUpdateWatch, headCommitOf, headOf, readSeenHeads, repositoriesOf, seenHeadsNote, seenKey, UPDATE_STATE_FILE, type RepositorySource, type UpdateRunAnswer, type UpdateRunRequest } from '../src/product/fill-updates.js';
 
 const IDENTITY = ['-c', 'user.name=Updates', '-c', 'user.email=updates@example.com', '-c', 'commit.gpgsign=false'];
 
@@ -39,18 +39,22 @@ interface Fixture {
   remove(): void;
 }
 
-/** A products home with one product whose manifest declares one code repository, both of them Git checkouts. */
-function fixture(): Fixture {
+/**
+ * A products home with one product whose manifest declares one code repository, both of them Git checkouts. The code
+ * repository is named `library` unless a test names it otherwise: a code repository may carry its product's own name,
+ * and that is the case the identity of a watched repository has to survive.
+ */
+function fixture(codeRepository = 'library'): Fixture {
   const home = mkdtempSync(join(tmpdir(), 'madarch-update-watch-'));
   const product = join(home, 'shop');
-  const codeRepo = join(product, 'repos', 'library');
+  const codeRepo = join(product, 'repos', codeRepository);
   mkdirSync(codeRepo, { recursive: true });
   writeFileSync(join(product, 'workspace.yaml'), [
     'schemaVersion: 1',
     'id: 6f1d0a54-7c2b-4e18-9b6d-2f0c4a8e1b73',
     'name: shop',
     'repos:',
-    '  - name: library',
+    `  - name: ${codeRepository}`,
     '    linked: true',
     '    branch: main',
     '',
@@ -68,7 +72,7 @@ function fixture(): Fixture {
     return git(folder, 'rev-parse', 'HEAD');
   };
   commit(product, 'README.md', '# shop\n', 'the product is created');
-  commit(codeRepo, 'index.ts', 'export const one = 1;\n', 'the library is created');
+  commit(codeRepo, 'index.ts', 'export const one = 1;\n', `the ${codeRepository} repository is created`);
   return {
     home,
     product,
@@ -117,6 +121,12 @@ function recorder(answer: (request: UpdateRunRequest) => UpdateRunAnswer = () =>
     started: () => asked.map((request) => request.runId),
   };
 }
+
+/** The key one repository's kept head stands under, named the way the watcher names a repository. */
+const keptKey = (product: string, source: RepositorySource, repository: string): string => seenKey({ product, source, repository });
+
+/** The head the watcher keeps for one repository of one product, or none where it keeps none. */
+const keptHead = (home: string, product: string, source: RepositorySource, repository: string): { branch: string; commit: string } | undefined => readSeenHeads(home)[keptKey(product, source, repository)];
 
 /** A watcher over the fixture that no interval drives: the debounce's own timer and the test's passes are what run it. */
 function watcherOf(world: Fixture, start: (request: UpdateRunRequest) => Promise<UpdateRunAnswer>, options: { debounceMs?: number; enabled?: () => boolean } = {}) {
@@ -172,7 +182,7 @@ test('pre-fill commits are baselines, including failed fill reads, and only late
     await watch.pass();
     expect(run.asked).toEqual([]);
     expect(watch.pending()).toEqual([]);
-    expect(readSeenHeads(world.home)[seenKey('shop', 'library')]?.commit).toBe(before);
+    expect(keptHead(world.home, 'shop', 'code-repository', 'library')?.commit).toBe(before);
     filled = true;
     await watch.pass();
     expect(run.asked).toEqual([]);
@@ -181,7 +191,7 @@ test('pre-fill commits are baselines, including failed fill reads, and only late
     expect((await watch.pass()).unreadable).toHaveLength(1);
     expect(run.asked).toEqual([]);
     expect(lines.at(-1)).toMatch(/fill-updates\.ts:\d+/);
-    expect(readSeenHeads(world.home)[seenKey('shop', 'library')]?.commit).toBe(before);
+    expect(keptHead(world.home, 'shop', 'code-repository', 'library')?.commit).toBe(before);
     unreadable = false;
     await watch.pass();
     expect(run.asked.map((request) => request.commit)).toEqual([after]);
@@ -344,8 +354,8 @@ describe('the update after commits to a default branch', () => {
       await until(() => first.asked.length > 0, 'the run the first commit asks for');
       expect(first.asked.map((request) => request.commit)).toEqual([handled]);
       watch.stop();
-      expect(readSeenHeads(world.home)[seenKey('shop', 'library')]).toEqual({ branch: 'main', commit: handled });
-      expect(JSON.parse(readFileSync(join(world.home, UPDATE_STATE_FILE), 'utf8')).repositories[seenKey('shop', 'library')].commit).toBe(handled);
+      expect(keptHead(world.home, 'shop', 'code-repository', 'library')).toEqual({ branch: 'main', commit: handled });
+      expect(JSON.parse(readFileSync(join(world.home, UPDATE_STATE_FILE), 'utf8')).repositories[keptKey('shop', 'code-repository', 'library')].commit).toBe(handled);
 
       // A second watcher over the same home reads the kept heads: the commit it started a run for is not asked for twice.
       const second = recorder(() => ({ started: false, deferred: true, reason: 'the product "shop" already runs a fill' }));
@@ -482,7 +492,7 @@ describe('the update after commits to a default branch', () => {
       expect(run.asked).toEqual([]);
       // The product that is whole is watched in the same pass: one unreadable repository hides no other.
       expect(pass.unreadable.length).toBe(1);
-      expect(readSeenHeads(world.home)[seenKey('shop', 'library')]).toEqual({ branch: 'main', commit: git(world.codeRepo, 'rev-parse', 'HEAD') });
+      expect(keptHead(world.home, 'shop', 'code-repository', 'library')).toEqual({ branch: 'main', commit: git(world.codeRepo, 'rev-parse', 'HEAD') });
       watch.stop();
     } finally {
       world.remove();
@@ -507,6 +517,127 @@ describe('the update after commits to a default branch', () => {
       expect(watch.pending().map((entry) => entry.commit)).toEqual([second]);
       await until(() => run.asked.at(-1)?.commit === second, 'the run named after the newest commit of the batch');
       expect(run.asked.at(-1)?.runId).toBe(`update-shop-${second.slice(0, 12)}`);
+      watch.stop();
+    } finally {
+      world.remove();
+    }
+  });
+});
+
+
+/**
+ * A code repository may carry its product's own name — the manifest names it by the folder it is cloned into, and
+ * nothing stops that folder from being called like the product. Each of the two repositories is its own source with
+ * its own head: the product repository stands for the product's own folder, the code repository for `repos/<name>`,
+ * and no head of one is ever compared with the other (ALX-3935, ALX-3940).
+ */
+describe('a code repository named like its product', () => {
+  test('the two repositories stand under different keys, whatever their names', () => {
+    const watched = repositoriesOf({ name: 'shop', folder: '/products/shop', repos: [{ name: 'shop', branch: 'main' }, { name: 'library', branch: 'main' }] });
+    expect(watched.map((repository) => repository.repository)).toEqual(['shop', 'shop', 'library']);
+    expect(watched.map((repository) => repository.source)).toEqual(['product-repository', 'code-repository', 'code-repository']);
+    // The key of every watched repository is its own: two repositories of one name never share one.
+    const keys = watched.map((repository) => seenKey(repository));
+    expect(new Set(keys).size).toBe(keys.length);
+    // A key names the repository it belongs to and never another's.
+    expect(keys[0]).not.toBe(keptKey('shop', 'code-repository', 'shop'));
+    expect(keys[1]).not.toBe(keptKey('shop', 'product-repository', 'shop'));
+  });
+
+  test('a fill leaves no run behind: each repository keeps its own head', async () => {
+    const world = fixture('shop');
+    try {
+      let filled = false;
+      const run = recorder();
+      const watch = createUpdateWatch({
+        home: world.home, start: run.start, debounceMs: 0, intervalMs: 0,
+        filled: async () => filled, enabled: () => true, watchPath: () => () => undefined,
+      });
+      // The baseline pass: nothing stood before it that an update owes.
+      await watch.outset();
+      expect(run.asked).toEqual([]);
+      // The person's first fill succeeds, and no commit follows it.
+      filled = true;
+      const pass = await watch.pass();
+      // Nothing moved, so nothing is asked for: the two heads were never mistaken for one another.
+      expect(pass.asked).toEqual([]);
+      expect(run.asked).toEqual([]);
+      expect(watch.pending()).toEqual([]);
+      // Each repository's head is kept under its own key, and each names its own commit.
+      const productHead = git(world.productRepo, 'rev-parse', 'HEAD');
+      const codeHead = git(world.codeRepo, 'rev-parse', 'HEAD');
+      expect(productHead).not.toBe(codeHead);
+      expect(keptHead(world.home, 'shop', 'product-repository', 'shop')).toEqual({ branch: 'main', commit: productHead });
+      expect(keptHead(world.home, 'shop', 'code-repository', 'shop')).toEqual({ branch: 'main', commit: codeHead });
+      // A pass after the write still asks for nothing: the kept record is read back as what it names.
+      expect((await watch.pass()).asked).toEqual([]);
+    } finally {
+      world.remove();
+    }
+  });
+
+  test('a commit in either of them still starts exactly one run, named after that commit', async () => {
+    const world = fixture('shop');
+    try {
+      const run = recorder();
+      const watch = watcherOf(world, run.start);
+      await watch.outset();
+      // The code repository moves: one run, and the run names the code repository's commit.
+      const codeCommit = world.commit(world.codeRepo, 'index.ts', 'export const one = 1;\nexport const moved = 2;\n', 'the code repository moves');
+      await watch.pass();
+      await until(() => run.asked.length > 0, 'the run the code repository\'s commit asks for');
+      expect(run.asked.map((request) => request.commit)).toEqual([codeCommit]);
+      expect(run.asked[0]?.runId).toBe(`update-shop-${codeCommit.slice(0, 12)}`);
+      // Both repositories are named `shop`, so the request's name alone does not tell them apart: its commit does, and
+      // that is the code repository's commit, not the product's head.
+      expect(run.asked[0]?.commit).toBe(git(world.codeRepo, 'rev-parse', 'HEAD'));
+      expect(run.asked[0]?.commit).not.toBe(git(world.productRepo, 'rev-parse', 'HEAD'));
+      // The same commit is not asked for again, and the product's own head did not move with it.
+      await watch.pass();
+      await pause(60);
+      expect(run.asked.length).toBe(1);
+      expect(git(world.productRepo, 'rev-parse', 'HEAD')).not.toBe(codeCommit);
+      // The product repository moves in its turn: one run, named after the product's commit.
+      const productCommit = world.commit(world.productRepo, 'README.md', '# shop\n\nThe shop sells orders.\n', 'the product repository moves');
+      await watch.pass();
+      await until(() => run.asked.length > 1, 'the run the product repository\'s commit asks for');
+      expect(run.asked.map((request) => request.commit)).toEqual([codeCommit, productCommit]);
+      await watch.pass();
+      await pause(60);
+      expect(run.asked.length).toBe(2);
+      watch.stop();
+    } finally {
+      world.remove();
+    }
+  });
+
+  test('a kept-heads record of the older format is a baseline, never another source\'s head', async () => {
+    const world = fixture('shop');
+    try {
+      // The record the watcher wrote before its keys named a repository's source: one key answered for both
+      // repositories, so the head it holds is nobody's in particular.
+      mkdirSync(join(world.home, '.madarch'), { recursive: true });
+      const stale = 'f'.repeat(40);
+      writeFileSync(join(world.home, UPDATE_STATE_FILE), `${JSON.stringify({ repositories: { 'shop/shop': { branch: 'main', commit: stale } } }, null, 2)}\n`);
+      expect(seenHeadsNote(world.home) ?? '').toContain(join(world.home, UPDATE_STATE_FILE));
+      const lines: string[] = [];
+      const run = recorder();
+      const watch = createUpdateWatch({
+        home: world.home, start: run.start, debounceMs: 0, intervalMs: 0,
+        filled: async () => true, enabled: () => true, watchPath: () => () => undefined, log: (line) => lines.push(line),
+      });
+      const pass = await watch.outset();
+      // The stale record is read as no record at all: both repositories are baselines, and no run is asked for.
+      expect(pass.asked).toEqual([]);
+      expect(run.asked).toEqual([]);
+      expect(watch.pending()).toEqual([]);
+      // The pass writes the record in the format the watcher reads now, each repository under its own key.
+      const written = JSON.parse(readFileSync(join(world.home, UPDATE_STATE_FILE), 'utf8'));
+      expect(written.repositories[keptKey('shop', 'product-repository', 'shop')]).toEqual({ branch: 'main', commit: git(world.productRepo, 'rev-parse', 'HEAD') });
+      expect(written.repositories[keptKey('shop', 'code-repository', 'shop')]).toEqual({ branch: 'main', commit: git(world.codeRepo, 'rev-parse', 'HEAD') });
+      expect(Object.keys(written.repositories)).not.toContain('shop/shop');
+      // The person is told once why their record was set aside.
+      expect(lines.some((line) => line.includes('older format'))).toBe(true);
       watch.stop();
     } finally {
       world.remove();
