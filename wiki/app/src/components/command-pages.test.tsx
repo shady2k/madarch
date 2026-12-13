@@ -1405,12 +1405,17 @@ test('the preparation panel shows every installed agent beside plugins-only, pic
 test('the preparation names the token limit and the retries, and an empty form sends neither', async () => {
   savedAgent = { id: 'claude-code', label: 'Claude Code' };
   const page = await render([section('prepare', 'prepare', {})], { kinds: 'demo.gamma' });
+  // The panel's own fields are read anew each time: the settings that answer late redraw the card around them.
+  const field = (testId: string): HTMLInputElement => page.container.querySelector<HTMLInputElement>(`[data-testid="${testId}"]`)!;
+  const setField = async (testId: string, value: string): Promise<void> => {
+    await act(async () => { type(field(testId), value); });
+    await settle();
+  };
   try {
+    await settle();
     // With an agent the two bounds stand beside the pause (ALX-3946), in the kit's own field components.
-    const cap = page.container.querySelector<HTMLInputElement>('[data-testid="prepare-token-cap"]');
-    const retries = page.container.querySelector<HTMLInputElement>('[data-testid="prepare-retries"]');
-    expect(cap?.value).toBe('');
-    expect(retries?.value).toBe('');
+    expect(field('prepare-token-cap').value).toBe('');
+    expect(field('prepare-retries').value).toBe('');
     expect(page.container.querySelector('[data-testid="prepare-bounds"]')?.textContent).toContain('Предел токенов');
     expect(page.container.querySelector('[data-testid="prepare-bounds"]')?.textContent).toContain('Повторов на единицу');
     // An untouched form is the press it was before the fields existed: no cap, and no retries at all.
@@ -1419,9 +1424,10 @@ test('the preparation names the token limit and the retries, and an empty form s
     expect(requests.find((one) => one.method === 'POST' && one.path.endsWith('/api/fill-runs'))?.body)
       .toEqual({ selected: ['demo.gamma'], agent: 'claude-code', model: 'opus', reasoning: 'medium', tokenCap: null, pluginsOnly: false });
     // What a person names travels in the press, and the product remembers it for the next preparation.
-    await act(async () => { type(cap!, '300000'); });
-    await act(async () => { type(retries!, '0'); });
-    await settle();
+    await setField('prepare-token-cap', '300000');
+    await setField('prepare-retries', '0');
+    expect(field('prepare-token-cap').value).toBe('300000');
+    expect(field('prepare-retries').value).toBe('0');
     await act(async () => { (page.container.querySelector('[data-testid="prepare-run"]') as HTMLButtonElement).click(); });
     await settle();
     expect(requests.filter((one) => one.method === 'POST' && one.path.endsWith('/api/fill-runs')).at(-1)?.body)
@@ -1453,24 +1459,27 @@ test('the bounds the product remembers stand in the next preparation', async () 
 test('a bound the engine cannot take blocks the press and names the field', async () => {
   savedAgent = { id: 'claude-code', label: 'Claude Code' };
   const page = await render([section('prepare', 'prepare', {})], { kinds: 'demo.gamma' });
+  const setField = async (testId: string, value: string): Promise<void> => {
+    const input = page.container.querySelector<HTMLInputElement>(`[data-testid="${testId}"]`)!;
+    await act(async () => { type(input, value); });
+    await settle();
+  };
   try {
-    const cap = page.container.querySelector<HTMLInputElement>('[data-testid="prepare-token-cap"]')!;
-    const retries = page.container.querySelector<HTMLInputElement>('[data-testid="prepare-retries"]')!;
-    for (const [field, element, value, reason] of [
-      ['tokenCap', cap, '0', 'Предел токенов'],
-      ['tokenCap', cap, '1.5', 'Предел токенов'],
-      ['tokenCap', cap, '-1', 'Предел токенов'],
-      ['retries', retries, '-1', 'Повторов на единицу'],
-      ['retries', retries, '2.5', 'Повторов на единицу'],
+    await settle();
+    for (const [field, value, reason] of [
+      ['token cap', '0', 'Предел токенов'],
+      ['token cap', '1.5', 'Предел токенов'],
+      ['token cap', '-1', 'Предел токенов'],
+      ['retries', '-1', 'Повторов на единицу'],
+      ['retries', '2.5', 'Повторов на единицу'],
     ] as const) {
-      await act(async () => { type(element, value); });
-      await settle();
+      const fieldId = field === 'token cap' ? 'prepare-token-cap' : 'prepare-retries';
+      await setField(fieldId, value);
       const button = page.container.querySelector('[data-testid="prepare-run"]');
       expect(button?.hasAttribute('disabled'), `${field}=${value}`).toBe(true);
       expect(buttonReason(button)).toContain(reason);
       expect(page.container.querySelector('[data-testid="prepare-bounds-note"]')?.textContent).toContain(reason);
-      await act(async () => { type(element, ''); });
-      await settle();
+      await setField(fieldId, '');
     }
     // An empty field is the engine's own bound again, so the press is free.
     expect(page.container.querySelector('[data-testid="prepare-run"]')?.hasAttribute('disabled')).toBe(false);

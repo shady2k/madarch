@@ -413,7 +413,7 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
                     value={tokenCapShown}
                     aria-invalid={bounds.invalid === 'tokenCap'}
                     aria-describedby={`${descriptionId}-bounds`}
-                    onChange={(event) => setTokenCapText(event.currentTarget.value)}
+                    onInput={(event) => setTokenCapText(event.currentTarget.value)}
                   />
                 </FieldLabel>
                 <FieldLabel stacked small>{t('prepare.retriesLabel')}
@@ -424,7 +424,7 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
                     value={retriesShown}
                     aria-invalid={bounds.invalid === 'retries'}
                     aria-describedby={`${descriptionId}-bounds`}
-                    onChange={(event) => setRetriesText(event.currentTarget.value)}
+                    onInput={(event) => setRetriesText(event.currentTarget.value)}
                   />
                 </FieldLabel>
               </Stack>
