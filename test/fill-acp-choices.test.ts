@@ -4,7 +4,7 @@
  * earlier form), nothing else. The agent is the fake one of the ACP tests, started as a real adapter is.
  */
 import { afterEach, describe, expect, test } from 'bun:test';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { connectAcpAgent, readConfigOptions, type AcpConnection } from '../src/fill/acp.js';
@@ -113,5 +113,26 @@ describe('asking an installed adapter', () => {
     const answer = await queryAgentChoices('claude-code', env);
     expect(answer.ok).toBe(false);
     if (!answer.ok) expect(answer.message).toContain('could not tell its models');
+  }, 30_000);
+
+  test('a temporary folder that is gone does not stop the question: the scratch folder moves into the madarch home', async () => {
+    // ALX-3957 and the ALX-2962 lesson: a daemon started from a task run keeps the task's TMPDIR after the platform
+    // deletes it, and the folder the agent is asked in is made under the madarch home instead.
+    const { env } = adapter('--models');
+    const where = folder();
+    const answer = await queryAgentChoices('claude-code', { ...env, TMPDIR: join(where, 'gone'), TMP: join(where, 'gone') });
+    expect(answer.ok).toBe(true);
+    if (answer.ok) expect(answer.choices.model?.values.map((value) => value.value)).toEqual(['sonnet', 'opus']);
+    expect(statSync(join(env.HOME, 'madarch', 'tmp')).isDirectory()).toBe(true);
+  }, 30_000);
+
+  test('a scratch folder that cannot be made is an answer in words that names the folder, never a throw', async () => {
+    const { env } = adapter('--models');
+    const where = folder();
+    const blocked = join(where, 'blocked');
+    writeFileSync(blocked, '');
+    const answer = await queryAgentChoices('claude-code', { ...env, TMPDIR: join(where, 'gone'), TMP: join(where, 'gone'), MADARCH_HOME: blocked });
+    expect(answer.ok).toBe(false);
+    if (!answer.ok) expect(answer.message).toContain(join(blocked, 'tmp'));
   }, 30_000);
 });
