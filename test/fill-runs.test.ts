@@ -835,7 +835,8 @@ test('a run names the generation an earlier run left, that run\'s answer and the
   // The store's question kind keeps its words in `label` and the person's answer in a field of its own, so the question
   // reads as the open one it is.
   const detail = await readFillRunDetail(owner, later, {
-    now: 50_020, detail: true, question: { kind: 'question', text: 'label', answer: 'answer' },
+    now: 50_020, detail: true, contract: store,
+    question: { kind: 'question', text: 'label', answer: 'answer' },
   }) as unknown as {
     readonly outcomes: readonly Record<string, unknown>[];
     readonly units: readonly Record<string, unknown>[];
