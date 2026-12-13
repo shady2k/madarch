@@ -16,7 +16,7 @@ export const commandRequests: Readonly<Record<string, z.ZodType>> = {
   'save the correction': z.strictObject({ statement: text, reason: z.string() }),
   'record that a problem is not one': z.strictObject({ id: text, reason: z.string() }),
   'create a task from a problem': id,
-  'read the product settings': z.strictObject({ language: language.optional(), model: choice, reasoning: choice, editorialRequestsPerPage: z.int().min(0).max(MAX_EDITORIAL_REQUESTS).optional(), pauseAfterTokens: z.int().min(1).nullable().optional() }),
+  'read the product settings': z.strictObject({ language: language.optional(), model: choice, reasoning: choice, editorialRequestsPerPage: z.int().min(0).max(MAX_EDITORIAL_REQUESTS).optional(), pauseAfterTokens: z.int().min(1).nullable().optional(), tokenCap: z.int().min(1).nullable().optional(), retries: z.int().min(0).nullable().optional() }),
   'assign the model role': z.strictObject({ role: text, agent: z.string().nullable(), model: choice, reasoning: choice, install: z.boolean().optional() }),
   'read the graph verdicts': z.strictObject({ itemsPerRun: z.int().min(0), modelCallsPerRun: z.int().min(0) }),
   'start from scratch': z.strictObject({ preview: plan.optional() }),

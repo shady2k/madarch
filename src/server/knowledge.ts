@@ -472,8 +472,8 @@ export function createKnowledgePart(
       if (plain !== undefined) return refused(415, { message: plain });
       let body: unknown;
       try { body = await request.json(); } catch (error) { return refused(400, { message: `the request body is not JSON: ${(error as Error).message}` }); }
-      const asked = body as { language?: unknown; model?: unknown; reasoning?: unknown; editorialRequestsPerPage?: unknown; pauseAfterTokens?: unknown } | null;
-      if (asked === null || typeof asked !== 'object') return refused(400, { message: 'the body is { language?, model?, reasoning?, editorialRequestsPerPage?, pauseAfterTokens? }' });
+      const asked = body as { language?: unknown; model?: unknown; reasoning?: unknown; editorialRequestsPerPage?: unknown; pauseAfterTokens?: unknown; tokenCap?: unknown; retries?: unknown } | null;
+      if (asked === null || typeof asked !== 'object') return refused(400, { message: 'the body is { language?, model?, reasoning?, editorialRequestsPerPage?, pauseAfterTokens?, tokenCap?, retries? }' });
       for (const field of ['model', 'reasoning'] as const) {
         const value = asked[field];
         if (value !== undefined && value !== null && typeof value !== 'string') return refused(400, { field, message: `"${field}" is a value the agent reports, or null for the agent's own` });
@@ -489,6 +489,17 @@ export function createKnowledgePart(
         }
         const saved = await product.setPauseAfterTokens(asked.pauseAfterTokens as number | null);
         if (!saved.ok) return refused(saved.status, { field: 'pauseAfterTokens', message: saved.message });
+      }
+      // The bounds a preparation form starts from (ALX-3946): the product remembers them, and the form sends them in the
+      // press body. The engine reads neither from the settings, so the shape of each is the door contract's and the
+      // bounds the store's own answer.
+      if (asked.tokenCap !== undefined) {
+        const saved = await product.setRunTokenCap(asked.tokenCap as number | null);
+        if (!saved.ok) return refused(saved.status, { field: 'tokenCap', message: saved.message });
+      }
+      if (asked.retries !== undefined) {
+        const saved = await product.setRunRetries(asked.retries as number | null);
+        if (!saved.ok) return refused(saved.status, { field: 'retries', message: saved.message });
       }
       if (asked.language !== undefined) {
         if (typeof asked.language !== 'string') return refused(400, { field: 'language', message: '"language" is the language the pages are written in: en or ru' });

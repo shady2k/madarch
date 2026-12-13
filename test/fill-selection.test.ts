@@ -77,6 +77,8 @@ describe('fill request settings', () => {
       modelRoles: () => ({}),
       editorialRequestsPerPage: () => 2,
       pauseAfterTokens: () => null,
+      runTokenCap: () => null,
+      runRetries: () => null,
       resetPlan: async () => { previews += 1; return plan; },
     });
     const routes = createKnowledgePart({
@@ -231,6 +233,23 @@ describe.skipIf(sandboxProblem !== undefined)('the fill page request', () => {
     const back = await call('/api/product-settings', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pauseAfterTokens: null }) });
     expect(back.status).toBe(200);
     expect(back.body.pauseAfterTokens).toBeNull();
+  });
+
+  test('the cap and the retries a preparation starts from are product settings, saved and refused by name', async () => {
+    const saved = await call('/api/product-settings', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tokenCap: 300_000, retries: 0 }) });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    expect(saved.body.tokenCap).toBe(300_000);
+    expect(saved.body.retries).toBe(0);
+    // The next preparation starts from what the last press carried; null is no limit and the engine's own retries.
+    const back = await call('/api/product-settings', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tokenCap: null, retries: null }) });
+    expect(back.status, JSON.stringify(back.body)).toBe(200);
+    expect(back.body.tokenCap).toBeNull();
+    expect(back.body.retries).toBeNull();
+    for (const [field, value] of [['tokenCap', 0], ['tokenCap', -1], ['tokenCap', 1.5], ['retries', -1], ['retries', 2.5]] as const) {
+      const refused = await call('/api/product-settings', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ [field]: value }) });
+      expect(refused.status, `${field}: ${value}`).toBe(400);
+      expect(refused.body.error.path).toBe(`/${field}`);
+    }
   });
 
   test('the fill plan answers which plugin fills which field, and which fields the agent fills', async () => {

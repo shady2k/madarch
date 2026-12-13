@@ -172,6 +172,10 @@ export interface ProductSettingsAnswer {
   /** The cap a fill runs under when the person names none (madarch-64o5.90). */
   /** The optional soft pause: the spend after which a fill pauses; null when the pause is off (owner's decision, 2026-11-30). */
   readonly pauseAfterTokens: number | null;
+  /** The token limit the preparation form starts from; null for no limit (ALX-3946). */
+  readonly tokenCap: number | null;
+  /** The retries per unit the preparation form starts from; null for the engine's own number (ALX-3946). */
+  readonly retries: number | null;
   readonly busy: boolean;
 }
 
@@ -746,8 +750,9 @@ export const chooseModelRole = (base: string, role: string, agent: string | null
 /** `GET /api/product-settings`: the product's settings on this machine. */
 export const readProductSettings = (base: string, signal?: AbortSignal): Promise<ProductSettingsAnswer> => command(base, '/api/product-settings', signal === undefined ? {} : { signal });
 
-/** Saves the settings the retained route takes: the pages' language, the agent's model and reasoning, the editorial bound. */
-export const saveProductSettings = (base: string, change: { readonly language?: string; readonly model?: string | null; readonly reasoning?: string | null; readonly editorialRequestsPerPage?: number; readonly pauseAfterTokens?: number | null }): Promise<ProductSettingsAnswer> =>
+/** Saves the settings the retained route takes: the pages' language, the agent's model and reasoning, the editorial bound,
+ * the optional pause, and the two bounds a preparation starts from (ALX-3946). */
+export const saveProductSettings = (base: string, change: { readonly language?: string; readonly model?: string | null; readonly reasoning?: string | null; readonly editorialRequestsPerPage?: number; readonly pauseAfterTokens?: number | null; readonly tokenCap?: number | null; readonly retries?: number | null }): Promise<ProductSettingsAnswer> =>
   command(base, '/api/product-settings', { method: 'POST', body: JSON.stringify(change) });
 
 /** `GET /api/settings`: the reader's own role on this machine. */
@@ -783,8 +788,9 @@ export const readFillRuns = (base: string, signal?: AbortSignal): Promise<{ runs
 /** One run, by its id. */
 export const readFillRun = (base: string, runId: string, signal?: AbortSignal): Promise<{ run: FillRunDetail }> => command(base, `/api/fill-runs/${encodeURIComponent(runId)}`, signal === undefined ? {} : { signal });
 
-/** Starts the fill of the kinds checked: their dependencies and order are the server's. */
-export const startFillSelection = (base: string, selection: { readonly selected: readonly string[]; readonly agent: string | null; readonly model?: string | null; readonly reasoning?: string | null; readonly tokenCap: number | null; readonly pluginsOnly?: boolean }): Promise<{ runId: string; order: readonly string[] }> =>
+/** Starts the fill of the kinds checked: their dependencies and order are the server's. `retries` is the retries per unit
+ * generation the press names and is left out when the engine's own number stands (ALX-3946). */
+export const startFillSelection = (base: string, selection: { readonly selected: readonly string[]; readonly agent: string | null; readonly model?: string | null; readonly reasoning?: string | null; readonly tokenCap: number | null; readonly retries?: number; readonly pluginsOnly?: boolean }): Promise<{ runId: string; order: readonly string[] }> =>
   command(base, '/api/fill-runs', { method: 'POST', body: JSON.stringify(selection) });
 
 /** A person's «Пауза». */

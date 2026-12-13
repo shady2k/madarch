@@ -2202,6 +2202,59 @@ export class KnowledgeProduct {
     return { ok: true, value };
   }
 
+  /**
+   * The token limit and the retries a preparation form starts from (ALX-3946): the product remembers what a person last
+   * pressed with, and the next preparation shows it. They are the form's defaults alone — the engine reads neither from
+   * here, because a run carries the bounds its press names. The keys are `runTokenCap` and `runRetries`, not `tokenCap`:
+   * an older release stored a hard cap as `tokenCap` and the owner removed it, so that value must not return as a default.
+   */
+  private runTokenCap(): number | null {
+    const file = this.choiceFile();
+    const value = this.settingsRecord()['runTokenCap'];
+    if (value === undefined || value === null) return null;
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
+      throw new Error(`${file}:1: runTokenCap is the token limit a preparation starts from, a positive whole number, or null for no limit; got ${JSON.stringify(value)}`);
+    }
+    return value;
+  }
+
+  /** The retries per unit a preparation form starts from; null leaves the engine's own number. */
+  private runRetries(): number | null {
+    const file = this.choiceFile();
+    const value = this.settingsRecord()['runRetries'];
+    if (value === undefined || value === null) return null;
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+      throw new Error(`${file}:1: runRetries is the retries per unit a preparation starts from, a whole number of 0 or more, or null for the engine's own; got ${JSON.stringify(value)}`);
+    }
+    return value;
+  }
+
+  /** Saves the token limit a preparation form starts from, or null for no limit. */
+  async setRunTokenCap(value: number | null): Promise<{ ok: true; value: number | null } | { ok: false; status: number; message: string }> {
+    const file = this.choiceFile();
+    if (value !== null && (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1)) {
+      return { ok: false, status: 400, message: `${file}:1: runTokenCap is the token limit a preparation starts from, a positive whole number, or null for no limit; got ${JSON.stringify(value)}` };
+    }
+    await this.updateSettings((body) => {
+      if (value === null) delete body['runTokenCap'];
+      else body['runTokenCap'] = value;
+    }, { notify: true });
+    return { ok: true, value };
+  }
+
+  /** Saves the retries per unit a preparation form starts from, or null for the engine's own number. */
+  async setRunRetries(value: number | null): Promise<{ ok: true; value: number | null } | { ok: false; status: number; message: string }> {
+    const file = this.choiceFile();
+    if (value !== null && (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0)) {
+      return { ok: false, status: 400, message: `${file}:1: runRetries is the retries per unit a preparation starts from, a whole number of 0 or more, or null for the engine's own; got ${JSON.stringify(value)}` };
+    }
+    await this.updateSettings((body) => {
+      if (value === null) delete body['runRetries'];
+      else body['runRetries'] = value;
+    }, { notify: true });
+    return { ok: true, value };
+  }
+
   /** The most revision requests one page may receive in a pass: the stored setting, or the default when none is set. */
   private editorialRequestsPerPage(): number {
     const file = this.choiceFile();
@@ -2700,6 +2753,10 @@ export class KnowledgeProduct {
     bounds: WriterBounds;
     /** The optional soft pause a fill takes once it observed this many tokens; null when the pause is off. */
     pauseAfterTokens: number | null;
+    /** The token limit a preparation form starts from; null for no limit (ALX-3946). */
+    tokenCap: number | null;
+    /** The retries per unit a preparation form starts from; null for the engine's own number (ALX-3946). */
+    retries: number | null;
     busy: boolean;
   }> {
     const product = this.product();
@@ -2716,6 +2773,9 @@ export class KnowledgeProduct {
       bounds: { ...WRITER_BOUNDS, editorialRequestsPerPage: this.editorialRequestsPerPage() },
       /** The optional pause a fill takes after this many tokens; null when it is off (owner's decision, 2026-11-30). */
       pauseAfterTokens: this.pauseAfterTokens(),
+      /** The bounds this product's preparation form starts from; the run itself carries what its press names (ALX-3946). */
+      tokenCap: this.runTokenCap(),
+      retries: this.runRetries(),
       busy: this.running !== undefined,
     };
   }

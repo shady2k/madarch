@@ -20,6 +20,7 @@ import { RadioGroup, RadioGroupItem } from './ui/radio-group.js';
 
 import { Skeleton } from './ui/skeleton.js';
 import { FieldLabel, InlineGroup, ListItem, Paragraph, PlainList, Stack, STACK_LAYOUT, Text, TextLink } from './ui/typography.js';
+import { Input } from './ui/input.js';
 import { useConnection } from '../connection.js';
 import { agentAuthSignal, agentUsable } from './agent-words.js';
 import {
@@ -28,6 +29,7 @@ import {
 } from './command.js';
 import { fieldLabel, filledBy, kindName, planKindOf } from './plan-words.js';
 import { fillEstimate } from './prepare-estimate.js';
+import { readBounds, retriesToSend } from './prepare-bounds.js';
 import { PluginNames } from './plugin-names.js';
 import { catalogueSelectionAddress, PAGE_ADDRESSES, prepareAddress, runAddress } from '../address.js';
 import type { SectionContext } from './types.js';
@@ -69,9 +71,16 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
   const errors = plan?.errors ?? [];
   const skipped = (plan?.skipped ?? []).filter(skip => !skip.conditional);
   const runnable = (plan?.order.length ?? 0) > 0;
-  // A fill takes no cap (owner's decision, 2026-11-30): the optional pause after a spend is the product's setting, shown
-  // here as what it is, and the page sends no cap of its own.
+  // A fill takes no cap of its own (owner's decision, 2026-11-30): the optional pause after a spend is the product's
+  // setting, shown here as what it is. A person may name a limit for one press, and that press carries it (ALX-3946).
   const pauseAfter = settings.data?.pauseAfterTokens ?? null;
+  // The two bounds this press names (ALX-3946): the token limit and the retries per unit generation. They stand as the
+  // product remembers them from the last press, and an empty field is the engine's own bound.
+  const [tokenCapText, setTokenCapText] = useState<string | null>(null);
+  const [retriesText, setRetriesText] = useState<string | null>(null);
+  const tokenCapShown = tokenCapText ?? (settings.data?.tokenCap == null ? '' : String(settings.data.tokenCap));
+  const retriesShown = retriesText ?? (settings.data?.retries == null ? '' : String(settings.data.retries));
+  const bounds = readBounds({ tokenCap: tokenCapShown, retries: retriesShown });
   // This machine's plugin isolation is the frame's one read of the settings (`context.machine`): the page never asks a
   // route of its own for it, and a saved choice asks the frame to read it again.
   const isolation = context.machine?.pluginIsolation ?? null;
@@ -100,6 +109,8 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
     ? !usableAgent ? t('prepare.chooseAvailableAgent') : choices.error ?? t('prepare.loadingAgentChoices')
     : null;
   const isolationReason = offlineReason ?? (isolationSaving ? t('common.saving') : null);
+  // A bound the engine cannot take blocks the press and names the field, where the press is the agent's (ALX-3946).
+  const boundsReason = !sendsAgent ? null : bounds.invalid === 'tokenCap' ? t('prepare.tokenCapInvalid') : bounds.invalid === 'retries' ? t('prepare.retriesInvalid') : null;
   const defaultsReason = offlineReason ?? (savedDefaults === 'saving' ? t('common.saving') : agentReason ?? settingsReason);
   const runDisabledReason = offlineReason
     ?? (busy ? t('common.actionInProgress') : null)
@@ -108,7 +119,8 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
     ?? (isolationBlocked ? t('prepare.isolationRequired') : null)
     ?? (!runnable ? t('prepare.nothingToRun') : null)
     ?? agentReason
-    ?? settingsReason;
+    ?? settingsReason
+    ?? boundsReason;
 
   // A link with another selection or mode, or the back button, starts the panel from that address again.
   useEffect(() => {
@@ -153,14 +165,21 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
     if (plan === undefined || runDisabledReason !== null) return;
     setBusy(true);
     setFailure(null);
-    startFillSelection(base, {
+    const retries = retriesToSend(bounds.retries);
+    // What the press names becomes the product's bounds, so the next preparation starts from them (ALX-3946). A failed save
+    // never stops the run: the bounds travel in the press body itself.
+    const remembered = sendsAgent
+      ? saveProductSettings(base, { tokenCap: bounds.tokenCap, retries: bounds.retries }).catch(() => undefined)
+      : Promise.resolve();
+    remembered.then(() => startFillSelection(base, {
       selected: plan.requestedKinds.length > 0 ? plan.requestedKinds : requested,
       agent: pluginsOnly || !requiresAgent ? null : agent,
       model: pluginsOnly || !requiresAgent || modelValue === '' ? null : modelValue,
       reasoning: pluginsOnly || !requiresAgent || reasoningValue === '' ? null : reasoningValue,
-      tokenCap: null,
+      tokenCap: bounds.tokenCap,
+      ...(retries === undefined ? {} : { retries }),
       pluginsOnly,
-    }).then(
+    })).then(
       (answer) => { setBusy(false); context.open(runAddress(answer.runId)); },
       (error: unknown) => {
         setBusy(false);
@@ -382,6 +401,37 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
               {pauseAfter === null ? t('prepare.pauseOff') : t('prepare.pauseAfter', { tokens: new Intl.NumberFormat(language).format(pauseAfter) })}
               {' '}<TextLink href={PAGE_ADDRESSES.settings} onClick={(event) => { event.preventDefault(); context.open(PAGE_ADDRESSES.settings); }} data-testid="prepare-pause-settings">{t('prepare.pauseSettings')}</TextLink>
             </Paragraph>
+          ) : null}
+          {!pluginsOnly && requiresAgent ? (
+            <Stack grid gap={2} space={{ top: 3 }} data-testid="prepare-bounds">
+              <Stack row wrap align="end" gap={4}>
+                <FieldLabel stacked small>{t('prepare.tokenCapLabel')}
+                  <Input
+                    data-testid="prepare-token-cap"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    value={tokenCapShown}
+                    aria-invalid={bounds.invalid === 'tokenCap'}
+                    aria-describedby={`${descriptionId}-bounds`}
+                    onInput={(event) => setTokenCapText(event.currentTarget.value)}
+                  />
+                </FieldLabel>
+                <FieldLabel stacked small>{t('prepare.retriesLabel')}
+                  <Input
+                    data-testid="prepare-retries"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    value={retriesShown}
+                    aria-invalid={bounds.invalid === 'retries'}
+                    aria-describedby={`${descriptionId}-bounds`}
+                    onInput={(event) => setRetriesText(event.currentTarget.value)}
+                  />
+                </FieldLabel>
+              </Stack>
+              <Paragraph small tone="muted" id={`${descriptionId}-bounds`} data-testid="prepare-bounds-note">
+                {boundsReason ?? t('prepare.boundsNote')}
+              </Paragraph>
+            </Stack>
           ) : null}
           {errors.map((error) => <Alert key={error.kind} variant="problem" space={{ top: 3 }} data-testid="prepare-plan-error"><AlertDescription>{t('prepare.planError', { kind: kindName(plan, navigation, error.kind, language) ?? error.kind, message: error.plugin === undefined ? error.message : t('prepare.missingPlugin', { plugin: error.plugin }) })}</AlertDescription></Alert>)}
           {failure === null ? null : <Alert variant="problem" space={{ top: 3 }}><AlertDescription>{failure}</AlertDescription></Alert>}
