@@ -1,6 +1,8 @@
 /** Graph-backed member links, anchors and typed table filters (madarch-64o5.135). */
 import { afterAll, expect, test } from 'bun:test';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
+import { readFileSync } from 'node:fs';
+import { composePage, splitResponse, type Bootstrap } from '../../../src/page-contract/index.js';
 GlobalRegistrator.register({ url: 'http://localhost/e/sample.reader/owner' });
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const { act, createElement } = await import('react');
@@ -9,6 +11,38 @@ const { TableSection } = await import('./components/table.js');
 const { formatValue } = await import('./components/format.js');
 await import('./i18n.js');
 afterAll(() => { GlobalRegistrator.unregister(); });
+
+test('the composed use-case page renders its steps in numeric order', async () => {
+  const bootstrap: Bootstrap = {
+    structureRevision: 'fixture', home: null, catalogueTemplate: 'entity',
+    templates: ['entity', 'use-case'].map(name => ({
+      name, body: readFileSync(new URL(`../../../catalog/templates/pages/${name}.yaml`, import.meta.url), 'utf8'),
+    })),
+    recordTemplates: [{ kind: 'doc.use-case', template: 'use-case' }],
+    ownTemplates: [], roles: [], roleLeads: [],
+  };
+  const page = composePage(bootstrap, { kind: 'doc.use-case', id: 'scenario-1' });
+  expect(page.findings).toEqual([]);
+  const steps = page.sections.find(section => section.id === 'steps')!;
+  expect(steps.query).toContain('orderBy: [{field: "order"}]');
+  const ordered = [[1, 'Open report'], [2, 'Inspect chart'], [10, 'Close report']];
+  const data = splitResponse(page, { [steps.alias]: {
+    edges: ordered.map(([order, action]) => ({ node: { order, action } })),
+    totalCount: ordered.length, pageInfo: { hasNextPage: false, endCursor: null },
+  } });
+  const container = document.createElement('div');
+  const root = createRoot(container);
+  const context: Parameters<typeof TableSection>[0]['context'] = {
+    section: steps, data: data['steps'], variables: page.variables, language: 'en', base: '', busy: false,
+    open: () => undefined, reload: () => undefined, renderSection: () => null,
+    product: null, navigation: null, pageName: null,
+  };
+  try {
+    await act(async () => { root.render(createElement(TableSection, { context })); });
+    expect(Array.from(container.querySelectorAll('tbody tr'), row =>
+      Array.from(row.querySelectorAll('td'), cell => cell.textContent))).toEqual(ordered.map(row => row.map(String)));
+  } finally { await act(async () => { root.unmount(); }); }
+});
 
 for (const typed of [false, true]) test(`${typed ? 'typed edge' : 'related'} members expose stable anchors and linked readers, with an explicit incomplete-list count`, async () => {
   const container = document.createElement('div'); document.body.append(container);

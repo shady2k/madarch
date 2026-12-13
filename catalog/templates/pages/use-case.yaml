@@ -18,7 +18,7 @@ sections:
         totalCount
       }
     params:
-      path: related
+      path: .
       pageSize: 20
       columns:
         - { label: { en: Step, ru: Шаг }, path: node.order }

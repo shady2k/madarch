@@ -53,6 +53,10 @@ function printAnswer(value: unknown, json: boolean, graph = true): void {
   if (answer._meta?.truncated) console.error('The response is truncated. Continue with the cursor from --json.');
 }
 
+function usesGraphOutput(entry: Operation): boolean {
+  return entry.command?.[0] === 'graph' || entry.command?.[0] === 'describe';
+}
+
 function operationUrl(options: LocationOptions, productRoute?: string): URL {
   const scoped = process.env.MADARCH_RUN_TOKEN !== undefined;
   const endpoint = scoped ? process.env.MADARCH_API_URL : options.apiUrl ?? process.env.MADARCH_API_URL;
@@ -210,7 +214,7 @@ async function request(entry: Operation, options: LocationOptions, input: Record
     if (!options.json && error?.fixHint !== undefined) console.error(error.fixHint);
     if (diagnostic !== undefined) console.error(diagnostic);
   } else {
-    printAnswer(responseValue, options.json === true || entry.command![1] === 'unit', entry.command![0] === 'graph' || entry.command![0] === 'describe');
+    printAnswer(responseValue, options.json === true || entry.command![1] === 'unit', usesGraphOutput(entry));
   }
   if (!response.ok) {
     const code = error?.code;
@@ -293,7 +297,7 @@ async function localRequest(entry: Operation, options: LocationOptions, input: u
     return ['INVALID_ARGUMENT', 'OPERATION_UNAVAILABLE'].includes(answer.error.code) ? 2 : 1;
   }
   const answer = result.answer as { ok?: boolean; work?: string; lines?: { ok: boolean; text: string }[]; plugins?: { pluginFolder: string; closureHash: string; units: { unitId: string; state: string; cause?: { message: string } }[] }[] };
-  if (options.json || answer.ok === undefined) printAnswer(answer as GraphAnswer, options.json === true);
+  if (options.json || answer.ok === undefined) printAnswer(answer, options.json === true, usesGraphOutput(entry));
   else {
     console.log(`work: ${answer.work}`);
     for (const line of answer.lines ?? []) console.log(`${line.ok ? 'ok  ' : 'fail'} ${line.text}`);
@@ -307,7 +311,7 @@ async function localRequest(entry: Operation, options: LocationOptions, input: u
 }
 
 export function configureOperationCommands(root: Command, name: string, accept: (exit: number) => void, argv: readonly string[]): void {
-  root.description(({ graph: 'Read the product graph and pinned source text', describe: 'Discover the operation contract', entity: 'List and author entities', work: 'List, author and reserve work', plugin: 'Check and run local extraction plugins', fill: 'Plan, start, inspect and control product fills' } as Record<string, string>)[name] ?? name);
+  root.description(({ graph: 'Read the product graph and pinned source text', describe: 'Discover the operation contract', entity: 'List and author entities', work: 'List, author and reserve work', plugin: 'Check and run local extraction plugins', fill: 'Plan, start, inspect and control product fills', openbot: 'Issue and revoke local OpenBot keys' } as Record<string, string>)[name] ?? name);
   const audience = process.env.MADARCH_RUN_TOKEN === undefined ? 'published' : 'attempt';
   if (name === 'fill' && audience === 'published') {
     root.option('--probe-acp', 'Report the agents available on this machine').option('--json', 'Print JSON');

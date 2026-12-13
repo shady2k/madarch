@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,8 +10,6 @@ import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/p
 import { createDatabaseOwner } from '../src/adapters/database-owner.js';
 import { readPinnedGraphContract } from '../src/product/fill-stages.js';
 import { createDraft } from '../src/product/draft.js';
-import { localOpenBot } from '../src/product/openbot-admin.js';
-import { openBotOperations } from '../src/operations/openbot.js';
 import { authoredEnv, authoredFixture, recordAuthoredFixtureFill } from './authored-fixture.js';
 
 let work: string;
@@ -59,15 +58,9 @@ function send(body: object, secret?: string, path = '/api/entities', method = 'P
 }
 
 async function cli(...args: string[]) {
-  const child = Bun.spawn([process.execPath, script, ...args, '--json'], { env, stdout: 'pipe', stderr: 'pipe' });
+  const child = Bun.spawn([process.execPath, script, ...args], { env, stdout: 'pipe', stderr: 'pipe' });
   const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
   return { code, stdout, stderr };
-}
-
-async function administer(id: 'openbot.issue' | 'openbot.revoke', input: object) {
-  return openBotOperations.find(entry => entry.id === id)!.dispatch(
-    { audience: 'local', permissions: ['local'], localOpenBot: localOpenBot(undefined, env) }, input,
-  );
 }
 
 async function graphql<T>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
@@ -94,19 +87,17 @@ test('network entity creation requires a verified credential', async () => {
   expect((await list.json()).entities).toEqual([]);
 });
 
-test('the local key grants only scenario creation and steps on the delegated agent’s own scenarios', async () => {
+test('the local OpenBot CLI reports issuance and revocation without printing the scoped key', async () => {
   const local = new KnowledgeProduct({ productFolder: folder, storeRoot: knowledgeRootOf(home), env });
   try {
     await expect(local.issueOpenBot()).rejects.toThrow('--owner-name');
   } finally { await local.close(); }
 
-  const issued = await administer('openbot.issue', { folder, ownerName: 'Fixture Owner' });
-  expect(issued.isError, JSON.stringify(issued.answer)).toBe(false);
+  const issued = await cli('openbot', 'issue', folder, '--owner-name', 'Fixture Owner');
+  expect(issued.code).toBe(0);
   const secret = readFileSync(keyPath, 'utf8').trimEnd();
-  const issueAnswer = issued.answer as { path: string; fingerprint: string };
-  expect(issueAnswer.path).toBe(keyPath);
-  expect(issueAnswer.fingerprint).toHaveLength(64);
-  expect(JSON.stringify(issueAnswer).includes(secret)).toBe(false);
+  const fingerprint = createHash('sha256').update(secret).digest('hex');
+  expect((issued.stdout + issued.stderr).includes(secret)).toBe(false);
   expect(statSync(keyPath).mode & 0o777).toBe(0o600);
   expect(statSync(join(work, 'access')).mode & 0o777).toBe(0o700);
   expect(readFileSync(join(work, 'settings.json'), 'utf8').includes(secret)).toBe(false);
@@ -122,7 +113,7 @@ test('the local key grants only scenario creation and steps on the delegated age
   expect((await send({ ...scenario('UC-0'), author: 'Impersonated author' }, secret)).status).toBe(400);
   expect((await send({ kind: 'note', values: { title: 'Forbidden kind' } }, secret)).status).toBe(403);
   const created = await cli('entity', 'create', 'doc.use-case', '--field', 'identifier=UC-1', '--field', 'name=First scenario',
-    '--api-url', `${server.url}/products/authored`);
+    '--api-url', `${server.url}/products/authored`, '--json');
   expect(created.code, created.stderr).toBe(0);
   const first = JSON.parse(created.stdout) as { entity: { uid: string }; author: { id: string; label: string }; initiator: { id: string; label: string } };
   expect(first).toMatchObject({ author: { label: 'OpenBot' }, initiator: { label: 'Fixture Owner' } });
@@ -162,8 +153,14 @@ test('the local key grants only scenario creation and steps on the delegated age
   const count = await graphql<{ allUseCaseStep: { totalCount: number } }>('{ allUseCaseStep(first: 1) { totalCount } }');
   expect(count.allUseCaseStep.totalCount).toBe(4);
 
-  const revoked = await administer('openbot.revoke', { fingerprint: issueAnswer.fingerprint });
-  expect(revoked).toMatchObject({ isError: false, answer: { revoked: true } });
+  const revoked = await cli('openbot', 'revoke', fingerprint);
+  expect(revoked.code).toBe(0);
+  expect((revoked.stdout + revoked.stderr).includes(secret)).toBe(false);
+  expect({
+    issuedPath: issued.stdout.includes(keyPath),
+    issuedFingerprint: issued.stdout.includes(fingerprint),
+    revokedFingerprint: revoked.stdout.includes(fingerprint),
+  }).toEqual({ issuedPath: true, issuedFingerprint: true, revokedFingerprint: true });
   expect((await send(scenario('UC-4'), secret)).status).toBe(401);
   expect((await send(step(4, first.entity.uid), secret)).status).toBe(401);
   const history = await graphql(`query ($id: ID!) {
