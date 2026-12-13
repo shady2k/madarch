@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { Command } from 'commander';
-import { mountOperations } from '../src/server/operations.js';
+import { mountOperations, operationResponse } from '../src/server/operations.js';
 import { expect, spyOn, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -92,8 +92,50 @@ test('path reads and fill writes share the scoped run client', async () => {
   }
 });
 
-test('a local graph command refuses a different product with the same folder name', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'madarch-graph-product-'));
+test('a note rides the response header to standard error and never into the JSON of standard output', async () => {
+  // The wrap notice of a fill's limit is beside the answer, not part of it (owner's decision, 2026-12-12, ALX-3869): the
+  // answer stays the operation's own data, and the agent reads the words on standard error. A refusal carries it as well,
+  // or a turn that spent four fifths of its share and read a path it cannot have would never learn to wrap up (review
+  // ALX-3897).
+  const words = 'You have spent 850 tokens of this unit’s 1,000-token share (85%). Submit a supported batch now.';
+  const meta = { catalogueRevision: 'rev-1', truncated: false };
+  const run = startFillRunHttp('note-fixture', 'unit', undefined, async request => await request.text().then(body =>
+    body.includes('docs/no.md')
+      ? operationResponse({
+          isError: true,
+          answer: {
+            error: {
+              code: 'SOURCE_UNAVAILABLE', message: 'File "docs/no.md" is unavailable in this attempt.',
+              fixHint: 'List the pinned paths with madarch ls.', retryable: false,
+            },
+          },
+          note: words,
+        })
+      : operationResponse({ isError: false, answer: { data: { text: 'Alpha\n' }, _meta: meta }, note: words })));
+  try {
+    const call = async (...args: string[]) => {
+      const child = Bun.spawn([process.execPath, 'scripts/madarch.ts', ...args], {
+        env: { ...process.env, MADARCH_API_URL: run.url, MADARCH_RUN_TOKEN: run.token, MADARCH_RUN_ID: run.runId, MADARCH_UNIT_ID: run.unitId },
+        stdout: 'pipe', stderr: 'pipe',
+      });
+      const [code, out, error] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+      return { code, out, error };
+    };
+    const read = await call('cat', 'docs/a.md', '--json');
+    expect(read.code).toBe(0);
+    expect(JSON.parse(read.out)).toEqual({ data: { text: 'Alpha\n' }, _meta: meta });
+    expect(read.error).toBe(`${words}\n`);
+    const refused = await call('cat', 'docs/no.md', '--json');
+    expect(refused.code).toBe(2);
+    expect(JSON.parse(refused.out)).toMatchObject({ error: { code: 'SOURCE_UNAVAILABLE' } });
+    expect(refused.out).not.toContain('tokens');
+    expect(refused.error).toBe(`${words}\n`);
+  } finally {
+    await run.close();
+  }
+});
+
+test('a local graph command refuses a different product with the same folder name', async () => {  const root = mkdtempSync(join(tmpdir(), 'madarch-graph-product-'));
   try {
     const home = join(root, 'products');
     const make = (home: string) => createDraft({ home, name: 'training', template: 'none', gitEnv: gitEnv(SAMPLE_IDENTITY) });

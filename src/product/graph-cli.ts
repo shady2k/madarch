@@ -196,11 +196,10 @@ async function request(entry: Operation, options: LocationOptions, input: Record
       ...report.diagnostics,
     ].join('\n'));
   } else if (entry.textOutput) {
-    const { diagnostic, note, ...answer } = responseValue as GraphAnswer & { diagnostic?: string; note?: string };
+    const { diagnostic, ...answer } = responseValue as GraphAnswer & { diagnostic?: string };
     printAnswer(answer, options.json === true);
     if (!options.json && error?.fixHint !== undefined) console.error(error.fixHint);
     if (diagnostic !== undefined) console.error(diagnostic);
-    if (note !== undefined) console.error(note);
   } else {
     printAnswer(responseValue, options.json === true || entry.command![1] === 'unit', entry.command![0] === 'graph' || entry.command![0] === 'describe');
   }

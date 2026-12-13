@@ -121,14 +121,29 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       cancelledPrompt = m.id;
       const cancelled = cancelSignal();
       const say = (text) => send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } } });
-      // The agent reads and reads without submitting, and streams what it reads into its answer: 850 tokens of text,
-      // which is four fifths of its 1,000-token share, and the context its adapter reports is 200,000 tokens of a
-      // conversation the provider re-sends, which spends nothing (owner's decision, 2026-12-12, ALX-3859).
+      // The agent reads and reads without submitting, and streams what it reads into its answer: 949 tokens of text,
+      // which is past four fifths of its 1,000-token share and still under it, and the context its adapter reports is
+      // 200,000 tokens of a conversation the provider re-sends, which spends nothing (owner's decision, 2026-12-12,
+      // ALX-3859).
       send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'usage_update', used: 200_000, size: 200_000 } } });
       say('reading '.repeat(148)); // 296 characters
-      say('words '.repeat(680)); // 4,080 characters, 1,020 tokens with the line above
-      const reply = await graphRequest(graphSchema);
-      await reply.text();
+      say('words '.repeat(700)); // 3,500 characters, 949 tokens with the line above
+      // The first answer after four fifths spent is a refusal: the notice must ride it too. A note taken and dropped
+      // with a refused answer is taken for good, and the agent would only hear of the limit at the hard stop (review
+      // ALX-3897).
+      const refused = await graphRequest(cat, { paths: ['docs/absent.md'] });
+      await refused.text();
+      if (refused.ok) throw new Error('A read of a path the repository does not hold should be refused');
+      const refusedNote = refused.headers.get('x-madarch-note');
+      if (refusedNote === null || !decodeURIComponent(refusedNote).includes('Submit a supported batch now')) {
+        throw new Error('The refused answer near the share did not carry the wrap notice in its header: ' + String(refusedNote));
+      }
+      // The answer that follows carries it as well, and the body stays the operation's own data: the note never reaches
+      // the JSON of standard output.
+      const reply = await graphRequest(list);
+      const answered = await reply.json();
+      if (!reply.ok) throw new Error('The graph listing near the share should be answered: ' + JSON.stringify(answered));
+      if (Object.hasOwn(answered, 'note')) throw new Error('The note belongs in the header, not in the body: ' + JSON.stringify(answered));
       const note = reply.headers.get('x-madarch-note');
       if (note === null || !decodeURIComponent(note).includes('Submit a supported batch now')) {
         throw new Error('The graph answer near the share did not carry the wrap notice in its header: ' + String(note));
