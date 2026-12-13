@@ -1,4 +1,4 @@
-id: practice.epic
+id: local.epic
 purpose: understand
 audience: [developer, product, product-lead, tester]
 definition: An epic is a large need of a stakeholder that takes more than one iteration to meet, and that features and stories break into work.

@@ -1,4 +1,4 @@
-id: practice.container-health-check
+id: local.container-health-check
 purpose: operations
 audience: [operations, developer, platform-devops]
 definition: A container health check is a command or a request a container platform runs to learn whether a container is alive, ready or started.

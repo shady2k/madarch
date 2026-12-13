@@ -1,4 +1,4 @@
-id: practice.paas-service
+id: local.paas-service
 purpose: structure
 audience: [architect, developer, analyst]
 definition: A platform service is a platform a supplier runs that the product deploys onto.

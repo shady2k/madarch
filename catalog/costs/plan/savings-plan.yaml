@@ -1,4 +1,4 @@
-id: practice.savings-plan
+id: local.savings-plan
 purpose: operations
 audience: [product-lead, operations, platform-devops]
 definition: A savings plan is a planned change that lowers the cost, with the saving it is expected to make.

@@ -4,7 +4,7 @@
 template: catalogue-native-task
 extends: catalogue-entity
 # The page binds the kind by the name its catalogue entry holds — the graph's kind name, which the declaration records as
-# `practice.native-task`.
+# `local.native-task`.
 catalogue: [native-task]
 # The catalogue entry's own machinery — the fill of a kind, the authored create form, the picture of dependencies — is the
 # catalogue's business, and this page states records, not the way they are produced.

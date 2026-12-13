@@ -1,4 +1,4 @@
-id: practice.load-balancer
+id: local.load-balancer
 purpose: structure
 audience: [operations, platform-devops, architect]
 definition: A load balancer spreads traffic over several targets and checks which of them are healthy.

@@ -1,4 +1,4 @@
-id: practice.stage
+id: local.stage
 purpose: understand
 audience: [developer, product, product-lead, tester]
 definition: A stage is a part of a feature bounded so that one responsible person or agent can carry it to its end; a stage holds tasks and bugs.

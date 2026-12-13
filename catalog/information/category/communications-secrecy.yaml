@@ -1,4 +1,4 @@
-id: practice.communications-secrecy
+id: local.communications-secrecy
 purpose: quality
 audience: [security-engineer, analyst, product-lead]
 definition: Communications secrecy protects information about the fact of a communication and its content, which the law guards separately.

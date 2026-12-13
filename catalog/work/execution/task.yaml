@@ -1,4 +1,4 @@
-id: practice.product-task
+id: local.product-task
 purpose: operations
 audience: [developer, product, product-lead, tester]
 definition: A task is a unit of work with a defined scope and a criterion for being done, assigned to a person or an agent.

@@ -1,4 +1,4 @@
-id: practice.api-reference
+id: local.api-reference
 purpose: structure
 audience: [developer, analyst, architect, tester]
 definition: An API reference describes an interface's operations and the data they take and return.

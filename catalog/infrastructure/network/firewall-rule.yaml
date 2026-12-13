@@ -1,4 +1,4 @@
-id: practice.firewall-rule
+id: local.firewall-rule
 purpose: operations
 audience: [operations, platform-devops, security-engineer]
 definition: A firewall rule allows or refuses traffic between addresses, ports and protocols.

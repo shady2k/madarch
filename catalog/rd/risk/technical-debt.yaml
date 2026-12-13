@@ -1,4 +1,4 @@
-id: practice.technical-debt
+id: local.technical-debt
 purpose: quality
 audience: [developer, architect, product-lead]
 definition: Technical debt is a known weakness of the implementation that will cost more to fix later than now.

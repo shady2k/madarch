@@ -1,4 +1,4 @@
-id: practice.dashboard-panel
+id: local.dashboard-panel
 purpose: operations
 audience: [developer, operations, platform-devops]
 definition: A dashboard panel is one query and the picture it draws on a dashboard.

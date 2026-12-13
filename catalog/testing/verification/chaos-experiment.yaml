@@ -1,4 +1,4 @@
-id: practice.chaos-experiment
+id: local.chaos-experiment
 purpose: quality
 audience: [tester, developer]
 definition: A chaos experiment injects a controlled fault into a running system to see whether it keeps its promises.

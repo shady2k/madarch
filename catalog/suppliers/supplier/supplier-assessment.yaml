@@ -1,4 +1,4 @@
-id: practice.supplier-assessment
+id: local.supplier-assessment
 purpose: quality
 audience: [product-lead, operations, security-engineer]
 definition: A supplier assessment is the check of a supplier's security and dependability, and what it found.

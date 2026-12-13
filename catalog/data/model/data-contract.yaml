@@ -1,4 +1,4 @@
-id: practice.data-contract
+id: local.data-contract
 purpose: structure
 audience: [analyst, developer, architect, tester]
 definition: A data contract is the agreed shape, meaning and quality of a dataset, which the teams that write and read it hold to.

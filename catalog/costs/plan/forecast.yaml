@@ -1,4 +1,4 @@
-id: practice.forecast
+id: local.forecast
 purpose: operations
 audience: [product-lead, operations, platform-devops]
 definition: A cost forecast is what the costs are expected to be, made from the spending so far.

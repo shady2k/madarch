@@ -1,4 +1,4 @@
-id: practice.changelog
+id: local.changelog
 purpose: history
 audience: [product, analyst, developer, operations]
 definition: A changelog is the ordered list of what changed in the product between releases.

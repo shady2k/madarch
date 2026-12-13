@@ -1,4 +1,4 @@
-id: practice.object-store
+id: local.object-store
 purpose: operations
 audience: [operations, platform-devops, architect]
 definition: An object store is a store that keeps objects under keys inside named buckets.

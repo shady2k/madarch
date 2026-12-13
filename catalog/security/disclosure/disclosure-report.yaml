@@ -1,4 +1,4 @@
-id: practice.disclosure-report
+id: local.disclosure-report
 purpose: history
 audience: [security-engineer, architect]
 definition: A disclosure report is a vulnerability report received from outside, with its handling and its resolution.

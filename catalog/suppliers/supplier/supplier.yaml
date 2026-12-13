@@ -1,4 +1,4 @@
-id: practice.supplier
+id: local.supplier
 purpose: operations
 audience: [product-lead, operations, security-engineer]
 definition: A supplier is an organisation the product depends on for a service, a component or a platform.

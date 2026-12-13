@@ -1,4 +1,4 @@
-id: practice.load-test
+id: local.load-test
 purpose: quality
 audience: [tester, developer]
 definition: A load test is a performance test at the load the product is expected to meet.

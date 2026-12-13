@@ -1,4 +1,4 @@
-id: practice.work-reservation
+id: local.work-reservation
 purpose: operations
 audience: [developer, product, product-lead, tester]
 definition: A reservation is held by one responsible person over a work item and its subtree.

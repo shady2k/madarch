@@ -1,4 +1,4 @@
-id: practice.observed-deployment
+id: local.observed-deployment
 purpose: operations
 audience: [developer, platform-devops, operations]
 definition: An observed deployment is what actually runs in one environment, as the platform reports it.

@@ -1119,6 +1119,12 @@ catalog:
       meaning: "The objects of a Kubernetes cluster as its API reference states them."
       authority: external
       source: "https://kubernetes.io/docs/reference/kubernetes-api/"
+    local:
+      meaning: "Concepts the product's own catalogue declares: the artefacts and entities a team keeps while it shapes, builds, runs and retires the product, grouped by the catalogue's areas rather than by the id's second segment. A kind's sources are the ideas that inspired the form, not the definition."
+      authority: local
+      references:
+        - "https://github.com/shady2k/madarch/blob/main/docs/decisions/0033-one-workflow-by-entity-kinds.md"
+        - "https://github.com/shady2k/madarch/blob/main/docs/vision/architecture-talk-2026-11-01.md"
     madr:
       meaning: "Decision drivers and considered options as MADR records them."
       authority: external
@@ -1208,12 +1214,6 @@ catalog:
       meaning: "Consumer contracts and provider verification as Pact defines them."
       authority: external
       source: "https://docs.pact.io/"
-    practice:
-      meaning: "The product's own practice and entity forms: the artefacts and entities a team keeps while it shapes, builds, runs and retires the product, grouped by the product's catalogue areas rather than by the id's second segment. A kind's sources are the ideas that inspired the form, not the definition."
-      authority: local
-      references:
-        - "https://github.com/shady2k/madarch/blob/main/docs/decisions/0033-one-workflow-by-entity-kinds.md"
-        - "https://github.com/shady2k/madarch/blob/main/docs/vision/architecture-talk-2026-11-01.md"
     prometheus:
       meaning: "Alert rules of the Prometheus configuration."
       authority: external

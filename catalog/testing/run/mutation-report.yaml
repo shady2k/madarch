@@ -1,4 +1,4 @@
-id: practice.mutation-report
+id: local.mutation-report
 purpose: quality
 audience: [tester, developer]
 definition: A mutation report is the record of which mutants a test suite killed and which survived.

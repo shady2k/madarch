@@ -39,7 +39,7 @@ kinds:
   dictionary:
     source: graph
     group: base.values
-    id: practice.dictionary
+    id: local.dictionary
     definition: A named list of values a field may take.
     sources: ["https://example.test/dictionary"]
     acquisition: [conversation]
@@ -58,7 +58,7 @@ kinds:
   dictionary-entry:
     source: graph
     group: base.values
-    id: practice.dictionary-entry
+    id: local.dictionary-entry
     definition: One value of a named list.
     sources: ["https://example.test/dictionary"]
     acquisition: [conversation]

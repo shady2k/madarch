@@ -1,4 +1,4 @@
-id: practice.value-set
+id: local.value-set
 purpose: structure
 audience: [product-lead, analyst, developer, architect]
 definition: A value set is a named, closed list of values that one field may take, such as a task status, a priority, an issue type or a label.

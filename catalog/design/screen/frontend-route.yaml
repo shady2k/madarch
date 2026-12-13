@@ -1,4 +1,4 @@
-id: practice.frontend-route
+id: local.frontend-route
 purpose: structure
 audience: [designer, developer]
 definition: A frontend route is a client-side address that shows a screen and calls the operations it needs.

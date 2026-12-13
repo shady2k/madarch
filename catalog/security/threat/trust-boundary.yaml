@@ -1,4 +1,4 @@
-id: practice.trust-boundary
+id: local.trust-boundary
 purpose: structure
 audience: [security-engineer, architect]
 definition: A trust boundary is a line across which the level of trust changes, which data flows cross.

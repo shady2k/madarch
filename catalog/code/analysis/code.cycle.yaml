@@ -1,4 +1,4 @@
-id: practice.dependency-cycle
+id: local.dependency-cycle
 purpose: quality
 audience: [developer, architect]
 definition: A dependency cycle is a ring of files or modules that import one another, so none can be understood or built without the others.

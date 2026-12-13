@@ -1,4 +1,4 @@
-id: practice.rollout
+id: local.rollout
 purpose: operations
 audience: [developer, platform-devops, operations]
 definition: A rollout is the staged way a new version replaces the running one, with its pauses and its limits.

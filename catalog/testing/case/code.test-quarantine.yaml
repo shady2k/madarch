@@ -1,4 +1,4 @@
-id: practice.test-quarantine
+id: local.test-quarantine
 purpose: quality
 audience: [tester, developer]
 definition: A test quarantine is a test temporarily kept out of the regular suite because it is flaky, slow or broken, with the work to repair it.

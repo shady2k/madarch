@@ -6,8 +6,9 @@
  * declare. The starter set and the templates it writes are checked against the registry that travels with them.
  *
  * Fixtures only: a small catalog whose registry a test changes one line at a time, and the two starter templates a
- * product is made from. The concepts' IDs are not renamed by this change: `practice.product` stays the product card's
- * concept and stays distinct from the graph root `system.product` (the reviewed old-to-new map is empty).
+ * product is made from. The concepts' IDs were renamed on 2026-12-13 from `practice.*` to `local.*` (ALX-3995): the
+ * product card is `local.product` and stays distinct from the graph root `system.product`, and the reviewed old-to-new
+ * map is `docs/system/catalog-concept-ids-map.md`.
  */
 import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
@@ -250,14 +251,14 @@ describe('the starter catalog\'s registry is complete', () => {
     }
   });
 
-  test('the product card resolves as practice.product, distinct from the graph root system.product', () => {
+  test('the product card resolves as local.product, distinct from the graph root system.product', () => {
     const folder = draft('everything');
     const read = readKinds(folder);
     if (!read.present) throw new Error('the starter product has no manifest');
     const catalog = read.manifest.catalog!;
-    expect(catalog.kinds.get('product')?.id).toBe('practice.product');
+    expect(catalog.kinds.get('product')?.id).toBe('local.product');
     expect([...catalog.kinds.values()].map((kind) => kind.id)).not.toContain('system.product');
-    expect(conceptPrefixOf(catalog.kinds.get('product')!.id)).toBe('practice');
+    expect(conceptPrefixOf(catalog.kinds.get('product')!.id)).toBe('local');
     // The graph root is the engine's own kind, declared in the manifest contract, never a catalogue concept.
     expect(read.manifest.kinds.has('product')).toBe(true);
   });
@@ -268,7 +269,7 @@ describe('the starter catalog\'s registry is complete', () => {
     if (!read.present) throw new Error('the extracted glossary product has no manifest');
     expect(read.manifest.findings).toEqual([]);
     const term = read.manifest.catalog!.kinds.get('doc.term');
-    expect(term?.id).toBe('practice.glossary-term');
+    expect(term?.id).toBe('local.glossary-term');
     expect(read.manifest.catalog!.schema.conceptPrefixes.has(conceptPrefixOf(term!.id))).toBe(true);
   });
 });

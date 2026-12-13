@@ -1,4 +1,4 @@
-id: practice.llm-usage
+id: local.llm-usage
 purpose: operations
 audience: [product-lead, developer, operations]
 definition: Model usage is the tokens and the money one use of a model cost, with the model and the purpose it served.

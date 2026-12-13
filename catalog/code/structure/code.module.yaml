@@ -1,4 +1,4 @@
-id: practice.module
+id: local.module
 purpose: structure
 audience: [developer, architect]
 definition: A module is a group of code files with one purpose of its own, held in one folder of a repository, with the modules it depends on.

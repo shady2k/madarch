@@ -1,4 +1,4 @@
-id: practice.on-call-schedule
+id: local.on-call-schedule
 purpose: operations
 audience: [operations, platform-devops]
 definition: An on-call schedule says who is answering alerts at which time, and how they are reached.

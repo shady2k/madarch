@@ -1,4 +1,4 @@
-id: practice.job-run
+id: local.job-run
 purpose: history
 audience: [operations, platform-devops]
 definition: A job run is one execution of a scheduled job, with its result and how long it took.

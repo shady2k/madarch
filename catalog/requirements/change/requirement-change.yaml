@@ -1,4 +1,4 @@
-id: practice.requirement-change
+id: local.requirement-change
 purpose: understand
 audience: [product, analyst, tester, architect, product-lead]
 definition: A requirement change is a change to a stated requirement, with what it replaces and why.

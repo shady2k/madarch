@@ -1,4 +1,4 @@
-id: practice.code-input
+id: local.code-input
 purpose: structure
 audience: [developer, architect]
 definition: An input is a value that enters the code from outside, such as a query parameter, a header or a message field.

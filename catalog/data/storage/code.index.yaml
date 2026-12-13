@@ -1,5 +1,5 @@
 order: 4
-id: practice.database-index
+id: local.database-index
 purpose: structure
 audience: [analyst, architect, developer]
 definition: An index is a structure a database keeps to find rows faster, built on columns or expressions.

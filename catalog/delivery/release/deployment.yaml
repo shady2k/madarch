@@ -1,4 +1,4 @@
-id: practice.deployment
+id: local.deployment
 purpose: operations
 audience: [developer, platform-devops, operations]
 definition: A deployment places one version of a product into one environment so that people or other systems can use it.

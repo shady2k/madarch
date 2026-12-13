@@ -1,4 +1,4 @@
-id: practice.document-section
+id: local.document-section
 purpose: understand
 audience: [product, analyst, developer, operations]
 definition: A document section is a heading and the text under it in a repository document.

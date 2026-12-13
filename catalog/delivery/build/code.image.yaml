@@ -1,4 +1,4 @@
-id: practice.container-image
+id: local.container-image
 purpose: operations
 audience: [developer, platform-devops, operations]
 definition: A container image is a packaged file system and start command that a deployment runs, named by its repository and tag.

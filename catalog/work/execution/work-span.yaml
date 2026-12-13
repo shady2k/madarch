@@ -1,4 +1,4 @@
-id: practice.work-span
+id: local.work-span
 purpose: operations
 audience: [developer, product-lead, operations]
 definition: A work span is one stretch of work a person or an agent did on something, with how long it took, which model helped and what it cost.

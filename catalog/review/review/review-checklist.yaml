@@ -1,4 +1,4 @@
-id: practice.review-checklist
+id: local.review-checklist
 purpose: quality
 audience: [developer, tester]
 definition: A review checklist is the list of points a reviewer is expected to check before approving a change.

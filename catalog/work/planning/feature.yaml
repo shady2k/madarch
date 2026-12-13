@@ -1,4 +1,4 @@
-id: practice.feature
+id: local.feature
 purpose: understand
 audience: [developer, product, product-lead, tester]
 definition: A feature is a service the product offers that meets a need of a stakeholder, made of smaller stories and requirements.

@@ -1,4 +1,4 @@
-id: practice.performance-budget
+id: local.performance-budget
 purpose: quality
 audience: [tester, developer]
 definition: A performance budget is a limit a screen or a route must stay within, which a performance test checks.
