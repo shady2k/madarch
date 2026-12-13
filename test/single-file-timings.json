@@ -638,6 +638,9 @@
     "test/read-revision.test.ts": 13519,
     "test/grade-fill-graph.test.ts": 3380,
     "test/scratch-base.test.ts": 5860,
-    "test/catalog-concept-prefixes.test.ts": 9404
+    "test/catalog-concept-prefixes.test.ts": 9404,
+    "test/catalog-concept-id-rename.test.ts": 7742,
+    "test/concept-id-declarations.test.ts": 3067,
+    "test/catalog-concept-id-rename-publication.test.ts": 25881
   }
 }

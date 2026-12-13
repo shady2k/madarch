@@ -1,4 +1,4 @@
-id: practice.response-record
+id: local.response-record
 purpose: history
 audience: [operations, platform-devops]
 definition: A response record notes what was done during an incident, by whom and when, kept as it happens.

@@ -8,7 +8,7 @@ import { validateProductManifests, publishValidatedManifests, type ValidatedMani
 import { MANIFEST_DEPENDS_ON, MANIFEST_RELATION_EDGE, withManifestContract } from '../src/graph/manifest-contract.js';
 import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import { createTestDatabaseOwner } from './test-database.js';
-import { writeFolderManifest } from './catalog-folder-fixture.js';
+import { declareFolderPrefixes, writeFolderManifest } from './catalog-folder-fixture.js';
 import { gitEnv } from './git-env.js';
 import { SAMPLE_IDENTITY } from './knowledge-fixture.js';
 import { publicationCounts } from './publication-counts.js';
@@ -26,6 +26,8 @@ function validated(folder: string): ValidatedManifests {
 function fullStarter(home: string): string {
   const draft = createDraft({ home, name: 'catalogue-growth', template: 'everything', gitEnv: gitEnv(SAMPLE_IDENTITY) });
   if (draft.outcome !== 'created') throw new Error(JSON.stringify(draft));
+  // The fixture's own kind is a concept the fixture defines, so its catalogue declares the prefix.
+  declareFolderPrefixes(draft.folder, ['fixture']);
   return draft.folder;
 }
 

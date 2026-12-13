@@ -1,4 +1,4 @@
-id: practice.iam-account
+id: local.iam-account
 purpose: structure
 audience: [security-engineer, architect]
 definition: An IAM account is an identity that can be authenticated and given permissions.

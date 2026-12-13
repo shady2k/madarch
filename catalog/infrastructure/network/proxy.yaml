@@ -1,4 +1,4 @@
-id: practice.proxy
+id: local.proxy
 purpose: structure
 audience: [operations, platform-devops, architect]
 definition: A proxy forwards traffic and may change, cache or refuse it on the way.

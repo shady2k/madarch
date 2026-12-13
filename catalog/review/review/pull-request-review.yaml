@@ -1,4 +1,4 @@
-id: practice.pull-request-review
+id: local.pull-request-review
 purpose: quality
 audience: [developer, tester]
 definition: A pull-request review is the assessment one or more people give a proposed change, with their comments and their verdict.

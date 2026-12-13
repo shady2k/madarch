@@ -1,4 +1,4 @@
-id: practice.iam-policy
+id: local.iam-policy
 purpose: operations
 audience: [security-engineer, architect]
 definition: An IAM policy is a written rule that says who may do what with which resources.

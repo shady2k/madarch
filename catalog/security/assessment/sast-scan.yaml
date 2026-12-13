@@ -1,4 +1,4 @@
-id: practice.sast-scan
+id: local.sast-scan
 purpose: quality
 audience: [security-engineer, tester, developer]
 definition: A SAST scan is a tool run that reads the source for patterns that may be exploitable.

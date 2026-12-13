@@ -1,4 +1,4 @@
-id: practice.code-symbol
+id: local.code-symbol
 purpose: structure
 audience: [developer, architect]
 definition: A symbol is a function, a class or a constant the code declares, with its callers and its callees.

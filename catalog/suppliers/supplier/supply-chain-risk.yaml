@@ -1,4 +1,4 @@
-id: practice.supply-chain-risk
+id: local.supply-chain-risk
 purpose: quality
 audience: [product-lead, operations, security-engineer]
 definition: A supply-chain risk is a risk that comes from a supplier or from the chain of suppliers behind it.

@@ -1,4 +1,4 @@
-id: practice.information-category
+id: local.information-category
 purpose: quality
 audience: [security-engineer, analyst, product-lead]
 definition: An information category is a class of information the product handles, which decides how it may be stored, shown and shared.

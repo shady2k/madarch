@@ -2,17 +2,19 @@
 
 Status: implemented (ALX-3995). The registry lives in `catalog/catalog.yaml` under `catalog.concept-prefixes`, and
 `bun run check` (through `bun run check:catalog`) holds the starter set and the templates to it.
+`bun run check:concept-ids` holds the retired prefix out of the catalogue and the reviewed old-to-new map
+(`docs/system/catalog-concept-ids-map.md`) complete.
 
 ## The convention
 
 Every kind of the entity catalog declares one canonical concept ID (`id:`): one concept has one kind, wherever the
 kind's name is used (decision 0033, item 9). A canonical concept ID is written `<prefix>.<name>`, where the prefix is
-the word before the first dot: `c4` in `c4.container`, `practice` in `practice.product`.
+the word before the first dot: `c4` in `c4.container`, `local` in `local.product`.
 
 A prefix is not decoration. It says whose vocabulary the concept belongs to and where its meaning comes from, so the
 catalog now declares every prefix it uses in one place, with what the prefix means and who defines the concepts under
 it. The kind's name and its concept ID stay separate: the kind is named by the manifest's `kinds:` key (`code.service`),
-that name is what its page and its graph vertex are called, and the concept ID (`c4.container`, `practice.product`) only
+that name is what its page and its graph vertex are called, and the concept ID (`c4.container`, `local.product`) only
 ever states identity.
 
 ## Source of definition versus supporting references
@@ -23,8 +25,8 @@ Each registry entry separates two things that the kinds' `sources:` lists had mi
   whose authority declares `source-required: true` must name it, and the reader refuses the catalog if it does not.
   This is what makes `org` a W3C ORG prefix and not "whatever a few kinds cite".
 - **supporting references** (`references:` on the entry, and every kind's own `sources:`) — addresses that explain,
-  inspire or corroborate a concept without defining it. `practice.product` cites arc42 and Backstage because those
-  texts shape what the product card says; neither defines the concept, because `practice` is the product's own
+  inspire or corroborate a concept without defining it. `local.product` cites arc42 and Backstage because those
+  texts shape what the product card says; neither defines the concept, because `local` is the product's own
   vocabulary.
 
 An authority (the registry's `catalog.concept-authorities`) says which of the two applies to a prefix:
@@ -72,6 +74,7 @@ page is its explanation.
 | `istqb` | external | The vocabulary of software testing the ISTQB glossary states. | <https://glossary.istqb.org/en_US/> | — |
 | `json-schema` | external | JSON Schema documents as the JSON Schema specification states them. | <https://json-schema.org/specification> | — |
 | `kubernetes` | external | The objects of a Kubernetes cluster as its API reference states them. | <https://kubernetes.io/docs/reference/kubernetes-api/> | — |
+| `local` | local | Concepts the product's own catalogue declares: the artefacts and entities a team keeps while it shapes, builds, runs and retires the product, grouped by the catalogue's areas rather than by the id's second segment. A kind's sources are the ideas that inspired the form, not the definition. | — | <https://github.com/shady2k/madarch/blob/main/docs/decisions/0033-one-workflow-by-entity-kinds.md><br><https://github.com/shady2k/madarch/blob/main/docs/vision/architecture-talk-2026-11-01.md> |
 | `madr` | external | Decision drivers and considered options as MADR records them. | <https://adr.github.io/madr/> | — |
 | `manifest` | local | The declaration forms of the product's own manifest: its kinds, link types, workflows and the parts of an entity's declaration. A kind's sources are the ideas that inspired the form, not the definition. | — | <https://github.com/shady2k/madarch/blob/main/docs/decisions/0021-product-repository-contract.md><br><https://doc.anytype.io/anytype/organize/properties> |
 | `mlmd` | mixed | Training runs as machine-learning metadata models record them; ML Metadata and MLflow are the two the catalog read. | <https://www.tensorflow.org/tfx/ml_metadata/api_docs/python/mlmd> | <https://mlflow.org/docs/latest/index.html> |
@@ -91,7 +94,6 @@ page is its explanation.
 | `otel` | external | OpenTelemetry's semantic conventions for changes and CI/CD, and the signals it names. | <https://opentelemetry.io/docs/specs/semconv/registry/attributes/cicd/> | <https://opentelemetry.io/docs/specs/semconv/registry/attributes/vcs/><br><https://opentelemetry.io/docs/concepts/signals/><br><https://dora.dev/guides/dora-metrics/> |
 | `owasp` | external | Threat models, threats and mitigations as OWASP's threat modelling guidance frames them. | <https://community.owasp.org/Threat_Modeling> | — |
 | `pact` | external | Consumer contracts and provider verification as Pact defines them. | <https://docs.pact.io/> | — |
-| `practice` | local | The product's own practice and entity forms: the artefacts and entities a team keeps while it shapes, builds, runs and retires the product, grouped by the product's catalogue areas rather than by the id's second segment. A kind's sources are the ideas that inspired the form, not the definition. | — | <https://github.com/shady2k/madarch/blob/main/docs/decisions/0033-one-workflow-by-entity-kinds.md><br><https://github.com/shady2k/madarch/blob/main/docs/vision/architecture-talk-2026-11-01.md> |
 | `prometheus` | external | Alert rules of the Prometheus configuration. | <https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/> | — |
 | `protobuf` | external | Services and methods as Protocol Buffers declare them. | <https://protobuf.dev/reference/protobuf/proto3-spec/> | — |
 | `sacm` | external | The assurance case elements of the OMG SACM. | <https://www.omg.org/spec/SACM/> | — |
@@ -116,12 +118,14 @@ page is its explanation.
 Two prefixes are the product's own, and the registry now says so explicitly instead of leaving it to be inferred from
 the kinds' citations:
 
-- **`practice.*`** — 252 kinds across the catalog's 26 areas. This is the product's own practice and entity
-  vocabulary: the artefacts and entities a team keeps while it shapes, builds, runs and retires a product. It is one
-  prefix for one local vocabulary, **not** a taxonomy of practices: the area a kind belongs to is the declaration's
-  `group` (the `<area>/<subgroup>/` folder it stands in), never the second segment of its ID. `practice.product` is
-  the product card, `practice.merge` is a merge, `practice.evidence` is the evidence of an acceptance — they share a
-  namespace, not a subject.
+- **`local.*`** — 252 kinds across the catalog's 26 areas. This is the product's own entity vocabulary: the
+  artefacts and entities a team keeps while it shapes, builds, runs and retires a product. It is one prefix for one
+  local vocabulary, **not** a taxonomy of practices: the area a kind belongs to is the declaration's `group` (the
+  `<area>/<subgroup>/` folder it stands in), never the second segment of its ID. `local.product` is the product card,
+  `local.merge` is a merge, `local.evidence` is the evidence of an acceptance — they share a namespace, not a subject.
+  It was `practice.*` before the rename of 2026-12-13: the prefix now says the one thing the registry is about — whose
+  words define the concept — so `local` stands beside `system` (the engine's protected root) and beside the standards
+  a prefix like `c4` or `wcag` names.
 - **`manifest.*`** — the declaration forms of the product's own manifest: its kinds, link types, workflows and the
   parts of an entity's declaration. Their `sources:` cite Anytype, Jira, OpenTelemetry/OpenAI tracing and madarch's own
   decisions as inspiration; the product defines the forms.
@@ -130,11 +134,11 @@ the kinds' citations:
 is shaped by Backstage's software-catalog relations, and `org.permission` by NIST RBAC. The registry names W3C ORG as
 the primary source and the other two as supporting references, so neither hides as if it were the definition.
 
-### The product card is `practice.product`, and `system.product` is the graph root
+### The product card is `local.product`, and `system.product` is the graph root
 
 The two are distinct and stay distinct:
 
-- the **product card** is the catalogue kind named `product`, whose canonical concept ID is `practice.product` —
+- the **product card** is the catalogue kind named `product`, whose canonical concept ID is `local.product` —
   declared in `catalog/strategy/product/product.yaml`, shown as a page, and the concept a reader means by "product";
 - **`system.product`** is the graph's protected root kind (`src/graph/manifest-contract.ts`, decision 0039), the
   vertex every kind derives from. No catalogue kind declares `system.product` as its concept ID, and the catalogue
@@ -168,21 +172,43 @@ new product from the current template).
 
 ## Renames: the reviewed old-to-new map
 
-**Empty — no canonical concept ID changes.** This change is declarative: it publishes the meaning and authority of the
-prefixes the catalog already uses and refuses a new prefix nobody declared. `practice.product` stays the product
-card's ID; `practice.*` is not replaced mechanically by a new prefix, and no kind is renamed. That keeps every
-existing instance ID, key, graph relation and history entry intact: the graph keys an entity by its kind and natural
-key, and none of them moves.
+**Applied on 2026-12-13: `practice.*` became `local.*`.** Every canonical concept ID whose prefix was `practice` now
+begins with `local`, and nothing else moved: the name after the first dot is the same on both sides, so
+`practice.product` is now `local.product` and `practice.glossary-term` is now `local.glossary-term`. The owner rejected
+`practice` because it names the prefix by the subject matter of a few kinds rather than by where the definition comes
+from, which is what the registry states: `local` says the product's own catalogue defines the concept, as `system` says
+the engine does and `c4` says the C4 model does.
 
-The misleading readings this change corrects are corrected in the registry and in this page rather than by renaming
-IDs, because a rename would rewrite instance identity for a naming preference:
+The whole map — 252 concept IDs, in code-point order — is `docs/system/catalog-concept-ids-map.md`, so a reader can
+check one line at a time. Nothing was replaced mechanically: every `id:` declaration was rewritten, the registry entry
+was renamed rather than duplicated, and `git grep 'practice\.' catalog/` answers nothing.
+
+The rename touched no graph key. An entity is keyed by its kind's name and its natural key
+(`src/graph/manifest-publication.ts`), and the concept ID lives only in the declaration the manifest publishes as
+`values.declaration`. Kind names, field names, instance keys, page addresses and edges are the same before and after,
+so no instance, page or history entry was rewritten. A product made before the rename carries the old IDs in its own
+`madarch/catalog.yaml` until that copy is replaced, and it keeps reading: the engine holds no concept ID of its own.
+
+The readings this change corrects:
 
 | Reading before | What the registry says now |
 | --- | --- |
-| `practice.*` looked like a taxonomy of engineering practices. | It is the product's own entity vocabulary; the area is the declaration's `group`. |
+| `practice.*` looked like a taxonomy of engineering practices. | `local.*` is the product's own entity vocabulary; the area is the declaration's `group`. |
 | `manifest.*` looked external because its kinds cite Anytype and Jira. | It is local; those citations are supporting references. |
 | `org.person` and `org.permission` cited Backstage and NIST RBAC, so `org` looked like it had no single source. | `org` is `mixed`, with W3C ORG primary and both others named as references. |
 | `practice.product` looked like it might be the graph root. | It is the product card; `system.product` is the engine's protected root, and no catalogue kind declares it. |
+
+## The gate
+
+`bun run check:concept-ids` (`scripts/check-concept-ids.ts`) runs inside `bun run check` and refuses, naming the file
+and the line:
+
+- a concept ID that still begins with `practice`;
+- a map row that is not one rename of that prefix with the name after the dot kept, an old or a new ID named twice, or
+  a row out of code-point order;
+- a new ID the map names and the catalogue does not declare, an old ID the catalogue still declares, and a `local.*`
+  ID the map does not name — so a local concept added later is a reviewed row, not an unreviewed prefix;
+- a registry that declares no `local` prefix, declares it under another authority, or still declares `practice`.
 
 ## Adding a prefix
 

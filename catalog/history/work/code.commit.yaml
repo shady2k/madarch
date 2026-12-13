@@ -1,4 +1,4 @@
-id: practice.commit
+id: local.commit
 purpose: history
 audience: [developer, architect, product-lead]
 definition: A commit is one recorded change to a repository, with its author, its message and the files it touched.

@@ -1,4 +1,4 @@
-id: practice.compose-service
+id: local.compose-service
 purpose: operations
 audience: [developer, platform-devops, operations]
 definition: A compose service is one service declared in a compose file, with its ports and its dependencies.

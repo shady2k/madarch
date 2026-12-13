@@ -1,4 +1,4 @@
-id: practice.ai-incident
+id: local.ai-incident
 purpose: operations
 audience: [security-engineer, product-lead, analyst]
 definition: An AI incident is a harm or a near miss that an AI system caused, kept so it can be answered and learned from.

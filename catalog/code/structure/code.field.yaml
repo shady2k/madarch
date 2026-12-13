@@ -1,4 +1,4 @@
-id: practice.field
+id: local.field
 purpose: structure
 audience: [developer, architect]
 definition: A field is a named value that a type or an object holds.

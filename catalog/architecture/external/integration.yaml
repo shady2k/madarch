@@ -1,4 +1,4 @@
-id: practice.integration
+id: local.integration
 purpose: structure
 audience: [architect, developer, analyst]
 definition: An integration is a configured link between two systems, with the protocol and the data it carries.

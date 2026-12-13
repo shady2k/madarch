@@ -1,4 +1,4 @@
-id: practice.push-message
+id: local.push-message
 purpose: structure
 audience: [developer, architect, operations, platform-devops]
 definition: A push message is a notification a service sends to a device or a browser.

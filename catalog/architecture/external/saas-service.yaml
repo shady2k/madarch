@@ -1,4 +1,4 @@
-id: practice.saas-service
+id: local.saas-service
 purpose: structure
 audience: [architect, developer, analyst]
 definition: A software service is software a supplier runs for the product, reached over an interface.

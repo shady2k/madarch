@@ -1,4 +1,4 @@
-id: practice.message-schema
+id: local.message-schema
 purpose: structure
 audience: [developer, architect, analyst, tester]
 definition: A message is the shape of one piece of data sent over a channel.

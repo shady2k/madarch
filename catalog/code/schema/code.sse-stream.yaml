@@ -1,4 +1,4 @@
-id: practice.sse-stream
+id: local.sse-stream
 purpose: structure
 audience: [developer, architect, analyst]
 definition: An SSE stream is a server-sent event stream that a service keeps open to push updates to a client.

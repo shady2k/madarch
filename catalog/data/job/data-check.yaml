@@ -1,4 +1,4 @@
-id: practice.data-check
+id: local.data-check
 purpose: quality
 audience: [analyst, tester, developer]
 definition: A data check is a rule that a dataset is checked against, such as referential integrity or a value range.

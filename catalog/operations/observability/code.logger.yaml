@@ -1,4 +1,4 @@
-id: practice.logger
+id: local.logger
 purpose: operations
 audience: [developer, operations, platform-devops]
 definition: A logger is the place where a service sets up its logging.

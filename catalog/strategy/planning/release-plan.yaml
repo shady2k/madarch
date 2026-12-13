@@ -1,4 +1,4 @@
-id: practice.release-plan
+id: local.release-plan
 purpose: understand
 audience: [product, product-lead, analyst]
 definition: A release plan says what a release is meant to contain and when it is expected.

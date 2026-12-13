@@ -1,4 +1,4 @@
-id: practice.api-operation
+id: local.api-operation
 purpose: structure
 audience: [developer, architect, analyst, tester]
 definition: An API operation is one action an OpenAPI or a gRPC contract declares.

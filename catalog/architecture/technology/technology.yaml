@@ -1,4 +1,4 @@
-id: practice.technology
+id: local.technology
 purpose: structure
 audience: [architect, developer, analyst]
 definition: A technology is a language, framework, runtime or platform the product builds on.

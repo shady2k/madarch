@@ -1,4 +1,4 @@
-id: practice.debt-marker
+id: local.debt-marker
 purpose: quality
 audience: [developer, architect]
 definition: A debt marker is a TODO or FIXME comment left in the code, which points at work that was knowingly postponed.

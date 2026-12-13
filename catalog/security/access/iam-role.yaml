@@ -1,4 +1,4 @@
-id: practice.iam-role
+id: local.iam-role
 purpose: structure
 audience: [security-engineer, architect]
 definition: An access role is a named set of permissions the code grants to a subject, in a cloud or in an application.

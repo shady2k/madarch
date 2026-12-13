@@ -1,4 +1,4 @@
-id: practice.snapshot
+id: local.snapshot
 purpose: history
 audience: [architect, platform-devops, operations]
 definition: A snapshot is a complete copy of the product's knowledge at one moment, kept as a restore point.

@@ -1,4 +1,4 @@
-id: practice.setup-command
+id: local.setup-command
 purpose: operations
 audience: [developer, platform-devops]
 definition: A newcomer command is a command the README tells a newcomer to run.

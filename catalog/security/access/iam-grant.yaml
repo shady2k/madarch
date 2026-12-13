@@ -1,4 +1,4 @@
-id: practice.iam-grant
+id: local.iam-grant
 purpose: operations
 audience: [security-engineer, architect]
 definition: An IAM grant is one permission given to a subject over a resource.

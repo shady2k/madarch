@@ -1,4 +1,4 @@
-id: practice.release-gate
+id: local.release-gate
 purpose: quality
 audience: [developer, platform-devops, operations]
 definition: A release gate is a check that a release must pass before it may go on to the next environment.

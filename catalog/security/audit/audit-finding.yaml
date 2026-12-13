@@ -1,4 +1,4 @@
-id: practice.audit-finding
+id: local.audit-finding
 purpose: quality
 audience: [security-engineer, architect]
 definition: An audit finding is one conclusion of an audit, with the evidence and the requirement it rests on.

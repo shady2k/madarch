@@ -1,4 +1,4 @@
-id: practice.page-template
+id: local.page-template
 purpose: structure
 audience: [developer, designer, product]
 definition: A template is the drawing of one view of the product — the parts the view holds, in their order, and what each part shows.

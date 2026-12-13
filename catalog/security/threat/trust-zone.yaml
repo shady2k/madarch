@@ -1,4 +1,4 @@
-id: practice.trust-zone
+id: local.trust-zone
 purpose: structure
 audience: [security-engineer, architect]
 definition: A trust zone is an area of the system within which one level of trust holds.

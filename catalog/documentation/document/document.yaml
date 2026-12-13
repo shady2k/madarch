@@ -1,4 +1,4 @@
-id: practice.document
+id: local.document
 purpose: understand
 audience: [product, analyst, developer, operations]
 definition: A document is a written text of the product, such as a README, a guide or a reference.

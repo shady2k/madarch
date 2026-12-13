@@ -1,4 +1,4 @@
-id: practice.external-reference
+id: local.external-reference
 purpose: structure
 audience: [product-lead, analyst, developer]
 definition: An external reference points to the same thing in another system, by that system's name, its identifier there and a link.

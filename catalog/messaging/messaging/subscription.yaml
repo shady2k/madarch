@@ -1,4 +1,4 @@
-id: practice.subscription
+id: local.subscription
 purpose: structure
 audience: [developer, architect, operations, platform-devops]
 definition: A subscription is a consumer's standing interest in a topic or a queue, with the delivery rules it asks for.

@@ -1,4 +1,4 @@
-id: practice.release
+id: local.release
 purpose: operations
 audience: [developer, platform-devops, operations]
 definition: A release is a version of the product made available to its users, with the changes it carries.

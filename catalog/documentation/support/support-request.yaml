@@ -1,4 +1,4 @@
-id: practice.support-request
+id: local.support-request
 purpose: quality
 audience: [operations, product, developer]
 definition: A support request is a question or a problem a person raises with the support of the product.

@@ -1,4 +1,4 @@
-id: practice.dashboard
+id: local.dashboard
 purpose: operations
 audience: [developer, operations, platform-devops]
 definition: A dashboard is a screen of panels that shows the metrics and logs of one subject over time.

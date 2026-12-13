@@ -1,4 +1,4 @@
-id: practice.mutant
+id: local.mutant
 purpose: quality
 audience: [tester, developer]
 definition: A mutant is a copy of the code with one deliberate change, which a test is meant to catch.

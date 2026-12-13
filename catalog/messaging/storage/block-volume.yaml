@@ -1,4 +1,4 @@
-id: practice.block-volume
+id: local.block-volume
 purpose: operations
 audience: [operations, platform-devops, architect]
 definition: A block volume is a block device attached to a server, on which a file system is made.

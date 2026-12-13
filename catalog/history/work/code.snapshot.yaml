@@ -1,4 +1,4 @@
-id: practice.repository-landmark
+id: local.repository-landmark
 purpose: history
 audience: [developer, architect, product-lead]
 definition: 'A repository landmark is a point in a repository''s history: one commit together with the files as they stood at that moment.'

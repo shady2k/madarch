@@ -1,4 +1,4 @@
-id: practice.data-entity
+id: local.data-entity
 purpose: structure
 audience: [analyst, architect, developer]
 definition: A data entity is a thing of the domain as it is stored, with the attributes and the identity it keeps.

@@ -1,4 +1,4 @@
-id: practice.skill
+id: local.skill
 purpose: understand
 audience: [developer, product-lead, analyst]
 definition: 'A skill is an instruction for an agent for one kind of work: when to use it, what to do and what to check.'

@@ -1,4 +1,4 @@
-id: practice.accessibility-conformance-report
+id: local.accessibility-conformance-report
 purpose: quality
 audience: [designer, tester, developer]
 definition: An accessibility conformance report states which success criteria a product meets and which it does not.

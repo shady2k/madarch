@@ -1,4 +1,4 @@
-id: practice.approval
+id: local.approval
 purpose: history
 audience: [product-lead, analyst, developer]
 definition: 'An approval is a responsible person''s decision on an approval package: accepted, or refused with a reason.'

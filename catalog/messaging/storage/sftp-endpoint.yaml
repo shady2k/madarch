@@ -1,4 +1,4 @@
-id: practice.sftp-endpoint
+id: local.sftp-endpoint
 purpose: operations
 audience: [operations, platform-devops, architect]
 definition: An SFTP endpoint is a file transfer endpoint that a service writes files to or reads them from.
