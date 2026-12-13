@@ -12,6 +12,7 @@
 import { accessSync, constants, mkdirSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { withSpanSync } from '../obs/trace.js';
 
 /** The environment these homes are read from: the process's, or the caller's. */
 export type DraftEnv = Readonly<Record<string, string | undefined>>;
@@ -79,17 +80,19 @@ function systemTemp(env: DraftEnv): string {
 
 /** Whether the folder is a directory a run can write in: one that is gone, or is a file, is not. */
 function writableFolder(folder: string): boolean {
-  try {
-    if (!statSync(folder).isDirectory()) return false;
-    accessSync(folder, constants.W_OK);
-    return true;
-  } catch { return false; }
+  return withSpanSync('fs.stat', { 'file.path': folder }, () => {
+    try {
+      if (!statSync(folder).isDirectory()) return false;
+      accessSync(folder, constants.W_OK);
+      return true;
+    } catch { return false; }
+  });
 }
 
 /** Makes the folder and every parent it is missing, and names itself in the one error it can answer with. */
 function made(folder: string): string {
   try {
-    mkdirSync(folder, { recursive: true });
+    withSpanSync('fs.mkdir', { 'file.path': folder }, () => mkdirSync(folder, { recursive: true }));
   } catch (error) {
     const reason = (error as { code?: unknown }).code ?? (error instanceof Error ? error.message : String(error));
     throw new Error(`the scratch folder ${folder} could not be made (${String(reason)})`);
