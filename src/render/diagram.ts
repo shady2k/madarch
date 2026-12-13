@@ -386,7 +386,9 @@ export async function archifyDocument(graph: DiagramGraph, language = 'en'): Pro
  * Runs the vendored archify renderer (vendor/archify, unmodified) on one document and answers its self-contained page with
  * wiki frame sizing and a node-click forwarder appended. The renderer runs as its own process, and the whole call is bounded.
  * The folder it runs in is made where the run can still write (ALX-2962, ALX-3957): a temporary folder the task that
- * started the daemon named can be gone by the time a page draws, and `mkdtemp` there answers ENOENT.
+ * started the daemon named can be gone by the time a page draws, and `mkdtemp` there answers ENOENT. The environment the
+ * scratch folder is chosen from is the caller's to name (the process's own when left out); the renderer still runs in
+ * the process's environment.
  */
 export async function renderArchify(document: Record<string, unknown>, graph: DiagramGraph | undefined, options: { timeoutMs?: number; started?: (pid: number, folder: string) => void; stopped?: () => void; env?: DraftEnv } = {}): Promise<string> {
   const { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } = await import('node:fs');
