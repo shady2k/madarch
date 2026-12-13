@@ -2088,65 +2088,72 @@ test('a blocked dependant names the producer it waits on, its outcome and its ow
 });
 
 /**
- * A run that skipped a kind because its producer's generation was reused says so (ALX-3959): the title states the wait and
- * the answer the producing run gave, never that everything was already recorded, the row names the producer's generation
- * and its answer, the record is marked as an earlier run's, and the question that generation opened is one press away.
+ * The run the owner pressed on 13.12 (ALX-3959): «Термины» did not start because its parent «Домены» generation 3 was a
+ * generation an earlier run had left, with the answer that it found none. The card says that wait and that answer — never
+ * «everything was already written» — names the generation and the run that produced it, and reaches the question that
+ * generation's attempt opened on the question's own page.
  */
 test('a skip caused by a reused producer names the generation, its answer and the question', async () => {
-  planAnswer = { plan: AGENT_PLAN };
+  const domain = { ...NAVIGATION.kinds[0]!, kind: 'domain', one: 'Домен', many: 'Домены', definition: 'Домен продукта', group: 'demo.docs', taken: true, count: 0, entryId: 'e5' };
+  const term = { ...NAVIGATION.kinds[1]!, kind: 'doc.term', one: 'Термин', many: 'Термины', definition: 'Термин продукта', group: 'demo.docs', taken: true, count: 0, entryId: 'e6' };
+  const navigation = { ...NAVIGATION, kinds: [domain, term] };
+  const asked = 'fd3dc5be-8e95-5534-a97c-c059af4efa55';
   const completion = {
-    unitId: 'plugin-turns/agent-fill:demo.beta', generation: 1, kind: 'demo.beta', plugin: 'agent-fill',
-    outcome: 'unchanged', answer: 'empty', reused: true, producedIn: 'fill-20261210T063401705Z', produced: 0,
+    unitId: 'plugin-turns/agent-fill:domain', generation: 3, kind: 'domain', plugin: 'agent-fill',
+    outcome: 'unchanged', answer: 'abstained', reused: true, producedIn: 'fill-20261210T063401705Z', produced: 0,
   };
   runAnswer = {
     ...RUN, state: 'completed_partial', phase: 'partial', final: true, finishedAt: new Date().toISOString(), remainingMs: null, publishedUnits: 1, records: 0,
-    selected: ['demo.beta', 'demo.gamma'], order: ['demo.beta', 'demo.gamma'],
+    selected: ['domain', 'doc.term'], order: ['domain', 'doc.term'],
     groups: [
-      { kind: 'demo.beta', group: 'docs', plugin: 'agent-fill', done: 1, total: 1, state: 'published', phase: 'done' },
-      { kind: 'demo.gamma', group: 'docs', plugin: 'agent-fill', done: 0, total: 1, state: 'skipped', phase: 'skipped' },
+      { kind: 'domain', group: 'docs', plugin: 'agent-fill', done: 1, total: 1, state: 'published', phase: 'done' },
+      { kind: 'doc.term', group: 'docs', plugin: 'agent-fill', done: 0, total: 1, state: 'skipped', phase: 'skipped' },
     ],
     units: [
-      { unitId: 'plugin-turns/agent-fill:demo.beta', stage: 'plugin-turns', scope: 'demo.beta', status: 'published', phase: 'done', generation: 1, attempts: 1 },
-      { unitId: 'plugin-turns/agent-fill:demo.gamma', stage: 'plugin-turns', scope: 'demo.gamma', status: 'skipped', phase: 'skipped', generation: 2, attempts: 0,
-        wait: { cause: 'producer', unitId: 'plugin-turns/agent-fill:demo.beta', generation: 1, completion,
-          questions: [{ kind: 'question', uid: 'question-9', text: 'Are these the domains?', answer: null }] } },
+      { unitId: 'plugin-turns/agent-fill:domain', stage: 'plugin-turns', scope: 'domain', status: 'published', phase: 'done', generation: 3, attempts: 1 },
+      { unitId: 'plugin-turns/agent-fill:doc.term', stage: 'plugin-turns', scope: 'doc.term', status: 'skipped', phase: 'skipped', generation: 1, attempts: 0,
+        wait: { cause: 'producer', unitId: 'plugin-turns/agent-fill:domain', generation: 3, completion,
+          questions: [{ kind: 'question', uid: asked, text: 'Which business areas does madarch serve, and which of them are in scope for the first release?', answer: null }] } },
     ],
     entities: [], entityTotals: [], outcomes: [completion], events: [],
   };
-  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
+  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-20261213T122459163Z' }, navigation);
   try {
     // The title states what the run waits on and what that producer answered, never that everything was already written.
-    expect(page.container.querySelector('[data-testid="fill-run-result-title"]')?.textContent).toBe('Ничего не создано: ждёт «Термины» (ответ: не нашёл)');
+    expect(page.container.querySelector('[data-testid="fill-run-result-title"]')?.textContent).toBe('Ничего не создано: ждёт «Домены» (ответ: не нашёл)');
     // The row names the producer, the generation it checked and that generation's own answer.
     const waits = page.container.querySelector('[data-testid="fill-run-unit-waits"]')?.textContent ?? '';
-    expect(waits).toContain('Ждёт: Термины (Агент), поколение 1');
+    expect(waits).toContain('Домены');
+    expect(waits).toContain('поколение 3');
     expect(waits).toContain('фактов нет: данных не нашлось');
     // The record is the earlier run's, and the row says which run produced it.
     expect(page.container.querySelector('[data-testid="fill-run-unit-reused"]')?.textContent).toContain('fill-20261210T063401705Z');
-    // The question that generation asked leads to the page where the person answers it.
-    expect(page.container.querySelector('[data-testid="fill-run-unit-question-link"]')?.getAttribute('href')).toContain('/p/problems');
+    // The question that generation asked opens on its own page, the address the Problems listing links.
+    expect(page.container.querySelector('[data-testid="fill-run-unit-question-link"]')?.getAttribute('href')).toBe(`/e/question/${asked}`);
     expect(page.container.querySelector('[data-testid="fill-run-unit-question-link"]')?.textContent).toBe('Ответить на вопрос');
     // The trace is named by the run itself: «Все» in the source menu does not promise it.
-    expect(page.container.querySelector('[data-testid="fill-run-trace-link"]')?.getAttribute('href')).toContain('source=trace');
+    expect(page.container.querySelector('[data-testid="fill-run-trace-link"]')?.getAttribute('href')).toBe('/p/logs?run=fill-20261213T122459163Z&source=trace');
   } finally { await page.close(); }
 });
 
 /** A generation whose attempts hold no question of its own says the record is missing instead of staying silent. */
 test('a reused generation without a recorded question states the limit', async () => {
-  planAnswer = { plan: AGENT_PLAN };
+  const domain = { ...NAVIGATION.kinds[0]!, kind: 'domain', one: 'Домен', many: 'Домены', definition: 'Домен продукта', group: 'demo.docs', taken: true, count: 0, entryId: 'e5' };
+  const term = { ...NAVIGATION.kinds[1]!, kind: 'doc.term', one: 'Термин', many: 'Термины', definition: 'Термин продукта', group: 'demo.docs', taken: true, count: 0, entryId: 'e6' };
+  const navigation = { ...NAVIGATION, kinds: [domain, term] };
   const completion = {
-    unitId: 'plugin-turns/agent-fill:demo.beta', generation: 1, kind: 'demo.beta', plugin: 'agent-fill',
-    outcome: 'unchanged', answer: 'empty', reused: true, producedIn: 'fill-earlier', produced: 0,
+    unitId: 'plugin-turns/agent-fill:domain', generation: 3, kind: 'domain', plugin: 'agent-fill',
+    outcome: 'unchanged', answer: 'abstained', reused: true, producedIn: 'fill-20261210T063401705Z', produced: 0,
   };
   runAnswer = {
     ...RUN, state: 'completed_partial', phase: 'partial', final: true, finishedAt: new Date().toISOString(), remainingMs: null, publishedUnits: 1, records: 0,
-    selected: ['demo.beta'], order: ['demo.beta'],
-    groups: [{ kind: 'demo.gamma', group: 'docs', plugin: 'agent-fill', done: 0, total: 1, state: 'skipped', phase: 'skipped' }],
-    units: [{ unitId: 'plugin-turns/agent-fill:demo.gamma', stage: 'plugin-turns', scope: 'demo.gamma', status: 'skipped', phase: 'skipped', generation: 2, attempts: 0,
-      wait: { cause: 'producer', unitId: 'plugin-turns/agent-fill:demo.beta', generation: 1, completion, questions: [] } }],
+    selected: ['domain'], order: ['domain'],
+    groups: [{ kind: 'doc.term', group: 'docs', plugin: 'agent-fill', done: 0, total: 1, state: 'skipped', phase: 'skipped' }],
+    units: [{ unitId: 'plugin-turns/agent-fill:doc.term', stage: 'plugin-turns', scope: 'doc.term', status: 'skipped', phase: 'skipped', generation: 1, attempts: 0,
+      wait: { cause: 'producer', unitId: 'plugin-turns/agent-fill:domain', generation: 3, completion, questions: [] } }],
     entities: [], entityTotals: [], outcomes: [completion], events: [],
   };
-  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
+  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' }, navigation);
   try {
     expect(page.container.querySelector('[data-testid="fill-run-unit-question-missing"]')?.textContent).toBe('Вопрос этого поколения в графе не записан.');
     expect(page.container.querySelector('[data-testid="fill-run-unit-question-link"]')).toBeNull();

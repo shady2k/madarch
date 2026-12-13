@@ -771,52 +771,86 @@ test('a historical block without a generation names the unit and borrows no othe
 });
 
 /**
- * A run that inherited its producer's generation answered nothing itself (ALX-3959): the projection marks the completion as
- * the earlier run's, keeps the answer that run gave beside the alias the fill makes of it, and the dependant's wait carries
- * both — so the page says the record was reused instead of presenting it as this run's finding.
+ * The run the owner pressed on 13.12 (ALX-3959): «Термины» waited on «Домены» generation 3, a generation an earlier run had
+ * left with the answer that it found none, and the card has to say so instead of «everything was already written». The
+ * question that answer opened belongs to the earlier run's attempts, and the card of the later run shows it all the same.
  */
-test('a run that inherited a producer\'s generation carries the answer of the run that produced it', async () => {
-  await createRun(owner, { runId: 'reuse-earlier', product: 'reuse-product', at: 40_000 });
-  await createRun(owner, { runId: 'reuse-later', product: 'reuse-product', at: 40_100 });
-  await advanceRun(owner, { runId: 'reuse-later', event: { type: 'plan', at: 40_101, configuration: 'fixture' } });
-  await advanceRun(owner, { runId: 'reuse-later', event: { type: 'start', at: 40_102, stages: 1 } });
-  await createUnit(owner, { unitId: 'plugin-turns/agent:reuse-B', product: 'reuse-product', runId: 'reuse-earlier', stageId: 'plugin-turns', scopeKey: 'B', inputsDigest: 'fixture', retries: 0, at: 40_003 });
-  await createUnit(owner, { unitId: 'plugin-turns/probe-agent:reuse-C', product: 'reuse-product', runId: 'reuse-later', stageId: 'plugin-turns', scopeKey: 'C', inputsDigest: 'fixture', retries: 0, at: 40_103 });
+test('a run names the generation an earlier run left, that run\'s answer and the question it opened', async () => {
+  const earlier = 'fill-20261210T063401705Z';
+  const later = 'fill-20261213T122459163Z';
+  const domain = 'plugin-turns/agent-fill:domain';
+  const term = 'plugin-turns/agent-fill:doc.term';
+  const asked = 'fd3dc5be-8e95-5534-a97c-c059af4efa55';
+  await createRun(owner, { runId: earlier, product: 'shop', at: 50_000 });
+  await createRun(owner, { runId: later, product: 'shop', at: 50_100 });
+  await advanceRun(owner, { runId: later, event: { type: 'plan', at: 50_101, configuration: 'fixture' } });
+  await advanceRun(owner, { runId: later, event: { type: 'start', at: 50_102, stages: 1 } });
+  await createUnit(owner, { unitId: domain, product: 'shop', runId: earlier, stageId: 'plugin-turns', scopeKey: 'domain', inputsDigest: 'fixture', retries: 0, at: 50_003 });
+  await createUnit(owner, { unitId: term, product: 'shop', runId: later, stageId: 'plugin-turns', scopeKey: 'doc.term', inputsDigest: 'fixture', retries: 0, at: 50_103 });
   await owner.transaction('write', async (tx) => {
-    const earlierUid = await readRunGraphUidIn(tx, 'reuse-earlier');
-    const laterUid = await readRunGraphUidIn(tx, 'reuse-later');
-    const unitUid = await readUnitGraphUidIn(tx, 'plugin-turns/agent:reuse-B', 1);
-    if (earlierUid === undefined || laterUid === undefined || unitUid === undefined) throw new Error('fixture unit is absent');
-    // The earlier run answered that it found nothing, and the later run inherited that generation rather than asking again.
-    await putFillVertexIn(tx, 'system.unit', unitUid, {
-      unit_name: 'plugin-turns/agent:reuse-B', generation: 1, product_name: 'reuse-product', stage_name: 'plugin-turns',
-      produced_kind: 'demo.beta', producer: 'agent-fill', state: 'published', published_at: 40_010,
-      outcome: 'empty', produced: 0, reason: 'nothing in this partition',
+    const produced = await readRunGraphUidIn(tx, earlier);
+    const reusing = await readRunGraphUidIn(tx, later);
+    const unit = await readUnitGraphUidIn(tx, domain, 1);
+    if (produced === undefined || reusing === undefined || unit === undefined) throw new Error('fixture lineage is missing');
+    // The earlier run's agent was asked about the repository's domains and answered that it found none; the later run
+    // inherited that generation rather than asking again, and the store numbers it generation 3.
+    await putFillVertexIn(tx, 'system.unit', unit, {
+      unit_name: domain, generation: 3, product_name: 'shop', stage_name: 'plugin-turns',
+      produced_kind: 'domain', producer: 'agent-fill', state: 'published', published_at: 50_010,
+      outcome: 'abstained', produced: 0, reason: 'the agent found no domain in this repository',
     }, [
-      fillEdge('system.unit-run', 'system.unit', unitUid, 'system.run', earlierUid),
-      fillEdge('system.run-inherited-unit', 'system.run', laterUid, 'system.unit', unitUid),
+      fillEdge('system.unit-run', 'system.unit', unit, 'system.run', produced),
+      fillEdge('system.run-inherited-unit', 'system.run', reusing, 'system.unit', unit),
     ]);
   });
   await owner.transaction('write', async (tx) => {
-    const dependant = await readUnitGraphUidIn(tx, 'plugin-turns/probe-agent:reuse-C', 1);
-    if (dependant === undefined) throw new Error('fixture unit is absent');
-    await putFillVertexIn(tx, 'system.unit', dependant, { state: 'blocked' });
+    const waiting = await readUnitGraphUidIn(tx, term, 1);
+    if (waiting === undefined) throw new Error('fixture unit is absent');
+    await putFillVertexIn(tx, 'system.unit', waiting, { state: 'skipped' });
   });
-  const sentence = (await import('../src/fill/wait-cause.js')).producerBlockReason('plugin-turns/agent:reuse-B', 1, 'empty');
-  await appendProgress(owner, { runId: 'reuse-later', at: 40_011, stage: 'plugin-turns', unitId: 'plugin-turns/probe-agent:reuse-C', generation: 1, kind: 'unit-blocked', summary: sentence });
-  const detail = await readFillRunDetail(owner, 'reuse-later', { now: 40_020, detail: true }) as unknown as {
+  // The question that generation's attempt opened: the journal keeps it by unit and generation, and the attempt that asked
+  // it belongs to the earlier run.
+  const { bindTestWriteCapability } = await import('./write-capability-fixture.js');
+  const { publishGraphDrafts } = await import('../src/graph/write.js');
+  const { EMPTY_CONTRACT } = await import('../src/graph/contract.js');
+  const { AGENT_JOURNAL_ATTEMPT, AGENT_JOURNAL_QUESTION_ATTEMPT } = await import('../src/graph/agent-journal.js');
+  const attempt = newUid();
+  await owner.transaction('write', async (tx) => {
+    await bindTestWriteCapability(tx, EMPTY_CONTRACT);
+    await publishGraphDrafts(tx, EMPTY_CONTRACT, {
+      vertices: [
+        { kind: 'question', key: {}, uid: asked, producer: 'fixture', producerVersion: '1', values: { question: 'Which business areas does madarch serve, and which of them are in scope for the first release?', answer: '' } },
+        { kind: AGENT_JOURNAL_ATTEMPT, key: {}, uid: attempt, producer: 'fixture', producerVersion: '1', values: { unit_name: domain, run_name: earlier, unit_generation: 3, job: 'agent-fill:domain', job_attempt: 1 } },
+      ],
+      removals: [],
+      edges: [{
+        kind: AGENT_JOURNAL_QUESTION_ATTEMPT, from: { kind: 'question', key: {}, uid: asked },
+        to: { kind: AGENT_JOURNAL_ATTEMPT, key: {}, uid: attempt }, producer: 'fixture', producerVersion: '1',
+      }],
+    });
+  });
+  const sentence = (await import('../src/fill/wait-cause.js')).producerBlockReason(domain, 3, 'abstained');
+  await appendProgress(owner, { runId: later, at: 50_011, stage: 'plugin-turns', unitId: term, generation: 1, kind: 'unit-blocked', summary: sentence });
+  const detail = await readFillRunDetail(owner, later, {
+    now: 50_020, detail: true, contract: EMPTY_CONTRACT,
+    question: { kind: 'question', text: 'question', answer: 'answer' },
+  }) as unknown as {
     readonly outcomes: readonly Record<string, unknown>[];
     readonly units: readonly Record<string, unknown>[];
   };
   // The alias is the fill's own bookkeeping, and the answer beside it is what the producing run said.
   expect(detail.outcomes).toEqual([expect.objectContaining({
-    unitId: 'plugin-turns/agent:reuse-B', generation: 1, outcome: 'unchanged', answer: 'empty', reused: true, producedIn: 'reuse-earlier', produced: 0,
+    unitId: domain, generation: 3, outcome: 'unchanged', answer: 'abstained', reused: true,
+    producedIn: earlier, produced: 0, kind: 'domain', plugin: 'agent-fill',
   })]);
-  const blocked = detail.units.find((unit) => unit.unitId === 'plugin-turns/probe-agent:reuse-C');
-  expect(blocked).toMatchObject({
+  // The dependant names the generation it checked, that generation's completion and the question the attempt opened.
+  const waiting = detail.units.find((unit) => unit.unitId === term);
+  expect(waiting).toMatchObject({
+    status: 'skipped',
     wait: {
-      cause: 'producer', unitId: 'plugin-turns/agent:reuse-B', generation: 1,
-      completion: expect.objectContaining({ reused: true, producedIn: 'reuse-earlier', answer: 'empty' }),
+      cause: 'producer', unitId: domain, generation: 3,
+      completion: expect.objectContaining({ reused: true, producedIn: earlier, answer: 'abstained' }),
+      questions: [{ kind: 'question', uid: asked, text: 'Which business areas does madarch serve, and which of them are in scope for the first release?', answer: null }],
     },
   });
 });

@@ -161,7 +161,8 @@ test('run snapshots bind producer outcomes to their run and invalidate after an 
     });
     const inherited = await readRunStateSnapshot(opened.owner, 'other', { previous: other });
     expect(inherited.units).toEqual([]);
-    expect(inherited.producerOutcomes).toEqual([{ runId: 'other', unitId: 'source/one', generation: 1, plugin: 'external', kind: 'example', outcome: 'unchanged', produced: 1 }]);
+    // The alias names the run that answered and keeps that run's own answer beside the fill's bookkeeping (ALX-3959).
+    expect(inherited.producerOutcomes).toEqual([{ runId: 'other', unitId: 'source/one', generation: 1, plugin: 'external', kind: 'example', outcome: 'unchanged', produced: 1, producedIn: 'run', sourceOutcome: 'completed' }]);
   } finally { await opened.close(); }
 }, 30_000);
 

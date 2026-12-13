@@ -25,7 +25,7 @@ import {
   type FillPlanView, type FillRunCompletion, type FillRunDetail, type FillRunGroup, type FillRunWait,
 } from './command.js';
 import { Input } from './ui/input.js';
-import { logsAddress, PAGE_ADDRESSES, prepareAddress, RUNS_PAGE } from '../address.js';
+import { entityAddress, logsAddress, PAGE_ADDRESSES, prepareAddress, RUNS_PAGE } from '../address.js';
 import { InlineCode } from './ui/inline-content.js';
 import { OfflineAction } from './ui/offline-action.js';
 import { useConnection } from '../connection.js';
@@ -979,15 +979,20 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
                       // was asked» when the record was simply not kept (ALX-3959).
                       <Paragraph small tone="muted" data-testid="fill-run-unit-question-missing">{t('knowledge.fillRun.questionNotRecorded')}</Paragraph>
                     )}
-                    {asked.map((question) => (
-                      <Paragraph small key={question.uid} data-testid="fill-run-unit-question">
-                        <TextLink
-                          href={context.base + PAGE_ADDRESSES.problems}
-                          onClick={(event) => { event.preventDefault(); context.open(PAGE_ADDRESSES.problems); }}
-                          data-testid="fill-run-unit-question-link"
-                        >{t(question.answer === null ? 'knowledge.fillRun.answerQuestion' : 'knowledge.fillRun.openQuestion')}</TextLink>
-                      </Paragraph>
-                    ))}
+                    {asked.map((question) => {
+                      // The question's own page, the address the Problems listing itself links to: the reader reaches
+                      // the question that was asked, not a list they then have to search (ALX-3959, ALX-3472).
+                      const href = entityAddress(question.kind, question.uid);
+                      return (
+                        <Paragraph small key={question.uid} data-testid="fill-run-unit-question">
+                          <TextLink
+                            href={context.base + href}
+                            onClick={(event) => { event.preventDefault(); context.open(href); }}
+                            data-testid="fill-run-unit-question-link"
+                          >{t(question.answer === null ? 'knowledge.fillRun.answerQuestion' : 'knowledge.fillRun.openQuestion')}</TextLink>
+                        </Paragraph>
+                      );
+                    })}
                     {unit.wait?.unitId === undefined ? null : (
                       <Paragraph small>
                         <TextLink
