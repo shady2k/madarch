@@ -112,7 +112,7 @@ test('CLI signs in explicitly, selects one credential, and keeps fill credential
     expect((await run([...status, '--token-file', fileToken], { MADARCH_TOKEN: 'wrong' })).err).toContain('MADARCH_TOKEN');
     expect((await run([...status, '--token-file', '/missing'])).exit).toBe(1);
     expect((await fetch(server.url + '/api/products', { headers: headers(token) })).status).toBe(200);
-    for (const { method, path } of server.routes().filter(route => route.method !== 'ALL')) {
+    for (const { method, path } of server.routes().filter(route => route.method !== 'ALL' && !route.path.startsWith('/api/pairing/'))) {
       const address = server.url + path.replace(/\/:\w+(?=\/|$)/g, '/example');
       const options = { method, headers: { ...headers(token), 'content-type': 'application/json', origin: server.url } };
       const invalid = await fetch(address + '?unexpected=1', options);

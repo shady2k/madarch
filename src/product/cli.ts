@@ -22,6 +22,7 @@ import { wikiWords } from './wiki-words.js';
 import { stopChildWithin } from './child-stop.js';
 import { Command, CommanderError, Option } from 'commander';
 import { credentialHelp } from '../operations/credentials.js';
+import { configureConnectCommand } from './cli-pairing.js';
 import { configureAuthCommands } from './cli-authorization.js';
 import { configureOperationCommands } from './graph-cli.js';
 import { operations } from '../operations/registry.js';
@@ -64,6 +65,7 @@ const SHORT_HELP = [
   'Server:',
   '  start     Start one background server for every product',
   '  auth      Sign the CLI in to a server',
+  '  connect   Pair a client with a person’s approval in the wiki',
   '  login     Print a one-time browser sign-in link',
   '  stop      Stop the background server',
   '  status    Show it: address, pid, uptime, products',
@@ -142,6 +144,7 @@ interface CommandSpec {
 
 /** The specs the subcommands answer to, whole. */
 export const COMMANDS: Record<string, CommandSpec> = {
+  connect: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
   auth: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
   start: { positionals: [], flags: { home: true, product: false, port: true, open: true, branch: false, yes: false, host: true } },
   login: { positionals: [], flags: { home: true, product: false, port: false, open: true, branch: false, yes: false } },
@@ -292,6 +295,7 @@ function configureProductCommand(
   const child = program.command(name);
   if (native !== undefined) {
     if (name === 'auth') configureAuthCommands(child, native.acceptExit);
+    else if (name === 'connect') configureConnectCommand(child, native.acceptExit);
     else configureOperationCommands(child, name, native.acceptExit, [name, ...given]);
     return;
   }
@@ -397,7 +401,7 @@ type CommanderOptions = Omit<Parsed, 'words' | 'open' | 'yes' | 'json'> & {
 const operationGroups = new Set(operations.flatMap(entry => entry.command === undefined ? [] : [entry.command[0]!]));
 
 function usesNativeCommands(args: readonly string[]): boolean {
-  return args[0] === 'auth' || operationGroups.has(args[0]!);
+  return args[0] === 'auth' || args[0] === 'connect' || operationGroups.has(args[0]!);
 }
 
 export function createProductCommand(
@@ -418,7 +422,7 @@ export function createProductCommand(
     if (native && !attemptRoot && name !== args[0]) continue;
     if (native && attempt &&
         !operations.some(entry => entry.command?.[0] === name && entry.audiences.includes('attempt'))) continue;
-    if (native && !attempt && name !== 'auth' &&
+    if (native && !attempt && name !== 'auth' && name !== 'connect' &&
         !operations.some(entry => entry.command?.[0] === name && (entry.audiences.includes('published') || entry.audiences.includes('local')))) continue;
     configureProductCommand(program, name, spec, given, input, value => { parsed = value; }, native
       ? { acceptExit: code => { exit = code; } } : undefined);

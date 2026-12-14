@@ -2179,6 +2179,12 @@
   },
   "settings": {
     "access": {
+      "pairing": {
+        "request": "Клиент {{name}} хочет подключиться",
+        "proposedProduct": "Запрошенный продукт: {{product}}",
+        "approve": "Одобрить",
+        "reject": "Отклонить"
+      },
       "title": "Делегированный доступ",
       "name": "Имя клиента",
       "product": "Продукт",

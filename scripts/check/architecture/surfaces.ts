@@ -6,8 +6,8 @@
  * Read registrations and discovery from the CLI and the product and attempt handlers.
  * The bound cases exercise the graph and plugin on their real transports.
  *
- * - one operation = exactly one command, one route, one OpenAPI entry and one
- *   discovery record, and no surface answers an operation the registry does not hold;
+ * - each published operation has one route, OpenAPI entry and discovery record.
+ *   Operations also have a command except the explicitly browser-only approvals.
  * - the operations a surface offers in one context are the operations the registry
  *   allows in that context, so a surface that forgets one, or invents one, fails;
  * - the required fields, the defaults and the machine error codes a surface states
@@ -35,6 +35,7 @@ import { parseSync } from '@swc/core';
 import type { Command } from 'commander';
 import type { Hono } from 'hono';
 import { startAgentGraph, type AgentGraphSource } from '../../../src/fill/attempt-api.js';
+import { createHttpAccess } from '../../../src/server/browser-authorization.js';
 import { createHandler, type ServerHandler } from '../../../src/server/http.js';
 import { createHttpAccess, type ClassifiedHttpRoute } from '../../../src/server/browser-authorization.js';
 import type { BrowserAuthorization } from '../../../src/adapters/browser-authorization.js';
@@ -134,6 +135,7 @@ export const SERVICE_COMMANDS: readonly { readonly command: string; readonly why
   { command: 'bootstrap', why: 'clones the code repositories a product names, before any server reads it' },
   { command: 'catalogue', why: 'writes the starter rules a product manifest does not declare, on disk' },
   { command: 'clone', why: 'clones a product from its remote into the products home' },
+  { command: 'connect', why: 'pairs a new client with a person’s approval in the wiki and saves the issued delegated token' },
   { command: 'daemon-serve', why: 'the server process itself, started by the products home' },
   { command: 'init', why: 'makes a product folder and its manifests, before a product exists' },
   { command: 'login', why: 'issues a one-time sign-in code to the local installation operator' },
@@ -159,7 +161,9 @@ export const SERVICE_COMMANDS: readonly { readonly command: string; readonly why
  * commands and GraphQL (the page templates of decision 0036). Everything else is an
  * operation, or it is not answered at all.
  */
-export const SERVICE_ROUTES: readonly (SurfaceRoute & { readonly why: string })[] = [
+export const SERVICE_ROUTES: readonly (SurfaceRoute & { readonly why: string; readonly access?: 'pre-login' })[] = [
+  { method: 'POST', path: '/api/pairing/requests', access: 'pre-login', why: 'requests a person’s approval for a new client' },
+  { method: 'POST', path: '/api/pairing/claim', access: 'pre-login', why: 'exchanges a pairing wait token for an approved delegated token' },
   { method: 'POST', path: '/graphql', why: 'the page templates of decision 0036 are composed through GraphQL' },
   { method: 'GET', path: '/graphql/schema', why: 'the schema the page templates are composed against' },
   { method: 'GET', path: '/render/diagram', why: 'a diagram the reader asks for, built from the graph read layer' },
@@ -294,6 +298,12 @@ function canonical(value: unknown): unknown {
 
 const same = (left: unknown, right: unknown): boolean => JSON.stringify(canonical(left)) === JSON.stringify(canonical(right));
 
+const browserAccessOperations = new Map<string, SurfaceRoute>([
+  ['access.pairing.list', { method: 'GET', path: '/api/pairing-requests' }],
+  ['access.pairing.approve', { method: 'POST', path: '/api/pairing-requests/:id' }],
+  ['access.pairing.reject', { method: 'POST', path: '/api/pairing-requests/:id/reject' }],
+]);
+
 /** What an entry of the registry must be to build one surface, and no more than one. */
 export function registryTableViolations(entries: readonly Operation[]): ArchitectureViolation[] {
   const found: ArchitectureViolation[] = [];
@@ -313,7 +323,14 @@ export function registryTableViolations(entries: readonly Operation[]): Architec
       commands.set(command, entry.id);
       if (entry.command.length === 0) found.push(violationOf(file, 1, `${entry.id} names an empty command`));
     }
-    if ((entry.method !== undefined || entry.path !== undefined) &&
+    const browserRoute = browserAccessOperations.get(entry.id);
+    if (browserRoute !== undefined) {
+      if (entry.command !== undefined || entry.stdio !== undefined || entry.delegation !== undefined ||
+          entry.permission !== 'access' || !same(entry.audiences, ['published']) ||
+          entry.method !== browserRoute.method || entry.path !== browserRoute.path) {
+        found.push(violationOf(file, 1, `${entry.id} must use its person-only HTTP route`));
+      }
+    } else if ((entry.method !== undefined || entry.path !== undefined) &&
         (entry.method === undefined || entry.path === undefined || entry.command === undefined)) {
       found.push(violationOf(file, 1, `${entry.id} must declare one HTTP method, path and command`));
     }
@@ -411,7 +428,7 @@ export function builtRouteViolations(entries: readonly Operation[], scope: Opera
   const file = scope.audience === 'attempt' ? 'src/fill/attempt-api.ts' : 'src/server/http.ts';
   const keyOf = (route: SurfaceRoute) => `${route.method} ${route.path}`;
   const expectedKeys = new Set([...expectedRoutes(entries, scope).map(keyOf), 'GET /api/openapi.json']);
-  const allowed = new Set(scope.audience === 'published' ? SERVICE_ROUTES.map(keyOf) : []);
+  const allowed = new Set(scope.audience === 'published' ? SERVICE_ROUTES.filter(route => route.access !== 'pre-login').map(keyOf) : []);
   const answered = new Map<string, number>();
   for (const route of built.routes) {
     const key = keyOf(route);
@@ -662,7 +679,7 @@ export interface SourceRoute {
 export function routeSourceViolations(
   source: readonly SourceRoute[],
   operationRoutes: readonly SurfaceRoute[],
-  serviceRoutes: readonly SurfaceRoute[] = SERVICE_ROUTES,
+  serviceRoutes: readonly SurfaceRoute[] = SERVICE_ROUTES.filter(route => route.access !== 'pre-login'),
   homeRoutes: readonly SurfaceRoute[] = HOME_ROUTES,
 ): ArchitectureViolation[] {
   const found: ArchitectureViolation[] = [];
@@ -1252,6 +1269,17 @@ export async function surfaceViolations(root: string): Promise<ArchitectureViola
   found.push(...registryTableViolations(operations));
   found.push(...scopePermissionViolations(root));
   found.push(...surfaceImportViolations(root));
+
+  const unused = async () => { throw new Error('Route inspection must not use the authorization store.'); };
+  const boundary = createHttpAccess({
+    appFolder: undefined, daemonToken: undefined,
+    authorization: { exchange: unused, authenticateBearer: unused, authenticate: unused, renew: unused },
+  }).routes([]);
+  for (const route of SERVICE_ROUTES.filter(route => route.access === 'pre-login')) {
+    if (!boundary.some(entry => entry.method === route.method && entry.path === route.path && entry.access === route.access)) {
+      found.push(violationOf('src/server/browser-authorization.ts', 1, `${route.method} ${route.path} must be pre-login`));
+    }
+  }
 
   const published = publishedScope();
   const handler = publishedHandler(published);

@@ -2,7 +2,8 @@ import { withSpan } from '../obs/trace.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { accessRights, type AccessRights, type DelegatedPrincipal } from '../delegated-access.js';
 import { delegatedTokenPrefix } from '../operations/credentials.js';
-import type { DatabaseOwner } from './database-owner.js';
+import type { DatabaseOwner, OuterTransaction } from './database-owner.js';
+import { pairingAccess } from './pairing.js';
 
 const projection = 'id, client_name, rights, delegated_by, created_at, expires_at, revoked_at, last_used_at';
 
@@ -29,20 +30,24 @@ function hash(token: string): string {
   return createHash('sha256').update(token).digest('hex');
 }
 
+async function issueDelegatedAccess(tx: OuterTransaction, owner: string, name: string, rights: AccessRights, time: Date, expires: Date) {
+  if (expires <= time) return undefined;
+  const token = delegatedTokenPrefix + randomBytes(32).toString('base64url');
+  const result = await tx.query<AccessRow>(`
+    INSERT INTO auth_delegated_tokens (client_name, secret_hash, rights, delegated_by, created_at, expires_at)
+    SELECT $1, $2, $3::jsonb, id, $5, $6 FROM auth_principals WHERE id = $4 AND local_owner AND kind = 'person'
+    RETURNING ${projection}`, [name, hash(token), JSON.stringify(rights), owner, time, expires]);
+  const row = result.rows[0];
+  return row === undefined ? undefined : { token, access: metadata(row) };
+}
+
 export function delegatedAccess(db: DatabaseOwner, now: () => number) {
   return {
     now,
+    pairing: pairingAccess(db, now, hash, issueDelegatedAccess),
     async create(owner: string, name: string, rights: AccessRights, expiresAt: string) {
-      const token = delegatedTokenPrefix + randomBytes(32).toString('base64url');
-      const time = new Date(now());
-      const expires = new Date(expiresAt);
-      if (expires <= time) return undefined;
-      const result = await withSpan('auth.delegation.create', {}, () => db.run(tx => tx.query<AccessRow>(`
-        INSERT INTO auth_delegated_tokens (client_name, secret_hash, rights, delegated_by, created_at, expires_at)
-        SELECT $1, $2, $3::jsonb, id, $5, $6 FROM auth_principals WHERE id = $4 AND local_owner AND kind = 'person'
-        RETURNING ${projection}`, [name, hash(token), JSON.stringify(rights), owner, time, expires])));
-      const row = result.rows[0];
-      return row === undefined ? undefined : { token, access: metadata(row) };
+      return withSpan('auth.delegation.create', {}, () => db.run(tx =>
+        issueDelegatedAccess(tx, owner, name, rights, new Date(now()), new Date(expiresAt))));
     },
     async list(owner: string) {
       const result = await withSpan('auth.delegation.list', {}, () => db.run(tx => tx.query<AccessRow>(`
