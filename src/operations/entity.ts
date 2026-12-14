@@ -9,6 +9,14 @@ const uid = z.string().min(1);
 const values = z.record(z.string(), z.json()).optional();
 const words = z.string().optional();
 const ifRevision = z.string().min(1).refine(value => [...value].every(digit => digit >= '0' && digit <= '9')).optional();
+const link = z.strictObject({
+  edge: z.string().min(1),
+  target: z.string().refine(isCanonicalUuid, 'Supply a canonical entity UID.'),
+  side: z.enum(['from', 'to']).optional(),
+  discriminator: z.string().min(1).optional(),
+  values: z.record(z.string(), z.json()).optional(),
+});
+const links = z.array(link).optional();
 const entity = z.strictObject({
   uid, id: z.string(), revision: z.string(), values: z.record(z.string(), z.json()), assertions: z.array(z.record(z.string(), z.json())),
 });
@@ -23,10 +31,12 @@ const valueOptions = [
   { name: 'words', type: 'string', help: 'Keep these exact words with the change' },
 ] as const;
 const revisionOption = { name: 'ifRevision', type: 'string', help: 'Revision returned by the previous read' } as const;
+const linkOption = { name: 'link', type: 'string', path: ['links'], repeatJson: true, help: 'Link an existing entity through a declared edge as JSON (repeatable)' } as const;
 
 function authored(context: OperationContext, action: 'list' | 'create' | 'update' | 'delete', { kind, ...args }: {
   kind: string; uid?: string; values?: Record<string, unknown>; words?: string; ifRevision?: string;
-  keyEdges?: Record<string, string>; catalogueRevision?: string;
+  keyEdges?: Record<string, string>; links?: { edge: string; target: string; side?: 'from' | 'to'; discriminator?: string; values?: Record<string, unknown> }[];
+  catalogueRevision?: string;
 }) {
   if (context.product === undefined) throw new Error('Published entity operation requires a product.');
   const grant = context.delegated;
@@ -52,10 +62,11 @@ export const entityOperations = [
     help: 'Create one authored entity', example: 'madarch entity create doc.term --field title=Queue',
     argument: kindArgument, options: [...valueOptions,
       { name: 'keyEdge', type: 'assignments', path: ['keyEdges'], help: 'Set a published key edge as role=parent-uid (repeatable)', repeat: true },
+      linkOption,
       { name: 'catalogueRevision', type: 'string', help: 'Require the catalogue revision returned by graph schema' },
     ], stdin: true, errors: productErrors, successStatus: 201,
     input: z.strictObject({
-      kind, values, words,
+      kind, values, words, links,
       keyEdges: z.record(z.string().min(1), z.string().refine(isCanonicalUuid, 'Supply a canonical parent UID.')).optional(),
       catalogueRevision: z.string().min(1).optional(),
     }), output: changedEntity, run: (context, input) => authored(context, 'create', input),
@@ -64,8 +75,8 @@ export const entityOperations = [
     id: 'entity.update', command: ['entity', 'update'], method: 'PATCH', path: '/api/entities/:uid', permission: 'author', audiences: published,
     delegation: { action: 'update', kinds: input => [input.kind] },
     help: 'Update one authored entity', example: 'madarch entity update doc.term <uid> --field title=Queue --if-revision 10',
-    argument: kindArgument, trailingArgument: uidArgument, options: [...valueOptions, revisionOption], stdin: true, revision: true, errors: productErrors,
-    input: z.strictObject({ uid, kind, values, words, ifRevision }), output: changedEntity, run: (context, input) => authored(context, 'update', input),
+    argument: kindArgument, trailingArgument: uidArgument, options: [...valueOptions, revisionOption, linkOption], stdin: true, revision: true, errors: productErrors,
+    input: z.strictObject({ uid, kind, values, words, links, ifRevision }), output: changedEntity, run: (context, input) => authored(context, 'update', input),
   }),
   operation({
     id: 'entity.delete', command: ['entity', 'delete'], method: 'DELETE', path: '/api/entities/:uid', permission: 'author', audiences: published,

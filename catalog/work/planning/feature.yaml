@@ -55,6 +55,7 @@ details:
   - { from: done, to: open }
   - { from: done, to: archived }
   - { from: archived, to: open }
+origin: person
 fields:
 - name: name
   type: text

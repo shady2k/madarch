@@ -14,6 +14,7 @@ relation-constraints:
   in:
   - contains
 template-policy: none
+origin: person
 labels:
   en:
     one: Requirement baseline

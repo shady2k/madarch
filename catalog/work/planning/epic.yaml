@@ -30,6 +30,7 @@ relation-constraints:
   - epic.contains
 template-policy: page
 source: graph
+origin: person
 fields:
 - name: name
   type: text

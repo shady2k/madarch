@@ -212,6 +212,15 @@ export function catalogueRequests(contract: GraphContract) {
     ...(kind.repeats ? { discriminator: text } : {}), values: fields(kind.fields, false).optional(),
   })));
   const attachedEdges = z.array(attachedEdge).optional();
+  const authoredLinkTarget = z.string().refine(isCanonicalUuid, 'Supply a canonical entity UID.');
+  const authoredLinkOptions = contract.edge.filter(kind => kind.capability !== 'system' && kind.reservedCapability !== true && !kind.name.startsWith('system.')).map(kind => z.strictObject({
+    edge: z.literal(kind.name), target: authoredLinkTarget, side: z.enum(['from', 'to']).optional(),
+    ...(kind.repeats ? { discriminator: text } : {}), values: fields(kind.fields, false).optional(),
+  }));
+  const authoredLink = authoredLinkOptions.length === 0 ? z.never()
+    : authoredLinkOptions.length === 1 ? authoredLinkOptions[0]! : z.discriminatedUnion('edge',
+      authoredLinkOptions as [(typeof authoredLinkOptions)[number], ...(typeof authoredLinkOptions)[number][]]);
+  const authoredLinks = z.array(authoredLink).optional();
   const vertices = contract.vertex.map(kind => {
     const attributes = kind.fields.filter(field => !kind.key.includes(field.name));
     const identity = { kind: z.literal(kind.name), key: keyOf(kind).optional(), keyEdges: keyEdgesByKind.get(kind.name)!.optional(), id: uid.optional() };
@@ -227,6 +236,7 @@ export function catalogueRequests(contract: GraphContract) {
           values: creating && declared.some(field => field.nullable !== true) ? fields(declared, true) : fields(declared, creating).optional(),
           ...(creating && Object.keys(parents).length > 0 ? { keyEdges: z.strictObject(parents) } : {}),
           ...(creating ? { catalogueRevision: text.optional() } : {}),
+          ...(action === 'create' || action === 'edit' ? { links: authoredLinks } : {}),
           words, ifRevision: text.optional(), recordUnchanged: z.boolean().optional(),
         });
       },
