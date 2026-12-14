@@ -372,16 +372,16 @@ test('the published create operation uses declared key edges and preserves deleg
   });
   expect(editedNote.status, await editedNote.clone().text()).toBe(200);
   expect(await editedNote.json()).toMatchObject({
-    entity: { uid: otherParent },
-    author: { id: noteGrant.access.delegatedBy },
-    delegation: { id: noteGrant.access.id, client: 'Note editor' },
+    entity: { uid: otherParent, values: { title: newTitle } },
+    author: { id: original.author.id },
+    delegation: { id: noteGrant.access.id, client: 'Note editor', delegatedBy: noteGrant.access.delegatedBy },
   });
   const beforeTitle = beforeEdit.data!.entity.details.find((detail: { name: string }) => detail.name === 'title');
   expect(await otherParentHistory()).toMatchObject({ data: { entity: { details: expect.arrayContaining([
     { name: 'title', assertions: expect.arrayContaining([
       ...beforeTitle.assertions,
       expect.objectContaining({
-        value: newTitle, author: { id: noteGrant.access.delegatedBy },
+        value: newTitle, author: { id: original.author.id },
         delegation: { client: 'Note editor', confirmedBy: 'delegated-token' },
       }),
     ]) },
