@@ -166,6 +166,8 @@ export interface ServerOptions {
    * left out. A store is opened when its product's wiki is first asked for.
    */
   knowledgeRoot?: string;
+  daemonStartedAt?: number;
+  directFillRunId?: (productFolder: string) => string | undefined;
   /**
    * Starts the agent that writes a product's pages when its fill runs with an agent chosen
    * (madarch-m38l.3). Left out, the chosen agent's ACP adapter is started; tests give a scripted one.
@@ -384,7 +386,7 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
    * watched a home nothing served).
    */
   const serveHome = options.productHome ?? (options.productFolder === undefined ? productsHome(env as Record<string, string | undefined>) : dirname(options.productFolder));
-  const knowledgeHost = new KnowledgeHost(options.knowledgeRoot ?? joinPath(serveHome, '.madarch', 'knowledge'), undefined, { env, errorLog, fillQueued: true, ...(options.readDeadlineMs === undefined ? {} : { readDeadlineMs: options.readDeadlineMs }), ...(process.env.MADARCH_SNAPSHOT_MS === undefined ? {} : { snapshotMs: Number(process.env.MADARCH_SNAPSHOT_MS) }), ...(options.knowledgeAgentFactory === undefined ? {} : { agentFactory: options.knowledgeAgentFactory }), ...(options.knowledgeChoicesQuery === undefined ? {} : { choicesQuery: options.knowledgeChoicesQuery }) });
+  const knowledgeHost = new KnowledgeHost(options.knowledgeRoot ?? joinPath(serveHome, '.madarch', 'knowledge'), undefined, { env, errorLog, fillQueued: true, daemonStartedAt: options.daemonStartedAt, directFillRunId: options.directFillRunId, ...(options.readDeadlineMs === undefined ? {} : { readDeadlineMs: options.readDeadlineMs }), ...(process.env.MADARCH_SNAPSHOT_MS === undefined ? {} : { snapshotMs: Number(process.env.MADARCH_SNAPSHOT_MS) }), ...(options.knowledgeAgentFactory === undefined ? {} : { agentFactory: options.knowledgeAgentFactory }), ...(options.knowledgeChoicesQuery === undefined ? {} : { choicesQuery: options.knowledgeChoicesQuery }) });
   /** A browser opening a page of a wiki starts that product's reader at once, so the page's own requests find it started; a probe or a script does not. */
   const opensPage = (request: Request): boolean => request.method === 'GET' && (request.headers.get('accept') ?? '').includes('text/html');
   let productNames: () => { name: string; folder: string }[] = () => (product === undefined ? [] : [{ name: product.name, folder: basename(product.folder) }]);

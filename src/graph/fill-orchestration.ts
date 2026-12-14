@@ -1015,14 +1015,15 @@ export async function askRunControl(database:OrchestratorDatabase,request:{reado
 export async function askRunStop(database:OrchestratorDatabase,request:{
  readonly runId:string;readonly at:number;readonly whileStates:readonly string[];readonly cause:string;readonly orphanAfterMs:number;
  readonly queueState?:(tx:OuterTransaction,unitIds:readonly string[])=>Promise<RunJobState>;
-}):Promise<'asked'|'cancel'|null>{return await transaction(database,'write',async tx=>{
+}):Promise<'asked'|'unavailable'|'cancel'|'cancel-paused'|null>{return await transaction(database,'write',async tx=>{
  await locked(tx);const uid=await readRunGraphUidIn(tx,request.runId);
  if(uid===undefined)return null;
  const run=await readRunIn(tx,request.runId);
  if(run===null||!request.whileStates.includes(run.state))return null;
  // A paused run no longer polls. Record its cancellation intent here, just as for an abandoned run.
- if(run.state!=='paused'){
+ if (run.state !== 'paused') {
   let queueState:RunJobState|undefined;
+  let unavailable=request.queueState===undefined;
   const readQueue=request.queueState;
   if(readQueue!==undefined){
    const units=await runUnits(tx,request.runId);
@@ -1031,7 +1032,7 @@ export async function askRunStop(database:OrchestratorDatabase,request:{
    queueState=await withSpan('graph.stop.queue-read',{},async()=>{
     await tx.query('SAVEPOINT stop_queue_read');
     try{return await readQueue(tx,unitIds);}
-    catch{await tx.query('ROLLBACK TO SAVEPOINT stop_queue_read');return undefined;}
+    catch{await tx.query('ROLLBACK TO SAVEPOINT stop_queue_read');unavailable=true;return undefined;}
     finally{await tx.query('RELEASE SAVEPOINT stop_queue_read');}
    });
    if(queueState==='absent'&&run.state!=='cancelling'){
@@ -1045,7 +1046,7 @@ export async function askRunStop(database:OrchestratorDatabase,request:{
    }
   }
   if(queueState===undefined||queueState==='unfinished'){
-   await write(tx,'system.run',uid,{control_action:'stop',control_at:request.at});return 'asked';
+   await write(tx,'system.run',uid,{control_action:'stop',control_at:request.at});return unavailable?'unavailable':'asked';
   }
  }
  if(run.state!=='cancelling'){
@@ -1053,7 +1054,7 @@ export async function askRunStop(database:OrchestratorDatabase,request:{
   if(!cancelled.ok)return null;
   await appendProgressIn(tx,{runId:request.runId,at:request.at,stage:'',unitId:'',generation:null,kind:'run-cancelling',summary:`the run is cancelling: ${request.cause}`});
  }
- return 'cancel';
+ return run.state==='paused'?'cancel-paused':'cancel';
 });}
 /**
  * One run's saved control, read without taking it (ALX-2172): the reader that holds the run takes the control on the run's

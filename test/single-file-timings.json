@@ -164,6 +164,7 @@
     "test/fill-runtime.test.ts": 6500,
     "test/fill-selection.test.ts": 110300,
     "test/fill-serial-stage.test.ts": 7000,
+    "test/fill-server-restart-recovery.test.ts": 21430,
     "test/fill-snapshot-coalescing.test.ts": 17422,
     "test/fill-snapshot.test.ts": 9800,
     "test/fill-split-blocked.test.ts": 22737,

@@ -159,7 +159,7 @@ export async function openRunOwnership(owner: QueueOwner, productFolder: string)
   return {
     async stateIn(transaction: QueueTransaction, runId: string, unitIds: readonly string[]): Promise<RunJobState> {
       const state = await queue.runJobState(FILL_RUN_QUEUE, productFolder, runId, transaction);
-      if (state === 'unfinished' || await holdsAnyUnfinishedIn(transaction, { queue: FILL_UNIT_QUEUE, singletonKeys: unitIds })) return 'unfinished';
+      if (state === 'unfinished' || await holdsAnyUnfinishedIn(transaction, { queue: FILL_UNIT_QUEUE, singletonKeys: unitIds, lock: true })) return 'unfinished';
       return state;
     },
     async close(): Promise<void> { await queue.stop().catch(() => undefined); },

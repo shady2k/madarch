@@ -5,9 +5,10 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { createTestDatabaseOwner } from './test-database.js';
-import { advanceChainIn, advanceRunIn, createRunIn, openChainIn, readProductFillState, readRun, type FillStateDatabase } from '../src/graph/fill-state.js';
-import { appendProgress, peekRunControl, readFillEnd, readProgress, writeOrchestration } from '../src/graph/fill-orchestration.js';
+import { advanceChainIn, advanceRunIn, createRunIn, createUnitIn, openChainIn, readProductFillState, readRun, type FillStateDatabase } from '../src/graph/fill-state.js';
+import { appendProgress, peekRunControl, readFillEnd, readProgress, recordUnitPlanIn, writeOrchestration } from '../src/graph/fill-orchestration.js';
 import { claimFillRun, enqueueFillRun, FILL_RUN_QUEUE, openFillRunQueue } from '../src/fill/run-jobs.js';
+import { FILL_UNIT_QUEUE } from '../src/fill/queue-limits.js';
 import { RUN_ORPHAN_AFTER_MS, startRun, type FillOrchestrator } from '../src/fill/orchestrator.js';
 import { KnowledgeProduct } from '../src/knowledge/product.js';
 import { createKnowledgePart } from '../src/server/knowledge.js';
@@ -77,7 +78,7 @@ test('a repeated Stop leaves control for the exact live claim', async () => {
   try {
     expect(await owner.run((tx) => queue.isActive(job, tx))).toBe(true);
     for (const path of ['/api/fill-runs/held-run/stop', '/api/fill-runs/held-run/stop']) {
-      expect((await operationRequest(api, post(path, { confirm: true }))).response.status).toBe(200);
+      expect((await operationRequest(api, post(path, { confirm: true }))).response.status).toBe(409);
       expect(await peekRunControl(owner, 'held-run')).toBe('stop');
       expect((await readRun(owner, 'held-run'))?.state).toBe('running');
       expect(await readFillEnd(owner, 'held-run')).toBeNull();
@@ -154,7 +155,7 @@ test('a recent direct Fill progress event protects planning even without queue j
   await activeRun('direct', 'direct-run', orphanAt(), true);
   await appendProgress(owner, { runId: 'direct-run', at: Date.now(), stage: '', unitId: '', generation: null, kind: 'run-planned', summary: 'planning the direct fill' });
   const { api } = productOver('direct');
-  expect((await operationRequest(api, post('/api/fill-runs/direct-run/stop', { confirm: true }))).response.status).toBe(200);
+  expect((await operationRequest(api, post('/api/fill-runs/direct-run/stop', { confirm: true }))).response.status).toBe(409);
   expect((await readRun(owner, 'direct-run'))?.state).toBe('planning');
   expect(await peekRunControl(owner, 'direct-run')).toBe('stop');
 });
@@ -208,8 +209,219 @@ test('a real PostgreSQL error in the queue read still commits Stop', async () =>
     }))),
   };
   const { api } = productOver('queue-error', undefined, { fillDatabase: async () => database });
-  expect((await operationRequest(api, post(`/api/fill-runs/${runId}/stop`, { confirm: true }))).response.status).toBe(200);
+  expect((await operationRequest(api, post(`/api/fill-runs/${runId}/stop`, { confirm: true }))).response.status).toBe(503);
   expect(failedRead).toBe(true);
   expect((await readRun(owner, runId))?.state).toBe('running');
   expect(await peekRunControl(owner, runId)).toBe('stop');
+});
+
+test('Stop completes when a pausing run drains before the lock and the queue cannot open', async () => {
+  const name = 'draining-pause';
+  const runId = 'draining-pause-run';
+  await activeRun(name, runId, orphanAt());
+  await writeOrchestration(owner, async tx => {
+    expect(await advanceRunIn(tx, { runId, event: { type: 'pause', at: Date.now() } })).toMatchObject({ ok: true });
+  });
+  let queueOpenFailed = false;
+  let readPausing = false;
+  const unavailableQueueOwner: typeof owner = {
+    ...owner,
+    transaction: async <T>(...args: Parameters<typeof owner.transaction<T>>): Promise<T> => {
+      if (readPausing) {
+        queueOpenFailed = true;
+        throw new Error('fixture: queue schema is unavailable');
+      }
+      readPausing = true;
+      return await owner.transaction(...args);
+    },
+  };
+  // The product's first read sees pausing. The worker drains while Stop is opening its database for the locked decision.
+  const { api } = productOver(name, undefined, {
+    open: async () => unavailableQueueOwner,
+    fillDatabase: async () => {
+      await writeOrchestration(owner, async tx => {
+        expect(await advanceRunIn(tx, { runId, event: {
+          type: 'drain', at: Date.now(), evidence: { runnable: 0, inFlight: 0, waiting: 0, coverageMet: false },
+        } })).toMatchObject({ ok: true });
+      });
+      return owner;
+    },
+  });
+  expect((await operationRequest(api, post(`/api/fill-runs/${runId}/stop`, { confirm: true }))).response.status).toBe(200);
+  expect(queueOpenFailed).toBe(true);
+  expect((await readRun(owner, runId))?.state).toBe('cancelled');
+  expect((await readFillEnd(owner, runId))?.state).toBe('cancelled');
+  expect((await readProductFillState(owner, name)).chain?.state).toBe('quiescent');
+});
+
+test('Stop cancels an orphaned run even when fill-units holds dead created or expired active unit jobs', async () => {
+  const name = 'dead-units';
+  const runId = 'update-dead-units-6feb1d09d64e';
+  const at = orphanAt();
+  await activeRun(name, runId, at);
+  await writeOrchestration(owner, async (tx) => {
+    for (const [position, unitId] of ['dead-created-unit', 'dead-active-unit'].entries()) {
+      await createUnitIn(tx, { unitId, product: name, runId, stageId: 'fixture-stage', scopeKey: unitId, inputsDigest: 'fixture', retries: 0, at });
+      await recordUnitPlanIn(tx, { unitId, generation: 1, runId, stageId: 'fixture-stage', stageUnitId: unitId, scope: unitId, stagePosition: 0, planPosition: position, at });
+    }
+  });
+  await queue.declare({ name: FILL_UNIT_QUEUE, leaseSeconds: 300, heartbeatSeconds: 30, retries: 0, retryDelaySeconds: 0, retryBackoff: false, singletons: true });
+  await queue.enqueue({ queue: FILL_UNIT_QUEUE, data: { unitId: 'dead-active-unit', generation: 1 }, singletonKey: 'dead-active-unit' });
+  const [claimed] = await queue.claim({ queue: FILL_UNIT_QUEUE, limit: 1 });
+  if (claimed === undefined) throw new Error('test/fill-stop-ownership.test.ts: expected to claim dead-active-unit');
+  // Simulate a dead worker whose heartbeat lapsed without an explicit supervise pass on fill-units.
+  await owner.run((tx) => tx.query("UPDATE pgboss.job SET heartbeat_on = clock_timestamp() - interval '60 seconds' WHERE id = $1::uuid", [claimed.id]));
+  await queue.enqueue({ queue: FILL_UNIT_QUEUE, data: { unitId: 'dead-created-unit', generation: 1 }, singletonKey: 'dead-created-unit' });
+  try {
+    const { api } = productOver(name);
+    expect((await operationRequest(api, post(`/api/fill-runs/${runId}/stop`, { confirm: true }))).response.status).toBe(200);
+    expect((await readRun(owner, runId))?.state).toBe('cancelled');
+    expect((await readFillEnd(owner, runId))?.state).toBe('cancelled');
+    expect((await readProductFillState(owner, name)).chain?.state).toBe('quiescent');
+
+    const admitted = await startRun({ database: owner, product: name, clock: Date.now } as unknown as FillOrchestrator, { runId: 'next-after-dead-units' });
+    expect(admitted).toMatchObject({ ok: true, chain: { state: 'active', context: { activeRunId: 'next-after-dead-units' } } });
+  } finally {
+    await owner.run((tx) => tx.query("DELETE FROM pgboss.job WHERE name = $1 AND singleton_key = ANY($2::text[])", [FILL_UNIT_QUEUE, ['dead-created-unit', 'dead-active-unit']]));
+  }
+});
+
+test('a live active fill-units claim still protects an old run from immediate cancellation', async () => {
+  const name = 'live-unit';
+  const runId = 'update-live-unit';
+  const at = orphanAt();
+  await activeRun(name, runId, at);
+  await writeOrchestration(owner, async (tx) => {
+    await createUnitIn(tx, { unitId: 'live-active-unit', product: name, runId, stageId: 'fixture-stage', scopeKey: 'live-active-unit', inputsDigest: 'fixture', retries: 0, at });
+    await recordUnitPlanIn(tx, { unitId: 'live-active-unit', generation: 1, runId, stageId: 'fixture-stage', stageUnitId: 'live-active-unit', scope: 'live-active-unit', stagePosition: 0, planPosition: 0, at });
+  });
+  await queue.declare({ name: FILL_UNIT_QUEUE, leaseSeconds: 300, heartbeatSeconds: 30, retries: 0, retryDelaySeconds: 0, retryBackoff: false, singletons: true });
+  await queue.enqueue({ queue: FILL_UNIT_QUEUE, data: { unitId: 'live-active-unit', generation: 1 }, singletonKey: 'live-active-unit' });
+  const [claimed] = await queue.claim({ queue: FILL_UNIT_QUEUE, limit: 1 });
+  if (claimed === undefined) throw new Error('test/fill-stop-ownership.test.ts: expected to claim live-active-unit');
+  try {
+    const { api } = productOver(name);
+    expect((await operationRequest(api, post(`/api/fill-runs/${runId}/stop`, { confirm: true }))).response.status).toBe(409);
+    expect((await readRun(owner, runId))?.state).toBe('running');
+    expect(await peekRunControl(owner, runId)).toBe('stop');
+  } finally {
+    await queue.complete(FILL_UNIT_QUEUE, claimed);
+  }
+});
+
+test('startup recovery settles a pre-startup cancelling run and releases its chain', async () => {
+  const name = 'cancelling-startup';
+  const runId = 'update-cancelling-startup';
+  const at = Date.now() - 5_000;
+  await activeRun(name, runId, at);
+  await writeOrchestration(owner, async (tx) => {
+    await createUnitIn(tx, { unitId: 'cancelling-unit', product: name, runId, stageId: 'fixture-stage', scopeKey: 'cancelling-unit', inputsDigest: 'fixture', retries: 0, at });
+    await recordUnitPlanIn(tx, { unitId: 'cancelling-unit', generation: 1, runId, stageId: 'fixture-stage', stageUnitId: 'cancelling-unit', scope: 'cancelling-unit', stagePosition: 0, planPosition: 0, at });
+    await advanceRunIn(tx, { runId, event: { type: 'cancel', at: at + 1, cause: 'stopped before restart' } });
+  });
+  const { product } = productOver(name, undefined, { startedAt: Date.now() });
+  const recover = (product as unknown as { recoverInterruptedRun(db: typeof owner): Promise<boolean> }).recoverInterruptedRun.bind(product);
+  expect(await recover(owner)).toBe(true);
+  expect((await readRun(owner, runId))?.state).toBe('cancelled');
+  expect((await readFillEnd(owner, runId))?.state).toBe('cancelled');
+  expect((await readProductFillState(owner, name)).chain?.state).toBe('quiescent');
+});
+
+test('startup recovery preserves a post-startup direct run and retries after an expired lease', async () => {
+  // Post-startup direct run (e.g. daemonUpdateWatch) is never killed by startup recovery.
+  const freshName = 'post-startup-direct';
+  const freshRunId = 'update-post-startup';
+  const startedAt = Date.now() - 1_000;
+  await activeRun(freshName, freshRunId, Date.now());
+  const folder = join(work, freshName);
+  mkdirSync(folder, { recursive: true });
+  const freshProduct = new KnowledgeProduct({ productFolder: folder, storeRoot: join(work, 'knowledge'), fillQueued: true, daemonStartedAt: startedAt });
+  Object.assign(freshProduct, { fillDatabase: async () => owner, product: () => ({ name: freshName, folder }) });
+  const recoverFresh = (freshProduct as unknown as { recoverInterruptedRun(db: typeof owner): Promise<boolean> }).recoverInterruptedRun.bind(freshProduct);
+  expect(await recoverFresh(owner)).toBe(true);
+  expect((await readRun(owner, freshRunId))?.state).toBe('running');
+
+  // Pre-startup run with an initially valid claim defers recovery (returns false) and settles once the claim expires.
+  const retryName = 'retry-after-lease';
+  const retryRunId = 'update-retry-after-lease';
+  const beforeStart = Date.now() - 10_000;
+  await activeRun(retryName, retryRunId, beforeStart);
+  await writeOrchestration(owner, async (tx) => {
+    await createUnitIn(tx, { unitId: 'retry-lease-unit', product: retryName, runId: retryRunId, stageId: 'fixture-stage', scopeKey: 'retry-lease-unit', inputsDigest: 'fixture', retries: 0, at: beforeStart });
+    await recordUnitPlanIn(tx, { unitId: 'retry-lease-unit', generation: 1, runId: retryRunId, stageId: 'fixture-stage', stageUnitId: 'retry-lease-unit', scope: 'retry-lease-unit', stagePosition: 0, planPosition: 0, at: beforeStart });
+  });
+  await queue.declare({ name: FILL_UNIT_QUEUE, leaseSeconds: 300, heartbeatSeconds: 30, retries: 0, retryDelaySeconds: 0, retryBackoff: false, singletons: true });
+  await queue.enqueue({ queue: FILL_UNIT_QUEUE, data: { unitId: 'retry-lease-unit', generation: 1 }, singletonKey: 'retry-lease-unit' });
+  const [claimed] = await queue.claim({ queue: FILL_UNIT_QUEUE, limit: 1 });
+  if (claimed === undefined) throw new Error('test/fill-stop-ownership.test.ts: expected to claim retry-lease-unit');
+  try {
+    const { product: retryProduct } = productOver(retryName, undefined, { startedAt: Date.now() });
+    const ensure = (retryProduct as unknown as { ensureStartupRecovery(db: typeof owner): Promise<void> }).ensureStartupRecovery.bind(retryProduct);
+    await ensure(owner);
+    expect((await readRun(owner, retryRunId))?.state).toBe('running');
+    // Once the lease expires, a subsequent call retries and recovers the run.
+    await owner.run((tx) => tx.query("UPDATE pgboss.job SET heartbeat_on = clock_timestamp() - interval '60 seconds' WHERE id = $1::uuid", [claimed.id]));
+    await ensure(owner);
+    expect((await readRun(owner, retryRunId))?.state).toBe('failed');
+    expect((await readProductFillState(owner, retryName)).chain?.state).toBe('quiescent');
+  } finally {
+    await owner.run((tx) => tx.query("DELETE FROM pgboss.job WHERE name = $1 AND singleton_key = $2", [FILL_UNIT_QUEUE, 'retry-lease-unit']));
+  }
+});
+
+
+test('direct ownership protects only the matching run', async () => {
+  for (const [name, directId, expected] of [['direct-own', 'direct-own-run', 409], ['direct-other', 'another-run', 200]] as const) {
+    const runId = `${name}-run`;
+    await activeRun(name, runId, orphanAt());
+    const folder = join(work, name);
+    const { api } = productOver(name, folder, { options: { productFolder: folder, storeRoot: join(work, 'knowledge'), fillQueued: true, directFillRunId: () => directId } });
+    expect((await operationRequest(api, post(`/api/fill-runs/${runId}/stop`, { confirm: true }))).response.status).toBe(expected);
+  }
+});
+
+test('startup retries a partially cancelled run after a transient write failure', async () => {
+  const name = 'partial-recovery';
+  const runId = 'partial-recovery-run';
+  const at = Date.now() - 5000;
+  await activeRun(name, runId, at);
+  await writeOrchestration(owner, async tx => {
+    for (const [position, unitId] of ['partial-one', 'partial-two'].entries()) {
+      await createUnitIn(tx, { unitId, product: name, runId, stageId: 'fixture-stage', scopeKey: unitId, inputsDigest: 'fixture', retries: 0, at });
+      await recordUnitPlanIn(tx, { unitId, generation: 1, runId, stageId: 'fixture-stage', stageUnitId: unitId, scope: unitId, stagePosition: 0, planPosition: position, at });
+    }
+    await advanceRunIn(tx, { runId, event: { type: 'cancel', at: at + 1, cause: 'stopped before restart' } });
+  });
+  let writes = 0;
+  let interruptedWhileCancelling = false;
+  let interruptedBeforeChainSettled = false;
+  const database: FillStateDatabase = { graphContract: owner.graphContract, transaction: async (kind, apply) => {
+    if (kind === 'write') {
+      if (++writes === 3) {
+        interruptedWhileCancelling = true;
+        throw new Error('fixture: recovery interrupted while cancelling units');
+      }
+      if (!interruptedBeforeChainSettled && (await readRun(owner, runId))?.state === 'cancelled') {
+        interruptedBeforeChainSettled = true;
+        throw new Error('fixture: recovery interrupted after cancellation, before settling the chain');
+      }
+    }
+    return await owner.transaction(kind, apply);
+  } };
+  const { product } = productOver(name, undefined, { startedAt: Date.now(), recoveryCancellations: new Set<string>(), fillDatabase: async () => database });
+  const recover = (product as unknown as { recoverInterruptedRun(db: typeof owner): Promise<boolean> }).recoverInterruptedRun.bind(product);
+  expect(await recover(owner)).toBe(false);
+  expect(interruptedWhileCancelling).toBe(true);
+  expect((await readRun(owner, runId))?.state).toBe('cancelling');
+  expect(await recover(owner)).toBe(false);
+  expect(interruptedBeforeChainSettled).toBe(true);
+  expect((await readRun(owner, runId))?.state).toBe('cancelled');
+  expect((await readProductFillState(owner, name)).chain?.state).toBe('active');
+  expect(await readFillEnd(owner, runId)).toBeNull();
+  // A fresh recovery attempt must find the terminal run even without the original attempt's in-memory state.
+  const { product: restarted } = productOver(name, undefined, { startedAt: Date.now(), fillDatabase: async () => owner });
+  const ensure = (restarted as unknown as { ensureStartupRecovery(db: typeof owner): Promise<void> }).ensureStartupRecovery.bind(restarted);
+  await ensure(owner);
+  expect((await readProductFillState(owner, name)).chain?.state).toBe('quiescent');
+  expect((await readFillEnd(owner, runId))?.state).toBe('cancelled');
 });

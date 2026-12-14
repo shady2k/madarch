@@ -145,7 +145,7 @@ const show = operation({
 const controlResult = { ok: z.literal(true), runId: text };
 function controlled(result: { ok: true } | { ok: false; status: number; message: string }) {
   return result.ok ? answer(result) : failure(
-    result.status === 404 ? 'TARGET_UNAVAILABLE' : result.status === 400 ? 'INVALID_ARGUMENT' : 'FILL_CONFLICT',
+    result.status === 404 ? 'TARGET_UNAVAILABLE' : result.status === 400 ? 'INVALID_ARGUMENT' : result.status === 503 ? 'CATALOGUE_UNAVAILABLE' : 'FILL_CONFLICT',
     result.message,
   );
 }
