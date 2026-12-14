@@ -6,6 +6,10 @@
  *
  * The first two cases read the kernel's own answer and run only where a delegated cgroup is writable by this account
  * (`madarch-sandbox`); the third holds on any Linux machine.
+ *
+ * The port the daemon serves on is picked from the kernel and released before the fresh start binds it, and every
+ * other file of a shard picks its ports the same way: a start that loses its port to one of them is given another,
+ * so a collision costs one retry instead of a red shard (ALX-4047).
  */
 import { expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
@@ -59,16 +63,50 @@ function environOf(pid: number): string[] {
   return readFileSync(`/proc/${String(pid)}/environ`, 'utf8').split('\0').filter((one) => one !== '');
 }
 
-/** Waits for a fact the kernel or the program states, and names what did not arrive at the bound. */
-async function waitFor(what: string, read: () => string | undefined, boundMs = 20000): Promise<string> {
+/**
+ * Waits for a fact the kernel or the program states, and names what did not arrive at the bound. A start that has
+ * ended is over: with `ended`, the wait gives up at once rather than hold the bound for a program that no longer
+ * runs, so a port the start lost is answered in the first second instead of the twentieth.
+ */
+async function waitFor(what: string, read: () => string | undefined, boundMs = 20000, ended?: () => boolean): Promise<string> {
   const deadline = Date.now() + boundMs;
   for (;;) {
     const value = read();
     if (value !== undefined && value !== '') return value;
+    if (ended?.() === true) throw new Error(`${WHERE}:1: ${what} did not arrive: the start had ended`);
     if (Date.now() > deadline) throw new Error(`${WHERE}:1: ${what} did not arrive within ${String(boundMs)} ms`);
     await new Promise<void>((done) => setTimeout(done, 20));
   }
 }
+
+/** A port the kernel hands out as free — free, that is, only for the moment it is picked: the case lets it go at once. */
+async function freePort(): Promise<number> {
+  return await new Promise<number>((resolve, reject) => {
+    const listener = createServer();
+    listener.once('error', reject);
+    listener.listen(0, '127.0.0.1', () => {
+      const address = listener.address();
+      if (address === null || typeof address === 'string') { reject(new Error(`${WHERE}:1: no TCP address to pick a port from`)); return; }
+      listener.close(() => resolve(address.port));
+    });
+  });
+}
+
+/**
+ * Whether a start ended because another process held the port it was given (ALX-4047). The case picks a port the
+ * kernel reports free and releases it before the daemon binds it, and every other file of the shard picks its ports
+ * the same way, so one of them can take this one in between: the daemon then ends with the bind refused. These are
+ * the two ways that refusal is worded: Bun's own sentence, which names the port, and the errno beside it.
+ */
+function lostItsPort(err: string, port: number): boolean {
+  return err.includes(`Is port ${String(port)} in use`) || err.includes('EADDRINUSE');
+}
+
+/**
+ * How many ports this case tries. A port that another file of the shard took costs one retry and never a red shard;
+ * a start that really failed still names itself, because the attempt after the last one throws what it read.
+ */
+const PORT_TRIES = 3;
 
 /** Stops a child the way the daemon's own stop does, and kills it if it will not leave. */
 async function stop(proc: Bun.Subprocess, boundMs = 20000): Promise<void> {
@@ -80,7 +118,6 @@ async function stop(proc: Bun.Subprocess, boundMs = 20000): Promise<void> {
 }
 
 test.skipIf(delegated === undefined)('a launcher in a delegated scope empties the scope root and the api role inherits the layout', async () => {
-  const scope = makeScope(delegated!, 'hwke-scope');
   const home = mkdtempSync(join(tmpdir(), 'madarch-hwke-home-'));
   const app = join(home, 'app');
   mkdirSync(join(app, 'assets'), { recursive: true });
@@ -90,58 +127,70 @@ test.skipIf(delegated === undefined)('a launcher in a delegated scope empties th
   delete env['MADARCH_PLUGIN_CGROUP'];
   delete env['MADARCH_PLUGIN_SANDBOX'];
   delete env[CGROUP_ANSWER];
-  const port = await new Promise<number>((resolve, reject) => {
-    const listener = createServer();
-    listener.once('error', reject);
-    listener.listen(0, '127.0.0.1', () => {
-      const address = listener.address();
-      if (address === null || typeof address === 'string') { reject(new Error('No TCP address')); return; }
-      listener.close(() => resolve(address.port));
-    });
-  });
-  // The scope's own process, replaced by the launcher: this is how `systemd-run --scope` starts a daemon.
-  const launcher = Bun.spawn(['/bin/sh', '-c', 'echo $$ > "$1/cgroup.procs" || exit 97; shift; exec "$@"', 'sh', scope, process.execPath, CLI, 'daemon-serve', '--home', home, '--port', String(port)], { env, stdout: 'pipe', stderr: 'pipe' });
-  const printed = new Response(launcher.stdout).text();
-  const said = new Response(launcher.stderr).text();
-  let out = '';
-  let err = '';
   try {
-    const launcherPid = launcher.pid!;
-    const children = await waitFor('the api role the launcher starts', () => {
-      try { return readFileSync(`/proc/${String(launcherPid)}/task/${String(launcherPid)}/children`, 'utf8').trim(); } catch { return undefined; }
-    });
-    const api = Number(children.split(/\s+/u)[0]);
-    expect(Number.isInteger(api) && api > 0).toBe(true);
-    await waitFor('the api role in the daemon cgroup', () => cgroupOf(api) === join(scope, 'daemon') ? 'there' : undefined);
-    // No process of the start stands in the scope root, and the controllers are handed on in both folders.
-    expect(cgroupOf(launcherPid)).toBe(join(scope, 'daemon'));
-    expect(cgroupOf(api)).toBe(join(scope, 'daemon'));
-    expect(handed(scope)).toEqual(['cpu', 'memory', 'pids']);
-    expect(handed(join(scope, 'plugins'))).toEqual(['cpu', 'memory', 'pids']);
-    // The role is told the layout, so it makes none of its own and names the plugins' folder.
-    expect(environOf(api)).toContain(`MADARCH_PLUGIN_CGROUP=${join(scope, 'plugins')}`);
-    expect(environOf(api)).toContain(`${CGROUP_ANSWER}=made`);
-    const deadline = Date.now() + 20000;
-    let ready = false;
-    while (!ready && Date.now() < deadline) {
-      ready = await answersAsDaemon(port, 'hwke-test-token');
-      if (!ready) await new Promise<void>((done) => setTimeout(done, 20));
-    }
-    if (!ready) {
-      await stop(launcher);
-      throw new Error(`${WHERE}:1: daemon did not answer; exit=${String(launcher.exitCode)} signal=${String(launcher.signalCode)} stdout=${await printed} stderr=${await said}`);
+    for (let attempt = 1; ; attempt++) {
+      // Each attempt makes a scope of its own and picks a port of its own, so nothing a start that lost its port
+      // left is ever read as a fact of the attempt that answered.
+      const scope = makeScope(delegated!, `hwke-scope-${String(attempt)}`);
+      const port = await freePort();
+      // The scope's own process, replaced by the launcher: this is how `systemd-run --scope` starts a daemon.
+      const launcher = Bun.spawn(['/bin/sh', '-c', 'echo $$ > "$1/cgroup.procs" || exit 97; shift; exec "$@"', 'sh', scope, process.execPath, CLI, 'daemon-serve', '--home', home, '--port', String(port)], { env, stdout: 'pipe', stderr: 'pipe' });
+      const printed = new Response(launcher.stdout).text();
+      const said = new Response(launcher.stderr).text();
+      const ended = (): boolean => launcher.exitCode !== null || launcher.signalCode !== null;
+      let out = '';
+      let err = '';
+      let ready = false;
+      let failure: Error | undefined;
+      try {
+        const launcherPid = launcher.pid!;
+        const children = await waitFor('the api role the launcher starts', () => {
+          try { return readFileSync(`/proc/${String(launcherPid)}/task/${String(launcherPid)}/children`, 'utf8').trim(); } catch { return undefined; }
+        }, 20000, ended);
+        const api = Number(children.split(/\s+/u)[0]);
+        expect(Number.isInteger(api) && api > 0).toBe(true);
+        await waitFor('the api role in the daemon cgroup', () => cgroupOf(api) === join(scope, 'daemon') ? 'there' : undefined, 20000, ended);
+        // No process of the start stands in the scope root, and the controllers are handed on in both folders.
+        expect(cgroupOf(launcherPid)).toBe(join(scope, 'daemon'));
+        expect(cgroupOf(api)).toBe(join(scope, 'daemon'));
+        expect(handed(scope)).toEqual(['cpu', 'memory', 'pids']);
+        expect(handed(join(scope, 'plugins'))).toEqual(['cpu', 'memory', 'pids']);
+        // The role is told the layout, so it makes none of its own and names the plugins' folder.
+        expect(environOf(api)).toContain(`MADARCH_PLUGIN_CGROUP=${join(scope, 'plugins')}`);
+        expect(environOf(api)).toContain(`${CGROUP_ANSWER}=made`);
+        const deadline = Date.now() + 20000;
+        while (!ready && !ended() && Date.now() < deadline) {
+          ready = await answersAsDaemon(port, 'hwke-test-token');
+          if (!ready) await new Promise<void>((done) => setTimeout(done, 20));
+        }
+      } catch (error) {
+        failure = error instanceof Error ? error : new Error(String(error));
+      } finally {
+        await stop(launcher);
+        out = await printed;
+        err = await said;
+        removeCgroup(scope);
+      }
+      // A port the kernel reported free is free only until the daemon binds it, and every other file of the shard
+      // picks its ports the same way, so one of them can take this one in between (ALX-4047). That refusal is the
+      // only end this case answers by trying again: the assertions of every attempt are the same ones, and any
+      // other end — a kernel that refused the write, a role that stood in no cgroup, a daemon silent on a port it
+      // held — is thrown with the facts the case read, never retried.
+      if (lostItsPort(err, port)) {
+        if (attempt < PORT_TRIES) continue;
+        throw new Error(`${WHERE}:1: the port was taken on every attempt; port=${String(port)} attempts=${String(attempt)} stderr=${err}`);
+      }
+      if (failure !== undefined) throw failure;
+      if (!ready) throw new Error(`${WHERE}:1: daemon did not answer; port=${String(port)} exit=${String(launcher.exitCode)} signal=${String(launcher.signalCode)} stdout=${out} stderr=${err}`);
+      // The kernel's refusal is the failure this start must not have: it is read after the start has ended.
+      expect(err).not.toContain('EBUSY');
+      expect(err).not.toContain('cannot hand');
+      expect(out).not.toContain('EBUSY');
+      return;
     }
   } finally {
-    await stop(launcher);
-    out = await printed;
-    err = await said;
-    removeCgroup(scope);
     rmSync(home, { recursive: true, force: true });
   }
-  // The kernel's refusal is the failure this start must not have: it is read after the start has ended.
-  expect(err).not.toContain('EBUSY');
-  expect(err).not.toContain('cannot hand');
-  expect(out).not.toContain('EBUSY');
 });
 
 test.skipIf(delegated === undefined)('a cgroup that holds a process hands no controller to its children', async () => {
