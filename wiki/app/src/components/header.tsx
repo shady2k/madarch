@@ -32,6 +32,7 @@ export function HeaderSection({ context }: { readonly context: SectionContext })
   const { t } = useTranslation();
   const params = context.section.params;
   const titlePath = typeof params['titlePath'] === 'string' ? params['titlePath'] : 'label';
+  const fallbackTitlePath = typeof params['fallbackTitlePath'] === 'string' ? params['fallbackTitlePath'] : undefined;
   const kindPath = typeof params['kindPath'] === 'string' ? params['kindPath'] : undefined;
   const provenancePath = typeof params['provenancePath'] === 'string' ? params['provenancePath'] : undefined;
   // The home page names the product itself: its files' name, which the top bar shows, not the home entity's page title.
@@ -65,7 +66,12 @@ export function HeaderSection({ context }: { readonly context: SectionContext })
   // A code page is its file: the label is the whole path, so the title is the name and the path stands muted under it.
   const path = trail === null ? '' : trail.path;
   const name = lastSegment(path);
-  const title = productTitle ?? name ?? textOf(valueAt(context.data, titlePath)) ?? titleIn(context.section.title, context.language) ?? '';
+  const title = productTitle
+    ?? name
+    ?? textOf(valueAt(context.data, titlePath))
+    ?? (fallbackTitlePath === undefined ? undefined : textOf(valueAt(context.data, fallbackTitlePath)))
+    ?? titleIn(context.section.title, context.language)
+    ?? '';
   const heading = <PageTitle data-testid="page-title">{title}</PageTitle>;
   return (
     <PageHeader data-testid="page-header">
@@ -218,9 +224,14 @@ export function pageTitleOf(
   // A page that names the product itself (the home) is named by the product in the frame's own words.
   if (params['productTitle'] === true) return null;
   const titlePath = typeof params['titlePath'] === 'string' ? params['titlePath'] : 'label';
+  const fallbackTitlePath = typeof params['fallbackTitlePath'] === 'string' ? params['fallbackTitlePath'] : undefined;
   const held = data[header.id];
   const trail = trailOf(params['trail'], held);
-  const title = (trail === null ? undefined : lastSegment(trail.path)) ?? textOf(valueAt(held, titlePath)) ?? titleIn(header.title, language) ?? '';
+  const title = (trail === null ? undefined : lastSegment(trail.path))
+    ?? textOf(valueAt(held, titlePath))
+    ?? (fallbackTitlePath === undefined ? undefined : textOf(valueAt(held, fallbackTitlePath)))
+    ?? titleIn(header.title, language)
+    ?? '';
   return title === '' ? null : title;
 }
 

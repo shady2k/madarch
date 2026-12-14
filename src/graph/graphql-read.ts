@@ -579,6 +579,8 @@ export class ReadContext {
         const fields = source as Record<string, unknown>;
         if (info.parentType.name === 'Assertion' && info.fieldName === 'delegation') {
           value = await this.assertionDelegation(fields['operationUid'] as string);
+        } else if (typeof fields[info.fieldName] === 'function') {
+          value = await (fields[info.fieldName] as () => unknown)();
         } else {
           value = info.parentType.name === 'RelationProjectionRow' && info.fieldName === 'property'
             ? (fields['properties'] as Map<string, unknown> | undefined)?.get(String(args['name'])) ?? null
@@ -704,13 +706,30 @@ export class ReadContext {
     return this.productTemplates.records.get(kind) ?? 'entity';
   }
 
+  private fieldLabelOf(kindName: string, fieldName: string, lang: string | undefined): string | null {
+    const labels = this.manifest?.kinds.get(kindName)?.fields?.find(f => f.name === fieldName)?.labels;
+    if (labels === undefined) return null;
+    if (lang !== undefined && typeof labels[lang] === 'string' && labels[lang] !== '') return labels[lang];
+    const base = lang?.split('-')[0];
+    if (base !== undefined && typeof labels[base] === 'string' && labels[base] !== '') return labels[base];
+    if (typeof labels['en'] === 'string' && labels['en'] !== '') return labels['en'];
+    return null;
+  }
+
   private async detailsOf(entity: EntityValue): Promise<unknown[]> {
     const kind = this.kindByType.get(entity.typeName);
     if (kind === undefined) return [];
     return await Promise.all([...kind.fields].sort((a, b) => byCodePoint(a.name, b.name)).map(async field => {
       const read = await this.fieldRead(entity, field);
-      return { name: field.name, type: field.type, key: kind.key.includes(field.name), value: read.value,
-        contested: (await this.contestedOf(entity)).includes(fieldNameOf(field.name)), assertions: await this.fieldAssertions(entity, field) };
+      return {
+        name: field.name,
+        label: this.fieldLabelOf(kind.name, field.name, entity.lang),
+        type: field.type,
+        key: kind.key.includes(field.name),
+        value: read.value,
+        contested: async () => (await this.contestedOf(entity)).includes(fieldNameOf(field.name)),
+        assertions: async () => await this.fieldAssertions(entity, field),
+      };
     }));
   }
 
@@ -3638,6 +3657,7 @@ export class ReadContext {
     if (name === 'id') return value.uid;
     if (name === 'kind') return 'catalogue';
     if (name === 'label' || name === 'title') return this.catalogueTitle(value, lang);
+    if (name === 'many') return this.catalogueWord(value, lang, 'many');
     if (name === 'template') return this.productTemplates.catalogue;
     if (name === 'contested') return [];
     if (name === 'related') return this.related({ ...args, id: value.uid }, lang);
@@ -3652,9 +3672,9 @@ export class ReadContext {
     if (name === 'standards') return Array.isArray(value.entry['sources']) ? value.entry['sources'] : [];
     if (name === 'taken') return value.taken;
     if (name === 'plugins') return value.plugins;
-    if (name === 'fields') return value.fields;
+    if (name === 'fields') return value.fields.map((field) => ({ ...field, label: this.fieldLabelOf(value.name, field.name, lang) }));
     if (name === 'keyEdgeRoles') return this.manifest.kinds.get(value.name)?.keyEdges?.map(role => role.role) ?? [];
-    if (name === 'details') return this.catalogueDetails(value);
+    if (name === 'details') return this.catalogueDetails(value, lang);
     // A kind's entry declares a kind: it is the root of its records, not a record of another kind, so it sits in no
     // container and its breadcrumb is empty.
     if (name === 'trail') return [];
@@ -3677,10 +3697,10 @@ export class ReadContext {
    * The details a catalogue entry states: the fields its declaration names, in code-point order. A declaration holds no
    * value of its own, so the entry states none and contests none; the key mark is the one its published kind gives.
    */
-  private catalogueDetails(value: CatalogueValue): unknown[] {
+  private catalogueDetails(value: CatalogueValue, lang: string | undefined): unknown[] {
     const key = this.published.kinds.find((one) => one.name === value.name)?.key ?? [];
     return [...value.fields].sort((a, b) => byCodePoint(a.name, b.name)).map((field) => ({
-      name: field.name, type: field.type, key: key.includes(field.name), value: null, contested: false, assertions: [],
+      name: field.name, label: this.fieldLabelOf(value.name, field.name, lang), type: field.type, key: key.includes(field.name), value: null, contested: false, assertions: [],
     }));
   }
 

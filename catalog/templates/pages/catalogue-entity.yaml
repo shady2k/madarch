@@ -13,6 +13,7 @@ sections:
     query: |
       kind
       label
+      many
     params:
       titlePath: label
       kindPath: kind
@@ -29,7 +30,7 @@ sections:
     params: { mode: create }
     query: |
       name
-      fields { name type nullable }
+      fields { name label type nullable }
       keyEdgeRoles
   - id: facts
     component: facts
@@ -64,6 +65,13 @@ sections:
             id
             kind
             label
+            details {
+              name
+              label
+              type
+              key
+              value
+            }
           }
         }
         pageInfo {
@@ -75,6 +83,7 @@ sections:
     params:
       path: instances
       pageSize: 50
+      autoColumns: true
       searchField: label
       filterFields:
         - { field: label, label: { en: Label, ru: Название } }

@@ -283,14 +283,14 @@ test('the sidebar kind opens its records and fill action, with a link to kind he
     await settle();
     expect(window.location.pathname).toBe(`/e/catalogue/${ID}`);
     const article = page.container.querySelector('[data-testid="page"]');
-    expect(article?.querySelector('[data-testid="fill-kind"]')?.textContent).toContain('Fill this kind');
+    expect(article?.querySelector('[data-testid="fill-kind"]')?.textContent).toContain('Fill');
     expect(article?.querySelector('[data-section="records"]')?.textContent).toContain('one');
     expect(Boolean(article?.querySelector('[data-section="facts"]'))).toBe(false);
     expect(Boolean(article?.querySelector('[data-section="dependencies"]'))).toBe(false);
     expect(window.location.search).toBe('?view=records');
     expect(pageReads().at(-1)?.query).not.toContain('s_dependencies');
-    const about = article?.querySelector<HTMLAnchorElement>(`a[href="/e/catalogue/${ID}"]`);
-    expect(about?.textContent).toBe('About the kind');
+    const about = article?.querySelector<HTMLButtonElement>('[data-testid="kind-view-about"]');
+    expect(about?.textContent).toBe('About');
     await act(async () => { about?.click(); });
     await settle();
     const help = page.container.querySelector('[data-testid="page"]');

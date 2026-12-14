@@ -91,7 +91,8 @@
     "staleDelete": "This record changed after you opened the confirmation. Reload it before deleting.",
     "required": "Enter a value.",
     "unset": "Unset",
-    "new": "New",
+    "new": "Create",
+    "createTitle": "New {{kind}}",
     "edit": "Edit",
     "delete": "Delete",
     "save": "Save",
@@ -512,7 +513,9 @@
       "failedAt": "The last fill failed: {{message}} ({{file}}:{{line}})",
       "none": "No kind declares a dependency yet."
     },
-    "aboutKind": "About the kind",
+    "aboutKind": "About",
+    "viewRecords": "Records",
+    "kindViewMode": "View mode",
     "files": {
       "area": "Area",
       "lines": "Lines",
@@ -725,8 +728,17 @@
     "searchButton": "Search",
     "tableFilter": "Filter",
     "tableSearch": "Search the records",
-    "tableClear": "Clear filters",
+    "tableClear": "Reset",
+    "tableResetFilters": "Reset filters",
+    "tableCount_one": "{{count}} record",
+    "tableCount_few": "{{count}} records",
+    "tableCount_many": "{{count}} records",
+    "tableCount_other": "{{count}} records",
+    "tableCountFiltered": "Found {{shown}} of {{total}}",
     "tableEmpty": "No records yet",
+    "tableEmptyHint": "Create the first record manually or run a fill from the product sources.",
+    "tableNoMatches": "Nothing found",
+    "tableNoMatchesHint": "No records match the current filter.",
     "tableFacetEmpty": "value not stated",
     "textEmpty": "The description is not written yet.",
     "source": {
@@ -2175,7 +2187,8 @@
     "kinds": "The kinds this run asked for ({{count}})"
   },
   "fillKind": {
-    "button": "Fill this kind"
+    "button": "Fill",
+    "ariaLabel": "Fill kind {{kind}}"
   },
   "settings": {
     "access": {

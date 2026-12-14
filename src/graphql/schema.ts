@@ -258,6 +258,7 @@ class Builder {
     this.type('SourceTextNext', [{ name: 'line', type: 'Int!' }, { name: 'column', type: 'Int!' }]);
     this.type('Detail', [
       { name: 'name', type: 'String!' },
+      { name: 'label', type: 'String' },
       { name: 'type', type: 'String!' },
       { name: 'key', type: 'Boolean!' },
       { name: 'value', type: 'JSON' },
@@ -418,6 +419,7 @@ class Builder {
     const connection = 'CatalogueEntityConnection';
     this.type('CatalogueField', [
       { name: 'name', type: 'String!' },
+      { name: 'label', type: 'String' },
       { name: 'type', type: 'String!' },
       { name: 'nullable', type: 'Boolean!' },
       { name: 'producers', type: '[String!]!' },
@@ -429,6 +431,7 @@ class Builder {
     this.type('CatalogueEntity', [
       ...entityFields(),
       { name: 'name', type: 'String!' },
+      { name: 'many', type: 'String!' },
       { name: 'title', type: 'String' },
       { name: 'definition', type: 'String' },
       { name: 'group', type: 'String!' },

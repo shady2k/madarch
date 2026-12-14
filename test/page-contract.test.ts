@@ -987,7 +987,7 @@ describe('a page that leaves out inherited sections', () => {
     const composition = composePage(listBootstrap, { kind: 'catalogue', id: '00000000-0000-0000-0000-0000000000aa', view: 'records' });
     expect(composition.findings).toEqual([]);
     expect(validate(schema, parse(composition.operation)).map((error) => error.message)).toEqual([]);
-    expect(composition.sections.map((one) => one.id)).toEqual(['header', 'stats', 'fillKind', 'records', 'createAuthored']);
+    expect(composition.sections.map((one) => one.id)).toEqual(['header', 'stats', 'fillKind', 'createAuthored', 'records']);
     const records = composition.sections.find((one) => one.id === 'records')!;
     const columns = records.params['columns'] as readonly {
       readonly path: string; readonly format?: string; readonly unspecified?: Record<string, string>; readonly hideIfAllEmpty?: boolean;
