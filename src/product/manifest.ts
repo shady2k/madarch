@@ -27,7 +27,7 @@
 import { basename, join, resolve } from 'node:path';
 import { withSpanSync } from '../obs/trace.js';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { isMap, parseDocument } from 'yaml';
+import { isMap, isScalar, isSeq, parseDocument, type Document, type Node, type YAMLMap } from 'yaml';
 import { CATALOG_FILES } from '../knowledge/catalog-assets.js';
 import { byCodePoint } from '../model/order.js';
 import remarkParse from 'remark-parse';
@@ -852,13 +852,83 @@ export function starterRules(catalogue: string = CATALOG_FILES['catalog.yaml']!)
   return parsed?.problems?.rules ?? {};
 }
 
+/** The registry the starter catalogue declares: the authorities map and the prefixes map, or nothing where it declares none. */
+function starterRegistry(catalogue: string): { readonly authorities?: YAMLMap; readonly prefixes?: YAMLMap } {
+  const parsed = parseDocument(catalogue);
+  const mapAt = (key: string): YAMLMap | undefined => {
+    const node = parsed.getIn(['catalog', key]);
+    return isMap(node) ? node : undefined;
+  };
+  return { authorities: mapAt('concept-authorities'), prefixes: mapAt('concept-prefixes') };
+}
+
+/** Writes a value of the starter catalogue into the product's document in the style that catalogue wrote it in. */
+function starterNode(document: Document, source: Node): Node {
+  const written = document.createNode(source.toJSON());
+  copyStyle(source, written);
+  return written;
+}
+/** Gives a written node the style its source node carries, entry by entry: the update writes what the starter writes. */
+function copyStyle(source: unknown, written: unknown): void {
+  if (isMap(source) && isMap(written)) {
+    written.flow = source.flow;
+    source.items.forEach((item, index) => {
+      const mine = written.items[index];
+      if (mine === undefined) return;
+      copyStyle(item.key, mine.key);
+      copyStyle(item.value, mine.value);
+    });
+  } else if (isSeq(source) && isSeq(written)) {
+    written.flow = source.flow;
+    source.items.forEach((item, index) => copyStyle(item, written.items[index]));
+  } else if (isScalar(source) && isScalar(written)) {
+    // A quoted meaning the starter writes stays quoted in the product, and a plain one stays plain.
+    written.type = source.type;
+  }
+}
+
+/**
+ * Adds the registry the product's manifest does not declare — the maps in the starter's order, each entry as the
+ * starter writes it — and names the maps that gained entries. A map the product wrote is never replaced: the entries it
+ * declares keep the product's own words, and only the starter entries it lacks are appended, so the prefixes it uses
+ * name authorities the manifest then holds (ALX-3997).
+ */
+function writeRegistry(document: Document, registry: { readonly authorities?: YAMLMap; readonly prefixes?: YAMLMap }): string[] {
+  // A `catalog:` the product writes as anything but a map — null, a scalar, a sequence — has no path to set, and the
+  // file is left as the product wrote it.
+  const catalog = document.getIn(['catalog']);
+  if (catalog !== undefined && !isMap(catalog)) return [];
+  const prints: string[] = [];
+  for (const [key, source] of [['concept-authorities', registry.authorities], ['concept-prefixes', registry.prefixes]] as const) {
+    if (source === undefined) continue;
+    const declared = document.getIn(['catalog', key]);
+    if (declared === undefined || declared === null) {
+      document.setIn(['catalog', key], starterNode(document, source));
+    } else if (isMap(declared)) {
+      const held = new Set(declared.items.map(item => String(item.key)));
+      const missing = source.items.filter(item => !held.has(String(item.key)));
+      if (missing.length === 0) continue;
+      // An entry the product declares stands exactly as the product wrote it; only the entries it lacks are added.
+      for (const item of missing) document.setIn(['catalog', key, String(item.key)], starterNode(document, item.value as Node));
+    } else continue;
+    prints.push(`madarch/catalog.yaml: declares ${key} now`);
+  }
+  return prints;
+}
+
 /**
  * `madarch catalogue update` (ALX-3472; the review's second finding): the Problems page runs the rules the product's own
  * manifest declares, so a rule the engine's starter catalogue gained reaches a product that already existed only when
  * that product's `madarch/catalog.yaml` declares it. This writes the starter rules the product does not declare, and
  * nothing else: a rule the product states — plain or switched off — stands as the product wrote it, and the kinds, edges,
- * thresholds and words around it are untouched. The product's file keeps its formatting: the document that is written is
- * the one that was read, with the missing rules added in the starter's own flow style on one line each.
+ * thresholds and words around it are untouched.
+ *
+ * The same command carries the concept-id registry (ALX-3997): a product made before the starter set declared
+ * `catalog.concept-authorities` and `catalog.concept-prefixes` gains both maps, and a product that declares either map
+ * keeps every entry it wrote and gains only the starter's remaining entries; that is what lets the reader check its
+ * concept ids without the product's own vocabulary being rewritten. The product's file keeps its formatting: the
+ * document that is written is the one that was read, with the missing rules added in the starter's own flow style on one
+ * line each and the registry written as the starter writes it.
  *
  * A product with no manifest has nothing to update (it is a draft), and a manifest the YAML reader refuses is reported as
  * the file it is, never rewritten.
@@ -873,21 +943,25 @@ export function updateProductCatalogue(options: { readonly productFolder: string
   });
   const document = parseDocument(source);
   if (document.errors.length > 0) return { prints: [], errors: [`${path}: ${document.errors[0]!.message}`], exit: 2 };
-  const rules = starterRules(options.catalogue);
+  const catalogue = options.catalogue ?? CATALOG_FILES['catalog.yaml']!;
+  const rules = starterRules(catalogue);
   const declared = document.getIn(['problems', 'rules']);
   const held = isMap(declared) ? new Set(declared.items.map(item => String(item.key))) : new Set<string>();
   const missing = Object.keys(rules).filter(id => !held.has(id)).sort(byCodePoint);
-  if (missing.length === 0) return { prints: ['madarch/catalog.yaml: every starter rule is declared; nothing changed'], errors: [], exit: 0 };
+  const registry = writeRegistry(document, starterRegistry(catalogue));
+  if (missing.length === 0 && registry.length === 0) return { prints: ['madarch/catalog.yaml: every starter rule is declared; nothing changed'], errors: [], exit: 0 };
   for (const id of missing) {
     // The starter writes a rule as one flow line, and so does the update.
     const node = document.createNode(rules[id]);
     if (isMap(node)) node.flow = true;
     document.setIn(['problems', 'rules', id], node);
   }
+  // The rules are written as one flow line each and the registry as the starter writes it, so the document is
+  // serialized without wrapping: a long line the product already holds stays the one line it is.
   const written = document.toString({ lineWidth: 0 });
   withSpanSync('fs.write', { 'file.path': path }, (span) => {
     writeFileSync(path, written, 'utf8');
     span.setAttribute('file.bytes', Buffer.byteLength(written));
   });
-  return { prints: missing.map(id => `madarch/catalog.yaml: declares ${id} now`), errors: [], exit: 0 };
+  return { prints: [...missing.map(id => `madarch/catalog.yaml: declares ${id} now`), ...registry], errors: [], exit: 0 };
 }
