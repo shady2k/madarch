@@ -2179,6 +2179,12 @@
   },
   "settings": {
     "access": {
+      "pairing": {
+        "request": "Client {{name}} wants to connect",
+        "proposedProduct": "Requested product: {{product}}",
+        "approve": "Approve",
+        "reject": "Reject"
+      },
       "title": "Delegated access",
       "name": "Client name",
       "product": "Product",

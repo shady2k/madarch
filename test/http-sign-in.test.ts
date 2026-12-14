@@ -42,6 +42,9 @@ test('the HTTP entry refuses data requests before routing to the home or a produ
   expect(server.routes()).toEqual(expect.arrayContaining([
     { method: 'GET', path: '/healthz', access: 'pre-login' },
     { method: 'POST', path: '/api/login', access: 'pre-login' },
+    { method: 'POST', path: '/api/pairing/requests', access: 'pre-login' },
+    { method: 'POST', path: '/api/pairing/claim', access: 'pre-login' },
+    { method: 'GET', path: '/products/example/api/pairing-requests', access: 'authenticated' },
     { method: 'GET', path: '/assets/login.js', access: 'pre-login' },
     { method: 'ALL', path: '/products/:product/*', access: 'authenticated' },
     { method: 'GET', path: '/api/products', access: 'authenticated' },

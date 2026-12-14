@@ -92,6 +92,24 @@ sign-in page and its listed static files, the one-time code exchange, and
 data-less liveness and daemon proof. The API uses the standard JSON refusal for
 missing or invalid credentials.
 
+`madarch connect` starts a client pairing with `POST /api/pairing/requests`
+and polls `POST /api/pairing/claim`. These exact routes extend the pre-login
+surface. A request expires after ten minutes. The server stores the SHA-256
+hash of the 256-bit wait token and the hash of the peer IP. It allows at
+most five requests per source in ten minutes and 100 pending requests across
+the installation.
+
+In the wiki's Access settings, a signed-in person may reject the request or
+approve it under the existing Origin and CSRF checks. They choose the client
+label, product, actions, kinds and token expiry. A rejected or expired
+request issues no credential. A successful claim creates an ordinary
+delegated token and marks the request retrieved in one transaction. Only
+the first successful claim returns the secret. Manual token creation and
+revocation continue through the wiki and `madarch access`. A saved CLI
+profile can hold a personal or delegated credential. Pairing records the
+active server origin in `cli-profiles/active.json` in both output modes. The
+file contains the origin alone and is written atomically with mode `0600`.
+
 The local operator runs `madarch start` or `madarch login` to get a link with
 a five-minute code in the URL fragment. The reader confirms the code on the
 page. A single PostgreSQL transaction spends the code and creates the session.

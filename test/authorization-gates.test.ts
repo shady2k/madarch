@@ -61,9 +61,14 @@ test('the CLI rejects an unknown option at every published command', async () =>
   const output: string[] = [];
   const stderr = spyOn(process.stderr, 'write').mockImplementation(value => { output.push(String(value)); return true; });
   const consoleError = spyOn(console, 'error').mockImplementation((...values) => { output.push(values.join(' ')); });
+  const invocations = new Map([
+    ['repo', ['repo', 'add']],
+    ['catalogue', ['catalogue', 'update']],
+    ['connect', ['connect', '--name', 'Fixture']],
+  ]);
   try {
     for (const leaf of [...commanderLeaves('published'), ['fill', '--probe-acp']]) {
-      const command = leaf[0] === 'repo' ? ['repo', 'add'] : leaf[0] === 'catalogue' ? ['catalogue', 'update'] : leaf;
+      const command = invocations.get(leaf[0]!) ?? leaf;
       output.length = 0;
       const flag = '--unknown-authorization-test-option';
       const exit = await main([...command, flag]);

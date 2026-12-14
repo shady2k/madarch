@@ -3041,7 +3041,9 @@
                         "REQUIRED_PARENT",
                         "PARENT_DELETE_RESTRICTED",
                         "PLUGIN_NEEDS_APPROVAL",
-                        "MISSING_ENDPOINT"
+                        "MISSING_ENDPOINT",
+                        "PAIRING_EXPIRED",
+                        "RATE_LIMITED"
                       ]
                     },
                     "message": {

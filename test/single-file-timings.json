@@ -1,6 +1,8 @@
 {
   "version": 1,
   "files": {
+    "test/pairing.test.ts": 18064,
+    "test/pairing-cli.test.ts": 24789,
     "test/acp-plugin-files.test.ts": 6700,
     "test/agent-exchange.test.ts": 6000,
     "test/agent-phase.test.ts": 3191,
@@ -364,7 +366,7 @@
     "test/plugin-file-facts.test.ts": 6204,
     "test/plugin-file-read.test.ts": 15837,
     "test/plugin-fill-access.test.ts": 8581,
-    "test/plugin-fill-applicability.test.ts": 7007,
+    "test/plugin-fill-applicability.test.ts": 34321,
     "test/plugin-fill-declarations.test.ts": 4946,
     "test/plugin-fill-files.test.ts": 99371,
     "test/plugin-fill-retry-outcome.test.ts": 53678,

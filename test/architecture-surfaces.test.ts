@@ -150,9 +150,18 @@ test('a command or a route outside the registry is refused at the source', () =>
     .map((finding) => finding.symbol)).toEqual([`the route ${twin.method} ${twin.path} is registered by hand and by the registry`]);
   expect(routeSourceViolations([{ file: 'src/server/http.ts', line: 1, app: 'api', call: 'get', methods: [], path: '/api/unknown', written: '<computed>' }], operationRoutes))
     .toHaveLength(1);
-  // The service list is the product's own: a service address passes, and so does a home address of the home's list.
-  const service = SERVICE_ROUTES[0]!;
-  expect(routeSourceViolations([{ file: 'src/server/http.ts', line: 1, app: 'api', call: 'get', methods: [service.method], path: service.path, written: `GET ${service.path}` }], operationRoutes)).toEqual([]);
+  const apiServiceRoute = (method: string, path: string) => ({
+    file: 'src/server/http.ts', line: 1, app: 'api' as const, call: method.toLowerCase(), methods: [method], path, written: `${method} ${path}`,
+  });
+  expect(routeSourceViolations([apiServiceRoute('GET', '/api/status')], operationRoutes)).toEqual([]);
+  const preLoginRoutes = SERVICE_ROUTES.filter((route) => route.access === 'pre-login');
+  expect(preLoginRoutes.map(({ method, path }) => `${method} ${path}`)).toEqual(expect.arrayContaining([
+    'POST /api/pairing/requests', 'POST /api/pairing/claim',
+  ]));
+  for (const { method, path } of preLoginRoutes) {
+    expect(routeSourceViolations([apiServiceRoute(method, path)], operationRoutes).map(({ symbol }) => symbol))
+      .toEqual([`the route ${method} ${path} is neither a registry route nor a named service address`]);
+  }
   expect(SERVICE_COMMANDS.length).toBeGreaterThan(10);
   expect(surfaceImportViolations(root)).toEqual([]);
 

@@ -13,7 +13,7 @@ const argument = z.string().trim().min(1);
 const authOptions = z.strictObject({ apiUrl: argument.optional(), home: argument.optional(), tokenFile: argument.optional() });
 type CredentialSource = 'MADARCH_TOKEN' | '--token-file' | 'saved profile';
 type Credential = { token: string; source: CredentialSource };
-const profileSchema = z.strictObject({ origin: z.string(), token: cliAccessToken });
+const profileSchema = z.strictObject({ origin: z.string(), token: cliDataToken });
 const exchangeReply = z.strictObject({ token: cliAccessToken });
 
 export class CredentialError extends Error {}

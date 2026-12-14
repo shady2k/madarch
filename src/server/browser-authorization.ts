@@ -8,6 +8,7 @@ import { browserSessionMaxAge, type BrowserAuthorization } from '../adapters/bro
 import { cliAccessToken, delegatedAccessToken, fillAccessToken, loginCode } from '../operations/credentials.js';
 import { localSignInEnabled } from '../local-sign-in.js';
 import { invalidRequest, issuePath, queryRefusal } from './request-validation.js';
+import { pairingRoutes } from './pairing.js';
 import { readLoginApp, serveAppAssets } from './wiki-app.js';
 
 const sessionName = 'madarch-session';
@@ -32,7 +33,7 @@ type LoginApp = { readonly html?: string; readonly assets: ReadonlySet<string> }
  */
 const technicalSegments = new Set(['api', 'graphql', 'assets']);
 
-type Route = (request: Request, url: URL) => Promise<Response> | Response;
+type Route = (request: Request, url: URL, peer?: string) => Promise<Response> | Response;
 
 function refusal(status: number, code: string, message: string, field?: string): Response {
   return Response.json({ error: { code, message, ...(field === undefined ? {} : { field }) } }, {
@@ -118,12 +119,13 @@ function withSession(response: Response, session: string, secure: boolean): Resp
  */
 export function createHttpAccess(options: {
   readonly appFolder: string | undefined;
-  readonly authorization: BrowserAuthorization;
+  readonly authorization: Pick<BrowserAuthorization, 'exchange' | 'authenticateBearer' | 'authenticate' | 'renew' | 'localSession'>;
   readonly delegated?: DelegatedAccess;
   readonly daemonToken: string | undefined;
   readonly publicOrigin?: URL;
 }) {
   const login = readLoginApp(options.appFolder);
+  const pairing = pairingRoutes(options.delegated?.pairing);
   const routes = new Map<string, Route>([
     ['GET /healthz', (_request, url) => queryRefusal(url) ?? new Response(null, { status: 204 })],
     ['GET /api/daemon', (_request, url) => {
@@ -143,6 +145,8 @@ export function createHttpAccess(options: {
         headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' },
       });
     }],
+    ['POST /api/pairing/requests', pairing.start],
+    ['POST /api/pairing/claim', pairing.claim],
     ['POST /api/login', (request, url) => exchange(request, url, 'browser')],
     ['POST /api/auth/local', (request, url) => localSignIn(request, url)],
     ['POST /api/auth/cli/exchange', (request, url) => exchange(request, url, 'cli')],
@@ -214,7 +218,7 @@ export function createHttpAccess(options: {
         url.port = external.port;
       }
       const preLogin = routes.get(request.method + ' ' + url.pathname);
-      if (preLogin !== undefined) return await preLogin(request, url);
+      if (preLogin !== undefined) return await preLogin(request, url, peer);
       const authorizedRequest = forwarded ? new Request(url, request) : request;
       const authorization = request.headers.get('authorization');
       const status = request.method === 'GET' && url.pathname === '/api/auth/status';
