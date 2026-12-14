@@ -136,19 +136,21 @@ export async function prepareCliCredentialFile(path: string): Promise<string> {
   }
   const file = resolve(path);
   const folder = dirname(file);
-  try {
-    await mkdir(folder, { recursive: true, mode: 0o700 });
-    await access(folder, constants.W_OK | constants.X_OK);
-    const existing = await lstat(file).catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== 'ENOENT') throw error;
-    });
-    if (existing !== undefined && !existing.isFile() && !existing.isSymbolicLink()) {
-      throw new Error('Expected a file destination.');
+  return await withSpan('auth.prepare-cli-credential', {}, async () => {
+    try {
+      await mkdir(folder, { recursive: true, mode: 0o700 });
+      await access(folder, constants.W_OK | constants.X_OK);
+      const existing = await lstat(file).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error;
+      });
+      if (existing !== undefined && !existing.isFile() && !existing.isSymbolicLink()) {
+        throw new Error('Expected a file destination.');
+      }
+    } catch {
+      throw new Error('--token-file must name a writable destination in a directory.');
     }
-  } catch {
-    throw new Error('--token-file must name a writable destination in a directory.');
-  }
-  return file;
+    return file;
+  });
 }
 
 export async function writeCliCredentialFile(file: string, data: string): Promise<void> {
