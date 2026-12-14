@@ -127,7 +127,9 @@ authored by an author (`code.authored`), a commit follows its parent
 
 The reference records optional `term.in-domain` associations from glossary terms
 to the domains where the concepts are used. The product-wide glossary can be
-filled without domains. The rubric scores the accuracy of any associations
+filled without domains. A training product that publishes associations can
+add the edge from [the product-local catalogue fragment](../term-association.yaml)
+to its own `madarch/catalog.yaml`. The rubric scores the accuracy of any associations
 that a fixture publishes.
 
 ## Optional fields the scorer honours
