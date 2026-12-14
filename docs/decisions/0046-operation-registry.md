@@ -127,10 +127,15 @@ person sign-in. Product and kind restrictions also apply to requests sent
 from a script without the wiki.
 
 Registered entity writes use the existing graph writer with the issuing
-person's authority. Each delegated operation retains the client label,
+person's authority. For both direct and delegated entity operations, the
+server reads the display name from the authenticated installation principal
+described in [decision 0031](0031-madarch-wiki-first-roles-and-identity.md).
+The request schema offers no author field. Each delegated operation retains the client label,
 the stable installation principal, the token identifier and its confirmation
 method in graph history. In the wiki that history displays the client acting
-on behalf of the person. Later writes retain earlier assertions and authors.
+on behalf of the person. Renaming the owner changes the label the history
+resolves from the retained person vertex. Assertion history and delegated
+attribution keep their original IDs.
 
 `entity.create` accepts `keyEdges` as a map of published role names to existing
 parent UIDs. It validates the roles and their endpoint kinds in the product

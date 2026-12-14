@@ -19,6 +19,7 @@ import { installSystemSources } from '../src/graph/system-installation.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
 import { fixtureGraphContract as readPinnedGraphContract } from './fill-publication-fixture.js';
 import { authoredEnv, authoredFixture } from './authored-fixture.js';
+import { main } from '../src/product/cli.js';
 
 let work: string;
 let server: StartedServer;
@@ -39,7 +40,7 @@ beforeAll(async () => {
   work = mkdtempSync(join(tmpdir(), 'authored-http-'));
   home = join(work, 'products');
   folder = await authoredFixture(home, 'authored', false);
-  configureAuthor('Acceptance Person');
+  configureAuthor('Local Git Name');
   await activateTestProduct(folder, home);
   const app = join(work, 'app');
   mkdirSync(app); writeFileSync(join(app, 'index.html'), '<!doctype html><title>Fixture</title>');
@@ -99,6 +100,7 @@ test('wiki, CLI and the agent writer journal the configured person under one dur
     });
     const personQuery = `query ($id: ID!) { entity(id: $id) { id label } }`;
     expect(await graphql<{ entity: Identity }>(personQuery, { id: person.uid })).toEqual({ entity: { id: person.uid, label: 'person' } });
+    expect(await main(['owner-name', 'Acceptance Person', '--home', home])).toBe(0);
 
     const response = await browserFetch(base, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'note', values: { title: 'From the wiki' } }),
@@ -110,7 +112,8 @@ test('wiki, CLI and the agent writer journal the configured person under one dur
     const wiki = await graphql<Journal>(journalQuery, { id: created.entity.uid });
     expect(wiki.entity.details).toContainEqual({ name: 'title', assertions: [{ selected: true, source: wikiAuthor, author: wikiAuthor }] });
 
-    configureAuthor('Renamed Person');
+    configureAuthor('Different Git Name');
+    expect(await main(['owner-name', 'Renamed Person', '--home', home])).toBe(0);
     const renamedAuthor = { id: person.uid, label: 'Renamed Person' };
     const token = await issueCliToken(server.url, home);
     const child = Bun.spawn([process.execPath, new URL('../scripts/madarch.ts', import.meta.url).pathname,
@@ -151,7 +154,7 @@ test('wiki, CLI and the agent writer journal the configured person under one dur
     expect(JSON.stringify([wiki, journal, data])).not.toContain(oldLabel);
     expect(JSON.stringify([wiki, journal, data])).not.toContain(privateEmail);
 
-    await installSystemSources(owner, contract);
+    await installSystemSources(owner, contract, 'Different Git Name');
     await owner.transaction('snapshot', async (tx) => {
       const { rows: [node] } = await tx.query<{ id: number }>('SELECT id FROM node WHERE uid = $1::uuid', [person.uid]);
       const labels = await loadAssertions(tx, 'vertex', 'person', ['label'], [Number(node!.id)]);

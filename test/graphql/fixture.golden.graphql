@@ -1113,6 +1113,8 @@ type KindPerson implements Entity {
   versionAssertions: [Assertion!]!
   scope: String
   scopeAssertions: [Assertion!]!
+  russianGenitive: String
+  russianGenitiveAssertions: [Assertion!]!
   mentions(first: Int, after: String): MentionsConnection!
   mentionsOf(first: Int, after: String): MentionsConnection!
 }
@@ -4317,6 +4319,20 @@ input KindPersonOrder {
   nulls: NullsOrder
 }
 
+input KindPersonRussianGenitiveFilter {
+  _eq: String
+  _neq: String
+  _in: [String!]
+  _nin: [String!]
+  _contains: String
+  _like: String
+  _lt: String
+  _lte: String
+  _gt: String
+  _gte: String
+  _is_null: Boolean
+}
+
 input KindPersonScopeFilter {
   _eq: String
   _neq: String
@@ -4350,6 +4366,7 @@ input KindPersonWhere {
   labelField: KindPersonLabelFieldFilter
   version: KindPersonVersionFilter
   scope: KindPersonScopeFilter
+  russianGenitive: KindPersonRussianGenitiveFilter
 }
 
 input KindPluginInstallationFilter {
@@ -7170,6 +7187,7 @@ enum KindPersonOrderField {
   labelField
   version
   scope
+  russianGenitive
 }
 
 enum KindPluginOrderField {

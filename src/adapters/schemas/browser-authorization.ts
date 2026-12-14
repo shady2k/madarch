@@ -101,6 +101,8 @@ export async function prepareBrowserAuthorization(home: string) {
     await withSpan('auth.prepare', { 'db.system': 'postgres' }, async () => await owner.transaction('write', async tx => {
       await tx.query("SELECT pg_advisory_xact_lock(hashtext('madarch:browser-authorization'))");
       for (const statement of browserAuthorizationMigration) await tx.query(statement);
+      await tx.query(`ALTER TABLE auth_principals ADD COLUMN IF NOT EXISTS display_name text,
+        ADD COLUMN IF NOT EXISTS display_name_russian_genitive text`);
       await upgradeUnboundAuthorization(tx);
       await tx.query(delegatedAccessMigration);
       for (const statement of pairingMigration) await tx.query(statement);

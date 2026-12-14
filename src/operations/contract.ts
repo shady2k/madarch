@@ -7,6 +7,7 @@ import { type UnitToolAnswer } from '../fill/commands/types.js';
 import type { sharedGraphRead } from '../graph/shared-reads.js';
 import { operationPath } from './http-values.js';
 import type { KnowledgeProduct } from '../knowledge/product.js';
+import type { InstallationOwnerName } from '../local-sign-in.js';
 
 export const operationMethods = ['GET', 'POST', 'PATCH', 'DELETE'] as const;
 export const operationPermissions = ['read', 'discover', 'author', 'work', 'fill', 'submit', 'plugin-read', 'plugin-write', 'local', 'access'] as const;
@@ -67,6 +68,7 @@ export interface OperationContext {
   readonly permissions: readonly Permission[];
   readonly product?: KnowledgeProduct;
   readonly delegated?: DelegatedPrincipal;
+  readonly withOwnerName?: <T>(use: (name: InstallationOwnerName) => Promise<T>) => Promise<T>;
   readonly access?: { readonly owner: string; readonly product: string; readonly store: DelegatedAccess };
   readonly attempt?: { readonly run: string; readonly unit: string; readonly commands?: ReturnType<typeof import('../fill/commands/dispatch.js').fillCommands> };
   readonly attemptReads?: ReturnType<typeof import('../fill/attempt-read-context.js').attemptReadContext>;

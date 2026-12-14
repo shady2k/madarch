@@ -7,3 +7,8 @@
 export function localSignInEnabled(): boolean {
   return true;
 }
+
+export interface InstallationOwnerName {
+  readonly label: string;
+  readonly russianGenitive: string | null;
+}
