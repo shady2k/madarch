@@ -13,6 +13,7 @@ relation-constraints:
   - defines
 template-policy: page
 source: graph
+title: name
 details:
 - name
 - on
@@ -27,6 +28,9 @@ fields:
 - name: name
   type: text
   nullable: true
+  labels:
+    en: Name
+    ru: Название
   producers:
   - operations
 - name: "on"

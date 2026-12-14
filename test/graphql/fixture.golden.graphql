@@ -106,7 +106,7 @@ type CatalogueEntity implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -290,7 +290,7 @@ interface Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -374,7 +374,7 @@ type KindAgent implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -415,7 +415,7 @@ type KindAgentSession implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -456,7 +456,7 @@ type KindAgentUsage implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -545,7 +545,7 @@ type KindDemoAuthor implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -585,7 +585,7 @@ type KindDemoCommit implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -628,7 +628,7 @@ type KindDemoFile implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -678,7 +678,7 @@ type KindDemoRepository implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -727,7 +727,7 @@ type KindEvent implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -762,7 +762,7 @@ type KindKind implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -797,7 +797,7 @@ type KindManifestCatalogue implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -836,7 +836,7 @@ type KindManifestDependency implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -873,7 +873,7 @@ type KindManifestField implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -910,7 +910,7 @@ type KindManifestRelation implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -947,7 +947,7 @@ type KindManifestWorkflow implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -984,7 +984,7 @@ type KindManifestWorkflowStage implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -1023,7 +1023,7 @@ type KindOperation implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -1058,7 +1058,7 @@ type KindPageTemplate implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -1095,7 +1095,7 @@ type KindPerson implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -1136,7 +1136,7 @@ type KindPlugin implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -1177,7 +1177,7 @@ type KindProblem implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -1212,7 +1212,7 @@ type KindQuestion implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -1247,7 +1247,7 @@ type KindRole implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -1282,7 +1282,7 @@ type KindRun implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -1317,7 +1317,7 @@ type KindSetting implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -1352,7 +1352,7 @@ type KindSource implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -1393,7 +1393,7 @@ type KindSystemAgentJournalAttempt implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -1438,7 +1438,7 @@ type KindSystemAgentJournalEntry implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -1481,7 +1481,7 @@ type KindSystemAssertion implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -1514,7 +1514,7 @@ type KindSystemAuthoredImport implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -1551,7 +1551,7 @@ type KindSystemChain implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -1590,7 +1590,7 @@ type KindSystemContentSnapshot implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -1627,7 +1627,7 @@ type KindSystemDisputePin implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -1668,7 +1668,7 @@ type KindSystemDisputeQuestion implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -1711,7 +1711,7 @@ type KindSystemDisputeResolution implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -1750,7 +1750,7 @@ type KindSystemFillTransition implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -1801,7 +1801,7 @@ type KindSystemKindApplicability implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -1838,7 +1838,7 @@ type KindSystemMerge implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -1863,7 +1863,7 @@ type KindSystemMergeAllocation implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -1910,7 +1910,7 @@ type KindSystemMergeQuestion implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -1947,7 +1947,7 @@ type KindSystemOperation implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -1992,7 +1992,7 @@ type KindSystemProblem implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -2033,7 +2033,7 @@ type KindSystemProduct implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -2066,7 +2066,7 @@ type KindSystemProgress implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -2113,7 +2113,7 @@ type KindSystemRun implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -2206,7 +2206,7 @@ type KindSystemRunSelection implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -2251,7 +2251,7 @@ type KindSystemRunStage implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -2292,7 +2292,7 @@ type KindSystemRunTarget implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -2331,7 +2331,7 @@ type KindSystemTrackedRead implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -2376,7 +2376,7 @@ type KindSystemUnit implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -2465,7 +2465,7 @@ type KindSystemUnitCacheVersion implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -2514,7 +2514,7 @@ type KindSystemUnread implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!
@@ -2553,7 +2553,7 @@ type KindUnit implements Entity {
   template: String!
   revision: String
   contested: [String!]!
-  details: [Detail!]!
+  details(summary: Boolean): [Detail!]!
   trail: [Entity!]!
   origin: String
   related(edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String): EntityConnection!

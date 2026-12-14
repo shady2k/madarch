@@ -298,3 +298,159 @@ describe('unified records-list composition and rendering', () => {
     }
   });
 });
+
+describe('PR #680 review fixes (ALX-4139)', () => {
+  test('search, sort, and clear drop records_after in the same reload call (finding #2)', async () => {
+    const reloads: Record<string, unknown>[] = [];
+    const comp: PageComposition = {
+      template: 'catalogue-entity',
+      operation: 'query { entity { id } }',
+      variables: {},
+      findings: [],
+      sections: [{
+        id: 'records',
+        alias: 'records',
+        on: 'subject',
+        replace: false,
+        line: 1,
+        component: 'table',
+        query: 'instances(where: $records_where, orderBy: $records_orderBy, first: $records_first, after: $records_after) { edges { node { id kind label } } pageInfo { hasNextPage endCursor } totalCount }',
+        params: {
+          path: 'records',
+          compactToolbar: true,
+          autoColumns: true,
+          searchField: 'label',
+          filterFields: [{ field: 'label', label: { en: 'Name', ru: 'Название' } }],
+          columns: [{ label: { en: 'Name', ru: 'Название' }, path: 'node.label', sortField: 'label' }],
+        },
+      }],
+    };
+    const data = {
+      records: {
+        records: {
+          edges: [
+            { node: { id: 'u1', kind: 'demo.scenario', label: 'Alpha', details: [{ name: 'identifier', label: 'Code', type: 'text', key: true, value: 'UC-001' }] } },
+          ],
+          pageInfo: { hasNextPage: true, endCursor: 'cursor-1' },
+          totalCount: 100,
+        },
+      },
+    };
+    const page = await mountPage(comp, data, {
+      onReload: (vars) => { reloads.push(vars); },
+    });
+    try {
+      const sortBtn = page.container.querySelector<HTMLButtonElement>('[data-testid="table-sort-label"]');
+      expect(sortBtn).not.toBeNull();
+      await act(async () => { sortBtn?.click(); });
+      expect(reloads.at(-1)).toEqual({ records_orderBy: [{ field: 'label', direction: 'ASC' }], records_after: null });
+
+      const search = page.container.querySelector<HTMLInputElement>('input[type="search"]');
+      expect(search).not.toBeNull();
+      await act(async () => {
+        search?.focus();
+        search?.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      });
+      expect(reloads.at(-1)).toEqual({ records_where: null, records_after: null });
+    } finally {
+      await page.close();
+    }
+  });
+
+  test('compact toolbar renders declared facets inside FilterBar via ChoiceMenu (finding #6) and shows filtered count even when all records match (finding #8)', async () => {
+    const reloads: Record<string, unknown>[] = [];
+    const comp: PageComposition = {
+      template: 'catalogue-code-file',
+      operation: 'query { entity { id } }',
+      variables: {},
+      findings: [],
+      sections: [{
+        id: 'records',
+        alias: 'records',
+        on: 'subject',
+        replace: false,
+        line: 1,
+        component: 'table',
+        query: 'instances(where: $records_where, first: $records_first, after: $records_after) { edges { node { id kind label } } pageInfo { hasNextPage endCursor } totalCount }',
+        params: {
+          path: 'records',
+          compactToolbar: true,
+          searchField: 'label',
+          filterFields: [{ field: 'label', label: { en: 'Path', ru: 'Путь' } }],
+          facets: [{ field: 'language', path: 'byLanguage', label: { en: 'Language', ru: 'Язык' } }],
+          columns: [{ label: { en: 'Path', ru: 'Путь' }, path: 'node.label' }],
+        },
+      }],
+    };
+    const data = {
+      records: {
+        records: {
+          edges: [
+            { node: { id: 'f1', kind: 'demo.file', label: 'a.ts', language: 'typescript' } },
+            { node: { id: 'f2', kind: 'demo.file', label: 'b.ts', language: 'typescript' } },
+          ],
+          pageInfo: { hasNextPage: false, endCursor: null },
+          totalCount: 2,
+        },
+        byLanguage: [{ key: 'typescript', count: 2 }],
+      },
+    };
+    const page = await mountPage(comp, data, {
+      onReload: (vars) => { reloads.push(vars); },
+    });
+    try {
+      const toolbar = page.container.querySelector('[data-testid="table-toolbar"]');
+      expect(toolbar).not.toBeNull();
+      const facetTrigger = toolbar?.querySelector<HTMLButtonElement>('[data-testid="table-facet-language"]');
+      expect(facetTrigger).not.toBeNull();
+      // No legacy standalone facet button row outside toolbar
+      expect(page.container.querySelector('[data-testid="table-facet-language-typescript"]')).toBeNull();
+
+      await act(async () => {
+        facetTrigger?.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true, button: 0, pointerType: 'mouse' }));
+        facetTrigger?.click();
+      });
+      const tsOpt = document.querySelector<HTMLElement>('[data-testid="table-facet-language-v:typescript"]');
+      expect(tsOpt).not.toBeNull();
+      await act(async () => { tsOpt?.click(); });
+      expect(reloads.at(-1)).toEqual({ records_where: { language: { _eq: 'typescript' } }, records_after: null });
+      // Finding #8: active filter matching 2 of 2 shows filtered count ("2 of 2")
+      const countText = page.container.querySelector('[data-testid="table-count"]')?.textContent ?? '';
+      expect(countText).toContain('2');
+      expect(countText).toMatch(/of 2|из 2/);
+    } finally {
+      await page.close();
+    }
+  });
+
+  test('standalone entity card breadcrumbs include Entity catalogue / Kind / Title (finding #7)', async () => {
+    const comp: PageComposition = {
+      template: 'entity',
+      operation: 'query { entity { id } }',
+      variables: {},
+      findings: [],
+      sections: [{
+        id: 'header',
+        alias: 'header',
+        on: 'subject',
+        replace: false,
+        line: 1,
+        component: 'header',
+        query: 'id kind label',
+        params: { titlePath: 'label', kindPath: 'kind' },
+      }],
+    };
+    const page = await mountPage(
+      comp,
+      { header: { id: 'uc1', kind: 'demo.scenario', label: 'Record scenario' } },
+      { kind: 'demo.scenario' },
+    );
+    try {
+      const links = Array.from(page.container.querySelectorAll<HTMLAnchorElement>('[data-testid="trail"] a'));
+      expect(links.map((a) => a.getAttribute('href'))).toEqual(['/p/catalogue', '/e/catalogue/uc-kind-id?view=records']);
+      expect(page.container.querySelector('[data-testid="trail"]')?.textContent).toContain('Use cases');
+    } finally {
+      await page.close();
+    }
+  });
+});

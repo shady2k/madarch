@@ -144,7 +144,7 @@ function entityFields(): FieldDef[] {
     { name: 'contested', type: '[String!]!' },
     // The page's own field values, every declared field with the opinions that hold it: what a reader's «Details»
     // block shows for a kind no template has described yet (decision 0036, section 6).
-    { name: 'details', type: '[Detail!]!' },
+    { name: 'details', type: '[Detail!]!', args: [{ name: 'summary', type: 'Boolean' }] },
     // The containers of the entity, outermost first: the links of a page's breadcrumb.
     { name: 'trail', type: '[Entity!]!' },
     // The place the newest opinion of any field rests on, as a reader reads it: the page's provenance line.

@@ -1,4 +1,4 @@
-import { useCallback, useId, useState, type ReactElement } from 'react';
+import { useCallback, useId, useRef, useState, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { PlusIcon } from 'lucide-react';
@@ -252,7 +252,11 @@ export function AuthoredSection({ context }: { readonly context: SectionContext 
 
   const canShow = nav?.authored === true && nav.entryId !== null && (creating || entity?.revision != null);
   const actionTarget = usePageAction(creating && canShow, 'create-authored', 30);
-  const openCreate = useCallback(() => { setAction('form'); }, []);
+  const returnFocusTo = useRef<HTMLElement | null>(null);
+  const openCreate = useCallback((trigger?: HTMLElement | null) => {
+    returnFocusTo.current = trigger ?? (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    setAction('form');
+  }, []);
   useRegisterCreateAuthored(creating && canShow ? openCreate : null);
 
   if (!canShow || nav === undefined || nav.entryId === null) return null;
@@ -281,7 +285,7 @@ export function AuthoredSection({ context }: { readonly context: SectionContext 
         size="default"
         disabled={context.busy}
         disabledReason={t('authored.loading')}
-        onClick={openCreate}
+        onClick={(event) => { openCreate(event.currentTarget); }}
         data-testid="create-authored"
       >
         <PlusIcon size={14} aria-hidden="true" />
@@ -292,7 +296,18 @@ export function AuthoredSection({ context }: { readonly context: SectionContext 
       <>
         {actionTarget === null ? trigger : createPortal(trigger, actionTarget)}
         <Dialog open={action === 'form'} onOpenChange={(open) => { if (!open) close(); }}>
-          <DialogContent closeLabel={t('authored.cancel')} data-testid="authored-create-dialog">
+          <DialogContent
+            closeLabel={t('authored.cancel')}
+            data-testid="authored-create-dialog"
+            onCloseAutoFocus={(event) => {
+              const target = returnFocusTo.current;
+              returnFocusTo.current = null;
+              if (target !== null && target.isConnected) {
+                event.preventDefault();
+                target.focus();
+              }
+            }}
+          >
             <DialogHeader>
               <DialogTitle>{t('authored.createTitle', { kind: nav.one })}</DialogTitle>
             </DialogHeader>

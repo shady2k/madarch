@@ -127,7 +127,7 @@ function crumbsOf(context: SectionContext, catalogue: string, title: string, kin
   const head = linkTo(context, address, held?.many ?? kindWord(kind, context));
   // A page whose graph answers its containers walks them, each a link; a code page walks its folder trail (madarch-64o5.134).
   if (chain.length > 0) return withTitle([head, ...chain], title);
-  return trail === null ? [head, { label: title }] : trailCrumbs(trail, head);
+  return trail === null ? withTitle([linkTo(context, PAGE_ADDRESSES.catalogue, catalogue), head], title) : trailCrumbs(trail, head);
 }
 
 /**

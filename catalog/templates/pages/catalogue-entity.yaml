@@ -65,7 +65,7 @@ sections:
             id
             kind
             label
-            details {
+            details(summary: true) {
               name
               label
               type

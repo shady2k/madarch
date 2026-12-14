@@ -18,7 +18,7 @@ interface OfferedSlot {
 
 export interface RecordActions {
   readonly fillKind: string | null;
-  readonly openCreate: (() => void) | null;
+  readonly openCreate: ((trigger?: HTMLElement | null) => void) | null;
 }
 
 interface PageActions {
@@ -41,7 +41,7 @@ export function PageActionsProvider({ children }: { readonly children: ReactNode
   const [offers, setOffers] = useState<ReadonlyMap<string, number>>(() => new Map());
   const [targets, setTargets] = useState<ReadonlyMap<string, HTMLElement>>(() => new Map());
   const [fillKind, setFillKindState] = useState<string | null>(null);
-  const [openCreate, setOpenCreateState] = useState<(() => void) | null>(null);
+  const [openCreate, setOpenCreateState] = useState<((trigger?: HTMLElement | null) => void) | null>(null);
 
   const bind = useCallback((key: string, element: HTMLElement | null) => {
     setTargets((prev) => {
@@ -139,7 +139,7 @@ export function useRegisterFillKind(kind: string | null): void {
 }
 
 /** Registers the page's authored-create opener so empty states can open the same dialog. */
-export function useRegisterCreateAuthored(open: (() => void) | null): void {
+export function useRegisterCreateAuthored(open: ((trigger?: HTMLElement | null) => void) | null): void {
   const held = useContext(PageActionsContext);
   const setOpenCreate = held?.setOpenCreate;
   const openRef = useRef(open);

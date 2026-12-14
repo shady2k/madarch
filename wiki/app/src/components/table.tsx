@@ -11,6 +11,7 @@ import { PlusIcon } from 'lucide-react';
 import { Badge } from './ui/badge.js';
 import { InlineGroup } from './ui/typography.js';
 import { Button } from './ui/button.js';
+import { ChoiceMenu } from './ui/choice-menu.js';
 import { FilterBar, FilterCount, FilterField, FilterSearchInput, PaginationBar, PaginationSummary } from './ui/filter-bar.js';
 import { Input } from './ui/input.js';
 import { useRecordActions } from './ui/page-actions.js';
@@ -66,6 +67,13 @@ interface Column {
 
 const CODE_KEY_PRIORITY = ['identifier', 'key', 'code', 'slug', 'number', 'id'];
 const BADGE_FIELDS = new Set(['status', 'priority']);
+const BODY_FIELDS = new Set(['content', 'body', 'markdown', 'raw', 'ddl', 'source', 'excerpt']);
+
+function encodeFacetValue(value: unknown): string {
+  if (value === null) return '__null__';
+  if (value === undefined) return '__undefined__';
+  return `v:${String(value)}`;
+}
 const ACTIVE_STATUS_TOKENS = new Set(['in_progress', 'active', 'in_review']);
 
 const COMMON_VALUE_TOKENS: Readonly<Record<string, Readonly<{ en: string; ru: string }>>> = {
@@ -155,7 +163,7 @@ function deriveAutoColumns(declared: readonly Column[], rows: readonly Record<st
   }
 
   const candidates = [...fieldMeta.values()]
-    .filter((m) => !excluded.has(m.entry.name) && m.nonEmpty && m.entry.type !== 'json' && m.entry.type !== 'value-set-value-list')
+    .filter((m) => !excluded.has(m.entry.name) && !BODY_FIELDS.has(m.entry.name) && m.nonEmpty && m.entry.type !== 'json' && m.entry.type !== 'value-set-value-list')
     .map((m) => {
       const name = m.entry.name;
       if (BADGE_FIELDS.has(name) || m.entry.type === 'value-set-value') {
@@ -409,7 +417,9 @@ export function TableSection({ context }: { readonly context: SectionContext }):
   const askWhere = (next: Record<string, unknown>): void => {
     if (!canFilter) return;
     setWhere(next);
-    context.reload({ [`${section.id}_where`]: Object.keys(next).length === 0 ? null : next });
+    const variables: Record<string, unknown> = { [`${section.id}_where`]: Object.keys(next).length === 0 ? null : next };
+    if (canPage) variables[`${section.id}_after`] = null;
+    context.reload(variables);
     setPage(0);
     setCursors([undefined]);
   };
@@ -428,7 +438,9 @@ export function TableSection({ context }: { readonly context: SectionContext }):
     const direction = field === sortField && sortDirection === 'ASC' ? 'DESC' : 'ASC';
     setSortField(field);
     setSortDirection(direction);
-    context.reload({ [`${section.id}_orderBy`]: field === '' ? null : [{ field, direction }] });
+    const variables: Record<string, unknown> = { [`${section.id}_orderBy`]: field === '' ? null : [{ field, direction }] };
+    if (canPage) variables[`${section.id}_after`] = null;
+    context.reload(variables);
     setPage(0);
     setCursors([undefined]);
   };
@@ -567,7 +579,7 @@ export function TableSection({ context }: { readonly context: SectionContext }):
   const searchInput = compactToolbar ? <FilterSearchInput {...searchProps} /> : <Input {...searchProps} />;
 
   const showCompactToolbar = compactToolbar && canFilter && (total > 0 || hasActiveFilter);
-  const countText = hasActiveFilter && unfilteredTotal !== null && unfilteredTotal !== total
+  const countText = hasActiveFilter && unfilteredTotal !== null
     ? t('knowledge.tableCountFiltered', { shown: total, total: unfilteredTotal })
     : t('knowledge.tableCount', { count: total });
 
@@ -576,6 +588,43 @@ export function TableSection({ context }: { readonly context: SectionContext }):
       {showCompactToolbar ? (
         <FilterBar compact data-testid="table-toolbar">
           {searchField === '' ? null : searchInput}
+          {facets.map((facet, index) => {
+            const field = typeof facet.field === 'string' ? facet.field : '';
+            const groups = at(data, facet.path) as readonly { readonly key?: unknown; readonly count?: unknown }[] | undefined;
+            if (field === '' || groups === undefined || groups.length === 0) return null;
+            const active = where[field] as { _eq?: unknown } | undefined;
+            const activeValue = active !== undefined && '_eq' in active ? encodeFacetValue(active._eq) : '__all__';
+            const options = [
+              { value: '__all__', label: t('catalogue.any') },
+              ...groups.map((group) => {
+                const named = formatValue(group.key, 'text', language) || t('knowledge.tableFacetEmpty');
+                return {
+                  value: encodeFacetValue(group.key),
+                  label: `${named} (${new Intl.NumberFormat(language).format(Number(group.count ?? 0))})`,
+                };
+              }),
+            ];
+            return (
+              <ChoiceMenu
+                key={String(index)}
+                label={localized(facet.label, language) ?? field}
+                labelled
+                value={activeValue}
+                options={options}
+                testId={`table-facet-${field}`}
+                onChange={(chosen) => {
+                  const next = { ...where };
+                  if (chosen === '__all__') {
+                    delete next[field];
+                  } else {
+                    const matched = groups.find((group) => encodeFacetValue(group.key) === chosen);
+                    next[field] = { _eq: matched?.key };
+                  }
+                  askWhere(next);
+                }}
+              />
+            );
+          })}
           {hasActiveFilter ? (
             <Button variant="ghost" size="sm" onClick={clearFilters} data-testid="table-clear">{t('knowledge.tableClear')}</Button>
           ) : null}
@@ -597,7 +646,7 @@ export function TableSection({ context }: { readonly context: SectionContext }):
           {Object.keys(where).length === 0 ? null : <Button variant="default" size="sm" onClick={clearFilters} data-testid="table-clear">{t('knowledge.tableClear')}</Button>}
         </FilterBar>
       ) : null}
-      {facets.map((facet, index) => {
+      {compactToolbar ? null : facets.map((facet, index) => {
         const field = typeof facet.field === 'string' ? facet.field : '';
         const groups = at(data, facet.path) as readonly { readonly key?: unknown; readonly count?: unknown }[] | undefined;
         if (field === '' || groups === undefined) return null;
@@ -710,7 +759,7 @@ export function TableSection({ context }: { readonly context: SectionContext }):
                     <Button
                       variant="default"
                       size="default"
-                      onClick={() => { recordActions.openCreate?.(); }}
+                      onClick={(event) => { recordActions.openCreate?.(event.currentTarget); }}
                       data-testid="empty-create-authored"
                     >
                       <PlusIcon size={14} aria-hidden="true" />

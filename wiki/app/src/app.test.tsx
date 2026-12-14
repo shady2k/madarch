@@ -1568,9 +1568,15 @@ test('a notice that reads the frame again keeps the files table\'s own filter (A
   (globalThis as { EventSource?: unknown }).EventSource = CaseSource as unknown as typeof EventSource;
   const page = await render();
   try {
-    const facet = page.container.querySelector<HTMLButtonElement>('[data-testid="table-facet-language-typescript"]');
+    const facet = page.container.querySelector<HTMLButtonElement>('[data-testid="table-facet-language"]');
     expect(facet).not.toBeNull();
-    await act(async () => { facet?.click(); });
+    await act(async () => {
+      facet?.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true, button: 0, pointerType: 'mouse' }));
+      facet?.click();
+    });
+    const tsOption = document.querySelector<HTMLElement>('[data-testid="table-facet-language-v:typescript"]');
+    expect(tsOption).not.toBeNull();
+    await act(async () => { tsOption?.click(); });
     await settle();
     expect(pageReads().at(-1)?.variables['records_where']).toEqual({ language: { _eq: 'typescript' } });
     await openStream();
@@ -1578,7 +1584,7 @@ test('a notice that reads the frame again keeps the files table\'s own filter (A
     await act(async () => { for (const source of CaseSource.all) source.emit(JSON.stringify({ revision: '2', structure: true })); });
     await settle();
     expect(pageReads().at(-1)?.variables['records_where']).toEqual({ language: { _eq: 'typescript' } });
-    expect(page.container.querySelector('[data-testid="table-facet-language-typescript"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(page.container.querySelector('[data-testid="table-facet-language"]')?.textContent).toContain('typescript');
     expect(page.container.querySelector('[data-testid="table-clear"]')).not.toBeNull();
   } finally {
     await page.close();

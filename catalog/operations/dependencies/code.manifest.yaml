@@ -15,6 +15,7 @@ relation-constraints:
   - partOf
 template-policy: page
 source: graph
+title: name
 details:
 - ecosystem
 - name
@@ -33,21 +34,33 @@ fields:
 - name: ecosystem
   type: text
   nullable: true
+  labels:
+    en: Ecosystem
+    ru: Экосистема
   producers:
   - operations
 - name: name
   type: text
   nullable: true
+  labels:
+    en: Name
+    ru: Название
   producers:
   - operations
 - name: version
   type: version
   nullable: true
+  labels:
+    en: Version
+    ru: Версия
   producers:
   - operations
 - name: private
   type: boolean
   nullable: true
+  labels:
+    en: Private
+    ru: Приватный
   producers:
   - operations
 key:
