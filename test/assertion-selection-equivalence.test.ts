@@ -208,7 +208,7 @@ test('published merge, unit/source replay, repository selection and overlapping 
       const requests = [
         { sort: 'vertex' as const, kind: 'sample', properties: ['$exists', 'name', 'note'], repositoryKinds: ['sample-repository'] },
         { sort: 'vertex' as const, kind: 'sample', properties: ['note'], subjectIds: ids, repositoryKinds: ['sample-repository'] },
-        { sort: 'vertex' as const, kind: 'sample', properties: ['note'], subjectIds: [ids[0]!], unprojectedProperties: ['name'] },
+        { sort: 'vertex' as const, kind: 'sample', properties: ['name', 'note'], subjectIds: [ids[0]!], keyProperties: ['name'] },
         { sort: 'edge' as const, kind: 'sample-repository', properties: ['$exists'] },
       ];
       expect(ids).toHaveLength(2);
