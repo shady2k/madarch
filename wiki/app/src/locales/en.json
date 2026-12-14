@@ -2153,6 +2153,8 @@
     "agentRequired": "Choose an agent: the selected kinds leave fields to it.",
     "planError": "{{kind}}: {{message}}",
     "missingPlugin": "the plugin {{plugin}} is missing",
+    "planChanged": "The fill plan changed while you were looking at it, so the run did not start. The plan above is prepared again for this press: start it once more to confirm it.",
+    "confirmRun": "Start the refreshed plan",
     "run": "Start the fill",
     "starting": "Starting…",
     "noKinds": "The address names no kinds: return to the catalogue and choose."

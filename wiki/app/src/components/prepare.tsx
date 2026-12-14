@@ -25,7 +25,7 @@ import { useConnection } from '../connection.js';
 import { agentAuthSignal, agentUsable } from './agent-words.js';
 import {
   chooseAgent, CommandError, isOffline, readAgentChoices, readAgents, readFillPlan, readFillStatus, readProduct, readProductSettings, saveReaderIsolation, saveProductSettings, startFillSelection, useCommandRead,
-  type AgentChoicesAnswer, type AgentsAnswer, type FillPlanView, type FillStatusAnswer, type ProductSettingsAnswer,
+  type AgentChoicesAnswer, type AgentsAnswer, type ConfirmableFillPlanView, type FillPlanView, type FillPressSettings, type FillStatusAnswer, type ProductSettingsAnswer,
 } from './command.js';
 import { fieldLabel, filledBy, kindName, planKindOf } from './plan-words.js';
 import { fillEstimate } from './prepare-estimate.js';
@@ -55,22 +55,17 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
   const [isolationSaving, setIsolationSaving] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  // Whether the server refused the plan this press confirmed: the plan moved while the person looked at it (ALX-4105).
+  const [planChanged, setPlanChanged] = useState(false);
   const key = requested.join(',');
   const agents = useCommandRead<AgentsAnswer>('agents', (signal) => readAgents(base, signal));
   const savedWho = agents.data?.chosen?.id ?? null;
   const who = picked ?? (context.variables['pluginsOnly'] === '1' ? PLUGINS_ONLY : savedWho ?? PLUGINS_ONLY);
   const pluginsOnly = who === PLUGINS_ONLY;
   const agent = pluginsOnly ? null : who;
-  const planRead = useCommandRead<{ plan: FillPlanView }>(`prepare-plan:${key}:${String(pluginsOnly)}`, (signal) => readFillPlan(base, requested, signal, pluginsOnly), requested.length > 0);
   const product = useCommandRead<{ readonly id: string; readonly name: string; readonly folder?: string }>('product', (signal) => readProduct(base, signal));
   const status = useCommandRead<FillStatusAnswer>('fill-status', (signal) => readFillStatus(base, signal));
   const settings = useCommandRead<ProductSettingsAnswer>('product-settings', (signal) => readProductSettings(base, signal));
-  const plan = planRead.data?.plan;
-  const needsAgent = plan?.needsAgent ?? [];
-  const requiresAgent = needsAgent.length > 0;
-  const errors = plan?.errors ?? [];
-  const skipped = (plan?.skipped ?? []).filter(skip => !skip.conditional);
-  const runnable = (plan?.order.length ?? 0) > 0;
   // A fill takes no cap of its own (owner's decision, 2026-11-30): the optional pause after a spend is the product's
   // setting, shown here as what it is. A person may name a limit for one press, and that press carries it (ALX-3946).
   const pauseAfter = settings.data?.pauseAfterTokens ?? null;
@@ -81,14 +76,13 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
   const tokenCapShown = tokenCapText ?? (settings.data?.tokenCap == null ? '' : String(settings.data.tokenCap));
   const retriesShown = retriesText ?? (settings.data?.retries == null ? '' : String(settings.data.retries));
   const bounds = readBounds({ tokenCap: tokenCapShown, retries: retriesShown });
-  // This machine's plugin isolation is the frame's one read of the settings (`context.machine`): the page never asks a
-  // route of its own for it, and a saved choice asks the frame to read it again.
+  const retries = retriesToSend(bounds.retries);
   const isolation = context.machine?.pluginIsolation ?? null;
   const unconfined = context.machine?.pluginsUnconfined ?? null;
   const isolationBlocked = context.machine === undefined || (isolation !== null && !isolation.capable && unconfined !== true);
   const pickedOffer = agents.data?.agents.find((offer) => offer.id === agent) ?? null;
   const usableAgent = pickedOffer !== null && agentUsable(pickedOffer);
-  const choices = useCommandRead<AgentChoicesAnswer>(`prepare-choices:${agent ?? ''}`, (signal) => readAgentChoices(base, agent as string, signal), !pluginsOnly && requiresAgent && agent !== null && usableAgent);
+  const choices = useCommandRead<AgentChoicesAnswer>(`prepare-choices:${agent ?? ''}`, (signal) => readAgentChoices(base, agent as string, signal), !pluginsOnly && agent !== null && usableAgent);
   // A kept answer belongs to the agent it was asked of: while another agent's choices are read, the previous answer
   // must not be read as this agent's (madarch-64o5.90).
   const agentChoices = choices.data !== null && choices.data.agent.id === agent ? choices.data.choices : null;
@@ -98,6 +92,34 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
   const reasoningChoice = agentChoices?.reasoning ?? null;
   const modelValue = model ?? savedPair?.model ?? modelChoice?.current ?? '';
   const reasoningValue = reasoning ?? savedPair?.reasoning ?? reasoningChoice?.current ?? '';
+  // What this press names beside its kinds (ALX-4105): who runs it, the bounds it takes, and whether only plugins run. The
+  // plan's digest covers all of it, so the preview below asks with exactly this press and the run confirms the digest that
+  // preview answered.
+  const press: Omit<FillPressSettings, 'selected'> = {
+    pluginsOnly,
+    agent: pluginsOnly ? null : agent,
+    model: pluginsOnly || modelValue === '' ? null : modelValue,
+    reasoning: pluginsOnly || reasoningValue === '' ? null : reasoningValue,
+    tokenCap: bounds.tokenCap,
+    ...(retries === undefined ? {} : { retries }),
+  };
+  const planRead = useCommandRead<{ plan: ConfirmableFillPlanView }>(`prepare-plan:${key}:${String(pluginsOnly)}`, (signal) => readFillPlan(base, requested, signal, press), requested.length > 0);
+  // A press that names another executor or another bound confirms another plan: the plan is prepared again with it, so the
+  // digest the run names is always the digest of the plan on the screen, and never one that stood there before (ALX-4105).
+  const pressKey = JSON.stringify(press);
+  const lastPress = useRef(pressKey);
+  useEffect(() => {
+    if (lastPress.current === pressKey) return;
+    lastPress.current = pressKey;
+    setPlanChanged(false);
+    planRead.reload();
+  }, [pressKey]);
+  const plan = planRead.data?.plan;
+  const needsAgent = plan?.needsAgent ?? [];
+  const requiresAgent = needsAgent.length > 0;
+  const errors = plan?.errors ?? [];
+  const skipped = (plan?.skipped ?? []).filter(skip => !skip.conditional);
+  const runnable = (plan?.order.length ?? 0) > 0;
   // Run waits for what it sends: the product's saved pair (so a default never falls back to the adapter's own silently)
   // and the chosen agent's choices (so a pair is never carried from another agent). Plugins-only sends neither.
   const sendsAgent = !pluginsOnly && requiresAgent;
@@ -165,25 +187,23 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
     if (plan === undefined || runDisabledReason !== null) return;
     setBusy(true);
     setFailure(null);
-    const retries = retriesToSend(bounds.retries);
     // What the press names becomes the product's bounds, so the next preparation starts from them (ALX-3946). A failed save
     // never stops the run: the bounds travel in the press body itself.
     const remembered = sendsAgent
       ? saveProductSettings(base, { tokenCap: bounds.tokenCap, retries: bounds.retries }).catch(() => undefined)
       : Promise.resolve();
-    remembered.then(() => startFillSelection(base, {
-      selected: plan.requestedKinds.length > 0 ? plan.requestedKinds : requested,
-      agent: pluginsOnly || !requiresAgent ? null : agent,
-      model: pluginsOnly || !requiresAgent || modelValue === '' ? null : modelValue,
-      reasoning: pluginsOnly || !requiresAgent || reasoningValue === '' ? null : reasoningValue,
-      tokenCap: bounds.tokenCap,
-      ...(retries === undefined ? {} : { retries }),
-      pluginsOnly,
-    })).then(
+    remembered.then(() => startFillSelection(base, { selected: requested, ...press, planDigest: plan.planDigest })).then(
       (answer) => { setBusy(false); context.open(runAddress(answer.runId)); },
       (error: unknown) => {
         setBusy(false);
         const code = error instanceof CommandError ? error.code : undefined;
+        if (code === 'FILL_PLAN_CHANGED') {
+          // The plan the person confirmed is not the plan the server would run: nothing started, the plan is prepared again
+          // with this press, and the person confirms the refreshed one with one press of their own (ALX-4105).
+          setPlanChanged(true);
+          planRead.reload();
+          return;
+        }
         setFailure(isOffline(error) ? null : code === 'FILL_AGENT_REQUIRED' ? t('prepare.agentRequired') : error instanceof Error ? error.message : String(error));
       },
     );
@@ -434,10 +454,11 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
             </Stack>
           ) : null}
           {errors.map((error) => <Alert key={error.kind} variant="problem" space={{ top: 3 }} data-testid="prepare-plan-error"><AlertDescription>{t('prepare.planError', { kind: kindName(plan, navigation, error.kind, language) ?? error.kind, message: error.plugin === undefined ? error.message : t('prepare.missingPlugin', { plugin: error.plugin }) })}</AlertDescription></Alert>)}
+          {planChanged ? <Alert variant="problem" space={{ top: 3 }} data-testid="prepare-plan-changed"><AlertDescription>{t('prepare.planChanged')}</AlertDescription></Alert> : null}
           {failure === null ? null : <Alert variant="problem" space={{ top: 3 }}><AlertDescription>{failure}</AlertDescription></Alert>}
           <Stack row wrap align="center" gap={3} space={{ top: 4 }}>
             <Button variant="default" size="default" disabled={runDisabledReason !== null} disabledReason={runDisabledReason ?? ''} onClick={run} data-testid="prepare-run">
-              {t(busy ? 'prepare.starting' : 'prepare.run')}
+              {t(busy ? 'prepare.starting' : planChanged ? 'prepare.confirmRun' : 'prepare.run')}
             </Button>
             {runnable ? <Text small muted data-testid="prepare-estimate">{estimate}</Text> : null}
           </Stack>
