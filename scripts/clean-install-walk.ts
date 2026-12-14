@@ -1,6 +1,5 @@
 #!/usr/bin/env bun
-import { exchangeLocalSignIn } from '../src/product-wiki/browser-session.js';
-import { localSignInUrl } from './local-sign-in.js';
+import { exchangeLocalSignIn, localSignInUrl } from './local-sign-in.js';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';

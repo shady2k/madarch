@@ -30,11 +30,9 @@ import { STARTER_TEMPLATES, starterTemplateIds, starterTemplateOf, templateMenuL
 import { listProducts, type ProductList } from './list.js';
 import { runningVersion } from './version.js';
 import { startDaemon, stopDaemon, daemonStatus, serveDaemon, ensureDaemon, daemonUrl, localSignInLink } from './daemon.js';
-import { API } from '../knowledge/addresses.js';
 import type { ResetPlan } from '../knowledge/reset.js';
 import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../product/store.js';
 import { upgrade, type UpgradeOptions } from './upgrade.js';
-import { exchangeLocalSignIn } from '../product-wiki/browser-session.js';
 import { machineOpener, type Opener, type ServeEnv } from '../product-wiki/serve.js';
 import type { LifecycleOutcome, RepoConnectMode } from './lifecycle.js';
 import { readProduct } from './manifest.js';
@@ -1137,27 +1135,15 @@ async function resetCommand(name: string | undefined, homeOption: string | undef
     console.error(`${read.file}:${read.line}: ${read.message}`);
     return 1;
   }
-  const server = daemonUrl({ home: root });
-  const asServer = server === undefined ? undefined : `${server}/products/${encodeURIComponent(name)}${API.reset}`;
+  if (daemonUrl({ home: root }) !== undefined) {
+    console.error(`${folder}:1: Explicit sign-in is required to reset a product through the running madarch server. Open the product wiki and reset it there.`);
+    return 1;
+  }
   const execute = async (): Promise<number> => {
     const { KnowledgeProduct } = await import('../knowledge/product.js');
-    const product = asServer === undefined ? new KnowledgeProduct({ productFolder: folder, storeRoot: knowledgeRootOf(root) }) : undefined;
+    const product = new KnowledgeProduct({ productFolder: folder, storeRoot: knowledgeRootOf(root) });
     try {
-      const link = asServer === undefined ? undefined : new URL(await localSignInLink(root));
-      if (link !== undefined && link.origin !== new URL(asServer!).origin) throw new Error('The local server address changed before reset.');
-      const session = link === undefined ? undefined : await exchangeLocalSignIn(link);
-      let plan: ResetPlan;
-      if (asServer !== undefined) {
-        const answer = await withSpan('net.fetch', { 'http.method': 'GET', 'http.url': asServer }, async (span) => {
-          const result = await fetch(asServer, { headers: session, redirect: 'error' });
-          span.setAttribute('http.status', result.status);
-          return result;
-        });
-        if (!answer.ok) throw new Error(`the background server at ${server} answered ${answer.status}: ${await answer.text()}`);
-        plan = await answer.json() as ResetPlan;
-      } else {
-        plan = await product!.resetPlan();
-      }
+      const plan = await product.resetPlan();
       for (const line of describeReset(name, plan)) console.log(line);
       if (!yes) {
         process.stderr.write('proceed? [y/N] ');
@@ -1168,23 +1154,14 @@ async function resetCommand(name: string | undefined, homeOption: string | undef
           return 2;
         }
       }
-      if (asServer !== undefined) {
-        const done = await withSpan('net.fetch', { 'http.method': 'POST', 'http.url': asServer }, async (span) => {
-          const result = await fetch(asServer, { method: 'POST', headers: { ...session, 'content-type': 'application/json' }, redirect: 'error', body: JSON.stringify({ preview: plan }) });
-          span.setAttribute('http.status', result.status);
-          return result;
-        });
-        if (!done.ok) throw new Error(`the background server at ${server} refused: ${await done.text()}`);
-      } else {
-        const done = await product!.reset(plan);
-        if (!done.ok) throw new Error(done.message);
-      }
+      const done = await product.reset(plan);
+      if (!done.ok) throw new Error(done.message);
       console.log(`Done. ${name} reads as an empty product: open its wiki and press the button to fill it again.`);
       return 0;
-    } finally { await product?.close(); }
+    } finally { await product.close(); }
   };
   try {
-    return asServer === undefined ? await withStorePreparationOwner(execute) : await execute();
+    return await withStorePreparationOwner(execute);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error(/^\/[^\n]*:\d+:/.test(message) ? message : `${folder}:1: ${message}`);

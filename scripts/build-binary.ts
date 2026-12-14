@@ -30,8 +30,7 @@
  * the input (the wiki app's dist) cannot be used; every refusal names what
  * is wrong.
  */
-import { exchangeLocalSignIn } from '../src/product-wiki/browser-session.js';
-import { localSignInUrl } from './local-sign-in.js';
+import { exchangeLocalSignIn, localSignInUrl } from './local-sign-in.js';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, statSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { createServer as netServer } from 'node:net';

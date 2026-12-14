@@ -1,12 +1,11 @@
-import { browserFetch, withBrowserProxy, startBrowserServer as startServer } from './browser-session.js';
-import { expect, spyOn, test } from 'bun:test';
+import { browserFetch, startBrowserServer as startServer } from './browser-session.js';
+import { expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { starterTemplateOf } from '../src/knowledge/starter-templates.js';
 import { KnowledgeProduct } from '../src/knowledge/product.js';
 
-import { main } from '../src/product/cli.js';
 import { prepareTestProduct } from './prepared-server.js';
 import { createDraft } from '../src/product/draft.js';
 import { setManifestPublicationState, type ManifestPublicationState } from '../src/product/manifest-publication-state.js';
@@ -22,7 +21,7 @@ import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/p
 import { gitEnv } from './git-env.js';
 import { SAMPLE_IDENTITY } from './knowledge-fixture.js';
 
-test('work commands share a real product store and refuse invalid or ambiguous work', async () => {
+test('unsigned work CLI is refused and authorized HTTP work shares the product store', async () => {
   const home = mkdtempSync(join(tmpdir(), 'tracker-commands-'));
   const env = gitEnv(SAMPLE_IDENTITY);
   const template = {
@@ -40,27 +39,20 @@ test('work commands share a real product store and refuse invalid or ambiguous w
     productHome: home, appFolder: app, knowledgeRoot: knowledgeRootOf(home), port: 0, env, fillProcess: false, log: () => {},
   });
   const url = `${server.url}/products/work-demo`;
-  const run = (args: string[], input = '', expected = 0) => withBrowserProxy(server.url, async address => {
-    const words = ['work', ...args, '--api-url', address + '/products/work-demo', '--json'];
-    let status: number;
-    let stdout: string;
-    let stderr: string;
-    if (args[0] === 'create' || args[0] === 'comment') {
-      const child = Bun.spawn([process.execPath, new URL('../scripts/madarch.ts', import.meta.url).pathname, ...words],
-        { stdin: new Blob([input]), stdout: 'pipe', stderr: 'pipe' });
-      [status, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
-    } else {
-      stdout = '';
-      stderr = '';
-      const out = spyOn(console, 'log').mockImplementation(value => { stdout += String(value); });
-      const err = spyOn(console, 'error').mockImplementation(value => { stderr += String(value); });
-      try { status = await main(words); }
-      finally { out.mockRestore(); err.mockRestore(); }
-    }
-    expect(status, stdout + stderr).toBe(expected);
-    const answer = JSON.parse(stdout);
-    return expected === 0 ? answer : { error: answer.error.message };
-  });
+  const request = async (method: string, path: string, input?: object, status = 200) => {
+    const response = await browserFetch(`${url}/api/${path}`, {
+      method,
+      ...(input === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) }),
+    });
+    const answer = await response.json();
+    expect(response.status, JSON.stringify(answer)).toBe(status);
+    return status < 400 ? answer : answer.error;
+  };
+  const list = (query = '') => request('GET', 'work' + query);
+  const show = (id: string, status = 200) => request('GET', `work/${id}`, undefined, status);
+  const claim = (id: string, input = {}, status = 201) => request('POST', `work/${id}/reservations`, input, status);
+  const setStatus = (id: string, status: string, expected = 200) => request('PATCH', `work/${id}/status`, { status }, expected);
+  const release = (id: string) => request('DELETE', `work-reservations/${id}`, {});
   const create = async (title: string, options: { priority?: string; parent?: string; blockers?: string[] } = {}) => {
     const response = await browserFetch(`${url}/api/work`, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title, words: title, ...options }),
@@ -70,28 +62,33 @@ test('work commands share a real product store and refuse invalid or ambiguous w
     return answer;
   };
   try {
+    const child = Bun.spawn([process.execPath, new URL('../scripts/madarch.ts', import.meta.url).pathname,
+      'work', 'list', '--api-url', url, '--json'], { stdout: 'pipe', stderr: 'pipe' });
+    const [code, output, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+    expect(code, stderr).toBe(1);
+    expect(JSON.parse(output).error).toMatchObject({ code: 'INVALID_TOKEN', message: expect.stringContaining('Sign in') });
     const words = '  Exact request\r\nDetails with ё and trailing space \n';
-    const first = await run(['create', '--title', 'Priority task', '--priority', 'p1', '--field', 'labels=["mvp","views"]'], words);
+    const first = await request('POST', 'work', { title: 'Priority task', priority: 'p1', fields: { labels: ['mvp', 'views'] }, words }, 201);
     const next = await create('Dependent', { priority: 'p2', parent: first.uid, blockers: [first.uid] });
     const other = await create('Unrelated', { priority: 'p3' });
-    expect(await run(['list', '--status', 'open', '--priority', 'p2', '--kind', 'native-task', '--parent', first.uid])).toMatchObject([{ uid: next.uid }]);
-    expect(await run(['list', '--ready'])).toMatchObject([{ uid: first.uid }, { uid: other.uid }]);
-    expect((await run(['claim', next.uid], '', 4)).error).toContain('blocked by');
-    expect((await run(['claim', next.uid, '--allow-blocker', other.uid], '', 4)).error).toContain('blocked by');
-    expect(await run(['list', '--details', '--parent', first.uid])).toMatchObject([{
+    expect(await list(`?status=open&priority=p2&kind=native-task&parent=${first.uid}`)).toMatchObject([{ uid: next.uid }]);
+    expect(await list('?ready=true')).toMatchObject([{ uid: first.uid }, { uid: other.uid }]);
+    expect((await claim(next.uid, {}, 422)).message).toContain('blocked by');
+    expect((await claim(next.uid, { allowBlockers: [other.uid] }, 422)).message).toContain('blocked by');
+    expect(await list(`?details=true&parent=${first.uid}`)).toMatchObject([{
       uid: next.uid, blockedBy: [first.uid], createdAt: expect.any(String), updatedAt: expect.any(String),
     }]);
-    expect(await run(['list', '--details', '--priority', 'p1'])).toMatchObject([{
+    expect(await list('?details=true&priority=p1')).toMatchObject([{
       uid: first.uid, labels: ['mvp', 'views'], body: words,
     }]);
-    expect((await run(['claim', other.uid], '', 4)).error).toContain('higher-priority');
-    expect((await run(['claim', other.uid, '--override', 'Expedite'], '', 1)).error).toContain('override-work-order');
-    expect((await run(['status', first.uid, 'archived'], '', 2)).error).toContain('transition is not declared');
-    const { reservationId } = await run(['claim', first.uid]);
-    expect((await run(['claim', first.uid], '', 5)).error).toContain('already reserved');
-    await run(['status', first.uid, 'blocked']);
-    await run(['comment', first.uid], '  A note\n');
-    const detail = await run(['show', first.uid]);
+    expect((await claim(other.uid, {}, 422)).message).toContain('higher-priority');
+    expect((await claim(other.uid, { override: 'Expedite' }, 403)).message).toContain('override-work-order');
+    expect((await setStatus(first.uid, 'archived', 400)).message).toContain('transition is not declared');
+    const { reservationId } = await claim(first.uid);
+    expect((await claim(first.uid, {}, 409)).message).toContain('already reserved');
+    await setStatus(first.uid, 'blocked');
+    await request('POST', `work/${first.uid}/comments`, { text: '  A note\n' }, 201);
+    const detail = await show(first.uid);
     expect(detail.values).not.toHaveProperty('$exists');
     expect(detail).toMatchObject({
       uid: first.uid, request: { text: words }, comments: [{ text: '  A note\n', authorName: SAMPLE_IDENTITY.GIT_AUTHOR_NAME }],
@@ -105,19 +102,19 @@ test('work commands share a real product store and refuse invalid or ambiguous w
     });
     // A kind no person authored answers no words at all: the guard stands before the history is read, so a person's own
     // page says it holds no request instead of borrowing one.
-    const author = (await run(['show', first.uid])).request.author;
+    const author = (await show(first.uid)).request.author;
     expect(await product.graphql({ query: 'query($id: ID!) { entity(id: $id) { kind originalRequest clarifications } }', variables: { id: author } })).toMatchObject({
       status: 200, body: { data: { entity: { kind: 'person', originalRequest: null, clarifications: [] } } },
     });
-    expect(await run(['status', first.uid, 'closed'])).toMatchObject({ values: { status: 'closed' } });
-    expect(await run(['release', reservationId])).toMatchObject({ released: [first.uid, next.uid].sort() });
-    expect(await run(['show', next.uid])).toMatchObject({ ready: true, parentItem: { uid: first.uid }, blockedBy: [{ uid: first.uid }] });
-    await run(['status', first.uid, 'open']);
-    await run(['status', first.uid, 'blocked']);
-    const exception = await run(['claim', next.uid, '--allow-blocker', first.uid]);
-    expect((await run(['claim', next.uid, '--allow-blocker', first.uid], '', 5)).error).toContain('already reserved');
-    expect(await run(['release', exception.reservationId])).toMatchObject({ released: [next.uid] });
-    expect(await run(['show', next.uid])).toMatchObject({ ready: false, blockedBy: [{ uid: first.uid }] });
+    expect(await setStatus(first.uid, 'closed')).toMatchObject({ values: { status: 'closed' } });
+    expect(await release(reservationId)).toMatchObject({ released: [first.uid, next.uid].sort() });
+    expect(await show(next.uid)).toMatchObject({ ready: true, parentItem: { uid: first.uid }, blockedBy: [{ uid: first.uid }] });
+    await setStatus(first.uid, 'open');
+    await setStatus(first.uid, 'blocked');
+    const exception = await claim(next.uid, { allowBlockers: [first.uid] });
+    expect((await claim(next.uid, { allowBlockers: [first.uid] }, 409)).message).toContain('already reserved');
+    expect(await release(exception.reservationId)).toMatchObject({ released: [next.uid] });
+    expect(await show(next.uid)).toMatchObject({ ready: false, blockedBy: [{ uid: first.uid }] });
     const db = await createDatabaseOwner({ store: storeDatabasePath(productStoreFolder(draft.folder, knowledgeRootOf(home))), connectOnly: true });
     try {
       await db.transaction('write', async tx => {
@@ -152,10 +149,10 @@ test('work commands share a real product store and refuse invalid or ambiguous w
       });
       await expect(fixture).rejects.toThrow(rollback);
     } finally { await db.close(); }
-    expect((await run(['show', 'abcd3400'], '', 3)).error).toMatch(/ambiguous prefix: .*0001, .*0002/u);
-    expect((await run(['show', 'abcd3400-0000-4000-8000-000000000003'], '', 2)).error).toContain('entity not found');
+    expect((await show('abcd3400', 409)).message).toMatch(/ambiguous prefix: .*0001, .*0002/u);
+    expect((await show('abcd3400-0000-4000-8000-000000000003', 404)).message).toContain('entity not found');
 
-    const before = await run(['list']);
+    const before = await list();
     const publicationRefusals: ReadonlyArray<readonly [ManifestPublicationState, string]> = [
       [{ status: 'pending' }, 'The catalogue is being published. Please wait.'],
       [{ status: 'failed', message: 'fixture catalogue rejected' }, 'The catalogue could not be published: fixture catalogue rejected'],
@@ -167,7 +164,7 @@ test('work commands share a real product store and refuse invalid or ambiguous w
       });
       expect(response.status).toBe(503);
       expect(await response.json()).toMatchObject({ error: { code: 'CATALOGUE_UNAVAILABLE', message: expect.stringContaining(message) } });
-      expect(await run(['list'])).toEqual(before);
+      expect(await list()).toEqual(before);
     }
     setManifestPublicationState(draft.folder, { status: 'published' });
     expect(await create('Task after publication')).toMatchObject({

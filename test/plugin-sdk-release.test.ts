@@ -16,7 +16,7 @@ import { readPinnedGraphContract } from '../src/product/fill-stages.js';
 import { manifestWithRepo } from '../src/product/manifest.js';
 import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
 import { localSignInUrl } from '../scripts/local-sign-in.js';
-import { browserSessionFromLink } from './browser-session.js';
+import { browserSessionFromLink, completeBrowserFill } from './browser-session.js';
 import { gitEnv } from './git-env.js';
 import { commitProduct, SAMPLE_IDENTITY } from './knowledge-fixture.js';
 
@@ -87,13 +87,7 @@ test.skipIf(sandboxProblem !== undefined)('the compiled CLI publishes an SDK glo
       await Bun.sleep(250);
     }
     expect(published, 'The daemon did not publish the catalogue').toBe(true);
-    const fill = Bun.spawn([binary, 'fill', 'start', '--product', folder, '--home', home, '--kind', 'doc.term', '--plugins-only', '--wait', '--json'], {
-      env, stdout: 'pipe', stderr: 'pipe', signal: AbortSignal.timeout(150_000),
-    });
-    const [status, stdout, stderr] = await Promise.all([fill.exited, new Response(fill.stdout).text(), new Response(fill.stderr).text()]);
-    expect(status, `${stdout}\n${stderr}`).toBe(0);
-    const runId = (JSON.parse(stdout) as { runId?: string }).runId;
-    if (runId === undefined) throw new Error(`The compiled CLI printed no fill ID: ${stdout}`);
+    const runId = await completeBrowserFill(read, `${address}/products/glossary`, { selected: ['doc.term'], pluginsOnly: true }, 150_000);
 
     const owner = Object.assign(await createDatabaseOwner({ store: storeDatabasePath(productStoreFolder(folder, storeRoot)), btreeGist: true }),
       { graphContract: withAssertionContract(await readPinnedGraphContract(folder)) });

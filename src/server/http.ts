@@ -72,7 +72,7 @@ import { manifestPublicationReady } from '../product/manifest-publication-state.
 import { stripEngineLocation } from './engine-location.js';
 import { browserAuthorization, type BrowserAuthorization } from '../adapters/browser-authorization.js';
 import { prepareBrowserAuthorization } from '../adapters/schemas/browser-authorization.js';
-import { createHttpAccess, warnInsecureNetworkListener } from './browser-authorization.js';
+import { createHttpAccess, warnInsecureNetworkListener, type ClassifiedHttpRoute } from './browser-authorization.js';
 
 /** The largest body the server reads: 50 MB, far past any compiled model sent so far. */
 const MAX_BODY_BYTES = 50 * 1024 * 1024;
@@ -188,6 +188,8 @@ export interface ServerOptions {
   host?: string;
   /** The listener's TLS certificate and key, when this process terminates HTTPS itself. */
   tls?: Bun.TLSOptions;
+  /** Fixed external HTTPS origin of a reverse proxy on this machine. */
+  publicOrigin?: URL;
   /** The port to listen on; 4180 by default, 0 for a free port. */
   port?: number;
   /** Supplies recorded time; tests inject a fake clock. */
@@ -210,6 +212,7 @@ export interface StartedServer {
   port: number;
   /** The base URL, no trailing slash. */
   url: string;
+  routes(): readonly ClassifiedHttpRoute[];
   /** Prepare the Problems badge from a committed catalogue before it is announced to readers. */
   prepareProblemCount(productFolder: string, signal: AbortSignal): Promise<void>;
   /** Stops serving and closes the graphs and the sources' histories. */
@@ -596,18 +599,19 @@ const notServed = (message: string): Response => Response.json({ message }, { st
   const compressedAssets = new Map<string, Promise<Buffer>>();
   const bindTerminal = startupBegin('listener');
   let authorization: BrowserAuthorization | undefined;
+  let access: ReturnType<typeof createHttpAccess>;
   try {
     authorization = browserAuthorization(await prepareBrowserAuthorization(serveHome), () => clock.now());
-    const access = createHttpAccess({
-      appFolder, authorization, daemonToken: process.env.MADARCH_DAEMON_TOKEN,
+    access = createHttpAccess({
+      appFolder, authorization, daemonToken: process.env.MADARCH_DAEMON_TOKEN, publicOrigin: options.publicOrigin,
     });
     server = Bun.serve({
       hostname: options.host ?? '127.0.0.1',
       port: options.port ?? 4180,
       ...(options.tls === undefined ? {} : { tls: options.tls }),
-      fetch: async (request) => {
-        const response = await access.fetch(request, async () =>
-          await (options.productHome === undefined ? handle(request) : homeApp.fetch(request)));
+      fetch: async (request, listener) => {
+        const response = await access.fetch(request, async (authorized) =>
+          await (productHome === undefined ? handle(authorized) : homeApp.fetch(authorized)), listener.requestIP(request)?.address);
         return await compressWikiResponse(request, response, compressedAssets);
       },
       // A wiki's change stream goes quiet for minutes; the idle default would
@@ -635,6 +639,16 @@ const notServed = (message: string): Response => Response.json({ message }, { st
     hostname: server.url.hostname,
     port: server.url.port === '' ? (options.port ?? 4180) : Number(server.url.port),
     url: server.url.origin,
+    routes() {
+      if (productHome === undefined) return access.routes(handle.routes());
+      refreshProducts();
+      const mounted = homeApp.routes.map(({ method, path }) => ({ method, path }));
+      for (const [name, entry] of productEntries) {
+        const prefix = productWikiBase(name);
+        for (const route of entry.handler.routes()) mounted.push({ method: route.method, path: prefix + route.path });
+      }
+      return access.routes(mounted);
+    },
     prepareProblemCount: (productFolder, signal) => knowledgeHost.of(productFolder).prepareProblemCount(signal),
     async stop(): Promise<void> {
       await fillChild?.stop();

@@ -13,6 +13,9 @@ const exchangeSchema = z.strictObject({ code: credential });
 const daemonQuery = z.strictObject({ nonce: z.uuid() });
 const safeMethods = new Set(['GET', 'HEAD', 'OPTIONS']);
 
+type MountedRoute = { method: string; path: string };
+export type ClassifiedHttpRoute = MountedRoute & { access: 'pre-login' | 'authenticated' };
+
 type Route = (request: Request, url: URL) => Promise<Response> | Response;
 
 function refusal(status: number, code: string, message: string, field?: string): Response {
@@ -60,6 +63,7 @@ export function createHttpAccess(options: {
   readonly appFolder: string | undefined;
   readonly authorization: BrowserAuthorization;
   readonly daemonToken: string | undefined;
+  readonly publicOrigin?: URL;
 }) {
   const login = readLoginApp(options.appFolder);
   const routes = new Map<string, Route>([
@@ -101,9 +105,25 @@ export function createHttpAccess(options: {
   });
 
   return {
-    preLoginRoutes: [...routes.keys()],
-    async fetch(request: Request, dispatch: (request: Request, ownerId: string) => Promise<Response> | Response): Promise<Response> {
+    routes(authenticated: readonly MountedRoute[]): ClassifiedHttpRoute[] {
+      const preLogin = [...routes.keys()].map(key => {
+        const split = key.indexOf(' ');
+        return { method: key.slice(0, split), path: key.slice(split + 1), access: 'pre-login' as const };
+      });
+      return [...preLogin, ...authenticated.map(route => ({ ...route, access: 'authenticated' as const }))];
+    },
+    async fetch(request: Request, dispatch: (request: Request, ownerId: string) => Promise<Response> | Response, peer?: string): Promise<Response> {
       const url = new URL(request.url);
+      const external = options.publicOrigin;
+      const forwarded = external !== undefined && url.protocol === 'http:' &&
+        URL.parse('https://' + (request.headers.get('host') ?? url.host))?.href === external.href &&
+        peer !== undefined && (peer === '::1' || (isIP(peer) === 4 && peer.startsWith('127.'))) &&
+        request.headers.get('x-forwarded-proto') === 'https';
+      if (forwarded) {
+        url.protocol = external.protocol;
+        url.hostname = external.hostname;
+        url.port = external.port;
+      }
       const preLogin = routes.get(request.method + ' ' + url.pathname);
       if (preLogin !== undefined) return await preLogin(request, url);
       if (request.headers.has('authorization')) return unauthorized();
@@ -114,11 +134,12 @@ export function createHttpAccess(options: {
       if (!safeMethods.has(request.method) && (!sameOrigin(request, url) || !csrfMatches(request, session.data))) {
         return refusal(403, 'FORBIDDEN', 'Use this site and supply its browser session CSRF token.');
       }
+      const authorizedRequest = forwarded ? new Request(url, request) : request;
       if (principal.renew) {
         await options.authorization.renew(session.data);
-        return withSession(await dispatch(request, principal.ownerId), session.data, url.protocol === 'https:');
+        return withSession(await dispatch(authorizedRequest, principal.ownerId), session.data, url.protocol === 'https:');
       }
-      const response = await dispatch(request, principal.ownerId);
+      const response = await dispatch(authorizedRequest, principal.ownerId);
       if (!response.headers.has('cache-control')) response.headers.set('cache-control', 'private');
       return response;
     },

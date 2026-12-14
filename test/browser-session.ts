@@ -1,7 +1,7 @@
 import { dirname } from 'node:path';
 import type { Page } from 'puppeteer';
 import { openBrowserAuthorization } from '../src/adapters/browser-authorization.js';
-import { exchangeLocalSignIn } from '../src/product-wiki/browser-session.js';
+import { exchangeLocalSignIn } from '../scripts/local-sign-in.js';
 import { productsHome } from '../src/product/home.js';
 import { startServer, type ServerOptions, type StartedServer } from '../src/server/http.js';
 
@@ -112,4 +112,39 @@ export async function withBrowserProxy<T>(origin: string, work: (address: string
     },
   });
   try { return await work(proxy.url.origin); } finally { proxy.stop(true); }
+}
+
+/** Press Fill through the browser session and wait for that exact run. */
+export async function completeBrowserFill(
+  request: (address: string, init?: RequestInit) => Promise<Response>,
+  productUrl: string,
+  input: object,
+  timeout: number,
+): Promise<string> {
+  const endpoint = `${productUrl}/api/fill-runs`;
+  const deadline = Date.now() + timeout;
+  let runId: string;
+  for (;;) {
+    const started = await request(endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(input),
+      signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())),
+    });
+    const answer = await started.json() as { runId?: string; error?: { code?: string; retryable?: boolean } };
+    if (started.status === 202 && answer.runId !== undefined) { runId = answer.runId; break; }
+    if (answer.error?.code !== 'CATALOGUE_UNAVAILABLE' || answer.error.retryable !== true || Date.now() >= deadline) {
+      throw new Error(`Fill at ${endpoint} answered HTTP ${started.status}: ${JSON.stringify(answer)}`);
+    }
+    await Bun.sleep(250);
+  }
+  while (Date.now() < deadline) {
+    const response = await request(`${endpoint}/${encodeURIComponent(runId)}`, { signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())) });
+    const answer = await response.json() as { run?: { final?: boolean; state?: string }; error?: { retryable?: boolean } };
+    if (!response.ok && answer.error?.retryable !== true) throw new Error(`Fill run ${runId} answered HTTP ${response.status}: ${JSON.stringify(answer)}`);
+    if (answer.run?.state === 'succeeded') return runId;
+    if (answer.run?.final) throw new Error(`Fill run ${runId} finished as ${answer.run.state}`);
+    await Bun.sleep(250);
+  }
+  throw new Error(`Fill run ${runId} did not finish within ${timeout} ms`);
 }

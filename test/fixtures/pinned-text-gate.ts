@@ -8,7 +8,7 @@ import { operations } from '../../src/operations/registry.js';
 import { operationPath } from '../../src/operations/http-values.js';
 import { localSignInUrl } from '../../scripts/local-sign-in.js';
 import type { Operation } from '../../src/operations/contract.js';
-import { browserFetch, registerBrowserListener, withBrowserProxy } from '../browser-session.js';
+import { browserFetch, completeBrowserFill, registerBrowserListener, withBrowserProxy } from '../browser-session.js';
 import type { TestDatabaseOwner } from '../test-database.js';
 
 export const PINNED_PHRASE = 'amber kestrels reconcile invoices';
@@ -42,11 +42,11 @@ async function runCli(argv: string[], env: NodeJS.ProcessEnv, body?: unknown, ti
 }
 
 export async function runReleasePinnedTextGate(
-  fixture: { root: string; home: string; product: string },
+  fixture: { root: string; home: string },
   owner: TestDatabaseOwner,
   verify: () => Promise<void>,
 ): Promise<void> {
-  const { root, home, product } = fixture;
+  const { root, home } = fixture;
   const binary = join(root, 'madarch');
   compile(binary, 'scripts/madarch.ts', 'src/graph/read-worker.ts');
   // The ACP peer accepts fixture commands only after the real session prompts it.
@@ -112,15 +112,9 @@ export async function runReleasePinnedTextGate(
       throw new Error(`${statusUrl}: The daemon did not publish the catalogue (${lastStatus}).\n${tail}`);
     }
 
-    const fill = await runCli([binary, 'fill', 'start', '--product', product, '--home', home,
-      '--kind', 'domain', '--agent', 'codex', '--retries', '0', '--wait', '--json'], env, undefined, 240_000);
-    if (gate === undefined) throw new Error(`${import.meta.path}:114: The confined ACP peer never reached its prompt. ${fill.stdout} ${fill.stderr}`);
+    await completeBrowserFill(browserFetch, publicUrl, { selected: ['domain'], agent: 'codex', retries: 0 }, 240_000);
+    if (gate === undefined) throw new Error(`${import.meta.path}: The confined ACP peer never reached its prompt.`);
     await gate;
-    expect(fill.code, fill.stdout + fill.stderr).toBe(0);
-    const runId = (JSON.parse(fill.stdout) as { runId: string }).runId;
-    const run = await runCli([binary, 'fill', 'show', runId, '--product', product, '--home', home, '--json'], env);
-    expect(run.code, run.stdout + run.stderr).toBe(0);
-    expect(JSON.parse(run.stdout)).toMatchObject({ run: { state: 'succeeded' } });
     await verify();
   } finally {
     closeSession?.();

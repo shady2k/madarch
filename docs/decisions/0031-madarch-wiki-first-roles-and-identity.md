@@ -101,6 +101,18 @@ matching Origin and the session's CSRF token. HTTPS sessions use Secure
 cookies. HTTP remains available on loopback and the LAN. A network HTTP
 listener prints a startup warning.
 
+For a TLS-terminating reverse proxy on the same machine, start the daemon on
+loopback with `MADARCH_PUBLIC_URL=https://wiki.example.org madarch start`.
+The proxy preserves the external Host and replaces `X-Forwarded-Proto` with
+`https` on HTTPS requests. The daemon accepts that scheme only from a loopback
+connection to the configured host. `madarch start` and `madarch login` print
+links for the saved external origin. Restart the daemon to change or remove
+this setting.
+
+CLI commands that address a running server require explicit authentication.
+Local sign-in codes are issued by the sign-in commands and remain a browser
+credential. Fill agents continue to use their scoped run tokens.
+
 The installation authorization database holds irreversible hashes of login
 codes and browser credentials. It lives separately from each product's graph.
 Installation database preparation creates a single local person with a stable

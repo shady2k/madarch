@@ -36,7 +36,7 @@ import type { ValidatedManifests } from '../graph/manifest-publication.js';
 import { setManifestPublicationState } from './manifest-publication-state.js';
 import { canStartDelegatedScope, delegatedScopeCommand } from '../plugin/sandbox-delegation.js';
 
-interface DaemonState { pid: number; port: number; startedAt: number; home: string; token: string; /** The address the server binds; `127.0.0.1` for a record written before it was kept. */ host?: string; /** The madarch version the server runs; a record written before versions were kept names none. */ version?: string; }
+interface DaemonState { pid: number; port: number; startedAt: number; home: string; token: string; /** The address the server binds; `127.0.0.1` for a record written before it was kept. */ host?: string; publicOrigin?: string; /** The madarch version the server runs; a record written before versions were kept names none. */ version?: string; }
 const STATE_FILE = '.madarch-daemon.json';
 const LOG_FILE = '.madarch-daemon.log';
 const LOCK_FILE = '.madarch-daemon.lock';
@@ -477,6 +477,16 @@ export type DaemonStart =
   | { ok: true; url: string; pid: number; port: number; reused: boolean; requestedPort?: number; note?: string }
   | { ok: false; message: string };
 
+/** The fixed external origin selected by the operator for a local TLS-terminating proxy. */
+function proxyPublicOrigin(value: string | undefined): URL | undefined {
+  if (value === undefined) return undefined;
+  const origin = URL.parse(value);
+  if (origin?.protocol !== 'https:' || origin.href !== origin.origin + '/') {
+    throw new Error('MADARCH_PUBLIC_URL must be an HTTPS origin without credentials, a path, a query or a fragment.');
+  }
+  return origin;
+}
+
 /**
  * Starts the home's shared server, or answers the running one: the one
  * operation both `madarch start` and the non-blocking `new`/`init` call.
@@ -499,6 +509,9 @@ export async function ensureDaemon(options: { home?: string; port?: number; host
   // injectable because a port that is free at the pick can be another
   // process's by the bind, and only a caller that names the port it chose can
   // put that race in front of a test.
+  let publicOrigin: string | undefined;
+  try { publicOrigin = proxyPublicOrigin(process.env.MADARCH_PUBLIC_URL)?.origin; }
+  catch (error) { return { ok: false, message: (error as Error).message }; }
   const asked = options.port;
   const pickPort = options.pickPort ?? freePort;
   const addressHeld = options.addressHeld ?? portOccupied;
@@ -518,7 +531,7 @@ export async function ensureDaemon(options: { home?: string; port?: number; host
   try { lock = acquireLock(home, locked); }
   catch (error) { locked('error'); return { ok: false, message: `the daemon state under ${home} cannot be locked: ${(error as Error).message}` }; }
   if (lock === undefined) return { ok: false, message: `another madarch lifecycle operation is active or left a lock at ${join(home, LOCK_FILE)}; inspect and remove a stale lock before retrying` };
-  try { return await ensureDaemonUnderLock(home, port, asked, built.dist, options.readings ?? childReadings, asked === 0 ? pickPort : undefined, addressHeld, print, options.host ?? '127.0.0.1'); }
+  try { return await ensureDaemonUnderLock(home, port, asked, built.dist, options.readings ?? childReadings, asked === 0 ? pickPort : undefined, addressHeld, print, options.host ?? '127.0.0.1', publicOrigin); }
   finally { releaseLock(home, lock); }
 }
 
@@ -530,7 +543,7 @@ export async function ensureDaemon(options: { home?: string; port?: number; host
  * caller that named no port (or 0, a free one) is told nothing, since it asked
  * for no particular port.
  */
-async function ensureDaemonUnderLock(home: string, port: number, asked: number | undefined, appDist: string, reads: ChildReadings, pick: FreePortPicker | undefined, addressHeld: AddressLook, print: (line: string) => void, host = '127.0.0.1'): Promise<DaemonStart> {
+async function ensureDaemonUnderLock(home: string, port: number, asked: number | undefined, appDist: string, reads: ChildReadings, pick: FreePortPicker | undefined, addressHeld: AddressLook, print: (line: string) => void, host = '127.0.0.1', publicOrigin?: string): Promise<DaemonStart> {
   const existing = readState(home);
   // A server of another version keeps running the code it started with, so a binary of this version ends it and starts its own.
   let replaced: string | undefined;
@@ -546,6 +559,9 @@ async function ensureDaemonUnderLock(home: string, port: number, asked: number |
   const running = replaced === undefined && existing !== undefined && daemonIsAlive(existing, reads) ? existing : undefined;
   if (running !== undefined) {
     const elsewhere = asked !== undefined && asked !== 0 && running.port !== asked;
+    if (publicOrigin !== undefined && running.publicOrigin !== publicOrigin) {
+      return { ok: false, message: 'The running server uses a different MADARCH_PUBLIC_URL. Stop it and start it again with the desired origin.' };
+    }
     const boundElsewhere = (running.host ?? '127.0.0.1') !== host;
     return {
       ok: true,
@@ -569,12 +585,12 @@ async function ensureDaemonUnderLock(home: string, port: number, asked: number |
   // and starts once more, a bounded number of times, and reports the port it
   // really took. A port the caller named, and the default 4180, keep the
   // refusal: whoever goes to that address is meant to find this home's server.
-  let started = await startChild(home, port, appDist, reads, addressHeld, print, host);
+  let started = await startChild(home, port, appDist, reads, addressHeld, print, host, publicOrigin);
   for (let attempt = 1; !started.ok && started.taken && pick !== undefined && attempt < FREE_PORT_ATTEMPTS; attempt++) {
     const next = await pick();
     if (next === undefined) break;
     port = next;
-    started = await startChild(home, port, appDist, reads, addressHeld, print, host);
+    started = await startChild(home, port, appDist, reads, addressHeld, print, host, publicOrigin);
   }
   if (!started.ok) return { ok: false, message: started.message };
   // The facts name the port the caller asked for (0 meaning a free one) beside
@@ -613,7 +629,7 @@ export async function answersAsDaemon(port: number, token: string, host = '127.0
  * has ended. A child that could not be stopped keeps its port question open and
  * is never read as taken.
  */
-async function startChild(home: string, port: number, appDist: string, reads: ChildReadings, addressHeld: AddressLook, print: (line: string) => void, host = '127.0.0.1'): Promise<{ ok: true; pid: number; port: number } | { ok: false; taken: boolean; message: string }> {
+async function startChild(home: string, port: number, appDist: string, reads: ChildReadings, addressHeld: AddressLook, print: (line: string) => void, host = '127.0.0.1', publicOrigin?: string): Promise<{ ok: true; pid: number; port: number } | { ok: false; taken: boolean; message: string }> {
   if (await addressHeld(port, host)) {
     return { ok: false, taken: true, message: `the daemon did not start: port ${port} on 127.0.0.1 is already held by another process — name another --port, or stop what holds this one` };
   }
@@ -683,7 +699,7 @@ async function startChild(home: string, port: number, appDist: string, reads: Ch
   // not an uncaught error on a process the state file already names.
   const childFault: { message?: string } = {};
   proc.once('error', (error) => { childFault.message = (error as Error).message; });
-  const state: DaemonState = { pid: daemonPid, port, startedAt: Date.now(), home, token, host, version: runningVersion() };
+  const state: DaemonState = { pid: daemonPid, port, startedAt: Date.now(), home, token, host, publicOrigin, version: runningVersion() };
   try { saveState(home, state); } catch (error) {
     await stopProcess(state, reads);
     clearStart(home, token);
@@ -745,10 +761,11 @@ export async function localSignInLink(namedHome: string | undefined): Promise<st
   if (state === undefined || !daemonIsAlive(state) || !await answersAsDaemon(state.port, state.token, state.host)) {
     throw new Error('No local madarch server answered for this home. Run madarch start.');
   }
+  const origin = proxyPublicOrigin(state.publicOrigin)?.origin ?? `http://${reachableHost(state.host)}:${state.port}`;
   const authorization = await openBrowserAuthorization(home);
   try {
     const code = await authorization.issueCode();
-    return `http://${reachableHost(state.host)}:${state.port}/login#code=${code}`;
+    return `${origin}/login#code=${code}`;
   } finally { await authorization.close(); }
 }
 
@@ -1012,6 +1029,7 @@ export async function serveDaemon(options: { home?: string; port: number; host?:
       appFolder: process.env.MADARCH_APP_DIST,
       port: options.port,
       host: options.host ?? '127.0.0.1',
+      publicOrigin: proxyPublicOrigin(process.env.MADARCH_PUBLIC_URL),
       orchestrator: {
         stop: async () => {
           beginStop();
