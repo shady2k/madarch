@@ -92,18 +92,20 @@ function cliValue(value: string | boolean, type: import('../operations/contract.
   return type === 'strings' ? value.split(',').map(word => word.trim()) : decodeValue(value, type);
 }
 
-function assignments(entries: string[]): Record<string, unknown> {
+function assignments(entries: string[], option: string): Record<string, unknown> {
   const result: Record<string, unknown> = Object.create(null);
   for (const entry of entries) {
     const equals = entry.indexOf('=');
     const name = entry.slice(0, equals);
-    if (equals <= 0 || Object.hasOwn(result, name)) throw new Error('--field requires a unique name=value.');
+    if (equals <= 0 || Object.hasOwn(result, name)) throw new Error(`--${option} requires a unique name=value.`);
     const value = entry.slice(equals + 1);
     try { result[name] = JSON.parse(value); }
     catch { result[name] = value; }
   }
   return result;
 }
+
+const optionFlag = (name: string) => Array.from(name, letter => letter >= 'A' && letter <= 'Z' ? '-' + letter.toLowerCase() : letter).join('');
 
 function requestFailure(error: unknown, options: LocationOptions): number {
   const code = error instanceof CredentialError ? 'INVALID_TOKEN' : 'OPERATION_UNAVAILABLE';
@@ -371,7 +373,7 @@ export function configureOperationCommands(root: Command, name: string, accept: 
     const args = [argument, entry.trailingArgument].filter(arg => arg !== undefined);
     for (const arg of args) command.argument(`[${arg.name}${arg.variadic ? '...' : ''}]`, arg.help);
     for (const option of entry.options ?? []) {
-      const flag = Array.from(option.name, letter => letter >= 'A' && letter <= 'Z' ? '-' + letter.toLowerCase() : letter).join('');
+      const flag = optionFlag(option.name);
       const spelling = `--${flag}${option.type === 'boolean' ? '' : ' <value>'}`;
       if (option.repeat || option.repeatJson) command.option(spelling, option.help, (value: string, prior: string[]) => [...prior, value], []);
       else command.option(spelling, option.help);
@@ -407,7 +409,7 @@ export function configureOperationCommands(root: Command, name: string, accept: 
           }
           for (const option of parameters) {
             const given = options[option.name]!;
-            setInput(input, option.path ?? [option.name], Array.isArray(given) ? option.type === 'assignments' ? assignments(given) : option.repeatJson ? given.map(word => JSON.parse(word)) : given : cliValue(given, option.type));
+            setInput(input, option.path ?? [option.name], Array.isArray(given) ? option.type === 'assignments' ? assignments(given, optionFlag(option.name)) : option.repeatJson ? given.map(word => JSON.parse(word)) : given : cliValue(given, option.type));
           }
           if (entry.stdinText !== undefined) input[entry.stdinText] = process.stdin.isTTY ? '' : new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(await Bun.stdin.arrayBuffer());
           if (entry.fileArgument !== undefined) {
