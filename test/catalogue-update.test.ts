@@ -36,6 +36,15 @@ function withoutRegistry(text: string): string {
   return [...lines.slice(0, start), ...lines.slice(end)].join('\n');
 }
 
+/** The registry section of the starter catalogue, as that file writes it. */
+function starterRegistry(): string {
+  const lines = STARTER.split('\n');
+  const start = lines.indexOf('  concept-authorities:');
+  const end = lines.indexOf('  relations:', start);
+  if (start < 0 || end < 0) throw new Error('the starter catalogue declares no registry');
+  return lines.slice(start, end).join('\n');
+}
+
 /** A manifest's `catalog:` section, keyed by the name the file writes. */
 function catalogOf(text: string): Record<string, unknown> {
   return (parseDocument(text).toJS() as { catalog: Record<string, unknown> }).catalog;
@@ -46,6 +55,17 @@ function declaredPrefixes(text: string): string[] {
   const map = parseDocument(text).getIn(['catalog', 'concept-prefixes']);
   return isMap(map) ? map.items.map(item => String(item.key)) : [];
 }
+
+/** A line of the starter's own long flow rule: one line of 212 characters, and it must stay one line. */
+const FLOW_RULE = STARTER.split('\n').find(line => line.trimStart().startsWith('wiki.open-question:'))!;
+/** A meaning a product states in its own words, over the eighty characters a default line width folds at. */
+const LONG_MEANING =
+  'A meaning the product states in its own words, long enough that a line width of eighty characters would fold it onto a second line.';
+/** The starter catalogue without the registry, with a prefix and a long flow rule of the product's own. */
+const WITH_LONG_LINES = withoutRegistry(STARTER).replace(
+  '  relations:',
+  `  concept-prefixes:\n    long:\n      meaning: '${LONG_MEANING}'\n      authority: external\n      source: https://example.test/standard\n  relations:`,
+);
 
 const homes: string[] = [];
 /** The product the `everything` template makes: a product that already existed, with all of its kinds and edges. */
@@ -119,14 +139,9 @@ describe('updating a product catalogue', () => {
     ]);
 
     const after = readFileSync(manifest, 'utf8');
-    // Both maps arrive as the starter writes them: its authorities first, then its prefixes in its own key order.
+    // Both maps arrive exactly as the starter writes them, byte for byte: its authorities first, then its prefixes.
+    expect(after).toContain(starterRegistry());
     expect(after.indexOf('  concept-authorities:')).toBeLessThan(after.indexOf('  concept-prefixes:'));
-    const written = catalogOf(after);
-    const starter = catalogOf(STARTER);
-    expect(Object.keys(written['concept-authorities'] as object)).toEqual(Object.keys(starter['concept-authorities'] as object));
-    expect(Object.keys(written['concept-prefixes'] as object)).toEqual(Object.keys(starter['concept-prefixes'] as object));
-    expect(written['concept-authorities']).toEqual(starter['concept-authorities']);
-    expect(written['concept-prefixes']).toEqual(starter['concept-prefixes']);
     // The registry is the starter's whole set, and the product's other declarations are the product's own.
     expect(declaredPrefixes(after)).toHaveLength(67);
     expect(after).toContain('    large-file:\n      predicate: large-file');
@@ -178,6 +193,40 @@ describe('updating a product catalogue', () => {
     if (!read.present) throw new Error('the updated product has no manifest');
     expect(read.manifest.findings).toEqual([]);
     expect(read.manifest.catalog!.findings).toEqual([]);
+  });
+
+  test('a registry-only update keeps the long flow rule and the long quoted meaning the product holds on one line', () => {
+    const path = join(folder, 'madarch/catalog.yaml');
+    writeFileSync(path, WITH_LONG_LINES);
+
+    const outcome = updateProductCatalogue({ productFolder: folder });
+    expect(outcome.exit).toBe(0);
+    expect(outcome.prints).toEqual([
+      'madarch/catalog.yaml: declares concept-authorities now',
+      'madarch/catalog.yaml: declares concept-prefixes now',
+    ]);
+
+    const after = readFileSync(path, 'utf8');
+    // Every rule is declared, so nothing is written at a width that would fold what the product holds.
+    expect(after).toContain(FLOW_RULE);
+    expect(after).toContain(`      meaning: '${LONG_MEANING}'`);
+    // The prefix the product declared stands first, and the starter's 67 arrive beside it in the starter's order.
+    expect(declaredPrefixes(after)[0]).toBe('long');
+    expect(declaredPrefixes(after).slice(1)).toEqual(Object.keys(catalogOf(STARTER)['concept-prefixes'] as object));
+  });
+
+  test('a catalog section the product writes as anything but a map is left alone instead of throwing', () => {
+    const path = join(folder, 'madarch/catalog.yaml');
+    writeFileSync(path, 'catalog: []\n');
+
+    const outcome = updateProductCatalogue({ productFolder: folder });
+    expect(outcome.exit).toBe(0);
+    const after = readFileSync(path, 'utf8');
+    // There is no path to set inside a sequence, so the registry stays out and the rules are written beside it.
+    expect(after).toContain('catalog: []');
+    expect(after).not.toContain('concept-authorities');
+    expect(after).toContain('    large-file: { predicate: large-file');
+    expect(outcome.prints).toContain('madarch/catalog.yaml: declares large-file now');
   });
 
   test('a second run writes nothing and leaves the file byte-identical', () => {

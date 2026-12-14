@@ -894,6 +894,10 @@ function copyStyle(source: unknown, written: unknown): void {
  * name authorities the manifest then holds (ALX-3997).
  */
 function writeRegistry(document: Document, registry: { readonly authorities?: YAMLMap; readonly prefixes?: YAMLMap }): string[] {
+  // A `catalog:` the product writes as anything but a map — null, a scalar, a sequence — has no path to set, and the
+  // file is left as the product wrote it.
+  const catalog = document.getIn(['catalog']);
+  if (catalog !== undefined && !isMap(catalog)) return [];
   const prints: string[] = [];
   for (const [key, source] of [['concept-authorities', registry.authorities], ['concept-prefixes', registry.prefixes]] as const) {
     if (source === undefined) continue;
@@ -952,9 +956,9 @@ export function updateProductCatalogue(options: { readonly productFolder: string
     if (isMap(node)) node.flow = true;
     document.setIn(['problems', 'rules', id], node);
   }
-  // The rules are written as one flow line each, which the document's own wrapping would break. With only the registry
-  // to add, the file is written back at the width it was read at, so a product's long lines stay as it wrote them.
-  const written = document.toString(missing.length > 0 ? { lineWidth: 0 } : {});
+  // The rules are written as one flow line each and the registry as the starter writes it, so the document is
+  // serialized without wrapping: a long line the product already holds stays the one line it is.
+  const written = document.toString({ lineWidth: 0 });
   withSpanSync('fs.write', { 'file.path': path }, (span) => {
     writeFileSync(path, written, 'utf8');
     span.setAttribute('file.bytes', Buffer.byteLength(written));
