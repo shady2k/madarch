@@ -128,5 +128,17 @@ codes, browser credentials and CLI access credentials. It lives separately from 
 Installation database preparation creates a single local person with a stable
 UUID. Login codes, browser sessions and CLI credentials refer to that principal. People and service
 accounts share the principal table. An OIDC issuer and subject can be bound
-later and the pair is unique when both values are present. The existing Git authorship contract continues
-to govern commits.
+later and the pair is unique when both values are present.
+
+### Git and graph writes
+
+The wiki's Problems dismissal commits a file with the signed-in person as
+Git Author and `madarch` as Git Committer. Graph entity creation, editing,
+deletion and import, work mutations, and graph decisions only update the
+graph. They keep their author and confirmation method in graph history.
+
+When authorizing a Git-writing operation for a delegated client, use the
+person who issued the token as Git Author and the client's recorded label
+as Git Committer. The commit carries no duplicate `Co-authored-by` trailer.
+The public delegated operations currently write only to the graph. See
+[0046](0046-operation-registry.md) for the published operation contract.

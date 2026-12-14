@@ -9,6 +9,7 @@
  * that was made but not committed says so in `committed`.
  */
 import { whoIsTheUser } from '../identity/identity.js';
+import type { DelegatedPrincipal } from '../delegated-access.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { Author } from './entities.js';
@@ -52,8 +53,8 @@ async function insideRepository(productFolder: string, env: NodeJS.ProcessEnv): 
   }
 }
 
-/** Commits the files in the product repository with the person as author. Never throws: the result says what happened. */
-export async function commitFiles(productFolder: string, files: readonly string[], message: string, by: Author, env: NodeJS.ProcessEnv = process.env): Promise<Committed> {
+/** Commits the files with the person as author. A delegated caller supplies its authenticated client. */
+export async function commitFiles(productFolder: string, files: readonly string[], message: string, by: Author, env: NodeJS.ProcessEnv = process.env, client?: Pick<DelegatedPrincipal, 'tokenId' | 'clientName'>): Promise<Committed> {
   const top = await insideRepository(productFolder, env);
   if (top === undefined) return { committed: false, note: `${productFolder} is not a git repository, so the file was written but not committed` };
   try {
@@ -61,7 +62,13 @@ export async function commitFiles(productFolder: string, files: readonly string[
     // The user's own signing key, when git has one, signs the commit (decision 0031).
     const who = whoIsTheUser(productFolder, undefined, env);
     const signing = who.ok && who.identity.signing ? ['-S'] : [];
-    await git(productFolder, ['-c', `user.name=${by.name}`, '-c', `user.email=${by.email}`, 'commit', '-q', ...signing, '-m', message, `--author=${by.name} <${by.email}>`, '--', ...files], env);
+    await git(productFolder, ['commit', '-q', ...signing, '-m', message, '--', ...files], {
+      ...env,
+      GIT_AUTHOR_NAME: by.name,
+      GIT_AUTHOR_EMAIL: by.email,
+      GIT_COMMITTER_NAME: client?.clientName ?? 'madarch',
+      GIT_COMMITTER_EMAIL: client === undefined ? 'madarch@localhost' : client.tokenId + '@clients.madarch.invalid',
+    });
     return { committed: true, commit: await git(productFolder, ['rev-parse', 'HEAD'], env) };
   } catch (error) {
     const stderr = String((error as { stderr?: unknown }).stderr ?? '').trim();

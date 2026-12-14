@@ -34,6 +34,7 @@ interface EditData extends Snapshot {
 interface CreateData {
   readonly name: string;
   readonly fields: readonly Field[];
+  readonly keyEdgeRoles?: readonly string[];
 }
 
 function fieldText(field: Field): string {
@@ -41,10 +42,11 @@ function fieldText(field: Field): string {
   return field.type === 'json' ? JSON.stringify(field.value, null, 2) : String(field.value);
 }
 
-function AuthoredForm({ context, kind, fields, entity, close }: {
+function AuthoredForm({ context, kind, fields, keyEdgeRoles = [], entity, close }: {
   readonly context: SectionContext;
   readonly kind: string;
   readonly fields: readonly Field[];
+  readonly keyEdgeRoles?: readonly string[];
   readonly entity?: EditData;
   readonly close: () => void;
 }): ReactElement {
@@ -53,6 +55,7 @@ function AuthoredForm({ context, kind, fields, entity, close }: {
   // Keep the revision and values observed at opening even while the page refreshes in the background.
   const [snapshot, setSnapshot] = useState<Snapshot | undefined>(entity);
   const [draft, setDraft] = useState(new Map<string, string>());
+  const [parents, setParents] = useState(new Map<string, string>());
   const [error, setError] = useState<{ message: string; field?: string } | null>(null);
   const [conflicts, setConflicts] = useState(new Map<string, unknown>());
   const [busy, setBusy] = useState(false);
@@ -129,7 +132,8 @@ function AuthoredForm({ context, kind, fields, entity, close }: {
     const values = Object.fromEntries(entries);
     try {
       if (entity === undefined) {
-        const answer = await writeAuthored(context.base, kind, { method: 'POST', values });
+        const keyEdges = keyEdgeRoles.length === 0 ? undefined : Object.fromEntries(parents);
+        const answer = await writeAuthored(context.base, kind, { method: 'POST', values, ...(keyEdges === undefined ? {} : { keyEdges }) });
         context.open(entityAddress(kind, answer.entity.uid));
       } else if (snapshot !== undefined) {
         await writeAuthored(context.base, kind, { method: 'PATCH', uid: entity.id, revision: snapshot.revision, values });
@@ -188,6 +192,14 @@ function AuthoredForm({ context, kind, fields, entity, close }: {
         )}
       </Stack>;
     })}
+    {keyEdgeRoles.map((role, index) => {
+      const inputId = `${id}-parent-${index}`;
+      return <Stack layout="text" key={role}>
+        <FieldLabel htmlFor={inputId}>{t('authored.parentUid', { role })}<Text aria-hidden="true"> *</Text></FieldLabel>
+        <Input id={inputId} required disabled={busy} value={parents.get(role) ?? ''}
+          onInput={(event) => setParents(new Map(parents).set(role, event.currentTarget.value.trim()))} />
+      </Stack>;
+    })}
     {error !== null && !shown.some((field) => field.name === error.field) && <Paragraph role="alert">{error.message}</Paragraph>}
     <InlineGroup>
       <Button type="submit" variant="default" size="default" disabled={busy || conflicts.size > 0}
@@ -224,7 +236,8 @@ export function AuthoredSection({ context }: { readonly context: SectionContext 
     }
   }
 
-  if (action === 'form') return <AuthoredForm key={entity?.id ?? kind} context={context} kind={kind} fields={catalogue?.fields ?? []} {...(entity === undefined ? {} : { entity })} close={close} />;
+  if (action === 'form') return <AuthoredForm key={entity?.id ?? kind} context={context} kind={kind} fields={catalogue?.fields ?? []}
+    keyEdgeRoles={catalogue?.keyEdgeRoles ?? []} {...(entity === undefined ? {} : { entity })} close={close} />;
   if (action !== null) {
     const stale = error instanceof CommandError && error.status === 412;
     return <ConfirmationPanel aria-label={t('authored.delete')}>

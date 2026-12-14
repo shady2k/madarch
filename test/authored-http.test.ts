@@ -220,3 +220,95 @@ test('resetting the product graph leaves its delegated grant in the installation
   const listed = await browserFetch(product + '/api/access-tokens');
   expect((await listed.json()).data).toEqual(expect.arrayContaining([expect.objectContaining({ id: access.id })]));
 }, 60_000);
+
+test('the published create operation uses declared key edges and preserves delegated history', async () => {
+  const product = server.url + '/products/authored';
+  const parent = await (await send('POST', { values: { title: 'Existing parent' } })).json();
+  const other = await (await send('POST', { values: { title: 'Another parent' } })).json();
+  const issue = (name: string, actions: string[]) => browserFetch(product + '/api/access-tokens', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name, productScope: 'current', actions,
+      kinds: ['item'], expiresAt: new Date(Date.now() + 120_000).toISOString() }),
+  });
+  const response = await issue('Item creator', ['create', 'read']);
+  expect(response.status, await response.clone().text()).toBe(201);
+  const { token, access } = await response.json();
+  const headers = { authorization: 'Bearer ' + token, 'content-type': 'application/json' };
+  const create = (body: object, url = base) => fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
+  const input = { kind: 'item', values: { order: 1, title: 'Original item' }, keyEdges: { parent: parent.entity.uid } };
+  const list = () => fetch(base + '?kind=item', { headers }).then(reply => reply.json());
+
+  for (const field of ['author', 'issuer', 'client']) {
+    expect(await (await create({ ...input, [field]: 'Other person' })).json()).toMatchObject({
+      error: { code: 'INVALID_ARGUMENT', path: '/' + field },
+    });
+  }
+  expect(await (await create({ ...input, kind: 'note' })).json()).toMatchObject({ error: { code: 'FORBIDDEN' } });
+  expect((await create(input, server.url + '/products/empty/api/entities')).status).toBe(403);
+  expect(await (await fetch(base + '/' + parent.entity.uid, { method: 'DELETE', headers, body: JSON.stringify({ kind: 'item' }) })).json())
+    .toMatchObject({ error: { code: 'FORBIDDEN' } });
+  expect(await (await create({ ...input, catalogueRevision: 'retired-revision' })).json()).toMatchObject({
+    error: { code: 'REVISION_CONFLICT', path: '/catalogueRevision' },
+  });
+  expect(await (await create({ ...input, keyEdges: { parent: crypto.randomUUID() } })).json()).toMatchObject({
+    error: { code: 'TARGET_UNAVAILABLE', path: '/keyEdges/parent' },
+  });
+  expect((await list()).entities).toEqual([]);
+
+  const cli = (args: string[], payload?: object) => {
+    const entry = process.env.MADARCH_TEST_RELEASE_BINARY === undefined
+      ? [process.execPath, 'scripts/madarch.ts'] : [process.env.MADARCH_TEST_RELEASE_BINARY];
+    const child = Bun.spawn([...entry, 'entity', 'create',
+      ...(payload === undefined ? ['item', ...args] : ['--stdin']), '--api-url', product, '--json'], {
+      env: { ...process.env, MADARCH_TOKEN: token },
+      stdin: payload === undefined ? 'ignore' : new Blob([JSON.stringify(payload)]), stdout: 'pipe', stderr: 'pipe',
+    });
+    return Promise.all([child.exited, new Response(child.stdout).json(), new Response(child.stderr).text()]);
+  };
+  const [spoofExit, spoof] = await cli([], { ...input, issuer: 'Other person' });
+  expect(spoofExit).toBe(2);
+  expect(spoof).toMatchObject({ error: { code: 'INVALID_ARGUMENT', path: '/issuer' } });
+  const schema = await browserFetch(product + '/api/graph/schema?kinds=item');
+  expect(schema.status, await schema.clone().text()).toBe(200);
+  const catalogue = await schema.json();
+  expect(catalogue.data.kinds[0].detail.keyEdges).toMatchObject([{ role: 'parent', ends: ['note'] }]);
+  const made = await create({ ...input, catalogueRevision: catalogue._meta.catalogueRevision });
+  expect(made.status, await made.clone().text()).toBe(201);
+  const original = await made.json();
+  expect(original.delegation).toMatchObject({ client: 'Item creator', delegatedBy: access.delegatedBy, confirmedBy: 'delegated-token' });
+  const [exit, sibling, diagnostics] = await cli(['--field', 'order=1', '--field', 'title=Another item', '--key-edge', 'parent=' + other.entity.uid]);
+  expect(exit, diagnostics + JSON.stringify(sibling)).toBe(0);
+  expect(sibling.entity.uid).not.toBe(original.entity.uid);
+  expect(await graphql(
+    'query ($id: ID!) { entity(id: $id) { details { name assertions { delegation { client confirmedBy } } } } }',
+    { id: original.entity.uid },
+  )).toMatchObject({ data: { entity: { details: expect.arrayContaining([
+    { name: 'title', assertions: expect.arrayContaining([{ delegation: { client: 'Item creator', confirmedBy: 'delegated-token' } }]) },
+  ]) } } });
+  const graph = await createDatabaseOwner({ store: storeDatabasePath(productStoreFolder(folder, knowledgeRootOf(home))), connectOnly: true });
+  try {
+    // The second edge exceeds the published cardinality after the writer has
+    // attempted the new birth. Even its raw identity must be rolled back.
+    const overCapacity = await create({ ...input, values: { order: 2, title: 'Must roll back' } });
+    expect(overCapacity.status).toBeGreaterThanOrEqual(400);
+    expect(await overCapacity.json()).toHaveProperty('error.code');
+    const result = await graph.run(tx => tx.query(`SELECT child.uid::text AS child, parent.uid::text AS parent
+      FROM edge e JOIN entity k ON k.id=e.entity_id JOIN node child ON child.id=e.from_node
+      JOIN node parent ON parent.id=e.to_node WHERE k.name='item-parent' AND child.uid=$1::uuid`, [original.entity.uid]));
+    expect(result.rows).toEqual([{ child: original.entity.uid, parent: parent.entity.uid }]);
+    const identity = await graph.run(tx => tx.query(`SELECT n.uid FROM node n JOIN entity k ON k.id=n.entity_id
+      WHERE k.name='item' AND n.key->>'order'='2'`));
+    expect(identity.rows).toEqual([]);
+  } finally { await graph.close(); }
+  const editor = await issue('Item editor', ['update']);
+  expect(editor.status, await editor.clone().text()).toBe(201);
+  const editorGrant = await editor.json();
+  const edit = await fetch(base + '/' + original.entity.uid, {
+    method: 'PATCH', headers: { ...headers, authorization: 'Bearer ' + editorGrant.token },
+    body: JSON.stringify({ kind: 'item', values: { title: 'Edited by another client' } }),
+  });
+  expect(edit.status, await edit.clone().text()).toBe(200);
+  const changed = await edit.json();
+  expect(changed.delegation).toMatchObject({ client: 'Item editor', id: editorGrant.access.id });
+  expect(changed.entity.assertions).toEqual(expect.arrayContaining(original.entity.assertions));
+}, 60_000);

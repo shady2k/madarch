@@ -3653,6 +3653,7 @@ export class ReadContext {
     if (name === 'taken') return value.taken;
     if (name === 'plugins') return value.plugins;
     if (name === 'fields') return value.fields;
+    if (name === 'keyEdgeRoles') return this.manifest.kinds.get(value.name)?.keyEdges?.map(role => role.role) ?? [];
     if (name === 'details') return this.catalogueDetails(value);
     // A kind's entry declares a kind: it is the root of its records, not a record of another kind, so it sits in no
     // container and its breadcrumb is empty.
