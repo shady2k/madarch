@@ -6,8 +6,7 @@ import { accessMetadata } from '../operations/access.js';
 import { operationError } from '../operations/contract.js';
 import { delegatedAccessToken, pairingWaitToken } from '../operations/credentials.js';
 import { accessExpiry, pairingRequestLifetimeMs, pairingStart, productScope } from '../pairing.js';
-import { apiAddress } from './cli-authorization.js';
-import { daemonUrl } from './daemon.js';
+import { API_URL_OPTION_HELP, resolveCliEndpoint } from './cli-authorization.js';
 import { prepareCliCredentialFile, saveActiveCliOrigin, saveCliProfile, writeCliCredentialFile } from './home.js';
 
 const startReply = z.strictObject({ requestId: z.uuid(), waitToken: pairingWaitToken, expiresAt: accessExpiry });
@@ -47,9 +46,7 @@ async function submit(origin: string, path: string, body: string, timeout: numbe
 }
 
 async function pairClient(options: Options) {
-  const address = options.apiUrl ?? process.env.MADARCH_API_URL ?? daemonUrl({ home: options.home, preferPublic: true });
-  if (address === undefined) throw new Error('No madarch daemon is running for this products home. Supply --api-url or run madarch start.');
-  const url = apiAddress(address);
+  const { url } = await resolveCliEndpoint(options);
   const { origin } = url;
   const scope = productScope.optional().safeParse(options.productScope);
   if (!scope.success) throw new Error('Invalid --product-scope. Choose current or all.');
@@ -117,7 +114,7 @@ async function pairClient(options: Options) {
 export function configureConnectCommand(root: Command, acceptExit: (exit: number) => void): void {
   root.description('Pair a client with a person’s approval in the wiki and save the delegated credential')
     .requiredOption('--name <label>', 'Proposed name for this client')
-    .option('--api-url <url>', 'Server or product URL')
+    .option('--api-url <url>', API_URL_OPTION_HELP)
     .option('--home <folder>', 'Products home for local daemon discovery')
     .option('--product-scope <scope>', 'Propose the current product or all products')
     .option('--actions <list>', 'Propose comma-separated actions: read, create, update, delete')

@@ -26,11 +26,12 @@ test('connect saves a private file or usable profile and reports rejection witho
   });
   const catalogue = fetch(f.product + '/api/graph/schema', { headers: f.person }).catch(() => undefined);
   const config = join(f.home, 'config');
-  const names = ['XDG_CONFIG_HOME', 'MADARCH_TOKEN', 'MADARCH_RUN_TOKEN'] as const;
+  const names = ['XDG_CONFIG_HOME', 'MADARCH_TOKEN', 'MADARCH_RUN_TOKEN', 'MADARCH_API_URL'] as const;
   const previous = names.map(name => process.env[name]);
   process.env.XDG_CONFIG_HOME = config;
   delete process.env.MADARCH_TOKEN;
   delete process.env.MADARCH_RUN_TOKEN;
+  delete process.env.MADARCH_API_URL;
 
   const run = async (args: string[], decide?: () => Promise<void>) => {
     const out: string[] = [];
@@ -69,8 +70,9 @@ test('connect saves a private file or usable profile and reports rejection witho
     refuseStarts = false;
     for (const destination of ['file', 'profile', 'reject', 'expire']) {
       const targetProduct = destination === 'profile' ? secondProduct : new URL(f.product);
-      const { exit, out, err } = await run(['connect', '--api-url', targetProduct.href, '--name', destination,
-        '--home', f.home, '--actions', 'read', '--product-scope', 'current', '--json',
+      const address = destination === 'reject' ? [] : ['--api-url', targetProduct.href, '--home', f.home];
+      const { exit, out, err } = await run(['connect', ...address, '--name', destination,
+        '--actions', 'read', '--product-scope', 'current', '--json',
         ...(destination === 'file' ? ['--token-file', file] : [])], async () => {
         const { data } = await (await f.pending()).json();
         const requestId = data.find((item: { proposedName: string }) => item.proposedName === destination)?.id;
@@ -101,7 +103,12 @@ test('connect saves a private file or usable profile and reports rejection witho
       expect(out + err).not.toMatch(/mdp_[A-Za-z0-9_-]{43}/u);
     }
     expect((await run(['auth', 'status', '--api-url', f.origin, '--token-file', file])).out).toContain('--token-file');
-    expect((await run(['auth', 'status', '--api-url', secondProduct.origin])).out).toContain('saved profile');
+    refuseStarts = true;
+    const stoppedHome = await run(['connect', '--home', join(f.home, 'stopped'), '--name', 'stopped']);
+    expect(stoppedHome.exit).toBe(1);
+    expect(stoppedHome.err).toContain('No madarch daemon is running for --home');
+    expect(startsThroughProxy).toBe(2);
+    expect((await run(['auth', 'status'])).out).toContain('saved profile');
     expect((await catalogue)?.status).toBe(200);
     const graph = await run(['graph', 'schema', '--include-empty', '--api-url', secondProduct.href, '--json']);
     expect(graph.exit, graph.out + graph.err).toBe(0);
