@@ -61,10 +61,11 @@ import { startKnowledgeFill } from './fill-run.js';
 import { prepareFillRunListEntry, readFillRunDetail, usageReportOf } from './fill-runs.js';
 import { questionProjection } from './question-projection.js';
 import { readWaitingQuestions } from '../graph/questions.js';
-import { FINAL_RUN_STATES, runPhaseOf, type RunState } from '../fill/fsm.js';
+import { FINAL_RUN_STATES, isFinalRunState, isFinalUnitState, runPhaseOf, type RunState } from '../fill/fsm.js';
 import { askRunControl, askRunStop, readFillEnd, readProgressNotices, readRunBounds, readRunConfiguration, readRunPauseSetting, readRunPublicationCount, recordRunPauseSetting, type RunBounds, writeCancelledEndIfUnfinished, writeFillEndIfAbsent, writeFillEndIfPausedOrAbsent } from '../graph/fill-orchestration.js';
 import { readProducerOutcomes } from '../graph/producer-outcomes.js';
-import { createRun, readActiveRunId, readProductFillState, readRuns, hasSuccessfulFill, readRun, readLiveRun, liveRunOf, readRunUnitsIn, readStoreFillRun, readStoreStamp, storeFillRunOf, type RunRecord } from '../graph/fill-state.js';
+import { createRun, readActiveRunId, readProductFillState, readRuns, hasSuccessfulFill, readRun, readRunIn, readLiveRun, liveRunOf, readRunUnitsIn, readStoreFillRun, readStoreStamp, storeFillRunOf, type RunRecord } from '../graph/fill-state.js';
+import type { OuterTransaction } from '../history-types.js';
 import { fillWritesPages } from '../fill/steps.js';
 import { headCommitOf } from '../product/fill-updates.js';
 import { pluginsFillingKind, pluginTurnUnitId } from '../fill/plugin-turns.js';
@@ -558,6 +559,8 @@ export class KnowledgeProduct {
   /** The pages the last fill changed, as told and as kept beside the store (madarch-u3vw2). */
   private changedPages: ChangedPage[] | undefined;
   private changedLoaded = false;
+  /** Whether this server instance already checked the store for a run interrupted before launch (ALX-3949). */
+  private startupRecovered = false;
 
   constructor(private readonly options: KnowledgeProductOptions) {
     this.invalidateInterruptedRun();
@@ -804,6 +807,10 @@ export class KnowledgeProduct {
         await owner.ready;
         if (manifests?.ok && manifests.value !== undefined) await publishValidatedManifests(owner, manifests.value, withManifestContract(publicationContract));
         await this.ensureStoreTables(owner);
+        if (this.options.fillQueued === true && !this.startupRecovered) {
+          this.startupRecovered = true;
+          await this.recoverInterruptedRun(owner);
+        }
         this.storeStamp = await readStoreStamp(owner).catch(() => undefined);
         this.openedStoreStamp = this.storeStamp;
         // The opening stream names the store revision even when this reader has emitted no changes.
@@ -2079,6 +2086,49 @@ export class KnowledgeProduct {
       this.changedLoaded = true;
     } catch (error) {
       this.options.errorLog?.(`the knowledge wiki could not invalidate the changed pages of the interrupted fill of ${folder}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  /**
+   * Transitions an unfinished run left in the store before this server started to a terminal state and releases the
+   * product's chain slot, unless a live queue worker still holds it (ALX-3949). Paused runs are preserved.
+   */
+  private async recoverInterruptedRun(owner: DatabaseOwner): Promise<void> {
+    if (this.fillRun !== undefined || this.running !== undefined) return;
+    const product = this.product();
+    if ('message' in product) return;
+    try {
+      const database = await this.fillDatabase(owner);
+      const run = await readLiveRun(database, product.name);
+      if (run === null || isFinalRunState(run.state) || run.state === 'paused') return;
+      const ownership = await openRunOwnership(owner, product.folder);
+      if (ownership === null) return;
+      try {
+        const eligible = async (tx: OuterTransaction): Promise<boolean> => {
+          if (this.fillRun !== undefined || this.running !== undefined) return false;
+          const current = await readRunIn(tx, run.runId);
+          if (current === null || isFinalRunState(current.state) || current.state === 'paused') return false;
+          const units = await readRunUnitsIn(tx, run.runId);
+          const unitIds = units.filter((unit) => !isFinalUnitState(unit.state)).map((unit) => unit.unitId);
+          return (await ownership.stateIn(tx, run.runId, unitIds)) !== 'unfinished';
+        };
+        if (run.state === 'cancelling') {
+          const outcome = await cancelRun(this.controlContext(owner, database, product.name), {
+            runId: run.runId, cause: 'the process that ran it ended', eligible,
+          });
+          if (outcome.run.state === 'cancelled') {
+            await writeCancelledEndIfUnfinished(database, { runId: run.runId, state: 'cancelled', message: 'the run was stopped' });
+          }
+          return;
+        }
+        await failAndSettleRun({ database, product: product.name, clock: Date.now }, {
+          runId: run.runId, detail: 'the process that ran it ended', eligible,
+        });
+      } finally {
+        await ownership.close();
+      }
+    } catch (error) {
+      this.options.errorLog?.(`the knowledge wiki could not recover an interrupted fill of ${product.name}: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
@@ -3381,7 +3431,10 @@ export class KnowledgeProduct {
         ...(ownership === null ? {} : { queueState: (tx, unitIds) => ownership.stateIn(tx, runId, unitIds) }),
       });
       if (decided === null) return { ok: false as const, status: 409, message: `${here()}: run ${runId} ended before the stop was recorded and cannot stop` };
-      if (decided === 'cancel') await this.cancelStoredRun(owner, database, product.name, runId, cause);
+      if (decided === 'cancel') {
+        const finalState = await this.cancelStoredRun(owner, database, product.name, runId, cause);
+        if (!isFinalRunState(finalState)) return { ok: false as const, status: 409, message: `${here()}: run ${runId} could not be stopped and still stands ${finalState}` };
+      }
       return { ok: true as const, runId };
     } finally {
       await ownership?.close();
@@ -3492,9 +3545,10 @@ export class KnowledgeProduct {
    * paused run takes (ALX-2172). Only a run the machine took to `cancelled` is given an end, and an end another caller
    * already wrote is never replaced — the intermediate `paused` record of the pause it ends is the one that may be.
    */
-  private async cancelStoredRun(owner: DatabaseOwner, database: FillStateDatabase, product: string, runId: string, cause: string): Promise<void> {
+  private async cancelStoredRun(owner: DatabaseOwner, database: FillStateDatabase, product: string, runId: string, cause: string): Promise<RunState> {
     const outcome = await cancelRun(this.controlContext(owner, database, product), { runId, cause });
     if (outcome.run.state === 'cancelled') await writeCancelledEndIfUnfinished(database, { runId, state: 'cancelled', message: 'the run was stopped' });
+    return outcome.run.state;
   }
 
   /** The newest run of the store's trace, or the named one. */

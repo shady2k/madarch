@@ -5,9 +5,10 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { createTestDatabaseOwner } from './test-database.js';
-import { advanceChainIn, advanceRunIn, createRunIn, openChainIn, readProductFillState, readRun, type FillStateDatabase } from '../src/graph/fill-state.js';
-import { appendProgress, peekRunControl, readFillEnd, readProgress, writeOrchestration } from '../src/graph/fill-orchestration.js';
+import { advanceChainIn, advanceRunIn, createRunIn, createUnitIn, openChainIn, readProductFillState, readRun, type FillStateDatabase } from '../src/graph/fill-state.js';
+import { appendProgress, peekRunControl, readFillEnd, readProgress, recordUnitPlanIn, writeOrchestration } from '../src/graph/fill-orchestration.js';
 import { claimFillRun, enqueueFillRun, FILL_RUN_QUEUE, openFillRunQueue } from '../src/fill/run-jobs.js';
+import { FILL_UNIT_QUEUE } from '../src/fill/queue-limits.js';
 import { RUN_ORPHAN_AFTER_MS, startRun, type FillOrchestrator } from '../src/fill/orchestrator.js';
 import { KnowledgeProduct } from '../src/knowledge/product.js';
 import { createKnowledgePart } from '../src/server/knowledge.js';
@@ -212,4 +213,59 @@ test('a real PostgreSQL error in the queue read still commits Stop', async () =>
   expect(failedRead).toBe(true);
   expect((await readRun(owner, runId))?.state).toBe('running');
   expect(await peekRunControl(owner, runId)).toBe('stop');
+});
+
+test('Stop cancels an orphaned run even when fill-units holds dead created or expired active unit jobs', async () => {
+  const name = 'dead-units';
+  const runId = 'update-dead-units-6feb1d09d64e';
+  const at = orphanAt();
+  await activeRun(name, runId, at);
+  await writeOrchestration(owner, async (tx) => {
+    for (const [position, unitId] of ['dead-created-unit', 'dead-active-unit'].entries()) {
+      await createUnitIn(tx, { unitId, product: name, runId, stageId: 'fixture-stage', scopeKey: unitId, inputsDigest: 'fixture', retries: 0, at });
+      await recordUnitPlanIn(tx, { unitId, generation: 1, runId, stageId: 'fixture-stage', stageUnitId: unitId, scope: unitId, stagePosition: 0, planPosition: position, at });
+    }
+  });
+  await queue.declare({ name: FILL_UNIT_QUEUE, leaseSeconds: 300, heartbeatSeconds: 30, retries: 0, retryDelaySeconds: 0, retryBackoff: false, singletons: true });
+  await queue.enqueue({ queue: FILL_UNIT_QUEUE, data: { unitId: 'dead-active-unit', generation: 1 }, singletonKey: 'dead-active-unit' });
+  const [claimed] = await queue.claim({ queue: FILL_UNIT_QUEUE, limit: 1 });
+  if (claimed === undefined) throw new Error('test/fill-stop-ownership.test.ts: expected to claim dead-active-unit');
+  // Simulate a dead worker whose heartbeat lapsed without an explicit supervise pass on fill-units.
+  await owner.run((tx) => tx.query("UPDATE pgboss.job SET heartbeat_on = clock_timestamp() - interval '60 seconds' WHERE id = $1::uuid", [claimed.id]));
+  await queue.enqueue({ queue: FILL_UNIT_QUEUE, data: { unitId: 'dead-created-unit', generation: 1 }, singletonKey: 'dead-created-unit' });
+  try {
+    const { api } = productOver(name);
+    expect((await operationRequest(api, post(`/api/fill-runs/${runId}/stop`, { confirm: true }))).response.status).toBe(200);
+    expect((await readRun(owner, runId))?.state).toBe('cancelled');
+    expect((await readFillEnd(owner, runId))?.state).toBe('cancelled');
+    expect((await readProductFillState(owner, name)).chain?.state).toBe('quiescent');
+
+    const admitted = await startRun({ database: owner, product: name, clock: Date.now } as unknown as FillOrchestrator, { runId: 'next-after-dead-units' });
+    expect(admitted).toMatchObject({ ok: true, chain: { state: 'active', context: { activeRunId: 'next-after-dead-units' } } });
+  } finally {
+    await owner.run((tx) => tx.query("DELETE FROM pgboss.job WHERE name = $1 AND singleton_key = ANY($2::text[])", [FILL_UNIT_QUEUE, ['dead-created-unit', 'dead-active-unit']]));
+  }
+});
+
+test('a live active fill-units claim still protects an old run from immediate cancellation', async () => {
+  const name = 'live-unit';
+  const runId = 'update-live-unit';
+  const at = orphanAt();
+  await activeRun(name, runId, at);
+  await writeOrchestration(owner, async (tx) => {
+    await createUnitIn(tx, { unitId: 'live-active-unit', product: name, runId, stageId: 'fixture-stage', scopeKey: 'live-active-unit', inputsDigest: 'fixture', retries: 0, at });
+    await recordUnitPlanIn(tx, { unitId: 'live-active-unit', generation: 1, runId, stageId: 'fixture-stage', stageUnitId: 'live-active-unit', scope: 'live-active-unit', stagePosition: 0, planPosition: 0, at });
+  });
+  await queue.declare({ name: FILL_UNIT_QUEUE, leaseSeconds: 300, heartbeatSeconds: 30, retries: 0, retryDelaySeconds: 0, retryBackoff: false, singletons: true });
+  await queue.enqueue({ queue: FILL_UNIT_QUEUE, data: { unitId: 'live-active-unit', generation: 1 }, singletonKey: 'live-active-unit' });
+  const [claimed] = await queue.claim({ queue: FILL_UNIT_QUEUE, limit: 1 });
+  if (claimed === undefined) throw new Error('test/fill-stop-ownership.test.ts: expected to claim live-active-unit');
+  try {
+    const { api } = productOver(name);
+    expect((await operationRequest(api, post(`/api/fill-runs/${runId}/stop`, { confirm: true }))).response.status).toBe(200);
+    expect((await readRun(owner, runId))?.state).toBe('running');
+    expect(await peekRunControl(owner, runId)).toBe('stop');
+  } finally {
+    await queue.complete(FILL_UNIT_QUEUE, claimed);
+  }
 });

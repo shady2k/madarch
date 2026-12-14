@@ -171,8 +171,9 @@ async function runJobStateIn(
 }
 
 /**
- * Whether any of these singleton keys is still held, asked as one set: the units of one run are read in one statement, so
- * a run of thousands of units costs one read and not one per unit (ALX-2172).
+ * Whether any of these singleton keys currently has a live active claim, asked as one set: the units of one run are
+ * read in one statement, so a run of thousands of units costs one read and not one per unit (ALX-2172). Unclaimed
+ * `created`/`retry` jobs and expired `active` claims left behind by a dead process are not live workers (ALX-3949).
  */
 export async function holdsAnyUnfinishedIn(
   executor: Pick<OuterTransaction, 'query'>,
@@ -181,7 +182,14 @@ export async function holdsAnyUnfinishedIn(
   if (options.singletonKeys.length === 0) return false;
   return await withSpan('queue.holds-any-unfinished', { 'madarch.queue': options.queue, 'madarch.keys': options.singletonKeys.length }, async () => {
     const held = await executor.query<{ held: boolean }>(
-      `SELECT EXISTS(SELECT 1 FROM ${options.schema ?? DEFAULT_QUEUE_SCHEMA}.job WHERE name = $1 AND state <= 'active' AND singleton_key = ANY($2::text[])) AS held`,
+      `SELECT EXISTS(
+         SELECT 1 FROM ${options.schema ?? DEFAULT_QUEUE_SCHEMA}.job
+         WHERE name = $1
+           AND state = 'active'
+           AND started_on + expire_seconds * interval '1 second' > clock_timestamp()
+           AND (heartbeat_seconds IS NULL OR COALESCE(heartbeat_on, started_on) + heartbeat_seconds * interval '1 second' > clock_timestamp())
+           AND singleton_key = ANY($2::text[])
+       ) AS held`,
       [options.queue, [...options.singletonKeys]],
     );
     return held.rows[0]?.held === true;

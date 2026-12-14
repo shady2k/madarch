@@ -9,7 +9,7 @@ import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from './store.
 import { readProduct } from './manifest.js';
 import { openFillDatabase, fillProgressOf, type FillActivity, type FillOrchestratorService, type FillProduct, type FillProgressAnswer, type FillRunControl, type FillRunControlAnswer, type FillRunRequest, type FillRunResult, type RefusedFillRun } from '../fill/orchestrator-host.js';
 import { failAndSettleRun, RUN_ORPHAN_AFTER_MS, type RunStatus } from '../fill/orchestrator.js';
-import { isFinalUnitState } from '../fill/fsm.js';
+import { isFinalRunState, isFinalUnitState } from '../fill/fsm.js';
 import { openRunOwnership } from '../fill/run-jobs.js';
 import { readLiveRun, readRunIn, readRunUnitsIn, type FillStateDatabase } from '../graph/fill-state.js';
 import { withManifestContract } from '../graph/manifest-contract.js';
@@ -127,12 +127,12 @@ export function daemonFills(home: string, options: { readonly log?: (line: strin
     if (held?.service === undefined) return undefined;
     return await work(held.service);
   };
-  /** The startup watch and the chain reader both revisit interrupted planning, even if no new fill is asked for. */
+  /** The startup watch and the chain reader both revisit interrupted runs, even if no new fill is asked for. */
   const recoverPlanning = async (held: HeldStore, product: FillProduct): Promise<void> => {
     if (held.running === true) return;
     const run = await readLiveRun(held.fillState, product.name);
     const cutoff = Date.now() - RUN_ORPHAN_AFTER_MS;
-    if (run === null || (run.state !== 'created' && run.state !== 'planning') || run.updatedAt > cutoff) return;
+    if (run === null || isFinalRunState(run.state) || run.state === 'paused' || run.updatedAt > cutoff) return;
     const ownership = await openRunOwnership(held.owner, product.folder);
     if (ownership === null) return;
     try {
@@ -142,7 +142,7 @@ export function daemonFills(home: string, options: { readonly log?: (line: strin
         eligible: async tx => {
           if (held.running === true) return false;
           const current = await readRunIn(tx, run.runId);
-          if (current === null || (current.state !== 'created' && current.state !== 'planning') || current.updatedAt > cutoff) return false;
+          if (current === null || isFinalRunState(current.state) || current.state === 'paused' || current.updatedAt > cutoff) return false;
           const units = await readRunUnitsIn(tx, run.runId);
           if (units.some(unit => unit.updatedAt > cutoff)) return false;
           const unitIds = units.filter(unit => !isFinalUnitState(unit.state)).map(unit => unit.unitId);
