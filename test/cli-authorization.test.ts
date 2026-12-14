@@ -12,17 +12,18 @@ import { startServer } from '../src/server/http.js';
 import { issueBrowserCode } from './browser-session.js';
 
 test('CLI signs in explicitly, selects one credential, and keeps fill credentials separate', async () => {
-  const home = mkdtempSync(join(tmpdir(), 'cli-auth-home-'));
+  const installation = mkdtempSync(join(tmpdir(), 'cli-auth-home-'));
+  const home = join(installation, 'products');
   const config = mkdtempSync(join(tmpdir(), 'cli-auth-config-'));
   const appFolder = join(home, 'app');
-  mkdirSync(appFolder);
+  mkdirSync(appFolder, { recursive: true });
   writeFileSync(join(appFolder, 'index.html'), '<!doctype html><title>Wiki</title>');
   const product = join(home, 'example');
   mkdirSync(product);
   writeFileSync(join(product, 'workspace.yaml'), 'schemaVersion: 1\nid: example\nname: Example\n');
   const server = await startServer({ productHome: home, appFolder, port: 0, fillProcess: false, log: () => {} });
   const attempt = startFillRunHttp('run', 'unit', undefined, () => new Response(null, { status: 204 }));
-  const env: NodeJS.ProcessEnv = { ...process.env, MADARCH_HOME: home, XDG_CONFIG_HOME: config, MADARCH_API_URL: server.url };
+  const env: NodeJS.ProcessEnv = { ...process.env, MADARCH_HOME: installation, XDG_CONFIG_HOME: config, MADARCH_API_URL: server.url };
   delete env.MADARCH_TOKEN;
   const run = async (args: string[], extra: NodeJS.ProcessEnv = {}, input?: string) => {
     const binary = process.env.MADARCH_TEST_RELEASE_BINARY;
