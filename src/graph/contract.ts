@@ -170,6 +170,11 @@ export interface EntityRefDraft {
 }
 
 /** One key field's value: text, a number, a boolean, or the entity a reference field names. */
+/** A stored identity must carry exactly the scalar key fields of its current contract. */
+export function hasExactKey(fields: readonly string[], key: Readonly<Record<string, unknown>>): boolean {
+  return Object.keys(key).length === fields.length && fields.every(field => Object.hasOwn(key, field));
+}
+
 export type KeyValueDraft = string | number | boolean;
 
 /**

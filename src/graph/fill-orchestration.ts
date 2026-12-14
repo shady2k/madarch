@@ -18,9 +18,10 @@ import { withAssertionContract } from './system-contract.js';
 import { withManifestContract } from './manifest-contract.js';
 import { publishGraphDrafts, acquireGraphWriteLock, bindWriteCapability, type WriteCapability } from './write.js';
 import { newUid } from './uid.js';
-import { activeFillSubjectsSql, assertionSelectionSql, selectedVertexValuesSql } from './assertion-read.js';
+import { activeFillSubjectsSql, assertionSelectionSql, loadAssertionsBatch, selectedVertexValuesSql, type StoredAssertion } from './assertion-read.js';
 import { assertionValueTableName } from './contract.js';
 import { readProducerOutcomesIn } from './producer-outcomes.js';
+import { canonicalAssertionValue, selectAssertions } from './assertion-selection.js';
 import { producerClean } from '../fill/producer-outcomes.js';
 const contract = withAssertionContract(withManifestContract(EMPTY_CONTRACT));
 const transactionBindings=new WeakMap<SqlExecutor,{contract:GraphContract;binding:WriteCapability}>();
@@ -1115,10 +1116,12 @@ async function configurationIn(tx:SqlExecutor,runId:string,batchTargets=false):P
  const names=(role:string)=>targets.filter(row=>row.values.role===role).sort((a,b)=>Number(a.values.position)-Number(b.values.position)).map(row=>String(row.values.name));
  // The press the run was asked with (review ALX-2214): one row holds it as JSON, so a resume continues the same agent,
  // model, language and cap instead of today's settings. A row that does not read is no press, never a refused run.
+ const stepPlanRow=targets.find(row=>row.values.role==='steps');
+ const stepPlan=stepPlanRow===undefined?undefined:JSON.parse(String(stepPlanRow.values.name)) as RunSnapshot['stepPlan'];
  const pressRow=targets.find(row=>row.values.role==='press');
  let press: RunSnapshot['press'];
  if(pressRow!==undefined){try{const parsed=JSON.parse(String(pressRow.values.name)) as RunSnapshot['press'];if(parsed!==null&&typeof parsed==='object')press=parsed;}catch{press=undefined;}}
- return {runId,digest:String(v.configuration_digest),recordedAt:Number(v.configuration_recorded_at),snapshot:{repository:String(v.repository),defaultBranch:String(v.default_branch),commit:String(v.commit),registryHash:String(v.registry_hash),...(v.targets_present?{targets:{kinds:names('kind'),...(v.target_vertex?{vertex:String(v.target_vertex)}:{}),...(targets.some(row=>row.values.role==='requested')?{requested:names('requested')}:{}),...(v.target_plugins_only===undefined?{}:{pluginsOnly:Boolean(v.target_plugins_only)})}}:{}),...(press===undefined?{}:{press})}};
+ return {runId,digest:String(v.configuration_digest),recordedAt:Number(v.configuration_recorded_at),snapshot:{repository:String(v.repository),defaultBranch:String(v.default_branch),commit:String(v.commit),registryHash:String(v.registry_hash),...(v.targets_present?{targets:{kinds:names('kind'),...(v.target_vertex?{vertex:String(v.target_vertex)}:{}),...(targets.some(row=>row.values.role==='requested')?{requested:names('requested')}:{}),...(v.target_plugins_only===undefined?{}:{pluginsOnly:Boolean(v.target_plugins_only)})}}:{}),...(press===undefined?{}:{press}),...(stepPlan===undefined?{}:{stepPlan})}};
 }
 export async function recordRunConfigurationIn(tx:SqlExecutor,options:{readonly runId:string;readonly digest:string;readonly snapshot:RunSnapshot;readonly at:number;readonly ownerToken?:string;readonly ownerAt?:number}):Promise<RunConfigurationRecord>{
  await locked(tx);const existing=await configurationIn(tx,options.runId);if(existing)return existing;
@@ -1126,6 +1129,7 @@ export async function recordRunConfigurationIn(tx:SqlExecutor,options:{readonly 
  await write(tx,'system.run',uid,{configuration_digest:options.digest,configuration_recorded_at:options.at,repository:s.repository,default_branch:s.defaultBranch,commit:s.commit,registry_hash:s.registryHash,targets_present:s.targets!==undefined,...(s.targets?{target_vertex:s.targets.vertex??'',...(s.targets.pluginsOnly===undefined?{}:{target_plugins_only:s.targets.pluginsOnly})}:{})});
  for(const [role,names] of [['kind',s.targets?.kinds??[]],['requested',s.targets?.requested??[]]] as const)for(const [position,name] of names.entries())await child(tx,'system.run-target','system.run-target-run','system.run',uid,{role,name,position});
  // The press is one row of its own (review ALX-2214): what a resume must keep of the run it continues.
+ if(s.stepPlan!==undefined)await child(tx,'system.run-target','system.run-target-run','system.run',uid,{role:'steps',name:JSON.stringify(s.stepPlan),position:0});
  if(s.press!==undefined)await child(tx,'system.run-target','system.run-target-run','system.run',uid,{role:'press',name:JSON.stringify(s.press),position:0});
  return {runId:options.runId,digest:options.digest,snapshot:s,recordedAt:options.at};
 }
@@ -1324,6 +1328,119 @@ export async function readRunEntityCounts(database:FillStateSnapshotDatabase,run
   return {producers,totals};
  });
 }
+interface StepChangeCandidate {
+  readonly kind: string;
+  readonly subject: string;
+  readonly vertexUid: string;
+  readonly unitId: string;
+  readonly generation: number;
+  readonly operationUid: string;
+  readonly first: string;
+  readonly last: string;
+  readonly at: string;
+  readonly assertionUid: string;
+  readonly retirementUid: string | null;
+  readonly properties: readonly string[];
+}
+
+interface RunStepChange {
+  readonly type: 'created' | 'updated' | 'retired';
+  readonly change: {
+    readonly kind: string;
+    readonly vertexUid: string;
+    readonly journal: { readonly runId: string; readonly unitId: string; readonly generation: number; readonly operationUid: string; readonly assertionUid: string };
+  };
+}
+
+/** Project the public graph immediately before and after each attributable publication in the run. */
+export async function readRunStepChanges(database: FillStateSnapshotDatabase, runId: string): Promise<readonly RunStepChange[]> {
+  return snapshotTransaction(database, async tx => {
+    const run = await readRunNodeIn(tx, runId);
+    if (run === undefined) return [];
+    const units = (await runUnits(tx, runId, ['unit_name', 'generation'], run)).map(unit => ({
+      uid: unit.uid, name: String(unit.values.unit_name), generation: Number(unit.values.generation),
+    }));
+    if (units.length === 0) return [];
+    const { rows } = await withSpan('graph.orchestration.step-changes', {}, () => tx.query<StepChangeCandidate>(`WITH held AS (
+      SELECT * FROM jsonb_to_recordset($1::jsonb) AS x(uid uuid,name text,generation int)
+    ), written AS (
+      SELECT held.name,held.generation,kind.name AS kind,target.id AS subject,target.uid::text AS vertex_uid,
+        operation.uid AS operation_uid,statement.uid::text AS assertion_uid,a.property,a.operation,a.recorded_sequence,a.recorded_at
+      FROM held
+      JOIN node unit ON unit.uid=held.uid
+      JOIN edge receipt ON receipt.to_node=unit.id AND receipt.entity_id=(SELECT id FROM entity WHERE name='system.operation-unit')
+      JOIN node operation ON operation.id=receipt.from_node
+      JOIN edge lineage ON lineage.to_node=operation.id AND lineage.entity_id=(SELECT id FROM entity WHERE name='system.assertion-operation')
+      JOIN assertion a ON a.assertion_id=lineage.from_node
+      JOIN edge attribution ON attribution.from_node=a.assertion_id AND attribution.to_node=unit.id
+        AND attribution.entity_id=(SELECT id FROM entity WHERE name='system.assertion-unit')
+      JOIN node statement ON statement.id=a.assertion_id
+      JOIN assertion_vertex_subject attachment ON attachment.assertion_id=a.assertion_id
+      JOIN edge subject ON subject.id=attachment.subject_edge_id
+      JOIN node target ON target.id=subject.to_node
+      JOIN entity kind ON kind.id=target.entity_id
+      WHERE a.context_id=1 AND kind.name NOT LIKE 'system.%'
+        AND NOT EXISTS (SELECT 1 FROM edge earlier WHERE earlier.from_node=a.assertion_id
+          AND earlier.entity_id=lineage.entity_id AND earlier.id<lineage.id)
+    )
+    SELECT kind,subject::text AS subject,vertex_uid AS "vertexUid",name AS "unitId",generation,
+      operation_uid::text AS "operationUid",min(recorded_sequence)::text AS first,max(recorded_sequence)::text AS last,
+      max(recorded_at)::text AS at,(array_agg(assertion_uid ORDER BY recorded_sequence DESC))[1] AS "assertionUid",
+      (array_agg(assertion_uid ORDER BY recorded_sequence DESC) FILTER (WHERE property='$exists' AND operation='retract'))[1] AS "retirementUid",
+      array_agg(DISTINCT property) AS properties
+    FROM written GROUP BY kind,subject,vertex_uid,name,generation,operation_uid
+    ORDER BY min(recorded_sequence)`, [JSON.stringify(units)]));
+    if (rows.length === 0) return [];
+
+    const requested = new Map<string, { ids: Set<number>; properties: Set<string> }>();
+    for (const row of rows) {
+      const scope = requested.get(row.kind) ?? { ids: new Set<number>(), properties: new Set<string>(['$exists']) };
+      scope.ids.add(Number(row.subject));
+      for (const property of row.properties) scope.properties.add(property);
+      requested.set(row.kind, scope);
+    }
+    const histories = new Map<number, Map<string, StoredAssertion[]>>();
+    const loaded = await loadAssertionsBatch(tx, [...requested].map(([kind, scope]) => ({
+      sort: 'vertex', kind, subjectIds: [...scope.ids], properties: [...scope.properties],
+    })), undefined, 'values');
+    for (const assertion of loaded.flat()) {
+      const fields = histories.get(assertion.subjectId) ?? new Map<string, StoredAssertion[]>();
+      const slot = JSON.stringify([assertion.property, assertion.language]);
+      const history = fields.get(slot) ?? [];
+      history.push(assertion);
+      fields.set(slot, history);
+      histories.set(assertion.subjectId, fields);
+    }
+
+    const changes: RunStepChange[] = [];
+    for (const row of rows) {
+      const fields = histories.get(Number(row.subject));
+      if (fields === undefined) continue;
+      const before = (BigInt(row.first) - 1n).toString();
+      const valueAt = (history: readonly StoredAssertion[], seq: string) => selectAssertions(history, {
+        validAt: row.at, recordedAt: row.at, contexts: [1], contextRecordedThrough: { 1: seq },
+      }).selected?.value;
+      const existence = fields.get(JSON.stringify(['$exists', null])) ?? [];
+      const wasActive = valueAt(existence, before) === true;
+      const isActive = valueAt(existence, row.last) === true;
+      const valueKey = (value: unknown) => value === undefined ? undefined : canonicalAssertionValue(value);
+      let type: RunStepChange['type'];
+      if (wasActive && !isActive && row.retirementUid !== null) type = 'retired';
+      else if (!wasActive && isActive) type = 'created';
+      else if (wasActive && isActive && [...fields.values()].some(history =>
+        history[0]!.property !== '$exists' && row.properties.includes(history[0]!.property) &&
+        valueKey(valueAt(history, before)) !== valueKey(valueAt(history, row.last)))) type = 'updated';
+      else continue;
+      changes.push({ type, change: {
+        kind: row.kind, vertexUid: row.vertexUid,
+        journal: { runId, unitId: row.unitId, generation: row.generation, operationUid: row.operationUid,
+          assertionUid: type === 'retired' ? row.retirementUid! : row.assertionUid },
+      } });
+    }
+    return changes;
+  });
+}
+
 export async function unitPlanIn(tx:SqlExecutor,unitId:string,generation:number):Promise<UnitPlanRecord|null>{
  const uid=await readUnitGraphUidIn(tx,unitId,generation);if(!uid)return null;
  const unit=await read(tx,'system.unit',uid),v=unit?.values;if(!v||v.planned_at===undefined)return null;

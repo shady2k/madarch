@@ -512,7 +512,7 @@ export function publicationFingerprint(validated: ValidatedManifests, contract: 
   }))));
 }
 
-export async function publishValidatedManifests(owner: DatabaseOwner, validated: ValidatedManifests, authored?: GraphContract, signal?: AbortSignal): Promise<number> {
+export async function publishValidatedManifests(owner: DatabaseOwner, validated: ValidatedManifests, authored?: GraphContract, signal?: AbortSignal, beforePublication?: (tx: SqlExecutor) => Promise<void>): Promise<number> {
   signal?.throwIfAborted();
   const publishing = signal === undefined ? owner : publicationDatabaseOwner(owner, signal);
   const contract = publicationContractOf(validated.manifest, authored);
@@ -520,6 +520,7 @@ export async function publishValidatedManifests(owner: DatabaseOwner, validated:
   const fingerprint = publicationFingerprint(validated, contract, entity ?? null);
   const written = await publishing.transaction('write', async tx => {
     await acquireGraphWriteLock(tx);
+    await beforePublication?.(tx);
     if (await readPublicationFingerprint(tx) === fingerprint) return 0;
     // One publication is one operation: every assertion it writes is attributed to it, so the dispute reconciliation
     // it ends with reads the slots this publication wrote and no other writer's (madarch-47vw.8).

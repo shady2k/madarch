@@ -1,3 +1,4 @@
+import type { FillStepDefinition } from '../model/fill-step-view.js';
 import type { planManifestFill } from '../plugin/fill-declarations.js';
 
 type DeclarationPlan = ReturnType<typeof planManifestFill>;
@@ -30,6 +31,7 @@ export interface FillAdmission {
     readonly pluginsOnly: boolean;
   };
   readonly declaration: ReturnType<typeof captureDeclarationPlan>;
+  readonly steps?: readonly FillStepDefinition[];
 }
 
 /** The declaration planner's decisions the plugin stage consumes, in a form the run can retain. */

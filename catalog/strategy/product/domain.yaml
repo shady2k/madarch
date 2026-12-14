@@ -16,7 +16,6 @@ relation-constraints:
   in:
   - domain.contains
   - architecture.serves-domain
-  - term.in-domain
 template-policy: page
 source: graph
 title: name

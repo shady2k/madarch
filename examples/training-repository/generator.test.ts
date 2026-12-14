@@ -177,9 +177,15 @@ describe('the answer key', () => {
     const rubric = await readFile(path.join(reference, 'SCORING.md'), 'utf8');
     const scoring = readScoring(rubric);
     const commit = key.snapshots['snapshot-final'];
-    for (const name of ['domain', 'doc.term', 'term.in-domain']) {
+    for (const name of ['domain', 'doc.term']) {
       expect(scoring.get(name)).toMatchObject({scored: true, recall: true});
     }
+    expect(scoring.get('term.in-domain')).toMatchObject({scored: true, recall: false});
+    const association = parse(await readFile(path.join(root, 'term-association.yaml'), 'utf8'));
+    expect(association.edges).toEqual([expect.objectContaining({
+      name: 'term.in-domain', from: ['doc.term'], to: ['domain'],
+      cardinality: {from: {min: 0, max: null}, to: {min: 0, max: null}},
+    })]);
     expect(rubric).toContain(`\`answer-key.json\` v${key.fixtureVersion}`);
     expect(rubric).toContain(commit);
 

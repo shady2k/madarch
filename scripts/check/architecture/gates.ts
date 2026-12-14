@@ -1864,6 +1864,21 @@ function externalProtocolLiteral(module: GateModule, node: Node, modules: Map<st
   if (value === undefined) return false;
   if (graphRefusalGuardLiteral(module, node, modules) || presentationProtocolLiteral(module, node, modules) || operationReceiptKeyLiteral(module, node, modules) || checkedBindingSlotLiteral(module, node, modules) || graphSelectorArgumentLiteral(module, node, modules) || tracePhaseLiteral(module, node) || graphSchemaTableLiteral(module, node, modules) || loopResultLiteral(module, node) || manifestContractLiteral(module, node) || checkedInterfaceKeyListLiteral(module, node, modules) || declarationProtocolLiteral(module, node, modules) || documentProjectionLiteral(module, node, modules) || semanticBindingLookupLiteral(module, node, modules) || interfaceMemberTypeLiteral(module, node, modules) || semanticRoleArgumentLiteral(module, node, modules) || conditionalSystemFieldsLiteral(module, node, modules) || protectedContractLiteral(module, node) || typedEngineComparisonLiteral(module, node, modules) || engineTypeLiteral(module, node) || ownerTransactionLiteral(module, node, modules) || checkedLocatorLiteral(module, node, modules) || protectedSelectionFieldLiteral(module, node, modules) || protectedRowFieldLiteral(module, node, modules) || machineStateSubsetLiteral(module, node, modules) || stateSelectorListLiteral(module, node, modules) || transactionModeLiteral(module, node, modules) || systemSelectorListLiteral(module, node, modules) || semanticRecordSlotsLiteral(module, node, modules) || semanticProjectionLiteral(module, node, modules) || systemRecordProjectionLiteral(module, node, modules) || systemEdgeRelationLiteral(module, node) || assertionSchemaLiteral(module, node) || systemFieldLiteral(module, node, modules) || likec4GrammarLiteral(module, node) || lifecycleOutcomeLiteral(module, node, modules) || closedCommandLiteral(module, node) || daemonMemberLiteral(module, node, modules) || indexedFileDiscriminant(module, node) || protocolSchemaLiteral(module, node) || pluginManifestDiagnostic(module, node)) return true;
   const ancestors = enclosing(module, node);
+  // These two public fill outcome discriminants are wire vocabulary even when the catalogue names kinds by them.
+  if (module.file === 'src/model/fill-step-view.ts' && (value === 'question' || value === 'failure')) {
+    const [options, call, declaration] = ancestors;
+    const callee = call?.['callee'] as Node | undefined;
+    if (options?.['type'] === 'ArrayExpression' && call?.['type'] === 'CallExpression'
+      && callee?.['type'] === 'MemberExpression' && named(callee['object'], 'z') && named(callee['property'], 'enum')
+      && (call['arguments'] as { expression: Node }[])[0]?.expression === options
+      && declaration?.['type'] === 'VariableDeclarator' && declaration['init'] === call
+      && named(declaration['id'], 'fillStepOutcome')
+      && enclosing(module, declaration).some(entry => entry['type'] === 'ExportDeclaration')
+      && nodesOf(module.tree).some(entry => entry['type'] === 'ImportDeclaration'
+        && stringValue(entry['source'] as Node) === 'zod'
+        && (entry['specifiers'] as Node[]).some(specifier => specifier['type'] === 'ImportSpecifier'
+          && named(specifier['local'], 'z') && ((callee['object'] as Node)['ctxt'] === (specifier['local'] as Node)['ctxt'])))) return true;
+  }
   // The work registry's command path is part of the CLI protocol.
   if (module.file === 'src/operations/work.ts' && (value === 'comment' || value === 'release')) {
     const [list, property] = ancestors;

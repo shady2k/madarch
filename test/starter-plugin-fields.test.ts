@@ -46,6 +46,8 @@ describe('the starter product plans no unit a kind’s fields leave empty', () =
     const plan = planManifestFill(read.manifest, folder, ['doc.term'], true);
     expect(plan.outputs.get('glossary')?.has('doc.term') ?? false).toBe(false);
     expect(plan.order).not.toContain('glossary');
+    expect(plan.errors).toEqual([]);
+    expect(plan.selectedKinds).not.toContain('domain');
     // The kind is not silently smaller: every field of it is the agent's to fill.
     expect(plan.agentNeeds.find((need) => need.kind === 'doc.term')?.fields).toEqual(
       read.manifest.kinds.get('doc.term')!.fields!.map((field) => field.name),

@@ -587,24 +587,21 @@ test('edge-only outputs follow their companion and never produce file fields or 
 });
 
 test('ALX-3124: a required key-edge parent joins the fill the dependant kind was asked for', () => {
-  // The catalogue's glossary term needs a subject field as its key-edge parent, and the graph writer refuses every term
-  // without one (`REQUIRED_PARENT doc.term.doc.term-subject`). Asking for terms must fill the fields too, not defer them.
   const catalogue = [
-    kind('domain', ['name']),
-    { ...kind('doc.term', ['identifier', 'name'], ['domain']), keyEdges: [{ role: 'doc.term-subject', edge: 'term.in-domain', direction: 'from' as const, onDelete: 'restrict' as const }] },
+    kind('workspace', ['name']),
+    { ...kind('project', ['identifier', 'name'], ['workspace']), keyEdges: [{ role: 'project-workspace', edge: 'project.in-workspace', direction: 'from' as const, onDelete: 'restrict' as const }] },
   ];
   const agent = plugin('agent', [output('*', '*', { coverage: 'gaps' })], true);
   const manifest = { ...manifestOf(catalogue, [agent]), edges: new Map([
-    ['term.in-domain', { name: 'term.in-domain', from: ['doc.term'], to: ['domain'] }],
+    ['project.in-workspace', { name: 'project.in-workspace', from: ['project'], to: ['workspace'] }],
   ]) as unknown as KindsManifest['edges'] };
-  const plan = planManifestFill(manifest, '/product', ['doc.term'], true, ['doc.term']);
+  const plan = planManifestFill(manifest, '/product', ['project'], true, ['project']);
   expect(plan.errors).toEqual([]);
   expect(plan.skipped).toEqual([]);
-  expect(plan.selectedKinds).toEqual(['domain', 'doc.term']);
-  // The subject field is filled by the same fill, and its turn stands before the terms' turn.
-  expect(plan.outputs.get('agent')?.get('domain')).toEqual(['name']);
-  expect(plan.unitPredecessors('agent', 'doc.term')).toEqual([{ plugin: 'agent', kind: 'domain' }]);
-  expect(plan.unitPredecessors('agent', 'domain')).toEqual([]);
+  expect(plan.selectedKinds).toEqual(['workspace', 'project']);
+  expect(plan.outputs.get('agent')?.get('workspace')).toEqual(['name']);
+  expect(plan.unitPredecessors('agent', 'project')).toEqual([{ plugin: 'agent', kind: 'workspace' }]);
+  expect(plan.unitPredecessors('agent', 'workspace')).toEqual([]);
 });
 
 test('ALX-3124: a key-edge parent that is no derives-from prerequisite still fills first', () => {
@@ -769,4 +766,21 @@ test('a cycle between ordering and an explicit read is refused outside the curre
     plugins: [plugin('first', [output('A')]), plugin('second', [output('B', '*', { reads: ['A'] })]), plugin('third', [output('C')])],
     selectedKinds: ['C'],
   })).toThrow('fill declarations form a cycle');
+});
+
+test('two diagnostics for one kind produce one missing-kind step in the preview', async () => {
+  const manifest = manifestWithFields([
+    { name: 'File', fields: [
+      { name: 'title', type: 'text' },
+      { name: 'body', type: 'text', binding: { kind: 'plugin', plugin: 'missing' } },
+      { name: 'summary', type: 'text' },
+    ] },
+    { name: 'Note', fields: [{ name: 'text', type: 'text' }] },
+  ], [plugin('index', [output('File', ['title'])]), plugin('writer', [output('Note', '*')], true)]);
+  const { fillPlanView } = await import('../src/knowledge/fill-plan.js');
+  const plan = planManifestFill(manifest, '/product', ['File'], true);
+  expect(plan.errors.map(error => error.fields)).toEqual([['body'], ['summary']]);
+  const view = fillPlanView(manifest, '/product', ['File']);
+  expect(view.errors).toHaveLength(2);
+  expect(view.steps.filter(step => step.kind === 'File' && step.plugin === null)).toHaveLength(1);
 });

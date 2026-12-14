@@ -1448,7 +1448,6 @@ catalog:
     architecture.serves-domain: {"labels": {"en": {"out": "serves domain", "in": "served by"}, "ru": {"out": "обслуживает домен", "in": "обслуживается"}}}
     container.contains-component: {"labels": {"en": {"out": "contains component", "in": "component of"}, "ru": {"out": "содержит компонент", "in": "компонент контейнера"}}}
     component.implemented-by: {"labels": {"en": {"out": "implemented by", "in": "implements component"}, "ru": {"out": "реализован модулем", "in": "реализует компонент"}}}
-    term.in-domain: {"labels": {"en": {"out": "in subject field", "in": "defines concepts"}, "ru": {"out": "в предметной области", "in": "определяет понятия"}}}
     product.uses-repository: {"labels": {"en": {"out": "uses repository", "in": "used by product"}, "ru": {"out": "использует репозиторий", "in": "используется продуктом"}}}
 # `mapping` declares how a source file's records become entities of the catalogue (tracker decision Q1.17): the kind each
 # record becomes, the external reference that keeps its source identity, the values each slot takes from the source, the
@@ -4963,26 +4962,6 @@ edges:
     to:
       min: 0
       max: null
-- name: term.in-domain
-  from:
-  - doc.term
-  to:
-  - domain
-  labels:
-    en:
-      out: in subject field
-      in: defines concepts
-    ru:
-      out: в предметной области
-      in: определяет понятия
-  cardinality:
-    from:
-      min: 1
-      max: 1
-    to:
-      min: 0
-      max: null
-  on-parent-delete: restrict
 - name: product.uses-repository
   from:
   - product

@@ -125,9 +125,12 @@ inverse and is not written twice), a document holds a section
 authored by an author (`code.authored`), a commit follows its parent
 (`code.parent`).
 
-The fill vocabulary supplies `term.in-domain`, from a `doc.term` to its
-canonical `domain`. See [SCORING.md](SCORING.md) for the domain and glossary
-acceptance criteria.
+The reference records optional `term.in-domain` associations from glossary terms
+to the domains where the concepts are used. The product-wide glossary can be
+filled without domains. A training product that publishes associations can
+add the edge from [the product-local catalogue fragment](../term-association.yaml)
+to its own `madarch/catalog.yaml`. The rubric scores the accuracy of any associations
+that a fixture publishes.
 
 ## Optional fields the scorer honours
 

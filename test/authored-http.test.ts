@@ -88,10 +88,18 @@ test('the authored entity is created, updated and deleted through the command AP
   expect(listed.data!['allNote'].totalCount).toBe(0);
 }, 30_000);
 
-test('before first permitted fill the newcomer is told what to press and no entity is created', async () => {
-  const response = await browserFetch(`${server.url}/products/empty/api/entities`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"kind":"note","values":{"title":"No fill"}}' });
-  expect(response.status).toBe(409);
-  expect(JSON.stringify(await response.json())).toContain('press Fill first');
+test('local sign-in permits authoring before the first fill', async () => {
+  const path = `${server.url}/products/empty/api/entities`;
+  const request = {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: '{"kind":"note","values":{"title":"Authored before fill"}}',
+  };
+  expect((await fetch(path, request)).status).toBe(401);
+  expect(await (await browserFetch(`${path}?kind=note`)).json()).toMatchObject({ entities: [] });
+  const response = await browserFetch(path, request);
+  expect(response.status, await response.clone().text()).toBe(201);
+  const made = await response.json() as { entity: { uid: string } };
+  expect(await (await browserFetch(`${path}?kind=note`)).json()).toMatchObject({ entities: [{ uid: made.entity.uid }] });
 });
 
 test('conditional HTTP edits preserve intervening fields and report conflicts with the current author', async () => {

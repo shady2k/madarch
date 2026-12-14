@@ -26,6 +26,7 @@ export interface StoreSchema {
 export interface PrepareStoreOptions {
   readonly contract?: GraphContract;
   readonly reset?: boolean;
+  readonly preserveExisting?: true;
   readonly historyOnly?: boolean;
   readonly modules?: readonly StoreSchema[];
   readonly queue?: Parameters<typeof prepareQueueSchema>[1];
@@ -74,7 +75,8 @@ export async function prepareStore(owner: DatabaseOwner, options: PrepareStoreOp
     return { installed, legacy, ...(manifest === undefined ? {} : { contract: publicationContractOf(manifest) }) };
   });
   const graph = options.contract !== undefined || !graphState.installed || graphState.legacy
-    ? await prepareGraphSchema(owner, options.contract ?? graphState.contract ?? EMPTY_CONTRACT)
+    ? await prepareGraphSchema(owner, options.contract ?? graphState.contract ?? EMPTY_CONTRACT,
+      options.preserveExisting ? { preserveExisting: true } : undefined)
     : { reset: false };
   for (const schema of options.modules ?? []) await schema.prepare(owner);
   await pinnedTextIndexSchema.prepare(owner);

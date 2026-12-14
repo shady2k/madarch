@@ -110,14 +110,21 @@ test('the everything draft lists compact, self-contained command schemas and adm
         expect(validate(invalid)).toBe(false);
       }
     }
-      expect(await call('put_entity', valid)).toMatchObject({ isError: false, answer: { kind: 'domain', uid: expect.any(String) } });
       expect(await call('put_entity', invalid)).toMatchObject({ isError: true, answer: { error: { code: 'SCHEMA_INVALID', path: '/values/description', actual: 42 } } });
-      expect(await call('put_entity', {
+      const first = await call('put_entity', {
         kind: 'doc.term', key: { identifier: 'payment-approval' },
-        keyEdges: { 'doc.term-subject': { kind: 'domain', key: { name: 'Payments' } } },
-        values: { name: 'Payment approval', definition: 'Verification before payment.', synonyms: ['Cleared payment'] },
+        values: { name: 'Approval', definition: 'Verification before payment.', synonyms: ['Cleared payment'] },
         evidence: valid.evidence,
-      })).toMatchObject({ isError: false, answer: { kind: 'doc.term' } });
+      });
+      const second = await call('put_entity', {
+        kind: 'doc.term', key: { identifier: 'refund-approval' },
+        values: { name: 'Approval', definition: 'Verification before refund.' },
+        evidence: valid.evidence,
+      });
+      expect(first).toMatchObject({ isError: false, answer: { kind: 'doc.term', uid: expect.any(String) } });
+      expect(second).toMatchObject({ isError: false, answer: { kind: 'doc.term', uid: expect.any(String) } });
+      expect((second.answer as { uid: string }).uid).not.toBe((first.answer as { uid: string }).uid);
+      expect(await call('put_entity', valid)).toMatchObject({ isError: false, answer: { kind: 'domain', uid: expect.any(String) } });
       expect(await call('search', { text: 'cleared payment', kinds: ['doc.term'], contractVersion: published.revision })).toMatchObject({
         isError: false, answer: { hits: [{ entity: { kind: 'doc.term', kindLabel: 'Glossary term' }, match: { field: 'synonyms', value: 'Cleared payment' } }] },
       });

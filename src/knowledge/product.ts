@@ -641,28 +641,27 @@ export class KnowledgeProduct {
   async authored(action: 'create' | 'update' | 'delete' | 'list', kind: string, args: { uid?: string; values?: Readonly<Record<string, unknown>>; words?: string; ifRevision?: string } = {}) {
     return await withSpan('authored.action', { 'authored.action': action, 'authored.kind': kind }, async () => {
       const owner: DatabaseOwner = await this.open();
-      await this.followStoreFill();
-      const read = await this.manifestRead(this.options.productFolder);
+      const manifest = await owner.transaction('snapshot', tx => readPublishedManifest(tx));
       const identity = this.product();
       if ('message' in identity) throw new LoopRefusal(409, identity.message);
-      if (!read.present || (this.pins.size === 0 && !await hasSuccessfulFill(owner, identity.name))) throw new LoopRefusal(409, `${join(this.folder, KINDS_FILE)}:1: the graph has no permitted fill yet. Open the catalogue, select its kinds and press Fill first.`);
-      if (read.manifest.findings.length > 0) {
-        const first = read.manifest.findings[0]!;
+      if (manifest === undefined) throw new LoopRefusal(409, `${join(this.folder, KINDS_FILE)}:1: the graph holds no published catalogue`);
+      if (manifest.findings.length > 0) {
+        const first = manifest.findings[0]!;
         throw new LoopRefusal(409, `${resolve(this.folder, first.file)}:${first.line}: ${first.message}`);
       }
       const writing = action === 'create' || action === 'update' || action === 'delete';
       const by = writing ? await localIdentity(this.folder, { ...process.env, ...this.options.env }) : undefined;
 
-      const binding = by === undefined ? undefined : await personBinding(owner, graphContractOf(read.manifest), by.name);
+      const binding = by === undefined ? undefined : await personBinding(owner, graphContractOf(manifest), by.name);
       const answer = await owner.transaction(writing ? 'write' : 'snapshot', async (tx) => {
-        const result = await authoredEntity(tx, read.manifest, identity.name, binding, action === 'update' ? 'edit' : action, kind, args);
+        const result = await authoredEntity(tx, manifest, identity.name, binding, action === 'update' ? 'edit' : action, kind, args);
         if (writing) {
           await tx.query('SET CONSTRAINTS ALL IMMEDIATE');
         }
         return result;
       });
       if (writing) {
-        if (constitutionBindings(read.manifest)?.kinds.has(kind)) await this.refreshInstructions(owner, kind);
+        if (constitutionBindings(manifest)?.kinds.has(kind)) await this.refreshInstructions(owner, kind);
         this.generation += 1;
         if (this.reader !== undefined) this.reader.seq = this.generation;
         this.manifestMemo = undefined;
@@ -1719,25 +1718,25 @@ export class KnowledgeProduct {
   // ---- the fill --------------------------------------------------------------------------
 
   /** Prepares a selected fill using one graph snapshot for scope, rules and applicability. */
-  async resolveFillTargets(selected: readonly string[] | undefined, pluginsOnly: boolean, vertex?: string, signal?: AbortSignal) {
+  async resolveFillTargets(selected: readonly string[] | undefined, pluginsOnly: boolean, vertex?: string, signal?: AbortSignal, retries?: number) {
     const publication = await waitForManifestPublication(this.folder, signal);
     if (publication?.status === 'failed') throw new WikiReadError('The catalogue could not be published: ' + publication.message);
     const owner = await this.open(true);
     return await owner.transaction('snapshot', async tx => {
       const published = await readPublishedManifestWithRevision(tx);
       if (published === undefined) return undefined;
-      const prepared = await this.prepareSelectedFill(tx, published.manifest, selected, pluginsOnly, vertex);
+      const prepared = await this.prepareSelectedFill(tx, published.manifest, selected, pluginsOnly, vertex, retries);
       return prepared.ok ? { ...prepared, revision: published.revision } : prepared;
     });
   }
 
-  private async prepareSelectedFill(tx: OuterTransaction, manifest: KindsManifest, selected: readonly string[] | undefined, pluginsOnly: boolean, vertex?: string) {
+  private async prepareSelectedFill(tx: OuterTransaction, manifest: KindsManifest, selected: readonly string[] | undefined, pluginsOnly: boolean, vertex?: string, retries?: number) {
     const targets = readFillTargets(manifest, { entities: selected ?? (vertex === undefined ? [...manifest.kinds.keys()] : []), vertex }, pluginsOnly);
     if (!targets.ok) return targets;
     const { order, entries } = targets.targets;
     const requested = entries.filter(entry => entry.reason === 'requested').map(entry => entry.kind);
     const marks = await readApplicability(tx, writeContractOf(manifest), applicabilitySnapshotOf(manifest));
-    return { ...targets, plan: fillPlanView(manifest, this.folder, order, requested, entries, pluginsOnly, marks) };
+    return { ...targets, plan: fillPlanView(manifest, this.folder, order, requested, entries, pluginsOnly, marks, { vertex: targets.targets.vertex, retries }) };
   }
 
   /**
@@ -1752,9 +1751,9 @@ export class KnowledgeProduct {
     return (await this.prepareFillPlan(selected, pluginsOnly, signal, vertex, options)).view;
   }
 
-  async describeFill(selected: readonly string[] | undefined, pluginsOnly: boolean, signal?: AbortSignal, vertex?: string) {
+  async describeFill(selected: readonly string[] | undefined, pluginsOnly: boolean, signal?: AbortSignal, vertex?: string, retries?: number) {
     const input = await this.readFillPlanInput(signal);
-    return describeFillPlan(input.manifest, input.folder, selected, vertex, pluginsOnly, input.marks);
+    return describeFillPlan(input.manifest, input.folder, selected, vertex, pluginsOnly, input.marks, retries);
   }
 
   private async readFillPlanInput(signal?: AbortSignal) {
@@ -1860,7 +1859,7 @@ export class KnowledgeProduct {
         const published = await readPublishedManifestWithRevision(tx);
         if (published === undefined) return undefined;
         const selection = options.targetRevision !== undefined && options.targetRevision !== published.revision
-          ? await this.prepareSelectedFill(tx, published.manifest, options.selected, pluginsOnly, targets?.vertex)
+          ? await this.prepareSelectedFill(tx, published.manifest, options.selected, pluginsOnly, targets?.vertex, options.retries)
           : undefined;
         return {
           manifest: published.manifest,
@@ -3503,7 +3502,7 @@ export class KnowledgeProduct {
    * page, and the one live index this process holds beside a running fill stays that run's. A caller that has read the
    * run's record, or the store's named run, hands both in: the projection then reads no run's record a second time.
    */
-  private async runViewOf(runId?: string, current?: KnowledgeProduct['fillStateMemo'], options: { readonly traces?: boolean; readonly record?: RunRecord | null; readonly storeRun?: RunRecord | null; readonly usage?: AgentUsageReport } = {}): Promise<FillRunView | null> {
+  private async runViewOf(runId?: string, current?: KnowledgeProduct['fillStateMemo'], options: { readonly traces?: boolean; readonly record?: RunRecord | null; readonly storeRun?: RunRecord | null; readonly usage?: AgentUsageReport; readonly configuration?: Awaited<ReturnType<typeof readRunConfiguration>> } = {}): Promise<FillRunView | null> {
     if (!existsSync(storeDatabasePath(this.storeFolder()))) return null;
     const product = this.product();
     if ('message' in product) throw new WikiReadError(product.message);
@@ -3514,7 +3513,7 @@ export class KnowledgeProduct {
     const memo = runId === undefined ? current ?? await this.productFillState(owner, product.name) : undefined;
     const record = options.record ?? (runId === undefined ? memo!.snapshot.runs[0] ?? null : await readRun(owner, runId));
     if (record === null || record.product !== product.name) return null;
-    const configuration = memo === undefined ? await readRunConfiguration(owner, record.runId) : memo.configuration;
+    const configuration = options.configuration !== undefined ? options.configuration : memo === undefined ? await readRunConfiguration(owner, record.runId) : memo.configuration;
     const usage = options.usage ?? (memo === undefined
       ? await readRunObservedUsage(owner, record.runId).then(usageReportOf).catch(() => undefined)
       : memo.usage);
@@ -3570,12 +3569,14 @@ export class KnowledgeProduct {
     // The run page and status agree which trace is live.
     const storeRun = await this.storeRunOf(owner, product.name);
     const usage = usageReportOf(await readRunObservedUsage(owner, runId));
-    const summary = (await this.runViewOf(runId, undefined, { record: run, storeRun, usage }))!;
+    const configuration = await readRunConfiguration(owner, runId);
+    const summary = (await this.runViewOf(runId, undefined, { record: run, storeRun, usage, configuration }))!;
     // The questions the run's own attempts opened, with the kind and fields the product binds (ALX-3472).
     const manifest = await this.manifestRead(product.folder);
     const question = manifest.present ? questionProjection(manifest.manifest) : undefined;
     const detail = (await readFillRunDetail(owner, runId, {
       now: (this.options.now?.() ?? new Date()).getTime(), summary, detail: true, record: run, product: this.options.productFolder,
+      stepPlan: configuration?.snapshot.stepPlan,
       ...(question === undefined ? {} : { question }),
       ...(manifest.present ? { contract: graphContractOf(manifest.manifest) } : {}),
     }))!;

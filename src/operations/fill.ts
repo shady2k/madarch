@@ -4,6 +4,7 @@ import type { KnowledgeProduct } from '../knowledge/product.js';
 import { RUN_PHASES } from '../fill/fsm.js';
 import { join } from 'node:path';
 import { KINDS_FILE } from '../product/manifest/kinds.js';
+import { fillStepView } from '../model/fill-step-view.js';
 import { failure, operation, type CliValue, type OperationContext } from './contract.js';
 
 export type FillOperations = Pick<KnowledgeProduct,
@@ -19,7 +20,7 @@ const pressSettings = {
   retries: z.int().nonnegative().nullable().optional(),
 };
 const planView = z.strictObject({
-  selectedKinds: words, requestedKinds: words, order: words, pluginsOnly: z.boolean(),
+  steps: z.array(fillStepView), selectedKinds: words, requestedKinds: words, order: words, pluginsOnly: z.boolean(),
   plugins: z.array(z.strictObject({ name: z.string(), labels: z.record(z.string(), z.string()), agent: z.boolean() })),
   added: z.array(z.strictObject({ kind: z.string(), neededBy: z.string() })),
   units: z.array(z.strictObject({ plugin: z.string(), kind: z.string() })),
@@ -63,8 +64,8 @@ const publication = (context: OperationContext, allowPending = false) => {
 };
 const answer = (value: unknown) => ({ isError: false, answer: value });
 
-async function resolveTargets(product: FillOperations, selected: readonly string[] | undefined, pluginsOnly: boolean, vertex: string | undefined, signal?: AbortSignal) {
-  const targets = await product.resolveFillTargets(selected, pluginsOnly, vertex, signal);
+async function resolveTargets(product: FillOperations, selected: readonly string[] | undefined, pluginsOnly: boolean, vertex: string | undefined, signal?: AbortSignal, retries?: number) {
+  const targets = await product.resolveFillTargets(selected, pluginsOnly, vertex, signal, retries);
   if (targets === undefined) return { refusal: failure('FILL_CONFLICT', join(product.folder, KINDS_FILE) + ':1: the graph holds no published catalogue.') };
   if (!targets.ok) return { refusal: failure('INVALID_ARGUMENT', targets.message, vertex === undefined ? '/selected' : '/vertex') };
   return { targets: targets.targets, plan: targets.plan, revision: targets.revision };
@@ -130,10 +131,11 @@ const start = operation({
     let scope;
     try {
       scope = selected === undefined && vertex === undefined && !pluginsOnly
-        ? undefined : await resolveTargets(product, selected, pluginsOnly, vertex, signal);
+        ? undefined : await resolveTargets(product, selected, pluginsOnly, vertex, signal, retries ?? undefined);
     } catch (error) {
       const unavailable = publication(context);
       if (unavailable !== undefined && !signal?.aborted) return unavailable;
+      if (error instanceof FillPlanConflict) return failure('FILL_CONFLICT', error.message);
       throw error;
     }
     if (scope?.refusal !== undefined) return scope.refusal;
@@ -161,7 +163,7 @@ const list = operation({
 const show = operation({
   id: 'fill.show', command: ['fill', 'show'], method: 'GET', path: '/api/fill-runs/:run', permission, audiences,
   help: 'Show the durable status of one fill run', example: 'madarch fill show run-example --json', argument: runArgument,
-  input: z.strictObject({ run: text }), output: z.strictObject({ run: runView }),
+  input: z.strictObject({ run: text }), output: z.strictObject({ run: runView.extend({ steps: z.array(fillStepView) }) }),
   errors: ['CATALOGUE_UNAVAILABLE', 'TARGET_UNAVAILABLE'],
   async run(context, input) {
     const blocked = publication(context);
