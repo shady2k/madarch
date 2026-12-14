@@ -570,6 +570,18 @@ export function readProduct(productFolder: string): ProductRead {
     return refusal(manifestFile, 1, `the manifest ${MANIFEST_FILE} could not be read: ${code ?? (error as Error).message}`);
   }
 
+  return readProductText(folder, text);
+}
+
+export function readProductFrom(folder: string, files: import('../plugin/product-files.js').ProductFileRead): ProductRead {
+  const text = files.text(MANIFEST_FILE);
+  return text === undefined
+    ? refusal(join(folder, MANIFEST_FILE), 1, `the source holds no text of ${MANIFEST_FILE}`)
+    : readProductText(folder, text);
+}
+
+function readProductText(folder: string, text: string): ProductRead {
+  const manifestFile = join(folder, MANIFEST_FILE);
   // The manifest names itself by its place in the product folder; the refusal's file stays the machine's path.
   const parsed = parseManifest(text, MANIFEST_FILE);
   if (!parsed.ok) return { ...parsed, file: manifestFile };

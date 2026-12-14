@@ -8,6 +8,7 @@
  * There is no other code path for a subset — a later "update by commit" or "the files
  * the working tree changed" is this function with other arguments.
  */
+import type { FillAdmission } from './admission.js';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { closeTrace, openTrace, runInTrace, withSpan } from '../obs/trace.js';
@@ -31,7 +32,7 @@ import { readRunObservedUsage } from '../adapters/agent-usage.js';
 /** What one fill is asked for. */
 export interface RunFillOptions {
   /** The owning process prepares the exact pinned contract before any fill client attaches. */
-  readonly prepareContract?: (contract: import('../graph/contract.js').GraphContract) => Promise<void>;
+  readonly prepareContract?: StagesFillOptions['prepareContract'];
   /** The product's folder: its manifest and the repositories it pins. */
   readonly product: string;
   /** The process's one database owner. */
@@ -40,6 +41,8 @@ export interface RunFillOptions {
   readonly steps?: readonly string[];
   /** The repository paths this fill covers, as prefixes; the whole tree when it is left out. */
   readonly paths?: readonly string[];
+  readonly admission?: FillAdmission;
+  readonly verifyAdmission?: boolean;
   /**
    * The kinds this fill was asked for (madarch-stm0.6, decision 0035 items 11 and 31), in the dependency order to run
    * them in, and with a vertex the one entity it rewrites. Left out, the fill takes every kind as a whole fill does.
@@ -48,7 +51,7 @@ export interface RunFillOptions {
   /** The plugin closures this run trusts beside the release's: a test's fixture, or a person's approval. */
   readonly releaseHashes?: readonly string[];
   /** The supervised ACP adapter available to agent plugin turns, only for this run. */
-  readonly pluginAgent?: PluginAgentOptions;
+  readonly pluginAgent?: PluginAgentOptions | null;
   /** Maximum reported tokens shared by every plugin agent in this run: the explicit smoke bound, never a normal fill's. */
   readonly tokenCap?: number;
   /** The optional soft pause: the spend after which the run pauses and keeps what it committed (owner's decision, 2026-11-30). */
@@ -205,9 +208,10 @@ async function runFillTraced(options: RunFillOptions, runId: string, store: stri
         ...(budget === undefined ? {} : { budget, tokenCap: options.tokenCap }),
         ...(options.prepareContract === undefined ? {} : { prepareContract: options.prepareContract }),
         ...(options.paths === undefined ? {} : { paths: options.paths }),
+        ...(options.admission === undefined ? {} : { admission: options.admission, verifyAdmission: options.verifyAdmission }),
         ...(options.targets === undefined ? {} : { targets: options.targets }),
         ...(options.releaseHashes === undefined ? {} : { releaseHashes: options.releaseHashes }),
-        ...(options.pluginAgent === undefined ? {} : { pluginAgent: options.pluginAgent }),
+        ...(options.pluginAgent == null ? {} : { pluginAgent: options.pluginAgent }),
         ...(options.unconfined === true ? { unconfined: true } : {}),
       });
       // The cap counts the run, never one process of it (ALX-3695): a resume, or a second attempt of the same run's job,
@@ -222,7 +226,7 @@ async function runFillTraced(options: RunFillOptions, runId: string, store: stri
       // A fill that never began leaves no run standing: the run a caller asked for (the api role writes it when the
       // person presses the fill) ends `failed` with this cause, where a reader would otherwise see it `running` for
       // ever (ALX-464). A run that already stands active or terminal is not touched.
-      await failRequestedFill({ transaction: options.database.transaction.bind(options.database), graphContract: withAssertionContract(EMPTY_CONTRACT) }, runId, error instanceof Error ? error.message : String(error)).catch(() => undefined);
+      if (options.admission === undefined) await failRequestedFill({ transaction: options.database.transaction.bind(options.database), graphContract: withAssertionContract(EMPTY_CONTRACT) }, runId, error instanceof Error ? error.message : String(error)).catch(() => undefined);
       throw error;
     }
     const service = createFillOrchestratorService({

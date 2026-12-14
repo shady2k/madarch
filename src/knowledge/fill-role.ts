@@ -1,3 +1,4 @@
+import { FillPlanChanged } from '../fill/admission.js';
 /**
  * The fill role (madarch-8bdc.9): a process of the same binary that takes pressed fills from each product's store queue and
  * runs them, writing through the one storage module. It is started by the home's server (`madarch start`, one, at a lower scheduling priority,
@@ -487,14 +488,25 @@ async function runClaimedFill(options: FillRoleOptions, state: RoleState, held: 
     return;
   }
   const productFolder = data.product;
-  const read = readProduct(productFolder);
-  if (!read.ok) {
+  const stored = data.confirmed === true ? await readRun(held.owner, data.runId) : null;
+  const read = stored === null ? readProduct(productFolder) : undefined;
+  if (read?.ok === false) {
     // The run's end is written even when no run started (madarch-8bdc.9): the api role that pressed the fill answers
     // `failed` with this message, where a missing end would leave it saying `running` for ever. An attempt that no longer
     // holds the job writes none of it: the end is the job's new holder's answer (ALX-2077).
     const message = `${read.file}:${read.line}: ${read.message}`;
     await writeFillEndIfAbsent(await metadata(held.owner), { runId: data.runId, state: 'failed', message }, eligible);
     await settleFillRun(held.owner, held.queue, job, { ok: false, message });
+    return;
+  }
+  const admission = stored?.admission;
+  if (data.confirmed === true && admission === undefined) {
+    const message = new FillPlanChanged('The run has no saved admission snapshot.').message;
+    const database = await metadata(held.owner);
+    await failAndSettleRun({ database, product: stored?.product ?? (read?.ok ? read.product.name : data.product), clock: Date.now }, {
+      runId: data.runId, cause: 'initialization-failed', detail: message, eligible,
+    });
+    await settleFillRun(held.owner, held.queue, job, { ok: true });
     return;
   }
   let owner: StoreOwner;
@@ -515,6 +527,8 @@ async function runClaimedFill(options: FillRoleOptions, state: RoleState, held: 
       productFolder,
       storeFolder: held.storeFolder,
       runId: data.runId,
+      ...(options.env === undefined ? {} : { env: options.env }),
+      ...(admission === undefined ? {} : { admission }),
       // The claimed job is the run's own lock: the fill heartbeats it, and the run is recoverable when this
       // process ends without settling it (decision 0039, item 12).
       claim: { queueService: held.queue, queue: FILL_RUN_QUEUE, job },
@@ -524,17 +538,19 @@ async function runClaimedFill(options: FillRoleOptions, state: RoleState, held: 
         reportAgentClaim(true);
       },
       ...(data.agent === undefined ? {} : { pluginAgent: data.agent === null ? null : pluginAgentOptions(data.agent, process.env, join(held.storeFolder, 'agent-runs'), { ...(data.model === undefined ? {} : { model: data.model }), ...(data.reasoning === undefined ? {} : { reasoning: data.reasoning }) }) }),
-      ...(data.tokenCap === undefined ? {} : { tokenCap: data.tokenCap }),
+      tokenCap: data.tokenCap,
       // The press's own bounds (madarch-huq3.2): the units this run may plan and the attempts one generation gets.
-      ...(data.maxUnits === undefined ? {} : { maxUnits: data.maxUnits }),
-      ...(data.retries === undefined ? {} : { retries: data.retries }),
+      maxUnits: data.maxUnits,
+      retries: data.retries,
       database: owner,
-      prepareContract: async (contract) => await requestStorePreparation(join(held.storeFolder, 'graph'), contract, await readPinnedPluginInstallations(productFolder)),
+      prepareContract: async (contract, installations) => await requestStorePreparation(
+        join(held.storeFolder, 'graph'), contract, admission === undefined ? await readPinnedPluginInstallations(productFolder) : installations,
+      ),
       // The language the press named, as `madarch fill start --language` names it: a run that asks for another language
       // translates the pages it writes (madarch-8bdc.12).
-      ...(data.language === undefined ? {} : { language: data.language }),
+      language: data.language,
       // The entities the press asked for (madarch-stm0.6): the catalogue's selection, its dependencies added, in order.
-      ...(data.targets === undefined ? {} : { targets: data.targets }),
+      targets: data.targets,
       // A paused run this job continues (owner's decision, 2026-11-30): the same run, the budget the person added, and the
       // scope it did not finish planned again.
       ...(data.resume === undefined ? {} : { resume: data.resume }),

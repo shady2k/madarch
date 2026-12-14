@@ -8,7 +8,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { seedStarterSet } from '../src/knowledge/seed.js';
 import { readKinds } from '../src/product/manifest/kinds.js';
-import { fillPlanView } from '../src/knowledge/fill-plan.js';
+import { parseDocument } from 'yaml';
+import { fillPlanView, prepareFillAdmission } from '../src/knowledge/fill-plan.js';
+import { committedFillManifests } from '../src/product/manifest/fill-config.js';
+import { readFolderManifestText, writeFolderManifest } from './catalog-folder-fixture.js';
+import { commitProduct } from './knowledge-fixture.js';
+import { fixture } from './plugin-fill-scenario-fixture.js';
 
 test('the plan names every kind with the words its declaration gives, in every language it declares (ALX-3122)', () => {
   const folder = mkdtempSync(join(tmpdir(), 'fill-plan-words-'));
@@ -31,4 +36,27 @@ test('the plan names every kind with the words its declaration gives, in every l
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
+});
+
+test('confirmation retains the applicability refresh edge from a deterministic producer to an agent', async () => {
+  const { product } = fixture('applicability');
+  const plan = async () => {
+    const snapshot = await committedFillManifests(product);
+    if (snapshot === undefined || !snapshot.kindsRead.present) throw new Error(`${product}:1: committed fixture catalogue missing`);
+    return prepareFillAdmission({
+      folder: product, files: snapshot.files, manifest: snapshot.kindsRead.manifest, lock: snapshot.lockRead,
+      selected: ['B', 'X'], pluginsOnly: false, marks: [],
+      settings: { language: 'en' }, executor: { agent: 'claude-code', model: 'fixture-model', reasoning: null },
+    }).admission;
+  };
+  const before = await plan();
+  expect(before.declaration.refreshes).toEqual([['probe-agent:B', ['scenarios:X']]]);
+
+  const document = parseDocument(readFolderManifestText(product));
+  document.setIn(['kinds', 'B', 'applicability', 'dependencies'], []);
+  writeFolderManifest(product, document.toString());
+  commitProduct(product, 'Remove the applicability refresh');
+  const after = await plan();
+  expect(after.declaration.refreshes).toEqual([]);
+  expect(after.planDigest).not.toBe(before.planDigest);
 });

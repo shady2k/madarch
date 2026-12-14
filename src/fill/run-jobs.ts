@@ -26,6 +26,8 @@ export interface FillRunJob {
   readonly store: string;
   /** The run's id, named by the press, so the run's trace and its events are found by it. */
   readonly runId: string;
+  /** A confirmed request gets its execution parameters from the run record. */
+  readonly confirmed?: true;
   /** The language the press named, when it named one. */
   readonly language?: string;
   readonly agent?: string | null;
@@ -83,9 +85,9 @@ export async function openFillRunQueue(owner: QueueOwner): Promise<QueueService>
 }
 
 /** Asks for one fill of one product: the job the queue created, or that a press of it already waits. */
-export async function enqueueFillRun(queue: QueueService, job: FillRunJob): Promise<EnqueueResult> {
+export async function enqueueFillRun(queue: QueueService, job: FillRunJob, transaction?: QueueTransaction): Promise<EnqueueResult> {
   return await withSpan('fill.job.ask', { 'madarch.product': job.product, 'madarch.run': job.runId }, async () => {
-    return await queue.enqueue({ queue: FILL_RUN_QUEUE, data: job, singletonKey: job.product });
+    return await queue.enqueue({ queue: FILL_RUN_QUEUE, data: job, singletonKey: job.product, ...(transaction === undefined ? {} : { transaction }) });
   });
 }
 

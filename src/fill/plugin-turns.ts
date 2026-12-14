@@ -10,6 +10,7 @@
  * manifest's data, and a product that declares no plugin-filled kind plans no unit and runs no
  * process.
  */
+import type { ExecutableDeclarations } from './admission.js';
 import { fillProductProfile } from '../graph/product-profile.js';
 import { declareProducerScope, storedApplicability, assertApplicability, assertProducedApplicability, cascadeApplicability } from '../graph/applicability.js';
 import { readAgentUsageRows } from '../adapters/agent-usage.js';
@@ -75,6 +76,7 @@ export type GraphOwner = Parameters<typeof producerEntities>[0];
 
 /** What the plugin turn reads: the product's manifest, its lock, its checkouts and the graph the fill writes. */
 export interface PluginTurnWiring {
+  readonly declarations?: ExecutableDeclarations;
   readonly sourceUid?: string;
   /**
    * Whether THIS run's plan holds the finalizing barrier (decision 0027, the stage barrier). A final `facts.apply` is
@@ -205,6 +207,10 @@ function reservedKind(contract: GraphContract, kind: string): boolean {
   return declared?.reservedCapability === true;
 }
 
+function declarationsFor(wiring: PluginTurnWiring): ExecutableDeclarations {
+  return wiring.declarations ?? planManifestFill(wiring.manifest, wiring.productFolder, wiring.targets?.kinds, true, wiring.targets?.requested, wiring.targets?.pluginsOnly === true);
+}
+
 /** Runtime-only authority, resolved from the selected plugin declaration rather than producer input. */
 export function pluginTurnAuthority(wiring: PluginTurnWiring, id: string): { sourceName: string; version: string; permissions: import('../graph/write.js').WriteCapability['permissions'] } | undefined {
   if (id.startsWith(MISSING_KIND_UNIT)) return undefined;
@@ -213,7 +219,7 @@ export function pluginTurnAuthority(wiring: PluginTurnWiring, id: string): { sou
   // declaration grants, re-derived where the receipt is read (0027, the stage barrier).
   if (id === FINALIZE_RETIREMENTS_UNIT) return undefined;
   const unit = unitOf(wiring, id);
-  const plan = planManifestFill(wiring.manifest, wiring.productFolder, wiring.targets?.kinds, true, wiring.targets?.requested, wiring.targets?.pluginsOnly === true);
+  const plan = declarationsFor(wiring);
   const fields = plan.outputs.get(unit.plugin.id)?.get(unit.kind.name) ?? [];
   const support = declaredSupport(wiring, unit);
   const edgeOnly = edgeOnlyOutput(unit) !== undefined;
@@ -310,7 +316,7 @@ export function applicabilityAncestors(manifest: KindsManifest, kind: string): R
 }
 
 /** Agent turns wait for selected deterministic producers that can change their applicability. */
-export function applicabilityRefreshes(wiring: Pick<PluginTurnWiring, 'manifest' | 'targets'>, plan: ReturnType<typeof planManifestFill>): Map<string, string[]> {
+export function applicabilityRefreshes(wiring: Pick<PluginTurnWiring, 'manifest' | 'targets'>, plan: Pick<ExecutableDeclarations, 'outputs' | 'unitPredecessors'>): Map<string, string[]> {
   const deterministic = new Map<string, string[]>();
   const inputs = new Map<string, string[]>();
   const agents: { id: string; kind: KindDecl }[] = [];
@@ -350,8 +356,8 @@ export function applicabilityRefreshes(wiring: Pick<PluginTurnWiring, 'manifest'
 /** One unit per selected output kind of every declared producer. Missing locks refuse the plan. */
 export async function planPluginTurns(wiring: PluginTurnWiring): Promise<PluginTurnUnit[]> {
   const applicability = await fillProductProfile(wiring.owner, wiring.contract, wiring, wiring.snapshots, wiring.expectedCodeRepositories);
-  const plan = planManifestFill(wiring.manifest, wiring.productFolder, wiring.targets?.kinds, true, wiring.targets?.requested, wiring.targets?.pluginsOnly === true);
-  const refreshes = applicabilityRefreshes(wiring, plan);
+  const plan = declarationsFor(wiring);
+  const refreshes = plan.refreshes ?? applicabilityRefreshes(wiring, plan);
   const units: PluginTurnUnit[] = [];
   for (const name of plan.order) {
     const plugin = wiring.manifest.plugins!.get(name)!;
@@ -687,7 +693,7 @@ function pluginUnitBreaker(unit: PluginTurnUnit, outputs: { readonly vertices: r
 
 /** The agent units this run's plan names: one per kind each plugin that declares an agent fills. */
 function plannedAgentUnits(wiring: PluginTurnWiring): number {
-  const plan = planManifestFill(wiring.manifest, wiring.productFolder, wiring.targets?.kinds, true, wiring.targets?.requested, wiring.targets?.pluginsOnly === true);
+  const plan = declarationsFor(wiring);
   let units = 0;
   for (const [plugin, kinds] of plan.outputs) {
     if (wiring.manifest.plugins?.get(plugin)?.declaration?.agent !== undefined) units += kinds.size;
@@ -886,7 +892,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   const closure = withSpanSync('plugin.closure.verify', {}, () => lockedClosureOf(pluginFolder, unit.lock, wiring.store, import.meta.path));
   const requests: RequestLog | undefined = wiring.debug === true ? new PluginRequestLog() : undefined;
   let agentReport: PluginAgentReport | undefined;
-  const declarationPlan = planManifestFill(wiring.manifest, wiring.productFolder, wiring.targets?.kinds, true, wiring.targets?.requested, wiring.targets?.pluginsOnly === true);
+  const declarationPlan = declarationsFor(wiring);
   const allowedFields = declarationPlan.outputs.get(unit.plugin.id)?.get(unit.kind.name) ?? [];
   const explicitPairs = unit.plugin.declaration?.produces.flatMap(output =>
     (output.edgeOnly?.pairs ?? []).map(pair => ({ ...pair, owner: output.kind }))) ?? [];
@@ -1920,8 +1926,8 @@ export function partitionChildren(id: string, runId: string | undefined, partiti
 
 /** The fill stage of the plugin turns: the units are the manifest's, the work is each plugin's own. */
 export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
-  const declarationPlan = planManifestFill(wiring.manifest, wiring.productFolder, wiring.targets?.kinds, true, wiring.targets?.requested, wiring.targets?.pluginsOnly === true);
-  const refreshes = applicabilityRefreshes(wiring, declarationPlan);
+  const declarationPlan = declarationsFor(wiring);
+  const refreshes = declarationPlan.refreshes ?? applicabilityRefreshes(wiring, declarationPlan);
   // A repository-source turn can still settle its previous publications with no linked repositories. It has no source
   // in which to produce a new parent, so it is an ordering predecessor for that role, not a parent producer.
   const withoutSource = new Set(wiring.expectedCodeRepositories === 0

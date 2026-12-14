@@ -128,7 +128,9 @@ function projectFillRun(run: RunRecord, options: FillRunDetailOptions, facts: Ru
     : run.state === 'running' && run.context.planningClosed && completed > 0 && completed < totalUnits
       ? Math.round(elapsedMs * (totalUnits - completed) / completed) : null;
   const summary = {
-    runId, state: run.state, phase, final: finished, startedAt: new Date(run.createdAt).toISOString(), updatedAt: new Date(run.updatedAt).toISOString(),
+    runId, state: run.state, phase, final: finished,
+    ...(run.admission === undefined ? {} : { planDigest: run.admission.planDigest, executor: run.admission.executor }),
+    startedAt: new Date(run.createdAt).toISOString(), updatedAt: new Date(run.updatedAt).toISOString(),
     // The revision a page's pause, resume and partial presses are made against: the run's own last movement, so a duplicate
     // or stale click is answered from the record instead of adding a budget twice (owner's decision, 2026-11-30).
     revision: run.updatedAt,

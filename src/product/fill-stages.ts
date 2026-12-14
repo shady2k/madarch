@@ -3,6 +3,10 @@
  * bytes and configuration once per run; plugins interpret those bytes and publish
  * their declared graph outputs through the same generic publication path.
  */
+import { storedApplicability } from '../graph/applicability.js';
+import { writeContractOf } from '../graph/graph-writes.js';
+import { prepareFillAdmission } from '../knowledge/fill-plan.js';
+import { admittedDeclarations, FillPlanChanged, type FillAdmission } from '../fill/admission.js';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { sanitizeRepositoryUrl } from '../plugin/repository-input.js';
@@ -11,7 +15,7 @@ import { byCodePoint } from '../model/order.js';
 import { withSpan, withSpanSync } from '../obs/trace.js';
 import { isRepositoryPath } from '../fill/facts.js';
 import type { FillStageConfigurationRead } from './manifest/fill-config.js';
-import { assertPluginTurnsEnabled, readFillManifests, fillStageConfigurationFrom } from './manifest/fill-config.js';
+import { assertPluginTurnsEnabled, committedFillManifests, readFillManifests, fillStageConfigurationFrom } from './manifest/fill-config.js';
 import { createOneGraphSchema } from '../graph/one-graph.js';
 import { withAssertionContract } from '../graph/system-contract.js';
 import { createOperationHost,replayDeferredOperation,resolveOperationScope,setProductOperationRunState } from '../graph/operation-host.js';
@@ -59,7 +63,7 @@ export interface StagesFillOptions {
   /** Run-owned repository preparation; each PluginHost still snapshots its own input bytes. */
   readonly prepareRepositoryInputs?: typeof import('../plugin/repository-input.js').prepareRepositoryInputs;
   /** The owning process prepares the exact pinned contract before any fill client attaches. */
-  readonly prepareContract?: (contract: import('../graph/contract.js').GraphContract) => Promise<void>;
+  readonly prepareContract?: (contract: import('../graph/contract.js').GraphContract, installations: readonly PluginLockEntry[]) => Promise<void>;
   /** The product's folder: its manifest, the product repository, and its `repos/`. */
   readonly product: string;
   /**
@@ -70,6 +74,8 @@ export interface StagesFillOptions {
   readonly database: FillDatabase;
   /** Repository path prefixes forwarded to ordinary plugin inputs. */
   readonly paths?: readonly string[];
+  readonly admission?: FillAdmission;
+  readonly verifyAdmission?: boolean;
   /**
    * The kinds this run was asked for (madarch-stm0.6, decision 0035 items 11 and 31): their plugin turns only, in this
    * dependency order, and with a vertex the one entity it rewrites. Left out, the run fills every kind the manifest binds
@@ -150,14 +156,11 @@ function declaredStagesDigest(registry: StageRegistry): string {
  * themselves are read when a run plans (`snapshot`, see the module doc).
  */
 /** Resolve the graph contract from the same pinned Git tree a fill reads, before clients start. */
-export async function readPinnedGraphContract(product: string): Promise<import('../graph/contract.js').GraphContract> {
+export async function readPinnedGraphContract(product: string, commit?: string): Promise<import('../graph/contract.js').GraphContract> {
   const folder = resolve(product);
-  const read = fillFolderIdentity(folder);
-  const pins = pinsOf(read.identity, read.product).pins;
-  const snapshots = createGitSnapshotSource(() => pins);
-  const own = await snapshots.open(productRepositoryId(read.identity));
-  const { kindsRead: kinds } = await readFillManifests(own, folder);
-  return withManifestContract(kinds.present ? graphContractOf(kinds.manifest) : EMPTY_CONTRACT);
+  const snapshot = await committedFillManifests(folder, commit);
+  const kinds = snapshot?.kindsRead;
+  return withManifestContract(kinds?.present ? graphContractOf(kinds.manifest) : EMPTY_CONTRACT);
 }
 
 export async function readPinnedPluginInstallations(product: string): Promise<readonly { readonly id: string; readonly version: string }[]> {
@@ -179,7 +182,15 @@ export async function readPinnedPluginInstallations(product: string): Promise<re
 
 export async function createStagesFill(options: StagesFillOptions): Promise<StagesFill> {
   const folder = resolve(options.product);
-  const read = await withSpan('fill.identity', { 'madarch.product': folder }, async () => fillFolderIdentity(folder));
+  const admission = options.admission;
+  const verifyAdmission = admission !== undefined && options.verifyAdmission !== false;
+  const resumed = (options.resume === true || (admission !== undefined && !verifyAdmission)) && options.runId !== undefined
+    ? await readRunConfiguration(options.database, options.runId)
+    : null;
+  const admittedFiles = admission === undefined ? undefined : await committedFillManifests(
+    folder, verifyAdmission ? undefined : resumed?.snapshot.commit ?? admission.commit,
+  );
+  const read = await withSpan('fill.identity', { 'madarch.product': folder }, async () => fillFolderIdentity(folder, admittedFiles?.files));
   const identity = read.identity;
   const product: FillProduct = { name: identity.name, folder };
   // The pins one run stands on: read when the run plans (`snapshot`, which the
@@ -189,16 +200,14 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
   let pinned: readonly RepositoryPin[] | undefined;
   let unread: readonly UnreadRepository[] = [];
   const ownId = productRepositoryId(identity);
-  const resumed = options.resume === true && options.runId !== undefined
-    ? await readRunConfiguration(options.database, options.runId)
-    : null;
   let ownPin: RepositoryPin | undefined;
   const readPins = (): readonly RepositoryPin[] => {
     const pinnedRead = pinsOf(identity, read.product);
     unread = pinnedRead.unread;
     return (pinned = pinnedRead.pins.map(pin => {
       if (pin.id !== ownId) return pin;
-      return ownPin ??= resumed === null ? pin : {...pin,commit:resumed.snapshot.commit};
+      const commit = admittedFiles?.commit ?? resumed?.snapshot.commit;
+      return ownPin ??= commit === undefined ? pin : { ...pin, commit };
     }));
   };
   const pins = (): readonly RepositoryPin[] => pinned ?? readPins();
@@ -208,17 +217,34 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
   const pathSelection = options.paths === undefined ? undefined : JSON.stringify([...new Set(options.paths)].sort(byCodePoint));
   // The product's own declaration files as the commit this run pins holds them: the fill reads the tree it stores, never
   // the working tree beside it, so the graph and the run agree byte for byte (madarch-hsqs stage C).
-  const { files, kindsRead, lockRead } = await withSpan('fill.product-files', { 'madarch.product': identity.name }, async () => {
+  const { files, kindsRead, lockRead } = admittedFiles ?? await withSpan('fill.product-files', { 'madarch.product': identity.name }, async () => {
     const own = await snapshots.open(productRepositoryId(identity));
     return readFillManifests(own, folder);
   });
-  if (kindsRead.present) {
+  const locks = new Map(lockRead.ok ? lockRead.entries.map((entry) => [entry.id, entry] as const) : []);
+  if (verifyAdmission) {
+    try {
+      if (!kindsRead.present) throw new Error(`The product no longer declares a catalogue at ${folder}.`);
+      const manifest = kindsRead.manifest;
+      const marks = await storedApplicability(options.database, writeContractOf(manifest), { manifest, locks });
+      const missing = admission.declaration.order.find(id => !locks.has(id));
+      if (missing !== undefined) throw new Error(`${folder}/madarch/plugins.lock:1: selected producer ${missing} has no enabled lock.`);
+      const { mode, requested, vertex, pluginsOnly } = admission.targets;
+      const current = prepareFillAdmission({
+        folder, manifest, files, lock: lockRead, selected: mode === 'kinds' ? requested : undefined,
+        ...(vertex === undefined ? {} : { vertex }), pluginsOnly, marks,
+        executor: admission.executor, settings: admission.settings,
+      });
+      if (current.admission.planDigest !== admission.planDigest) {
+        throw new Error('The committed catalogue, producer configuration or applicability of a selected kind changed.');
+      }
+    } catch (error) {
+      throw new FillPlanChanged(error instanceof Error ? error.message : String(error));
+    }
+  } else if (admission === undefined && kindsRead.present) {
     const plan = planManifestFill(kindsRead.manifest, folder, options.targets?.kinds, true, options.targets?.requested, options.targets?.pluginsOnly === true);
-    // An agent fill needs no cap (owner's decision, 2026-11-30): the run works until it has an answer, and the one
-    // hard bound it can be pressed with is an explicit smoke-run token cap.
     assertPluginTurnsEnabled(plan.order, files.has(WORKFLOWS_FILE) ? firstFillStagesOfFiles(files, folder) : engineFirstFillStages(), fillStageConfigurationFrom(files, folder));
   }
-  const locks = new Map(lockRead.ok ? lockRead.entries.map((entry) => [entry.id, entry] as const) : []);
   // The plugins whose turn drives an agent: their units stand on every pin the run reads, because an agent turn may read
   // the product's own files as its roots, where a deterministic plugin enumerates the linked repositories (madarch-aljjs).
   const agentPlugins = new Set([...(kindsRead.present ? kindsRead.manifest.plugins?.values() ?? [] : [])].filter((plugin) => plugin.declaration?.agent !== undefined).map((plugin) => plugin.id));
@@ -259,7 +285,7 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
   const kinds = contract.vertex.length === 0 && contract.edge.length === 0 ? false : { vertex: contract.vertex.map((kind) => kind.name), edge: contract.edge.map((kind) => kind.name) };
   const metadata = read.product ? validateProductManifests(folder, files, pins().find((one) => one.id === productRepositoryId(identity))?.commit) : undefined;
   if (metadata !== undefined && !metadata.ok) throw new Error(metadata.findings.map((one) => `${one.file}:${one.line}: ${one.message}`).join('\n'));
-  if (options.prepareContract !== undefined) await options.prepareContract(withManifestContract(contract));
+  if (options.prepareContract !== undefined) await options.prepareContract(withManifestContract(contract), [...locks.values()]);
   await createOneGraphSchema(options.database, withManifestContract(contract));
   // Read the run's existing spend once the graph schema is ready. Meters report only deltas from here on.
   if (pause !== undefined) await pause.initialize();
@@ -271,7 +297,7 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
       // The product's plugins and the graph their turns read (decision 0035, items 15 and 20): the lock names the exact
       // version and closure, the manifest names the kinds and documents, and the store is where the file units stand.
       ...(kindsRead.present
-        ? { plugins: (pluginWiring={ ...(options.pluginAgent === undefined ? {} : { agent: options.pluginAgent }), productFolder: folder, get pinnedRepositories() { return pinnedCodeRepositories(); }, expectedCodeRepositories: read.product ? identity.repos.length : 1, manifest: kindsRead.manifest, locks, owner: options.database, snapshots, ...(options.store === undefined ? {} : { traces: resolve(options.store, 'traces'), store: resolve(options.store) }), ...(options.prepareRepositoryInputs === undefined ? {} : { prepareRepositoryInputs: options.prepareRepositoryInputs }), contract, ...(options.paths === undefined ? {} : { paths: options.paths }), ...(options.releaseHashes === undefined ? {} : { releaseHashes: options.releaseHashes }), ...(options.targets === undefined ? {} : { targets: options.targets }), ...(kindsRead.manifest.journal?.debug === true ? { debug: true } : {}), ...(process.env['MADARCH_PLUGIN_CGROUP'] === undefined ? {} : { cgroupParent: process.env['MADARCH_PLUGIN_CGROUP'] }), ...(options.unconfined === true ? { unconfined: true } : {}), ...(agentUsage === undefined ? {} : { agentUsage }), ...(pause === undefined ? {} : { pause }) }) }
+        ? { plugins: (pluginWiring={ ...(options.pluginAgent === undefined ? {} : { agent: options.pluginAgent }), productFolder: folder, get pinnedRepositories() { return pinnedCodeRepositories(); }, expectedCodeRepositories: read.product ? identity.repos.length : 1, manifest: kindsRead.manifest, locks, ...(admission === undefined ? {} : { declarations: admittedDeclarations(admission.declaration) }), owner: options.database, snapshots, ...(options.store === undefined ? {} : { traces: resolve(options.store, 'traces'), store: resolve(options.store) }), ...(options.prepareRepositoryInputs === undefined ? {} : { prepareRepositoryInputs: options.prepareRepositoryInputs }), contract, ...(options.paths === undefined ? {} : { paths: options.paths }), ...(options.releaseHashes === undefined ? {} : { releaseHashes: options.releaseHashes }), ...(options.targets === undefined ? {} : { targets: options.targets }), ...(kindsRead.manifest.journal?.debug === true ? { debug: true } : {}), ...(process.env['MADARCH_PLUGIN_CGROUP'] === undefined ? {} : { cgroupParent: process.env['MADARCH_PLUGIN_CGROUP'] }), ...(options.unconfined === true ? { unconfined: true } : {}), ...(agentUsage === undefined ? {} : { agentUsage }), ...(pause === undefined ? {} : { pause }) }) }
         : {}),
     });
     span.setAttribute('madarch.stages', held.all().length);

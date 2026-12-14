@@ -5,8 +5,9 @@
  */
 import { existsSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
+import type { ProductFileRead } from '../plugin/product-files.js';
 import { ID_PATTERN } from '../model/schema.js';
-import { MANIFEST_FILE, PRODUCT_SCHEMA_VERSION, readProduct, type ProductIdentity } from './manifest.js';
+import { MANIFEST_FILE, PRODUCT_SCHEMA_VERSION, readProduct, readProductFrom, type ProductIdentity } from './manifest.js';
 
 /** How one folder is read as a fill's product: a product's manifest, or a checkout that is no product. */
 export interface FillFolderIdentity {
@@ -55,16 +56,16 @@ export function productRepositoryId(identity: ProductIdentity): string {
  * no code repository — the workflow reader then runs the engine's starter set, which is what a
  * repository without a workflow runs.
  */
-export function fillFolderIdentity(folder: string): FillFolderIdentity {
+export function fillFolderIdentity(folder: string, files?: ProductFileRead): FillFolderIdentity {
   const absolute = resolve(folder);
-  if (!existsSync(join(absolute, MANIFEST_FILE))) {
+  if (!(files?.has(MANIFEST_FILE) ?? existsSync(join(absolute, MANIFEST_FILE)))) {
     const name = basename(absolute.replace(/[/\\]+$/u, ''));
     if (!ID_PATTERN.test(name)) {
       throw new Error(`the folder ${absolute} holds no ${MANIFEST_FILE} and is named ${JSON.stringify(name)}, which is no repository name: a name a repository is read under starts with a letter or a digit and carries letters, digits, ".", "_" or "-" (serve a folder whose name is one, src/product/identity.ts)`);
     }
     return { product: false, identity: { folder: absolute, id: name, name, schemaVersion: PRODUCT_SCHEMA_VERSION, skills: {}, repos: [] } };
   }
-  const read = readProduct(absolute);
+  const read = files === undefined ? readProduct(absolute) : readProductFrom(absolute, files);
   if (!read.ok) throw new Error(`${read.file}:${read.line}: ${read.message}`);
   // The manifest's name is the product's display name; its repository id is `productRepositoryId`, which falls back
   // to the product's own id when the display name is no repository name (a space, say).

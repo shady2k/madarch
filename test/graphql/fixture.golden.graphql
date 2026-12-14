@@ -2163,6 +2163,8 @@ type KindSystemRun implements Entity {
   planningClosedAssertions: [Assertion!]!
   hasSelection: Boolean
   hasSelectionAssertions: [Assertion!]!
+  admissionSnapshot: String
+  admissionSnapshotAssertions: [Assertion!]!
   createdAt: BigInt
   createdAtAssertions: [Assertion!]!
   updatedAt: BigInt
@@ -5636,6 +5638,20 @@ input KindSystemProgressWhere {
   summary: KindSystemProgressSummaryFilter
 }
 
+input KindSystemRunAdmissionSnapshotFilter {
+  _eq: String
+  _neq: String
+  _in: [String!]
+  _nin: [String!]
+  _contains: String
+  _like: String
+  _lt: String
+  _lte: String
+  _gt: String
+  _gte: String
+  _is_null: Boolean
+}
+
 input KindSystemRunCommitFilter {
   _eq: String
   _neq: String
@@ -6225,6 +6241,7 @@ input KindSystemRunWhere {
   planningEpoch: KindSystemRunPlanningEpochFilter
   planningClosed: KindSystemRunPlanningClosedFilter
   hasSelection: KindSystemRunHasSelectionFilter
+  admissionSnapshot: KindSystemRunAdmissionSnapshotFilter
   createdAt: KindSystemRunCreatedAtFilter
   updatedAt: KindSystemRunUpdatedAtFilter
   state: KindSystemRunStateFilter
@@ -7299,6 +7316,7 @@ enum KindSystemRunOrderField {
   planningEpoch
   planningClosed
   hasSelection
+  admissionSnapshot
   createdAt
   updatedAt
   state

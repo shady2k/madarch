@@ -1,3 +1,4 @@
+import { FillPlanConflict, InvalidFillSelection } from '../fill/admission.js';
 import { z } from 'zod';
 import type { KnowledgeProduct } from '../knowledge/product.js';
 import { RUN_PHASES } from '../fill/fsm.js';
@@ -6,12 +7,17 @@ import { readKinds } from '../product/manifest/kinds.js';
 import { failure, operation, type CliValue, type OperationContext } from './contract.js';
 
 export type FillOperations = Pick<KnowledgeProduct,
-  'folder' | 'fillPlan' | 'startFill' | 'fillRuns' | 'controlFillRun' | 'resumeFillRun' | 'finishFillRunPartial'>;
+  'folder' | 'describeFill' | 'fillPlan' | 'startFill' | 'fillRuns' | 'controlFillRun' | 'resumeFillRun' | 'finishFillRunPartial'>;
 
 const text = z.string().trim().min(1);
 const words = z.array(z.string());
 const choice = z.string().nullable().optional();
 const selection = { selected: z.array(text).min(1).optional(), vertex: text.optional(), pluginsOnly: z.boolean().optional() };
+const pressSettings = {
+  agent: choice, model: choice, reasoning: choice, language: z.enum(['en', 'ru']).optional(),
+  tokenCap: z.int().positive().nullable().optional(), maxUnits: z.int().positive().nullable().optional(),
+  retries: z.int().nonnegative().nullable().optional(),
+};
 const planView = z.strictObject({
   selectedKinds: words, requestedKinds: words, order: words, pluginsOnly: z.boolean(),
   plugins: z.array(z.strictObject({ name: z.string(), labels: z.record(z.string(), z.string()), agent: z.boolean() })),
@@ -23,6 +29,10 @@ const planView = z.strictObject({
   errors: z.array(z.record(z.string(), z.json())),
   skipped: z.array(z.record(z.string(), z.json())),
 });
+const confirmedPlanView = planView.extend({
+  planDigest: z.string(),
+  executor: z.strictObject({ agent: z.string().nullable(), model: z.string().nullable(), reasoning: z.string().nullable() }),
+});
 const fillState = z.looseObject({ state: z.enum(['idle', 'running', 'paused', 'stopped', 'done', 'failed']) }).catchall(z.json());
 const runView = z.looseObject({
   runId: z.string(), state: z.string(), phase: z.enum(RUN_PHASES),
@@ -33,6 +43,15 @@ const selectionOptions: readonly CliValue[] = [
   { name: 'kind', type: 'strings', path: ['selected'], help: 'Kinds to fill, comma separated' },
   { name: 'vertex', type: 'string', help: 'Rewrite only this entity, in kind:key form' },
   { name: 'pluginsOnly', type: 'boolean', help: 'Run deterministic producers only' },
+];
+const pressOptions: readonly CliValue[] = [
+  { name: 'agent', type: 'string', help: 'Agent ID for this run' },
+  { name: 'model', type: 'string', help: 'Model for this run' },
+  { name: 'reasoning', type: 'string', help: 'Reasoning level for this run' },
+  { name: 'tokenCap', type: 'integer', help: 'Hard token cap' },
+  { name: 'maxUnits', type: 'integer', help: 'Maximum number of planned units' },
+  { name: 'retries', type: 'integer', help: 'Retries per unit generation' },
+  { name: 'language', type: 'string', help: 'Page language (en or ru)' },
 ];
 const runArgument = { name: 'run', type: 'string', required: true, help: 'Fill run ID' } as const;
 const permission = 'fill' as const;
@@ -55,54 +74,67 @@ function resolveTargets(product: FillOperations, selected: readonly string[] | u
 const plan = operation({
   id: 'fill.plan', command: ['fill', 'plan'], method: 'POST', path: '/api/fill-plans', permission, audiences,
   help: 'Plan a fill and show its dependencies', example: 'madarch fill plan --kind doc.term --json',
-  input: z.union([z.strictObject({ selected: z.array(text).min(1), pluginsOnly: selection.pluginsOnly }),
-    z.strictObject({ vertex: text, pluginsOnly: selection.pluginsOnly })]), output: z.strictObject({ plan: planView }), options: selectionOptions,
+  input: z.strictObject({ ...selection, ...pressSettings }), output: z.strictObject({ plan: confirmedPlanView }),
+  options: [...selectionOptions, ...pressOptions],
   errors: ['CATALOGUE_UNAVAILABLE', 'FILL_CONFLICT'],
   async run(context, input, { signal }) {
     const blocked = publication(context);
     if (blocked !== undefined) return blocked;
     const product = context.fill!;
-    const selected = 'selected' in input ? input.selected : [];
-    const vertex = 'vertex' in input ? input.vertex : undefined;
-    const pluginsOnly = input.pluginsOnly ?? false;
-    const scope = resolveTargets(product, selected, pluginsOnly, vertex);
-    if (scope.refusal !== undefined) return scope.refusal;
-    return answer({ plan: await product.fillPlan(selected, pluginsOnly, signal, vertex) });
+    const { selected, vertex, pluginsOnly = false, model, reasoning, tokenCap, maxUnits, retries, ...options } = input;
+    try {
+      return answer({ plan: await product.fillPlan(selected, pluginsOnly, signal, vertex, {
+        ...options, model: model ?? undefined, reasoning: reasoning ?? undefined, tokenCap: tokenCap ?? undefined,
+        maxUnits: maxUnits ?? undefined, retries: retries ?? undefined,
+      }) });
+    } catch (error) {
+      if (error instanceof FillPlanConflict) return failure('FILL_CONFLICT', error.message);
+      if (error instanceof InvalidFillSelection) return failure('INVALID_ARGUMENT', error.message, vertex === undefined ? '/selected' : '/vertex');
+      throw error;
+    }
   },
 });
+
+function refuseStart(started: Extract<Awaited<ReturnType<FillOperations['startFill']>>, { started: false }>) {
+  if (started.planChanged) {
+    return failure('FILL_PLAN_CHANGED', started.message, '/planDigest', false, 'Preview the current fill plan and confirm it again.');
+  }
+  return failure(started.message.includes('to an agent, and none is chosen') ? 'FILL_AGENT_REQUIRED' : 'FILL_CONFLICT', started.message);
+}
 
 const start = operation({
   id: 'fill.start', command: ['fill', 'start'], method: 'POST', path: '/api/fill-runs', successStatus: 202, permission, audiences,
   help: 'Queue one fill and return its run ID', example: 'madarch fill start --kind doc.term --json',
   input: z.strictObject({
-    ...selection, agent: choice, expectAgent: choice, model: choice, reasoning: choice,
-    language: z.enum(['en', 'ru']).optional(), tokenCap: z.int().positive().nullable().optional(),
-    maxUnits: z.int().positive().nullable().optional(), retries: z.int().nonnegative().nullable().optional(),
+    ...selection, ...pressSettings, expectAgent: choice, planDigest: text.optional(),
   }),
-  output: z.strictObject({ runId: text, fill: fillState, order: words.optional(), vertex: text.optional(), plan: planView.optional() }),
+  output: z.strictObject({ runId: text, fill: fillState, order: words.optional(), vertex: text.optional(), plan: z.union([confirmedPlanView, planView]).optional() }),
   options: [
     ...selectionOptions,
-    { name: 'agent', type: 'string', help: 'Agent ID for this run' },
-    { name: 'model', type: 'string', help: 'Model for this run' },
-    { name: 'reasoning', type: 'string', help: 'Reasoning level for this run' },
-    { name: 'tokenCap', type: 'integer', help: 'Hard token cap' },
-    { name: 'maxUnits', type: 'integer', help: 'Maximum number of planned units' },
-    { name: 'retries', type: 'integer', help: 'Retries per unit generation' },
-    { name: 'language', type: 'string', help: 'Page language (en or ru)' },
+    ...pressOptions,
+    { name: 'planDigest', type: 'string', help: 'Confirm a previously previewed fill plan' },
   ],
-  errors: ['CATALOGUE_UNAVAILABLE', 'FILL_CONFLICT', 'FILL_AGENT_REQUIRED'],
+  errors: ['CATALOGUE_UNAVAILABLE', 'FILL_CONFLICT', 'FILL_AGENT_REQUIRED', 'FILL_PLAN_CHANGED'],
   async run(context, input, { signal }) {
     const blocked = publication(context, true);
     if (blocked !== undefined) return blocked;
     const product = context.fill!;
-    const { selected, vertex, pluginsOnly = false, model, reasoning, tokenCap, maxUnits, retries, ...options } = input;
+    const { selected, vertex, pluginsOnly = false, model, reasoning, tokenCap, maxUnits, retries, planDigest, ...options } = input;
+    if (planDigest !== undefined) {
+      const started = await product.startFill({
+        ...options, selected, vertex, pluginsOnly, planDigest, signal, model: model ?? undefined, reasoning: reasoning ?? undefined,
+        tokenCap: tokenCap ?? undefined, maxUnits: maxUnits ?? undefined, retries: retries ?? undefined,
+      });
+      if (!started.started) return refuseStart(started);
+      return answer({ runId: started.runId, fill: started.fill, order: started.plan?.selectedKinds, vertex, plan: started.plan });
+    }
     const scope = selected === undefined && vertex === undefined && !pluginsOnly
       ? undefined : resolveTargets(product, selected, pluginsOnly, vertex);
     if (scope?.refusal !== undefined) return scope.refusal;
     const requested = scope?.targets?.entries.filter(entry => entry.reason === 'requested').map(entry => entry.kind);
     let plan;
     if (requested !== undefined) {
-      try { plan = await product.fillPlan(vertex === undefined ? selected ?? requested : [], pluginsOnly, signal, vertex); }
+      try { plan = await product.describeFill(vertex === undefined ? selected ?? requested : [], pluginsOnly, signal, vertex); }
       catch (error) {
         const unavailable = publication(context);
         if (unavailable !== undefined && !signal?.aborted) return unavailable;
@@ -114,8 +146,7 @@ const start = operation({
       tokenCap: tokenCap ?? undefined, maxUnits: maxUnits ?? undefined, retries: retries ?? undefined, selected,
       targets: scope?.targets === undefined ? undefined : { kinds: scope.targets.order, requested: selected ?? requested, vertex: scope.targets.vertex, pluginsOnly },
     });
-    if (!started.started) return failure(started.message.includes('to an agent, and none is chosen')
-      ? 'FILL_AGENT_REQUIRED' : 'FILL_CONFLICT', started.message);
+    if (!started.started) return refuseStart(started);
     return answer({ runId: started.runId, fill: started.fill, order: scope?.targets?.order, vertex: scope?.targets?.vertex, plan });
   },
 });

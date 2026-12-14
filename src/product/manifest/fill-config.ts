@@ -39,7 +39,7 @@ import { WORKFLOWS_FILE } from './paths.js';
 import { PLUGINS_LOCK_FILE, parsePluginLock } from '../../plugin/lock.js';
 import { createGitSnapshotSource } from '../../plugin/repository-snapshot.js';
 import { headCommitOf } from '../fill-updates.js';
-import { snapshotFiles, type ProductFileRead } from '../../plugin/product-files.js';
+import { snapshotFiles, workingTreeFiles, type ProductFileRead } from '../../plugin/product-files.js';
 
 
 /** One problem found in the product's fill configuration, named where it stands. */
@@ -152,21 +152,34 @@ export function assertPluginTurnsEnabled(producers: readonly string[], workflow:
 export async function readFillManifests(snapshot: Parameters<typeof snapshotFiles>[0], folder: string) {
   const files = await snapshotFiles(snapshot);
   await files.ensure([MANIFEST_FILE, KINDS_FILE, 'madarch/kinds.yaml', ...files.filesBelow(KINDS_FOLDER), ...files.filesBelow('templates').filter((path) => ['.yaml', '.yml'].includes(extname(path))), WORKFLOWS_FILE, PLUGINS_LOCK_FILE, ...files.paths().filter((path) => path.endsWith('/contract.json') || path.endsWith('/plugin.json'))]);
-  const kindsRead = readKindsFrom(files, folder);
-  return {
-    files,
-    kindsRead,
-    lockRead: parsePluginLock(files.has(PLUGINS_LOCK_FILE) ? files.text(PLUGINS_LOCK_FILE) : undefined),
-  };
+  return fillManifestsFrom(files, folder);
+}
+
+export function workingFillManifests(folder: string) {
+  return fillManifestsFrom(workingTreeFiles(folder), folder);
+}
+
+function fillManifestsFrom(files: Parameters<typeof readKindsFrom>[0], folder: string) {
+  return { files, kindsRead: readKindsFrom(files, folder), lockRead: readFillLock(files) };
+}
+
+function readFillLock(files: ProductFileRead) {
+  return parsePluginLock(files.has(PLUGINS_LOCK_FILE) ? files.text(PLUGINS_LOCK_FILE) : undefined);
+}
+
+/** Read all of the inputs to a fill from one product revision. */
+export async function committedFillManifests(folder: string, commit = headCommitOf(folder)?.commit) {
+  if (commit === undefined) return undefined;
+  const id = 'catalogue-checkout';
+  const source = createGitSnapshotSource([{ id, root: folder, form: PRODUCT_REPOSITORY_FORM, commit }]);
+  return { ...await readFillManifests(await source.open(id), folder), commit };
 }
 
 /** The current committed catalogue and lock used to interpret stored observations. */
 export async function committedApplicabilitySnapshot(folder: string) {
-  const head = headCommitOf(folder);
-  if (head === undefined) return undefined;
-  const id = 'catalogue-checkout';
-  const source = createGitSnapshotSource([{id, root:folder, form:PRODUCT_REPOSITORY_FORM, commit:head.commit}]);
-  const {kindsRead, lockRead} = await readFillManifests(await source.open(id), folder);
+  const snapshot = await committedFillManifests(folder);
+  if (snapshot === undefined) return undefined;
+  const { kindsRead, lockRead } = snapshot;
   if (!kindsRead.present || kindsRead.manifest.findings.length > 0) return undefined;
   return {
     manifest: kindsRead.manifest,
