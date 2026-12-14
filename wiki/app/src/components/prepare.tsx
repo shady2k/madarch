@@ -25,7 +25,7 @@ import { useConnection } from '../connection.js';
 import { agentAuthSignal, agentUsable } from './agent-words.js';
 import {
   chooseAgent, CommandError, isOffline, readAgentChoices, readAgents, readFillPlan, readFillStatus, readProduct, readProductSettings, saveReaderIsolation, saveProductSettings, startFillSelection, useCommandRead,
-  type AgentChoicesAnswer, type AgentsAnswer, type FillPlanView, type FillStatusAnswer, type ProductSettingsAnswer,
+  type AgentChoicesAnswer, type AgentsAnswer, type ConfirmableFillPlanView, type FillPlanView, type FillPressSettings, type FillStatusAnswer, type ProductSettingsAnswer,
 } from './command.js';
 import { fieldLabel, filledBy, kindName, planKindOf } from './plan-words.js';
 import { fillEstimate } from './prepare-estimate.js';
@@ -35,6 +35,18 @@ import { catalogueSelectionAddress, PAGE_ADDRESSES, prepareAddress, runAddress }
 import type { SectionContext } from './types.js';
 
 const PLUGINS_ONLY = 'plugins-only';
+/**
+ * How long the panel waits before it prepares a plan again after a bound changed (ALX-4105). The press is a form, and its
+ * numeric fields are typed one digit at a time: one read after the person stops costs one preparation instead of one per
+ * keystroke. Until the new plan is there, `confirmable` is undefined and the press is disabled with the loading reason, so
+ * the wait never lets a press confirm a plan prepared for another press.
+ */
+const PRESS_READ_DELAY_MS = 250;
+/** One answer of `/api/fill-plans` with the request body it answered, so a press can only confirm its own plan (ALX-4105). */
+interface PlannedPlan {
+  readonly plan: ConfirmableFillPlanView;
+  readonly press: string;
+}
 export function PrepareSection({ context, inline = false }: { readonly context: SectionContext; readonly inline?: boolean }): ReactElement {
   const { t, i18n } = useTranslation();
   const descriptionId = useId();
@@ -55,22 +67,17 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
   const [isolationSaving, setIsolationSaving] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  // The press whose plan the server refused, when it moved while the person looked at it (ALX-4105).
+  const [refused, setRefused] = useState<string | null>(null);
   const key = requested.join(',');
   const agents = useCommandRead<AgentsAnswer>('agents', (signal) => readAgents(base, signal));
   const savedWho = agents.data?.chosen?.id ?? null;
   const who = picked ?? (context.variables['pluginsOnly'] === '1' ? PLUGINS_ONLY : savedWho ?? PLUGINS_ONLY);
   const pluginsOnly = who === PLUGINS_ONLY;
   const agent = pluginsOnly ? null : who;
-  const planRead = useCommandRead<{ plan: FillPlanView }>(`prepare-plan:${key}:${String(pluginsOnly)}`, (signal) => readFillPlan(base, requested, signal, pluginsOnly), requested.length > 0);
   const product = useCommandRead<{ readonly id: string; readonly name: string; readonly folder?: string }>('product', (signal) => readProduct(base, signal));
   const status = useCommandRead<FillStatusAnswer>('fill-status', (signal) => readFillStatus(base, signal));
   const settings = useCommandRead<ProductSettingsAnswer>('product-settings', (signal) => readProductSettings(base, signal));
-  const plan = planRead.data?.plan;
-  const needsAgent = plan?.needsAgent ?? [];
-  const requiresAgent = needsAgent.length > 0;
-  const errors = plan?.errors ?? [];
-  const skipped = (plan?.skipped ?? []).filter(skip => !skip.conditional);
-  const runnable = (plan?.order.length ?? 0) > 0;
   // A fill takes no cap of its own (owner's decision, 2026-11-30): the optional pause after a spend is the product's
   // setting, shown here as what it is. A person may name a limit for one press, and that press carries it (ALX-3946).
   const pauseAfter = settings.data?.pauseAfterTokens ?? null;
@@ -81,6 +88,7 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
   const tokenCapShown = tokenCapText ?? (settings.data?.tokenCap == null ? '' : String(settings.data.tokenCap));
   const retriesShown = retriesText ?? (settings.data?.retries == null ? '' : String(settings.data.retries));
   const bounds = readBounds({ tokenCap: tokenCapShown, retries: retriesShown });
+  const retries = retriesToSend(bounds.retries);
   // This machine's plugin isolation is the frame's one read of the settings (`context.machine`): the page never asks a
   // route of its own for it, and a saved choice asks the frame to read it again.
   const isolation = context.machine?.pluginIsolation ?? null;
@@ -88,6 +96,19 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
   const isolationBlocked = context.machine === undefined || (isolation !== null && !isolation.capable && unconfined !== true);
   const pickedOffer = agents.data?.agents.find((offer) => offer.id === agent) ?? null;
   const usableAgent = pickedOffer !== null && agentUsable(pickedOffer);
+  const readKey = `${key}:${String(pluginsOnly)}`;
+  // A press that names no executor (ALX-4105): the panel asks for the plan of its kinds with it first, because that answer
+  // says which kinds leave fields to an agent — and no executor changes that. Asking that question with an agent named
+  // would fail on an agent that reports no model even where the kinds never use one, and would put an executor the person
+  // never saw into the digest.
+  const noExecutor: Omit<FillPressSettings, 'selected'> = { pluginsOnly, agent: null, model: null, reasoning: null };
+  const kindsPressKey = JSON.stringify({ selected: requested, ...noExecutor });
+  const kindsRead = useCommandRead<PlannedPlan>(`prepare-plan-kinds:${readKey}`, async (signal) => ({ ...(await readFillPlan(base, requested, signal, noExecutor)), press: kindsPressKey }), requested.length > 0);
+  const kindsPlan = kindsRead.data !== null && kindsRead.data.press === kindsPressKey ? kindsRead.data.plan : undefined;
+  const needsAgent = kindsPlan?.needsAgent ?? [];
+  const requiresAgent = needsAgent.length > 0;
+  // The executor and the bounds stand on the screen, and so in the press, only where a kind leaves a field to an agent.
+  const sendsAgent = !pluginsOnly && requiresAgent;
   const choices = useCommandRead<AgentChoicesAnswer>(`prepare-choices:${agent ?? ''}`, (signal) => readAgentChoices(base, agent as string, signal), !pluginsOnly && requiresAgent && agent !== null && usableAgent);
   // A kept answer belongs to the agent it was asked of: while another agent's choices are read, the previous answer
   // must not be read as this agent's (madarch-64o5.90).
@@ -98,9 +119,51 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
   const reasoningChoice = agentChoices?.reasoning ?? null;
   const modelValue = model ?? savedPair?.model ?? modelChoice?.current ?? '';
   const reasoningValue = reasoning ?? savedPair?.reasoning ?? reasoningChoice?.current ?? '';
+  // What this press names beside its kinds (ALX-4105): who runs it, the bounds it takes, and whether only plugins run. It is
+  // exactly what the panel shows, because the plan's digest covers all of it and the run must be what the person saw.
+  const press: Omit<FillPressSettings, 'selected'> = sendsAgent
+    ? {
+      pluginsOnly,
+      agent,
+      model: modelValue === '' ? null : modelValue,
+      reasoning: reasoningValue === '' ? null : reasoningValue,
+      tokenCap: bounds.tokenCap,
+      ...(retries === undefined ? {} : { retries }),
+    }
+    : noExecutor;
+  const pressKey = JSON.stringify({ selected: requested, ...press });
+  // The pair the press sends is the one the agent reports, so the plan with an executor is asked for once those choices are
+  // known: a press that named no model would be prepared a second time the moment they arrive. Should they fail, the plan is
+  // read anyway and the server's own words about the missing model reach the person.
+  const choicesSettled = !sendsAgent || agentChoices !== null || choices.error !== null;
+  const pressRead = useCommandRead<PlannedPlan>(`prepare-plan-press:${readKey}`, async (signal) => ({ ...(await readFillPlan(base, requested, signal, press)), press: pressKey }), requested.length > 0 && sendsAgent && choicesSettled);
+  // A press that names another executor or another bound confirms another plan: the plan is prepared again with it. Typing a
+  // bound waits for the person to stop, so one press costs one read and not one per digit (ALX-4105).
+  const read = sendsAgent ? pressRead : kindsRead;
+  const lastRead = useRef({ readKey, sendsAgent, press: pressKey });
+  useEffect(() => {
+    const previous = lastRead.current;
+    lastRead.current = { readKey, sendsAgent, press: pressKey };
+    // A read of another key reads on its own: asking again would send the same request twice.
+    if (previous.readKey !== readKey || previous.sendsAgent !== sendsAgent) {
+      setRefused(null);
+      return;
+    }
+    if (previous.press === pressKey) return;
+    setRefused(null);
+    const waiting = setTimeout(() => read.reload(), PRESS_READ_DELAY_MS);
+    return () => clearTimeout(waiting);
+  }, [readKey, sendsAgent, pressKey]);
+  // What the page draws is the last plan it was given, and what a press may start is only the answer prepared for this very
+  // press: an answer that belongs to an earlier press is drawn as it is and never confirmed (ALX-4105).
+  const plan = pressRead.data?.plan ?? kindsRead.data?.plan;
+  const confirmable = pressRead.data !== null && pressRead.data.press === pressKey ? pressRead.data.plan
+    : kindsRead.data !== null && kindsRead.data.press === pressKey ? kindsRead.data.plan : undefined;
+  const errors = plan?.errors ?? [];
+  const skipped = (plan?.skipped ?? []).filter(skip => !skip.conditional);
+  const runnable = (plan?.order.length ?? 0) > 0;
   // Run waits for what it sends: the product's saved pair (so a default never falls back to the adapter's own silently)
   // and the chosen agent's choices (so a pair is never carried from another agent). Plugins-only sends neither.
-  const sendsAgent = !pluginsOnly && requiresAgent;
   const agentReady = !sendsAgent || (agent !== null && usableAgent && agentChoices !== null);
   const settingsReady = !sendsAgent || settings.data !== null;
   const offlineReason = connection.offline ? t('connection.actionsDisabled') : null;
@@ -114,7 +177,7 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
   const defaultsReason = offlineReason ?? (savedDefaults === 'saving' ? t('common.saving') : agentReason ?? settingsReason);
   const runDisabledReason = offlineReason
     ?? (busy ? t('common.actionInProgress') : null)
-    ?? (planRead.busy ? t('prepare.loadingPlan') : null)
+    ?? (read.busy || confirmable === undefined ? t('prepare.loadingPlan') : null)
     ?? (errors.length > 0 ? t('prepare.fixPlanErrors') : null)
     ?? (isolationBlocked ? t('prepare.isolationRequired') : null)
     ?? (!runnable ? t('prepare.nothingToRun') : null)
@@ -162,36 +225,52 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
     saveReaderIsolation(base, choice).then(() => { setIsolationSaving(false); context.machine?.reload(); }, (error: unknown) => { setIsolationSaving(false); setFailure(isOffline(error) ? null : error instanceof Error ? error.message : String(error)); });
   };
   const run = (): void => {
-    if (plan === undefined || runDisabledReason !== null) return;
+    if (confirmable === undefined || runDisabledReason !== null) return;
+    const attempted = pressKey;
     setBusy(true);
     setFailure(null);
-    const retries = retriesToSend(bounds.retries);
     // What the press names becomes the product's bounds, so the next preparation starts from them (ALX-3946). A failed save
     // never stops the run: the bounds travel in the press body itself.
     const remembered = sendsAgent
       ? saveProductSettings(base, { tokenCap: bounds.tokenCap, retries: bounds.retries }).catch(() => undefined)
       : Promise.resolve();
-    remembered.then(() => startFillSelection(base, {
-      selected: plan.requestedKinds.length > 0 ? plan.requestedKinds : requested,
-      agent: pluginsOnly || !requiresAgent ? null : agent,
-      model: pluginsOnly || !requiresAgent || modelValue === '' ? null : modelValue,
-      reasoning: pluginsOnly || !requiresAgent || reasoningValue === '' ? null : reasoningValue,
-      tokenCap: bounds.tokenCap,
-      ...(retries === undefined ? {} : { retries }),
-      pluginsOnly,
-    })).then(
+    remembered.then(() => startFillSelection(base, { selected: requested, ...press, planDigest: confirmable.planDigest })).then(
       (answer) => { setBusy(false); context.open(runAddress(answer.runId)); },
       (error: unknown) => {
         setBusy(false);
         const code = error instanceof CommandError ? error.code : undefined;
+        if (code === 'FILL_PLAN_CHANGED') {
+          // The plan this press confirmed is not the plan the server would run: nothing started, the plan is prepared again
+          // with this press, and the person confirms the refreshed one with one press of their own. The refusal belongs to
+          // the press that was attempted: a person who changed a bound meanwhile confirms what is on the screen, and this
+          // refusal never asks them to confirm a press it knows nothing about (ALX-4105).
+          setRefused(attempted);
+          read.reload();
+          return;
+        }
         setFailure(isOffline(error) ? null : code === 'FILL_AGENT_REQUIRED' ? t('prepare.agentRequired') : error instanceof Error ? error.message : String(error));
       },
     );
   };
 
+  // A refusal about a plan that moved stays on the screen while the plan is prepared again, and after a preparation that
+  // failed: the person sees why nothing started, and asks for the plan once more (ALX-4105).
+  const planChangedNotice = refused !== null && refused === pressKey ? (
+    <Stack gap={2} space={{ top: 3 }} data-testid="prepare-plan-changed">
+      <Alert variant="problem"><AlertDescription>{t('prepare.planChanged')}</AlertDescription></Alert>
+      {plan === undefined || read.error !== null ? (
+        <InlineGroup flush>
+          <Button variant="default" size="default" disabled={read.busy} disabledReason={read.busy ? t('prepare.loadingPlan') : ''} onClick={read.reload} data-testid="prepare-again">{t('prepare.prepareAgain')}</Button>
+        </InlineGroup>
+      ) : null}
+    </Stack>
+  ) : null;
+  const readError = read.error === null ? null : <Alert variant="problem" space={{ top: 3 }} data-testid="prepare-error"><AlertDescription>{read.error}</AlertDescription></Alert>;
+
   if (requested.length === 0) return <Alert variant="problem" data-testid="prepare-empty"><AlertDescription>{t('prepare.noKinds')}</AlertDescription></Alert>;
-  if (planRead.error !== null) return <Alert variant="problem" data-testid="prepare-error"><AlertDescription>{planRead.error}</AlertDescription></Alert>;
-  if (plan === undefined) return <Skeleton shape="wide-block" data-testid="prepare-loading" />;
+  if (plan === undefined) {
+    return <Stack gap={2} space={{ top: 3 }}>{planChangedNotice}{read.error === null ? <Skeleton shape="wide-block" data-testid="prepare-loading" /> : readError}</Stack>;
+  }
 
   const deferredKinds = pluginsOnly ? skipped.filter((entry) => {
     const kind = planKindOf(plan, entry.kind);
@@ -434,10 +513,12 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
             </Stack>
           ) : null}
           {errors.map((error) => <Alert key={error.kind} variant="problem" space={{ top: 3 }} data-testid="prepare-plan-error"><AlertDescription>{t('prepare.planError', { kind: kindName(plan, navigation, error.kind, language) ?? error.kind, message: error.plugin === undefined ? error.message : t('prepare.missingPlugin', { plugin: error.plugin }) })}</AlertDescription></Alert>)}
+          {planChangedNotice}
+          {readError}
           {failure === null ? null : <Alert variant="problem" space={{ top: 3 }}><AlertDescription>{failure}</AlertDescription></Alert>}
           <Stack row wrap align="center" gap={3} space={{ top: 4 }}>
             <Button variant="default" size="default" disabled={runDisabledReason !== null} disabledReason={runDisabledReason ?? ''} onClick={run} data-testid="prepare-run">
-              {t(busy ? 'prepare.starting' : 'prepare.run')}
+              {t(busy ? 'prepare.starting' : refused !== null && refused === pressKey && confirmable !== undefined ? 'prepare.confirmRun' : 'prepare.run')}
             </Button>
             {runnable ? <Text small muted data-testid="prepare-estimate">{estimate}</Text> : null}
           </Stack>

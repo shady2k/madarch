@@ -64,10 +64,42 @@ const ALL_PLAN = {
   kinds: [ALPHA, BETA, GAMMA],
   needsAgent: [{ kind: 'demo.beta', fields: ['definition'] }, { kind: 'demo.gamma', fields: ['definition'] }],
   errors: [], skipped: [], emptyKinds: [], requestedKinds: ['demo.alpha', 'demo.beta', 'demo.gamma'], added: [], pluginsOnly: false,
+  planDigest: 'plan-digest-1', executor: { agent: null, model: null, reasoning: null },
 };
 
-function planFor(selected: readonly string[], pluginsOnly = false) {
-  const common = { steps: [], emptyKinds: [], requestedKinds: selected, added: [] as { kind: string; neededBy: string }[], pluginsOnly, errors: [] as unknown[], skipped: [] as { kind: string; fields: string[]; reason: string }[] };
+/** One press as `/api/fill-plans` and `/api/fill-runs` take it (ALX-4105). */
+interface PlanRequest {
+  readonly selected?: readonly string[];
+  readonly pluginsOnly?: boolean;
+  readonly agent?: string | null;
+  readonly model?: string | null;
+  readonly reasoning?: string | null;
+  readonly tokenCap?: number | null;
+  readonly retries?: number | null;
+  readonly planDigest?: string;
+}
+
+/**
+ * The digest a route answers for a press (ALX-4105): the server's digest covers the selection, the inputs and the executor,
+ * so the fixture derives it from the request body itself. A press whose body and digest disagree confirms another plan, and
+ * the fixture refuses it the way the server does, which is what makes a stale digest fail a test instead of passing one.
+ */
+function digestOf(request: PlanRequest | undefined, generation = planGeneration): string {
+  return `plan-digest-${String(generation)}:${JSON.stringify({
+    selected: request?.selected ?? [],
+    pluginsOnly: request?.pluginsOnly === true,
+    agent: request?.agent ?? null,
+    model: request?.model ?? null,
+    reasoning: request?.reasoning ?? null,
+    tokenCap: request?.tokenCap ?? null,
+    retries: request?.retries ?? null,
+  })}`;
+}
+
+function planFor(request: PlanRequest = {}) {
+  const selected = request.selected ?? [];
+  const pluginsOnly = request.pluginsOnly === true;
+  const common = { steps: [], emptyKinds: [], requestedKinds: selected, added: [] as { kind: string; neededBy: string }[], pluginsOnly, errors: [] as unknown[], skipped: [] as { kind: string; fields: string[]; reason: string }[], planDigest: digestOf(request), executor: { agent: request.agent ?? null, model: request.model ?? null, reasoning: request.reasoning ?? null } };
   if (selected.length === 3) return { plan: { ...ALL_PLAN, ...common } };
   if (selected.includes('demo.gamma')) {
     return { plan: { ...common, selectedKinds: ['demo.alpha', 'demo.gamma'], order: ['disk', 'agent-fill'], units: [], kinds: [ALPHA, GAMMA], needsAgent: [{ kind: 'demo.gamma', fields: ['definition'] }], added: [{ kind: 'demo.alpha', neededBy: 'demo.gamma' }] } };
@@ -143,6 +175,12 @@ let agentOffers: { id: string; label: string; installed: boolean; auth: string; 
   { id: 'omp', label: 'omp', installed: false, auth: 'unknown', authSource: 'none', authDetail: '', where: null, version: null, install: null },
 ];
 let savedAgent: { id: string; label: string } | null = null;
+/**
+ * The generation of the plan the routes answer, and whether it moved between the preview and the press (ALX-4105): a press
+ * that names a digest the routes no longer prepare is refused, and the refusal happens once, as a moved catalogue does.
+ */
+let planGeneration = 1;
+let planMovedOnStart = false;
 /** What `/api/product-settings` answers, and a switch to hold it open while a test presses early (madarch-64o5.90). */
 let productSettings: Record<string, unknown> = { pauseAfterTokens: 200_000 };
 /** What `/api/settings` answers: this machine, not the product. */
@@ -150,6 +188,8 @@ let readerSettings: Record<string, unknown> = { role: 'everything', asked: true,
 let holdSettings: (() => void) | null = null;
 /** A held `/api/agent-choices` answer, so a test can switch agents while one is pending. */
 let holdChoices: (() => void) | null = null;
+/** A held `/api/fill-runs` answer, so a test can change the press while its start is on the way (ALX-4105). */
+let holdStart: (() => void) | null = null;
 
 function answer(_path: string, body: unknown): Response {
   return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -234,6 +274,7 @@ const AGENT_PLAN = {
   plugins: [{ name: 'agent-fill', labels: { en: 'Agent', ru: 'Агент' }, agent: true }, { name: 'disk', labels: { en: 'Disk', ru: 'Диск' }, agent: false }],
   selectedKinds: ['demo.beta'], requestedKinds: ['demo.beta'], added: [], order: ['agent-fill'], units: [{ plugin: 'agent-fill', kind: 'demo.beta' }],
   kinds: [{ ...BETA }], needsAgent: [{ kind: 'demo.beta', fields: ['definition'] }], errors: [], skipped: [], emptyKinds: [], pluginsOnly: false,
+  planDigest: 'plan-digest-1', executor: { agent: null, model: null, reasoning: null },
 };
 
 /** One finished run whose agent unit published nothing: the answer the owner saw after 70 000 tokens. */
@@ -605,6 +646,8 @@ beforeEach(async () => {
   requests.length = 0;
   fillSelectionFailure = null;
   planFailure = false;
+  planGeneration = 1;
+  planMovedOnStart = false;
   runAnswer = RUN;
   planAnswer = null;
   savedAgent = null;
@@ -612,6 +655,7 @@ beforeEach(async () => {
   readerSettings = { role: 'everything', asked: true, roles: ['everything'], pluginsUnconfined: null, pluginIsolation: { capable: true, reason: 'plugins run isolated on this machine' } };
   holdSettings = null;
   holdChoices = null;
+  holdStart = null;
   agentOffers = [
     { id: 'claude-code', label: 'Claude Code', installed: true, auth: 'configured', authSource: '/home/person/.claude/.credentials.json', authDetail: '', where: '/opt/claude', version: '1.0', install: null },
     { id: 'codex', label: 'Codex', installed: true, auth: 'configured', authSource: '/home/person/.codex/auth.json', authDetail: '', where: '/opt/codex', version: '2.0', install: null },
@@ -635,7 +679,7 @@ beforeEach(async () => {
       if (operation.includes('fillStatus')) return answer(url.pathname, { data: { fillStatus: { fill: { state: 'idle' }, filled: true, incomplete: false, manifest: 'ok' } } });
       if (operation.includes('fillPlan')) {
         const variables = (body as { variables?: { selected?: string[]; pluginsOnly?: boolean } }).variables;
-        const planned = (planAnswer ?? planFor(variables?.selected ?? [], variables?.pluginsOnly === true)) as { plan: unknown };
+        const planned = (planAnswer ?? planFor({ selected: variables?.selected, pluginsOnly: variables?.pluginsOnly === true })) as { plan: unknown };
         return answer(url.pathname, { data: { fillPlan: planned.plan } });
       }
       if (operation.includes('products')) return answer(url.pathname, { data: { products: { current: 'portal', products: [] } } });
@@ -643,7 +687,7 @@ beforeEach(async () => {
     }
     if (url.pathname.endsWith('/api/fill-plans')) {
       if (planFailure) return new Response(JSON.stringify({ error: 'the fill plan is unavailable' }), { status: 500, headers: { 'content-type': 'application/json' } });
-      return answer(url.pathname, planAnswer ?? planFor(((body as { selected?: string[]; pluginsOnly?: boolean } | undefined)?.selected ?? []), (body as { pluginsOnly?: boolean } | undefined)?.pluginsOnly === true));
+      return answer(url.pathname, planAnswer ?? planFor(body as PlanRequest | undefined));
     }
     if (url.pathname.endsWith('/api/agents')) return answer(url.pathname, { agents: agentOffers, chosen: savedAgent });
     if (url.pathname.endsWith('/api/agent-choices')) {
@@ -669,9 +713,24 @@ beforeEach(async () => {
     }
     if (url.pathname.endsWith('/api/fill-runs/fill-run-1')) return answer(url.pathname, { run: runAnswer });
     if (method === 'GET' && url.pathname.endsWith('/api/fill-runs')) return answer(url.pathname, { runs: [summary] });
-    if (url.pathname.endsWith('/api/fill-runs')) return fillSelectionFailure === null
-      ? answer(url.pathname, { runId: 'fill-run-2', order: ['demo.gamma'] })
-      : new Response(JSON.stringify(fillSelectionFailure.body), { status: fillSelectionFailure.status, headers: { 'content-type': 'application/json' } });
+    if (url.pathname.endsWith('/api/fill-runs')) {
+      const pressed = (body ?? {}) as PlanRequest;
+      const start = (): Response => {
+        // The plan a press confirms is the plan the routes prepare for that very press (ALX-4105): a digest prepared for
+        // another body is refused, and a plan that moved between the preview and the press is refused once.
+        const prepared = ((planAnswer ?? planFor(pressed)) as { plan: { planDigest?: string } }).plan.planDigest;
+        if (planMovedOnStart || pressed.planDigest !== prepared) {
+          planMovedOnStart = false;
+          planGeneration += 1;
+          return new Response(JSON.stringify({ error: { code: 'FILL_PLAN_CHANGED', message: 'The selection, inputs or executor changed.' } }), { status: 409, headers: { 'content-type': 'application/json' } });
+        }
+        return fillSelectionFailure === null
+          ? answer(url.pathname, { runId: 'fill-run-2', order: ['demo.gamma'] })
+          : new Response(JSON.stringify(fillSelectionFailure.body), { status: fillSelectionFailure.status, headers: { 'content-type': 'application/json' } });
+      };
+      if (holdStart !== null) return await new Promise<Response>((resolve) => { holdStart = () => resolve(start()); });
+      return start();
+    }
     if (url.pathname.endsWith('/pause') || url.pathname.endsWith('/stop')) return answer(url.pathname, {});
     return answer(url.pathname, {});
   }) as unknown as typeof fetch;
@@ -679,6 +738,13 @@ beforeEach(async () => {
 
 async function settle(): Promise<void> {
   for (let at = 0; at < 12; at += 1) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+}
+
+/** Waits out the panel's pause before it prepares a plan again after a bound changed (ALX-4105). */
+async function settlePress(): Promise<void> {
+  await settle();
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 320)); });
+  await settle();
 }
 
 type PageRuntime = Parameters<typeof PageView>[0]['runtime'];
@@ -747,6 +813,14 @@ const kindRows = (container: HTMLElement): NodeListOf<Element> => container.quer
 /** The checked state of the kit's Radix Checkbox, as the button itself states it. */
 function checkedOf(element: Element | null): boolean {
   return element?.getAttribute('data-state') === 'checked';
+}
+
+/** A bound typed into the panel's own field (ALX-3946), the way a person's typing sets it. */
+async function setBound(container: HTMLElement, testId: string, value: string): Promise<void> {
+  const input = container.querySelector<HTMLInputElement>(`[data-testid="${testId}"]`);
+  expect(input).not.toBeNull();
+  await act(async () => { type(input!, value); });
+  await settle();
 }
 
 function type(input: HTMLInputElement, value: string): void {
@@ -1066,7 +1140,7 @@ test('the areas and the kind rows walk with the arrow keys', async () => {
 
 test('a kind with nothing to open draws one row, and what needs it stands on that row', async () => {
   window.history.replaceState({}, '', '/p/catalogue?select=1&kinds=demo.gamma');
-  planAnswer = planFor(['demo.gamma']);
+  planAnswer = planFor({ selected: ['demo.gamma'] });
   const page = await render([section('catalogue', 'catalogue', {})], { select: '1', kinds: 'demo.gamma' });
   try {
     await pickArea(page.container, 'demo.code');
@@ -1090,7 +1164,7 @@ test('a kind with nothing to open draws one row, and what needs it stands on tha
 
 test('an arrow from a details press walks to the next row, and Enter opens the focused row', async () => {
   window.history.replaceState({}, '', '/p/catalogue');
-  planAnswer = planFor(['demo.alpha', 'demo.beta', 'demo.gamma']);
+  planAnswer = planFor({ selected: ['demo.alpha', 'demo.beta', 'demo.gamma'] });
   const page = await render([section('catalogue', 'catalogue', {})]);
   try {
     await pickArea(page.container, 'demo.docs');
@@ -1395,10 +1469,12 @@ test('the preparation panel shows every installed agent beside plugins-only, pic
     // The page takes no cap of its own: the pause is the product's setting, named here and changed in Settings.
     expect(page.container.querySelector('[data-testid="prepare-cap"]')).toBeNull();
     expect(page.container.querySelector('[data-testid="prepare-pause-note"]')?.textContent).toContain('на паузу после');
+    // Another model is another executor, and so another plan: the panel prepares it before the press confirms it (ALX-4105).
+    await settlePress();
     await act(async () => { (page.container.querySelector('[data-testid="prepare-run"]') as HTMLButtonElement).click(); });
     await settle();
     const pressed = requests.find((one) => one.method === 'POST' && one.path.endsWith('/api/fill-runs'));
-    expect(pressed?.body).toEqual({ selected: ['demo.gamma'], agent: 'claude-code', model: 'sonnet', reasoning: 'medium', tokenCap: null, pluginsOnly: false });
+    expect(pressed?.body).toEqual({ selected: ['demo.gamma'], agent: 'claude-code', model: 'sonnet', reasoning: 'medium', tokenCap: null, pluginsOnly: false, planDigest: digestOf({ selected: ['demo.gamma'], agent: 'claude-code', model: 'sonnet', reasoning: 'medium', tokenCap: null, pluginsOnly: false }) });
     expect(page.opened).toContain('/p/run?run=fill-run-2');
   } finally {
     await page.close();
@@ -1425,16 +1501,18 @@ test('the preparation names the token limit and the retries, and an empty form s
     await act(async () => { (page.container.querySelector('[data-testid="prepare-run"]') as HTMLButtonElement).click(); });
     await settle();
     expect(requests.find((one) => one.method === 'POST' && one.path.endsWith('/api/fill-runs'))?.body)
-      .toEqual({ selected: ['demo.gamma'], agent: 'claude-code', model: 'opus', reasoning: 'medium', tokenCap: null, pluginsOnly: false });
+      .toEqual({ selected: ['demo.gamma'], agent: 'claude-code', model: 'opus', reasoning: 'medium', tokenCap: null, pluginsOnly: false, planDigest: digestOf({ selected: ['demo.gamma'], pluginsOnly: false, agent: 'claude-code', model: 'opus', reasoning: 'medium', tokenCap: null }) });
     // What a person names travels in the press, and the product remembers it for the next preparation.
     await setField('prepare-token-cap', '300000');
     await setField('prepare-retries', '0');
     expect(field('prepare-token-cap').value).toBe('300000');
     expect(field('prepare-retries').value).toBe('0');
+    // The bounds are another press, so the panel prepares its plan again and the press confirms that one.
+    await settlePress();
     await act(async () => { (page.container.querySelector('[data-testid="prepare-run"]') as HTMLButtonElement).click(); });
     await settle();
     expect(requests.filter((one) => one.method === 'POST' && one.path.endsWith('/api/fill-runs')).at(-1)?.body)
-      .toEqual({ selected: ['demo.gamma'], agent: 'claude-code', model: 'opus', reasoning: 'medium', tokenCap: 300_000, retries: 0, pluginsOnly: false });
+      .toEqual({ selected: ['demo.gamma'], agent: 'claude-code', model: 'opus', reasoning: 'medium', tokenCap: 300_000, retries: 0, pluginsOnly: false, planDigest: digestOf({ selected: ['demo.gamma'], pluginsOnly: false, agent: 'claude-code', model: 'opus', reasoning: 'medium', tokenCap: 300_000, retries: 0 }) });
     expect(requests.some((one) => one.method === 'POST' && one.path.endsWith('/api/product-settings')
       && (one.body as { tokenCap?: number }).tokenCap === 300_000 && (one.body as { retries?: number }).retries === 0)).toBe(true);
   } finally {
@@ -1453,7 +1531,132 @@ test('the bounds the product remembers stand in the next preparation', async () 
     await act(async () => { (page.container.querySelector('[data-testid="prepare-run"]') as HTMLButtonElement).click(); });
     await settle();
     expect(requests.find((one) => one.method === 'POST' && one.path.endsWith('/api/fill-runs'))?.body)
-      .toEqual({ selected: ['demo.gamma'], agent: 'claude-code', model: 'opus', reasoning: 'medium', tokenCap: 600_000, retries: 0, pluginsOnly: false });
+      .toEqual({ selected: ['demo.gamma'], agent: 'claude-code', model: 'opus', reasoning: 'medium', tokenCap: 600_000, retries: 0, pluginsOnly: false, planDigest: digestOf({ selected: ['demo.gamma'], pluginsOnly: false, agent: 'claude-code', model: 'opus', reasoning: 'medium', tokenCap: 600_000, retries: 0 }) });
+  } finally {
+    await page.close();
+  }
+});
+
+test('the press confirms the plan the person looked at, and names the same press as its preview', async () => {
+  savedAgent = { id: 'claude-code', label: 'Claude Code' };
+  const page = await render([section('prepare', 'prepare', {})], { kinds: 'demo.gamma' });
+  try {
+    await settle();
+    await act(async () => { (page.container.querySelector('[data-testid="prepare-run"]') as HTMLButtonElement).click(); });
+    await settle();
+    const preview = requests.filter((one) => one.method === 'POST' && one.path.endsWith('/api/fill-plans')).at(-1)?.body as Record<string, unknown>;
+    const pressed = requests.find((one) => one.method === 'POST' && one.path.endsWith('/api/fill-runs'))?.body as Record<string, unknown>;
+    const { planDigest, ...named } = pressed;
+    // One press reads two answers: the preview asks with exactly what the press names, and the press confirms the digest the
+    // preview answered — never a plan the person did not look at (ALX-4105).
+    expect(named).toEqual(preview);
+    // The digest is the digest of the very body the press names, as the routes prepare it: a digest of another press would
+    // be refused by them (ALX-4105).
+    expect(planDigest).toBe(digestOf(preview as PlanRequest));
+    expect(page.opened).toContain('/p/run?run=fill-run-2');
+  } finally {
+    await page.close();
+  }
+});
+
+test('a plan that moved between preview and press does not start, is prepared again, and starts on one confirmation', async () => {
+  savedAgent = { id: 'claude-code', label: 'Claude Code' };
+  planMovedOnStart = true;
+  const page = await render([section('prepare', 'prepare', {})], { kinds: 'demo.gamma' });
+  try {
+    await settle();
+    await act(async () => { (page.container.querySelector('[data-testid="prepare-run"]') as HTMLButtonElement).click(); });
+    await settle();
+    // Nothing started, and the page says in the reader's words that the plan moved — never the command's English sentence.
+    expect(page.opened).toEqual([]);
+    const notice = page.container.querySelector('[data-testid="prepare-plan-changed"]');
+    expect(notice?.textContent).toContain('План заполнения изменился');
+    expect(notice?.textContent).not.toContain('The selection, inputs or executor changed.');
+    // The plan was prepared again for the same press, and the press asks for one confirmation of the refreshed plan.
+    expect(requests.filter((one) => one.method === 'POST' && one.path.endsWith('/api/fill-plans')).at(-1)?.body)
+      .toEqual({ selected: ['demo.gamma'], pluginsOnly: false, agent: 'claude-code', model: 'opus', reasoning: 'medium', tokenCap: null });
+    expect(page.container.querySelector('[data-testid="prepare-run"]')?.textContent).toBe('Запустить обновлённый план');
+    // That one confirmation starts the run, and it names the refreshed plan rather than the one that was refused.
+    const starts = (): { body: unknown }[] => requests.filter((one) => one.method === 'POST' && one.path.endsWith('/api/fill-runs'));
+    expect(starts()).toHaveLength(1);
+    await act(async () => { (page.container.querySelector('[data-testid="prepare-run"]') as HTMLButtonElement).click(); });
+    await settle();
+    expect(starts()).toHaveLength(2);
+    expect((starts()[1]?.body as Record<string, unknown>)['planDigest']).not.toBe((starts()[0]?.body as Record<string, unknown>)['planDigest']);
+    expect((starts()[1]?.body as Record<string, unknown>)['planDigest']).toBe(digestOf(starts()[1]?.body as PlanRequest));
+    expect(page.opened).toContain('/p/run?run=fill-run-2');
+  } finally {
+    await page.close();
+  }
+});
+
+test('a press names no agent where no kind leaves a field to one, so an agent that reports nothing cannot break it', async () => {
+  savedAgent = { id: 'claude-code', label: 'Claude Code' };
+  const page = await render([section('prepare', 'prepare', {})], { kinds: 'demo.alpha' });
+  try {
+    await settle();
+    // demo.alpha is filled by plugins alone: the panel shows no executor fields, asks no agent for the choices it would show,
+    // and its plan and press name no executor at all (ALX-4105).
+    expect(page.container.querySelector('[data-testid="prepare-bounds"]')).toBeNull();
+    expect(requests.some((one) => one.path.endsWith('/api/agent-choices'))).toBe(false);
+    const named = { selected: ['demo.alpha'], pluginsOnly: false, agent: null, model: null, reasoning: null };
+    expect(requests.filter((one) => one.method === 'POST' && one.path.endsWith('/api/fill-plans')).at(-1)?.body).toEqual(named);
+    await act(async () => { (page.container.querySelector('[data-testid="prepare-run"]') as HTMLButtonElement).click(); });
+    await settle();
+    expect(requests.find((one) => one.method === 'POST' && one.path.endsWith('/api/fill-runs'))?.body)
+      .toEqual({ ...named, planDigest: digestOf(named) });
+    expect(page.opened).toContain('/p/run?run=fill-run-2');
+  } finally {
+    await page.close();
+  }
+});
+
+test('a press waits for the plan of its own bounds and never starts the plan prepared before them', async () => {
+  savedAgent = { id: 'claude-code', label: 'Claude Code' };
+  const page = await render([section('prepare', 'prepare', {})], { kinds: 'demo.gamma' });
+  try {
+    await settle();
+    const starts = (): { body: unknown }[] => requests.filter((one) => one.method === 'POST' && one.path.endsWith('/api/fill-runs'));
+    // A bound is another press: the plan on the screen was prepared without it, so the press waits for the plan of its own
+    // press instead of starting the one the person no longer sees (ALX-4105).
+    await setBound(page.container, 'prepare-token-cap', '300000');
+    await act(async () => { (page.container.querySelector('[data-testid="prepare-run"]') as HTMLButtonElement).click(); });
+    await settle();
+    expect(starts()).toHaveLength(0);
+    expect(page.container.querySelector('[data-testid="prepare-run"]')?.textContent).toBe('Запустить заполнение');
+    await settlePress();
+    await act(async () => { (page.container.querySelector('[data-testid="prepare-run"]') as HTMLButtonElement).click(); });
+    await settle();
+    expect(starts()).toHaveLength(1);
+    expect((starts()[0]?.body as Record<string, unknown>)['tokenCap']).toBe(300_000);
+    expect((starts()[0]?.body as Record<string, unknown>)['planDigest']).toBe(digestOf(starts()[0]?.body as PlanRequest));
+    expect(page.opened).toContain('/p/run?run=fill-run-2');
+  } finally {
+    await page.close();
+  }
+});
+
+test('a refusal that arrives after the press changed never asks to confirm a plan of another press', async () => {
+  savedAgent = { id: 'claude-code', label: 'Claude Code' };
+  planMovedOnStart = true;
+  const page = await render([section('prepare', 'prepare', {})], { kinds: 'demo.gamma' });
+  try {
+    await settle();
+    holdStart = () => undefined;
+    await act(async () => { (page.container.querySelector('[data-testid="prepare-run"]') as HTMLButtonElement).click(); });
+    await settle();
+    // The person changes a bound while the start is on its way: the screen now shows another press and its own plan.
+    await setBound(page.container, 'prepare-token-cap', '300000');
+    await settlePress();
+    const release = holdStart as unknown as () => void;
+    holdStart = null;
+    await act(async () => { release(); });
+    await settle();
+    // The refusal belongs to the press that was attempted: nothing started, and nothing asks to confirm a plan this press
+    // did not look at (ALX-4105).
+    expect(page.opened).toEqual([]);
+    expect(page.container.querySelector('[data-testid="prepare-plan-changed"]')).toBeNull();
+    expect(page.container.querySelector('[data-testid="prepare-run"]')?.textContent).toBe('Запустить заполнение');
   } finally {
     await page.close();
   }
@@ -1503,13 +1706,14 @@ test('Run waits for the product\'s saved model, so a press never sends the adapt
     holdSettings = null;
     await act(async () => { release(); });
     await settle();
-    // The saved pair now stands over the agent's own, and the press sends it.
+    // The saved pair now stands over the agent's own, and the press sends it — once the plan of that press is prepared.
     expect(page.container.querySelector('[data-testid="prepare-model"]')?.textContent).toContain('Sonnet');
+    await settlePress();
     expect((page.container.querySelector('[data-testid="prepare-run"]') as HTMLButtonElement).disabled).toBe(false);
     await act(async () => { (page.container.querySelector('[data-testid="prepare-run"]') as HTMLButtonElement).click(); });
     await settle();
     const pressed = requests.find((one) => one.method === 'POST' && one.path.endsWith('/api/fill-runs'));
-    expect(pressed?.body).toEqual({ selected: ['demo.gamma'], agent: 'claude-code', model: 'sonnet', reasoning: 'high', tokenCap: null, pluginsOnly: false });
+    expect(pressed?.body).toEqual({ selected: ['demo.gamma'], agent: 'claude-code', model: 'sonnet', reasoning: 'high', tokenCap: null, pluginsOnly: false, planDigest: digestOf({ selected: ['demo.gamma'], agent: 'claude-code', model: 'sonnet', reasoning: 'high', tokenCap: null, pluginsOnly: false }) });
   } finally {
     await page.close();
   }
@@ -1532,10 +1736,11 @@ test('the choices of another agent never stand in for the one just picked', asyn
     await act(async () => { release(); });
     await settle();
     expect(page.container.querySelector('[data-testid="prepare-model"]')?.textContent).toContain('GPT-5 Codex');
+    await settlePress();
     await act(async () => { (page.container.querySelector('[data-testid="prepare-run"]') as HTMLButtonElement).click(); });
     await settle();
     const pressed = requests.find((one) => one.method === 'POST' && one.path.endsWith('/api/fill-runs'));
-    expect(pressed?.body).toEqual({ selected: ['demo.gamma'], agent: 'codex', model: 'gpt-5-codex', reasoning: 'high', tokenCap: null, pluginsOnly: false });
+    expect(pressed?.body).toEqual({ selected: ['demo.gamma'], agent: 'codex', model: 'gpt-5-codex', reasoning: 'high', tokenCap: null, pluginsOnly: false, planDigest: digestOf({ selected: ['demo.gamma'], agent: 'codex', model: 'gpt-5-codex', reasoning: 'high', tokenCap: null, pluginsOnly: false }) });
   } finally {
     await page.close();
   }

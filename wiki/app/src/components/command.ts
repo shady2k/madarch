@@ -66,7 +66,18 @@ export interface FillPlanError {
 
 /** `POST /api/fill-plans`: the plan of one press, before any unit runs. */
 export interface FillPlanAnswer {
-  readonly plan: FillPlanView;
+  readonly plan: ConfirmableFillPlanView;
+}
+
+/**
+ * The plan one press confirms (`POST /api/fill-plans`): the view a page draws, the digest the press names, and the executor
+ * it was prepared for. The digest covers the selection, the inputs and the executor, so a press that names anything else is
+ * refused rather than run (ALX-4105). The graph's own `fillPlan` read answers the view alone: a page that only draws the
+ * plan needs no digest.
+ */
+export interface ConfirmableFillPlanView extends FillPlanView {
+  readonly planDigest: string;
+  readonly executor: { readonly agent: string | null; readonly model: string | null; readonly reasoning: string | null };
 }
 
 export interface FillPlanView {
@@ -731,9 +742,23 @@ export function planKindsOf(run: Pick<FillRunDetail, 'selected' | 'order'> | nul
   return run?.order?.filter((kind) => !kind.startsWith('system.')) ?? [];
 }
 
+/**
+ * What a press names beside its kinds: who runs it, the bounds it takes and whether only plugins run. The plan's digest
+ * covers all of it, so a preview and the press it confirms must name the same thing (ALX-4105).
+ */
+export interface FillPressSettings {
+  readonly selected: readonly string[];
+  readonly pluginsOnly?: boolean;
+  readonly agent?: string | null;
+  readonly model?: string | null;
+  readonly reasoning?: string | null;
+  readonly tokenCap?: number | null;
+  readonly retries?: number | null;
+}
+
 /** The plan of one press of these kinds (`POST /api/fill-plans`): producers, agent fields and abnormal errors. */
-export function readFillPlan(base: string, selected: readonly string[], signal?: AbortSignal, pluginsOnly = false): Promise<FillPlanAnswer> {
-  return command<FillPlanAnswer>(base, '/api/fill-plans', { method: 'POST', body: JSON.stringify({ selected, ...(pluginsOnly ? { pluginsOnly: true } : {}) }), ...(signal === undefined ? {} : { signal }) });
+export function readFillPlan(base: string, selected: readonly string[], signal?: AbortSignal, press: Omit<FillPressSettings, 'selected'> = {}): Promise<FillPlanAnswer> {
+  return command<FillPlanAnswer>(base, '/api/fill-plans', { method: 'POST', body: JSON.stringify({ selected, ...press }), ...(signal === undefined ? {} : { signal }) });
 }
 
 /** The guarded authored command. Existing entities always carry the revision the reader opened. */
@@ -809,8 +834,9 @@ export const readFillRuns = (base: string, signal?: AbortSignal): Promise<{ runs
 export const readFillRun = (base: string, runId: string, signal?: AbortSignal): Promise<{ run: FillRunDetail }> => command(base, `/api/fill-runs/${encodeURIComponent(runId)}`, signal === undefined ? {} : { signal });
 
 /** Starts the fill of the kinds checked: their dependencies and order are the server's. `retries` is the retries per unit
- * generation the press names and is left out when the engine's own number stands (ALX-3946). */
-export const startFillSelection = (base: string, selection: { readonly selected: readonly string[]; readonly agent: string | null; readonly model?: string | null; readonly reasoning?: string | null; readonly tokenCap: number | null; readonly retries?: number; readonly pluginsOnly?: boolean }): Promise<{ runId: string; order: readonly string[] }> =>
+ * generation the press names and is left out when the engine's own number stands (ALX-3946). `planDigest` is the plan the
+ * person looked at, and a press whose plan moved is refused instead of run (ALX-4105). */
+export const startFillSelection = (base: string, selection: FillPressSettings & { readonly planDigest: string }): Promise<{ runId: string; order: readonly string[] }> =>
   command(base, '/api/fill-runs', { method: 'POST', body: JSON.stringify(selection) });
 
 /** A person's «Пауза». */
@@ -1022,6 +1048,12 @@ export function useCommandRead<T>(key: string, load: (signal: AbortSignal) => Pr
       }
     };
   }, [key, enabled, connection.generation]);
+  // A read that starts later — a change notice, or a reload a page asks for — asks with the loader of the last render, so a
+  // reader whose loader closes over what the page now shows re-reads with what the person sees and not with what stood
+  // there when the key last changed (ALX-4105).
+  useEffect(() => {
+    if (held.current !== null) held.current.loader = loader.current;
+  });
   const reload = useCallback(() => {
     const entry = held.current;
     if (entry !== null && !offline.current) requestReload(entry);
