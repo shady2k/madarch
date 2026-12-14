@@ -36,6 +36,8 @@ import type { Command } from 'commander';
 import type { Hono } from 'hono';
 import { startAgentGraph, type AgentGraphSource } from '../../../src/fill/attempt-api.js';
 import { createHandler, type ServerHandler } from '../../../src/server/http.js';
+import { createHttpAccess, type ClassifiedHttpRoute } from '../../../src/server/browser-authorization.js';
+import type { BrowserAuthorization } from '../../../src/adapters/browser-authorization.js';
 import { createProductCommand, COMMANDS } from '../../../src/product/cli.js';
 import { z } from 'zod';
 import { fillCommands } from '../../../src/fill/commands/dispatch.js';
@@ -57,6 +59,40 @@ export const SURFACE_RULE = 'one-operation-surface' as const;
 export interface SurfaceRoute {
   readonly method: string;
   readonly path: string;
+}
+
+// ADR 0031: these are the fixed addresses allowed to answer before a credential
+// is checked. The rest of that surface is the sign-in entry's build assets.
+const PRE_LOGIN_ROUTES = [
+  'GET /healthz', 'GET /api/daemon', 'GET /login', 'POST /api/login', 'POST /api/auth/cli/exchange',
+];
+// ALX-4127 adds this entry for the local browser flow. It may be absent on
+// revisions and installations that do not offer one-click sign-in.
+const LOCAL_SIGN_IN_ROUTE = 'POST /api/auth/local';
+
+export function authorizationRouteViolations(
+  routes: readonly (SurfaceRoute & { readonly access?: ClassifiedHttpRoute['access'] })[],
+  loginAssets: ReadonlySet<string>,
+): ArchitectureViolation[] {
+  const publicRoutes = new Set([...PRE_LOGIN_ROUTES, ...[...loginAssets].map(path => 'GET ' + path)]);
+  const found: ArchitectureViolation[] = [];
+  const preLogin = new Set<string>();
+  for (const { method, path, access } of routes) {
+    const key = method + ' ' + path;
+    if (access === 'pre-login') {
+      if (!publicRoutes.has(key) && key !== LOCAL_SIGN_IN_ROUTE) found.push(violationOf('src/server/browser-authorization.ts', 1, key + ' is outside the pre-login allowlist'));
+      if (preLogin.has(key)) found.push(violationOf('src/server/browser-authorization.ts', 1, key + ' is on the pre-login surface twice'));
+      preLogin.add(key);
+    } else if (access !== 'authenticated') {
+      found.push(violationOf('src/server/http.ts', 1, key + ' has no authorization classification'));
+    } else if (publicRoutes.has(key) || key === LOCAL_SIGN_IN_ROUTE) {
+      found.push(violationOf('src/server/http.ts', 1, key + ' shadows a pre-login route'));
+    }
+  }
+  for (const key of publicRoutes) {
+    if (!preLogin.has(key)) found.push(violationOf('src/server/browser-authorization.ts', 1, key + ' is missing from the pre-login surface'));
+  }
+  return orderedViolations(found);
 }
 
 /** One entry of the OpenAPI document, as the document states it. */
@@ -539,6 +575,17 @@ export function builtCommandViolations(entries: readonly Operation[], leaves: re
   // Installation credentials are CLI lifecycle commands. A fill attempt has its own credential and no sign-in commands.
   const serviceLeaves = audience === 'published' ? ['auth login', 'auth logout', 'auth status'] : [];
   for (const command of built) if (!expected.includes(command) && !serviceLeaves.includes(command) && !SERVICE_COMMANDS.some(service => service.command === command)) found.push(violationOf(file, 1, `the ${audience} command line answers "${command}", and the registry allows no such command`));
+  for (const entry of entries) {
+    if (entry.command === undefined || !built.includes(entry.command.join(' '))) continue;
+    const command = entry.command.join(' ');
+    if (entry.audiences.includes(audience)) {
+      if (entry.method === undefined || entry.path === undefined) {
+        found.push(violationOf(file, 1, `"${command}" has no authenticated ${audience} route`));
+      }
+    } else if (audience === 'published' && entry.audiences.includes('local') && entry.permission !== 'local') {
+      found.push(violationOf(file, 1, `"${command}" declares no local operator permission`));
+    }
+  }
   const counts = new Map<string, number>();
   for (const command of built) counts.set(command, (counts.get(command) ?? 0) + 1);
   for (const [command, count] of counts) if (count > 1) found.push(violationOf(file, 1, `the ${audience} command line answers "${command}" ${count} times`));
@@ -1208,6 +1255,12 @@ export async function surfaceViolations(root: string): Promise<ArchitectureViola
 
   const published = publishedScope();
   const handler = publishedHandler(published);
+  // This pass reads the real boundary registration without opening a store.
+  // The authorization acceptance suite verifies both bound listener modes.
+  const access = createHttpAccess({
+    appFolder: undefined, authorization: {} as BrowserAuthorization, daemonToken: undefined,
+  });
+  found.push(...authorizationRouteViolations(access.routes(handler.routes()), new Set()));
   const rest = await readSurface(handler.routes(), path => handler(new Request(`http://localhost${path}`)));
   const attempt = attemptScope();
   // Discovery reads grants, never the database. The bound wire case supplies an actual graph owner.

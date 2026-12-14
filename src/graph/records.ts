@@ -269,13 +269,19 @@ export interface NamedSubject {
  * rows are distinct on the subject, not one per assertion.
  */
 export async function readKindSubjectsByValue(tx: SqlExecutor, kind: string, field: string, value: unknown): Promise<NamedSubject[]> {
+  return await readKindSubjectsByValues(tx, kind, field, [value]);
+}
+
+/** Indexed lookup for a set of values, in one database round trip. */
+export async function readKindSubjectsByValues(tx: SqlExecutor, kind: string, field: string, values: readonly unknown[]): Promise<NamedSubject[]> {
+  if (values.length === 0) return [];
   const table = assertionValueTableName(kind, 'vertex', field);
   const held = await withSpan('graph.records.value', { 'graph.kind': kind }, async () => await tx.query<{ id: string; uid: string; key: Record<string, unknown> }>(`SELECT DISTINCT n.id::text AS id,n.uid::text AS uid,n.key
     FROM "${table}" v
     JOIN assertion_vertex_subject s ON s.assertion_id=v.assertion_id
     JOIN edge e ON e.id=s.subject_edge_id
     JOIN node n ON n.id=e.to_node
-    WHERE v.value=$1`, [value]));
+    WHERE v.value=ANY($1)`, [values]));
   return held.rows.map(row => ({ id: Number(row.id), uid: row.uid, key: row.key }));
 }
 

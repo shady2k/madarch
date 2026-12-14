@@ -2,8 +2,10 @@
   "signIn": {
     "title": "Sign in to Madarch",
     "needLink": "Open the link printed by madarch login.",
+    "local": "Sign in to this Madarch copy on this browser.",
     "confirm": "Confirm sign-in on this browser.",
     "failed": "Sign-in failed. Try again or get a new link with madarch login.",
+    "localFailed": "Sign-in failed. Try again.",
     "pending": "Signing in…",
     "button": "Sign in"
   },

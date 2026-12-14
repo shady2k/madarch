@@ -20,6 +20,7 @@ export interface FillRun {
   productSnapshot: {
     repository: string; defaultBranch: string; commit: string; registryHash: string;
     stepPlan?: readonly FillStepDefinition[];
+    pluginExecutors?: Readonly<Record<string, 'agent' | 'plugin'>>;
     targets?: { readonly kinds: readonly string[]; readonly vertex?: string; readonly requested?: readonly string[]; readonly pluginsOnly?: boolean };
     /**
      * The press this run was asked with (review ALX-2214): a resume continues the same scope, agent, model, reasoning,
