@@ -653,6 +653,7 @@
     "test/fill-steps.test.ts": 5492,
     "test/http-sign-in.test.ts": 25687,
     "test/cli-authorization.test.ts": 18702,
+    "test/cli-api-url.test.ts": 16827,
     "test/authorization-gates.test.ts": 20579
   }
 }

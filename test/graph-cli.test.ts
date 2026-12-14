@@ -218,7 +218,10 @@ test('every graph and describe operation has one CLI invocation, route, OpenAPI 
     const server = Bun.serve({
       hostname: '127.0.0.1', port: 0,
       fetch(request) {
-        requests.push([request.method, new URL(request.url).pathname, request.headers.get('authorization') === 'Bearer ' + fixtureCliToken]);
+        const path = new URL(request.url).pathname;
+        // This fixture stands for a standalone product server; it has no products-home listing.
+        if (path === '/api/products') return new Response(null, { status: 404 });
+        requests.push([request.method, path, request.headers.get('authorization') === 'Bearer ' + fixtureCliToken]);
         return app.fetch(request);
       },
     });

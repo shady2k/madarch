@@ -13,7 +13,7 @@ import { accessSync, constants, mkdirSync, statSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, open, readFile, rename, rm } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { withSpan, withSpanSync } from '../obs/trace.js';
 
 /** The environment these homes are read from: the process's, or the caller's. */
@@ -111,30 +111,67 @@ export function shellWord(word: string): string {
   return unsafe ? `'${word.replaceAll("'", "'\\''")}'` : word;
 }
 
+function cliProfilesFolder(): string {
+  const config = process.env.XDG_CONFIG_HOME || join(homeFromEnv(), '.config');
+  return join(config, 'madarch', 'cli-profiles');
+}
+
+function activeCliProfilePath(): string {
+  return join(cliProfilesFolder(), 'active.json');
+}
+
 /** A CLI profile belongs to the person's configuration and names one server origin. */
 export function cliProfilePath(origin: string): string {
-  const config = process.env.XDG_CONFIG_HOME || join(homeFromEnv(), '.config');
-  return join(config, 'madarch', 'cli-profiles', createHash('sha256').update(origin).digest('hex') + '.json');
+  return join(cliProfilesFolder(), createHash('sha256').update(origin).digest('hex') + '.json');
 }
 
 export async function readCliCredentialFile(file: string): Promise<string> {
   return await withSpan('auth.read-cli-credential', {}, () => readFile(file, 'utf8'));
 }
 
-export async function saveCliProfile(origin: string, token: string): Promise<void> {
-  const file = cliProfilePath(origin);
-  const temporary = file + '.' + randomUUID();
-  await withSpan('auth.write-cli-profile', {}, async () => {
-    await mkdir(dirname(file), { recursive: true, mode: 0o700 });
+export async function writeCliCredentialFile(file: string, data: string): Promise<void> {
+  await withSpan('auth.write-cli-credential', {}, async () => {
+    const temporary = file + '.' + randomUUID();
     const handle = await open(temporary, 'wx', 0o600);
     try {
-      try { await handle.writeFile(JSON.stringify({ origin, token }) + '\n'); }
+      try { await handle.writeFile(data + '\n'); }
       finally { await handle.close(); }
       await rename(temporary, file);
     } finally { await rm(temporary, { force: true }); }
   });
 }
 
+/** Remember a server even when its credential lives in a caller-supplied file. */
+export async function saveActiveCliOrigin(origin: string): Promise<void> {
+  await withSpan('auth.write-active-cli-origin', {}, async () => {
+    await mkdir(cliProfilesFolder(), { recursive: true, mode: 0o700 });
+    await writeCliCredentialFile(activeCliProfilePath(), JSON.stringify({ origin }));
+  });
+}
+
+export async function saveCliProfile(origin: string, token: string): Promise<void> {
+  const file = cliProfilePath(origin);
+  await withSpan('auth.write-cli-profile', {}, async () => {
+    await mkdir(cliProfilesFolder(), { recursive: true, mode: 0o700 });
+    await writeCliCredentialFile(file, JSON.stringify({ origin, token }));
+    await saveActiveCliOrigin(origin);
+  });
+}
+
 export async function deleteCliProfile(origin: string): Promise<void> {
-  await withSpan('auth.delete-cli-profile', {}, () => rm(cliProfilePath(origin), { force: true }));
+  await withSpan('auth.delete-cli-profile', {}, async () => {
+    await rm(cliProfilePath(origin), { force: true });
+    if (await readActiveCliServer() === origin) await rm(activeCliProfilePath(), { force: true });
+  });
+}
+
+export async function readActiveCliServer(): Promise<string | undefined> {
+  const saved = await readCliCredentialFile(activeCliProfilePath()).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return undefined;
+    throw error;
+  });
+  if (saved === undefined) return undefined;
+  let pointer: { origin?: unknown } | null;
+  try { pointer = JSON.parse(saved); } catch { return undefined; }
+  return typeof pointer?.origin === 'string' && pointer.origin !== '' ? pointer.origin : undefined;
 }
