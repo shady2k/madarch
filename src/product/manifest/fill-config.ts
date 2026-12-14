@@ -156,8 +156,12 @@ export async function readFillManifests(snapshot: Parameters<typeof snapshotFile
   return {
     files,
     kindsRead,
-    lockRead: parsePluginLock(files.has(PLUGINS_LOCK_FILE) ? files.text(PLUGINS_LOCK_FILE) : undefined),
+    lockRead: readFillLock(files),
   };
+}
+
+export function readFillLock(files: ProductFileRead) {
+  return parsePluginLock(files.has(PLUGINS_LOCK_FILE) ? files.text(PLUGINS_LOCK_FILE) : undefined);
 }
 
 /** The current committed catalogue and lock used to interpret stored observations. */

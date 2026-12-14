@@ -17,12 +17,13 @@ import { withSpan, withSpanSync } from '../obs/trace.js';
  * stage's (decision 0033, items 1 and 2, and the owner's separation of roles: a
  * strong model writes and analyses, a weak model or jev classifies).
  */
+import { FillPlanChanged, type FillAdmission } from '../fill/admission.js';
 import { mkdirSync } from 'node:fs';
-import { basename } from 'node:path';
+import { basename, join } from 'node:path';
 import { runFill } from '../fill/run.js';
 import { fillIsolation } from '../plugin/sandbox-probe.js';
 import type { PluginAgentOptions } from '../plugin/agent.js';
-import { configuredPluginAgent } from './agents.js';
+import { configuredPluginAgent, pluginAgentOptions, queryAgentChoices } from './agents.js';
 import type { DraftEnv } from '../product/home.js';
 import { failRequestedFill, readProgress, readRunBounds, readRunPauseSetting, writeFillEndIfPausedOrAbsent } from '../graph/fill-orchestration.js';
 import type { FillOrchestratorService, RefusedFillRun } from '../fill/orchestrator-host.js';
@@ -97,6 +98,7 @@ export interface KnowledgeFillOptions {
   readonly claim?: import('../fill/orchestrator.js').RunClaim;
   /** The units the run holds in hand at once; 16 when it is left out. */
   readonly workers?: number;
+  readonly admission?: FillAdmission;
   /**
    * The kinds this fill was asked for (madarch-stm0.6, decision 0035 items 11 and 31): their plugin turns only, in this
    * dependency order, and with a vertex the one entity it rewrites. Left out, the fill takes every kind.
@@ -323,7 +325,37 @@ export async function startKnowledgeFill(options: KnowledgeFillOptions): Promise
         }
         // One fill, through the one runner: the button, `madarch fill`, and the daemon
         // all start it here (madarch-8bdc.2.5, item 6).
-        const pluginAgent = options.pluginAgent === undefined ? configuredPluginAgent(options.storeFolder, options.env ?? process.env) : options.pluginAgent ?? undefined;
+        const admission = options.admission;
+        // A retried claim can find the run after planning or publication. Its own work can change
+        // applicability, so only the first admission compares the graph with the preview.
+        const initialAdmission = admission !== undefined && (await readRun(owner, options.runId))?.state === 'created'
+          ? admission : undefined;
+        const { language, tokenCap, maxUnits, retries } = admission?.settings ?? options;
+        const targets = admission?.targets ?? options.targets;
+        const env = options.env ?? process.env;
+        let pluginAgent: PluginAgentOptions | undefined;
+        if (admission === undefined) {
+          pluginAgent = options.pluginAgent === undefined ? configuredPluginAgent(options.storeFolder, env) : options.pluginAgent ?? undefined;
+        } else if (admission.executor.agent !== null) {
+          const { agent, model, reasoning } = admission.executor;
+          try {
+            if (model === null) throw new Error(`Agent ${agent} has no confirmed model.`);
+            pluginAgent = pluginAgentOptions(agent, env, join(options.storeFolder, 'agent-runs'), {
+              model, ...(reasoning === null ? {} : { reasoning }),
+            });
+            const offered = await queryAgentChoices(agent, env);
+            if (!offered.ok) throw new Error(offered.message);
+            const choices = offered.choices;
+            if (!choices.model?.values.some(value => value.value === model)) {
+              throw new Error(`Agent ${agent} cannot use the confirmed model ${model}.`);
+            }
+            if (reasoning !== null && !choices.reasoning?.values.some(value => value.value === reasoning)) {
+              throw new Error(`Agent ${agent} cannot use the confirmed reasoning level ${reasoning}.`);
+            }
+          } catch (error) {
+            throw new FillPlanChanged(error instanceof Error ? error.message : String(error));
+          }
+        }
         // The run's own pause threshold is what a resumed run keeps (owner's decision, 2026-11-30): the record written
         // when the person set it is read here, and a run a caller pressed with its own bound keeps that one.
         const pauseSetting = await readRunPauseSetting(owner, options.runId).catch(() => ({ afterTokens: null, reason: null, resumeRevision: null }));
@@ -336,14 +368,15 @@ export async function startKnowledgeFill(options: KnowledgeFillOptions): Promise
           ...(options.claim === undefined ? {} : { claim: options.claim }),
           home: options.storeFolder,
           workers: options.workers ?? 16,
-          ...(options.language === undefined ? {} : { language: options.language }),
-          ...(options.targets === undefined ? {} : { targets: options.targets }),
-          ...(pluginAgent === undefined ? {} : { pluginAgent: options.onAgentTurn === undefined ? pluginAgent : { ...pluginAgent, onTurnStarted: options.onAgentTurn } }),
-          ...(options.tokenCap === undefined ? {} : { tokenCap: options.tokenCap }),
-          ...(options.maxUnits === undefined && options.retries === undefined ? {} : {
+          ...(initialAdmission === undefined ? {} : { admission: initialAdmission }),
+          ...(language === undefined ? {} : { language }),
+          ...(targets === undefined ? {} : { targets }),
+          ...(pluginAgent === undefined ? (admission === undefined ? {} : { pluginAgent: null }) : { pluginAgent: options.onAgentTurn === undefined ? pluginAgent : { ...pluginAgent, onTurnStarted: options.onAgentTurn } }),
+          ...(tokenCap === undefined ? {} : { tokenCap }),
+          ...(maxUnits === undefined && retries === undefined ? {} : {
             limits: {
-              ...(options.maxUnits === undefined ? {} : { maxUnits: options.maxUnits }),
-              ...(options.retries === undefined ? {} : { retries: options.retries }),
+              ...(maxUnits === undefined ? {} : { maxUnits }),
+              ...(retries === undefined ? {} : { retries }),
             },
           }),
           ...(pauseSetting.afterTokens === null ? {} : { pauseAfterTokens: pauseSetting.afterTokens }),
@@ -433,11 +466,22 @@ export async function startKnowledgeFill(options: KnowledgeFillOptions): Promise
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         let lost = false;
-        if (await readRun(owner, options.runId) === null) {
+        const stored = await readRun(owner, options.runId);
+        if (stored === null) {
           const identity = readProduct(options.productFolder);
           await createRun(database, { runId: options.runId, product: identity.ok ? identity.product.name : basename(options.productFolder), at: Date.now() });
           const failed = await advanceRun(database, { runId: options.runId, event: { type: 'fail', at: Date.now(), cause: 'initialization-failed', detail: message } });
           if (!failed.ok) throw new Error(failed.refusal.reason);
+        } else if (error instanceof FillPlanChanged) {
+          const failed = await failAndSettleRun(cleanup, {
+            runId: options.runId, cause: stored.state === 'created' ? 'initialization-failed' : 'process-ended',
+            detail: message, eligible: stillClaimed,
+          });
+          lost = failed.lapsed;
+          recordEnd = false;
+          if (!lost && !failed.ended) {
+            await writeFillEndIfPausedOrAbsent(database, { runId: options.runId, state: 'failed', message }, stillClaimed);
+          }
         } else if (service === undefined) {
           // A request is persisted before dispatch; an initialization failure must end that created row too.
           // Repeated requests for a run already begun must not replace its existing end.

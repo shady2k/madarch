@@ -1,4 +1,5 @@
 /** Fill state machines persisted as typed graph assertions (decision 0039). */
+import type { FillAdmission } from '../fill/admission.js';
 import { withSpan } from '../obs/trace.js';
 import { readRunPlansIn, type UnitPlanRecord } from './fill-orchestration.js';
 import { readProducerOutcomesIn } from './producer-outcomes.js';
@@ -44,6 +45,7 @@ export interface RunRecord {
   readonly product: string;
   readonly state: RunState;
   readonly context: RunContext;
+  readonly admission?: FillAdmission;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -171,7 +173,7 @@ export async function readOutcomeUnitsIn(tx: SqlExecutor, ids: readonly number[]
 
 const fields = {
   chain: ['product_name', 'state', 'updated_at'],
-  run: ['run_name', 'product_name', 'state', 'planning_epoch', 'planning_closed', 'has_selection', 'created_at', 'updated_at', 'pause_after_tokens', 'pause_reason'],
+  run: ['run_name', 'product_name', 'state', 'planning_epoch', 'planning_closed', 'has_selection', 'created_at', 'updated_at', 'pause_after_tokens', 'pause_reason', 'admission_snapshot'],
   unit: ['unit_name', 'product_name', 'stage_name', 'scope', 'generation', 'state', 'inputs_digest', 'fence', 'attempt', 'retries_left', 'retry_at', 'replacement_generation', 'skipped_because', 'published_at', 'stale_at', 'updated_at',
     'produced_kind', 'producer', 'outcome', 'produced', 'reason', 'producer_version', 'end_state', 'problems'],
 } as const;
@@ -417,7 +419,7 @@ async function selection(tx: SqlExecutor, run: AssertionRecord): Promise<RunSele
 async function runRecord(tx: SqlExecutor, row: AssertionRecord, selections = true): Promise<RunRecord> {
   const v = row.values, selected = selections ? await selection(tx, row) : undefined;
   const context: RunContext = {planningEpoch: number(v['planning_epoch']), planningClosed: v['planning_closed'] === true, ...(selected === undefined ? {} : {selection:selected})};
-  return {runId: text(v['run_name']), product: text(v['product_name']), state: requireState(RUN_STATES,v['state'],'system.run',row.uid), context, createdAt:number(v.created_at),updatedAt:number(v['updated_at'])};
+  return {runId: text(v['run_name']), product: text(v['product_name']), state: requireState(RUN_STATES,v['state'],'system.run',row.uid), context, ...(typeof v.admission_snapshot === 'string' ? { admission: JSON.parse(v.admission_snapshot) as FillAdmission } : {}), createdAt:number(v.created_at),updatedAt:number(v['updated_at'])};
 }
 function decodeUnitRecord(row: AssertionRecord, run: AssertionRecord | undefined): UnitRecord {
   if (!run) raise(`graph system.unit, vertex ${row.uid}: no owning run`);
@@ -483,20 +485,28 @@ export async function advanceChainIn(tx: SqlExecutor, options:{readonly product:
     await putTransitionIn(tx,'chain',current.node.uid,{state:step.state,updated_at:options.event.at},edges,step.transition,current.record.state,step.state,options.event.type,options.event.at,null,undefined,edgeRemovals);
     return {ok:true,record:{...current.record,state:step.state,context:step.context,updatedAt:options.event.at},transition:step.transition,effects:step.effects} as const;
 }
-export async function createRunIn(tx: SqlExecutor, options:{readonly runId:string;readonly product:string;readonly at:number;readonly selection?:RunSelection}):Promise<RunRecord> {
+interface CreateRunOptions {
+  readonly runId: string;
+  readonly product: string;
+  readonly at: number;
+  readonly selection?: RunSelection;
+  readonly admission?: FillAdmission;
+}
+
+export async function createRunIn(tx: SqlExecutor, options: CreateRunOptions): Promise<RunRecord> {
     if(await runNode(tx,options.runId))raise(`graph system.run: duplicate run ${options.runId}`);
     const uid=newUid(),context={...newRunContext(null),...(options.selection===undefined?{}:{selection:options.selection})};
     let chain=await readChainIn(tx,options.product);
     if(!chain){await putFillVertexIn(tx,'system.chain',newUid(),{product_name:options.product,state:'idle',updated_at:options.at});chain=await readChainIn(tx,options.product);}
-    await putFillVertexIn(tx,'system.run',uid,{run_name:options.runId,product_name:options.product,...runValues('created',context,options.at),created_at:options.at,has_selection:options.selection!==undefined},[fillEdge('system.chain-run','system.chain',chain!.node.uid,'system.run',uid)]);
+    await putFillVertexIn(tx,'system.run',uid,{run_name:options.runId,product_name:options.product,...runValues('created',context,options.at),created_at:options.at,has_selection:options.selection!==undefined,...(options.admission===undefined?{}:{admission_snapshot:JSON.stringify(options.admission)})},[fillEdge('system.chain-run','system.chain',chain!.node.uid,'system.run',uid)]);
     if(options.selection?.vertex!==undefined){const id=newUid();await putFillVertexIn(tx,'system.run-selection',id,{role:'vertex',position:0,name:options.selection.vertex},[fillEdge('system.run-selection-run','system.run-selection',id,'system.run',uid)]);}
     for(const role of ['selected','order','group'] as const){const entries=role==='group'?options.selection?.groups??[]:options.selection?.[role]??[];for(const [position,entry] of entries.entries()){
       const id=newUid();const group=typeof entry==='string'?undefined:entry;
       await putFillVertexIn(tx,'system.run-selection',id,{role,position,name:typeof entry==='string'?entry:entry.kind,group_name:group?.group??null,plugin_name:group?.plugin??null,stage_unit_name:group?.stageUnitId??null},[fillEdge('system.run-selection-run','system.run-selection',id,'system.run',uid)]);
     }}
-    return {runId:options.runId,product:options.product,state:'created',context,createdAt:options.at,updatedAt:options.at};
+    return {runId:options.runId,product:options.product,state:'created',context,createdAt:options.at,updatedAt:options.at,...(options.admission===undefined?{}:{admission:options.admission})};
 }
-export async function createRun(database:FillStateDatabase,options:{readonly runId:string;readonly product:string;readonly at:number;readonly selection?:RunSelection}):Promise<RunRecord> {
+export async function createRun(database:FillStateDatabase,options: CreateRunOptions):Promise<RunRecord> {
   return await run(here(),database,`createRun(${options.runId})`,tx => createRunIn(tx,options),'write');
 }
 export async function readRunIn(tx:SqlExecutor,runId:string):Promise<RunRecord|null>{const row=await runNode(tx,runId);return row?await runRecord(tx,row):null;}

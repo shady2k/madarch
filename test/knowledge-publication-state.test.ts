@@ -140,6 +140,7 @@ test('the fill-plan route passes its request cancellation signal to the product'
   setManifestPublicationState(folder, { status: 'published' });
   writeFolderManifest(folder, 'kinds:\n  probe.summary: {description: {en: A summary}, source: graph, derives-from: []}\n');
   const planned = spyOn(product, 'fillPlan').mockResolvedValue({
+    planDigest: 'fixture', executor: { agent: null, model: null, reasoning: null },
     selectedKinds: ['probe.summary'], requestedKinds: ['probe.summary'], pluginsOnly: true,
     plugins: [], added: [], order: [], units: [], kinds: [], emptyKinds: [], needsAgent: [], errors: [], skipped: [],
   });
@@ -154,7 +155,7 @@ test('the fill-plan route passes its request cancellation signal to the product'
     body: JSON.stringify({ selected: ['probe.summary'], pluginsOnly: true }), signal: controller.signal,
   });
   expect((await operationRequest(part, request)).response.status).toBe(200);
-  expect(planned).toHaveBeenCalledWith(['probe.summary'], true, request.signal, undefined);
+  expect(planned).toHaveBeenCalledWith(['probe.summary'], true, request.signal, undefined, {});
 });
 
 test('aborting a fill-plan request cancels a publication wait without opening the store', async () => {

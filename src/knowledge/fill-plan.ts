@@ -1,3 +1,11 @@
+import { fillFolderIdentity } from '../product/identity.js';
+import { captureDeclarationPlan, type FillAdmission, type FillAdmissionSettings, type FillExecutorChoice } from '../fill/admission.js';
+import { canonicalJsonDigest } from '../model/canonical.js';
+import { assertPluginTurnsEnabled, fillStageConfigurationFrom } from '../product/manifest/fill-config.js';
+import { WORKFLOWS_FILE, engineFirstFillStages, firstFillStagesOfFiles } from '../product/manifest/workflows.js';
+import type { PluginLockRead } from '../plugin/lock.js';
+import type { ProductFileRead } from '../plugin/product-files.js';
+import { readFillTargets } from './fill-targets.js';
 /**
  * The plan one fill press asks a person to confirm (madarch-64o5.63, decision 0035 items 1, 11 and 22): which plugin fills
  * which field of which kind, which fields are the agent's, and which kinds nothing in the manifest can produce at all. The
@@ -8,7 +16,7 @@ import type { KindApplicability } from '../graph/applicability.js';
 import { applicabilityAncestors, applicabilityRefreshes, pluginTurnUnitId } from '../fill/plugin-turns.js';
 import { byCodePoint } from '../model/order.js';
 import type { KindsManifest } from '../product/manifest/kinds.js';
-import { planManifestFill, type AgentNeed, type FillPlanError, type FillPlanSkip } from '../plugin/fill-declarations.js';
+import { prerequisiteKinds, planManifestFill, type AgentNeed, type FillPlanError, type FillPlanSkip } from '../plugin/fill-declarations.js';
 
 /** One field of a selected kind and the plugins that fill it, in the order the kind's turns run. */
 export interface FillPlanField {
@@ -75,11 +83,13 @@ export function fillPlanView(
   entries: readonly { readonly kind: string; readonly reason: 'requested' | 'dependency'; readonly namedBy: string }[] = [],
   pluginsOnly = false,
   applicability: readonly KindApplicability[] = [],
+  executable?: ReturnType<typeof planManifestFill>,
 ): FillPlanView {
   // The full plan is what the page shows: every field's producer, the agent's fields, and a missing plugin's error. A
   // plugins-only press runs the deterministic part; the same view says which fields nobody will fill this time.
-  const plan = planManifestFill(manifest, folder, selectedKinds, true, requestedKinds);
-  const run = pluginsOnly ? planManifestFill(manifest, folder, selectedKinds, false, requestedKinds, true) : plan;
+  const plan = (!pluginsOnly ? executable : undefined)
+    ?? planManifestFill(manifest, folder, selectedKinds, true, requestedKinds);
+  const run = executable ?? (pluginsOnly ? planManifestFill(manifest, folder, selectedKinds, false, requestedKinds, true) : plan);
   const agent = (plugin: string): boolean => manifest.plugins?.get(plugin)?.declaration?.agent !== undefined;
   const absent = new Set(applicability.filter(mark => mark.state === 'inapplicable').map(mark => mark.kind));
   const absentAgentNeeds = pluginsOnly ? [] : plan.agentNeeds.filter(({kind}) => absent.has(kind));
@@ -130,4 +140,70 @@ export function fillPlanView(
       ...(conditional.has(entry.kind) ? {conditional:true as const} : {}),
     }))],
   };
+}
+
+function selectionOf(manifest: KindsManifest, selected: readonly string[] | undefined, vertex: string | undefined, pluginsOnly: boolean) {
+  const mode = vertex !== undefined ? 'vertex' : selected === undefined ? 'all' : 'kinds';
+  const entities = selected ?? (mode === 'all' ? [...manifest.kinds.keys()] : []);
+  const scope = readFillTargets(manifest, { entities, vertex }, pluginsOnly);
+  if (!scope.ok) throw new Error(scope.message);
+  const { order: kinds, entries } = scope.targets;
+  const requested = entries.filter(entry => entry.reason === 'requested').map(entry => entry.kind);
+  const targets: FillAdmission['targets'] = {
+    mode, kinds, requested, pluginsOnly, ...(scope.targets.vertex === undefined ? {} : { vertex: scope.targets.vertex }),
+  };
+  return { targets, entries };
+}
+
+export function describeFillPlan(manifest: KindsManifest, folder: string, selected: readonly string[] | undefined,
+  vertex: string | undefined, pluginsOnly: boolean, marks: readonly KindApplicability[],
+): FillPlanView {
+  const { targets, entries } = selectionOf(manifest, selected, vertex, pluginsOnly);
+  return fillPlanView(manifest, folder, targets.kinds, targets.requested, entries, pluginsOnly, marks);
+}
+
+export type ConfirmableFillPlan = FillPlanView & Pick<FillAdmission, 'planDigest' | 'executor'>;
+
+/** Prepares both views from one selection and declaration plan. The digest excludes display text and counters. */
+export function prepareFillAdmission(input: {
+  readonly folder: string;
+  readonly manifest: KindsManifest;
+  readonly files: ProductFileRead;
+  readonly lock: PluginLockRead;
+  readonly selected?: readonly string[];
+  readonly vertex?: string;
+  readonly pluginsOnly: boolean;
+  readonly executor: FillExecutorChoice;
+  readonly settings: FillAdmissionSettings;
+  readonly marks: readonly KindApplicability[];
+}): { readonly admission: FillAdmission; readonly view: ConfirmableFillPlan } {
+  const { folder, manifest, files, lock, selected, vertex, pluginsOnly, executor, settings, marks } = input;
+  const { targets, entries } = selectionOf(manifest, selected, vertex, pluginsOnly);
+  const { kinds, requested } = targets;
+  if (!lock.ok) throw new Error(`${folder}/${lock.file}:${lock.line}: ${lock.message}`);
+  const executable = planManifestFill(manifest, folder, kinds, true, requested, pluginsOnly);
+  const declaration = captureDeclarationPlan(executable);
+  const view = fillPlanView(manifest, folder, kinds, requested, entries, pluginsOnly, marks, executable);
+  const workflow = files.has(WORKFLOWS_FILE) ? firstFillStagesOfFiles(files, folder) : engineFirstFillStages();
+  const config = fillStageConfigurationFrom(files, folder);
+  assertPluginTurnsEnabled(executable.order, workflow, config);
+  const locks = new Map(lock.entries.map(entry => [entry.id, entry]));
+  const producers = declaration.order.map(id => {
+    const entry = locks.get(id);
+    return entry === undefined ? { id } : { id, version: entry.version, closure: entry.closure, path: entry.path };
+  });
+  const { errors, skipped, ...schedule } = declaration;
+  const { identity } = fillFolderIdentity(folder);
+  const repositories = [...identity.repos].sort((left, right) => byCodePoint(left.name, right.name));
+  const decision = {
+    version: 1, folder, repositories, targets, executor, settings, schedule, producers, stages: workflow.ok ? workflow.stages : [],
+    stageConfiguration: config.ok ? config.stages : {},
+    errors: errors.map(({ message: _message, ...error }) => error),
+    skipped: skipped.map(({ reason: _reason, ...skip }) => skip),
+    applicability: view.kinds.map(({kind, applicability}) => ({ kind, state: applicability.state })),
+    prerequisites: kinds.map(kind => [kind, prerequisiteKinds(manifest, kind)]),
+    runnable: view.units, needsAgent: view.needsAgent, added: view.added,
+  };
+  const planDigest = canonicalJsonDigest(JSON.parse(JSON.stringify(decision)));
+  return { admission: { planDigest, targets, executor, settings, declaration }, view: { ...view, planDigest, executor } };
 }

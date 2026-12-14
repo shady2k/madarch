@@ -3,6 +3,10 @@
  * bytes and configuration once per run; plugins interpret those bytes and publish
  * their declared graph outputs through the same generic publication path.
  */
+import { storedApplicability } from '../graph/applicability.js';
+import { writeContractOf } from '../graph/graph-writes.js';
+import { prepareFillAdmission } from '../knowledge/fill-plan.js';
+import { admittedDeclarations, FillPlanChanged, type FillAdmission } from '../fill/admission.js';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { sanitizeRepositoryUrl } from '../plugin/repository-input.js';
@@ -70,6 +74,7 @@ export interface StagesFillOptions {
   readonly database: FillDatabase;
   /** Repository path prefixes forwarded to ordinary plugin inputs. */
   readonly paths?: readonly string[];
+  readonly admission?: FillAdmission;
   /**
    * The kinds this run was asked for (madarch-stm0.6, decision 0035 items 11 and 31): their plugin turns only, in this
    * dependency order, and with a vertex the one entity it rewrites. Left out, the run fills every kind the manifest binds
@@ -212,13 +217,31 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
     const own = await snapshots.open(productRepositoryId(identity));
     return readFillManifests(own, folder);
   });
-  if (kindsRead.present) {
+  const locks = new Map(lockRead.ok ? lockRead.entries.map((entry) => [entry.id, entry] as const) : []);
+  const admission = options.admission;
+  if (admission !== undefined) {
+    try {
+      if (!kindsRead.present) throw new Error(`The product no longer declares a catalogue at ${folder}.`);
+      const manifest = kindsRead.manifest;
+      const marks = await storedApplicability(options.database, writeContractOf(manifest), { manifest, locks });
+      const missing = admission.declaration.order.find(id => !locks.has(id));
+      if (missing !== undefined) throw new Error(`${folder}/madarch/plugins.lock:1: selected producer ${missing} has no enabled lock.`);
+      const { mode, requested, vertex, pluginsOnly } = admission.targets;
+      const current = prepareFillAdmission({
+        folder, manifest, files, lock: lockRead, selected: mode === 'kinds' ? requested : undefined,
+        ...(vertex === undefined ? {} : { vertex }), pluginsOnly, marks,
+        executor: admission.executor, settings: admission.settings,
+      });
+      if (current.admission.planDigest !== admission.planDigest) {
+        throw new Error('The committed catalogue, producer configuration or applicability of a selected kind changed.');
+      }
+    } catch (error) {
+      throw new FillPlanChanged(error instanceof Error ? error.message : String(error));
+    }
+  } else if (kindsRead.present) {
     const plan = planManifestFill(kindsRead.manifest, folder, options.targets?.kinds, true, options.targets?.requested, options.targets?.pluginsOnly === true);
-    // An agent fill needs no cap (owner's decision, 2026-11-30): the run works until it has an answer, and the one
-    // hard bound it can be pressed with is an explicit smoke-run token cap.
     assertPluginTurnsEnabled(plan.order, files.has(WORKFLOWS_FILE) ? firstFillStagesOfFiles(files, folder) : engineFirstFillStages(), fillStageConfigurationFrom(files, folder));
   }
-  const locks = new Map(lockRead.ok ? lockRead.entries.map((entry) => [entry.id, entry] as const) : []);
   // The plugins whose turn drives an agent: their units stand on every pin the run reads, because an agent turn may read
   // the product's own files as its roots, where a deterministic plugin enumerates the linked repositories (madarch-aljjs).
   const agentPlugins = new Set([...(kindsRead.present ? kindsRead.manifest.plugins?.values() ?? [] : [])].filter((plugin) => plugin.declaration?.agent !== undefined).map((plugin) => plugin.id));
@@ -271,7 +294,7 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
       // The product's plugins and the graph their turns read (decision 0035, items 15 and 20): the lock names the exact
       // version and closure, the manifest names the kinds and documents, and the store is where the file units stand.
       ...(kindsRead.present
-        ? { plugins: (pluginWiring={ ...(options.pluginAgent === undefined ? {} : { agent: options.pluginAgent }), productFolder: folder, get pinnedRepositories() { return pinnedCodeRepositories(); }, expectedCodeRepositories: read.product ? identity.repos.length : 1, manifest: kindsRead.manifest, locks, owner: options.database, snapshots, ...(options.store === undefined ? {} : { traces: resolve(options.store, 'traces'), store: resolve(options.store) }), ...(options.prepareRepositoryInputs === undefined ? {} : { prepareRepositoryInputs: options.prepareRepositoryInputs }), contract, ...(options.paths === undefined ? {} : { paths: options.paths }), ...(options.releaseHashes === undefined ? {} : { releaseHashes: options.releaseHashes }), ...(options.targets === undefined ? {} : { targets: options.targets }), ...(kindsRead.manifest.journal?.debug === true ? { debug: true } : {}), ...(process.env['MADARCH_PLUGIN_CGROUP'] === undefined ? {} : { cgroupParent: process.env['MADARCH_PLUGIN_CGROUP'] }), ...(options.unconfined === true ? { unconfined: true } : {}), ...(agentUsage === undefined ? {} : { agentUsage }), ...(pause === undefined ? {} : { pause }) }) }
+        ? { plugins: (pluginWiring={ ...(options.pluginAgent === undefined ? {} : { agent: options.pluginAgent }), productFolder: folder, get pinnedRepositories() { return pinnedCodeRepositories(); }, expectedCodeRepositories: read.product ? identity.repos.length : 1, manifest: kindsRead.manifest, locks, ...(admission === undefined ? {} : { declarations: admittedDeclarations(admission.declaration) }), owner: options.database, snapshots, ...(options.store === undefined ? {} : { traces: resolve(options.store, 'traces'), store: resolve(options.store) }), ...(options.prepareRepositoryInputs === undefined ? {} : { prepareRepositoryInputs: options.prepareRepositoryInputs }), contract, ...(options.paths === undefined ? {} : { paths: options.paths }), ...(options.releaseHashes === undefined ? {} : { releaseHashes: options.releaseHashes }), ...(options.targets === undefined ? {} : { targets: options.targets }), ...(kindsRead.manifest.journal?.debug === true ? { debug: true } : {}), ...(process.env['MADARCH_PLUGIN_CGROUP'] === undefined ? {} : { cgroupParent: process.env['MADARCH_PLUGIN_CGROUP'] }), ...(options.unconfined === true ? { unconfined: true } : {}), ...(agentUsage === undefined ? {} : { agentUsage }), ...(pause === undefined ? {} : { pause }) }) }
         : {}),
     });
     span.setAttribute('madarch.stages', held.all().length);
