@@ -700,6 +700,7 @@ beforeEach(async () => {
       return answer(url.pathname, { agent: offeredAgent, ...offered });
     }
     if (url.pathname.endsWith('/api/status')) return answer(url.pathname, { fill: { state: 'idle' }, product: { id: 'p1', name: 'Portal' }, repositories: [{ name: 'app', filled: true }] });
+    if (url.pathname.endsWith('/api/pairing-requests')) return answer(url.pathname, { data: [] });
     if (url.pathname.endsWith('/api/settings')) {
       if (method === 'POST') {
         const asked = body as { pluginsUnconfined?: boolean } | null;

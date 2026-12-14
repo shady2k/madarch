@@ -431,16 +431,14 @@ function productFolder(
 }
 
 /**
- * `madarch catalogue update` (ALX-3472): the product's manifest gains the starter rules it does not declare, so a rule
- * the engine gained reaches a product that existed before it. The product's own rules, kinds, thresholds and formatting
- * are left as they are, and a product with no manifest is refused with its path.
+ * Updates the starter catalogue in the product's working tree. The server's existing manifest watcher publishes
+ * the validated declarations. A product with no catalogue is refused with its path.
  */
-export function catalogueUpdateCommand(options: { folder?: string; cwd: string }): LifecycleOutcome {
+export function catalogueUpdateCommand(options: { folder?: string; cwd: string; kindsOnly?: boolean }): LifecycleOutcome {
   const place = productFolder(options.folder, options.cwd);
   if ('refused' in place) return refused2([], place.refused);
-  const updated = updateProductCatalogue({ productFolder: place.folder });
-  return updated.exit === 0 ? done([`folder: ${place.folder}`, ...updated.prints])
-    : { prints: [`folder: ${place.folder}`], errors: [...updated.errors], exit: updated.exit === 2 ? 2 : 1 };
+  const updated = updateProductCatalogue({ productFolder: place.folder, kindsOnly: options.kindsOnly === true });
+  return { prints: [`folder: ${place.folder}`, ...updated.prints], errors: [...updated.errors], exit: updated.exit };
 }
 
 /** The state lines one bootstrap's reports print: what was cloned, what stood and was left as it is, what failed. */

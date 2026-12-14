@@ -67,6 +67,11 @@ test.each([{ end_state: 'partial', problems: 0 }, { end_state: 'complete', probl
         }, [fillEdge('system.run-inherited-unit', 'system.run', run, 'system.unit', unit)]);
       });
       expect(await stepOf(owner, 'original')).toMatchObject({ outcome: 'insufficient-evidence' });
+      const direct = await readFillRunDetail(owner, 'original', { now: 20, detail: true, stepPlan, pluginExecutors: new Map([['fixture', 'agent']]), executionModel: 'model-A' });
+      const reused = await readFillRunDetail(owner, 'inheriting', { now: 20, detail: true, stepPlan, pluginExecutors: new Map([['fixture', 'agent']]), executionModel: 'model-B' });
+      if (direct === null || !('steps' in direct) || reused === null || !('steps' in reused)) throw new Error('Missing steps');
+      expect(direct.steps[0]).toMatchObject({ executorType: 'agent', model: 'model-A' });
+      expect(reused.steps[0]?.model).toBeUndefined();
       expect(await stepOf(owner, 'inheriting')).toMatchObject({
         state: 'settled', outcome: 'insufficient-evidence',
         reuse: { runId: 'original', generation: 1, outcome: 'insufficient-evidence' },
@@ -75,6 +80,20 @@ test.each([{ end_state: 'partial', problems: 0 }, { end_state: 'complete', probl
     } finally { await owner.close(); }
   },
 );
+
+test('run detail keeps journal order when planning adds steps without a saved plan', async () => {
+  const owner = await createTestDatabaseOwner();
+  try {
+    await seed(owner, 'dynamic-order');
+    const second = `${stage}/a`;
+    await createUnit(owner, { runId: 'dynamic-order', unitId: second, product: 'fixture', stageId: stage, scopeKey: 'another', at: 8, inputsDigest: 'second', retries: 0 });
+    await writeOrchestration(owner, tx => recordUnitPlanIn(tx, { runId: 'dynamic-order', unitId: second, generation: 1, stageId: stage, stageUnitId: 'a', scope: kind, stagePosition: 0, planPosition: 0, at: 8 }));
+    const detail = await readFillRunDetail(owner, 'dynamic-order', { now: 20, detail: true });
+    if (detail === null || !('steps' in detail)) throw new Error('Missing steps');
+    expect(detail.steps.map(step => [step.unitId, step.order])).toContainEqual([unitId, 0]);
+    expect(detail.steps.map(step => [step.unitId, step.order])).toContainEqual([second, 1]);
+  } finally { await owner.close(); }
+});
 
 test('a legacy publication event does not certify empty change history', async () => {
   const owner = await createTestDatabaseOwner();
@@ -172,7 +191,7 @@ test.each([
         created: mixedRetry ? [{ kind, journal: { runId, unitId, generation: 1 } }] : [], updated: [], retired: [],
       },
     });
-    expect(projected?.changes.counts).toEqual(mixedRetry ? { created: 1, updated: 0, retired: 0 } : version === 1 ? { created: 0, updated: 0, retired: 0 } : undefined);
+    expect(projected?.changes.counts).toEqual(!mixedRetry && version === 1 ? { created: 0, updated: 0, retired: 0 } : undefined);
     expect(projected?.changes.items?.length).toBe(mixedRetry ? 1 : version === 1 ? 0 : undefined);
 
     await writeOrchestration(owner, async tx => {

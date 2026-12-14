@@ -6,7 +6,9 @@ import { parse, serialize } from 'hono/utils/cookie';
 import { z } from 'zod';
 import { browserSessionMaxAge, type BrowserAuthorization } from '../adapters/browser-authorization.js';
 import { cliAccessToken, delegatedAccessToken, fillAccessToken, loginCode } from '../operations/credentials.js';
+import { localSignInEnabled } from '../local-sign-in.js';
 import { invalidRequest, issuePath, queryRefusal } from './request-validation.js';
+import { pairingRoutes } from './pairing.js';
 import { readLoginApp, serveAppAssets } from './wiki-app.js';
 
 const sessionName = 'madarch-session';
@@ -23,8 +25,15 @@ export type HttpActor =
 
 type MountedRoute = { method: string; path: string };
 export type ClassifiedHttpRoute = MountedRoute & { access: 'pre-login' | 'authenticated' };
+type LoginApp = { readonly html?: string; readonly assets: ReadonlySet<string> };
+/**
+ * The path segments a data or asset surface owns: the first segment of the root path, and the
+ * first segment after a product's prefix (`/products/<product>/`). A page whose own path happens
+ * to hold a segment named `api` is still a page a person reads.
+ */
+const technicalSegments = new Set(['api', 'graphql', 'assets']);
 
-type Route = (request: Request, url: URL) => Promise<Response> | Response;
+type Route = (request: Request, url: URL, peer?: string) => Promise<Response> | Response;
 
 function refusal(status: number, code: string, message: string, field?: string): Response {
   return Response.json({ error: { code, message, ...(field === undefined ? {} : { field }) } }, {
@@ -34,6 +43,43 @@ function refusal(status: number, code: string, message: string, field?: string):
 
 function unauthorized(): Response {
   return refusal(401, 'INVALID_TOKEN', 'Sign in using the link printed by madarch start or madarch login.');
+}
+
+/** Whether a path names a data or asset surface rather than a page. */
+function isDataSurface(pathname: string): boolean {
+  const segments = pathname.split('/');
+  const root = segments[1]?.toLowerCase() ?? '';
+  if (technicalSegments.has(root)) return true;
+  const product = segments[3]?.toLowerCase() ?? '';
+  return root === 'products' && technicalSegments.has(product);
+}
+
+/** A plain browser navigation: a GET that names no credential, asks for a page, and reads no data surface. */
+function isPageNavigation(request: Request, url: URL): boolean {
+  if (request.method !== 'GET' || request.headers.get('authorization') !== null) return false;
+  const accept = request.headers.get('accept');
+  if (accept === null || !accept.toLowerCase().includes('text/html')) return false;
+  return !isDataSurface(url.pathname);
+}
+
+/**
+ * The unauthenticated answer to a browser navigation is the sign-in screen itself, the very
+ * bytes `GET /login` serves. Every page path gets the same answer, so the response never
+ * reveals whether a product or a route exists before the session is known, and a tree whose
+ * `login.html` was never built keeps the strict JSON refusal instead of reporting the build.
+ */
+function signInScreen(request: Request, url: URL, login: LoginApp): Response | undefined {
+  const html = login.html;
+  if (html === undefined || !isPageNavigation(request, url)) return undefined;
+  return new Response(html, {
+    status: 401,
+    headers: {
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'no-store',
+      'referrer-policy': 'no-referrer',
+      vary: 'Accept',
+    },
+  });
 }
 
 function invalid(field: string): Response {
@@ -66,15 +112,20 @@ function withSession(response: Response, session: string, secure: boolean): Resp
  * This exact method/path table is the whole pre-login surface. Its entries answer at the
  * boundary and never continue into either Hono app. Every other request is authenticated
  * before route matching, redirection, product selection, or the operation registry.
+ *
+ * `POST /api/login` spends a one-time code (the link `madarch login` prints, and the CLI's
+ * exchange); `POST /api/auth/local` is the local one-click sign-in of the sign-in screen and
+ * needs no code. Both require this site's Origin, and neither admits a Bearer credential.
  */
 export function createHttpAccess(options: {
   readonly appFolder: string | undefined;
-  readonly authorization: BrowserAuthorization;
+  readonly authorization: Pick<BrowserAuthorization, 'exchange' | 'authenticateBearer' | 'authenticate' | 'renew' | 'localSession'>;
   readonly delegated?: DelegatedAccess;
   readonly daemonToken: string | undefined;
   readonly publicOrigin?: URL;
 }) {
   const login = readLoginApp(options.appFolder);
+  const pairing = pairingRoutes(options.delegated?.pairing);
   const routes = new Map<string, Route>([
     ['GET /healthz', (_request, url) => queryRefusal(url) ?? new Response(null, { status: 204 })],
     ['GET /api/daemon', (_request, url) => {
@@ -94,7 +145,10 @@ export function createHttpAccess(options: {
         headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' },
       });
     }],
+    ['POST /api/pairing/requests', pairing.start],
+    ['POST /api/pairing/claim', pairing.claim],
     ['POST /api/login', (request, url) => exchange(request, url, 'browser')],
+    ['POST /api/auth/local', (request, url) => localSignIn(request, url)],
     ['POST /api/auth/cli/exchange', (request, url) => exchange(request, url, 'cli')],
   ]);
   for (const path of login.assets) routes.set('GET ' + path, (_request, url) => {
@@ -102,6 +156,23 @@ export function createHttpAccess(options: {
     if (invalidQuery !== undefined) return invalidQuery;
     return serveAppAssets(options.appFolder!, path) ?? new Response(null, { status: 404 });
   });
+
+  async function localSignIn(request: Request, url: URL): Promise<Response> {
+    const invalidQuery = queryRefusal(url);
+    if (invalidQuery !== undefined) return invalidQuery;
+    if (!localSignInEnabled()) return refusal(404, 'NOT_FOUND', 'This installation does not offer local sign-in.');
+    if (!sameOrigin(request, url)) return refusal(403, 'FORBIDDEN', 'Confirm sign-in on this site.');
+    if (request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'application/json') {
+      return refusal(415, 'UNSUPPORTED_MEDIA_TYPE', 'Expected application/json.', 'content-type');
+    }
+    const length = z.coerce.number().int().min(1).max(512).safeParse(request.headers.get('content-length'));
+    if (!length.success) return invalid('content-length');
+    const input = z.strictObject({}).safeParse(await request.json().catch(() => undefined));
+    if (!input.success) return invalidRequest(issuePath(input.error.issues[0]!), 'Invalid sign-in request.');
+    if (request.headers.get('authorization') !== null) return unauthorized();
+    const session = await options.authorization.localSession();
+    return withSession(new Response(null, { status: 204 }), session, url.protocol === 'https:');
+  }
 
   async function exchange(request: Request, url: URL, audience: 'browser' | 'cli'): Promise<Response> {
     const invalidQuery = queryRefusal(url);
@@ -147,7 +218,7 @@ export function createHttpAccess(options: {
         url.port = external.port;
       }
       const preLogin = routes.get(request.method + ' ' + url.pathname);
-      if (preLogin !== undefined) return await preLogin(request, url);
+      if (preLogin !== undefined) return await preLogin(request, url, peer);
       const authorizedRequest = forwarded ? new Request(url, request) : request;
       const authorization = request.headers.get('authorization');
       const status = request.method === 'GET' && url.pathname === '/api/auth/status';
@@ -179,9 +250,9 @@ export function createHttpAccess(options: {
       }
       if (status) return unauthorized();
       const session = credential.safeParse(parse(request.headers.get('cookie') ?? '', sessionName)[sessionName]);
-      if (!session.success) return unauthorized();
+      if (!session.success) return signInScreen(request, url, login) ?? unauthorized();
       const principal = await options.authorization.authenticate(session.data);
-      if (principal === undefined) return unauthorized();
+      if (principal === undefined) return signInScreen(request, url, login) ?? unauthorized();
       if (!safeMethods.has(request.method) && (!sameOrigin(request, url) || !csrfMatches(request, session.data))) {
         return refusal(403, 'FORBIDDEN', 'Use this site and supply its browser session CSRF token.');
       }

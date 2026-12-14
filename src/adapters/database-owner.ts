@@ -157,6 +157,7 @@ function graphCheckAttributes(before: GraphCheckStats, after: GraphCheckStats): 
  * keeps data in it.
  */
 export interface TransactionOptions {
+  readonly serializable?: boolean;
   readonly signal?: AbortSignal;
 }
 
@@ -310,7 +311,7 @@ class PostgresOwner implements DatabaseOwner {
   }
 
   transaction<T>(kind: SqlTransactionKind, work: (transaction: OuterTransaction) => Promise<T>, options: TransactionOptions = {}): Promise<T> {
-    return this.transactionWork(kind, work, options.signal);
+    return this.transactionWork(kind, work, options);
   }
 
   run<T>(work: (executor: OuterTransaction) => Promise<T>): Promise<T> {
@@ -387,7 +388,7 @@ class PostgresOwner implements DatabaseOwner {
     });
   }
 
-  private async transactionWork<T>(kind: SqlTransactionKind, work: (transaction: OuterTransaction) => Promise<T>, signal?: AbortSignal): Promise<T> {
+  private async transactionWork<T>(kind: SqlTransactionKind, work: (transaction: OuterTransaction) => Promise<T>, { signal, serializable }: TransactionOptions): Promise<T> {
     signal?.throwIfAborted();
     this.ensureOpen();
     this.ensureOutsideOwnWork();
@@ -426,7 +427,7 @@ class PostgresOwner implements DatabaseOwner {
       if (graphDiagnostics) await this.named(async () => await prepareGraphDiagnostics(client));
       const begin = kind === 'snapshot'
         ? 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY'
-        : 'BEGIN ISOLATION LEVEL READ COMMITTED';
+        : serializable ? 'BEGIN ISOLATION LEVEL SERIALIZABLE' : 'BEGIN ISOLATION LEVEL READ COMMITTED';
       await withSpan('db.query', { 'db.system': 'postgres', 'db.sql.bytes': Buffer.byteLength(begin) }, async (span) => {
         const answer = await query(begin);
         span.setAttribute('db.rows', answer.rows.length);
@@ -819,7 +820,7 @@ export function boundedReadOwner(owner: DatabaseOwner, options: BoundedReadOptio
             return result;
           });
           return await work(tx);
-        }, { signal: together(held?.signal) });
+        }, { ...held, signal: together(held?.signal) });
       } finally {
         release();
       }

@@ -7,7 +7,7 @@ import { decodeValue, operationPath } from '../operations/http-values.js';
 import { operations } from '../operations/registry.js';
 import type { WorkImportReport } from '../operations/work.js';
 import { withSpan } from '../obs/trace.js';
-import { apiAddress, CredentialError, resolveCliCredential, verifyPersonCliCredential } from './cli-authorization.js';
+import { apiAddress, API_URL_OPTION_HELP, CredentialError, PRODUCT_OPTION_HELP, resolveCliCredential, resolveCliEndpoint, verifyPersonCliCredential } from './cli-authorization.js';
 import { credentialHelp, fillAccessToken } from '../operations/credentials.js';
 import { daemonUrl } from './daemon.js';
 import { productsHome } from './home.js';
@@ -66,16 +66,106 @@ function printAnswer(value: unknown, json: boolean, graph = true): void {
   if (answer._meta?.truncated) console.error('The response is truncated. Continue with the cursor from --json.');
 }
 
-function operationUrl(options: LocationOptions): URL {
-  const scoped = process.env.MADARCH_RUN_TOKEN !== undefined;
-  const endpoint = scoped ? process.env.MADARCH_API_URL : options.apiUrl ?? process.env.MADARCH_API_URL;
+class ArgumentError extends Error {}
+
+function scopedOperationUrl(options: LocationOptions): URL {
+  const endpoint = process.env.MADARCH_API_URL;
   const local = endpoint === undefined ? daemonUrl({ home: options.home, preferPublic: true }) : undefined;
   if (endpoint === undefined && local === undefined) throw new Error('No madarch daemon is running for this products home. Run madarch start.');
   const url = apiAddress(endpoint ?? local!);
-  if (scoped && (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || url.pathname !== '/')) {
+  if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || url.pathname !== '/') {
     throw new Error('The fill endpoint must be HTTP on 127.0.0.1.');
   }
   return url;
+}
+
+async function operationEndpoint(options: LocationOptions): Promise<{ url: URL; local: boolean }> {
+  if (process.env.MADARCH_RUN_TOKEN !== undefined) return { url: scopedOperationUrl(options), local: false };
+  return await resolveCliEndpoint({ apiUrl: options.apiUrl, home: options.home });
+}
+
+/** The product folder a `--product` value names: a plain name or a folder path, reduced to its last segment. */
+function productNameOf(given: string): string {
+  const trimmed = given.trim();
+  const name = basename(resolve(trimmed));
+  if (!operationPathValue.safeParse(name).success) {
+    throw new ArgumentError(`--product ${JSON.stringify(given)} does not name a valid product folder.`);
+  }
+  return name;
+}
+
+function decodedProductSegment(raw: string, source: string): string {
+  let name: string;
+  try { name = decodeURIComponent(raw); } catch { throw new ArgumentError(`${source} has an invalid product name encoding.`); }
+  if (!operationPathValue.safeParse(name).success) {
+    throw new ArgumentError(`${source} does not name a valid product.`);
+  }
+  return name;
+}
+
+/**
+ * Applies the explicit endpoint contract: a server URL with `--product` selects that product's route; a product URL
+ * stands as it is and agrees with `--product` when both are given; a bare server URL answers which product to use.
+ */
+function explicitProductRoute(address: URL, product: string | undefined): { route?: string; discover: boolean } {
+  let collapsed = address.pathname;
+  while (collapsed.includes('//')) collapsed = collapsed.replaceAll('//', '/');
+  const path = collapsed.length > 1 && collapsed.endsWith('/') ? collapsed.slice(0, -1) : collapsed;
+  if (path === '/') {
+    if (product !== undefined) return { route: productWikiBase(productNameOf(product)), discover: false };
+    return { discover: true };
+  }
+  if (path === '/products') {
+    throw new ArgumentError(`The --api-url ${address.href} names no product: append /products/<name> or pass --product <name>.`);
+  }
+  if (path.startsWith('/products/')) {
+    const raw = path.slice('/products/'.length);
+    if (raw === '' || raw.includes('/')) {
+      throw new ArgumentError(`The --api-url ${address.href} is not a product URL of the form http://host:port/products/<name>.`);
+    }
+    const name = decodedProductSegment(raw, `The --api-url ${address.href}`);
+    if (product !== undefined) {
+      const given = productNameOf(product);
+      if (given !== name) {
+        throw new ArgumentError(`--product ${JSON.stringify(product)} conflicts with the product ${JSON.stringify(name)} named in --api-url ${address.href}.`);
+      }
+    }
+    return { route: productWikiBase(name), discover: false };
+  }
+  if (product !== undefined) {
+    throw new ArgumentError(`--product ${JSON.stringify(product)} needs a server or product --api-url, not ${address.href}.`);
+  }
+  return { discover: false };
+}
+
+async function discoverProductRoute(address: URL, credential: Awaited<ReturnType<typeof resolveCliCredential>>): Promise<string | undefined> {
+  const headers = { accept: 'application/json', authorization: `Bearer ${credential.token}` };
+  const response = await withSpan('cli.product.discover', { 'server.origin': address.origin }, () => fetch(new URL('/api/products', address.origin), {
+    headers, redirect: 'error', signal: AbortSignal.timeout(10_000),
+  })).catch(() => undefined);
+  if (response === undefined) throw new Error(`The server at ${address.origin} could not be reached to list products.`);
+  if (response.status === 401) throw new CredentialError(`The server refused the ${credential.source} credential.`);
+  if (response.status === 404) return undefined;
+  if (!response.ok) {
+    throw new Error(`The server at ${address.origin} could not list products (HTTP ${response.status}).`);
+  }
+  const body = await response.json().catch(() => undefined) as { products?: unknown } | undefined;
+  if (!Array.isArray(body?.products)) {
+    throw new ArgumentError(`The server at ${address.origin} did not answer which product to use: supply --product <name> or a product URL (http://host:port/products/<name>).`);
+  }
+  const folders = body.products.flatMap(item => {
+    if (typeof item === 'string') return [item];
+    if (item !== null && typeof item === 'object' && typeof (item as { folder?: unknown }).folder === 'string') return [(item as { folder: string }).folder];
+    return [];
+  });
+  if (folders.length === 0) {
+    throw new ArgumentError(`No product is available at ${address.origin}: supply --product <name> or a product URL.`);
+  }
+  if (folders.length > 1) {
+    throw new ArgumentError(`The server at ${address.origin} serves several products (${folders.join(', ')}): supply --product <name> or a product URL.`);
+  }
+  const name = decodedProductSegment(encodeURIComponent(folders[0]!), `The product at ${address.origin}`);
+  return productWikiBase(name);
 }
 
 function setInput(input: Record<string, unknown>, path: readonly (string | number)[], value: unknown): void {
@@ -92,12 +182,12 @@ function cliValue(value: string | boolean, type: import('../operations/contract.
   return type === 'strings' ? value.split(',').map(word => word.trim()) : decodeValue(value, type);
 }
 
-function assignments(entries: string[]): Record<string, unknown> {
+function assignments(entries: string[], option: string): Record<string, unknown> {
   const result: Record<string, unknown> = Object.create(null);
   for (const entry of entries) {
     const equals = entry.indexOf('=');
     const name = entry.slice(0, equals);
-    if (equals <= 0 || Object.hasOwn(result, name)) throw new Error('--field requires a unique name=value.');
+    if (equals <= 0 || Object.hasOwn(result, name)) throw new Error(`--${option} requires a unique name=value.`);
     const value = entry.slice(equals + 1);
     try { result[name] = JSON.parse(value); }
     catch { result[name] = value; }
@@ -105,35 +195,65 @@ function assignments(entries: string[]): Record<string, unknown> {
   return result;
 }
 
+const optionFlag = (name: string) => Array.from(name, letter => letter >= 'A' && letter <= 'Z' ? '-' + letter.toLowerCase() : letter).join('');
+
 function requestFailure(error: unknown, options: LocationOptions): number {
-  const code = error instanceof CredentialError ? 'INVALID_TOKEN' : 'OPERATION_UNAVAILABLE';
+  const code = error instanceof CredentialError ? 'INVALID_TOKEN' : error instanceof ArgumentError ? 'INVALID_ARGUMENT' : 'OPERATION_UNAVAILABLE';
   printAnswer(failure(code, error instanceof Error ? error.message : String(error)).answer, options.json === true);
-  return 1;
+  return code === 'INVALID_ARGUMENT' ? 2 : 1;
+}
+
+function localProductOf(options: LocationOptions): { route?: string; folder: string; home: string } {
+  const home = resolve(productsHome(process.env, options.home));
+  const productOption = options.product;
+  const named = productOption !== undefined && basename(productOption) === productOption && operationPathValue.safeParse(productOption).success;
+  const folder = named ? resolve(home, productOption) : resolve(productOption ?? process.cwd());
+  let product = productInHome(folder, home);
+  if (product === undefined && !named) {
+    const located = whereAmI({ folder });
+    if (located.outcome !== 'none' && located.outcome !== 'refused') product = productInHome(located.product, home);
+  }
+  return { route: product === undefined ? undefined : productWikiBase(basename(product.folder)), folder, home };
 }
 
 async function request(entry: Operation, options: LocationOptions, path: string, input: Record<string, unknown>, argv: readonly string[], stdin?: string): Promise<number> {
   const runToken = process.env.MADARCH_RUN_TOKEN;
   let productRoute: string | undefined;
-  if (process.env.MADARCH_RUN_TOKEN === undefined && (options.apiUrl ?? process.env.MADARCH_API_URL) === undefined) {
-    const folder = resolve(options.product ?? process.cwd());
-    const home = resolve(productsHome(process.env, options.home));
-    let product = productInHome(folder, home);
-    if (product === undefined && (['entity', 'work', 'access'].includes(entry.command![0]!))) {
-      const located = whereAmI({ folder });
-      if (located.outcome !== 'none' && located.outcome !== 'refused') product = productInHome(located.product, home);
-    }
-    if (product === undefined) {
-      printAnswer(failure('OPERATION_UNAVAILABLE', `The folder ${JSON.stringify(folder)} is not a product in ${JSON.stringify(home)}.`, '/product').answer as GraphAnswer, options.json === true);
-      return 2;
-    }
-    productRoute = productWikiBase(basename(product.folder));
-  }
+  let discoverProduct = false;
   let credential;
   let address: URL;
+  let endpoint: { url: URL; local: boolean };
   try {
-    address = operationUrl(options);
+    endpoint = await operationEndpoint(options);
+  } catch (error) {
+    // Preserve a refusal for an explicit path even if its daemon is down.
+    if (runToken === undefined && options.apiUrl === undefined && process.env.MADARCH_API_URL === undefined &&
+        (options.home === undefined || (options.product !== undefined && basename(options.product) !== options.product))) {
+      const local = localProductOf(options);
+      if (local.route === undefined) {
+        printAnswer(failure('OPERATION_UNAVAILABLE', `The folder ${JSON.stringify(local.folder)} is not a product in ${JSON.stringify(local.home)}.`, '/product').answer as GraphAnswer, options.json === true);
+        return 2;
+      }
+    }
+    return requestFailure(error, options);
+  }
+  try {
+    address = endpoint.url;
+    if (runToken === undefined && endpoint.local) {
+      const local = localProductOf(options);
+      if (local.route === undefined) {
+        printAnswer(failure('OPERATION_UNAVAILABLE', `The folder ${JSON.stringify(local.folder)} is not a product in ${JSON.stringify(local.home)}.`, '/product').answer as GraphAnswer, options.json === true);
+        return 2;
+      }
+      productRoute = local.route;
+    } else if (runToken === undefined) {
+      const resolved = explicitProductRoute(address, options.product);
+      productRoute = resolved.route;
+      discoverProduct = resolved.discover;
+    }
     if (runToken === undefined) {
       credential = await resolveCliCredential(address.origin, options.tokenFile);
+      if (discoverProduct) productRoute = await discoverProductRoute(address, credential);
     } else if (!fillAccessToken.safeParse(runToken).success || options.tokenFile !== undefined || options.apiUrl !== undefined) {
       throw new CredentialError('The fill command requires its own MADARCH_RUN_TOKEN and its pinned endpoint.');
     }
@@ -272,7 +392,7 @@ function stdinHelp(entry: Operation): string {
 async function localRequest(entry: Operation, options: LocationOptions, input: unknown): Promise<number> {
   try {
     if (process.env.MADARCH_RUN_TOKEN !== undefined) throw new CredentialError('Local operations are unavailable during a fill attempt.');
-    const { origin } = operationUrl(options);
+    const { origin } = (await operationEndpoint(options)).url;
     await verifyPersonCliCredential(origin, options.tokenFile);
   } catch (error) {
     return requestFailure(error, options);
@@ -320,7 +440,7 @@ export function configureOperationCommands(root: Command, name: string, accept: 
   if (name === 'fill' && audience === 'published') {
     root.option('--probe-acp', 'Report the agents available on this machine').option('--json', 'Print JSON')
       .option('--token-file <path>', 'Read the token from a file')
-      .option('--api-url <url>', 'HTTP base URL of the product').option('--home <folder>', 'Products home for local daemon discovery');
+      .option('--api-url <url>', API_URL_OPTION_HELP).option('--home <folder>', 'Products home for local daemon discovery');
     root.action(async () => {
       const options = root.opts<LocationOptions & { probeAcp?: boolean }>();
       if (!options.probeAcp) { root.outputHelp(); return; }
@@ -332,7 +452,7 @@ export function configureOperationCommands(root: Command, name: string, accept: 
         return;
       }
       try {
-        const { origin } = operationUrl(options);
+        const { origin } = (await operationEndpoint(options)).url;
         await verifyPersonCliCredential(origin, options.tokenFile);
       } catch (error) {
         accept(requestFailure(error, options));
@@ -357,9 +477,9 @@ export function configureOperationCommands(root: Command, name: string, accept: 
     const entry = variants.find(variant => variant.argument !== undefined) ?? variants[0]!;
     const argument = entry.argument;
     command.description(entry.help).addHelpText('after', `\nExample:\n  ${entry.example}`)
-      .option('--product <folder>', 'Product folder (defaults to the current folder)')
+      .option('--product <name>', PRODUCT_OPTION_HELP)
       .option('--home <folder>', 'Products home for local daemon discovery')
-      .option('--api-url <url>', 'HTTP base URL of the product')
+      .option('--api-url <url>', API_URL_OPTION_HELP)
       .option('--json', 'Print the JSON response');
     if (audience === 'published') {
       command.option('--token-file <path>', 'Read the token from a file');
@@ -371,7 +491,7 @@ export function configureOperationCommands(root: Command, name: string, accept: 
     const args = [argument, entry.trailingArgument].filter(arg => arg !== undefined);
     for (const arg of args) command.argument(`[${arg.name}${arg.variadic ? '...' : ''}]`, arg.help);
     for (const option of entry.options ?? []) {
-      const flag = Array.from(option.name, letter => letter >= 'A' && letter <= 'Z' ? '-' + letter.toLowerCase() : letter).join('');
+      const flag = optionFlag(option.name);
       const spelling = `--${flag}${option.type === 'boolean' ? '' : ' <value>'}`;
       if (option.repeat || option.repeatJson) command.option(spelling, option.help, (value: string, prior: string[]) => [...prior, value], []);
       else command.option(spelling, option.help);
@@ -407,7 +527,7 @@ export function configureOperationCommands(root: Command, name: string, accept: 
           }
           for (const option of parameters) {
             const given = options[option.name]!;
-            setInput(input, option.path ?? [option.name], Array.isArray(given) ? option.type === 'assignments' ? assignments(given) : option.repeatJson ? given.map(word => JSON.parse(word)) : given : cliValue(given, option.type));
+            setInput(input, option.path ?? [option.name], Array.isArray(given) ? option.type === 'assignments' ? assignments(given, optionFlag(option.name)) : option.repeatJson ? given.map(word => JSON.parse(word)) : given : cliValue(given, option.type));
           }
           if (entry.stdinText !== undefined) input[entry.stdinText] = process.stdin.isTTY ? '' : new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(await Bun.stdin.arrayBuffer());
           if (entry.fileArgument !== undefined) {

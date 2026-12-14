@@ -3,7 +3,7 @@ import type { DelegatedAttribution } from '../delegated-access.js';
 import { randomBirthUid } from './uid.js';
 import type { WriteCapability } from './write.js';
 import type { OuterTransaction } from '../adapters/database-owner.js';
-import { graphContractVersion, hasExactKey, type EdgeDraft, type EntityRefDraft, type FieldContract, type KeyValueDraft } from '../graph/contract.js';
+import { endpointKindNames, graphContractVersion, hasExactKey, type EdgeDraft, type EntityRefDraft, type FieldContract, type GraphContract, type KeyValueDraft, type VertexContract } from '../graph/contract.js';
 import { acquireGraphWriteLock, bindWriteCapability, ensureVertex, publishGraphDrafts, removeEntity, requireWriteCapability, SourceScopeRefusal, UidBirthCollision, writeAssertions } from '../graph/write.js';
 import { withAssertionContract } from './system-contract.js';
 import { graphContractOf } from '../fill/stages/plugin-contract.js';
@@ -15,14 +15,17 @@ import { activeExistenceSql, assertionRevision, loadAssertions, loadAssertionsBa
 import { activateGraphProducer, producerIdentityOf, requirePublicationBinding, type ProducerBinding } from './producer-binding.js';
 import { selectAssertions } from './assertion-selection.js';
 import { catalogueRequests, parseRequest } from './door-contract.js';
-import { fits, GraphRefusal } from './validation.js';
+import { fieldPath, fits, GraphRefusal } from './validation.js';
 import { entityId, EntityIdRefusal, resolveEntityId } from './entity-id.js';
 import { creatingOperationOf, personWordsOf, requestBytes, type PersonRequest, RequestRefusal } from './person-request.js';
+import { readPublishedManifestWithRevision } from './manifest-publication.js';
 
 export type AuthoredAction = 'list' | 'read' | 'create' | 'edit' | 'delete' | 'schema';
 export interface AuthoredArguments {
   readonly uid?: string;
   readonly values?: Readonly<Record<string, unknown>>;
+  readonly keyEdges?: Readonly<Record<string, string>>;
+  readonly catalogueRevision?: string;
   readonly words?: string;
   readonly ifRevision?: string;
   readonly recordUnchanged?: boolean;
@@ -56,18 +59,48 @@ export class AuthoredRefusal extends Error {
   }
 }
 
+export function requireAuthoredRevision(expected: string, current: string | undefined): void {
+  if (expected === current) return;
+  const refusal = new GraphRefusal('/catalogueRevision', 'the current published catalogue revision', expected, 'CONTRACT_CONFLICT');
+  throw new AuthoredRefusal(412, refusal.message, undefined, refusal);
+}
+
+/** Fence a prepared write against catalogue publication until the transaction commits. */
+export async function fenceAuthoredCatalogue(tx: OuterTransaction, revision: string, cache: Map<string, KindsManifest>): Promise<void> {
+  await acquireGraphWriteLock(tx);
+  requireAuthoredRevision(revision, (await readPublishedManifestWithRevision(tx, {}, cache))?.revision);
+}
+
 const UID_BIRTH_ATTEMPTS = 4;
 
-async function createAuthoredIdentity(tx: OuterTransaction, contract: ReturnType<typeof withAssertionContract>, kind: string, key: Record<string, KeyValueDraft>, random: boolean) {
-  if (!random) return await ensureVertex(tx, contract, { kind, key }, 1);
+async function createAuthoredIdentity(tx: OuterTransaction, contract: GraphContract, draft: EntityRefDraft, random: boolean) {
+  if (!random) return await ensureVertex(tx, contract, draft, 1);
   for (let attempt = 1; ; attempt++) {
     try {
-      return await ensureVertex(tx, contract, { kind, key, uid: randomBirthUid() }, 1, 'birth');
+      return await ensureVertex(tx, contract, { ...draft, uid: randomBirthUid() }, 1, 'birth');
     } catch (error) {
       if (!(error instanceof UidBirthCollision)) throw error;
       if (attempt === UID_BIRTH_ATTEMPTS) throw new AuthoredRefusal(409, `uid: could not allocate an unused identity after ${attempt} attempts (${error.message})`);
     }
   }
+}
+
+async function resolveAuthoredKeyEdges(tx: OuterTransaction, contract: GraphContract, vertex: VertexContract, named: Readonly<Record<string, string>>) {
+  return Object.fromEntries(await Promise.all((vertex.keyEdges ?? []).map(async role => {
+    const uid = named[role.role]!;
+    const edge = contract.edge.find(held => held.name === role.edge)!;
+    const permittedKinds = endpointKindNames(role.direction === 'from' ? edge.to : edge.from, contract.vertex);
+    const parent = (await withSpan('graph.authored.keyParent', { 'authored.role': role.role }, () => tx.query<{ kind: string }>(
+      `SELECT k.name AS kind FROM node n JOIN entity k ON k.id=n.entity_id
+       WHERE n.uid=$1::uuid AND n.context_id=1 AND k.name=ANY($2::text[]) AND graph_vertex_active(n.id,k.name,1)`,
+      [uid, permittedKinds],
+    ))).rows[0];
+    if (parent === undefined) {
+      const refusal = new GraphRefusal(fieldPath('/keyEdges', role.role), 'an active parent of a declared endpoint kind', uid);
+      throw new AuthoredRefusal(404, refusal.message, undefined, refusal);
+    }
+    return [role.role, { kind: parent.kind, uid, key: {} } satisfies EntityRefDraft] as const;
+  })));
 }
 
 function validate(fields: readonly FieldContract[], values: Readonly<Record<string, unknown>>, required: boolean): void {
@@ -130,9 +163,16 @@ export async function authoredEntity(tx: OuterTransaction, manifest: KindsManife
     }
     if (delegation !== undefined) fields['delegation'] = JSON.stringify(delegation);
     const properties = Object.keys(fields);
-    bindWriteCapability(tx, properties.length === 0 ? admitted : { ...admitted, permissions: [...admitted.permissions, {
-      kind: 'system.operation', properties, assert: true, retractOwn: false,
-    }] });
+    const permissions = [...admitted.permissions];
+    if (properties.length > 0) permissions.push({ kind: 'system.operation', properties, assert: true, retractOwn: false });
+    if (delegation !== undefined && (action === 'create' || action === 'delete')) {
+      // Each operation may change the existence of the child's identity edges.
+      // Retraction still applies only to streams owned by the bound source.
+      for (const role of vertex!.keyEdges ?? []) {
+        permissions.push({ kind: role.edge, properties: ['$exists'], assert: action === 'create', retractOwn: action === 'delete' });
+      }
+    }
+    bindWriteCapability(tx, { ...admitted, permissions });
     if (properties.length > 0) {
       const operation = await tx.query<{ id: string }>('SELECT id::text AS id FROM node WHERE uid=$1::uuid', [admitted.operationUid]);
       await writeAssertions(tx, contract, Object.entries(fields).map(([property, value]) => ({
@@ -195,7 +235,7 @@ export async function authoredEntity(tx: OuterTransaction, manifest: KindsManife
     }
   }
   const addressOf = (held: typeof nodes[number]): EntityRefDraft => ({
-    kind, uid: held.uid, key: hasExactKey(vertex.key, held.key) ? held.key : {},
+    kind, uid: held.uid, key: (vertex.keyEdges?.length ?? 0) === 0 && hasExactKey(vertex.key, held.key) ? held.key : {},
   });
   if (action === 'delete') {
     const held = canonical(node!);
@@ -223,14 +263,17 @@ export async function authoredEntity(tx: OuterTransaction, manifest: KindsManife
   const values = args.values ?? {};
   const declaredFields = new Set(declaration.fields?.map(field => field.name) ?? []);
   validate(vertex.fields.filter(field => declaredFields.has(field.name)), values, action === 'create');
-  let opinionValues: Record<string, unknown> = {};
+  let address: EntityRefDraft;
   if (node === undefined) {
     const key = Object.fromEntries(vertex.key.map((name) => [name, values[name]])) as Record<string, KeyValueDraft>;
+    const keyEdges = args.keyEdges === undefined ? undefined : await resolveAuthoredKeyEdges(tx, contract, vertex, args.keyEdges);
+    const draft = { kind, key, ...(keyEdges === undefined ? {} : { keyEdges }) };
     await authorize();
-    const made = await createAuthoredIdentity(tx, contract, kind, key, declaration.uidBirth === 'random');
+    const made = await createAuthoredIdentity(tx, contract, draft, declaration.uidBirth === 'random');
     if (!made.created && !made.revived) throw new AuthoredRefusal(409, 'key: an entity with these key values already exists');
     node = { node_id: made.nodeId, canonical_id: made.nodeId, uid: made.uid, key, removed: false };
     all.push(node.uid);
+    address = { ...draft, uid: made.uid };
   } else {
     const current = await view(canonical(node));
     for (const name of vertex.key) if (name in values && JSON.stringify(values[name]) !== JSON.stringify(current.values[name])) throw new AuthoredRefusal(400, `field ${JSON.stringify(name)}: an identity key cannot be edited`);
@@ -247,11 +290,10 @@ export async function authoredEntity(tx: OuterTransaction, manifest: KindsManife
         }
       }
     }
-    opinionValues = {};
+    address = addressOf(node);
   }
-  opinionValues = { ...opinionValues, ...Object.fromEntries(Object.entries(values).filter(([name]) => !vertex.key.includes(name))) };
+  const opinionValues = Object.fromEntries(Object.entries(values).filter(([name]) => !vertex.key.includes(name)));
   if (action !== 'create') await authorize();
-  const address = addressOf(node);
   await publishGraphDrafts(tx, contract, { vertices: [{ ...address, values: opinionValues, selectedFields: Object.keys(opinionValues), producer, producerVersion: '1' }],
     edges: link?.(address).map(edge => ({ ...edge, producer, producerVersion: '1' })),
     removals: [],

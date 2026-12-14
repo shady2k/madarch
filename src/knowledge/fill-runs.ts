@@ -12,7 +12,7 @@ import { engineDisplay } from '../server/engine-location.js';
 import { blockCauseOf, skipCauseOf } from '../fill/wait-cause.js';
 import { producerClean, producerSucceeded } from '../fill/producer-outcomes.js';
 import { refusalOf } from './refusal-code.js';
-import { readGenerationQuestions, readRunQuestions, type AskedQuestion } from '../graph/questions.js';
+import { readGenerationsQuestions, readRunQuestions, type AskedQuestion } from '../graph/questions.js';
 import type { QuestionProjection } from './question-projection.js';
 import type { GraphContract } from '../graph/contract.js';
 
@@ -27,6 +27,7 @@ export interface FillRunDetailOptions {
   readonly now: number;
   readonly stepPlan?: readonly FillStepDefinition[];
   readonly pluginExecutors?: ReadonlyMap<string, 'agent' | 'plugin'>;
+  readonly executionModel?: string;
   readonly agentUsage?: AgentUsageReport | null;
   readonly summary?: FillRunView;
   /**
@@ -302,20 +303,27 @@ export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId:
    * attempts. One read per named generation, and none at all when no wait names one: a healthy run pays for no
    * transaction here, and the pairs are collected before it opens (the review of ALX-3959, finding 4).
    */
-  const askedPairs = question === undefined
-    ? []
-    : [...new Map([...facts.history.map(unit => ({ unitId: unit.unitId, generation: unit.generation })), ...[...waits.values()].flatMap(wait => wait === undefined || !('unitId' in wait) || wait.unitId === undefined || !('generation' in wait) || wait.generation === undefined ? [] : [{ unitId: wait.unitId, generation: wait.generation }])].map(pair => [`${pair.unitId}@${String(pair.generation)}`, pair] as const)).values()];
-  const generationQuestions = askedPairs.length === 0
-    ? new Map<string, readonly AskedQuestion[]>()
-    : await owner.transaction('snapshot', async executor => {
-      const held = new Map<string, readonly AskedQuestion[]>();
-      for (const pair of askedPairs) held.set(`${pair.unitId}@${String(pair.generation)}`, await readGenerationQuestions(executor, pair.unitId, pair.generation, question!, options.contract));
-      return held;
-    });
+  const pairKey = (unitId: string, generation: number) => JSON.stringify([unitId, generation]);
+  const ownQuestions = new Map<string, AskedQuestion[]>();
+  for (const asked of questions ?? []) {
+    const key = pairKey(asked.unit, asked.generation);
+    const held = ownQuestions.get(key) ?? [];
+    held.push(asked);
+    ownQuestions.set(key, held);
+  }
+  const waitPairs = (wait: WaitReference | undefined) => {
+    if (wait === undefined) return [];
+    const pairs = 'producers' in wait && wait.producers !== undefined ? wait.producers : [wait];
+    return pairs.flatMap(pair => 'unitId' in pair && pair.unitId !== undefined && 'generation' in pair && pair.generation !== undefined ? [{ unitId: pair.unitId, generation: pair.generation }] : []);
+  };
+  const askedPairs = question === undefined ? [] : [...new Map([...waits.values()].flatMap(waitPairs).map(pair => [pairKey(pair.unitId, pair.generation), pair] as const)).values()];
+  const generationQuestions = askedPairs.length === 0 ? new Map<string, AskedQuestion[]>()
+    : await owner.transaction('snapshot', executor => readGenerationsQuestions(executor, askedPairs, question!, options.contract));
+  const waitedQuestions = (wait: WaitReference | undefined) => [...new Map(waitPairs(wait).flatMap(pair => generationQuestions.get(pairKey(pair.unitId, pair.generation)) ?? []).map(asked => [asked.uid, asked] as const)).values()];
   const steps = runSteps({
-    run, stepPlan: options.stepPlan, pluginExecutors: options.pluginExecutors, units: facts.history, plans: facts.plans, events, outcomes, changes, questions,
+    run, stepPlan: options.stepPlan, pluginExecutors: options.pluginExecutors, executionModel: options.executionModel, units: facts.history, plans: facts.plans, events, outcomes, changes, questions,
     retries: bounds.retries ?? run.admission?.settings.retries ?? DEFAULT_ORCHESTRATOR_LIMITS.retries,
-    waitSentence: blockCause, shown, waits, generationQuestions,
+    waitSentence: blockCause, shown, waits, ownQuestions, waitedQuestions,
   });
   return {
     ...summary,
@@ -324,8 +332,7 @@ export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId:
     ...(run.state === 'completed_partial' ? { error: partialReason() } : {}),
     units: facts.history.map((unit) => {
       const wait = waits.get(`${unit.unitId}@${String(unit.generation)}`);
-      const askedKey = wait === undefined || !('unitId' in wait) || wait.unitId === undefined || !('generation' in wait) || wait.generation === undefined ? undefined : `${wait.unitId}@${String(wait.generation)}`;
-      const asked = askedKey === undefined ? undefined : generationQuestions.get(askedKey);
+      const asked = waitedQuestions(wait);
       return {
         unitId: unit.unitId, stage: unit.stageId, scope: unit.scopeKey, status: unit.state, phase: unitPhaseOf(unit.state), final: isFinalUnitPhase(unitPhaseOf(unit.state)),
         ...(unit.context.skippedBecause === undefined || unit.context.skippedBecause === null ? {} : { skippedBecause: unit.context.skippedBecause }),
@@ -359,10 +366,13 @@ function stepOutcome(unit: Awaited<ReturnType<typeof readRunUnitHistory>>[number
   return question && producerClean(outcome) ? fillStepOutcome.enum.question : completedStepOutcome(outcome);
 }
 
+type WaitReference = { readonly cause: string; readonly unitId?: string; readonly generation?: number; readonly producers?: readonly { readonly unitId: string; readonly generation: number }[] };
+
 function runSteps(input: {
   readonly run: RunRecord;
   readonly stepPlan?: readonly FillStepDefinition[];
   readonly pluginExecutors?: ReadonlyMap<string, 'agent' | 'plugin'>;
+  readonly executionModel?: string;
   readonly units: Awaited<ReturnType<typeof readRunUnitHistory>>;
   readonly plans: Awaited<ReturnType<typeof readRunPlans>>;
   readonly events: Awaited<ReturnType<typeof readProgress>>;
@@ -372,10 +382,11 @@ function runSteps(input: {
   readonly retries: number;
   readonly waitSentence: (unit: Awaited<ReturnType<typeof readRunUnitHistory>>[number]) => string | undefined;
   readonly shown: (text: string) => string;
-  readonly waits: ReadonlyMap<string, { readonly cause: string; readonly unitId?: string; readonly generation?: number } | undefined>;
-  readonly generationQuestions: ReadonlyMap<string, readonly AskedQuestion[]>;
+  readonly waits: ReadonlyMap<string, WaitReference | undefined>;
+  readonly ownQuestions: ReadonlyMap<string, readonly AskedQuestion[]>;
+  readonly waitedQuestions: (wait: WaitReference | undefined) => readonly AskedQuestion[];
 }) {
-  const { run, units, plans, events, outcomes, changes, retries, waitSentence, shown, waits, generationQuestions } = input;
+  const { run, units, plans, events, outcomes, changes, retries, waitSentence, shown, waits, ownQuestions, waitedQuestions } = input;
   const definitions = new Map<string, FillStepDefinition>();
   const saved = run.admission?.steps ?? input.stepPlan ?? [];
   for (const definition of saved) {
@@ -466,6 +477,14 @@ function runSteps(input: {
       if (held.availability === 'unavailable') held.availability = 'partial';
     }
   }
+  const questionsByStep = new Map<string, AskedQuestion[]>();
+  for (const [generation, keys] of stepsByGeneration) for (const key of keys) {
+    const held = questionsByStep.get(key) ?? [];
+    held.push(...(ownQuestions.get(generation) ?? []));
+    questionsByStep.set(key, held);
+  }
+  const failureEvents = new Map<string, (typeof events)[number]>();
+  for (const event of events) if (event.generation !== null && (event.kind === 'unit-failed' || event.kind === 'unit-blocked')) failureEvents.set(ref(event.unitId, event.generation), event);
   const observations = new Map<string, FillStepObservation>();
   for (const [key, definition] of definitions) {
     const unitId = rootUnits.get(key) ?? unitIdFor(definition.stage, definition.id);
@@ -493,18 +512,10 @@ function runSteps(input: {
     const attemptReason = retryWaiting.get(generationKey) ?? retry?.reason
       ?? (unit.generation > 1 ? plannedByGeneration.get(generationKey) ?? 'A new generation was planned.' : null);
     const heldWait = waits.get(`${unitId}@${unit.generation}`);
-    const waitedQuestions = heldWait?.unitId !== undefined && heldWait.generation !== undefined
-      ? generationQuestions.get(`${heldWait.unitId}@${heldWait.generation}`) ?? [] : [];
-    const runQuestionIds = new Set(input.questions?.map(question => question.uid) ?? []);
-    const ownQuestions = [...stepsByGeneration].flatMap(([generation, stepKeys]) => {
-      if (!stepKeys.includes(key)) return [];
-      const [childUnit, childGeneration] = JSON.parse(generation) as [string, number];
-      return generationQuestions.get(`${childUnit}@${childGeneration}`) ?? [];
-    }).filter(question => runQuestionIds.has(question.uid));
-    const openQuestions = [...new Map([...ownQuestions, ...waitedQuestions].filter(question => question.answer === null)
+    const openQuestions = [...new Map([...(questionsByStep.get(key) ?? []), ...waitedQuestions(heldWait)].filter(question => question.answer === null)
       .map(question => [question.uid, { id: question.uid, quote: question.text, address: `/e/${encodeURIComponent(question.kind)}/${encodeURIComponent(question.uid)}` }])).values()];
     const outcome = stepOutcome(unit, result, openQuestions.length > 0);
-    const failureEvent = events.findLast(event => event.unitId === unitId && event.generation === unit.generation && (event.kind === 'unit-failed' || event.kind === 'unit-blocked'));
+    const failureEvent = failureEvents.get(generationKey);
     const reason = result?.reason ?? failureEvent?.summary ?? waitSentence(unit) ?? 'The step failed without a recorded cause.';
     observations.set(key, {
       state, wait, attemptReason, attempt, reuse: null, unitId, generation: unit.generation,
@@ -520,7 +531,7 @@ function runSteps(input: {
         if (history.availability === 'unavailable') return history;
         const counts = { created: history.created.length, updated: history.updated.length, retired: history.retired.length };
         const items = (['created', 'updated', 'retired'] as const).flatMap(type => history[type].map(change => ({ type, change })));
-        return { ...history, counts, items };
+        return { ...history, ...(history.availability === 'complete' ? { counts } : {}), items };
       })(),
     });
   }
@@ -533,9 +544,9 @@ function runSteps(input: {
       initialKeys.add(key);
       return [definition];
     });
-  return projectFillSteps([...definitions.values()], retries + 1, observations, isFinalRunPhase(runPhaseOf(run.state)), undefined, saved.length === 0 ? [...definitions.values()] : saved, added).map(step => {
+  return projectFillSteps([...definitions.values()], retries + 1, observations, isFinalRunPhase(runPhaseOf(run.state)), undefined, saved, added).map(step => {
     const executorType: FillStep['executorType'] = step.plugin === null ? 'engine' : input.pluginExecutors?.get(step.plugin) ?? null;
-    const model = executorType === 'agent' ? run.admission?.executor.model : null;
+    const model = executorType === 'agent' && step.reuse === null ? run.admission === undefined ? input.executionModel : run.admission.executor.model : null;
     return { ...step, executorType, ...(model == null ? {} : { model }) };
   });
 }

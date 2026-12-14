@@ -315,7 +315,11 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
         ...snapshotOf(identity, registry, readPins()),
         ...(options.targets === undefined ? {} : { targets: options.targets }),
         ...(options.press === undefined ? {} : { press: options.press }),
-        ...(stepPlan === undefined || stepPlan.length === 0 ? {} : { stepPlan }),
+        ...(stepPlan === undefined || stepPlan.length === 0 ? {} : {
+          stepPlan,
+          pluginExecutors: Object.fromEntries([...(pluginWiring!.manifest.plugins?.values() ?? [])].flatMap(plugin =>
+            plugin.declaration === undefined ? [] : [[plugin.declaration.name, plugin.declaration.agent === undefined ? 'plugin' as const : 'agent' as const]])),
+        }),
       };
     },
     configuration: (): FillStageConfigurationRead => configurationOfWorkflow(workflow, stageConfiguration, registry),

@@ -16,7 +16,7 @@ export const operationErrorCode = z.enum([
   ...transportCodes, 'UNKNOWN_KIND', 'AMBIGUOUS_TARGET', 'TARGET_UNAVAILABLE', 'CURSOR_INVALID', 'CURSOR_STALE',
   'FILL_CONFLICT', 'FILL_PLAN_CHANGED', 'FILL_AGENT_REQUIRED', 'ATTEMPT_MISMATCH', 'CROSS_SITE', 'UNIT_FINALIZED', 'NOT_COMMITTED', 'EVIDENCE_INVALID', 'NOT_AUTHORIZED',
   'SOURCE_UNAVAILABLE', 'TEXT_CONFLICT', 'RANGE_INVALID', 'ITEM_TOO_LARGE', 'TURN_CUT', 'CATALOGUE_UNAVAILABLE',
-  'REVISION_CONFLICT', 'CONFLICT', 'WORK_REFUSED', 'RESERVATION_REFUSED', 'FACTS_REFUSED', 'REQUIRED_PARENT', 'PARENT_DELETE_RESTRICTED', 'PLUGIN_NEEDS_APPROVAL', 'MISSING_ENDPOINT',
+  'REVISION_CONFLICT', 'CONFLICT', 'WORK_REFUSED', 'RESERVATION_REFUSED', 'FACTS_REFUSED', 'REQUIRED_PARENT', 'PARENT_DELETE_RESTRICTED', 'PLUGIN_NEEDS_APPROVAL', 'MISSING_ENDPOINT', 'PAIRING_EXPIRED', 'RATE_LIMITED',
 ]);
 export const batchItem = z.strictObject({
   index: z.int().nonnegative(), key: z.json().optional(),
@@ -121,7 +121,7 @@ export function failure(code: z.output<typeof operationErrorCode>, message: stri
  * failing object accepts when the issue is an unknown one. A client that reads only the message still learns which
  * field and which bound it broke, instead of guessing a smaller number call after call (ALX-3803).
  */
-const authorshipKeys = ['author', 'initiator', 'client', 'delegatedBy', 'delegated_by'] as const;
+const authorshipKeys = ['author', 'initiator', 'issuer', 'client', 'delegatedBy', 'delegated_by'] as const;
 export function suppliedAuthorship(value: unknown): string | undefined {
   if (value === null || typeof value !== 'object') return undefined;
   return authorshipKeys.find(name => Object.hasOwn(value, name));

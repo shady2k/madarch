@@ -30,6 +30,7 @@ sections:
     query: |
       name
       fields { name type nullable }
+      keyEdgeRoles
   - id: facts
     component: facts
     after: createAuthored

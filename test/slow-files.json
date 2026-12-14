@@ -792,6 +792,28 @@
       "defect": "All four cases pass; each starts a real madarch CLI/daemon process to observe startup tracing evidence, so the file sits at the 30 s bound. Its committed single-file evidence before this entry was 28.028 s, and GitHub Actions run 49312400653 measured the complete file 31.011 s in its shard (over the bound) and 35.311 s alone (over the bound), which made the run's `test` gate fail because the file was not listed. The 35.311 s alone measurement is the number test/single-file-timings.json holds.",
       "replacement": "Keep the four real-process cases in the required slow-files matrix while the file sits over the shard bound; the shards exclude listed files, so the matrix job is its blocking coverage.",
       "exit": "Remove this entry only after a green complete-file runner measurement of test/startup-trace-launch-evidence.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the required job that runs this file stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
+    },
+    {
+      "path": "test/fill-role-unprepared.test.ts",
+      "cases": 13,
+      "seconds": 30.327,
+      "reason": "green-slow",
+      "result": "green",
+      "owner": "madarch-alx4143",
+      "defect": "All thirteen cases pass on the Linux runner and the file sits at the 30 s bound: the cases open real PostgreSQL stores (an `initdb` and server each) for the queue, unpublished-read, prepared-later and backoff scenarios, one case spawns a signalled role child that starts its own store's server, and two cases wait out the role's opening backoff (three seconds each to observe the one and two second retry delays). No artificial pause is left to shorten without weakening a check; the three-second waits are the backoff the cases assert. Its committed single-file evidence before this entry was 20.002 s, and GitHub Actions run 49379362984 measured the complete file 30.149 s in its shard (over the bound) and 30.327 s alone (over the bound), which made the run's `test` gate fail because the file was not listed. The 30.327 s alone measurement is the number test/single-file-timings.json holds.",
+      "replacement": "Keep the thirteen cases in the required slow-files matrix while the file sits over the shard bound; the shards exclude listed files, so the matrix job is its blocking coverage.",
+      "exit": "Remove this entry only after a green complete-file runner measurement of test/fill-role-unprepared.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the required job that runs this file stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
+    },
+    {
+      "path": "test/plugin-fill-applicability.test.ts",
+      "cases": 3,
+      "seconds": 34.321,
+      "reason": "green-slow",
+      "result": "green",
+      "owner": "madarch-47vw.11",
+      "defect": "All three cases passed in GitHub Actions run 49382930823. The complete file took 30.010 s in shard 4 and 34.321 s alone in job 151992489038, both over the 30 s shard limit. The cases drive eight real fills to verify applicability after source, scope, and producer changes.",
+      "replacement": "Keep the three cases in the required slow-files matrix, with the complete case count checked in CI.",
+      "exit": "Return the file to the required shards after two green complete-file runner samples at or below 30 seconds and verify that the shard runs all three cases."
     }
   ]
 }

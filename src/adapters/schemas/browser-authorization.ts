@@ -47,10 +47,33 @@ CREATE TABLE IF NOT EXISTS auth_delegated_tokens (
   last_used_at timestamptz
 )`;
 
+const pairingMigration = [
+  `CREATE TABLE IF NOT EXISTS auth_pairing_requests (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    secret_hash text NOT NULL UNIQUE,
+    proposed_name text NOT NULL,
+    proposed_rights jsonb,
+    source_hash text NOT NULL,
+    created_at timestamptz NOT NULL,
+    expires_at timestamptz NOT NULL CHECK (expires_at > created_at),
+    approved_at timestamptz,
+    approved_by uuid REFERENCES auth_principals(id),
+    client_name text,
+    rights jsonb,
+    token_expires_at timestamptz,
+    rejected_at timestamptz,
+    retrieved_at timestamptz,
+    CHECK (approved_at IS NULL OR (client_name IS NOT NULL AND rights IS NOT NULL AND token_expires_at IS NOT NULL))
+  )`,
+  `CREATE INDEX IF NOT EXISTS auth_pairing_requests_source_created
+    ON auth_pairing_requests (source_hash, created_at)`,
+];
+
 const authorizationRelations = [
   'auth_access_tokens', 'auth_access_tokens_pkey', 'auth_browser_sessions', 'auth_browser_sessions_pkey',
   'auth_delegated_tokens', 'auth_delegated_tokens_pkey', 'auth_delegated_tokens_secret_hash_key',
   'auth_login_codes', 'auth_login_codes_pkey',
+  'auth_pairing_requests', 'auth_pairing_requests_pkey', 'auth_pairing_requests_secret_hash_key', 'auth_pairing_requests_source_created',
   'auth_principals', 'auth_principals_local_owner', 'auth_principals_oidc', 'auth_principals_pkey',
 ];
 
@@ -80,6 +103,7 @@ export async function prepareBrowserAuthorization(home: string) {
       for (const statement of browserAuthorizationMigration) await tx.query(statement);
       await upgradeUnboundAuthorization(tx);
       await tx.query(delegatedAccessMigration);
+      for (const statement of pairingMigration) await tx.query(statement);
       const inventory = await tx.query<{ relname: string }>(`
         SELECT c.relname FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
         WHERE n.nspname = 'public' ORDER BY c.relname COLLATE "C"

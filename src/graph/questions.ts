@@ -13,7 +13,7 @@
 import { withSpan } from '../obs/trace.js';
 import type { SqlExecutor } from '../sql-driver.js';
 import type { AssertionRecord } from './records.js';
-import { readKindAssertions } from './records.js';
+import { readKindAssertions, readKindSubjectsByValues } from './records.js';
 import { loadAssertions, type AssertionSqlSelector, type StoredAssertion } from './assertion-read.js';
 import { edgeRowsIn, fillStateSelection, readRecordsIn, readSubjectsByValueIn } from './fill-state.js';
 import { AGENT_JOURNAL_ATTEMPT, AGENT_JOURNAL_QUESTION_ATTEMPT } from './agent-journal.js';
@@ -190,20 +190,22 @@ export async function readWaitingQuestions(executor: SqlExecutor, question: Ques
  * questions they asked, and those questions' records. A run never borrows another run's question, and the read costs the
  * run's own attempts.
  */
-export async function readRunQuestions(executor: SqlExecutor, runId: string, question: QuestionProjection, contract?: GraphContract): Promise<(AskedQuestion & { readonly unit: string })[]> {
+export async function readRunQuestions(executor: SqlExecutor, runId: string, question: QuestionProjection, contract?: GraphContract): Promise<(AskedQuestion & { readonly unit: string; readonly generation: number })[]> {
   const attempts = await readSubjectsByValueIn(executor, AGENT_JOURNAL_ATTEMPT, 'run_name', runId);
   if (attempts.length === 0) return [];
   const links = await edgeRowsIn(executor, AGENT_JOURNAL_QUESTION_ATTEMPT, 'to', attempts.map(attempt => attempt.id));
   if (links.length === 0) return [];
-  const scopes = await askScopes(executor, links.map(link => link.to), contract);
+  const attemptsById = new Map((await readRecordsIn(executor, 'vertex', AGENT_JOURNAL_ATTEMPT, ['run_name', 'unit_name', 'unit_generation'], [...new Set(links.map(link => link.to))], contract)).map(attempt => [attempt.id, attempt]));
   const records = await readRecordsIn(executor, 'vertex', question.kind, questionFields(question), [...new Set(links.map(link => link.from))], contract);
   const attemptOf = new Map(links.map(link => [link.from, link.to]));
-  return records.flatMap((record): (AskedQuestion & { readonly unit: string })[] => {
+  return records.flatMap((record): (AskedQuestion & { readonly unit: string; readonly generation: number })[] => {
     const values = valuesOf(record, question);
-    const attempt = attemptOf.get(record.id);
-    const scope = attempt === undefined ? undefined : scopes.get(attempt);
-    if (values === undefined || scope === undefined) return [];
-    return [{ kind: question.kind, uid: values.uid, text: values.text, answer: values.answer, asked: scope, unit: scope.unit }];
+    const attempt = attemptsById.get(attemptOf.get(record.id)!);
+    const unit = attempt?.values['unit_name'];
+    const run = attempt?.values['run_name'];
+    const generation = attempt?.values['unit_generation'];
+    if (values === undefined || typeof unit !== 'string' || typeof run !== 'string' || typeof generation !== 'number') return [];
+    return [{ kind: question.kind, uid: values.uid, text: values.text, answer: values.answer, asked: { run, unit }, unit, generation }];
   }).sort((left, right) => byCodePoint(left.uid, right.uid));
 }
 
@@ -213,20 +215,40 @@ export async function readRunQuestions(executor: SqlExecutor, runId: string, que
  * run. The attempts are met at the generation's own unit name — an indexed lookup — and kept by the generation the card
  * names, so the read costs that unit's attempts and never a walk of the run or of the kind.
  */
-export async function readGenerationQuestions(executor: SqlExecutor, unitId: string, generation: number, question: QuestionProjection, contract?: GraphContract): Promise<AskedQuestion[]> {
-  const subjects = await readSubjectsByValueIn(executor, AGENT_JOURNAL_ATTEMPT, 'unit_name', unitId);
-  if (subjects.length === 0) return [];
-  const attempts = await readRecordsIn(executor, 'vertex', AGENT_JOURNAL_ATTEMPT, ['unit_generation'], subjects.map(subject => subject.id), contract);
-  const held = attempts.filter(record => Number(record.values['unit_generation']) === generation).map(record => record.id);
-  if (held.length === 0) return [];
-  const links = await edgeRowsIn(executor, AGENT_JOURNAL_QUESTION_ATTEMPT, 'to', held);
-  if (links.length === 0) return [];
+
+/** Read all explicitly referenced generations with one indexed lookup and one question read. */
+export async function readGenerationsQuestions(executor: SqlExecutor, pairs: readonly { unitId: string; generation: number }[], question: QuestionProjection, contract?: GraphContract): Promise<Map<string, AskedQuestion[]>> {
+  const key = (unit: string, generation: number) => JSON.stringify([unit, generation]);
+  const wanted = new Set(pairs.map(pair => key(pair.unitId, pair.generation)));
+  const result = new Map<string, AskedQuestion[]>();
+  const subjects = await readKindSubjectsByValues(executor, AGENT_JOURNAL_ATTEMPT, 'unit_name', [...new Set(pairs.map(pair => pair.unitId))]);
+  if (subjects.length === 0) return result;
+  const attempts = await readRecordsIn(executor, 'vertex', AGENT_JOURNAL_ATTEMPT, ['unit_name', 'unit_generation'], subjects.map(subject => subject.id), contract);
+  const byAttempt = new Map(attempts.flatMap(attempt => {
+    const unit = attempt.values['unit_name'];
+    const generation = attempt.values['unit_generation'];
+    if (typeof unit !== 'string' || typeof generation !== 'number') return [];
+    const id = key(unit, generation);
+    return wanted.has(id) ? [[attempt.id, id] as const] : [];
+  }));
+  if (byAttempt.size === 0) return result;
+  const links = await edgeRowsIn(executor, AGENT_JOURNAL_QUESTION_ATTEMPT, 'to', [...byAttempt.keys()]);
+  if (links.length === 0) return result;
   const records = await readRecordsIn(executor, 'vertex', question.kind, questionFields(question), [...new Set(links.map(link => link.from))], contract);
-  return records.flatMap((record): AskedQuestion[] => {
+  const byQuestion = new Map(records.flatMap(record => {
     const values = valuesOf(record, question);
-    if (values === undefined) return [];
-    return [{ kind: question.kind, uid: values.uid, text: values.text, answer: values.answer, asked: null }];
-  }).sort((left, right) => byCodePoint(left.uid, right.uid));
+    return values === undefined ? [] : [[record.id, { kind: question.kind, uid: values.uid, text: values.text, answer: values.answer, asked: null } satisfies AskedQuestion] as const];
+  }));
+  for (const link of links) {
+    const id = byAttempt.get(link.to);
+    const value = byQuestion.get(link.from);
+    if (id === undefined || value === undefined) continue;
+    const held = result.get(id) ?? [];
+    if (!held.some(item => item.uid === value.uid)) held.push(value);
+    result.set(id, held);
+  }
+  for (const values of result.values()) values.sort((a, b) => byCodePoint(a.uid, b.uid));
+  return result;
 }
 
 /**

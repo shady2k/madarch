@@ -28,6 +28,7 @@ export const fillStepView = z.strictObject({
     created: z.array(vertexChange), updated: z.array(vertexChange), retired: z.array(vertexChange),
     counts: z.strictObject({ created: z.int().nonnegative(), updated: z.int().nonnegative(), retired: z.int().nonnegative() }).optional(),
     items: z.array(z.strictObject({ type: z.enum(['created', 'updated', 'retired']), change: vertexChange })).optional(),
+    truncatedTotal: z.int().nonnegative().optional(),
   }),
   attempt: z.int().nonnegative(), attemptLimit: z.int().positive(), attemptReason: z.string().nullable(),
 });
