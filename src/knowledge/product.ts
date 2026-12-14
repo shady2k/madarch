@@ -2127,46 +2127,61 @@ export class KnowledgeProduct {
     if ('message' in product) return true;
     try {
       const database = await this.fillDatabase(owner);
-      const run = await readLiveRun(database, product.name);
-      if (run === null || isFinalRunState(run.state) || run.state === 'paused') return true;
+      let run = await readLiveRun(database, product.name);
+      if (run === null) {
+        // Cancellation can commit the terminal run before settling its chain. The live-run read hides that record,
+        // but the chain still names it.
+        const runId = await readActiveRunId(database, product.name);
+        if (runId === null) return true;
+        run = await readRun(database, runId);
+        if (run?.state !== 'cancelled') return run === null || run.state === 'paused' || isFinalRunState(run.state);
+      }
+      if (run.state === 'paused') return true;
       if (this.options.directFillRunId?.(product.folder) === run.runId) return false;
-      const retryingCancellation = run.state === 'cancelling' && this.recoveryCancellations?.has(run.runId) === true;
+      const runId = run.runId;
+      const alreadyCancelled = run.state === 'cancelled';
+      const retryingCancellation = alreadyCancelled || (run.state === 'cancelling' && this.recoveryCancellations?.has(runId) === true);
       // A run created or updated at/after this server launched may be a live direct update run (`daemonFills.run`).
-      if (run.createdAt >= this.startedAt || (!retryingCancellation && run.updatedAt >= this.startedAt)) return true;
+      if (!alreadyCancelled && (run.createdAt >= this.startedAt || (!retryingCancellation && run.updatedAt >= this.startedAt))) return true;
       const ownership = await openRunOwnership(owner, product.folder);
       if (ownership === null) return false;
       try {
-        if (run.state === 'cancelling') {
-          const initialUnits = await readRunUnits(database, run.runId);
-          if (!retryingCancellation && initialUnits.some((unit) => unit.updatedAt >= this.startedAt)) return true;
+        if (run.state === 'cancelling' || alreadyCancelled) {
+          if (!retryingCancellation && (await readRunUnits(database, runId)).some((unit) => unit.updatedAt >= this.startedAt)) return true;
           const eligible = async (tx: OuterTransaction): Promise<boolean> => {
-            if (this.fillRun !== undefined || this.running !== undefined || this.options.directFillRunId?.(product.folder) === run.runId) return false;
-            const units = await readRunUnitsIn(tx, run.runId);
-            const unclaimed = (await ownership.stateIn(tx, run.runId, units.filter(unit => !isFinalUnitState(unit.state)).map(unit => unit.unitId))) !== 'unfinished';
-            if (unclaimed) this.recoveryCancellations?.add(run.runId);
+            if (this.fillRun !== undefined || this.running !== undefined || this.options.directFillRunId?.(product.folder) === runId) return false;
+            const units = await readRunUnitsIn(tx, runId);
+            const unclaimed = (await ownership.stateIn(tx, runId, units.filter(unit => !isFinalUnitState(unit.state)).map(unit => unit.unitId))) !== 'unfinished';
+            if (unclaimed && !alreadyCancelled) this.recoveryCancellations?.add(runId);
             return unclaimed;
           };
+          const end = { runId, state: 'cancelled' as const, message: 'the run was stopped' };
+          // Keep the chain pointing at the terminal run until its end is saved, including if recovery itself is cut.
+          if (alreadyCancelled && !(await writeCancelledEndIfUnfinished(database, end, eligible))) {
+            const saved = await readFillEnd(database, runId);
+            if (saved === null || saved.state === 'paused') return false;
+          }
           const outcome = await cancelRun(this.controlContext(owner, database, product.name), {
-            runId: run.runId, cause: 'the process that ran it ended', eligible,
+            runId, cause: 'the process that ran it ended', eligible,
           });
           if (!outcome.lapsed && outcome.run.state === 'cancelled') {
-            await writeCancelledEndIfUnfinished(database, { runId: run.runId, state: 'cancelled', message: 'the run was stopped' });
+            if (!alreadyCancelled) await writeCancelledEndIfUnfinished(database, end);
             return true;
           }
           return isFinalRunState(outcome.run.state) && !outcome.lapsed;
         }
         const eligible = async (tx: OuterTransaction): Promise<boolean> => {
-          if (this.fillRun !== undefined || this.running !== undefined || this.options.directFillRunId?.(product.folder) === run.runId) return false;
-          const current = await readRunIn(tx, run.runId);
+          if (this.fillRun !== undefined || this.running !== undefined || this.options.directFillRunId?.(product.folder) === runId) return false;
+          const current = await readRunIn(tx, runId);
           if (current === null || isFinalRunState(current.state) || current.state === 'paused') return false;
           if (current.createdAt >= this.startedAt || current.updatedAt >= this.startedAt) return false;
-          const units = await readRunUnitsIn(tx, run.runId);
+          const units = await readRunUnitsIn(tx, runId);
           if (units.some((unit) => unit.updatedAt >= this.startedAt)) return false;
           const unitIds = units.filter((unit) => !isFinalUnitState(unit.state)).map((unit) => unit.unitId);
-          return (await ownership.stateIn(tx, run.runId, unitIds)) !== 'unfinished';
+          return (await ownership.stateIn(tx, runId, unitIds)) !== 'unfinished';
         };
         const failed = await failAndSettleRun({ database, product: product.name, clock: Date.now }, {
-          runId: run.runId, detail: 'the process that ran it ended', eligible,
+          runId, detail: 'the process that ran it ended', eligible,
         });
         return !failed.lapsed;
       } finally {
@@ -3478,12 +3493,12 @@ export class KnowledgeProduct {
           ? Promise.resolve('unfinished' as const) : ownership.stateIn(tx, runId, unitIds) }),
       });
       if (decided === null) return { ok: false as const, status: 409, message: `${here()}: run ${runId} ended before the stop was recorded and cannot stop` };
-      if (decided === 'cancel') {
-        if (ownership === null && run.state !== 'paused') return { ok: false as const, status: 503, message: `${here()}: the fill queue could not be checked; try again` };
+      if (decided === 'cancel' || decided === 'cancel-paused') {
+        if (ownership === null && decided === 'cancel') return { ok: false as const, status: 503, message: `${here()}: the fill queue could not be checked; try again` };
         let queueUnavailable = false;
         let finalState: RunState;
         try {
-          finalState = await this.cancelStoredRun(owner, database, product.name, runId, cause, ownership === null || run.state === 'paused' ? undefined : async tx => {
+          finalState = await this.cancelStoredRun(owner, database, product.name, runId, cause, ownership === null || decided === 'cancel-paused' ? undefined : async tx => {
             if (this.options.directFillRunId?.(product.folder) === runId) return false;
             const units = await readRunUnitsIn(tx, runId);
             try { return (await ownership.stateIn(tx, runId, units.filter(unit => !isFinalUnitState(unit.state)).map(unit => unit.unitId))) !== 'unfinished'; }

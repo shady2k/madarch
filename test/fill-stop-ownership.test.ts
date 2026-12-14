@@ -215,6 +215,45 @@ test('a real PostgreSQL error in the queue read still commits Stop', async () =>
   expect(await peekRunControl(owner, runId)).toBe('stop');
 });
 
+test('Stop completes when a pausing run drains before the lock and the queue cannot open', async () => {
+  const name = 'draining-pause';
+  const runId = 'draining-pause-run';
+  await activeRun(name, runId, orphanAt());
+  await writeOrchestration(owner, async tx => {
+    expect(await advanceRunIn(tx, { runId, event: { type: 'pause', at: Date.now() } })).toMatchObject({ ok: true });
+  });
+  let queueOpenFailed = false;
+  let readPausing = false;
+  const unavailableQueueOwner: typeof owner = {
+    ...owner,
+    transaction: async <T>(...args: Parameters<typeof owner.transaction<T>>): Promise<T> => {
+      if (readPausing) {
+        queueOpenFailed = true;
+        throw new Error('fixture: queue schema is unavailable');
+      }
+      readPausing = true;
+      return await owner.transaction(...args);
+    },
+  };
+  // The product's first read sees pausing. The worker drains while Stop is opening its database for the locked decision.
+  const { api } = productOver(name, undefined, {
+    open: async () => unavailableQueueOwner,
+    fillDatabase: async () => {
+      await writeOrchestration(owner, async tx => {
+        expect(await advanceRunIn(tx, { runId, event: {
+          type: 'drain', at: Date.now(), evidence: { runnable: 0, inFlight: 0, waiting: 0, coverageMet: false },
+        } })).toMatchObject({ ok: true });
+      });
+      return owner;
+    },
+  });
+  expect((await operationRequest(api, post(`/api/fill-runs/${runId}/stop`, { confirm: true }))).response.status).toBe(200);
+  expect(queueOpenFailed).toBe(true);
+  expect((await readRun(owner, runId))?.state).toBe('cancelled');
+  expect((await readFillEnd(owner, runId))?.state).toBe('cancelled');
+  expect((await readProductFillState(owner, name)).chain?.state).toBe('quiescent');
+});
+
 test('Stop cancels an orphaned run even when fill-units holds dead created or expired active unit jobs', async () => {
   const name = 'dead-units';
   const runId = 'update-dead-units-6feb1d09d64e';
@@ -354,15 +393,35 @@ test('startup retries a partially cancelled run after a transient write failure'
     await advanceRunIn(tx, { runId, event: { type: 'cancel', at: at + 1, cause: 'stopped before restart' } });
   });
   let writes = 0;
-  let failed = false;
+  let interruptedWhileCancelling = false;
+  let interruptedBeforeChainSettled = false;
   const database: FillStateDatabase = { graphContract: owner.graphContract, transaction: async (kind, apply) => {
-    if (kind === 'write' && ++writes === 3 && !failed) { failed = true; throw new Error('transient failure'); }
+    if (kind === 'write') {
+      if (++writes === 3) {
+        interruptedWhileCancelling = true;
+        throw new Error('fixture: recovery interrupted while cancelling units');
+      }
+      if (!interruptedBeforeChainSettled && (await readRun(owner, runId))?.state === 'cancelled') {
+        interruptedBeforeChainSettled = true;
+        throw new Error('fixture: recovery interrupted after cancellation, before settling the chain');
+      }
+    }
     return await owner.transaction(kind, apply);
   } };
   const { product } = productOver(name, undefined, { startedAt: Date.now(), recoveryCancellations: new Set<string>(), fillDatabase: async () => database });
   const recover = (product as unknown as { recoverInterruptedRun(db: typeof owner): Promise<boolean> }).recoverInterruptedRun.bind(product);
   expect(await recover(owner)).toBe(false);
-  expect(failed).toBe(true);
-  expect(await recover(owner)).toBe(true);
+  expect(interruptedWhileCancelling).toBe(true);
+  expect((await readRun(owner, runId))?.state).toBe('cancelling');
+  expect(await recover(owner)).toBe(false);
+  expect(interruptedBeforeChainSettled).toBe(true);
   expect((await readRun(owner, runId))?.state).toBe('cancelled');
+  expect((await readProductFillState(owner, name)).chain?.state).toBe('active');
+  expect(await readFillEnd(owner, runId)).toBeNull();
+  // A fresh recovery attempt must find the terminal run even without the original attempt's in-memory state.
+  const { product: restarted } = productOver(name, undefined, { startedAt: Date.now(), fillDatabase: async () => owner });
+  const ensure = (restarted as unknown as { ensureStartupRecovery(db: typeof owner): Promise<void> }).ensureStartupRecovery.bind(restarted);
+  await ensure(owner);
+  expect((await readProductFillState(owner, name)).chain?.state).toBe('quiescent');
+  expect((await readFillEnd(owner, runId))?.state).toBe('cancelled');
 });

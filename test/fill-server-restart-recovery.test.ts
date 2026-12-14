@@ -18,6 +18,8 @@ import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/p
 import { gitEnv } from './git-env.js';
 import { prepareTestProduct, startPreparedServer } from './prepared-server.js';
 
+const PREVIOUS_DAEMON_RUN_AT = Date.UTC(2020, 0, 1);
+
 const identity = { GIT_AUTHOR_NAME: 'Fixture', GIT_AUTHOR_EMAIL: 'fixture@example.test', GIT_COMMITTER_NAME: 'Fixture', GIT_COMMITTER_EMAIL: 'fixture@example.test' };
 
 const restartTemplate = {
@@ -75,7 +77,7 @@ test('starting the server over an unfinished running run marks it terminal, free
     const database = { transaction: owner.transaction.bind(owner), graphContract };
     const runId = 'update-control-check-6feb1d09d64e';
     // The persisted run belongs to the previous daemon, not this test process.
-    const at = Date.now() - 60_000;
+    const at = PREVIOUS_DAEMON_RUN_AT;
     await createRun(database, { product: product.name, runId, at });
     await writeOrchestration(database, async (tx) => {
       await openChainIn(tx, { product: product.name, at });
@@ -147,7 +149,7 @@ test('starting the server preserves a running run held by a live fill-runs claim
     const graphContract = withManifestContract(await readPinnedGraphContract(product.folder));
     const database = { transaction: owner.transaction.bind(owner), graphContract };
     const runId = 'fill-live-worker';
-    const at = Date.now();
+    const at = PREVIOUS_DAEMON_RUN_AT;
     await createRun(database, { product: product.name, runId, at });
     await writeOrchestration(database, async (tx) => {
       await openChainIn(tx, { product: product.name, at });

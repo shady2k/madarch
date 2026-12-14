@@ -1015,7 +1015,7 @@ export async function askRunControl(database:OrchestratorDatabase,request:{reado
 export async function askRunStop(database:OrchestratorDatabase,request:{
  readonly runId:string;readonly at:number;readonly whileStates:readonly string[];readonly cause:string;readonly orphanAfterMs:number;
  readonly queueState?:(tx:OuterTransaction,unitIds:readonly string[])=>Promise<RunJobState>;
-}):Promise<'asked'|'unavailable'|'cancel'|null>{return await transaction(database,'write',async tx=>{
+}):Promise<'asked'|'unavailable'|'cancel'|'cancel-paused'|null>{return await transaction(database,'write',async tx=>{
  await locked(tx);const uid=await readRunGraphUidIn(tx,request.runId);
  if(uid===undefined)return null;
  const run=await readRunIn(tx,request.runId);
@@ -1054,7 +1054,7 @@ export async function askRunStop(database:OrchestratorDatabase,request:{
   if(!cancelled.ok)return null;
   await appendProgressIn(tx,{runId:request.runId,at:request.at,stage:'',unitId:'',generation:null,kind:'run-cancelling',summary:`the run is cancelling: ${request.cause}`});
  }
- return 'cancel';
+ return run.state==='paused'?'cancel-paused':'cancel';
 });}
 /**
  * One run's saved control, read without taking it (ALX-2172): the reader that holds the run takes the control on the run's
