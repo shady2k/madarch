@@ -564,6 +564,11 @@ async function askRepoMode(): Promise<RepoConnectMode> {
 }
 
 export async function main(args: readonly string[], deps: CliDeps = {}): Promise<number> {
+  const endOfOptions = args.indexOf('--');
+  const options = endOfOptions === -1 ? args : args.slice(0, endOfOptions);
+  if (options.some(word => word === '--token' || word.startsWith('--token='))) {
+    return printRefusal('The --token flag is unavailable. ' + credentialHelp, false);
+  }
   if (usesNativeCommands(args)) {
     const result = await parseProductCommand(args);
     if (typeof result === 'number') return result;
@@ -610,9 +615,6 @@ export async function main(args: readonly string[], deps: CliDeps = {}): Promise
     return 0;
   }
   const command = args[0]!;
-  if (args.some(word => word === '--token' || word.startsWith('--token='))) {
-    return printRefusal('The --token flag is unavailable. ' + credentialHelp, false);
-  }
   if (command === 'repo' && args[1] === 'add' && (args[2] === '--help' || args[2] === '-h') && args.length === 3) {
     console.log(commandHelp('repo'));
     return 0;

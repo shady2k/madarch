@@ -1,5 +1,5 @@
 import { fixtureCliToken, serveCliFixture } from './cli-credential.js';
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -422,6 +422,17 @@ describe('where madarch installs its agents', () => {
 });
 
 describe('`madarch fill --probe-acp`', () => {
+  test('validates location options before looking up credentials', async () => {
+    const { main } = await import('../src/product/cli.js');
+    const output = spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      for (const [flag, path] of [['--api-url', '/apiUrl'], ['--home', '/home'], ['--token-file', '/tokenFile']] as const) {
+        expect(await main(['fill', '--probe-acp', '--json', flag, '   ']), flag).toBe(2);
+        expect(JSON.parse(output.mock.lastCall![0]).error).toMatchObject({ code: 'INVALID_ARGUMENT', path });
+      }
+    } finally { output.mockRestore(); }
+  });
+
   test('refuses to probe beside the fill options, naming them', () => {
     const cli = join(import.meta.dir, '..', 'scripts', 'madarch.ts');
     const run = Bun.spawnSync([process.execPath, cli, 'fill', '--probe-acp', '--agent', 'omp'], { cwd: join(import.meta.dir, '..') });

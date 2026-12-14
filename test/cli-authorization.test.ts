@@ -61,7 +61,15 @@ test('CLI signs in explicitly, selects one credential, and keeps fill credential
     const data = ['describe', '--api-url', server.url + '/products/example', '--json'];
     expect((await run(data)).out).toContain('INVALID_TOKEN');
     expect((await run(['describe', '--home', home, '--product', product, '--json'], { MADARCH_API_URL: undefined })).exit).toBe(1);
-    expect((await run(['describe', '--token', 'example'])).exit).toBe(2);
+    for (const flag of [['--token', 'credential-sentinel'], ['--token=credential-sentinel']]) {
+      const refused = await run(['describe', ...flag]);
+      expect(refused.exit).toBe(2);
+      expect(refused.err).toContain('The --token flag is unavailable.');
+      expect(refused.err).toContain('MADARCH_TOKEN');
+      expect(refused.err).toContain('--token-file');
+      expect(refused.err).toContain('saved profile');
+      expect(refused.err).not.toContain('credential-sentinel');
+    }
     const code = await issueBrowserCode(home);
     const login = await run(['auth', 'login'], {}, server.url + '/login#code=' + code + '\n');
     expect(login.exit, login.err).toBe(0);

@@ -123,7 +123,7 @@ export function suppliedAuthorship(value: unknown): string | undefined {
 }
 
 export const operationPathValue = z.string().refine(value =>
-  value.trim() !== '' && value !== '.' && value !== '..' && [...value].every(char => {
+  value.isWellFormed() && value.trim() !== '' && value !== '.' && value !== '..' && [...value].every(char => {
     const code = char.codePointAt(0)!;
     return char !== '/' && char !== '\\' && code >= 32 && code !== 127;
   }), 'Supply a valid path parameter.');

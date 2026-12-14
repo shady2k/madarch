@@ -49,10 +49,8 @@ export async function verifyCliCredential(origin: string, credential: Credential
     headers: { authorization: `Bearer ${credential.token}` },
     redirect: 'error', signal: AbortSignal.timeout(10_000),
   })).catch(() => undefined);
-  if (response?.status !== 204) {
-    throw new CredentialError(response?.status === 401 ? `The server refused the ${credential.source} credential.`
-      : `The server could not verify the ${credential.source} credential.`);
-  }
+  if (response?.status === 401) throw new CredentialError(`The server refused the ${credential.source} credential.`);
+  if (response?.status !== 204) throw new Error(`The server could not verify the ${credential.source} credential.`);
 }
 
 async function signInInput(origin: string): Promise<string> {

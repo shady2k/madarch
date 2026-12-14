@@ -66,6 +66,21 @@ test('graph subcommands and their help are available through the public entry po
   expect(missingQuery.stderr).toContain('query');
 });
 
+test('invalid operation paths are refused before resolving a credential', async () => {
+  const cases = [
+    [['work', 'show', '..'], '/id'],
+    [['entity', 'delete', 'doc.term', 'a/b'], '/uid'],
+    [['fill', 'show', '.'], '/run'],
+    [['fill', 'pause', '   '], '/run'],
+    [['fill', 'stop', 'bad\x01run'], '/run'],
+  ] as const;
+  for (const [args, path] of cases) {
+    const result = await runGraph([...args, '--token-file', '/missing', '--json'], undefined, main);
+    expect(result.status, args.join(' ')).toBe(2);
+    expect(JSON.parse(result.stdout).error).toMatchObject({ code: 'INVALID_ARGUMENT', path });
+  }
+});
+
 test('path reads and problem reports share the scoped run client', async () => {
   const received: unknown[] = [];
   const run = startFillRunHttp('commander-fixture', 'stage/unit', undefined, async request => {
@@ -199,17 +214,20 @@ test('every graph and describe operation has one CLI invocation, route, OpenAPI 
     const described = await (await app.request('/api/operations')).json();
     expect(described.data).toEqual(entries.map(entry => describeOperation(entry, { ...scope, audience })));
 
-    const requests: string[][] = [];
-    const server = serveCliFixture(request => {
-      requests.push([request.method, new URL(request.url).pathname]);
-      return app.fetch(request);
+    const requests: [string, string, boolean][] = [];
+    const server = Bun.serve({
+      hostname: '127.0.0.1', port: 0,
+      fetch(request) {
+        requests.push([request.method, new URL(request.url).pathname, request.headers.get('authorization') === 'Bearer ' + fixtureCliToken]);
+        return app.fetch(request);
+      },
     });
     try {
       for (const entry of entries) {
         const words = invocation[entry.id as keyof typeof invocation];
         const result = await runGraph([...entry.command!, ...words, '--json', '--api-url', server.url.origin], undefined, main);
         const path = operationPath(entry.path!, () => words[0]!);
-        expect(requests.splice(0)).toEqual([[entry.method!, path]]);
+        expect(requests.splice(0)).toEqual([[entry.method!, path, true]]);
         const answer = JSON.parse(result.stdout);
         if (entry.permission === 'discover') {
           expect(result.status).toBe(0);
@@ -427,6 +445,13 @@ test('plugin commands are local Commander operations with scoped discovery and J
   expect(invalid.status).toBe(2);
   const run = registry.find(entry => entry.id === 'plugin.run')!;
   expect(run.error.parse(JSON.parse(invalid.stdout)).error).toMatchObject({ code: 'INVALID_ARGUMENT', path: '/plugins' });
+
+  const stoppedHome = mkdtempSync(join(tmpdir(), 'cli-stopped-'));
+  try {
+    const stopped = await runGraph(['plugin', 'check', '/missing', '--home', stoppedHome, '--json'], undefined, main);
+    expect(stopped.status).toBe(1);
+    expect(JSON.parse(stopped.stdout).error).toMatchObject({ code: 'OPERATION_UNAVAILABLE', message: expect.stringContaining('No madarch daemon') });
+  } finally { rmSync(stoppedHome, { recursive: true, force: true }); }
 
   const token = process.env.MADARCH_RUN_TOKEN;
   try {
