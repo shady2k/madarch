@@ -166,10 +166,9 @@ operations and offers no delegated Git-writing operation.
 surface check reads the Commander registrations and verifies that each
 published or fill operation command has a route in its credential's audience.
 
-The public repository checks every push, including documentation. Configure
-the Actions secret `MADARCH_PRIVATE_PATTERNS` with extended regular expressions
-for the owner's private names and the retired client identifiers, paths and
-environment variables. Locally, `bun run check:privacy -- origin/main` reads
-the same external pattern files as the pre-commit hook. The range check scans
-the index, working tree, untracked files and individual commits since the
-base, including a private addition removed by a later commit.
+The public repository runs `sh .githooks/privacy-range.sh --neutrality` on
+every push, including documentation, with no repository secret required.
+Locally, `bun run check:privacy -- origin/main` reads the same external
+pattern files as the pre-commit hook. The range check scans the index, working
+tree, untracked files and individual commits since the base, including a
+private addition removed by a later commit.

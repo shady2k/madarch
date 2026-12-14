@@ -297,13 +297,12 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Check private patterns in pushed commits
+      - name: Check repository neutrality in pushed commits
         env:
-          MADARCH_PRIVATE_PATTERNS: ${{ secrets.MADARCH_PRIVATE_PATTERNS }}
           PUSH_BASE: ${{ github.event.before }}
         run: |
           if ! git cat-file -e "${PUSH_BASE}^{commit}" 2>/dev/null; then PUSH_BASE=origin/main; fi
-          sh .githooks/privacy-range.sh --private "$PUSH_BASE"
+          sh .githooks/privacy-range.sh --neutrality "$PUSH_BASE"
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.2

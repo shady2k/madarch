@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,7 +11,9 @@ const base = 'fixture-base';
 
 test('privacy range refuses staged, unstaged, untracked and subsequently removed additions', () => {
   const cwd = mkdtempSync(join(tmpdir(), 'privacy-range-'));
-  const env = { ...process.env, XDG_CONFIG_HOME: cwd, MADARCH_PRIVATE_PATTERNS: '' };
+  const configDir = join(cwd, '.config');
+  const patternFile = join(configDir, 'madarch', 'private-patterns');
+  const env = { ...process.env, XDG_CONFIG_HOME: configDir };
   const call = (binary, args, commandEnv = env) => spawnSync(binary, args, { cwd, env: commandEnv, encoding: 'utf8' });
   const git = (...args) => {
     const result = call('git', args);
@@ -19,7 +21,11 @@ test('privacy range refuses staged, unstaged, untracked and subsequently removed
     return result.stdout.trim();
   };
   const name = 'Example Private Customer';
-  const scan = (mode, patterns = name) => call('sh', [script, mode, base], { ...env, MADARCH_PRIVATE_PATTERNS: patterns });
+  const scan = (mode, patterns = name) => {
+    mkdirSync(join(configDir, 'madarch'), { recursive: true });
+    writeFileSync(patternFile, patterns);
+    return call('sh', [script, mode, base], env);
+  };
   const expectRefusal = (result, diagnostic) => {
     assert.equal(result.status, 1, result.stdout + result.stderr);
     assert.match(result.stderr, diagnostic);
@@ -32,6 +38,7 @@ test('privacy range refuses staged, unstaged, untracked and subsequently removed
     git('config', 'user.name', 'Fixture');
     git('config', 'core.hooksPath', join(cwd, 'hooks'));
     const docs = join(cwd, 'AGENTS.md');
+    writeFileSync(join(cwd, '.gitignore'), '.config/\n');
     writeFileSync(docs, 'Public instructions\n');
     git('add', '.');
     git('commit', '-qm', 'Public base');

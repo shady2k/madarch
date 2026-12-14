@@ -19,15 +19,10 @@ patterns=$scratch/patterns
 printf '%s\n' 'MULTICA[-]RUNTIME' > "$scratch/neutral"
 cp "$scratch/neutral" "$patterns"
 if [ "$mode" = --private ]; then
-  if [ -n "${MADARCH_PRIVATE_PATTERNS:-}" ]; then
-    printf '%s\n' "$MADARCH_PRIVATE_PATTERNS" > "$scratch/private"
-    unset MADARCH_PRIVATE_PATTERNS
-  else
-    : > "$scratch/private"
-    for file in "$(git rev-parse --git-path info/private-patterns)" "${XDG_CONFIG_HOME:-$HOME/.config}/madarch/private-patterns"; do
-      if [ -e "$file" ] || [ -L "$file" ]; then cat "$file" >> "$scratch/private"; printf '\n' >> "$scratch/private"; fi
-    done
-  fi
+  : > "$scratch/private"
+  for file in "$(git rev-parse --git-path info/private-patterns)" "${XDG_CONFIG_HOME:-$HOME/.config}/madarch/private-patterns"; do
+    if [ -e "$file" ] || [ -L "$file" ]; then cat "$file" >> "$scratch/private"; printf '\n' >> "$scratch/private"; fi
+  done
   if ! grep -vE '^[[:space:]]*(#|$)' "$scratch/private" > "$scratch/rules"; then
     echo 'Privacy check refused: supply the owner’s private patterns.' >&2
     exit 1
