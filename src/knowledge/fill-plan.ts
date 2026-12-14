@@ -2,6 +2,9 @@ import { captureDeclarationPlan, InvalidFillSelection, type FillAdmission, type 
 import { canonicalJsonDigest } from '../model/canonical.js';
 import { assertPluginTurnsEnabled } from '../product/manifest/fill-config.js';
 import { engineFirstFillStages } from '../product/manifest/workflows.js';
+import { DEFAULT_ORCHESTRATOR_LIMITS } from '../fill/orchestrator.js';
+import type { FillStep, FillStepDefinition } from '../model/fill-step-view.js';
+import { projectFillSteps } from './fill-steps.js';
 import { readFillTargets } from './fill-targets.js';
 /**
  * The plan one fill press asks a person to confirm (madarch-64o5.63, decision 0035 items 1, 11 and 22): which plugin fills
@@ -10,7 +13,7 @@ import { readFillTargets } from './fill-targets.js';
  * about the same press.
  */
 import type { KindApplicability } from '../graph/applicability.js';
-import { applicabilityAncestors, applicabilityRefreshes, pluginTurnUnitId } from '../fill/plugin-turns.js';
+import { applicabilityAncestors, applicabilityRefreshes, pluginTurnStepPlan, pluginTurnUnitId } from '../fill/plugin-turns.js';
 import { byCodePoint } from '../model/order.js';
 import type { KindsManifest } from '../product/manifest/kinds.js';
 import { prerequisiteKinds, planManifestFill, type AgentNeed, type FillPlanError, type FillPlanSkip } from '../plugin/fill-declarations.js';
@@ -58,6 +61,7 @@ export interface FillPlanView {
   /** The plugins that run, in plan order. */
   readonly order: readonly string[];
   readonly units: readonly FillPlanUnit[];
+  readonly steps: readonly FillStep[];
   readonly kinds: readonly FillPlanKind[];
   /** Catalogue-only prerequisites have no producer and remain empty; they do not block the walk. */
   readonly emptyKinds: readonly { readonly kind: string; readonly state: 'no-producer-declared' }[];
@@ -80,8 +84,14 @@ export function fillPlanView(
   entries: readonly { readonly kind: string; readonly reason: 'requested' | 'dependency'; readonly namedBy: string }[] = [],
   pluginsOnly = false,
   applicability: readonly KindApplicability[] = [],
-  executable?: ReturnType<typeof planManifestFill>,
+  options: {
+    readonly executable?: ReturnType<typeof planManifestFill>;
+    readonly stepDefinitions?: readonly FillStepDefinition[];
+    readonly retries?: number;
+    readonly vertex?: string;
+  } = {},
 ): FillPlanView {
+  const { executable, stepDefinitions, retries, vertex } = options;
   // The full plan is what the page shows: every field's producer, the agent's fields, and a missing plugin's error. A
   // plugins-only press runs the deterministic part; the same view says which fields nobody will fill this time.
   const plan = (!pluginsOnly ? executable : undefined)
@@ -120,7 +130,12 @@ export function fillPlanView(
   const plugins = [...(manifest.plugins?.values() ?? [])]
     .flatMap((plugin) => plugin.declaration === undefined ? [] : [{ name: plugin.declaration.name, labels: { ...(plugin.declaration.labels ?? {}) }, agent: plugin.declaration.agent !== undefined }])
     .sort((left, right) => byCodePoint(left.name, right.name));
+  const definitions = stepDefinitions ?? (() => {
+    const wiring = { manifest, productFolder: folder, targets: { kinds: run.selectedKinds, vertex }, expectedCodeRepositories: manifest.productIdentity?.repos.length ?? 1 };
+    return pluginTurnStepPlan(wiring, run, applicabilityRefreshes(wiring, run));
+  })();
   return {
+    steps: projectFillSteps(definitions, (retries ?? DEFAULT_ORCHESTRATOR_LIMITS.retries) + 1, undefined, false, `${manifest.file}:1`),
     plugins,
     selectedKinds: plan.selectedKinds,
     requestedKinds: [...new Set(requestedKinds ?? entries.filter((entry) => entry.reason === 'requested').map((entry) => entry.kind))],
@@ -153,10 +168,10 @@ function selectionOf(manifest: KindsManifest, selected: readonly string[] | unde
 }
 
 export function describeFillPlan(manifest: KindsManifest, folder: string, selected: readonly string[] | undefined,
-  vertex: string | undefined, pluginsOnly: boolean, marks: readonly KindApplicability[],
+  vertex: string | undefined, pluginsOnly: boolean, marks: readonly KindApplicability[], retries?: number,
 ): FillPlanView {
   const { targets, entries } = selectionOf(manifest, selected, vertex, pluginsOnly);
-  return fillPlanView(manifest, folder, targets.kinds, targets.requested, entries, pluginsOnly, marks);
+  return fillPlanView(manifest, folder, targets.kinds, targets.requested, entries, pluginsOnly, marks, { vertex: targets.vertex, retries });
 }
 
 export type ConfirmableFillPlan = FillPlanView & Pick<FillAdmission, 'planDigest' | 'executor'>;
@@ -177,8 +192,11 @@ export function prepareFillAdmission(input: {
   const { targets, entries } = selectionOf(manifest, selected, vertex, pluginsOnly);
   const { kinds, requested } = targets;
   const executable = planManifestFill(manifest, folder, kinds, true, requested, pluginsOnly);
-  const declaration = captureDeclarationPlan(executable, applicabilityRefreshes({ manifest, targets }, executable));
-  const view = fillPlanView(manifest, folder, kinds, requested, entries, pluginsOnly, marks, executable);
+  const wiring = { manifest, productFolder: folder, targets, expectedCodeRepositories: manifest.productIdentity?.repos.length ?? 1 };
+  const refreshes = applicabilityRefreshes(wiring, executable);
+  const declaration = captureDeclarationPlan(executable, refreshes);
+  const definitions = pluginTurnStepPlan(wiring, executable, refreshes);
+  const view = fillPlanView(manifest, folder, kinds, requested, entries, pluginsOnly, marks, { executable, stepDefinitions: definitions, retries: settings.retries, vertex: targets.vertex });
   const workflow = manifest.fill?.firstFill ?? engineFirstFillStages();
   const config = manifest.fill?.stages ?? { ok: true, file: manifest.file, stages: {}, lines: {} };
   assertPluginTurnsEnabled(executable.order, workflow, config);
@@ -202,5 +220,5 @@ export function prepareFillAdmission(input: {
     runnable: view.units, needsAgent: view.needsAgent, added: view.added,
   };
   const planDigest = canonicalJsonDigest(JSON.parse(JSON.stringify(decision)));
-  return { admission: { planDigest, ...(commit === undefined ? {} : { commit }), targets, executor, settings, declaration }, view: { ...view, planDigest, executor } };
+  return { admission: { planDigest, ...(commit === undefined ? {} : { commit }), targets, executor, settings, declaration, steps: definitions }, view: { ...view, planDigest, executor } };
 }

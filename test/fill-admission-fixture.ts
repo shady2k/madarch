@@ -7,12 +7,13 @@ import { join } from 'node:path';
 import { createDatabaseOwner } from '../src/adapters/database-owner.js';
 import { claimFillRun, FILL_RUN_QUEUE, openFillRunQueue } from '../src/fill/run-jobs.js';
 import { readPublishedManifest } from '../src/graph/manifest-publication.js';
-import { readFillEnd, readProgress, readRunPlans } from '../src/graph/fill-orchestration.js';
+import { readFillEnd, readProgress, readRunConfiguration, readRunPlans } from '../src/graph/fill-orchestration.js';
 import { runFillRole } from '../src/knowledge/fill-role.js';
 import { EMPTY_CONTRACT } from '../src/graph/contract.js';
 import { withAssertionContract } from '../src/graph/system-contract.js';
 import { advanceRun, readRun } from '../src/graph/fill-state.js';
 import { writePluginsUnconfined } from '../src/knowledge/settings.js';
+import type { FillStep } from '../src/model/fill-step-view.js';
 import { KnowledgeProduct } from '../src/knowledge/product.js';
 import { manifestWithRepo } from '../src/product/manifest.js';
 import { withStorePreparationOwner } from '../src/product/store-preparation.js';
@@ -25,7 +26,7 @@ import { useFixturePlugins } from './enabled-plugins-fixture.js';
 import { operationRequest } from './operation-request.js';
 import { publishFixtureCatalogue } from './fill-publication-fixture.js';
 
-export async function exerciseFillAdmission(scenario: 'dirty' | 'drift' | 'retry'): Promise<void> {
+export async function exerciseFillAdmission(scenario: 'dirty' | 'drift' | 'retry' | 'without-digest'): Promise<void> {
   await withStorePreparationOwner(async () => {
     const home = mkdtempSync(join(tmpdir(), 'madarch-admission-'));
     const source = join(home, 'source');
@@ -57,7 +58,7 @@ export async function exerciseFillAdmission(scenario: 'dirty' | 'drift' | 'retry
       const committedLock = readFileSync(lockFile, 'utf8');
       const disabledStage = '\nfill:\n  stages:\n    plugin-turns:\n      enabled: false\n';
       const catalogueAtStart = readFolderManifestText(folder);
-      const selection = { selected: ['code.directory'], pluginsOnly: true, ...(scenario === 'dirty' ? { language: 'ru' } : {}) };
+      const selection = { selected: ['code.directory'], pluginsOnly: true, retries: 2, ...(scenario === 'dirty' ? { language: 'ru' } : {}) };
       const initial = await post('/api/fill-plans', selection);
       const initialPlan = await initial.json();
       expect(initial.status, JSON.stringify({ response: initialPlan, errors })).toBe(200);
@@ -72,6 +73,10 @@ export async function exerciseFillAdmission(scenario: 'dirty' | 'drift' | 'retry
       expect(typeof planDigest).toBe('string');
       expect(planDigest).toBe(initialPlan.plan.planDigest);
       expect(body.plan.executor).toEqual({ agent: null, model: null, reasoning: null });
+      const previewSteps = body.plan.steps as FillStep[];
+      expect(previewSteps.length).toBeGreaterThan(1);
+      expect(previewSteps).toContainEqual(expect.objectContaining({ state: 'waiting', wait: { reason: expect.any(String) } }));
+      expect(previewSteps.every(step => step.attempt === 0 && step.attemptLimit === 3)).toBe(true);
       owner = await createDatabaseOwner({ store: join(store, 'graph'), connectOnly: true });
       queue = await openFillRunQueue(owner);
 
@@ -152,18 +157,25 @@ export async function exerciseFillAdmission(scenario: 'dirty' | 'drift' | 'retry
         expect(labelledPlan.kinds.find((kind: { kind: string }) => kind.kind === 'code.directory').labels.en.one).toBe('Directory record');
       }
 
-      const accepted = await post('/api/fill-runs', { ...selection, planDigest });
+      const confirmed = scenario !== 'without-digest';
+      const accepted = await post('/api/fill-runs', confirmed ? { ...selection, planDigest } : selection);
       const started = await accepted.json();
       expect(accepted.status, JSON.stringify(started)).toBe(202);
       const { runId } = started;
-      // Read the durable job without claiming it. The role must do the first claim, after any catalogue change.
-      const { rows: jobs } = await owner.run(tx => tx.query<{ data: unknown }>(
-        "SELECT data FROM pgboss.job WHERE name = 'fill-runs' AND state = 'created'",
-      ));
-      expect(jobs).toEqual([{ data: { product: folder, store, runId, confirmed: true } }]);
-      expect(await readRun(owner, runId)).toMatchObject({
-        admission: { planDigest, executor: { agent: null, model: null }, targets: { requested: ['code.directory'] } },
-      });
+      expect(started.plan.steps).toEqual(previewSteps);
+      if (confirmed) {
+        // Read the durable job without claiming it. The role must do the first claim, after any catalogue change.
+        const { rows: jobs } = await owner.run(tx => tx.query<{ data: unknown }>(
+          "SELECT data FROM pgboss.job WHERE name = 'fill-runs' AND state = 'created'",
+        ));
+        expect(jobs).toEqual([{ data: { product: folder, store, runId, confirmed: true } }]);
+        expect(await readRun(owner, runId)).toMatchObject({
+          admission: { planDigest, executor: { agent: null, model: null }, targets: { requested: ['code.directory'] } },
+        });
+        const waiting = (await operationRequest(part, new Request(`http://localhost/api/fill-runs/${runId}`))).response;
+        expect(waiting.status).toBe(200);
+        expect((await waiting.json()).run.steps).toEqual(previewSteps);
+      }
 
       if (scenario === 'dirty') {
         const saved = (await readRun(owner, runId))!.admission!;
@@ -181,7 +193,7 @@ export async function exerciseFillAdmission(scenario: 'dirty' | 'drift' | 'retry
         expect(await queue.fail(FILL_RUN_QUEUE, first, 'fixture worker interrupted during planning')).toBe('retry');
         await owner.run(tx => tx.query('UPDATE pgboss.job SET start_after = clock_timestamp() WHERE id = $1::uuid', [first.id]));
       }
-      if (scenario !== 'dirty') {
+      if (scenario === 'drift' || scenario === 'retry') {
         useFixturePlugins(folder, [], ['code.directory', 'code.repository']);
         const lock = parseDocument(committedLock);
         const entries = lock.toJS().plugins as { id: string }[];
@@ -210,7 +222,19 @@ export async function exerciseFillAdmission(scenario: 'dirty' | 'drift' | 'retry
       const response = (await operationRequest(part, new Request(`http://localhost/api/fill-runs/${runId}`))).response;
       const run = (await response.json()).run;
       expect(response.status).toBe(200);
-      expect(run.planDigest).toBe(planDigest);
+      const actualSteps = run.steps as FillStep[];
+      const topology = (steps: readonly FillStep[]) => steps.map(({ stepKey, dependsOn }) => ({ stepKey, dependsOn }));
+      expect(topology(actualSteps)).toEqual(topology(previewSteps));
+      expect(actualSteps.every(step => step.state === 'settled' && step.attemptLimit === 3)).toBe(true);
+      if (scenario !== 'drift') {
+        expect(actualSteps).toContainEqual(expect.objectContaining({ kind: 'code.directory', attempt: 1 }));
+        expect(actualSteps.flatMap(step => step.changes.created)).toContainEqual(expect.objectContaining({ kind: 'code.repository', journal: expect.objectContaining({ runId }) }));
+      }
+      expect(run.planDigest).toBe(confirmed ? planDigest : undefined);
+      if (!confirmed) {
+        const stepPlan = (await readRunConfiguration(owner, runId))?.snapshot.stepPlan;
+        expect(stepPlan).toHaveLength(previewSteps.length);
+      }
       const plans = await readRunPlans(owner, runId);
       if (scenario === 'drift') {
         expect(run.state).toBe('failed');
@@ -224,7 +248,7 @@ export async function exerciseFillAdmission(scenario: 'dirty' | 'drift' | 'retry
         expect(run.publishedUnits).toBeGreaterThan(0);
         const persisted = (await readRun(owner, runId))!.admission!;
         const roots = plans.map(plan => plan.stageUnitId);
-        for (const { plugin, kind } of persisted.declaration.turns) {
+        for (const { plugin, kind } of persisted?.declaration.turns ?? []) {
           expect(roots).toContain(`${plugin}:${kind}`);
         }
         const events = await readProgress(owner, runId);

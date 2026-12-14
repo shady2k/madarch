@@ -52,6 +52,25 @@ describe('gate 1: the engine holds no product data', () => {
     ]);
   });
 
+  test('only the fill step outcome enum can use its wire discriminants', () => {
+    const home = fixture({
+      ...catalogue('question', 'id: question\n'),
+      ...catalogue('failure', 'id: failure\n'),
+      ...catalogue('unrelated', 'id: unrelated\n'),
+      'src/model/fill-step-view.ts': [
+        "import { z } from 'zod';",
+        "export const fillStepOutcome = z.enum(['question', 'failure', 'unrelated']);",
+        "export const unrelated = z.enum(['question']);",
+      ].join('\n'),
+      'src/other.ts': "export const kind = 'failure';",
+    });
+    expect(productDataViolations(home).map(({ file, line, symbol }) => [file, line, symbol])).toEqual([
+      ['src/model/fill-step-view.ts', 3, 'question'],
+      ['src/model/fill-step-view.ts', 2, 'unrelated'],
+      ['src/other.ts', 1, 'failure'],
+    ]);
+  });
+
   test('a kind named by a format word still makes its fields product data', () => {
     const home = fixture({
       'src/product/manifest/kinds.ts': "export const PRODUCERS = ['person', 'task'];\n",

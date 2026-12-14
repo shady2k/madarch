@@ -646,7 +646,9 @@
     "test/catalog-concept-id-rename.test.ts": 7742,
     "test/concept-id-declarations.test.ts": 3067,
     "test/catalog-concept-id-rename-publication.test.ts": 25881,
-    "test/http-sign-in.test.ts": 25687,
-    "test/fill-partition-inheritance.test.ts": 273612
+    "test/fill-partition-inheritance.test.ts": 273612,
+    "test/fill-step-direct-run.test.ts": 21183,
+    "test/fill-steps.test.ts": 5492,
+    "test/http-sign-in.test.ts": 25687
   }
 }

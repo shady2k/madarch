@@ -5,6 +5,7 @@
  */
 import { applicabilitySnapshotOf, storedApplicability } from '../graph/applicability.js';
 import { writeContractOf } from '../graph/graph-writes.js';
+import { validateFillStepPlan } from '../knowledge/fill-steps.js';
 import { prepareFillAdmission } from '../knowledge/fill-plan.js';
 import { admittedDeclarations, FillPlanChanged, type FillAdmission } from '../fill/admission.js';
 import { execFileSync } from 'node:child_process';
@@ -36,7 +37,7 @@ import { codeRepositoryPins, createGitSnapshotSource, type RepositoryPin, type S
 import { createStageRegistry } from '../fill/stages/index.js';
 import { sameFolder } from './git.js';
 import { hashFillInput } from './fill-runtime.js';
-import { answerPluginGraphQuery, pluginGraphAnswerer, createPluginGraphCache,pluginTurnAuthority,FINALIZE_RETIREMENTS_UNIT,finalizeRetirementsScheduling,PLUGIN_TURN_STAGE_ID } from '../fill/plugin-turns.js';
+import { answerPluginGraphQuery, pluginGraphAnswerer, createPluginGraphCache,pluginTurnAuthority,FINALIZE_RETIREMENTS_UNIT,finalizeRetirementsScheduling,pluginTurnStepPlan,PLUGIN_TURN_STAGE_ID } from '../fill/plugin-turns.js';
 import type { OuterTransaction } from '../history-types.js';
 import { readRunObservedUsage } from '../adapters/agent-usage.js';
 import { RunBudgetPause } from '../fill/run-budget-pause.js';
@@ -306,7 +307,17 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
       const roots=await readConfirmedRoots(options.database,request.unit.unitId,request.unit.generation);
       return await readOpenDeferred(options.database,{runId:request.unit.runId,unitId:request.unit.unitId,generation:request.unit.generation,roots});
     }},
-    snapshot: () => ({ ...snapshotOf(identity, registry, readPins()), ...(options.targets === undefined ? {} : { targets: options.targets }), ...(options.press === undefined ? {} : { press: options.press }) }),
+    snapshot: () => {
+      const stepPlan = admission !== undefined || pluginWiring === undefined || !workflow.ok || !workflow.stages.includes(PLUGIN_TURN_STAGE_ID)
+        ? undefined : pluginTurnStepPlan(pluginWiring);
+      if (stepPlan !== undefined) validateFillStepPlan(stepPlan, `${pluginWiring!.manifest.file}:1`);
+      return {
+        ...snapshotOf(identity, registry, readPins()),
+        ...(options.targets === undefined ? {} : { targets: options.targets }),
+        ...(options.press === undefined ? {} : { press: options.press }),
+        ...(stepPlan === undefined || stepPlan.length === 0 ? {} : { stepPlan }),
+      };
+    },
     configuration: (): FillStageConfigurationRead => configurationOfWorkflow(workflow, stageConfiguration, registry),
     // Plugin reads use the orchestrator's recorder and replay inside the publication's transaction.
     graph: (_ref, transaction) => {

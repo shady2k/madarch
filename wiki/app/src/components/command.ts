@@ -1,3 +1,4 @@
+import type { FillStep } from '../../../../src/model/fill-step-view.js';
 
 /**
  * The command client (decision 0036, section 7): the one way a command component asks the server's retained command
@@ -69,6 +70,7 @@ export interface FillPlanAnswer {
 }
 
 export interface FillPlanView {
+  readonly steps: readonly FillStep[];
   readonly plugins: readonly { readonly name: string; readonly labels: Readonly<Record<string, string>>; readonly agent: boolean }[];
   readonly selectedKinds: readonly string[];
   readonly requestedKinds: readonly string[];
@@ -573,6 +575,7 @@ export interface FillRunSummary extends FillRunHeader {
 
 /** `GET /api/fill-runs/<id>`: the run's units, journal, usage and agent exchanges. */
 export interface FillRunDetail extends FillRunHeader {
+  readonly steps: readonly FillStep[];
   readonly units: readonly {
     readonly unitId: string; readonly stage: string; readonly scope: string; readonly status: string; readonly phase: string; readonly skippedBecause?: string;
     readonly blockedBecause?: string;

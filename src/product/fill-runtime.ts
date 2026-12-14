@@ -6,6 +6,8 @@ import { createHash } from 'node:crypto';
 import { withSpan } from '../obs/trace.js';
 import { readFile, unlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import type { FillStepDefinition } from '../model/fill-step-view.js';
+
 const FILL_STATE_FOLDER = '.madarch/fill';
 type FillRunStatus = 'running' | 'paused' | 'stopped' | 'complete' | 'blocked';
 
@@ -17,6 +19,7 @@ export interface FillRun {
   fillChainId?: string;
   productSnapshot: {
     repository: string; defaultBranch: string; commit: string; registryHash: string;
+    stepPlan?: readonly FillStepDefinition[];
     targets?: { readonly kinds: readonly string[]; readonly vertex?: string; readonly requested?: readonly string[]; readonly pluginsOnly?: boolean };
     /**
      * The press this run was asked with (review ALX-2214): a resume continues the same scope, agent, model, reasoning,
