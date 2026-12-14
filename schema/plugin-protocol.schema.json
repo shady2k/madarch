@@ -3019,6 +3019,7 @@
                         "CURSOR_INVALID",
                         "CURSOR_STALE",
                         "FILL_CONFLICT",
+                        "FILL_PLAN_CHANGED",
                         "FILL_AGENT_REQUIRED",
                         "ATTEMPT_MISMATCH",
                         "CROSS_SITE",
