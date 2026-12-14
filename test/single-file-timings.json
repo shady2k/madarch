@@ -492,7 +492,7 @@
     "test/startup-trace-handover.test.ts": 21389,
     "test/startup-trace-launch-delegated.test.ts": 15351,
     "test/startup-trace-launch-direct.test.ts": 15210,
-    "test/startup-trace-launch-evidence.test.ts": 28028,
+    "test/startup-trace-launch-evidence.test.ts": 35311,
     "test/startup-trace-launch-fallback.test.ts": 17717,
     "test/startup-trace-lifecycle.test.ts": 20358,
     "test/startup-trace-lock-contention.test.ts": 7815,
