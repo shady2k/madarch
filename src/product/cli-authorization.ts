@@ -37,7 +37,7 @@ export async function resolveCliEndpoint(options: { apiUrl?: string; home?: stri
     const daemon = daemonUrl({ home: options.home, preferPublic: true });
     if (daemon !== undefined) return { url: apiAddress(daemon), local: true };
   }
-  const active = await readActiveCliServer();
+  const active = await readActiveCliServer().catch(() => undefined);
   if (active !== undefined) {
     try { return { url: apiAddress(active), local: false }; } catch { /* Ignore a malformed active record and fall through to the local daemon. */ }
   }
