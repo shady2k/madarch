@@ -83,7 +83,7 @@ const DEFAULT_PUBLISH_MS = 8_000;
 /** What one fill of a knowledge store was asked for. */
 export interface KnowledgeFillOptions {
   /** The owning process prepares the exact pinned contract before any fill client attaches. */
-  readonly prepareContract?: (contract: import('../graph/contract.js').GraphContract) => Promise<void>;
+  readonly prepareContract?: Parameters<typeof runFill>[0]['prepareContract'];
   /** The product's folder: its manifest and the repositories it pins. */
   readonly productFolder: string;
   /** The product's knowledge store folder: `<graph>` and `<read>/<n>` live in it. */
@@ -277,7 +277,7 @@ export async function startKnowledgeFill(options: KnowledgeFillOptions): Promise
   withSpanSync('fs.mkdir', { 'file.path': options.storeFolder }, () => mkdirSync(options.storeFolder, { recursive: true }));
   const owner = options.database;
   await owner.ready;
-  const database:FillStateDatabase={transaction:owner.transaction.bind(owner),graphContract:withAssertionContract(await readPinnedGraphContract(options.productFolder))};
+  const database:FillStateDatabase={transaction:owner.transaction.bind(owner),graphContract:withAssertionContract(await readPinnedGraphContract(options.productFolder, options.admission?.commit))};
   let service: FillOrchestratorService | undefined;
   let recordEnd = true;
   /** When a reader was last told the run published, and the least time between two notices. */
@@ -291,9 +291,11 @@ export async function startKnowledgeFill(options: KnowledgeFillOptions): Promise
     await owner.close().catch(() => undefined);
   };
   try {
-    const identity = readProduct(options.productFolder);
+    const stored = options.admission === undefined ? null : await readRun(owner, options.runId);
+    const identity = stored === null ? readProduct(options.productFolder) : undefined;
+    const product = stored?.product ?? (identity?.ok ? identity.product.name : basename(options.productFolder));
     /** Ending the run this fill lost touches its own rows and its product's chain, and nothing of a service (ALX-2024). */
-    const cleanup: RunCleanupContext = { database, product: identity.ok ? identity.product.name : basename(options.productFolder), clock: Date.now };
+    const cleanup: RunCleanupContext = { database, product, clock: Date.now };
     /**
      * The attempt's own claim, asked inside the run's write fence: a claim that lapsed is another attempt's now, so this
      * one writes no unit, no run, no chain and no end (ALX-2077). The `fill-runs` job is the run's lock, so the queue is
@@ -307,7 +309,7 @@ export async function startKnowledgeFill(options: KnowledgeFillOptions): Promise
       try {
         // A live fill takes precedence over admission of another request. The orchestrator still owns the atomic
         // admission below; this read only avoids asking an already busy product for this request's agent and plan.
-        const chain = identity.ok ? await readChain(owner, identity.product.name) : null;
+        const chain = stored !== null || identity?.ok ? await readChain(owner, product) : null;
         if (chain?.state === 'active' && chain.context.activeRunId !== options.runId) {
           const held = chain.context.activeRunId === null ? null : await readRun(owner, chain.context.activeRunId);
           // A run nothing moved for the recovery window is not a live fill: this request takes the chain the way the
@@ -328,8 +330,7 @@ export async function startKnowledgeFill(options: KnowledgeFillOptions): Promise
         const admission = options.admission;
         // A retried claim can find the run after planning or publication. Its own work can change
         // applicability, so only the first admission compares the graph with the preview.
-        const initialAdmission = admission !== undefined && (await readRun(owner, options.runId))?.state === 'created'
-          ? admission : undefined;
+        const verifyAdmission = stored?.state === 'created';
         const { language, tokenCap, maxUnits, retries } = admission?.settings ?? options;
         const targets = admission?.targets ?? options.targets;
         const env = options.env ?? process.env;
@@ -368,7 +369,7 @@ export async function startKnowledgeFill(options: KnowledgeFillOptions): Promise
           ...(options.claim === undefined ? {} : { claim: options.claim }),
           home: options.storeFolder,
           workers: options.workers ?? 16,
-          ...(initialAdmission === undefined ? {} : { admission: initialAdmission }),
+          ...(admission === undefined ? {} : { admission, verifyAdmission }),
           ...(language === undefined ? {} : { language }),
           ...(targets === undefined ? {} : { targets }),
           ...(pluginAgent === undefined ? (admission === undefined ? {} : { pluginAgent: null }) : { pluginAgent: options.onAgentTurn === undefined ? pluginAgent : { ...pluginAgent, onTurnStarted: options.onAgentTurn } }),

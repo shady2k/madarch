@@ -18,6 +18,7 @@ export interface FillAdmissionSettings {
 
 export interface FillAdmission {
   readonly planDigest: string;
+  readonly commit?: string;
   readonly executor: FillExecutorChoice;
   readonly settings: FillAdmissionSettings;
   readonly targets: {
@@ -31,8 +32,9 @@ export interface FillAdmission {
 }
 
 /** The declaration planner's decisions the plugin stage consumes, in a form the run can retain. */
-export function captureDeclarationPlan(plan: DeclarationPlan) {
+export function captureDeclarationPlan(plan: DeclarationPlan, refreshes: ReadonlyMap<string, readonly string[]>) {
   return {
+    refreshes: [...refreshes],
     order: plan.order,
     agentNeeds: plan.agentNeeds,
     errors: plan.errors,
@@ -55,7 +57,9 @@ export function captureDeclarationPlan(plan: DeclarationPlan) {
 
 export type ExecutableDeclarations = Pick<DeclarationPlan,
   'order' | 'agentNeeds' | 'errors' | 'skipped' | 'outputs' | 'concurrency' | 'readsFor' | 'unitPredecessors'
-  | 'hardPredecessors' | 'parentPredecessors' | 'keyParentRoles' | 'lastProducer'>;
+  | 'hardPredecessors' | 'parentPredecessors' | 'keyParentRoles' | 'lastProducer'> & {
+    readonly refreshes?: ReadonlyMap<string, readonly string[]>;
+  };
 
 export function admittedDeclarations(plan: FillAdmission['declaration']): ExecutableDeclarations {
   const key = (turn: Turn) => JSON.stringify([turn.plugin, turn.kind]);
@@ -74,6 +78,7 @@ export function admittedDeclarations(plan: FillAdmission['declaration']): Execut
   }
   const get = (plugin: string, kind: string) => turns.get(key({ plugin, kind }));
   return {
+    ...(plan.refreshes === undefined ? {} : { refreshes: new Map(plan.refreshes) }),
     order: plan.order, agentNeeds: plan.agentNeeds, errors: plan.errors, skipped: plan.skipped, outputs,
     concurrency: new Map(plan.turns.map(turn => [turn.plugin, turn.concurrency])),
     readsFor: (plugin, kind) => get(plugin, kind)?.reads ?? [],
@@ -85,7 +90,9 @@ export function admittedDeclarations(plan: FillAdmission['declaration']): Execut
   };
 }
 
-export class FillExecutorUnavailable extends Error {}
+export class FillPlanConflict extends Error {}
+
+export class InvalidFillSelection extends Error {}
 
 export class FillPlanChanged extends Error {
   constructor(detail: string) {

@@ -488,8 +488,9 @@ async function runClaimedFill(options: FillRoleOptions, state: RoleState, held: 
     return;
   }
   const productFolder = data.product;
-  const read = readProduct(productFolder);
-  if (!read.ok) {
+  const stored = data.confirmed === true ? await readRun(held.owner, data.runId) : null;
+  const read = stored === null ? readProduct(productFolder) : undefined;
+  if (read?.ok === false) {
     // The run's end is written even when no run started (madarch-8bdc.9): the api role that pressed the fill answers
     // `failed` with this message, where a missing end would leave it saying `running` for ever. An attempt that no longer
     // holds the job writes none of it: the end is the job's new holder's answer (ALX-2077).
@@ -498,11 +499,11 @@ async function runClaimedFill(options: FillRoleOptions, state: RoleState, held: 
     await settleFillRun(held.owner, held.queue, job, { ok: false, message });
     return;
   }
-  const admission = data.confirmed === true ? (await readRun(held.owner, data.runId))?.admission : undefined;
+  const admission = stored?.admission;
   if (data.confirmed === true && admission === undefined) {
     const message = new FillPlanChanged('The run has no saved admission snapshot.').message;
     const database = await metadata(held.owner);
-    await failAndSettleRun({ database, product: read.product.name, clock: Date.now }, {
+    await failAndSettleRun({ database, product: stored?.product ?? (read?.ok ? read.product.name : data.product), clock: Date.now }, {
       runId: data.runId, cause: 'initialization-failed', detail: message, eligible,
     });
     await settleFillRun(held.owner, held.queue, job, { ok: true });
@@ -542,7 +543,9 @@ async function runClaimedFill(options: FillRoleOptions, state: RoleState, held: 
       maxUnits: data.maxUnits,
       retries: data.retries,
       database: owner,
-      prepareContract: async (contract) => await requestStorePreparation(join(held.storeFolder, 'graph'), contract, await readPinnedPluginInstallations(productFolder)),
+      prepareContract: async (contract, installations) => await requestStorePreparation(
+        join(held.storeFolder, 'graph'), contract, admission === undefined ? await readPinnedPluginInstallations(productFolder) : installations,
+      ),
       // The language the press named, as `madarch fill start --language` names it: a run that asks for another language
       // translates the pages it writes (madarch-8bdc.12).
       language: data.language,

@@ -1,4 +1,5 @@
-import { FillExecutorUnavailable, FillPlanChanged, type FillAdmission, type FillAdmissionSettings } from '../fill/admission.js';
+import { fillFolderIdentity } from '../product/identity.js';
+import { FillPlanConflict, FillPlanChanged, InvalidFillSelection, type FillAdmission, type FillAdmissionSettings } from '../fill/admission.js';
 import { productGraphRead } from './product-graph-read.js';
 import { templatesOf } from '../graph/product-templates.js';
 import { readRunAgentExchanges } from '../fill/agent-exchange.js';
@@ -78,7 +79,7 @@ import { kindOfUnit } from './unit-kind.js';
 import { fillProgressOfUnits } from './fill-progress.js';
 import { readTraceRunSummary, TraceChangedError, TraceSpanReader, type TraceRunSummaryValue } from '../obs/trace-report.js';
 import { withSpan } from '../obs/trace.js';
-import { assertPluginTurnsEnabled, committedApplicabilitySnapshot, fillStageConfigurationFrom, readFillLock } from '../product/manifest/fill-config.js';
+import { assertPluginTurnsEnabled, committedApplicabilitySnapshot, committedFillManifests, fillStageConfigurationFrom, workingFillManifests } from '../product/manifest/fill-config.js';
 import { firstFillStagesOfFiles, engineFirstFillStages, WORKFLOWS_FILE } from '../product/manifest/workflows.js';
 import { workingTreeFiles } from '../plugin/product-files.js';
 import { agentNeedMessage, planManifestFill } from '../plugin/fill-declarations.js';
@@ -824,13 +825,13 @@ export class KnowledgeProduct {
     return publication;
   }
 
-  private async open(graphOnly = false, publishedForPreparation = false): Promise<DatabaseOwner> {
+  private async open(graphOnly = false, publishedForPreparation = false, pinned?: NonNullable<Awaited<ReturnType<typeof committedFillManifests>>>): Promise<DatabaseOwner> {
     if (this.closed) throw new Error('the wiki is shutting down');
     const publication = this.requireManifestPublication(publishedForPreparation);
     this.lastUse = Date.now();
     this.opening ??= (async () => {
       // Managed readers use only what the daemon published, not a second read of the checkout.
-      const manifests = publication === undefined ? validateProductManifests(this.folder) : undefined;
+      const manifests = publication === undefined ? validateProductManifests(this.folder, pinned?.files, pinned?.commit) : undefined;
       let publicationContract = EMPTY_CONTRACT;
       if (manifests !== undefined) {
         if (!manifests.ok) throw new Error(manifests.findings.map((finding) => `${finding.file}:${finding.line}: ${finding.message}`).join('\n'));
@@ -1556,8 +1557,7 @@ export class KnowledgeProduct {
   }
 
   /** The names and checkouts of the repositories the manifest declares. */
-  repositories(): { name: string; path: string; present: boolean }[] {
-    const product = this.product();
+  repositories(product = this.product()): { name: string; path: string; present: boolean }[] {
     if ('message' in product) return [];
     return product.repos.map((repo) => {
       const path = join(product.folder, 'repos', repo.name);
@@ -1745,33 +1745,57 @@ export class KnowledgeProduct {
     selected: readonly string[] | undefined, pluginsOnly: boolean, signal: AbortSignal | undefined,
     vertex: string | undefined, options: FillPlanOptions,
   ) {
-    const input = await this.readFillPlanInput(signal);
-    const saved = pluginsOnly || options.agent === null ? undefined : savedWritingAgent(this.storeFolder());
+    const publication = await waitForManifestPublication(this.folder, signal);
+    if (publication?.status === 'failed') throw new WikiReadError(`The catalogue could not be published: ${publication.message}`);
+    const folder = this.folder;
+    const pinned = await committedFillManifests(folder);
+    const { files, kindsRead, lockRead } = pinned ?? workingFillManifests(folder);
+    if (!kindsRead.present) throw new FillPlanConflict(`${kindsRead.file}:1: the product has no kinds manifest.`);
+    const manifest = kindsRead.manifest;
+    if (!lockRead.ok) throw new FillPlanConflict(`${folder}/${lockRead.file}:${lockRead.line}: ${lockRead.message}`);
+    if (manifest.findings.length > 0) {
+      throw new FillPlanConflict(manifest.findings.map(({ file, line, message }) => `${file}:${line}: ${message}`).join('\n'));
+    }
+    let identity: ProductIdentity;
+    let saved: ReturnType<typeof savedWritingAgent>;
+    try {
+      ({ identity } = fillFolderIdentity(folder, files));
+      saved = pluginsOnly || options.agent === null ? undefined : savedWritingAgent(this.storeFolder());
+    } catch (error) {
+      throw new FillPlanConflict(error instanceof Error ? error.message : String(error));
+    }
     const agent = pluginsOnly ? null : options.agent === undefined ? saved?.agent ?? null : options.agent;
+    if (agent !== null && adapterOf(agent) === undefined) {
+      throw new FillPlanConflict(`${here()}: unknown agent ${JSON.stringify(agent)}. Choose one of ${WRITER_AGENTS.join(', ')}.`);
+    }
     const defaults = saved?.agent === agent ? saved : undefined;
     let model = agent === null ? null : options.model ?? defaults?.model ?? null;
     let reasoning = agent === null ? null : options.reasoning ?? defaults?.reasoning ?? null;
     if (agent !== null && model === null) {
       const result = await this.agentChoicesFor(agent, true);
-      if (!result.ok) throw new FillExecutorUnavailable(result.message);
+      if (!result.ok) throw new FillPlanConflict(result.message);
       model = result.choices.model?.current ?? null;
-      if (model === null) throw new FillExecutorUnavailable(`Agent ${agent} did not report a default model. Choose a model before confirming the plan.`);
+      if (model === null) throw new FillPlanConflict(`Agent ${agent} did not report a default model. Choose a model before confirming the plan.`);
       reasoning ??= result.choices.reasoning?.current ?? null;
     }
-    const files = workingTreeFiles(input.folder);
-    return prepareFillAdmission({
-      ...input, files,
-      lock: readFillLock(files),
-      selected,
-      ...(vertex === undefined ? {} : { vertex }), pluginsOnly,
-      executor: { agent, model, reasoning },
-      settings: {
-        language: options.language ?? input.manifest.language ?? 'en',
-        ...(options.tokenCap === undefined ? {} : { tokenCap: options.tokenCap }),
-        ...(options.maxUnits === undefined ? {} : { maxUnits: options.maxUnits }),
-        ...(options.retries === undefined ? {} : { retries: options.retries }),
-      },
-    });
+    const snapshot = { manifest, locks: new Map(lockRead.entries.map(entry => [entry.id, entry] as const)) };
+    const marks = pinned === undefined ? [] : await storedApplicability(await this.open(false, false, pinned), writeContractOf(manifest), snapshot);
+    try {
+      return {
+        ...prepareFillAdmission({
+          folder, commit: pinned?.commit, files, manifest, lock: lockRead, selected, vertex, pluginsOnly, marks,
+          executor: { agent, model, reasoning },
+          settings: {
+            language: options.language ?? manifest.language ?? 'en',
+            tokenCap: options.tokenCap, maxUnits: options.maxUnits, retries: options.retries,
+          },
+        }),
+        identity, manifest,
+      };
+    } catch (error) {
+      if (error instanceof InvalidFillSelection || error instanceof FillPlanConflict) throw error;
+      throw new FillPlanConflict(error instanceof Error ? error.message : String(error));
+    }
   }
 
   private startingFill = false;
@@ -1811,11 +1835,11 @@ export class KnowledgeProduct {
     }
     const publication = manifestPublicationState(this.folder);
     if (publication?.status === 'failed') return { started: false, message: `The catalogue could not be published: ${publication.message}`, fill: this.fill };
-    const product = this.product();
+    const product = confirmed?.identity ?? this.product();
     if ('message' in product) return { started: false, message: product.message, fill: this.fill };
     // Starting a fill is a write path: its own reading of the product is the working tree the files producer is about to
     // read, never the graph it is about to write (madarch-hsqs stage C).
-    const read = readKinds(product.folder);
+    const read = confirmed === undefined ? readKinds(product.folder) : { present: true as const, manifest: confirmed.manifest };
     if (!read.present) return { started: false, message: `the product has no ${read.file}: the wiki shows the kinds that file declares`, fill: this.fill };
     // Plugins-only is the person's explicit choice: it runs the deterministic producers and leaves the agent's fields
     // unfilled. A press that names no agent and no plugins-only choice is the agent plan's to refuse or accept.
@@ -1852,7 +1876,7 @@ export class KnowledgeProduct {
     } catch (error) {
       return { started: false, message: error instanceof Error ? error.message : String(error), fill: this.fill };
     }
-    const repositories = this.repositories();
+    const repositories = this.repositories(confirmed?.identity);
     // A product's code comes only from the repositories its manifest links under `repos:` (ALX-1937): the product's own
     // checkout is pinned to read its manifests and reaches no plugin and no agent as source code. A product that links
     // none has no code to read, and its own folder is still the one repository the run stands on; a folder that is no
@@ -1949,7 +1973,7 @@ export class KnowledgeProduct {
     }
     this.changedPages = undefined;
     this.changedLoaded = true;
-    const chosen = this.chosenAgent();
+    const chosen = admission === undefined ? this.chosenAgent() : null;
     const seeded = resuming && this.writer.units.length > 0 ? this.writer : undefined;
     const agent = seeded?.agent ?? chosen;
     // A writer waits for the agent stage's units, and only a stage with tools writes a page: a fill

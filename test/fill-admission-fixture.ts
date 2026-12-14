@@ -5,12 +5,15 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDatabaseOwner } from '../src/adapters/database-owner.js';
-import { claimFillRun, openFillRunQueue } from '../src/fill/run-jobs.js';
+import { claimFillRun, FILL_RUN_QUEUE, openFillRunQueue } from '../src/fill/run-jobs.js';
 import { readFillEnd, readProgress, readRunPlans } from '../src/graph/fill-orchestration.js';
 import { runFillRole } from '../src/knowledge/fill-role.js';
-import { readRun } from '../src/graph/fill-state.js';
+import { EMPTY_CONTRACT } from '../src/graph/contract.js';
+import { withAssertionContract } from '../src/graph/system-contract.js';
+import { advanceRun, readRun } from '../src/graph/fill-state.js';
 import { writePluginsUnconfined } from '../src/knowledge/settings.js';
 import { KnowledgeProduct } from '../src/knowledge/product.js';
+import { manifestWithRepo } from '../src/product/manifest.js';
 import { withStorePreparationOwner } from '../src/product/store-preparation.js';
 import { knowledgeRootOf, productStoreFolder } from '../src/product/store.js';
 import { createKnowledgePart } from '../src/server/knowledge.js';
@@ -20,7 +23,7 @@ import { commitProduct, makeProduct, SAMPLE_IDENTITY } from './knowledge-fixture
 import { useFixturePlugins } from './enabled-plugins-fixture.js';
 import { operationRequest } from './operation-request.js';
 
-export async function exerciseFillAdmission(drift: boolean): Promise<void> {
+export async function exerciseFillAdmission(scenario: 'dirty' | 'drift' | 'retry'): Promise<void> {
   await withStorePreparationOwner(async () => {
     const home = mkdtempSync(join(tmpdir(), 'madarch-admission-'));
     const source = join(home, 'source');
@@ -45,6 +48,15 @@ export async function exerciseFillAdmission(drift: boolean): Promise<void> {
     let owner: Awaited<ReturnType<typeof createDatabaseOwner>> | undefined;
     let queue: Awaited<ReturnType<typeof openFillRunQueue>> | undefined;
     try {
+      const workspace = join(folder, 'workspace.yaml');
+      const committedWorkspace = readFileSync(workspace, 'utf8');
+      const lockFile = join(folder, 'madarch', 'plugins.lock');
+      const committedLock = readFileSync(lockFile, 'utf8');
+      const disabledStage = '\nfill:\n  stages:\n    plugin-turns:\n      enabled: false\n';
+      if (scenario === 'dirty') {
+        writeFileSync(workspace, manifestWithRepo(committedWorkspace, { name: 'draft-checkout', linked: true }) + disabledStage);
+        writeFileSync(lockFile, 'plugins: [invalid');
+      }
       const selection = { selected: ['code.directory'], pluginsOnly: true };
       const preview = await post('/api/fill-plans', selection);
       const body = await preview.json();
@@ -55,7 +67,7 @@ export async function exerciseFillAdmission(drift: boolean): Promise<void> {
       owner = await createDatabaseOwner({ store: join(store, 'graph'), connectOnly: true });
       queue = await openFillRunQueue(owner);
 
-      if (drift) {
+      if (scenario === 'drift') {
         const conflict = await post('/api/fill-runs', { ...selection, selected: ['code.repository'], planDigest });
         expect(conflict.status, await conflict.clone().text()).toBe(409);
         expect(await conflict.json()).toEqual({ error: expect.objectContaining({ code: 'FILL_PLAN_CHANGED' }) });
@@ -82,6 +94,42 @@ export async function exerciseFillAdmission(drift: boolean): Promise<void> {
         expect((await staleDefault.json()).error.code).toBe('FILL_PLAN_CHANGED');
         expect(await claimFillRun(queue)).toBeNull();
 
+        const unknown = await post('/api/fill-plans', { ...agent, agent: 'no-such-agent' });
+        expect(unknown.status).toBe(409);
+        expect((await unknown.json()).error).toMatchObject({ code: 'FILL_CONFLICT', message: expect.stringContaining('no-such-agent') });
+        writeFileSync(settings, 'not JSON');
+        const invalidSettings = await post('/api/fill-plans', { selected: selection.selected });
+        expect(invalidSettings.status).toBe(409);
+        expect((await invalidSettings.json()).error.message).toContain('writer.json:1:');
+        writeFileSync(settings, JSON.stringify({ agent: 'claude-code', model: 'fixture-b' }));
+
+        writeFileSync(workspace, committedWorkspace + disabledStage);
+        commitProduct(folder, 'Disable the execution stage');
+        const disabled = await post('/api/fill-plans', selection);
+        expect(disabled.status).toBe(409);
+        const disabledError = (await disabled.json()).error;
+        expect(disabledError.code).toBe('FILL_CONFLICT');
+        expect(disabledError.message).toContain(workspace);
+        expect(disabledError.message).toContain('plugin-turns is disabled');
+        writeFileSync(workspace, committedWorkspace);
+        writeFileSync(lockFile, 'plugins: [invalid');
+        commitProduct(folder, 'Break the plugin lock');
+        const invalidLock = await post('/api/fill-plans', selection);
+        expect(invalidLock.status).toBe(409);
+        expect((await invalidLock.json()).error.message).toContain('plugins.lock:1:');
+        writeFileSync(lockFile, committedLock);
+
+        const catalogue = readFolderManifestText(folder);
+        const changedRules = parseDocument(catalogue);
+        changedRules.setIn(['kinds', 'code.directory', 'applicability'], { dependencies: ['code.repository'], markers: [] });
+        writeFolderManifest(folder, changedRules.toString());
+        commitProduct(folder, 'Change an applicability dependency');
+        const staleRules = await post('/api/fill-runs', { ...selection, planDigest });
+        expect(staleRules.status).toBe(409);
+        expect((await staleRules.json()).error.code).toBe('FILL_PLAN_CHANGED');
+        expect(await claimFillRun(queue)).toBeNull();
+        writeFolderManifest(folder, catalogue);
+
         const words = parseDocument(readFolderManifestText(folder));
         words.setIn(['kinds', 'code.directory', 'labels', 'en', 'one'], 'Directory record');
         writeFolderManifest(folder, words.toString());
@@ -105,13 +153,21 @@ export async function exerciseFillAdmission(drift: boolean): Promise<void> {
         admission: { planDigest, executor: { agent: null, model: null }, targets: { requested: ['code.directory'] } },
       });
 
-      if (drift) {
-        const file = join(folder, 'madarch', 'plugins.lock');
-        const lock = parseDocument(readFileSync(file, 'utf8'));
+      if (scenario === 'retry') {
+        const first = await claimFillRun(queue);
+        if (first === null) throw new Error('The queue did not yield the confirmed job.');
+        expect(first.attempt).toBe(0);
+        const database = { transaction: owner.transaction.bind(owner), graphContract: withAssertionContract(EMPTY_CONTRACT) };
+        expect((await advanceRun(database, { runId, event: { type: 'plan', at: Date.now(), configuration: 'fixture' } })).ok).toBe(true);
+        expect(await queue.fail(FILL_RUN_QUEUE, first, 'fixture worker interrupted during planning')).toBe('retry');
+        await owner.run(tx => tx.query('UPDATE pgboss.job SET start_after = clock_timestamp() WHERE id = $1::uuid', [first.id]));
+      }
+      if (scenario !== 'dirty') {
+        const lock = parseDocument(committedLock);
         const entries = lock.toJS().plugins as { id: string }[];
         expect(entries.some(entry => entry.id === 'disk')).toBe(true);
         lock.set('plugins', entries.filter(entry => entry.id !== 'disk'));
-        writeFileSync(file, lock.toString());
+        writeFileSync(lockFile, lock.toString());
         commitProduct(folder, 'Remove the producer required for directory inputs');
       }
       const env = { ...process.env, MADARCH_HOME: home };
@@ -135,7 +191,7 @@ export async function exerciseFillAdmission(drift: boolean): Promise<void> {
       expect(response.status).toBe(200);
       expect(run.planDigest).toBe(planDigest);
       const plans = await readRunPlans(owner, runId);
-      if (drift) {
+      if (scenario === 'drift') {
         expect(run.state).toBe('failed');
         expect(run.publishedUnits).toBe(0);
         expect(run.message).toContain('Prepare a new plan');

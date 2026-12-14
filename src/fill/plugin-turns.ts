@@ -357,7 +357,7 @@ export function applicabilityRefreshes(wiring: Pick<PluginTurnWiring, 'manifest'
 export async function planPluginTurns(wiring: PluginTurnWiring): Promise<PluginTurnUnit[]> {
   const applicability = await fillProductProfile(wiring.owner, wiring.contract, wiring, wiring.snapshots, wiring.expectedCodeRepositories);
   const plan = declarationsFor(wiring);
-  const refreshes = applicabilityRefreshes(wiring, plan);
+  const refreshes = plan.refreshes ?? applicabilityRefreshes(wiring, plan);
   const units: PluginTurnUnit[] = [];
   for (const name of plan.order) {
     const plugin = wiring.manifest.plugins!.get(name)!;
@@ -1927,7 +1927,7 @@ export function partitionChildren(id: string, runId: string | undefined, partiti
 /** The fill stage of the plugin turns: the units are the manifest's, the work is each plugin's own. */
 export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
   const declarationPlan = declarationsFor(wiring);
-  const refreshes = applicabilityRefreshes(wiring, declarationPlan);
+  const refreshes = declarationPlan.refreshes ?? applicabilityRefreshes(wiring, declarationPlan);
   // A repository-source turn can still settle its previous publications with no linked repositories. It has no source
   // in which to produce a new parent, so it is an ordering predecessor for that role, not a parent producer.
   const withoutSource = new Set(wiring.expectedCodeRepositories === 0

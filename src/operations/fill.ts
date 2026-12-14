@@ -1,4 +1,4 @@
-import { FillExecutorUnavailable } from '../fill/admission.js';
+import { FillPlanConflict, InvalidFillSelection } from '../fill/admission.js';
 import { z } from 'zod';
 import type { KnowledgeProduct } from '../knowledge/product.js';
 import { RUN_PHASES } from '../fill/fsm.js';
@@ -82,15 +82,14 @@ const plan = operation({
     if (blocked !== undefined) return blocked;
     const product = context.fill!;
     const { selected, vertex, pluginsOnly = false, model, reasoning, tokenCap, maxUnits, retries, ...options } = input;
-    const scope = resolveTargets(product, selected, pluginsOnly, vertex);
-    if (scope.refusal !== undefined) return scope.refusal;
     try {
       return answer({ plan: await product.fillPlan(selected, pluginsOnly, signal, vertex, {
         ...options, model: model ?? undefined, reasoning: reasoning ?? undefined, tokenCap: tokenCap ?? undefined,
         maxUnits: maxUnits ?? undefined, retries: retries ?? undefined,
       }) });
     } catch (error) {
-      if (error instanceof FillExecutorUnavailable) return failure('FILL_CONFLICT', error.message);
+      if (error instanceof FillPlanConflict) return failure('FILL_CONFLICT', error.message);
+      if (error instanceof InvalidFillSelection) return failure('INVALID_ARGUMENT', error.message, vertex === undefined ? '/selected' : '/vertex');
       throw error;
     }
   },

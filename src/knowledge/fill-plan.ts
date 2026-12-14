@@ -1,5 +1,5 @@
 import { fillFolderIdentity } from '../product/identity.js';
-import { captureDeclarationPlan, type FillAdmission, type FillAdmissionSettings, type FillExecutorChoice } from '../fill/admission.js';
+import { captureDeclarationPlan, FillPlanConflict, InvalidFillSelection, type FillAdmission, type FillAdmissionSettings, type FillExecutorChoice } from '../fill/admission.js';
 import { canonicalJsonDigest } from '../model/canonical.js';
 import { assertPluginTurnsEnabled, fillStageConfigurationFrom } from '../product/manifest/fill-config.js';
 import { WORKFLOWS_FILE, engineFirstFillStages, firstFillStagesOfFiles } from '../product/manifest/workflows.js';
@@ -146,7 +146,7 @@ function selectionOf(manifest: KindsManifest, selected: readonly string[] | unde
   const mode = vertex !== undefined ? 'vertex' : selected === undefined ? 'all' : 'kinds';
   const entities = selected ?? (mode === 'all' ? [...manifest.kinds.keys()] : []);
   const scope = readFillTargets(manifest, { entities, vertex }, pluginsOnly);
-  if (!scope.ok) throw new Error(scope.message);
+  if (!scope.ok) throw new InvalidFillSelection(scope.message);
   const { order: kinds, entries } = scope.targets;
   const requested = entries.filter(entry => entry.reason === 'requested').map(entry => entry.kind);
   const targets: FillAdmission['targets'] = {
@@ -167,6 +167,7 @@ export type ConfirmableFillPlan = FillPlanView & Pick<FillAdmission, 'planDigest
 /** Prepares both views from one selection and declaration plan. The digest excludes display text and counters. */
 export function prepareFillAdmission(input: {
   readonly folder: string;
+  readonly commit?: string;
   readonly manifest: KindsManifest;
   readonly files: ProductFileRead;
   readonly lock: PluginLockRead;
@@ -177,12 +178,12 @@ export function prepareFillAdmission(input: {
   readonly settings: FillAdmissionSettings;
   readonly marks: readonly KindApplicability[];
 }): { readonly admission: FillAdmission; readonly view: ConfirmableFillPlan } {
-  const { folder, manifest, files, lock, selected, vertex, pluginsOnly, executor, settings, marks } = input;
+  const { folder, commit, manifest, files, lock, selected, vertex, pluginsOnly, executor, settings, marks } = input;
   const { targets, entries } = selectionOf(manifest, selected, vertex, pluginsOnly);
   const { kinds, requested } = targets;
-  if (!lock.ok) throw new Error(`${folder}/${lock.file}:${lock.line}: ${lock.message}`);
+  if (!lock.ok) throw new FillPlanConflict(`${folder}/${lock.file}:${lock.line}: ${lock.message}`);
   const executable = planManifestFill(manifest, folder, kinds, true, requested, pluginsOnly);
-  const declaration = captureDeclarationPlan(executable);
+  const declaration = captureDeclarationPlan(executable, applicabilityRefreshes({ manifest, targets }, executable));
   const view = fillPlanView(manifest, folder, kinds, requested, entries, pluginsOnly, marks, executable);
   const workflow = files.has(WORKFLOWS_FILE) ? firstFillStagesOfFiles(files, folder) : engineFirstFillStages();
   const config = fillStageConfigurationFrom(files, folder);
@@ -193,10 +194,13 @@ export function prepareFillAdmission(input: {
     return entry === undefined ? { id } : { id, version: entry.version, closure: entry.closure, path: entry.path };
   });
   const { errors, skipped, ...schedule } = declaration;
-  const { identity } = fillFolderIdentity(folder);
+  const { identity } = fillFolderIdentity(folder, files);
   const repositories = [...identity.repos].sort((left, right) => byCodePoint(left.name, right.name));
   const decision = {
-    version: 1, folder, repositories, targets, executor, settings, schedule, producers, stages: workflow.ok ? workflow.stages : [],
+    version: 1, folder, repositories, targets, executor, settings, schedule, producers,
+    applicabilityRules: [...new Set(kinds.flatMap(kind => [...applicabilityAncestors(manifest, kind)]))].sort(byCodePoint)
+      .map(kind => [kind, manifest.kinds.get(kind)?.applicability ?? null]),
+    stages: workflow.ok ? workflow.stages : [],
     stageConfiguration: config.ok ? config.stages : {},
     errors: errors.map(({ message: _message, ...error }) => error),
     skipped: skipped.map(({ reason: _reason, ...skip }) => skip),
@@ -205,5 +209,5 @@ export function prepareFillAdmission(input: {
     runnable: view.units, needsAgent: view.needsAgent, added: view.added,
   };
   const planDigest = canonicalJsonDigest(JSON.parse(JSON.stringify(decision)));
-  return { admission: { planDigest, targets, executor, settings, declaration }, view: { ...view, planDigest, executor } };
+  return { admission: { planDigest, ...(commit === undefined ? {} : { commit }), targets, executor, settings, declaration }, view: { ...view, planDigest, executor } };
 }

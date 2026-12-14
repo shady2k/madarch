@@ -32,7 +32,7 @@ import { readRunObservedUsage } from '../adapters/agent-usage.js';
 /** What one fill is asked for. */
 export interface RunFillOptions {
   /** The owning process prepares the exact pinned contract before any fill client attaches. */
-  readonly prepareContract?: (contract: import('../graph/contract.js').GraphContract) => Promise<void>;
+  readonly prepareContract?: StagesFillOptions['prepareContract'];
   /** The product's folder: its manifest and the repositories it pins. */
   readonly product: string;
   /** The process's one database owner. */
@@ -42,6 +42,7 @@ export interface RunFillOptions {
   /** The repository paths this fill covers, as prefixes; the whole tree when it is left out. */
   readonly paths?: readonly string[];
   readonly admission?: FillAdmission;
+  readonly verifyAdmission?: boolean;
   /**
    * The kinds this fill was asked for (madarch-stm0.6, decision 0035 items 11 and 31), in the dependency order to run
    * them in, and with a vertex the one entity it rewrites. Left out, the fill takes every kind as a whole fill does.
@@ -207,7 +208,7 @@ async function runFillTraced(options: RunFillOptions, runId: string, store: stri
         ...(budget === undefined ? {} : { budget, tokenCap: options.tokenCap }),
         ...(options.prepareContract === undefined ? {} : { prepareContract: options.prepareContract }),
         ...(options.paths === undefined ? {} : { paths: options.paths }),
-        ...(options.admission === undefined ? {} : { admission: options.admission }),
+        ...(options.admission === undefined ? {} : { admission: options.admission, verifyAdmission: options.verifyAdmission }),
         ...(options.targets === undefined ? {} : { targets: options.targets }),
         ...(options.releaseHashes === undefined ? {} : { releaseHashes: options.releaseHashes }),
         ...(options.pluginAgent == null ? {} : { pluginAgent: options.pluginAgent }),
