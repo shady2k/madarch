@@ -1,7 +1,7 @@
 /** Effective graph records from typed assertions (decision 0039, items 14, 25 and 30). */
 import type { DatabaseOwner } from '../adapters/database-owner.js';
 import type { GraphContract, KeyValueDraft } from './contract.js';
-import { assertionValueTableName } from './contract.js';
+import { assertionValueTableName, hasExactKey } from './contract.js';
 import type { SqlExecutor } from '../sql-driver.js';
 import type { KindsManifest } from '../product/manifest/kinds.js';
 import { withSpan } from '../obs/trace.js';
@@ -149,7 +149,7 @@ export async function readKindsAssertions(tx: SqlExecutor, requests: readonly As
       }
       if (request.sort === 'vertex' && request.subjectKeys !== undefined) {
         const keyFields = selector.contract?.vertex.find(kind => kind.name === request.kind)?.key ?? [];
-        const exact = request.subjectKeys.filter(key => Object.keys(key).length === keyFields.length && keyFields.every(field => Object.hasOwn(key, field)));
+        const exact = request.subjectKeys.filter(key => hasExactKey(keyFields, key));
         const partial = request.subjectKeys.filter(key => !exact.includes(key));
         const clauses = [];
         if (exact.length > 0) {
@@ -188,7 +188,7 @@ export async function readKindsAssertions(tx: SqlExecutor, requests: readonly As
       sort: request.sort, kind: request.kind, properties: [...new Set(['$exists', ...request.fields])],
       ...(request.repositoryKinds === undefined ? {} : { repositoryKinds: request.repositoryKinds }),
       subjectIds: identities[index]!.map(row => Number(row.id)),
-      unprojectedProperties: selector.contract?.vertex.find(kind => kind.name === request.kind)?.key ?? [],
+      keyProperties: selector.contract?.vertex.find(kind => kind.name === request.kind)?.key ?? [],
     })), { ...selector, projectMergedSubjects: hasMerges, resolvedAssertionIds }, projection);
     const bySubject = loaded.map(assertions => {
       const grouped = new Map<number, StoredAssertion[]>();

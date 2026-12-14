@@ -213,20 +213,11 @@ export function generateContractStatements(declared: GraphContract) {
     for (const kind of keyedKinds) {
       const kindName = "'" + kind.name.replaceAll("'", "''") + "'";
       const fields = `ARRAY[${kind.key.map(name => "'" + name.replaceAll("'", "''") + "'").join(',')}]::text[]`;
-      keyOwners.push(`SELECT n.id,${kindName}::text AS kind,
-        CASE WHEN n.key ?& ${fields} THEN n.id WHEN aliases.total=1 THEN aliases.id END AS key_id,
-        CASE WHEN n.key ?& ${fields} THEN n.key WHEN aliases.total=1 THEN aliases.key END AS key
+      keyOwners.push(`SELECT n.id,${kindName}::text AS kind,owner.id AS key_id,
+        CASE WHEN owner.id=n.id THEN n.key ELSE (SELECT key FROM node WHERE id=owner.id) END AS key
         FROM jsonb_to_recordset(changed_keys->${kindName}) changed(id bigint,ctx bigint)
         CROSS JOIN LATERAL (SELECT * FROM node WHERE id=changed.id OFFSET 0) n
-        LEFT JOIN LATERAL (
-          SELECT count(*) AS total,min(candidate.id) AS id,(array_agg(candidate.key))[1] AS key
-          FROM (SELECT n.id WHERE NOT n.key ?& ${fields}) legacy
-          CROSS JOIN LATERAL graph_merge_members(legacy.id,changed.ctx,key_instant,key_instant) member(id)
-          CROSS JOIN LATERAL (SELECT * FROM node WHERE id=member.id OFFSET 0) candidate
-          WHERE candidate.id<>n.id AND candidate.entity_id=n.entity_id AND candidate.identity_scope=n.identity_scope
-            AND candidate.key ?& ${fields} AND candidate.key-${fields}='{}'::jsonb
-            AND graph_merge_target(n.id,changed.ctx,key_instant,key_instant)=n.id
-        ) aliases ON NOT n.key ?& ${fields}`);
+        CROSS JOIN LATERAL (SELECT graph_identity_key_owner(n,${fields},changed.ctx,key_instant,key_instant) AS id OFFSET 0) owner`);
     }
 
     // Deferred checks see the final operation, never a half-created child (0039.28).
@@ -317,9 +308,34 @@ export function generateContractStatements(declared: GraphContract) {
         RETURN (SELECT n.id FROM graph_merge_members(subject,ctx,valid_at,recorded_cutoff) member(id)
           CROSS JOIN LATERAL (SELECT * FROM node WHERE id=member.id OFFSET 0) n ORDER BY (n.key<>'{}'::jsonb) DESC,n.id,n.uid LIMIT 1);
       END $$`);
-    statements.push(`CREATE OR REPLACE FUNCTION graph_assertion_target(subject bigint,assertion bigint,ctx bigint,valid_at timestamptz,recorded_cutoff timestamptz,side text DEFAULT NULL) RETURNS bigint LANGUAGE plpgsql STABLE AS $$
+    // An active identity uses its own exact key or the unique compatible alias in its merge component.
+    statements.push(`CREATE OR REPLACE FUNCTION graph_identity_key_owner(held node,fields text[],ctx bigint,valid_at timestamptz,recorded_cutoff timestamptz)
+      RETURNS bigint LANGUAGE plpgsql STABLE AS $$
       BEGIN
-      IF NOT EXISTS(SELECT 1 FROM node n JOIN entity k ON k.id=n.entity_id WHERE k.name='system.merge-allocation') THEN RETURN graph_merge_target(subject,ctx,valid_at,recorded_cutoff); END IF;
+        IF held.key ?& fields AND held.key-fields='{}'::jsonb THEN RETURN held.id; END IF;
+        IF graph_merge_target(held.id,ctx,valid_at,recorded_cutoff)<>held.id THEN RETURN NULL; END IF;
+        RETURN (SELECT CASE WHEN count(*)=1 THEN min(candidate.id) END
+          FROM graph_merge_members(held.id,ctx,valid_at,recorded_cutoff) member(id)
+          CROSS JOIN LATERAL (SELECT * FROM node WHERE id=member.id OFFSET 0) candidate
+          WHERE candidate.id<>held.id AND candidate.entity_id=held.entity_id AND candidate.identity_scope=held.identity_scope
+            AND candidate.key ?& fields AND candidate.key-fields='{}'::jsonb);
+      END $$`);
+    statements.push(`CREATE OR REPLACE FUNCTION graph_assertion_target(subject bigint,assertion bigint,ctx bigint,valid_at timestamptz,recorded_cutoff timestamptz,side text DEFAULT NULL) RETURNS bigint LANGUAGE plpgsql STABLE AS $$
+      DECLARE canonical bigint := graph_merge_target(subject,ctx,valid_at,recorded_cutoff);
+      BEGIN
+      -- The merge engine's alias birth reserves an address. It cannot keep the canonical entity alive.
+      IF side IS NULL AND canonical<>subject AND EXISTS (
+        SELECT 1 FROM assertion birth
+        JOIN edge provenance ON provenance.from_node=birth.assertion_id
+          AND provenance.entity_id=(SELECT id FROM entity WHERE name='system.assertion-source')
+        JOIN edge attachment ON attachment.to_node=provenance.to_node
+          AND attachment.entity_id=(SELECT id FROM entity WHERE name='system.assertion-subject')
+        JOIN assertion_vertex_subject av ON av.subject_edge_id=attachment.id
+        JOIN "${assertionValueTableName('plugin','vertex','installation')}" installation ON installation.assertion_id=av.assertion_id
+        WHERE birth.assertion_id=assertion AND birth.property='$exists'
+          AND installation.value='["system-engine","system.merges"]'
+      ) THEN RETURN subject; END IF;
+      IF NOT EXISTS(SELECT 1 FROM node n JOIN entity k ON k.id=n.entity_id WHERE k.name='system.merge-allocation') THEN RETURN canonical; END IF;
       RETURN (WITH RECURSIVE layers AS (
         SELECT c.id,c.parent,c.parent_recorded_seq,NULL::bigint AS cutoff,0 AS depth FROM context c WHERE c.id=ctx
         UNION ALL SELECT c.id,c.parent,c.parent_recorded_seq,least(l.cutoff,l.parent_recorded_seq),l.depth+1 FROM context c JOIN layers l ON c.id=l.parent

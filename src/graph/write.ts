@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 import {CommittedLookups,TransactionLookups} from './immutable-lookups.js';
 import type { SqlExecutor } from '../sql-driver.js';
 import { withSpan } from '../obs/trace.js';
-import { endpointKindNames, assertionValueTableName, graphContractVersion, type GraphContract, type EntityRefDraft, type KeyValueDraft, type VertexDraft, type VertexRemovalDraft, type EdgeDraft, type EdgeRemovalDraft, type EvidenceDraft, type FieldContract, type VertexContract } from './contract.js';
+import { endpointKindNames, assertionValueTableName, graphContractVersion, hasExactKey, type GraphContract, type EntityRefDraft, type KeyValueDraft, type VertexDraft, type VertexRemovalDraft, type EdgeDraft, type EdgeRemovalDraft, type EvidenceDraft, type FieldContract, type VertexContract } from './contract.js';
 import { withAssertionContract } from './system-contract.js';
 import { isCanonicalUuid, keyUid, newUid } from './uid.js';
 import {validateEvidenceLocator} from './evidence-locator.js';
@@ -262,7 +262,7 @@ async function storedReference(executor:SqlExecutor,contract:GraphContract,ref:E
  if(!held||held.kind!==ref.kind)throw new Error(`${WHERE}:74: MISSING_ENDPOINT ${ref.kind} ${ref.uid}`);
  // A retained UID still addresses its immutable vertex after a key-contract change.
  // The deferred guard checks a legacy vertex whenever an assertion is written on it.
- if(legacyKey(kind,held.key))return ref;
+ if(!hasExactKey(kind.key,held.key))return ref;
  const keyEdges:Record<string,EntityRefDraft>={};
  for(const role of kind.keyEdges??[]){
   const from=role.direction==='from'?'from_node':'to_node';const to=role.direction==='from'?'to_node':'from_node';
@@ -271,9 +271,6 @@ async function storedReference(executor:SqlExecutor,contract:GraphContract,ref:E
   keyEdges[role.role]=await storedReference(executor,contract,{kind:parents[0]!.kind,key:{},uid:parents[0]!.uid},[...visited,ref.uid]);
  }
  return {...ref,key:held.key,...(Object.keys(keyEdges).length?{keyEdges}:{} )};
-}
-function legacyKey(kind: { readonly key: readonly string[] }, key: Readonly<Record<string, unknown>>): boolean {
- return kind.key.some(field=>!Object.hasOwn(key,field));
 }
 async function storedEndpointUid(executor:SqlExecutor,contract:GraphContract,resolved:EntityRefDraft,context:number):Promise<string>{
  const kind=contract.vertex.find(vertex=>vertex.name===resolved.kind)!;
@@ -348,7 +345,7 @@ function resolveStoredReference(contract:GraphContract,nodes:ReadonlyMap<string,
   if(!kind)throw new Error(`${WHERE}:74: UNKNOWN_KIND ${ref.kind}`);
   if(visited.includes(uid))throw new Error(`${WHERE}:74: KEY_EDGE_CYCLE ${ref.kind}`);
   const held=nodes.get(uid);if(!held||held.kind!==ref.kind)throw new Error(`${WHERE}:74: MISSING_ENDPOINT ${ref.kind} ${uid}`);
-  if(legacyKey(kind,held.key))return ref;
+  if(!hasExactKey(kind.key,held.key))return ref;
   const keyEdges:Record<string,EntityRefDraft>={};
   for(const role of kind.keyEdges??[]){const parents=held.parents.filter(parent=>parent.edge===role.edge&&parent.direction===role.direction);if(parents.length!==1)throw Object.assign(new Error(`${WHERE}:74: REQUIRED_PARENT ${ref.kind}.${role.role}`), { code: 'REQUIRED_PARENT' });const parent=parents[0]!;keyEdges[role.role]=resolveStoredReference(contract,nodes,{kind:parent.kind,uid:parent.uid,key:{}},[...visited,uid]);}
   return {...ref,key:held.key as EntityRefDraft['key'],...(Object.keys(keyEdges).length?{keyEdges}:{})};

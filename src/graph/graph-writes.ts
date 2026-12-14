@@ -11,7 +11,7 @@ import { canonicalJson, canonicalJsonDigest } from '../model/canonical.js';
  * or an outside address. The drafts go through `publishGraphDrafts`, the one writer, inside one write transaction;
  * nothing else writes.
  */
-import { generatedTableName, type FieldContract, type GraphContract, type VertexContract } from './contract.js';
+import { generatedTableName, hasExactKey, type FieldContract, type GraphContract, type VertexContract } from './contract.js';
 import type { EdgeDraft, EvidenceDraft, EvidenceEntry, EntityRefDraft, KeyValueDraft, VertexDraft, VertexRemovalDraft, EdgeRemovalDraft } from './contract.js';
 import type { KindsManifest } from '../product/manifest/kinds.js';
 import { graphContractOf } from '../fill/stages/plugin-contract.js';
@@ -528,7 +528,7 @@ export async function putEntityAssertion(tx: OuterTransaction, source: WriteSour
         key = {};
         writeUid = input.id;
       } else {
-        key = vertex.key.some(field => !Object.hasOwn(rows.rows[0]!.key, field)) ? {} : rows.rows[0].key;
+        key = hasExactKey(vertex.key, rows.rows[0].key) ? rows.rows[0].key : {};
         writeUid = input.id;
       }
     } else if (input.key === undefined && vertex.key.length === 0 && (vertex.keyEdges?.length ?? 0) === 0) {
@@ -560,7 +560,7 @@ async function edgeEndOf(tx: OuterTransaction, contract: GraphContract, side: 'f
     ));
     if (rows.rows[0] === undefined) throw new WriteRefusal(`the ${side} id ${JSON.stringify(held['id'])}: no entity of the kind ${JSON.stringify(kind)} has it`, side, 404);
     const key = rows.rows[0].key as Record<string, KeyValueDraft>;
-    return { kind, key: vertex.key.some(field => !Object.hasOwn(key, field)) ? {} : key, uid: String(held['id']) };
+    return { kind, key: hasExactKey(vertex.key, key) ? key : {}, uid: String(held['id']) };
   }
   return { kind, key: keyOfKind(vertex, held['key']), ...(held['keyEdges'] === undefined ? {} : { keyEdges: keyEdgesOf(held['keyEdges']) }) };
 }
@@ -606,7 +606,7 @@ export async function retractAssertion(tx: OuterTransaction, source: WriteSource
             [uid, held['kind']],
           ));
           if (rows.rows[0] === undefined) throw new WriteRefusal(`id ${JSON.stringify(uid)}: no entity of the kind ${JSON.stringify(held['kind'])} has it`, 'id', 404);
-          key = vertex.key.some(field => !Object.hasOwn(rows.rows[0]!.key, field)) ? {} : rows.rows[0].key;
+          key = hasExactKey(vertex.key, rows.rows[0].key) ? rows.rows[0].key : {};
         }
       } else key = keyOfKind(vertex, held['key']);
       const fields = Array.isArray(held['fields']) ? held['fields'].filter((one): one is string => typeof one === 'string') : undefined;

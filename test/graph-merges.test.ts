@@ -109,12 +109,13 @@ test('a verified key transition keeps previous addresses and accepts edits throu
   await write({key:{},uid:row.uid},'edited by old UID');
   await write({key:alias.key},'edited by new key');
   const records=await f.owner.transaction('snapshot',tx=>readKindsAssertions(tx,[
-   {sort:'vertex',kind:'sample',fields:['note'],subjectUids:[row.uid]},
-   {sort:'vertex',kind:'sample',fields:['note'],subjectKeys:[alias.key]},
+   {sort:'vertex',kind:'sample',fields:['identifier','note'],subjectUids:[row.uid]},
+   {sort:'vertex',kind:'sample',fields:['identifier','note'],subjectKeys:[alias.key]},
    {sort:'edge',kind:'uses',fields:[],edgeEndpoints:{direction:'to',ids:[row.id]}},
   ],{contract:next}));
   expect(records[0]?.map(record=>record.id)).toEqual([row.id]);
   expect(records[1]?.map(record=>record.id)).toEqual([row.id]);
+  expect(records.slice(0,2).map(batch=>batch[0]?.values.identifier)).toEqual(['stable-one','stable-one']);
   expect(records[1]?.[0]?.assertions.filter(assertion=>assertion.property==='note').map(assertion=>assertion.value))
    .toEqual(expect.arrayContaining(['one','edited by old UID','edited by new key']));
   expect(records[2]).toEqual(inbound);

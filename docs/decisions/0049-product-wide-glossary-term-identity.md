@@ -1,6 +1,10 @@
-# 0048 Product-wide glossary term identity
+# 0049. Product-wide glossary term identity
 
-Accepted 2026-12-14. [Owner decision ALX-3973](mention://issue/01a27030-26f9-76bc-8880-d56f2c9fb634) and [migration ALX-3968](mention://issue/01a2702b-7318-7ec1-8089-9020b57347ca).
+Status: accepted
+Date: 2026-12-14
+Work: ALX-3973, ALX-3968
+
+## Decision
 
 A glossary term names a concept in one product. Its stable key is the product-scoped
 `identifier`. Preferred labels, synonyms and definitions can change, and distinct

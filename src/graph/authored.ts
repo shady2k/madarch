@@ -2,7 +2,7 @@
 import { randomBirthUid } from './uid.js';
 import type { WriteCapability } from './write.js';
 import type { OuterTransaction } from '../adapters/database-owner.js';
-import { graphContractVersion, type EdgeDraft, type EntityRefDraft, type FieldContract, type KeyValueDraft } from '../graph/contract.js';
+import { graphContractVersion, hasExactKey, type EdgeDraft, type EntityRefDraft, type FieldContract, type KeyValueDraft } from '../graph/contract.js';
 import { acquireGraphWriteLock, bindWriteCapability, ensureVertex, publishGraphDrafts, removeEntity, requireWriteCapability, UidBirthCollision, writeAssertion } from '../graph/write.js';
 import { withAssertionContract } from './system-contract.js';
 import { graphContractOf } from '../fill/stages/plugin-contract.js';
@@ -134,9 +134,12 @@ export async function authoredEntity(tx: OuterTransaction, manifest: KindsManife
   // Check revisions and abbreviate a newly allocated UID against identities visible under the writer's lock.
   if (action !== 'list' && action !== 'read') await acquireGraphWriteLock(tx);
   const now = new Date().toISOString();
-  const active = activeExistenceSql('vertex', 'n', [kind], { validAt: now, recordedAt: now, contexts: [1] });
+  const active = activeExistenceSql('vertex', 'survivor', [kind], { validAt: now, recordedAt: now, contexts: [1], projectMergedSubjects: true });
   const identities = (await tx.query<{ node_id: string; canonical_id: string; uid: string; key: Record<string, KeyValueDraft>; removed: boolean }>(
-    `SELECT n.id::text AS node_id, graph_merge_target(n.id,1,$2::timestamptz,$2::timestamptz)::text AS canonical_id, n.uid::text AS uid, n.key, NOT ${active} AS removed FROM node n JOIN entity e ON e.id = n.entity_id WHERE e.name = $1 AND n.context_id = 1 ORDER BY n.uid${action === 'edit' || action === 'delete' ? ' FOR UPDATE OF n' : ''}`, [kind, now],
+    `SELECT n.id::text AS node_id, survivor.id::text AS canonical_id, n.uid::text AS uid, n.key, NOT ${active} AS removed
+     FROM node n JOIN entity e ON e.id=n.entity_id
+     JOIN node survivor ON survivor.id=graph_merge_target(n.id,1,$2::timestamptz,$2::timestamptz)
+     WHERE e.name=$1 AND n.context_id=1 ORDER BY n.uid${action === 'edit' || action === 'delete' ? ' FOR UPDATE OF n' : ''}`, [kind, now],
   )).rows;
   const all = identities.map((node) => node.uid);
   const nodes = identities.filter(node => !node.removed && node.node_id === node.canonical_id);
@@ -147,7 +150,7 @@ export async function authoredEntity(tx: OuterTransaction, manifest: KindsManife
       const properties = ['$exists', ...vertex!.fields.map(field => field.name)];
       if (!merged.has(node.canonical_id)) return await loadAssertions(tx, 'vertex', kind, properties, [Number(node.node_id)]);
       return (await loadAssertionsBatch(tx,[{sort:'vertex',kind,properties,subjectIds:[Number(node.canonical_id)],
-        unprojectedProperties:vertex!.key}],{contexts:[1],projectMergedSubjects:true,currentStatement:true}))[0]!;
+        keyProperties:vertex!.key}],{contexts:[1],projectMergedSubjects:true,currentStatement:true}))[0]!;
     });
   }
   async function view(node: typeof nodes[number], loaded?: StoredAssertion[]): Promise<AuthoredEntity> {
@@ -181,16 +184,20 @@ export async function authoredEntity(tx: OuterTransaction, manifest: KindsManife
       return { ...result, entity: await view(canonical(node), assertions), ...(words.request === undefined ? {} : { request: words.request }), ...(words.clarifications.length === 0 ? {} : { clarifications: words.clarifications }) };
     }
   }
+  const addressOf = (held: typeof nodes[number]): EntityRefDraft => ({
+    kind, uid: held.uid, key: hasExactKey(vertex.key, held.key) ? held.key : {},
+  });
   if (action === 'delete') {
-    const entity = await view(node!);
+    const held = canonical(node!);
+    const rows = await history(held);
+    const entity = await view(held, rows);
     if (args.ifRevision !== undefined) {
-      const rows = await history(node!);
       const baseline = rows.find((row) => String(row.recordedSequence) === args.ifRevision);
       if (baseline === undefined) throw new AuthoredRefusal(412, `revision ${JSON.stringify(args.ifRevision)}: no such revision for this entity`);
       if (entity.revision !== args.ifRevision) throw new AuthoredRefusal(412, `entity changed since revision ${args.ifRevision}; current revision ${entity.revision}`);
     }
     await authorize();
-    await removeEntity(tx, contract, { kind, key: node!.key, uid: node!.uid, producer }, 1);
+    await removeEntity(tx, contract, { ...addressOf(held), producer }, 1);
     return { ...result, entity };
   }
   const values = args.values ?? {};
@@ -205,8 +212,8 @@ export async function authoredEntity(tx: OuterTransaction, manifest: KindsManife
     node = { node_id: made.nodeId, canonical_id: made.nodeId, uid: made.uid, key, removed: false };
     all.push(node.uid);
   } else {
-    for (const name of vertex.key) if (name in values && JSON.stringify(values[name]) !== JSON.stringify(node.key[name])) throw new AuthoredRefusal(400, `field ${JSON.stringify(name)}: an identity key cannot be edited`);
-    const current = await view(node);
+    const current = await view(canonical(node));
+    for (const name of vertex.key) if (name in values && JSON.stringify(values[name]) !== JSON.stringify(current.values[name])) throw new AuthoredRefusal(400, `field ${JSON.stringify(name)}: an identity key cannot be edited`);
     if (args.ifRevision !== undefined) {
       const rows = await history(node);
       const baseline = rows.find((row) => String(row.recordedSequence) === args.ifRevision);
@@ -224,7 +231,7 @@ export async function authoredEntity(tx: OuterTransaction, manifest: KindsManife
   }
   opinionValues = { ...opinionValues, ...Object.fromEntries(Object.entries(values).filter(([name]) => !vertex.key.includes(name))) };
   if (action !== 'create') await authorize();
-  const address = { kind, uid: node.uid, key: vertex.key.some(field => !Object.hasOwn(node!.key, field)) ? {} : node.key };
+  const address = addressOf(node);
   await publishGraphDrafts(tx, contract, { vertices: [{ ...address, values: opinionValues, selectedFields: Object.keys(opinionValues), producer, producerVersion: '1' }],
     edges: link?.(address).map(edge => ({ ...edge, producer, producerVersion: '1' })),
     removals: [],
