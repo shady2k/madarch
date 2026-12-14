@@ -94,6 +94,7 @@ export interface BuiltSurface {
  * a command that runs before a product or a daemon exists cannot be one.
  */
 export const SERVICE_COMMANDS: readonly { readonly command: string; readonly why: string }[] = [
+  { command: 'auth', why: 'exchanges and manages the CLI credential for a server installation' },
   { command: 'bootstrap', why: 'clones the code repositories a product names, before any server reads it' },
   { command: 'catalogue', why: 'writes the starter rules a product manifest does not declare, on disk' },
   { command: 'clone', why: 'clones a product from its remote into the products home' },
@@ -535,7 +536,9 @@ export function builtCommandViolations(entries: readonly Operation[], leaves: re
     .map((entry) => entry.command!.join(' ')))];
   const built = leaves.map((leaf) => leaf.join(' '));
   for (const command of expected) if (!built.includes(command)) found.push(violationOf(file, 1, `the ${audience} command line answers no "${command}"`));
-  for (const command of built) if (!expected.includes(command) && !SERVICE_COMMANDS.some(service => service.command === command)) found.push(violationOf(file, 1, `the ${audience} command line answers "${command}", and the registry allows no such command`));
+  // Installation credentials are CLI lifecycle commands. A fill attempt has its own credential and no sign-in commands.
+  const serviceLeaves = audience === 'published' ? ['auth login', 'auth logout', 'auth status'] : [];
+  for (const command of built) if (!expected.includes(command) && !serviceLeaves.includes(command) && !SERVICE_COMMANDS.some(service => service.command === command)) found.push(violationOf(file, 1, `the ${audience} command line answers "${command}", and the registry allows no such command`));
   const counts = new Map<string, number>();
   for (const command of built) counts.set(command, (counts.get(command) ?? 0) + 1);
   for (const [command, count] of counts) if (count > 1) found.push(violationOf(file, 1, `the ${audience} command line answers "${command}" ${count} times`));

@@ -770,9 +770,11 @@ export async function localSignInLink(namedHome: string | undefined): Promise<st
 }
 
 /** The address of the home's running background server, or undefined when none runs. */
-export function daemonUrl(options: { home?: string } = {}): string | undefined {
+export function daemonUrl(options: { home?: string; preferPublic?: boolean } = {}): string | undefined {
   const state = readState(homePath(options.home));
-  return state !== undefined && daemonIsAlive(state) ? `http://${reachableHost(state.host)}:${state.port}` : undefined;
+  if (state === undefined || !daemonIsAlive(state)) return undefined;
+  const publicOrigin = options.preferPublic ? proxyPublicOrigin(state.publicOrigin)?.origin : undefined;
+  return publicOrigin ?? `http://${reachableHost(state.host)}:${state.port}`;
 }
 
 /** Whether the home's background server is running now. */

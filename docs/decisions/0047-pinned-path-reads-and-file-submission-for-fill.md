@@ -73,3 +73,13 @@ Run the gates without a model, in the project box. Trace startup, read, collecti
 ## Consequences
 
 Agents see a shorter task and can replay reads by immutable path and line. Useful work survives a normal interruption without a last tool call. Facts are not visible while the file is still being written, and the engine needs bounded file collection and diagnostics. The sandbox, catalogue, one Graph writer and publication barriers stay authoritative. If necessary, roll back the cutover as a release, not by enabling two attempt protocols on one binary.
+
+## Amendment: fill credentials are exclusive to the attempt
+
+The installation HTTP entry refuses a `MADARCH_RUN_TOKEN` as an attempt
+credential before routing a data request. The attempt entry accepts only the
+token issued for its live attempt, so a person’s or client’s Bearer token
+cannot authorize that entry. For CLI data commands, the installation
+credential comes from `MADARCH_TOKEN`, `--token-file` or the saved profile in
+that order. The CLI sends an attempt token only to its pinned loopback
+listener and follows no redirects for either kind of Bearer credential.

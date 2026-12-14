@@ -1,7 +1,7 @@
 import type { Hono } from 'hono';
 import { stripEngineLocation } from './engine-location.js';
 import type { UnitToolAnswer } from '../fill/commands/types.js';
-import { failure, operationError, operationNoteHeader, type Operation, type OperationContext } from '../operations/contract.js';
+import { attemptUnitPathValue, failure, operationError, operationNoteHeader, operationPathValue, suppliedAuthorship, type Operation, type OperationContext } from '../operations/contract.js';
 import { decodeValue, operationPath } from '../operations/http-values.js';
 import { describeOperation, visibleOperations } from '../operations/registry.js';
 
@@ -52,10 +52,18 @@ export function mountOperations<E extends import('hono').Env>(
             return operationResponse(failure(writesProduct ? 'FORBIDDEN' : 'CROSS_SITE', 'Use the product’s own site to perform this operation.'));
           }
         }
+        for (const [name, value] of Object.entries(params)) {
+          const pathValue = scope.audience === 'attempt' && name === 'unit' ? attemptUnitPathValue : operationPathValue;
+          if (!pathValue.safeParse(value).success) {
+            return operationResponse(failure('INVALID_ARGUMENT', 'Supply a valid path parameter.', '/' + name));
+          }
+        }
+        const url = new URL(raw.url);
         let input: unknown;
         if (bodyMethod) {
-          if (writesProduct && new URL(raw.url).search !== '') {
-            return operationResponse(failure('INVALID_ARGUMENT', 'Supply operation fields in the JSON body.', ''));
+          const selector = url.searchParams.keys().next().value;
+          if (selector !== undefined) {
+            return operationResponse(failure('INVALID_ARGUMENT', 'Supply operation fields in the JSON body.', '/' + selector));
           }
           if (raw.body === null && (entry.method === 'DELETE' || entry.permission === 'fill')) input = {};
           else {
@@ -73,6 +81,10 @@ export function mountOperations<E extends import('hono').Env>(
             }
             input = body;
           }
+          const authorship = suppliedAuthorship(input);
+          if (authorship !== undefined) {
+            return operationResponse(failure('INVALID_ARGUMENT', 'The server derives authorship from the credential.', '/' + authorship));
+          }
           if (entry.revision) {
             const match = raw.headers.get('if-match');
             if (match !== null) {
@@ -83,7 +95,11 @@ export function mountOperations<E extends import('hono').Env>(
             }
           }
         } else {
-          input = Object.fromEntries(Object.entries(context.req.queries()).map(([key, values = []]) => {
+          const parameters = [...new Set(url.searchParams.keys())];
+          const unknown = parameters.find(key => !Object.hasOwn(entry.query ?? {}, key));
+          if (unknown !== undefined) return operationResponse(failure('INVALID_ARGUMENT', 'Unknown query parameter.', '/' + unknown));
+          input = Object.fromEntries(parameters.map(key => {
+            const values = url.searchParams.getAll(key);
             const type = entry.query !== undefined && Object.hasOwn(entry.query, key) ? entry.query[key] : undefined;
             return [key, type === 'strings' ? values : values.length === 1 && type !== undefined ? decodeValue(values[0]!, type) : values];
           }));
@@ -111,6 +127,8 @@ export function mountOperations<E extends import('hono').Env>(
   });
 
   app.get('/api/openapi.json', context => {
+    const extra = new URL(context.req.url).searchParams.keys().next().value;
+    if (extra !== undefined) return operationResponse(failure('INVALID_ARGUMENT', 'Unknown query parameter.', '/' + extra));
     const paths: Record<string, Record<string, unknown>> = {};
     const schemas: Record<string, unknown> = {};
     for (const entry of entries) {

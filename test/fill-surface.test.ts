@@ -1,3 +1,4 @@
+import { fixtureCliToken, serveCliFixture } from './cli-credential.js';
 import { expect, spyOn, test } from 'bun:test';
 import { Hono } from 'hono';
 import { mountOperations } from '../src/server/operations.js';
@@ -46,10 +47,10 @@ test('fill start --wait submits one request and only reads the returned run', as
     requests.push(context.req.param('run'));
     return context.json({ run: { phase: 'succeeded', final: true } });
   });
-  const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: app.fetch });
+  const server = serveCliFixture(app.fetch);
   try {
     const cli = Bun.spawn([process.execPath, 'scripts/madarch.ts', 'fill', 'start', '--api-url', server.url.origin, '--wait', '--json'], {
-      stdout: 'pipe', stderr: 'pipe',
+      stdout: 'pipe', stderr: 'pipe', env: { ...process.env, MADARCH_TOKEN: fixtureCliToken },
     });
     const [code, stdout, stderr] = await Promise.all([cli.exited, new Response(cli.stdout).text(), new Response(cli.stderr).text()]);
     expect(code, stderr).toBe(0);
@@ -83,8 +84,10 @@ test('fill plan and fill show preserve the server steps in CLI JSON output', asy
   app.post('/api/fill-plans', context => context.json({ plan: { steps } }));
   app.get('/api/fill-runs/:run', context => context.json({ run: { steps } }));
   const { main } = await import('../src/product/cli.js');
-  const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: app.fetch });
+  const server = serveCliFixture(app.fetch);
   const log = spyOn(console, 'log').mockImplementation(() => undefined);
+  const savedToken = process.env.MADARCH_TOKEN;
+  process.env.MADARCH_TOKEN = fixtureCliToken;
   try {
     for (const [command, result] of [[['plan'], 'plan'], [['show', 'fixture'], 'run']] as const) {
       log.mockClear();
@@ -93,6 +96,8 @@ test('fill plan and fill show preserve the server steps in CLI JSON output', asy
       expect(JSON.parse(log.mock.calls[0]![0])).toEqual({ [result]: { steps } });
     }
   } finally {
+    if (savedToken === undefined) delete process.env.MADARCH_TOKEN;
+    else process.env.MADARCH_TOKEN = savedToken;
     log.mockRestore();
     await server.stop(true);
   }

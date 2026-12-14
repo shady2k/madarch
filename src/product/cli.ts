@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { startupChildEnv } from '../obs/startup-context.js';
 import { startupBegin, withStartupRole } from '../obs/log.js';
 /**
@@ -20,6 +21,8 @@ import { commandLanguage, rememberedLanguage, type CommandLanguage } from './com
 import { wikiWords } from './wiki-words.js';
 import { stopChildWithin } from './child-stop.js';
 import { Command, CommanderError, Option } from 'commander';
+import { credentialHelp } from '../operations/credentials.js';
+import { configureAuthCommands } from './cli-authorization.js';
 import { configureOperationCommands } from './graph-cli.js';
 import { operations } from '../operations/registry.js';
 import { existsSync } from 'node:fs';
@@ -60,6 +63,7 @@ const SHORT_HELP = [
   '',
   'Server:',
   '  start     Start one background server for every product',
+  '  auth      Sign the CLI in to a server',
   '  login     Print a one-time browser sign-in link',
   '  stop      Stop the background server',
   '  status    Show it: address, pid, uptime, products',
@@ -75,6 +79,7 @@ const SHORT_HELP = [
   '  upgrade   Upgrade madarch',
   '  reset     Start a product\'s knowledge over',
   '',
+  credentialHelp,
   'Run madarch <command> --help for details.',
 ].join('\n');
 
@@ -136,6 +141,7 @@ interface CommandSpec {
 
 /** The specs the subcommands answer to, whole. */
 export const COMMANDS: Record<string, CommandSpec> = {
+  auth: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
   start: { positionals: [], flags: { home: true, product: false, port: true, open: true, branch: false, yes: false, host: true } },
   login: { positionals: [], flags: { home: true, product: false, port: false, open: true, branch: false, yes: false } },
   stop: { positionals: [], flags: { home: true, product: false, port: false, open: false, branch: false, yes: false } },
@@ -249,23 +255,28 @@ function productCommandWords(given: readonly string[]) {
   return { words, positions, indexes, values };
 }
 
+const cliText = z.string().trim().min(1).refine(value => !value.startsWith('--'));
+const cliPort = z.string().min(1).refine(value => [...value].every(char => char >= '0' && char <= '9')).pipe(z.coerce.number<string>().int().min(0).max(65535));
+const cliMode = z.enum(['link', 'move', 'clone']);
+const cliTemplate = z.string().refine(value => starterTemplateOf(value) !== undefined);
+
 function checkedValue(name: string, value: string | undefined, flags: string): string | number {
   if (name === '--port') {
-    const number = value === undefined ? Number.NaN : Number(value);
-    if (!Number.isInteger(number) || number < 0 || number > 65535) {
+    const port = cliPort.safeParse(value);
+    if (!port.success) {
       throw new CliRefusal(`${name} ${JSON.stringify(value ?? '')} is not a whole port number between 0 and 65535: the address is served at that port`);
     }
-    return number;
+    return port.data;
   }
   const trimmed = value?.trim();
   if (trimmed === undefined) throw new CliRefusal(`${name} needs a value: ${flags}`);
-  if (trimmed === '' || trimmed.startsWith('--')) {
+  if (!cliText.safeParse(trimmed).success) {
     throw new CliRefusal(`${name} needs a value, not ${JSON.stringify(trimmed)}: ${flags}`);
   }
-  if (name === '--mode' && trimmed !== 'link' && trimmed !== 'move' && trimmed !== 'clone') {
+  if (name === '--mode' && !cliMode.safeParse(trimmed).success) {
     throw new CliRefusal(`--mode ${JSON.stringify(trimmed)} is not a repository connection choice: choose link, move or clone`);
   }
-  if (name === '--template' && starterTemplateOf(trimmed) === undefined) {
+  if (name === '--template' && !cliTemplate.safeParse(trimmed).success) {
     throw new CliRefusal(`--template ${JSON.stringify(trimmed)} is not a starter template: choose ${starterTemplateIds().join(', ')}`);
   }
   return name === '--source' ? value! : trimmed;
@@ -278,7 +289,8 @@ function configureProductCommand(
 ): void {
   const child = program.command(name);
   if (native !== undefined) {
-    configureOperationCommands(child, name, native.acceptExit, [name, ...given]);
+    if (name === 'auth') configureAuthCommands(child, native.acceptExit);
+    else configureOperationCommands(child, name, native.acceptExit, [name, ...given]);
     return;
   }
   child.helpOption(false).allowUnknownOption().allowExcessArguments();
@@ -348,6 +360,10 @@ function configureProductCommand(
         refuseAt(index, new CliRefusal(`unexpected argument "${raw}": this subcommand takes ${spec.positionals.join(' ') || 'no words'}`));
         break;
       }
+      if (!cliText.safeParse(raw).success) {
+        refuseAt(index, new CliRefusal(`invalid ${spec.positionals[words.length]}: supply a value`));
+        break;
+      }
       words.push(raw);
     }
     if (earliest !== undefined) throw earliest.refusal;
@@ -379,7 +395,7 @@ type CommanderOptions = Omit<Parsed, 'words' | 'open' | 'yes' | 'json'> & {
 const operationGroups = new Set(operations.flatMap(entry => entry.command === undefined ? [] : [entry.command[0]!]));
 
 function usesNativeCommands(args: readonly string[]): boolean {
-  return operationGroups.has(args[0]!);
+  return args[0] === 'auth' || operationGroups.has(args[0]!);
 }
 
 export function createProductCommand(
@@ -400,7 +416,7 @@ export function createProductCommand(
     if (native && !attemptRoot && name !== args[0]) continue;
     if (native && attempt &&
         !operations.some(entry => entry.command?.[0] === name && entry.audiences.includes('attempt'))) continue;
-    if (native && !attempt &&
+    if (native && !attempt && name !== 'auth' &&
         !operations.some(entry => entry.command?.[0] === name && (entry.audiences.includes('published') || entry.audiences.includes('local')))) continue;
     configureProductCommand(program, name, spec, given, input, value => { parsed = value; }, native
       ? { acceptExit: code => { exit = code; } } : undefined);
@@ -548,6 +564,11 @@ async function askRepoMode(): Promise<RepoConnectMode> {
 }
 
 export async function main(args: readonly string[], deps: CliDeps = {}): Promise<number> {
+  const endOfOptions = args.indexOf('--');
+  const options = endOfOptions === -1 ? args : args.slice(0, endOfOptions);
+  if (options.some(word => word === '--token' || word.startsWith('--token='))) {
+    return printRefusal('The --token flag is unavailable. ' + credentialHelp, false);
+  }
   if (usesNativeCommands(args)) {
     const result = await parseProductCommand(args);
     if (typeof result === 'number') return result;

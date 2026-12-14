@@ -95,23 +95,16 @@ export async function browserGoto(page: Page, address: string, options?: Paramet
 }
 
 
-/** Allow a real CLI process to consume the fixture's browser session without a production test flag. */
-export async function withBrowserProxy<T>(origin: string, work: (address: string) => Promise<T>): Promise<T> {
-  const session = await fixtureSession(origin);
-  if (session === undefined) throw new Error(`Register the fixture listener before starting a CLI client on ${origin}.`);
-  const proxy = Bun.serve({
-    hostname: '127.0.0.1', port: 0, idleTimeout: 255,
-    fetch: request => {
-      const incoming = new URL(request.url);
-      const target = new URL(origin);
-      target.pathname = incoming.pathname;
-      target.search = incoming.search;
-      const headers = new Headers(request.headers);
-      headers.delete('host');
-      return browserRequest(origin, session, new Request(target, request), { headers, redirect: 'manual' });
-    },
+/** Exchange a fixture installation's one-time code through the real CLI sign-in endpoint. */
+export async function issueCliToken(origin: string, home: string): Promise<string> {
+  const code = await issueBrowserCode(home);
+  const reply = await fetch(new URL('/api/auth/cli/exchange', origin), {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code }), redirect: 'error',
   });
-  try { return await work(proxy.url.origin); } finally { proxy.stop(true); }
+  if (!reply.ok) throw new Error(`The fixture CLI sign-in answered HTTP ${reply.status}.`);
+  const { token } = await reply.json() as { token?: unknown };
+  if (typeof token !== 'string') throw new Error('The fixture CLI sign-in returned no token.');
+  return token;
 }
 
 /** Press Fill through the browser session and wait for that exact run. */

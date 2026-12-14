@@ -1,3 +1,4 @@
+import { fixtureCliToken, serveCliFixture } from './cli-credential.js';
 import { Hono } from 'hono';
 import { Command } from 'commander';
 import { mountOperations, operationResponse } from '../src/server/operations.js';
@@ -28,6 +29,8 @@ async function runGraph(
   args: readonly string[], folder?: string, invoke = (words: readonly string[]) => main(['graph', ...words]),
 ) {
   const cwd = process.cwd();
+  const previousToken = process.env.MADARCH_TOKEN;
+  if (args.includes('--api-url')) process.env.MADARCH_TOKEN = fixtureCliToken;
   const stdout: string[] = [];
   const stderr: string[] = [];
   const log = spyOn(console, 'log').mockImplementation(value => { stdout.push(String(value) + '\n'); });
@@ -40,6 +43,8 @@ async function runGraph(
     return { status, stdout: stdout.join(''), stderr: stderr.join('') };
   } finally {
     if (folder !== undefined) process.chdir(cwd);
+    if (previousToken === undefined) delete process.env.MADARCH_TOKEN;
+    else process.env.MADARCH_TOKEN = previousToken;
     log.mockRestore();
     error.mockRestore();
     writeOut.mockRestore();
@@ -61,9 +66,24 @@ test('graph subcommands and their help are available through the public entry po
   expect(missingQuery.stderr).toContain('query');
 });
 
+test('invalid operation paths are refused before resolving a credential', async () => {
+  const cases = [
+    [['work', 'show', '..'], '/id'],
+    [['entity', 'delete', 'doc.term', 'a/b'], '/uid'],
+    [['fill', 'show', '.'], '/run'],
+    [['fill', 'pause', '   '], '/run'],
+    [['fill', 'stop', 'bad\x01run'], '/run'],
+  ] as const;
+  for (const [args, path] of cases) {
+    const result = await runGraph([...args, '--token-file', '/missing', '--json'], undefined, main);
+    expect(result.status, args.join(' ')).toBe(2);
+    expect(JSON.parse(result.stdout).error).toMatchObject({ code: 'INVALID_ARGUMENT', path });
+  }
+});
+
 test('path reads and problem reports share the scoped run client', async () => {
   const received: unknown[] = [];
-  const run = startFillRunHttp('commander-fixture', 'unit', undefined, async request => {
+  const run = startFillRunHttp('commander-fixture', 'stage/unit', undefined, async request => {
     const url = new URL(request.url);
     received.push([url.pathname, request.method === 'GET' ? Object.fromEntries(url.searchParams) : await request.json()]);
     return Response.json({ data: 'accepted' });
@@ -92,7 +112,7 @@ test('path reads and problem reports share the scoped run client', async () => {
     expect(received).toEqual([
       ['/api/attempt/source/grep', { text: 'Orchid', path: 'docs' }],
       ['/api/attempt/source/cat', { paths: ['docs/a.md:1-2', 'docs/b.md'] }],
-      ['/api/fill-runs/commander-fixture/units/unit/report-problem', problem],
+      ['/api/fill-runs/commander-fixture/units/stage%2Funit/report-problem', problem],
     ]);
   } finally {
     await run.close();
@@ -194,17 +214,20 @@ test('every graph and describe operation has one CLI invocation, route, OpenAPI 
     const described = await (await app.request('/api/operations')).json();
     expect(described.data).toEqual(entries.map(entry => describeOperation(entry, { ...scope, audience })));
 
-    const requests: string[][] = [];
-    const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch(request) {
-      requests.push([request.method, new URL(request.url).pathname]);
-      return app.fetch(request);
-    } });
+    const requests: [string, string, boolean][] = [];
+    const server = Bun.serve({
+      hostname: '127.0.0.1', port: 0,
+      fetch(request) {
+        requests.push([request.method, new URL(request.url).pathname, request.headers.get('authorization') === 'Bearer ' + fixtureCliToken]);
+        return app.fetch(request);
+      },
+    });
     try {
       for (const entry of entries) {
         const words = invocation[entry.id as keyof typeof invocation];
         const result = await runGraph([...entry.command!, ...words, '--json', '--api-url', server.url.origin], undefined, main);
         const path = operationPath(entry.path!, () => words[0]!);
-        expect(requests.splice(0)).toEqual([[entry.method!, path]]);
+        expect(requests.splice(0)).toEqual([[entry.method!, path, true]]);
         const answer = JSON.parse(result.stdout);
         if (entry.permission === 'discover') {
           expect(result.status).toBe(0);
@@ -233,7 +256,7 @@ test('graph reads a real product store and emits the shared port JSON', async ()
   const kind = 'sample.entry';
   let owner: Awaited<ReturnType<typeof createTestDatabaseOwner>> | undefined;
   let queue: Awaited<ReturnType<typeof openFillRunQueue>> | undefined;
-  let server: ReturnType<typeof Bun.serve> | undefined;
+  let server: ReturnType<typeof serveCliFixture> | undefined;
   try {
     const draft = createDraft({ home, name: 'graph-cli', template: 'none', gitEnv: gitEnv(SAMPLE_IDENTITY) });
     if (draft.outcome !== 'created') throw new Error(JSON.stringify(draft));
@@ -276,7 +299,7 @@ test('graph reads a real product store and emits the shared port JSON', async ()
     const { uid } = (searched.answer as { data: { hits: { ref: { uid: string } }[] } }).data.hits[0]!.ref;
     const app = new Hono();
     mountOperations(app, { audience: 'published', permissions: ['read', 'discover'], read: async () => read.validated }, error => { throw error; });
-    server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: app.fetch });
+    server = serveCliFixture(app.fetch);
     const cli = (args: string[]) => runGraph([...args, '--api-url', server!.url.origin]);
     for (const [args, tool, input] of [
       [['schema', '--kind', kind], 'graph_overview', { kinds: [kind] }],
@@ -330,7 +353,7 @@ test('graph reads a real product store and emits the shared port JSON', async ()
 test('graph search lists file paths and entities without a guess word', async () => {
   const home = mkdtempSync(join(tmpdir(), 'madarch-graph-list-'));
   let owner: Awaited<ReturnType<typeof createTestDatabaseOwner>> | undefined;
-  let server: ReturnType<typeof Bun.serve> | undefined;
+  let server: ReturnType<typeof serveCliFixture> | undefined;
   try {
     const draft = createDraft({ home, name: 'graph-list', template: 'none', gitEnv: gitEnv(SAMPLE_IDENTITY) });
     if (draft.outcome !== 'created') throw new Error(JSON.stringify(draft));
@@ -374,7 +397,7 @@ test('graph search lists file paths and entities without a guess word', async ()
       fileTextQueue: async () => { throw new Error('This listing case reads no pinned text.'); } });
     const app = new Hono();
     mountOperations(app, { audience: 'published', permissions: ['read', 'discover'], read: async () => read.validated });
-    server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: app.fetch });
+    server = serveCliFixture(app.fetch);
     const cli = (args: string[]) => runGraph([...args, '--api-url', server!.url.origin, '--json']);
 
     // Paths mode lists the files with no phrase and no guessed word; `.md` narrows the list.
@@ -409,7 +432,9 @@ test('plugin commands are local Commander operations with scoped discovery and J
   const group = root.command('plugin');
   configureOperationCommands(group, 'plugin', () => {}, ['plugin']);
   expect(group.commands.map(command => command.name())).toEqual(['check', 'run']);
-  const listed = await runGraph(['describe', '--local', '--json'], undefined, main);
+  const server = serveCliFixture();
+  const listed = await runGraph(['describe', '--local', '--json', '--api-url', server.url.origin], undefined, main)
+    .finally(() => server.stop(true));
   expect(listed.status).toBe(0);
   const local = JSON.parse(listed.stdout).data;
   expect(local.map((entry: { id: string }) => entry.id)).toEqual([
@@ -420,6 +445,13 @@ test('plugin commands are local Commander operations with scoped discovery and J
   expect(invalid.status).toBe(2);
   const run = registry.find(entry => entry.id === 'plugin.run')!;
   expect(run.error.parse(JSON.parse(invalid.stdout)).error).toMatchObject({ code: 'INVALID_ARGUMENT', path: '/plugins' });
+
+  const stoppedHome = mkdtempSync(join(tmpdir(), 'cli-stopped-'));
+  try {
+    const stopped = await runGraph(['plugin', 'check', '/missing', '--home', stoppedHome, '--json'], undefined, main);
+    expect(stopped.status).toBe(1);
+    expect(JSON.parse(stopped.stdout).error).toMatchObject({ code: 'OPERATION_UNAVAILABLE', message: expect.stringContaining('No madarch daemon') });
+  } finally { rmSync(stoppedHome, { recursive: true, force: true }); }
 
   const token = process.env.MADARCH_RUN_TOKEN;
   try {

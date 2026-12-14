@@ -34,6 +34,11 @@ export const queryRequests: Readonly<Record<string, z.ZodType>> = {
   'render a diagram': z.strictObject({ entity: text, format: z.enum(['likec4', 'mermaid', 'archify']), section: sectionId.optional(), depth: z.literal('1').optional(), aggregateAbove: unsigned.refine(value => value !== '0', 'positive integer').optional(), lang: text.optional(), present: flag.optional(), hideIsolated: flag.optional(), role: text.optional(), params: text.optional() }),
   "read the kind's agent spend": z.strictObject({ kind: text }),
   'read the source': z.strictObject({ path: text, repo: text.optional(), at: text.optional() }),
+  // The logs handler owns the existing diagnostics and conversions for these selectors.
+  'read the logs': z.strictObject({
+    source: z.string().optional(), level: z.string().optional(), run: z.string().optional(), q: z.string().optional(),
+    from: z.string().optional(), before: z.string().optional(), limit: z.string().optional(),
+  }),
   'read the run': z.strictObject({ run: text.optional() }),
   'list the problems': z.strictObject({ count: flag.optional() }),
   'plan the refresh': z.strictObject({ language: language.optional() }),

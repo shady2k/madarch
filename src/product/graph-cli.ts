@@ -1,11 +1,14 @@
+import { z } from 'zod';
 import type { Command } from 'commander';
 import { basename, resolve } from 'node:path';
 import { productWikiBase } from '../knowledge/addresses.js';
-import { failure, operationNoteHeader, type Operation } from '../operations/contract.js';
+import { attemptUnitPathValue, failure, issuePath, operationNoteHeader, operationPathValue, suppliedAuthorship, type Operation } from '../operations/contract.js';
 import { decodeValue, operationPath } from '../operations/http-values.js';
 import { operations } from '../operations/registry.js';
 import type { WorkImportReport } from '../operations/work.js';
 import { withSpan } from '../obs/trace.js';
+import { apiAddress, CredentialError, resolveCliCredential, verifyCliCredential } from './cli-authorization.js';
+import { credentialHelp, fillAccessToken } from '../operations/credentials.js';
 import { daemonUrl } from './daemon.js';
 import { productsHome } from './home.js';
 import { productInHome } from './list.js';
@@ -19,6 +22,17 @@ interface LocationOptions {
   stdin?: boolean;
   local?: boolean;
   wait?: boolean;
+  tokenFile?: string;
+}
+
+const optionText = z.string().trim().min(1);
+const locationSchema = z.strictObject({
+  product: optionText.optional(), home: optionText.optional(), apiUrl: optionText.optional(), tokenFile: optionText.optional(),
+  json: z.boolean().optional(), stdin: z.boolean().optional(), local: z.boolean().optional(), wait: z.boolean().optional(),
+});
+
+function parseLocationOptions(options: LocationOptions) {
+  return locationSchema.safeParse(Object.fromEntries(Object.entries(options).filter(([name]) => Object.hasOwn(locationSchema.shape, name))));
 }
 
 interface GraphAnswer {
@@ -52,19 +66,15 @@ function printAnswer(value: unknown, json: boolean, graph = true): void {
   if (answer._meta?.truncated) console.error('The response is truncated. Continue with the cursor from --json.');
 }
 
-function operationUrl(options: LocationOptions, productRoute?: string): URL {
+function operationUrl(options: LocationOptions): URL {
   const scoped = process.env.MADARCH_RUN_TOKEN !== undefined;
   const endpoint = scoped ? process.env.MADARCH_API_URL : options.apiUrl ?? process.env.MADARCH_API_URL;
-  const local = endpoint === undefined ? daemonUrl({ home: options.home }) : undefined;
+  const local = endpoint === undefined ? daemonUrl({ home: options.home, preferPublic: true }) : undefined;
   if (endpoint === undefined && local === undefined) throw new Error('No madarch daemon is running for this products home. Run madarch start.');
-  const url = new URL(endpoint ?? local!);
-  if (url.username || url.password || url.search || url.hash || !['http:', 'https:'].includes(url.protocol)) {
-    throw new Error('The API URL must be an HTTP or HTTPS product address without credentials, query or fragment.');
-  }
+  const url = apiAddress(endpoint ?? local!);
   if (scoped && (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || url.pathname !== '/')) {
     throw new Error('The fill endpoint must be HTTP on 127.0.0.1.');
   }
-  if (local !== undefined && productRoute !== undefined) url.pathname = productRoute;
   return url;
 }
 
@@ -95,7 +105,14 @@ function assignments(entries: string[]): Record<string, unknown> {
   return result;
 }
 
-async function request(entry: Operation, options: LocationOptions, input: Record<string, unknown>, argv: readonly string[], stdin?: string): Promise<number> {
+function requestFailure(error: unknown, options: LocationOptions): number {
+  const code = error instanceof CredentialError ? 'INVALID_TOKEN' : 'OPERATION_UNAVAILABLE';
+  printAnswer(failure(code, error instanceof Error ? error.message : String(error)).answer, options.json === true);
+  return 1;
+}
+
+async function request(entry: Operation, options: LocationOptions, path: string, input: Record<string, unknown>, argv: readonly string[], stdin?: string): Promise<number> {
+  const runToken = process.env.MADARCH_RUN_TOKEN;
   let productRoute: string | undefined;
   if (process.env.MADARCH_RUN_TOKEN === undefined && (options.apiUrl ?? process.env.MADARCH_API_URL) === undefined) {
     const folder = resolve(options.product ?? process.cwd());
@@ -111,35 +128,29 @@ async function request(entry: Operation, options: LocationOptions, input: Record
     }
     productRoute = productWikiBase(basename(product.folder));
   }
-  if (entry.command![1] !== 'unit') for (const segment of entry.path!.split('/')) {
-    if (!segment.startsWith(':')) continue;
-    const name = segment.slice(1);
-    const value = input[name];
-    if (typeof value !== 'string' || value === '' || value === '.' || value === '..') {
-      printAnswer(failure('INVALID_ARGUMENT', `Supply a valid ${name} for the URL path.`, '/' + name).answer, options.json === true);
-      return 2;
+  let credential;
+  let address: URL;
+  try {
+    address = operationUrl(options);
+    if (runToken === undefined) {
+      credential = await resolveCliCredential(address.origin, options.tokenFile);
+    } else if (!fillAccessToken.safeParse(runToken).success || options.tokenFile !== undefined || options.apiUrl !== undefined) {
+      throw new CredentialError('The fill command requires its own MADARCH_RUN_TOKEN and its pinned endpoint.');
     }
+  } catch (error) {
+    return requestFailure(error, options);
   }
   let response: Response;
   let fetchOperation: (entry: Operation, url: URL, body?: string) => Promise<Response>;
   let productBase: URL;
   try {
-    const url = operationUrl(options, productRoute);
+    const url = address;
+    if (productRoute !== undefined) url.pathname = productRoute;
     productBase = new URL(url);
-    const pathNames = new Set<string>();
     const base = url.pathname.endsWith('/') ? url.pathname.slice(0, -1) : url.pathname;
-    url.pathname = base + operationPath(entry.path!, key => {
-      pathNames.add(key);
-      const value = entry.command![1] === 'unit'
-        ? (key === 'run' ? process.env.MADARCH_RUN_ID : process.env.MADARCH_UNIT_ID) : input[key];
-      if (typeof value !== 'string' || value.trim() === '' || value === '.' || value === '..') {
-        throw new Error(`Supply a valid ${key} identity.`);
-      }
-      return encodeURIComponent(value);
-    });
+    url.pathname = base + path;
     if (entry.method === 'GET') {
       for (const [key, value] of Object.entries(input)) {
-        if (pathNames.has(key)) continue;
         const type = entry.query?.[key];
         if (type === 'strings' && Array.isArray(value) && value.length > 0 && value.every(part => typeof part === 'string')) {
           for (const part of value) url.searchParams.append(key, part);
@@ -152,13 +163,11 @@ async function request(entry: Operation, options: LocationOptions, input: Record
       }
     }
     const headers = new Headers({ accept: 'application/json' });
-    const token = process.env.MADARCH_RUN_TOKEN;
-    if (token !== undefined) {
-      headers.set('authorization', `Bearer ${token}`);
+    if (runToken !== undefined) {
+      headers.set('authorization', `Bearer ${runToken}`);
       headers.set('x-madarch-argv', Buffer.from(JSON.stringify(argv), 'utf8').toString('base64url'));
-    } else if (productRoute !== undefined) {
-      printAnswer(failure('INVALID_TOKEN', 'Explicit sign-in is required for CLI access to the running madarch server.').answer, options.json === true);
-      return 1;
+    } else if (credential !== undefined) {
+      headers.set('authorization', `Bearer ${credential.token}`);
     }
     fetchOperation = (operation, address, body) => withSpan('cli.operation.request', { 'operation.id': operation.id }, () => fetch(address, {
       method: operation.method!, headers, redirect: 'error',
@@ -167,12 +176,14 @@ async function request(entry: Operation, options: LocationOptions, input: Record
       } : {}),
     }));
     const body = entry.command![1] === 'unit' ? stdin
-      : entry.method !== 'GET' ? JSON.stringify(Object.fromEntries(Object.entries(input).filter(([key]) => !pathNames.has(key))))
+      : entry.method !== 'GET' ? JSON.stringify(input)
         : undefined;
     response = await fetchOperation(entry, url, body);
   } catch (error) {
-    printAnswer(failure('OPERATION_UNAVAILABLE', error instanceof Error ? error.message : String(error)).answer as GraphAnswer, options.json === true);
-    return 1;
+    return requestFailure(error, options);
+  }
+  if (response.status === 401 && credential !== undefined) {
+    return requestFailure(new CredentialError(`The server refused the ${credential.source} credential.`), options);
   }
   // A note about the fill's own limit rides the response beside the answer, never inside it: it goes to standard error,
   // where a reader of the JSON does not mistake it for data (owner's decision, 2026-12-12, ALX-3869).
@@ -208,7 +219,6 @@ async function request(entry: Operation, options: LocationOptions, input: Record
   }
   if (!response.ok) {
     const code = error?.code;
-    if (response.status === 401 && process.env.MADARCH_RUN_TOKEN === undefined) return 1;
     if (entry.command![0] === 'work') {
       if (code === 'CONFLICT') return 3;
       if (code === 'WORK_REFUSED') return 4;
@@ -229,7 +239,8 @@ async function request(entry: Operation, options: LocationOptions, input: Record
       const body = await status.json() as { run?: { phase: string; final: boolean }; error?: { retryable?: boolean; message?: string } };
       if (!status.ok) {
         if (body.error?.retryable) continue;
-        console.error(body.error?.message ?? `Run status returned HTTP ${status.status}.`);
+        console.error(status.status === 401 && credential !== undefined ? `The server refused the ${credential.source} credential.`
+          : body.error?.message ?? `Run status returned HTTP ${status.status}.`);
         return 1;
       }
       if (body.run === undefined) return 1;
@@ -259,23 +270,27 @@ function stdinHelp(entry: Operation): string {
 }
 
 async function localRequest(entry: Operation, options: LocationOptions, input: unknown): Promise<number> {
+  try {
+    if (process.env.MADARCH_RUN_TOKEN !== undefined) throw new CredentialError('Local operations are unavailable during a fill attempt.');
+    const { origin } = operationUrl(options);
+    const credential = await resolveCliCredential(origin, options.tokenFile);
+    await verifyCliCredential(origin, credential);
+  } catch (error) {
+    return requestFailure(error, options);
+  }
   let result;
   try {
-    if (process.env.MADARCH_RUN_TOKEN !== undefined) {
-      result = failure('OPERATION_UNAVAILABLE', 'Local operations are unavailable during a fill attempt.');
-    } else {
-      const localPlugin = {
-        check: async (input: Parameters<typeof import('../plugin/cli.js').checkPlugin>[0]) => {
-          const { checkPlugin } = await import('../plugin/cli.js');
-          return await checkPlugin(input);
-        },
-        run: async (input: Parameters<typeof import('../plugin/cli.js').runPlugin>[0]) => {
-          const { runPlugin } = await import('../plugin/cli.js');
-          return await runPlugin(input);
-        },
-      };
-      result = await entry.dispatch({ audience: 'local', permissions: ['local', 'discover'], localPlugin }, input);
-    }
+    const localPlugin = {
+      check: async (input: Parameters<typeof import('../plugin/cli.js').checkPlugin>[0]) => {
+        const { checkPlugin } = await import('../plugin/cli.js');
+        return await checkPlugin(input);
+      },
+      run: async (input: Parameters<typeof import('../plugin/cli.js').runPlugin>[0]) => {
+        const { runPlugin } = await import('../plugin/cli.js');
+        return await runPlugin(input);
+      },
+    };
+    result = await entry.dispatch({ audience: 'local', permissions: ['local', 'discover'], localPlugin }, input);
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     result = failure('INTERNAL', 'The local operation could not be completed.');
@@ -302,13 +317,31 @@ async function localRequest(entry: Operation, options: LocationOptions, input: u
 export function configureOperationCommands(root: Command, name: string, accept: (exit: number) => void, argv: readonly string[]): void {
   root.description(({ graph: 'Read the product graph and pinned source text', describe: 'Discover the operation contract', entity: 'List and author entities', work: 'List, author and reserve work', plugin: 'Check and run local extraction plugins', fill: 'Plan, start, inspect and control product fills' } as Record<string, string>)[name] ?? name);
   const audience = process.env.MADARCH_RUN_TOKEN === undefined ? 'published' : 'attempt';
+  if (audience === 'published') root.addHelpText('after', '\n' + credentialHelp);
   if (name === 'fill' && audience === 'published') {
-    root.option('--probe-acp', 'Report the agents available on this machine').option('--json', 'Print JSON');
+    root.option('--probe-acp', 'Report the agents available on this machine').option('--json', 'Print JSON')
+      .option('--token-file <path>', 'Read the token from a file')
+      .option('--api-url <url>', 'HTTP base URL of the product').option('--home <folder>', 'Products home for local daemon discovery');
     root.action(async () => {
-      if (!root.opts().probeAcp) { root.outputHelp(); return; }
+      const options = root.opts<LocationOptions & { probeAcp?: boolean }>();
+      if (!options.probeAcp) { root.outputHelp(); return; }
+      const location = parseLocationOptions(options);
+      if (!location.success) {
+        const issue = location.error.issues[0]!;
+        printAnswer(failure('INVALID_ARGUMENT', issue.message, issuePath(issue)).answer, options.json === true);
+        accept(2);
+        return;
+      }
+      try {
+        const { origin } = operationUrl(options);
+        await verifyCliCredential(origin, await resolveCliCredential(origin, options.tokenFile));
+      } catch (error) {
+        accept(requestFailure(error, options));
+        return;
+      }
       const { probeAcpAgents, formatAcpProbe } = await import('../fill/acp-probe.js');
       const report = await probeAcpAgents({ cwd: process.cwd() });
-      console.log(root.opts().json ? JSON.stringify(report) : formatAcpProbe(report));
+      console.log(options.json ? JSON.stringify(report) : formatAcpProbe(report));
     });
   }
 
@@ -329,6 +362,10 @@ export function configureOperationCommands(root: Command, name: string, accept: 
       .option('--home <folder>', 'Products home for local daemon discovery')
       .option('--api-url <url>', 'HTTP base URL of the product')
       .option('--json', 'Print the JSON response');
+    if (audience === 'published') {
+      command.option('--token-file <path>', 'Read the token from a file');
+      if (command !== root) command.addHelpText('after', '\n' + credentialHelp);
+    }
     if (entry.audiences.includes('local') && entry.method !== undefined) command.option('--local', 'Discover local operator commands');
     if (entry.id === 'fill.start') command.option('--wait', 'Wait for this run by reading its status');
     if (entry.stdin) command.option('--stdin', stdinHelp(entry));
@@ -392,7 +429,38 @@ export function configureOperationCommands(root: Command, name: string, accept: 
         return;
       }
       const selected = value === undefined && variants.length > 1 ? variants[0]! : entry;
-      accept(await withSpan('cli.operation', { 'operation.id': selected.id }, () => selected.method === undefined || options.local ? localRequest(selected, options, input) : request(selected, options, input, argv, stdin)));
+      const validLocation = parseLocationOptions(options);
+      const pathValues = new Map<string, string>();
+      for (const segment of selected.path?.split('/') ?? []) {
+        if (!segment.startsWith(':')) continue;
+        const key = segment.slice(1);
+        const value = selected.command![1] === 'unit'
+          ? (key === 'run' ? process.env.MADARCH_RUN_ID : process.env.MADARCH_UNIT_ID) : input[key];
+        const schema = audience === 'attempt' && key === 'unit' ? attemptUnitPathValue : operationPathValue;
+        const parsed = schema.safeParse(value);
+        if (!parsed.success) {
+          printAnswer(failure('INVALID_ARGUMENT', parsed.error.issues[0]!.message, '/' + key).answer, options.json === true);
+          accept(2);
+          return;
+        }
+        pathValues.set(key, encodeURIComponent(parsed.data));
+      }
+      const wireInput = Object.fromEntries(Object.entries(input).filter(([name]) => !pathValues.has(name)));
+      // The attempt listener validates against the live command contract and records refusals for replay.
+      const operationInput = selected.method === undefined || selected.method === 'GET' || selected.permission === 'author' || selected.permission === 'work'
+        ? input : wireInput;
+      const validated = audience === 'published' ? selected.input.safeParse(operationInput) : undefined;
+      const authorship = selected.method === 'GET' ? undefined : suppliedAuthorship(input);
+      const invalid = validLocation.error?.issues[0] ?? validated?.error?.issues[0];
+      if (authorship !== undefined || invalid !== undefined) {
+        printAnswer(failure('INVALID_ARGUMENT', authorship === undefined ? invalid!.message : 'The server derives authorship from the credential.',
+          authorship === undefined ? issuePath(invalid!) : '/' + authorship).answer, options.json === true);
+        accept(2);
+        return;
+      }
+      accept(await withSpan('cli.operation', { 'operation.id': selected.id }, () => selected.method === undefined || options.local
+        ? localRequest(selected, options, input)
+        : request(selected, options, operationPath(selected.path!, key => pathValues.get(key)!), wireInput, argv, stdin)));
     });
   }
 }

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { credentialHelp } from './credentials.js';
 import { attemptReadOperations } from './attempt-read.js';
 import { pluginCheck, pluginRun } from './plugin.js';
 import { pluginStdioOperations } from './plugin-stdio.js';
@@ -18,14 +19,14 @@ const description = z.strictObject({
 
 const describe = operation({
   id: 'operations.list', command: ['describe'], method: 'GET', path: '/api/operations', permission: 'discover', stdio: {}, audiences: ['published', 'plugin', 'local'],
-  help: 'List the operations available in this context', example: 'madarch describe --json',
+  help: 'List the operations available in this context. ' + credentialHelp, example: 'madarch describe --json',
   input: z.strictObject({}), output: z.strictObject({ data: z.array(description) }),
   async run(context) { return { isError: false, answer: { data: visibleOperations(context).map(entry => describeOperation(entry, context)) } }; },
 });
 
 const describeOne = operation({
   id: 'operations.describe', command: ['describe'], method: 'GET', path: '/api/operations/:operationId', permission: 'discover', stdio: {}, audiences: ['published', 'plugin', 'local'],
-  help: 'Describe one operation available in this context', example: 'madarch describe graph.search --json',
+  help: 'Describe one operation available in this context. ' + credentialHelp, example: 'madarch describe graph.search --json',
   argument: { name: 'operationId', type: 'string', help: 'Stable operation ID' },
   input: z.strictObject({ operationId: z.string().min(1) }), output: z.strictObject({ data: description }),
   async run(context, { operationId }) {

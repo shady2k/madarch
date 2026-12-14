@@ -3,12 +3,14 @@ import { isIP } from 'node:net';
 import { parse, serialize } from 'hono/utils/cookie';
 import { z } from 'zod';
 import { browserSessionMaxAge, type BrowserAuthorization } from '../adapters/browser-authorization.js';
+import { cliAccessToken, fillAccessToken, loginCode } from '../operations/credentials.js';
+import { invalidRequest, issuePath, queryRefusal } from './request-validation.js';
 import { readLoginApp, serveAppAssets } from './wiki-app.js';
 
 const sessionName = 'madarch-session';
 const csrfName = 'madarch-csrf';
 const csrfHeader = 'x-madarch-csrf';
-const credential = z.base64url().length(43);
+const credential = loginCode;
 const exchangeSchema = z.strictObject({ code: credential });
 const daemonQuery = z.strictObject({ nonce: z.uuid() });
 const safeMethods = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -29,7 +31,7 @@ function unauthorized(): Response {
 }
 
 function invalid(field: string): Response {
-  return refusal(400, 'INVALID_ARGUMENT', 'Invalid sign-in request.', field);
+  return invalidRequest('/' + field, 'Invalid sign-in request.');
 }
 
 function csrfToken(session: string): string {
@@ -67,42 +69,55 @@ export function createHttpAccess(options: {
 }) {
   const login = readLoginApp(options.appFolder);
   const routes = new Map<string, Route>([
-    ['GET /healthz', (_request, url) => url.search === '' ? new Response(null, { status: 204 }) : invalid('query')],
+    ['GET /healthz', (_request, url) => queryRefusal(url) ?? new Response(null, { status: 204 })],
     ['GET /api/daemon', (_request, url) => {
       const token = options.daemonToken;
-      const parsed = daemonQuery.safeParse(Object.fromEntries(url.searchParams));
-      if (!parsed.success || url.searchParams.size !== 1) return invalid('nonce');
+      const invalidQuery = queryRefusal(url, daemonQuery);
+      if (invalidQuery !== undefined) return invalidQuery;
       if (token === undefined || token === '') return new Response(null, { status: 404 });
-      return Response.json({ proof: createHmac('sha256', token).update(parsed.data.nonce).digest('hex') }, {
+      return Response.json({ proof: createHmac('sha256', token).update(url.searchParams.get('nonce')!).digest('hex') }, {
         headers: { 'cache-control': 'no-store' },
       });
     }],
     ['GET /login', (_request, url) => {
-      if (url.search !== '') return invalid('query');
+      const invalidQuery = queryRefusal(url);
+      if (invalidQuery !== undefined) return invalidQuery;
       if (login.html === undefined) return refusal(503, 'INTERNAL', 'The sign-in screen is unavailable. Rebuild the wiki app.');
       return new Response(login.html, {
         headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' },
       });
     }],
-    ['POST /api/login', async (request, url) => {
-      if (url.search !== '') return invalid('query');
-      if (!sameOrigin(request, url)) return refusal(403, 'FORBIDDEN', 'Confirm sign-in on this site.');
-      if (request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'application/json') {
-        return refusal(415, 'UNSUPPORTED_MEDIA_TYPE', 'Expected application/json.', 'content-type');
-      }
-      const length = z.coerce.number().int().min(1).max(512).safeParse(request.headers.get('content-length'));
-      if (!length.success) return invalid('content-length');
-      const input = exchangeSchema.safeParse(await request.json().catch(() => undefined));
-      if (!input.success) return invalid(input.error.issues[0]?.path.join('.') || 'body');
-      const session = await options.authorization.exchange(input.data.code);
-      if (session === undefined) return unauthorized();
-      return withSession(new Response(null, { status: 204 }), session, url.protocol === 'https:');
-    }],
+    ['POST /api/login', (request, url) => exchange(request, url, 'browser')],
+    ['POST /api/auth/cli/exchange', (request, url) => exchange(request, url, 'cli')],
   ]);
   for (const path of login.assets) routes.set('GET ' + path, (_request, url) => {
-    if (url.search !== '') return invalid('query');
+    const invalidQuery = queryRefusal(url);
+    if (invalidQuery !== undefined) return invalidQuery;
     return serveAppAssets(options.appFolder!, path) ?? new Response(null, { status: 404 });
   });
+
+  async function exchange(request: Request, url: URL, audience: 'browser' | 'cli'): Promise<Response> {
+    const invalidQuery = queryRefusal(url);
+    if (invalidQuery !== undefined) return invalidQuery;
+    const origin = request.headers.get('origin');
+    if ((audience === 'browser' || origin !== null) && !sameOrigin(request, url)) {
+      return refusal(403, 'FORBIDDEN', 'Confirm sign-in on this site.');
+    }
+    if (request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'application/json') {
+      return refusal(415, 'UNSUPPORTED_MEDIA_TYPE', 'Expected application/json.', 'content-type');
+    }
+    const length = z.coerce.number().int().min(1).max(512).safeParse(request.headers.get('content-length'));
+    if (!length.success) return invalid('content-length');
+    const input = exchangeSchema.safeParse(await request.json().catch(() => undefined));
+    if (!input.success) {
+      const issue = input.error.issues.find(item => item.code === 'unrecognized_keys') ?? input.error.issues[0]!;
+      return invalidRequest(issuePath(issue), 'Invalid sign-in request.');
+    }
+    const session = await options.authorization.exchange(input.data.code, audience);
+    if (session === undefined) return unauthorized();
+    if (audience === 'cli') return Response.json({ token: session }, { headers: { 'cache-control': 'no-store' } });
+    return withSession(new Response(null, { status: 204 }), session, url.protocol === 'https:');
+  }
 
   return {
     routes(authenticated: readonly MountedRoute[]): ClassifiedHttpRoute[] {
@@ -110,7 +125,7 @@ export function createHttpAccess(options: {
         const split = key.indexOf(' ');
         return { method: key.slice(0, split), path: key.slice(split + 1), access: 'pre-login' as const };
       });
-      return [...preLogin, ...authenticated.map(route => ({ ...route, access: 'authenticated' as const }))];
+      return [...preLogin, { method: 'GET', path: '/api/auth/status', access: 'authenticated' }, ...authenticated.map(route => ({ ...route, access: 'authenticated' as const }))];
     },
     async fetch(request: Request, dispatch: (request: Request, ownerId: string) => Promise<Response> | Response, peer?: string): Promise<Response> {
       const url = new URL(request.url);
@@ -126,7 +141,27 @@ export function createHttpAccess(options: {
       }
       const preLogin = routes.get(request.method + ' ' + url.pathname);
       if (preLogin !== undefined) return await preLogin(request, url);
-      if (request.headers.has('authorization')) return unauthorized();
+      const authorizedRequest = forwarded ? new Request(url, request) : request;
+      const authorization = request.headers.get('authorization');
+      const status = request.method === 'GET' && url.pathname === '/api/auth/status';
+      if (authorization !== null) {
+        const [scheme, value, extra] = authorization.split(' ');
+        const bearer = scheme?.toLowerCase() === 'bearer' && extra === undefined ? value : undefined;
+        if (fillAccessToken.safeParse(bearer).success) {
+          return refusal(401, 'INVALID_TOKEN', 'A fill attempt credential is only accepted by its fill listener.');
+        }
+        const token = cliAccessToken.safeParse(bearer);
+        if (!token.success) return unauthorized();
+        const ownerId = await options.authorization.authenticateBearer(token.data);
+        if (ownerId === undefined) return unauthorized();
+        if (status) {
+          return queryRefusal(url) ?? new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } });
+        }
+        const response = await dispatch(authorizedRequest, ownerId);
+        if (!response.headers.has('cache-control')) response.headers.set('cache-control', 'private');
+        return response;
+      }
+      if (status) return unauthorized();
       const session = credential.safeParse(parse(request.headers.get('cookie') ?? '', sessionName)[sessionName]);
       if (!session.success) return unauthorized();
       const principal = await options.authorization.authenticate(session.data);
@@ -134,7 +169,6 @@ export function createHttpAccess(options: {
       if (!safeMethods.has(request.method) && (!sameOrigin(request, url) || !csrfMatches(request, session.data))) {
         return refusal(403, 'FORBIDDEN', 'Use this site and supply its browser session CSRF token.');
       }
-      const authorizedRequest = forwarded ? new Request(url, request) : request;
       if (principal.renew) {
         await options.authorization.renew(session.data);
         return withSession(await dispatch(authorizedRequest, principal.ownerId), session.data, url.protocol === 'https:');

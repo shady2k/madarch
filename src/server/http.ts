@@ -1,4 +1,6 @@
 import { mountOperations } from './operations.js';
+import { invalidRequest, queryRefusal } from './request-validation.js';
+import { operationPathValue, suppliedAuthorship } from '../operations/contract.js';
 import { Hono, type Context } from 'hono';
 import { startupChildEnv } from '../obs/startup-context.js';
 import { startupBegin } from '../obs/log.js';
@@ -561,7 +563,9 @@ const notServed = (message: string): Response => Response.json({ message }, { st
     const slash = afterPrefix.indexOf('/');
     const rawName = slash < 0 ? afterPrefix : afterPrefix.slice(0, slash);
     let name: string;
-    try { name = decodeURIComponent(rawName); } catch { return notServedFor(request, `the product path ${JSON.stringify(url.pathname)} holds a percent escape the server cannot read: ask for the product by its folder name`); }
+    try { name = decodeURIComponent(rawName); }
+    catch { return invalidRequest('/product', 'Supply a product folder name with valid URL encoding.'); }
+    if (!operationPathValue.safeParse(name).success) return invalidRequest('/product', 'Supply a valid product folder name.');
     refreshProducts();
     const entry = productEntries.get(name);
     if (entry === undefined) return notServedFor(request, `no product ${JSON.stringify(name)} is served: the products are listed at ${new URL('/', url).href}`);
@@ -588,7 +592,7 @@ const notServed = (message: string): Response => Response.json({ message }, { st
   homeApp.all('/assets/*', (context) => serveHomeAssets(context.req.raw, new URL(context.req.raw.url).pathname));
   homeApp.all('/fonts/*', (context) => serveHomeAssets(context.req.raw, new URL(context.req.raw.url).pathname));
   // The products the wiki's selector offers (decision 0029: the product is chosen at the top left): one answer for the whole home.
-  homeApp.get('/api/products', () => Response.json({ products: productNames() }));
+  homeApp.get('/api/products', context => queryRefusal(new URL(context.req.url)) ?? Response.json({ products: productNames() }));
   homeApp.all('/products/:product', (context) => forwardToProduct(context.req.raw));
   homeApp.all('/products/:product/*', (context) => forwardToProduct(context.req.raw));
   homeApp.notFound((context) => {
@@ -919,8 +923,11 @@ export function createHandler(dependencies: {
     return handled.response;
   };
   /** One way in: the method (or methods) a path answers, and the handler that makes its answer. */
-  const route = (method: string | string[], path: string, handle: (request: Request) => Handled | Promise<Handled>): void => {
-    const answer = async (context: Context<{ Bindings: RequestLog }>): Promise<Response> => reply(context, await handle(context.req.raw));
+  const route = (method: string | string[], path: string, handle: (request: Request) => Handled | Promise<Handled>, emptyQuery = false): void => {
+    const answer = async (context: Context<{ Bindings: RequestLog }>): Promise<Response> => {
+      const invalid = emptyQuery ? queryRefusal(new URL(context.req.url)) : undefined;
+      return invalid ?? reply(context, await handle(context.req.raw));
+    };
     if (typeof method === 'string') app.on(method, path, answer);
     else app.on(method, path, answer);
   };
@@ -959,13 +966,13 @@ export function createHandler(dependencies: {
   // both kept apart by what the server was given.
   //
   if (sources !== undefined) {
-    route('POST', '/models', (request) => serializeState(() => storeModel(request)));
-    route('POST', '/views', (request) => serializeState(() => answerView(request)));
-    route('POST', '/sources', (request) => serializeState(() => claimRename(request)));
-    route('GET', '/sources', () => listSources());
+    route('POST', '/models', (request) => serializeState(() => storeModel(request)), true);
+    route('POST', '/views', (request) => serializeState(() => answerView(request)), true);
+    route('POST', '/sources', (request) => serializeState(() => claimRename(request)), true);
+    route('GET', '/sources', () => listSources(), true);
   }
   if (wiki !== undefined) {
-    route('GET', '/api/events', (request) => wiki.events(request));
+    route('GET', '/api/events', (request) => wiki.events(request), true);
     const knowledge = dependencies.knowledge;
     if (knowledge !== undefined) {
       if (knowledge.operations !== undefined) {
@@ -1074,7 +1081,10 @@ export function createHandler(dependencies: {
       return { bad: refused(413, { message: `the body is ${Buffer.byteLength(text)} bytes, past the ${MAX_BODY_BYTES}-byte (50 MB) limit` }) };
     }
     try {
-      return { body: JSON.parse(text) };
+      const body: unknown = JSON.parse(text);
+      const authorship = suppliedAuthorship(body);
+      if (authorship !== undefined) return { bad: { response: invalidRequest('/' + authorship, 'The server derives authorship from the credential.') } };
+      return { body };
     } catch (error) {
       return { bad: refused(400, { message: `the body is not valid JSON: ${(error as Error).message}` }) };
     }

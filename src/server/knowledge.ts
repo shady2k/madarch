@@ -9,11 +9,12 @@
  * after each commit, and a comment now and then so a quiet product keeps its
  * connection.
  */
+import { suppliedAuthorship } from '../operations/contract.js';
 import { decodeSourceResponse, type SourceLanguage } from '../page-contract/source-response.js';
 import { z } from 'zod';
 import { here } from '../model/raise.js';
 import { commandRequests, queryRequests } from './knowledge-contract.js';
-import { GraphRefusal } from '../graph/validation.js';
+import { fieldPath, GraphRefusal } from '../graph/validation.js';
 import { parseRequest, readRequests } from '../graph/door-contract.js';
 import { AuthoredRefusal } from '../graph/authored.js';
 import type { ResetPlan } from '../knowledge/reset.js';
@@ -115,6 +116,8 @@ function reads(request: Request): boolean {
   return request.method === 'GET' || request.method === 'HEAD';
 }
 
+const emptyRequest = z.strictObject({});
+
 export function createKnowledgePart(
   makers: Pick<ReplyMaker, 'json' | 'refused'> & { errorLog: (line: string) => void },
   product: KnowledgeProduct,
@@ -145,28 +148,28 @@ export function createKnowledgePart(
         if (publication.status === 'pending') response.headers.set('retry-after', '1');
         return { response, refusal: `${here()}: ${publication.detail}` };
       }
-      const querySchema = queryRequests[what];
-      if (querySchema !== undefined && reads(request)) {
-        const query = new URL(request.url).searchParams;
-        const values: Record<string, string> = {};
-        for (const [key, value] of query) {
-          if (key in values) throw new GraphRefusal(`/${key}`, 'one selector value', query.getAll(key));
-          values[key] = value;
-        }
-        parseRequest(querySchema, values);
-        if (values['kind'] !== undefined) {
-          if (!await product.publishedKindDeclared(values['kind'], what === 'read the graph verdicts')) throw new GraphRefusal('/kind', 'declared kind', values['kind']);
-        }
+      const reading = reads(request);
+      const query = new URL(request.url).searchParams;
+      const values = Object.fromEntries(query);
+      for (const key of Object.keys(values)) {
+        if (query.getAll(key).length > 1) throw new GraphRefusal(fieldPath('', key), 'one selector value', query.getAll(key));
       }
-      const commandSchema = commandRequests[what];
-      if (commandSchema !== undefined && !reads(request)) {
+      parseRequest((reading ? queryRequests[what] : undefined) ?? emptyRequest, values);
+      if (reading) {
+        const kind = values['kind'];
+        if (kind !== undefined && !await product.publishedKindDeclared(kind, what === 'read the graph verdicts')) {
+          throw new GraphRefusal('/kind', 'declared kind', kind);
+        }
+      } else if (what !== 'run a GraphQL query') {
         const raw = await request.clone().text();
         let body: unknown = {};
         if (raw !== '') {
           try { body = JSON.parse(raw) as unknown; }
           catch { throw new GraphRefusal('', 'JSON object', raw); }
         }
-        parseRequest(commandSchema, body);
+        const authorship = suppliedAuthorship(body);
+        if (authorship !== undefined) throw new GraphRefusal(fieldPath('', authorship), 'server-derived authorship', null);
+        parseRequest(commandRequests[what] ?? emptyRequest, body);
       }
       return await work(request);
     } catch (error) {
