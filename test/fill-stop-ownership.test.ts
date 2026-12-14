@@ -269,3 +269,60 @@ test('a live active fill-units claim still protects an old run from immediate ca
     await queue.complete(FILL_UNIT_QUEUE, claimed);
   }
 });
+
+test('startup recovery settles a pre-startup cancelling run and releases its chain', async () => {
+  const name = 'cancelling-startup';
+  const runId = 'update-cancelling-startup';
+  const at = Date.now() - 5_000;
+  await activeRun(name, runId, at);
+  await writeOrchestration(owner, async (tx) => {
+    await createUnitIn(tx, { unitId: 'cancelling-unit', product: name, runId, stageId: 'fixture-stage', scopeKey: 'cancelling-unit', inputsDigest: 'fixture', retries: 0, at });
+    await recordUnitPlanIn(tx, { unitId: 'cancelling-unit', generation: 1, runId, stageId: 'fixture-stage', stageUnitId: 'cancelling-unit', scope: 'cancelling-unit', stagePosition: 0, planPosition: 0, at });
+    await advanceRunIn(tx, { runId, event: { type: 'cancel', at: at + 1, cause: 'stopped before restart' } });
+  });
+  const { product } = productOver(name, undefined, { startedAt: Date.now() });
+  const recover = (product as unknown as { recoverInterruptedRun(db: typeof owner): Promise<boolean> }).recoverInterruptedRun.bind(product);
+  expect(await recover(owner)).toBe(true);
+  expect((await readRun(owner, runId))?.state).toBe('cancelled');
+  expect((await readFillEnd(owner, runId))?.state).toBe('cancelled');
+  expect((await readProductFillState(owner, name)).chain?.state).toBe('quiescent');
+});
+
+test('startup recovery preserves a post-startup direct run and retries after an expired lease', async () => {
+  // Post-startup direct run (e.g. daemonUpdateWatch) is never killed by startup recovery.
+  const freshName = 'post-startup-direct';
+  const freshRunId = 'update-post-startup';
+  const startedAt = Date.now() - 1_000;
+  await activeRun(freshName, freshRunId, Date.now());
+  const { product: freshProduct } = productOver(freshName, undefined, { startedAt });
+  const recoverFresh = (freshProduct as unknown as { recoverInterruptedRun(db: typeof owner): Promise<boolean> }).recoverInterruptedRun.bind(freshProduct);
+  expect(await recoverFresh(owner)).toBe(true);
+  expect((await readRun(owner, freshRunId))?.state).toBe('running');
+
+  // Pre-startup run with an initially valid claim defers recovery (returns false) and settles once the claim expires.
+  const retryName = 'retry-after-lease';
+  const retryRunId = 'update-retry-after-lease';
+  const beforeStart = Date.now() - 10_000;
+  await activeRun(retryName, retryRunId, beforeStart);
+  await writeOrchestration(owner, async (tx) => {
+    await createUnitIn(tx, { unitId: 'retry-lease-unit', product: retryName, runId: retryRunId, stageId: 'fixture-stage', scopeKey: 'retry-lease-unit', inputsDigest: 'fixture', retries: 0, at: beforeStart });
+    await recordUnitPlanIn(tx, { unitId: 'retry-lease-unit', generation: 1, runId: retryRunId, stageId: 'fixture-stage', stageUnitId: 'retry-lease-unit', scope: 'retry-lease-unit', stagePosition: 0, planPosition: 0, at: beforeStart });
+  });
+  await queue.declare({ name: FILL_UNIT_QUEUE, leaseSeconds: 300, heartbeatSeconds: 30, retries: 0, retryDelaySeconds: 0, retryBackoff: false, singletons: true });
+  await queue.enqueue({ queue: FILL_UNIT_QUEUE, data: { unitId: 'retry-lease-unit', generation: 1 }, singletonKey: 'retry-lease-unit' });
+  const [claimed] = await queue.claim({ queue: FILL_UNIT_QUEUE, limit: 1 });
+  if (claimed === undefined) throw new Error('test/fill-stop-ownership.test.ts: expected to claim retry-lease-unit');
+  try {
+    const { product: retryProduct } = productOver(retryName, undefined, { startedAt: Date.now() });
+    const ensure = (retryProduct as unknown as { ensureStartupRecovery(db: typeof owner): Promise<void> }).ensureStartupRecovery.bind(retryProduct);
+    await ensure(owner);
+    expect((await readRun(owner, retryRunId))?.state).toBe('running');
+    // Once the lease expires, a subsequent call retries and recovers the run.
+    await owner.run((tx) => tx.query("UPDATE pgboss.job SET heartbeat_on = clock_timestamp() - interval '60 seconds' WHERE id = $1::uuid", [claimed.id]));
+    await ensure(owner);
+    expect((await readRun(owner, retryRunId))?.state).toBe('failed');
+    expect((await readProductFillState(owner, retryName)).chain?.state).toBe('quiescent');
+  } finally {
+    await owner.run((tx) => tx.query("DELETE FROM pgboss.job WHERE name = $1 AND singleton_key = $2", [FILL_UNIT_QUEUE, 'retry-lease-unit']));
+  }
+});

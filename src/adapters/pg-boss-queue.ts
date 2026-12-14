@@ -174,24 +174,39 @@ async function runJobStateIn(
  * Whether any of these singleton keys currently has a live active claim, asked as one set: the units of one run are
  * read in one statement, so a run of thousands of units costs one read and not one per unit (ALX-2172). Unclaimed
  * `created`/`retry` jobs and expired `active` claims left behind by a dead process are not live workers (ALX-3949).
+ * When `lock` is true (inside a write transaction deciding recovery/cancellation), matching active rows are locked
+ * `FOR SHARE` first so an in-flight heartbeat `UPDATE` commits before its deadline is evaluated.
  */
 export async function holdsAnyUnfinishedIn(
   executor: Pick<OuterTransaction, 'query'>,
-  options: { readonly queue: string; readonly singletonKeys: readonly string[]; readonly schema?: string },
+  options: { readonly queue: string; readonly singletonKeys: readonly string[]; readonly schema?: string; readonly lock?: boolean },
 ): Promise<boolean> {
   if (options.singletonKeys.length === 0) return false;
+  const schema = options.schema ?? DEFAULT_QUEUE_SCHEMA;
   return await withSpan('queue.holds-any-unfinished', { 'madarch.queue': options.queue, 'madarch.keys': options.singletonKeys.length }, async () => {
-    const held = await executor.query<{ held: boolean }>(
-      `SELECT EXISTS(
-         SELECT 1 FROM ${options.schema ?? DEFAULT_QUEUE_SCHEMA}.job
-         WHERE name = $1
-           AND state = 'active'
-           AND started_on + expire_seconds * interval '1 second' > clock_timestamp()
-           AND (heartbeat_seconds IS NULL OR COALESCE(heartbeat_on, started_on) + heartbeat_seconds * interval '1 second' > clock_timestamp())
-           AND singleton_key = ANY($2::text[])
-       ) AS held`,
-      [options.queue, [...options.singletonKeys]],
-    );
+    const sql = options.lock === true
+      ? `WITH active AS (
+           SELECT started_on, expire_seconds, heartbeat_on, heartbeat_seconds
+           FROM ${schema}.job
+           WHERE name = $1
+             AND state = 'active'
+             AND singleton_key = ANY($2::text[])
+           FOR SHARE
+         )
+         SELECT EXISTS(
+           SELECT 1 FROM active
+           WHERE started_on + expire_seconds * interval '1 second' > clock_timestamp()
+             AND (heartbeat_seconds IS NULL OR COALESCE(heartbeat_on, started_on) + heartbeat_seconds * interval '1 second' > clock_timestamp())
+         ) AS held`
+      : `SELECT EXISTS(
+           SELECT 1 FROM ${schema}.job
+           WHERE name = $1
+             AND state = 'active'
+             AND started_on + expire_seconds * interval '1 second' > clock_timestamp()
+             AND (heartbeat_seconds IS NULL OR COALESCE(heartbeat_on, started_on) + heartbeat_seconds * interval '1 second' > clock_timestamp())
+             AND singleton_key = ANY($2::text[])
+         ) AS held`;
+    const held = await executor.query<{ held: boolean }>(sql, [options.queue, [...options.singletonKeys]]);
     return held.rows[0]?.held === true;
   });
 }
@@ -444,7 +459,7 @@ class PgBossQueue implements QueueService {
 
   async holdsAnyUnfinished(queue: string, singletonKeys: readonly string[], transaction?: OuterTransaction): Promise<boolean> {
     this.declarationOf(queue);
-    const read = async (executor: Pick<OuterTransaction, 'query'>): Promise<boolean> => await holdsAnyUnfinishedIn(executor, { schema: this.schema, queue, singletonKeys });
+    const read = async (executor: Pick<OuterTransaction, 'query'>): Promise<boolean> => await holdsAnyUnfinishedIn(executor, { schema: this.schema, queue, singletonKeys, lock: transaction !== undefined });
     if (singletonKeys.length === 0) return false;
     return transaction === undefined ? await this.owner.transaction('snapshot', read) : await read(transaction);
   }

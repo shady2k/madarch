@@ -64,7 +64,7 @@ import { readWaitingQuestions } from '../graph/questions.js';
 import { FINAL_RUN_STATES, isFinalRunState, isFinalUnitState, runPhaseOf, type RunState } from '../fill/fsm.js';
 import { askRunControl, askRunStop, readFillEnd, readProgressNotices, readRunBounds, readRunConfiguration, readRunPauseSetting, readRunPublicationCount, recordRunPauseSetting, type RunBounds, writeCancelledEndIfUnfinished, writeFillEndIfAbsent, writeFillEndIfPausedOrAbsent } from '../graph/fill-orchestration.js';
 import { readProducerOutcomes } from '../graph/producer-outcomes.js';
-import { createRun, readActiveRunId, readProductFillState, readRuns, hasSuccessfulFill, readRun, readRunIn, readLiveRun, liveRunOf, readRunUnitsIn, readStoreFillRun, readStoreStamp, storeFillRunOf, type RunRecord } from '../graph/fill-state.js';
+import { createRun, readActiveRunId, readProductFillState, readRuns, hasSuccessfulFill, readRun, readRunIn, readLiveRun, liveRunOf, readRunUnits, readRunUnitsIn, readStoreFillRun, readStoreStamp, storeFillRunOf, type RunRecord } from '../graph/fill-state.js';
 import type { OuterTransaction } from '../history-types.js';
 import { fillWritesPages } from '../fill/steps.js';
 import { headCommitOf } from '../product/fill-updates.js';
@@ -559,8 +559,12 @@ export class KnowledgeProduct {
   /** The pages the last fill changed, as told and as kept beside the store (madarch-u3vw2). */
   private changedPages: ChangedPage[] | undefined;
   private changedLoaded = false;
-  /** Whether this server instance already checked the store for a run interrupted before launch (ALX-3949). */
+  /** When this product reader instance started: only runs older than this predate this server launch (ALX-3949). */
+  private readonly startedAt = Date.now();
+  /** Whether this server instance confirmed no unrecovered pre-startup live run remains (ALX-3949). */
   private startupRecovered = false;
+  /** In-flight startup recovery check, shared by concurrent callers while `startupRecovered` is false. */
+  private startupRecovery: Promise<void> | undefined;
 
   constructor(private readonly options: KnowledgeProductOptions) {
     this.invalidateInterruptedRun();
@@ -808,8 +812,7 @@ export class KnowledgeProduct {
         if (manifests?.ok && manifests.value !== undefined) await publishValidatedManifests(owner, manifests.value, withManifestContract(publicationContract));
         await this.ensureStoreTables(owner);
         if (this.options.fillQueued === true && !this.startupRecovered) {
-          this.startupRecovered = true;
-          await this.recoverInterruptedRun(owner);
+          await this.ensureStartupRecovery(owner);
         }
         this.storeStamp = await readStoreStamp(owner).catch(() => undefined);
         this.openedStoreStamp = this.storeStamp;
@@ -833,6 +836,9 @@ export class KnowledgeProduct {
       throw error;
     }
     const owner = this.reader!.owner;
+    if (this.options.fillQueued === true && !this.startupRecovered) {
+      await this.ensureStartupRecovery(owner);
+    }
     if (!graphOnly) {
       let loaded = this.initialPins.get(owner);
       if (loaded === undefined) {
@@ -2089,46 +2095,75 @@ export class KnowledgeProduct {
     }
   }
 
+  /** Single-flight wrapper so concurrent opens share one startup recovery pass until confirmed settled. */
+  private async ensureStartupRecovery(owner: DatabaseOwner): Promise<void> {
+    if (this.startupRecovered) return;
+    if (this.startupRecovery === undefined) {
+      this.startupRecovery = this.recoverInterruptedRun(owner)
+        .then((settled) => { if (settled) this.startupRecovered = true; })
+        .finally(() => { this.startupRecovery = undefined; });
+    }
+    await this.startupRecovery;
+  }
+
   /**
    * Transitions an unfinished run left in the store before this server started to a terminal state and releases the
-   * product's chain slot, unless a live queue worker still holds it (ALX-3949). Paused runs are preserved.
+   * product's chain slot, unless a live queue worker still holds it (ALX-3949). Paused runs and runs started after
+   * this server launched (such as a concurrent daemon update watch run) are preserved.
+   *
+   * Returns `true` once no unrecovered pre-startup live run remains; `false` when a transient error or a still-valid
+   * lease deferred recovery so a subsequent request can retry after the lease expires.
    */
-  private async recoverInterruptedRun(owner: DatabaseOwner): Promise<void> {
-    if (this.fillRun !== undefined || this.running !== undefined) return;
+  private async recoverInterruptedRun(owner: DatabaseOwner): Promise<boolean> {
+    if (this.fillRun !== undefined || this.running !== undefined) return true;
     const product = this.product();
-    if ('message' in product) return;
+    if ('message' in product) return true;
     try {
       const database = await this.fillDatabase(owner);
       const run = await readLiveRun(database, product.name);
-      if (run === null || isFinalRunState(run.state) || run.state === 'paused') return;
+      if (run === null || isFinalRunState(run.state) || run.state === 'paused') return true;
+      // A run created or updated at/after this server launched may be a live direct update run (`daemonFills.run`).
+      if (run.createdAt >= this.startedAt || run.updatedAt >= this.startedAt) return true;
       const ownership = await openRunOwnership(owner, product.folder);
-      if (ownership === null) return;
+      if (ownership === null) return false;
       try {
+        if (run.state === 'cancelling') {
+          const initialUnits = await readRunUnits(database, run.runId);
+          if (initialUnits.some((unit) => unit.updatedAt >= this.startedAt)) return true;
+          const initialUnitIds = initialUnits.filter((unit) => !isFinalUnitState(unit.state)).map((unit) => unit.unitId);
+          const eligible = async (tx: OuterTransaction): Promise<boolean> => {
+            if (this.fillRun !== undefined || this.running !== undefined) return false;
+            return (await ownership.stateIn(tx, run.runId, initialUnitIds)) !== 'unfinished';
+          };
+          const outcome = await cancelRun(this.controlContext(owner, database, product.name), {
+            runId: run.runId, cause: 'the process that ran it ended', eligible,
+          });
+          if (!outcome.lapsed && outcome.run.state === 'cancelled') {
+            await writeCancelledEndIfUnfinished(database, { runId: run.runId, state: 'cancelled', message: 'the run was stopped' });
+            return true;
+          }
+          return isFinalRunState(outcome.run.state) && !outcome.lapsed;
+        }
         const eligible = async (tx: OuterTransaction): Promise<boolean> => {
           if (this.fillRun !== undefined || this.running !== undefined) return false;
           const current = await readRunIn(tx, run.runId);
           if (current === null || isFinalRunState(current.state) || current.state === 'paused') return false;
+          if (current.createdAt >= this.startedAt || current.updatedAt >= this.startedAt) return false;
           const units = await readRunUnitsIn(tx, run.runId);
+          if (units.some((unit) => unit.updatedAt >= this.startedAt)) return false;
           const unitIds = units.filter((unit) => !isFinalUnitState(unit.state)).map((unit) => unit.unitId);
           return (await ownership.stateIn(tx, run.runId, unitIds)) !== 'unfinished';
         };
-        if (run.state === 'cancelling') {
-          const outcome = await cancelRun(this.controlContext(owner, database, product.name), {
-            runId: run.runId, cause: 'the process that ran it ended', eligible,
-          });
-          if (outcome.run.state === 'cancelled') {
-            await writeCancelledEndIfUnfinished(database, { runId: run.runId, state: 'cancelled', message: 'the run was stopped' });
-          }
-          return;
-        }
-        await failAndSettleRun({ database, product: product.name, clock: Date.now }, {
+        const failed = await failAndSettleRun({ database, product: product.name, clock: Date.now }, {
           runId: run.runId, detail: 'the process that ran it ended', eligible,
         });
+        return !failed.lapsed;
       } finally {
         await ownership.close();
       }
     } catch (error) {
       this.options.errorLog?.(`the knowledge wiki could not recover an interrupted fill of ${product.name}: ${error instanceof Error ? error.message : String(error)}`);
+      return false;
     }
   }
 
