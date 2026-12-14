@@ -1,0 +1,89 @@
+import { expect, test } from 'bun:test';
+import { projectFillSteps } from '../src/knowledge/fill-steps.js';
+
+const step = (id: string, after: string[] = []) => ({
+  stage: 'test-stage', id, after, plugin: 'fixture', kind: id,
+});
+
+test('projects stable identities and a visible wait, independent of plan iteration order', () => {
+  const plan = [step('a'), step('b', ['a'])];
+  const steps = projectFillSteps(plan, 3);
+  expect(projectFillSteps([...plan].reverse(), 3)).toEqual(steps);
+  expect(steps).toEqual([
+    expect.objectContaining({ kind: 'a', state: 'pending', attempt: 0, attemptLimit: 3, outcome: null, reuse: null }),
+    expect.objectContaining({ kind: 'b', state: 'waiting', dependsOn: [steps[0]!.stepKey], wait: { reason: expect.any(String) } }),
+  ]);
+});
+
+test('a terminal run settles steps that were waiting when it ended', () => {
+  const plan = [step('a'), step('b', ['a'])];
+  const steps = projectFillSteps(plan, 2);
+  const stopped = projectFillSteps(plan, 2, new Map(steps.map(view => [view.stepKey, view])), true);
+  expect(stopped.every(view => view.state === 'settled' && view.wait === null)).toBe(true);
+});
+
+test('an added check names every triggering step in the public key space', () => {
+  const steps = projectFillSteps([step('a'), { ...step('check', ['a']), addedCheck: { reason: 'A producer changed.', by: ['a'] } }], 2);
+  expect(steps[1]?.addedCheck).toEqual({ reason: 'A producer changed.', bySteps: [steps[0]!.stepKey] });
+});
+
+test('refuses duplicate step identities, missing dependencies, and dependency cycles', () => {
+  expect(() => projectFillSteps([step('a'), step('a')], 1)).toThrow('Duplicate fill step');
+  expect(() => projectFillSteps([step('a', ['b'])], 1)).toThrow('Unknown fill step dependency');
+  expect(() => projectFillSteps([step('a', ['b']), step('b', ['a'])], 1)).toThrow('Fill step dependency cycle');
+});
+
+test('retirement requires the last active source to withdraw and retains the run journal', async () => {
+  const { generatedTableName } = await import('../src/graph/contract.js');
+  const { readRunStepChanges } = await import('../src/graph/fill-orchestration.js');
+  const { advanceRun, createRun, readUnitGraphUidIn } = await import('../src/graph/fill-state.js');
+  const { createUnit } = await import('./fill-unit-fixture.js');
+  const { bindWriteCapability, publishGraphDrafts } = await import('../src/graph/write.js');
+  const { createTestDatabaseOwner } = await import('./test-database.js');
+  const { bindTestWriteCapability, TEST_SOURCE_UID } = await import('./write-capability-fixture.js');
+  const kind = 'fixture.item';
+  const graph = { vertex: [{
+    name: kind, table: generatedTableName(kind, 'vertex'), key: ['name'], capability: 'fixture',
+    fields: [{ name: 'name', type: 'text' as const }, { name: 'text', type: 'text' as const }],
+  }], edge: [], dictionary: [] };
+  const owner = await createTestDatabaseOwner({ graphContract: graph, authenticated: false });
+  const otherSource = '019a0000-0000-7000-8000-000000000004';
+  const item = { kind, key: { name: 'shared' }, producer: 'fixture', producerVersion: '1' };
+  const at = Date.now();
+  try {
+    await createRun(owner, { runId: 'retirement', product: 'fixture', at });
+    await advanceRun(owner, { runId: 'retirement', event: { type: 'plan', at: at + 1, configuration: 'fixture' } });
+    const roots = ['first', 'second'];
+    const units = new Map<string, string>();
+    for (const unitId of roots) {
+      await createUnit(owner, { unitId, product: 'fixture', runId: 'retirement', stageId: 'test', scopeKey: unitId, inputsDigest: 'fixture', retries: 0, at: at + 2 });
+      units.set(unitId, (await owner.transaction('snapshot', tx => readUnitGraphUidIn(tx, unitId, 1)))!);
+    }
+    const publish = (unitId: string, source: string, action: 'create' | 'update' | 'retire') => owner.transaction('write', async tx => {
+      const binding = await bindTestWriteCapability(tx, graph, source);
+      bindWriteCapability(tx, { ...binding, unitUid: units.get(unitId) });
+      return publishGraphDrafts(tx, graph, {
+        vertices: action === 'retire' ? [] : [{ ...item, values: { text: action } }],
+        removals: action === 'retire' ? [item] : [],
+        edges: [{
+          kind: 'system.operation-unit', from: { kind: 'system.operation', uid: binding.operationUid, key: {} },
+          to: { kind: 'system.unit', uid: units.get(unitId)!, key: {} }, producer: 'fixture', producerVersion: '1',
+        }],
+      });
+    });
+    await publish('first', TEST_SOURCE_UID, 'create');
+    await publish('first', TEST_SOURCE_UID, 'update');
+    await publish('second', otherSource, 'update');
+    await publish('first', TEST_SOURCE_UID, 'retire');
+    const before = await readRunStepChanges(owner, 'retirement');
+    expect(before.map(change => change.type)).toEqual(['created', 'updated']);
+    await publish('second', otherSource, 'retire');
+    const retired = (await readRunStepChanges(owner, 'retirement')).filter(change => change.type === 'retired');
+    expect(retired).toEqual([{
+      type: 'retired',
+      change: { kind, vertexUid: before[0]!.change.vertexUid, journal: {
+        runId: 'retirement', unitId: 'second', generation: 1, operationUid: expect.any(String), assertionUid: expect.any(String),
+      } },
+    }]);
+  } finally { await owner.close(); }
+});

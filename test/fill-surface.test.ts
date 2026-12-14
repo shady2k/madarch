@@ -1,6 +1,7 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { Hono } from 'hono';
 import { mountOperations } from '../src/server/operations.js';
+import stepSchema from './fixtures/fill-step.openapi.json';
 
 test('fill start queues once, exposes its accepted status, and reads history by path', async () => {
   const app = new Hono();
@@ -55,6 +56,44 @@ test('fill start --wait submits one request and only reads the returned run', as
     expect(JSON.parse(stdout)).toMatchObject({ runId: 'queued-run' });
     expect(requests).toEqual(['start', 'queued-run']);
   } finally {
+    await server.stop(true);
+  }
+});
+
+test('the public plan and named run have the same step schema', async () => {
+  const app = new Hono();
+  mountOperations(app, {
+    audience: 'published', permissions: ['read', 'discover', 'fill'],
+    read: async () => { throw new Error('Unexpected graph read'); },
+  });
+  const response = await app.request('/api/openapi.json');
+  expect(response.status).toBe(200);
+  const { components: { schemas } } = await response.json();
+  const plan = schemas['fill.plan.output'].properties.plan;
+  const run = schemas['fill.show.output'].properties.run;
+  expect(plan.required).toContain('steps');
+  expect(run.required).toContain('steps');
+  expect(plan.properties.steps.items).toEqual(stepSchema);
+  expect(run.properties.steps.items).toEqual(stepSchema);
+});
+
+test('fill plan and fill show preserve the server steps in CLI JSON output', async () => {
+  const app = new Hono();
+  const steps = [{ stepKey: '["fixture","root"]', dependsOn: [], state: 'pending' }];
+  app.post('/api/fill-plans', context => context.json({ plan: { steps } }));
+  app.get('/api/fill-runs/:run', context => context.json({ run: { steps } }));
+  const { main } = await import('../src/product/cli.js');
+  const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: app.fetch });
+  const log = spyOn(console, 'log').mockImplementation(() => undefined);
+  try {
+    for (const [command, result] of [[['plan'], 'plan'], [['show', 'fixture'], 'run']] as const) {
+      log.mockClear();
+      expect(await main(['fill', ...command, '--api-url', server.url.origin, '--json'])).toBe(0);
+      expect(log).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(log.mock.calls[0]![0])).toEqual({ [result]: { steps } });
+    }
+  } finally {
+    log.mockRestore();
     await server.stop(true);
   }
 });

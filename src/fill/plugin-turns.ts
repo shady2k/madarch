@@ -206,7 +206,7 @@ function reservedKind(contract: GraphContract, kind: string): boolean {
   return declared?.reservedCapability === true;
 }
 
-function declarationsFor(wiring: PluginTurnWiring): ExecutableDeclarations {
+function declarationsFor(wiring: Pick<PluginTurnWiring, 'manifest' | 'targets' | 'productFolder' | 'declarations'>): ExecutableDeclarations {
   return wiring.declarations ?? planManifestFill(wiring.manifest, wiring.productFolder, wiring.targets?.kinds, true, wiring.targets?.requested, wiring.targets?.pluginsOnly === true);
 }
 
@@ -323,8 +323,8 @@ export function applicabilityRefreshes(wiring: Pick<PluginTurnWiring, 'manifest'
     const plugin = wiring.manifest.plugins!.get(name)!;
     for (const nameOfKind of outputs.keys()) {
       const kind = wiring.manifest.kinds.get(nameOfKind)!;
-      const id = pluginTurnUnitId(name, kind.name, selectedVertex(wiring, edgeOnlyOutput({ plugin, kind })?.withKind ?? kind.name));
-      const before = plan.unitPredecessors(name, kind.name).map(dep => pluginTurnUnitId(dep.plugin, dep.kind, selectedVertex(wiring, dep.kind)));
+      const id = plannedPluginTurnId(wiring, name, kind.name);
+      const before = plan.unitPredecessors(name, kind.name).map(dep => plannedPluginTurnId(wiring, dep.plugin, dep.kind));
       inputs.set(id, before);
       if (plugin.declaration?.agent !== undefined) agents.push({ id, kind });
       else if (edgeOnlyOutput({ plugin, kind }) === undefined) {
@@ -352,27 +352,32 @@ export function applicabilityRefreshes(wiring: Pick<PluginTurnWiring, 'manifest'
   return waits;
 }
 
+function declaredPluginTurns(
+  wiring: Pick<PluginTurnWiring, 'manifest' | 'targets'>,
+  plan: Pick<ExecutableDeclarations, 'order' | 'outputs'>,
+) {
+  return plan.order.flatMap(name => {
+    const plugin = wiring.manifest.plugins!.get(name)!;
+    return outputKindsOf(wiring.manifest, plugin)
+      .filter(kind => plan.outputs.get(name)?.has(kind.name) === true)
+      .map(kind => ({ id: plannedPluginTurnId(wiring, name, kind.name), plugin, kind }));
+  });
+}
+
 /** One unit per selected output kind of every declared producer. Missing locks refuse the plan. */
 export async function planPluginTurns(wiring: PluginTurnWiring): Promise<PluginTurnUnit[]> {
   const applicability = await fillProductProfile(wiring.owner, wiring.contract, wiring, wiring.snapshots, wiring.expectedCodeRepositories);
   const plan = declarationsFor(wiring);
   const refreshes = plan.refreshes ?? applicabilityRefreshes(wiring, plan);
-  const units: PluginTurnUnit[] = [];
   for (const name of plan.order) {
+    if (wiring.locks.has(name)) continue;
     const plugin = wiring.manifest.plugins!.get(name)!;
-    const lock = wiring.locks.get(name);
-    if (lock === undefined) {
-      const file = plugin.declarationFile ?? join(wiring.productFolder, plugin.path ?? '', 'plugin.json');
-      throw new Error(`${file}:1: selected producer ${name} has no enabled lock; enable its producer`);
-    }
-    const selected = outputKindsOf(wiring.manifest, plugin).filter((kind) => plan.outputs.get(name)?.has(kind.name) === true);
-    for (const kind of selected) {
-      const companion = plugin.declaration?.produces.find(output => output.kind === kind.name)?.edgeOnly?.withKind;
-      const selection = selectedVertex(wiring, companion ?? kind.name);
-      const id = pluginTurnUnitId(name, kind.name, selection);
-      units.push({ id, plugin, kind, lock, patterns: [...new Set(kind.terms ?? [])] });
-    }
+    const file = plugin.declarationFile ?? join(wiring.productFolder, plugin.path ?? '', 'plugin.json');
+    throw new Error(`${file}:1: selected producer ${name} has no enabled lock; enable its producer`);
   }
+  const units = declaredPluginTurns(wiring, plan).map(({ id, plugin, kind }): PluginTurnUnit => ({
+    id, plugin, kind, lock: wiring.locks.get(plugin.id)!, patterns: [...new Set(kind.terms ?? [])],
+  }));
   if (wiring.agent === undefined) {
     const agentUnits = units.filter(unit => unit.plugin.declaration?.agent !== undefined);
     const needs = plan.agentNeeds.filter(need => agentUnits.some(unit => unit.kind.name === need.kind));
@@ -1924,16 +1929,74 @@ export function partitionChildren(id: string, runId: string | undefined, partiti
   return children;
 }
 
+function pluginsWithoutRepositorySource(wiring: Pick<PluginTurnWiring, 'manifest' | 'expectedCodeRepositories'>) {
+  // A repository-source turn can still settle its previous publications with no linked repositories. It has no source
+  // in which to produce a new parent, so it is an ordering predecessor for that role, not a parent producer.
+  return new Set(wiring.expectedCodeRepositories === 0
+    ? [...wiring.manifest.plugins ?? []].flatMap(([id, plugin]) =>
+      plugin.declaration !== undefined && environmentOf(declarationOf(plugin.declaration)).repository ? [id] : [])
+    : []);
+}
+
+function pluginTurnScheduling(
+  wiring: Pick<PluginTurnWiring, 'manifest' | 'targets'>,
+  plan: ExecutableDeclarations,
+  refreshes: ReadonlyMap<string, readonly string[]>,
+  withoutSource: ReadonlySet<string>,
+  id: string,
+  plugin: string,
+  kind: string,
+  edgeOnly: boolean,
+) {
+  const toId = (dependency: { plugin: string; kind: string }) => plannedPluginTurnId(wiring, dependency.plugin, dependency.kind);
+  const after = plan.hardPredecessors(plugin, kind).map(toId).sort(byCodePoint);
+  const requiredParents = !edgeOnly ? plan.keyParentRoles(kind).map(kinds => ({
+    kinds,
+    producers: [...new Set(plan.parentPredecessors(plugin, kind)
+      .filter(dependency => kinds.includes(dependency.parent) && !withoutSource.has(dependency.plugin)).map(toId))].sort(byCodePoint),
+  })) : [];
+  const gated = new Set([...after, ...requiredParents.flatMap(parent => parent.producers)]);
+  const afterSettled = [...new Set([...plan.unitPredecessors(plugin, kind).map(toId), ...(refreshes.get(id) ?? [])])]
+    .filter(dependency => !gated.has(dependency)).sort(byCodePoint);
+  return { after, ...(afterSettled.length ? { afterSettled } : {}), ...(requiredParents.length ? { requiredParents } : {}), group: plugin, concurrency: plan.concurrency.get(plugin) ?? 1 };
+}
+
+function plannedPluginTurnId(wiring: Pick<PluginTurnWiring, 'manifest' | 'targets'>, plugin: string, kind: string): string {
+  const companion = wiring.manifest.plugins?.get(plugin)?.declaration?.produces.find(output => output.kind === kind)?.edgeOnly?.withKind;
+  return pluginTurnUnitId(plugin, kind, selectedVertex(wiring, companion ?? kind));
+}
+
+/** The preview and stage use the same scheduling decisions for each declared root. */
+export function pluginTurnStepPlan(
+  wiring: Pick<PluginTurnWiring, 'manifest' | 'targets' | 'expectedCodeRepositories' | 'productFolder' | 'declarations'>,
+  plan = declarationsFor(wiring),
+  refreshes = plan.refreshes ?? applicabilityRefreshes(wiring, plan),
+): readonly import('../model/fill-step-view.js').FillStepDefinition[] {
+  const withoutSource = pluginsWithoutRepositorySource(wiring);
+  const stage = PLUGIN_TURN_STAGE_ID;
+  const turns = declaredPluginTurns(wiring, plan).map(unit => {
+    const { id } = unit;
+    const plugin = unit.plugin.id, kind = unit.kind.name;
+    const schedule = pluginTurnScheduling(wiring, plan, refreshes, withoutSource, id, plugin, kind, edgeOnlyOutput(unit) !== undefined);
+    const after = [...schedule.after, ...(schedule.afterSettled ?? []), ...(schedule.requiredParents ?? []).flatMap(parent => parent.producers)];
+    return { stage, id, plugin, kind, after };
+  });
+  if (turns.length === 0) return [];
+  const missing = missingKindRoots(plan).map(root => ({ stage, id: root.id, plugin: null, kind: root.scope, after: [] }));
+  const roots = [...turns, ...missing];
+  return [...roots, { stage, id: FINALIZE_RETIREMENTS_UNIT, plugin: null, kind: null, after: roots.map(root => root.id) }];
+}
+
+function missingKindRoots(plan: Pick<ExecutableDeclarations, 'errors'>) {
+  const kinds = [...new Set(plan.errors.map(error => error.kind))].sort(byCodePoint);
+  return kinds.map(kind => ({ id: `${MISSING_KIND_UNIT}${kind}`, scope: kind }));
+}
+
 /** The fill stage of the plugin turns: the units are the manifest's, the work is each plugin's own. */
 export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
   const declarationPlan = declarationsFor(wiring);
   const refreshes = declarationPlan.refreshes ?? applicabilityRefreshes(wiring, declarationPlan);
-  // A repository-source turn can still settle its previous publications with no linked repositories. It has no source
-  // in which to produce a new parent, so it is an ordering predecessor for that role, not a parent producer.
-  const withoutSource = new Set(wiring.expectedCodeRepositories === 0
-    ? [...wiring.manifest.plugins ?? []].flatMap(([id, plugin]) =>
-      plugin.declaration !== undefined && environmentOf(declarationOf(plugin.declaration)).repository ? [id] : [])
-    : []);
+  const withoutSource = pluginsWithoutRepositorySource(wiring);
   return {
     ...pluginTurnStageDeclaration([...(wiring.manifest.plugins?.values() ?? [])].reduce((sum, plugin) => sum + (plugin.declaration?.concurrency ?? 1), 0)),
     unitScheduling(id, scope) {
@@ -1945,17 +2008,7 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
       if (id.startsWith(MISSING_KIND_UNIT)) return { after: [], group: id, concurrency: 1 };
       const unit = unitOf(wiring, id);
       const plan = declarationPlan;
-      const toId = (dependency: { plugin: string; kind: string }) => pluginTurnUnitId(dependency.plugin, dependency.kind, selectedVertex(wiring, dependency.kind));
-      const after = plan.hardPredecessors(unit.plugin.id, unit.kind.name).map(toId).sort(byCodePoint);
-      const requiredParents = edgeOnlyOutput(unit) === undefined ? plan.keyParentRoles(unit.kind.name).map(kinds => ({
-        kinds,
-        producers: [...new Set(plan.parentPredecessors(unit.plugin.id, unit.kind.name)
-          .filter(dependency => kinds.includes(dependency.parent) && !withoutSource.has(dependency.plugin)).map(toId))].sort(byCodePoint),
-      })) : [];
-      const gated = new Set([...after, ...requiredParents.flatMap(parent => parent.producers)]);
-      const afterSettled = [...new Set([...plan.unitPredecessors(unit.plugin.id, unit.kind.name).map(toId), ...(refreshes.get(id) ?? [])])]
-        .filter(dependency => !gated.has(dependency)).sort(byCodePoint);
-      return { after, ...(afterSettled.length ? { afterSettled } : {}), ...(requiredParents.length ? { requiredParents } : {}), group: unit.plugin.id, concurrency: plan.concurrency.get(unit.plugin.id) ?? 1 };
+      return pluginTurnScheduling(wiring, plan, refreshes, withoutSource, id, unit.plugin.id, unit.kind.name, edgeOnlyOutput(unit) !== undefined);
     },
     async requiredParentAvailable(tx, kinds) {
       const file = resolveFileText(wiring.manifest).kind;
@@ -1977,7 +2030,7 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
       }
       // A kind nothing produces is planned as one unit whose failure carries the plan's error, so that kind fails and
       // the others run.
-      const missing = plan.errors.map((error) => ({ id: `${MISSING_KIND_UNIT}${error.kind}`, scope: error.kind }));
+      const missing = missingKindRoots(plan);
       // The run's finalizing barrier (decision 0027): one service root over the roots this plan selected, so the units'
       // deferred retirements are finished in the run that recorded them and a run that selected nothing has none. The
       // scope is the plan's own record of what the barrier waits for, written with the plan row and read back by

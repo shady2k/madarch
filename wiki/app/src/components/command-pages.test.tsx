@@ -58,6 +58,7 @@ const BETA = { kind: 'demo.beta', applicability: applicabilityFor('demo.beta'), 
 const GAMMA = { kind: 'demo.gamma', applicability: applicabilityFor('demo.gamma'), fields: [{ field: 'title', producers: ['disk'] }, { field: 'definition', labels: { en: 'Definition', ru: 'Определение' }, producers: ['agent-fill'] }], agentFields: ['definition'] };
 
 const ALL_PLAN = {
+  steps: [],
   selectedKinds: ['demo.alpha', 'demo.beta', 'demo.gamma'], order: ['disk', 'agent-fill'],
   units: [{ plugin: 'disk', kind: 'demo.alpha' }, { plugin: 'agent-fill', kind: 'demo.beta' }, { plugin: 'disk', kind: 'demo.gamma' }, { plugin: 'agent-fill', kind: 'demo.gamma' }],
   kinds: [ALPHA, BETA, GAMMA],
@@ -66,7 +67,7 @@ const ALL_PLAN = {
 };
 
 function planFor(selected: readonly string[], pluginsOnly = false) {
-  const common = { emptyKinds: [], requestedKinds: selected, added: [] as { kind: string; neededBy: string }[], pluginsOnly, errors: [] as unknown[], skipped: [] as { kind: string; fields: string[]; reason: string }[] };
+  const common = { steps: [], emptyKinds: [], requestedKinds: selected, added: [] as { kind: string; neededBy: string }[], pluginsOnly, errors: [] as unknown[], skipped: [] as { kind: string; fields: string[]; reason: string }[] };
   if (selected.length === 3) return { plan: { ...ALL_PLAN, ...common } };
   if (selected.includes('demo.gamma')) {
     return { plan: { ...common, selectedKinds: ['demo.alpha', 'demo.gamma'], order: ['disk', 'agent-fill'], units: [], kinds: [ALPHA, GAMMA], needsAgent: [{ kind: 'demo.gamma', fields: ['definition'] }], added: [{ kind: 'demo.alpha', neededBy: 'demo.gamma' }] } };
@@ -78,6 +79,7 @@ function planFor(selected: readonly string[], pluginsOnly = false) {
 }
 
 const RUN = {
+  steps: [],
   runId: 'fill-run-1', state: 'running', phase: 'running', final: false, startedAt: new Date(Date.now() - 5000).toISOString(), updatedAt: new Date().toISOString(), finishedAt: null,
   elapsedMs: 5000, remainingMs: 2500, selected: ['demo.alpha'], order: ['demo.alpha'], vertex: null,
   groups: [
@@ -228,6 +230,7 @@ const EMPTY_EXCHANGE = {
 };
 
 const AGENT_PLAN = {
+  steps: [],
   plugins: [{ name: 'agent-fill', labels: { en: 'Agent', ru: 'Агент' }, agent: true }, { name: 'disk', labels: { en: 'Disk', ru: 'Диск' }, agent: false }],
   selectedKinds: ['demo.beta'], requestedKinds: ['demo.beta'], added: [], order: ['agent-fill'], units: [{ plugin: 'agent-fill', kind: 'demo.beta' }],
   kinds: [{ ...BETA }], needsAgent: [{ kind: 'demo.beta', fields: ['definition'] }], errors: [], skipped: [], emptyKinds: [], pluginsOnly: false,

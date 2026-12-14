@@ -1,24 +1,31 @@
 import { reportedNewTokens } from '../fill/agent-meter.js';
 /** A named run's durable projection; trace usage never supplies lifecycle or identity. */
 import { type FillStateSnapshotDatabase, readRun, readRunUnitHistory, type RunRecord } from '../graph/fill-state.js';
-import { readProgress, readRunEntityCounts, readRunListFacts, readRunPauseSetting, readRunPlans, readRunPublicationTotals, type RunPauseSetting } from '../graph/fill-orchestration.js';
+import { readProgress, readRunEntityCounts, readRunBounds, readRunListFacts, readRunPauseSetting, readRunPlans, readRunPublicationTotals, readRunStepChanges, type RunPauseSetting } from '../graph/fill-orchestration.js';
 import { readProducerOutcomes } from '../graph/producer-outcomes.js';
 import type { AgentUsageAccuracy, AgentUsageReport, AgentUsageRecord } from '../graph/agent-usage.js';
 import { runUsageOf, type RunObservedUsage } from '../adapters/agent-usage.js';
 import { byCodePoint } from '../model/order.js';
 import type { FillRunView } from './model.js';
-import { SKIPPED_UNIT_PHASE, type UnitState, isFinalRunPhase, isFinalUnitPhase, runPhaseOf, unitPhaseOf } from '../fill/fsm.js';
+import { SKIPPED_UNIT_PHASE, type UnitState, isFinalUnitState, isFinalRunPhase, isFinalUnitPhase, runPhaseOf, unitPhaseOf } from '../fill/fsm.js';
 import { engineDisplay } from '../server/engine-location.js';
 import { blockCauseOf, skipCauseOf } from '../fill/wait-cause.js';
-import { producerSucceeded } from '../fill/producer-outcomes.js';
+import { producerClean, producerSucceeded } from '../fill/producer-outcomes.js';
 import { refusalOf } from './refusal-code.js';
 import { readGenerationQuestions, readRunQuestions, type AskedQuestion } from '../graph/questions.js';
 import type { QuestionProjection } from './question-projection.js';
 import type { GraphContract } from '../graph/contract.js';
 
+import { fillStepOutcome, type FillStep, type FillStepOutcome, type FillStepObservation, type FillStepDefinition } from '../model/fill-step-view.js';
+import { fillStepKey, projectFillSteps } from './fill-steps.js';
+import { DEFAULT_ORCHESTRATOR_LIMITS, unitIdFor } from '../fill/orchestrator.js';
+import { FINALIZE_RETIREMENTS_UNIT, finalizeRetirementsScheduling, PLUGIN_TURN_STAGE_ID } from '../fill/plugin-turns.js';
+import type { ProducerOutcome, ProducerRunOutcome } from '../fill/producer-outcomes.js';
+
 
 export interface FillRunDetailOptions {
   readonly now: number;
+  readonly stepPlan?: readonly FillStepDefinition[];
   readonly agentUsage?: AgentUsageReport | null;
   readonly summary?: FillRunView;
   /**
@@ -168,14 +175,14 @@ export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId:
     options.detail === true
       ? Promise.all([readRunUnitHistory(owner, runId), readRunPlans(owner, runId, { history: true }), readRunPublicationTotals(owner, runId)]).then(([units, plans, publications]) => {
         const groups = new Map(plans.map(plan => [`${plan.unitId}@${plan.generation}`, plan.stageUnitId]));
-        return { units: units.map(unit => ({ state: unit.state, group: groups.get(`${unit.unitId}@${unit.generation}`), count: 1 })), publications, history: units };
+        return { units: units.map(unit => ({ state: unit.state, group: groups.get(`${unit.unitId}@${unit.generation}`), count: 1 })), publications, history: units, plans };
       })
-      : readRunListFacts(owner, runId).then(result => ({ ...result, history: [] })),
+      : readRunListFacts(owner, runId).then(result => ({ ...result, history: [], plans: [] })),
     // The run's own pause, as its page reads it: why it stands paused — the soft budget's own words or nothing — and the
     // spend it pauses after next, so a reader is not left with a paused run and no bound to add to (owner's decision,
     // 2026-11-30).
     readRunPauseSetting(owner, runId),
-    options.detail === true ? Promise.all([readProgress(owner, runId), readProducerOutcomes(owner, { runId }), readRunEntityCounts(owner, runId)]) : undefined,
+    options.detail === true ? Promise.all([readProgress(owner, runId), readProducerOutcomes(owner, { runId }), readRunEntityCounts(owner, runId), readRunBounds(owner, runId), readRunStepChanges(owner, runId)]) : undefined,
   ]);
   const { summary, ...totals } = projectFillRun(run, options, facts, pause);
   if (detail === undefined) return { ...summary, ...totals };
@@ -183,7 +190,7 @@ export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId:
   // The questions this run's own attempts opened (ALX-3472), read with the detail alone: a listing pays for none of them.
   const questions = question === undefined ? undefined : await owner.transaction('snapshot', async executor => await readRunQuestions(executor, runId, question, options.contract));
 
-  const [events, outcomes, counts] = detail;
+  const [events, outcomes, counts, bounds, changes] = detail;
   // The journal uses the same display paths as the Logs page.
   const shown = engineDisplay(options.product);
   const blockedBecause = new Map<string, string>();
@@ -306,8 +313,14 @@ export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId:
       for (const pair of askedPairs) held.set(`${pair.unitId}@${String(pair.generation)}`, await readGenerationQuestions(executor, pair.unitId, pair.generation, question!, options.contract));
       return held;
     });
+  const steps = runSteps({
+    run, stepPlan: options.stepPlan, units: facts.history, plans: facts.plans, events, outcomes, changes, questions,
+    retries: bounds.retries ?? run.admission?.settings.retries ?? DEFAULT_ORCHESTRATOR_LIMITS.retries,
+    waitSentence: blockCause, shown,
+  });
   return {
     ...summary,
+    steps,
     ...(run.state === 'completed_partial' ? { error: partialReason() } : {}),
     units: facts.history.map((unit) => {
       const wait = waits.get(`${unit.unitId}@${String(unit.generation)}`);
@@ -328,4 +341,149 @@ export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId:
     entities: counts.producers,
     entityTotals: counts.totals,
   };
+}
+
+const projectedOutcome: Record<ProducerOutcome, FillStepOutcome> = {
+  completed: 'completed', unchanged: 'unchanged', empty: 'confirmed-empty', inapplicable: 'inapplicable',
+  abstained: 'insufficient-evidence', failed: fillStepOutcome.enum.failure,
+};
+
+function completedStepOutcome(result: ProducerRunOutcome): FillStepOutcome {
+  if (result.end === 'partial' || (result.problems ?? 0) > 0) return 'insufficient-evidence';
+  return projectedOutcome[result.sourceOutcome ?? result.outcome];
+}
+
+function stepOutcome(unit: Awaited<ReturnType<typeof readRunUnitHistory>>[number], outcome: ProducerRunOutcome | undefined, question: boolean): FillStepOutcome | null {
+  if (unit.state === 'failed' || outcome?.outcome === 'failed') return fillStepOutcome.enum.failure;
+  if (outcome === undefined || unit.state !== 'published') return null;
+  return question && producerClean(outcome) ? fillStepOutcome.enum.question : completedStepOutcome(outcome);
+}
+
+function runSteps(input: {
+  readonly run: RunRecord;
+  readonly stepPlan?: readonly FillStepDefinition[];
+  readonly units: Awaited<ReturnType<typeof readRunUnitHistory>>;
+  readonly plans: Awaited<ReturnType<typeof readRunPlans>>;
+  readonly events: Awaited<ReturnType<typeof readProgress>>;
+  readonly outcomes: readonly ProducerRunOutcome[];
+  readonly changes: Awaited<ReturnType<typeof readRunStepChanges>>;
+  readonly questions: Awaited<ReturnType<typeof readRunQuestions>> | undefined;
+  readonly retries: number;
+  readonly waitSentence: (unit: Awaited<ReturnType<typeof readRunUnitHistory>>[number]) => string | undefined;
+  readonly shown: (text: string) => string;
+}) {
+  const { run, units, plans, events, outcomes, changes, questions, retries, waitSentence, shown } = input;
+  const definitions = new Map<string, FillStepDefinition>();
+  const saved = run.admission?.steps ?? input.stepPlan ?? [];
+  for (const definition of saved) {
+    const key = fillStepKey(definition.stage, definition.id);
+    if (definitions.has(key)) throw new Error(`Duplicate fill step ${key} in run ${run.runId}`);
+    definitions.set(key, definition);
+  }
+
+  const ref = (unitId: string, generation: number) => JSON.stringify([unitId, generation]);
+  const rootsByGeneration = new Map<string, string>();
+  const currentUnits = new Map<string, (typeof units)[number]>();
+  const heldUnits = new Map(units.map(unit => [ref(unit.unitId, unit.generation), unit]));
+  const results = new Map(outcomes.map(outcome => [ref(outcome.unitId, outcome.generation), outcome]));
+  const inherited = new Map<string, ProducerRunOutcome>();
+  for (const result of outcomes) {
+    if (result.producedIn !== undefined && result.generation > (inherited.get(result.unitId)?.generation ?? 0)) inherited.set(result.unitId, result);
+  }
+  const rootUnits = new Map<string, string>();
+  const retryWaiting = new Map<string, string>();
+  const startedRetries = new Map<string, { count: number; reason: string }>();
+  const plannedByGeneration = new Map<string, string>();
+  for (const event of events) {
+    if (event.generation === null) continue;
+    const key = ref(event.unitId, event.generation);
+    if (event.kind === 'unit-retried' && !retryWaiting.has(key)) retryWaiting.set(key, shown(event.summary));
+    if (event.kind === 'unit-started') {
+      const reason = retryWaiting.get(key);
+      // The retry's scheduling and wake can both be journaled. Count the next start once.
+      if (reason !== undefined) startedRetries.set(key, { count: (startedRetries.get(key)?.count ?? 0) + 1, reason });
+      retryWaiting.delete(key);
+    }
+    if (event.kind === 'unit-planned') plannedByGeneration.set(key, shown(event.summary));
+  }
+
+  for (const plan of plans) {
+    // A sealed partition executes as part of its planned plugin step. Its publications keep their actual unit identity.
+    const declaredRoot = definitions.has(fillStepKey(plan.stageId, plan.stageUnitId));
+    const root = plan.stageId === PLUGIN_TURN_STAGE_ID && !declaredRoot ? plan.stageUnitId.split('#')[0]! : plan.stageUnitId;
+    const key = fillStepKey(plan.stageId, root);
+    const generationKey = ref(plan.unitId, plan.generation);
+    rootsByGeneration.set(generationKey, key);
+    if (root !== plan.stageUnitId) continue;
+    const oldUnitId = rootUnits.get(key);
+    if (oldUnitId !== undefined && oldUnitId !== plan.unitId) throw new Error(`Duplicate fill step ${key} in run ${run.runId}`);
+    rootUnits.set(key, plan.unitId);
+    const unit = heldUnits.get(generationKey);
+    const result = results.get(generationKey);
+    if (unit !== undefined && unit.generation > (currentUnits.get(key)?.generation ?? 0)) currentUnits.set(key, unit);
+    if (!definitions.has(key)) {
+      const separator = root.indexOf(':');
+      const barrier = plan.stageId === PLUGIN_TURN_STAGE_ID && root === FINALIZE_RETIREMENTS_UNIT;
+      definitions.set(key, {
+        stage: plan.stageId, id: root, kind: barrier ? null : result?.kind ?? plan.scope,
+        plugin: result?.plugin ?? (separator < 0 || root.startsWith('missing:') ? null : root.slice(0, separator)),
+        after: barrier ? finalizeRetirementsScheduling(plan.scope).after : [],
+      });
+    }
+  }
+
+  // Earlier runs may have only a partial plan journal. Use only the realized prerequisite references they retain.
+  if (saved.length === 0) for (const [key, definition] of definitions) {
+    definitions.set(key, { ...definition, after: definition.after.filter(id => definitions.has(fillStepKey(definition.stage, id))) });
+  }
+
+  const changesByStep = new Map<string, FillStep['changes']>();
+  for (const { change, type } of changes) {
+    const key = rootsByGeneration.get(ref(change.journal.unitId, change.journal.generation));
+    if (key === undefined) continue;
+    const held = changesByStep.get(key) ?? { created: [], updated: [], retired: [] };
+    held[type].push(change);
+    changesByStep.set(key, held);
+  }
+  const questionRoots = new Set(questions?.filter(question => question.answer === null).map(question => question.unit.split('#')[0]));
+  const observations = new Map<string, FillStepObservation>();
+  for (const [key, definition] of definitions) {
+    const unitId = rootUnits.get(key) ?? unitIdFor(definition.stage, definition.id);
+    const unit = currentUnits.get(key);
+    if (unit === undefined) {
+      // An inherited producer is recorded by its outcome even when the run owns no generation of the unit.
+      const reused = inherited.get(unitId);
+      if (reused?.producedIn !== undefined) {
+        const outcome = completedStepOutcome(reused);
+        observations.set(key, {
+          state: 'settled', outcome,
+          reuse: { runId: reused.producedIn, generation: reused.generation, outcome },
+          wait: null, changes: { created: [], updated: [], retired: [] }, attempt: 0, attemptReason: null,
+        });
+      }
+      continue;
+    }
+    const generationKey = ref(unitId, unit.generation);
+    const result = results.get(generationKey);
+    const state = stepState(unit.state);
+    const wait = state === 'waiting' ? { reason: waitSentence(unit) ?? 'Waiting for a required input.' } : null;
+    const retry = startedRetries.get(generationKey);
+    // The unit counter also advances when a split parent resumes. A public attempt counts a start plus actual retries.
+    const attempt = Math.min(unit.context.attempt, 1 + (retry?.count ?? 0));
+    const attemptReason = retryWaiting.get(generationKey) ?? retry?.reason
+      ?? (unit.generation > 1 ? plannedByGeneration.get(generationKey) ?? 'A new generation was planned.' : null);
+    observations.set(key, {
+      state, wait, attemptReason, attempt, reuse: null,
+      outcome: stepOutcome(unit, result, questionRoots.has(unitId)),
+      changes: changesByStep.get(key) ?? { created: [], updated: [], retired: [] },
+    });
+  }
+  return projectFillSteps([...definitions.values()], retries + 1, observations, isFinalRunPhase(runPhaseOf(run.state)));
+}
+
+function stepState(state: UnitState): FillStep['state'] {
+  if (isFinalUnitState(state)) return 'settled';
+  if (state === 'running' || state === 'waiting_children' || state === 'retry_wait') return 'running';
+  if (state === 'ready') return 'ready';
+  return state === 'planned' ? 'pending' : 'waiting';
 }

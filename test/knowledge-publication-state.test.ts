@@ -161,7 +161,7 @@ test('the fill-plan route passes its request cancellation signal to the product'
   setManifestPublicationState(folder, { status: 'published' });
   writeFolderManifest(folder, 'kinds:\n  probe.summary: {description: {en: A summary}, source: graph, derives-from: []}\n');
   const planned = spyOn(product, 'fillPlan').mockResolvedValue({
-    planDigest: 'fixture', executor: { agent: null, model: null, reasoning: null },
+    steps: [], planDigest: 'fixture', executor: { agent: null, model: null, reasoning: null },
     selectedKinds: ['probe.summary'], requestedKinds: ['probe.summary'], pluginsOnly: true,
     plugins: [], added: [], order: [], units: [], kinds: [], emptyKinds: [], needsAgent: [], errors: [], skipped: [],
   });
