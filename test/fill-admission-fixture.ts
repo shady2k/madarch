@@ -77,6 +77,7 @@ export async function exerciseFillAdmission(scenario: 'dirty' | 'drift' | 'retry
       expect(previewSteps.length).toBeGreaterThan(1);
       expect(previewSteps).toContainEqual(expect.objectContaining({ state: 'waiting', wait: { reason: expect.any(String) } }));
       expect(previewSteps.every(step => step.attempt === 0 && step.attemptLimit === 3)).toBe(true);
+      expect(previewSteps.every(step => step.changes.availability === 'unavailable')).toBe(true);
       owner = await createDatabaseOwner({ store: join(store, 'graph'), connectOnly: true });
       queue = await openFillRunQueue(owner);
 
@@ -228,7 +229,13 @@ export async function exerciseFillAdmission(scenario: 'dirty' | 'drift' | 'retry
       expect(actualSteps.every(step => step.state === 'settled' && step.attemptLimit === 3)).toBe(true);
       if (scenario !== 'drift') {
         expect(actualSteps).toContainEqual(expect.objectContaining({ kind: 'code.directory', attempt: 1 }));
-        expect(actualSteps.flatMap(step => step.changes.created)).toContainEqual(expect.objectContaining({ kind: 'code.repository', journal: expect.objectContaining({ runId }) }));
+        const repositoryStep = actualSteps.find(step => step.kind === 'code.repository');
+        expect(repositoryStep?.changes.availability).toBe('partial');
+        expect(repositoryStep?.changes.created).toContainEqual(expect.objectContaining({
+          kind: 'code.repository', journal: {
+            runId, generation: 1, unitId: 'plugin-turns/disk:code.repository', operationUid: expect.any(String), assertionUid: expect.any(String),
+          },
+        }));
       }
       expect(run.planDigest).toBe(confirmed ? planDigest : undefined);
       if (!confirmed) {

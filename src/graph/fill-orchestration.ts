@@ -14,7 +14,7 @@ import type { RunJobState } from '../fill/queue.js';
 import { readKindAssertions as readSelectedKindAssertions, type AssertionRecord } from './records.js';
 import { EMPTY_CONTRACT, type GraphContract } from './contract.js';
 import { startupBinding } from './manifest-publication.js';
-import { withAssertionContract } from './system-contract.js';
+import { bookkeepingKindNames, CHANGE_HISTORY_VERSION, SYSTEM_QUESTION, withAssertionContract } from './system-contract.js';
 import { withManifestContract } from './manifest-contract.js';
 import { publishGraphDrafts, acquireGraphWriteLock, bindWriteCapability, type WriteCapability } from './write.js';
 import { newUid } from './uid.js';
@@ -1149,8 +1149,9 @@ async function runUnits(tx:SqlExecutor,runId:string,properties:readonly string[]
  return await readRecordsIn(tx,'vertex','system.unit',properties,(await edgeRowsIn(tx,'system.unit-run','to',[run.id])).map(edge=>edge.from));
 }
 /** The complete operation of each published unit, in the same edge order the detailed read uses. */
-async function completedOperations(tx: SqlExecutor, units: readonly AssertionRecord[], properties: readonly string[]) {
- const links=await edgeRowsIn(tx,'system.operation-unit','to',units.filter(unit=>unit.values['state']==='published').map(unit=>unit.id));
+async function completedOperations(tx: SqlExecutor, units: readonly AssertionRecord[], properties: readonly string[], includeStale = false) {
+ const links=await edgeRowsIn(tx,'system.operation-unit','to',units.filter(unit=>
+  unit.values['state']==='published'||(includeStale&&unit.values['state']==='stale')).map(unit=>unit.id));
  const operations=await readRecordsIn(tx,'vertex','system.operation',properties,links.map(link=>link.from));
  const completed=new Map(operations.filter(operation=>operation.values['key']==='complete').map(operation=>[operation.id,operation]));
  const byUnit=new Map<number,AssertionRecord>();
@@ -1352,15 +1353,57 @@ interface RunStepChange {
   };
 }
 
-/** Project the public graph immediately before and after each attributable publication in the run. */
-export async function readRunStepChanges(database: FillStateSnapshotDatabase, runId: string): Promise<readonly RunStepChange[]> {
+interface StepChangeUnit {
+  readonly unitId: string;
+  readonly generation: number;
+}
+
+interface StepChangeHistory {
+  readonly changes: readonly RunStepChange[];
+  readonly units: readonly (StepChangeUnit & {
+    readonly complete: boolean;
+    readonly children: readonly StepChangeUnit[];
+  })[];
+}
+
+function hasCompleteChangeHistory(result: unknown): boolean {
+  if (typeof result !== 'string') return false;
+  try {
+    return JSON.parse(result)?.changeHistoryVersion === CHANGE_HISTORY_VERSION;
+  } catch {
+    return false;
+  }
+}
+
+/** Read the completion evidence and public vertex changes from the same committed snapshot. */
+export async function readRunStepHistory(database: FillStateSnapshotDatabase, runId: string): Promise<StepChangeHistory> {
   return snapshotTransaction(database, async tx => {
     const run = await readRunNodeIn(tx, runId);
-    if (run === undefined) return [];
-    const units = (await runUnits(tx, runId, ['unit_name', 'generation'], run)).map(unit => ({
+    if (run === undefined) return { units: [], changes: [] };
+    const own = await runUnits(tx, runId, ['unit_name', 'generation', 'state'], run);
+    if (own.length === 0) return { units: [], changes: [] };
+    const units = own.map(unit => ({
       uid: unit.uid, name: String(unit.values.unit_name), generation: Number(unit.values.generation),
     }));
-    if (units.length === 0) return [];
+    const completions = await completedOperations(tx, own, ['key', 'result'], true);
+    const unitsByNode = new Map(own.map((unit, index) => [unit.id, units[index]!]));
+    const links = (await edgeRowsIn(tx, 'system.unit-parent', 'to', own.map(unit => unit.id)))
+      .filter(link => unitsByNode.has(link.from));
+    const sealed = new Set((await readRecordsIn(tx, 'edge', 'system.unit-parent', ['sealed_at'], links.map(link => link.id)))
+      .filter(link => link.values.sealed_at !== undefined).map(link => link.id));
+    const children = new Map<number, StepChangeUnit[]>();
+    for (const link of links) {
+      if (!sealed.has(link.id)) continue;
+      const unit = unitsByNode.get(link.from)!;
+      const held = children.get(link.to) ?? [];
+      held.push({ unitId: unit.name, generation: unit.generation });
+      children.set(link.to, held);
+    }
+    const history = own.map((unit, index) => ({
+      unitId: units[index]!.name, generation: units[index]!.generation,
+      complete: hasCompleteChangeHistory(completions.get(unit.id)?.values.result),
+      children: children.get(unit.id) ?? [],
+    }));
     const { rows } = await withSpan('graph.orchestration.step-changes', {}, () => tx.query<StepChangeCandidate>(`WITH held AS (
       SELECT * FROM jsonb_to_recordset($1::jsonb) AS x(uid uuid,name text,generation int)
     ), written AS (
@@ -1379,7 +1422,7 @@ export async function readRunStepChanges(database: FillStateSnapshotDatabase, ru
       JOIN edge subject ON subject.id=attachment.subject_edge_id
       JOIN node target ON target.id=subject.to_node
       JOIN entity kind ON kind.id=target.entity_id
-      WHERE a.context_id=1 AND kind.name NOT LIKE 'system.%'
+      WHERE a.context_id=1 AND kind.name NOT LIKE 'system.%' AND NOT (kind.name=ANY($2::text[]))
         AND NOT EXISTS (SELECT 1 FROM edge earlier WHERE earlier.from_node=a.assertion_id
           AND earlier.entity_id=lineage.entity_id AND earlier.id<lineage.id)
     )
@@ -1389,8 +1432,8 @@ export async function readRunStepChanges(database: FillStateSnapshotDatabase, ru
       (array_agg(assertion_uid ORDER BY recorded_sequence DESC) FILTER (WHERE property='$exists' AND operation='retract'))[1] AS "retirementUid",
       array_agg(DISTINCT property) AS properties
     FROM written GROUP BY kind,subject,vertex_uid,name,generation,operation_uid
-    ORDER BY min(recorded_sequence)`, [JSON.stringify(units)]));
-    if (rows.length === 0) return [];
+    ORDER BY min(recorded_sequence)`, [JSON.stringify(units), bookkeepingKindNames().filter(kind => kind !== SYSTEM_QUESTION)]));
+    if (rows.length === 0) return { units: history, changes: [] };
 
     const requested = new Map<string, { ids: Set<number>; properties: Set<string> }>();
     for (const row of rows) {
@@ -1437,7 +1480,7 @@ export async function readRunStepChanges(database: FillStateSnapshotDatabase, ru
           assertionUid: type === 'retired' ? row.retirementUid! : row.assertionUid },
       } });
     }
-    return changes;
+    return { units: history, changes };
   });
 }
 

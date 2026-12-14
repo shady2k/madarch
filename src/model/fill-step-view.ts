@@ -18,7 +18,10 @@ export const fillStepView = z.strictObject({
   reuse: z.strictObject({ runId: z.string(), outcome: fillStepOutcome, generation: z.int().positive() }).nullable(),
   wait: z.strictObject({ reason: z.string() }).nullable(),
   addedCheck: z.strictObject({ bySteps: words, reason: z.string() }).nullable(),
-  changes: z.strictObject({ created: z.array(vertexChange), updated: z.array(vertexChange), retired: z.array(vertexChange) }),
+  changes: z.strictObject({
+    availability: z.enum(['unavailable', 'partial', 'complete']),
+    created: z.array(vertexChange), updated: z.array(vertexChange), retired: z.array(vertexChange),
+  }),
   attempt: z.int().nonnegative(), attemptLimit: z.int().positive(), attemptReason: z.string().nullable(),
 });
 export type FillStep = z.infer<typeof fillStepView>;

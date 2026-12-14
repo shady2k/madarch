@@ -4,6 +4,8 @@ import { MANIFEST_CONTRACT } from './manifest-contract.js';
 import { generatedTableName, type FieldContract, type GraphContract, type VertexContract, type EdgeContract } from './contract.js';
 
 export const AGENT_USAGE = 'agent-usage';
+export const CHANGE_HISTORY_VERSION = 1;
+export const CHANGE_HISTORY_START = `change-history-v${CHANGE_HISTORY_VERSION}`;
 export const AGENT_USAGE_RUN = 'system.agent-usage-run';
 export const AGENT_USAGE_UNIT = 'system.agent-usage-unit';
 const usageText = (name: string, options: Pick<FieldContract, 'nullable' | 'lookup'> = {}): FieldContract =>

@@ -1,7 +1,7 @@
 import { reportedNewTokens } from '../fill/agent-meter.js';
 /** A named run's durable projection; trace usage never supplies lifecycle or identity. */
 import { type FillStateSnapshotDatabase, readRun, readRunUnitHistory, type RunRecord } from '../graph/fill-state.js';
-import { readProgress, readRunEntityCounts, readRunBounds, readRunListFacts, readRunPauseSetting, readRunPlans, readRunPublicationTotals, readRunStepChanges, type RunPauseSetting } from '../graph/fill-orchestration.js';
+import { readProgress, readRunEntityCounts, readRunBounds, readRunListFacts, readRunPauseSetting, readRunPlans, readRunPublicationTotals, readRunStepHistory, type RunPauseSetting } from '../graph/fill-orchestration.js';
 import { readProducerOutcomes } from '../graph/producer-outcomes.js';
 import type { AgentUsageAccuracy, AgentUsageReport, AgentUsageRecord } from '../graph/agent-usage.js';
 import { runUsageOf, type RunObservedUsage } from '../adapters/agent-usage.js';
@@ -182,7 +182,7 @@ export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId:
     // spend it pauses after next, so a reader is not left with a paused run and no bound to add to (owner's decision,
     // 2026-11-30).
     readRunPauseSetting(owner, runId),
-    options.detail === true ? Promise.all([readProgress(owner, runId), readProducerOutcomes(owner, { runId }), readRunEntityCounts(owner, runId), readRunBounds(owner, runId), readRunStepChanges(owner, runId)]) : undefined,
+    options.detail === true ? Promise.all([readProgress(owner, runId), readProducerOutcomes(owner, { runId }), readRunEntityCounts(owner, runId), readRunBounds(owner, runId), readRunStepHistory(owner, runId)]) : undefined,
   ]);
   const { summary, ...totals } = projectFillRun(run, options, facts, pause);
   if (detail === undefined) return { ...summary, ...totals };
@@ -366,7 +366,7 @@ function runSteps(input: {
   readonly plans: Awaited<ReturnType<typeof readRunPlans>>;
   readonly events: Awaited<ReturnType<typeof readProgress>>;
   readonly outcomes: readonly ProducerRunOutcome[];
-  readonly changes: Awaited<ReturnType<typeof readRunStepChanges>>;
+  readonly changes: Awaited<ReturnType<typeof readRunStepHistory>>;
   readonly questions: Awaited<ReturnType<typeof readRunQuestions>> | undefined;
   readonly retries: number;
   readonly waitSentence: (unit: Awaited<ReturnType<typeof readRunUnitHistory>>[number]) => string | undefined;
@@ -382,7 +382,6 @@ function runSteps(input: {
   }
 
   const ref = (unitId: string, generation: number) => JSON.stringify([unitId, generation]);
-  const rootsByGeneration = new Map<string, string>();
   const currentUnits = new Map<string, (typeof units)[number]>();
   const heldUnits = new Map(units.map(unit => [ref(unit.unitId, unit.generation), unit]));
   const results = new Map(outcomes.map(outcome => [ref(outcome.unitId, outcome.generation), outcome]));
@@ -413,7 +412,6 @@ function runSteps(input: {
     const root = plan.stageId === PLUGIN_TURN_STAGE_ID && !declaredRoot ? plan.stageUnitId.split('#')[0]! : plan.stageUnitId;
     const key = fillStepKey(plan.stageId, root);
     const generationKey = ref(plan.unitId, plan.generation);
-    rootsByGeneration.set(generationKey, key);
     if (root !== plan.stageUnitId) continue;
     const oldUnitId = rootUnits.get(key);
     if (oldUnitId !== undefined && oldUnitId !== plan.unitId) throw new Error(`Duplicate fill step ${key} in run ${run.runId}`);
@@ -438,12 +436,32 @@ function runSteps(input: {
   }
 
   const changesByStep = new Map<string, FillStep['changes']>();
-  for (const { change, type } of changes) {
-    const key = rootsByGeneration.get(ref(change.journal.unitId, change.journal.generation));
-    if (key === undefined) continue;
-    const held = changesByStep.get(key) ?? { created: [], updated: [], retired: [] };
-    held[type].push(change);
-    changesByStep.set(key, held);
+  const stepsByGeneration = new Map<string, string[]>();
+  const changeHistoryByUnit = new Map(changes.units.map(unit => [ref(unit.unitId, unit.generation), unit]));
+  for (const [key, unit] of currentUnits) {
+    // Root and partition receipts certify exactly the generations sealed together.
+    const pending = [ref(unit.unitId, unit.generation)];
+    const visited = new Set<string>();
+    let complete = unit.state === 'published' || unit.state === 'stale';
+    while (pending.length > 0) {
+      const generation = pending.pop()!;
+      if (visited.has(generation)) continue;
+      visited.add(generation);
+      const steps = stepsByGeneration.get(generation) ?? [];
+      steps.push(key);
+      stepsByGeneration.set(generation, steps);
+      const history = changeHistoryByUnit.get(generation);
+      complete &&= history?.complete === true;
+      for (const child of history?.children ?? []) pending.push(ref(child.unitId, child.generation));
+    }
+    changesByStep.set(key, { availability: complete ? 'complete' : 'unavailable', created: [], updated: [], retired: [] });
+  }
+  for (const { change, type } of changes.changes) {
+    for (const key of stepsByGeneration.get(ref(change.journal.unitId, change.journal.generation)) ?? []) {
+      const held = changesByStep.get(key)!;
+      held[type].push(change);
+      if (held.availability === 'unavailable') held.availability = 'partial';
+    }
   }
   const questionRoots = new Set(questions?.filter(question => question.answer === null).map(question => question.unit.split('#')[0]));
   const observations = new Map<string, FillStepObservation>();
@@ -458,7 +476,7 @@ function runSteps(input: {
         observations.set(key, {
           state: 'settled', outcome,
           reuse: { runId: reused.producedIn, generation: reused.generation, outcome },
-          wait: null, changes: { created: [], updated: [], retired: [] }, attempt: 0, attemptReason: null,
+          wait: null, changes: { availability: 'unavailable', created: [], updated: [], retired: [] }, attempt: 0, attemptReason: null,
         });
       }
       continue;
@@ -475,7 +493,7 @@ function runSteps(input: {
     observations.set(key, {
       state, wait, attemptReason, attempt, reuse: null,
       outcome: stepOutcome(unit, result, questionRoots.has(unitId)),
-      changes: changesByStep.get(key) ?? { created: [], updated: [], retired: [] },
+      changes: changesByStep.get(key)!,
     });
   }
   return projectFillSteps([...definitions.values()], retries + 1, observations, isFinalRunPhase(runPhaseOf(run.state)));

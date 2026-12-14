@@ -26,7 +26,11 @@ test('a real split and join keep the step running and consume no retry', async (
     expect(result.units.find(unit => unit.unitId === unitId)?.attempts).toBe(2);
     expect([during, await step()]).toEqual([
       expect.objectContaining({ state: 'running', wait: null, attempt: 1, attemptLimit: 1, attemptReason: null }),
-      expect.objectContaining({ state: 'settled', wait: null, attempt: 1, attemptLimit: 1, attemptReason: null }),
+      expect.objectContaining({ state: 'settled', wait: null, attempt: 1, attemptLimit: 1, attemptReason: null,
+        changes: expect.objectContaining({ availability: 'complete', created: expect.arrayContaining([
+          expect.objectContaining({ kind: 'File', journal: expect.objectContaining({ runId, unitId: expect.stringContaining('#') }) }),
+        ]) }),
+      }),
     ]);
   } finally { await owner.close(); }
 });

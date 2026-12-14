@@ -8,6 +8,7 @@ import type { DatabaseOwner } from '../src/adapters/database-owner.js';
 import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import { AGENT_JOURNAL_ATTEMPT, AGENT_JOURNAL_QUESTION_ATTEMPT, publishAgentJournal, type AgentJournalEntry } from '../src/graph/agent-journal.js';
 import { readGenerationQuestions, readRunQuestions, readWaitingQuestions } from '../src/graph/questions.js';
+import { readRunStepHistory } from '../src/graph/fill-orchestration.js';
 import { readSubjectsByValueIn } from '../src/graph/fill-state.js';
 import { loadAssertions } from '../src/graph/assertion-read.js';
 import { assertionValueTableName, type EdgeDraft } from '../src/graph/contract.js';
@@ -15,7 +16,7 @@ import { pinContext } from '../src/graph/context.js';
 import { executeGraphql } from '../src/graph/graphql-execute.js';
 import { startupBinding } from '../src/graph/manifest-publication.js';
 import { withManifestContract } from '../src/graph/manifest-contract.js';
-import { createOperationHost, initializeOperationScope } from '../src/graph/operation-host.js';
+import { createOperationHost, initializeOperationScope, resolveOperationScope } from '../src/graph/operation-host.js';
 import { newUid } from '../src/graph/uid.js';
 import { bindWriteCapability, publishGraphDrafts, writeAssertion } from '../src/graph/write.js';
 import { parseKinds, type KindsManifest } from '../src/product/manifest/kinds.js';
@@ -621,13 +622,15 @@ test('free question text is the identity across units, and duplicate lookups byp
   await prepareQueueSchema(owner, { declarations: [declaration] });
   await queue.declare(declaration);
   const openAttempt = async () => {
-    const runUid = newUid(), unitUid = newUid();
-    await queue.enqueue({ queue: declaration.name, data: { unitUid } });
+    const runId = newUid(), unitId = newUid();
+    await queue.enqueue({ queue: declaration.name, data: { unitId } });
     const [job] = await queue.claim({ queue: declaration.name });
-    const { binding } = await owner.transaction('write', tx => startupBinding(tx, contract, source.producer));
-    await owner.transaction('write', tx => initializeOperationScope(tx, contract, binding, runUid, unitUid));
+    const { binding, runUid, unitUid } = await owner.transaction('write', async tx => {
+      const { binding } = await startupBinding(tx, contract, source.producer);
+      return { binding, ...await resolveOperationScope(tx, contract, binding, { runId, unitId, generation: 1 }) };
+    });
     const host = createOperationHost({ owner, queue, job: job!, contract, capability: binding, runUid, unitUid });
-    return { host, job: job! };
+    return { host, job: job!, unitUid, unitId, runId };
   };
   const attempt = await openAttempt();
   const otherAttempt = await openAttempt();
@@ -637,6 +640,23 @@ test('free question text is the identity across units, and duplicate lookups byp
   const first = await ask('Can I cite café?');
   expect(first?.status).toBe('opened');
   if (first === undefined || !('uid' in first)) throw new Error('The question was not written');
+  const attributed = await owner.transaction('snapshot', async tx => {
+    const { rows: [question] } = await tx.query<{ id: number }>('SELECT id FROM node WHERE uid=$1::uuid', [first.uid]);
+    const [assertion] = await loadAssertions(tx, 'vertex', 'question', ['question'], [question!.id]);
+    return tx.query<{ unit: string }>(`
+      SELECT unit.uid::text AS unit
+      FROM edge link
+      JOIN node operation ON operation.id=link.from_node
+      JOIN node unit ON unit.id=link.to_node
+      WHERE operation.uid=$1::uuid AND link.entity_id=(SELECT id FROM entity WHERE name='system.operation-unit')
+    `, [assertion!.operationUid]);
+  });
+  expect(attributed.rows).toEqual([{ unit: attempt.unitUid }]);
+  const { changes } = await readRunStepHistory(owner, attempt.runId);
+  expect(changes).toEqual([{ type: 'created', change: {
+    kind: 'question', vertexUid: first.uid,
+    journal: { runId: attempt.runId, unitId: attempt.unitId, generation: 1, operationUid: expect.any(String), assertionUid: expect.any(String) },
+  } }]);
   await owner.transaction('write', async tx => {
     await startupBinding(tx, contract, answerer.producer);
     await publishGraphDrafts(tx, contract, {

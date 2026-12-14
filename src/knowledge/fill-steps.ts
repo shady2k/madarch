@@ -66,7 +66,7 @@ export function projectFillSteps(
       bySteps: [...new Set(addedCheck.by.map(id => fillStepKey(stage, id)))].sort(byCodePoint), reason: addedCheck.reason,
     },
     state: 'pending', outcome: null, reuse: null, wait: null,
-    changes: { created: [], updated: [], retired: [] }, attempt: 0, attemptReason: null,
+    changes: { availability: 'unavailable', created: [], updated: [], retired: [] }, attempt: 0, attemptReason: null,
     ...observations.get(stepKey),
     ...(runEnded ? { state: 'settled', wait: null } : {}),
   }));

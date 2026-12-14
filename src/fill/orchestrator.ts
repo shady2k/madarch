@@ -2012,7 +2012,7 @@ async function attemptUnitPhases(
     try {
       return await fencedAttemptStart(orchestrator.queue, request.job, tx, async () => {
         await lockFillScope(tx, unit.runId);
-        const step = await advanceUnitIn(tx, { unitId: unit.unitId, event: { type: 'start', at, generation: unit.generation, fence } });
+        const step = await advanceUnitIn(tx, { unitId: unit.unitId, event: { type: 'start', at, generation: unit.generation, fence }, trackChangeHistory: true });
         if (step.ok) {
           const recorded = await unitPlanIn(tx, unit.unitId, unit.generation);
           if (recorded === null) raise(`no plan for ${unit.unitId}/${unit.generation}`);
