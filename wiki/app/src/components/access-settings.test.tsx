@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { afterAll, beforeAll, expect, spyOn, test } from 'bun:test';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 
 GlobalRegistrator.register({ url: 'http://localhost/products/example/settings' });
@@ -6,6 +6,7 @@ GlobalRegistrator.register({ url: 'http://localhost/products/example/settings' }
 const { act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { setWikiLanguage } = await import('../i18n.js');
+const { reportOffline, reportOnline, setConnectionProbe } = await import('../connection.js');
 const { AccessSettings } = await import('./access-settings.js');
 
 beforeAll(async () => { await setWikiLanguage('en'); });
@@ -52,6 +53,58 @@ test('Access settings submits the edited pairing grant and keeps manual token cr
   } finally {
     globalThis.fetch = originalFetch;
     await act(async () => { root.unmount(); });
+    container.remove();
+  }
+});
+
+test('Access settings rejects a request and stops polling offline and on unmount', async () => {
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  const originalFetch = globalThis.fetch;
+  const intervals = spyOn(globalThis, 'setInterval');
+  const cleared = spyOn(globalThis, 'clearInterval');
+  const stopProbe = setConnectionProbe(async () => {});
+  let mounted = true;
+  const rejections: unknown[] = [];
+  globalThis.fetch = (async (input: string, init?: RequestInit) => {
+    if (input.endsWith('/api/access-tokens')) return Response.json({ data: [], catalogueKinds: [] });
+    if (input.endsWith('/api/pairing-requests')) {
+      return Response.json({ data: rejections.length === 0
+        ? [{ id: 'request-id', proposedName: 'Awaiting decision', proposal: null }] : [] });
+    }
+    if (input.endsWith('/api/pairing-requests/request-id/reject') && init?.method === 'POST') {
+      rejections.push(JSON.parse(String(init.body)));
+      return Response.json({ id: 'request-id' });
+    }
+    throw new Error('Unexpected access settings request.');
+  }) as typeof fetch;
+  const pollingTimers = () => intervals.mock.calls.flatMap(([, ms], index) =>
+    ms === 3000 ? [intervals.mock.results[index]!.value] : []);
+  try {
+    await act(async () => { root.render(<AccessSettings base="/products/rejection" />); });
+    expect(container.textContent).toContain('Awaiting decision');
+    expect(pollingTimers()).toHaveLength(1);
+    const reject = [...container.querySelectorAll('button')].find(button => button.textContent === 'Reject')!;
+    await act(async () => { reject.click(); });
+    expect(rejections).toEqual([{}]);
+    expect(container.textContent).not.toContain('Awaiting decision');
+
+    await act(async () => { reportOffline(); });
+    expect(cleared.mock.calls.some(([timer]) => timer === pollingTimers()[0])).toBe(true);
+    expect(pollingTimers()).toHaveLength(1);
+
+    await act(async () => { reportOnline(); });
+    expect(pollingTimers()).toHaveLength(2);
+    await act(async () => { root.unmount(); });
+    mounted = false;
+    expect(cleared.mock.calls.some(([timer]) => timer === pollingTimers()[1])).toBe(true);
+  } finally {
+    if (mounted) await act(async () => { root.unmount(); });
+    stopProbe();
+    intervals.mockRestore();
+    cleared.mockRestore();
+    globalThis.fetch = originalFetch;
     container.remove();
   }
 });

@@ -119,7 +119,7 @@ function withSession(response: Response, session: string, secure: boolean): Resp
  */
 export function createHttpAccess(options: {
   readonly appFolder: string | undefined;
-  readonly authorization: Pick<BrowserAuthorization, 'exchange' | 'authenticateBearer' | 'authenticate' | 'renew'>;
+  readonly authorization: Pick<BrowserAuthorization, 'exchange' | 'authenticateBearer' | 'authenticate' | 'renew' | 'localSession'>;
   readonly delegated?: DelegatedAccess;
   readonly daemonToken: string | undefined;
   readonly publicOrigin?: URL;

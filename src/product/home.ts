@@ -11,9 +11,9 @@
  */
 import { accessSync, constants, mkdirSync, statSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, open, readFile, rename, rm } from 'node:fs/promises';
+import { access, lstat, mkdir, open, readFile, rename, rm } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { withSpan, withSpanSync } from '../obs/trace.js';
 
 /** The environment these homes are read from: the process's, or the caller's. */
@@ -129,8 +129,31 @@ export async function readCliCredentialFile(file: string): Promise<string> {
   return await withSpan('auth.read-cli-credential', {}, () => readFile(file, 'utf8'));
 }
 
+/** Check the destination before asking the server to issue a one-time credential. */
+export async function prepareCliCredentialFile(path: string): Promise<string> {
+  if (path.trim() === '' || path.endsWith(sep) || path.endsWith('/')) {
+    throw new Error('--token-file must name a file.');
+  }
+  const file = resolve(path);
+  const folder = dirname(file);
+  try {
+    await mkdir(folder, { recursive: true, mode: 0o700 });
+    await access(folder, constants.W_OK | constants.X_OK);
+    const existing = await lstat(file).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+    if (existing !== undefined && !existing.isFile() && !existing.isSymbolicLink()) {
+      throw new Error('Expected a file destination.');
+    }
+  } catch {
+    throw new Error('--token-file must name a writable destination in a directory.');
+  }
+  return file;
+}
+
 export async function writeCliCredentialFile(file: string, data: string): Promise<void> {
   await withSpan('auth.write-cli-credential', {}, async () => {
+    await mkdir(dirname(file), { recursive: true, mode: 0o700 });
     const temporary = file + '.' + randomUUID();
     const handle = await open(temporary, 'wx', 0o600);
     try {
@@ -144,7 +167,6 @@ export async function writeCliCredentialFile(file: string, data: string): Promis
 /** Remember a server even when its credential lives in a caller-supplied file. */
 export async function saveActiveCliOrigin(origin: string): Promise<void> {
   await withSpan('auth.write-active-cli-origin', {}, async () => {
-    await mkdir(cliProfilesFolder(), { recursive: true, mode: 0o700 });
     await writeCliCredentialFile(activeCliProfilePath(), JSON.stringify({ origin }));
   });
 }
@@ -152,7 +174,6 @@ export async function saveActiveCliOrigin(origin: string): Promise<void> {
 export async function saveCliProfile(origin: string, token: string): Promise<void> {
   const file = cliProfilePath(origin);
   await withSpan('auth.write-cli-profile', {}, async () => {
-    await mkdir(cliProfilesFolder(), { recursive: true, mode: 0o700 });
     await writeCliCredentialFile(file, JSON.stringify({ origin, token }));
     await saveActiveCliOrigin(origin);
   });

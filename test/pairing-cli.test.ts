@@ -6,12 +6,22 @@ import { pairingFixture, permitted, tenMinutes } from './pairing-fixture.js';
 
 test('connect saves a private file or usable profile and reports rejection without exposing credentials', async () => {
   const f = await pairingFixture(true);
+  let startsThroughProxy = 0;
+  let refuseStarts = true;
   const second = Bun.serve({
     port: 0,
     hostname: '127.0.0.1',
-    fetch(request) {
+    async fetch(request) {
       const url = new URL(request.url);
-      return fetch(new Request(new URL(url.pathname + url.search, f.origin), request));
+      const starting = url.pathname === '/api/pairing/requests';
+      if (starting) {
+        startsThroughProxy += 1;
+        if (refuseStarts) return new Response(null, { status: 429 });
+      }
+      const response = await fetch(new Request(new URL(url.pathname + url.search, f.origin), request));
+      if (!starting || response.status !== 201) return response;
+      // The server gives a live request an expiry that is already past on the client's clock.
+      return Response.json({ ...await response.json(), expiresAt: new Date(f.now() - tenMinutes).toISOString() }, { status: 201 });
     },
   });
   const catalogue = fetch(f.product + '/api/graph/schema', { headers: f.person }).catch(() => undefined);
@@ -45,14 +55,22 @@ test('connect saves a private file or usable profile and reports rejection witho
   };
 
   try {
-    const file = join(f.home, 'credential');
+    const credentialFolder = join(f.home, 'new', 'private');
+    const file = join(credentialFolder, 'credential');
     const dir = join(config, 'madarch', 'cli-profiles');
     const active = join(dir, 'active.json');
     const secondProduct = new URL(new URL(f.product).pathname, second.url);
+    for (const invalid of [' ', f.home]) {
+      const result = await run(['connect', '--api-url', secondProduct.href, '--name', 'invalid', '--token-file', invalid]);
+      expect(startsThroughProxy).toBe(0);
+      expect(result.exit).toBe(1);
+      expect(result.err).toContain('--token-file');
+    }
+    refuseStarts = false;
     for (const destination of ['file', 'profile', 'reject', 'expire']) {
       const targetProduct = destination === 'profile' ? secondProduct : new URL(f.product);
       const { exit, out, err } = await run(['connect', '--api-url', targetProduct.href, '--name', destination,
-        '--actions', 'read', '--product-scope', 'current', '--json',
+        '--home', f.home, '--actions', 'read', '--product-scope', 'current', '--json',
         ...(destination === 'file' ? ['--token-file', file] : [])], async () => {
         const { data } = await (await f.pending()).json();
         const requestId = data.find((item: { proposedName: string }) => item.proposedName === destination)?.id;
@@ -60,6 +78,7 @@ test('connect saves a private file or usable profile and reports rejection witho
         if (destination === 'expire') f.advance(tenMinutes + 1);
         else expect((await (destination === 'reject' ? f.reject(requestId) : f.approve(requestId))).status).toBe(200);
       });
+      if (destination === 'file') expect(statSync(credentialFolder).mode & 0o777).toBe(0o700);
       if (destination === 'reject' || destination === 'expire') {
         expect(exit).toBe(1);
         expect(err).toContain(destination === 'expire' ? 'expired' : 'rejected');

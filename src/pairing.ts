@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { accessActions, accessKinds } from './delegated-access.js';
 
+export const pairingRequestLifetimeMs = 10 * 60_000;
 export const accessExpiry = z.iso.datetime({ offset: true });
 const validText = (value: string) => !value.includes('\0') && Buffer.from(value, 'utf8').toString('utf8') === value;
 export const clientName = z.string().trim().min(1).max(120)

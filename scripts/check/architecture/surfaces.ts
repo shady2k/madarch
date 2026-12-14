@@ -35,10 +35,8 @@ import { parseSync } from '@swc/core';
 import type { Command } from 'commander';
 import type { Hono } from 'hono';
 import { startAgentGraph, type AgentGraphSource } from '../../../src/fill/attempt-api.js';
-import { createHttpAccess } from '../../../src/server/browser-authorization.js';
 import { createHandler, type ServerHandler } from '../../../src/server/http.js';
 import { createHttpAccess, type ClassifiedHttpRoute } from '../../../src/server/browser-authorization.js';
-import type { BrowserAuthorization } from '../../../src/adapters/browser-authorization.js';
 import { createProductCommand, COMMANDS } from '../../../src/product/cli.js';
 import { z } from 'zod';
 import { fillCommands } from '../../../src/fill/commands/dispatch.js';
@@ -75,7 +73,8 @@ export function authorizationRouteViolations(
   routes: readonly (SurfaceRoute & { readonly access?: ClassifiedHttpRoute['access'] })[],
   loginAssets: ReadonlySet<string>,
 ): ArchitectureViolation[] {
-  const publicRoutes = new Set([...PRE_LOGIN_ROUTES, ...[...loginAssets].map(path => 'GET ' + path)]);
+  const services = SERVICE_ROUTES.filter(route => route.access === 'pre-login').map(route => route.method + ' ' + route.path);
+  const publicRoutes = new Set([...PRE_LOGIN_ROUTES, ...services, ...[...loginAssets].map(path => 'GET ' + path)]);
   const found: ArchitectureViolation[] = [];
   const preLogin = new Set<string>();
   for (const { method, path, access } of routes) {
@@ -1271,23 +1270,12 @@ export async function surfaceViolations(root: string): Promise<ArchitectureViola
   found.push(...surfaceImportViolations(root));
 
   const unused = async () => { throw new Error('Route inspection must not use the authorization store.'); };
-  const boundary = createHttpAccess({
+  const access = createHttpAccess({
     appFolder: undefined, daemonToken: undefined,
-    authorization: { exchange: unused, authenticateBearer: unused, authenticate: unused, renew: unused },
-  }).routes([]);
-  for (const route of SERVICE_ROUTES.filter(route => route.access === 'pre-login')) {
-    if (!boundary.some(entry => entry.method === route.method && entry.path === route.path && entry.access === route.access)) {
-      found.push(violationOf('src/server/browser-authorization.ts', 1, `${route.method} ${route.path} must be pre-login`));
-    }
-  }
-
+    authorization: { exchange: unused, authenticateBearer: unused, authenticate: unused, renew: unused, localSession: unused },
+  });
   const published = publishedScope();
   const handler = publishedHandler(published);
-  // This pass reads the real boundary registration without opening a store.
-  // The authorization acceptance suite verifies both bound listener modes.
-  const access = createHttpAccess({
-    appFolder: undefined, authorization: {} as BrowserAuthorization, daemonToken: undefined,
-  });
   found.push(...authorizationRouteViolations(access.routes(handler.routes()), new Set()));
   const rest = await readSurface(handler.routes(), path => handler(new Request(`http://localhost${path}`)));
   const attempt = attemptScope();

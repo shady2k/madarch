@@ -2,10 +2,10 @@ import { randomBytes } from 'node:crypto';
 import { withSpan } from '../obs/trace.js';
 import { accessRights, type AccessRights } from '../delegated-access.js';
 import { pairingWaitPrefix } from '../operations/credentials.js';
-import type { PairingProposal, PairingStart } from '../pairing.js';
+import { pairingRequestLifetimeMs, type PairingProposal, type PairingStart } from '../pairing.js';
 import type { DatabaseOwner, OuterTransaction } from './database-owner.js';
 
-const lifetime = 10 * 60_000;
+const sourceWindowMs = 10 * 60_000;
 const retention = 24 * 60 * 60_000;
 const undecided = 'approved_at IS NULL AND rejected_at IS NULL AND retrieved_at IS NULL';
 
@@ -44,10 +44,10 @@ export function pairingAccess<Issued extends object>(
         const { rows: [counts] } = await tx.query<{ pending: number; recent: number }>(`
           SELECT count(*) FILTER (WHERE ${undecided} AND expires_at > $1) AS pending,
                  count(*) FILTER (WHERE source_hash = $2 AND created_at > $3) AS recent
-          FROM auth_pairing_requests`, [time, sourceHash, new Date(current - lifetime)]);
+          FROM auth_pairing_requests`, [time, sourceHash, new Date(current - sourceWindowMs)]);
         if (counts!.pending >= 100 || counts!.recent >= 5) return 'limited';
         const waitToken = pairingWaitPrefix + randomBytes(32).toString('base64url');
-        const expiresAt = new Date(current + lifetime);
+        const expiresAt = new Date(current + pairingRequestLifetimeMs);
         const suggested = Object.keys(proposal).length === 0 ? null : {
           product: proposal.product ?? null, actions: proposal.actions ?? null,
           kinds: proposal.kinds ?? null, expiresAt: proposal.expiresAt ?? null,
