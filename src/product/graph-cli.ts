@@ -226,8 +226,9 @@ async function request(entry: Operation, options: LocationOptions, path: string,
   try {
     endpoint = await operationEndpoint(options);
   } catch (error) {
-    // With no explicit endpoint and no saved server, a folder outside the products home is the first refusal.
-    if (runToken === undefined && options.home === undefined && options.apiUrl === undefined && process.env.MADARCH_API_URL === undefined) {
+    // Preserve the local product refusal when a folder was supplied, even if its daemon is down.
+    if (runToken === undefined && options.apiUrl === undefined && process.env.MADARCH_API_URL === undefined &&
+        (options.home === undefined || options.product !== undefined)) {
       const local = localProductOf(options);
       if (local.route === undefined) {
         printAnswer(failure('OPERATION_UNAVAILABLE', `The folder ${JSON.stringify(local.folder)} is not a product in ${JSON.stringify(local.home)}.`, '/product').answer as GraphAnswer, options.json === true);
