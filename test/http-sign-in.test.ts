@@ -212,6 +212,8 @@ test('one POST wins a code exchange, and its persistent cookie signs in after re
   const { url } = server;
   const code = await issueBrowserCode(home);
   expect(await fetch(url + '/login#code=' + code).then(response => response.status)).toBe(200);
+  expect((await fetch(url + '/api/login?code=' + code, { redirect: 'manual' })).status).toBe(401);
+  expect((await fetch(url + '/api/auth/cli/exchange?code=' + code, { redirect: 'manual' })).status).toBe(401);
   expect((await exchange(url, { code, author: 'anything' })).status).toBe(400);
   expect((await exchange(url, { code }, 'https://example.invalid')).status).toBe(403);
   const replies = await Promise.all([exchange(url, { code }), exchange(url, { code })]);
@@ -235,6 +237,13 @@ test('one POST wins a code exchange, and its persistent cookie signs in after re
     expect(await fetch(server.url + '/products/missing/api/reset', { method: 'POST', headers: requestHeaders }).then(response => response.status)).toBe(403);
   }
   const csrf = cookies.find(cookie => cookie.startsWith('madarch-csrf='))!.split(';')[0]!.split('=')[1]!;
+  const wrongCsrf = (csrf[0] === 'A' ? 'B' : 'A') + csrf.slice(1);
+  for (const [origin, token] of [['https://example.invalid', csrf], [server.url, wrongCsrf]] as const) {
+    const denied = await fetch(server.url + '/products/missing/api/reset', {
+      method: 'POST', headers: { ...headers, origin, 'x-madarch-csrf': token },
+    });
+    expect(denied.status).toBe(403);
+  }
   const allowed = await fetch(server.url + '/products/missing/api/reset', {
     method: 'POST', headers: { ...headers, origin: server.url, 'x-madarch-csrf': csrf },
   });
