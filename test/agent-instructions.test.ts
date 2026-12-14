@@ -1,3 +1,4 @@
+import { browserFetch, startBrowserServer as startServer } from './browser-session.js';
 import { expect, test } from 'bun:test';
 import { appendFileSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { watch } from 'node:fs/promises';
@@ -19,7 +20,7 @@ import { updateAgentInstructionFile } from '../src/product/lifecycle.js';
 import { readProduct } from '../src/product/manifest.js';
 import { setManifestPublicationState } from '../src/product/manifest-publication-state.js';
 import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
-import { startServer } from '../src/server/http.js';
+
 import { gitEnv } from './git-env.js';
 import { SAMPLE_IDENTITY } from './knowledge-fixture.js';
 import { retainTestStorePreparationOwner } from './prepared-server.js';
@@ -131,11 +132,11 @@ test('committed rule edits, retirement and link removal update the product instr
         const link = text().match(/\[constitution\]\(([^)]+)\)/)?.[1];
         expect(link).toStartWith(`${server.url}/products/example/e/constitution/`);
         const address = new URL(link!);
-        const wiki = await fetch(address, { headers: { accept: 'text/html' } });
+        const wiki = await browserFetch(address, { headers: { accept: 'text/html' } });
         expect(wiki.status).toBe(200);
         expect(await wiki.text()).toContain('Product wiki');
         const uid = address.pathname.split('/').at(-1);
-        const response = await fetch(`${server.url}/products/example/graphql`, {
+        const response = await browserFetch(`${server.url}/products/example/graphql`, {
           method: 'POST', headers: { 'content-type': 'application/json' },
           body: JSON.stringify({
             query: 'query ($id: ID!) { entity(id: $id) { id kind ... on KindConstitution { body } } }',

@@ -5,6 +5,7 @@
  * the pages the run changed — the file, both functions, the statement's owning page and the glossary term's document
  * page — by the titles their own pages show, and every page it names answers at its address.
  */
+import { browserFetch } from './browser-session.js';
 import { afterAll, beforeAll, describe as bunDescribe, expect, test as bunTest } from 'bun:test';
 import { skippedBecauseOutOfWorkflow } from './fill-skip-list.js';
 
@@ -29,7 +30,7 @@ let work: string;
 let server: StartedServer;
 
 const get = async (path: string): Promise<{ status: number; body: any }> => {
-  const response = await fetch(`${server.url}${path}`);
+  const response = await browserFetch(`${server.url}${path}`);
   const text = await response.text();
   let body: unknown = text;
   try { body = JSON.parse(text); } catch { /* not JSON */ }
@@ -38,7 +39,7 @@ const get = async (path: string): Promise<{ status: number; body: any }> => {
 
 /** Presses the refresh the Sync button presses and waits for its end; answers the status it ended on. */
 async function refresh(product: string): Promise<any> {
-  const press = await fetch(`${server.url}/products/${product}/api/fill-runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+  const press = await browserFetch(`${server.url}/products/${product}/api/fill-runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
   expect(press.status).toBe(202);
   let status: any;
   for (let tries = 0; tries < 900; tries += 1) {
@@ -84,7 +85,7 @@ Checkout asks the payment service to take the card's amount.[^1]
   mkdirSync(app);
   writeFileSync(join(app, 'index.html'), '<!doctype html><title>app</title><div id="root"></div>');
   server = await startPreparedServer({ productHome: home, appFolder: app, port: 0, knowledgeRoot: join(work, 'store'), log: () => undefined, errorLog: () => undefined });
-  await fetch(`${server.url}/products/shop/api/status`);
+  await browserFetch(`${server.url}/products/shop/api/status`);
 }, 120_000);
 
 afterAll(async () => {

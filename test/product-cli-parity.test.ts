@@ -22,7 +22,7 @@ async function runMainCommand(args: readonly string[]) {
 
 describe('product command argument parity', () => {
   const cases = [
-    ['start', '', ['--home'], '--home needs a value: --home <value>, --port <value>, --host <value>'],
+    ['start', '', ['--home'], '--home needs a value: --home <value>, --port <value>, --host <value>, --no-open'],
     ['stop', '', ['--home'], '--home needs a value: --home <value>'],
     ['status', '', ['--home'], '--home needs a value: --home <value>'],
     ['daemon-serve', '', ['--home'], '--home needs a value: --home <value>, --port <value>, --host <value>'],

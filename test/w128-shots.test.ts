@@ -3,6 +3,7 @@
  * filled with disk and git, then the catalogue entry of the file kind and one file's page are photographed at 1440 and
  * 390 in light and dark, with what the page holds measured.
  */
+import { browserFetch, browserGoto } from './browser-session.js';
 import { afterAll, beforeAll, describe, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -48,19 +49,19 @@ run('the records table and the full-screen diagram', () => {
 
   test('the catalogue entry shows a searchable, filterable, sortable, paged table and the diagram opens full screen', async () => {
     const base = server!.url.endsWith('/') ? server!.url : `${server!.url}/`;
-    const fill = await fetch(`${base}api/fill-selected`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected: ['code.file'], pluginsOnly: true }) });
+    const fill = await browserFetch(`${base}api/fill-selected`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected: ['code.file'], pluginsOnly: true }) });
     if (fill.status !== 202) throw new Error(`fill refused: ${await fill.text()}`);
     for (let at = 0; at < 200; at += 1) {
-      const status = (await (await fetch(`${base}api/status`)).json()) as { fill: { state: string; message?: string } };
+      const status = (await (await browserFetch(`${base}api/status`)).json()) as { fill: { state: string; message?: string } };
       if (['done', 'failed', 'stopped'].includes(status.fill.state)) {
         if (status.fill.state !== 'done') throw new Error(`fill ${status.fill.state}: ${status.fill.message ?? ''}`);
         break;
       }
       await Bun.sleep(1000);
     }
-    const found = (await (await fetch(`${base}graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: '{ catalogueEntity(name: "code.file") { id } }' }) })).json()) as { data?: { catalogueEntity?: { id?: string } } };
+    const found = (await (await browserFetch(`${base}graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: '{ catalogueEntity(name: "code.file") { id } }' }) })).json()) as { data?: { catalogueEntity?: { id?: string } } };
     const catalogue = found.data?.catalogueEntity?.id;
-    const file = (await (await fetch(`${base}graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: '{ allCodeFile(first: 1) { edges { node { id } } } }' }) })).json()) as { data?: { allCodeFile?: { edges: { node: { id: string } }[] } } };
+    const file = (await (await browserFetch(`${base}graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: '{ allCodeFile(first: 1) { edges { node { id } } } }' }) })).json()) as { data?: { allCodeFile?: { edges: { node: { id: string } }[] } } };
     const one = file.data?.allCodeFile?.edges[0]?.node.id;
     if (catalogue === undefined || one === undefined) throw new Error('the fill left no catalogue entry or file');
     mkdirSync(OUT, { recursive: true });
@@ -86,7 +87,7 @@ run('the records table and the full-screen diagram', () => {
         await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
       };
       await page.setViewport({ width: 1440, height: 1000 });
-      await page.goto(`${base}e/catalogue/${encodeURIComponent(catalogue)}`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+      await browserGoto(page, `${base}e/catalogue/${encodeURIComponent(catalogue)}`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
       await settle();
       await page.waitForSelector('[data-testid="table"]', { timeout: 60_000 });
       const table = await page.evaluate(() => ({
@@ -100,7 +101,7 @@ run('the records table and the full-screen diagram', () => {
       }));
       console.info('RECORDS', JSON.stringify(table));
       await shot('records');
-      await page.goto(`${base}e/catalogue/${encodeURIComponent(catalogue)}`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+      await browserGoto(page, `${base}e/catalogue/${encodeURIComponent(catalogue)}`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
       await settle();
       await page.waitForSelector('[data-testid="diagram-fullscreen-open"]', { timeout: 60_000 });
       await page.evaluate(() => { document.querySelector('[data-testid="diagram-fullscreen-open"]')?.scrollIntoView({ block: 'center' }); });

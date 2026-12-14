@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { existsSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { startupClock } from '../src/obs/startup-platform.js';
+import { authorizationStoreOf } from '../src/adapters/browser-authorization.js';
 import { collectStartup, comparableTime } from './startup-trace-collector.js';
 import { createFixtureOwner, preload, observed, ready, port, until, saveBoundaryEvidence } from './startup-boundary-fixture.js';
 const fixture = createFixtureOwner();
@@ -58,6 +59,8 @@ test('S2 independent daemon stop precedes a fresh foreground server of the same 
   const daemonPair = pair(daemonState.pid)!; expect(daemonPair).toBeDefined();
   const pid = Number(readFileSync(join(store, 'pgdata', 'postmaster.pid'), 'utf8').split('\n')[0]);
   const old = pair(pid)!; expect(old).toBeDefined(); expect(old.state).not.toBe('Z');
+  const authorizationPidFile = join(authorizationStoreOf(f.home), 'pgdata', 'postmaster.pid');
+  expect(existsSync(authorizationPidFile)).toBe(true);
   let lastSeen = startupClock(); let firstGone: ReturnType<typeof startupClock> | undefined;
   const procBounds: { before: ReturnType<typeof startupClock>; uptime: string; after: ReturnType<typeof startupClock> }[] = [];
   const sample = () => { const before = startupClock(); const uptime = readFileSync('/proc/uptime', 'utf8').split(' ')[0]!; const after = startupClock(); procBounds.push({ before, uptime, after }); return { before, after }; };
@@ -87,9 +90,11 @@ test('S2 independent daemon stop precedes a fresh foreground server of the same 
   // No matching stop command in the independent CLI means its sweep did not stop the old server.
   expect(stopParsed.records.some(r => r.phase === 'cluster.stop.command')).toBe(false);
   const sweep = stopParsed.records.filter(r => r.phase === 'cluster.stop' && r.edge === 'terminal');
-  // The independent CLI sweeps exactly the one store of this home, and its sweep is what these records are read for: a
-  // missing record would let every check below pass on nothing.
-  expect(sweep, 'one sweep terminal for the store the CLI stop did not open').toHaveLength(1);
+  // The CLI must see the graph and installation authorization stores already stopped by the daemon.
+  expect(existsSync(authorizationPidFile)).toBe(false);
+  expect(sweep).toHaveLength(2);
+  expect(sweep.filter(r => r.cluster === stopped.cluster)).toHaveLength(1);
+  expect(new Set(sweep.map(r => r.cluster)).size).toBe(2);
   expect(sweep.every(r => r.outcome === 'absent')).toBe(true);
   expect(sweep.every(r => r.postmasterPid === undefined && r.postmasterTicks === undefined && r.identity === undefined)).toBe(true);
   const release = startupClock(); appendFileSync(f.receipts, JSON.stringify({ event: 'fresh-serve-release', ...release }) + '\n');
@@ -107,7 +112,7 @@ test('S2 independent daemon stop precedes a fresh foreground server of the same 
    if (fresh!.child.exitCode !== null) { const result = await fresh!.result(); throw new Error(`${import.meta.path}:1: fresh serve exited ${result.code}: ${result.stdout}\n${result.stderr}`); }
    return observed(f).filter(r => r.event === 'api-cluster-open').length === 2;
   }, 'fresh real serve opened same cluster');
-  await until(async () => { try { return (await fetch(`http://127.0.0.1:${p}/api/products`)).ok; } catch { return false; } }, 'fresh serve API response');
+  await until(async () => { try { return (await fetch(`http://127.0.0.1:${p}/healthz`)).status === 204; } catch { return false; } }, 'fresh serve listener readiness');
   await until(() => observed(f).filter(r => r.fillSignalReady).length === 2, 'fresh fill signal handler');
   const newPid = Number(readFileSync(join(store, 'pgdata', 'postmaster.pid'), 'utf8').split('\n')[0]); const current = pair(newPid)!;
   expect(current).toBeDefined(); expect(current.state).not.toBe('Z'); expect(`${current.pid}:${current.ticks}`).not.toBe(`${old.pid}:${old.ticks}`);

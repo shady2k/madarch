@@ -1,4 +1,5 @@
 /// <reference lib="dom" />
+import { browserGoto } from './browser-session.js';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -116,7 +117,7 @@ runDescribe('wiki reader chrome (built app and Chromium)', () => {
   });
 
   test('first-fill wizard renders initial and inventory steps', async () => {
-    await page.goto(`${server!.url}/`, { waitUntil: 'domcontentloaded' });
+    await browserGoto(page, `${server!.url}/`, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('[data-testid="fill-wizard"]');
     await page.screenshot({ path: process.env.MADARCH_WIKI_SCREENSHOT ?? join(tmpdir(), `madarch-fill-wizard-${LANGUAGE}-${process.env.MADARCH_WIKI_WIDTH ?? 1150}.png`), fullPage: true });
     const heading = (): string => document.querySelector('.wizard-step h2')?.textContent ?? '';
@@ -175,7 +176,7 @@ runDescribe('wiki reader chrome (built app and Chromium)', () => {
   }, 30000);
 
   test('first-run overview cards render at the expected top padding and repository names stay intact', async () => {
-    await page.goto(`${server!.url}/`, { waitUntil: 'domcontentloaded' });
+    await browserGoto(page, `${server!.url}/`, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('[data-testid="fill-wizard"]');
     // The wizard is the full-width first-run view: the product overview stays
     // out of the way until the fill starts, and returns once a run exists.
@@ -220,7 +221,7 @@ runDescribe('wiki reader chrome (built app and Chromium)', () => {
   }, 30000);
 
   test('a reader sees one document title and no dead tab, card disclosure, or status strip', async () => {
-    await page.goto(`${server!.url}${PAGE_PATH}`, { waitUntil: 'domcontentloaded' });
+    await browserGoto(page, `${server!.url}${PAGE_PATH}`, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(
       ({ expectedPath, expectedTitle }) => location.pathname === expectedPath
         && document.querySelector('main h1')?.textContent?.trim() === expectedTitle,
@@ -250,10 +251,10 @@ runDescribe('wiki reader chrome (built app and Chromium)', () => {
     console.log(`Reader screenshot: ${SCREENSHOT}`);
   }, 30000);
   test('a reader sees the code repository in overview and its README and file tree page', async () => {
-    await page.goto(`${server!.url}/`, { waitUntil: 'domcontentloaded' });
+    await browserGoto(page, `${server!.url}/`, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('[data-testid="home-repositories"]');
     expect(await page.$eval('[data-testid="home-repositories"]', (el) => el.textContent)).toContain('sample');
-    await page.goto(`${server!.url}/r`, { waitUntil: 'domcontentloaded' });
+    await browserGoto(page, `${server!.url}/r`, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('[data-repo="sample"]');
     expect(await page.$eval('[data-repo="sample"]', (el) => el.textContent)).toContain('Sample repository');
     expect(await page.$eval('[data-repo="sample"]', (el) => el.textContent)).toContain('main.ts');

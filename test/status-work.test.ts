@@ -6,6 +6,7 @@
  * themselves and not the milliseconds they took. A file a person writes beside the server is still seen on the next
  * answer: the key is the stamp of the files the answer reads, not a clock.
  */
+import { browserFetch } from './browser-session.js';
 import { afterAll, beforeAll, describe, expect, mock, test, setDefaultTimeout } from 'bun:test';
 setDefaultTimeout(60_000);
 import { execFileSync } from 'node:child_process';
@@ -48,7 +49,7 @@ let folder: string;
 let server: StartedServer;
 
 const get = async (path: string): Promise<{ status: number; body: any }> => {
-  const response = await fetch(`${server.url}/products/${SHOP}${path}`);
+  const response = await browserFetch(`${server.url}/products/${SHOP}${path}`);
   return { status: response.status, body: await response.json() };
 };
 const countOf = (body: { kinds: { kind: string; count: number }[] }, kind: string): number | undefined => body.kinds.find((entry) => entry.kind === kind)?.count;

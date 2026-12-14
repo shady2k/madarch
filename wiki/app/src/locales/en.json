@@ -1,4 +1,12 @@
 {
+  "signIn": {
+    "title": "Sign in to Madarch",
+    "needLink": "Open the link printed by madarch login.",
+    "confirm": "Confirm sign-in on this browser.",
+    "failed": "Sign-in failed. Try again or get a new link with madarch login.",
+    "pending": "Signing in…",
+    "button": "Sign in"
+  },
   "applicability": {
     "state": {
       "not-searched": "Not searched",

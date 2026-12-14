@@ -7,6 +7,7 @@
  * The cases run a real `serve` process, kill it, and hold the child and the store's PostgreSQL server to two seconds.
  */
 import { useFixturePlugins } from './enabled-plugins-fixture.js';
+import { browserSession } from './browser-session.js';
 import { afterAll, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -210,7 +211,7 @@ async function serve(product: string): Promise<{ pid: number; url: string; child
   const url = `http://127.0.0.1:${String(port)}/products/${encodeURIComponent(basename(product))}`;
   const deadline = Date.now() + 60_000;
   for (;;) {
-    const answered = await fetch(`${url}/api/status`).then((response) => response.ok, () => false);
+    const answered = await fetch(new URL('/healthz', url)).then(response => response.status === 204, () => false);
     if (answered) break;
     if (Date.now() > deadline) throw new Error(`the server printed no answer at ${url} within 60 s`);
     await Bun.sleep(50);
@@ -294,12 +295,13 @@ test('a killed server takes a fill role running a fill, and the store\'s Postgre
   let child = running.child();
   while (child === undefined && Date.now() < deadline) { await Bun.sleep(20); child = running.child(); }
   expect(child).toBeDefined();
-  const pressed = await fetch(`${running.url}/api/fill-runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agent: null }) });
+  const read = await browserSession(new URL(running.url).origin, products);
+  const pressed = await read(`${running.url}/api/fill-runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agent: null }) });
   expect(pressed.status).toBe(202);
   // The fill stands running when the server dies: the role is inside a run, not between passes.
   let state = '';
   while (state !== 'running' && Date.now() < deadline) {
-    const status = await (await fetch(`${running.url}/api/status`)).json() as { fill?: { state?: string } };
+    const status = await (await read(`${running.url}/api/status`)).json() as { fill?: { state?: string } };
     state = status.fill?.state ?? '';
     if (state !== 'running') await Bun.sleep(20);
   }

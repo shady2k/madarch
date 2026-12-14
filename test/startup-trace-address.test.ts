@@ -25,7 +25,7 @@ for (const json of [false, true]) test(`S3 ${json ? 'JSON' : 'human'} address fo
  } stdout += decoder.decode(); })();
  try {
   const [code] = await Promise.all([child.exited, out, err]); expect(code, stdout + stderr).toBe(0); expect(receipt).toBe(true);
-  const parsed = records(stderr); const proof = parsed.findLast(r => r.phase === 'daemon.proof' && r.edge === 'terminal' && r.outcome === 'ok')!;
+  const parsed = records(stderr); const proof = parsed.find(r => r.phase === 'daemon.proof' && r.edge === 'terminal' && r.outcome === 'ok')!;
   const address = parsed.filter(r => r.phase === `address.write.${json ? 'json' : 'human'}`);
   expect(proof.sequence, 'address mark must follow proof').toBeLessThan(address[0]!.sequence); expect(address).toHaveLength(2);
   expect(address[1]!.outcome).toBe('ok'); expect(observed(f).some(r => r.pipeReceiptReleased)).toBe(true);

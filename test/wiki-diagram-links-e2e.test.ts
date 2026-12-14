@@ -5,6 +5,7 @@
  * unknown address. The walk needs a real browser and the built app: run it with `MADARCH_WIKI_E2E=1` after
  * `bun run build` in `wiki/app`, as an ordinary user.
  */
+import { browserFetch, browserGoto } from './browser-session.js';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -62,7 +63,7 @@ async function openDiagram(page: Page, renderer: Renderer, scheme: 'light' | 'da
     if (!url.pathname.endsWith('/render/diagram') || drawings[format] === undefined) return request.continue();
     return request.respond({ contentType: format === 'archify' ? 'text/html' : 'application/json', body: drawings[format] });
   });
-  await page.goto(entityUrl, { waitUntil: 'domcontentloaded' });
+  await browserGoto(page, entityUrl, { waitUntil: 'domcontentloaded' });
   await settleRole(page);
   await page.waitForSelector('[data-testid="diagram-renderer"]');
   await page.click(`[data-testid="diagram-renderer-${renderer}"]`);
@@ -103,7 +104,7 @@ run('a diagram press under a products home', () => {
     server = await startPreparedServer({ productHome: home, appFolder: APP, port: 0, log: () => undefined, errorLog: () => undefined });
     browser = await puppeteer.launch({ executablePath: resolveBrowserExecutable(), headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
     const base = `/products/${name}`;
-    const found = await (await fetch(`${server.url}${base}/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: '{ catalogueEntity(name: "code.file") { id } table: catalogueEntity(name: "code.table") { id } }' }) })).json() as { data?: { catalogueEntity?: { id?: string }; table?: { id?: string } } };
+    const found = await (await browserFetch(`${server.url}${base}/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: '{ catalogueEntity(name: "code.file") { id } table: catalogueEntity(name: "code.table") { id } }' }) })).json() as { data?: { catalogueEntity?: { id?: string }; table?: { id?: string } } };
     const entity = found.data?.catalogueEntity?.id;
     const table = found.data?.table?.id;
     if (typeof entity !== 'string' || typeof table !== 'string') throw new Error('the draft answers no catalogue entity for code.file or code.table');
@@ -136,7 +137,7 @@ run('a diagram press under a products home', () => {
     const page = await browser!.newPage();
     try {
       await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
-      await page.goto(entityUrl, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+      await browserGoto(page, entityUrl, { waitUntil: 'domcontentloaded', timeout: 60_000 });
       await settleRole(page);
       await page.waitForSelector('[data-testid="diagram-renderer"]', { timeout: 60_000 });
 
@@ -153,7 +154,7 @@ run('a diagram press under a products home', () => {
       expect((await landed(page, base)).startsWith(`${base}/e/`)).toBe(true);
 
       // LikeC4: a press on a node of the React Flow view walks to the page the server's link map names.
-      await page.goto(entityUrl, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+      await browserGoto(page, entityUrl, { waitUntil: 'domcontentloaded', timeout: 60_000 });
       await page.waitForSelector('[data-testid="diagram-renderer"]', { timeout: 60_000 });
       await page.click('[data-testid="diagram-renderer-likec4"]');
       await page.waitForFunction(() => {
@@ -177,7 +178,7 @@ run('a diagram press under a products home', () => {
       expect((await landed(page, base)).startsWith(`${base}/e/`)).toBe(true);
 
       // archify: its own page posts a node's press to the wiki, which opens the page.
-      await page.goto(entityUrl, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+      await browserGoto(page, entityUrl, { waitUntil: 'domcontentloaded', timeout: 60_000 });
       await page.waitForSelector('[data-testid="diagram-renderer"]', { timeout: 60_000 });
       await page.click('[data-testid="diagram-renderer-archify"]');
       const frame = await page.waitForFrame((held) => held.url().includes('/render/diagram') && held.url().includes('format=archify'), { timeout: 60_000 });

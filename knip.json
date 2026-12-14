@@ -22,6 +22,8 @@
     "test/type-checks/*.ts",
     "wiki/app/index.html",
     "wiki/app/src/main.tsx",
+    "wiki/app/login.html",
+    "wiki/app/src/login.tsx",
     "wiki/app/src/**/*.test.tsx",
     "wiki/app/src/**/*.test.ts",
     "wiki/app/test/**/*.test.ts",

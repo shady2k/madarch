@@ -4,12 +4,13 @@
  * reads. `scratchBase` answers a folder that exists and says which of the three it chose, and the agent choices route
  * turns "nowhere to write" into a sentence with the folder in it instead of a 500.
  */
+import { browserFetch, startBrowserServer as startServer } from './browser-session.js';
 import { afterEach, expect, test } from 'bun:test';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { madarchHome, scratchBase } from '../src/product/home.js';
-import { startServer, type StartedServer } from '../src/server/http.js';
+import { type StartedServer } from '../src/server/http.js';
 
 const FAKE_AGENT = join(import.meta.dir, 'fixtures', 'acp-fake-agent', 'acp-fake-agent.ts');
 const made: string[] = [];
@@ -100,7 +101,7 @@ test('the agent choices route answers 409 with the folder it could not make, nev
     env: { HOME: join(where, 'user'), PATH: `${bin}:${process.env.PATH ?? ''}`, TMPDIR: join(where, 'gone'), TMP: join(where, 'gone'), MADARCH_HOME: blocked },
   });
   servers.push(server);
-  const response = await fetch(`${server.url}/api/agent-choices?agent=claude-code`);
+  const response = await browserFetch(`${server.url}/api/agent-choices?agent=claude-code`);
   const body = await response.text();
   expect(response.status).toBe(409);
   expect(body).toContain(join(blocked, 'tmp'));

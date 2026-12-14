@@ -3,6 +3,7 @@
  * long .md and a binary is filled with disk and git, and the file pages are photographed at 1150, 1920 and 390 in light
  * and dark. Run: MADARCH_U3_SHOTS=1 CHROME=... bun test test/u3-shots.test.ts
  */
+import { browserFetch, browserGoto } from './browser-session.js';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -54,13 +55,13 @@ run('a file page shows its text', () => {
 
   test('the fill reads the product tree and each file page shows its text', async () => {
     const base = server!.url.endsWith('/') ? server!.url : `${server!.url}/`;
-    const answer = await fetch(`${base}api/fill-selected`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected: ['code.file'], pluginsOnly: true }) });
+    const answer = await browserFetch(`${base}api/fill-selected`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected: ['code.file'], pluginsOnly: true }) });
     expect(answer.status).toBe(202);
     void ((await answer.json()) as { runId: string }).runId;
     let state = 'running';
     let last: unknown = null;
     for (let at = 0; at < 120; at += 1) {
-      const status = (await (await fetch(`${base}api/status`)).json()) as { fill: { state: string; message?: string } };
+      const status = (await (await browserFetch(`${base}api/status`)).json()) as { fill: { state: string; message?: string } };
       state = status.fill.state;
       last = status.fill;
       if (['done', 'failed', 'stopped'].includes(state)) break;
@@ -69,7 +70,7 @@ run('a file page shows its text', () => {
     if (state !== 'done') console.info('FILL', JSON.stringify(last).slice(0, 700));
     expect(state).toBe('done');
     const file = async (path: string): Promise<string> => {
-      const found = (await (await fetch(`${base}graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: `{ allCodeFile(where: { path: { _eq: ${JSON.stringify(path)} } }, first: 1) { edges { node { id } } } }` }) })).json()) as { data?: { allCodeFile?: { edges: { node: { id: string } }[] } } };
+      const found = (await (await browserFetch(`${base}graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: `{ allCodeFile(where: { path: { _eq: ${JSON.stringify(path)} } }, first: 1) { edges { node { id } } } }` }) })).json()) as { data?: { allCodeFile?: { edges: { node: { id: string } }[] } } };
       const id = found.data?.allCodeFile?.edges[0]?.node.id;
       if (id === undefined) throw new Error(`no code.file for ${path}`);
       return id;
@@ -108,7 +109,7 @@ run('a file page shows its text', () => {
     try {
       const open = async (id: string): Promise<Measured> => {
         await page.setViewport({ width: 1150, height: 1080 });
-        await page.goto(`${base}e/code.file/${encodeURIComponent(id)}`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+        await browserGoto(page, `${base}e/code.file/${encodeURIComponent(id)}`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
         const role = await page.waitForSelector('[data-testid="role-first"]', { timeout: 8_000 }).catch(() => null);
         if (role !== null) { await page.click('[data-testid="role-first-continue"]'); }
         const shown = await page.waitForSelector('[data-testid="file-text-source"], [data-testid="file-text-rendered"], [data-testid="file-text-binary"], [data-testid="file-text-error"]', { timeout: 30_000 }).catch(async () => { console.info('PAGE TEXT', (await page.evaluate(() => document.body.textContent ?? '')).slice(-400)); console.info('PAGE ERRORS', errors.join(' | ').slice(0, 400)); return null; });

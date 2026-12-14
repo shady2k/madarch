@@ -6,6 +6,7 @@
  * the same `allow`. The home's pages and the app's files still answer HEAD, because no route is registered for them.
  */
 import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { browserSession } from './browser-session.js';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -17,6 +18,7 @@ import { SAMPLE_IDENTITY, makeProduct } from './knowledge-fixture.js';
 
 let work = '';
 let server: StartedServer | undefined;
+let browserFetch: Awaited<ReturnType<typeof browserSession>>;
 
 beforeAll(async () => {
   work = mkdtempSync(join(tmpdir(), 'madarch-http-head-'));
@@ -33,6 +35,7 @@ beforeAll(async () => {
   mkdirSync(app);
   writeFileSync(join(app, 'index.html'), '<!doctype html><title>app</title>');
   server = await startPreparedServer({ productHome: home, appFolder: app, knowledgeRoot: join(work, 'store'), port: 0, log: () => undefined, errorLog: () => undefined });
+  browserFetch = await browserSession(server.url, home);
 }, 120_000);
 
 afterAll(async () => {
@@ -41,32 +44,32 @@ afterAll(async () => {
 });
 
 test('a HEAD on the reset route answers 405 and never reaches the reset', async () => {
-  const preview = await fetch(`${server!.url}/products/shop/api/reset`);
+  const preview = await browserFetch(`${server!.url}/products/shop/api/reset`);
   expect(preview.status).toBe(200);
   const plan = await preview.json();
-  const checked = await fetch(`${server!.url}/products/shop/api/reset`, { method: 'HEAD' });
+  const checked = await browserFetch(`${server!.url}/products/shop/api/reset`, { method: 'HEAD' });
   expect(checked.status).toBe(405);
   expect(checked.headers.get('allow')).toBe('GET, POST');
   // A reset would have removed the plan's pages and emptied the store; the product still answers what it did.
-  expect(await (await fetch(`${server!.url}/products/shop/api/reset`)).json()).toEqual(plan);
-  expect((await fetch(`${server!.url}/products/shop/api/status`)).status).toBe(200);
+  expect(await (await browserFetch(`${server!.url}/products/shop/api/reset`)).json()).toEqual(plan);
+  expect((await browserFetch(`${server!.url}/products/shop/api/status`)).status).toBe(200);
 }, 60_000);
 
 test('a HEAD on a route that reads and writes answers the read method, never the write one', async () => {
-  const settings = await fetch(`${server!.url}/products/shop/api/settings`, { method: 'HEAD' });
+  const settings = await browserFetch(`${server!.url}/products/shop/api/settings`, { method: 'HEAD' });
   expect(settings.status).toBe(405);
   expect(settings.headers.get('allow')).toBe('GET, POST');
-  expect((await fetch(`${server!.url}/products/shop/api/product-settings`, { method: 'HEAD' })).status).toBe(405);
+  expect((await browserFetch(`${server!.url}/products/shop/api/product-settings`, { method: 'HEAD' })).status).toBe(405);
 }, 60_000);
 
 test('a HEAD on the change stream opens no subscription', async () => {
-  const events = await fetch(`${server!.url}/products/shop/api/events`, { method: 'HEAD' });
+  const events = await browserFetch(`${server!.url}/products/shop/api/events`, { method: 'HEAD' });
   expect(events.status).toBe(405);
   expect(events.headers.get('allow')).toBe('GET');
   // The stream still opens for a reader that reads it, so the refusal is the check's, not the route's.
   const reader = new AbortController();
   try {
-    const opened = await fetch(`${server!.url}/products/shop/api/events`, { signal: reader.signal });
+    const opened = await browserFetch(`${server!.url}/products/shop/api/events`, { signal: reader.signal });
     expect(opened.status).toBe(200);
     expect(opened.headers.get('content-type') ?? '').toContain('text/event-stream');
     await opened.body?.cancel();
@@ -77,7 +80,7 @@ test('a HEAD on the change stream opens no subscription', async () => {
 
 test('the home pages and the app files still answer a HEAD, as they always did', async () => {
   for (const path of ['/products/shop/', '/products/shop/p/product-settings']) {
-    const response = await fetch(`${server!.url}${path}`, { method: 'HEAD' });
+    const response = await browserFetch(`${server!.url}${path}`, { method: 'HEAD' });
     expect({ path, status: response.status }).toEqual({ path, status: 200 });
     expect(await response.text()).toBe('');
   }
@@ -86,11 +89,11 @@ test('the home pages and the app files still answer a HEAD, as they always did',
 test('the route and the refusal beside it judge one path, whatever its escapes', async () => {
   // The framework matches the path with its percent escapes read; the refusal reads the same form, so a wrong method
   // on an escaped path is the 405 its route answers, and an escaped unknown path is the 404 its escape spells.
-  expect((await fetch(`${server!.url}/products/shop/api/%73tatus`)).status).toBe(200);
-  const refused = await fetch(`${server!.url}/products/shop/api/%73tatus`, { method: 'DELETE' });
+  expect((await browserFetch(`${server!.url}/products/shop/api/%73tatus`)).status).toBe(200);
+  const refused = await browserFetch(`${server!.url}/products/shop/api/%73tatus`, { method: 'DELETE' });
   expect(refused.status).toBe(405);
   expect(refused.headers.get('allow')).toBe('GET');
-  const unknown = await fetch(`${server!.url}/products/shop/api/%6eope`);
+  const unknown = await browserFetch(`${server!.url}/products/shop/api/%6eope`);
   expect(unknown.status).toBe(404);
   const refusedBody = await unknown.json() as { message?: string; error?: { message?: string } };
   expect(refusedBody.message ?? refusedBody.error?.message ?? '').toContain('no such path "/api/nope"');

@@ -1,3 +1,4 @@
+import { browserSession, browserSessionFromLink } from './browser-session.js';
 /**
  * The `madarch` command's `init` subcommand (docs/changes/draft-product/
  * capabilities/product-repository.md, requirement draft): the library
@@ -99,8 +100,9 @@ if (process.argv.includes('daemon-serve')) {
     const read = readKinds(facts.folder);
     if (!read.present || read.manifest.catalog === undefined) throw new Error(`${facts.folder}/madarch/catalog.yaml:1: fixture catalogue missing`);
     const expected = [...read.manifest.catalog.kinds.keys()].sort();
+    const access = await browserSession(new URL(facts.url).origin, home);
     type RenameStatus = { publication?: string; kinds: { kind: string }[]; filled: boolean; chosenAgent: string | null };
-    const statusAt = async (url: string): Promise<RenameStatus> => (await fetch(`${url}api/status`)).json() as Promise<RenameStatus>;
+    const statusAt = async (url: string): Promise<RenameStatus> => (await access(`${url}api/status`)).json() as Promise<RenameStatus>;
     const publishedAt = async (url: string): Promise<RenameStatus> => {
       let status: RenameStatus | undefined;
       for (let tries = 0; tries < 600; tries++) {
@@ -124,7 +126,7 @@ if (process.argv.includes('daemon-serve')) {
     expect(status.kinds.map((one) => one.kind).sort(), JSON.stringify(status)).toEqual(expected);
     // A rename keeps the product's kinds: every one of them stands after the publication settles.
     expect(status.kinds.map((one) => one.kind).sort()).toEqual(expected);
-    expect((await fetch(`${facts.url}api/product`)).status).toBe(404);
+    expect((await access(`${facts.url}api/product`)).status).toBe(404);
     expect((JSON.parse(readFileSync(record, 'utf8')) as { pid: number }).pid).toBe(pid);
     expect(status).toMatchObject({ filled: false, chosenAgent: null });
   }, 180_000);
@@ -147,9 +149,10 @@ if (process.argv.includes('daemon-serve')) {
           const facts = JSON.parse(run.stdout) as { folder: string; url: string; template: string };
           expect(facts.template).toBe(template ?? 'none');
           for (const file of ['catalog.yaml', 'kinds', 'workflows.yaml']) expect(existsSync(join(facts.folder, 'madarch', file))).toBe(template !== undefined);
-          const status = await (await fetch(`${facts.url}api/status`)).json() as { manifest: string };
+          const access = await browserSession(new URL(facts.url).origin, home);
+          const status = await (await access(`${facts.url}api/status`)).json() as { manifest: string };
           expect(status.manifest).toBe(template === undefined ? 'no-manifest' : 'not-filled');
-          expect((await fetch(facts.url)).ok).toBeTrue();
+          expect((await access(facts.url)).ok).toBeTrue();
           const product = readProduct(facts.folder);
           expect(product.ok && product.product.repos.length).toBe(checkout ? 1 : 0);
         } finally { stopDaemon({ home }); }
@@ -228,8 +231,10 @@ if (process.argv.includes('daemon-serve')) {
       expect(productFolder).toBeDefined();
       expect(existsSync(join(productFolder!, 'madarch', 'catalog.yaml'))).toBeTrue();
       expect(existsSync(opened)).toBeTrue();
-      const url = readFileSync(opened, 'utf8');
-      expect((await fetch(url)).ok).toBeTrue();
+      const link = new URL(readFileSync(opened, 'utf8'));
+      expect(link.pathname).toBe('/login');
+      const access = await browserSessionFromLink(link);
+      expect((await access('/')).ok).toBeTrue();
       const read = readProduct(productFolder!);
       expect(read.ok && read.product.repos.length).toBe(checkout ? 1 : 0);
     }, 60_000);
@@ -258,7 +263,8 @@ describe('madarch init', () => {
     expect(exitCode).toBe(0);
     const url = stdout.match(/The wiki is running at (http:\/\/\S+)/)?.[1];
     expect(url).toBe(`http://127.0.0.1:${port}/products/idea-${todayName()}/`);
-    expect((await fetch(url!)).ok).toBeTrue();
+    const access = await browserSession(new URL(url!).origin, join(home, 'products'));
+    expect((await access(url!)).ok).toBeTrue();
     expect(stopDaemon({ home: join(home, 'products') })).toBe(0);
   });
 
@@ -356,7 +362,8 @@ describe('madarch init', () => {
       expect('portNote' in facts).toBe(false);
       expect(facts.url).toBe(`http://127.0.0.1:${facts.port}/products/idea-${todayName()}/`);
       expect(facts.pid).toBeGreaterThan(0);
-      const answer = await fetch(`${facts.url}api/product`);
+      const access = await browserSession(new URL(facts.url).origin, join(home, 'products'));
+      const answer = await access(`${facts.url}api/product`);
       expect((await answer.json() as { id: string }).id).toBe(facts.id);
     } finally { stopDaemon({ home: join(home, 'products') }); }
   });
@@ -386,7 +393,8 @@ describe('madarch init', () => {
       expect(second.stdout).toContain(`madarch stop --home ${products}`);
       expect(second.stdout).toContain(`madarch start --home ${products} --port ${otherPort}`);
       expect(second.stdout).not.toContain('was ignored');
-      const served = await fetch(`http://127.0.0.1:${firstPort}/products/idea-${todayName()}-2/api/product`);
+      const access = await browserSession(`http://127.0.0.1:${firstPort}`, products);
+      const served = await access(`/products/idea-${todayName()}-2/api/product`);
       expect(served.ok).toBeTrue();
     } finally { expect(stopDaemon({ home: products })).toBe(0); }
   });
@@ -660,7 +668,8 @@ describe('madarch init', () => {
       expect(facts.template).toBe('none');
       expect(existsSync(join(facts.folder, 'madarch', 'kinds.yaml'))).toBeFalse();
       expect(existsSync(join(facts.folder, 'madarch', 'workflows.yaml'))).toBeFalse();
-      expect((await fetch(facts.url)).ok).toBeTrue();
+      const access = await browserSession(new URL(facts.url).origin, home);
+      expect((await access(facts.url)).ok).toBeTrue();
       expect(readFileSync(join(work, 'notes.txt'), 'utf8')).toBe('keep');
     } finally { stopDaemon({ home }); }
   }, 30_000);

@@ -7,6 +7,7 @@ import { absolutePathOf, moduleSet, resolveModuleSpecifier, type ModuleSet } fro
 import { orderedViolations, type ArchitectureViolation } from './violation.js';
 
 const PREPARE = 'src/adapters/prepare-store.ts';
+const BROWSER_AUTHORIZATION = 'src/adapters/schemas/browser-authorization.ts';
 const STAMP = 'src/adapters/schema-stamp.ts';
 const DEFINITION = 'src/adapters/schemas/graph-definition.ts';
 const OWNERS = new Set(['src/adapters/store-preparation-owner.ts', 'src/product/daemon.ts', 'src/product/cli.ts']);
@@ -17,6 +18,14 @@ function schema(file: string): boolean {
 
 function preparation(file: string): boolean {
   return schema(file) || file === PREPARE || file === STAMP;
+}
+
+function mayImportPreparation(file: string, target: string): boolean {
+  // The installation database is prepared only at HTTP listener startup. Product readers
+  // and the local code issuer open the prepared database without changing its schema.
+  if (target === BROWSER_AUTHORIZATION) return file === 'src/server/http.ts';
+  if (file === BROWSER_AUTHORIZATION) return false;
+  return target === PREPARE ? OWNERS.has(file) : preparation(file) && file !== DEFINITION;
 }
 
 /** Imports, calls and SQL literals are read from syntax trees, not source-text patterns. */
@@ -31,7 +40,7 @@ export async function schemaPreparationViolations(root: string, modules: ModuleS
     for (const statement of names.imports) {
       const target = resolveModuleSpecifier(modules, file, statement.specifier);
       if (target !== null && preparation(target) && target !== DEFINITION) {
-        const allowed = target === PREPARE ? OWNERS.has(file) : preparation(file) && file !== DEFINITION;
+        const allowed = mayImportPreparation(file, target);
         if (!allowed) add(statement.line, target);
       } else if (!preparation(file) && statement.names.includes('createSchemaOnce')) {
         add(statement.line, 'createSchemaOnce');
@@ -40,7 +49,7 @@ export async function schemaPreparationViolations(root: string, modules: ModuleS
     for (const call of names.literalCalls) {
       const target = resolveModuleSpecifier(modules, file, call.value) ?? (modules.known.has(call.value) ? call.value : null);
       if (target === null || !preparation(target) || target === DEFINITION) continue;
-      const allowed = target === PREPARE ? OWNERS.has(file) : preparation(file) && file !== DEFINITION;
+      const allowed = mayImportPreparation(file, target);
       if (!allowed && !names.imports.some((statement) => statement.line === call.line && statement.specifier === call.value)) add(call.line, target);
     }
     const path = absolutePathOf(root, file);

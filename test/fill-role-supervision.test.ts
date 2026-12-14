@@ -13,6 +13,7 @@
  * costs this project about 19 s on a runner (the note in `test/slow-files.json`), so it cannot share a blocking file with
  * these cases and stay inside the 30-second rule.
  */
+import { startBrowserServer as startServer } from './browser-session.js';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -20,7 +21,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDraft } from '../src/product/draft.js';
 import { knowledgeRootOf } from '../src/product/store.js';
-import { startServer, superviseFillRole, type FillRoleChild, type FillRoleTiming } from '../src/server/http.js';
+import { superviseFillRole, type FillRoleChild, type FillRoleTiming } from '../src/server/http.js';
 import { gitEnv } from './git-env.js';
 import { retainTestStorePreparationOwner } from './prepared-server.js';
 

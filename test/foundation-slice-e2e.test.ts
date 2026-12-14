@@ -1,3 +1,4 @@
+import { browserGoto } from './browser-session.js';
 import { KnowledgeProduct } from '../src/knowledge/product.js';
 import { callProductTool } from './product-command-fixture.js';
 /**
@@ -855,7 +856,7 @@ run('the foundation slice on a product the test builds itself', () => {
     /** One address of the wiki, read as a person reads it: the first-visit role question answered once. */
     const open = async (address: string): Promise<string> => {
       await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
-      await page.goto(`${server!.url}${address}`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+      await browserGoto(page, `${server!.url}${address}`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
       const dialog = await page.waitForSelector('[data-testid="role-first"]', { timeout: 8_000 }).catch(() => null);
       if (dialog !== null) {
         await page.click('[data-testid="role-first-continue"]');
@@ -934,7 +935,7 @@ run('the foundation slice on a product the test builds itself', () => {
     const page = await (await ensureBrowser()).newPage();
     try {
       await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
-      await page.goto(`${server.url}/p/catalogue`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+      await browserGoto(page, `${server.url}/p/catalogue`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
       const dialog = await page.waitForSelector('[data-testid="role-first"]', { timeout: 8_000 }).catch(() => null);
       if (dialog !== null) {
         await page.click('[data-testid="role-first-continue"]');

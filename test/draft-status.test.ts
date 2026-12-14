@@ -1,11 +1,12 @@
 /** A draft's status must not create a database just to collect Problems without a manifest. */
+import { browserFetch, startBrowserServer as startServer } from './browser-session.js';
 import { afterAll, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDraft } from '../src/product/draft.js';
 import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
-import { startServer } from '../src/server/http.js';
+
 import { gitEnv } from './git-env.js';
 import { SAMPLE_IDENTITY } from './knowledge-fixture.js';
 
@@ -23,7 +24,7 @@ test('polling a draft leaves its database absent', async () => {
   const server = await startServer({ productFolder: draft.folder, knowledgeRoot: knowledgeRootOf(home), appFolder: app, port: 0, log: () => undefined, errorLog: () => undefined });
   try {
     for (let at = 0; at < 3; at += 1) {
-      const response = await fetch(`${server.url}/api/status`);
+      const response = await browserFetch(`${server.url}/api/status`);
       expect(response.status).toBe(200);
       const body = await response.json();
       expect(body.manifest).toBe('not-filled');

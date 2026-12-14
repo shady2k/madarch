@@ -4,6 +4,7 @@
  * pressing «Не проблема» or «Создать задачу» on a problem the page had just listed answered a false 404. The three
  * paths now say the timeout they met, and no count of zero stands for a listing that was never read.
  */
+import { browserFetch } from './browser-session.js';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -97,7 +98,7 @@ afterAll(async () => {
 });
 
 const answer = async (path: string, init?: RequestInit): Promise<{ status: number; body: Record<string, unknown> }> => {
-  const response = await fetch(`${server!.url}/products/${PRODUCT}${path}`, { ...init, headers: { accept: 'application/json', ...(init?.body === undefined ? {} : { 'content-type': 'application/json' }) } });
+  const response = await browserFetch(`${server!.url}/products/${PRODUCT}${path}`, { ...init, headers: { accept: 'application/json', ...(init?.body === undefined ? {} : { 'content-type': 'application/json' }) } });
   return { status: response.status, body: (await response.json()) as Record<string, unknown> };
 };
 

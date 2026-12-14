@@ -69,3 +69,11 @@ route and the 405 or 404 beside it never judge two spellings of one path.
 - Hono is one more npm dependency, held by the lockfile like the rest.
 - The request frame — watchdog, trace, one log line, the protocol header — is
   still ours, because it is this server's observability, not routing.
+
+
+The HTTP authorization amendment in [ADR 0031](0031-madarch-wiki-first-roles-and-identity.md#amendment-http-sign-in)
+adds a boundary around both Hono apps. Each request either ends at an exact
+method-and-path entry in the sign-in and technical route table, or passes the
+session check before entering the authenticated apps. The Hono registrations,
+including operation registry routes and wiki fallbacks, run inside that
+boundary.

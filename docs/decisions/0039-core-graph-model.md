@@ -1007,7 +1007,12 @@ The permitted physical inventory is (a) graph-core DDL enumerated by its
 migration version, including item 25's assertion attachments; (b) generated
 kind/value/index tables exactly reproduced from installed contract uids and
 versions; (c) the installed pg-boss version's schema and objects; (d) registered
-rebuildable cache objects; (e) registered raw telemetry sinks/rotation paths.
+rebuildable cache objects; (e) registered raw telemetry sinks/rotation paths;
+(f) the installation authorization database, whose only application tables
+are `auth_principals`, `auth_login_codes` and `auth_browser_sessions` (ALX-4009).
+The inventory includes the primary key indexes and the two unique principal
+indexes for local ownership and bound OIDC identities. Authorization
+tables are outside every product store and survive a product reset.
 No arbitrary table prefix grants admission. A generated inventory includes
 columns, FKs, constraints and indexes; compare the actual schema to it and the
 pg-boss migration inventory on startup and in CI. Unknown objects refuse normal

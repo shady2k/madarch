@@ -6,6 +6,7 @@
  * written under MADARCH_WIKI_SHOTS (default /work/shots). Run with MADARCH_WIKI_E2E=1 after `bun run build` in
  * `wiki/app`, as an ordinary user, with MADARCH_PLUGIN_SANDBOX=off.
  */
+import { browserFetch, browserGoto } from './browser-session.js';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -112,7 +113,7 @@ run('the fill flow on a product filled with disk and git', () => {
     try {
       await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
       await page.evaluateOnNewDocument(() => { try { window.localStorage.setItem('madarch-wiki-language', 'ru'); } catch { /* no storage */ } });
-      await page.goto(`${server!.url}/p/catalogue`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+      await browserGoto(page, `${server!.url}/p/catalogue`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
       const roleDialog = await page.waitForSelector('[data-testid="role-first"]', { timeout: 15_000 }).catch(() => null);
       if (roleDialog !== null) {
         await shotAt('role-first', 1440, 900);
@@ -187,7 +188,7 @@ run('the fill flow on a product filled with disk and git', () => {
       await page.screenshot({ path: join(SHOTS, 'run-ru.png') });
       // The home after the fill: the product's own name, its repositories and what the graph holds; no first-run card,
       // no separate search section and no raw kind table.
-      await page.goto(`${server!.url}/`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+      await browserGoto(page, `${server!.url}/`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
       await page.waitForSelector('[data-testid="page-title"]', { timeout: 60_000 });
       await page.evaluate(() => { const column = document.querySelector('[data-testid="shell-content"]'); if (column !== null) column.scrollTop = 0; });
       expect(await page.$('[data-testid="first-run"]')).toBeNull();
@@ -195,37 +196,37 @@ run('the fill flow on a product filled with disk and git', () => {
       await shotAt('home-filled', 1440, 900);
       await shotAt('home-filled', 390, 844);
       // A file page: the title is the file's name, its path stands under it, and its tabs are the page's own.
-      const foundFiles = await (await fetch(`${server!.url}/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: '{ allCodeFile(first: 1) { edges { node { id path } } } }' }) })).json() as { data?: { allCodeFile?: { edges?: { node?: { id?: string; path?: string } }[] } } };
+      const foundFiles = await (await browserFetch(`${server!.url}/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: '{ allCodeFile(first: 1) { edges { node { id path } } } }' }) })).json() as { data?: { allCodeFile?: { edges?: { node?: { id?: string; path?: string } }[] } } };
       const file = foundFiles.data?.allCodeFile?.edges?.[0]?.node;
       if (file?.id !== undefined) {
-        await page.goto(`${server!.url}/e/code.file/${encodeURIComponent(file.id)}`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+        await browserGoto(page, `${server!.url}/e/code.file/${encodeURIComponent(file.id)}`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
         await page.waitForSelector('[data-testid="page-title"]', { timeout: 60_000 });
         expect(await page.$eval('[data-testid="page-title"]', (element) => element.textContent?.trim() ?? '')).toBe(file.path?.split('/').at(-1) ?? '');
         await shotAt('file-page', 1440, 900);
       }
       await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
-      await page.goto(`${server!.url}/p/runs`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+      await browserGoto(page, `${server!.url}/p/runs`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
       await page.waitForSelector('[data-testid="runs-run"]', { timeout: 60_000 });
       await shotAt('runs', 1440, 900);
       await shotAt('runs', 390, 844);
 
       await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
-      await page.goto(`${server!.url}/p/problems`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+      await browserGoto(page, `${server!.url}/p/problems`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
       await page.waitForSelector('[data-testid="problems-page"]', { timeout: 60_000 });
       await page.waitForSelector('[data-testid="problem-category"]', { timeout: 60_000 });
       const sidebarCount = Number(await page.$eval('[data-testid="nav-problems-count"]', (element) => element.textContent ?? '').catch(() => '0'));
       const total = await page.$eval('[data-testid="problems-total"]', (element) => element.textContent ?? '');
       expect(sidebarCount).toBe(Number(/\d+/u.exec(total)?.[0] ?? '0'));
       await page.screenshot({ path: join(SHOTS, 'problems-ru.png') });
-      await page.goto(`${server!.url}/p/sources`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+      await browserGoto(page, `${server!.url}/p/sources`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
       await page.waitForSelector('[data-testid="sources-page"]', { timeout: 60_000 });
       await page.screenshot({ path: join(SHOTS, 'sources-ru.png') });
-      await page.goto(`${server!.url}/p/settings`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+      await browserGoto(page, `${server!.url}/p/settings`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
       await page.waitForSelector('[data-testid="settings-page"]', { timeout: 60_000 });
       await page.screenshot({ path: join(SHOTS, 'settings-ru.png') });
       // The top bar's search stays on a page and opens the search page with the text in its address; the home keeps no
       // second search section of its own.
-      await page.goto(`${server!.url}/p/catalogue`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+      await browserGoto(page, `${server!.url}/p/catalogue`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
       await page.waitForSelector('[data-testid="top-search"]', { timeout: 60_000 });
       await page.click('[data-testid="top-search"]');
       await page.keyboard.type('index');
@@ -255,7 +256,7 @@ run('the fill flow on a product filled with disk and git', () => {
     try {
       await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
       await page.evaluateOnNewDocument(() => { try { window.localStorage.setItem('madarch-wiki-language', 'ru'); } catch { /* no storage */ } });
-      await page.goto(`${planServer!.url}/`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+      await browserGoto(page, `${planServer!.url}/`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
       await settleRole(page);
       await page.waitForSelector('[data-testid="first-run"]', { timeout: 60_000 });
       expect(await page.$eval('[data-testid="page-title"]', (element) => element.textContent?.trim() ?? '')).toBe('agent-plan');
@@ -268,7 +269,7 @@ run('the fill flow on a product filled with disk and git', () => {
       await shotAt('first-run', 1440, 900);
       await shotAt('first-run', 390, 844);
       await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
-      await page.goto(`${planServer!.url}/p/catalogue?select=1`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+      await browserGoto(page, `${planServer!.url}/p/catalogue?select=1`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
       await page.waitForSelector('[data-testid="catalogue-kind-check-code.file"]', { timeout: 60_000 });
       await page.$eval('[data-testid="catalogue-kind-check-code.file"]', (element) => (element as HTMLInputElement).click());
       await page.waitForFunction(() => (document.querySelector('[data-testid="catalogue-selected-count"]')?.textContent ?? '').includes('Выбран 1 вид'), { timeout: 30_000 });
@@ -320,10 +321,10 @@ run('the fill flow on a product filled with disk and git', () => {
       await page.click('[data-testid="prepare-change"]');
       await page.waitForSelector('[data-testid="catalogue-bottom"]', { timeout: 30_000 });
       expect(await page.$eval('[data-testid="catalogue-kind-check-code.file"]', (element) => (element as HTMLInputElement).checked)).toBe(true);
-      const found = await (await fetch(`${planServer!.url}/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: '{ catalogueEntity(name: "code.file") { id } }' }) })).json() as { data?: { catalogueEntity?: { id?: string } } };
+      const found = await (await browserFetch(`${planServer!.url}/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: '{ catalogueEntity(name: "code.file") { id } }' }) })).json() as { data?: { catalogueEntity?: { id?: string } } };
       const id = found.data?.catalogueEntity?.id;
       expect(id).toBeString();
-      await page.goto(`${planServer!.url}/e/catalogue/${encodeURIComponent(id!)}`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+      await browserGoto(page, `${planServer!.url}/e/catalogue/${encodeURIComponent(id!)}`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
       await page.waitForSelector('[data-testid="fill-kind"]', { timeout: 60_000 });
       await shotAt('kind-fill', 1440, 900);
       await shotAt('kind-fill', 390, 844);
@@ -354,12 +355,12 @@ run('the fill flow on a product filled with disk and git', () => {
       await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
       await page.evaluateOnNewDocument(() => { try { window.localStorage.setItem('madarch-wiki-language', 'ru'); } catch { /* no storage */ } });
       // The catalogue's selection mode stands at its own address.
-      await page.goto(`${emptyServer!.url}/p/catalogue?select=1`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+      await browserGoto(page, `${emptyServer!.url}/p/catalogue?select=1`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
       await settleRole(page);
       await page.waitForSelector('[data-testid="catalogue-bottom"]', { timeout: 30_000 });
       expect(new URL(page.url()).searchParams.get('select')).toBe('1');
       // The owner's first page: the top bar's «Заполнить…» opens the catalogue's selection mode.
-      await page.goto(`${emptyServer!.url}/`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+      await browserGoto(page, `${emptyServer!.url}/`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
       await page.waitForSelector('[data-testid="fill-entry"]', { timeout: 60_000 });
       await shotAt('empty-home', 1440, 900);
       await page.click('[data-testid="fill-entry"]');

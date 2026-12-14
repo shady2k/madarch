@@ -82,3 +82,41 @@ blocks per role.
 - The exact wording and storage of the "how verified" mark on a written file.
 - Which OIDC flow the local madarch tries first, device or browser.
 - How the manifest names the per-role blocks.
+
+
+## Amendment (HTTP sign-in)
+
+The HTTP entry requires authentication before it selects a product, redirects,
+serves wiki pages, or dispatches operations. The pre-login surface serves the
+sign-in page and its listed static files, the one-time code exchange, and
+data-less liveness and daemon proof. The API uses the standard JSON refusal for
+missing or invalid credentials.
+
+The local operator runs `madarch start` or `madarch login` to get a link with
+a five-minute code in the URL fragment. The reader confirms the code on the
+page. A single PostgreSQL transaction spends the code and creates the session.
+The browser holds a persistent HttpOnly, SameSite=Lax session cookie. The
+session renews during continued use. Cookie-authenticated writes require a
+matching Origin and the session's CSRF token. HTTPS sessions use Secure
+cookies. HTTP remains available on loopback and the LAN. A network HTTP
+listener prints a startup warning.
+
+For a TLS-terminating reverse proxy on the same machine, start the daemon on
+loopback with `MADARCH_PUBLIC_URL=https://wiki.example.org madarch start`.
+The proxy preserves the external Host and replaces `X-Forwarded-Proto` with
+`https` on HTTPS requests. The daemon accepts that scheme only from a loopback
+connection to the configured host. `madarch start` and `madarch login` print
+links for the saved external origin. Restart the daemon to change or remove
+this setting.
+
+CLI commands that address a running server require explicit authentication.
+Local sign-in codes are issued by the sign-in commands and remain a browser
+credential. Fill agents continue to use their scoped run tokens.
+
+The installation authorization database holds irreversible hashes of login
+codes and browser credentials. It lives separately from each product's graph.
+Installation database preparation creates a single local person with a stable
+UUID. Browser codes and sessions refer to that principal. People and service
+accounts share the principal table. An OIDC issuer and subject can be bound
+later and the pair is unique when both values are present. The existing Git authorship contract continues
+to govern commits. This amendment covers the person's browser session.

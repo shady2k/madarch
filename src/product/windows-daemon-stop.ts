@@ -4,7 +4,8 @@ import { withSpanSync } from '../obs/trace.js';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, win32 } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { withUnusedPostgresStore } from '../adapters/postgres-cluster.js';
+import { authorizationStoreOf } from '../adapters/browser-authorization.js';
+import { clusterPaths, withUnusedPostgresStore } from '../adapters/postgres-cluster.js';
 import { postgresInstallFolder, postgresProgram } from '../adapters/postgres-builds.js';
 import { commandLineArguments, preparationInProgress, runsOnDataDir } from '../adapters/postgres-preparation-record.js';
 import { endWindowsProcesses, listWindowsProcesses, type WindowsEndResult, type WindowsProcess } from '../adapters/windows-processes.js';
@@ -94,7 +95,7 @@ export function stopWindowsDaemon(
     alive?: (pid: number) => boolean;
     pgCtl?: string;
     stopStore?: (program: string, folder: string) => boolean;
-    /** The store data folders under the home's knowledge root, or the error that stopped the listing. */
+    /** The home's PostgreSQL data folders, or the error that stopped the listing. */
     storeFolders?: () => string[] | Error;
     withUnusedStore?: typeof withUnusedPostgresStore;
   } = {},
@@ -143,11 +144,13 @@ export function stopWindowsDaemon(
 
   const root = knowledgeRootOf(state.home);
   const listStores = reads.storeFolders ?? ((): string[] | Error => {
-    try { return withSpanSync('fs.readdir', { 'file.path': root }, (span) => { const held = readdirSync(root); span.setAttribute('file.entries', held.length); return held; }).map((name) => join(root, name, 'graph', 'pgdata')).filter((folder) => existsSync(folder)); }
+    let names: string[] = [];
+    try { names = withSpanSync('fs.readdir', { 'file.path': root }, (span) => { const held = readdirSync(root); span.setAttribute('file.entries', held.length); return held; }); }
     catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-      return error instanceof Error ? error : new Error(String(error));
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return error instanceof Error ? error : new Error(String(error));
     }
+    const authorization = clusterPaths(authorizationStoreOf(state.home)).dataDir;
+    return [authorization, ...names.map((name) => join(root, name, 'graph', 'pgdata'))].filter((folder) => existsSync(folder));
   });
   /** A look says which folders failed and why; a caller decides whether that ends the stop. */
   const look = (when: string): string[] | undefined => {

@@ -1,3 +1,4 @@
+import { browserFetch, startBrowserServer as startServer } from './browser-session.js';
 import { expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,7 +11,7 @@ import { daemonUpdateWatch } from '../src/product/daemon.js';
 import { readSeenHeads, seenKey } from '../src/product/fill-updates.js';
 import { validateProductManifests } from '../src/graph/manifest-publication.js';
 import { cataloguePageTemplate } from '../src/knowledge/page-template-kind.js';
-import { startServer } from '../src/server/http.js';
+
 import { retainTestStorePreparationOwner } from './prepared-server.js';
 import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
 import { createTestDatabaseOwner } from './test-database.js';
@@ -56,10 +57,10 @@ test('repo add with the server running advances only the baseline before the fir
     if (!head.ok) throw new Error(head.output);
     expect(readSeenHeads(home)[seenKey({ product: 'shop', source: 'product-repository', repository: 'shop' })]?.commit).toBe(head.output);
     expect(await fills.progress(draft.folder)).toBeNull();
-    const status = await fetch(`${server.url}/api/status`);
+    const status = await browserFetch(`${server.url}/api/status`);
     expect(status.status).toBe(200);
     expect(await status.json()).toMatchObject({ filled: false, manifest: 'not-filled', fill: { state: 'idle' } });
-    const page = await fetch(`${server.url}/api/page?id=repository:shop`);
+    const page = await browserFetch(`${server.url}/api/page?id=repository:shop`);
     expect(page.status).toBe(404);
     expect(await page.text()).not.toContain('structured template opinion');
     const owner = await createTestDatabaseOwner({ store: storeDatabasePath(productStoreFolder(draft.folder, knowledgeRootOf(home))), btreeGist: true });

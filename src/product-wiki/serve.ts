@@ -32,7 +32,7 @@ function browserCommand(env: ServeEnv = process.env): string | { message: string
 }
 
 /** The machine's opener: a command pointer from the environment, or the platform's own. */
-export function machineOpener(env: ServeEnv = process.env): Opener {
+export function machineOpener(env: ServeEnv = process.env, options: { readonly privateAddress?: boolean } = {}): Opener {
   return (url) =>
     new Promise((resolveOutcome) => {
       const chosen = browserCommand(env);
@@ -49,7 +49,7 @@ export function machineOpener(env: ServeEnv = process.env): Opener {
         // a foreground browser runs as long as it likes and the server
         // keeps serving. The exit and error handlers are attached at once,
         // so the child is reaped and cannot become a zombie.
-        child = withSpanSync('process.run', { 'process.command': argv[0]!, 'process.args': argv.slice(1) }, () => spawn(argv[0]!, argv.slice(1), { stdio: 'ignore', detached: true }));
+        child = withSpanSync('process.run', { 'process.command': argv[0]!, 'process.args': options.privateAddress === true ? [] : argv.slice(1) }, () => spawn(argv[0]!, argv.slice(1), { stdio: 'ignore', detached: true }));
       } catch (error) {
         resolveOutcome({ ok: false, message: `the opener ${JSON.stringify(chosen)} could not be launched: ${(error as Error).message}` });
         return;

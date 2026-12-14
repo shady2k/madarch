@@ -5,11 +5,16 @@ import { createFixtureOwner, launch, observed, ready, port, until, clean, preloa
 const fixture = createFixtureOwner();
 test('direct daemon-serve entry reports ready without a launcher', async () => {
  const f = fixture(); const p = await port(); const run = launch(f, ['daemon-serve', '--home', f.home, '--port', String(p)]);
- try { await until(async () => { try { return (await fetch(`http://127.0.0.1:${p}/api/products`)).ok; } catch { return false; } }, 'direct API response'); await until(() => observed(f).some(r => r.fillSignalReady), 'direct fill installed signal handler'); expect(collectStartup(run.snapshot()).records.some(r => r.role === 'fill' && r.edge === 'begin'), 'direct fill must emit begin before signal-ready receipt').toBe(true); }
+ try {
+  // A fresh listener prepares its installation authorization database before it binds.
+  await until(async () => { try { return (await fetch(`http://127.0.0.1:${p}/healthz`)).status === 204; } catch { return false; } }, 'direct listener readiness', 45_000);
+  await until(() => observed(f).some(r => r.fillSignalReady), 'direct fill installed signal handler');
+  expect(collectStartup(run.snapshot()).records.some(r => r.role === 'fill' && r.edge === 'begin'), 'direct fill must emit begin before signal-ready receipt').toBe(true);
+ }
  finally { run.child.kill('SIGTERM'); }
  const result = await run.result(); expect(result.code).toBe(0);
  const parsed = collectStartup(result.stderr, ['daemon', 'launcher', 'api', 'fill']); expect(parsed.incomplete).toEqual([]); ready(parsed.records, f, ['daemon', 'launcher', 'api', 'fill']);
-}, 30_000);
+}, 90_000);
 test('real stop trace-off preserves bytes and touches neither file channel nor shared-clock loader', async () => {
  const f = fixture();
  const off = await launch(f, ['stop', '--home', f.home], { ...f.env, MADARCH_TRACE: 'off' }).result();

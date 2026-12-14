@@ -15,6 +15,7 @@ import type { StarterTemplate } from '../src/knowledge/starter-templates.js';
 import { createDraft } from '../src/product/draft.js';
 import { runGit } from '../src/product/git.js';
 import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
+import { browserSession } from './browser-session.js';
 import { gitEnv } from './git-env.js';
 import { prepareTestProduct, startPreparedServer } from './prepared-server.js';
 
@@ -57,8 +58,8 @@ async function serverFor(root: string, home: string) {
   return await startPreparedServer({ productHome: home, appFolder, fillProcess: false, port: 0, log: () => undefined, errorLog: () => undefined });
 }
 
-async function runDetail(url: string, product: string, run: string) {
-  const answer = await fetch(`${url}/products/${product}/api/fill-runs/${run}`);
+async function runDetail(read: Awaited<ReturnType<typeof browserSession>>, product: string, run: string) {
+  const answer = await read(`/products/${product}/api/fill-runs/${run}`);
   expect(answer.status, await answer.clone().text()).toBe(200);
   return (await answer.json()).run;
 }
@@ -98,11 +99,12 @@ test('starting the server over an unfinished running run marks it terminal, free
     }
 
     server = await serverFor(root, home);
-    const detail = await runDetail(server.url, product.name, runId);
+    const session = await browserSession(server.url, home);
+    const detail = await runDetail(session, product.name, runId);
     expect(detail).toMatchObject({ state: 'failed', final: true, finishedAt: expect.any(String) });
     expect((await readProductFillState(database, product.name)).chain?.state).toBe('quiescent');
 
-    const started = await fetch(`${server.url}/products/${product.name}/api/fill-runs`, {
+    const started = await session(`/products/${product.name}/api/fill-runs`, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agent: null, pluginsOnly: true }),
     });
     expect(started.status, await started.clone().text()).toBe(202);
@@ -163,7 +165,8 @@ test('starting the server preserves a running run held by a live fill-runs claim
     if (claimed === null) throw new Error('expected to claim fill-live-worker');
 
     server = await serverFor(root, home);
-    const detail = await runDetail(server.url, product.name, runId);
+    const session = await browserSession(server.url, home);
+    const detail = await runDetail(session, product.name, runId);
     expect(detail).toMatchObject({ state: 'running', final: false });
   } finally {
     if (queue !== undefined && claimed !== null) await queue.complete(FILL_RUN_QUEUE, claimed).catch(() => undefined);

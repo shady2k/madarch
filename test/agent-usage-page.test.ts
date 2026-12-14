@@ -5,6 +5,7 @@
  * every run counted, the newest listed. No model and no agent runs here: the rows are the store's own, written by the
  * same adapter a metered turn writes through.
  */
+import { browserFetch } from './browser-session.js';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -52,7 +53,7 @@ async function server(): Promise<StartedServer> {
 }
 
 async function call(started: StartedServer, path: string): Promise<{ status: number; body: any }> {
-  const answer = await fetch(`${started.url}/products/usage-shop${path}`);
+  const answer = await browserFetch(`${started.url}/products/usage-shop${path}`);
   return { status: answer.status, body: await answer.json() };
 }
 

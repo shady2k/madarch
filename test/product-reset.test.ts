@@ -1,3 +1,4 @@
+import { browserSession, completeBrowserFill } from './browser-session.js';
 import { expect, test } from 'bun:test';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -41,9 +42,8 @@ for (const running of [false, true]) test(`reset starts a filled fixture over ${
     const seed = await ensureDaemon({ home, port: 0, appFolder: app, env: { ...process.env }, print: () => {} });
     if (!seed.ok) throw new Error(JSON.stringify(seed));
     started = true;
-    const filled = await command(home, 'fill', 'start', '--product', folder, '--wait', '--json');
-    expect(filled.code, JSON.stringify(filled)).toBe(0);
-    expect(JSON.parse(filled.out)).toHaveProperty('runId');
+    const read = await browserSession(seed.url, home);
+    await completeBrowserFill(read, `${seed.url}/products/sample`, {}, 75_000);
     if (!running) { stopDaemon({ home }); started = false; }
     const filledOwner = await createDatabaseOwner({ store: storeDatabasePath(productStoreFolder(folder, knowledgeRootOf(home))) });
     try {
@@ -56,19 +56,27 @@ for (const running of [false, true]) test(`reset starts a filled fixture over ${
       expect(daemon.ok, JSON.stringify(daemon)).toBe(true);
       if (!daemon.ok) return;
       started = true;
+      const browserFetch = await browserSession(daemon.url, home);
       const readyBy = Date.now() + 15_000;
       let preview: Response;
       do {
-        preview = await fetch(`${daemon.url}/products/sample/api/reset`);
+        preview = await browserFetch(`${daemon.url}/products/sample/api/reset`);
         if (preview.status !== 503) break;
         await Bun.sleep(25);
       } while (Date.now() < readyBy);
       expect(preview.status).toBe(200);
       const reset = await command(home, 'reset', 'sample', '--yes');
-      expect(reset.code, JSON.stringify(reset)).toBe(0);
-      expect(reset.out).toContain('Starting sample over removes:');
-      expect(reset.out).toContain('Done.');
-      const after = await (await fetch(`${daemon.url}/products/sample/api/status`)).json();
+      expect(reset.code, JSON.stringify(reset)).toBe(1);
+      expect(reset.error).toContain('Explicit sign-in is required');
+      const retained = await browserFetch(`${daemon.url}/products/sample/api/status`);
+      expect((await retained.json()).manifest).toBe('ok');
+      const resetInWiki = await browserFetch(`${daemon.url}/products/sample/api/reset`, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ preview: await preview.json() }),
+      });
+      expect(resetInWiki.status).toBe(200);
+      const response = await browserFetch(`${daemon.url}/products/sample/api/status`);
+      expect(response.status).toBe(200);
+      const after = await response.json();
       expect(after.manifest).toBe('not-filled');
       expect(after.fill.state).toBe('idle');
     } else {
@@ -88,6 +96,10 @@ for (const running of [false, true]) test(`reset starts a filled fixture over ${
     const owner = await createDatabaseOwner({ store: storeDatabasePath(productStoreFolder(folder, knowledgeRootOf(home))) });
     try {
       await owner.ready;
+      const authorizationTables = await owner.run(tx => tx.query(
+        "SELECT tablename FROM pg_catalog.pg_tables WHERE tablename IN ('auth_principals', 'auth_login_codes', 'auth_browser_sessions')",
+      ));
+      expect(authorizationTables.rows).toEqual([]);
       const kinds = await owner.run((tx) => tx.query<{ entity: string }>('SELECT DISTINCT e.name AS entity FROM node n JOIN entity e ON e.id=n.entity_id WHERE NOT n.removed ORDER BY entity'));
       expect(kinds.rows.map((row) => row.entity)).toContain('manifest.catalogue');
       // The manifest's own catalogue, its value sets, and the page templates it publishes at start (2026-11-15).

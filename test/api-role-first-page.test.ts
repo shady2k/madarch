@@ -1,3 +1,4 @@
+import { browserFetch } from './browser-session.js';
 import { publishValidatedManifests, readPublishedManifest, validateProductManifests } from '../src/graph/manifest-publication.js';
 import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import { withAssertionContract } from '../src/graph/system-contract.js';
@@ -100,7 +101,7 @@ test('a graph page can read while a fill is recorded without loading its operati
   const implementation = KnowledgeProduct.prototype as unknown as { productFillState(): Promise<unknown> };
   const fillState = spyOn(implementation, 'productFillState');
   try {
-    const response = await fetch(`${server!.url}/graphql`, {
+    const response = await browserFetch(`${server!.url}/graphql`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ operationName: 'Page', query: `query Source {
@@ -120,7 +121,7 @@ test('a graph page can read while a fill is recorded without loading its operati
 
 test('the first status answer on a 150 000-span store reads no byte of the trace', async () => {
   const at = Date.now();
-  const answer = await fetch(`${server!.url}/api/status`, { headers: { accept: 'application/json' } });
+  const answer = await browserFetch(`${server!.url}/api/status`, { headers: { accept: 'application/json' } });
   const elapsed = Date.now() - at;
   expect(answer.status).toBe(200);
   const body = await answer.json();
@@ -140,14 +141,14 @@ test('the first status answer on a 150 000-span store reads no byte of the trace
   if (process.env['MADARCH_SKIP_PERF'] === undefined) expect(elapsed).toBeLessThan(5_000);
   expect(traceBytes, 'the status poll read bytes of the run\'s trace').toBe(0);
   const secondAt = Date.now();
-  const second = await fetch(`${server!.url}/api/status`, { headers: { accept: 'application/json' } });
+  const second = await browserFetch(`${server!.url}/api/status`, { headers: { accept: 'application/json' } });
   const secondElapsed = Date.now() - secondAt;
   expect(second.status).toBe(200);
   if (process.env['MADARCH_SKIP_PERF'] === undefined) expect(secondElapsed).toBeLessThan(50);
   expect(traceBytes, 'the second status poll read bytes of the run\'s trace').toBe(0);
   // The run's own page is where the trace is read, and there it is the whole record of the run.
   const runAt = Date.now();
-  const runAnswer = await fetch(`${server!.url}/api/fill-runs/fill-20261109T000000000Z`, { headers: { accept: 'application/json' } });
+  const runAnswer = await browserFetch(`${server!.url}/api/fill-runs/fill-20261109T000000000Z`, { headers: { accept: 'application/json' } });
   const runElapsed = Date.now() - runAt;
   expect(runAnswer.status).toBe(200);
   const run = (await runAnswer.json()) as { run: { summary: { spans: number; steps: { step: string }[] } } };

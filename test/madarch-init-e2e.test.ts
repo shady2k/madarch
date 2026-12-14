@@ -26,6 +26,8 @@ import { readerText } from './markdown-reader.js';
 import { readKinds } from '../src/product/manifest/kinds.js';
 import { commandLanguage } from '../src/product/command-language.js';
 import { nextSteps } from '../src/product/cli.js';
+import { browserSessionFromLink } from './browser-session.js';
+import { localSignInUrl } from '../scripts/local-sign-in.js';
 import { wikiWords } from '../src/product/wiki-words.js';
 
 const FAKE_AGENT = join(ROOT, 'test', 'fixtures', 'acp-fake-agent', 'acp-fake-agent.ts');
@@ -35,6 +37,7 @@ let home: string;
 let repository: string;
 let env: Record<string, string>;
 let url = '';
+let read: Awaited<ReturnType<typeof browserSessionFromLink>>;
 let initOutput = '';
 
 // MADARCH_E2E_BINARY runs the same walk with a built release binary instead of the checkout's entry.
@@ -42,11 +45,11 @@ const madarch = (args: string[], cwd: string) => process.env['MADARCH_E2E_BINARY
   ? spawnSync(process.env['MADARCH_E2E_BINARY'], args, { cwd, env, encoding: 'utf8', timeout: 120_000 })
   : spawnSync(process.execPath, [join(ROOT, 'scripts', 'madarch.ts'), ...args], { cwd, env, encoding: 'utf8', timeout: 120_000 });
 const get = async (path: string): Promise<{ status: number; body: any }> => {
-  const response = await fetch(`${url}${path}`);
+  const response = await read(`${url}${path}`);
   return { status: response.status, body: await response.json() };
 };
 const post = async (path: string, body?: unknown): Promise<{ status: number; body: any }> => {
-  const response = await fetch(`${url}${path}`, { method: 'POST', ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) });
+  const response = await read(`${url}${path}`, { method: 'POST', ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) });
   return { status: response.status, body: await response.json() };
 };
 const freePort = (): Promise<number> => new Promise((resolve, reject) => {
@@ -85,6 +88,8 @@ beforeAll(async () => {
   writeFileSync(join(work, 'script.json'), JSON.stringify(localizedScript({ entities: localizableEntities(join(home, 'training-shop'), repository) })));
   expect(init.status, initOutput).toBe(0);
   url = /The wiki is running at (\S+)/.exec(initOutput)?.[1] ?? '';
+  const origin = new URL(url).origin;
+  read = await browserSessionFromLink(localSignInUrl(init.stdout, origin));
 }, 180_000);
 
 afterAll(async () => {

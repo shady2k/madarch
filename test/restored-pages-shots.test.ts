@@ -1,3 +1,4 @@
+import { browserFetch, browserGoto } from './browser-session.js';
 import { afterAll, expect, test } from 'bun:test';
 import type { KeyValueDraft } from '../src/graph/contract.js';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -42,7 +43,7 @@ run('graph-backed restored pages render at desktop and mobile in both color sche
     { kind: 'code.table', key: { database: 'sample-db', name: 'items' }, values: { schema: 'public' } },
   ];
   await publishFixtureOpinions(productFolder, knowledge, opinions);
-  const bootstrapResponse = await fetch(`${server.url}/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: '{ templateFindings { file line path message } bootstrap { recordTemplates { kind template } } }' }) });
+  const bootstrapResponse = await browserFetch(`${server.url}/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: '{ templateFindings { file line path message } bootstrap { recordTemplates { kind template } } }' }) });
   expect(bootstrapResponse.status).toBe(200);
   const bootstrap = await bootstrapResponse.json() as { data?: { templateFindings?: unknown[]; bootstrap?: { recordTemplates?: { kind: string; template: string }[] } } };
   expect(bootstrap.data?.templateFindings).toEqual([]);
@@ -57,14 +58,14 @@ run('graph-backed restored pages render at desktop and mobile in both color sche
   page.on('pageerror', (error) => errors.push(String(error)));
   for (const kind of kinds) {
     const query = `{ allCode${kind[0]!.toUpperCase()}${kind.slice(1)}(first: 1) { edges { node { id } } } }`;
-    const found = await (await fetch(`${server.url}/graphql`, { method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({query}) })).json() as { data?: Record<string, { edges?: { node?: { id?: string } }[] }> ; errors?: { message: string }[] };
+    const found = await (await browserFetch(`${server.url}/graphql`, { method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({query}) })).json() as { data?: Record<string, { edges?: { node?: { id?: string } }[] }> ; errors?: { message: string }[] };
     const id = found.data?.[`allCode${kind[0]!.toUpperCase()}${kind.slice(1)}`]?.edges?.[0]?.node?.id;
     if (!id) throw new Error(`${kind} fixture was not readable: ${JSON.stringify(found.errors ?? found).slice(0,500)}`);
     for (const dark of [false,true]) {
       await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:dark?'dark':'light'}]);
       for (const width of [1440,390]) {
         await page.setViewport({width,height:width===390?844:1000,deviceScaleFactor:1});
-        await page.goto(`${server.url}/e/code.${kind}/${encodeURIComponent(id)}`,{waitUntil:'domcontentloaded',timeout:60000});
+        await browserGoto(page, `${server.url}/e/code.${kind}/${encodeURIComponent(id)}`,{waitUntil:'domcontentloaded',timeout:60000});
         await page.waitForFunction(()=>document.querySelector('h1')!==null||document.querySelector('[data-testid=role-first]')!==null,{timeout:30000}); if(await page.$('[data-testid=role-first]')){await page.click('[data-testid=role-first-continue]');} await page.waitForSelector('h1',{timeout:30000});
         await new Promise(resolve=>setTimeout(resolve,500));
         await page.screenshot({path:join(output,`${kind}-${width}-${dark?'dark':'light'}.png`),fullPage:true});

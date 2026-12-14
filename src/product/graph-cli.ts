@@ -156,6 +156,9 @@ async function request(entry: Operation, options: LocationOptions, input: Record
     if (token !== undefined) {
       headers.set('authorization', `Bearer ${token}`);
       headers.set('x-madarch-argv', Buffer.from(JSON.stringify(argv), 'utf8').toString('base64url'));
+    } else if (productRoute !== undefined) {
+      printAnswer(failure('INVALID_TOKEN', 'Explicit sign-in is required for CLI access to the running madarch server.').answer, options.json === true);
+      return 1;
     }
     fetchOperation = (operation, address, body) => withSpan('cli.operation.request', { 'operation.id': operation.id }, () => fetch(address, {
       method: operation.method!, headers, redirect: 'error',
@@ -205,6 +208,7 @@ async function request(entry: Operation, options: LocationOptions, input: Record
   }
   if (!response.ok) {
     const code = error?.code;
+    if (response.status === 401 && process.env.MADARCH_RUN_TOKEN === undefined) return 1;
     if (entry.command![0] === 'work') {
       if (code === 'CONFLICT') return 3;
       if (code === 'WORK_REFUSED') return 4;

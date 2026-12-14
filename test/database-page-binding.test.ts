@@ -6,6 +6,7 @@
  * against a graph holding what `db-schema` publishes, so the binding is proven by the answer the browser receives and
  * not by the shape the YAML was written in.
  */
+import { browserFetch, browserGoto } from './browser-session.js';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -450,7 +451,7 @@ test.skipIf(!browserEnabled)('Chromium keeps database catalogue filters clear of
   try {
     const base = `${server.url}/products/${basename(folder)}`;
     const count = 'ownedLinkCount(fieldOwner: {edge: "code.column-table", direction: OUT}, link: "code.foreign-key")';
-    const refused = await fetch(`${base}/graphql`, {
+    const refused = await browserFetch(`${base}/graphql`, {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ query: `{ entity(id: "${uid('items')}") { refused: ${count.replace('code.foreign-key', 'code.renamed-from')} sibling: ${count} } }` }),
     });
@@ -482,7 +483,7 @@ test.skipIf(!browserEnabled)('Chromium keeps database catalogue filters clear of
             ] as const) {
               const catalogue = bootstrap.ownTemplates.find(entry => entry.template === name);
               expect(catalogue).toBeDefined();
-              await tab.goto(`${base}/e/catalogue/${catalogue!.id}?view=records`, { waitUntil: 'domcontentloaded' });
+              await browserGoto(tab, `${base}/e/catalogue/${catalogue!.id}?view=records`, { waitUntil: 'domcontentloaded' });
               await tab.waitForSelector(`${records} tbody tr, [data-testid="role-first-skip"]`);
               if (await tab.$('[data-testid="role-first-skip"]')) await tab.click('[data-testid="role-first-skip"]');
               await tab.waitForSelector(`${records} tbody tr`);
@@ -512,7 +513,7 @@ test.skipIf(!browserEnabled)('Chromium keeps database catalogue filters clear of
                 expect(text).not.toMatch(/ПК|ВК|УК/u);
               }
             }
-            await tab.goto(`${base}/e/code.table/${uid('items')}`, { waitUntil: 'domcontentloaded' });
+            await browserGoto(tab, `${base}/e/code.table/${uid('items')}`, { waitUntil: 'domcontentloaded' });
             await tab.waitForSelector(`${columns} tr`);
             const text = await tab.$eval(columns, section => section.textContent ?? '');
             for (const badge of ['PK', 'FK', 'UQ']) expect(text).toContain(badge);
@@ -811,7 +812,7 @@ test.skipIf(!browserEnabled)('Chromium shows trigger facts, opens their pinned s
       await tab.evaluateOnNewDocument(() => { if (window === window.top) localStorage.setItem('madarch-wiki-language', 'ru'); });
       const base = `${server.url}/products/${basename(folder)}`;
       const triggers = '[data-section="triggers"]';
-      await tab.goto(`${base}/e/code.table/${uid('items')}`, { waitUntil: 'domcontentloaded' });
+      await browserGoto(tab, `${base}/e/code.table/${uid('items')}`, { waitUntil: 'domcontentloaded' });
       await tab.waitForSelector(`${triggers} tbody tr, [data-testid="role-first-skip"]`);
       if (await tab.$('[data-testid="role-first-skip"]')) await tab.click('[data-testid="role-first-skip"]');
       const row = await tab.waitForSelector(`${triggers} tbody tr`);
@@ -831,7 +832,7 @@ test.skipIf(!browserEnabled)('Chromium shows trigger facts, opens their pinned s
       const sourceLine = await tab.waitForSelector('[data-testid="source-page"] #L4');
       expect(await sourceLine!.evaluate(line => line.textContent)).toContain('CREATE TRIGGER items_guard');
       // The trigger's page draws its own template: the labels are the reader's, and the statement's source stands on it.
-      await tab.goto(`${server.url}${triggerHref}`, { waitUntil: 'domcontentloaded' });
+      await browserGoto(tab, `${server.url}${triggerHref}`, { waitUntil: 'domcontentloaded' });
       const facts = '[data-section="facts"]';
       const readTriggerPage = async (open: Page, labels: string[], values: string[], source: string) => {
         await open.waitForSelector(`${facts} [data-testid="facts"], [data-testid="role-first-skip"]`);
@@ -855,11 +856,11 @@ test.skipIf(!browserEnabled)('Chromium shows trigger facts, opens their pinned s
       try {
         await english.setViewport({ width: 1320, height: 900 });
         await english.evaluateOnNewDocument(() => { if (window === window.top) localStorage.setItem('madarch-wiki-language', 'en'); });
-        await english.goto(`${server.url}${triggerHref}`, { waitUntil: 'domcontentloaded' });
+        await browserGoto(english, `${server.url}${triggerHref}`, { waitUntil: 'domcontentloaded' });
         await readTriggerPage(english, ['Table', 'When', 'Events', 'Function', 'Function body'],
           ['items', 'BEFORE', 'INSERT, UPDATE', 'audit.guard', 'Function definition not found'], 'Open source');
       } finally { await english.close(); }
-      await tab.goto(`${base}/e/code.table/${uid('orders')}`, { waitUntil: 'domcontentloaded' });
+      await browserGoto(tab, `${base}/e/code.table/${uid('orders')}`, { waitUntil: 'domcontentloaded' });
       await tab.waitForFunction(selector => document.querySelector(selector)?.textContent?.includes('У таблицы нет триггеров'), {}, triggers);
       expect(await tab.$(`${triggers} table`)).toBeNull();
     } finally { await browser.close(); }
@@ -876,14 +877,14 @@ test.skipIf(!browserEnabled)('Chromium follows a document mention and omits empt
     try {
       const tab = await browser.newPage();
       const base = `${server.url}/products/${basename(folder)}`;
-      await tab.goto(`${base}/e/code.table/${uid('items')}`, { waitUntil: 'domcontentloaded' });
+      await browserGoto(tab, `${base}/e/code.table/${uid('items')}`, { waitUntil: 'domcontentloaded' });
       await tab.waitForSelector('[data-section="mentions"] a, [data-testid="role-first-skip"]');
       if (await tab.$('[data-testid="role-first-skip"]')) await tab.click('[data-testid="role-first-skip"]');
       const documentLink = await tab.waitForSelector('[data-section="mentions"] a[href*="doc.decision"]');
       expect(await documentLink!.evaluate(link => link.textContent)).toContain('Database decision');
       await documentLink!.click();
       await tab.waitForFunction(() => location.pathname.includes('/e/doc.decision/'));
-      await tab.goto(`${base}/e/code.table/${uid('unused')}`, { waitUntil: 'domcontentloaded' });
+      await browserGoto(tab, `${base}/e/code.table/${uid('unused')}`, { waitUntil: 'domcontentloaded' });
       await tab.waitForSelector('[data-section="header"]');
       expect(await tab.$('[data-section="mentions"]')).toBeNull();
     } finally { await browser.close(); }
@@ -904,7 +905,7 @@ test.skipIf(!browserEnabled)('Chromium keeps the ERD control bar off the tables 
       page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
       const frameSelector = '[data-testid="projected-diagram"] [data-testid="archify-pane"]:not([data-hidden]) iframe';
       await page.setViewport({ width: 390, height: 844 });
-      await page.goto(`${server.url}/products/${basename(folder)}/e/code.database/${uid('app')}`, { waitUntil: 'domcontentloaded' });
+      await browserGoto(page, `${server.url}/products/${basename(folder)}/e/code.database/${uid('app')}`, { waitUntil: 'domcontentloaded' });
       // The reader's role card is drawn once the page answers its settings, not at `domcontentloaded`: wait for the card
       // or the page, and let the card close before the picture's geometry is read (madarch-47vw.53 review).
       await page.waitForFunction(() => document.querySelector('[data-testid="page-title"]') !== null
@@ -1026,7 +1027,7 @@ test.skipIf(!browserEnabled)('Chromium follows the complete database diagram to 
         await frame.waitForSelector('svg[data-erd-ui]');
         return frame;
       };
-      await page.goto(`${server.url}/e/code.database/${uid('app')}?scope=1&unused=ignored`, { waitUntil: 'domcontentloaded' });
+      await browserGoto(page, `${server.url}/e/code.database/${uid('app')}?scope=1&unused=ignored`, { waitUntil: 'domcontentloaded' });
       await page.waitForFunction(selector => document.querySelector(selector) !== null || document.querySelector('[data-testid="role-first-skip"]') !== null, {}, diagram);
       if (await page.$('[data-testid="role-first-skip"]')) await page.click('[data-testid="role-first-skip"]');
       await page.waitForSelector(`${diagram} [role="status"]`);
@@ -1126,7 +1127,7 @@ async function visit(page: Page, url: string): Promise<void> {
   const settings = page.waitForResponse(
     response => response.request().method() === 'GET' && response.url().endsWith('/api/settings') && response.frame() === page.mainFrame(),
     { timeout: 15_000 });
-  await page.goto(url, { waitUntil: 'domcontentloaded' }).catch((cause: unknown) => {
+  await browserGoto(page, url, { waitUntil: 'domcontentloaded' }).catch((cause: unknown) => {
     void settings.catch(() => undefined);
     throw new Error(`the fixture could not open ${url}`, { cause });
   });
@@ -1265,7 +1266,7 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
         await page.evaluateOnNewDocument(language => {
           if (window === window.top) localStorage.setItem('madarch-wiki-language', language);
         }, lang);
-        await page.goto(`${server.url}${base}/e/catalogue/${uid('catalogue:code.database')}?view=records`, { waitUntil: 'domcontentloaded' });
+        await browserGoto(page, `${server.url}${base}/e/catalogue/${uid('catalogue:code.database')}?view=records`, { waitUntil: 'domcontentloaded' });
         await page.waitForSelector('[data-section="records"] tbody, [data-testid="role-first-skip"]');
         if (await page.$('[data-testid="role-first-skip"]')) await page.click('[data-testid="role-first-skip"]');
         await page.waitForSelector('[data-testid="page-title"]');
@@ -1439,7 +1440,7 @@ test.skipIf(!browserEnabled)('Chromium keeps a wide table local and its header s
       const base = `/products/${basename(folder)}`;
       const list = '[data-section="records"]';
       const tablesSection = '[data-section="tables"]';
-      await page.goto(`${server.url}${base}/e/catalogue/${uid('catalogue:code.database')}?view=records`, { waitUntil: 'domcontentloaded' });
+      await browserGoto(page, `${server.url}${base}/e/catalogue/${uid('catalogue:code.database')}?view=records`, { waitUntil: 'domcontentloaded' });
       await page.waitForSelector(`${list} tbody, [data-testid="role-first-skip"]`);
       if (await page.$('[data-testid="role-first-skip"]')) await page.click('[data-testid="role-first-skip"]');
       const link = await page.waitForSelector(`${list} a[href$="/e/code.database/${uid('other')}"]`);
@@ -1515,7 +1516,7 @@ test.skipIf(!browserEnabled)('the database route draws the reader\'s first scree
       expect(journal).toBe(`${base}/e/code.database/${uid('app')}?view=journal`);
       // The same page in Russian states the same one heading and no record of the graph.
       await page.evaluate(() => localStorage.setItem('madarch-wiki-language', 'ru'));
-      await page.goto(`${server.url}${base}/e/code.database/${uid('app')}`, { waitUntil: 'domcontentloaded' });
+      await browserGoto(page, `${server.url}${base}/e/code.database/${uid('app')}`, { waitUntil: 'domcontentloaded' });
       await page.waitForSelector('[data-testid="archify-pane"]:not([data-hidden]) iframe');
       expect((await headingsOf()).filter((word) => word === 'Сведения')).toHaveLength(0);
       expect((await headingsOf()).filter((word) => word === 'Запись графа')).toHaveLength(0);
@@ -1523,27 +1524,27 @@ test.skipIf(!browserEnabled)('the database route draws the reader\'s first scree
       await page.evaluate(() => localStorage.removeItem('madarch-wiki-language'));
       // Each page a reader opens under the product's own address draws the same first screen and asks Archify once.
       requests.length = 0;
-      await page.goto(`${server.url}${base}/e/code.table/${uid('items')}`, { waitUntil: 'domcontentloaded' });
+      await browserGoto(page, `${server.url}${base}/e/code.table/${uid('items')}`, { waitUntil: 'domcontentloaded' });
       await page.waitForSelector('[data-testid="archify-pane"]:not([data-hidden]) iframe');
       expect(await collapsedSections(page)).toEqual({ raw: [], open: [] });
       expect(await page.$('[data-section="definition"] summary')).not.toBeNull();
       expect(await page.$$eval('[data-testid="page"] > *', (nodes) => nodes.at(-1)?.getAttribute('data-journal') ?? null)).toBe('navigation');
       expect(requests).toEqual([`${base}/render/diagram`]);
-      await page.goto(`${server.url}${base}/e/code.index/${uid('items_order')}`, { waitUntil: 'domcontentloaded' });
+      await browserGoto(page, `${server.url}${base}/e/code.index/${uid('items_order')}`, { waitUntil: 'domcontentloaded' });
       await page.waitForSelector('[data-section="definition"] summary');
       expect(await collapsedSections(page)).toEqual({ raw: [], open: [] });
       expect(await page.$$eval('[data-testid="page"] > *', (nodes) => nodes.at(-1)?.getAttribute('data-journal') ?? null)).toBe('navigation');
       expect(await page.$('[data-testid="projected-diagram"]')).toBeNull();
       expect(errors).toEqual([]);
 
-      await page.goto(`${server.url}${base}/e/code.database/${uid('empty')}`, { waitUntil: 'domcontentloaded' });
+      await browserGoto(page, `${server.url}${base}/e/code.database/${uid('empty')}`, { waitUntil: 'domcontentloaded' });
       await page.waitForFunction(() => document.querySelector('[data-testid="projected-diagram"] [role="status"]')?.textContent?.includes('no table'));
       expect(await page.$('[data-testid="archify-pane"]:not([data-hidden])')).toBeNull();
       const route = new URL(`${base}/render/diagram`, server.url);
       route.search = new URLSearchParams({ entity: uid('items_order'), format: 'archify', section: 'diagram' }).toString();
-      expect((await fetch(route)).status).toBe(404);
+      expect((await browserFetch(route)).status).toBe(404);
       route.searchParams.set('entity', 'invalid-graph-id');
-      expect((await fetch(route)).status).toBe(400);
+      expect((await browserFetch(route)).status).toBe(400);
 
       // A refused render is an error on the page, and retry reopens the valid section once. Every render the page asks
       // for while the reader has not pressed Retry is refused: a re-render replaces the frame and asks for the picture
@@ -1850,7 +1851,7 @@ test.skipIf(!browserEnabled)('Chromium settles embedded ERDs across direct opens
       for (const [kind, name] of [['code.database', 'app'], ['code.table', 'items'], ['code.table', 'orders']] as const) {
         const url = `${server.url}/e/${kind}/${uid(name)}`;
         const settings = page.waitForResponse(response => response.url().endsWith('/api/settings'), { timeout: 12_000 });
-        await page.goto(url, { waitUntil: 'domcontentloaded' });
+        await browserGoto(page, url, { waitUntil: 'domcontentloaded' });
         if (!(await (await settings).json() as { asked: boolean }).asked) {
           const skip = await page.waitForSelector('[data-testid="role-first-skip"]');
           await skip!.click();
@@ -1900,7 +1901,7 @@ test.skipIf(!browserEnabled)('Chromium settles embedded ERDs across direct opens
         await loaded('ru', table);
         await page.reload({ waitUntil: 'domcontentloaded' });
         await loaded('ru', table);
-        await page.goto(url, { waitUntil: 'domcontentloaded' });
+        await browserGoto(page, url, { waitUntil: 'domcontentloaded' });
         await loaded('ru', table);
         await choose('Язык', 'English');
         await loaded('en', table);
@@ -1926,7 +1927,7 @@ test.skipIf(!browserEnabled)('Chromium holds the ERD steady and switches it to M
       const openDatabase = async (width: number, height: number) => {
         await page.setViewport({ width, height });
         const settings = page.waitForResponse(response => response.url().endsWith('/api/settings'), { timeout: 12_000 });
-        await page.goto(`${server.url}/e/code.database/${uid('app')}`, { waitUntil: 'domcontentloaded' });
+        await browserGoto(page, `${server.url}/e/code.database/${uid('app')}`, { waitUntil: 'domcontentloaded' });
         if (!(await (await settings).json() as { asked: boolean }).asked) {
           const skip = await page.waitForSelector('[data-testid="role-first-skip"]');
           await skip!.click();

@@ -30,6 +30,7 @@
  * the input (the wiki app's dist) cannot be used; every refusal names what
  * is wrong.
  */
+import { exchangeLocalSignIn, localSignInUrl } from './local-sign-in.js';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, statSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { createServer as netServer } from 'node:net';
@@ -220,6 +221,19 @@ async function smokeServing(outfile: string, home: string): Promise<string | und
   return failure;
 }
 
+/** Exercise the installed binary's local sign-in without retaining or logging its credentials. */
+async function signInToSmokeWiki(outfile: string, products: string, env: NodeJS.ProcessEnv, address: string): Promise<Record<string, string>> {
+  const origin = new URL(address).origin;
+  const login = spawnSync(outfile, ['login', '--home', products, '--no-open'], {
+    encoding: 'utf8', timeout: 30_000, env, cwd: resideElsewhere(products),
+  });
+  if (login.status !== 0) throw new Error('The built binary did not issue a local sign-in link.');
+  const link = localSignInUrl(login.stdout, origin);
+  const page = await fetch(origin + '/login', { redirect: 'error' });
+  if (!page.ok || !(await page.text()).includes('<div id="root"')) throw new Error(`The sign-in page answered HTTP ${page.status}.`);
+  return await exchangeLocalSignIn(link);
+}
+
 /** Runs `init` in the scratch home on the port it was given, and waits for its product's API to answer with the draft's id. */
 async function createsAndServes(outfile: string, products: string, port: number, env: NodeJS.ProcessEnv): Promise<string | undefined> {
   // Every run stands outside the checkout, the way an installed binary does:
@@ -249,6 +263,11 @@ async function createsAndServes(outfile: string, products: string, port: number,
   if (facts.reused !== false) {
     return `the built binary reused a server in a products home it had just made (--json printed ${line})`;
   }
+  const anonymous = await fetch(`${facts.url}api/product`, { redirect: 'error' });
+  if (anonymous.status !== 401) return `The built wiki answered an anonymous product request with HTTP ${anonymous.status}.`;
+  let headers: Record<string, string>;
+  try { headers = await signInToSmokeWiki(outfile, products, env, facts.url); }
+  catch (error) { return error instanceof Error ? error.message : String(error); }
   // First use provisions PostgreSQL and publishes the catalogue of the everything draft. The listener answers while
   // publication is still pending, so the smoke gives the graph its own bounded wait after startup.
   const catalogueReadyMs = 180_000;
@@ -257,27 +276,27 @@ async function createsAndServes(outfile: string, products: string, port: number,
   while (Date.now() < deadline) {
     try {
       // The wiki the binary carries is the knowledge wiki: its status answers for the draft, and the app's entry page loads.
-      const answer = await fetch(`${facts.url}api/product`);
+      const answer = await fetch(`${facts.url}api/product`, { headers });
       if (answer.ok && (await answer.text()).includes('"id"')) {
         // Nothing was filled: the draft's manifest stands in its repository and the graph holds none of it, so the
         // status reads `not-filled` and the fill is idle. The smoke presses nothing.
-        const status = await fetch(`${facts.url}api/status`);
+        const status = await fetch(`${facts.url}api/status`, { headers });
         const body = await status.text();
         lastStatus = `api/status answered HTTP ${status.status}: ${body}`;
         if (status.ok) {
           const state = JSON.parse(body) as { manifest?: string; fill?: { state?: string } };
           if (state.manifest !== 'not-filled') return `the built binary's draft reads "${String(state.manifest)}", and nothing was filled: it must read "not-filled" until a person presses Fill${daemonLog(products)}`;
           if (state.fill?.state !== 'idle') return `the built binary's draft fill is "${String(state.fill?.state)}", and the smoke pressed nothing${daemonLog(products)}`;
-          const page = await fetch(facts.url);
+          const page = await fetch(facts.url, { headers });
           if (!page.ok || !(await page.text()).includes('<div id="root"')) return `the built binary did not serve the embedded wiki app's entry page at ${facts.url} (HTTP ${page.status})`;
           // The binary carries the vendored archify renderer inside its embedded wiki app (madarch-64o5.97): a fresh
           // draft's catalogue entity is enough to draw one, and the answer is the renderer's own page, never JSON.
-          const asked = await fetch(`${facts.url}graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: '{ catalogueEntity(name: "code.file") { id } }' }) });
+          const asked = await fetch(`${facts.url}graphql`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ query: '{ catalogueEntity(name: "code.file") { id } }' }) });
           if (asked.ok) {
             const found = await asked.json().catch(() => undefined) as { data?: { catalogueEntity?: { id?: string } } } | undefined;
             const entity = found?.data?.catalogueEntity?.id;
             if (typeof entity !== 'string') return `the built binary's wiki answered no catalogue entity for code.file (GET /graphql answered ${String(asked.status)}): the diagram smoke cannot ask for a picture${daemonLog(products)}`;
-            const diagram = await fetch(`${facts.url}render/diagram?entity=${encodeURIComponent(entity)}&format=archify&lang=ru`);
+            const diagram = await fetch(`${facts.url}render/diagram?entity=${encodeURIComponent(entity)}&format=archify&lang=ru`, { headers });
             const drawn = await diagram.text();
             if (!diagram.ok || !drawn.toLowerCase().includes('<!doctype html') || !drawn.includes('data-node-id')) {
               return `the built binary did not draw an archify diagram (HTTP ${String(diagram.status)}, ${String(drawn.length)} bytes): the vendored renderer is not carried, or it failed${daemonLog(products)}`;

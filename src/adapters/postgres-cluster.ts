@@ -1406,11 +1406,11 @@ export function withUnusedPostgresStore(dataDir: string, stop: () => boolean): b
  * only the fallback signal is limited to a pid verified to be this data folder's postmaster, and the pid file is removed
  * only once the server is confirmed gone, under the cluster's start lock.
  */
-export function stopDatabasesUnderSync(knowledgeRoot: string): void {
+export function stopDatabasesUnderSync(knowledgeRoot: string, extraStores: readonly string[] = []): void {
   return withSpanSync('postgres.stop_all', { 'file.path': knowledgeRoot }, (span) => {
     const bin = join(postgresInstallFolder(process.env), 'bin');
     if (!existsSync(join(bin, postgresProgram('pg_ctl')))) return;
-    const folders = databaseFoldersUnder(knowledgeRoot);
+    const folders = [...databaseFoldersUnder(knowledgeRoot), ...extraStores.filter(store => existsSync(clusterPaths(store).dataDir))];
     span.setAttribute('postgres.stores', folders.length);
     for (const folder of folders) {
       const dataDir = join(folder, 'pgdata');
@@ -1490,8 +1490,9 @@ export function stopDatabasesUnderSync(knowledgeRoot: string): void {
  * starting: a server another process still uses is left alone by the users lock. A start calls this before it serves, so
  * a server a crash left is stopped before a new one is started for its store.
  */
-export async function stopDatabasesUnder(knowledgeRoot: string, options: { readonly force?: boolean } = {}): Promise<void> {
-  for (const folder of databaseFoldersUnder(knowledgeRoot)) await stopStoreForExit(folder, { force: options.force === true });
+export async function stopDatabasesUnder(knowledgeRoot: string, options: { readonly force?: boolean; readonly extraStores?: readonly string[] } = {}): Promise<void> {
+  const extra = (options.extraStores ?? []).filter(store => existsSync(clusterPaths(store).dataDir));
+  for (const folder of [...databaseFoldersUnder(knowledgeRoot), ...extra]) await stopStoreForExit(folder, { force: options.force === true });
 }
 
 /**

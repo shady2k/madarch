@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test';
 import { existsSync, readFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
+import { localSignInUrl } from '../scripts/local-sign-in.js';
+import { browserSessionFromLink } from './browser-session.js';
 import { createFixtureOwner, observed, until, saveBoundaryEvidence } from './startup-boundary-fixture.js';
 import { collectStartup } from './startup-trace-collector.js';
 const fixture = createFixtureOwner();
@@ -10,7 +12,7 @@ async function cell(trace: 'off' | 'on') {
  // No child preload is needed: the fixture home has no products or queued work.
  const { writeFileSync } = await import('node:fs');
  writeFileSync(join(bin, 'bun'), `#!/bin/sh\nexec '${process.execPath}' "$@"\n`, { mode: 0o700 });
- const child = Bun.spawn([process.execPath, '--preload', join(import.meta.dir, 'fixtures/startup-enoent-preload.ts'), join(import.meta.dir, '../scripts/madarch.ts'), 'start', '--home', f.home, '--port', '0'], {
+ const child = Bun.spawn([process.execPath, '--preload', join(import.meta.dir, 'fixtures/startup-enoent-preload.ts'), join(import.meta.dir, '../scripts/madarch.ts'), 'start', '--home', f.home, '--port', '0', '--no-open'], {
   env: { ...f.env, PATH: bin, MADARCH_TRACE: trace, ENOENT_RECEIPTS: f.receipts }, stdout: 'pipe', stderr: 'pipe',
  });
  let pid: number | undefined;
@@ -20,8 +22,11 @@ async function cell(trace: 'off' | 'on') {
   const external = readFileSync(`/proc/${pid}/cmdline`, 'utf8');
   expect(external).toContain('daemon-serve');
   expect(readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1]![0]).not.toBe('Z');
-  expect(stdout.trim().split('\n')).toHaveLength(1);
-  expect(stdout.trim()).toBe(`started: http://127.0.0.1:${state.port} (pid ${pid})`);
+  const origin = `http://127.0.0.1:${state.port}`;
+  expect(stdout.split('\n')[0]).toBe(`started: ${origin} (pid ${pid})`);
+  const read = await browserSessionFromLink(localSignInUrl(stdout, origin));
+  const api = await read('/api/products');
+  expect(api.status).toBe(200);
   const attempts = observed(f); expect(attempts).toHaveLength(2);
   expect(attempts.map(a => a.command)).toEqual(['systemd-run', 'bun']);
   expect(attempts[0]!.immediatePidUndefined).toBe(true);

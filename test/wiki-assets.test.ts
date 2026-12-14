@@ -1,8 +1,9 @@
+import { browserFetch, startBrowserServer as startServer } from './browser-session.js';
 import { expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startServer } from '../src/server/http.js';
+
 import { makeProduct } from './knowledge-fixture.js';
 
 test('wiki assets negotiate gzip under both home and product URLs', async () => {
@@ -22,8 +23,8 @@ test('wiki assets negotiate gzip under both home and product URLs', async () => 
     try {
       for (const name of names) for (const base of ['', '/products/sample']) {
         const url = `${server.url}${base}/assets/${name}`;
-        const compressed = await fetch(url, { headers: { 'accept-encoding': 'br, gzip;q=0.5' } });
-        const plain = await fetch(url, { headers: { 'accept-encoding': 'gzip;q=0, *;q=1' } });
+        const compressed = await browserFetch(url, { headers: { 'accept-encoding': 'br, gzip;q=0.5' } });
+        const plain = await browserFetch(url, { headers: { 'accept-encoding': 'gzip;q=0, *;q=1' } });
         expect(compressed.status, url).toBe(200);
         expect(plain.status, url).toBe(200);
         expect(compressed.headers.get('content-encoding')).toBe('gzip');
@@ -36,7 +37,7 @@ test('wiki assets negotiate gzip under both home and product URLs', async () => 
       }
       const rebuilt = 'rebuilt'.repeat(400);
       writeFileSync(join(assets, 'index.js'), rebuilt);
-      const fresh = await fetch(`${server.url}/assets/index.js`, { headers: { 'accept-encoding': 'gzip' } });
+      const fresh = await browserFetch(`${server.url}/assets/index.js`, { headers: { 'accept-encoding': 'gzip' } });
       expect(fresh.headers.get('content-encoding')).toBe('gzip');
       expect(await fresh.text()).toBe(rebuilt);
     } finally {

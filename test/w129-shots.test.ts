@@ -2,6 +2,7 @@
  * The diagram at full screen (madarch-64o5.129): a throwaway product filled with disk and git, its kind's page opened
  * and the picture taken to full screen, photographed at 1440 and 390 in light and dark with the dialog measured.
  */
+import { browserFetch, browserGoto } from './browser-session.js';
 import { afterAll, beforeAll, describe, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -46,21 +47,21 @@ run('the diagram at full screen', () => {
 
   test('the picture opens in the dialog and closes again', async () => {
     const base = server!.url.endsWith('/') ? server!.url : `${server!.url}/`;
-    const fill = await fetch(`${base}api/fill-selected`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected: ['code.file'], pluginsOnly: true }) });
+    const fill = await browserFetch(`${base}api/fill-selected`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected: ['code.file'], pluginsOnly: true }) });
     if (fill.status !== 202) throw new Error(`fill refused: ${await fill.text()}`);
     for (let at = 0; at < 200; at += 1) {
-      const status = (await (await fetch(`${base}api/status`)).json()) as { fill: { state: string } };
+      const status = (await (await browserFetch(`${base}api/status`)).json()) as { fill: { state: string } };
       if (['done', 'failed', 'stopped'].includes(status.fill.state)) { if (status.fill.state !== 'done') throw new Error(`fill ${status.fill.state}`); break; }
       await Bun.sleep(1000);
     }
-    const found = (await (await fetch(`${base}graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: '{ catalogueEntity(name: "code.file") { id } }' }) })).json()) as { data?: { catalogueEntity?: { id?: string } } };
+    const found = (await (await browserFetch(`${base}graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: '{ catalogueEntity(name: "code.file") { id } }' }) })).json()) as { data?: { catalogueEntity?: { id?: string } } };
     const catalogue = found.data?.catalogueEntity?.id;
     if (catalogue === undefined) throw new Error('no catalogue entry');
     mkdirSync(OUT, { recursive: true });
     const page: Page = await browser!.newPage();
     try {
       await page.setViewport({ width: 1440, height: 1000 });
-      await page.goto(`${base}e/catalogue/${encodeURIComponent(catalogue)}`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+      await browserGoto(page, `${base}e/catalogue/${encodeURIComponent(catalogue)}`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
       const role = await page.waitForSelector('[data-testid="role-first"]', { timeout: 8_000 }).catch(() => null);
       if (role !== null) await page.click('[data-testid="role-first-continue"]');
       await page.waitForSelector('[data-testid="diagram-fullscreen-open"]', { timeout: 60_000 });

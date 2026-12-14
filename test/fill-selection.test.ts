@@ -1,3 +1,4 @@
+import { browserFetch } from './browser-session.js';
 import { operationRequest } from './operation-request.js';
 import { readFolderManifestText, writeFolderManifest } from './catalog-folder-fixture.js';
 /** The fill page's press uses the same target resolution and engine as the CLI, without saving a draft selection. */
@@ -53,7 +54,7 @@ const address = (path: string): string => `${server.url}/products/${product}${pa
 
 /** One API answer, parsed. */
 async function call(path: string, init?: RequestInit): Promise<{ status: number; body: any }> {
-  const response = await fetch(address(path), init);
+  const response = await browserFetch(address(path), init);
   return { status: response.status, body: await response.json() };
 }
 

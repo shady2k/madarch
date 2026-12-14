@@ -1,8 +1,9 @@
+import { browserFetch, startBrowserServer as startServer } from './browser-session.js';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startServer, type StartedServer } from '../src/server/http.js';
+import { type StartedServer } from '../src/server/http.js';
 import { activateTestProduct, retainTestStorePreparationOwner } from './prepared-server.js';
 import { KnowledgeProduct } from '../src/knowledge/product.js';
 import { knowledgeRootOf } from '../src/product/store.js';
@@ -38,11 +39,11 @@ afterAll(async () => {
   }
 });
 
-const send = (method: string, body: object, uid = '') => fetch(base + (uid ? `/${encodeURIComponent(uid)}` : ''), { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'note', ...body }) });
+const send = (method: string, body: object, uid = '') => browserFetch(base + (uid ? `/${encodeURIComponent(uid)}` : ''), { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'note', ...body }) });
 
 /** One GraphQL operation against the product, as a page or an agent reads the entity back. */
 const graphql = async (query: string, variables: Record<string, unknown> = {}): Promise<{ data?: Record<string, any>; errors?: unknown }> => {
-  const response = await fetch(`${server.url}/products/authored/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query, variables }) });
+  const response = await browserFetch(`${server.url}/products/authored/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query, variables }) });
   expect(response.status).toBe(200);
   return await response.json() as { data?: Record<string, any>; errors?: unknown };
 };
@@ -63,7 +64,7 @@ test('the authored entity is created, updated and deleted through the command AP
   const made = await created.json() as { entity: { uid: string; id: string; revision: string } };
   expect(made.entity.id).toStartWith('authored-');
   expect(created.headers.get('etag')).toBe(`"${made.entity.revision}"`);
-  expect(await (await fetch(`${base}?kind=note`)).json()).toMatchObject({ entities: [{ uid: made.entity.uid }] });
+  expect(await (await browserFetch(`${base}?kind=note`)).json()).toMatchObject({ entities: [{ uid: made.entity.uid }] });
   expect(await readNote(made.entity.uid)).toMatchObject({ id: made.entity.uid, revision: made.entity.revision, title: 'A person said this', count: 1 });
   expect(await graphql('{ navigation { kinds { kind authored } } catalogueEntity(name: "note") { revision fields { name type nullable } } }')).toMatchObject({
     data: {
@@ -71,7 +72,7 @@ test('the authored entity is created, updated and deleted through the command AP
       catalogueEntity: { revision: null, fields: expect.arrayContaining([{ name: 'title', type: 'text', nullable: false }, { name: 'count', type: 'integer', nullable: true }]) },
     },
   });
-  expect((await fetch(`${server.url}/products/authored/api/status`)).status).toBe(200);
+  expect((await browserFetch(`${server.url}/products/authored/api/status`)).status).toBe(200);
   const product = new KnowledgeProduct({ productFolder: folder, storeRoot: knowledgeRootOf(home), env: authoredEnv });
   try { expect(await product.reset()).toMatchObject({ ok: false, message: expect.stringContaining('person-authored history') }); } finally { await product.close(); }
   const changed = await send('PATCH', { values: { count: 2 } }, made.entity.uid);
@@ -79,7 +80,7 @@ test('the authored entity is created, updated and deleted through the command AP
   const updated = await changed.json() as { entity: { revision: string; values: unknown } };
   expect(updated).toMatchObject({ entity: { values: { title: 'A person said this', count: 2 } } });
   expect(await readNote(made.entity.uid)).toMatchObject({ revision: updated.entity.revision });
-  const foreign = await fetch(base, { method: 'POST', headers: { 'content-type': 'application/json', 'sec-fetch-site': 'cross-site' }, body: '{"values":{"title":"No"}}' });
+  const foreign = await browserFetch(base, { method: 'POST', headers: { 'content-type': 'application/json', 'sec-fetch-site': 'cross-site' }, body: '{"values":{"title":"No"}}' });
   expect(foreign.status).toBe(403);
   expect((await send('DELETE', {}, made.entity.uid)).status).toBe(200);
   expect(await readNote(made.entity.uid)).toBeNull();
@@ -88,7 +89,7 @@ test('the authored entity is created, updated and deleted through the command AP
 }, 30_000);
 
 test('before first permitted fill the newcomer is told what to press and no entity is created', async () => {
-  const response = await fetch(`${server.url}/products/empty/api/entities`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"kind":"note","values":{"title":"No fill"}}' });
+  const response = await browserFetch(`${server.url}/products/empty/api/entities`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"kind":"note","values":{"title":"No fill"}}' });
   expect(response.status).toBe(409);
   expect(JSON.stringify(await response.json())).toContain('press Fill first');
 });
@@ -104,7 +105,7 @@ test('conditional HTTP edits preserve intervening fields and report conflicts wi
   const principals = people.data!['allPerson'].edges as { node: { id: string } }[];
   expect(principals).toHaveLength(1);
   const authenticatedPersonUid = principals[0]!.node.id;
-  const patch = (values: Record<string, unknown>) => fetch(`${base}/${made.entity.uid}`, {
+  const patch = (values: Record<string, unknown>) => browserFetch(`${base}/${made.entity.uid}`, {
     method: 'PATCH', headers: { 'content-type': 'application/json', 'if-match': etag }, body: JSON.stringify({ kind: 'note', values }),
   });
   const unrelated = await patch({ count: 2 });
@@ -120,7 +121,7 @@ test('conditional HTTP deletes refuse stale and invalid If-Match revisions befor
   const made = await (await send('POST', { values: { title: 'Delete baseline', count: 1 } })).json() as { entity: { uid: string; revision: string } };
   const other = await (await send('POST', { values: { title: 'Other entity' } })).json() as { entity: { uid: string; revision: string } };
   const changed = await (await send('PATCH', { values: { count: 2 } }, made.entity.uid)).json() as { entity: { revision: string } };
-  const remove = (revision: string) => fetch(`${base}/${made.entity.uid}`, {
+  const remove = (revision: string) => browserFetch(`${base}/${made.entity.uid}`, {
     method: 'DELETE', headers: { 'content-type': 'application/json', 'if-match': `"${revision}"` }, body: '{"kind":"note"}',
   });
   expect((await remove('invalid')).status).toBe(400);

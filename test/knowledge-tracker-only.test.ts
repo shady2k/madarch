@@ -1,3 +1,4 @@
+import { browserFetch } from './browser-session.js';
 import { writeFolderManifest } from './catalog-folder-fixture.js';
 import { personBinding } from '../src/graph/system-installation.js';
 import { authoredEntity } from '../src/graph/authored.js';
@@ -90,14 +91,14 @@ describe('a product that is only a tracker', () => {
     let owner: DatabaseOwner | undefined;
     try {
       // Startup publishes the catalogue; authored tracker entities still wait for the person.
-      const before = await fetch(`${server.url}/products/tracker/api/status`, { headers: { accept: 'application/json' } });
+      const before = await browserFetch(`${server.url}/products/tracker/api/status`, { headers: { accept: 'application/json' } });
       expect(before.status, JSON.stringify({ body: await before.clone().text(), errors })).toBe(200);
       const opening = (await before.json()) as { manifest?: string; manifestFile?: string; filled?: boolean; kinds?: unknown[]; fill?: { state: string } };
       expect(opening).toMatchObject({ manifest: 'not-filled', filled: false, fill: { state: 'idle' } });
       expect((opening.kinds as { kind: string; count: number }[]).map(({ kind, count }) => ({ kind, count })).sort((a, b) => byCodePoint(a.kind, b.kind))).toEqual([{ kind: 'idea', count: 0 }, { kind: 'task', count: 0 }]);
       expect(String(opening.manifestFile)).toContain(join('madarch', 'catalog.yaml'));
       // `entity(id:)` takes a UUID, not a key: an entity the graph does not hold is answered `null`.
-      const unopened = await fetch(`${server.url}/products/tracker/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: '{ entity(id: "00000000-0000-4000-8000-00000000dead") { id } }' }) });
+      const unopened = await browserFetch(`${server.url}/products/tracker/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: '{ entity(id: "00000000-0000-4000-8000-00000000dead") { id } }' }) });
       expect(unopened.status).toBe(200);
       expect((await unopened.json() as { data: { entity: unknown } }).data.entity).toBeNull();
 
@@ -110,7 +111,7 @@ describe('a product that is only a tracker', () => {
       if (!filled.ok) return;
       // No executable producer is declared: the tracker fill schedules no repository or plugin units.
       expect(filled.units).toEqual([]);
-      const unimported = await (await fetch(`${server.url}/products/tracker/api/status`, { headers: { accept: 'application/json' } })).json() as { kinds: { kind: string; count: number }[] };
+      const unimported = await (await browserFetch(`${server.url}/products/tracker/api/status`, { headers: { accept: 'application/json' } })).json() as { kinds: { kind: string; count: number }[] };
       expect(unimported.kinds.map(({ kind, count }) => ({ kind, count })).sort((a, b) => byCodePoint(a.kind, b.kind))).toEqual([{ kind: 'idea', count: 0 }, { kind: 'task', count: 0 }]);
       const manifest = readKinds(product);
       if (!manifest.present) throw new Error('the tracker manifest is absent');
@@ -124,7 +125,7 @@ describe('a product that is only a tracker', () => {
       expect(made.task.values).toEqual({ title: 'One task' });
       // Explicit authored records, not Markdown file bytes, supply the tracker entities.
 
-      const status = await fetch(`${server.url}/products/tracker/api/status`, { headers: { accept: 'application/json' } });
+      const status = await browserFetch(`${server.url}/products/tracker/api/status`, { headers: { accept: 'application/json' } });
       expect(status.status).toBe(200);
       const body = (await status.json()) as { kinds?: { kind: string; count: number }[]; filled?: boolean };
       expect(body.filled).toBe(true);
@@ -157,7 +158,7 @@ describe('a product that is only a tracker', () => {
         expect({ table: present, present: names.includes(present) }).toEqual({ table: present, present: true });
       }
 
-      const read = await fetch(`${server.url}/products/tracker/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: `{ entity(id: ${JSON.stringify(made.idea.uid)}) { ... on KindIdea { title } } }` }) });
+      const read = await browserFetch(`${server.url}/products/tracker/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: `{ entity(id: ${JSON.stringify(made.idea.uid)}) { ... on KindIdea { title } } }` }) });
       expect(await read.json()).toMatchObject({ data: { entity: { title: 'One idea' } } });
     } finally {
       await owner?.close();

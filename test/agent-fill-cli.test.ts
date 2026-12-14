@@ -6,6 +6,7 @@
  *
  * The fixture publishes through the CLI from a confined ACP agent. The test collects its observations after exit.
  */
+import { browserFetch } from './browser-session.js';
 import { fillCliPeer } from './fill-cli-peer.js';
 import { LONG_LINES, LONG_PATH, PINNED_PHRASE, runReleasePinnedTextGate } from './fixtures/pinned-text-gate.js';
 import { gitBlobIdOf } from '../src/knowledge/product-pinned-source.js';
@@ -362,7 +363,7 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
       writeFileSync(join(appFolder, 'index.html'), '<!doctype html><title>Fixture wiki</title>');
       const server = await startPreparedServer({ productFolder: f.product, knowledgeRoot, appFolder, port: 0 });
       try {
-        const response = await fetch(`${server.url}/graphql`, {
+        const response = await browserFetch(`${server.url}/graphql`, {
           method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: JOURNAL_QUERY }),
         });
         expect(response.status).toBe(200);

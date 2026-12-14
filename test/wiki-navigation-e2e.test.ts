@@ -1,4 +1,5 @@
 /// <reference lib="dom" />
+import { browserGoto } from './browser-session.js';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -135,7 +136,7 @@ runDescribe('built wiki navigation (real server and Chromium)', async () => {
   }
 
   async function openPage(path: string, title: string): Promise<void> {
-    await page.goto(`${server!.url}${path}`, { waitUntil: 'domcontentloaded' });
+    await browserGoto(page, `${server!.url}${path}`, { waitUntil: 'domcontentloaded' });
     await waitForPage(path, title);
   }
 

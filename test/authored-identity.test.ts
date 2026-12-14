@@ -1,3 +1,4 @@
+import { browserFetch, withBrowserProxy, startBrowserServer as startServer } from './browser-session.js';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { KnowledgeProduct } from '../src/knowledge/product.js';
 import { callProductTool, agentSource } from './product-command-fixture.js';
@@ -6,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startServer, type StartedServer } from '../src/server/http.js';
+import { type StartedServer } from '../src/server/http.js';
 import { activateTestProduct, retainTestStorePreparationOwner } from './prepared-server.js';
 import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
 import { createDatabaseOwner } from '../src/adapters/database-owner.js';
@@ -55,7 +56,7 @@ afterAll(async () => {
 });
 
 async function graphql<T>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
-  const response = await fetch(`${server.url}/products/authored/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query, variables }) });
+  const response = await browserFetch(`${server.url}/products/authored/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query, variables }) });
   expect(response.status).toBe(200);
   const result = await response.json() as { data: T; errors?: unknown };
   expect(result.errors, JSON.stringify(result.errors)).toBeUndefined();
@@ -99,7 +100,7 @@ test('wiki, CLI and the agent writer journal the configured person under one dur
     const personQuery = `query ($id: ID!) { entity(id: $id) { id label } }`;
     expect(await graphql<{ entity: Identity }>(personQuery, { id: person.uid })).toEqual({ entity: { id: person.uid, label: 'person' } });
 
-    const response = await fetch(base, {
+    const response = await browserFetch(base, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'note', values: { title: 'From the wiki' } }),
     });
     expect(response.status).toBe(201);
@@ -111,10 +112,12 @@ test('wiki, CLI and the agent writer journal the configured person under one dur
 
     configureAuthor('Renamed Person');
     const renamedAuthor = { id: person.uid, label: 'Renamed Person' };
-    const child = Bun.spawn([process.execPath, new URL('../scripts/madarch.ts', import.meta.url).pathname,
-      'entity', 'update', 'note', created.entity.uid, '--field', 'title=From the CLI', '--json',
-      '--api-url', `${server.url}/products/authored`], { stdout: 'pipe', stderr: 'pipe' });
-    const [exit, cli, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+    const [exit, cli, stderr] = await withBrowserProxy(server.url, async address => {
+      const child = Bun.spawn([process.execPath, new URL('../scripts/madarch.ts', import.meta.url).pathname,
+        'entity', 'update', 'note', created.entity.uid, '--field', 'title=From the CLI', '--json',
+        '--api-url', `${address}/products/authored`], { stdout: 'pipe', stderr: 'pipe' });
+      return await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+    });
     expect(exit, stderr + cli).toBe(0);
     expect(JSON.parse(cli).author).toEqual(renamedAuthor);
     expect(cli).not.toContain(privateEmail);
