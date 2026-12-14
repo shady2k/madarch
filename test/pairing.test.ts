@@ -1,76 +1,12 @@
 import { createHash } from 'node:crypto';
-import { expect, spyOn, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { authorizationStoreOf } from '../src/adapters/browser-authorization.js';
-import { createDatabaseOwner } from '../src/adapters/database-owner.js';
-import { main } from '../src/product/cli.js';
-import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
-import { startServer } from '../src/server/http.js';
-import { exchangeLocalSignIn } from '../scripts/local-sign-in.js';
-import { issueBrowserCode, issueCliToken } from './browser-session.js';
-import { authoredFixture } from './authored-fixture.js';
-import { publishFixtureCatalogue } from './fill-publication-fixture.js';
-import { retainTestStorePreparationOwner } from './prepared-server.js';
+import { expect, test } from 'bun:test';
+import { issueCliToken } from './browser-session.js';
+import { bearer, claimPath, pairingFixture, permitted, post, startPath, tenMinutes } from './pairing-fixture.js';
 
-const startPath = '/api/pairing/requests';
-const claimPath = '/api/pairing/claim';
-const pendingPath = '/api/pairing-requests';
-const tenMinutes = 600_000;
-const permitted = { name: 'Approved label', productScope: 'current', actions: ['read'] };
-
-function post(body: object, headers?: HeadersInit): RequestInit {
-  const requestHeaders = new Headers(headers);
-  requestHeaders.set('content-type', 'application/json');
-  return { method: 'POST', headers: requestHeaders, body: JSON.stringify(body) };
-}
-
-const bearer = (token: string) => ({ authorization: 'Bearer ' + token });
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 
-async function fixture(prepareGraph = false) {
-  const home = mkdtempSync(join(tmpdir(), 'pairing-'));
-  const closePreparation = prepareGraph ? await retainTestStorePreparationOwner() : undefined;
-  if (prepareGraph) {
-    const folder = await authoredFixture(home, 'example', false);
-    const writer = await createDatabaseOwner({ store: storeDatabasePath(productStoreFolder(folder, knowledgeRootOf(home))) });
-    try { await publishFixtureCatalogue(writer, folder); }
-    finally { await writer.close(); }
-  } else {
-    const folder = join(home, 'example');
-    mkdirSync(folder);
-    writeFileSync(join(folder, 'workspace.yaml'), 'schemaVersion: 1\nid: example\nname: Example\n');
-  }
-  const appFolder = join(home, 'app');
-  mkdirSync(appFolder);
-  writeFileSync(join(appFolder, 'index.html'), '<!doctype html><title>Wiki</title>');
-  let current = Date.now();
-  const server = await startServer({ productHome: home, appFolder, port: 0, fillProcess: false, clock: { now: () => current }, log: () => {} });
-  const origin = server.url;
-  const product = origin + '/products/example';
-  const code = await issueBrowserCode(home);
-  const person = await exchangeLocalSignIn(new URL('/login#code=' + code, origin));
-  const db = await createDatabaseOwner({ store: authorizationStoreOf(home), database: 'authorization', connectOnly: true });
-  const start = (proposal: object = { name: 'Proposed label' }, headers?: HeadersInit) => fetch(origin + startPath, post(proposal, headers));
-  const claim = (token: string) => fetch(origin + claimPath, post({}, bearer(token)));
-  const approve = (id: string, headers: HeadersInit = person, grant: object = permitted) =>
-    fetch(product + pendingPath + '/' + id, post({ expiresAt: new Date(current + 2 * tenMinutes).toISOString(), ...grant }, headers));
-  const reject = (id: string, headers: HeadersInit = person) => fetch(product + pendingPath + '/' + id + '/reject', post({}, headers));
-  const pending = (headers: HeadersInit = person) => fetch(product + pendingPath, { headers });
-  const tokens = () => fetch(product + '/api/access-tokens', { headers: person });
-  return {
-    home, origin, product, person, db, start, claim, approve, reject, pending, tokens,
-    now: () => current, advance: (ms: number) => { current += ms; },
-    close: async () => {
-      try { await db.close(); await server.stop(); }
-      finally { await closePreparation?.(); }
-    },
-  };
-}
-
 test('approval records chosen rights and concurrent claims issue exactly one delegated token', async () => {
-  const f = await fixture();
+  const f = await pairingFixture();
   try {
     const started = await f.start({ name: 'Proposed label', actions: ['update'], product: 'example' }, { cookie: f.person.cookie! });
     expect(started.status).toBe(201);
@@ -135,7 +71,7 @@ test('approval records chosen rights and concurrent claims issue exactly one del
 });
 
 test('validation, rejection, expiry, cleanup and both rate limits preserve pairing state', async () => {
-  const f = await fixture();
+  const f = await pairingFixture();
   try {
     for (const [body, path] of [
       [{ name: 'Label', extra: '' }, '/extra'],
@@ -179,77 +115,3 @@ test('validation, rejection, expiry, cleanup and both rate limits preserve pairi
     expect((await f.db.run(tx => tx.query('SELECT count(*) AS count FROM auth_pairing_requests'))).rows).toEqual([{ count: 100 }]);
   } finally { await f.close(); }
 });
-
-test('connect saves a private file or usable profile and reports rejection without exposing credentials', async () => {
-  const f = await fixture(true);
-  const config = join(f.home, 'config');
-  const names = ['XDG_CONFIG_HOME', 'MADARCH_TOKEN', 'MADARCH_RUN_TOKEN'] as const;
-  const previous = names.map(name => process.env[name]);
-  process.env.XDG_CONFIG_HOME = config;
-  delete process.env.MADARCH_TOKEN;
-  delete process.env.MADARCH_RUN_TOKEN;
-
-  const run = async (args: string[], decide?: () => Promise<void>) => {
-    const out: string[] = [];
-    const err: string[] = [];
-    const ready = Promise.withResolvers<boolean>();
-    const stdout = spyOn(console, 'log').mockImplementation(value => { out.push(String(value)); });
-    const stderr = spyOn(console, 'error').mockImplementation(value => {
-      err.push(String(value));
-      if (String(value).startsWith('Approve this request')) ready.resolve(true);
-    });
-    try {
-      const command = main(args);
-      if (decide !== undefined && await Promise.race([ready.promise, command.then(() => false)])) {
-        try { await decide(); }
-        catch (error) { f.advance(tenMinutes + 1); await command; throw error; }
-      }
-      return { exit: await command, out: out.join('\n'), err: err.join('\n') };
-    } finally {
-      stdout.mockRestore();
-      stderr.mockRestore();
-    }
-  };
-
-  try {
-    const file = join(f.home, 'credential');
-    for (const destination of ['file', 'profile', 'reject', 'expire']) {
-      const { exit, out, err } = await run(['connect', '--api-url', f.product, '--name', destination,
-        '--actions', 'read', '--product-scope', 'current', '--json',
-        ...(destination === 'file' ? ['--token-file', file] : [])], async () => {
-        const { data } = await (await f.pending()).json();
-        const requestId = data.find((item: { proposedName: string }) => item.proposedName === destination)?.id;
-        if (requestId === undefined) throw new Error(`The pending list did not include ${destination}.`);
-        if (destination === 'expire') f.advance(tenMinutes + 1);
-        else expect((await (destination === 'reject' ? f.reject(requestId) : f.approve(requestId))).status).toBe(200);
-      });
-      if (destination === 'reject' || destination === 'expire') {
-        expect(exit).toBe(1);
-        expect(err).toContain(destination === 'expire' ? 'expired' : 'rejected');
-        expect(out + err).not.toMatch(/md[dp]_[A-Za-z0-9_-]{43}/u);
-        continue;
-      }
-      expect(exit, err).toBe(0);
-      expect(JSON.parse(out)).toMatchObject({ origin: f.origin, access: { name: permitted.name } });
-      const dir = join(config, 'madarch', 'cli-profiles');
-      const target = destination === 'file' ? file : join(dir, readdirSync(dir)[0]!);
-      expect(statSync(target).mode & 0o777).toBe(0o600);
-      const saved = readFileSync(target, 'utf8').trim();
-      const token = destination === 'file' ? saved : JSON.parse(saved).token;
-      expect(token).toMatch(/^mdd_[A-Za-z0-9_-]{43}$/u);
-      expect(out + err).not.toContain(token);
-      expect(out + err).not.toMatch(/mdp_[A-Za-z0-9_-]{43}/u);
-    }
-    expect((await run(['auth', 'status', '--api-url', f.origin, '--token-file', file])).out).toContain('--token-file');
-    expect((await run(['auth', 'status', '--api-url', f.origin])).out).toContain('saved profile');
-    const graph = await run(['graph', 'schema', '--include-empty', '--api-url', f.product, '--json']);
-    expect(graph.exit, graph.out + graph.err).toBe(0);
-    expect(JSON.parse(graph.out).data.kinds).toContainEqual(expect.objectContaining({ kind: 'note' }));
-  } finally {
-    for (const [index, name] of names.entries()) {
-      if (previous[index] === undefined) delete process.env[name];
-      else process.env[name] = previous[index];
-    }
-    await f.close();
-  }
-}, 30_000);
