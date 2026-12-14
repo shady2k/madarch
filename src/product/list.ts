@@ -17,8 +17,8 @@ import { withSpanSync } from '../obs/trace.js';
  */
 import { readdirSync, realpathSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { readProduct, MANIFEST_FILE } from './manifest.js';
-import type { ProductIdentity } from './manifest.js';
+import { readProductLocation, MANIFEST_FILE } from './manifest.js';
+import type { ProductLocation } from './manifest.js';
 import { productsHome, type DraftEnv } from './home.js';
 /**
  * The folders' own order: code point by code point, not by UTF-16 code unit.
@@ -58,7 +58,7 @@ interface UnreadableProduct {
 
 /** How listing a products home ended. `refused` is the command's exit 2. */
 export type ProductList =
-  | { outcome: 'listed'; products: ProductIdentity[]; unreadable: UnreadableProduct[] }
+  | { outcome: 'listed'; products: ProductLocation[]; unreadable: UnreadableProduct[] }
   | { outcome: 'refused'; message: string };
 
 export interface ListOptions {
@@ -67,7 +67,7 @@ export interface ListOptions {
 }
 
 /** Resolves a product folder to the direct child of the home that the daemon serves. */
-export function productInHome(folder: string, home: string): ProductIdentity | undefined {
+export function productInHome(folder: string, home: string): ProductLocation | undefined {
   let canonical: string;
   try {
     const canonicalHome = withSpanSync('fs.realpath', { 'file.path': home }, () => realpathSync(home));
@@ -76,7 +76,7 @@ export function productInHome(folder: string, home: string): ProductIdentity | u
   } catch {
     return undefined;
   }
-  const product = readProduct(canonical);
+  const product = readProductLocation(canonical);
   return product.ok ? product.product : undefined;
 }
 
@@ -107,7 +107,7 @@ export function listProducts(options: ListOptions = {}): ProductList {
   }
 
   const folders = entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort(folderCodePoints);
-  const products: ProductIdentity[] = [];
+  const products: ProductLocation[] = [];
   const unreadable: UnreadableProduct[] = [];
   withSpanSync('products.read', { 'file.path': home, 'file.entries': folders.length }, () => {
     for (const name of folders) {
@@ -120,7 +120,7 @@ export function listProducts(options: ListOptions = {}): ProductList {
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
       }
-      const read = readProduct(folder);
+      const read = readProductLocation(folder);
       if (read.ok) products.push(read.product);
       else unreadable.push({ folder, file: read.file, line: read.line, message: read.message });
     }

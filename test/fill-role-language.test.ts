@@ -5,7 +5,7 @@
  * the run's own root span.
  */
 import { requestStorePreparation, withStorePreparationOwner } from '../src/product/store-preparation.js';
-import { readPinnedGraphContract } from '../src/product/fill-stages.js';
+import { fixtureGraphContract as readPinnedGraphContract } from './fill-publication-fixture.js';
 import { withAssertionContract } from '../src/graph/system-contract.js';
 import { afterAll, afterEach, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

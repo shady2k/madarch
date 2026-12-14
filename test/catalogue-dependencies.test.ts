@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { resolve } from 'node:path';
 import { CATALOG_KIND_FILES, CATALOG_RAW_KINDS } from '../src/knowledge/catalog-starter.js';
 import { CATALOG_FILES } from '../src/knowledge/catalog-assets.js';
-import { parseCatalogYaml } from '../src/product/manifest/kinds.js';
+import { parseCatalogYaml } from '../src/product/manifest/catalog-yaml.js';
 import { byCodePoint } from '../src/model/order.js';
 
 const entries = Object.entries(CATALOG_RAW_KINDS).sort(([a], [b]) => byCodePoint(a, b));

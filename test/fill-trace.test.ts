@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runFill } from '../src/fill/run.js';
+import { runPublishedFixtureFill as runFill } from './fill-publication-fixture.js';
 import { claimFillRun, enqueueFillRun, FILL_RUN_QUEUE, openFillRunQueue, settleFillRun } from '../src/fill/run-jobs.js';
 import { readFillProgress } from '../src/obs/progress.js';
 import { readTraceSpans, traceReportOf, TraceSpanReader } from '../src/obs/trace-report.js';

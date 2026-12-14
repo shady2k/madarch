@@ -12,7 +12,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startKnowledgeFill } from '../src/knowledge/fill-run.js';
+import { startPublishedFixtureFill as startKnowledgeFill } from './fill-publication-fixture.js';
 import type { FillProgressView } from '../src/knowledge/model.js';
 import type { StartedServer } from '../src/server/http.js';
 import { startPreparedServer } from './prepared-server.js';

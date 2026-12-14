@@ -7,7 +7,7 @@ import { describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseKinds, readKinds, setKindsLanguage } from '../src/product/manifest/kinds.js';
+import { parseKinds, readKinds, writeCatalogueLanguage } from '../src/product/manifest/kinds.js';
 
 describe('the language is a setting of the manifest', () => {
   test('the manifest names it, a wrong one is a finding with its line, and writing it keeps the comments', () => {
@@ -20,13 +20,13 @@ describe('the language is a setting of the manifest', () => {
       writeFolderManifest(folder, text);
       const metadata = join(folder, 'madarch/catalog.yaml');
       writeFileSync(metadata, '# a comment that stays\n' + readFileSync(metadata, 'utf8'));
-      expect(setKindsLanguage(folder, 'ru')).toBeUndefined();
+      expect(writeCatalogueLanguage(folder, 'ru')).toBeUndefined();
       const written = readFileSync(join(folder, 'madarch', 'catalog.yaml'), 'utf8');
       expect(written).toContain('# a comment that stays');
       expect(written).toContain('language: ru');
       const read = readKinds(folder);
       expect(read.present && read.manifest.language).toBe('ru');
-      expect(setKindsLanguage(folder, 'de')).toContain('"de" is not a language of the wiki');
+      expect(writeCatalogueLanguage(folder, 'de')).toContain('"de" is not a language of the wiki');
       const bad = parseKinds('language: de\nkinds: {}\n', 'madarch/catalog.yaml', folder);
       expect(bad.findings).toEqual([{ file: 'madarch/catalog.yaml', line: 1, message: '"language" is "de": the pages are written in en or ru' }]);
     } finally {

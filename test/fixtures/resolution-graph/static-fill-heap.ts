@@ -1,4 +1,4 @@
-import { readPinnedGraphContract } from '../../../src/product/fill-stages.js';
+import { fixtureGraphContract as readPinnedGraphContract } from '../../fill-publication-fixture.js';
 import { prepareStore } from '../../../src/adapters/prepare-store.js';
 /**
  * One measured run of the static fill, in a process of its own
@@ -22,7 +22,7 @@ import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createFillOrchestratorService } from '../../../src/fill/orchestrator-host.js';
-import { createStagesFill } from '../../../src/product/fill-stages.js';
+import { publishedFixtureStages as createStagesFill } from '../../fill-publication-fixture.js';
 import { writeProduct } from './repository.js';
 import { createDatabaseOwner } from '../../../src/adapters/database-owner.js';
 

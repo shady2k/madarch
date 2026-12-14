@@ -1,6 +1,6 @@
 import { fixturePrefix, readFolderManifestText, starterManifestText, writeFolderManifest } from './catalog-folder-fixture.js';
 import { useFixturePlugins, useRepositoryPlugins } from './enabled-plugins-fixture.js';
-import { readPinnedGraphContract } from '../src/product/fill-stages.js';
+import { fixtureGraphContract as readPinnedGraphContract } from './fill-publication-fixture.js';
 /**
  * The consistency plugin's engine side (madarch-stm0.7.1): a whole-graph plugin is planned in its own stage only after
  * every plugin turn published, reads the writer's records through the host one bounded page at a time, and answers one
@@ -19,7 +19,7 @@ import { seedStarterSet } from '../src/knowledge/seed.js';
 import { readKinds } from '../src/product/manifest/kinds.js';
 import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import { planPluginTurns, type PluginTurnWiring } from '../src/fill/plugin-turns.js';
-import { runFill } from '../src/fill/run.js';
+import { runPublishedFixtureFill as runFill } from './fill-publication-fixture.js';
 import { readProducerOutcomes } from '../src/graph/producer-outcomes.js';
 import { publishGraphDrafts, removeEntity } from '../src/graph/write.js';
 import { removedEdgeEnds, unevidencedAssertions } from '../src/graph/index.js';

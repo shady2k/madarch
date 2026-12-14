@@ -1,10 +1,10 @@
 /** Working-tree manifest changes publish a new validated catalogue, never a fill. */
 import { watch, type FSWatcher } from 'node:fs';
-import { dirname, posix, relative, resolve } from 'node:path';
+import { dirname, posix, resolve } from 'node:path';
 import { listProducts } from './list.js';
-import { KINDS_FILE, KINDS_FOLDER, readKinds } from '../product/manifest/kinds.js';
+import { KINDS_FILE, KINDS_FOLDER } from '../product/manifest/kinds.js';
 import { WORKFLOWS_FILE } from '../product/manifest/workflows.js';
-import { validateProductManifests, type ValidatedManifests } from '../graph/manifest-publication.js';
+import { manifestWatchPluginPaths, validateProductManifests, type ValidatedManifests } from '../graph/manifest-publication.js';
 
 /**
  * How long a product folder's changes must be quiet before its catalogue is read (madarch-64o5.209): an editor saves
@@ -18,15 +18,6 @@ export const MANIFEST_MAX_WAIT_MS = 1800;
 const CATALOGUE_FOLDERS: readonly string[] = [KINDS_FOLDER];
 /** The files whose text the catalogue is: the metadata, workflows, the retired kinds layout and the lock naming its plugins. */
 const CATALOGUE_FILES: readonly string[] = [KINDS_FILE, 'madarch/kinds.yaml', WORKFLOWS_FILE, 'madarch/plugins.lock', 'workspace.yaml'];
-
-function pluginPaths(folder: string): Set<string> {
-  const read = readKinds(folder);
-  return new Set(read.present ? [...(read.manifest.plugins?.values() ?? [])].flatMap(plugin => {
-    if (plugin.path === undefined) return [];
-    const path = relative(folder, resolve(folder, plugin.path)).replaceAll('\\', '/');
-    return path.startsWith('../') ? [] : [path];
-  }) : []);
-}
 
 /**
  * Whether a change at this path can change the catalogue this folder's watcher publishes (madarch-64o5.209): the files
@@ -53,7 +44,7 @@ export function createManifestWatch(folders: readonly string[], publish: (value:
   const pending = new Map<string, Promise<void>>();
   /** The one publication a folder's quiet period asks for: a change during it restarts the period, never adds one. */
   const quiet = new Map<string, ReturnType<typeof setTimeout>>();
-  const declaredPlugins = new Map(folders.map(folder => [folder, pluginPaths(folder)] as const));
+  const declaredPlugins = new Map(folders.map(folder => [folder, manifestWatchPluginPaths(folder)] as const));
   const maximum = new Map<string, ReturnType<typeof setTimeout>>();
   const dirty = new Set<string>();
   let stopped = false;
@@ -61,7 +52,7 @@ export function createManifestWatch(folders: readonly string[], publish: (value:
     const previous = pending.get(folder) ?? Promise.resolve();
     const work = previous.then(async () => {
       if (stopped || (home !== undefined && !watchers.has(folder))) return;
-      const paths = pluginPaths(folder);
+      const paths = manifestWatchPluginPaths(folder);
       declaredPlugins.set(folder, new Set([...(declaredPlugins.get(folder) ?? []), ...paths]));
       const read = validateProductManifests(folder);
       if (!read.ok) {

@@ -1,12 +1,12 @@
 import { prepareStore } from '../src/adapters/prepare-store.js';
-import { readPinnedGraphContract } from '../src/product/fill-stages.js';
+import { fixtureGraphContract as readPinnedGraphContract } from './fill-publication-fixture.js';
 /**
  * One pass of the files producer in the test's own process: a page reads the graph, and a write to the product reaches a
  * page only at the next pass. The fill is `runFill`, the same one the wiki's button asks for; running it here keeps a
  * suite of many writes fast and free of a child process per press.
  */
 import { createDatabaseOwner } from '../src/adapters/database-owner.js';
-import { runFill } from '../src/fill/run.js';
+import { runPublishedFixtureFill as runFill } from './fill-publication-fixture.js';
 import type { FillRunResult, RefusedFillRun } from '../src/fill/orchestrator-host.js';
 import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
 

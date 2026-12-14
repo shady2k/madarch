@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { extract as gitExtract } from '../plugins/git/main.js';
 import gitContract from '../plugins/git/contract.json';
 import { prepareStore } from '../src/adapters/prepare-store.js';
-import { runFill } from '../src/fill/run.js';
+import { runPublishedFixtureFill as runFill } from './fill-publication-fixture.js';
 import { repositoryFacts, fileFacts } from '../src/graph/index.js';
 import { readKindAssertions } from '../src/graph/records.js';
 import { loadAssertions } from '../src/graph/assertion-read.js';

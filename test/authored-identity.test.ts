@@ -17,7 +17,7 @@ import { startupBinding } from '../src/graph/manifest-publication.js';
 import { withAssertionContract } from '../src/graph/system-contract.js';
 import { installSystemSources } from '../src/graph/system-installation.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
-import { readPinnedGraphContract } from '../src/product/fill-stages.js';
+import { fixtureGraphContract as readPinnedGraphContract } from './fill-publication-fixture.js';
 import { authoredEnv, authoredFixture } from './authored-fixture.js';
 
 let work: string;

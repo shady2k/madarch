@@ -22,8 +22,7 @@ import { join } from 'node:path';
 import { byCodePoint } from '../model/order.js';
 import { fileRepositoryOf, resolveFileText, type FileTextRole } from '../knowledge/file-text-kind.js';
 import { visibleSourcePath } from '../knowledge/product-pinned-source.js';
-import { homeKind, kindsInDependencyOrder, matchesAny, type KindDecl, type KindsManifest, type PluginDecl } from '../product/manifest/kinds.js';
-import { productEntityOf } from '../product/manifest.js';
+import { kindsInDependencyOrder, matchesAny, type KindDecl, type KindsManifest, type PluginDecl } from '../product/manifest/kinds.js';
 import type { GraphContract } from '../graph/contract.js';
 import { activeFileParentExistsIn, activeParentExistsIn, graphFiles, producerEdgeKeys, producerEntities, producerRepositoryEvidence, successfulPluginSnapshots, pluginSnapshotVertices, pluginGraphValue, pluginGraphValues, type GraphValueAnswer, pluginPartitionOutcome, sdkReference, type PluginSnapshot } from '../graph/plugin-turns.js';
 import { removedEdgeEnds, unevidencedAssertions, type EvidenceDeclaration } from '../graph/index.js';
@@ -492,7 +491,7 @@ export function pluginGraphAnswerer(wiring: Pick<PluginTurnWiring, 'owner' | 'ma
   const pinned = wiring.pinnedRepositories === undefined ? undefined : new Set(wiring.pinnedRepositories);
   const vertices = (snapshot: import('../graph/plugin-turns.js').PluginSnapshot, kind: string, keysOnly = false) => {
     const identity = canonicalJsonDigest({ snapshot, kind, keysOnly });
-    return memoize(cache.vertices, identity, async () => new Map((await pluginSnapshotVertices(wiring.owner, snapshot, kind, keysOnly, { includeAssertionUids: true })).map((row) => {
+    return memoize(cache.vertices, identity, async () => new Map((await pluginSnapshotVertices(wiring.owner, snapshot, kind, keysOnly, { includeAssertionUids: true, contract: wiring.contract })).map((row) => {
       const reference = sdkReference({ kind, key: row.key, ...(row.keyEdges === undefined ? {} : { keyEdges: row.keyEdges }) });
       return [canonicalEntity(reference), { ...row, ...reference }];
     })));
@@ -523,6 +522,7 @@ export function pluginGraphAnswerer(wiring: Pick<PluginTurnWiring, 'owner' | 'ma
         const matchesPath = wanted === undefined && (pattern === '**' || pattern === '**/*') ? undefined
           : (path: string) => (wanted === undefined || wanted.has(path)) && matchesAny([pattern], path);
         files = await graphFiles(wiring.owner, wiring.contract, {
+          manifest: wiring.manifest,
           ...(pinned === undefined ? {} : { repositories: [...pinned] }),
           ...(matchesPath === undefined ? {} : { matchesPath }),
         });
@@ -1453,8 +1453,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   // The graph reads this turn makes are told here; the bridge points the sink at its exchange recorder when it starts
   // the turn, so a read is recorded as it happens and no read waits for the end (ALX-3124).
   const graphReads: AgentGraphReadSink | undefined = exchange === undefined ? undefined : {};
-  // Resolve the product's bound graph entity under the same read scope as the attempt.
-  const product = productEntityOf(wiring.productFolder, { home: homeKind(wiring.manifest) }, undefined);
+  const product = wiring.manifest.productHome;
   const agentGraph = submission === undefined
     ? undefined
     : startAgentGraph({
@@ -1525,6 +1524,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
     // (madarch-64o5.72): the product's repository carries none of them.
     ...(wiring.store === undefined ? {} : { store: wiring.store }),
     repository: wiring.productFolder,
+    publishedBlobManifest: wiring.manifest,
     pinnedBlobRepository: async repository => {
       const index = codePins.findIndex(pin => pin.id === repository);
       if (index < 0) throw new Error(`${location}: the fill did not pin repository ${JSON.stringify(repository)}`);
@@ -1961,7 +1961,7 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
       const file = resolveFileText(wiring.manifest).kind;
       if (await activeParentExistsIn(tx, kinds.filter(kind => kind !== file))) return true;
       if (!kinds.includes(file)) return false;
-      return await activeFileParentExistsIn(tx, wiring.contract, wiring.pinnedRepositories);
+      return await activeFileParentExistsIn(tx, wiring.contract, wiring.pinnedRepositories, wiring.manifest);
     },
     async plan() {
       const plan = declarationPlan;

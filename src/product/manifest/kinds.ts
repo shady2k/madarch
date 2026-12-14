@@ -44,8 +44,6 @@ import { lstatSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { LineCounter, parseDocument, isAlias, visit, type Document } from 'yaml';
 
-/** Decode repository-owned catalogue YAML in the manifest layer. */
-export function parseCatalogYaml(text: string): unknown { return Bun.YAML.parse(text); }
 import { lineForPath, lineLocator } from '../../model/yaml-position.js';
 import { catalogFindings, CATALOG_ONLY_FIELDS, readCatalogKind, readCatalogSchema, type CatalogEntry, type CatalogSchema } from '../../knowledge/catalog.js';
 import { WORKFLOWS_FILE, parseWorkflows, type WorkflowEntry, type WorkflowFinding } from './workflows.js';
@@ -689,6 +687,15 @@ export interface SourceMapping {
 }
 
 export interface KindsManifest {
+  /** The identity and label asserted for the product's home by this publication. */
+  readonly productIdentity?: import('../manifest.js').ProductIdentity;
+  readonly productHome?: import('../manifest.js').ProductEntity;
+  /** Runtime declarations copied into the catalogue by manifest publication. */
+  readonly fill?: {
+    readonly stages: import('./fill-config.js').FillStageConfigurationRead;
+    readonly firstFill: import('./workflows.js').FirstFillRead;
+  };
+  readonly pluginLocks?: readonly import('../../plugin/lock.js').PluginLockEntry[];
   readonly semanticBindings?: ReadonlyMap<string, SemanticBinding>;
   /** The declared mappings of source files (`mapping:`), by the source system's name. */
   readonly mapping?: ReadonlyMap<string, SourceMapping>;
@@ -2956,14 +2963,14 @@ export function parseKinds(input: string | { root: unknown; at: (path: (string |
     }
   }
   if (invalidWorkRules) return nothing(file, findings);
-  return { file, ...(rawSemanticBindings === undefined ? {} : { semanticBindings }), ...(rawMapping === undefined ? {} : { mapping: mappings }), valueTypes, roles, ...(rawPurposes === undefined ? {} : { purposes }), properties, ...(valueSets.size === 0 ? {} : { values: valueSets }), kinds, ...(edges.size === 0 ? {} : { edges }), ...(plugins.size === 0 ? {} : { plugins }), groups, excludeDocuments, ignoreBlocks: ignoredBlocks, expect: wanted, ...(problems === undefined ? {} : { problems }), ...(catalogSchema === undefined ? {} : { catalog: { schema: catalogSchema, kinds: catalogEntries, findings: catalogFound } }), findings, ...(language === undefined ? {} : { language }), ...(diagram === undefined ? {} : { diagram }), ...(journal === undefined ? {} : { journal }) };
+  return { file, ...(rawSemanticBindings === undefined ? {} : { semanticBindings }), ...(rawMapping === undefined ? {} : { mapping: mappings }), valueTypes, roles, ...(rawPurposes === undefined ? {} : { purposes }), properties, ...(valueSets.size === 0 ? {} : { values: valueSets }), kinds, ...(edges.size === 0 ? {} : { edges }), ...(plugins.size === 0 ? {} : { plugins }), ...(locked.size === 0 ? {} : { pluginLocks: [...locked.values()] }), groups, excludeDocuments, ignoreBlocks: ignoredBlocks, expect: wanted, ...(problems === undefined ? {} : { problems }), ...(catalogSchema === undefined ? {} : { catalog: { schema: catalogSchema, kinds: catalogEntries, findings: catalogFound } }), findings, ...(language === undefined ? {} : { language }), ...(diagram === undefined ? {} : { diagram }), ...(journal === undefined ? {} : { journal }) };
 }
 
 /**
  * Writes `language:` into the manifest of a product, keeping the rest of the file (comments included) as it is.
  * Answers a sentence naming the file when it cannot; nothing when it is done.
  */
-export function setKindsLanguage(productFolder: string, language: string): string | undefined {
+export function writeCatalogueLanguage(productFolder: string, language: string): string | undefined {
   const file = join(productFolder, KINDS_FILE);
   if (!LABEL_LANGUAGES.includes(language)) return `${file}: "${language}" is not a language of the wiki; the languages are ${LABEL_LANGUAGES.join(', ')}`;
   try {

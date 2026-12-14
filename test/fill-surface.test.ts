@@ -14,7 +14,7 @@ test('fill start queues once, exposes its accepted status, and reads history by 
         presses++;
         return { started: true, runId: 'run-1', fill: { state: 'running' } };
       },
-      describeFill: async () => { throw new Error('Unexpected plan'); },
+      resolveFillTargets: async () => { throw new Error('Unexpected selection'); },
       fillPlan: async () => { throw new Error('Unexpected plan'); },
       fillRuns: async () => [],
       controlFillRun: async () => ({ ok: true, runId: 'run-1' }),

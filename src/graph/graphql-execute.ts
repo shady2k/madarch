@@ -1,3 +1,4 @@
+import { productRepositoryId } from '../product/identity.js';
 import { resolve } from 'node:path';
 import { log } from '../obs/log.js';
 import { withSpan, withSpanSync } from '../obs/trace.js';
@@ -61,13 +62,13 @@ export interface GraphqlProduct {
    * The read of one file's text by the blob the graph names (decision 0037): the role that answers a read gives it, and a
    * product without one answers the field with null.
    */
-  readonly readText?: (ask: { readonly repository: string; readonly path: string; readonly blob: string; readonly moved: boolean; readonly from: number; readonly to?: number; readonly fromColumn?: number }) => Promise<Record<string, unknown> | undefined>;
+  readonly readText?: (ask: { readonly repository: string; readonly path: string; readonly blob: string; readonly moved: boolean; readonly from: number; readonly to?: number; readonly fromColumn?: number }, manifest: KindsManifest) => Promise<Record<string, unknown> | undefined>;
   /** The published manifest, when the caller already holds it; left out, it is read inside the operation's snapshot. */
   readonly manifest?: KindsManifest;
   /** The worker's bounded cache of immutable, fingerprinted declarations. */
   readonly manifests?: Map<string, KindsManifest>;
   readonly sourceProduct?: { readonly own: string; readonly linked: readonly string[] };
-  readonly readPinnedText?: (repository: string, path: string, exclude: readonly string[], range: import('../knowledge/product-pinned-source.js').SourceRange) => Promise<Record<string, unknown> | undefined>;
+  readonly readPinnedText?: (repository: string, path: string, exclude: readonly string[], range: import('../knowledge/product-pinned-source.js').SourceRange, manifest: KindsManifest) => Promise<Record<string, unknown> | undefined>;
   readonly folder: string;
   /** One page of every log the product keeps, read from the machine's own files rather than the graph. */
   readonly logs?: (asked: Readonly<Record<string, unknown>>) => unknown;
@@ -539,7 +540,16 @@ export async function executeGraphql(owner: DatabaseOwner, product: GraphqlProdu
     }
     const { manifest, published, sdl, schema } = see;
     const structure = structureRevisionOf(sdl, templates.templates.templates);
-    const context = new ReadContext(serial, manifest, published, product.folder, operation.lang, structure, templates.templates, templates.files, new Map(templates.templates.templates.map((one) => [one.name, one.body])), templates.findings, product.readText, product.logs, {}, product.sourceProduct, product.readPinnedText, see.revision);
+    const identity = manifest.productIdentity;
+    const sourceProduct = identity === undefined ? product.sourceProduct : {
+      own: productRepositoryId(identity),
+      linked: identity.repos.map(repo => repo.name),
+    };
+    const readText: ConstructorParameters<typeof ReadContext>[10] = product.readText === undefined
+      ? undefined : ask => product.readText!(ask, manifest);
+    const readPinnedText: ConstructorParameters<typeof ReadContext>[14] = product.readPinnedText === undefined
+      ? undefined : (repository, path, exclude, range) => product.readPinnedText!(repository, path, exclude, range, manifest);
+    const context = new ReadContext(serial, manifest, published, product.folder, operation.lang, structure, templates.templates, templates.files, new Map(templates.templates.templates.map((one) => [one.name, one.body])), templates.findings, readText, product.logs, {}, sourceProduct, readPinnedText, see.revision);
     const result = await execute({
       schema,
       document,

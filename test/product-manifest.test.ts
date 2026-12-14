@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, test } from 'bun:test';
-import { productEntityOf, readProduct, readManifestText, repositoryDeclarationLine, manifestNamed, manifestWithRepo, yamlWord, yamlText, cutComment } from '../src/product/manifest.js';
+import { productEntityOf, readProduct, readProductLocation, readManifestText, repositoryDeclarationLine, manifestNamed, manifestWithRepo, yamlWord, yamlText, cutComment } from '../src/product/manifest.js';
 
 const EXAMPLES = fileURLToPath(new URL('../examples/contract/', import.meta.url));
 const SET_MADE = join(EXAMPLES, 'set-made-product');
@@ -331,7 +331,9 @@ test('the start states the product name alone, under its stable identity', () =>
   mkdirSync(join(folder, 'repos', 'sample'), { recursive: true });
   writeFileSync(join(folder, 'workspace.yaml'), 'schemaVersion: 1\nid: 1e5c4d90-9f3a-4c7e-b2d1-0a4f6e2b1d33\nname: Training Shop\nrepos:\n  - name: sample\n    url: https://example.invalid/sample.git\n');
   writeFileSync(join(folder, 'repos', 'sample', 'README.md'), '# Shop\n\nA shop takes orders.\n');
-  const entity = productEntityOf(folder, { home: { name: 'product', key: ['slug'], source: 'graph', fields: [{ name: 'title' }, { name: 'body' }] } }, undefined);
+  const identity = readProductLocation(folder);
+  if (!identity.ok) throw new Error(identity.message);
+  const entity = productEntityOf(identity.product, { home: { name: 'product', key: ['slug'], source: 'graph', fields: [{ name: 'title' }, { name: 'body' }] } }, undefined);
   // The identity stays the manifest id; the kind's title field states the name the label reads.
   expect(entity?.key).toEqual({ slug: '1e5c4d90-9f3a-4c7e-b2d1-0a4f6e2b1d33' });
   expect(entity?.values).toEqual({ title: 'Training Shop' });

@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { prepareStore } from '../src/adapters/prepare-store.js';
-import { runFill } from '../src/fill/run.js';
+import { runPublishedFixtureFill as runFill } from './fill-publication-fixture.js';
 import { GIT_KINDS } from '../src/fill/stages/git-contract.js';
 import { loadAssertions } from '../src/graph/assertion-read.js';
 import { readKindAssertions } from '../src/graph/records.js';

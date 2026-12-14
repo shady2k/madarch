@@ -41,6 +41,7 @@ test('HTTP refuses malformed commands before any effect and unknown kind reads',
     folder,
     setLanguage: async () => { effects++; return { ok: true }; },
     setPauseAfterTokens: async () => { effects++; return { ok: true }; },
+    publishedKindDeclared: async (kind: string) => kind === 'published.kind',
     kindUsage: async () => { effects++; return {}; },
     startFill: async () => { effects++; throw new Error('Unexpected fill start'); },
   } as unknown as KnowledgeProduct;
@@ -66,6 +67,9 @@ test('HTTP refuses malformed commands before any effect and unknown kind reads',
   expect(answer!.response.status).toBe(400);
   expect((await answer!.response.json()).error).toMatchObject({ code: 'SCHEMA_INVALID', path: '/kind', actual: 'missing.kind' });
   expect(effects).toBe(0);
+  const published = await part.kindUsage(new Request('http://localhost/kind-usage?kind=published.kind'));
+  expect(published!.response.status).toBe(200);
+  expect(effects).toBe(1);
 });
 
 test('the settings command saves the isolation answer the preparation page presses', async () => {

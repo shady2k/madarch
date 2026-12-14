@@ -2,7 +2,7 @@ import type { DatabaseOwner } from '../adapters/database-owner.js';
 import { byCodePoint } from '../model/order.js';
 import { withSpan } from '../obs/trace.js';
 import type { SemanticBinding } from '../product/manifest/kinds.js';
-import { productEntityKey, type ProductIdentity } from '../product/manifest.js';
+import { productEntityKey, type ProductLocation } from '../product/manifest.js';
 import type { SqlExecutor } from '../sql-driver.js';
 import { constitutionBindings } from './constitution-bindings.js';
 import { writeContractOf } from './graph-writes.js';
@@ -66,7 +66,7 @@ function endpoints(record: AssertionRecord, binding: EdgeBinding): { near?: numb
   return binding.direction === 'from' ? { near: record.from, far: record.to } : { near: record.to, far: record.from };
 }
 
-async function readConstitution(tx: SqlExecutor, identity: ProductIdentity): Promise<Constitution | undefined> {
+async function readConstitution(tx: SqlExecutor, identity: ProductLocation): Promise<Constitution | undefined> {
   const manifest = await readPublishedManifest(tx);
   const bindings = constitutionBindings(manifest);
   if (manifest === undefined || bindings === undefined) return undefined;
@@ -128,6 +128,6 @@ async function readConstitution(tx: SqlExecutor, identity: ProductIdentity): Pro
 }
 
 /** Reads one committed projection before the filesystem is touched. */
-export async function projectConstitution(owner: DatabaseOwner, identity: ProductIdentity): Promise<Constitution | undefined> {
+export async function projectConstitution(owner: DatabaseOwner, identity: ProductLocation): Promise<Constitution | undefined> {
   return await owner.transaction('snapshot', tx => readConstitution(tx, identity));
 }

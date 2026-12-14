@@ -17,7 +17,6 @@ import { configureOperationCommands } from '../src/product/graph-cli.js';
 import { operations as registry, describeOperation } from '../src/operations/registry.js';
 import { operationPath } from '../src/operations/http-values.js';
 import { failure, type OperationContext } from '../src/operations/contract.js';
-import { readProduct } from '../src/product/manifest.js';
 import { createDraft } from '../src/product/draft.js';
 import { writeFolderManifest } from './catalog-folder-fixture.js';
 import { gitEnv } from './git-env.js';
@@ -263,13 +262,10 @@ test('graph reads a real product store and emits the shared port JSON', async ()
         edges: [], removals: [],
       });
     });
-    const identity = readProduct(folder);
-    if (!identity.ok) throw new Error(`${identity.file}:${identity.line}: ${identity.message}`);
     const opened = owner;
     const read = productGraphRead({
       owner: opened,
       folder,
-      product: () => identity.product,
       fileTextQueue: async () => {
         queue ??= await openFillRunQueue(opened);
         await declareFileTextQueue(queue);
@@ -373,10 +369,8 @@ test('graph search lists file paths and entities without a guess word', async ()
         edges: [], removals: [],
       });
     });
-    const identity = readProduct(folder);
-    if (!identity.ok) throw new Error(`${identity.file}:${identity.line}: ${identity.message}`);
     const opened = owner;
-    const read = productGraphRead({ owner: opened, folder, product: () => identity.product,
+    const read = productGraphRead({ owner: opened, folder,
       fileTextQueue: async () => { throw new Error('This listing case reads no pinned text.'); } });
     const app = new Hono();
     mountOperations(app, { audience: 'published', permissions: ['read', 'discover'], read: async () => read.validated });

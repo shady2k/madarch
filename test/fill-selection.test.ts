@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDatabaseOwner } from '../src/adapters/database-owner.js';
-import { readPinnedGraphContract } from '../src/product/fill-stages.js';
+import { fixtureGraphContract as readPinnedGraphContract } from './fill-publication-fixture.js';
 import { withAssertionContract } from '../src/graph/system-contract.js';
 import { writeOrchestration, readFillEnd, recordRunConfigurationIn } from '../src/graph/fill-orchestration.js';
 import { createRun } from '../src/graph/fill-state.js';

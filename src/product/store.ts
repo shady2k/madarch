@@ -16,7 +16,7 @@ import { existsSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { WikiReadError } from '../knowledge/read-error.js';
 import { ID_PATTERN } from '../model/schema.js';
-import { MANIFEST_FILE, readProduct } from './manifest.js';
+import { MANIFEST_FILE, readProductLocation } from './manifest.js';
 
 /** The knowledge root under one products home: `<products home>/.madarch/knowledge`. */
 export function knowledgeRootOf(productsHome: string): string {
@@ -51,7 +51,7 @@ export function productStoreFolder(productFolder: string, knowledgeRoot: string)
     }
     return storeFolderOf(knowledgeRoot, name, join(folder, MANIFEST_FILE));
   }
-  const read = readProduct(folder);
+  const read = readProductLocation(folder);
   if (!read.ok) throw new Error(`${read.file}:${read.line}: ${read.message}`);
   return storeFolderOf(knowledgeRoot, read.product.id, join(folder, MANIFEST_FILE));
 }

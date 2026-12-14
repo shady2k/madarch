@@ -4,6 +4,8 @@ import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { Readable } from 'node:stream';
 import { startupClock } from '../src/obs/startup-platform.js';
 import { closureOf } from '../src/plugin/closure.js';
+import { writeFolderManifest } from './catalog-folder-fixture.js';
+import { publishFixtureCatalogue } from './fill-publication-fixture.js';
 import { gitEnv } from './git-env.js';
 import { SAMPLE_IDENTITY } from './knowledge-fixture.js';
 import { tmpdir } from 'node:os';
@@ -12,7 +14,7 @@ import { createDatabaseOwner } from '../src/adapters/database-owner.js';
 import { createPgBossQueue } from '../src/adapters/pg-boss-queue.js';
 import { postmasterOfDataDir, processStartTime } from '../src/adapters/postgres-cluster.js';
 import { namesAnAttempt, preparingRecordPath, runsOnDataDir, type PreparingRecord } from '../src/adapters/postgres-preparation-record.js';
-import { declareFileTextQueue, FILE_TEXT_DEADLINE_MS, readFileTextByBlob } from '../src/knowledge/file-texts.js';
+import { askFileText, declareFileTextQueue, FILE_TEXT_DEADLINE_MS, readFileTextByBlob, serveFileTexts } from '../src/knowledge/file-texts.js';
 import { prepareQueueSchema } from '../src/adapters/schemas/queue.js';
 import { EMPTY_CONTRACT } from '../src/graph/contract.js';
 import { withAssertionContract } from '../src/graph/system-contract.js';
@@ -44,6 +46,30 @@ test('default store preparation installs the file-text queue', async () => {
     rmSync(root, { recursive: true, force: true });
   }
 }, 30_000);
+
+test('a file read on a queue-only store reports the missing publication', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'madarch-file-text-unpublished-'));
+  const owner = await createDatabaseOwner({ store: join(root, 'graph') });
+  try {
+    await prepareQueueSchema(owner);
+    const queue = await createPgBossQueue({ owner, supervise: false });
+    try {
+      await declareFileTextQueue(queue);
+      await askFileText(queue, {
+        product: root, root, plugin: 'plugins/git', repository: 'sample', blob: 'a'.repeat(40),
+        from: 1, fromColumn: null, to: null,
+      });
+      const messages: string[] = [];
+      expect(await serveFileTexts(queue, owner, { log: message => messages.push(message) })).toBe(1);
+      expect(messages).toEqual([expect.stringContaining('The graph holds no published catalogue for file reads.')]);
+    } finally {
+      await queue.stop();
+    }
+  } finally {
+    await owner.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 test.each([false, true])('a store without file-texts is reported once and releases its owner before the next pass (close rejects: %s)', async (closeRejects) => {
   const root = mkdtempSync(join(tmpdir(), 'madarch-fill-unprepared-'));
@@ -105,6 +131,7 @@ test('a store prepared after its first refusal is reopened and answers a file re
   const plugin = join(product, 'plugins', 'git');
   cpSync(join(import.meta.dir, '..', 'plugins', 'git'), plugin, { recursive: true });
   writeFileSync(join(product, 'madarch', 'plugins.lock'), `plugins:\n  - id: git\n    version: 1.0.0\n    closure: ${closureOf(plugin).hash}\n    path: plugins/git\n`);
+  writeFolderManifest(product, 'kinds:\n  note: { source: document, terms: ["docs/*.md"] }\n');
   const git = (...args: string[]): string => execFileSync('git', args, { cwd: product, env: gitEnv(SAMPLE_IDENTITY), encoding: 'utf8' }).trim();
   git('init', '-q', '-b', 'main');
   writeFileSync(join(product, 'a.ts'), 'export const answer = 42;\n');
@@ -138,6 +165,7 @@ test('a store prepared after its first refusal is reopened and answers a file re
     await refused.promise;
     expect(closes).toBe(opens);
     await prepareQueueSchema(preparation);
+    await publishFixtureCatalogue(preparation, product);
     queue = await createPgBossQueue({ owner: preparation, supervise: false });
     await declareFileTextQueue(queue);
     const answer = await readFileTextByBlob(queue, { product, repository: 'sample', root: product, blob, from: 1, fromColumn: null, to: null });

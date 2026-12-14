@@ -1,61 +1,175 @@
-/** Product text is interpreted by plugins, not by a second reader in the engine.
- * The page contract's template reader (`src/page-contract/template.ts`) is the one reader of a product's page
- * templates (decision 0036, section 6): the templates are the product's files, and the mechanism that composes them
- * reads them once, for the server's start check and for the app alike.
- * The compiler resolves aliases, member symbols and types. The explicit parser
- * surface catalog also covers pure parsers that accept strings rather than files.
- */
+/** The compiler resolves aliases, member symbols and product path constants at the manifest publication boundary. */
 import ts from 'typescript-api';
-import { relative, resolve } from 'node:path';
+import { posix, relative, resolve } from 'node:path';
 import { moduleSet } from './sources.js';
 import { orderedViolations, type ArchitectureViolation } from './violation.js';
 
-const PARSERS: Readonly<Record<string, readonly string[]>> = {
-  'src/knowledge/markdown.ts': ['splitFrontMatter', 'readMarkdownEntitiesFrom', 'readBody', 'readStatements'],
-  'src/knowledge/doc-tree.ts': ['readDocTree'],
-  'src/knowledge/anchors.ts': ['anchorLines', 'documentAnchors', 'findAnchor', 'anchorExtent', 'titleOfAnchor'],
-  'src/knowledge/doc-sources.ts': ['documentTitle'],
-  'src/knowledge/index/page.ts': ['readIndexedPage'],
-  'src/knowledge/template.ts': ['parseTemplate'],
-  'src/product-wiki/recommendations.ts': ['withoutFencedCode'],
-  'src/knowledge/contract-document.ts': ['contractDocument'],
-  'src/knowledge/proto-document.ts': ['protoDocument'],
-  'src/knowledge/state-machines.ts': ['stateMachinesOf'],
-  'src/knowledge/syntax.ts': ['readSyntaxTree'],
-  'src/knowledge/kinds.ts': ['readKinds', 'readKindsFrom', 'parseKinds', 'setKindsLanguage'],
-  'src/knowledge/workflows.ts': ['parseWorkflows', 'readWorkflowsFrom'],
-  'src/product/contract.ts': ['parseContractText'],
-  'src/loop/entities.ts': ['parseQuestion', 'parseCorrection', 'readQuestions', 'readCorrections', 'readQuestionsIn', 'readCorrectionsIn'],
-  'src/loop/tasks.ts': ['parseTask', 'readTasks', 'readTasksIn'],
-  'src/loop/problem-files.ts': ['readProblemDismissalsIn'],
-  'src/product-wiki/documents.ts': ['parseDocument', 'blankFieldLines'],
-  'src/product-wiki/questions.ts': ['parseQuestion', 'audienceOf'],
-  'src/wiki/documents.ts': ['scanDocument'],
-  'src/writer/mentions.ts': ['madarchTargets'],
-  'src/writer/sentences.ts': ['groundLinks', 'statementsOf'],
+const READERS: Readonly<Record<string, readonly string[]>> = {
+  'src/graph/manifest-publication.ts': ['validateProductManifests', 'publishValidatedManifests'],
+  'src/product/manifest.ts': ['parseManifest', 'readManifestText', 'readProduct', 'productFromManifestText', 'productEntityOf', 'repositoryDeclarationLine', 'updateProductCatalogue', 'repositoryAdditionConflict', 'workspaceOwnsCheckout', 'prepareWorkspaceRename', 'prepareWorkspaceRepositoryAddition', 'bootstrapProduct', 'existingStarterCatalogue'],
+  'src/product/manifest/kinds.ts': ['readKinds', 'readKindsFrom', 'readKindsFolderFrom', 'parseKinds', 'writeCatalogueLanguage', 'declarationText', 'declarationContent'],
+  'src/product/manifest/catalog-yaml.ts': ['parseCatalogYaml'],
+  'src/product/manifest/workflows.ts': ['parseWorkflows', 'readWorkflowsFrom'],
+  'src/product/manifest/fill-config.ts': ['parseFillStageConfiguration'],
+  'src/plugin/product-files.ts': ['workingTreeFiles', 'has', 'text', 'size', 'filesBelow', 'filesIn', 'paths', 'ensure'],
+  'src/plugin/manifest-source.ts': ['pluginDeclarationFindings'],
+  'src/plugin/lock.ts': ['parsePluginLock'],
+  'src/plugin/repository-snapshot.ts': ['readText', 'readTexts'],
 };
-const TEXT_MEMBERS: Readonly<Record<string, readonly string[]>> = {
-  'src/plugin/product-files.ts': ['text', 'readText'],
-  'src/plugin/product-source.ts': ['text'],
-  'src/plugin/repository-snapshot.ts': ['read', 'readText'],
-  'src/knowledge/product-files.ts': ['text', 'readText'],
-  'src/knowledge/product-source.ts': ['text'],
-  'src/knowledge/graph-read.ts': ['content', 'contentsOf', 'contentAt'],
-  'src/fill/snapshot.ts': ['read', 'readText'],
-  'src/knowledge/index/grounds.ts': ['text'],
+type PathDeclaration = { file: string; name: string; tree?: boolean };
+const PATH_DECLARATIONS: readonly PathDeclaration[] = [
+  { file: 'src/product/manifest.ts', name: 'MANIFEST_FILE' },
+  { file: 'src/product/manifest/kinds.ts', name: 'KINDS_FILE' },
+  { file: 'src/product/manifest/kinds.ts', name: 'KINDS_FOLDER', tree: true },
+  { file: 'src/product/manifest/kinds.ts', name: 'LEGACY_KINDS_FILE' },
+  { file: 'src/product/manifest/paths.ts', name: 'WORKFLOWS_FILE' },
+  { file: 'src/product/manifest/paths.ts', name: 'PRODUCT_TEMPLATES_FOLDER', tree: true },
+  { file: 'src/plugin/lock.ts', name: 'PLUGINS_LOCK_FILE' },
+];
+const RAW_MECHANISM: Readonly<Record<string, string>> = {
+  'src/graph/manifest-publication.ts': 'Validates and publishes product declarations.',
+  'src/product/manifest.ts': 'Parses the workspace, resolves bootstrap identity and owns manifest edits.',
+  'src/product/manifest/kinds.ts': 'Reads and validates the catalogue, kind files and attached declarations.',
+  'src/product/manifest/catalog-yaml.ts': 'Decodes catalogue YAML supplied by the manifest mechanism and bundled assets.',
+  'src/product/manifest/workflows.ts': 'Parses and validates workflow declarations.',
+  'src/product/manifest/fill-config.ts': 'Parses stage overrides before they are published.',
+  'src/plugin/manifest-source.ts': 'Checks plugin declarations while validating the product publication.',
+  'src/plugin/product-files.ts': 'Supplies bytes and directory entries to the publisher.',
+  'src/plugin/lock.ts': 'Validates the lock that the publisher retains.',
+  'src/plugin/repository-snapshot.ts': 'Reads pinned Git objects for plugin source checkouts.',
+  'src/page-contract/template.ts': 'Parses template bodies for publication and for the published page contract.',
 };
-const TEXT_FUNCTIONS: Readonly<Record<string, readonly string[]>> = {
-  'src/graph/records.ts': ['fileContent', 'fileContents', 'fileTextAt', 'storedFileText'],
-  'src/graph/plugin-turns.ts': ['pluginFileContent'],
-  'src/knowledge/product-files.ts': ['workingTreeFiles', 'snapshotFiles'],
-  'src/knowledge/index/grounds.ts': ['gitReader'],
-  'src/product/registry-file.ts': ['readRegistryFileSafely'],
-};
+type Allowance = { file: string; methods: readonly string[]; surfaces: readonly string[]; reason: string; path?: string };
+const ALLOWANCES: readonly Allowance[] = [
+  { file: 'src/product/lifecycle.ts', methods: ['renameProduct'], surfaces: ['prepareWorkspaceRename'],
+    reason: 'Authors a workspace rename with rollback.' },
+  { file: 'src/product/lifecycle.ts', methods: ['addCodeRepository'], surfaces: ['prepareWorkspaceRepositoryAddition'],
+    reason: 'Authors a linked repository declaration.' },
+  { file: 'src/product/lifecycle.ts', methods: ['addCodeRepository', 'repoAddLife'], surfaces: ['repositoryAdditionConflict'],
+    reason: 'Checks the destination of a requested workspace edit.' },
+  { file: 'src/product/lifecycle.ts', methods: ['initLife'], surfaces: ['workspaceOwnsCheckout'],
+    reason: 'Checks checkout ownership before explicit initialization.' },
+  { file: 'src/product/lifecycle.ts', methods: ['bootstrapLife', 'cloneLife'], surfaces: ['bootstrapProduct'],
+    reason: 'Provisions checkouts in an explicit workspace authoring operation.' },
+  { file: 'src/product/lifecycle.ts', methods: ['catalogueUpdateCommand'], surfaces: ['updateProductCatalogue'],
+    reason: 'Authors an explicit catalogue update.' },
+  { file: 'src/knowledge/seed.ts', methods: ['seedStarterSet'], surfaces: ['existingStarterCatalogue'],
+    reason: 'Checks the destination of a requested starter catalogue write.' },
+  { file: 'src/plugin/authored-import-source.ts', methods: ['readImportedMarkdown'], surfaces: ['parser-call:yaml:parseDocument'],
+    reason: 'Parses Markdown front matter supplied by an authored document.' },
+  { file: 'src/plugin/closure.ts', methods: ['pluginManifestLine'], surfaces: ['parser-call:yaml:parseDocument'],
+    reason: 'Reports a line in a plugin JSON declaration after JSON validation.' },
+  { file: 'src/knowledge/catalog-assets.ts', methods: ['embeddedCatalogueValue'], surfaces: ['parseCatalogYaml'],
+    reason: 'Parses only built-in, embedded catalogue assets.' },
+  { file: 'src/product-wiki/manifestless.ts', methods: ['isExistingDirectoryWithoutManifest'], surfaces: ['filesystem:lstatSync'], path: 'MANIFEST_FILE',
+    reason: 'Classifies a wiki-only directory using its manifest directory entry.' },
+  { file: 'src/product/manifest-watch.ts', methods: ['refresh'], surfaces: ['validateProductManifests'],
+    reason: 'Triggers the publisher after edits.' },
+  { file: 'src/product/daemon.ts', methods: ['serveDaemon'], surfaces: ['validateProductManifests'],
+    reason: 'Triggers the initial daemon publication.' },
+  { file: 'src/product/daemon-fills.ts', methods: ['publishManifests'], surfaces: ['publishValidatedManifests'],
+    reason: 'Applies the validated publication in the daemon store.' },
+  { file: 'src/knowledge/product.ts', methods: ['open', 'reset'], surfaces: ['validateProductManifests', 'publishValidatedManifests'],
+    reason: 'Publishes when initializing or resetting a standalone store.' },
+  { file: 'src/knowledge/product.ts', methods: ['localStatus'], surfaces: ['filesystem:existsSync'], path: 'KINDS_FILE',
+    reason: 'Reports the catalogue file as a local status diagnostic.' },
+  { file: 'src/server/http.ts', methods: ['manifestStampOf'], surfaces: ['filesystem:statSync'], path: 'MANIFEST_FILE',
+    reason: 'Invalidates a cached product entry when its workspace file timestamp changes.' },
+  { file: 'src/product/identity.ts', methods: ['fillFolderIdentity'], surfaces: ['filesystem:existsSync'], path: 'MANIFEST_FILE',
+    reason: 'Identifies a product checkout before publication without granting repository access.' },
+  { file: 'src/product/store.ts', methods: ['productStoreFolder'], surfaces: ['filesystem:existsSync'], path: 'MANIFEST_FILE',
+    reason: 'Locates a store from bootstrap identity without granting repository access.' },
+  { file: 'src/product/list.ts', methods: ['listProducts'], surfaces: ['filesystem:statSync'], path: 'MANIFEST_FILE',
+    reason: 'Discovers candidates for bootstrap identity without granting repository access.' },
+];
 const PARSER_PACKAGES = new Set(['yaml', 'remark-parse', 'remark-gfm', 'unified', 'protobufjs', 'web-tree-sitter']);
 const PARSER_CALLS = new Set(['parse', 'parseDocument', 'parseAllDocuments', 'parseSync']);
 const FS_READS = new Set(['readFile', 'readFileSync', 'createReadStream', 'open', 'openSync']);
+const FS_PROBES = new Set(['existsSync', 'statSync', 'lstatSync', 'stat', 'lstat']);
 const PRODUCT_ROOTS = new Set(['productFolder', 'productRoot', 'productDirectory']);
-const PRODUCT_PATHS = new Set(['workspace.yaml', 'madarch/catalog.yaml', 'madarch/kinds', 'madarch/kinds.yaml', 'madarch/workflows.yaml', 'docs', 'README.md']);
+const PRODUCT_IDENTITIES = new Set(['ProductIdentity', 'ProductLocation', 'Product']);
+
+function declarationsIn(source: ts.SourceFile): Map<string, ts.Node[]> {
+  const found = new Map<string, ts.Node[]>();
+  const visit = (node: ts.Node): void => {
+    if (ts.isVariableDeclaration(node) || ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node) || ts.isMethodSignature(node) || ts.isPropertySignature(node)) {
+      if (node.name && ts.isIdentifier(node.name)) {
+        const name = node.name.text;
+        found.set(name, [...(found.get(name) ?? []), node]);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return found;
+}
+
+function readCatalogue(root: string, program: ts.Program) {
+  const checker = program.getTypeChecker();
+  const named = new Map<string, Map<string, ts.Node[]>>();
+  const declarations = (file: string): Map<string, ts.Node[]> => {
+    const held = named.get(file);
+    if (held !== undefined) return held;
+    const source = program.getSourceFile(resolve(root, file));
+    if (source === undefined) throw new Error(resolve(root, file) + ':1: product-file-readers catalogue file does not resolve');
+    const loaded = declarationsIn(source);
+    named.set(file, loaded);
+    return loaded;
+  };
+  for (const [file, symbols] of Object.entries(READERS)) {
+    declarations(file);
+    const source = program.getSourceFile(resolve(root, file))!;
+    const module = checker.getSymbolAtLocation(source);
+    const exports = module === undefined ? [] : checker.getExportsOfModule(module);
+    for (const name of symbols) {
+      const exposed = exports.some(symbol => symbol.name === name || symbol.declarations?.some(node =>
+        (ts.isInterfaceDeclaration(node) || ts.isClassDeclaration(node)) && node.members.some(member =>
+          member.name !== undefined && ts.isIdentifier(member.name) && member.name.text === name
+          && !(ts.getCombinedModifierFlags(member) & (ts.ModifierFlags.Private | ts.ModifierFlags.Protected)))));
+      if (!exposed) throw new Error(resolve(root, file) + ':1: product-file-readers catalogue symbol is not exported: ' + name);
+    }
+  }
+  for (const file of Object.keys(RAW_MECHANISM)) declarations(file);
+  for (const allowance of ALLOWANCES) {
+    const declared = declarations(allowance.file);
+    for (const name of allowance.methods) {
+      if (!declared.has(name)) throw new Error(resolve(root, allowance.file) + ':1: product-file-readers allowance scope does not resolve: ' + name);
+    }
+  }
+  const pathNames = new Map<string, string>();
+  const paths = new Set(['docs', 'README.md']);
+  const trees = new Set(['docs']);
+  for (const entry of PATH_DECLARATIONS) {
+    const declaration = declarations(entry.file).get(entry.name)?.find(ts.isVariableDeclaration);
+    const value = declaration?.initializer;
+    if (value === undefined || !ts.isStringLiteralLike(value)) {
+      throw new Error(resolve(root, entry.file) + ':1: product-file-readers path constant does not resolve to a literal: ' + entry.name);
+    }
+    paths.add(value.text);
+    pathNames.set(entry.name, value.text);
+    if (entry.tree) trees.add(value.text);
+  }
+  return { paths, trees, pathNames };
+}
+
+function scopeName(node: ts.Node): string | undefined {
+  for (let current: ts.Node | undefined = node; current !== undefined; current = current.parent) {
+    const namedFunction: ts.DeclarationName | undefined = ts.isFunctionDeclaration(current) || ts.isMethodDeclaration(current) ? current.name : undefined;
+    const functionBinding = ts.isVariableDeclaration(current) && current.initializer !== undefined
+      && (ts.isArrowFunction(current.initializer) || ts.isFunctionExpression(current.initializer)) ? current.name : undefined;
+    const name = namedFunction ?? functionBinding;
+    if (name && ts.isIdentifier(name)) return name.text;
+  }
+  return undefined;
+}
+
+function allowed(file: string, node: ts.Node, surface: string, matchesPath: (name: string) => boolean): boolean {
+  const imported = surface.startsWith('dependency:');
+  const symbol = surface.startsWith('filesystem:') || surface.startsWith('parser-call:') ? surface : surface.slice(surface.lastIndexOf(':') + 1);
+  return ALLOWANCES.some(entry => entry.file === file && entry.surfaces.includes(symbol)
+    && (entry.path === undefined || matchesPath(entry.path))
+    && (imported || entry.methods.includes(scopeName(node) ?? '')));
+}
 
 /** Calls and value dependencies are both checked; a type-only import carries no reader. */
 export function productFileReaderViolations(root: string): ArchitectureViolation[] {
@@ -66,6 +180,7 @@ export function productFileReaderViolations(root: string): ArchitectureViolation
     allowJs: true, noEmit: true, types: [],
   });
   const checker = program.getTypeChecker();
+  const catalogue = readCatalogue(root, program);
   const found = new Map<string, ArchitectureViolation>();
   const pathOf = (source: ts.SourceFile): string => relative(root, source.fileName).split('\\').join('/');
   const unalias = (symbol: ts.Symbol | undefined): ts.Symbol | undefined => {
@@ -81,7 +196,7 @@ export function productFileReaderViolations(root: string): ArchitectureViolation
   };
   const catalogued = (symbol: ts.Symbol | undefined): string | undefined => {
     for (const item of origin(symbol)) {
-      if (PARSERS[item.file]?.includes(item.name) || TEXT_FUNCTIONS[item.file]?.includes(item.name) || TEXT_MEMBERS[item.file]?.includes(item.name)) return `${item.file}:${item.name}`;
+      if (READERS[item.file]?.includes(item.name)) return `${item.file}:${item.name}`;
     }
     return undefined;
   };
@@ -116,46 +231,109 @@ export function productFileReaderViolations(root: string): ArchitectureViolation
     while (ts.isParenthesizedExpression(expr) || ts.isAsExpression(expr) || ts.isNonNullExpression(expr) || ts.isAwaitExpression(expr)) expr = expr.expression;
     return expr;
   };
-  // Follow local aliases/initializers, not arbitrary matching words in source text.
-  const productPath = (expr: ts.Expression, seen = new Set<ts.Node>()): boolean => {
+  const initializer = (expression: ts.Expression): ts.Expression | undefined => {
+    const decl = unalias(checker.getSymbolAtLocation(expression))?.valueDeclaration;
+    return decl && (ts.isVariableDeclaration(decl) || ts.isPropertyAssignment(decl) || ts.isParameter(decl))
+      ? decl.initializer : undefined;
+  };
+  const memberValue = (receiver: ts.Expression, name: string, seen = new Set<ts.Node>()): ts.Expression | undefined => {
+    receiver = valueAt(receiver);
+    if (seen.has(receiver)) return undefined;
+    seen.add(receiver);
+    if (ts.isObjectLiteralExpression(receiver)) {
+      const member = receiver.properties.find(property => property.name && property.name.getText() === name);
+      if (member && ts.isPropertyAssignment(member)) return member.initializer;
+      if (member && ts.isShorthandPropertyAssignment(member)) return member.name;
+    }
+    const value = initializer(receiver);
+    return value === undefined ? undefined : memberValue(value, name, seen);
+  };
+  const callees = (expr: ts.Expression, seen = new Set<ts.Node>()): ts.Expression[] => {
+    expr = valueAt(expr);
+    if (seen.has(expr)) return [];
+    seen.add(expr);
+    const value = ts.isPropertyAccessExpression(expr) ? memberValue(expr.expression, expr.name.text) : initializer(expr);
+    return value === undefined ? [expr] : [expr, ...callees(value, seen)];
+  };
+  const literalSegment = (expr: ts.Expression, seen = new Set<ts.Node>()): string | undefined => {
+    expr = valueAt(expr);
+    if (seen.has(expr)) return undefined;
+    seen.add(expr);
+    if (ts.isStringLiteralLike(expr)) return expr.text;
+    const value = initializer(ts.isPropertyAccessExpression(expr) ? expr.name : expr);
+    return value === undefined ? undefined : literalSegment(value, seen);
+  };
+
+  const isCataloguePath = (word: string): boolean => {
+    const path = word.replaceAll('\\', '/').replace(/^\.\//u, '').replace(/^\//u, '').replace(/\/$/u, '');
+    return catalogue.paths.has(path) || [...catalogue.trees].some(tree => path.startsWith(tree + '/'));
+  };
+  // A probe has to name a declaration; ordinary code repositories and .git probes are independent of this boundary.
+  const productPath = (expr: ts.Expression, contentRead: boolean, seen = new Set<ts.Node>(), matches = isCataloguePath): boolean => {
     expr = valueAt(expr);
     if (seen.has(expr)) return false;
     seen.add(expr);
-    if (ts.isStringLiteralLike(expr)) return PRODUCT_PATHS.has(expr.text) || expr.text.startsWith('docs/') || expr.text.startsWith('madarch/');
+    if (ts.isStringLiteralLike(expr)) return matches(expr.text) || (contentRead && expr.text.startsWith('madarch/'));
     if (ts.isIdentifier(expr)) {
-      const declarations = checker.getSymbolAtLocation(expr)?.declarations ?? [];
-      return declarations.some((decl) => {
-        if (ts.isVariableDeclaration(decl) && decl.initializer) return productPath(decl.initializer, seen);
-        if (ts.isParameter(decl) && ts.isIdentifier(decl.name)) return PRODUCT_ROOTS.has(decl.name.text);
-        return false;
+      const declarations = unalias(checker.getSymbolAtLocation(expr))?.declarations ?? [];
+      return declarations.some(decl => {
+        if (ts.isVariableDeclaration(decl) && decl.initializer) return productPath(decl.initializer, contentRead, seen, matches);
+        if (ts.isParameter(decl) && (ts.isArrowFunction(decl.parent) || ts.isFunctionExpression(decl.parent))) {
+          const call = decl.parent.parent;
+          if (ts.isCallExpression(call) && ts.isPropertyAccessExpression(call.expression) && call.arguments[0] === decl.parent
+            && decl.parent.parameters[0] === decl
+            && ['find', 'some', 'every', 'map', 'flatMap', 'filter', 'forEach'].includes(call.expression.name.text)) {
+            return productPath(call.expression.expression, contentRead, seen, matches);
+          }
+        }
+        return contentRead && ts.isParameter(decl) && ts.isIdentifier(decl.name) && PRODUCT_ROOTS.has(decl.name.text);
       });
     }
     if (ts.isPropertyAccessExpression(expr)) {
-      const type = checker.getTypeAtLocation(expr.expression);
-      const product = type.getSymbol()?.getName();
-      return expr.name.text === 'folder' && (product === 'ProductIdentity' || product === 'Product' || productPath(expr.expression, seen));
+      const property = unalias(checker.getSymbolAtLocation(expr.name));
+      const declaration = property?.valueDeclaration;
+      if (declaration !== undefined && ts.isVariableDeclaration(declaration) && declaration.initializer !== undefined) {
+        return productPath(declaration.initializer, contentRead, seen, matches);
+      }
+      if (contentRead && expr.name.text === 'folder') {
+        const receiver = checker.getTypeAtLocation(expr.expression);
+        const type = receiver.aliasSymbol ?? receiver.getSymbol();
+        if (type !== undefined && PRODUCT_IDENTITIES.has(type.getName())) return true;
+        if (property?.declarations?.some(decl =>
+          ts.isInterfaceDeclaration(decl.parent) && PRODUCT_IDENTITIES.has(decl.parent.name.text))) return true;
+      }
+      return productPath(expr.expression, contentRead, seen, matches);
     }
-    if (ts.isCallExpression(expr)) return expr.arguments.some((arg) => productPath(arg, seen));
-    if (ts.isTemplateExpression(expr)) return PRODUCT_PATHS.has(expr.head.text) || expr.templateSpans.some((span) => productPath(span.expression, seen) || PRODUCT_PATHS.has(span.literal.text));
-    if (ts.isBinaryExpression(expr)) return productPath(expr.left, seen) || productPath(expr.right, seen);
+    if (ts.isArrayLiteralExpression(expr)) return expr.elements.some(element =>
+      productPath(ts.isSpreadElement(element) ? element.expression : element, contentRead, seen, matches));
+    if (ts.isCallExpression(expr)) {
+      const callee = expr.expression;
+      const binding = imported(ts.isPropertyAccessExpression(callee) ? callee.expression : callee);
+      const name = ts.isPropertyAccessExpression(callee) ? callee.name.text : binding?.name;
+      if ((binding?.module === 'node:path' || binding?.module === 'path') && (name === 'join' || name === 'resolve')) {
+        const literals = expr.arguments.map(arg => literalSegment(arg));
+        const lastDynamic = literals.findLastIndex(segment => segment === undefined);
+        const suffix = posix.join(...literals.slice(lastDynamic + 1) as string[]);
+        // Run control is operational state under the private fill directory.
+        if (suffix === '.madarch/fill/control.json') return false;
+        for (let index = literals.length - 1; index > lastDynamic; index--) {
+          if (matches(posix.join(...literals.slice(index) as string[]))) return true;
+        }
+      }
+      return expr.arguments.some(arg => productPath(arg, contentRead, seen, matches));
+    }
+    if (ts.isTemplateExpression(expr)) return matches(expr.head.text)
+      || expr.templateSpans.some(span => productPath(span.expression, contentRead, seen, matches) || matches(span.literal.text));
+    if (ts.isBinaryExpression(expr)) return productPath(expr.left, contentRead, seen, matches) || productPath(expr.right, contentRead, seen, matches);
     return false;
   };
   const textCallee = (expr: ts.Expression): string | undefined => {
-    expr = valueAt(expr);
-    const symbol = checker.getSymbolAtLocation(ts.isPropertyAccessExpression(expr) ? expr.name : expr);
-    const direct = catalogued(symbol);
-    if (direct) return direct;
-    // Structural type members (including a renamed local interface) resolve to their declaration.
-    if (ts.isElementAccessExpression(expr) && expr.argumentExpression && ts.isStringLiteralLike(expr.argumentExpression)) {
-      return catalogued(checker.getTypeAtLocation(expr.expression).getProperty(expr.argumentExpression.text));
-    }
-    if (ts.isIdentifier(expr)) {
-      for (const decl of checker.getSymbolAtLocation(expr)?.declarations ?? []) {
-        if (ts.isVariableDeclaration(decl) && decl.initializer && decl.initializer !== expr) {
-          const held = valueAt(decl.initializer);
-          if (ts.isPropertyAccessExpression(held)) return catalogued(checker.getSymbolAtLocation(held.name));
-        }
-      }
+    for (const callee of callees(expr)) {
+      const symbol = ts.isElementAccessExpression(callee) && ts.isStringLiteralLike(callee.argumentExpression)
+        ? checker.getTypeAtLocation(callee.expression).getProperty(callee.argumentExpression.text)
+        : checker.getSymbolAtLocation(ts.isPropertyAccessExpression(callee) ? callee.name : callee);
+      const direct = catalogued(symbol);
+      if (direct) return direct;
     }
     return undefined;
   };
@@ -182,7 +360,6 @@ export function productFileReaderViolations(root: string): ArchitectureViolation
     return execution;
   };
   for (const file of files) {
-    if (file.startsWith('src/plugin/') || file === 'src/product/manifest.ts' || ['src/product/manifest/kinds.ts', 'src/product/manifest/workflows.ts', 'src/product/manifest/contract.ts', 'src/product/manifest/registry-file.ts', 'src/product/manifest/fill-config.ts', 'src/product/manifest/registry.ts', 'src/page-contract/template.ts'].includes(file)) continue;
     const source = program.getSourceFile(resolve(root, file));
     if (!source) throw new Error(`${resolve(root, file)}:1: TypeScript did not load the module`);
     const diagnostics = (source as ts.SourceFile & { parseDiagnostics: readonly ts.Diagnostic[] }).parseDiagnostics;
@@ -190,13 +367,18 @@ export function productFileReaderViolations(root: string): ArchitectureViolation
       const diagnostic = diagnostics[0]!;
       throw new Error(`${resolve(root, file)}:${source.getLineAndCharacterOfPosition(diagnostic.start ?? 0).line + 1}: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')}`);
     }
+    if (RAW_MECHANISM[file] !== undefined) continue;
     const record = (node: ts.Node, surface: string): void => {
+      if (allowed(file, node, surface, name => {
+        const input = ts.isCallExpression(node) ? node.arguments[0] : undefined;
+        const path = catalogue.pathNames.get(name);
+        return input !== undefined && path !== undefined && productPath(input, false, new Set(), word => word === path);
+      })) return;
       const symbol = surface;
       const key = `${file}\0${symbol}`;
       if (!found.has(key)) found.set(key, {rule: 'product-file-readers', file, line: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1, symbol});
     };
     const visit = (node: ts.Node): void => {
-      if ((ts.isFunctionDeclaration(node) || ts.isVariableDeclaration(node)) && node.name && ts.isIdentifier(node.name) && PARSERS[file]?.includes(node.name.text)) record(node, `parser:${file}:${node.name.text}`);
       if (ts.isImportDeclaration(node) && !node.importClause?.isTypeOnly && ts.isStringLiteral(node.moduleSpecifier)) {
         const clause = node.importClause;
         const bindings = clause?.namedBindings;
@@ -222,21 +404,43 @@ export function productFileReaderViolations(root: string): ArchitectureViolation
         }
       }
       if (ts.isCallExpression(node)) {
+        const request = node.arguments[0];
+        if (node.expression.kind === ts.SyntaxKind.ImportKeyword && request && ts.isStringLiteralLike(request)) {
+          const module = checker.getSymbolAtLocation(request);
+          // A named destructure uses only its named exports. An imported namespace carries the whole surface.
+          let value: ts.Node = node;
+          while (ts.isAwaitExpression(value.parent) || ts.isParenthesizedExpression(value.parent)) value = value.parent;
+          const binding = ts.isVariableDeclaration(value.parent) ? value.parent.name : undefined;
+          const names = binding && ts.isObjectBindingPattern(binding) && !binding.elements.some(element => element.dotDotDotToken)
+            ? binding.elements.map(element => (element.propertyName ?? element.name).getText(source))
+            : undefined;
+          for (const exported of module ? checker.getExportsOfModule(module) : []) {
+            if (names && !names.includes(exported.getName())) continue;
+            const dynamicSurface = catalogued(exported);
+            if (dynamicSurface) record(node, `dynamic:${dynamicSurface}`);
+          }
+        }
         const surface = textCallee(node.expression);
         if (surface) record(node, `call:${surface}`);
-        const callee = valueAt(node.expression);
-        const leaf = ts.isPropertyAccessExpression(callee) ? callee.name : callee;
-        const symbol = unalias(checker.getSymbolAtLocation(leaf));
-        const directImport = imported(leaf) ?? (ts.isPropertyAccessExpression(callee) ? imported(callee.expression) : undefined);
-        const packageName = directImport?.module ?? packageOf(symbol);
-        const name = directImport && directImport.name !== '*' ? directImport.name : symbol?.getName() ?? (directImport && ts.isPropertyAccessExpression(callee) ? callee.name.text : undefined);
-        if ((packageName === 'node:fs' || packageName === 'fs' || packageName === 'node:fs/promises' || packageName === 'fs/promises' || packageName === '@types/node') && name && FS_READS.has(name) && node.arguments[0] && productPath(node.arguments[0])) record(node, `filesystem:${name}`);
-        if (packageName && PARSER_PACKAGES.has(packageName) && name && PARSER_CALLS.has(name)) {
-          // Bundled YAML data imported with {type:'text'} is infrastructure, not product text.
-          const input = node.arguments[0];
-          const declarations = input && ts.isIdentifier(input) ? checker.getSymbolAtLocation(input)?.declarations ?? [] : [];
-          const bundled = declarations.some((decl) => ts.isImportClause(decl) && ts.isImportDeclaration(decl.parent) && decl.parent.attributes !== undefined);
-          if (!bundled) record(node, `parser-call:${packageName}:${name}`);
+        for (const callee of callees(node.expression)) {
+          if (ts.isPropertyAccessExpression(callee)) {
+            const receiver = callee.expression;
+            if (receiver.getText() === 'Bun' && callee.name.text === 'file' && request && productPath(request, true)) record(node, 'filesystem:Bun.file');
+            if (receiver.getText() === 'Bun.YAML' && callee.name.text === 'parse') record(node, 'parser-call:bun:parse');
+          }
+          const leaf = ts.isPropertyAccessExpression(callee) ? callee.name : callee;
+          const symbol = unalias(checker.getSymbolAtLocation(leaf));
+          const directImport = imported(leaf) ?? (ts.isPropertyAccessExpression(callee) ? imported(callee.expression) : undefined);
+          const packageName = directImport?.module ?? packageOf(symbol);
+          const name = directImport && directImport.name !== '*' ? directImport.name : symbol?.getName() ?? (directImport && ts.isPropertyAccessExpression(callee) ? callee.name.text : undefined);
+          if ((packageName === 'node:fs' || packageName === 'fs' || packageName === 'node:fs/promises' || packageName === 'fs/promises' || packageName === '@types/node') && name && (FS_READS.has(name) || FS_PROBES.has(name)) && node.arguments[0] && productPath(node.arguments[0], FS_READS.has(name))) record(node, `filesystem:${name}`);
+          if (packageName && PARSER_PACKAGES.has(packageName) && name && PARSER_CALLS.has(name)) {
+            // Bundled YAML data imported with {type:'text'} is infrastructure, not product text.
+            const input = node.arguments[0];
+            const declarations = input && ts.isIdentifier(input) ? checker.getSymbolAtLocation(input)?.declarations ?? [] : [];
+            const bundled = declarations.some((decl) => ts.isImportClause(decl) && ts.isImportDeclaration(decl.parent) && decl.parent.attributes !== undefined);
+            if (!bundled) record(node, `parser-call:${packageName}:${name}`);
+          }
         }
         // Inspect argument ASTs: strings naming git plumbing, never comments or command-like prose.
         const commandWords: string[] = [];

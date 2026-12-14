@@ -12,9 +12,14 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { closureOf } from '../src/plugin/closure.js';
 import { PluginHost } from '../src/plugin/host.js';
-import { closeFileTextSessions, readBlobThroughPlugin } from '../src/plugin/file-reads.js';
+import { closeFileTextSessions, readBlobThroughPlugin as readPublishedBlob } from '../src/plugin/file-reads.js';
+import { fixtureBlobManifest } from './blob-read-fixture.js';
 import { sandboxSetupProblem } from '../src/plugin/sandbox.js';
 import type { FactsOperation } from '../src/plugin-sdk.js';
+
+function readBlobThroughPlugin(read: Parameters<typeof readPublishedBlob>[0], options: Parameters<typeof readPublishedBlob>[1] = {}) {
+  return readPublishedBlob(read, { ...options, manifest: fixtureBlobManifest(read.product) });
+}
 
 const roots: string[] = [];
 afterAll(async () => { await closeFileTextSessions(); for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
@@ -26,7 +31,7 @@ const git = (root: string, ...args: string[]): string => execFileSync('git', arg
 function product(options: { readonly link?: string } = {}): { folder: string; reader: string; blob: string; bytes: number } {
   const folder = mkdtempSync(join(tmpdir(), 'madarch-plugin-file-read-'));
   roots.push(folder);
-  writeFileSync(join(folder, 'workspace.yaml'), 'schemaVersion: 1\nid: sample\nname: sample\n');
+  writeFileSync(join(folder, 'workspace.yaml'), 'schemaVersion: 1\nid: sample\nname: sample\nrepos:\n  - name: sample\n    url: https://example.test/sample.git\n');
   const gitPlugin = join(folder, 'plugins', 'git');
   cpSync(join(REPO, 'plugins', 'git'), gitPlugin, { recursive: true, dereference: true });
   const repo = join(folder, 'repos', 'sample');
@@ -79,7 +84,7 @@ async function run(fixture: ReturnType<typeof product>, readBlob?: ConstructorPa
   // The host's own environment carries the choice, never the test process's: a leaked variable would run every later
   // plugin of the run unconfined.
   const host = new PluginHost({
-    pluginFolder: fixture.reader, repository: fixture.folder, workRoot: mkdtempSync(join(tmpdir(), 'madarch-plugin-file-read-work-')),
+    pluginFolder: fixture.reader, repository: fixture.folder, publishedBlobManifest: fixtureBlobManifest(fixture.folder), workRoot: mkdtempSync(join(tmpdir(), 'madarch-plugin-file-read-work-')),
     trust: 'production', releaseHashes: [closureOf(fixture.reader).hash],
     ...(readBlob === undefined ? {} : { readBlob }),
     operations: { async apply(_unitId, _key, operation) { operations.push(operation as FactsOperation); return 1; } },
@@ -130,9 +135,9 @@ test.skipIf(!confinedReader)('a compiled host reads a declared linked worktree a
     if (process.argv[2] === '--plugin-entry') {
       await import(process.argv[3]!);
     } else {
-      const [product, root, blob] = process.argv.slice(2);
+      const [product, root, blob, declaration] = process.argv.slice(2);
       try {
-        const result = await readBlobThroughPlugin({ product, root, blob, plugin: 'plugins/git', repository: 'sample', from: 1, to: 1 });
+        const result = await readBlobThroughPlugin({ product, root, blob, plugin: 'plugins/git', repository: 'sample', from: 1, to: 1 }, { manifest: JSON.parse(declaration!) });
         console.log(JSON.stringify({ bytes: result.bytes, line: result.next?.line, binary: result.binary }));
       } finally { await closeFileTextSessions(); }
     }
@@ -148,7 +153,7 @@ test.skipIf(!confinedReader)('a compiled host reads a declared linked worktree a
     const root = join(linked.folder, 'repos', 'sample');
     const env = { ...process.env };
     delete env['MADARCH_PLUGIN_SANDBOX'];
-    const actual = Bun.spawnSync([executable, linked.folder, root, source.blob], { env, stdout: 'pipe', stderr: 'pipe' });
+    const actual = Bun.spawnSync([executable, linked.folder, root, source.blob, JSON.stringify(fixtureBlobManifest(linked.folder))], { env, stdout: 'pipe', stderr: 'pipe' });
     expect(actual.exitCode, actual.stderr.toString()).toBe(0);
     expect(JSON.parse(actual.stdout.toString())).toEqual({ bytes: source.bytes, line: 1, binary: false });
   }
@@ -167,6 +172,7 @@ test('an unconfined host reads a blob through its core reader where nothing conf
     import { closeFileTextSessions } from ${JSON.stringify(fileURLToPath(new URL('../src/plugin/file-reads.js', import.meta.url)))};
     const host = new PluginHost({
       pluginFolder: ${JSON.stringify(fixture.reader)}, repository: ${JSON.stringify(fixture.folder)},
+      publishedBlobManifest: ${JSON.stringify(fixtureBlobManifest(fixture.folder))},
       workRoot: ${JSON.stringify(join(work, 'host'))}, trust: 'production', unconfined: true,
       releaseHashes: [closureOf(${JSON.stringify(fixture.reader)}).hash],
       env: { ...process.env },

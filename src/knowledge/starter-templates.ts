@@ -1,6 +1,5 @@
 /** Starter template menu and selection, read from the repository's bundled catalog/templates/*.yaml files. */
-import { parseCatalogYaml } from '../product/manifest/kinds.js';
-import { CATALOG_FILES } from './catalog-assets.js';
+import { CATALOG_FILES, embeddedCatalogueValue } from './catalog-assets.js';
 import { byCodePoint } from '../model/order.js';
 
 export interface StarterTemplateText {
@@ -31,8 +30,8 @@ export interface StarterTemplate {
 /** Templates are repository data, embedded together with the catalogue for offline creation. */
 const declaredTemplates = Object.entries(CATALOG_FILES)
   .filter(([path]) => /^templates\/[^/]+\.yaml$/.test(path))
-  .map(([path, text]) => {
-    const value: unknown = parseCatalogYaml(text);
+  .map(([path]) => {
+    const value: unknown = embeddedCatalogueValue(path);
     if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new Error(`catalog/${path}:1: a starter template is a mapping`);
     const data = value as Record<string, unknown>;
     const id = path.slice('templates/'.length, -'.yaml'.length);

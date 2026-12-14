@@ -334,14 +334,17 @@ test('ALX-132 product name invalidates the page and its evidence is catalogue sn
   try {
     await publishValidatedManifests(owner, read.value);
     writeFileSync(join(folder, 'workspace.yaml'), 'schemaVersion: 1\nid: stable-id\nname: after\n');
-    expect(await publishValidatedManifests(owner, read.value)).toBeGreaterThan(0);
+    expect(await publishValidatedManifests(owner, read.value)).toBe(0);
+    const renamed = validateProductManifests(folder);
+    if (!renamed.ok || renamed.value === undefined) throw new Error(JSON.stringify(renamed));
+    expect(await publishValidatedManifests(owner, renamed.value)).toBeGreaterThan(0);
     const page = (await owner.run(async tx => readKindAssertions(tx, 'vertex', 'product', ['title'], await publicationReadSelector(tx, publicationContractOf(read.value!.manifest, contract)))))[0]!;
     expect(page.values['title']).toBe('after');
     const title = page.selectedAssertions.find(assertion => assertion.property === 'title')!;
     const snapshots = await owner.run(tx => readKindAssertions(tx, 'vertex', 'system.content-snapshot', ['content']));
     expect(title.evidence.length).toBeGreaterThan(0);
     expect(title.evidence.every(uid => snapshots.some(snapshot => snapshot.uid === uid))).toBe(true);
-    expect(await publishValidatedManifests(owner, read.value)).toBe(0);
+    expect(await publishValidatedManifests(owner, renamed.value)).toBe(0);
   } finally { await owner.close(); }
 }, 60_000);
 
@@ -532,8 +535,15 @@ function atomicFixture() {
   const read = validateProductManifests(folder);
   if (!read.ok || read.value === undefined) throw new Error(JSON.stringify(read));
   const a = read.value;
-  const b = { ...a, vertices: a.vertices.map(draft => draft.kind === 'manifest.kind' ? { ...draft, values: { declaration: '{"generation":"B"}' } } : draft) };
-  return { folder, a, b, contract: writeContractOf(a.manifest) };
+  return { folder, a, contract: writeContractOf(a.manifest) };
+}
+
+function generationB(folder: string) {
+  writeFileSync(join(folder, 'workspace.yaml'), 'schemaVersion: 1\nid: stable-id\nname: B\n');
+  const read = validateProductManifests(folder);
+  if (!read.ok || read.value === undefined) throw new Error(JSON.stringify(read));
+  return { ...read.value, vertices: read.value.vertices.map(draft =>
+    draft.kind === 'manifest.kind' ? { ...draft, values: { declaration: '{"generation":"B"}' } } : draft) };
 }
 
 async function publicationState(owner: Parameters<typeof publishValidatedManifests>[0], validated: Parameters<typeof publishValidatedManifests>[1], contract: Parameters<typeof publicationContractOf>[1]) {
@@ -552,12 +562,12 @@ async function publicationState(owner: Parameters<typeof publishValidatedManifes
 // them. The abort lands inside the transaction that wrote them, so what it leaves behind is the question.
 for (const boundary of ['declarations', 'page'] as const) {
   test(`ALX-174 abort inside publication after ${boundary}`, async () => {
-    const { folder, a, b, contract } = atomicFixture();
+    const { folder, a, contract } = atomicFixture();
     const owner = await createTestDatabaseOwner({ graphContract: contract });
     try {
       await publishValidatedManifests(owner, a);
       const before = await publicationState(owner, a, contract);
-      writeFileSync(join(folder, 'workspace.yaml'), 'schemaVersion: 1\nid: stable-id\nname: B\n');
+      const b = generationB(folder);
       const controller = new AbortController();
       // The declarations' vertices are written by their own batches; the mark is the one write that carries the
       // publication's fingerprint, and it follows the page.
@@ -593,8 +603,7 @@ test('ALX-174 queued publications re-read the mark after the graph lock', async 
   const { a, contract } = fixture;
   const bFolder = mkdtempSync(join(root, 'publication-b-'));
   cpSync(fixture.folder, bFolder, { recursive: true });
-  writeFileSync(join(bFolder, 'workspace.yaml'), 'schemaVersion: 1\nid: stable-id\nname: B\n');
-  const b = { ...fixture.b, folder: bFolder };
+  const b = generationB(bFolder);
   const owner = await createTestDatabaseOwner({ graphContract: contract, authenticated: false });
   const locked = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
@@ -651,8 +660,7 @@ test('ALX-215 one queued publication selects declarations after the holder commi
   const { a, contract } = fixture;
   const bFolder = mkdtempSync(join(root, 'publication-b-'));
   cpSync(fixture.folder, bFolder, { recursive: true });
-  writeFileSync(join(bFolder, 'workspace.yaml'), 'schemaVersion: 1\nid: stable-id\nname: B\n');
-  const b = { ...fixture.b, folder: bFolder };
+  const b = generationB(bFolder);
   const owner = await createTestDatabaseOwner({ graphContract: contract, authenticated: false });
   const locked = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();

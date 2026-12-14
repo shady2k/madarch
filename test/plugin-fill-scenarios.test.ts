@@ -1,17 +1,25 @@
 import { expect, test } from 'bun:test';
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, renameSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
+import { runFill } from '../src/fill/run.js';
+import { claimFillRun, FILL_RUN_QUEUE, openFillRunQueue, settleFillRun } from '../src/fill/run-jobs.js';
+import { writeContractOf } from '../src/graph/graph-writes.js';
+import { productStoreFolder, storeDatabasePath } from '../src/product/store.js';
+import { KnowledgeProduct } from '../src/knowledge/product.js';
+import { createTestDatabaseOwner, prepareTestStore } from './test-database.js';
 import type { DatabaseOwner } from '../src/adapters/database-owner.js';
 import type { StoredAssertion } from '../src/graph/assertion-read.js';
 import { readProducerOutcomes } from '../src/graph/producer-outcomes.js';
 import type { ProgressSink } from '../src/fill/orchestrator.js';
-import { readProgress } from '../src/graph/fill-orchestration.js';
+import { readProgress, writeFillEndIfAbsent } from '../src/graph/fill-orchestration.js';
 import { edgeRowsIn } from '../src/graph/fill-state.js';
-import { startupBinding } from '../src/graph/manifest-publication.js';
+import { publishValidatedManifests, readPublishedManifestWithRevision, startupBinding, validateProductManifests } from '../src/graph/manifest-publication.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
 import { readFillRunDetail } from '../src/knowledge/fill-runs.js';
 import { readKindsAssertions } from '../src/graph/records.js';
-import { fixture, open } from './plugin-fill-scenario-fixture.js';
+import { fixture, open, publishSnapshot } from './plugin-fill-scenario-fixture.js';
 
 async function expectOutputOperation(owner: DatabaseOwner, kind: string, assertion: StoredAssertion | undefined) {
   if (!assertion?.unit) throw new Error(`${kind}.text has no published unit lineage`);
@@ -190,4 +198,80 @@ test('real plugin turns settle ordering dependencies and admit required roles ag
     expect(await rows('Required')).toEqual([expect.objectContaining({ text: 'turn ran' })]);
     expect(standing.outcomes).toContainEqual(expect.objectContaining({ kind: 'Parent', outcome: 'abstained' }));
   } finally { await owner.close(); }
+}, 180_000);
+
+test('working declarations and HEAD stay invisible until publication and an accepted fill retains its revision', async () => {
+  const world = fixture('partitioned-repository');
+  const storeRoot = join(world.home, 'store');
+  const openProduct = () => new KnowledgeProduct({ productFolder: world.product, storeRoot, fillQueued: true });
+  const initial = validateProductManifests(world.product);
+  if (!initial.ok || initial.value === undefined) throw new Error(JSON.stringify(initial));
+  const owner = await createTestDatabaseOwner({
+    store: storeDatabasePath(productStoreFolder(world.product, storeRoot)),
+    graphContract: writeContractOf(initial.value.manifest),
+  });
+  let product = openProduct();
+  let queue: Awaited<ReturnType<typeof openFillRunQueue>> | undefined;
+  try {
+    await publishValidatedManifests(owner, initial.value);
+    const before = await owner.transaction('snapshot', tx => readPublishedManifestWithRevision(tx));
+    if (before === undefined) throw new Error('The fixture has no initial publication.');
+    const plan = await product.fillPlan(['File'], true);
+    expect(plan.units).toContainEqual(expect.objectContaining({ kind: 'File' }));
+    const catalogue = join(world.product, 'madarch/catalog.yaml');
+    const workspace = join(world.product, 'workspace.yaml');
+    const next = join(world.product, 'madarch/kinds/fixture/fixture/Next.yaml');
+    writeFileSync(next, 'description: {en: New publication only}\nsource: graph\nderives-from: []\n');
+    writeFileSync(workspace, readFileSync(workspace, 'utf8') + '\nfill:\n  stages:\n    plugin-turns:\n      enabled: false\n');
+    execFileSync('git', ['-C', world.product, 'add', 'madarch', 'workspace.yaml']);
+    execFileSync('git', ['-C', world.product, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'Unpublished catalogue change']);
+    utimesSync(workspace, 500, 500);
+    renameSync(catalogue, catalogue + '.held');
+    await product.close();
+    product = openProduct();
+    expect(await product.fillPlan(['File'], true)).toEqual(plan);
+    await expect(product.fillPlan(['Next'], true)).rejects.toThrow('Next');
+
+    const press = await product.startFill({
+      selected: ['File'], agent: null, pluginsOnly: true, targetRevision: before.revision,
+      targets: { kinds: ['File'], requested: plan.requestedKinds, pluginsOnly: true },
+    });
+    expect(press).toMatchObject({ started: true });
+    if (!press.started) throw new Error(press.message);
+    queue = await openFillRunQueue(owner);
+    let job = await claimFillRun(queue);
+    for (const deadline = Date.now() + 10_000; job === null && Date.now() < deadline; ) {
+      await delay(50);
+      job = await claimFillRun(queue);
+    }
+    if (job === null) throw new Error('The accepted fill did not reach the queue.');
+    const accepted = job.data.manifestPoint;
+    expect(accepted?.revision).toBe(before.revision);
+    if (accepted === undefined) throw new Error('The press did not enqueue a catalogue revision.');
+
+    renameSync(catalogue + '.held', catalogue);
+    const changed = validateProductManifests(world.product);
+    if (!changed.ok || changed.value === undefined) throw new Error(JSON.stringify(changed));
+    await publishValidatedManifests(owner, changed.value);
+    expect((await product.fillPlan(['Next'], true)).requestedKinds).toEqual(['Next']);
+    const current = await owner.transaction('snapshot', tx => readPublishedManifestWithRevision(tx));
+    expect(current?.revision).not.toBe(accepted.revision);
+    const contract = writeContractOf(before.manifest);
+    await publishSnapshot(owner, contract, world.files.map(file => file.content));
+    const executed = await runFill({
+      product: world.product, home: world.home, database: owner, runId: press.runId,
+      steps: ['plugin-turns'], targets: { kinds: ['File'], requested: plan.requestedKinds, pluginsOnly: true },
+      manifestPoint: accepted, releaseHashes: world.releaseHashes, claim: { queueService: queue, queue: FILL_RUN_QUEUE, job },
+      prepareContract: async prepared => { await prepareTestStore(owner, { contract: prepared }); },
+    });
+    expect(executed).toMatchObject({ ok: true, state: 'succeeded' });
+    if (executed.ok) expect(executed.units.length).toBeGreaterThan(0);
+    await writeFillEndIfAbsent(owner, { runId: press.runId, state: 'succeeded' });
+    expect(await settleFillRun(owner, queue, job, { ok: true })).toBe('completed');
+    await product.settled();
+  } finally {
+    await product.close();
+    await queue?.stop();
+    await owner.close();
+  }
 }, 180_000);

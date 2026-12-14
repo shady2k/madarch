@@ -17,7 +17,7 @@
 import { describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { runGit } from '../src/product/git.js';
 import { createUpdateWatch, headCommitOf, headOf, readSeenHeads, repositoriesOf, seenHeadsNote, seenKey, UPDATE_STATE_FILE, type RepositorySource, type UpdateRunAnswer, type UpdateRunRequest } from '../src/product/fill-updates.js';
 
@@ -37,6 +37,7 @@ interface Fixture {
   readonly product: string;
   readonly productRepo: string;
   readonly codeRepo: string;
+  readonly publishedRepositories: (product: { folder: string }) => Promise<readonly { name: string; branch?: string }[]>;
   /** Commits one file into a checkout and answers the commit. */
   commit(folder: string, file: string, text: string, message: string): string;
   remove(): void;
@@ -81,6 +82,7 @@ function homeWith(codeRepository: string): Fixture {
     product,
     productRepo: product,
     codeRepo,
+    publishedRepositories: async ({ folder }) => folder === product ? [{ name: basename(codeRepo), branch: 'main' }] : [],
     commit,
     remove: () => rmSync(home, { recursive: true, force: true }),
   };
@@ -145,6 +147,7 @@ const keptHead = (home: string, product: string, source: RepositorySource, repos
 function watcherOf(world: Fixture, start: (request: UpdateRunRequest) => Promise<UpdateRunAnswer>, options: { debounceMs?: number; enabled?: () => boolean } = {}) {
   return createUpdateWatch({
     home: world.home,
+    publishedRepositories: world.publishedRepositories,
     filled: async () => true,
     start,
     debounceMs: options.debounceMs ?? 20,
@@ -183,6 +186,7 @@ test('pre-fill commits are baselines, including failed fill reads, and only late
   const lines: string[] = [];
   const watch = createUpdateWatch({
     home: world.home, start: run.start, debounceMs: 0, intervalMs: 0,
+    publishedRepositories: world.publishedRepositories,
     filled: async () => {
       if (unreadable) throw new Error('fixture store unavailable');
       return filled;
@@ -334,6 +338,7 @@ describe('the update after commits to a default branch', () => {
       const run = recorder();
       const watch = createUpdateWatch({
         home: world.home,
+        publishedRepositories: world.publishedRepositories,
     filled: async () => true,
         start: run.start,
         debounceMs: 20,
@@ -448,7 +453,8 @@ describe('the update after commits to a default branch', () => {
       const run = recorder();
       const watch = createUpdateWatch({
         home: world.home,
-    filled: async () => true,
+        publishedRepositories: world.publishedRepositories,
+        filled: async () => true,
         start: run.start,
         debounceMs: 20,
         intervalMs: 0,
@@ -490,7 +496,8 @@ describe('the update after commits to a default branch', () => {
       const run = recorder();
       const watch = createUpdateWatch({
         home: world.home,
-    filled: async () => true,
+        publishedRepositories: async (product) => product.folder === missing ? [{ name: 'terminal' }] : await world.publishedRepositories(product),
+        filled: async () => true,
         start: run.start,
         debounceMs: 20,
         intervalMs: 0,
@@ -563,6 +570,7 @@ describe('a code repository named like its product', () => {
       const run = recorder();
       const watch = createUpdateWatch({
         home: world.home, start: run.start, debounceMs: 0, intervalMs: 0,
+        publishedRepositories: world.publishedRepositories,
         filled: async () => filled, enabled: () => true, watchPath: () => () => undefined,
       });
       // The baseline pass: nothing stood before it that an update owes.
@@ -636,6 +644,7 @@ describe('a code repository named like its product', () => {
       const run = recorder();
       const watch = createUpdateWatch({
         home: world.home, start: run.start, debounceMs: 0, intervalMs: 0,
+        publishedRepositories: world.publishedRepositories,
         filled: async () => true, enabled: () => true, watchPath: () => () => undefined, log: (line) => lines.push(line),
       });
       const pass = await watch.outset();

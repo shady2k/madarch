@@ -10,3 +10,6 @@
 
 /** The product's workflows: the engine stage ids each workflow runs. */
 export const WORKFLOWS_FILE = 'madarch/workflows.yaml';
+
+/** Product-authored page templates, relative to the product checkout. */
+export const PRODUCT_TEMPLATES_FOLDER = 'templates';

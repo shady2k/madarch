@@ -1,181 +1,190 @@
 import { expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { productFileReaderViolations } from '../scripts/check/architecture/product-file-readers.js';
-import { architectureCheck, architectureCheckPasses, architectureProblemLines, renderViolationListOf } from '../scripts/check/architecture/check.js';
+import { architectureCheck, architectureCheckPasses, architectureProblemLines } from '../scripts/check/architecture/check.js';
 
-function fixture(files: Record<string, string>): string {
+const REPOSITORY = resolve(import.meta.dir, '..');
+const LIVE_FILES = [
+  'src/graph/manifest-publication.ts',
+  'src/product/manifest.ts',
+  'src/product/manifest/kinds.ts',
+  'src/product/manifest/catalog-yaml.ts',
+  'src/product/manifest/workflows.ts',
+  'src/product/manifest/fill-config.ts',
+  'src/product/manifest/paths.ts',
+  'src/plugin/product-files.ts',
+  'src/plugin/manifest-source.ts',
+  'src/plugin/lock.ts',
+  'src/plugin/authored-import-source.ts',
+  'src/plugin/closure.ts',
+  'src/plugin/repository-snapshot.ts',
+  'src/page-contract/template.ts',
+  'src/product/manifest-watch.ts',
+  'src/product/daemon.ts',
+  'src/product/daemon-fills.ts',
+  'src/knowledge/product.ts',
+  'src/server/http.ts',
+  'src/product/identity.ts',
+  'src/product/store.ts',
+  'src/product/list.ts',
+  'src/product/lifecycle.ts',
+  'src/knowledge/seed.ts',
+  'src/knowledge/catalog-assets.ts',
+  'src/product-wiki/manifestless.ts',
+];
+
+function fixture(overlays: Record<string, string> = {}): string {
   const root = mkdtempSync(join(tmpdir(), 'madarch-reader-rule-'));
-  for (const [file, text] of Object.entries(files)) {
-    mkdirSync(dirname(join(root, file)), {recursive: true});
-    writeFileSync(join(root, file), text);
+  for (const file of new Set([...LIVE_FILES, ...Object.keys(overlays)])) {
+    const original = readFileSync(join(REPOSITORY, file), 'utf8');
+    mkdirSync(dirname(join(root, file)), { recursive: true });
+    writeFileSync(join(root, file), overlays[file] ?? original);
   }
-  mkdirSync(join(root, '.architecture'), {recursive: true});
+  mkdirSync(join(root, '.architecture'));
   writeFileSync(join(root, '.architecture/violations.json'), '[]');
   return root;
 }
 
-const SURFACES = {
-  'src/knowledge/product-files.ts': 'export interface ProductFileSource { text(path: string): string; }',
-  'src/knowledge/graph-read.ts': 'export class GraphReader { content(repo: string, path: string) {return "";} contentsOf(repo: string, paths: string[]) {return new Map();} contentAt(repo: string,path:string,commit:string){return "";} }',
-  'src/knowledge/markdown.ts': 'export function splitFrontMatter(text: string) { return text; }',
-};
-
-test('resolved reader types, renamed imports, namespaces, local aliases and element calls cannot conceal graph text', () => {
-  const root = fixture({...SURFACES,
-    'src/consumer.ts': `import type {ProductFileSource as Source} from './knowledge/product-files.js';
-import {GraphReader as Renamed} from './knowledge/graph-read.js';
-import * as grammar from './knowledge/markdown.js';
-import {splitFrontMatter as renamedParser} from './knowledge/markdown.js';
-function page(files: Source, graph: Renamed) {
-  files.text('docs/a.md');
-  graph.content('repo', 'a');
-  const bytes = graph.contentsOf;
-  bytes('repo', ['a']);
-  graph['contentAt']('repo', 'a', 'commit');
-  grammar.splitFrontMatter('a');
-  renamedParser('b');
-}
-`,
+test('the wired gate reports catalogue reads across src and enforces every allowance scope', async () => {
+  const source = 'src/server/knowledge.ts';
+  const structured = { [source]: [
+    "import { readKinds, writeCatalogueLanguage } from '../product/manifest/kinds.js';",
+    "import { parseCatalogYaml } from '../product/manifest/catalog-yaml.js';",
+    "import type { ProductLocation } from '../product/manifest.js';",
+    "import type { SnapshotReader } from '../plugin/repository-snapshot.js';",
+    "import { execFileSync } from 'node:child_process';",
+    "import { existsSync as probe, lstatSync, readFileSync as read, openSync, statSync } from 'node:fs';",
+    "import { join, resolve } from 'node:path';",
+    "import { parseDocument } from 'yaml';",
+    "const first = readKinds; const second = first;",
+    "function paths(dir: string, productFolder: string, product: ProductLocation, snapshot: SnapshotReader) {",
+    "  second(dir); writeCatalogueLanguage(dir, 'en'); parseCatalogYaml('title: Fixture');",
+    "  probe(join(dir, 'madarch', 'plugins.lock'));",
+    "  statSync(resolve(dir, 'templates', 'source.yaml'));",
+    "  const paths = [join(dir, 'madarch', 'catalog.yaml')]; paths.find(file => lstatSync(file));",
+    "  openSync(join(product.folder, 'notes')); read(join(productFolder, 'notes'));",
+    "  Bun.file(join(dir, 'madarch', 'catalog.yaml')).text(); Bun.YAML.parse('title: Fixture');",
+    "  parseDocument('title: Fixture'); snapshot.readText('workspace.yaml');",
+    "  execFileSync('git', ['show', 'HEAD:workspace.yaml']);",
+    "}",
+  ].join('\n') };
+  const checks: Record<string, [string, readonly string[]]> = {
+    'src/product/lifecycle.ts': ["import { prepareWorkspaceRename, prepareWorkspaceRepositoryAddition, repositoryAdditionConflict, workspaceOwnsCheckout, bootstrapProduct, updateProductCatalogue } from './manifest.js';", ['prepareWorkspaceRename', 'prepareWorkspaceRepositoryAddition', 'repositoryAdditionConflict', 'workspaceOwnsCheckout', 'bootstrapProduct', 'updateProductCatalogue']],
+    'src/knowledge/seed.ts': ["import { existingStarterCatalogue as check } from '../product/manifest.js';", ['existingStarterCatalogue']],
+    'src/product/manifest-watch.ts': ["import { validateProductManifests as check } from '../graph/manifest-publication.js';", ['validateProductManifests']],
+    'src/product/daemon.ts': ["import { validateProductManifests as check } from '../graph/manifest-publication.js';", ['validateProductManifests']],
+    'src/product/daemon-fills.ts': ["import { publishValidatedManifests as check } from '../graph/manifest-publication.js';", ['publishValidatedManifests']],
+    'src/knowledge/product.ts': ["import { validateProductManifests, publishValidatedManifests } from '../graph/manifest-publication.js'; import { existsSync as probe } from 'node:fs';", ['validateProductManifests', 'publishValidatedManifests', 'filesystem:existsSync']],
+    'src/product/identity.ts': ["import { existsSync as check } from 'node:fs';", ['filesystem:existsSync']],
+    'src/product/store.ts': ["import { existsSync as check } from 'node:fs';", ['filesystem:existsSync']],
+    'src/product/list.ts': ["import { statSync as check } from 'node:fs';", ['filesystem:statSync']],
+    'src/product-wiki/manifestless.ts': ['const wrapped = { touch: lstatSync };', ['filesystem:lstatSync']],
+    'src/server/http.ts': ["import { statSync as check } from 'node:fs';", ['filesystem:statSync']],
+    'src/plugin/authored-import-source.ts': ['', ['parser-call:yaml:parseDocument']],
+    'src/plugin/closure.ts': ['', ['parser-call:yaml:parseDocument']],
+    'src/knowledge/catalog-assets.ts': ['', ['parseCatalogYaml']],
+  };
+  const overlays = Object.fromEntries(Object.entries(checks).map(([file, [imports, names]]) => {
+    const specificCalls: Record<string, string> = {
+      parseCatalogYaml: "parseCatalogYaml('fixture')",
+      'parser-call:yaml:parseDocument': "parseDocument('fixture')",
+    };
+    if (file === 'src/product-wiki/manifestless.ts') specificCalls['filesystem:lstatSync'] = "wrapped.touch('workspace.yaml')";
+    const calls = names.map(name => specificCalls[name] ?? (name === 'filesystem:existsSync' && names.length > 1
+      ? "probe('madarch/catalog.yaml')" : (names.length > 1 ? name : 'check') + "('workspace.yaml')"));
+    const original = readFileSync(join(REPOSITORY, file), 'utf8');
+    const bindings = names.length === 1 || file === 'src/knowledge/product.ts' ? imports : '';
+    return [file, original + '\n' + bindings + '\nfunction outsideAllowedScope() { ' + calls.join('; ') + '; }\n'];
+  }));
+  const root = fixture({
+    ...structured,
+    ...overlays,
+    'src/operations/fill.ts': "export { readKinds as resolveRawCatalogue } from '../product/manifest/kinds.js';",
+    'src/server/operations.ts': [
+      "import { readKinds as direct } from '../product/manifest/kinds.js';",
+      "import { resolveRawCatalogue as indirect } from '../operations/fill.js';",
+      "import { type readProduct } from '../product/manifest.js';",
+      "import { readPublishedManifest } from '../graph/manifest-publication.js';",
+      "direct('/product');",
+      "indirect('/product');",
+      "await readPublishedManifest(null);",
+    ].join('\n'),
+    'src/product/fill-stages.ts': [
+      "import { existsSync as exists, lstatSync } from 'node:fs';",
+      "import { PLUGINS_LOCK_FILE } from '../plugin/lock.js';",
+      "import { join } from 'node:path';",
+      "exists(join('/fixture', PLUGINS_LOCK_FILE));",
+      "lstatSync('templates/nested/table.yaml');",
+    ].join('\n'),
+    'src/plugin/file-reads.ts': [
+      "import * as fs from 'node:fs';",
+      "import { MANIFEST_FILE } from '../product/manifest.js';",
+      "fs.statSync(MANIFEST_FILE);",
+      "fs.statSync('repos/library/.git');",
+      "import { resolve } from 'node:path';",
+      "function readControl(productRoot: string) { return fs.readFileSync(resolve(productRoot, '.madarch', 'fill', 'control.json')); }",
+    ].join('\n'),
   });
   try {
-    const found = productFileReaderViolations(root).filter((row) => row.file === 'src/consumer.ts');
-    expect(found.map((row) => row.symbol)).toEqual(expect.arrayContaining([
-      'call:src/knowledge/product-files.ts:text',
-      'call:src/knowledge/graph-read.ts:content',
-      'call:src/knowledge/graph-read.ts:contentsOf',
-      'call:src/knowledge/graph-read.ts:contentAt',
-      'call:src/knowledge/markdown.ts:splitFrontMatter',
-      'dependency:src/knowledge/markdown.ts:splitFrontMatter',
+    writeFileSync(join(root, '.architecture/violations.json'), JSON.stringify([
+      { rule: 'product-file-readers', file: 'src/server/operations.ts', symbol: 'removed reader' },
     ]));
-    expect(found.find((row) => row.symbol === 'call:src/knowledge/product-files.ts:text')?.line).toBe(6);
-    expect(found.find((row) => row.symbol === 'call:src/knowledge/graph-read.ts:contentsOf')?.line).toBe(9);
-  } finally {rmSync(root, {recursive: true, force: true});}
-});
-
-test('moving raw reader declarations into plugins does not permit engine callers', () => {
-  const root = fixture({
-    'src/plugin/product-files.ts': 'export interface ProductFileSource { text(path: string): string; }',
-    'src/reader.ts': "import type {ProductFileSource} from './plugin/product-files.js'; export function read(source: ProductFileSource) {return source.text('docs/a.md');}",
-    'src/plugin/reader.ts': "import type {ProductFileSource} from './product-files.js'; export function read(source: ProductFileSource) {return source.text('docs/a.md');}",
-  });
-  try {
-    expect(productFileReaderViolations(root)).toEqual([
-      {rule:'product-file-readers', file:'src/reader.ts', line:1, symbol:'call:src/plugin/product-files.ts:text'},
+    const report = await architectureCheck({ root, rules: ['product-file-readers'] });
+    const findings = report.found;
+    expect(architectureCheckPasses(report)).toBe(false);
+    expect(report.comparison.stale).toHaveLength(1);
+    expect(architectureProblemLines(report).some(line => line.includes(join(root, 'src/operations/fill.ts') + ':1: product-file-readers:'))).toBe(true);
+    expect(findings.filter(row => row.file === 'src/operations/fill.ts' || row.file === 'src/server/operations.ts'))
+      .toEqual(expect.arrayContaining([
+        { rule: 'product-file-readers', file: 'src/operations/fill.ts', line: 1, symbol: 'dependency:src/product/manifest/kinds.ts:readKinds' },
+        { rule: 'product-file-readers', file: 'src/server/operations.ts', line: 1, symbol: 'dependency:src/product/manifest/kinds.ts:readKinds' },
+        { rule: 'product-file-readers', file: 'src/server/operations.ts', line: 5, symbol: 'call:src/product/manifest/kinds.ts:readKinds' },
+      ]));
+    expect(findings.filter(row => ['src/plugin/file-reads.ts', 'src/product/fill-stages.ts'].includes(row.file))).toEqual([
+      { rule: 'product-file-readers', file: 'src/plugin/file-reads.ts', line: 3, symbol: 'filesystem:statSync' },
+      { rule: 'product-file-readers', file: 'src/product/fill-stages.ts', line: 4, symbol: 'filesystem:existsSync' },
+      { rule: 'product-file-readers', file: 'src/product/fill-stages.ts', line: 5, symbol: 'filesystem:lstatSync' },
     ]);
-  } finally {rmSync(root, {recursive: true, force: true});}
-});
-
-test('graph opinion projection, authored search excerpts and resolved links are not product parsers', () => {
-  const root = fixture({
-    'src/knowledge/blocks.ts': 'export interface Context { readSource(repo: string, path: string): Promise<string | undefined>; }',
-    'src/knowledge/page-files.ts': 'export function textLinks(_text: string, resolutions: Record<string, {label: string}>) {return Object.values(resolutions).map(item => item.label);}',
-    'src/knowledge/render.ts': 'export function excerpt(body: string) {return body.slice(0,90);}',
-    'src/consumer.ts': "import type {Context} from './knowledge/blocks.js'; import {textLinks} from './knowledge/page-files.js'; import {excerpt} from './knowledge/render.js'; export async function page(ctx: Context) {return excerpt(await ctx.readSource('r','p') ?? '') + textLinks('',{}).join('');}",
-  });
-  try {expect(productFileReaderViolations(root)).toEqual([]);}
-  finally {rmSync(root, {recursive: true, force: true});}
-});
-
-test('URL target parsing does not read product-file text', () => {
-  const root = fixture({
-    'src/knowledge/markdown.ts': 'export function parseTarget(url: string) {return new URL(url);}',
-    'src/consumer.ts': "import {parseTarget as target} from './knowledge/markdown.js'; target('https://example.test');",
-  });
-  try { expect(productFileReaderViolations(root)).toEqual([]); }
-  finally {rmSync(root, {recursive: true, force: true});}
-});
-
-test('parser declarations and re-export dependencies are covered even without a file open', () => {
-  const root = fixture({...SURFACES,
-    'src/barrel.ts': "export { splitFrontMatter as parse } from './knowledge/markdown.js';",
-    'src/type-only.ts': "import type {splitFrontMatter} from './knowledge/markdown.js';",
-    'src/use-barrel.ts': "import {parse as converted} from './barrel.js'; converted('text');",
-  });
-  try {
-    const found = productFileReaderViolations(root);
-    expect(found).toEqual(expect.arrayContaining([
-      expect.objectContaining({file: 'src/knowledge/markdown.ts', symbol: 'parser:src/knowledge/markdown.ts:splitFrontMatter'}),
-      expect.objectContaining({file: 'src/barrel.ts', symbol: 'dependency:src/knowledge/markdown.ts:splitFrontMatter'}),
-      expect.objectContaining({file: 'src/use-barrel.ts', symbol: 'call:src/knowledge/markdown.ts:splitFrontMatter'}),
+    const symbols = findings.filter(row => row.file === source).map(row => row.symbol);
+    expect(symbols).toEqual(expect.arrayContaining([
+      'call:src/product/manifest/kinds.ts:readKinds',
+      'dependency:src/product/manifest/kinds.ts:writeCatalogueLanguage',
+      'dependency:src/product/manifest/catalog-yaml.ts:parseCatalogYaml',
+      'call:src/product/manifest/kinds.ts:writeCatalogueLanguage',
+      'call:src/product/manifest/catalog-yaml.ts:parseCatalogYaml',
+      'call:src/plugin/repository-snapshot.ts:readText',
+      'filesystem:existsSync', 'filesystem:statSync', 'filesystem:lstatSync', 'filesystem:readFileSync', 'filesystem:openSync',
+      'filesystem:Bun.file', 'parser-call:bun:parse', 'parser-call:yaml:parseDocument', 'git:file-text',
     ]));
-    expect(found.filter((row) => row.file === 'src/type-only.ts')).toEqual([]);
-  } finally {rmSync(root, {recursive: true, force: true});}
+    for (const [file, [, names]] of Object.entries(checks)) {
+      const outside = overlays[file]!.split('\n').findIndex(line => line.startsWith('function outsideAllowedScope')) + 1;
+      for (const name of names) expect(findings.some(row =>
+        row.file === file && row.line === outside && (row.symbol === name || row.symbol?.endsWith(':' + name)))).toBe(true);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
-test('fs aliases trace product paths while unrelated state reads and same-named methods pass', () => {
+test('fails loudly when a live catalogue declaration disappears', () => {
+  const file = 'src/product/manifest/paths.ts';
   const root = fixture({
-    'src/reader.ts': `import {readFileSync as bytes} from 'node:fs';
-import * as filesystem from 'node:fs';
-import {readFile as asyncBytes} from 'node:fs/promises';
-import {join} from 'node:path';
-export async function read(productFolder: string, home: string) {
- const path = join(productFolder, 'custom.txt');
- bytes(path, 'utf8');
- filesystem.readFileSync(join(productFolder, 'more.txt'));
- await asyncBytes(join(productFolder, 'third.txt'));
- bytes(join(home, 'settings.json'));
- const unrelated = {text: (x: string) => x, content: () => ''};
- unrelated.text('nothing'); unrelated.content();
- console.log('show', 'cat-file');
-}
-`,
+    [file]: readFileSync(join(REPOSITORY, file), 'utf8').replace('PRODUCT_TEMPLATES_FOLDER', 'MOVED_TEMPLATES_FOLDER'),
   });
   try {
-    const found = productFileReaderViolations(root);
-    expect(found.map((row) => [row.symbol,row.line])).toEqual([
-      ['filesystem:readFile', 9], ['filesystem:readFileSync', 7],
-    ]);
-  } finally {rmSync(root, {recursive: true, force: true});}
+    expect(() => productFileReaderViolations(root)).toThrow(join(root, file) + ':1: product-file-readers path constant does not resolve to a literal: PRODUCT_TEMPLATES_FOLDER');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
-test('git plumbing calls are found through wrappers and renamed child-process imports, not prose', () => {
-  const root = fixture({
-    'src/git.ts': `import {execFileSync as run} from 'node:child_process';
-function git(args: string[]) {return run('git', args);}
-function read(commit: string, path: string) {
- git(['show', commit + ':' + path]);
- run('git', ['cat-file', 'blob', commit]);
- git(['show', '-s', '--format=%cI', commit]);
- console.log('cat-file');
-}
-`,
-  });
+test('rejects private entries in the reader catalogue', () => {
+  const file = 'src/product/manifest/catalog-yaml.ts';
+  const original = readFileSync(join(REPOSITORY, file), 'utf8');
+  const root = fixture({ [file]: original.replace('export function parseCatalogYaml', 'function parseCatalogYaml') });
   try {
-    expect(productFileReaderViolations(root)).toEqual([
-      {rule:'product-file-readers', file:'src/git.ts', line:4, symbol:'git:file-text'},
-    ]);
-  } finally {rmSync(root, {recursive: true, force: true});}
-});
-
-test('only plugin and precise manifest loader files are exempt; the rest of knowledge is not', () => {
-  const body = "import {parseDocument as yaml} from 'yaml'; yaml('text');";
-  const root = fixture({
-    'src/plugin/parser.ts':body, 'src/product/manifest.ts':body,
-    'src/product/manifest/kinds.ts':body,
-    'src/product/manifest/not-a-loader.ts':body,
-    'src/knowledge/a.ts':body,
-    'src/knowledge/z.ts':"import * as grammar from 'yaml'; grammar.parse('text');",
-  });
-  try {
-    const found = productFileReaderViolations(root);
-    expect(found.map((row) => row.file)).toEqual(['src/knowledge/a.ts', 'src/knowledge/z.ts', 'src/product/manifest/not-a-loader.ts']);
-    expect(found.map((row) => row.symbol)).toEqual(['parser-call:yaml:parseDocument', 'parser-call:yaml:parse', 'parser-call:yaml:parseDocument']);
-  } finally {rmSync(root, {recursive: true, force: true});}
-});
-
-test('the wired rule reports full path and line, baselines current debt, then refuses stale debt', async () => {
-  const root = fixture({...SURFACES});
-  try {
-    const first = await architectureCheck({root, rules:['product-file-readers']});
-    expect(architectureCheckPasses(first)).toBe(false);
-    expect(architectureProblemLines(first)[0]).toContain(`${join(root,'src/knowledge/markdown.ts')}:1: product-file-readers:`);
-    writeFileSync(join(root,'.architecture/violations.json'),renderViolationListOf(first));
-    expect(architectureCheckPasses(await architectureCheck({root, rules:['product-file-readers']}))).toBe(true);
-    rmSync(join(root,'src/knowledge/markdown.ts'));
-    const reduced = await architectureCheck({root,rules:['product-file-readers']});
-    expect(reduced.comparison.stale).toHaveLength(1);
-    expect(architectureCheckPasses(reduced)).toBe(false);
-  } finally {rmSync(root, {recursive:true,force:true});}
+    expect(() => productFileReaderViolations(root)).toThrow('catalogue symbol is not exported: parseCatalogYaml');
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });

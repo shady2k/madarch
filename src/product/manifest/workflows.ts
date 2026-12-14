@@ -246,14 +246,6 @@ export type FirstFillRead =
  * not enabled by that run.
  */
 
-/**
- * The stages a fill runs, from the product repository's files as one source holds them: a pinned tree at a fill, the
- * working tree for a test's fixture. The checks are the reader's own.
- */
-export function firstFillStagesOfFiles(files: ProductFileRead, folder: string, registry: StageDeclarations = engineStageRegistry()): FirstFillRead {
-  return firstFillOf(readWorkflowsFrom(files, folder, registry));
-}
-
 /** The workflows manifest as a source of the product repository's files holds it. */
 export function readWorkflowsFrom(files: ProductFileRead, folder: string, registry: StageDeclarations = engineStageRegistry()): WorkflowsRead {
   const file = join(folder, WORKFLOWS_FILE);
@@ -264,7 +256,7 @@ export function readWorkflowsFrom(files: ProductFileRead, folder: string, regist
 }
 
 /** The stages one read of the workflows manifest names, or the refusal that says why a run cannot read them. */
-function firstFillOf(read: WorkflowsRead): FirstFillRead {
+export function firstFillOf(read: WorkflowsRead): FirstFillRead {
   if (!read.present) {
     return { ok: false, refusal: { file: read.file, line: 1, message: `the product holds no workflows manifest, and its fill reads the stages its \`${FIRST_FILL_WORKFLOW}\` workflow names: write ${WORKFLOWS_FILE} (\`madarch init --template everything\` writes the starter set, which names the engine's stages)` } };
   }

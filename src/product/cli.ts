@@ -35,7 +35,7 @@ import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../produ
 import { upgrade, type UpgradeOptions } from './upgrade.js';
 import { machineOpener, type Opener, type ServeEnv } from '../product-wiki/serve.js';
 import type { LifecycleOutcome, RepoConnectMode } from './lifecycle.js';
-import { readProduct } from './manifest.js';
+import { readProductLocation } from './manifest.js';
 import { runGit } from './git.js';
 import { productsHome, shellWord, type DraftEnv } from './home.js';
 import { readSlowRequests, readTraceReport, renderTraceReport } from '../obs/trace-report.js';
@@ -114,7 +114,7 @@ async function whereHelp(): Promise<string> {
   const context = whereAmI({ folder: process.cwd() });
   const home = process.env.MADARCH_HOME?.trim() || '~/madarch/products';
   if (context.outcome === 'product') {
-    const product = readProduct(context.product);
+    const product = readProductLocation(context.product);
     if (product.ok) return `This is the product ${product.product.name}. Open its wiki: madarch start. Product documents are Markdown files in docs/; write them by hand or with any agent, or let an agent set them up with the shady2k-skills set.\nProducts live in ${home}.`;
   }
   if (context.outcome === 'none') {
@@ -1130,7 +1130,7 @@ async function resetCommand(name: string | undefined, homeOption: string | undef
     return 2;
   }
   const folder = join(root, name);
-  const read = readProduct(folder);
+  const read = readProductLocation(folder);
   if (!read.ok) {
     console.error(`${read.file}:${read.line}: ${read.message}`);
     return 1;

@@ -140,6 +140,7 @@ export interface UpdateWatchOptions {
   readonly start: UpdateRunStarter;
   /** Whether this product completed a successful fill; updates never perform the first fill. */
   readonly filled: (product: FillProduct) => Promise<boolean>;
+  readonly publishedRepositories: (product: FillProduct) => Promise<readonly { readonly name: string; readonly branch?: string }[]>;
   /** How long a default branch must stand still before its commit's run starts, so a batch of quick commits is one run. */
   readonly debounceMs?: number;
   /** How often a safety net re-reads the refs, for a watcher the system dropped; it starts no git. */
@@ -488,10 +489,11 @@ export function createUpdateWatch(options: UpdateWatchOptions): UpdateWatch {
     const handled: Record<string, { branch: string; commit: string }> = {};
     for (const product of listed.products) {
       let filled: boolean;
+      let repositories: Awaited<ReturnType<UpdateWatchOptions['publishedRepositories']>>;
       try {
-        filled = await options.filled({ name: product.name, folder: product.folder });
+        [filled, repositories] = await Promise.all([options.filled(product), options.publishedRepositories(product)]);
       } catch (error) {
-        const reason = `${here()}: ${product.folder}:1: cannot read whether the product completed a fill; its heads are not advanced and no update starts: ${(error as Error).message}`;
+        const reason = `${here()}: ${product.folder}:1: cannot read the published repositories or whether the product completed a fill; its heads are not advanced and no update starts: ${(error as Error).message}`;
         report.unreadable.push(reason);
         say(`fill:${product.name}`, reason);
         for (const [key, pending] of waiting) {
@@ -500,7 +502,7 @@ export function createUpdateWatch(options: UpdateWatchOptions): UpdateWatch {
         continue;
       }
       said.delete(`fill:${product.name}`);
-      for (const repository of repositoriesOf(product)) {
+      for (const repository of repositoriesOf({ ...product, repos: repositories })) {
         const key = seenKey(repository);
         // The branch watched is the one the product declares, else the one this repository stood on when it was
         // first read: a person switching branches changes HEAD, never which branch this watcher follows.

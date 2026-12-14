@@ -13,10 +13,10 @@ import { graphContractOf } from '../fill/stages/plugin-contract.js';
 import { withManifestContract } from '../graph/manifest-contract.js';
 import type { FillStateDatabase } from '../graph/fill-state.js';
 import type { OuterTransaction } from '../history-types.js';
-import { readPinnedGraphContract, readPinnedPluginInstallations } from '../product/preparation-contract.js';
+import { EMPTY_CONTRACT } from '../graph/contract.js';
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { readProduct } from '../product/manifest.js';
+import { readProductLocation } from '../product/manifest.js';
 import { startKnowledgeFill } from './fill-run.js';
 import { claimFillRun, FILL_RUN_QUEUE, openFillRunQueue, settleFillRun, startClaimHeartbeat } from '../fill/run-jobs.js';
 import { withSpan, withSpanSync } from '../obs/trace.js';
@@ -324,7 +324,7 @@ export async function runFillRole(options: FillRoleOptions): Promise<number> {
         // A file's text waits on this process, not on a fill (madarch-u3vw.16): the pages' requests are answered between
         // fills, through the same plugin read the agent's file reads use. The machine's isolation is read for this pass.
         const unconfined = isolationForPass();
-        await serveFileTexts(held.queue, { store: held.storeFolder, unconfined }).catch((error: unknown) => {
+        await serveFileTexts(held.queue, held.owner, { store: held.storeFolder, unconfined }).catch((error: unknown) => {
           log(`madarch fill: the store ${storeFolder} could not answer a file read: ${error instanceof Error ? error.message : String(error)}`);
         });
         await buildPinnedText(held, unconfined, log);
@@ -353,7 +353,7 @@ export async function runFillRole(options: FillRoleOptions): Promise<number> {
               await Bun.sleep(250);
               if (running) {
                 const unconfined = isolationForPass();
-                await serveFileTexts(held.queue, { store: held.storeFolder, unconfined }).catch((error: unknown) => {
+                await serveFileTexts(held.queue, held.owner, { store: held.storeFolder, unconfined }).catch((error: unknown) => {
                   log(`madarch fill: the store ${held.storeFolder} could not answer a file read: ${error instanceof Error ? error.message : String(error)}`);
                 });
                 await buildPinnedText(held, unconfined, log);
@@ -387,14 +387,18 @@ async function buildPinnedText(held: Watched, unconfined: boolean, log: (line: s
       log(`madarch fill: the store ${held.storeFolder} could not recover pinned text jobs: ${error instanceof Error ? error.message : String(error)}`);
     });
   }
+  let publication: ReturnType<typeof readPublishedManifest> | undefined;
   await servePinnedTextIndexes(held.queue, held.owner, {
     // One pass reads for a short while and yields: a file's text waits on this role, and its page allows 30 s.
     yieldAfterMs: 10_000,
-    readBlob: async ask => await readBlobThroughPlugin({
+    readBlob: async ask => {
+      const manifest = await (publication ??= readPublishedManifest(held.owner));
+      return await readBlobThroughPlugin({
       product: ask.product, plugin: ask.plugin, repository: ask.repository, root: ask.root, blob: ask.blob,
       ...(ask.from === undefined ? {} : { from: ask.from }),
       ...(ask.fromColumn === undefined ? {} : { fromColumn: ask.fromColumn }),
-    }, { store: held.storeFolder, unconfined }),
+      }, { store: held.storeFolder, unconfined, ...(manifest === undefined ? {} : { manifest }) });
+    },
     log: line => log(`madarch fill: ${line}`),
   }).catch((error: unknown) => {
     log(`madarch fill: the store ${held.storeFolder} could not build a pinned text revision: ${error instanceof Error ? error.message : String(error)}`);
@@ -402,9 +406,9 @@ async function buildPinnedText(held: Watched, unconfined: boolean, log: (line: s
 }
 
 /** The store's fill state as the run's rows are written through it, with the contract the store's manifest publishes. */
-async function fillDatabaseOf(store: StoreOwner, productFolder: string): Promise<FillStateDatabase> {
+async function fillDatabaseOf(store: StoreOwner): Promise<FillStateDatabase> {
   const manifest = await store.run(tx => readPublishedManifest(tx));
-  return { transaction: store.transaction.bind(store), graphContract: withAssertionContract(manifest === undefined ? await readPinnedGraphContract(productFolder) : withManifestContract(graphContractOf(manifest))) };
+  return { transaction: store.transaction.bind(store), graphContract: withAssertionContract(withManifestContract(manifest === undefined ? EMPTY_CONTRACT : graphContractOf(manifest))) };
 }
 
 /**
@@ -414,8 +418,8 @@ async function fillDatabaseOf(store: StoreOwner, productFolder: string): Promise
  */
 async function endExhausted(held: Watched, job: NonNullable<Awaited<ReturnType<typeof claimFillRun>>>, message: string): Promise<void> {
   const data = job.data;
-  const database = await fillDatabaseOf(held.owner, data.product);
-  const read = readProduct(data.product);
+  const database = await fillDatabaseOf(held.owner);
+  const read = readProductLocation(data.product);
   const cleanup: RunCleanupContext = { database, product: read.ok ? read.product.name : data.product, clock: Date.now };
   if (await failRequestedFill(database, data.runId, message)) return;
   await failAndSettleRun(cleanup, { runId: data.runId, detail: message });
@@ -446,7 +450,7 @@ async function runOne(options: FillRoleOptions, state: RoleState, held: Watched,
 async function runClaimedFill(options: FillRoleOptions, state: RoleState, held: Watched, job: NonNullable<Awaited<ReturnType<typeof claimFillRun>>>, log: (line: string) => void): Promise<void> {
   const data = job.data;
   const eligible = (tx: OuterTransaction): Promise<boolean> => held.queue.fence(job, tx);
-  const metadata = async (store: StoreOwner): Promise<FillStateDatabase> => await fillDatabaseOf(store, data.product);
+  const metadata = async (store: StoreOwner): Promise<FillStateDatabase> => await fillDatabaseOf(store);
   const lapsed = (): void => log(`madarch fill: ${data.product} run ${data.runId} is another attempt's now: nothing was settled`);
   // A retry may arrive after the cancellation intent, after the cancelled state but before its end, or after a pause
   // published its end while a newer stop was waiting. Resolve all three before opening the service or acknowledging.
@@ -457,7 +461,7 @@ async function runClaimedFill(options: FillRoleOptions, state: RoleState, held: 
     if (stored.state !== 'cancelling' && stored.state !== 'cancelled' &&
       !(saved === 'stop' && ['created', 'planning', 'running', 'pausing', 'paused'].includes(stored.state))) return false;
     const database = await metadata(held.owner);
-    const read = readProduct(data.product);
+    const read = readProductLocation(data.product);
     const cleanup: RunCleanupContext = { database, product: read.ok ? read.product.name : data.product, clock: Date.now };
     const cancelled = await cancelRun({ ...cleanup, authority: new Map(), sink: undefined, operations: { setRunState: async (id, state, tx) => await setProductOperationRunState(held.owner, database.graphContract, id, state, tx) } }, { runId: data.runId, cause: 'the person stopped the run', eligible });
     if (cancelled.lapsed) { lapsed(); return true; }
@@ -489,7 +493,7 @@ async function runClaimedFill(options: FillRoleOptions, state: RoleState, held: 
   }
   const productFolder = data.product;
   const stored = data.confirmed === true ? await readRun(held.owner, data.runId) : null;
-  const read = stored === null ? readProduct(productFolder) : undefined;
+  const read = stored === null ? readProductLocation(productFolder) : undefined;
   if (read?.ok === false) {
     // The run's end is written even when no run started (madarch-8bdc.9): the api role that pressed the fill answers
     // `failed` with this message, where a missing end would leave it saying `running` for ever. An attempt that no longer
@@ -527,6 +531,7 @@ async function runClaimedFill(options: FillRoleOptions, state: RoleState, held: 
       productFolder,
       storeFolder: held.storeFolder,
       runId: data.runId,
+      ...(data.manifestPoint === undefined ? {} : { manifestPoint: data.manifestPoint }),
       ...(options.env === undefined ? {} : { env: options.env }),
       ...(admission === undefined ? {} : { admission }),
       // The claimed job is the run's own lock: the fill heartbeats it, and the run is recoverable when this
@@ -543,9 +548,7 @@ async function runClaimedFill(options: FillRoleOptions, state: RoleState, held: 
       maxUnits: data.maxUnits,
       retries: data.retries,
       database: owner,
-      prepareContract: async (contract, installations) => await requestStorePreparation(
-        join(held.storeFolder, 'graph'), contract, admission === undefined ? await readPinnedPluginInstallations(productFolder) : installations,
-      ),
+      prepareContract: async (contract, plugins) => await requestStorePreparation(join(held.storeFolder, 'graph'), contract, plugins),
       // The language the press named, as `madarch fill start --language` names it: a run that asks for another language
       // translates the pages it writes (madarch-8bdc.12).
       language: data.language,

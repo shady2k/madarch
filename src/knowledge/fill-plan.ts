@@ -1,10 +1,7 @@
-import { fillFolderIdentity } from '../product/identity.js';
-import { captureDeclarationPlan, FillPlanConflict, InvalidFillSelection, type FillAdmission, type FillAdmissionSettings, type FillExecutorChoice } from '../fill/admission.js';
+import { captureDeclarationPlan, InvalidFillSelection, type FillAdmission, type FillAdmissionSettings, type FillExecutorChoice } from '../fill/admission.js';
 import { canonicalJsonDigest } from '../model/canonical.js';
-import { assertPluginTurnsEnabled, fillStageConfigurationFrom } from '../product/manifest/fill-config.js';
-import { WORKFLOWS_FILE, engineFirstFillStages, firstFillStagesOfFiles } from '../product/manifest/workflows.js';
-import type { PluginLockRead } from '../plugin/lock.js';
-import type { ProductFileRead } from '../plugin/product-files.js';
+import { assertPluginTurnsEnabled } from '../product/manifest/fill-config.js';
+import { engineFirstFillStages } from '../product/manifest/workflows.js';
 import { readFillTargets } from './fill-targets.js';
 /**
  * The plan one fill press asks a person to confirm (madarch-64o5.63, decision 0035 items 1, 11 and 22): which plugin fills
@@ -169,8 +166,6 @@ export function prepareFillAdmission(input: {
   readonly folder: string;
   readonly commit?: string;
   readonly manifest: KindsManifest;
-  readonly files: ProductFileRead;
-  readonly lock: PluginLockRead;
   readonly selected?: readonly string[];
   readonly vertex?: string;
   readonly pluginsOnly: boolean;
@@ -178,24 +173,22 @@ export function prepareFillAdmission(input: {
   readonly settings: FillAdmissionSettings;
   readonly marks: readonly KindApplicability[];
 }): { readonly admission: FillAdmission; readonly view: ConfirmableFillPlan } {
-  const { folder, commit, manifest, files, lock, selected, vertex, pluginsOnly, executor, settings, marks } = input;
+  const { folder, commit, manifest, selected, vertex, pluginsOnly, executor, settings, marks } = input;
   const { targets, entries } = selectionOf(manifest, selected, vertex, pluginsOnly);
   const { kinds, requested } = targets;
-  if (!lock.ok) throw new FillPlanConflict(`${folder}/${lock.file}:${lock.line}: ${lock.message}`);
   const executable = planManifestFill(manifest, folder, kinds, true, requested, pluginsOnly);
   const declaration = captureDeclarationPlan(executable, applicabilityRefreshes({ manifest, targets }, executable));
   const view = fillPlanView(manifest, folder, kinds, requested, entries, pluginsOnly, marks, executable);
-  const workflow = files.has(WORKFLOWS_FILE) ? firstFillStagesOfFiles(files, folder) : engineFirstFillStages();
-  const config = fillStageConfigurationFrom(files, folder);
+  const workflow = manifest.fill?.firstFill ?? engineFirstFillStages();
+  const config = manifest.fill?.stages ?? { ok: true, file: manifest.file, stages: {}, lines: {} };
   assertPluginTurnsEnabled(executable.order, workflow, config);
-  const locks = new Map(lock.entries.map(entry => [entry.id, entry]));
+  const locks = new Map((manifest.pluginLocks ?? []).map(entry => [entry.id, entry]));
   const producers = declaration.order.map(id => {
     const entry = locks.get(id);
     return entry === undefined ? { id } : { id, version: entry.version, closure: entry.closure, path: entry.path };
   });
   const { errors, skipped, ...schedule } = declaration;
-  const { identity } = fillFolderIdentity(folder, files);
-  const repositories = [...identity.repos].sort((left, right) => byCodePoint(left.name, right.name));
+  const repositories = [...(manifest.productIdentity?.repos ?? [])].sort((left, right) => byCodePoint(left.name, right.name));
   const decision = {
     version: 1, folder, repositories, targets, executor, settings, schedule, producers,
     applicabilityRules: [...new Set(kinds.flatMap(kind => [...applicabilityAncestors(manifest, kind)]))].sort(byCodePoint)

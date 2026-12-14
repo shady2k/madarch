@@ -21,7 +21,7 @@ import type { DatabaseOwner } from '../src/adapters/database-owner.js';
 import { createTestDatabaseOwner } from './test-database.js';
 import { gitEnv } from './git-env.js';
 import { withStorePreparationOwner, requestStorePreparation } from '../src/product/store-preparation.js';
-import { readPinnedGraphContract } from '../src/product/fill-stages.js';
+import { fixtureGraphContract as readPinnedGraphContract } from './fill-publication-fixture.js';
 import { graphVerdictFile } from '../src/knowledge/graph-verdict-store.js';
 import { publishValidatedManifests, validateProductManifests } from '../src/graph/manifest-publication.js';
 import { withManifestContract } from '../src/graph/manifest-contract.js';

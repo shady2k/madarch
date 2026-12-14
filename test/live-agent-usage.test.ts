@@ -25,7 +25,7 @@ import { parseDocument, stringify } from 'yaml';
 import { prepareStore } from '../src/adapters/prepare-store.js';
 import { createDatabaseOwner, type DatabaseOwner } from '../src/adapters/database-owner.js';
 import { connectAcpAgent } from '../src/fill/acp.js';
-import { runFill } from '../src/fill/run.js';
+import { runPublishedFixtureFill as runFill } from './fill-publication-fixture.js';
 import type { FillOrchestratorService } from '../src/fill/orchestrator-host.js';
 import { fillPlanView } from '../src/knowledge/fill-plan.js';
 import { kindClosure } from '../src/knowledge/starter-templates.js';

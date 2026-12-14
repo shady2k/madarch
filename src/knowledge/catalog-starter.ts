@@ -1,7 +1,6 @@
 /** Compatibility views of the repository-owned YAML catalogue. */
 import { stringify } from 'yaml';
-import { parseCatalogYaml } from '../product/manifest/kinds.js';
-import { CATALOG_FILES } from './catalog-assets.js';
+import { CATALOG_FILES, embeddedCatalogueValue } from './catalog-assets.js';
 import { byCodePoint } from '../model/order.js';
 import type { DefinitionForm, ErForm, HistoryShape, KindView, ListingForm, NavTrait, SequenceForm, SystemPart } from '../product/manifest/kinds.js';
 
@@ -97,7 +96,7 @@ interface CatalogMetadata {
     relations: Record<string, string | null>;
   };
 }
-const metadata = parseCatalogYaml(CATALOG_FILES['catalog.yaml']!) as CatalogMetadata;
+const metadata = embeddedCatalogueValue('catalog.yaml') as CatalogMetadata;
 export const CATALOG_GROUPS: readonly CatalogGroupData[] = Object.entries(metadata.groups).map(([name, group]) => ({
   name, en: group.en, ru: group.ru, shortEn: group.short.en, shortRu: group.short.ru,
   ...(group.parent === undefined ? {} : { parent: group.parent }),
@@ -116,7 +115,7 @@ for (const path of Object.keys(CATALOG_FILES).sort(byCodePoint)) {
   if (group === undefined) throw new Error(`${import.meta.dir}/../../catalog/${path}:1: no catalogue subgroup matches the folder`);
   if (Object.hasOwn(CATALOG_RAW_KINDS, name)) throw new Error(`${import.meta.dir}/../../catalog/${path}:1: kind "${name}" is already declared in ${kindFiles[name]}`);
   kindFiles[name] = path;
-  CATALOG_RAW_KINDS[name] = { ...parseCatalogYaml(CATALOG_FILES[path]!) as Record<string, unknown>, group: group.name };
+  CATALOG_RAW_KINDS[name] = { ...embeddedCatalogueValue(path) as Record<string, unknown>, group: group.name };
 }
 export const CATALOG_KIND_FILES: Readonly<Record<string, string>> = kindFiles;
 

@@ -26,6 +26,8 @@ export interface FillRunJob {
   readonly store: string;
   /** The run's id, named by the press, so the run's trace and its events are found by it. */
   readonly runId: string;
+  /** The publication selected by the press before the worker claims this job. */
+  readonly manifestPoint?: import('../graph/manifest-publication.js').PublishedManifestPoint;
   /** A confirmed request gets its execution parameters from the run record. */
   readonly confirmed?: true;
   /** The language the press named, when it named one. */

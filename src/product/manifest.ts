@@ -26,7 +26,9 @@
  */
 import { basename, join, resolve } from 'node:path';
 import { withSpanSync } from '../obs/trace.js';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { porcelainStatus, runGit, sameFolder, type GitEnv } from './git.js';
 import { isMap, isScalar, isSeq, parseDocument, type Document, type Node, type YAMLMap } from 'yaml';
 import { CATALOG_FILES } from '../knowledge/catalog-assets.js';
 import { byCodePoint } from '../model/order.js';
@@ -107,6 +109,8 @@ export interface ManifestRefusal {
 }
 
 /** How reading a product folder ended; a refusal names the file and its line. */
+export type ProductLocation = Pick<ProductIdentity, 'folder' | 'id' | 'name'>;
+
 export type ProductRead =
   | { ok: true; product: ProductIdentity }
   | ManifestRefusal;
@@ -533,15 +537,14 @@ export function productEntityKey(product: Pick<ProductIdentity, 'id' | 'name'>, 
  * empty graph. It states the name alone. The description and every other value belong to the graph, written by an agent
  * or a person; the engine reads no README or vision text into them.
  */
-export function productEntityOf(folder: string, manifest: KindManifestLike, commit: string | undefined): ProductEntity | undefined {
+export function productEntityOf(product: ProductLocation, manifest: KindManifestLike, commit: string | undefined): ProductEntity | undefined {
   const kind = manifest.home;
   if (kind === undefined || kind.source !== 'graph') return undefined;
-  const read = readProduct(folder);
-  if (!read.ok || read.product.name === '') return undefined;
-  const { name } = read.product;
+  const { name, folder } = product;
+  if (name === '') return undefined;
   // The key is the product's stable identity: a kind keyed by its name takes the manifest's name, and any other key
   // field (an older declaration's slug) takes the product's id, which never changes.
-  const key = productEntityKey(read.product, kind);
+  const key = productEntityKey(product, kind);
   const declared = new Set(kind.fields?.map((field) => field.name));
   // The start states the name only. The description and the page fields belong to the graph: an agent or a person writes
   // them, and an absent opinion reads as not written rather than as an empty one the start would impose. The field the
@@ -554,7 +557,7 @@ export function productEntityOf(folder: string, manifest: KindManifestLike, comm
   return { kind: kind.name, key, values, evidence: [{ repository: folder, path: '.', lineStart: 1, lineEnd: 1, ...(commit === undefined ? {} : { commit }) }] };
 }
 
-export function readProduct(productFolder: string): ProductRead {
+function workspaceText(productFolder: string): { ok: true; text: string } | ManifestRefusal {
   const folder = resolve(productFolder);
   const manifestFile = join(folder, MANIFEST_FILE);
 
@@ -570,17 +573,11 @@ export function readProduct(productFolder: string): ProductRead {
     return refusal(manifestFile, 1, `the manifest ${MANIFEST_FILE} could not be read: ${code ?? (error as Error).message}`);
   }
 
-  return readProductText(folder, text);
+  return { ok: true, text };
 }
 
-export function readProductFrom(folder: string, files: import('../plugin/product-files.js').ProductFileRead): ProductRead {
-  const text = files.text(MANIFEST_FILE);
-  return text === undefined
-    ? refusal(join(folder, MANIFEST_FILE), 1, `the source holds no text of ${MANIFEST_FILE}`)
-    : readProductText(folder, text);
-}
-
-function readProductText(folder: string, text: string): ProductRead {
+function productLocationFrom(productFolder: string, text: string): { ok: true; product: ProductLocation; fields: Record<string, unknown>; manifestFile: string } | ManifestRefusal {
+  const folder = resolve(productFolder);
   const manifestFile = join(folder, MANIFEST_FILE);
   // The manifest names itself by its place in the product folder; the refusal's file stays the machine's path.
   const parsed = parseManifest(text, MANIFEST_FILE);
@@ -605,6 +602,26 @@ function readProductText(folder: string, text: string): ProductRead {
   else if (typeof fields.name === 'string') name = fields.name;
   else return refusal(manifestFile, lineOf(fields, 'name'), `the manifest ${MANIFEST_FILE} holds ${shown(fields.name)} at "name": not a name, which is a word`);
 
+  return { ok: true, product: { folder, id: fields.id, name }, fields, manifestFile };
+}
+
+/** Identify the checkout and its store without interpreting repository declarations. */
+export function readProductLocation(productFolder: string): { ok: true; product: ProductLocation } | ManifestRefusal {
+  const text = workspaceText(productFolder);
+  if (!text.ok) return text;
+  const read = productLocationFrom(productFolder, text.text);
+  return read.ok ? { ok: true, product: read.product } : read;
+}
+
+export function readProduct(productFolder: string): ProductRead {
+  const text = workspaceText(productFolder);
+  return text.ok ? productFromManifestText(productFolder, text.text) : text;
+}
+
+export function productFromManifestText(productFolder: string, text: string): ProductRead {
+  const read = productLocationFrom(productFolder, text);
+  if (!read.ok) return read;
+  const { product, fields, manifestFile } = read;
   const skills = fields.skills;
   if (skills !== undefined && skills !== null) {
     if (typeof skills !== 'object' || Array.isArray(skills))
@@ -651,9 +668,7 @@ function readProductText(folder: string, text: string): ProductRead {
   return {
     ok: true,
     product: {
-      folder,
-      id: fields.id as string,
-      name,
+      ...product,
       schemaVersion: PRODUCT_SCHEMA_VERSION,
       skills: (skills === undefined || skills === null ? {} : skills) as ProductSkills,
       repos,
@@ -976,4 +991,164 @@ export function updateProductCatalogue(options: { readonly productFolder: string
     span.setAttribute('file.bytes', Buffer.byteLength(written));
   });
   return { prints: [...missing.map(id => `madarch/catalog.yaml: declares ${id} now`), ...registry], errors: [], exit: 0 };
+}
+
+
+/** Finds a product for local command routing without interpreting repository declarations. */
+export function findWorkspaceLocation(folder: string): ReturnType<typeof readProductLocation> | undefined {
+  return existsSync(join(folder, MANIFEST_FILE)) ? readProductLocation(folder) : undefined;
+}
+
+/** Resolves a duplicate only for the operation that is about to author a workspace entry. */
+export function repositoryAdditionConflict(folder: string, name: string): ManifestRefusal | undefined {
+  const read = readProduct(folder);
+  if (!read.ok) return read;
+  const index = read.product.repos.findIndex(repo => repo.name === name);
+  if (index === -1) return undefined;
+  const file = join(folder, MANIFEST_FILE);
+  return refusal(file, repositoryDeclarationLine(folder, index),
+    `the manifest ${file} already declares the code repository "${name}": each repository is declared once, and clones into its own folder`);
+}
+
+/** Prevents init from creating a second product for a checkout already connected by the author. */
+export function workspaceOwnsCheckout(folder: string, checkout: string): ProductLocation | undefined {
+  const read = readProduct(folder);
+  if (!read.ok) return undefined;
+  for (const repo of read.product.repos) {
+    try {
+      if (sameFolder(realpathSync(join(folder, 'repos', repo.name)), checkout)) {
+        return { id: read.product.id, name: read.product.name, folder: read.product.folder };
+      }
+    } catch { /* A checkout absent from this machine cannot be the local source. */ }
+  }
+  return undefined;
+}
+
+/** Holds the workspace bytes inside the writer until the rename commits or is rolled back. */
+export function prepareWorkspaceRename(folder: string, name: string): {
+  apply(target: string): void;
+  restore(target: string): void;
+} {
+  const before = readManifestText(folder);
+  const after = manifestNamed(before, name);
+  const write = (target: string, content: string): void => {
+    const file = join(target, MANIFEST_FILE);
+    withSpanSync('fs.write', { 'file.path': file, 'file.bytes': Buffer.byteLength(content) }, () => writeFileSync(file, content));
+  };
+  return { apply: target => write(target, after), restore: target => write(target, before) };
+}
+
+/** Holds both sides of a workspace edit inside the writer through Git commit and rollback. */
+export function prepareWorkspaceRepositoryAddition(folder: string, repository: ProductRepo): {
+  apply(): void;
+  restore(): void;
+} {
+  const file = join(folder, MANIFEST_FILE);
+  const before = readManifestText(folder);
+  const after = manifestWithRepo(before, repository);
+  return { apply: () => { writeFileAtomically(file, after); }, restore: () => { writeFileAtomically(file, before); } };
+}
+
+/** Writes a whole file by renaming a complete sibling into place. */
+export function writeFileAtomically(file: string, content: string, mode = withSpanSync('fs.stat', { 'file.path': file }, () => statSync(file)).mode & 0o777, replace?: (temporary: string) => boolean): boolean {
+  const temporary = `${file}.madarch-${randomUUID()}.tmp`;
+  try {
+    withSpanSync('fs.write', { 'file.path': temporary, 'file.bytes': Buffer.byteLength(content) }, () => writeFileSync(temporary, content, { flag: 'wx', mode }));
+    if (replace !== undefined) return replace(temporary);
+    renameSync(temporary, file);
+    return true;
+  } finally {
+    withSpanSync('fs.remove', { 'file.path': temporary }, () => rmSync(temporary, { force: true }));
+  }
+}
+
+/** One code repository's bootstrap report: cloned now, present and left as it is, or failed with its message. */
+export interface RepoReport {
+  /** The repository the report is about, as the manifest declares it. */
+  name: string;
+  /** The url it is cloned from. */
+  url: string;
+  /** What the step did, or failed to do. */
+  state: 'cloned' | 'present' | 'failed';
+  /** Uncommitted changes in a checkout left standing: `null` where the state could not be read. */
+  dirty: boolean | null;
+  /** The failure's own words, set for `failed` and for a present checkout whose state was unreadable. */
+  message?: string;
+}
+
+/** How cloning what the manifest declares ended; each declared repository carries its own report. */
+type BootstrapResult =
+  | { outcome: 'bootstrapped'; folder: string; repos: RepoReport[] }
+  | { outcome: 'refused'; message: string; file?: string; line?: number };
+
+/**
+ * Provisions local checkouts for an explicitly invoked clone or bootstrap. This authoring operation grants no source
+ * access and publishes no declaration. Clones the code repositories the manifest declares into `repos/<name>`. A
+ * checkout already there is never replaced: it is reported, as dirty when it
+ * has uncommitted changes, and left as it is — a person's work in it is not
+ * this command's to discard. One report per repository, and a repository that
+ * could not be cloned is reported too, so the caller sees every outcome of
+ * one run.
+ */
+export function bootstrapProduct(options: { folder?: string; gitEnv?: GitEnv } = {}): BootstrapResult {
+  const read = readProduct(options.folder ?? '.');
+  if (!read.ok) return { outcome: 'refused', message: read.message, file: read.file, line: read.line };
+  const folder = read.product.folder;
+  const reposFolder = join(folder, 'repos');
+  const reports: RepoReport[] = [];
+
+  for (const repo of read.product.repos) {
+    const url = repo.url ?? '';
+    const target = join(reposFolder, repo.name);
+    if (repo.url === undefined && !existsSync(target)) {
+      reports.push({ name: repo.name, url: '', state: 'failed', dirty: false, message: `the linked repository ${repo.name} has no origin url and cannot be cloned into ${target}` });
+      continue;
+    }
+    if (existsSync(target)) {
+      if (!withSpanSync('fs.stat', { 'file.path': target }, () => statSync(target)).isDirectory()) {
+        reports.push({ name: repo.name, url, state: 'failed', dirty: false, message: `${target} is not a folder: a checkout is a folder, and that name is taken by something else` });
+        continue;
+      }
+      // A checkout of its own, or nothing this step can report on: a
+      // folder that is no repository would answer `git status` with the
+      // repository around it, and its report would be about someone else's
+      // work. It is named for what it is and left alone.
+      const top = runGit(target, ['rev-parse', '--show-toplevel'], options.gitEnv);
+      if (!top.ok || resolve(realpathSync(top.output)) !== resolve(realpathSync(target))) {
+        reports.push({ name: repo.name, url, state: 'failed', dirty: false, message: `${target} is not a git checkout of its own: something else of that name is there, and this program leaves it alone` });
+        continue;
+      }
+      const status = porcelainStatus(target, options.gitEnv);
+      reports.push({
+        name: repo.name,
+        url,
+        state: 'present',
+        // Unknown is not clean: a checkout whose state could not be read is
+        // reported as it is found, never as one that is up to date.
+        dirty: status.ok ? status.output !== '' : null,
+        message: status.ok ? undefined : `left alone, and its state could not be read: ${status.output}`,
+      });
+      continue;
+    }
+    try {
+      withSpanSync('fs.mkdir', { 'file.path': reposFolder }, () => mkdirSync(reposFolder, { recursive: true }));
+    } catch (error) {
+      reports.push({ name: repo.name, url, state: 'failed', dirty: false, message: `the folder ${reposFolder} could not be created: ${(error as Error).message}` });
+      continue;
+    }
+    const args = ['clone', '--quiet'];
+    if (repo.branch !== undefined) args.push('--branch', repo.branch);
+    args.push(url, target);
+    const clone = runGit(folder, args, options.gitEnv);
+    if (!clone.ok)
+      reports.push({ name: repo.name, url, state: 'failed', dirty: false, message: `git clone failed for ${url} into ${target}: ${clone.output}` });
+    else reports.push({ name: repo.name, url, state: 'cloned', dirty: false });
+  }
+  return { outcome: 'bootstrapped', folder, repos: reports };
+}
+
+/** A new starter catalogue may only be seeded where its declaration entries are absent. */
+export function existingStarterCatalogue(folder: string, kindPaths: readonly string[]): string | undefined {
+  const paths = [join(folder, 'madarch/catalog.yaml'), ...kindPaths.map(path => join(folder, 'madarch/kinds', path))];
+  return paths.find(path => lstatSync(path, { throwIfNoEntry: false }) !== undefined);
 }

@@ -23,7 +23,7 @@ interface SharedGraphSource {
   readonly note?: boolean;
   readonly publishedPins?: boolean;
   readonly pinnedCommit?: (repository: string) => string | undefined;
-  readonly readPinned?: (ask: PinnedRequest) => ReturnType<AgentSourceReads['readText']>;
+  readonly readPinned?: (ask: PinnedRequest, manifest: KindsManifest) => ReturnType<AgentSourceReads['readText']>;
   readonly onPinnedRead?: (ask: PinnedRequest) => Promise<void>;
   /**
    * The pinned text index's read gate: a search resolves the sealed publication of exactly this read's pins, inside this
@@ -175,7 +175,7 @@ async function prepareText(
   const support = await evidenceSupport(read, manifest, held, pinned);
   const ask = { ...pinned, moved: false, from, to, ...(column === 1 ? {} : { fromColumn: column }) };
   return async () => {
-    const found = await source.readPinned!(ask);
+    const found = await source.readPinned!(ask, manifest);
     if (found === undefined || found.binary === true || found.blob !== pinned.blob || found.moved === true ||
       typeof found.text !== 'string' || typeof found.lines !== 'number') return sourceUnavailable();
     const result = finish({ text: found.text, lines: found.lines, next: (found.next ?? null) as TextChunk['next'] }, pinned.path, support, pinned);

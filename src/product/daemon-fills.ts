@@ -4,16 +4,17 @@ import { withSpanSync, withSpan } from '../obs/trace.js';
 import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { requestStorePreparation } from './store-preparation.js';
-import { readPinnedGraphContract, readPinnedPluginInstallations } from './preparation-contract.js';
+import { EMPTY_CONTRACT, type GraphContract } from '../graph/contract.js';
+import { graphContractOf } from '../fill/stages/plugin-contract.js';
 import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from './store.js';
-import { readProduct } from './manifest.js';
+import { readProductLocation } from './manifest.js';
 import { openFillDatabase, fillProgressOf, type FillActivity, type FillOrchestratorService, type FillProduct, type FillProgressAnswer, type FillRunControl, type FillRunControlAnswer, type FillRunRequest, type FillRunResult, type RefusedFillRun } from '../fill/orchestrator-host.js';
 import { failAndSettleRun, RUN_ORPHAN_AFTER_MS, type RunStatus } from '../fill/orchestrator.js';
 import { isFinalRunState, isFinalUnitState } from '../fill/fsm.js';
 import { openRunOwnership } from '../fill/run-jobs.js';
 import { readLiveRun, readRunIn, readRunUnitsIn, type FillStateDatabase } from '../graph/fill-state.js';
 import { withManifestContract } from '../graph/manifest-contract.js';
-import type { ValidatedManifests } from '../graph/manifest-publication.js';
+import { readPublishedManifest, type ValidatedManifests } from '../graph/manifest-publication.js';
 import type { ChangeListener } from '../graph/change-notifications.js';
 import { constitutionBindings } from '../graph/constitution-bindings.js';
 import { instructionKindsInclude } from '../graph/constitution.js';
@@ -31,6 +32,7 @@ export interface DaemonFills {
   progress(folder: string): Promise<FillProgressAnswer | null>;
   /** Whether this product completed a successful fill; catalogue publication is not a fill. */
   filled(folder: string): Promise<boolean>;
+  publishedRepositories(folder: string): Promise<readonly { readonly name: string; readonly branch?: string }[]>;
   /** Whether a product fills now, read from its store's chain (asked before an update is started). */
   activity(request: { readonly product: FillProduct }): Promise<FillActivity>;
   directFillRunId(productFolder: string): string | undefined;
@@ -77,7 +79,7 @@ export function daemonFills(home: string, options: { readonly log?: (line: strin
   /** The store of one product, by the one function every caller resolves it with. */
   const storeFolderOfProduct = (productFolder: string): string => productStoreFolder(productFolder, knowledgeRoot);
   /** Opens one store's owner, or answers the opening already under way for it: one owner per store, whichever asks. */
-  const openStore = async (storeFolder: string, productFolder: string): Promise<HeldStore> => {
+  const openStore = async (storeFolder: string): Promise<HeldStore> => {
     ensureRunning();
     const held = stores.get(storeFolder);
     if (held !== undefined) return held;
@@ -85,12 +87,15 @@ export function daemonFills(home: string, options: { readonly log?: (line: strin
     if (pending !== undefined) return await pending;
     const made = (async (): Promise<HeldStore> => {
       withSpanSync('fs.mkdir', { 'file.path': dirname(storeDatabasePath(storeFolder)) }, () => mkdirSync(dirname(storeDatabasePath(storeFolder)), { recursive: true }));
-      const contract = await readPinnedGraphContract(productFolder);
-      await requestStorePreparation(storeDatabasePath(storeFolder), contract, await readPinnedPluginInstallations(productFolder));
+      await requestStorePreparation(storeDatabasePath(storeFolder));
       ensureRunning();
       const owner = await openFillDatabase(storeDatabasePath(storeFolder));
+      let contract: GraphContract;
       try {
         await owner.ready;
+        ensureRunning();
+        const manifest = await readPublishedManifest(owner);
+        contract = withManifestContract(manifest === undefined ? EMPTY_CONTRACT : graphContractOf(manifest));
         ensureRunning();
       } catch (error) {
         try { await owner.close(); }
@@ -116,12 +121,12 @@ export function daemonFills(home: string, options: { readonly log?: (line: strin
     if (stopped) throw new Error("the daemon's fills were stopped, so they read no store (src/product/daemon.ts)");
     const storeFolder = storeFolderOfProduct(productFolder);
     if (!existsSync(storeDatabasePath(storeFolder)) && !opening.has(storeFolder)) return undefined;
-    return await openStore(storeFolder, productFolder);
+    return await openStore(storeFolder);
   };
   /** The store a run writes: opened here, because a run writes what a read may not create. */
   const store = async (productFolder: string): Promise<HeldStore> => {
     if (stopped) throw new Error("the daemon's fills were stopped, so a run opens no store (src/product/daemon.ts)");
-    return await openStore(storeFolderOfProduct(productFolder), productFolder);
+    return await openStore(storeFolderOfProduct(productFolder));
   };
   const withService = async <T>(productFolder: string, work: (service: FillOrchestratorService) => Promise<T>): Promise<T | undefined> => {
     const held = await opened(productFolder);
@@ -168,8 +173,8 @@ export function daemonFills(home: string, options: { readonly log?: (line: strin
     const result = await runFill({
       product: request.product.folder,
       database: held.owner,
-      prepareContract: async (contract) => {
-        await requestStorePreparation(storeDatabasePath(held.storeFolder), contract, await readPinnedPluginInstallations(request.product.folder));
+      prepareContract: async (contract, plugins) => {
+        await requestStorePreparation(storeDatabasePath(held.storeFolder), contract, plugins);
         held.fillState = { transaction: held.owner.transaction.bind(held.owner), graphContract: withManifestContract(contract) };
       },
       runId: request.runId,
@@ -201,7 +206,6 @@ export function daemonFills(home: string, options: { readonly log?: (line: strin
       const work = (async () => {
         signal.throwIfAborted();
         ensureRunning();
-        const { graphContractOf } = await import('../fill/stages/plugin-contract.js');
         const { createOrchestratorSchema } = await import('../graph/fill-orchestration.js');
         const { createOneGraphSchema } = await import('../graph/one-graph.js');
         const { publishValidatedManifests, publicationDatabaseOwner } = await import('../graph/manifest-publication.js');
@@ -209,7 +213,8 @@ export function daemonFills(home: string, options: { readonly log?: (line: strin
         const folder = storeFolderOfProduct(validated.folder);
         const declared = graphContractOf(validated.manifest);
         const contract = withManifestContract(declared);
-        await requestStorePreparation(storeDatabasePath(folder), declared, await readPinnedPluginInstallations(validated.folder));
+        const installations = validated.manifest.pluginLocks?.map(({ id, version }) => ({ id, version }));
+        await requestStorePreparation(storeDatabasePath(folder), declared, installations);
         signal.throwIfAborted();
         const held = await store(validated.folder);
         signal.throwIfAborted();
@@ -277,14 +282,19 @@ export function daemonFills(home: string, options: { readonly log?: (line: strin
       const held = await opened(folder);
       if (held === undefined) return null;
       if (held.service !== undefined) return await held.service.progress(folder);
-      const read = readProduct(resolve(folder));
+      const read = readProductLocation(resolve(folder));
       if (!read.ok) throw new Error(`the fill progress of ${folder} cannot name its product: ${read.file}:${String(read.line)}: ${read.message}`);
       return await fillProgressOf(held.fillState, read.product.name);
+    },
+    async publishedRepositories(folder) {
+      const held = await opened(folder);
+      if (held === undefined) return [];
+      return (await readPublishedManifest(held.owner))?.productIdentity?.repos.map(({ name, branch }) => ({ name, ...(branch === undefined ? {} : { branch }) })) ?? [];
     },
     async filled(folder: string): Promise<boolean> {
       const held = await opened(folder);
       if (held === undefined) return false;
-      const read = readProduct(resolve(folder));
+      const read = readProductLocation(resolve(folder));
       if (!read.ok) throw new Error(`the filled state of ${folder} cannot name its product: ${read.file}:${String(read.line)}: ${read.message}`);
       await recoverPlanning(held, { name: read.product.name, folder });
       const { hasSuccessfulFill } = await import('../graph/fill-state.js');

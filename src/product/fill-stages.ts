@@ -3,7 +3,7 @@
  * bytes and configuration once per run; plugins interpret those bytes and publish
  * their declared graph outputs through the same generic publication path.
  */
-import { storedApplicability } from '../graph/applicability.js';
+import { applicabilitySnapshotOf, storedApplicability } from '../graph/applicability.js';
 import { writeContractOf } from '../graph/graph-writes.js';
 import { prepareFillAdmission } from '../knowledge/fill-plan.js';
 import { admittedDeclarations, FillPlanChanged, type FillAdmission } from '../fill/admission.js';
@@ -15,7 +15,7 @@ import { byCodePoint } from '../model/order.js';
 import { withSpan, withSpanSync } from '../obs/trace.js';
 import { isRepositoryPath } from '../fill/facts.js';
 import type { FillStageConfigurationRead } from './manifest/fill-config.js';
-import { assertPluginTurnsEnabled, committedFillManifests, readFillManifests, fillStageConfigurationFrom } from './manifest/fill-config.js';
+import { assertPluginTurnsEnabled } from './manifest/fill-config.js';
 import { createOneGraphSchema } from '../graph/one-graph.js';
 import { withAssertionContract } from '../graph/system-contract.js';
 import { createOperationHost,replayDeferredOperation,resolveOperationScope,setProductOperationRunState } from '../graph/operation-host.js';
@@ -45,9 +45,9 @@ import type { ProductIdentity } from './manifest.js';
 import { fillFolderIdentity, productRepositoryId } from './identity.js';
 import { headCommitOf } from './fill-updates.js';
 import { raise } from '../model/raise.js';
-import { validateProductManifests, publishValidatedManifests,startupBinding } from '../graph/manifest-publication.js';
+import { readPublishedManifest, startupBinding, type PublishedManifestPoint } from '../graph/manifest-publication.js';
 import { withManifestContract } from '../graph/manifest-contract.js';
-import { WORKFLOWS_FILE, engineFirstFillStages, firstFillStagesOfFiles, type FirstFillRead } from './manifest/workflows.js';
+import { engineFirstFillStages, type FirstFillRead } from './manifest/workflows.js';
 
 /**
  * The process's one connection as this wiring names it: the type the graph store
@@ -62,8 +62,8 @@ type FillDatabase = Parameters<typeof createOneGraphSchema>[0];
 export interface StagesFillOptions {
   /** Run-owned repository preparation; each PluginHost still snapshots its own input bytes. */
   readonly prepareRepositoryInputs?: typeof import('../plugin/repository-input.js').prepareRepositoryInputs;
-  /** The owning process prepares the exact pinned contract before any fill client attaches. */
-  readonly prepareContract?: (contract: import('../graph/contract.js').GraphContract, installations: readonly PluginLockEntry[]) => Promise<void>;
+  /** The store owner prepares the published contract and plugin installations before the fill runs. */
+  readonly prepareContract?: (contract: GraphContract, installedPlugins: readonly Pick<PluginLockEntry, 'id' | 'version'>[]) => Promise<void>;
   /** The product's folder: its manifest, the product repository, and its `repos/`. */
   readonly product: string;
   /**
@@ -72,6 +72,7 @@ export interface StagesFillOptions {
    * through the host; it neither opens nor closes it.
    */
   readonly database: FillDatabase;
+  readonly manifestPoint?: PublishedManifestPoint;
   /** Repository path prefixes forwarded to ordinary plugin inputs. */
   readonly paths?: readonly string[];
   readonly admission?: FillAdmission;
@@ -148,38 +149,7 @@ function declaredStagesDigest(registry: StageRegistry): string {
   return hashFillInput(registry.all().map((stage) => `${stage.id}@${String(stage.version)}`).join('\n'));
 }
 
-/**
- * Builds one product's stages fill: reads the product's manifest, registers the
- * eight stages over a source that pins its repositories, and creates the fill's
- * read schema. The product's identity is read here, once, so a product whose
- * manifest does not read is refused before a database is touched; the pins
- * themselves are read when a run plans (`snapshot`, see the module doc).
- */
-/** Resolve the graph contract from the same pinned Git tree a fill reads, before clients start. */
-export async function readPinnedGraphContract(product: string, commit?: string): Promise<import('../graph/contract.js').GraphContract> {
-  const folder = resolve(product);
-  const snapshot = await committedFillManifests(folder, commit);
-  const kinds = snapshot?.kindsRead;
-  return withManifestContract(kinds?.present ? graphContractOf(kinds.manifest) : EMPTY_CONTRACT);
-}
-
-export async function readPinnedPluginInstallations(product: string): Promise<readonly { readonly id: string; readonly version: string }[]> {
-  return await withSpan('product.preparation.plugins', {}, async () => {
-  const folder = resolve(product);
-  if (headCommitOf(folder) === undefined) {
-    if (!existsSync(resolve(folder, 'madarch/plugins.lock'))) return [];
-    throw new Error(`${folder}/madarch/plugins.lock:1: installed plugins require an approved lock in a committed product`);
-  }
-  const read = fillFolderIdentity(folder);
-  const pins = pinsOf(read.identity, read.product).pins;
-  const snapshots = createGitSnapshotSource(() => pins);
-  const own = await snapshots.open(productRepositoryId(read.identity));
-  const { lockRead } = await readFillManifests(own, folder);
-  if (!lockRead.ok) throw new Error(`${folder}/${lockRead.file}:${String(lockRead.line)}: ${lockRead.message}`);
-  return lockRead.entries.map(({ id, version }) => ({ id, version })).sort((left, right) => byCodePoint(left.id, right.id));
-  });
-}
-
+/** Builds a run from the published declarations and its own repository pins. */
 export async function createStagesFill(options: StagesFillOptions): Promise<StagesFill> {
   const folder = resolve(options.product);
   const admission = options.admission;
@@ -187,10 +157,8 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
   const resumed = (options.resume === true || (admission !== undefined && !verifyAdmission)) && options.runId !== undefined
     ? await readRunConfiguration(options.database, options.runId)
     : null;
-  const admittedFiles = admission === undefined ? undefined : await committedFillManifests(
-    folder, verifyAdmission ? undefined : resumed?.snapshot.commit ?? admission.commit,
-  );
-  const read = await withSpan('fill.identity', { 'madarch.product': folder }, async () => fillFolderIdentity(folder, admittedFiles?.files));
+  const manifest = await readPublishedManifest(options.database, options.manifestPoint ?? admission?.manifestPoint);
+  const read = await withSpan('fill.identity', { 'madarch.product': folder }, async () => fillFolderIdentity(folder, manifest?.productIdentity));
   const identity = read.identity;
   const product: FillProduct = { name: identity.name, folder };
   // The pins one run stands on: read when the run plans (`snapshot`, which the
@@ -206,7 +174,7 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
     unread = pinnedRead.unread;
     return (pinned = pinnedRead.pins.map(pin => {
       if (pin.id !== ownId) return pin;
-      const commit = admittedFiles?.commit ?? resumed?.snapshot.commit;
+      const commit = resumed?.snapshot.commit ?? admission?.commit;
       return ownPin ??= commit === undefined ? pin : { ...pin, commit };
     }));
   };
@@ -215,43 +183,38 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
   const pinnedCodeRepositories = () => codeRepositoryPins(pins()).map(pin => pin.id);
   const pluginGraphCache = createPluginGraphCache();
   const pathSelection = options.paths === undefined ? undefined : JSON.stringify([...new Set(options.paths)].sort(byCodePoint));
-  // The product's own declaration files as the commit this run pins holds them: the fill reads the tree it stores, never
-  // the working tree beside it, so the graph and the run agree byte for byte (madarch-hsqs stage C).
-  const { files, kindsRead, lockRead } = admittedFiles ?? await withSpan('fill.product-files', { 'madarch.product': identity.name }, async () => {
-    const own = await snapshots.open(productRepositoryId(identity));
-    return readFillManifests(own, folder);
-  });
-  const locks = new Map(lockRead.ok ? lockRead.entries.map((entry) => [entry.id, entry] as const) : []);
+  const workflow = manifest?.fill?.firstFill ?? engineFirstFillStages();
+  const stageConfiguration: FillStageConfigurationRead = manifest?.fill?.stages
+    ?? { ok: true, file: resolve(folder, 'workspace.yaml'), stages: {}, lines: {} };
+  if (manifest !== undefined) {
+    const plan = planManifestFill(manifest, folder, options.targets?.kinds, true, options.targets?.requested, options.targets?.pluginsOnly === true);
+    assertPluginTurnsEnabled(plan.order, workflow, stageConfiguration);
+  }
+  const installedPlugins = manifest?.pluginLocks ?? [];
+  const locks = new Map(installedPlugins.map(entry => [entry.id, entry] as const));
   if (verifyAdmission) {
     try {
-      if (!kindsRead.present) throw new Error(`The product no longer declares a catalogue at ${folder}.`);
-      const manifest = kindsRead.manifest;
-      const marks = await storedApplicability(options.database, writeContractOf(manifest), { manifest, locks });
-      const missing = admission.declaration.order.find(id => !locks.has(id));
+      const published = await readPublishedManifest(options.database);
+      if (published === undefined) throw new Error('The graph holds no published catalogue.');
+      const publishedLocks = new Set(published.pluginLocks?.map(entry => entry.id));
+      const missing = admission.declaration.order.find(id => !publishedLocks.has(id));
       if (missing !== undefined) throw new Error(`${folder}/madarch/plugins.lock:1: selected producer ${missing} has no enabled lock.`);
+      const marks = await storedApplicability(options.database, writeContractOf(published), applicabilitySnapshotOf(published));
       const { mode, requested, vertex, pluginsOnly } = admission.targets;
-      const current = prepareFillAdmission({
-        folder, manifest, files, lock: lockRead, selected: mode === 'kinds' ? requested : undefined,
-        ...(vertex === undefined ? {} : { vertex }), pluginsOnly, marks,
-        executor: admission.executor, settings: admission.settings,
-      });
-      if (current.admission.planDigest !== admission.planDigest) {
-        throw new Error('The committed catalogue, producer configuration or applicability of a selected kind changed.');
-      }
+      const current = prepareFillAdmission({ folder, manifest: published, selected: mode === 'kinds' ? requested : undefined,
+        vertex, pluginsOnly, marks, executor: admission.executor, settings: admission.settings });
+      if (current.admission.planDigest !== admission.planDigest) throw new Error('The published catalogue, producer configuration or applicability of a selected kind changed.');
     } catch (error) {
       throw new FillPlanChanged(error instanceof Error ? error.message : String(error));
     }
-  } else if (admission === undefined && kindsRead.present) {
-    const plan = planManifestFill(kindsRead.manifest, folder, options.targets?.kinds, true, options.targets?.requested, options.targets?.pluginsOnly === true);
-    assertPluginTurnsEnabled(plan.order, files.has(WORKFLOWS_FILE) ? firstFillStagesOfFiles(files, folder) : engineFirstFillStages(), fillStageConfigurationFrom(files, folder));
   }
   // The plugins whose turn drives an agent: their units stand on every pin the run reads, because an agent turn may read
   // the product's own files as its roots, where a deterministic plugin enumerates the linked repositories (madarch-aljjs).
-  const agentPlugins = new Set([...(kindsRead.present ? kindsRead.manifest.plugins?.values() ?? [] : [])].filter((plugin) => plugin.declaration?.agent !== undefined).map((plugin) => plugin.id));
+  const agentPlugins = new Set([...(manifest !== undefined ? manifest.plugins?.values() ?? [] : [])].filter((plugin) => plugin.declaration?.agent !== undefined).map((plugin) => plugin.id));
   const unitInputs = { locks, agents: agentPlugins };
   // Each plugin declares its own bounds; a caller may supply a budget for this run.
   const budget = options.budget;
-  const declaredBounds = [...(kindsRead.present ? kindsRead.manifest.plugins?.values() ?? [] : [])].filter((plugin) => plugin.bounds !== undefined).sort((left, right) => byCodePoint(left.id, right.id));
+  const declaredBounds = [...(manifest !== undefined ? manifest.plugins?.values() ?? [] : [])].filter((plugin) => plugin.bounds !== undefined).sort((left, right) => byCodePoint(left.id, right.id));
   if (options.runId !== undefined) {
     await withSpan('agent.bounds', {
       'agent.run': options.runId,
@@ -261,7 +224,7 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
       ])),
     }, async () => undefined);
   }
-  const contract = withAssertionContract(withManifestContract(kindsRead.present ? graphContractOf(kindsRead.manifest) : EMPTY_CONTRACT));
+  const contract = withAssertionContract(withManifestContract(manifest !== undefined ? graphContractOf(manifest) : EMPTY_CONTRACT));
   // The optional soft pause (owner's decision, 2026-11-30): the run's own store is where the spend it decides on lives,
   // so a restarted run reads the same figure, and a run that sets no threshold takes no pause at all. The pause writes
   // the run's control and its own record, which are graph writes, so it stands over the store's declared contract.
@@ -283,30 +246,23 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
   };
   // Only the product's declarations introduce graph kinds.
   const kinds = contract.vertex.length === 0 && contract.edge.length === 0 ? false : { vertex: contract.vertex.map((kind) => kind.name), edge: contract.edge.map((kind) => kind.name) };
-  const metadata = read.product ? validateProductManifests(folder, files, pins().find((one) => one.id === productRepositoryId(identity))?.commit) : undefined;
-  if (metadata !== undefined && !metadata.ok) throw new Error(metadata.findings.map((one) => `${one.file}:${one.line}: ${one.message}`).join('\n'));
-  if (options.prepareContract !== undefined) await options.prepareContract(withManifestContract(contract), [...locks.values()]);
+  if (options.prepareContract !== undefined) await options.prepareContract(withManifestContract(contract), installedPlugins.map(({ id, version }) => ({ id, version })));
   await createOneGraphSchema(options.database, withManifestContract(contract));
   // Read the run's existing spend once the graph schema is ready. Meters report only deltas from here on.
   if (pause !== undefined) await pause.initialize();
-  if (metadata?.ok && metadata.value !== undefined) await publishValidatedManifests(options.database, metadata.value, withManifestContract(contract));
   // Building the registry loads the stages' own modules and their parsers: one span names what that cost.
   let pluginWiring:import('../fill/plugin-turns.js').PluginTurnWiring|undefined;
   const registry = await withSpan('fill.registry', { 'madarch.product': identity.name }, async (span) => {
     const held = createStageRegistry({
       // The product's plugins and the graph their turns read (decision 0035, items 15 and 20): the lock names the exact
       // version and closure, the manifest names the kinds and documents, and the store is where the file units stand.
-      ...(kindsRead.present
-        ? { plugins: (pluginWiring={ ...(options.pluginAgent === undefined ? {} : { agent: options.pluginAgent }), productFolder: folder, get pinnedRepositories() { return pinnedCodeRepositories(); }, expectedCodeRepositories: read.product ? identity.repos.length : 1, manifest: kindsRead.manifest, locks, ...(admission === undefined ? {} : { declarations: admittedDeclarations(admission.declaration) }), owner: options.database, snapshots, ...(options.store === undefined ? {} : { traces: resolve(options.store, 'traces'), store: resolve(options.store) }), ...(options.prepareRepositoryInputs === undefined ? {} : { prepareRepositoryInputs: options.prepareRepositoryInputs }), contract, ...(options.paths === undefined ? {} : { paths: options.paths }), ...(options.releaseHashes === undefined ? {} : { releaseHashes: options.releaseHashes }), ...(options.targets === undefined ? {} : { targets: options.targets }), ...(kindsRead.manifest.journal?.debug === true ? { debug: true } : {}), ...(process.env['MADARCH_PLUGIN_CGROUP'] === undefined ? {} : { cgroupParent: process.env['MADARCH_PLUGIN_CGROUP'] }), ...(options.unconfined === true ? { unconfined: true } : {}), ...(agentUsage === undefined ? {} : { agentUsage }), ...(pause === undefined ? {} : { pause }) }) }
+      ...(manifest !== undefined
+        ? { plugins: (pluginWiring={ ...(options.pluginAgent === undefined ? {} : { agent: options.pluginAgent }), productFolder: folder, get pinnedRepositories() { return pinnedCodeRepositories(); }, expectedCodeRepositories: read.product ? identity.repos.length : 1, manifest, locks, ...(admission === undefined ? {} : { declarations: admittedDeclarations(admission.declaration) }), owner: options.database, snapshots, ...(options.store === undefined ? {} : { traces: resolve(options.store, 'traces'), store: resolve(options.store) }), ...(options.prepareRepositoryInputs === undefined ? {} : { prepareRepositoryInputs: options.prepareRepositoryInputs }), contract, ...(options.paths === undefined ? {} : { paths: options.paths }), ...(options.releaseHashes === undefined ? {} : { releaseHashes: options.releaseHashes }), ...(options.targets === undefined ? {} : { targets: options.targets }), ...(manifest.journal?.debug === true ? { debug: true } : {}), ...(process.env['MADARCH_PLUGIN_CGROUP'] === undefined ? {} : { cgroupParent: process.env['MADARCH_PLUGIN_CGROUP'] }), ...(options.unconfined === true ? { unconfined: true } : {}), ...(agentUsage === undefined ? {} : { agentUsage }), ...(pause === undefined ? {} : { pause }) }) }
         : {}),
     });
     span.setAttribute('madarch.stages', held.all().length);
     return held;
   });
-  // The stages a run of this product enables are its workflow's (decision 0033, item 2): a product that
-  // holds no manifest of its own runs the engine's starter set, as a repository that is no product does.
-  // A product that holds no workflows manifest runs the engine's starter set, as a repository that is no product does.
-  const workflow = files.has(WORKFLOWS_FILE) ? firstFillStagesOfFiles(files, folder) : engineFirstFillStages();
   const minutes = declaredBounds.flatMap(plugin => plugin.bounds?.minutes === undefined ? [] : [plugin.bounds.minutes]);
   const wiring: ProductFillWiring = {
     ...(minutes.length === 0 ? {} : { pluginMaxMinutes: Math.max(...minutes) }),
@@ -351,7 +307,7 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
       return await readOpenDeferred(options.database,{runId:request.unit.runId,unitId:request.unit.unitId,generation:request.unit.generation,roots});
     }},
     snapshot: () => ({ ...snapshotOf(identity, registry, readPins()), ...(options.targets === undefined ? {} : { targets: options.targets }), ...(options.press === undefined ? {} : { press: options.press }) }),
-    configuration: (): FillStageConfigurationRead => configurationOfWorkflow(workflow, fillStageConfigurationFrom(files, folder), registry),
+    configuration: (): FillStageConfigurationRead => configurationOfWorkflow(workflow, stageConfiguration, registry),
     // Plugin reads use the orchestrator's recorder and replay inside the publication's transaction.
     graph: (_ref, transaction) => {
       const owner: FillDatabase = transaction === undefined ? options.database : {
@@ -359,11 +315,11 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
         transaction: async (_kind, work) => await work(transaction as OuterTransaction),
         run: async (work) => await work(transaction as OuterTransaction),
       };
-      // A plugin's file listing is what this run pins, and a CODE pin: the product's own checkout is pinned so the
-      // manifests are read, and it reaches no producer of code, so its stale graph files never become an `imports`
+      // A plugin's file listing is what this run pins, and a CODE pin: the product's own checkout is held separately
+      // and reaches no producer of code, so its stale graph files never become an `imports`
       // input (ALX-2113). The old facts of a renamed or unlinked repository stay in its producer's scope, which is where
       // `git`/`imports` retire them.
-      const answerer = kindsRead.present ? pluginGraphAnswerer({ owner, manifest: kindsRead.manifest, contract, pinnedRepositories: pinnedCodeRepositories() }, pluginGraphCache) : undefined;
+      const answerer = manifest !== undefined ? pluginGraphAnswerer({ owner, manifest, contract, pinnedRepositories: pinnedCodeRepositories() }, pluginGraphCache) : undefined;
       return { query: async (text) => {
         if (answerer === undefined) throw new Error('src/product/fill-stages.ts:1: plugin graph reads require the product kind declarations');
         return await answerPluginGraphQuery(answerer, text);
@@ -372,7 +328,7 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
     source: (): SnapshotSource => snapshots,
     // A plugin's answer publishes as the graph's claims inside the publication's own transaction (decision 0035, item 6).
 
-    inputs: (ref) => inputsOf(registry, pins(), ref, pathSelection, unitInputs, kindsRead.present ? { manifest: kindsRead.manifest, contract } : undefined),
+    inputs: (ref) => inputsOf(registry, pins(), ref, pathSelection, unitInputs, manifest !== undefined ? { manifest, contract } : undefined),
   };
   return { product, registry, wiring, kinds, unread: () => unread };
 }
@@ -453,8 +409,7 @@ export function pinsOf(identity: ProductIdentity, product: boolean): PinnedRepos
 
 /**
  * The pins a code plugin and the fill agent read: every repository but the product's own checkout (ALX-1937, FR-005,
- * FR-006). The checkout stays pinned because the manifests are read from the commit a run stands on, and it reaches no
- * producer of code.
+ * FR-006). The product checkout stays pinned for run identity and agent source reads.
  */
 /** The code repositories among a run's pins: the snapshot reader's own answer (src/plugin/repository-snapshot.ts). */
 export { codeRepositoryPins };
@@ -530,7 +485,7 @@ function checkoutFolderOf(identity: ProductIdentity, name: string): string {
  * A plugin turn's unit names its kind, not a repository (`plugin-turns/disk:code.file`, and a partition's sealed
  * scope), so it reads every repository the run pins for its plugins. Its inputs are therefore two: the code
  * repositories' pins — what the plugins enumerate — and the lock of the one plugin the unit belongs to. The product's
- * own checkout stands in the pins so the manifests are read, and no producer of code reads it (the stage's version 12,
+ * own checkout stands in the pins for the run's source reads, and no producer of code reads it (the stage's version 12,
  * ALX-1937); a commit to the product's own files, or another plugin's lock, is therefore no reason to re-read the
  * partitions that did not move (madarch-aljjs). An agent turn may read the product's own files as its roots, so it
  * stands on every pin of the run instead.

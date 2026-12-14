@@ -14,7 +14,7 @@ export async function startFileTextServer(owner: DatabaseOwner, options: { reado
   const loop = (async () => {
     while (running) {
       try {
-        served += await serveFileTexts(queue, { env: options.env ?? process.env, store: options.store });
+        served += await serveFileTexts(queue, owner, { env: options.env ?? process.env, store: options.store });
       } catch {
         // A claim that fails is the next pass's to take: the store may be closing under the loop.
       }

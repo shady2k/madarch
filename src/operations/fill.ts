@@ -2,12 +2,12 @@ import { FillPlanConflict, InvalidFillSelection } from '../fill/admission.js';
 import { z } from 'zod';
 import type { KnowledgeProduct } from '../knowledge/product.js';
 import { RUN_PHASES } from '../fill/fsm.js';
-import { readFillTargets } from '../knowledge/fill-targets.js';
-import { readKinds } from '../product/manifest/kinds.js';
+import { join } from 'node:path';
+import { KINDS_FILE } from '../product/manifest/kinds.js';
 import { failure, operation, type CliValue, type OperationContext } from './contract.js';
 
 export type FillOperations = Pick<KnowledgeProduct,
-  'folder' | 'describeFill' | 'fillPlan' | 'startFill' | 'fillRuns' | 'controlFillRun' | 'resumeFillRun' | 'finishFillRunPartial'>;
+  'folder' | 'resolveFillTargets' | 'fillPlan' | 'startFill' | 'fillRuns' | 'controlFillRun' | 'resumeFillRun' | 'finishFillRunPartial'>;
 
 const text = z.string().trim().min(1);
 const words = z.array(z.string());
@@ -63,12 +63,11 @@ const publication = (context: OperationContext, allowPending = false) => {
 };
 const answer = (value: unknown) => ({ isError: false, answer: value });
 
-function resolveTargets(product: FillOperations, selected: readonly string[] | undefined, pluginsOnly: boolean, vertex?: string) {
-  const kinds = readKinds(product.folder);
-  if (!kinds.present) return { refusal: failure('FILL_CONFLICT', `${kinds.file}:1: the product has no kinds manifest.`) };
-  const targets = readFillTargets(kinds.manifest, { entities: selected ?? (vertex === undefined ? [...kinds.manifest.kinds.keys()] : []), vertex }, pluginsOnly);
+async function resolveTargets(product: FillOperations, selected: readonly string[] | undefined, pluginsOnly: boolean, vertex: string | undefined, signal?: AbortSignal) {
+  const targets = await product.resolveFillTargets(selected, pluginsOnly, vertex, signal);
+  if (targets === undefined) return { refusal: failure('FILL_CONFLICT', join(product.folder, KINDS_FILE) + ':1: the graph holds no published catalogue.') };
   if (!targets.ok) return { refusal: failure('INVALID_ARGUMENT', targets.message, vertex === undefined ? '/selected' : '/vertex') };
-  return { targets: targets.targets };
+  return { targets: targets.targets, plan: targets.plan, revision: targets.revision };
 }
 
 const plan = operation({
@@ -128,26 +127,25 @@ const start = operation({
       if (!started.started) return refuseStart(started);
       return answer({ runId: started.runId, fill: started.fill, order: started.plan?.selectedKinds, vertex, plan: started.plan });
     }
-    const scope = selected === undefined && vertex === undefined && !pluginsOnly
-      ? undefined : resolveTargets(product, selected, pluginsOnly, vertex);
+    let scope;
+    try {
+      scope = selected === undefined && vertex === undefined && !pluginsOnly
+        ? undefined : await resolveTargets(product, selected, pluginsOnly, vertex, signal);
+    } catch (error) {
+      const unavailable = publication(context);
+      if (unavailable !== undefined && !signal?.aborted) return unavailable;
+      throw error;
+    }
     if (scope?.refusal !== undefined) return scope.refusal;
     const requested = scope?.targets?.entries.filter(entry => entry.reason === 'requested').map(entry => entry.kind);
-    let plan;
-    if (requested !== undefined) {
-      try { plan = await product.describeFill(vertex === undefined ? selected ?? requested : [], pluginsOnly, signal, vertex); }
-      catch (error) {
-        const unavailable = publication(context);
-        if (unavailable !== undefined && !signal?.aborted) return unavailable;
-        throw error;
-      }
-    }
     const started = await product.startFill({
       ...options, pluginsOnly, model: model ?? undefined, reasoning: reasoning ?? undefined,
       tokenCap: tokenCap ?? undefined, maxUnits: maxUnits ?? undefined, retries: retries ?? undefined, selected,
+      targetRevision: scope?.revision,
       targets: scope?.targets === undefined ? undefined : { kinds: scope.targets.order, requested: selected ?? requested, vertex: scope.targets.vertex, pluginsOnly },
     });
     if (!started.started) return refuseStart(started);
-    return answer({ runId: started.runId, fill: started.fill, order: scope?.targets?.order, vertex: scope?.targets?.vertex, plan });
+    return answer({ runId: started.runId, fill: started.fill, order: started.updatedPreparation?.order ?? scope?.targets?.order, vertex: scope?.targets?.vertex, plan: started.updatedPreparation?.plan ?? scope?.plan });
   },
 });
 

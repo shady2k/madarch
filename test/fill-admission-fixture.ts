@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDatabaseOwner } from '../src/adapters/database-owner.js';
 import { claimFillRun, FILL_RUN_QUEUE, openFillRunQueue } from '../src/fill/run-jobs.js';
+import { readPublishedManifest } from '../src/graph/manifest-publication.js';
 import { readFillEnd, readProgress, readRunPlans } from '../src/graph/fill-orchestration.js';
 import { runFillRole } from '../src/knowledge/fill-role.js';
 import { EMPTY_CONTRACT } from '../src/graph/contract.js';
@@ -22,6 +23,7 @@ import { gitEnv } from './git-env.js';
 import { commitProduct, makeProduct, SAMPLE_IDENTITY } from './knowledge-fixture.js';
 import { useFixturePlugins } from './enabled-plugins-fixture.js';
 import { operationRequest } from './operation-request.js';
+import { publishFixtureCatalogue } from './fill-publication-fixture.js';
 
 export async function exerciseFillAdmission(scenario: 'dirty' | 'drift' | 'retry'): Promise<void> {
   await withStorePreparationOwner(async () => {
@@ -42,9 +44,10 @@ export async function exerciseFillAdmission(scenario: 'dirty' | 'drift' | 'retry
       refused: (status, error) => ({ response: Response.json({ error }, { status }) }),
       errorLog: () => undefined,
     }, product, () => []);
+    const errors: string[] = [];
     const post = async (path: string, input: unknown) => (await operationRequest(part, new Request('http://localhost' + path, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input),
-    }))).response;
+    }), error => errors.push(error instanceof Error ? error.message : String(error)))).response;
     let owner: Awaited<ReturnType<typeof createDatabaseOwner>> | undefined;
     let queue: Awaited<ReturnType<typeof openFillRunQueue>> | undefined;
     try {
@@ -53,16 +56,21 @@ export async function exerciseFillAdmission(scenario: 'dirty' | 'drift' | 'retry
       const lockFile = join(folder, 'madarch', 'plugins.lock');
       const committedLock = readFileSync(lockFile, 'utf8');
       const disabledStage = '\nfill:\n  stages:\n    plugin-turns:\n      enabled: false\n';
+      const catalogueAtStart = readFolderManifestText(folder);
+      const selection = { selected: ['code.directory'], pluginsOnly: true, ...(scenario === 'dirty' ? { language: 'ru' } : {}) };
+      const initial = await post('/api/fill-plans', selection);
+      const initialPlan = await initial.json();
+      expect(initial.status, JSON.stringify({ response: initialPlan, errors })).toBe(200);
       if (scenario === 'dirty') {
         writeFileSync(workspace, manifestWithRepo(committedWorkspace, { name: 'draft-checkout', linked: true }) + disabledStage);
         writeFileSync(lockFile, 'plugins: [invalid');
       }
-      const selection = { selected: ['code.directory'], pluginsOnly: true };
       const preview = await post('/api/fill-plans', selection);
       const body = await preview.json();
       expect(preview.status, JSON.stringify(body)).toBe(200);
       const planDigest = body.plan.planDigest as string;
       expect(typeof planDigest).toBe('string');
+      expect(planDigest).toBe(initialPlan.plan.planDigest);
       expect(body.plan.executor).toEqual({ agent: null, model: null, reasoning: null });
       owner = await createDatabaseOwner({ store: join(store, 'graph'), connectOnly: true });
       queue = await openFillRunQueue(owner);
@@ -105,6 +113,7 @@ export async function exerciseFillAdmission(scenario: 'dirty' | 'drift' | 'retry
 
         writeFileSync(workspace, committedWorkspace + disabledStage);
         commitProduct(folder, 'Disable the execution stage');
+        await publishFixtureCatalogue(owner, folder);
         const disabled = await post('/api/fill-plans', selection);
         expect(disabled.status).toBe(409);
         const disabledError = (await disabled.json()).error;
@@ -114,9 +123,10 @@ export async function exerciseFillAdmission(scenario: 'dirty' | 'drift' | 'retry
         writeFileSync(workspace, committedWorkspace);
         writeFileSync(lockFile, 'plugins: [invalid');
         commitProduct(folder, 'Break the plugin lock');
-        const invalidLock = await post('/api/fill-plans', selection);
-        expect(invalidLock.status).toBe(409);
-        expect((await invalidLock.json()).error.message).toContain('plugins.lock:1:');
+        await expect(publishFixtureCatalogue(owner, folder)).rejects.toThrow('plugins.lock:1:');
+        const lastPublished = await post('/api/fill-plans', selection);
+        expect(lastPublished.status).toBe(409);
+        expect((await lastPublished.json()).error.message).toContain('plugin-turns is disabled');
         writeFileSync(lockFile, committedLock);
 
         const catalogue = readFolderManifestText(folder);
@@ -124,6 +134,7 @@ export async function exerciseFillAdmission(scenario: 'dirty' | 'drift' | 'retry
         changedRules.setIn(['kinds', 'code.directory', 'applicability'], { dependencies: ['code.repository'], markers: [] });
         writeFolderManifest(folder, changedRules.toString());
         commitProduct(folder, 'Change an applicability dependency');
+        await publishFixtureCatalogue(owner, folder);
         const staleRules = await post('/api/fill-runs', { ...selection, planDigest });
         expect(staleRules.status).toBe(409);
         expect((await staleRules.json()).error.code).toBe('FILL_PLAN_CHANGED');
@@ -134,6 +145,7 @@ export async function exerciseFillAdmission(scenario: 'dirty' | 'drift' | 'retry
         words.setIn(['kinds', 'code.directory', 'labels', 'en', 'one'], 'Directory record');
         writeFolderManifest(folder, words.toString());
         commitProduct(folder, 'Change the directory kind label');
+        await publishFixtureCatalogue(owner, folder);
         const labelled = await post('/api/fill-plans', selection);
         const labelledPlan = (await labelled.json()).plan;
         expect(labelledPlan.planDigest).toBe(planDigest);
@@ -153,6 +165,13 @@ export async function exerciseFillAdmission(scenario: 'dirty' | 'drift' | 'retry
         admission: { planDigest, executor: { agent: null, model: null }, targets: { requested: ['code.directory'] } },
       });
 
+      if (scenario === 'dirty') {
+        const saved = (await readRun(owner, runId))!.admission!;
+        expect(saved.settings.language).toBe('ru');
+        expect(readFolderManifestText(folder)).toBe(catalogueAtStart);
+        expect((await readPublishedManifest(owner, saved.manifestPoint))?.language ?? 'en').toBe('en');
+      }
+
       if (scenario === 'retry') {
         const first = await claimFillRun(queue);
         if (first === null) throw new Error('The queue did not yield the confirmed job.');
@@ -163,12 +182,14 @@ export async function exerciseFillAdmission(scenario: 'dirty' | 'drift' | 'retry
         await owner.run(tx => tx.query('UPDATE pgboss.job SET start_after = clock_timestamp() WHERE id = $1::uuid', [first.id]));
       }
       if (scenario !== 'dirty') {
+        useFixturePlugins(folder, [], ['code.directory', 'code.repository']);
         const lock = parseDocument(committedLock);
         const entries = lock.toJS().plugins as { id: string }[];
         expect(entries.some(entry => entry.id === 'disk')).toBe(true);
         lock.set('plugins', entries.filter(entry => entry.id !== 'disk'));
         writeFileSync(lockFile, lock.toString());
         commitProduct(folder, 'Remove the producer required for directory inputs');
+        await publishFixtureCatalogue(owner, folder);
       }
       const env = { ...process.env, MADARCH_HOME: home };
       writePluginsUnconfined(env, true);

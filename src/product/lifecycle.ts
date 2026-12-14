@@ -21,33 +21,37 @@
  * take). Facts go to standard output one per line; errors go to standard
  * error, one message per error, whole.
  */
-import { cpSync, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync } from 'node:fs';
 import { withSpanSync } from '../obs/trace.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { basename, dirname, join, resolve } from 'node:path';
 import { ownRepository, porcelainStatus, runGit, sameFolder, type GitEnv } from './git.js';
 import {
-  repositoryDeclarationLine,
-  readManifestText,
-  manifestNamed,
-  manifestWithRepo,
+  bootstrapProduct,
+  findWorkspaceLocation,
   MANIFEST_FILE,
-  readProduct,
-  type ProductIdentity,
+  prepareWorkspaceRename,
+  prepareWorkspaceRepositoryAddition,
+  readProductLocation,
+  repositoryAdditionConflict,
+  workspaceOwnsCheckout,
+  writeFileAtomically,
+  updateProductCatalogue,
+  type ProductLocation,
+  type RepoReport,
 } from './manifest.js';
 import { byCodePoint } from '../model/order.js';
 import { createDraft, productsHome, type DraftEnv } from './draft.js';
-import { updateProductCatalogue } from './manifest.js';
 import { shellWord } from './home.js';
 
 // ---- the operations: the product, named, given a remote, and bootstrapped --
 
 /** A read whose refusal is the operation's refusal, whole, at the manifest's file and line. */
-type ReadProduct = { ok: true; product: ProductIdentity } | { ok: false; message: string; file?: string; line?: number };
+type ReadProduct = { ok: true; product: ProductLocation } | { ok: false; message: string; file?: string; line?: number };
 
 /** Turns the manifest reader's refusal into the operation outcome's refusal, keeping where it was found. */
 function readFor(productFolder: string | undefined): ReadProduct {
-  const read = readProduct(productFolder === undefined ? '.' : productFolder);
+  const read = readProductLocation(productFolder === undefined ? '.' : productFolder);
   if (read.ok) return read;
   return { ok: false, message: read.message, file: read.file, line: read.line };
 }
@@ -65,9 +69,9 @@ function whyNotAFolderName(name: unknown): string | null {
 }
 
 /** Puts a failed rename back as it was; the failure, when there is one, is the caller's to report. */
-function putRenameBack(from: string, to: string, manifest: string, gitEnv?: GitEnv): string | undefined {
+function putRenameBack(from: string, to: string, restore: (folder: string) => void, gitEnv?: GitEnv): string | undefined {
   try {
-    withSpanSync('fs.write', { 'file.path': join(from, MANIFEST_FILE), 'file.bytes': Buffer.byteLength(manifest) }, () => writeFileSync(join(from, MANIFEST_FILE), manifest));
+    restore(from);
     runGit(from, ['reset', '--quiet', '--', MANIFEST_FILE], gitEnv);
     renameSync(from, to);
     return undefined;
@@ -114,21 +118,21 @@ export function renameProduct(options: { folder?: string; name?: string; gitEnv?
   if (status.output !== '')
     return { outcome: 'refused', message: `the folder ${folder} holds changes that are not committed: commit them first, since naming the product is a commit of its own and would take them with it` };
 
-  const manifest = readManifestText(folder);
+  const manifest = prepareWorkspaceRename(folder, wanted);
   // The move itself is a step like the commit that follows it: a folder that
   // cannot be renamed failed, and says so with the name and the reason.
   let moved = false;
   try {
     renameSync(folder, target);
     moved = true;
-    withSpanSync('fs.write', { 'file.path': join(target, MANIFEST_FILE), 'file.bytes': Buffer.byteLength(manifestNamed(manifest, wanted)) }, () => writeFileSync(join(target, MANIFEST_FILE), manifestNamed(manifest, wanted)));
+    manifest.apply(target);
     const add = runGit(target, ['add', '--', MANIFEST_FILE], options.gitEnv);
     if (!add.ok) throw new Error(`git add failed in ${target}: ${add.output}`);
     const commit = runGit(target, ['commit', '--quiet', '-m', `Name the product ${wanted}`], options.gitEnv);
     if (!commit.ok) throw new Error(`git commit failed in ${target}: ${commit.output}`);
   } catch (error) {
     if (!moved) return { outcome: 'failed', message: `the folder ${folder} could not be renamed to ${target}: ${(error as Error).message}` };
-    const back = putRenameBack(target, folder, manifest, options.gitEnv);
+    const back = putRenameBack(target, folder, manifest.restore, options.gitEnv);
     return { outcome: 'failed', message: back === undefined ? (error as Error).message : `${(error as Error).message}; ${back}` };
   }
   return { outcome: 'renamed', folder: target, id: read.product.id, name: wanted };
@@ -171,90 +175,6 @@ export function addRemote(options: { folder?: string; url?: string; gitEnv?: Git
   return { outcome: 'added', folder, remote: 'origin', url: wanted };
 }
 
-/** One code repository's bootstrap report: cloned now, present and left as it is, or failed with its message. */
-interface RepoReport {
-  /** The repository the report is about, as the manifest declares it. */
-  name: string;
-  /** The url it is cloned from. */
-  url: string;
-  /** What the step did, or failed to do. */
-  state: 'cloned' | 'present' | 'failed';
-  /** Uncommitted changes in a checkout left standing: `null` where the state could not be read. */
-  dirty: boolean | null;
-  /** The failure's own words, set for `failed` and for a present checkout whose state was unreadable. */
-  message?: string;
-}
-
-/** How cloning what the manifest declares ended; each declared repository carries its own report. */
-type BootstrapResult =
-  | { outcome: 'bootstrapped'; folder: string; repos: RepoReport[] }
-  | { outcome: 'refused'; message: string; file?: string; line?: number };
-
-/**
- * Clones the code repositories the manifest declares into `repos/<name>`. A
- * checkout already there is never replaced: it is reported, as dirty when it
- * has uncommitted changes, and left as it is — a person's work in it is not
- * this command's to discard. One report per repository, and a repository that
- * could not be cloned is reported too, so the caller sees every outcome of
- * one run.
- */
-export function bootstrapProduct(options: { folder?: string; gitEnv?: GitEnv } = {}): BootstrapResult {
-  const read = readFor(options.folder);
-  if (!read.ok) return { outcome: 'refused', message: read.message, file: read.file, line: read.line };
-  const folder = read.product.folder;
-  const reposFolder = join(folder, 'repos');
-  const reports: RepoReport[] = [];
-
-  for (const repo of read.product.repos) {
-    const url = repo.url ?? '';
-    const target = join(reposFolder, repo.name);
-    if (repo.url === undefined && !existsSync(target)) {
-      reports.push({ name: repo.name, url: '', state: 'failed', dirty: false, message: `the linked repository ${repo.name} has no origin url and cannot be cloned into ${target}` });
-      continue;
-    }
-    if (existsSync(target)) {
-      if (!withSpanSync('fs.stat', { 'file.path': target }, () => statSync(target)).isDirectory()) {
-        reports.push({ name: repo.name, url, state: 'failed', dirty: false, message: `${target} is not a folder: a checkout is a folder, and that name is taken by something else` });
-        continue;
-      }
-      // A checkout of its own, or nothing this step can report on: a
-      // folder that is no repository would answer `git status` with the
-      // repository around it, and its report would be about someone else's
-      // work. It is named for what it is and left alone.
-      const top = runGit(target, ['rev-parse', '--show-toplevel'], options.gitEnv);
-      if (!top.ok || resolve(realpathSync(top.output)) !== resolve(realpathSync(target))) {
-        reports.push({ name: repo.name, url, state: 'failed', dirty: false, message: `${target} is not a git checkout of its own: something else of that name is there, and this program leaves it alone` });
-        continue;
-      }
-      const status = porcelainStatus(target, options.gitEnv);
-      reports.push({
-        name: repo.name,
-        url,
-        state: 'present',
-        // Unknown is not clean: a checkout whose state could not be read is
-        // reported as it is found, never as one that is up to date.
-        dirty: status.ok ? status.output !== '' : null,
-        message: status.ok ? undefined : `left alone, and its state could not be read: ${status.output}`,
-      });
-      continue;
-    }
-    try {
-      withSpanSync('fs.mkdir', { 'file.path': reposFolder }, () => mkdirSync(reposFolder, { recursive: true }));
-    } catch (error) {
-      reports.push({ name: repo.name, url, state: 'failed', dirty: false, message: `the folder ${reposFolder} could not be created: ${(error as Error).message}` });
-      continue;
-    }
-    const args = ['clone', '--quiet'];
-    if (repo.branch !== undefined) args.push('--branch', repo.branch);
-    args.push(url, target);
-    const clone = runGit(folder, args, options.gitEnv);
-    if (!clone.ok)
-      reports.push({ name: repo.name, url, state: 'failed', dirty: false, message: `git clone failed for ${url} into ${target}: ${clone.output}` });
-    else reports.push({ name: repo.name, url, state: 'cloned', dirty: false });
-  }
-  return { outcome: 'bootstrapped', folder, repos: reports };
-}
-
 /** Why a code repository may not take a folder name, or null when it may. */
 function whyNotARepositoryName(name: unknown): string | null {
   if (typeof name !== 'string' || name.trim() === '') return 'a code repository is named by the folder it is cloned into, and this is empty';
@@ -279,19 +199,6 @@ type PreparedConnection =
   | { mode: 'move'; kind: 'renamed'; source: string }
   | { mode: 'move'; kind: 'worktree'; source: string }
   | { mode: 'move'; kind: 'copied'; source: string; backup: string };
-
-/** Writes a whole file by renaming a complete sibling into place. */
-function writeFileAtomically(file: string, content: string, mode = withSpanSync('fs.stat', { 'file.path': file }, () => statSync(file)).mode & 0o777, replace?: (temporary: string) => boolean): boolean {
-  const temporary = `${file}.madarch-${randomUUID()}.tmp`;
-  try {
-    withSpanSync('fs.write', { 'file.path': temporary, 'file.bytes': Buffer.byteLength(content) }, () => writeFileSync(temporary, content, { flag: 'wx', mode }));
-    if (replace !== undefined) return replace(temporary);
-    renameSync(temporary, file);
-    return true;
-  } finally {
-    withSpanSync('fs.remove', { 'file.path': temporary }, () => rmSync(temporary, { force: true }));
-  }
-}
 
 function instructionFileVersion(file: string): { text: string; mode: number; revision: string } | undefined {
   try {
@@ -357,17 +264,8 @@ export function addCodeRepository(options: { folder?: string; name?: string; url
     return { outcome: 'refused', message: "the branch was given empty: a clone is taken from the branch it names, and the option is left out where the repository's own is taken" };
 
   const repoName = name as string;
-  const declared = read.product.repos.findIndex((repo) => repo.name === repoName);
-  if (declared !== -1) {
-    // The line the name stands on, read from the manifest the way the reader
-    // reads it: a refusal about a manifest names the place in the manifest.
-    return {
-      outcome: 'refused',
-      message: `the manifest ${manifestFile} already declares the code repository "${repoName}": each repository is declared once, and clones into its own folder`,
-      file: manifestFile,
-      line: repositoryDeclarationLine(folder, declared),
-    };
-  }
+  const conflict = repositoryAdditionConflict(folder, repoName);
+  if (conflict !== undefined) return { outcome: 'refused', message: conflict.message, file: conflict.file, line: conflict.line };
 
   // The entry belongs to the product's own repository: committed from a
   // folder that has none of its own, it would land in the repository around
@@ -380,10 +278,13 @@ export function addCodeRepository(options: { folder?: string; name?: string; url
   if (status.output !== '')
     return { outcome: 'refused', message: `the folder ${folder} holds changes that are not committed: commit them first, since entering a code repository is a commit of its own and would take them with it` };
 
-  const manifest = readManifestText(folder);
+  const manifest = prepareWorkspaceRepositoryAddition(folder, {
+    name: repoName, ...(wanted === undefined ? {} : { url: wanted }),
+    ...(options.linked ? { linked: true } : {}), ...(options.moved ? { moved: true } : {}), branch: wantedBranch,
+  });
   let manifestInstalled = false;
   try {
-    writeFileAtomically(manifestFile, manifestWithRepo(manifest, { name: repoName, ...(wanted === undefined ? {} : { url: wanted }), ...(options.linked ? { linked: true } : {}), ...(options.moved ? { moved: true } : {}), branch: wantedBranch }));
+    manifest.apply();
     manifestInstalled = true;
     const add = runGit(folder, ['add', '--', MANIFEST_FILE], options.gitEnv);
     if (!add.ok) throw new Error(`git add failed in ${folder}: ${add.output}`);
@@ -396,7 +297,7 @@ export function addCodeRepository(options: { folder?: string; name?: string; url
     let left: string | undefined;
     let keepConnection = manifestInstalled;
     try {
-      writeFileAtomically(manifestFile, manifest);
+      manifest.restore();
       manifestInstalled = false;
       keepConnection = false;
     } catch (restore) {
@@ -449,8 +350,8 @@ export function whereAmI(options: { folder?: string; gitEnv?: GitEnv } = {}): Wh
 
   for (let folder = start; ; folder = dirname(folder)) {
     const owns = ownRepository(folder, options.gitEnv);
-    if (existsSync(join(folder, MANIFEST_FILE))) {
-      const read = readProduct(folder);
+    const read = findWorkspaceLocation(folder);
+    if (read !== undefined) {
       if (!read.ok) return { outcome: 'refused', message: read.message, file: read.file, line: read.line };
       // A product repository is a repository of its own: a manifest standing
       // inside another repository's tree is not one, and the walk ends here.
@@ -460,10 +361,12 @@ export function whereAmI(options: { folder?: string; gitEnv?: GitEnv } = {}): Wh
     if (owns) {
       if (basename(dirname(folder)) === 'repos') {
         const product = dirname(dirname(folder));
-        if (existsSync(join(product, MANIFEST_FILE)) && ownRepository(product, options.gitEnv)) {
-          const read = readProduct(product);
-          if (!read.ok) return { outcome: 'refused', message: read.message, file: read.file, line: read.line };
-          return { outcome: 'code', product: read.product.folder, repo: basename(folder) };
+        if (ownRepository(product, options.gitEnv)) {
+          const enclosing = findWorkspaceLocation(product);
+          if (enclosing !== undefined) {
+            if (!enclosing.ok) return { outcome: 'refused', message: enclosing.message, file: enclosing.file, line: enclosing.line };
+            return { outcome: 'code', product: enclosing.product.folder, repo: basename(folder) };
+          }
         }
       }
       // A repository of its own that is no product's and no product's code
@@ -751,12 +654,8 @@ export function repoAddLife(options: {
   const branch = typeof options.branch === 'string' ? options.branch.trim() : undefined;
   if (branch === '') return refused2([], "the branch was given empty: a clone is taken from the branch it names, and the option is left out where the repository's own is taken");
 
-  const productRead = readFor(place.folder);
-  if (!productRead.ok) return refused2([], refusalText(productRead));
-  if (productRead.product.repos.some((repo) => repo.name === name)) {
-    const duplicate = addCodeRepository({ folder: place.folder, name, url, ...(branch === undefined ? {} : { branch }) });
-    return refused2([], duplicate.outcome === 'refused' ? refusalText(duplicate) : `the manifest already declares the code repository "${name}"`);
-  }
+  const conflict = repositoryAdditionConflict(place.folder, name as string);
+  if (conflict !== undefined) return refused2([], refusalText(conflict));
   if (!ownRepository(place.folder)) return refused2([], `the folder ${place.folder} is not a git repository of its own: entering a code repository is one commit of the product's history, and a commit made here would land in the repository around it`);
   const productStatus = porcelainStatus(place.folder);
   if (!productStatus.ok) return failed1([`folder: ${place.folder}`], `git status failed in ${place.folder}: ${productStatus.output}`);
@@ -882,21 +781,15 @@ export function initLife(options: { cwd: string; home?: string; gitEnv?: GitEnv;
   try { maintained = withSpanSync('fs.read', { 'file.path': join(source, 'AGENTS.md') }, (span) => { const answer = readFileSync(join(source, 'AGENTS.md'), 'utf8'); span.setAttribute('file.bytes', Buffer.byteLength(answer)); return answer; }).includes('<!-- product:maintained -->'); } catch { /* no generated constitution */ }
   const managed = sameFolder(dirname(source), products) || maintained;
   if (current.outcome === 'refused' && managed) return refused2([], current.message);
-  if (current.outcome === 'product' && managed) { const product = readProduct(current.product); return done([`folder: ${current.product}`, ...(product.ok ? [`id: ${product.product.id}`] : []), `already a product: ${current.product}; nothing changed`]); }
-  if (current.outcome === 'code') { const product = readProduct(current.product); return done([`folder: ${current.product}`, ...(product.ok ? [`id: ${product.product.id}`] : []), `already linked to product: ${current.product}; nothing changed`]); }
+  if (current.outcome === 'product' && managed) { const product = readProductLocation(current.product); return done([`folder: ${current.product}`, ...(product.ok ? [`id: ${product.product.id}`] : []), `already a product: ${current.product}; nothing changed`]); }
+  if (current.outcome === 'code') { const product = readProductLocation(current.product); return done([`folder: ${current.product}`, ...(product.ok ? [`id: ${product.product.id}`] : []), `already linked to product: ${current.product}; nothing changed`]); }
   const name = basename(source);
   // A link is represented by the product manifest and its repos/<name> link; find it in the configured home.
   try {
     for (const candidate of withSpanSync('fs.readdir', { 'file.path': products }, (span) => { const answer = readdirSync(products); span.setAttribute('file.entries', answer.length); return answer; }).sort(byCodePoint)) {
       const productFolderPath = join(products, candidate);
-      const productRead = readProduct(productFolderPath);
-      if (!productRead.ok) continue;
-      for (const repo of productRead.product.repos) {
-        const linkPath = join(productFolderPath, 'repos', repo.name);
-        try {
-          if (sameFolder(realpathSync(linkPath), source)) return done([`folder: ${productFolderPath}`, `id: ${productRead.product.id}`, `already linked to product: ${productFolderPath}; nothing changed`]);
-        } catch { /* this declared repository is not a link to this checkout */ }
-      }
+      const product = workspaceOwnsCheckout(productFolderPath, source);
+      if (product !== undefined) return done([`folder: ${product.folder}`, `id: ${product.id}`, `already linked to product: ${product.folder}; nothing changed`]);
     }
   } catch { /* a missing products home contains no prior link */ }
   const target = join(products, name);
@@ -936,25 +829,21 @@ export function cloneLife(options: { url?: string; home?: string; env: DraftEnv 
     withSpanSync('fs.remove', { 'file.path': target }, () => withSpanSync('fs.remove', { 'file.path': target }, () => withSpanSync('fs.remove', { 'file.path': target }, () => withSpanSync('fs.remove', { 'file.path': target }, () => withSpanSync('fs.remove', { 'file.path': target }, () => withSpanSync('fs.remove', { 'file.path': target }, () => withSpanSync('fs.remove', { 'file.path': target }, () => rmSync(target, { recursive: true, force: true }))))))));
     return failed1([], `git clone failed for ${wanted} into ${target}: ${clone.output}`);
   }
-  const read = readProduct(target);
+  const read = readProductLocation(target);
   if (!read.ok) {
     withSpanSync('fs.remove', { 'file.path': target }, () => withSpanSync('fs.remove', { 'file.path': target }, () => withSpanSync('fs.remove', { 'file.path': target }, () => withSpanSync('fs.remove', { 'file.path': target }, () => withSpanSync('fs.remove', { 'file.path': target }, () => withSpanSync('fs.remove', { 'file.path': target }, () => withSpanSync('fs.remove', { 'file.path': target }, () => rmSync(target, { recursive: true, force: true }))))))));
     return refused2([], refusalText(read));
   }
   const prints = [`folder: ${target}`, `id: ${read.product.id}`, `name: ${read.product.name}`];
-  if (read.product.repos.length > 0) {
-    const bootstrapped = bootstrapProduct({ folder: target });
-    if (bootstrapped.outcome === 'refused') {
-      // A refused clone leaves nothing behind, whoever refused: the folder was
-      // this command's to make, so it is this command's to take away.
-      withSpanSync('fs.remove', { 'file.path': target }, () => withSpanSync('fs.remove', { 'file.path': target }, () => withSpanSync('fs.remove', { 'file.path': target }, () => withSpanSync('fs.remove', { 'file.path': target }, () => withSpanSync('fs.remove', { 'file.path': target }, () => withSpanSync('fs.remove', { 'file.path': target }, () => withSpanSync('fs.remove', { 'file.path': target }, () => rmSync(target, { recursive: true, force: true }))))))));
-      return refused2([], refusalText(bootstrapped));
-    }
-    const reported = reportLines(target, bootstrapped.repos, 'clone');
-    const withReports = withFailures([...prints, ...reported.prints, `wiki: madarch start --home ${shellWord(home)}`], reported.failures);
-    return { ...withReports, exit: withReports.exit };
+  const bootstrapped = bootstrapProduct({ folder: target });
+  if (bootstrapped.outcome === 'refused') {
+    // A refused clone leaves nothing behind, whoever refused: the folder was
+    // this command's to make, so it is this command's to take away.
+    withSpanSync('fs.remove', { 'file.path': target }, () => withSpanSync('fs.remove', { 'file.path': target }, () => withSpanSync('fs.remove', { 'file.path': target }, () => withSpanSync('fs.remove', { 'file.path': target }, () => withSpanSync('fs.remove', { 'file.path': target }, () => withSpanSync('fs.remove', { 'file.path': target }, () => withSpanSync('fs.remove', { 'file.path': target }, () => rmSync(target, { recursive: true, force: true }))))))));
+    return refused2([], refusalText(bootstrapped));
   }
-  return { ...done([...prints, `wiki: madarch start --home ${shellWord(home)}`]) };
+  const reported = reportLines(target, bootstrapped.repos, 'clone');
+  return withFailures([...prints, ...reported.prints, `wiki: madarch start --home ${shellWord(home)}`], reported.failures);
 }
 
 /** The folder name a url stands for: its last segment, a trailing `.git` off, slashes trimmed. */

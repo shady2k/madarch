@@ -21,7 +21,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { createDatabaseOwner } from '../src/adapters/database-owner.js';
-import { readPinnedGraphContract } from '../src/product/preparation-contract.js';
+import { fixtureGraphContract as readPinnedGraphContract } from './fill-publication-fixture.js';
 import { withAssertionContract } from '../src/graph/system-contract.js';
 import { requestStorePreparation, withStorePreparationOwner } from '../src/product/store-preparation.js';
 import { knowledgeRootOf, productStoreFolder } from '../src/product/store.js';
@@ -30,7 +30,7 @@ import { graphSearch, graphText } from '../src/operations/graph.js';
 import { operations } from '../src/operations/registry.js';
 import { productWikiBase } from '../src/knowledge/addresses.js';
 
-import { runFill } from '../src/fill/run.js';
+import { runPublishedFixtureFill as runFill } from './fill-publication-fixture.js';
 import { repositoryFacts } from '../src/graph/records.js';
 import { runFillRole } from '../src/knowledge/fill-role.js';
 import { openFillRunQueue } from '../src/fill/run-jobs.js';

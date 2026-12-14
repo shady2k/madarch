@@ -1,6 +1,6 @@
 import { CATALOG_FILES } from '../src/knowledge/catalog-assets.js';
 import { CATALOG_GROUPS } from '../src/knowledge/catalog-starter.js';
-import { parseCatalogYaml } from '../src/product/manifest/kinds.js';
+import { parseCatalogYaml } from '../src/product/manifest/catalog-yaml.js';
 import type { RuleSpec } from '../src/problems/types.js';
 
 export const GROUPS = CATALOG_GROUPS;

@@ -1,3 +1,7 @@
+import { createTestDatabaseOwner } from './test-database.js';
+import { writeFolderManifest } from './catalog-folder-fixture.js';
+import { publishFixtureCatalogue } from './fill-publication-fixture.js';
+import { readPublishedManifest } from '../src/graph/manifest-publication.js';
 import { expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -42,7 +46,11 @@ function gitFixture(product: string, texts: ReadonlyMap<string, string>) {
   const gitPlugin = join(product, 'plugins', 'git');
   mkdirSync(join(product, 'madarch'), { recursive: true });
   cpSync(join(import.meta.dir, '../plugins/git'), gitPlugin, { recursive: true });
-  writeFileSync(join(product, 'workspace.yaml'), 'schemaVersion: 1\nid: fixture\nname: fixture\n');
+  writeFileSync(join(product, 'workspace.yaml'), 'schemaVersion: 1\nid: fixture\nname: fixture\nrepos:\n  - name: fixture\n    linked: true\n');
+  writeFolderManifest(product, 'kinds:\n  note: { source: document, terms: ["docs/*.md"] }\n');
+  const productGit = (...args: string[]) => execFileSync('git', args, { cwd: product, encoding: 'utf8' });
+  productGit('init', '--quiet', '--initial-branch=main');
+  productGit('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '--allow-empty', '-qm', 'Create product');
   writeFileSync(join(product, 'madarch', 'plugins.lock'), `plugins:\n  - { id: git, version: 1.0.0, closure: ${closureOf(gitPlugin).hash}, path: plugins/git }\n`);
   return { blobs, pin: { id: 'fixture', root, commit, form: 'code' as const } };
 }
@@ -56,6 +64,13 @@ confinedTest.each([
   const texts = new Map([['glossary.md', definition], ...paths.map(path => [path, usage] as const)]);
   const work = mkdtempSync(join(tmpdir(), 'madarch-glossary-budget-'));
   const { blobs, pin } = gitFixture(work, texts);
+  const owner = await createTestDatabaseOwner();
+  const publishedBlobManifest = await (async () => {
+    try {
+      await publishFixtureCatalogue(owner, work);
+      return await readPublishedManifest(owner);
+    } finally { await owner.close(); }
+  })();
   const inputs = createRunRepositoryInputs();
   const closure = closureOf(pluginFolder);
   const accepted: PluginEdgeResult[] = [];
@@ -69,6 +84,7 @@ confinedTest.each([
   let loadedRevisions = 0;
   const makeHost = (selected?: readonly Record<string, unknown>[], range?: PluginEdgeRange) => new PluginHost({
     pluginFolder, closure, repository: work, workRoot: work, trust: 'production', releaseHashes: [closure.hash], cgroupParent: parent,
+    publishedBlobManifest,
     pinnedBlobRepository: async () => (await inputs.prepare([pin], work)).filesystemInputs[0]!.folder,
     graph: {
       files: async (pattern, _snapshot, selected) => (pattern === '**/*' ? [...texts.keys()] : ['glossary.md'])

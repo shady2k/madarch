@@ -31,11 +31,14 @@ import { advanceRun, createRun, readChain, readRun } from '../graph/fill-state.j
 import { failAndSettleRun, lastRunActivityAt, RUN_ORPHAN_AFTER_MS, TERMINAL_RUN_STATES, type RunCleanupContext, type RunClaim } from '../fill/orchestrator.js';
 import { fillRunHeldElsewhere } from '../fill/run-jobs.js';
 import { bindsRepositoryRole, listRepositories, repositoryFacts } from '../graph/index.js';
-import { readPinnedGraphContract } from '../product/preparation-contract.js';
+import { readPublishedManifest, type PublishedManifestPoint } from '../graph/manifest-publication.js';
+import { graphContractOf } from '../fill/stages/plugin-contract.js';
+import { withManifestContract } from '../graph/manifest-contract.js';
+import { EMPTY_CONTRACT } from '../graph/contract.js';
 import { withAssertionContract } from '../graph/system-contract.js';
 import type { FillStateDatabase } from '../graph/fill-state.js';
 import type { OuterTransaction } from '../history-types.js';
-import { readProduct } from '../product/manifest.js';
+import { readProductLocation } from '../product/manifest.js';
 
 /** A run that failed before its host began is ended where the run's end lives (`graph/fill-orchestration.ts`). */
 export { failRequestedFill };
@@ -62,7 +65,7 @@ export function fillAlreadyRunning(code: string): boolean {
  */
 async function refusalWords(owner: StoreOwner, productFolder: string, refusal: RefusedFillRun): Promise<string> {
   if (!fillAlreadyRunning(refusal.code)) return `${refusal.code}: ${refusal.reason}`;
-  const identity = readProduct(productFolder);
+  const identity = readProductLocation(productFolder);
   const name = identity.ok ? identity.product.name : basename(productFolder);
   const held = identity.ok ? await readChain(owner, name) : null;
   const live = held?.context.activeRunId == null ? null : await readRun(owner, held.context.activeRunId);
@@ -82,14 +85,15 @@ const DEFAULT_PUBLISH_MS = 8_000;
 
 /** What one fill of a knowledge store was asked for. */
 export interface KnowledgeFillOptions {
-  /** The owning process prepares the exact pinned contract before any fill client attaches. */
-  readonly prepareContract?: Parameters<typeof runFill>[0]['prepareContract'];
+  /** The store owner prepares the published contract and plugin installations before the fill runs. */
+  readonly prepareContract?: NonNullable<Parameters<typeof runFill>[0]['prepareContract']>;
   /** The product's folder: its manifest and the repositories it pins. */
   readonly productFolder: string;
   /** The product's knowledge store folder: `<graph>` and `<read>/<n>` live in it. */
   readonly storeFolder: string;
   /** The run's id; the caller names it, so a second press of one moment is one run. */
   readonly runId: string;
+  readonly manifestPoint?: PublishedManifestPoint;
   /**
    * The run's own job, when the caller claimed one: the fill-run job whose claim is the run's lock (decision 0039,
    * item 12). `madarch --role fill` claims it before starting the run and settles it after; a run a person's own
@@ -277,7 +281,15 @@ export async function startKnowledgeFill(options: KnowledgeFillOptions): Promise
   withSpanSync('fs.mkdir', { 'file.path': options.storeFolder }, () => mkdirSync(options.storeFolder, { recursive: true }));
   const owner = options.database;
   await owner.ready;
-  const database:FillStateDatabase={transaction:owner.transaction.bind(owner),graphContract:withAssertionContract(await readPinnedGraphContract(options.productFolder, options.admission?.commit))};
+  let manifest: Awaited<ReturnType<typeof readPublishedManifest>>;
+  try {
+    manifest = await readPublishedManifest(owner, options.manifestPoint ?? options.admission?.manifestPoint);
+  } catch (error) {
+    await owner.close().catch(() => undefined);
+    throw error;
+  }
+  const contract = withManifestContract(manifest === undefined ? EMPTY_CONTRACT : graphContractOf(manifest));
+  const database: FillStateDatabase = { transaction: owner.transaction.bind(owner), graphContract: withAssertionContract(contract) };
   let service: FillOrchestratorService | undefined;
   let recordEnd = true;
   /** When a reader was last told the run published, and the least time between two notices. */
@@ -292,7 +304,7 @@ export async function startKnowledgeFill(options: KnowledgeFillOptions): Promise
   };
   try {
     const stored = options.admission === undefined ? null : await readRun(owner, options.runId);
-    const identity = stored === null ? readProduct(options.productFolder) : undefined;
+    const identity = stored === null ? readProductLocation(options.productFolder) : undefined;
     const product = stored?.product ?? (identity?.ok ? identity.product.name : basename(options.productFolder));
     /** Ending the run this fill lost touches its own rows and its product's chain, and nothing of a service (ALX-2024). */
     const cleanup: RunCleanupContext = { database, product, clock: Date.now };
@@ -364,6 +376,7 @@ export async function startKnowledgeFill(options: KnowledgeFillOptions): Promise
         const result = await runFill({
           product: options.productFolder,
           database: owner,
+          ...(options.manifestPoint === undefined ? {} : { manifestPoint: options.manifestPoint }),
           ...(options.prepareContract === undefined ? {} : { prepareContract: options.prepareContract }),
           runId: options.runId,
           ...(options.claim === undefined ? {} : { claim: options.claim }),
@@ -469,7 +482,7 @@ export async function startKnowledgeFill(options: KnowledgeFillOptions): Promise
         let lost = false;
         const stored = await readRun(owner, options.runId);
         if (stored === null) {
-          const identity = readProduct(options.productFolder);
+          const identity = readProductLocation(options.productFolder);
           await createRun(database, { runId: options.runId, product: identity.ok ? identity.product.name : basename(options.productFolder), at: Date.now() });
           const failed = await advanceRun(database, { runId: options.runId, event: { type: 'fail', at: Date.now(), cause: 'initialization-failed', detail: message } });
           if (!failed.ok) throw new Error(failed.refusal.reason);
