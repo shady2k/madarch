@@ -7,7 +7,7 @@ import type { ProducerRunOutcome } from '../fill/producer-outcomes.js';
 import type { DatabaseOwner } from '../adapters/database-owner.js';
 import type { SqlExecutor } from '../sql-driver.js';
 import { EMPTY_CONTRACT, assertionValueTableName, type EdgeDraft, type EntityRefDraft, type GraphContract } from './contract.js';
-import { withAssertionContract } from './system-contract.js';
+import { CHANGE_HISTORY_START, withAssertionContract } from './system-contract.js';
 import { withManifestContract } from './manifest-contract.js';
 import { startupBinding } from './manifest-publication.js';
 import { publishGraphDrafts, acquireGraphWriteLock, bindWriteCapability, boundWriteCapability, unbindWriteCapability, type GraphDrafts, type WriteCapability } from './write.js';
@@ -443,12 +443,13 @@ async function unitRecords(tx: SqlExecutor, rows: readonly AssertionRecord[]): P
 async function unitRecord(tx: SqlExecutor, row: AssertionRecord): Promise<UnitRecord> {
   return (await unitRecords(tx, [row]))[0]!;
 }
-async function putTransitionIn(tx: SqlExecutor, subjectKind: 'chain' | 'run' | 'unit', uid: string, values: Record<string, unknown>, edges: readonly EdgeDraft[], step: string, from: string, to: string, event: string, at: number, fence: number | null = null, context?: GraphWriteContext, edgeRemovals: readonly EdgeDraft[] = []): Promise<void> {
+async function putTransitionIn(tx: SqlExecutor, subjectKind: 'chain' | 'run' | 'unit', uid: string, values: Record<string, unknown>, edges: readonly EdgeDraft[], step: string, from: string, to: string, event: string | { readonly type: string; readonly cause: string }, at: number, fence: number | null = null, context?: GraphWriteContext, edgeRemovals: readonly EdgeDraft[] = []): Promise<void> {
   const id = newUid();
+  const occurrence = typeof event === 'string' ? { event } : { event: event.type, cause: event.cause };
   await publishFillDraftsIn(tx, context?.contract ?? contract, context, {
     vertices: [
       {kind: `system.${subjectKind}`, key: {}, uid, values, producer: 'fill-state', producerVersion: '1'},
-      {kind: 'system.fill-transition', key: {}, uid: id, values: {step,from_state:from,to_state:to,event,at,fence}, producer: 'fill-state', producerVersion: '1'},
+      {kind: 'system.fill-transition', key: {}, uid: id, values: {step,from_state:from,to_state:to,...occurrence,at,fence}, producer: 'fill-state', producerVersion: '1'},
     ],
     edges: [...edges, fillEdge('system.fill-transition-subject','system.fill-transition',id,`system.${subjectKind}`,uid)],
     edgeRemovals: edgeRemovals.filter(removed => !edges.some(edge => edge.kind === removed.kind && edge.from.uid === removed.from.uid && edge.to.uid === removed.to.uid)), removals: [],
@@ -747,7 +748,7 @@ export async function readProductUnits(database:FillStateSnapshotDatabase,option
     return (await Promise.all(current.map(row=>unitRecord(tx,row)))).filter(r=>r.product===options.product&&r.state===options.state).sort((a,b)=>byCodePoint(a.unitId,b.unitId)||a.generation-b.generation);
   });
 }
-export async function advanceUnitIn(tx:SqlExecutor,options:{readonly unitId:string;readonly event:UnitAdvanceEvent;readonly actingRunId?:string},context?:GraphWriteContext):Promise<StoreStep<UnitRecord,UnitState>>{
+export async function advanceUnitIn(tx:SqlExecutor,options:{readonly unitId:string;readonly event:UnitAdvanceEvent;readonly actingRunId?:string;readonly trackChangeHistory?:true},context?:GraphWriteContext):Promise<StoreStep<UnitRecord,UnitState>>{
   await acquireGraphWriteLock(tx);
   const node=await unitNode(tx,options.unitId);if(!node)raise(`graph system.unit: no unit ${options.unitId}`);
   const current=await unitRecord(tx,node),event=options.event as UnitEvent;
@@ -770,7 +771,8 @@ export async function advanceUnitIn(tx:SqlExecutor,options:{readonly unitId:stri
   }
   const step=unitMachine.step(current,event);if(!step.ok)return {ok:false,record:current,refusal:step.refusal};
   const record:UnitRecord={...current,state:step.state,context:step.context,publishedAt:step.state==='published'?event.at:current.publishedAt,staleAt:step.state==='stale'?event.at:current.staleAt,updatedAt:event.at};
-  await putTransitionIn(tx,'unit',node.uid,changedValues(unitValues(current),unitValues(record)),[],step.transition,current.state,step.state,event.type,event.at,step.context.fence,context);
+  const occurrence=event.type==='start'&&options.trackChangeHistory ? { type: event.type, cause: CHANGE_HISTORY_START } : event.type;
+  await putTransitionIn(tx,'unit',node.uid,changedValues(unitValues(current),unitValues(record)),[],step.transition,current.state,step.state,occurrence,event.at,step.context.fence,context);
   return {ok:true,record,transition:step.transition,effects:step.effects};
 }
 interface ReplacementOptions {readonly unitId:string;readonly runId:string;readonly inputsDigest:string;readonly retries:number;readonly at:number;}

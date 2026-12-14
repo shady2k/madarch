@@ -9,6 +9,7 @@ import {DEFAULT_STAGE_DEFAULTS,type FillStage} from '../src/fill/stage.js';
 import {startupBinding} from '../src/graph/manifest-publication.js';
 import {createOperationHost,resolveOperationScope} from '../src/graph/operation-host.js';
 import {EMPTY_CONTRACT} from '../src/graph/contract.js';
+import { readRunStepHistory } from '../src/graph/fill-orchestration.js';
 import {readRunUnits,readUnit} from '../src/graph/fill-state.js';
 
 test('real orchestrator binds immediate attempt and terminal receipt without private draft facts',async()=>{
@@ -104,6 +105,9 @@ test('ordinary failures retry twice through the real queue and the third attempt
   expect(result.run.state).toBe('succeeded');
   expect(result.work).toBe(0);
   expect(result.refused).toEqual([]);
+  expect(await readRunStepHistory(owner,runId)).toEqual({
+   changes: [], units: [{unitId,generation:1,complete:true,children:[]}],
+  });
   const jobs=await owner.run(tx=>tx.query<{state:string;count:number}>(
    'SELECT state::text AS state,count(*)::integer AS count FROM pgboss.job WHERE name=$1 GROUP BY state',[name]));
   expect(jobs.rows).toEqual([{state:'completed',count:3}]);

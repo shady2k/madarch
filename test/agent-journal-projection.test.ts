@@ -627,7 +627,7 @@ test('free question text is the identity across units, and duplicate lookups byp
     const { binding } = await owner.transaction('write', tx => startupBinding(tx, contract, source.producer));
     await owner.transaction('write', tx => initializeOperationScope(tx, contract, binding, runUid, unitUid));
     const host = createOperationHost({ owner, queue, job: job!, contract, capability: binding, runUid, unitUid });
-    return { host, job: job! };
+    return { host, job: job!, unitUid };
   };
   const attempt = await openAttempt();
   const otherAttempt = await openAttempt();
@@ -637,6 +637,18 @@ test('free question text is the identity across units, and duplicate lookups byp
   const first = await ask('Can I cite café?');
   expect(first?.status).toBe('opened');
   if (first === undefined || !('uid' in first)) throw new Error('The question was not written');
+  const attributed = await owner.transaction('snapshot', async tx => {
+    const { rows: [question] } = await tx.query<{ id: number }>('SELECT id FROM node WHERE uid=$1::uuid', [first.uid]);
+    const [assertion] = await loadAssertions(tx, 'vertex', 'question', ['question'], [question!.id]);
+    return tx.query<{ unit: string }>(`
+      SELECT unit.uid::text AS unit
+      FROM edge link
+      JOIN node operation ON operation.id=link.from_node
+      JOIN node unit ON unit.id=link.to_node
+      WHERE operation.uid=$1::uuid AND link.entity_id=(SELECT id FROM entity WHERE name='system.operation-unit')
+    `, [assertion!.operationUid]);
+  });
+  expect(attributed.rows).toEqual([{ unit: attempt.unitUid }]);
   await owner.transaction('write', async tx => {
     await startupBinding(tx, contract, answerer.producer);
     await publishGraphDrafts(tx, contract, {

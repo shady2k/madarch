@@ -140,6 +140,14 @@
     "changes": {
       "type": "object",
       "properties": {
+        "availability": {
+          "type": "string",
+          "enum": [
+            "unavailable",
+            "partial",
+            "complete"
+          ]
+        },
         "created": {
           "type": "array",
           "items": {
@@ -292,6 +300,7 @@
         }
       },
       "required": [
+        "availability",
         "created",
         "updated",
         "retired"

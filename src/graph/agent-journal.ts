@@ -244,13 +244,17 @@ export async function publishAgentQuestion(
     { kind: 'agent', properties: ['*'], assert: true, retractOwn: false },
     { kind: 'system.operation', properties: ['$exists'], assert: true, retractOwn: false },
     { kind: 'system.operation-author', properties: ['$exists'], assert: true, retractOwn: false },
+    { kind: 'system.operation-unit', properties: ['$exists'], assert: true, retractOwn: false },
   ] });
   await publishGraphDrafts(tx, contract, {
     vertices: [
       { ...author, ...source, values: { installation: authorUid, scope: binding.productUid, label: scope.agentId } },
       { ...operation, ...source, values: {} },
     ],
-    edges: [{ kind: 'system.operation-author', from: operation, to: author, ...source }],
+    edges: [
+      { kind: 'system.operation-author', from: operation, to: author, ...source },
+      { kind: 'system.operation-unit', from: operation, to: { kind: 'system.unit', uid: draft.scope.unitUid, key: {} }, ...source },
+    ],
     removals: [],
   }, binding.context);
 

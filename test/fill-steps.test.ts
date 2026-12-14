@@ -35,7 +35,7 @@ test('refuses duplicate step identities, missing dependencies, and dependency cy
 
 test('retirement requires the last active source to withdraw and retains the run journal', async () => {
   const { generatedTableName } = await import('../src/graph/contract.js');
-  const { readRunStepChanges } = await import('../src/graph/fill-orchestration.js');
+  const { readRunStepHistory } = await import('../src/graph/fill-orchestration.js');
   const { advanceRun, createRun, readUnitGraphUidIn } = await import('../src/graph/fill-state.js');
   const { createUnit } = await import('./fill-unit-fixture.js');
   const { bindWriteCapability, publishGraphDrafts } = await import('../src/graph/write.js');
@@ -75,10 +75,10 @@ test('retirement requires the last active source to withdraw and retains the run
     await publish('first', TEST_SOURCE_UID, 'update');
     await publish('second', otherSource, 'update');
     await publish('first', TEST_SOURCE_UID, 'retire');
-    const before = await readRunStepChanges(owner, 'retirement');
+    const { changes: before } = await readRunStepHistory(owner, 'retirement');
     expect(before.map(change => change.type)).toEqual(['created', 'updated']);
     await publish('second', otherSource, 'retire');
-    const retired = (await readRunStepChanges(owner, 'retirement')).filter(change => change.type === 'retired');
+    const retired = (await readRunStepHistory(owner, 'retirement')).changes.filter(change => change.type === 'retired');
     expect(retired).toEqual([{
       type: 'retired',
       change: { kind, vertexUid: before[0]!.change.vertexUid, journal: {

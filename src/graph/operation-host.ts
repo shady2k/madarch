@@ -1,5 +1,5 @@
 /** Immediate checked writes and graph receipts, decision 0039 item 24. */
-import { AGENT_USAGE, AGENT_USAGE_RUN, AGENT_USAGE_UNIT } from './system-contract.js';
+import { AGENT_USAGE, AGENT_USAGE_RUN, AGENT_USAGE_UNIT, CHANGE_HISTORY_START, CHANGE_HISTORY_VERSION } from './system-contract.js';
 import { publishAgentJournal, publishAgentJournalAttempt, publishAgentQuestion, installsAgentQuestions, type AgentQuestionReason, type AgentQuestionScope, type TextQuestionResult, type AgentJournalAttemptDraft, type AgentJournalEntry } from './agent-journal.js';
 // The journal's kind names and grant are contract data (madarch-56a80): reading them at this module's own
 // initialization must not reach the journal's writer and the fill it pulls in.
@@ -282,6 +282,7 @@ async function countUnitOperationFacts(tx:OuterTransaction,unitUid:string):Promi
 interface OperationPreflight {
   readonly runId:string|null; readonly unitId:string|null;
   readonly principalKind:string|null; readonly locked:readonly {id:string;uid:string}[];
+  readonly coveredStarts:number;
 }
 
 /**
@@ -422,18 +423,43 @@ async function preconditionBatch(tx:OuterTransaction,options:OperationHostOption
   wroteUnnamed:()=>{unnamed=true;},
  };
 }
-async function operationPreflight(tx:OuterTransaction,options:OperationHostOptions):Promise<OperationPreflight>{
+async function operationPreflight(tx:OuterTransaction,options:OperationHostOptions,checkChangeHistory=false):Promise<OperationPreflight>{
   return await withSpan('graph.operation.preflight',{},async()=>{
   const uids=[...new Set([options.runUid,options.unitUid])].sort(byCodePoint);
-  const row=(await tx.query<{run_id:string|null;unit_id:string|null;principal_kind:string|null;locked:{id:string;uid:string}[]}>(`WITH identities AS MATERIALIZED (
+  // The existing machine journal records one start per attempt, including retries and split continuations.
+  // A legacy start anywhere in the generation invalidates the proof, even when its final attempt used this version.
+  const coveredStarts = checkChangeHistory ? `(
+    SELECT CASE WHEN bool_and(coalesce(cause.value=$6,false)) THEN count(*)::int ELSE 0 END
+    FROM edge transition
+    JOIN edge subject ON subject.to_node=transition.from_node
+    JOIN assertion_vertex_subject attachment ON attachment.subject_edge_id=subject.id
+    JOIN "${assertionValueTableName('system.fill-transition','vertex','event')}" event ON event.assertion_id=attachment.assertion_id AND event.value='start'
+    LEFT JOIN LATERAL (
+      SELECT cause.value
+      FROM edge cause_subject
+      JOIN assertion_vertex_subject cause_attachment ON cause_attachment.subject_edge_id=cause_subject.id
+      JOIN "${assertionValueTableName('system.fill-transition','vertex','cause')}" cause ON cause.assertion_id=cause_attachment.assertion_id
+      WHERE cause_subject.to_node=transition.from_node
+    ) cause ON true
+    WHERE transition.to_node=(SELECT id::bigint FROM identities WHERE uid=$4::uuid)
+      AND transition.entity_id=(SELECT id FROM entity WHERE name='system.fill-transition-subject')
+      AND EXISTS (
+        SELECT 1 FROM edge owner
+        WHERE owner.from_node=transition.to_node
+          AND owner.to_node=(SELECT id::bigint FROM identities WHERE uid=$3::uuid)
+          AND owner.entity_id=(SELECT id FROM entity WHERE name='system.unit-run')
+      )
+  )` : '0';
+  const row=(await tx.query<{run_id:string|null;unit_id:string|null;principal_kind:string|null;locked:{id:string;uid:string}[];covered_starts:number}>(`WITH identities AS MATERIALIZED (
     SELECT n.id::text AS id,n.uid,k.name AS kind FROM node n JOIN entity k ON k.id=n.entity_id WHERE n.uid=ANY($1::uuid[])
   ), locked AS MATERIALIZED (
     SELECT n.id::text AS id,n.uid::text AS uid FROM node n WHERE n.uid=ANY($2::uuid[]) ORDER BY n.uid::text COLLATE "C" FOR UPDATE OF n
   ) SELECT (SELECT id FROM identities WHERE uid=$3::uuid) AS run_id,
     (SELECT id FROM identities WHERE uid=$4::uuid) AS unit_id,
     (SELECT kind FROM identities WHERE uid=$5::uuid) AS principal_kind,
-    (SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'uid',uid)),'[]'::jsonb) FROM locked) AS locked`,[[...uids,options.capability.principalUid],uids,options.runUid,options.unitUid,options.capability.principalUid])).rows[0]!;
-  return {runId:row.run_id,unitId:row.unit_id,principalKind:row.principal_kind,locked:row.locked};
+    (SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'uid',uid)),'[]'::jsonb) FROM locked) AS locked,
+    ${coveredStarts} AS covered_starts`,[[...uids,options.capability.principalUid],uids,options.runUid,options.unitUid,options.capability.principalUid,...(checkChangeHistory?[CHANGE_HISTORY_START]:[])])).rows[0]!;
+  return {runId:row.run_id,unitId:row.unit_id,principalKind:row.principal_kind,locked:row.locked,coveredStarts:row.covered_starts};
   });
 }
 
@@ -603,7 +629,9 @@ export function createOperationHost(options:OperationHostOptions):OperationHost 
           return (receipt.result === undefined ? undefined : JSON.parse(receipt.result)) as Result;
         }
         if(!await options.queue.isActive(options.job,tx))throw new AttemptStaleError(`${WHERE}:84: ATTEMPT_STALE`);
-        const preflight=await operationPreflight(tx,options);
+        const completesGeneration = context === 1 && request.key === 'complete' &&
+          request.completion !== undefined && request.completion.unitState === undefined;
+        const preflight=await operationPreflight(tx,options,completesGeneration);
         // The states this operation may write are read as one batch, and only they: the counter it raises and the
         // scope an outcome is cited from are read after `apply`, which may state both itself (madarch-64o5.176).
         const fields=await selectedFieldBatch(tx,[{kind:'system.run',id:preflight.runId??'0',properties:request.agentSubmission ? ['state','run_name'] : ['state']},{kind:'system.unit',id:preflight.unitId??'0',properties:request.agentSubmission ? ['state','generation','unit_name'] : ['state']}],context);
@@ -639,10 +667,16 @@ export function createOperationHost(options:OperationHostOptions):OperationHost 
         }
         const result=await apply(tx,writeContext(tx,options,operationUid,context));
         bindWriteCapability(tx,trusted(options.capability,operationUid,options.unitUid));
-        const canonicalResult = result === undefined ? undefined : canonicalJson(result);
         // What `apply` stated is what the receipt completes: the raised counter and the scope an outcome is cited
         // from are read now, both in one batch, so a producer's own write of either is accounted for.
-        const measured=(await selectedFieldBatch(tx,[{kind:'system.unit',id:preflight.unitId!,properties:['committed_operations','plan_scope','scope']}],context))[0]!;
+        const unitFields = ['committed_operations','plan_scope','scope'];
+        if (completesGeneration) unitFields.push('attempt');
+        const measured=(await selectedFieldBatch(tx,[{kind:'system.unit',id:preflight.unitId!,properties:unitFields}],context))[0]!;
+        const recordedResult = preflight.coveredStarts > 0 && measured.attempt === preflight.coveredStarts &&
+          typeof result === 'object' && result !== null
+          ? { ...result, changeHistoryVersion: CHANGE_HISTORY_VERSION }
+          : result;
+        const canonicalResult = recordedResult === undefined ? undefined : canonicalJson(recordedResult);
         const count=Number(measured.committed_operations??0);
         const outcome=request.completion?.outcome;
         await publishGraphDrafts(tx,options.contract,{vertices:[
@@ -672,7 +706,7 @@ export function createOperationHost(options:OperationHostOptions):OperationHost 
           if(!await options.queue.complete(options.job.queue,options.job,request.completion.output,tx))throw new AttemptStaleError(`${WHERE}:106: ATTEMPT_STALE completion`);
           for(const enqueue of request.completion.enqueue)await options.queue.enqueue({...enqueue,transaction:tx});
         }
-        return result;
+        return recordedResult;
       });
     });
   }};

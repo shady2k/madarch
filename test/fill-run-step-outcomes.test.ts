@@ -1,11 +1,16 @@
 import { expect, test } from 'bun:test';
+import { createPgBossQueue } from '../src/adapters/pg-boss-queue.js';
+import { prepareQueueSchema } from '../src/adapters/schemas/queue.js';
 import { AGENT_JOURNAL_ATTEMPT, AGENT_JOURNAL_QUESTION_ATTEMPT } from '../src/graph/agent-journal.js';
 import { appendProgress, recordRunBoundsIn, recordUnitPlanIn, writeOrchestration } from '../src/graph/fill-orchestration.js';
-import { advanceRun, advanceUnitIn, createRun, fillEdge, putFillVertexIn, readRunGraphUidIn, readUnitGraphUidIn } from '../src/graph/fill-state.js';
+import { advanceRun, advanceUnitIn, createRun, fillEdge, putFillVertexIn, readRunGraphUidIn, readUnitGraphUidIn, replaceStaleGenerationIn } from '../src/graph/fill-state.js';
+import { operationReceipt, type OperationWriteContext } from '../src/graph/operation-host.js';
 import { SYSTEM_CONTRACT } from '../src/graph/system-contract.js';
 import { newUid } from '../src/graph/uid.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
+import type { OuterTransaction } from '../src/history-types.js';
 import { readFillRunDetail } from '../src/knowledge/fill-runs.js';
+import { fixtureOperations, readUnitGeneration } from './fill-operation-fixture.js';
 import { createUnit } from './fill-unit-fixture.js';
 import { createTestDatabaseOwner, type TestDatabaseOwner } from './test-database.js';
 import { bindTestWriteCapability } from './write-capability-fixture.js';
@@ -16,7 +21,7 @@ const id = 'fixture:fixture.item';
 const unitId = `${stage}/${id}`;
 const stepPlan = [{ stage, id, kind, plugin: 'fixture', after: [] }];
 
-async function seed(owner: TestDatabaseOwner, runId: string, retries = 0) {
+async function seed(owner: TestDatabaseOwner, runId: string, retries = 0, trackChangeHistory?: true) {
   await createRun(owner, { runId, product: 'fixture', at: 1 });
   await advanceRun(owner, { runId, event: { type: 'plan', at: 2, configuration: 'fixture' } });
   await advanceRun(owner, { runId, event: { type: 'start', at: 3, stages: 1 } });
@@ -25,7 +30,7 @@ async function seed(owner: TestDatabaseOwner, runId: string, retries = 0) {
     await recordUnitPlanIn(tx, { runId, unitId, generation: 1, stageId: stage, stageUnitId: id, scope: kind, stagePosition: 0, planPosition: 0, at: 4 });
     await recordRunBoundsIn(tx, { runId, retries, maxUnits: null, plannedUnits: 1, leftOutUnits: 0 });
     expect((await advanceUnitIn(tx, { unitId, event: { type: 'admit', generation: 1, at: 5 } })).ok).toBe(true);
-    expect((await advanceUnitIn(tx, { unitId, event: { type: 'start', generation: 1, fence: 0, at: 6 } })).ok).toBe(true);
+    expect((await advanceUnitIn(tx, { unitId, event: { type: 'start', generation: 1, fence: 0, at: 6 }, trackChangeHistory })).ok).toBe(true);
   });
 }
 
@@ -55,10 +60,83 @@ test.each([{ end_state: 'partial', problems: 0 }, { end_state: 'complete', probl
       expect(await stepOf(owner, 'inheriting')).toMatchObject({
         state: 'settled', outcome: 'insufficient-evidence',
         reuse: { runId: 'original', generation: 1, outcome: 'insufficient-evidence' },
+        changes: { availability: 'unavailable', created: [], updated: [], retired: [] },
       });
     } finally { await owner.close(); }
   },
 );
+
+test('a legacy publication event does not certify empty change history', async () => {
+  const owner = await createTestDatabaseOwner();
+  try {
+    const runId = 'legacy-publication';
+    await seed(owner, runId);
+    await writeOrchestration(owner, async tx => {
+      expect((await advanceUnitIn(tx, { unitId, event: { type: 'complete', generation: 1, fence: 0, at: 10 } })).ok).toBe(true);
+    });
+    await appendProgress(owner, { runId, stage, unitId, generation: 1, at: 10, kind: 'unit-published', summary: 'Published' });
+    expect(await stepOf(owner, runId)).toMatchObject({
+      state: 'settled', changes: { availability: 'unavailable', created: [], updated: [], retired: [] },
+    });
+  } finally { await owner.close(); }
+});
+
+test.each([
+  { name: 'covered start', tracked: true },
+  { name: 'legacy start', tracked: false },
+  { name: 'unknown version', tracked: false, recordedVersion: 2 },
+])('a terminal receipt certifies only a covered generation ($name)', async ({ tracked, recordedVersion }) => {
+  const owner = await createTestDatabaseOwner();
+  const declaration = { name: 'change-history', leaseSeconds: 60, retries: 0, retryDelaySeconds: 0, retryBackoff: false };
+  const queue = await createPgBossQueue({ owner, supervise: false });
+  try {
+    await prepareQueueSchema(owner, { declarations: [declaration] });
+    await queue.declare(declaration);
+    const runId = 'receipt-history';
+    await seed(owner, runId, 0, tracked ? true : undefined);
+    const terminal = { unitId, generation: 1 };
+    await queue.enqueue({ queue: declaration.name, data: terminal });
+    const [job] = await queue.claim<typeof terminal>({ queue: declaration.name });
+    const plan = { ...terminal, runId, stageId: stage, stageUnitId: id, scope: kind, stagePosition: 0, planPosition: 0, plannedAt: 4 };
+    const unit = (await readUnitGeneration(owner, unitId, 1))!;
+    const { host, unitUid } = await fixtureOperations(owner).open({ unit, plan, job: job!, queue });
+    const complete = { key: 'complete', request: terminal, completion: { output: terminal, enqueue: [] } };
+    const receipt = () => owner.transaction('snapshot', tx => operationReceipt(tx, SYSTEM_CONTRACT, unitUid, 'complete'));
+    const transition = async (tx: OuterTransaction, context: OperationWriteContext): Promise<{
+      completed: boolean; changeHistoryVersion?: number;
+    }> => {
+      expect((await advanceUnitIn(tx, { unitId, event: { type: 'complete', generation: 1, fence: 0, at: 10 } }, context)).ok).toBe(true);
+      return { completed: true, ...(recordedVersion === undefined ? {} : { changeHistoryVersion: recordedVersion }) };
+    };
+    await expect(host.execute(complete, async (tx, context) => {
+      await transition(tx, context);
+      throw new Error('roll back completion');
+    })).rejects.toThrow('roll back completion');
+    expect(await receipt()).toBeUndefined();
+    expect(await stepOf(owner, runId)).toMatchObject({ state: 'running', changes: { availability: 'unavailable' } });
+
+    const version = tracked ? 1 : recordedVersion;
+    const expected = { completed: true, ...(version === undefined ? {} : { changeHistoryVersion: version }) };
+    expect(await host.execute(complete, transition)).toEqual(expected);
+    const recorded = await receipt();
+    expect(JSON.parse(recorded!.result!)).toEqual(expected);
+    expect(await host.execute<typeof expected>(complete, async () => { throw new Error('receipt replay ran the writer'); })).toEqual(expected);
+    expect(await receipt()).toEqual(recorded);
+    expect(await stepOf(owner, runId)).toMatchObject({
+      state: 'settled', changes: { availability: tracked ? 'complete' : 'unavailable', created: [], updated: [], retired: [] },
+    });
+
+    await writeOrchestration(owner, async tx => {
+      expect((await advanceUnitIn(tx, { unitId, event: { type: 'invalidate', at: 11, replacement: 2, cause: 'new inputs' } })).ok).toBe(true);
+      expect((await replaceStaleGenerationIn(tx, { unitId, runId, inputsDigest: 'new', retries: 0, at: 12 })).ok).toBe(true);
+      await recordUnitPlanIn(tx, { ...plan, generation: 2, at: 12 });
+    });
+    expect(await stepOf(owner, runId)).toMatchObject({ changes: { availability: 'unavailable', created: [], updated: [], retired: [] } });
+  } finally {
+    await queue.stop();
+    await owner.close();
+  }
+});
 
 test.each(['failed', 'cancelled', 'published', 'recorded-failure'] as const)(
   'an open question respects the step lifecycle (%s)', async state => {

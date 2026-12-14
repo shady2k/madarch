@@ -21,7 +21,7 @@ import { bindTestWriteCapability } from './write-capability-fixture.js';
 import { agentJournalAttemptUid } from '../src/graph/agent-journal.js';
 import { withAssertionContract } from '../src/graph/system-contract.js';
 import { readUnit } from '../src/graph/fill-state.js';
-import { deferredSettlementKey, readDeferredSettlementsIn, readOpenDeferredIn, readRunStepChanges } from '../src/graph/fill-orchestration.js';
+import { deferredSettlementKey, readDeferredSettlementsIn, readOpenDeferredIn, readRunStepHistory } from '../src/graph/fill-orchestration.js';
 import { readKindAssertions } from '../src/graph/records.js';
 import { AGENT_RETIREMENTS_GROUP, recordedOperationDrafts } from '../src/graph/graph-writes.js';
 import type { UnitPlanRecord } from '../src/graph/fill-orchestration.js';
@@ -507,7 +507,7 @@ test('answers blocked, writing nothing, where a restrict child another source st
     // A blocked answer is no write at all: no replay receipt of its own, and the person's rows stand as they were.
     expect(Number(await replayReceipts())).toBe(before);
     expect(await graphOperations(opened)).toEqual(rows);
-    expect(await readRunStepChanges(opened.owner, RUN)).toEqual([]);
+    expect((await readRunStepHistory(opened.owner, RUN)).changes).toEqual([]);
     expect(await activeVertex(opened, RETIRED, 'name', 'example')).toBe(true);
     expect(await activeVertex(opened, CHILD, 'path', 'src/main.ts')).toBe(true);
   } finally {
