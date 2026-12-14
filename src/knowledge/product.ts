@@ -1,3 +1,4 @@
+import type { DelegatedAttribution } from '../delegated-access.js';
 import { FillPlanConflict, FillPlanChanged, InvalidFillSelection, type FillAdmission, type FillAdmissionSettings } from '../fill/admission.js';
 import { productGraphRead } from './product-graph-read.js';
 import { templatesOf } from '../graph/product-templates.js';
@@ -638,7 +639,7 @@ export class KnowledgeProduct {
 
 
   /** A person's explicit entity action never fills the product or installs a manifest. */
-  async authored(action: 'create' | 'update' | 'delete' | 'list', kind: string, args: { uid?: string; values?: Readonly<Record<string, unknown>>; words?: string; ifRevision?: string } = {}) {
+  async authored(action: 'create' | 'update' | 'delete' | 'list', kind: string, args: { uid?: string; values?: Readonly<Record<string, unknown>>; words?: string; ifRevision?: string } = {}, delegation?: { attribution: DelegatedAttribution; kinds: readonly string[] | null }) {
     return await withSpan('authored.action', { 'authored.action': action, 'authored.kind': kind }, async () => {
       const owner: DatabaseOwner = await this.open();
       const manifest = await owner.transaction('snapshot', tx => readPublishedManifest(tx));
@@ -652,9 +653,9 @@ export class KnowledgeProduct {
       const writing = action === 'create' || action === 'update' || action === 'delete';
       const by = writing ? await localIdentity(this.folder, { ...process.env, ...this.options.env }) : undefined;
 
-      const binding = by === undefined ? undefined : await personBinding(owner, graphContractOf(manifest), by.name);
+      const binding = by === undefined ? undefined : await personBinding(owner, graphContractOf(manifest), by.name, delegation?.kinds);
       const answer = await owner.transaction(writing ? 'write' : 'snapshot', async (tx) => {
-        const result = await authoredEntity(tx, manifest, identity.name, binding, action === 'update' ? 'edit' : action, kind, args);
+        const result = await authoredEntity(tx, manifest, identity.name, binding, action === 'update' ? 'edit' : action, kind, args, undefined, delegation?.attribution);
         if (writing) {
           await tx.query('SET CONSTRAINTS ALL IMMEDIATE');
         }
@@ -669,7 +670,8 @@ export class KnowledgeProduct {
         this.notify();
       }
       if (binding === undefined || by === undefined) return answer;
-      return { ...answer, author: { id: producerIdentityOf(binding).principalUid, label: by.name } };
+      return { ...answer, author: { id: producerIdentityOf(binding).principalUid, label: by.name },
+        ...(delegation === undefined ? {} : { delegation: delegation.attribution }) };
     });
   }
 
@@ -987,6 +989,11 @@ export class KnowledgeProduct {
       : { present: true, manifest };
     this.manifestMemo = { seq, folder, read };
     return read;
+  }
+
+  async publishedAccessKinds(): Promise<string[]> {
+    const read = await this.manifestRead(this.folder, true);
+    return read.present ? [...new Set([...read.manifest.kinds.keys(), ...(read.manifest.edges?.keys() ?? [])])].sort(byCodePoint) : [];
   }
 
   /** Validate selectors against the published graph, not unpublished catalogue edits. */

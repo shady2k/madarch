@@ -20,6 +20,7 @@ const read = (tool: SharedReadTool) => async (context: OperationContext, input: 
 
 export const graphSchema = operation({
   id: 'graph.schema', stdin: true, command: ['graph', 'schema'], method: 'GET', path: '/api/graph/schema', permission: 'read', audiences: ['published'],
+  delegation: { action: 'read' },
   input: sharedReadRequests.graph_overview.schema, run: read('graph_overview'), tool: 'graph_overview', errors: common,
   help: sharedReadRequests.graph_overview.description, example: 'madarch graph schema --include-empty',
   query: { kinds: 'strings', includeEmpty: 'boolean', limit: 'integer', cursor: 'string' },
@@ -40,6 +41,7 @@ export const graphSchema = operation({
 
 export const graphSearch = operation({
   id: 'graph.search', command: ['graph', 'search'], method: 'GET', path: '/api/graph/search', permission: 'read', audiences: ['published'],
+  delegation: { action: 'read' },
   input: sharedReadRequests.search_entities.schema, run: read('search_entities'), tool: 'search_entities', errors: common,
   help: sharedReadRequests.search_entities.description, example: 'madarch graph search "payment schedule" --limit 10',
   query: { query: 'string', mode: 'string', pathSuffix: 'string', kinds: 'strings', limit: 'integer', cursor: 'string', declaredOnly: 'boolean', includeCatalogue: 'boolean', lang: 'string' },
@@ -69,6 +71,7 @@ export const graphSearch = operation({
 
 export const graphShow = operation({
   id: 'graph.show', command: ['graph', 'show'], method: 'POST', path: '/api/graph/entities:lookup', permission: 'read', audiences: ['published'],
+  delegation: { action: 'read' },
   input: sharedReadRequests.get_entities.schema, run: read('get_entities'), tool: 'get_entities', errors: [...common, ...target],
   help: sharedReadRequests.get_entities.description,
   example: `madarch graph show 155f9750-6f70-440f-97c3-950256355101\n\n${evidenceExample}`,
@@ -88,6 +91,7 @@ export const graphShow = operation({
 
 export const graphText = operation({
   id: 'graph.text', command: ['graph', 'text'], method: 'POST', path: '/api/graph/text:read', permission: 'read', audiences: ['published'],
+  delegation: { action: 'read' },
   input: sharedReadRequests.read_text.schema, run: read('read_text'), tool: 'read_text', errors: [...common, ...target, 'RANGE_INVALID', 'TEXT_CONFLICT'],
   help: sharedReadRequests.read_text.description,
   example: `madarch graph text 155f9750-6f70-440f-97c3-950256355101 --line-start 1 --line-end 1 --json\n\n${evidenceExample}`,

@@ -118,7 +118,7 @@ async function request(entry: Operation, options: LocationOptions, path: string,
     const folder = resolve(options.product ?? process.cwd());
     const home = resolve(productsHome(process.env, options.home));
     let product = productInHome(folder, home);
-    if (product === undefined && (entry.command![0] === 'entity' || entry.command![0] === 'work')) {
+    if (product === undefined && (['entity', 'work', 'access'].includes(entry.command![0]!))) {
       const located = whereAmI({ folder });
       if (located.outcome !== 'none' && located.outcome !== 'refused') product = productInHome(located.product, home);
     }
@@ -447,7 +447,7 @@ export function configureOperationCommands(root: Command, name: string, accept: 
       }
       const wireInput = Object.fromEntries(Object.entries(input).filter(([name]) => !pathValues.has(name)));
       // The attempt listener validates against the live command contract and records refusals for replay.
-      const operationInput = selected.method === undefined || selected.method === 'GET' || selected.permission === 'author' || selected.permission === 'work'
+      const operationInput = selected.method === undefined || selected.method === 'GET' || selected.permission === 'author' || selected.permission === 'work' || selected.permission === 'access'
         ? input : wireInput;
       const validated = audience === 'published' ? selected.input.safeParse(operationInput) : undefined;
       const authorship = selected.method === 'GET' ? undefined : suppliedAuthorship(input);

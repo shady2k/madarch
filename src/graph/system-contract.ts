@@ -67,7 +67,7 @@ export const SYSTEM_VERTEX_DEFINITIONS: readonly {name:string; fields:VertexCont
   {name:'system.tracked-read',fields:[{name:'query_digest',type:'text'},{name:'query',type:'text',mentions:false},{name:'membership',type:'text'},{name:'members',type:'integer'},{name:'seq',type:'integer'},{name:'at',type:'bigint'}]},
   {name:'system.unread',fields:[{name:'repository',type:'text'},{name:'path',type:'text',mentions:false},{name:'reason',type:'text',mentions:false}]},
   {name:'system.authored-import',fields:[{name:'source_path',type:'text'},{name:'content_digest',type:'text'}]},
-  {name:'system.operation',fields:[{name:'words',type:'text',mentions:false},{name:'key',type:'text'},{name:'canonical_request',type:'text',mentions:false},{name:'digest',type:'text'},{name:'result',type:'text',mentions:false}]},
+  {name:'system.operation',fields:[{name:'words',type:'text',mentions:false},{name:'key',type:'text'},{name:'canonical_request',type:'text',mentions:false},{name:'digest',type:'text'},{name:'result',type:'text',mentions:false},{name:'delegation',type:'text',mentions:false}]},
   // One claimed attempt of one unit generation, and the normalized records it accepted (madarch-47vw.1). The key is the
   // claim's own identity, so a retry is another attempt and a generation's history is the series of its attempts.
   {name:'system.agent-journal-attempt',fields:[{name:'unit_name',type:'text',lookup:true},{name:'run_name',type:'text',lookup:true},{name:'unit_generation',type:'integer'},{name:'job',type:'text'},{name:'job_attempt',type:'integer'},{name:'dropped',type:'integer',nullable:true}]},

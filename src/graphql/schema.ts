@@ -57,11 +57,12 @@ export const ASSERTION_SCHEMA_TYPES: readonly TypeDef[] = [
     ] },
   { name: 'VertexIdentity', fields: [{ name: 'id', type: 'ID!' }, { name: 'entity', type: 'Entity!' }] },
   { name: 'GraphEdge', fields: [{ name: 'id', type: 'ID!' }, { name: 'kind', type: 'String!' }, { name: 'from', type: 'Entity!' }, { name: 'to', type: 'Entity!' }] },
+  { name: 'AssertionDelegation', fields: [{ name: 'client', type: 'String!' }, { name: 'confirmedBy', type: 'String!' }] },
   { name: 'Assertion', fields: [
       { name: 'id', type: 'ID!' }, { name: 'subject', type: 'AssertionSubject!' },
       { name: 'property', type: 'String!' }, { name: 'value', type: 'JSON' },
       { name: 'operation', type: 'AssertionOperation!' }, { name: 'source', type: 'Entity!' },
-      { name: 'author', type: 'Entity!' }, { name: 'unit', type: 'Entity' },
+      { name: 'author', type: 'Entity!' }, { name: 'delegation', type: 'AssertionDelegation' }, { name: 'unit', type: 'Entity' },
       { name: 'validFrom', type: 'DateTime!' }, { name: 'validTo', type: 'DateTime' },
       { name: 'recordedAt', type: 'DateTime!' }, { name: 'evidence', type: '[AssertionEvidence!]!' },
       { name: 'selected', type: 'Boolean!' }, { name: 'question', type: 'AssertionQuestion' },

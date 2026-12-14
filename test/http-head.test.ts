@@ -98,3 +98,24 @@ test('the route and the refusal beside it judge one path, whatever its escapes',
   const refusedBody = await unknown.json() as { message?: string; error?: { message?: string } };
   expect(refusedBody.message ?? refusedBody.error?.message ?? '').toContain('no such path "/api/nope"');
 }, 60_000);
+
+test('a product reset leaves its delegated grant in the installation database', async () => {
+  const product = server!.url + '/products/shop';
+  const created = await browserFetch(product + '/api/access-tokens', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+      name: 'Read script', productScope: 'current', actions: ['read'],
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    }),
+  });
+  expect(created.status).toBe(201);
+  const { token, access } = await created.json();
+  const read = () => fetch(product + '/api/product', { headers: { authorization: 'Bearer ' + token } });
+  expect((await read()).status).toBe(200);
+  const reset = await browserFetch(product + '/api/reset', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+  });
+  expect(reset.status, await reset.clone().text()).toBe(200);
+  expect((await read()).status).toBe(200);
+  const listed = await browserFetch(product + '/api/access-tokens');
+  expect((await listed.json()).data).toEqual(expect.arrayContaining([expect.objectContaining({ id: access.id })]));
+}, 60_000);

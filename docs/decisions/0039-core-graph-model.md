@@ -1009,11 +1009,13 @@ kind/value/index tables exactly reproduced from installed contract uids and
 versions; (c) the installed pg-boss version's schema and objects; (d) registered
 rebuildable cache objects; (e) registered raw telemetry sinks/rotation paths;
 (f) the installation authorization database, whose only application tables
-are `auth_principals`, `auth_login_codes`, `auth_browser_sessions` and
-`auth_access_tokens` (ALX-4009). The latter records only a credential hash,
-its principal, expiration and optional revocation time for a CLI sign-in.
-The inventory includes the primary key indexes and the two unique principal
-indexes for local ownership and bound OIDC identities. Authorization
+are `auth_principals`, `auth_login_codes`, `auth_browser_sessions`,
+`auth_access_tokens` for CLI sign-in and `auth_delegated_tokens` for delegated
+credentials (ALX-4009). Only hashes are stored. Delegated rows also store the
+client label, three axes of rights, nullable delegator, creation, expiry,
+revocation and last use. The inventory includes the primary key indexes, the
+unique delegated credential hash index and the two unique principal indexes
+for local ownership and bound OIDC identities. Authorization
 tables are outside every product store and survive a product reset.
 No arbitrary table prefix grants admission. A generated inventory includes
 columns, FKs, constraints and indexes; compare the actual schema to it and the

@@ -37,6 +37,8 @@ function refusalResponse(answer: unknown): Response {
 export function mountOperations<E extends import('hono').Env>(
   app: Hono<E>, scope: OperationContext, report?: (error: unknown) => void,
   observe?: (entry: Operation, request: Request, respond: () => Promise<Response>) => Promise<Response>,
+  resolveScope: (bindings: E['Bindings']) => OperationContext = () => scope,
+  allowOpenApi: (bindings: E['Bindings']) => boolean = () => true,
 ): void {
   const entries = visibleOperations(scope).filter((entry): entry is typeof entry & { method: NonNullable<typeof entry.method>; path: string } => entry.method !== undefined && entry.path !== undefined);
   for (const entry of entries) app.on(entry.method, entry.path, async context => {
@@ -45,7 +47,7 @@ export function mountOperations<E extends import('hono').Env>(
         const { raw } = context.req;
         const params = context.req.param();
         const bodyMethod = entry.method !== 'GET';
-        const writesProduct = entry.permission === 'author' || entry.permission === 'work';
+        const writesProduct = entry.permission === 'author' || entry.permission === 'work' || entry.permission === 'access';
         if (bodyMethod && scope.audience === 'published') {
           const site = raw.headers.get('sec-fetch-site');
           if (site !== null && site !== 'same-origin' && site !== 'none') {
@@ -111,8 +113,9 @@ export function mountOperations<E extends import('hono').Env>(
             fields[name] = value;
           }
         }
-        const result = await entry.dispatch(scope, input, { params, signal: raw.signal });
+        const result = await entry.dispatch(resolveScope(context.env), input, { params, signal: raw.signal });
         const response = operationResponse(result, entry.successStatus ?? 200);
+        if (entry.permission === 'access') response.headers.set('cache-control', 'no-store');
         if (!result.isError && entry.permission === 'author') {
           const revision = (result.answer as { entity?: { revision?: string } }).entity?.revision;
           if (revision !== undefined) response.headers.set('ETag', `"${revision}"`);
@@ -127,6 +130,7 @@ export function mountOperations<E extends import('hono').Env>(
   });
 
   app.get('/api/openapi.json', context => {
+    if (!allowOpenApi(context.env)) return operationResponse(failure('FORBIDDEN', 'This grant does not allow access to the full API document.'));
     const extra = new URL(context.req.url).searchParams.keys().next().value;
     if (extra !== undefined) return operationResponse(failure('INVALID_ARGUMENT', 'Unknown query parameter.', '/' + extra));
     const paths: Record<string, Record<string, unknown>> = {};

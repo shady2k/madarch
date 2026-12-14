@@ -1,7 +1,7 @@
 import { createInterface } from 'node:readline';
 import { Command } from 'commander';
 import { z } from 'zod';
-import { cliAccessToken, credentialHelp, loginCode } from '../operations/credentials.js';
+import { cliAccessToken, cliDataToken, credentialHelp, loginCode } from '../operations/credentials.js';
 import { withSpan } from '../obs/trace.js';
 import { cliProfilePath, deleteCliProfile, readCliCredentialFile, saveCliProfile } from './home.js';
 import { daemonUrl } from './daemon.js';
@@ -35,7 +35,7 @@ export async function resolveCliCredential(origin: string, tokenFile?: string): 
       if (profile.origin !== origin) throw new Error('Profile server mismatch.');
       token = profile.token;
     }
-    if (!cliAccessToken.safeParse(token).success) throw new Error('Invalid credential format.');
+    if (!cliDataToken.safeParse(token).success) throw new Error('Invalid credential format.');
     return { token, source };
   } catch {
     throw new CredentialError(source === 'saved profile'

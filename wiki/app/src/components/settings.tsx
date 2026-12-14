@@ -7,6 +7,7 @@
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useConnection } from '../connection.js';
+import { AccessSettings } from './access-settings.js';
 import { Alert, AlertDescription } from './ui/alert.js';
 import { Badge } from './ui/badge.js';
 import { Button } from './ui/button.js';
@@ -602,6 +603,10 @@ export function SettingsSection({ context }: { readonly context: SectionContext 
           />
         )}
         {reader.error === null ? null : <Paragraph small space={{ top: 2 }} role="alert">{reader.error}</Paragraph>}
+      </Section>
+
+      <Section id="access" title={t('settings.access.title')}>
+        <AccessSettings key={base} base={base} />
       </Section>
 
       <DangerSection key={base} base={base} settings={data} disabledReason={fillBusyReason} open={context.open} reload={settings.reload} />

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { expect, spyOn, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -127,6 +128,66 @@ test('CLI signs in explicitly, selects one credential, and keeps fill credential
     expect((await fetch(attempt.url, { headers: headers(attempt.token) })).status).toBe(204);
     const db = await createDatabaseOwner({ store: authorizationStoreOf(home), database: 'authorization', connectOnly: true });
     try {
+      const second = join(home, 'other');
+      mkdirSync(second);
+      writeFileSync(join(second, 'workspace.yaml'), 'schemaVersion: 1\nid: other\nname: Other\n');
+      expect((await fetch(server.url + '/products/other/api/product', { headers: headers(token) })).status).toBe(200);
+      const base = server.url + '/products/example';
+      const access = (command: string, ...args: string[]) => run(['access', command, ...args, '--api-url', base, '--json']);
+      const expiresAt = new Date(Date.now() + 600_000).toISOString();
+      const issued = await access('create', 'Automation script', '--product-scope', 'current', '--actions', 'read', '--expires-at', expiresAt);
+      expect(issued.exit, issued.err).toBe(0);
+      const { token: delegated, access: grant } = JSON.parse(issued.out);
+      const rights = { headers: headers(delegated) };
+      const store = await db.run(tx => tx.query<{ secret_hash: string }>('SELECT secret_hash FROM auth_delegated_tokens WHERE id = $1', [grant.id]));
+      expect(store.rows[0]?.secret_hash).toBe(createHash('sha256').update(delegated).digest('hex'));
+      const listed = await access('list');
+      expect(listed.exit, listed.err).toBe(0);
+      expect(listed.out).not.toContain(delegated);
+      expect(listed.out).not.toContain(store.rows[0]!.secret_hash);
+      expect(JSON.parse(listed.out).data).toContainEqual(grant);
+      expect((await run(data, { MADARCH_TOKEN: delegated })).exit).toBe(0);
+      const discovered = await fetch(base + '/api/operations', rights);
+      expect(discovered.status).toBe(200);
+      const visible = (await discovered.json()).data.map((entry: { id: string }) => entry.id);
+      expect(visible).toContain('graph.show');
+      expect(visible).not.toContain('access.create');
+      expect(visible).not.toContain('entity.create');
+      const products = await fetch(server.url + '/api/products', rights);
+      expect((await products.json()).products.map((item: { folder: string }) => item.folder)).toEqual(['example']);
+      expect((await fetch(base + '/api/product', rights)).status).toBe(200);
+      const refusedRoutes = await Promise.all([
+        fetch(server.url + '/products/other/api/product', rights),
+        fetch(server.url + '/products/other/graphql', { ...rights, method: 'POST' }),
+        fetch(server.url + '/products/other/api/events', rights),
+        fetch(server.url + '/products/other/render/diagram', rights),
+        fetch(server.url + '/products/other/api/source', rights),
+        fetch(base + '/api/access-tokens', rights),
+        fetch(base + '/api/entities', { method: 'POST', headers: { ...rights.headers, 'content-type': 'application/json' }, body: '{"kind":"note"}' }),
+        fetch(base + '/api/reset', { ...rights, method: 'POST' }),
+      ]);
+      expect(refusedRoutes.map(response => response.status)).toEqual(Array(8).fill(403));
+      expect((await fetch(attempt.url, rights)).status).toBe(401);
+      await db.run(tx => tx.query('UPDATE auth_principals SET local_owner = false WHERE id = $1', [grant.delegatedBy]));
+      try {
+        expect((await fetch(base + '/api/product', rights)).status).toBe(401);
+      } finally {
+        await db.run(tx => tx.query('UPDATE auth_principals SET local_owner = true WHERE id = $1', [grant.delegatedBy]));
+      }
+      const revoked = await access('revoke', grant.id);
+      expect(revoked.exit, revoked.err).toBe(0);
+      expect(JSON.parse(revoked.out)).toMatchObject({ id: grant.id, revokedAt: expect.any(String), lastUsedAt: expect.any(String) });
+      expect((await fetch(base + '/api/product', rights)).status).toBe(401);
+
+      const deleteOnly = await access('create', 'Maintenance script', '--product-scope', 'all', '--actions', 'delete', '--expires-at', expiresAt);
+      expect(deleteOnly.exit, deleteOnly.err).toBe(0);
+      const { token: maintenance, access: limited } = JSON.parse(deleteOnly.out);
+      const maintenanceHeaders = headers(maintenance);
+      expect((await fetch(base + '/api/product', { headers: maintenanceHeaders })).status).toBe(403);
+      expect((await fetch(base + '/api/reset', { headers: maintenanceHeaders, method: 'POST' })).status).toBe(403);
+      await db.run(tx => tx.query("UPDATE auth_delegated_tokens SET created_at = now() - interval '1 day', expires_at = now() - interval '1 second' WHERE id = $1", [limited.id]));
+      expect((await fetch(base + '/api/product', { headers: maintenanceHeaders })).status).toBe(401);
+
       await db.run(tx => tx.query("UPDATE auth_access_tokens SET expires_at = now() - interval '1 second'"));
       expect(JSON.parse((await run(data)).out).error.code).toBe('INVALID_TOKEN');
       await db.run(tx => tx.query("UPDATE auth_access_tokens SET expires_at = now() + interval '1 hour', revoked_at = now()"));

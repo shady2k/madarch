@@ -141,3 +141,52 @@ test('conditional HTTP deletes refuse stale and invalid If-Match revisions befor
   expect(await readNote(made.entity.uid)).toBeNull();
   expect((await send('DELETE', {}, other.entity.uid)).status).toBe(200);
 }, 30_000);
+
+test('the operation checks its action and declared kind, and existing authoring records verified delegation', async () => {
+  const product = `${server.url}/products/authored`;
+  const grant = await browserFetch(product + '/api/access-tokens', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+      name: 'Editor script', productScope: 'current', actions: ['read', 'create', 'update', 'delete'],
+      kinds: ['note'], expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    }),
+  });
+  expect(grant.status, await grant.clone().text()).toBe(201);
+  const { token, access } = await grant.json();
+  const call = (url: string, method: string, body: object) => fetch(url, {
+    method, headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const blocked = await call(base, 'POST', { kind: 'other', values: { title: 'Denied' } });
+  expect(blocked.status).toBe(403);
+  expect(await call(product + '/graphql', 'POST', { query: '{ __typename }' }).then(response => response.status)).toBe(403);
+
+  const initial = await send('POST', { values: { title: 'Original' } });
+  expect(initial.status, await initial.clone().text()).toBe(201);
+  const original = await initial.json();
+  const target = base + '/' + original.entity.uid;
+  const [edit, independent] = await Promise.all([
+    call(target, 'PATCH', { kind: 'note', values: { title: 'Extended' } }),
+    call(base, 'POST', { kind: 'note', values: { title: 'Independent' } }),
+  ]);
+  expect(edit.status, await edit.clone().text()).toBe(200);
+  expect(independent.status, await independent.clone().text()).toBe(201);
+  const edited = await edit.json();
+  expect(edited.delegation).toEqual({ id: access.id, client: 'Editor script', delegatedBy: access.delegatedBy, confirmedBy: 'delegated-token' });
+  expect(edited.author).toEqual(original.author);
+  expect(edited.entity.assertions.map((row: { id: string }) => row.id)).toEqual(
+    expect.arrayContaining(original.entity.assertions.map((row: { id: string }) => row.id)),
+  );
+  expect(edited.entity.values.title).toBe('Extended');
+  const history = await graphql(
+    'query ($id: ID!) { entity(id: $id) { details { name assertions { selected delegation { client confirmedBy } } } } }',
+    { id: original.entity.uid },
+  );
+  expect(history).toMatchObject({ data: { entity: { details: expect.arrayContaining([
+    { name: 'title', assertions: expect.arrayContaining([
+      { selected: true, delegation: { client: 'Editor script', confirmedBy: 'delegated-token' } },
+      { selected: false, delegation: null },
+    ]) },
+  ]) } } });
+
+  expect(await call(target, 'DELETE', { kind: 'note' }).then(response => response.status)).toBe(200);
+});

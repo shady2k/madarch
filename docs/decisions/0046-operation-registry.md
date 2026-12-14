@@ -106,3 +106,29 @@ retires the duplicate commands and routes it replaces.
    A passing run has zero system-side command failures. Investigate empty
    results with the control client and recorded trace before evaluating model
    behavior.
+
+## Delegated credentials
+
+An installation owner can issue, list and revoke delegated tokens through
+`access.create`, `access.list` and `access.revoke`. The wiki's existing product
+settings call those operations. The CLI exposes them at `madarch access`.
+Creation returns the secret once and sets `Cache-Control: no-store`.
+The installation database keeps its hash and the grant. The public listener
+reloads the active grant and the current local owner's authority on each
+Bearer request. Fill attempts keep their separate credential.
+
+Delegated access defaults to refusal. Product routing checks the product before
+forwarding to its graph. A registered operation that supports delegation
+declares an action and resolves its kind scope from validated input. Full
+graph projections, including GraphQL, source reads and diagrams, require a
+grant for all kinds. System administration and access management require
+person sign-in. Product and kind restrictions also apply to requests sent
+from a script without the wiki.
+
+Registered entity writes use the existing graph writer with the issuing
+person's authority. Each delegated operation retains the client label,
+the stable installation principal, the token identifier and its confirmation
+method in graph history. Authored entity operations write graph assertions.
+Git operations are outside these entity routes. A retired object may still
+stand under an independent source. That case refuses the delegated deletion
+and rolls back its tentative assertions.

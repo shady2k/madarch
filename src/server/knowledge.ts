@@ -38,7 +38,7 @@ export interface KnowledgePart {
   /** The product's GraphQL schema (decision 0036): the SDL its published manifest derives, as `application/graphql`. */
   graphqlSchema: (request: Request) => Promise<Handled>;
   /** One GraphQL operation against the product's graph (decision 0036, section 2): the one read API a page uses. */
-  graphql: (request: Request) => Promise<Handled>;
+  graphql: (request: Request, grant?: string | null) => Promise<Handled>;
   /** One entity's diagram rendered on the server (decision 0036, sections 7 and 8): Mermaid, LikeC4 or archify. */
   diagram: (request: Request) => Promise<Handled>;
   status: (request: Request) => Promise<Handled>;
@@ -55,7 +55,7 @@ export interface KnowledgePart {
   sources: (request: Request) => Promise<Handled>;
   agents: (request: Request) => Promise<Handled>;
   chooseAgent: (request: Request) => Promise<Handled>;
-  products: (request: Request) => Promise<Handled>;
+  products: (request: Request, grant?: string | null) => Promise<Handled>;
   reset: (request: Request) => Promise<Handled>;
   settings: (request: Request) => Promise<Handled>;
   problemDismiss: (request: Request) => Promise<Handled>;
@@ -135,7 +135,7 @@ export function createKnowledgePart(
     const prefix = pending ? '' : 'The catalogue could not be published: ';
     return { status: publication.status, detail: prefix + detail, message: prefix + stripEngineLocation(detail) };
   };
-  const guarded = (what: string, work: (request: Request) => Promise<Handled>, needsPublication = true, allowPending = false) => async (request: Request): Promise<Handled> => {
+  const guarded = (what: string, work: (request: Request, grant?: string | null) => Promise<Handled>, needsPublication = true, allowPending = false) => async (request: Request, grant?: string | null): Promise<Handled> => {
     try {
       // Identity and product selection read no catalogue or schema and remain available during startup.
       const publication = needsPublication ? blockedPublication(allowPending) : undefined;
@@ -171,7 +171,7 @@ export function createKnowledgePart(
         if (authorship !== undefined) throw new GraphRefusal(fieldPath('', authorship), 'server-derived authorship', null);
         parseRequest(commandRequests[what] ?? emptyRequest, body);
       }
-      return await work(request);
+      return await work(request, grant);
     } catch (error) {
       if (error instanceof GraphRefusal) return { response: json(400, { error: error.toJSON() }) };
       if (error instanceof AuthoredRefusal && error.refusal !== undefined) return { response: json(error.status, { error: error.refusal }) };
@@ -188,7 +188,7 @@ export function createKnowledgePart(
   return {
     operations: {
       audience: 'published',
-      permissions: ['read', 'discover', 'author', 'work', 'fill'],
+      permissions: ['read', 'discover', 'author', 'work', 'fill', 'access'],
       product,
       fill: product,
       graphReadRefusal: () => {
@@ -200,7 +200,7 @@ export function createKnowledgePart(
     graphqlSchema: guarded('read the GraphQL schema', async () => ({
       response: new Response(await product.graphqlSchema(), { headers: { 'content-type': 'application/graphql; charset=utf-8' } }),
     }), false),
-    graphql: guarded('run a GraphQL query', async (request) => {
+    graphql: guarded('run a GraphQL query', async (request, grant) => {
       if (request.method !== 'POST') return refused(405, { message: `${import.meta.path}:1: a GraphQL operation is sent with POST` });
       const plain = notJson(request);
       if (plain !== undefined) return refused(415, { message: `${import.meta.path}:1: ${plain}` });
@@ -217,7 +217,7 @@ export function createKnowledgePart(
         ...(held['variables'] === undefined || held['variables'] === null ? {} : { variables: held['variables'] as Readonly<Record<string, unknown>> }),
         ...(held['operationName'] === undefined ? {} : { operationName: held['operationName'] as string | null }),
         ...(held['lang'] === undefined ? {} : { lang: held['lang'] as string }),
-      }, { products: () => ({ current: product.folder, products: siblings() }) });
+      }, { products: () => ({ current: product.folder, products: siblings().filter(item => grant == null || item.folder === grant) }) });
       return { response: json(answer.status, answer.body) };
     }),
     diagram: guarded('render a diagram', async (request) => {
@@ -618,6 +618,6 @@ export function createKnowledgePart(
         throw error;
       }
     }),
-    products: guarded('list the products', async () => ({ response: json(200, { current: product.folder, products: siblings() }) }), false),
+    products: guarded('list the products', async (_request, grant) => ({ response: json(200, { current: product.folder, products: siblings().filter(item => grant == null || item.folder === grant) }) }), false),
   };
 }
