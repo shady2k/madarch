@@ -87,9 +87,9 @@ test('CLI signs in explicitly, selects one credential, and keeps fill credential
     expect(remembered.out).toContain('saved profile');
     const byActive = await run(['describe', '--product', 'example', '--json'], { MADARCH_API_URL: undefined });
     expect(byActive.exit, byActive.err).toBe(0);
-    const byServerAndName = await run(['graph', 'schema', '--api-url', server.url, '--product', 'example', '--json']);
+    const byServerAndName = await run(['describe', '--api-url', server.url, '--product', 'example', '--json']);
     expect(byServerAndName.exit, byServerAndName.out + byServerAndName.err).toBe(0);
-    const byOnlyProduct = await run(['graph', 'schema', '--api-url', server.url, '--json']);
+    const byOnlyProduct = await run(['describe', '--api-url', server.url, '--json']);
     expect(byOnlyProduct.exit, byOnlyProduct.out + byOnlyProduct.err).toBe(0);
     expect(JSON.parse(byOnlyProduct.out)).toEqual(JSON.parse(byServerAndName.out));
     expect((await run([...status, '--api-url', attempt.url])).exit).toBe(1);
