@@ -44,6 +44,19 @@ test('the surface gate rejects an unclassified route and an extra pre-login rout
   ]));
 });
 
+test('only the POST form of local sign-in belongs on the pre-login allowlist', () => {
+  const path = '/api/auth/local';
+  const findings = authorizationRouteViolations([
+    { method: 'POST', path, access: 'pre-login' },
+    { method: 'GET', path, access: 'pre-login' },
+    { method: 'POST', path, access: 'authenticated' },
+  ], new Set());
+  expect(findings.filter(finding => finding.symbol?.includes(path)).map(finding => finding.symbol)).toEqual([
+    'GET /api/auth/local is outside the pre-login allowlist',
+    'POST /api/auth/local shadows a pre-login route',
+  ]);
+});
+
 test('the CLI rejects an unknown option at every published command', async () => {
   const output: string[] = [];
   const stderr = spyOn(process.stderr, 'write').mockImplementation(value => { output.push(String(value)); return true; });
@@ -63,7 +76,7 @@ test('the CLI rejects an unknown option at every published command', async () =>
   }
 });
 
-test('both HTTP modes protect every mounted data route and only serve sign-in assets anonymously', async () => {
+test('both HTTP modes enforce JSON refusals for data requests and unauthenticated Bearer requests', async () => {
   const home = mkdtempSync(join(tmpdir(), 'authorization-surfaces-'));
   const product = join(home, 'example');
   const app = join(home, 'app');
@@ -93,12 +106,26 @@ test('both HTTP modes protect every mounted data route and only serve sign-in as
       for (const route of routes) {
         if (route.access !== 'authenticated') continue;
         const path = route.path.replace(/:product\b/g, 'example').replace(/:[\w]+|\*/g, 'fixture');
+        const productPath = path.startsWith(prefix + '/') ? path.slice(prefix.length) : path;
+        const isMachineRoute = /^\/(?:api|graphql|assets)(?:\/|$)/.test(productPath);
         for (const method of route.method === 'ALL' ? ['GET', 'POST', 'HEAD', 'OPTIONS'] : [route.method]) {
-          const response = await fetch(server.url + path, { method, redirect: 'manual' });
-          expect(response.status, method + ' ' + route.path).toBe(401);
+          const response = await fetch(server.url + path, {
+            method, redirect: 'manual', headers: { accept: isMachineRoute ? 'text/html' : 'application/json' },
+          });
+          const address = method + ' ' + route.path;
+          expect(response.status, address).toBe(401);
+          expect(response.headers.get('content-type'), address).toStartWith('application/json');
+          expect(response.headers.has('location'), address).toBe(false);
           await response.body?.cancel();
         }
       }
+      const bearer = await fetch(server.url + prefix + '/', {
+        redirect: 'manual', headers: { accept: 'text/html', authorization: 'Bearer invalid' },
+      });
+      expect(bearer.status).toBe(401);
+      expect(bearer.headers.has('location')).toBe(false);
+      expect(bearer.headers.get('content-type')).toStartWith('application/json');
+      expect(await bearer.json()).toMatchObject({ error: { code: 'INVALID_TOKEN' } });
       expect((await fetch(server.url + '/login')).status).toBe(200);
       expect((await fetch(server.url + '/assets/login.js')).status).toBe(200);
       expect((await fetch(server.url + '/assets/wiki.js')).status).toBe(401);

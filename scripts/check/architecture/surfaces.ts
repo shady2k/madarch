@@ -66,6 +66,9 @@ export interface SurfaceRoute {
 const PRE_LOGIN_ROUTES = [
   'GET /healthz', 'GET /api/daemon', 'GET /login', 'POST /api/login', 'POST /api/auth/cli/exchange',
 ];
+// ALX-4127 adds this entry for the local browser flow. It may be absent on
+// revisions and installations that do not offer one-click sign-in.
+const LOCAL_SIGN_IN_ROUTE = 'POST /api/auth/local';
 
 export function authorizationRouteViolations(
   routes: readonly (SurfaceRoute & { readonly access?: ClassifiedHttpRoute['access'] })[],
@@ -77,12 +80,12 @@ export function authorizationRouteViolations(
   for (const { method, path, access } of routes) {
     const key = method + ' ' + path;
     if (access === 'pre-login') {
-      if (!publicRoutes.has(key)) found.push(violationOf('src/server/browser-authorization.ts', 1, key + ' is outside the pre-login allowlist'));
+      if (!publicRoutes.has(key) && key !== LOCAL_SIGN_IN_ROUTE) found.push(violationOf('src/server/browser-authorization.ts', 1, key + ' is outside the pre-login allowlist'));
       if (preLogin.has(key)) found.push(violationOf('src/server/browser-authorization.ts', 1, key + ' is on the pre-login surface twice'));
       preLogin.add(key);
     } else if (access !== 'authenticated') {
       found.push(violationOf('src/server/http.ts', 1, key + ' has no authorization classification'));
-    } else if (publicRoutes.has(key)) {
+    } else if (publicRoutes.has(key) || key === LOCAL_SIGN_IN_ROUTE) {
       found.push(violationOf('src/server/http.ts', 1, key + ' shadows a pre-login route'));
     }
   }
