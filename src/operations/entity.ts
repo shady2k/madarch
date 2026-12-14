@@ -34,7 +34,9 @@ function authored(context: OperationContext, action: 'list' | 'create' | 'update
     kinds: grant.rights.kinds,
     attribution: { id: grant.tokenId, client: grant.clientName, delegatedBy: grant.ownerId, confirmedBy: 'delegated-token' as const },
   };
-  return productAnswer(() => context.product!.authored(action, kind, args, delegation));
+  return productAnswer(() => action === 'list'
+    ? context.product!.authored(action, kind, args)
+    : context.withOwnerName!(name => context.product!.authored(action, kind, args, name, delegation)));
 }
 
 export const entityOperations = [
@@ -78,6 +80,6 @@ export const entityOperations = [
     id: 'entity.import', command: ['entity', 'import'], method: 'POST', path: '/api/entities:import', permission: 'author', audiences: published,
     help: 'Import authored entities from the product’s declared Markdown sources', example: 'madarch entity import --json',
     input: z.strictObject({}), output: z.record(z.string(), z.json()), errors: productErrors,
-    run: context => productAnswer(() => context.product!.importAuthored()),
+    run: context => productAnswer(() => context.withOwnerName!(name => context.product!.importAuthored(name))),
   }),
 ];

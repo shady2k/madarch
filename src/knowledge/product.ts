@@ -35,7 +35,7 @@ import { cancelRun, DEFAULT_ORCHESTRATOR_LIMITS, failAndSettleRun, finishRunPart
 import { createOneGraphSchema } from '../graph/one-graph.js';
 import type { FillStateDatabase } from '../graph/fill-state.js';
 import { EMPTY_CONTRACT } from '../graph/contract.js';
-import { withAssertionContract } from '../graph/system-contract.js';
+import { withAssertionContract, withSystemContract } from '../graph/system-contract.js';
 import { declaredEdgeReads, declaredKindReads, graphContractOf } from '../fill/stages/plugin-contract.js';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { execFile } from 'node:child_process';
@@ -118,7 +118,8 @@ import { entityPageAddress } from './addresses.js';
 import { reportedNewTokens } from '../fill/agent-meter.js';
 import { noRunUsage, readKindUsage, readRunObservedUsage, readRunObservedUsages, type KindUsageView } from '../adapters/agent-usage.js';
 import type { AgentUsageReport } from '../graph/agent-usage.js';
-import { personBinding, personDecisionBinding, personOperationBinding, agentBinding } from '../graph/system-installation.js';
+import { installSystemSources, personBinding, personDecisionBinding, personOperationBinding, agentBinding } from '../graph/system-installation.js';
+import type { InstallationOwnerName } from '../local-sign-in.js';
 import { authoredEntity, fenceAuthoredCatalogue, requireAuthoredRevision, type AuthoredArguments } from '../graph/authored.js';
 import { claimWork, readyWork, releaseWork, workView, type WorkListFilters } from '../graph/work-queue.js';
 import type { GraphContract } from '../graph/contract.js';
@@ -639,7 +640,7 @@ export class KnowledgeProduct {
 
 
   /** A person's explicit entity action never fills the product or installs a manifest. */
-  async authored(action: 'create' | 'update' | 'delete' | 'list', kind: string, args: AuthoredArguments = {}, delegation?: { attribution: DelegatedAttribution; kinds: readonly string[] | null }) {
+  async authored(action: 'create' | 'update' | 'delete' | 'list', kind: string, args: AuthoredArguments, ownerName?: InstallationOwnerName, delegation?: { attribution: DelegatedAttribution; kinds: readonly string[] | null }) {
     return await withSpan('authored.action', { 'authored.action': action, 'authored.kind': kind }, async () => {
       const owner: DatabaseOwner = await this.open();
       const published = await owner.transaction('snapshot', tx => readPublishedManifestWithRevision(tx, {}, this.publishedManifests));
@@ -653,9 +654,8 @@ export class KnowledgeProduct {
         throw new LoopRefusal(409, `${resolve(this.folder, first.file)}:${first.line}: ${first.message}`);
       }
       const writing = action === 'create' || action === 'update' || action === 'delete';
-      const by = writing ? await localIdentity(this.folder, { ...process.env, ...this.options.env }) : undefined;
-
-      const binding = by === undefined ? undefined : await personBinding(owner, graphContractOf(manifest), by.name, delegation?.kinds);
+      if (writing && ownerName === undefined) throw new Error('Authored writes require the authenticated owner name.');
+      const binding = ownerName === undefined ? undefined : await personBinding(owner, graphContractOf(manifest), ownerName, delegation?.kinds);
       const answer = await owner.transaction(writing ? 'write' : 'snapshot', async (tx) => {
         if (writing) await fenceAuthoredCatalogue(tx, revision, this.publishedManifests);
         const result = await authoredEntity(tx, manifest, identity.name, binding, action === 'update' ? 'edit' : action, kind, args, undefined, delegation?.attribution);
@@ -672,10 +672,18 @@ export class KnowledgeProduct {
         this.kindCountsCache.clear();
         this.notify();
       }
-      if (binding === undefined || by === undefined) return answer;
-      return { ...answer, author: { id: producerIdentityOf(binding).principalUid, label: by.name },
+      if (binding === undefined || ownerName === undefined) return answer;
+      return { ...answer, author: { id: producerIdentityOf(binding).principalUid, label: ownerName.label },
         ...(delegation === undefined ? {} : { delegation: delegation.attribution }) };
     });
+  }
+
+  /** Update the retained person in a published graph without opening the fill or changing its catalogue. */
+  async projectOwnerName(ownerName: InstallationOwnerName): Promise<void> {
+    const owner = await this.openStore(true);
+    if (owner === null) return;
+    const manifest = await readPublishedManifest(owner);
+    if (manifest !== undefined) await installSystemSources(owner, withSystemContract(graphContractOf(manifest)), ownerName);
   }
 
   /** The server's work queue over this product's published catalogue and shared store. */
@@ -751,7 +759,7 @@ export class KnowledgeProduct {
   }
 
   /** Explicitly migrate the retired sources; a fill and a normal CRUD call never import them. */
-  async importAuthored() {
+  async importAuthored(ownerName: InstallationOwnerName) {
     return await withSpan('authored.import', {}, async () => {
       const owner: DatabaseOwner = await this.open();
       await this.followStoreFill();
@@ -759,9 +767,8 @@ export class KnowledgeProduct {
       const identity = this.product();
       if ('message' in identity) throw new LoopRefusal(409, identity.message);
       if (!read.present || (this.pins.size === 0 && !await hasSuccessfulFill(owner, identity.name))) throw new LoopRefusal(409, `${join(this.folder, KINDS_FILE)}:1: open the catalogue and press Fill first.`);
-      const by = await localIdentity(this.folder, { ...process.env, ...this.options.env });
-      const binding = await personOperationBinding(owner, withAssertionContract(writeContractOf(read.manifest)), 'authored-import', by.name);
-      const result = await importAuthored(this.folder, authoredImportHost(owner, binding), read.manifest, identity.name, `person:${by.name} <${by.email}>`);
+      const binding = await personOperationBinding(owner, withAssertionContract(writeContractOf(read.manifest)), 'authored-import', ownerName);
+      const result = await importAuthored(this.folder, authoredImportHost(owner, binding), read.manifest, identity.name, `person:${producerIdentityOf(binding).principalUid}`);
       if (constitutionBindings(read.manifest) !== undefined) await this.refreshInstructions(owner);
       this.generation += 1;
       if (this.reader !== undefined) this.reader.seq = this.generation;

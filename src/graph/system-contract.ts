@@ -145,6 +145,8 @@ const IDENTITY_LABEL = { name: 'label', type: 'text', nullable: true } as const;
 const IDENTITY_VERSION = { name: 'version', type: 'text', nullable: true } as const;
 // The first person installation format used the machine account as its label.
 export const PERSON_DISPLAY_LABEL_VERSION = '2';
+export const OWNER_DISPLAY_LABEL_VERSION = '3';
+export const OWNER_RUSSIAN_GENITIVE = { name: 'russian-genitive', type: 'text', nullable: true } as const;
 
 export function identityDisplayFields(kind: string): { readonly label: FieldContract; readonly version?: FieldContract } | undefined {
   if (!IDENTITY_KINDS.some((identity) => identity === kind)) return undefined;
@@ -155,6 +157,7 @@ export function identityDisplayFields(kind: string): { readonly label: FieldCont
 function identityKind(name: string): VertexContract {
   return { name, table: generatedTableName(name, 'vertex'), capability: 'system', key: [], fields: [
     { name: 'installation', type: 'text' }, IDENTITY_LABEL, IDENTITY_VERSION, { name: 'scope', type: 'text', nullable: true },
+    ...(name === 'person' ? [OWNER_RUSSIAN_GENITIVE] : []),
   ] };
 }
 export const SYSTEM_CONTRACT: GraphContract = {

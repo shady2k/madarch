@@ -8,7 +8,8 @@ import { announceGraphChange } from './change-notifications.js';
 import { homedir, userInfo } from 'node:os';
 import type { DatabaseOwner } from '../adapters/database-owner.js';
 import type { GraphContract, VertexDraft } from './contract.js';
-import { PERSON_DISPLAY_LABEL_VERSION, withSystemContract, withAssertionContract } from './system-contract.js';
+import { OWNER_DISPLAY_LABEL_VERSION, OWNER_RUSSIAN_GENITIVE, PERSON_DISPLAY_LABEL_VERSION, withSystemContract, withAssertionContract } from './system-contract.js';
+import type { InstallationOwnerName } from '../local-sign-in.js';
 import { registerGraphPrincipal, bindGraphProducer, MERGE_ACTION, type GraphPrincipal, type ProducerBinding } from './producer-binding.js';
 export interface InstalledSource {
   readonly producer: string;
@@ -44,7 +45,10 @@ async function install(owner: DatabaseOwner, contract: GraphContract, kind: stri
     } else {
       // An existing installation retains its existence interval. Only changed metadata is asserted.
       const changed = Object.entries(metadata).filter(([property, value]) => !existing.selectedAssertions.some(assertion =>
-        assertion.property === property && assertion.source === installed.binding.sourceUid && assertion.value === value));
+        assertion.property === property && assertion.source === installed.binding.sourceUid && assertion.value === value)
+        // Local Git-derived bindings can still use the vertex, but cannot replace an installation owner's label.
+        && !(kind === 'person' && existing.values['version'] === OWNER_DISPLAY_LABEL_VERSION
+          && values['version'] === PERSON_DISPLAY_LABEL_VERSION && (property === 'label' || property === 'version')));
       if (changed.length > 0) {
         await writeAssertions(tx, installed.contract, changed.map(([property, value]) => ({
           sort: 'vertex', kind, subjectId: String(existing.id), property, operation: 'assert', value,
@@ -78,11 +82,15 @@ export async function registerSystemSource(owner: DatabaseOwner, contract: Graph
   return { producer, version: options.version, kind, uid, sourceUid: uid, principal };
   });
 }
-export async function installSystemSources(owner: DatabaseOwner, contract: GraphContract, authorName?: string): Promise<{ system: InstalledSource; person: InstalledSource }> {
+type AuthorName = string | InstallationOwnerName;
+
+export async function installSystemSources(owner: DatabaseOwner, contract: GraphContract, authorName?: AuthorName): Promise<{ system: InstalledSource; person: InstalledSource }> {
   const system = await registerSystemSource(owner, contract, { type: 'system', installationKey: 'madarch', scope: owner.location, version: '1', label: 'Madarch' });
   const uid = await install(owner, contract, 'person', localIdentity(), {
     scope: 'local-unverified',
-    ...(authorName === undefined ? {} : { label: authorName, version: PERSON_DISPLAY_LABEL_VERSION }),
+    ...(authorName === undefined ? {} : typeof authorName === 'string'
+      ? { label: authorName, version: PERSON_DISPLAY_LABEL_VERSION }
+      : { label: authorName.label, version: OWNER_DISPLAY_LABEL_VERSION, [OWNER_RUSSIAN_GENITIVE.name]: authorName.russianGenitive ?? '' }),
   });
   const producer = `person:${uid}`;
   const principal = await registerGraphPrincipal(owner, { producer, version: '1', kind: 'person', uid, sourceUid: uid, principalUid: uid, scope: 'local-unverified' });
@@ -113,7 +121,7 @@ function writableSlots(contract: GraphContract): { vertices: Record<string, read
     edges: Object.fromEntries(contract.edge.filter((kind) => !protectedContract.edge.some((system) => system.name === kind.name)).map((kind) => [kind.name, kind.fields.map((field) => field.name)])) };
 }
 export async function personBinding(
-  owner: DatabaseOwner, contract: GraphContract, authorName?: string, kinds: readonly string[] | null = null,
+  owner: DatabaseOwner, contract: GraphContract, authorName?: AuthorName, kinds: readonly string[] | null = null,
 ): Promise<ProducerBinding> {
   const { person } = await installSystemSources(owner, withSystemContract(contract), authorName);
   // Limit the graph writer as well as the operation. A retirement can visit dependent records.
@@ -140,7 +148,7 @@ export async function agentBinding(owner: DatabaseOwner, contract: GraphContract
 }
 
 /** Local host commands receive only their declared operational marker slots. */
-export async function personOperationBinding(owner: DatabaseOwner, contract: GraphContract, operation: 'problem-task' | 'authored-import', authorName?: string): Promise<ProducerBinding> {
+export async function personOperationBinding(owner: DatabaseOwner, contract: GraphContract, operation: 'problem-task' | 'authored-import', authorName?: AuthorName): Promise<ProducerBinding> {
   const { person } = await installSystemSources(owner, contract, authorName);
   const slots = writableSlots(contract);
   const kinds = new Set(operation === 'problem-task'

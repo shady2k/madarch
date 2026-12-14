@@ -1,4 +1,5 @@
 import { createDatabaseOwner } from '../src/adapters/database-owner.js';
+import { authorizationStoreOf } from '../src/adapters/browser-authorization.js';
 import { EMPTY_CONTRACT } from '../src/graph/contract.js';
 import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import { authoredEntity } from '../src/graph/authored.js';
@@ -7,7 +8,8 @@ import { bindGraphProducer, registerGraphPrincipal } from '../src/graph/producer
 import { newUid } from '../src/graph/uid.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
 import { requestStoreReset } from '../src/product/store-preparation.js';
-import { browserFetch, startBrowserServer as startServer } from './browser-session.js';
+import { browserFetch, issueCliToken, startBrowserServer as startServer } from './browser-session.js';
+import { main } from '../src/product/cli.js';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -172,6 +174,23 @@ test('the operation checks its action and declared kind, and existing authoring 
   const initial = await send('POST', { values: { title: 'Original' } });
   expect(initial.status, await initial.clone().text()).toBe(201);
   const original = await initial.json();
+  expect(original.author.label).toBe('Installation owner');
+  const bearer = await issueCliToken(server.url, home);
+  // Recreate the previous principal shape while retaining the issued credentials.
+  const authorization = await createDatabaseOwner({ store: authorizationStoreOf(home), database: 'authorization', connectOnly: true });
+  try {
+    await authorization.run(tx => tx.query('ALTER TABLE auth_principals DROP COLUMN display_name, DROP COLUMN display_name_russian_genitive'));
+  } finally {
+    await authorization.close();
+  }
+  expect(await main(['owner-name', '   ', '--home', home])).toBe(2);
+  expect(await main(['owner-name', 'Fixture Owner', '--home', home])).toBe(0);
+  const personEdit = await fetch(base + '/' + original.entity.uid, {
+    method: 'PATCH', headers: { authorization: 'Bearer ' + bearer, 'content-type': 'application/json' },
+    body: JSON.stringify({ kind: 'note', values: { count: 2 } }),
+  });
+  expect(personEdit.status, await personEdit.clone().text()).toBe(200);
+  expect((await personEdit.json()).author).toEqual({ id: original.author.id, label: 'Fixture Owner' });
   const target = base + '/' + original.entity.uid;
   const [edit, independent] = await Promise.all([
     call(target, 'PATCH', { kind: 'note', values: { title: 'Extended' } }),
@@ -181,7 +200,8 @@ test('the operation checks its action and declared kind, and existing authoring 
   expect(independent.status, await independent.clone().text()).toBe(201);
   const edited = await edit.json();
   expect(edited.delegation).toEqual({ id: access.id, client: 'Editor script', delegatedBy: access.delegatedBy, confirmedBy: 'delegated-token' });
-  expect(edited.author).toEqual(original.author);
+  expect(edited.author).toEqual({ id: original.author.id, label: 'Fixture Owner' });
+  expect((await independent.json()).author).toEqual(edited.author);
   expect(edited.entity.assertions.map((row: { id: string }) => row.id)).toEqual(
     expect.arrayContaining(original.entity.assertions.map((row: { id: string }) => row.id)),
   );
@@ -196,6 +216,27 @@ test('the operation checks its action and declared kind, and existing authoring 
       { selected: false, delegation: null },
     ]) },
   ]) } } });
+
+  const journal = () => graphql(
+    'query ($id: ID!) { entity(id: $id) { revision details { name assertions { id author { id label } delegation { client confirmedBy } } } } }',
+    { id: original.entity.uid },
+  );
+  const beforeRename = await journal();
+  expect(beforeRename.errors).toBeUndefined();
+  expect(JSON.stringify(beforeRename)).toContain('Fixture Owner');
+  expect(await main(['owner-name', 'Renamed Owner', 'Inflected Owner', '--home', home])).toBe(0);
+  expect(await journal()).toEqual(JSON.parse(JSON.stringify(beforeRename).replaceAll('Fixture Owner', 'Renamed Owner')));
+  expect(await graphql(
+    'query ($id: ID!) { entity(id: $id, lang: "ru") { details { name assertions { author { label } delegation { client } } } } }',
+    { id: original.entity.uid },
+  )).toMatchObject({ data: { entity: { details: expect.arrayContaining([
+    { name: 'title', assertions: expect.arrayContaining([
+      { author: { label: 'Inflected Owner' }, delegation: { client: 'Editor script' } },
+      { author: { label: 'Renamed Owner' }, delegation: null },
+    ]) },
+  ]) } } });
+  expect(await call(base, 'POST', { kind: 'note', values: { title: 'Spoof' }, author: { label: 'Spoof' } })
+    .then(response => response.status)).toBe(400);
 
   expect(await call(target, 'DELETE', { kind: 'note' }).then(response => response.status)).toBe(200);
 });

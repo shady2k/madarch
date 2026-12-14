@@ -27,7 +27,7 @@ import { contextLayers } from './context.js';
 import { mergedEdgeCandidatesSql } from './merge-candidates.js';
 import { evidenceSupportRoles } from './evidence-support.js';
 import { readEvidenceStates, type EvidenceState } from './evidence-read.js';
-import { identityDisplayFields, PERSON_DISPLAY_LABEL_VERSION, SYSTEM_PROBLEM, SYSTEM_QUESTION, withAssertionContract, vertexKindPresentSql, edgeKindPresentSql } from './system-contract.js';
+import { identityDisplayFields, OWNER_DISPLAY_LABEL_VERSION, OWNER_RUSSIAN_GENITIVE, PERSON_DISPLAY_LABEL_VERSION, SYSTEM_PROBLEM, SYSTEM_QUESTION, withAssertionContract, vertexKindPresentSql, edgeKindPresentSql } from './system-contract.js';
 import { graphContractOf } from '../fill/stages/plugin-contract.js';
 import { repositoryPath } from '../fill/facts.js';
 import { withSpan } from '../obs/trace.js';
@@ -97,6 +97,7 @@ export interface EntityValue {
   readonly typeName: string;
   /** The reader language the root named, inherited by everything reached through this entity. */
   readonly lang?: string;
+  readonly attributionLabel?: string;
   readonly catalogue?: CatalogueValue;
 }
 
@@ -579,6 +580,14 @@ export class ReadContext {
         const fields = source as Record<string, unknown>;
         if (info.parentType.name === 'Assertion' && info.fieldName === 'delegation') {
           value = await this.assertionDelegation(fields['operationUid'] as string);
+        } else if (info.parentType.name === 'Assertion' && info.fieldName === 'author') {
+          const author = entityOf(fields['author']);
+          value = author ?? null;
+          if (author?.kind === 'person' && (author.lang ?? this.lang) === 'ru'
+            && await this.assertionDelegation(fields['operationUid'] as string) !== null) {
+            const { value: label } = await this.fieldRead(author, OWNER_RUSSIAN_GENITIVE);
+            if (typeof label === 'string' && label.length > 0) value = { ...author, attributionLabel: label };
+          }
         } else {
           value = info.parentType.name === 'RelationProjectionRow' && info.fieldName === 'property'
             ? (fields['properties'] as Map<string, unknown> | undefined)?.get(String(args['name'])) ?? null
@@ -656,6 +665,7 @@ export class ReadContext {
   }
 
   private async labelOf(entity: EntityValue): Promise<string> {
+    if (entity.attributionLabel !== undefined) return entity.attributionLabel;
     if (entity.catalogue !== undefined) return this.catalogueTitle(entity.catalogue, entity.lang);
     if (entity.kind === 'manifest.kind') {
       const catalogue = this.catalogueRead?.byId.get(entity.nodeId);
@@ -684,7 +694,8 @@ export class ReadContext {
         this.fieldRead(entity, identity.label),
         identity.version === undefined ? undefined : this.fieldRead(entity, identity.version),
       ]);
-      if ((version === undefined || version.value === PERSON_DISPLAY_LABEL_VERSION) && typeof label.value === 'string' && label.value !== '') return label.value;
+      if ((version === undefined || version.value === PERSON_DISPLAY_LABEL_VERSION || version.value === OWNER_DISPLAY_LABEL_VERSION)
+        && typeof label.value === 'string' && label.value !== '') return label.value;
       const labels = this.manifest.kinds.get(entity.kind)?.labels;
       return labels?.[entity.lang ?? this.lang]?.one ?? labels?.[this.fallbackLang]?.one ?? entity.kind;
     }

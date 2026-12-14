@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { cliAccessPrefix } from '../operations/credentials.js';
 import { withSpan } from '../obs/trace.js';
+import type { InstallationOwnerName } from '../local-sign-in.js';
 import { createDatabaseOwner, type DatabaseOwner } from './database-owner.js';
 
 const codeLifetimeMs = 5 * 60 * 1000;
@@ -36,6 +37,25 @@ export async function openBrowserAuthorization(home: string) {
 export function browserAuthorization(db: DatabaseOwner, now = Date.now) {
   return {
     close: () => db.close(),
+    async setOwnerName(name: InstallationOwnerName): Promise<void> {
+      await db.run(tx => tx.query(
+        'UPDATE auth_principals SET display_name = $1, display_name_russian_genitive = $2 WHERE local_owner',
+        [name.label, name.russianGenitive],
+      ));
+    },
+    async withOwnerName<T>(ownerId: string | null, use: (name: InstallationOwnerName) => Promise<T>): Promise<T> {
+      // Hold the principal while its name is projected into the graph so an older request
+      // cannot replace a more recent name. Only the local setup command omits the actor ID.
+      return db.transaction('write', async tx => {
+        const { rows: [owner] } = await tx.query<{ display_name: string | null; display_name_russian_genitive: string | null }>(
+          `SELECT display_name, display_name_russian_genitive FROM auth_principals
+           WHERE local_owner AND id = COALESCE($1::uuid, id) FOR SHARE`,
+          [ownerId],
+        );
+        if (owner === undefined) throw new Error('The installation owner principal no longer exists.');
+        return use({ label: owner.display_name ?? 'Installation owner', russianGenitive: owner.display_name_russian_genitive });
+      });
+    },
     async issueCode(): Promise<string> {
       const code = secret();
       const time = now();

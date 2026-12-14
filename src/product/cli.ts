@@ -67,6 +67,7 @@ const SHORT_HELP = [
   '  auth      Sign the CLI in to a server',
   '  connect   Pair a client with a person’s approval in the wiki',
   '  login     Print a one-time browser sign-in link',
+  '  owner-name Set the installation owner’s display name',
   '  stop      Stop the background server',
   '  status    Show it: address, pid, uptime, products',
   '',
@@ -118,7 +119,10 @@ function commandHelp(command: string): string {
   const usage = `madarch ${command}${positionals}${command === 'repo' ? ' [--source <path>] [--mode <link|move|clone>] [--branch <name>] [--product <folder>]' : ''}`;
   const details = command === 'catalogue'
     ? ['Add missing starter rules and registry entries, and update known unchanged starter kind files.', 'Review reported skips for locally modified declarations.', '']
-    : [];
+    : command === 'owner-name' ? [
+      'Set the owner’s display name for new and existing authored history.',
+      'Optionally give its Russian genitive form for the delegated author signature.', '',
+    ] : [];
   return [`usage: ${usage}`, '', ...details, ...(flags.length ? ['Options:', ...flags] : []), '', `Example: ${usage.split(' [')[0]}`].join('\n');
 }
 
@@ -153,6 +157,7 @@ export const COMMANDS: Record<string, CommandSpec> = {
   auth: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
   start: { positionals: [], flags: { home: true, product: false, port: true, open: true, branch: false, yes: false, host: true } },
   login: { positionals: [], flags: { home: true, product: false, port: false, open: true, branch: false, yes: false } },
+  'owner-name': { positionals: ['name', 'russian-genitive?'], flags: { home: true, product: false, port: false, open: false, branch: false, yes: false } },
   stop: { positionals: [], flags: { home: true, product: false, port: false, open: false, branch: false, yes: false } },
   status: { positionals: [], flags: { home: true, product: false, port: false, open: false, branch: false, yes: false } },
   'daemon-serve': { positionals: [], flags: { home: true, product: false, port: true, open: false, branch: false, yes: false, host: true } },
@@ -698,6 +703,7 @@ export async function main(args: readonly string[], deps: CliDeps = {}): Promise
     return started === 0 ? await printSignIn(parsed, deps) : started;
   }
   if (command === 'login') return await printSignIn(parsed, deps);
+  if (command === 'owner-name') return await ownerNameCommand(parsed.words, productHomeOf(home));
   if (command === 'stop') return stopDaemon({ home });
   if (command === 'status') return daemonStatus({ home });
   if (command === 'daemon-serve') return await serveDaemon({ home, port: port ?? 4180, host: parsed.host });
@@ -790,6 +796,42 @@ function productHomeOf(named: string | undefined): string {
 
   // The remaining lifecycle subcommands do not serve: their own outcomes decide.
   return report(await runWrapper(command, parsed), parsed.json);
+}
+
+async function ownerNameCommand(names: readonly string[], home: string): Promise<number> {
+  const [label, russianGenitive] = names.map(name => name.trim());
+  if (label === undefined || names.some(name =>
+    [...name.trim()].length > 120 || name.trim() === '' || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(name))) {
+    return printRefusal('Each supplied owner name must be a single line of 1 to 120 characters.');
+  }
+  const listed = listProducts({ home });
+  if (listed.outcome === 'refused') return printRefusal(listed.message, false);
+  const { prepareBrowserAuthorization } = await import('../adapters/schemas/browser-authorization.js');
+  const { browserAuthorization } = await import('../adapters/browser-authorization.js');
+  const { KnowledgeProduct } = await import('../knowledge/product.js');
+  const storeRoot = knowledgeRootOf(home);
+  const failures = listed.unreadable.map(({ file, line, message }) => `${file}:${line}: ${message}`);
+  const authorization = browserAuthorization(await prepareBrowserAuthorization(home));
+  try {
+    await authorization.setOwnerName({ label, russianGenitive: russianGenitive ?? null });
+    for (const { folder } of listed.products) {
+      const product = new KnowledgeProduct({ productFolder: folder, storeRoot });
+      try {
+        await authorization.withOwnerName(null, current => product.projectOwnerName(current));
+      } catch (error) {
+        failures.push(`${folder}:1: ${error instanceof Error ? error.message : String(error)}`);
+      } finally {
+        await product.close();
+      }
+    }
+  } finally {
+    await authorization.close();
+  }
+  if (failures.length > 0) {
+    return printRefusal(`Owner name saved. Retry the command to update these products:\n${failures.join('\n')}`, false);
+  }
+  console.log('Installation owner name saved and published to existing product graphs.');
+  return 0;
 }
 
 /**

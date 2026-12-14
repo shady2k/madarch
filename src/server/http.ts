@@ -1,4 +1,5 @@
 import { delegatedAccess, type DelegatedAccess } from '../adapters/delegated-access.js';
+import type { InstallationOwnerName } from '../local-sign-in.js';
 import { allowsOperation, allowsProduct } from '../delegated-access.js';
 import { failure } from '../operations/contract.js';
 import { mountOperations, operationResponse } from './operations.js';
@@ -407,6 +408,7 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
     createKnowledgePart({ json: makeJson, refused: wikiRefused, errorLog }, knowledgeHost.of(productFolder), () => productNames(), env as Record<string, string | undefined>);
   const handle = createHandler({
     accessStore: () => tokens,
+    authorization: () => authorization,
     env,
     sources,
     graphs,
@@ -475,7 +477,7 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
       next.set(name, {
         product: opened.product,
         manifest,
-        handler: createHandler({ accessStore: () => tokens, env, sources, graphs, log, errorLog, ...(obsTrace === undefined ? {} : { trace: obsTrace }), wiki: createWikiPart(makeJson, wikiRefused, knowledgeHost.of(item.folder).changes, appFolder), appFolder, knowledge: knowledgeOf(item.folder) }),
+        handler: createHandler({ accessStore: () => tokens, authorization: () => authorization, env, sources, graphs, log, errorLog, ...(obsTrace === undefined ? {} : { trace: obsTrace }), wiki: createWikiPart(makeJson, wikiRefused, knowledgeHost.of(item.folder).changes, appFolder), appFolder, knowledge: knowledgeOf(item.folder) }),
       });
     }
     productEntries.clear();
@@ -903,6 +905,7 @@ export interface ServerHandler {
 /** The request handler used by Bun; exported so tests can drive HTTP requests with controlled async dependencies. */
 export function createHandler(dependencies: {
   accessStore?: () => DelegatedAccess | undefined;
+  authorization?: () => BrowserAuthorization | undefined;
   sources?: SourceStores;
   graphs?: Graphs;
   log: (line: string) => void;
@@ -1012,10 +1015,15 @@ export function createHandler(dependencies: {
       if (knowledge.operations !== undefined) {
         const scope = knowledge.operations;
         mountOperations(app, scope, error => errorLog(String(error)), undefined, ({ actor }) => {
-          if (actor?.kind === 'delegated') return { ...scope, delegated: actor.grant };
+          const authorization = dependencies.authorization?.();
+          const ownerId = actor?.kind === 'delegated' ? actor.grant.ownerId : actor?.ownerId;
+          const authorScope = authorization === undefined || ownerId === undefined ? scope : {
+            ...scope, withOwnerName: <T>(use: (name: InstallationOwnerName) => Promise<T>) => authorization.withOwnerName(ownerId, use),
+          };
+          if (actor?.kind === 'delegated') return { ...authorScope, delegated: actor.grant };
           const store = dependencies.accessStore?.();
-          if (actor?.kind !== 'person' || store === undefined || scope.product === undefined) return scope;
-          return { ...scope, access: { store, owner: actor.ownerId, product: basename(scope.product.folder) } };
+          if (actor?.kind !== 'person' || store === undefined || scope.product === undefined) return authorScope;
+          return { ...authorScope, access: { store, owner: actor.ownerId, product: basename(scope.product.folder) } };
         }, ({ actor }) => actor?.kind !== 'delegated');
       }
       route('GET', API.product, (request) => knowledge.identity(request), false, productRead);

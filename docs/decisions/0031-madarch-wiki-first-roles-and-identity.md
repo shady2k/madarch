@@ -86,6 +86,23 @@ blocks per role.
 
 ## Amendment (HTTP sign-in)
 
+The local installation administrator sets the owner’s display name with
+`madarch owner-name "Fixture Owner" --home <products-home>`. The command can
+run when setting up the installation or after it already has products and
+credentials. It stores the name on the local owner in `auth_principals` in the
+installation authorization database. Names are trimmed, single-line text of
+1 to 120 characters. Before setup, authored HTTP writes use the fixed label
+`Installation owner`. After the display name, the administrator can supply
+its Russian genitive form as a second argument. Russian delegated attribution
+uses that form when present, and uses the display name otherwise.
+
+Authored HTTP operations use the owner identified by the authenticated
+session or Bearer credential. The setup command projects a rename to the
+retained person vertices in the existing published product graphs. It keeps
+the same person ID, so the history and pages that resolve that ID show the
+new name. Local Git settings cannot replace that label. Browser sessions,
+personal access tokens and delegated tokens retain their principal IDs.
+
 The HTTP entry requires authentication before it selects a product, redirects,
 serves wiki pages, or dispatches operations. The pre-login surface serves the
 sign-in page and its listed static files, the one-time code exchange, and
