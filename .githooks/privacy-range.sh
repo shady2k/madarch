@@ -51,17 +51,21 @@ case "$result" in
   *) echo 'Privacy check refused: unable to scan tracked content.' >&2; exit 1 ;;
 esac
 
-scan_diff() {
+scan_changes() {
+  location=$1
+  shift
+  git "$@" --name-only -z --diff-filter=ACMR --no-renames > "$scratch/paths"
+  tr '\000' '\n' < "$scratch/paths" > "$scratch/path-lines"
+  scan "$scratch/path-lines" "paths in $location"
+
   # -U0 removes context, so deleting a private line does not reintroduce it.
-  # Headers on additions also check new and renamed paths.
+  git "$@" --text --no-color --no-ext-diff --no-textconv --no-renames -U0 > "$scratch/diff"
   sed -n '/^+/p' "$scratch/diff" > "$scratch/additions"
-  scan "$scratch/additions" "$1"
+  scan "$scratch/additions" "$location"
 }
 
-git diff --cached --text --no-color --no-ext-diff --no-textconv --no-renames -U0 HEAD > "$scratch/diff"
-scan_diff 'the staged diff'
-git diff --text --no-color --no-ext-diff --no-textconv --no-renames -U0 > "$scratch/diff"
-scan_diff 'the working tree diff'
+scan_changes 'the staged diff' diff --cached HEAD
+scan_changes 'the working tree diff' diff
 
 git ls-files --others --exclude-standard -z > "$scratch/untracked"
 # Keep names and contents in scratch so unusual path characters stay literal.
@@ -76,6 +80,5 @@ git rev-list "$base..HEAD" > "$scratch/commits"
 while IFS= read -r commit; do
   git show --no-patch --format=%B "$commit" > "$scratch/message"
   scan "$scratch/message" "commit message $commit"
-  git show --format= --diff-merges=first-parent --text --no-color --no-ext-diff --no-textconv --no-renames -U0 "$commit" > "$scratch/diff"
-  scan_diff "commit $commit"
+  scan_changes "commit $commit" show --format= --diff-merges=first-parent "$commit"
 done < "$scratch/commits"

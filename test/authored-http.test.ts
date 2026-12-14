@@ -257,10 +257,10 @@ test('the published create operation uses declared key edges and preserves deleg
       return result.entity!.uid;
     } finally { await owner.close(); }
   })();
-  const issue = (name: string, actions: string[]) => browserFetch(product + '/api/access-tokens', {
+  const issue = (name: string, actions: string[], kind = 'item') => browserFetch(product + '/api/access-tokens', {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ name, productScope: 'current', actions,
-      kinds: ['item'], expiresAt: new Date(Date.now() + 120_000).toISOString() }),
+      kinds: [kind], expiresAt: new Date(Date.now() + 120_000).toISOString() }),
   });
   const response = await issue('Item creator', ['create', 'read']);
   expect(response.status, await response.clone().text()).toBe(201);
@@ -316,11 +316,14 @@ test('the published create operation uses declared key edges and preserves deleg
   expect(exit, diagnostics + JSON.stringify(sibling)).toBe(0);
   expect(sibling.entity.uid).not.toBe(original.entity.uid);
   expect(sibling.author.id).not.toBe(otherAuthor);
-  expect(await graphql(
-    'query ($id: ID!) { entity(id: $id) { details { name assertions { author { id } delegation { client } } } } }',
+  const otherParentHistory = () => graphql(
+    'query ($id: ID!) { entity(id: $id) { details { name assertions { id value author { id } delegation { client confirmedBy } } } } }',
     { id: otherParent },
-  )).toMatchObject({ data: { entity: { details: expect.arrayContaining([
-    { name: 'title', assertions: expect.arrayContaining([{ author: { id: otherAuthor }, delegation: null }]) },
+  );
+  const beforeEdit = await otherParentHistory();
+  const originalTitle = { value: 'Another person’s card', author: { id: otherAuthor }, delegation: null };
+  expect(beforeEdit).toMatchObject({ data: { entity: { details: expect.arrayContaining([
+    { name: 'title', assertions: expect.arrayContaining([expect.objectContaining(originalTitle)]) },
   ]) } } });
   expect(await graphql(
     'query ($id: ID!) { entity(id: $id) { details { name assertions { delegation { client confirmedBy } } } } }',
@@ -358,6 +361,31 @@ test('the published create operation uses declared key edges and preserves deleg
   const changed = await edit.json();
   expect(changed.delegation).toMatchObject({ client: 'Item editor', id: editorGrant.access.id });
   expect(changed.entity.assertions).toEqual(expect.arrayContaining(original.entity.assertions));
+
+  const noteEditor = await issue('Note editor', ['update'], 'note');
+  expect(noteEditor.status, await noteEditor.clone().text()).toBe(201);
+  const noteGrant = await noteEditor.json();
+  const newTitle = 'Updated title for another person’s card';
+  const editedNote = await fetch(base + '/' + otherParent, {
+    method: 'PATCH', headers: { ...headers, authorization: 'Bearer ' + noteGrant.token },
+    body: JSON.stringify({ kind: 'note', values: { title: newTitle } }),
+  });
+  expect(editedNote.status, await editedNote.clone().text()).toBe(200);
+  expect(await editedNote.json()).toMatchObject({
+    entity: { uid: otherParent },
+    author: { id: noteGrant.access.delegatedBy },
+    delegation: { id: noteGrant.access.id, client: 'Note editor' },
+  });
+  const beforeTitle = beforeEdit.data!.entity.details.find((detail: { name: string }) => detail.name === 'title');
+  expect(await otherParentHistory()).toMatchObject({ data: { entity: { details: expect.arrayContaining([
+    { name: 'title', assertions: expect.arrayContaining([
+      ...beforeTitle.assertions,
+      expect.objectContaining({
+        value: newTitle, author: { id: noteGrant.access.delegatedBy },
+        delegation: { client: 'Note editor', confirmedBy: 'delegated-token' },
+      }),
+    ]) },
+  ]) } } });
 
   const restricted = await send('DELETE', {}, parent.entity.uid);
   expect(restricted.status).toBe(409);
