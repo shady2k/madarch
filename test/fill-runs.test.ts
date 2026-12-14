@@ -832,7 +832,7 @@ test('a run names the generation an earlier run left, that run\'s answer and the
   });
   // The sentence the orchestrator itself writes for a role a kind's key edges require: the fill records the role and the
   // producer generation it evaluated, never the `producer` cause of an `after` edge (the review of ALX-3959, finding 3).
-  const sentence = (await import('../src/fill/wait-cause.js')).missingParentReason([domain], [{ unitId: domain, generation: 3, outcome: 'abstained' }]);
+  const sentence = (await import('../src/fill/wait-cause.js')).missingParentReason([domain], [{ unitId: 'plugin-turns/other:domain', generation: 1, outcome: 'abstained' }, { unitId: domain, generation: 3, outcome: 'abstained' }]);
   await appendProgress(owner, { runId: later, at: 50_011, stage: 'plugin-turns', unitId: term, generation: 1, kind: 'unit-blocked', summary: sentence });
   // The store's question kind keeps its words in `label`; the case states no answer field, so the question reads as the
   // open one it is until a person writes one.
@@ -856,9 +856,8 @@ test('a run names the generation an earlier run left, that run\'s answer and the
     status: 'skipped',
     wait: {
       cause: 'missing-parent', parentKind: domain,
-      producers: [{ unitId: domain, generation: 3, outcome: 'abstained' }],
-      unitId: domain, generation: 3,
-      completion: expect.objectContaining({ reused: true, producedIn: earlier, answer: 'abstained' }),
+      producers: [{ unitId: 'plugin-turns/other:domain', generation: 1, outcome: 'abstained' }, expect.objectContaining({ unitId: domain, generation: 3, outcome: 'abstained', completion: expect.objectContaining({ reused: true, producedIn: earlier, answer: 'abstained' }) })],
+      unitId: 'plugin-turns/other:domain', generation: 1,
       questions: [{ kind: 'question', uid: asked, text: 'Which business areas does madarch serve, and which of them are in scope for the first release?', answer: null }],
     },
   });
