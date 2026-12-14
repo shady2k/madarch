@@ -24,3 +24,17 @@ both steps and verify before opening it. Before reopening writes, rollback
 restores the prior contract and undoes the journal bindings. After reopening
 writes, use item 32's allocation rules for later assertions before undoing
 membership.
+
+The repository maintenance runner takes the private PostgreSQL socket, the
+prospective product folder and the verified transition TSV. Run it against
+the closed copy. It installs the prospective assertion contract without
+resetting the store and commits the bindings with catalogue publication.
+
+```sh
+bun scripts/apply-key-transition.ts <private-socket-directory> <offline-product-folder> <verified-tsv>
+```
+
+The archived Markdown extractor advertises `name` as its key. A prospective
+catalogue for an extracted product needs a producer that supplies the new
+`identifier` values. Retain existing usage edge declarations when their
+history remains part of the product.
