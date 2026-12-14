@@ -882,12 +882,46 @@ const starterKindPredecessors: Readonly<Record<string, readonly string[]>> = {
   ],
 };
 
+/** Planning and requirement starter kinds that gained `origin: person`; their legacy bytes are the current file without that line. */
+const ORIGIN_PERSON_STARTER_KINDS: ReadonlySet<string> = new Set([
+  'requirements/change/change-request.yaml',
+  'requirements/change/impact-analysis.yaml',
+  'requirements/change/requirement-baseline.yaml',
+  'requirements/change/requirement-change.yaml',
+  'requirements/document/requirements-specification.yaml',
+  'requirements/quality/architecturally-significant-requirement.yaml',
+  'requirements/quality/assurance-argument.yaml',
+  'requirements/quality/assurance-case.yaml',
+  'requirements/quality/assurance-claim.yaml',
+  'requirements/quality/quality-characteristic.yaml',
+  'requirements/quality/quality-scenario.yaml',
+  'requirements/statement/acceptance-criterion.yaml',
+  'requirements/statement/user-story.yaml',
+  'work/planning/epic.yaml',
+  'work/planning/feature.yaml',
+  'work/planning/milestone.yaml',
+  'work/planning/stage.yaml',
+]);
+
+/** Digests of legacy starter declarations of the kinds that gained `origin: person`. */
+function legacyOriginPredecessors(asset: string): readonly string[] {
+  if (!ORIGIN_PERSON_STARTER_KINDS.has(asset)) return [];
+  const current = CATALOG_FILES[asset];
+  if (current === undefined || !current.includes('origin: person\n')) return [];
+  return [createHash('sha256').update(current.replace('origin: person\n', '')).digest('hex')];
+}
+
 /** Replaces only known starter bytes, leaving a missing kind or any product variant alone. */
 function updateStarterKinds(productFolder: string): Pick<CatalogueUpdateResult, 'prints' | 'errors'> {
   const folder = realpathSync(productFolder);
   const prints: string[] = [];
   const errors: string[] = [];
-  for (const [asset, predecessors] of Object.entries(starterKindPredecessors)) {
+  const kinds = new Set([
+    ...Object.keys(starterKindPredecessors),
+    ...Object.keys(CATALOG_FILES).filter(asset => legacyOriginPredecessors(asset).length > 0),
+  ]);
+  for (const asset of kinds) {
+    const predecessors = [...(starterKindPredecessors[asset] ?? []), ...legacyOriginPredecessors(asset)];
     const path = join(folder, 'madarch/kinds', asset);
     const entryAtPath = () => withSpanSync('fs.stat', { 'file.path': path }, () => lstatSync(path, { throwIfNoEntry: false }));
     const ownDirectory = () => realpathSync(dirname(path)) === dirname(path);
@@ -1008,6 +1042,9 @@ function writeRegistry(document: Document, registry: { readonly authorities?: YA
  * concept ids without the product's own vocabulary being rewritten. The product's file keeps its formatting: the
  * document that is written is the one that was read, with the missing rules added in the starter's own flow style on one
  * line each and the registry written as the starter writes it.
+ *
+ * Unmodified legacy starter planning and requirements kinds also gain their new person origin. Customized kinds are
+ * never rewritten. The running product's manifest watcher republishes changed declarations.
  *
  * A product with no manifest has nothing to update (it is a draft), and a manifest the YAML reader refuses is reported as
  * the file it is, never rewritten.

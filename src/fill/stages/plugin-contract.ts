@@ -70,6 +70,7 @@ function edgeContractsOf(manifest: KindsManifest): EdgeContract[] {
   const edges: EdgeContract[] = [];
   const waiver = manifest.semanticBindings?.get('priority-waiver');
   const waiverEdges = new Set(Object.values(waiver?.edges ?? {}).map(edge => edge.kind));
+  const reservationEdges = new Set(Object.values(manifest.semanticBindings?.get('subtree-hold')?.edges ?? {}).map(edge => edge.kind));
   const deferred = new Set(deferredEdgesOf(manifest));
   for (const edge of [...(manifest.edges?.values() ?? [])].sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0))) {
     if (deferred.has(edge)) continue;
@@ -79,7 +80,7 @@ function edgeContractsOf(manifest: KindsManifest): EdgeContract[] {
     edges.push({
       // Every declared edge keeps an opinion table, even with no fields of its own: the table holds the statement that
       // the edge exists and who made it, which is what a complete answer is compared with and removed by.
-      ...edge.systemBase, ...(waiverEdges.has(edge.name) ? { requiresWorkOrderOverride: true } : {}), ...(edge.contractUid === undefined ? {} : { contractUid: edge.contractUid }), name: edge.name,
+      ...edge.systemBase, ...(waiverEdges.has(edge.name) ? { requiresWorkOrderOverride: true } : {}), ...(reservationEdges.has(edge.name) ? { queueOwned: true } : {}), ...(edge.contractUid === undefined ? {} : { contractUid: edge.contractUid }), name: edge.name,
       ...(edge.systemBase === undefined ? { table: generatedTableName(edge.name, 'edge') } : edge.systemBase.table === undefined ? {} : { table: edge.systemBase.table }),
       cardinality: edge.cardinality,
       ...(edge.behaviour === undefined ? {} : { behaviour: edge.behaviour }),

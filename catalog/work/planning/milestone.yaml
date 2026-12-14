@@ -26,6 +26,7 @@ relation-constraints:
   - work.depends-on
 template-policy: page
 source: graph
+origin: person
 fields:
 - name: name
   type: text

@@ -15,6 +15,7 @@ relation-constraints:
   in:
   - refines
 template-policy: none
+origin: person
 labels:
   en:
     one: Requirement change

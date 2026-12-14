@@ -121,6 +121,7 @@ export interface VertexContract {
 }
 
 export interface EdgeContract {
+  readonly queueOwned?: true;
   readonly requiresWorkOrderOverride?: true;
   readonly behaviour?: LinkBehaviour;
   readonly contractUid?: string;

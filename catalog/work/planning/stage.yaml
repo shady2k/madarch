@@ -28,6 +28,7 @@ relation-constraints:
   - stage.contains
 template-policy: page
 source: graph
+origin: person
 fields:
 - name: name
   type: text

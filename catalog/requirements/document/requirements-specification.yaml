@@ -15,6 +15,7 @@ relation-constraints:
   in:
   - documents
 template-policy: none
+origin: person
 labels:
   en:
     one: Requirements specification

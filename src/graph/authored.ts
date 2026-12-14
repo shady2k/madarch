@@ -15,16 +15,24 @@ import { activeExistenceSql, assertionRevision, loadAssertions, loadAssertionsBa
 import { activateGraphProducer, producerIdentityOf, requirePublicationBinding, type ProducerBinding } from './producer-binding.js';
 import { selectAssertions } from './assertion-selection.js';
 import { catalogueRequests, parseRequest } from './door-contract.js';
-import { fieldPath, fits, GraphRefusal } from './validation.js';
+import { fieldPath, fits, GraphRefusal, validateFields } from './validation.js';
 import { entityId, EntityIdRefusal, resolveEntityId } from './entity-id.js';
 import { creatingOperationOf, personWordsOf, requestBytes, type PersonRequest, RequestRefusal } from './person-request.js';
 import { readPublishedManifestWithRevision } from './manifest-publication.js';
 
 export type AuthoredAction = 'list' | 'read' | 'create' | 'edit' | 'delete' | 'schema';
+export interface AuthoredLink {
+  readonly edge: string;
+  readonly target: string;
+  readonly side?: 'from' | 'to';
+  readonly discriminator?: string;
+  readonly values?: Readonly<Record<string, unknown>>;
+}
 export interface AuthoredArguments {
   readonly uid?: string;
   readonly values?: Readonly<Record<string, unknown>>;
   readonly keyEdges?: Readonly<Record<string, string>>;
+  readonly links?: readonly AuthoredLink[];
   readonly catalogueRevision?: string;
   readonly words?: string;
   readonly ifRevision?: string;
@@ -103,6 +111,59 @@ async function resolveAuthoredKeyEdges(tx: OuterTransaction, contract: GraphCont
   })));
 }
 
+async function resolveAuthoredLinks(tx: OuterTransaction, contract: GraphContract, kind: string, links: readonly AuthoredLink[] | undefined) {
+  const prepared = (links ?? []).map((link, index) => {
+    const path = fieldPath('/links', String(index));
+    const edge = contract.edge.find(held => held.name === link.edge);
+    if (edge === undefined || edge.capability === 'system' || edge.reservedCapability === true || edge.requiresWorkOrderOverride === true || edge.queueOwned === true) {
+      const refusal = new GraphRefusal(fieldPath(path, 'edge'), 'a declared catalog edge', link.edge);
+      throw new AuthoredRefusal(400, refusal.message, undefined, refusal);
+    }
+    const side = link.side ?? 'from';
+    const ownEnds = endpointKindNames(side === 'from' ? edge.from : edge.to, contract.vertex);
+    if (!ownEnds.includes(kind)) {
+      const refusal = new GraphRefusal(fieldPath(path, 'side'), 'an edge end that admits ' + JSON.stringify(kind), side, 'END_KIND_INVALID');
+      throw new AuthoredRefusal(400, refusal.message, undefined, refusal);
+    }
+    if (edge.repeats && link.discriminator === undefined) {
+      const refusal = new GraphRefusal(fieldPath(path, 'discriminator'), 'a discriminator for a repeating edge', link.discriminator ?? null);
+      throw new AuthoredRefusal(400, refusal.message, undefined, refusal);
+    }
+    if (link.discriminator !== undefined && !edge.repeats) {
+      const refusal = new GraphRefusal(fieldPath(path, 'discriminator'), 'no discriminator on a non-repeating edge', link.discriminator);
+      throw new AuthoredRefusal(400, refusal.message, undefined, refusal);
+    }
+    if (link.values !== undefined) {
+      try { validateFields(edge.fields, link.values, fieldPath(path, 'values')); }
+      catch (error) {
+        if (error instanceof GraphRefusal) throw new AuthoredRefusal(400, error.message, undefined, error);
+        throw error;
+      }
+    }
+    const targetKinds = endpointKindNames(side === 'from' ? edge.to : edge.from, contract.vertex);
+    return { link, path, edge, side, targetKinds };
+  });
+  if (prepared.length === 0) return [];
+  const targets = await withSpan('graph.authored.linkTargets', {}, () => tx.query<{ uid: string; kind: string }>(
+    `SELECT n.uid::text AS uid, k.name AS kind FROM node n JOIN entity k ON k.id=n.entity_id
+     WHERE n.uid=ANY($1::uuid[]) AND n.context_id=1 AND graph_vertex_active(n.id,k.name,1)`,
+    [prepared.map(item => item.link.target)],
+  ));
+  const byUid = new Map(targets.rows.map(target => [target.uid, target.kind]));
+  return prepared.map(({ link, path, edge, side, targetKinds }) => {
+    const target = byUid.get(link.target);
+    if (target === undefined || !targetKinds.includes(target)) {
+      const refusal = new GraphRefusal(fieldPath(path, 'target'), 'an active entity of a declared endpoint kind', link.target, 'TARGET_MISSING');
+      throw new AuthoredRefusal(404, refusal.message, undefined, refusal);
+    }
+    return {
+      edge, side, target: { kind: target, uid: link.target, key: {} },
+      ...(link.discriminator === undefined ? {} : { discriminator: link.discriminator }),
+      ...(link.values === undefined ? {} : { values: link.values }),
+    };
+  });
+}
+
 function validate(fields: readonly FieldContract[], values: Readonly<Record<string, unknown>>, required: boolean): void {
   for (const name of Object.keys(values)) if (!fields.some((field) => field.name === name)) throw new AuthoredRefusal(400, `field ${JSON.stringify(name)}: not declared by this kind`);
   for (const field of fields) {
@@ -171,6 +232,10 @@ export async function authoredEntity(tx: OuterTransaction, manifest: KindsManife
       for (const role of vertex!.keyEdges ?? []) {
         permissions.push({ kind: role.edge, properties: ['$exists'], assert: action === 'create', retractOwn: action === 'delete' });
       }
+    }
+    if (delegation !== undefined && (action === 'create' || action === 'edit')) {
+      // A delegated authored write links through the declared edges of the kind it was granted; the target is read only.
+      for (const link of resolvedLinks) permissions.push({ kind: link.edge.name, properties: ['$exists', ...Object.keys(link.values ?? {})], assert: true, retractOwn: false });
     }
     bindWriteCapability(tx, { ...admitted, permissions });
     if (properties.length > 0) {
@@ -263,6 +328,7 @@ export async function authoredEntity(tx: OuterTransaction, manifest: KindsManife
   const values = args.values ?? {};
   const declaredFields = new Set(declaration.fields?.map(field => field.name) ?? []);
   validate(vertex.fields.filter(field => declaredFields.has(field.name)), values, action === 'create');
+  const resolvedLinks = action === 'create' || action === 'edit' ? await resolveAuthoredLinks(tx, contract, kind, args.links) : [];
   let address: EntityRefDraft;
   if (node === undefined) {
     const key = Object.fromEntries(vertex.key.map((name) => [name, values[name]])) as Record<string, KeyValueDraft>;
@@ -294,8 +360,15 @@ export async function authoredEntity(tx: OuterTransaction, manifest: KindsManife
   }
   const opinionValues = Object.fromEntries(Object.entries(values).filter(([name]) => !vertex.key.includes(name)));
   if (action !== 'create') await authorize();
+  const linked = [...(link?.(address) ?? []), ...resolvedLinks.map(({ edge, side, target, discriminator, values }) => ({
+    kind: edge.name,
+    from: side === 'from' ? address : target,
+    to: side === 'from' ? target : address,
+    ...(discriminator === undefined ? {} : { discriminator }),
+    ...(values === undefined ? {} : { values }),
+  }))];
   await publishGraphDrafts(tx, contract, { vertices: [{ ...address, values: opinionValues, selectedFields: Object.keys(opinionValues), producer, producerVersion: '1' }],
-    edges: link?.(address).map(edge => ({ ...edge, producer, producerVersion: '1' })),
+    edges: linked.map(edge => ({ ...edge, producer, producerVersion: '1' })),
     removals: [],
   }, 1);
   return { ...result, entity: await view(canonical(node)) };
