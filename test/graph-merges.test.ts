@@ -43,13 +43,16 @@ test.each(['subjectIds','subjectUids','subjectKeys'] as const)('readKindsAsserti
  }finally{await f.owner.close();}
 });
 test('a verified key transition keeps previous addresses and accepts edits through both keys', async () => {
- const legacy=withAssertionContract({...productContract,vertex:productContract.vertex.map(kind=>kind.name==='sample'
+ const usage = {...productContract.edge[0]!,name:'uses',from:['other'],to:['sample'],
+  cardinality:{from:{min:0,max:null},to:{min:0,max:null}}};
+ const product = {...productContract,edge:[...productContract.edge,usage]};
+ const legacy=withAssertionContract({...product,vertex:product.vertex.map(kind=>kind.name==='sample'
   ? {...kind,fields:[...kind.fields,{name:'identifier',type:'text',nullable:true}]} : kind)});
  const f=await fixture(legacy);
  try {
   const {prepareGraphSchema}=await import('../src/adapters/schemas/graph.js');
   const {keyUid}=await import('../src/graph/uid.js');
-  const next=withAssertionContract({...productContract,vertex:productContract.vertex.map(kind=>kind.name==='sample'
+  const next=withAssertionContract({...product,vertex:product.vertex.map(kind=>kind.name==='sample'
    ? {...kind,key:['identifier'],fields:[...kind.fields,{name:'identifier',type:'text'}]} : kind)});
   const row=f.rows.find(row=>row.values.note==='one')!;
   const second=f.rows.find(legacy=>legacy.id!==row.id)!;
@@ -62,8 +65,13 @@ test('a verified key transition keeps previous addresses and accepts edits throu
   await f.owner.transaction('write',async tx=>{
    await bindTestWriteCapability(tx,legacy);
    await publishGraphDrafts(tx,legacy,{vertices:[{kind:'sample',key:{name:'two'},
-    values:{identifier:'different'},producer:'fixture',producerVersion:'1'}],removals:[]});
+    values:{identifier:'different'},producer:'fixture',producerVersion:'1'}],removals:[],
+    edges:[{kind:'uses',from:{kind:'other',key:{name:'parent'}},to:{kind:'sample',key:{name:'one'}},
+     producer:'fixture',producerVersion:'1',evidence:f.input.evidence}]});
   });
+  const inbound=await f.owner.transaction('snapshot',tx=>readKindAssertions(tx,'edge','uses',[],
+   {contract:legacy,edgeEndpoints:{direction:'to',ids:[row.id]}}));
+  expect(inbound).toHaveLength(1);
   await prepareGraphSchema(f.owner,next);
   const resolver=bindGraphProducer(f.owner,next,{principal:f.resolver.principal,vertices:{sample:['note']},edges:{},actions:['assert','merge']});
   const write=(address:{key:Record<string,string>;uid?:string},note:string)=>f.owner.transaction('write',async tx=>{
@@ -103,13 +111,13 @@ test('a verified key transition keeps previous addresses and accepts edits throu
   const records=await f.owner.transaction('snapshot',tx=>readKindsAssertions(tx,[
    {sort:'vertex',kind:'sample',fields:['note'],subjectUids:[row.uid]},
    {sort:'vertex',kind:'sample',fields:['note'],subjectKeys:[alias.key]},
-   {sort:'edge',kind:'shared',fields:[],edgeEndpoints:{direction:'from',ids:[row.id]}},
+   {sort:'edge',kind:'uses',fields:[],edgeEndpoints:{direction:'to',ids:[row.id]}},
   ],{contract:next}));
   expect(records[0]?.map(record=>record.id)).toEqual([row.id]);
   expect(records[1]?.map(record=>record.id)).toEqual([row.id]);
   expect(records[1]?.[0]?.assertions.filter(assertion=>assertion.property==='note').map(assertion=>assertion.value))
    .toEqual(expect.arrayContaining(['one','edited by old UID','edited by new key']));
-  expect(records[2]).toHaveLength(1);
+  expect(records[2]).toEqual(inbound);
  } finally {await f.owner.close();}
 });
 

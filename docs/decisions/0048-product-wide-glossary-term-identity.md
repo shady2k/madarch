@@ -6,8 +6,8 @@ A glossary term names a concept in one product. Its stable key is the product-sc
 `identifier`. Preferred labels, synonyms and definitions can change, and distinct
 concepts can share a label. A term fill can use the product and source material as
 evidence without a business-domain prerequisite. The product root only orders the
-plan, as specified in [0043](0043-ordering-and-required-fill-parents.md).
-Documents refer to terms through `uses`. The training reference may additionally
+plan, as specified in [0043](0043-ordering-and-required-fill-parents.md). A person
+can author a term as soon as the catalogue is published. Documents refer to terms through `uses`. The training reference may additionally
 record a domain association.
 
 The transition takes an explicit, reviewed table of old and new identities.
