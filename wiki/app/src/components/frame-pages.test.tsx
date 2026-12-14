@@ -269,6 +269,7 @@ test('the settings page lists a delegated token and refreshes its row after revo
   const findTokenRow = () => [...page.container.querySelectorAll('tr')]
     .find(row => row.cells[0]?.textContent === ACCESS_TOKEN.name);
   try {
+    expect(page.container.querySelector('button[aria-label="Действует до: —"]')).not.toBeNull();
     const row = findTokenRow();
     expect(row?.textContent).toContain('demo.doc');
     const revoke = row?.querySelector('button');

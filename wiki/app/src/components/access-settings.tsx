@@ -6,6 +6,7 @@ import { Alert, AlertDescription } from './ui/alert.js';
 import { Button } from './ui/button.js';
 import { Checkbox } from './ui/checkbox.js';
 import { ChoiceMenu } from './ui/choice-menu.js';
+import { DateTimeField } from './ui/date-time-field.js';
 import { Input } from './ui/input.js';
 import { InlineCode } from './ui/inline-content.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table.js';
@@ -42,9 +43,8 @@ export function AccessSettings({ base }: { readonly base: string }) {
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [secret, setSecret] = useState<string | null>(null);
-  const expires = new Date(expiry);
   const disabledReason = connection.offline ? t('connection.actionsDisabled') : working ? t('settings.access.working') : null;
-  const valid = name.trim() !== '' && expires.getTime() > Date.now() && selectedActions.length > 0 &&
+  const valid = name.trim() !== '' && Date.parse(expiry) > Date.now() && selectedActions.length > 0 &&
     (allKinds || selectedKinds.length > 0);
   const date = (value: string | null) => value === null ? t('settings.access.none') : new Date(value).toLocaleString(i18n.language);
   const report = (failure: unknown) => {
@@ -59,7 +59,7 @@ export function AccessSettings({ base }: { readonly base: string }) {
     try {
       const issued = await command<{ token: string }>(base, tokenPath, {
         method: 'POST', body: JSON.stringify({
-          name, productScope: product, actions: selectedActions, expiresAt: expires.toISOString(),
+          name, productScope: product, actions: selectedActions, expiresAt: expiry,
           ...(allKinds ? {} : { kinds: selectedKinds }),
         }),
       });
@@ -126,9 +126,16 @@ export function AccessSettings({ base }: { readonly base: string }) {
         <Checkbox checked={selectedKinds.includes(kind)} onCheckedChange={value => setKinds(held => toggle(held, kind, value === true))} />
         {kind}
       </FieldLabel>)}</Stack>}
-      <FieldLabel stacked small>{t('settings.access.expiry')}
-        <Input type="datetime-local" value={expiry} onInput={event => setExpiry(event.currentTarget.value)} />
-      </FieldLabel>
+      <Stack gap={1}>
+        <Paragraph small>{t('settings.access.expiry')}</Paragraph>
+        <DateTimeField label={t('settings.access.expiry')} value={expiry} onChange={setExpiry} locale={i18n.language}
+          labels={{
+            none: t('settings.access.none'), title: t('logs.dateTime.title'), clear: t('logs.dateTime.clear'),
+            done: t('logs.dateTime.done'), hour: t('logs.dateTime.hour'), minute: t('logs.dateTime.minute'),
+            second: t('logs.dateTime.second'), previous: t('logs.dateTime.previous'), next: t('logs.dateTime.next'),
+            close: t('logs.dateTime.close'),
+          }} />
+      </Stack>
       <Button variant="default" size="default" disabled={disabledReason !== null || !valid}
         disabledReason={disabledReason ?? t('settings.access.required')} onClick={() => void create()}>{t('settings.access.create')}</Button>
       {secret === null ? null : <Alert variant="warning">

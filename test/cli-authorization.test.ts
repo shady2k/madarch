@@ -105,7 +105,7 @@ test('CLI signs in explicitly, selects one credential, and keeps fill credential
       expect(invalid.status, method + ' ' + path).toBe(400);
       expect(['SCHEMA_INVALID', 'INVALID_ARGUMENT'], method + ' ' + path).toContain((await invalid.json()).error.code);
       if (method !== 'GET') {
-        for (const field of ['author', 'initiator', 'client', 'delegatedBy']) {
+        for (const field of ['author', 'initiator', 'client', 'delegatedBy', 'delegated_by']) {
           const invalid = await fetch(address, { ...options, body: JSON.stringify({ [field]: 'example' }) });
           expect(invalid.status, method + ' ' + path + ' ' + field).toBe(400);
           const error = (await invalid.json()).error;
@@ -139,6 +139,13 @@ test('CLI signs in explicitly, selects one credential, and keeps fill credential
       expect(issued.exit, issued.err).toBe(0);
       const { token: delegated, access: grant } = JSON.parse(issued.out);
       const rights = { headers: headers(delegated) };
+      for (const command of [['plugin', 'check', product], ['fill', '--probe-acp']]) {
+        const local = await run([...command, '--api-url', base, '--json'], { MADARCH_TOKEN: delegated });
+        expect(local.exit, command.join(' ')).toBe(1);
+        expect(JSON.parse(local.out).error).toMatchObject({
+          code: 'INVALID_TOKEN', message: expect.stringContaining('personal CLI credential'),
+        });
+      }
       const store = await db.run(tx => tx.query<{ secret_hash: string }>('SELECT secret_hash FROM auth_delegated_tokens WHERE id = $1', [grant.id]));
       expect(store.rows[0]?.secret_hash).toBe(createHash('sha256').update(delegated).digest('hex'));
       const listed = await access('list');

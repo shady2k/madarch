@@ -7,7 +7,7 @@ import { decodeValue, operationPath } from '../operations/http-values.js';
 import { operations } from '../operations/registry.js';
 import type { WorkImportReport } from '../operations/work.js';
 import { withSpan } from '../obs/trace.js';
-import { apiAddress, CredentialError, resolveCliCredential, verifyCliCredential } from './cli-authorization.js';
+import { apiAddress, CredentialError, resolveCliCredential, verifyPersonCliCredential } from './cli-authorization.js';
 import { credentialHelp, fillAccessToken } from '../operations/credentials.js';
 import { daemonUrl } from './daemon.js';
 import { productsHome } from './home.js';
@@ -273,8 +273,7 @@ async function localRequest(entry: Operation, options: LocationOptions, input: u
   try {
     if (process.env.MADARCH_RUN_TOKEN !== undefined) throw new CredentialError('Local operations are unavailable during a fill attempt.');
     const { origin } = operationUrl(options);
-    const credential = await resolveCliCredential(origin, options.tokenFile);
-    await verifyCliCredential(origin, credential);
+    await verifyPersonCliCredential(origin, options.tokenFile);
   } catch (error) {
     return requestFailure(error, options);
   }
@@ -315,7 +314,7 @@ async function localRequest(entry: Operation, options: LocationOptions, input: u
 }
 
 export function configureOperationCommands(root: Command, name: string, accept: (exit: number) => void, argv: readonly string[]): void {
-  root.description(({ graph: 'Read the product graph and pinned source text', describe: 'Discover the operation contract', entity: 'List and author entities', work: 'List, author and reserve work', plugin: 'Check and run local extraction plugins', fill: 'Plan, start, inspect and control product fills' } as Record<string, string>)[name] ?? name);
+  root.description(({ graph: 'Read the product graph and pinned source text', describe: 'Discover the operation contract', entity: 'List and author entities', work: 'List, author and reserve work', plugin: 'Check and run local extraction plugins', fill: 'Plan, start, inspect and control product fills', access: 'Manage delegated access tokens' } as Record<string, string>)[name] ?? name);
   const audience = process.env.MADARCH_RUN_TOKEN === undefined ? 'published' : 'attempt';
   if (audience === 'published') root.addHelpText('after', '\n' + credentialHelp);
   if (name === 'fill' && audience === 'published') {
@@ -334,7 +333,7 @@ export function configureOperationCommands(root: Command, name: string, accept: 
       }
       try {
         const { origin } = operationUrl(options);
-        await verifyCliCredential(origin, await resolveCliCredential(origin, options.tokenFile));
+        await verifyPersonCliCredential(origin, options.tokenFile);
       } catch (error) {
         accept(requestFailure(error, options));
         return;

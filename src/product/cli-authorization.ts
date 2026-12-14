@@ -53,6 +53,14 @@ export async function verifyCliCredential(origin: string, credential: Credential
   if (response?.status !== 204) throw new Error(`The server could not verify the ${credential.source} credential.`);
 }
 
+export async function verifyPersonCliCredential(origin: string, tokenFile?: string): Promise<void> {
+  const credential = await resolveCliCredential(origin, tokenFile);
+  if (!cliAccessToken.safeParse(credential.token).success) {
+    throw new CredentialError('Local operations require a personal CLI credential. Sign in with madarch auth login.');
+  }
+  await verifyCliCredential(origin, credential);
+}
+
 async function signInInput(origin: string): Promise<string> {
   if (!process.stdin.isTTY) return (await Bun.stdin.text()).trim();
   console.error(`Paste the one-time sign-in link for ${origin} (madarch login --no-open).`);
