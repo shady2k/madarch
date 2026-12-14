@@ -22,6 +22,7 @@ import { wikiWords } from './wiki-words.js';
 import { stopChildWithin } from './child-stop.js';
 import { Command, CommanderError, Option } from 'commander';
 import { credentialHelp } from '../operations/credentials.js';
+import { configureConnectCommand } from './cli-pairing.js';
 import { configureAuthCommands } from './cli-authorization.js';
 import { configureOperationCommands } from './graph-cli.js';
 import { operations } from '../operations/registry.js';
@@ -64,12 +65,14 @@ const SHORT_HELP = [
   'Server:',
   '  start     Start one background server for every product',
   '  auth      Sign the CLI in to a server',
+  '  connect   Pair a client with a person’s approval in the wiki',
   '  login     Print a one-time browser sign-in link',
   '  stop      Stop the background server',
   '  status    Show it: address, pid, uptime, products',
   '',
   'Tools:',
   "  work      List, author and reserve work in the product graph",
+  '  catalogue Update the starter declarations of an existing product',
   "  graph     Read the product graph: schema, search, show or text",
   "  access    Manage delegated access tokens",
   "  describe  Discover the operation contract",
@@ -92,6 +95,7 @@ function commandHelp(command: string): string {
   const flags: string[] = [];
   if (spec.flags.home) flags.push('  --home <folder>       Products home');
   if (spec.flags.product) flags.push('  --product <folder>    Product folder');
+  if (spec.flags.kindsOnly) flags.push('  --kinds-only          Update only registered kind declarations');
   if (spec.flags.port) {
     flags.push('  --port <n>            Wiki port (default 4180)');
     // The commands that serve through the products home's one server
@@ -112,7 +116,10 @@ function commandHelp(command: string): string {
   if (spec.flags.yes) flags.push('  --yes                 Confirm without prompting');
   if (spec.flags.json) flags.push('  --json                Print machine-readable facts');
   const usage = `madarch ${command}${positionals}${command === 'repo' ? ' [--source <path>] [--mode <link|move|clone>] [--branch <name>] [--product <folder>]' : ''}`;
-  return [`usage: ${usage}`, '', ...(flags.length ? ['Options:', ...flags] : []), '', `Example: ${usage.split(' [')[0]}`].join('\n');
+  const details = command === 'catalogue'
+    ? ['Add missing starter rules and registry entries, and update known unchanged starter kind files.', 'Review reported skips for locally modified declarations.', '']
+    : [];
+  return [`usage: ${usage}`, '', ...details, ...(flags.length ? ['Options:', ...flags] : []), '', `Example: ${usage.split(' [')[0]}`].join('\n');
 }
 
 async function whereHelp(): Promise<string> {
@@ -137,11 +144,12 @@ interface CommandSpec {
   /** The positional words it takes, in order; a trailing ? marks an optional word. */
   positionals: readonly string[];
   /** The flags it takes, beside the ones they both share. */
-  flags: { home: boolean; product: boolean; port: boolean; open: boolean; branch: boolean; yes: boolean; source?: boolean; mode?: boolean; host?: boolean; run?: boolean; store?: boolean; template?: boolean; slow?: boolean; json?: boolean };
+  flags: { home: boolean; product: boolean; port: boolean; open: boolean; branch: boolean; yes: boolean; source?: boolean; mode?: boolean; host?: boolean; run?: boolean; store?: boolean; template?: boolean; slow?: boolean; json?: boolean; kindsOnly?: boolean };
 }
 
 /** The specs the subcommands answer to, whole. */
 export const COMMANDS: Record<string, CommandSpec> = {
+  connect: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
   auth: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
   start: { positionals: [], flags: { home: true, product: false, port: true, open: true, branch: false, yes: false, host: true } },
   login: { positionals: [], flags: { home: true, product: false, port: false, open: true, branch: false, yes: false } },
@@ -167,9 +175,8 @@ export const COMMANDS: Record<string, CommandSpec> = {
   rename: { positionals: ['name'], flags: { home: false, product: true, port: false, open: false, branch: false, yes: false } },
   remote: { positionals: ['url'], flags: { home: false, product: true, port: false, open: false, branch: false, yes: false } },
   repo: { positionals: ['verb', 'name', 'url'], flags: { home: false, product: true, port: false, open: false, branch: true, yes: false, source: true, mode: true } },
-  // Writes the starter rules a product's manifest does not declare (ALX-3472): a rule the engine gained reaches a
-  // product that already existed only through the product's own file, and this is that path made explicit.
-  catalogue: { positionals: ['verb'], flags: { home: false, product: true, port: false, open: false, branch: false, yes: false } },
+  // Updates the starter declarations in the product's working tree.
+  catalogue: { positionals: ['verb'], flags: { home: false, product: true, port: false, open: false, branch: false, yes: false, kindsOnly: true } },
   bootstrap: { positionals: [], flags: { home: false, product: true, port: false, open: false, branch: false, yes: false } },
   clone: { positionals: ['url'], flags: { home: true, product: false, port: false, open: false, branch: false, yes: false } },
   version: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
@@ -187,6 +194,7 @@ interface Parsed {
   open: boolean;
   branch: string | undefined;
   yes: boolean;
+  kindsOnly?: boolean;
   source: string | undefined;
   mode: RepoConnectMode | undefined;
   host: string | undefined;
@@ -211,12 +219,14 @@ const OPTIONS = {
   store: '--store <folder>',
   template: '--template <id>',
   yes: '--yes',
+  kindsOnly: '--kinds-only',
   json: '--json',
 } satisfies Partial<Record<keyof CommandSpec['flags'], string>>;
 
 const NO_VALUE = new Map([
   ['--yes', 'it answers the prompt the command would ask'],
   ['--no-open', 'it says whether the browser is opened'],
+  ['--kinds-only', 'it limits the update to registered kind declarations'],
 ]);
 
 class CliRefusal extends Error {
@@ -292,6 +302,7 @@ function configureProductCommand(
   const child = program.command(name);
   if (native !== undefined) {
     if (name === 'auth') configureAuthCommands(child, native.acceptExit);
+    else if (name === 'connect') configureConnectCommand(child, native.acceptExit);
     else configureOperationCommands(child, name, native.acceptExit, [name, ...given]);
     return;
   }
@@ -300,7 +311,7 @@ function configureProductCommand(
   const options = (Object.keys(OPTIONS) as (keyof typeof OPTIONS)[])
     .filter(key => spec.flags[key]).map(key => new Option(OPTIONS[key]));
   const flags = options.filter(option => option.long !== '--json')
-    .map(option => option.long === '--no-open' ? option.long : `${option.long} <value>`).join(', ');
+    .map(option => option.required ? `${option.long} <value>` : option.long).join(', ');
   const repeatable = new Set(['--no-open', '--json']);
   let earliest: { index: number; refusal: CliRefusal } | undefined;
   const refuseAt = (index: number, refusal: CliRefusal) => {
@@ -397,7 +408,7 @@ type CommanderOptions = Omit<Parsed, 'words' | 'open' | 'yes' | 'json'> & {
 const operationGroups = new Set(operations.flatMap(entry => entry.command === undefined ? [] : [entry.command[0]!]));
 
 function usesNativeCommands(args: readonly string[]): boolean {
-  return args[0] === 'auth' || operationGroups.has(args[0]!);
+  return args[0] === 'auth' || args[0] === 'connect' || operationGroups.has(args[0]!);
 }
 
 export function createProductCommand(
@@ -418,7 +429,7 @@ export function createProductCommand(
     if (native && !attemptRoot && name !== args[0]) continue;
     if (native && attempt &&
         !operations.some(entry => entry.command?.[0] === name && entry.audiences.includes('attempt'))) continue;
-    if (native && !attempt && name !== 'auth' &&
+    if (native && !attempt && name !== 'auth' && name !== 'connect' &&
         !operations.some(entry => entry.command?.[0] === name && (entry.audiences.includes('published') || entry.audiences.includes('local')))) continue;
     configureProductCommand(program, name, spec, given, input, value => { parsed = value; }, native
       ? { acceptExit: code => { exit = code; } } : undefined);
@@ -769,11 +780,11 @@ function productHomeOf(named: string | undefined): string {
   if (command === 'catalogue') {
     const verb = parsed.words[0];
     if (verb !== 'update') {
-      console.error(`usage: madarch catalogue update [--product <folder>]\n\n  update  Add missing starter rules and upgrade unchanged legacy starter kinds`);
+      console.error(commandHelp('catalogue'));
       return 2;
     }
     const { catalogueUpdateCommand } = await import('./lifecycle.js');
-    return report(catalogueUpdateCommand({ folder: parsed.product, cwd: process.cwd() }), parsed.json);
+    return report(catalogueUpdateCommand({ folder: parsed.product, cwd: process.cwd(), kindsOnly: parsed.kindsOnly === true }), parsed.json);
   }
   if (command === 'clone') return runClone(parsed);
 

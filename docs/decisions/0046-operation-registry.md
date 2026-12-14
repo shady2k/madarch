@@ -172,3 +172,11 @@ Locally, `bun run check:privacy -- origin/main` reads the same external
 pattern files as the pre-commit hook. The range check scans the index, working
 tree, untracked files and individual commits since the base, including a
 private addition removed by a later commit.
+
+## Amendment — client pairing
+
+Pairing approvals and rejections use the published operation registry with
+the `access` permission. The wiki uses three person-only HTTP operations
+to list, approve and reject requests. The two exact pre-login endpoints and
+the `madarch connect` command serve the installation before a client holds
+any product credential. See [0031](0031-madarch-wiki-first-roles-and-identity.md).

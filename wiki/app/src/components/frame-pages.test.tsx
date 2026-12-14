@@ -144,6 +144,7 @@ beforeEach(async () => {
     if (url.pathname.endsWith('/api/reset')) return await (pendingReset?.promise ?? answer(RESET));
     if (url.pathname.endsWith('/api/start-fresh')) return answer({ plan: RESET, fill: {} });
     if (url.pathname.endsWith('/api/agents')) return answer({ agents: agentOffers, chosen: null });
+    if (url.pathname.endsWith('/api/pairing-requests')) return answer({ data: [] });
     if (url.pathname.endsWith('/api/settings')) {
       if (method === 'POST') {
         const asked = body as { pluginsUnconfined?: boolean } | null;

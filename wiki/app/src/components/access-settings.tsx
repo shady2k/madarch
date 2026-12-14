@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useConnection } from '../connection.js';
 import { command, isOffline, useCommandRead } from './command.js';
@@ -12,6 +12,7 @@ import { InlineCode } from './ui/inline-content.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table.js';
 import { FieldLabel, InlineGroup, Paragraph, Stack } from './ui/typography.js';
 
+const pairingPath = '/api/pairing-requests';
 const tokenPath = '/api/access-tokens';
 const actions = ['read', 'create', 'update', 'delete'] as const;
 type Action = typeof actions[number];
@@ -26,6 +27,13 @@ type Token = {
 };
 type Tokens = { data: Token[]; catalogueKinds: string[] };
 
+type Grant = { name: string; productScope: Product; actions: Action[]; kinds?: string[]; expiresAt: string };
+type PairingRequest = {
+  id: string;
+  proposedName: string;
+  proposal: { product: string | null; actions: Action[] | null; kinds: string[] | null; expiresAt: string | null } | null;
+};
+
 function toggle<T>(held: T[], item: T, selected: boolean): T[] {
   return selected ? [...held, item] : held.filter(value => value !== item);
 }
@@ -34,39 +42,52 @@ export function AccessSettings({ base }: { readonly base: string }) {
   const { t, i18n } = useTranslation();
   const connection = useConnection();
   const tokens = useCommandRead<Tokens>(`access-tokens:${base}`, signal => command(base, tokenPath, { signal }));
-  const [name, setName] = useState('');
-  const [product, setProduct] = useState<Product>('current');
-  const [selectedActions, setActions] = useState<Action[]>([]);
-  const [selectedKinds, setKinds] = useState<string[]>([]);
-  const [allKinds, setAllKinds] = useState(true);
-  const [expiry, setExpiry] = useState('');
+  const pending = useCommandRead<{ data: PairingRequest[] }>(
+    `pairing-requests:${base}`, signal => command(base, pairingPath, { signal, cache: 'no-store' }),
+  );
+  const reloadPending = pending.reload;
+  useEffect(() => {
+    if (connection.offline) return;
+    const timer = setInterval(reloadPending, 3000);
+    return () => clearInterval(timer);
+  }, [connection.offline, reloadPending]);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [secret, setSecret] = useState<string | null>(null);
   const disabledReason = connection.offline ? t('connection.actionsDisabled') : working ? t('settings.access.working') : null;
-  const valid = name.trim() !== '' && Date.parse(expiry) > Date.now() && selectedActions.length > 0 &&
-    (allKinds || selectedKinds.length > 0);
   const date = (value: string | null) => value === null ? t('settings.access.none') : new Date(value).toLocaleString(i18n.language);
   const report = (failure: unknown) => {
     if (!isOffline(failure)) setError(failure instanceof Error ? failure.message : String(failure));
   };
 
-  async function create() {
-    if (!valid || disabledReason !== null) return;
+  async function create(grant: Grant): Promise<boolean> {
+    if (disabledReason !== null) return false;
     setWorking(true);
     setError(null);
     setSecret(null);
     try {
       const issued = await command<{ token: string }>(base, tokenPath, {
-        method: 'POST', body: JSON.stringify({
-          name, productScope: product, actions: selectedActions, expiresAt: expiry,
-          ...(allKinds ? {} : { kinds: selectedKinds }),
-        }),
+        method: 'POST', body: JSON.stringify(grant),
       });
       setSecret(issued.token);
-      setName('');
       tokens.reload();
-    } catch (failure) { report(failure); }
+      return true;
+    } catch (failure) { report(failure); return false; }
+    finally { setWorking(false); }
+  }
+
+  async function decide(id: string, grant?: Grant): Promise<boolean> {
+    if (disabledReason !== null) return false;
+    setWorking(true);
+    setError(null);
+    try {
+      await command(base, pairingPath + '/' + encodeURIComponent(id) + (grant === undefined ? '/reject' : ''), {
+        method: 'POST', body: JSON.stringify(grant ?? {}),
+      });
+      reloadPending();
+      if (grant !== undefined) tokens.reload();
+      return true;
+    } catch (failure) { report(failure); return false; }
     finally { setWorking(false); }
   }
 
@@ -83,6 +104,15 @@ export function AccessSettings({ base }: { readonly base: string }) {
 
   return (
     <Stack gap={3}>
+      {pending.data?.data.map(request => <Stack gap={2} key={request.id}>
+        <Paragraph>{t('settings.access.pairing.request', { name: request.proposedName })}</Paragraph>
+        {request.proposal?.product == null ? null : <Paragraph small>
+          {t('settings.access.pairing.proposedProduct', { product: request.proposal.product })}
+        </Paragraph>}
+        <GrantFields request={request} catalogueKinds={tokens.data?.catalogueKinds ?? []}
+          disabledReason={disabledReason} submit={grant => decide(request.id, grant)}
+          reject={() => decide(request.id)} />
+      </Stack>)}
       {tokens.data === null ? null : <Table>
         <TableHeader><TableRow>
           <TableHead>{t('settings.access.name')}</TableHead>
@@ -105,6 +135,54 @@ export function AccessSettings({ base }: { readonly base: string }) {
             : date(token.revokedAt)}</TableCell>
         </TableRow>)}</TableBody>
       </Table>}
+      <GrantFields catalogueKinds={tokens.data?.catalogueKinds ?? []} disabledReason={disabledReason} submit={create} />
+      {secret === null ? null : <Alert variant="warning">
+        <AlertDescription>
+          <Paragraph>{t('settings.access.once')}</Paragraph>
+          <Paragraph><InlineCode>{secret}</InlineCode></Paragraph>
+          <Button variant="outline" size="default" onClick={() => setSecret(null)}>{t('settings.access.dismiss')}</Button>
+        </AlertDescription>
+      </Alert>}
+      {error ?? pending.error ?? tokens.error ? <Paragraph role="alert">{error ?? pending.error ?? tokens.error}</Paragraph> : null}
+    </Stack>
+  );
+}
+
+
+function GrantFields({ request, catalogueKinds, disabledReason, submit, reject }: {
+  request?: PairingRequest;
+  catalogueKinds: string[];
+  disabledReason: string | null;
+  submit: (grant: Grant) => Promise<boolean>;
+  reject?: () => Promise<boolean>;
+}) {
+  const { t, i18n } = useTranslation();
+  const [name, setName] = useState(request?.proposedName ?? '');
+  const [product, setProduct] = useState<Product>('current');
+  const [selectedActions, setActions] = useState<Action[]>(request?.proposal?.actions ?? []);
+  const [selectedKinds, setKinds] = useState<string[]>(request?.proposal?.kinds ?? []);
+  const [allKinds, setAllKinds] = useState(request?.proposal?.kinds == null);
+  const [expiry, setExpiry] = useState(() => {
+    if (request === undefined) return '';
+    const proposed = request.proposal?.expiresAt;
+    return proposed !== undefined && proposed !== null && Date.parse(proposed) > Date.now()
+      ? proposed : new Date(Date.now() + 30 * 24 * 60 * 60_000).toISOString();
+  });
+  const availableKinds = request === undefined ? selectedKinds : selectedKinds.filter(kind => catalogueKinds.includes(kind));
+  const valid = name.trim() !== '' && Date.parse(expiry) > Date.now() && selectedActions.length > 0 &&
+    (allKinds || availableKinds.length > 0);
+
+  async function apply() {
+    if (!valid || disabledReason !== null) return;
+    const saved = await submit({
+      name, productScope: product, actions: selectedActions, expiresAt: expiry,
+      ...(allKinds ? {} : { kinds: availableKinds }),
+    });
+    if (saved && request === undefined) setName('');
+  }
+
+  return (
+    <>
       <FieldLabel stacked small>{t('settings.access.name')}
         <Input value={name} maxLength={120} onInput={event => setName(event.currentTarget.value)} />
       </FieldLabel>
@@ -122,7 +200,7 @@ export function AccessSettings({ base }: { readonly base: string }) {
         <Checkbox checked={allKinds} onCheckedChange={value => setAllKinds(value === true)} />
         {t('settings.access.allKinds')}
       </FieldLabel>
-      {allKinds ? null : <Stack gap={1}>{tokens.data?.catalogueKinds.map(kind => <FieldLabel key={kind} small>
+      {allKinds ? null : <Stack gap={1}>{catalogueKinds.map(kind => <FieldLabel key={kind} small>
         <Checkbox checked={selectedKinds.includes(kind)} onCheckedChange={value => setKinds(held => toggle(held, kind, value === true))} />
         {kind}
       </FieldLabel>)}</Stack>}
@@ -136,16 +214,16 @@ export function AccessSettings({ base }: { readonly base: string }) {
             close: t('logs.dateTime.close'),
           }} />
       </Stack>
-      <Button variant="default" size="default" disabled={disabledReason !== null || !valid}
-        disabledReason={disabledReason ?? t('settings.access.required')} onClick={() => void create()}>{t('settings.access.create')}</Button>
-      {secret === null ? null : <Alert variant="warning">
-        <AlertDescription>
-          <Paragraph>{t('settings.access.once')}</Paragraph>
-          <Paragraph><InlineCode>{secret}</InlineCode></Paragraph>
-          <Button variant="outline" size="default" onClick={() => setSecret(null)}>{t('settings.access.dismiss')}</Button>
-        </AlertDescription>
-      </Alert>}
-      {error ?? tokens.error ? <Paragraph role="alert">{error ?? tokens.error}</Paragraph> : null}
-    </Stack>
+      <InlineGroup gap={2}>
+        <Button variant="default" size="default" disabled={disabledReason !== null || !valid}
+          disabledReason={disabledReason ?? t('settings.access.required')} onClick={() => void apply()}>
+          {t(request === undefined ? 'settings.access.create' : 'settings.access.pairing.approve')}
+        </Button>
+        {reject === undefined ? null : <Button variant="outline" size="default"
+          disabled={disabledReason !== null} disabledReason={disabledReason ?? ''} onClick={() => void reject()}>
+          {t('settings.access.pairing.reject')}
+        </Button>}
+      </InlineGroup>
+    </>
   );
 }

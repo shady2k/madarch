@@ -19,6 +19,26 @@ Either the product is made again from its template by the new build (`madarch in
 product's own repository left in place), or those three places are brought to `main` inside the running product. Both are
 a rebuild; the choice only decides whether the product's other files are reseeded as well.
 
+## Update catalogue declarations in place
+
+With the new binary, run `madarch catalogue update --product <folder>`. The command adds missing starter
+rules and registry entries. For registered kind upgrades, it replaces an existing kind file only when its
+bytes match a known older starter declaration. For example, the use-case step declaration from before
+person authorship can be updated in place.
+
+For a product with legacy concept IDs and no prefix registry, use
+`madarch catalogue update --kinds-only --product <folder>`. This applies the registered kind upgrades while
+keeping the metadata file intact until the product's concept IDs can be migrated together with the registry.
+
+Each skipped declaration is reported with its path. A skip means the local declaration needs review before
+any change. Missing kinds stay absent. Review the resulting changes in the product's working tree with
+`git diff -- madarch`. You can keep them in the product repository with your normal commit workflow.
+
+A running madarch server watches these files and validates the catalogue before publishing it. If validation
+fails, its log names the findings and readers continue to use the previous publication. When the server
+starts, it validates the working tree before publishing. The update does not start a fill or change
+existing authored records. Plugin sources, plugin locks and page templates still follow the rebuild procedure above.
+
 ## What is not a rebuild
 
 Replacing the binary over an untouched product is not a rebuild. The product keeps the plugin sources and the

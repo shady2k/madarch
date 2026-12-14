@@ -26,7 +26,7 @@ export async function withStorePreparationOwner<T>(work: () => Promise<T>): Prom
   // The scope keeps the pool; preparation only borrows its shutdown lifetime.
   const preparing = (owner: DatabaseOwner): DatabaseOwner => ({
     location: owner.location, ready: owner.ready, allowConcurrentSnapshots: owner.allowConcurrentSnapshots, hasVector: owner.hasVector,
-    transaction: (kind, work, options) => owner.transaction(kind, work, { signal: options?.signal === undefined ? signal : AbortSignal.any([signal, options.signal]) }),
+    transaction: (kind, work, options) => owner.transaction(kind, work, { ...options, signal: options?.signal === undefined ? signal : AbortSignal.any([signal, options.signal]) }),
     // pg-boss owns its transaction batches; only normal transactions borrow cancellation.
     run: owner.run.bind(owner),
     exec: owner.exec.bind(owner),
