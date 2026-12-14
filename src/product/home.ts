@@ -10,9 +10,11 @@
  * makes its scratch folder where a run can still write.
  */
 import { accessSync, constants, mkdirSync, statSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, open, readFile, rename, rm } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { withSpanSync } from '../obs/trace.js';
+import { dirname, join, resolve } from 'node:path';
+import { withSpan, withSpanSync } from '../obs/trace.js';
 
 /** The environment these homes are read from: the process's, or the caller's. */
 export type DraftEnv = Readonly<Record<string, string | undefined>>;
@@ -107,4 +109,32 @@ export function shellWord(word: string): string {
     return code <= 32 || code >= 127 || "'\"\\$`!*?()[]{}<>|&;#~".includes(character);
   });
   return unsafe ? `'${word.replaceAll("'", "'\\''")}'` : word;
+}
+
+/** A CLI profile belongs to the person's configuration and names one server origin. */
+export function cliProfilePath(origin: string): string {
+  const config = process.env.XDG_CONFIG_HOME || join(homeFromEnv(), '.config');
+  return join(config, 'madarch', 'cli-profiles', createHash('sha256').update(origin).digest('hex') + '.json');
+}
+
+export async function readCliCredentialFile(file: string): Promise<string> {
+  return await withSpan('auth.read-cli-credential', {}, () => readFile(file, 'utf8'));
+}
+
+export async function saveCliProfile(origin: string, token: string): Promise<void> {
+  const file = cliProfilePath(origin);
+  const temporary = file + '.' + randomUUID();
+  await withSpan('auth.write-cli-profile', {}, async () => {
+    await mkdir(dirname(file), { recursive: true, mode: 0o700 });
+    const handle = await open(temporary, 'wx', 0o600);
+    try {
+      try { await handle.writeFile(JSON.stringify({ origin, token }) + '\n'); }
+      finally { await handle.close(); }
+      await rename(temporary, file);
+    } finally { await rm(temporary, { force: true }); }
+  });
+}
+
+export async function deleteCliProfile(origin: string): Promise<void> {
+  await withSpan('auth.delete-cli-profile', {}, () => rm(cliProfilePath(origin), { force: true }));
 }

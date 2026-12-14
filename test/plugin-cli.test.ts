@@ -1,3 +1,4 @@
+import { fixtureCliToken, serveCliFixture } from './cli-credential.js';
 import { afterAll, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -51,8 +52,13 @@ async function command(mode: 'pass' | 'fail' | 'throw' | 'trace-fail' | 'creatio
       ...${verb == 'run' ? "['--repo', '.', '--unit', '{\"unitId\":\"u\",\"kind\":\"file\",\"key\":{}}']" : '[]'},
       ...${explicit ? "['--work', " + JSON.stringify(join(folder, 'kept')) + "]" : '[]'}]);
   `;
-  const child = Bun.spawn([process.execPath, '-e', script], { cwd: process.cwd(), stdout: 'pipe', stderr: 'pipe' });
-  const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+  const verification = serveCliFixture();
+  const child = Bun.spawn([process.execPath, '-e', script], {
+    cwd: process.cwd(), stdout: 'pipe', stderr: 'pipe',
+    env: { ...process.env, MADARCH_TOKEN: fixtureCliToken, MADARCH_API_URL: verification.url.origin },
+  });
+  const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()])
+    .finally(() => verification.stop(true));
   if (mode !== 'creation-fail' && mode !== 'trace-fail' && mode !== 'throw') expect(stdout).toContain(`work: ${explicit ? join(folder, 'kept') : join(folder, 'madarch-plugin-')}`);
   return { code, folder, stderr };
 }

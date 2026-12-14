@@ -116,11 +116,26 @@ export function failure(code: z.output<typeof operationErrorCode>, message: stri
  * failing object accepts when the issue is an unknown one. A client that reads only the message still learns which
  * field and which bound it broke, instead of guessing a smaller number call after call (ALX-3803).
  */
+const authorshipKeys = ['author', 'initiator', 'client', 'delegatedBy'] as const;
+export function suppliedAuthorship(value: unknown): string | undefined {
+  if (value === null || typeof value !== 'object') return undefined;
+  return authorshipKeys.find(name => Object.hasOwn(value, name));
+}
+
+export const operationPathValue = z.string().refine(value =>
+  value.trim() !== '' && value !== '.' && value !== '..' && [...value].every(char => {
+    const code = char.codePointAt(0)!;
+    return char !== '/' && char !== '\\' && code >= 32 && code !== 127;
+  }), 'Supply a valid path parameter.');
+
+export function issuePath(issue: z.core.$ZodIssue): string {
+  const parts = issue.code === 'unrecognized_keys' ? [...issue.path, issue.keys[0]!] : issue.path;
+  return parts.map(part => '/' + String(part).replaceAll('~', '~0').replaceAll('/', '~1')).join('').slice(0, 512);
+}
+
 function inputRefusal(error: z.ZodError, hint: string): UnitToolAnswer {
   const issue = error.issues.find(one => one.code === 'unrecognized_keys') ?? error.issues[0]!;
-  const parts: readonly (string | number | symbol)[] = issue.code === 'unrecognized_keys' ? [...issue.path, issue.keys[0]!] : issue.path;
-  const path = parts.map(part => '/' + String(part).replaceAll('~', '~0').replaceAll('/', '~1')).join('');
-  return failure('INVALID_ARGUMENT', issue.message, path.slice(0, 512), false, hint);
+  return failure('INVALID_ARGUMENT', issue.message, issuePath(issue), false, hint);
 }
 
 export function operation<T extends z.ZodType, O extends z.ZodType, const I extends string>(

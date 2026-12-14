@@ -1,0 +1,133 @@
+import { expect, spyOn, test } from 'bun:test';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { authorizationStoreOf } from '../src/adapters/browser-authorization.js';
+import { createDatabaseOwner } from '../src/adapters/database-owner.js';
+import { startFillRunHttp } from '../src/fill/attempt-listener.js';
+import { main } from '../src/product/cli.js';
+import { startServer } from '../src/server/http.js';
+import { issueBrowserCode } from './browser-session.js';
+
+test('CLI signs in explicitly, selects one credential, and keeps fill credentials separate', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'cli-auth-home-'));
+  const config = mkdtempSync(join(tmpdir(), 'cli-auth-config-'));
+  const appFolder = join(home, 'app');
+  mkdirSync(appFolder);
+  writeFileSync(join(appFolder, 'index.html'), '<!doctype html><title>Wiki</title>');
+  const product = join(home, 'example');
+  mkdirSync(product);
+  writeFileSync(join(product, 'workspace.yaml'), 'schemaVersion: 1\nid: example\nname: Example\n');
+  const server = await startServer({ productHome: home, appFolder, port: 0, fillProcess: false, log: () => {} });
+  const attempt = startFillRunHttp('run', 'unit', undefined, () => new Response(null, { status: 204 }));
+  const env: NodeJS.ProcessEnv = { ...process.env, MADARCH_HOME: home, XDG_CONFIG_HOME: config, MADARCH_API_URL: server.url };
+  delete env.MADARCH_TOKEN;
+  const run = async (args: string[], extra: NodeJS.ProcessEnv = {}, input?: string) => {
+    const binary = process.env.MADARCH_TEST_RELEASE_BINARY;
+    const commandEnv = { ...env, ...extra };
+    if (binary === undefined && input === undefined) {
+      const names = ['MADARCH_HOME', 'XDG_CONFIG_HOME', 'MADARCH_API_URL', 'MADARCH_TOKEN'] as const;
+      const previous = names.map(name => process.env[name]);
+      for (const name of names) {
+        if (commandEnv[name] === undefined) delete process.env[name];
+        else process.env[name] = commandEnv[name];
+      }
+      const out: string[] = [];
+      const err: string[] = [];
+      const stdout = spyOn(console, 'log').mockImplementation(value => { out.push(String(value)); });
+      const stderr = spyOn(console, 'error').mockImplementation(value => { err.push(String(value)); });
+      try {
+        const exit = await main(args);
+        return { exit, out: out.join('\n'), err: err.join('\n') };
+      } finally {
+        stdout.mockRestore();
+        stderr.mockRestore();
+        for (const [index, name] of names.entries()) {
+          if (previous[index] === undefined) delete process.env[name];
+          else process.env[name] = previous[index];
+        }
+      }
+    }
+    const entry = binary === undefined ? [process.execPath, 'scripts/madarch.ts'] : [binary];
+    const child = Bun.spawn([...entry, ...args], {
+      env: commandEnv, stdin: input === undefined ? 'ignore' : new Blob([input]), stdout: 'pipe', stderr: 'pipe',
+    });
+    const [exit, out, err] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+    return { exit, out, err };
+  };
+  const status = ['auth', 'status'];
+  const headers = (token: string) => ({ authorization: 'Bearer ' + token });
+  try {
+    const data = ['describe', '--api-url', server.url + '/products/example', '--json'];
+    expect((await run(data)).out).toContain('INVALID_TOKEN');
+    expect((await run(['describe', '--home', home, '--product', product, '--json'], { MADARCH_API_URL: undefined })).exit).toBe(1);
+    expect((await run(['describe', '--token', 'example'])).exit).toBe(2);
+    const code = await issueBrowserCode(home);
+    const login = await run(['auth', 'login'], {}, server.url + '/login#code=' + code + '\n');
+    expect(login.exit, login.err).toBe(0);
+    const dir = join(config, 'madarch', 'cli-profiles');
+    const file = join(dir, readdirSync(dir)[0]!);
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    const { token } = JSON.parse(readFileSync(file, 'utf8')) as { token: string };
+    expect(login.out + login.err).not.toContain(token);
+    const active = await run(status);
+    expect(active.out).toContain('saved profile');
+    expect(active.out + active.err).not.toContain(token);
+    expect((await run([...status, '--api-url', attempt.url])).exit).toBe(1);
+    const first = token[4] === 'a' ? 'b' : 'a';
+    const wrongToken = token.slice(0, 4) + first + token.slice(5);
+    const refused = await run(data, { MADARCH_TOKEN: wrongToken });
+    expect(refused.exit).toBe(1);
+    expect(JSON.parse(refused.out).error).toMatchObject({ code: 'INVALID_TOKEN', message: expect.stringContaining('MADARCH_TOKEN') });
+    expect((await run(data)).exit).toBe(0);
+    const malformed = await run(['graph', 'search', '--limit', '-1', '--json']);
+    expect(JSON.parse(malformed.out).error).toMatchObject({ code: 'INVALID_ARGUMENT', path: '/limit' });
+    const fileToken = join(config, 'given-token');
+    writeFileSync(fileToken, token + '\n', { mode: 0o600 });
+    expect((await run([...status, '--token-file', fileToken])).out).toContain('--token-file');
+    expect((await run([...status, '--token-file', '/missing'], { MADARCH_TOKEN: token })).out).toContain('MADARCH_TOKEN');
+    expect((await run([...status, '--token-file', fileToken], { MADARCH_TOKEN: 'wrong' })).err).toContain('MADARCH_TOKEN');
+    expect((await run([...status, '--token-file', '/missing'])).exit).toBe(1);
+    expect((await fetch(server.url + '/api/products', { headers: headers(token) })).status).toBe(200);
+    for (const { method, path } of server.routes().filter(route => route.method !== 'ALL')) {
+      const address = server.url + path.replace(/\/:\w+(?=\/|$)/g, '/example');
+      const options = { method, headers: { ...headers(token), 'content-type': 'application/json', origin: server.url } };
+      const invalid = await fetch(address + '?unexpected=1', options);
+      expect(invalid.status, method + ' ' + path).toBe(400);
+      expect((await invalid.json()).error, method + ' ' + path).toMatchObject({ code: 'INVALID_ARGUMENT' });
+      if (method !== 'GET') {
+        for (const field of ['author', 'initiator', 'client', 'delegatedBy']) {
+          const invalid = await fetch(address, { ...options, body: JSON.stringify({ [field]: 'example' }) });
+          expect(invalid.status, method + ' ' + path + ' ' + field).toBe(400);
+          expect((await invalid.json()).error).toMatchObject({ code: 'INVALID_ARGUMENT', path: '/' + field });
+        }
+      }
+    }
+    for (const [path, field] of [
+      ['/products/%20/api/products', 'product'],
+      ['/products/example/api/operations/%20', 'operationId'],
+      ['/products/example/api/fill-runs/%20', 'run'],
+    ]) {
+      const invalid = await fetch(server.url + path, { headers: headers(token) });
+      expect(invalid.status, path).toBe(400);
+      expect((await invalid.json()).error).toMatchObject({ code: 'INVALID_ARGUMENT', path: '/' + field });
+    }
+    expect((await fetch(server.url + '/api/products', { headers: headers(attempt.token) })).status).toBe(401);
+    expect((await fetch(attempt.url, { headers: headers(token) })).status).toBe(401);
+    expect((await fetch(attempt.url, { headers: headers(attempt.token) })).status).toBe(204);
+    const db = await createDatabaseOwner({ store: authorizationStoreOf(home), database: 'authorization', connectOnly: true });
+    try {
+      await db.run(tx => tx.query("UPDATE auth_access_tokens SET expires_at = now() - interval '1 second'"));
+      expect(JSON.parse((await run(data)).out).error.code).toBe('INVALID_TOKEN');
+      await db.run(tx => tx.query("UPDATE auth_access_tokens SET expires_at = now() + interval '1 hour', revoked_at = now()"));
+      expect(JSON.parse((await run(data)).out).error.code).toBe('INVALID_TOKEN');
+    } finally { await db.close(); }
+    const logout = await run(['auth', 'logout']);
+    expect(logout.exit, logout.err).toBe(0);
+    expect(logout.out + logout.err).not.toContain(token);
+    expect(readdirSync(dir)).toEqual([]);
+  } finally {
+    await attempt.close();
+    await server.stop();
+  }
+});

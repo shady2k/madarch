@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { join, resolve } from 'node:path';
+import { cliAccessPrefix } from '../operations/credentials.js';
 import { withSpan } from '../obs/trace.js';
 import { createDatabaseOwner, type DatabaseOwner } from './database-owner.js';
 
@@ -48,8 +49,8 @@ export function browserAuthorization(db: DatabaseOwner, now = Date.now) {
       }));
       return code;
     },
-    async exchange(code: string): Promise<string | undefined> {
-      const session = secret();
+    async exchange(code: string, audience: 'browser' | 'cli' = 'browser'): Promise<string | undefined> {
+      const session = audience === 'cli' ? cliAccessPrefix + secret() : secret();
       const time = now();
       return await withSpan('auth.exchange-code', {}, async () => await db.transaction('write', async tx => {
         const spent = await tx.query<{ principal_id: string }>(
@@ -58,11 +59,19 @@ export function browserAuthorization(db: DatabaseOwner, now = Date.now) {
         );
         const principal = spent.rows[0];
         if (principal === undefined) return undefined;
-        await tx.query('INSERT INTO auth_browser_sessions (secret_hash, principal_id, expires_at) VALUES ($1, $2, $3)', [
-          hash(session), principal.principal_id, new Date(time + sessionLifetimeMs),
-        ]);
+        const insert = audience === 'cli'
+          ? 'INSERT INTO auth_access_tokens (secret_hash, principal_id, expires_at) VALUES ($1, $2, $3)'
+          : 'INSERT INTO auth_browser_sessions (secret_hash, principal_id, expires_at) VALUES ($1, $2, $3)';
+        await tx.query(insert, [hash(session), principal.principal_id, new Date(time + sessionLifetimeMs)]);
         return session;
       }));
+    },
+    async authenticateBearer(token: string): Promise<string | undefined> {
+      const held = await withSpan('auth.read-access-token', {}, () => db.run(tx => tx.query<{ principal_id: string }>(
+        'SELECT principal_id FROM auth_access_tokens WHERE secret_hash = $1 AND expires_at > $2 AND revoked_at IS NULL',
+        [hash(token), new Date(now())],
+      )));
+      return held.rows[0]?.principal_id;
     },
     async authenticate(session: string): Promise<BrowserPrincipal | undefined> {
       const time = now();

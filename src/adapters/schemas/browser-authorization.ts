@@ -26,10 +26,16 @@ CREATE TABLE IF NOT EXISTS auth_browser_sessions (
   secret_hash text PRIMARY KEY,
   principal_id uuid NOT NULL REFERENCES auth_principals(id),
   expires_at timestamptz NOT NULL
+)`, `
+CREATE TABLE IF NOT EXISTS auth_access_tokens (
+  secret_hash text PRIMARY KEY,
+  principal_id uuid NOT NULL REFERENCES auth_principals(id),
+  expires_at timestamptz NOT NULL,
+  revoked_at timestamptz
 )`] as const;
 
 const authorizationRelations = [
-  'auth_browser_sessions', 'auth_browser_sessions_pkey', 'auth_login_codes', 'auth_login_codes_pkey',
+  'auth_access_tokens', 'auth_access_tokens_pkey', 'auth_browser_sessions', 'auth_browser_sessions_pkey', 'auth_login_codes', 'auth_login_codes_pkey',
   'auth_principals', 'auth_principals_local_owner', 'auth_principals_oidc', 'auth_principals_pkey',
 ];
 

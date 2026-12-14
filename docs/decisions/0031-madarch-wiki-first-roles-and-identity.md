@@ -109,14 +109,24 @@ connection to the configured host. `madarch start` and `madarch login` print
 links for the saved external origin. Restart the daemon to change or remove
 this setting.
 
-CLI commands that address a running server require explicit authentication.
-Local sign-in codes are issued by the sign-in commands and remain a browser
-credential. Fill agents continue to use their scoped run tokens.
+CLI data commands require explicit authentication. To sign the CLI in, print a
+fresh link with `madarch login --no-open` and paste it into `madarch auth login`.
+For a server addressed by URL, give `madarch auth login --api-url <url>` that
+server's address. The confirmation POST exchanges the one-time code for a
+30-day Bearer credential and saves a profile scoped to the server origin
+with mode 0600. An exchange consumes the code once across browser and CLI.
+The server checks expiration and revocation on each request.
+
+The CLI chooses `MADARCH_TOKEN`, then `--token-file`, then the saved profile.
+The selected source alone determines whether the command can proceed.
+`madarch auth status` verifies the selected credential and reports its source
+without showing the secret. `madarch auth logout` deletes the local profile
+for that origin. Fill agents continue to use their scoped run tokens.
 
 The installation authorization database holds irreversible hashes of login
-codes and browser credentials. It lives separately from each product's graph.
+codes, browser credentials and CLI access credentials. It lives separately from each product's graph.
 Installation database preparation creates a single local person with a stable
-UUID. Browser codes and sessions refer to that principal. People and service
+UUID. Login codes, browser sessions and CLI credentials refer to that principal. People and service
 accounts share the principal table. An OIDC issuer and subject can be bound
 later and the pair is unique when both values are present. The existing Git authorship contract continues
-to govern commits. This amendment covers the person's browser session.
+to govern commits.

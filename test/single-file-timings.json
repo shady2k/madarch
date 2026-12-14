@@ -651,6 +651,7 @@
     "test/fill-run-step-partitions.test.ts": 15721,
     "test/fill-step-direct-run.test.ts": 21183,
     "test/fill-steps.test.ts": 5492,
-    "test/http-sign-in.test.ts": 25687
+    "test/http-sign-in.test.ts": 25687,
+    "test/cli-authorization.test.ts": 18972
   }
 }

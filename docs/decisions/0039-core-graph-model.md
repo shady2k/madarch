@@ -1009,7 +1009,9 @@ kind/value/index tables exactly reproduced from installed contract uids and
 versions; (c) the installed pg-boss version's schema and objects; (d) registered
 rebuildable cache objects; (e) registered raw telemetry sinks/rotation paths;
 (f) the installation authorization database, whose only application tables
-are `auth_principals`, `auth_login_codes` and `auth_browser_sessions` (ALX-4009).
+are `auth_principals`, `auth_login_codes`, `auth_browser_sessions` and
+`auth_access_tokens` (ALX-4009). The latter records only a credential hash,
+its principal, expiration and optional revocation time for a CLI sign-in.
 The inventory includes the primary key indexes and the two unique principal
 indexes for local ownership and bound OIDC identities. Authorization
 tables are outside every product store and survive a product reset.

@@ -2054,7 +2054,7 @@ export const TABLE_SOURCES: readonly string[] = ['src/adapters/schemas/graph-con
  */
 export const AUTHORISED_TABLE_SOURCES: ReadonlyMap<string, readonly string[]> = new Map([
   // ALX-4009, ADR 0039 §33: the installation authorization database stands outside every product scope.
-  ['src/adapters/schemas/browser-authorization.ts', ['auth_principals', 'auth_login_codes', 'auth_browser_sessions']],
+  ['src/adapters/schemas/browser-authorization.ts', ['auth_principals', 'auth_login_codes', 'auth_browser_sessions', 'auth_access_tokens']],
   ['src/adapters/schemas/pinned-text-index.ts', ['pinned_text_payload', 'pinned_text_snapshot_member', 'pinned_text_publication']],
 ]);
 

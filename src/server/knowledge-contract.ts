@@ -1,5 +1,6 @@
 /** Closed HTTP command envelopes. Validation happens before a command can change state. */
 import { z } from 'zod';
+import { LOG_LEVELS, LOG_SOURCES } from '../knowledge/logs.js';
 import { MAX_EDITORIAL_REQUESTS } from '../knowledge/editorial.js';
 
 const text = z.string().trim().min(1);
@@ -34,6 +35,11 @@ export const queryRequests: Readonly<Record<string, z.ZodType>> = {
   'render a diagram': z.strictObject({ entity: text, format: z.enum(['likec4', 'mermaid', 'archify']), section: sectionId.optional(), depth: z.literal('1').optional(), aggregateAbove: unsigned.refine(value => value !== '0', 'positive integer').optional(), lang: text.optional(), present: flag.optional(), hideIsolated: flag.optional(), role: text.optional(), params: text.optional() }),
   "read the kind's agent spend": z.strictObject({ kind: text }),
   'read the source': z.strictObject({ path: text, repo: text.optional(), at: text.optional() }),
+  'read the logs': z.strictObject({
+    source: z.string().refine(value => value.split(',').every(name => LOG_SOURCES.some(source => source === name.trim())), 'Comma-separated log sources.').optional(),
+    level: z.enum(LOG_LEVELS).optional(), run: text.optional(), q: z.string().optional(),
+    from: unsigned.optional(), before: unsigned.optional(), limit: unsigned.optional(),
+  }),
   'read the run': z.strictObject({ run: text.optional() }),
   'list the problems': z.strictObject({ count: flag.optional() }),
   'plan the refresh': z.strictObject({ language: language.optional() }),

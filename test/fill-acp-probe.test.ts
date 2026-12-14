@@ -1,3 +1,4 @@
+import { fixtureCliToken, serveCliFixture } from './cli-credential.js';
 import { afterEach, describe, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -428,7 +429,7 @@ describe('`madarch fill --probe-acp`', () => {
     expect(run.stderr.toString()).toContain("unknown option '--agent'");
   });
 
-  test('--json prints one object whose findings are the catalogue\'s, and holds still on a PATH without adapters', () => {
+  test('--json prints one object whose findings are the catalogue\'s, and holds still on a PATH without adapters', async () => {
     const cli = join(import.meta.dir, '..', 'scripts', 'madarch.ts');
     const empty = scratchFolder();
     const home = join(empty, 'home');
@@ -437,9 +438,15 @@ describe('`madarch fill --probe-acp`', () => {
     // environment, so a runner that sets one of them cannot turn this machine's `missing` into `configured`.
     const childEnv: NodeJS.ProcessEnv = { ...process.env, PATH: empty, HOME: home, MADARCH_HOME: join(empty, 'madarch') };
     for (const name of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CONFIG_DIR']) delete childEnv[name];
-    const run = Bun.spawnSync([process.execPath, cli, 'fill', '--probe-acp', '--json'], { cwd: join(import.meta.dir, '..'), env: childEnv });
-    expect(run.exitCode).toBe(0);
-    const report = JSON.parse(run.stdout.toString()) as { path: string; agentsFolder: string; findings: { id: string; status: string; evidence: string; auth: { state: string } }[] };
+    const verification = serveCliFixture();
+    const run = Bun.spawn([process.execPath, cli, 'fill', '--probe-acp', '--json'], {
+      cwd: join(import.meta.dir, '..'), stdout: 'pipe', stderr: 'pipe',
+      env: { ...childEnv, MADARCH_API_URL: verification.url.origin, MADARCH_TOKEN: fixtureCliToken },
+    });
+    const [code, stdout, stderr] = await Promise.all([run.exited, new Response(run.stdout).text(), new Response(run.stderr).text()])
+      .finally(() => verification.stop(true));
+    expect(code, stderr).toBe(0);
+    const report = JSON.parse(stdout) as { path: string; agentsFolder: string; findings: { id: string; status: string; evidence: string; auth: { state: string } }[] };
     expect(report.path).toBe(empty);
     expect(report.agentsFolder).toBe(join(empty, 'madarch', 'agents'));
     expect(report.findings.map((finding) => finding.id)).toEqual(ACP_ADAPTERS.map((adapter) => adapter.id));
