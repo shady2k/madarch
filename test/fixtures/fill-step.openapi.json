@@ -25,6 +25,79 @@
         "type": "string"
       }
     },
+    "order": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "unitId": {
+      "type": "string"
+    },
+    "generation": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
+    "questions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "quote": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "quote",
+          "address"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "failure": {
+      "type": "object",
+      "properties": {
+        "reason": {
+          "type": "string"
+        },
+        "details": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "reason",
+        "details"
+      ],
+      "additionalProperties": false
+    },
+    "stopRepeatReason": {
+      "type": "string"
+    },
+    "executorType": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "agent",
+            "plugin",
+            "engine"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "model": {
+      "type": "string"
+    },
     "state": {
       "type": "string",
       "enum": [
@@ -297,6 +370,100 @@
             ],
             "additionalProperties": false
           }
+        },
+        "counts": {
+          "type": "object",
+          "properties": {
+            "created": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "updated": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "retired": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "created",
+            "updated",
+            "retired"
+          ],
+          "additionalProperties": false
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "created",
+                  "updated",
+                  "retired"
+                ]
+              },
+              "change": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string"
+                  },
+                  "vertexUid": {
+                    "type": "string"
+                  },
+                  "journal": {
+                    "type": "object",
+                    "properties": {
+                      "runId": {
+                        "type": "string"
+                      },
+                      "unitId": {
+                        "type": "string"
+                      },
+                      "generation": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "operationUid": {
+                        "type": "string"
+                      },
+                      "assertionUid": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "runId",
+                      "unitId",
+                      "generation",
+                      "operationUid",
+                      "assertionUid"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "kind",
+                  "vertexUid",
+                  "journal"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "type",
+              "change"
+            ],
+            "additionalProperties": false
+          }
         }
       },
       "required": [
@@ -330,6 +497,9 @@
     "plugin",
     "kind",
     "dependsOn",
+    "order",
+    "unitId",
+    "executorType",
     "state",
     "outcome",
     "reuse",

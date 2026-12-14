@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { projectFillSteps } from '../src/knowledge/fill-steps.js';
+import { projectFillSteps, runnableSteps } from '../src/knowledge/fill-steps.js';
 
 const step = (id: string, after: string[] = []) => ({
   stage: 'test-stage', id, after, plugin: 'fixture', kind: id,
@@ -13,6 +13,20 @@ test('projects stable identities and a visible wait, independent of plan iterati
     expect.objectContaining({ kind: 'a', state: 'pending', attempt: 0, attemptLimit: 3, outcome: null, reuse: null }),
     expect.objectContaining({ kind: 'b', state: 'waiting', dependsOn: [steps[0]!.stepKey], wait: { reason: expect.any(String) } }),
   ]);
+});
+
+test('runnable counts roots and preserves admitted order when a check is added', () => {
+  const plan = [step('b'), step('c', ['b'])];
+  const preview = projectFillSteps(plan, 2);
+  expect(runnableSteps(preview)).toBe(1);
+  const withCheck = projectFillSteps([step('a'), ...plan], 2, undefined, false, undefined, plan);
+  expect(withCheck.find(view => view.kind === 'b')?.order).toBe(preview[0]?.order);
+  expect(withCheck.find(view => view.kind === 'c')?.order).toBe(preview[1]?.order);
+  expect(withCheck.find(view => view.kind === 'a')?.order).toBe(2);
+  expect(runnableSteps(withCheck)).toBe(2);
+  const later = projectFillSteps([step('0'), step('a'), ...plan], 2, undefined, false, undefined, plan, [step('a'), step('0')]);
+  expect(later.find(view => view.kind === 'a')?.order).toBe(2);
+  expect(later.find(view => view.kind === '0')?.order).toBe(3);
 });
 
 test('a terminal run settles steps that were waiting when it ended', () => {

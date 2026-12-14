@@ -4,7 +4,7 @@ import { assertPluginTurnsEnabled } from '../product/manifest/fill-config.js';
 import { engineFirstFillStages } from '../product/manifest/workflows.js';
 import { DEFAULT_ORCHESTRATOR_LIMITS } from '../fill/orchestrator.js';
 import type { FillStep, FillStepDefinition } from '../model/fill-step-view.js';
-import { projectFillSteps } from './fill-steps.js';
+import { countFillSteps, projectFillSteps, runnableSteps } from './fill-steps.js';
 import { readFillTargets } from './fill-targets.js';
 /**
  * The plan one fill press asks a person to confirm (madarch-64o5.63, decision 0035 items 1, 11 and 22): which plugin fills
@@ -62,6 +62,9 @@ export interface FillPlanView {
   readonly order: readonly string[];
   readonly units: readonly FillPlanUnit[];
   readonly steps: readonly FillStep[];
+  readonly runnableCount: number;
+  readonly planningClosed: boolean;
+  readonly stepCounters: ReturnType<typeof countFillSteps>;
   readonly kinds: readonly FillPlanKind[];
   /** Catalogue-only prerequisites have no producer and remain empty; they do not block the walk. */
   readonly emptyKinds: readonly { readonly kind: string; readonly state: 'no-producer-declared' }[];
@@ -134,8 +137,10 @@ export function fillPlanView(
     const wiring = { manifest, productFolder: folder, targets: { kinds: run.selectedKinds, vertex }, expectedCodeRepositories: manifest.productIdentity?.repos.length ?? 1 };
     return pluginTurnStepPlan(wiring, run, applicabilityRefreshes(wiring, run));
   })();
+  const steps = projectFillSteps(definitions, (retries ?? DEFAULT_ORCHESTRATOR_LIMITS.retries) + 1, undefined, false, `${manifest.file}:1`)
+    .map(step => ({ ...step, executorType: step.plugin === null ? 'engine' as const : agent(step.plugin) ? 'agent' as const : 'plugin' as const }));
   return {
-    steps: projectFillSteps(definitions, (retries ?? DEFAULT_ORCHESTRATOR_LIMITS.retries) + 1, undefined, false, `${manifest.file}:1`),
+    steps, runnableCount: runnableSteps(steps), planningClosed: false, stepCounters: countFillSteps(steps),
     plugins,
     selectedKinds: plan.selectedKinds,
     requestedKinds: [...new Set(requestedKinds ?? entries.filter((entry) => entry.reason === 'requested').map((entry) => entry.kind))],
@@ -220,5 +225,5 @@ export function prepareFillAdmission(input: {
     runnable: view.units, needsAgent: view.needsAgent, added: view.added,
   };
   const planDigest = canonicalJsonDigest(JSON.parse(JSON.stringify(decision)));
-  return { admission: { planDigest, ...(commit === undefined ? {} : { commit }), targets, executor, settings, declaration, steps: definitions }, view: { ...view, planDigest, executor } };
+  return { admission: { planDigest, ...(commit === undefined ? {} : { commit }), targets, executor, settings, declaration, steps: definitions }, view: { ...view, steps: view.steps.map(step => step.executorType === 'agent' && executor.model !== null ? { ...step, model: executor.model } : step), planDigest, executor } };
 }

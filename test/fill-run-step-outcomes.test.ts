@@ -3,7 +3,7 @@ import { createPgBossQueue } from '../src/adapters/pg-boss-queue.js';
 import { prepareQueueSchema } from '../src/adapters/schemas/queue.js';
 import { AGENT_JOURNAL_ATTEMPT, AGENT_JOURNAL_QUESTION_ATTEMPT } from '../src/graph/agent-journal.js';
 import { generatedTableName, type GraphContract } from '../src/graph/contract.js';
-import { appendProgress, recordRunBoundsIn, recordUnitPlanIn, writeOrchestration } from '../src/graph/fill-orchestration.js';
+import { appendProgress, recordRunBoundsIn, recordUnitPlanIn, sealSplitIn, writeOrchestration } from '../src/graph/fill-orchestration.js';
 import { advanceRun, advanceUnitIn, createRun, fillEdge, putFillVertexIn, readRunGraphUidIn, readUnitGraphUidIn, replaceStaleGenerationIn } from '../src/graph/fill-state.js';
 import { operationReceipt, type OperationWriteContext } from '../src/graph/operation-host.js';
 import { SYSTEM_CONTRACT } from '../src/graph/system-contract.js';
@@ -165,12 +165,15 @@ test.each([
     expect(JSON.parse(recorded!.result!)).toEqual(expected);
     expect(await host.execute<typeof expected>(complete, async () => { throw new Error('receipt replay ran the writer'); })).toEqual(expected);
     expect(await receipt()).toEqual(recorded);
-    expect(await stepOf(owner, runId)).toMatchObject({
-      state: 'settled', changes: {
+    const projected = await stepOf(owner, runId);
+    expect(projected).toMatchObject({
+      unitId, generation: 1, state: 'settled', changes: {
         availability: mixedRetry ? 'partial' : version === 1 ? 'complete' : 'unavailable',
         created: mixedRetry ? [{ kind, journal: { runId, unitId, generation: 1 } }] : [], updated: [], retired: [],
       },
     });
+    expect(projected?.changes.counts).toEqual(mixedRetry ? { created: 1, updated: 0, retired: 0 } : version === 1 ? { created: 0, updated: 0, retired: 0 } : undefined);
+    expect(projected?.changes.items?.length).toBe(mixedRetry ? 1 : version === 1 ? 0 : undefined);
 
     await writeOrchestration(owner, async tx => {
       expect((await advanceUnitIn(tx, { unitId, event: { type: 'invalidate', at: 11, replacement: 2, cause: 'new inputs' } })).ok).toBe(true);
@@ -204,6 +207,7 @@ test.each(['failed', 'cancelled', 'published', 'recorded-failure'] as const)(
         });
       });
       const running = await stepOf(owner, 'question-run');
+      expect(running?.questions).toEqual([{ id: expect.any(String), quote: 'Which sources are in scope?', address: expect.stringContaining('/e/question/') }]);
       await writeOrchestration(owner, async tx => {
         const context = { generation: 1, fence: 0, at: 10 };
         const event = state === 'failed' ? { ...context, type: 'fail', cause: 'budget-exhausted' } as const
@@ -220,6 +224,32 @@ test.each(['failed', 'cancelled', 'published', 'recorded-failure'] as const)(
     } finally { await owner.close(); }
   },
 );
+
+test('a running split attributes its child question to the root step', async () => {
+  const owner = await createTestDatabaseOwner();
+  const child = `${unitId}#part`;
+  try {
+    await seed(owner, 'split-questions');
+    await createUnit(owner, { runId: 'split-questions', unitId: child, product: 'fixture', stageId: stage, scopeKey: 'part', at: 7, inputsDigest: 'fixture', retries: 0 });
+    await writeOrchestration(owner, async tx => {
+      await recordUnitPlanIn(tx, { runId: 'split-questions', unitId: child, generation: 1, stageId: stage, stageUnitId: `${id}#part`, scope: kind, stagePosition: 0, planPosition: 1, at: 7 });
+      await sealSplitIn(tx, { parentUnitId: unitId, parentGeneration: 1, children: [{ unitId: child, generation: 1 }], at: 8 });
+    });
+    await owner.transaction('write', async tx => {
+      await bindTestWriteCapability(tx, SYSTEM_CONTRACT);
+      const attempt = { kind: AGENT_JOURNAL_ATTEMPT, uid: newUid(), key: {} };
+      const question = { kind: 'question', uid: newUid(), key: {} };
+      const producer = { producer: 'fixture', producerVersion: '1' };
+      await publishGraphDrafts(tx, SYSTEM_CONTRACT, {
+        vertices: [
+          { ...attempt, ...producer, values: { unit_name: child, run_name: 'split-questions', unit_generation: 1, job: 'fixture', job_attempt: 1 } },
+          { ...question, ...producer, values: { label: 'Which partition?' } },
+        ], removals: [], edges: [{ kind: AGENT_JOURNAL_QUESTION_ATTEMPT, from: question, to: attempt, ...producer }],
+      });
+    });
+    expect((await stepOf(owner, 'split-questions'))?.questions).toEqual([{ id: expect.any(String), quote: 'Which partition?', address: expect.stringContaining('/e/question/') }]);
+  } finally { await owner.close(); }
+});
 
 test('a scheduled retry keeps its cause while it waits and after it starts', async () => {
   const owner = await createTestDatabaseOwner();

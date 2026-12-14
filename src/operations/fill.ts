@@ -19,8 +19,11 @@ const pressSettings = {
   tokenCap: z.int().positive().nullable().optional(), maxUnits: z.int().positive().nullable().optional(),
   retries: z.int().nonnegative().nullable().optional(),
 };
+const stepCounters = z.strictObject({ total: z.int().nonnegative(), pending: z.int().nonnegative(), ready: z.int().nonnegative(), waiting: z.int().nonnegative(), running: z.int().nonnegative(), settled: z.int().nonnegative() });
 const planView = z.strictObject({
-  steps: z.array(fillStepView), selectedKinds: words, requestedKinds: words, order: words, pluginsOnly: z.boolean(),
+  steps: z.array(fillStepView), runnableCount: z.int().nonnegative(), planningClosed: z.boolean(),
+  stepCounters,
+  selectedKinds: words, requestedKinds: words, order: words, pluginsOnly: z.boolean(),
   plugins: z.array(z.strictObject({ name: z.string(), labels: z.record(z.string(), z.string()), agent: z.boolean() })),
   added: z.array(z.strictObject({ kind: z.string(), neededBy: z.string() })),
   units: z.array(z.strictObject({ plugin: z.string(), kind: z.string() })),
@@ -163,7 +166,7 @@ const list = operation({
 const show = operation({
   id: 'fill.show', command: ['fill', 'show'], method: 'GET', path: '/api/fill-runs/:run', permission, audiences,
   help: 'Show the durable status of one fill run', example: 'madarch fill show run-example --json', argument: runArgument,
-  input: z.strictObject({ run: text }), output: z.strictObject({ run: runView.extend({ steps: z.array(fillStepView) }) }),
+  input: z.strictObject({ run: text }), output: z.strictObject({ run: runView.extend({ steps: z.array(fillStepView), runnableCount: z.int().nonnegative(), planningClosed: z.boolean(), stepCounters }) }),
   errors: ['CATALOGUE_UNAVAILABLE', 'TARGET_UNAVAILABLE'],
   async run(context, input) {
     const blocked = publication(context);
