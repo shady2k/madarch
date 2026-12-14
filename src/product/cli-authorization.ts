@@ -29,20 +29,25 @@ export function apiAddress(value: string): URL {
 /**
  * The endpoint one CLI command talks to: an explicit `--api-url`, then `MADARCH_API_URL`, then a local daemon named by an
  * explicit `--home`, then the active server saved by sign-in, then the default local daemon.
+ * A saved address that names the local daemon retains local product discovery.
  */
 export async function resolveCliEndpoint(options: { apiUrl?: string; home?: string }): Promise<{ url: URL; local: boolean }> {
   const explicit = options.apiUrl ?? process.env.MADARCH_API_URL;
   if (explicit !== undefined) return { url: apiAddress(explicit), local: false };
-  if (options.home !== undefined) {
-    const daemon = daemonUrl({ home: options.home, preferPublic: true });
-    if (daemon !== undefined) return { url: apiAddress(daemon), local: true };
-  }
-  const active = await readActiveCliServer().catch(() => undefined);
-  if (active !== undefined) {
-    try { return { url: apiAddress(active), local: false }; } catch { /* Ignore a malformed active record and fall through to the local daemon. */ }
-  }
   const daemon = daemonUrl({ home: options.home, preferPublic: true });
-  if (daemon !== undefined) return { url: apiAddress(daemon), local: true };
+  const local = daemon === undefined ? undefined : apiAddress(daemon);
+  if (options.home === undefined) {
+    const active = await readActiveCliServer().catch(() => undefined);
+    if (active !== undefined) {
+      try {
+        const url = apiAddress(active);
+        return { url, local: url.origin === local?.origin };
+      } catch { /* Ignore a malformed active record and fall through to the local daemon. */ }
+    }
+  } else if (local === undefined) {
+    throw new Error(`No madarch daemon is running for --home ${JSON.stringify(options.home)}. Run madarch start for this products home.`);
+  }
+  if (local !== undefined) return { url: local, local: true };
   throw new Error('No madarch daemon is running for this products home. Run madarch start, or supply --api-url or sign in with madarch auth login.');
 }
 

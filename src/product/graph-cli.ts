@@ -138,16 +138,16 @@ function explicitProductRoute(address: URL, product: string | undefined): { rout
   return { discover: false };
 }
 
-async function discoverProductRoute(address: URL, token: string | undefined): Promise<string | undefined> {
-  const headers: Record<string, string> = { accept: 'application/json' };
-  if (token !== undefined) headers.authorization = `Bearer ${token}`;
+async function discoverProductRoute(address: URL, credential: Awaited<ReturnType<typeof resolveCliCredential>>): Promise<string | undefined> {
+  const headers = { accept: 'application/json', authorization: `Bearer ${credential.token}` };
   const response = await withSpan('cli.product.discover', { 'server.origin': address.origin }, () => fetch(new URL('/api/products', address.origin), {
     headers, redirect: 'error', signal: AbortSignal.timeout(10_000),
   })).catch(() => undefined);
-  if (response === undefined) throw new ArgumentError(`The server at ${address.origin} could not be reached: supply --product <name> or a product URL.`);
+  if (response === undefined) throw new Error(`The server at ${address.origin} could not be reached to list products.`);
+  if (response.status === 401) throw new CredentialError(`The server refused the ${credential.source} credential.`);
   if (response.status === 404) return undefined;
   if (!response.ok) {
-    throw new ArgumentError(`The server at ${address.origin} did not answer which product to use (HTTP ${response.status}): supply --product <name> or a product URL (http://host:port/products/<name>).`);
+    throw new Error(`The server at ${address.origin} could not list products (HTTP ${response.status}).`);
   }
   const body = await response.json().catch(() => undefined) as { products?: unknown } | undefined;
   if (!Array.isArray(body?.products)) {
@@ -203,11 +203,13 @@ function requestFailure(error: unknown, options: LocationOptions): number {
   return code === 'INVALID_ARGUMENT' ? 2 : 1;
 }
 
-function localProductOf(entry: Operation, options: LocationOptions): { route?: string; folder: string; home: string } {
-  const folder = resolve(options.product ?? process.cwd());
+function localProductOf(options: LocationOptions): { route?: string; folder: string; home: string } {
   const home = resolve(productsHome(process.env, options.home));
+  const productOption = options.product;
+  const named = productOption !== undefined && basename(productOption) === productOption && operationPathValue.safeParse(productOption).success;
+  const folder = named ? resolve(home, productOption) : resolve(productOption ?? process.cwd());
   let product = productInHome(folder, home);
-  if (product === undefined && (['entity', 'work', 'access'].includes(entry.command![0]!))) {
+  if (product === undefined && !named) {
     const located = whereAmI({ folder });
     if (located.outcome !== 'none' && located.outcome !== 'refused') product = productInHome(located.product, home);
   }
@@ -225,8 +227,8 @@ async function request(entry: Operation, options: LocationOptions, path: string,
     endpoint = await operationEndpoint(options);
   } catch (error) {
     // With no explicit endpoint and no saved server, a folder outside the products home is the first refusal.
-    if (runToken === undefined && options.apiUrl === undefined && process.env.MADARCH_API_URL === undefined) {
-      const local = localProductOf(entry, options);
+    if (runToken === undefined && options.home === undefined && options.apiUrl === undefined && process.env.MADARCH_API_URL === undefined) {
+      const local = localProductOf(options);
       if (local.route === undefined) {
         printAnswer(failure('OPERATION_UNAVAILABLE', `The folder ${JSON.stringify(local.folder)} is not a product in ${JSON.stringify(local.home)}.`, '/product').answer as GraphAnswer, options.json === true);
         return 2;
@@ -237,7 +239,7 @@ async function request(entry: Operation, options: LocationOptions, path: string,
   try {
     address = endpoint.url;
     if (runToken === undefined && endpoint.local) {
-      const local = localProductOf(entry, options);
+      const local = localProductOf(options);
       if (local.route === undefined) {
         printAnswer(failure('OPERATION_UNAVAILABLE', `The folder ${JSON.stringify(local.folder)} is not a product in ${JSON.stringify(local.home)}.`, '/product').answer as GraphAnswer, options.json === true);
         return 2;
@@ -250,7 +252,7 @@ async function request(entry: Operation, options: LocationOptions, path: string,
     }
     if (runToken === undefined) {
       credential = await resolveCliCredential(address.origin, options.tokenFile);
-      if (discoverProduct) productRoute = await discoverProductRoute(address, credential.token);
+      if (discoverProduct) productRoute = await discoverProductRoute(address, credential);
     } else if (!fillAccessToken.safeParse(runToken).success || options.tokenFile !== undefined || options.apiUrl !== undefined) {
       throw new CredentialError('The fill command requires its own MADARCH_RUN_TOKEN and its pinned endpoint.');
     }

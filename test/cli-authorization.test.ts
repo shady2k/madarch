@@ -7,6 +7,7 @@ import { authorizationStoreOf } from '../src/adapters/browser-authorization.js';
 import { createDatabaseOwner } from '../src/adapters/database-owner.js';
 import { startFillRunHttp } from '../src/fill/attempt-listener.js';
 import { main } from '../src/product/cli.js';
+import * as daemon from '../src/product/daemon.js';
 import { startServer } from '../src/server/http.js';
 import { issueBrowserCode } from './browser-session.js';
 
@@ -75,8 +76,10 @@ test('CLI signs in explicitly, selects one credential, and keeps fill credential
     const login = await run(['auth', 'login', '--api-url', server.url], { MADARCH_API_URL: undefined }, server.url + '/login#code=' + code + '\n');
     expect(login.exit, login.err).toBe(0);
     const dir = join(config, 'madarch', 'cli-profiles');
+    const activeFile = join(dir, 'active.json');
     const file = join(dir, readdirSync(dir).find(name => name !== 'active.json')!);
     expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(statSync(activeFile).mode & 0o777).toBe(0o600);
     const { token } = JSON.parse(readFileSync(file, 'utf8')) as { token: string };
     expect(login.out + login.err).not.toContain(token);
     const active = await run(status);
@@ -142,6 +145,22 @@ test('CLI signs in explicitly, selects one credential, and keeps fill credential
       mkdirSync(second);
       writeFileSync(join(second, 'workspace.yaml'), 'schemaVersion: 1\nid: other\nname: Other\n');
       expect((await fetch(server.url + '/products/other/api/product', { headers: headers(token) })).status).toBe(200);
+      if (process.env.MADARCH_TEST_RELEASE_BINARY === undefined) {
+        const localDaemon = spyOn(daemon, 'daemonUrl').mockReturnValue(server.url);
+        const cwd = process.cwd();
+        const cliEnv = { MADARCH_API_URL: undefined };
+        try {
+          process.chdir(product);
+          const inProduct = await run(['describe', '--json'], cliEnv);
+          expect(inProduct.exit, inProduct.out + inProduct.err).toBe(0);
+          process.chdir(cwd);
+          const byName = await run(['describe', '--home', home, '--product', 'example', '--json'], cliEnv);
+          expect(byName.exit, byName.out + byName.err).toBe(0);
+        } finally {
+          process.chdir(cwd);
+          localDaemon.mockRestore();
+        }
+      }
       const base = server.url + '/products/example';
       const access = (command: string, ...args: string[]) => run(['access', command, ...args, '--api-url', base, '--json']);
       const expiresAt = new Date(Date.now() + 600_000).toISOString();

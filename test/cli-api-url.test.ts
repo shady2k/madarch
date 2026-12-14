@@ -1,23 +1,25 @@
 import { expect, spyOn, test } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fixtureCliToken, serveCliFixture } from './cli-credential.js';
 import { API_URL_OPTION_HELP, PRODUCT_OPTION_HELP } from '../src/product/cli-authorization.js';
 import { main } from '../src/product/cli.js';
-import { saveCliProfile } from '../src/product/home.js';
+import * as daemon from '../src/product/daemon.js';
+import { cliProfilePath, deleteCliProfile, saveCliProfile } from '../src/product/home.js';
 
 interface RecordedRequest {
   method: string;
   path: string;
 }
 
-async function runCli(args: readonly string[], options: { token?: string | null } = {}): Promise<{ exit: number; out: string; err: string }> {
+async function runCli(args: readonly string[], options: { token?: string | null; apiUrl?: string } = {}): Promise<{ exit: number; out: string; err: string }> {
   const names = ['MADARCH_TOKEN', 'MADARCH_API_URL', 'MADARCH_RUN_TOKEN'] as const;
   const previous = names.map(name => process.env[name]);
   if (options.token === null) delete process.env.MADARCH_TOKEN;
   else process.env.MADARCH_TOKEN = options.token ?? fixtureCliToken;
-  delete process.env.MADARCH_API_URL;
+  if (options.apiUrl === undefined) delete process.env.MADARCH_API_URL;
+  else process.env.MADARCH_API_URL = options.apiUrl;
   delete process.env.MADARCH_RUN_TOKEN;
   const out: string[] = [];
   const err: string[] = [];
@@ -160,6 +162,27 @@ test('a server with no product listing keeps serving a standalone product at its
   } finally { await server.stop(true); }
 });
 
+test('product discovery reports credential, server and connection failures as exit 1', async () => {
+  for (const [status, code] of [[401, 'INVALID_TOKEN'], [503, 'OPERATION_UNAVAILABLE']] as const) {
+    const server = serveCliFixture(request => new URL(request.url).pathname === '/api/products'
+      ? new Response(null, { status })
+      : new Response(null, { status: 404 }));
+    const origin = server.url.origin;
+    try {
+      const result = await runCli(['graph', 'schema', '--api-url', origin, '--json']);
+      expect(result.exit, result.out).toBe(1);
+      const error = JSON.parse(result.out).error;
+      expect(error.code).toBe(code);
+      expect(error.message).not.toContain('--product');
+    } finally { await server.stop(true); }
+    if (status === 503) {
+      const disconnected = await runCli(['graph', 'schema', '--api-url', origin, '--json']);
+      expect(disconnected.exit, disconnected.out).toBe(1);
+      expect(JSON.parse(disconnected.out).error).toMatchObject({ code: 'OPERATION_UNAVAILABLE', message: expect.stringContaining('could not be reached') });
+    }
+  }
+});
+
 const compact = (text: string) => [...text].filter(char => char !== ' ' && char !== '\n' && char !== '\r' && char !== '\t').join('');
 
 test('the active server saved by sign-in is used when --api-url and MADARCH_API_URL are absent', async () => {
@@ -169,7 +192,11 @@ test('the active server saved by sign-in is used when --api-url and MADARCH_API_
   const previous = process.env.XDG_CONFIG_HOME;
   process.env.XDG_CONFIG_HOME = config;
   try {
+    await saveCliProfile(explicit.server.url.origin, fixtureCliToken);
     await saveCliProfile(server.url.origin, fixtureCliToken);
+    await deleteCliProfile(explicit.server.url.origin);
+    expect(existsSync(cliProfilePath(explicit.server.url.origin))).toBe(false);
+    expect(existsSync(cliProfilePath(server.url.origin))).toBe(true);
     expect(JSON.parse(readFileSync(join(config, 'madarch', 'cli-profiles', 'active.json'), 'utf8'))).toEqual({ origin: server.url.origin });
     const status = await runCli(['auth', 'status'], { token: null });
     expect(status.exit, status.err).toBe(0);
@@ -181,6 +208,22 @@ test('the active server saved by sign-in is used when --api-url and MADARCH_API_
     const explicitWins = await runCli(['graph', 'schema', '--api-url', explicit.server.url.origin, '--product', 'shop', '--json']);
     expect(explicitWins.exit, explicitWins.err).toBe(0);
     expect(explicit.operations).toEqual([{ method: 'GET', path: '/products/shop/api/graph/schema' }]);
+    const byEnvironment = await runCli(['graph', 'schema', '--product', 'shop', '--json'], { apiUrl: explicit.server.url.origin });
+    expect(byEnvironment.exit, byEnvironment.out).toBe(0);
+    expect(explicit.operations).toHaveLength(2);
+    const product = join(config, 'shop');
+    mkdirSync(product);
+    writeFileSync(join(product, 'workspace.yaml'), 'schemaVersion: 1\nid: shop\nname: Shop\n');
+    const localDaemon = spyOn(daemon, 'daemonUrl').mockReturnValue(explicit.server.url.origin);
+    try {
+      const byHome = await runCli(['graph', 'schema', '--home', config, '--product', 'shop', '--json']);
+      expect(byHome.exit, byHome.out).toBe(0);
+      expect(explicit.operations).toHaveLength(3);
+      expect(localDaemon).toHaveBeenCalledWith({ home: config, preferPublic: true });
+    } finally { localDaemon.mockRestore(); }
+    const stoppedHome = await runCli(['graph', 'schema', '--home', config, '--product', 'shop', '--json'], { token: null });
+    expect(stoppedHome.exit, stoppedHome.out).toBe(1);
+    expect(JSON.parse(stoppedHome.out).error).toMatchObject({ code: 'OPERATION_UNAVAILABLE', message: expect.stringContaining('No madarch daemon is running for --home') });
     expect(operations).toHaveLength(1);
   } finally {
     if (previous === undefined) delete process.env.XDG_CONFIG_HOME;

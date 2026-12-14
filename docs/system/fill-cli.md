@@ -35,14 +35,16 @@ a bare uid under `evidence.target`.
 
 The same graph commands can run against a product daemon. Start the
 daemon with `madarch start` and use the product folder as the working
-directory, or pass `--product <folder>`. To reach a remote product, pass
+directory, or pass `--product <name>` or `--product <folder>`. To reach a remote product, pass
 a server URL with `--product <name>` (`--api-url http://host:port --product madarch`),
 or pass the product URL itself (`--api-url http://host:port/products/madarch`).
 A product URL and `--product` must name the same product; a bare server URL
 selects the only available product or asks for `--product <name>`. A successful
 `madarch auth login` remembers its server as the active one, so later commands
 may omit `--api-url` and `MADARCH_API_URL`; an explicit URL, the variable, or a
-local daemon named by `--home` takes precedence.
+local daemon named by `--home` takes precedence. When no URL is supplied,
+`--home` requires a daemon running for that products home. A saved address
+that names the local daemon still uses the current product directory.
 
 ## Manage fills
 
