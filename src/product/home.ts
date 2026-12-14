@@ -133,8 +133,38 @@ export async function saveCliProfile(origin: string, token: string): Promise<voi
       await rename(temporary, file);
     } finally { await rm(temporary, { force: true }); }
   });
+  await saveActiveCliServer(origin);
 }
 
 export async function deleteCliProfile(origin: string): Promise<void> {
   await withSpan('auth.delete-cli-profile', {}, () => rm(cliProfilePath(origin), { force: true }));
+  const active = await readActiveCliServer();
+  if (active === origin) await withSpan('auth.delete-cli-active-server', {}, () => rm(cliActiveServerPath(), { force: true }));
+}
+
+/** The active server remembered by the latest sign-in, beside the profiles it belongs to. */
+export function cliActiveServerPath(): string {
+  const config = process.env.XDG_CONFIG_HOME || join(homeFromEnv(), '.config');
+  return join(config, 'madarch', 'cli-profiles', 'active.json');
+}
+
+export async function readActiveCliServer(): Promise<string | undefined> {
+  try {
+    const parsed = JSON.parse(await withSpan('auth.read-cli-active-server', {}, () => readFile(cliActiveServerPath(), 'utf8'))) as { origin?: unknown };
+    return typeof parsed?.origin === 'string' && parsed.origin !== '' ? parsed.origin : undefined;
+  } catch { return undefined; }
+}
+
+export async function saveActiveCliServer(origin: string): Promise<void> {
+  const file = cliActiveServerPath();
+  const temporary = file + '.' + randomUUID();
+  await withSpan('auth.write-cli-active-server', {}, async () => {
+    await mkdir(dirname(file), { recursive: true, mode: 0o700 });
+    const handle = await open(temporary, 'wx', 0o600);
+    try {
+      try { await handle.writeFile(JSON.stringify({ origin }) + '\n'); }
+      finally { await handle.close(); }
+      await rename(temporary, file);
+    } finally { await rm(temporary, { force: true }); }
+  });
 }

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { expect, spyOn, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { authorizationStoreOf } from '../src/adapters/browser-authorization.js';
@@ -72,16 +72,26 @@ test('CLI signs in explicitly, selects one credential, and keeps fill credential
       expect(refused.err).not.toContain('credential-sentinel');
     }
     const code = await issueBrowserCode(home);
-    const login = await run(['auth', 'login'], {}, server.url + '/login#code=' + code + '\n');
+    const login = await run(['auth', 'login', '--api-url', server.url], { MADARCH_API_URL: undefined }, server.url + '/login#code=' + code + '\n');
     expect(login.exit, login.err).toBe(0);
     const dir = join(config, 'madarch', 'cli-profiles');
-    const file = join(dir, readdirSync(dir)[0]!);
+    const file = join(dir, readdirSync(dir).find(name => name !== 'active.json')!);
     expect(statSync(file).mode & 0o777).toBe(0o600);
     const { token } = JSON.parse(readFileSync(file, 'utf8')) as { token: string };
     expect(login.out + login.err).not.toContain(token);
     const active = await run(status);
     expect(active.out).toContain('saved profile');
     expect(active.out + active.err).not.toContain(token);
+    const remembered = await run(status, { MADARCH_API_URL: undefined });
+    expect(remembered.exit, remembered.err).toBe(0);
+    expect(remembered.out).toContain('saved profile');
+    const byActive = await run(['describe', '--product', 'example', '--json'], { MADARCH_API_URL: undefined });
+    expect(byActive.exit, byActive.err).toBe(0);
+    const byServerAndName = await run(['graph', 'schema', '--api-url', server.url, '--product', 'example', '--json']);
+    expect(byServerAndName.exit, byServerAndName.out + byServerAndName.err).toBe(0);
+    const byOnlyProduct = await run(['graph', 'schema', '--api-url', server.url, '--json']);
+    expect(byOnlyProduct.exit, byOnlyProduct.out + byOnlyProduct.err).toBe(0);
+    expect(JSON.parse(byOnlyProduct.out)).toEqual(JSON.parse(byServerAndName.out));
     expect((await run([...status, '--api-url', attempt.url])).exit).toBe(1);
     const first = token[4] === 'a' ? 'b' : 'a';
     const wrongToken = token.slice(0, 4) + first + token.slice(5);
@@ -200,10 +210,11 @@ test('CLI signs in explicitly, selects one credential, and keeps fill credential
       await db.run(tx => tx.query("UPDATE auth_access_tokens SET expires_at = now() + interval '1 hour', revoked_at = now()"));
       expect(JSON.parse((await run(data)).out).error.code).toBe('INVALID_TOKEN');
     } finally { await db.close(); }
-    const logout = await run(['auth', 'logout']);
+    const logout = await run(['auth', 'logout'], { MADARCH_API_URL: undefined });
     expect(logout.exit, logout.err).toBe(0);
     expect(logout.out + logout.err).not.toContain(token);
     expect(readdirSync(dir)).toEqual([]);
+    expect(existsSync(join(config, 'madarch', 'cli-profiles', 'active.json'))).toBe(false);
   } finally {
     await attempt.close();
     await server.stop();
