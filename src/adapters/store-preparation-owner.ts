@@ -3,7 +3,7 @@ import { startupIdentifiers, validStartupOperation } from '../obs/startup-contex
 /** The owner process's authenticated preparation service; connections stay in the storage layer. */
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
-import { createDatabaseOwner, leaseStoreCluster, clusterDatabases, renameClusterDatabase, type DatabaseOwner } from './database-owner.js';
+import { createDatabaseOwner, createPostgresDatabaseOwner, leaseStoreCluster, clusterDatabases, renameClusterDatabase, type DatabaseOwner } from './database-owner.js';
 import { prepareStore } from './prepare-store.js';
 import { graphSchemaStamp } from './schemas/graph-definition.js';
 import type { GraphContract } from '../graph/contract.js';
@@ -127,7 +127,13 @@ export async function withStorePreparationOwner<T>(work: () => Promise<T>): Prom
   }
 }
 
-/** Prepare generated assertions for an offline key transition, preserving every stored identity. */
-export async function prepareKeyTransitionStore(owner: DatabaseOwner, contract: GraphContract): Promise<void> {
-  await prepareStore(owner, { contract, preserveExisting: true });
+/** Own a closed copy's connection and prepare the new contract while preserving every stored identity. */
+export async function withKeyTransitionStore<T>(socket: string, contract: GraphContract, work: (owner: DatabaseOwner) => Promise<T>): Promise<T> {
+  const owner = await createPostgresDatabaseOwner({ host: socket, user: 'postgres', database: 'madarch' });
+  try {
+    await prepareStore(owner, { contract, preserveExisting: true });
+    return await work(owner);
+  } finally {
+    await owner.close();
+  }
 }
