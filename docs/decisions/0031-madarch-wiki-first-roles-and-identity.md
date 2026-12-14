@@ -150,7 +150,9 @@ without a session saw the raw JSON refusal on a black screen. The refusal is sti
 data, and the browser now sees the sign-in screen.
 
 A `GET` that carries no `Authorization`, accepts `text/html`, and names no data or asset surface
-(no `api`, `graphql` or `assets` segment in its path) is a browser navigation. Without a valid
+(the first segment of its path, or the first segment after `/products/<product>/`, is not `api`,
+`graphql` or `assets`; a page whose deeper path holds such a segment is still a page) is a browser
+navigation. Without a valid
 session the answer is `401` with the bytes of `login.html` (the page `GET /login` serves),
 `content-type: text/html; charset=utf-8`, `cache-control: no-store`,
 `referrer-policy: no-referrer`, `vary: Accept`, and no `Location`. Every page path — an existing

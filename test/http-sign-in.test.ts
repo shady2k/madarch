@@ -88,7 +88,7 @@ function expectSignInScreen(response: Response, path: string): Promise<void> {
 }
 
 test('a browser navigation without a session sees the sign-in screen, never the route it asked for', async () => {
-  for (const path of ['/', '/products/example/', '/products/nope/whatever', '/products/example/render/diagram', '/products/example/login']) {
+  for (const path of ['/', '/products/example/', '/products/nope/whatever', '/products/example/render/diagram', '/products/example/login', '/products/api/', '/products/example/e/code.module/api']) {
     await expectSignInScreen(await signInPage(path), path);
   }
 });
@@ -163,6 +163,10 @@ test('the local one-click sign-in answers only this site, opens a persistent ses
   expect(bearer.headers.getSetCookie()).toEqual([]);
   expect(bearer.headers.get('content-type')).toContain('application/json');
   expect((await bearer.json()).error.code).toBe('INVALID_TOKEN');
+  const substituted = await localSignIn({ origin: url, authorization: 'Bearer invalid-token' }, { author: 'example' });
+  expect(substituted.status).toBe(400);
+  expect(substituted.headers.getSetCookie()).toEqual([]);
+  expect((await substituted.json()).error).toMatchObject({ code: 'INVALID_ARGUMENT', path: '/author' });
   expect((await localSignIn({ origin: url }, { next: '/' })).status).toBe(400);
   expect((await localSignIn({ origin: url }, null)).status).toBe(400);
   expect((await fetch(url + '/api/auth/local', { method: 'POST', redirect: 'manual', headers: { origin: url, 'content-type': 'text/plain' }, body: '{}' })).status).toBe(415);

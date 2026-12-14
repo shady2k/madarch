@@ -26,8 +26,9 @@ type MountedRoute = { method: string; path: string };
 export type ClassifiedHttpRoute = MountedRoute & { access: 'pre-login' | 'authenticated' };
 type LoginApp = { readonly html?: string; readonly assets: ReadonlySet<string> };
 /**
- * The path segments a data or asset surface owns, wherever it sits: a product mounts its own
- * `/api`, `/graphql` and `/assets` under its prefix, and none of them is a page a person reads.
+ * The path segments a data or asset surface owns: the first segment of the root path, and the
+ * first segment after a product's prefix (`/products/<product>/`). A page whose own path happens
+ * to hold a segment named `api` is still a page a person reads.
  */
 const technicalSegments = new Set(['api', 'graphql', 'assets']);
 
@@ -43,12 +44,21 @@ function unauthorized(): Response {
   return refusal(401, 'INVALID_TOKEN', 'Sign in using the link printed by madarch start or madarch login.');
 }
 
+/** Whether a path names a data or asset surface rather than a page. */
+function isDataSurface(pathname: string): boolean {
+  const segments = pathname.split('/');
+  const root = segments[1]?.toLowerCase() ?? '';
+  if (technicalSegments.has(root)) return true;
+  const product = segments[3]?.toLowerCase() ?? '';
+  return root === 'products' && technicalSegments.has(product);
+}
+
 /** A plain browser navigation: a GET that names no credential, asks for a page, and reads no data surface. */
 function isPageNavigation(request: Request, url: URL): boolean {
   if (request.method !== 'GET' || request.headers.get('authorization') !== null) return false;
   const accept = request.headers.get('accept');
   if (accept === null || !accept.toLowerCase().includes('text/html')) return false;
-  return !url.pathname.split('/').some(segment => technicalSegments.has(segment.toLowerCase()));
+  return !isDataSurface(url.pathname);
 }
 
 /**
@@ -147,7 +157,6 @@ export function createHttpAccess(options: {
     const invalidQuery = queryRefusal(url);
     if (invalidQuery !== undefined) return invalidQuery;
     if (!localSignInEnabled()) return refusal(404, 'NOT_FOUND', 'This installation does not offer local sign-in.');
-    if (request.headers.get('authorization') !== null) return unauthorized();
     if (!sameOrigin(request, url)) return refusal(403, 'FORBIDDEN', 'Confirm sign-in on this site.');
     if (request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'application/json') {
       return refusal(415, 'UNSUPPORTED_MEDIA_TYPE', 'Expected application/json.', 'content-type');
@@ -156,6 +165,7 @@ export function createHttpAccess(options: {
     if (!length.success) return invalid('content-length');
     const input = z.strictObject({}).safeParse(await request.json().catch(() => undefined));
     if (!input.success) return invalidRequest(issuePath(input.error.issues[0]!), 'Invalid sign-in request.');
+    if (request.headers.get('authorization') !== null) return unauthorized();
     const session = await options.authorization.localSession();
     return withSession(new Response(null, { status: 204 }), session, url.protocol === 'https:');
   }

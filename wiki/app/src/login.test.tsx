@@ -3,19 +3,34 @@
  * person in with one press and returns them to the page that asked for a session; a one-time code
  * in the URL still confirms as before. The responses here are stubbed.
  */
-import { afterAll, afterEach, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 
-GlobalRegistrator.register({ url: 'http://localhost/login' });
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-document.body.innerHTML = '<div id="root"></div>';
-const { act, createElement } = await import('react');
-const { createRoot } = await import('react-dom/client');
-const { i18n } = await import('./i18n.js');
-await i18n.changeLanguage('en');
-const { SignIn, nextPath } = await act(async () => await import('./login.js'));
+const actEnvironment = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+const previousActEnvironment = actEnvironment.IS_REACT_ACT_ENVIRONMENT;
+let act!: typeof import('react').act;
+let createElement!: typeof import('react').createElement;
+let createRoot!: typeof import('react-dom/client').createRoot;
+let i18n!: typeof import('./i18n.js').i18n;
+let SignIn!: typeof import('./login-screen.js').SignIn;
+let nextPath!: typeof import('./login-screen.js').nextPath;
 
-afterAll(() => { GlobalRegistrator.unregister(); });
+beforeAll(async () => {
+  GlobalRegistrator.register({ url: 'http://localhost/login' });
+  actEnvironment.IS_REACT_ACT_ENVIRONMENT = true;
+  document.body.innerHTML = '<div id="root"></div>';
+  ({ act, createElement } = await import('react'));
+  ({ createRoot } = await import('react-dom/client'));
+  ({ i18n } = await import('./i18n.js'));
+  await i18n.changeLanguage('en');
+  ({ SignIn, nextPath } = await import('./login-screen.js'));
+});
+
+afterAll(() => {
+  GlobalRegistrator.unregister();
+  if (previousActEnvironment === undefined) delete actEnvironment.IS_REACT_ACT_ENVIRONMENT;
+  else actEnvironment.IS_REACT_ACT_ENVIRONMENT = previousActEnvironment;
+});
 
 const entryFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = entryFetch; });
