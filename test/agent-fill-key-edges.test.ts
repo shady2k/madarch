@@ -41,7 +41,7 @@ process.on('exit', () => rmSync(folder, { recursive: true, force: true }));
 const dependants = [...manifest.kinds.values()].filter((kind) => (kind.keyEdges ?? []).length > 0);
 
 test('the starter catalogue declares key-edges on kinds, so this walk has something to prove', () => {
-  expect(dependants.map((kind) => kind.name)).toContain('doc.term');
+  expect(dependants.map((kind) => kind.name)).toContain('code.directory');
   expect(dependants.map((kind) => kind.name)).toContain('code.file');
   expect(dependants.length).toBeGreaterThan(50);
 });
