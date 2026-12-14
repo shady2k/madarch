@@ -5,7 +5,7 @@ import { INSTRUCTION_WATCH_APPLICATION, projectConstitution, type Constitution }
 import { entityPageAddress, productWikiBase } from '../knowledge/addresses.js';
 import { MAINTAINED_CLOSE, MAINTAINED_OPEN } from './draft.js';
 import { updateAgentInstructionFile } from './lifecycle.js';
-import { ensureAgentInstructionImport, readProduct, type ProductIdentity } from './manifest.js';
+import { ensureAgentInstructionImport, readProductLocation, type ProductLocation } from './manifest.js';
 
 const OPEN = '<!-- product:graph-constitution -->';
 const CLOSE = '<!-- /product:graph-constitution -->';
@@ -70,7 +70,7 @@ async function writeInstructions(folder: string, databasePath: string, report: (
   }
 }
 
-export async function refreshAgentInstructions(owner: ConstitutionOwner, product: ProductIdentity, databasePath: string, report: (line: string) => void, wikiOrigin?: string): Promise<void> {
+export async function refreshAgentInstructions(owner: ConstitutionOwner, product: ProductLocation, databasePath: string, report: (line: string) => void, wikiOrigin?: string): Promise<void> {
   await writeInstructions(product.folder, databasePath, report, () => projectConstitution(owner, product), wikiOrigin);
 }
 
@@ -88,7 +88,7 @@ export async function watchAgentInstructions(owner: ConstitutionOwner, folder: s
     running ??= Promise.resolve().then(async () => {
       while (pending) {
         pending = false;
-        const product = readProduct(folder);
+        const product = readProductLocation(folder);
         if (product.ok) await refreshAgentInstructions(owner, product.product, databasePath, report, wikiOrigin);
       }
     }).finally(() => { running = undefined; });

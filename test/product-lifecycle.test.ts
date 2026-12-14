@@ -6,6 +6,7 @@
  * command layer's parsing and printing is test/product-cli's; this file is
  * the operations' own, the way a mutant is asked by one fast run.
  */
+import { bootstrapProduct } from '../src/product/manifest.js';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -14,7 +15,6 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import {
   addCodeRepository,
   addRemote,
-  bootstrapProduct,
   cloneLife,
   renameProduct,
   whereAmI,

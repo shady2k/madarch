@@ -911,10 +911,11 @@ export function daemonStatus(options: { home?: string }): number {
  * pass. The run is named after its product and commit, so one commit never starts two
  * runs, and its progress is what the fill progress answers.
  */
-export function daemonUpdateWatch(home: string, fills: Pick<DaemonFills, 'activity' | 'run' | 'filled'>, options: { readonly debounceMs?: number; readonly intervalMs?: number; readonly log?: (line: string) => void; readonly enabled?: UpdateWatchOptions['enabled'] } = {}): UpdateWatch {
+export function daemonUpdateWatch(home: string, fills: Pick<DaemonFills, 'activity' | 'run' | 'filled' | 'publishedRepositories'>, options: { readonly debounceMs?: number; readonly intervalMs?: number; readonly log?: (line: string) => void; readonly enabled?: UpdateWatchOptions['enabled'] } = {}): UpdateWatch {
   return createUpdateWatch({
     home,
     filled: async (product) => await fills.filled(product.folder),
+    publishedRepositories: async (product) => await fills.publishedRepositories(product.folder),
     ...(options.debounceMs === undefined ? {} : { debounceMs: options.debounceMs }),
     ...(options.intervalMs === undefined ? {} : { intervalMs: options.intervalMs }),
     enabled: options.enabled ?? (async (product) => {

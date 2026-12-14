@@ -1,4 +1,3 @@
-import { fillFolderIdentity } from '../product/identity.js';
 import { FillPlanConflict, FillPlanChanged, InvalidFillSelection, type FillAdmission, type FillAdmissionSettings } from '../fill/admission.js';
 import { productGraphRead } from './product-graph-read.js';
 import { templatesOf } from '../graph/product-templates.js';
@@ -33,7 +32,6 @@ import { KindCountsCache } from './kind-counts-cache.js';
 import { logsAnswer, type LogPage, type LogQuery } from './logs.js';
 import { cancelRun, DEFAULT_ORCHESTRATOR_LIMITS, failAndSettleRun, finishRunPartial, RUN_ORPHAN_AFTER_MS, type RunCleanupContext } from '../fill/orchestrator.js';
 import { createOneGraphSchema } from '../graph/one-graph.js';
-import { readPinnedGraphContract } from '../product/preparation-contract.js';
 import type { FillStateDatabase } from '../graph/fill-state.js';
 import { EMPTY_CONTRACT } from '../graph/contract.js';
 import { withAssertionContract } from '../graph/system-contract.js';
@@ -44,17 +42,17 @@ import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { requestStorePreparation, requestStoreReset } from '../product/store-preparation.js';
-import { storedApplicability } from '../graph/applicability.js';
+import { applicabilitySnapshotOf, readApplicability } from '../graph/applicability.js';
 import { boundedReadOwner, connectionShare, createDatabaseOwner, type DatabaseOwner } from '../adapters/database-owner.js';
 import { sharedRead, type SharedRead } from './shared-read.js';
 import { openPreparedDatabaseOwner } from '../adapters/store-readiness.js';
 import { SCHEMA_LOCK_SQL, storeSchemaLockKey } from '../adapters/schema-lock.js';
 import { byCodePoint } from '../model/order.js';
-import { readProduct, type ProductIdentity } from '../product/manifest.js';
+import { MANIFEST_FILE, readProductLocation, type ProductIdentity, type ProductLocation } from '../product/manifest.js';
 import { MANIFESTS_GUIDE } from '../product/guides.js';
 import { productRepositoryId } from '../product/identity.js';
 import { resolveFileText } from './file-text-kind.js';
-import { KINDS_FILE, readKinds, readKindsFrom, setKindsLanguage, type KindsManifest } from '../product/manifest/kinds.js';
+import { KINDS_FILE, type readKindsFrom, type KindsManifest } from '../product/manifest/kinds.js';
 import { applyReset, planReset, type ResetPlan } from './reset.js';
 import type { KnowledgeFillResult, KnowledgeFillRun } from './fill-run.js';
 import type { EnqueueResult } from '../fill/queue.js';
@@ -79,17 +77,17 @@ import { kindOfUnit } from './unit-kind.js';
 import { fillProgressOfUnits } from './fill-progress.js';
 import { readTraceRunSummary, TraceChangedError, TraceSpanReader, type TraceRunSummaryValue } from '../obs/trace-report.js';
 import { withSpan } from '../obs/trace.js';
-import { assertPluginTurnsEnabled, committedApplicabilitySnapshot, committedFillManifests, fillStageConfigurationFrom, workingFillManifests } from '../product/manifest/fill-config.js';
-import { firstFillStagesOfFiles, engineFirstFillStages, WORKFLOWS_FILE } from '../product/manifest/workflows.js';
-import { workingTreeFiles } from '../plugin/product-files.js';
+import { assertPluginTurnsEnabled } from '../product/manifest/fill-config.js';
+import { engineFirstFillStages } from '../product/manifest/workflows.js';
 import { agentNeedMessage, planManifestFill } from '../plugin/fill-declarations.js';
-import { describeFillPlan, fillPlanView, prepareFillAdmission, type ConfirmableFillPlan } from './fill-plan.js';
+import { describeFillPlan, fillPlanView, prepareFillAdmission, type ConfirmableFillPlan, type FillPlanView } from './fill-plan.js';
+import { readFillTargets } from './fill-targets.js';
 import { configuredPluginAgent, savedWritingAgent, pluginAgentOptions, adapterOf, readAgentSettings, installAdapter, offers, queryAgentChoices, WRITER_AGENTS, WRITER_BOUNDS } from './agents.js';
 import { DEFAULT_EDITORIAL_REQUESTS_PER_PAGE, MAX_EDITORIAL_REQUESTS } from '../knowledge/editorial.js';
 import { isModelRole, modelPair, resolveModelRoles, type ModelAssignments, type ModelPair, type ModelRole, type ModelRoleView } from './model-roles.js';
 import type { AgentChoices, AgentPreferences } from '../fill/acp-choices.js';
 import { journalFolder, journalOfUnit, NO_COUNTERS, readJournalFile, type Journal, type PageJournal } from '../knowledge/journal.js';
-import { PRODUCT_PATH, type UnitAgent } from '../knowledge/units.js';
+import { type UnitAgent } from '../knowledge/units.js';
 import { CONTENT_LANGUAGES } from '../knowledge/units.js';
 import type { DraftEnv } from '../product/home.js';
 import { groupViews } from './catalog-view.js';
@@ -125,7 +123,7 @@ import { claimWork, readyWork, releaseWork, workView, type WorkListFilters } fro
 import type { GraphContract } from '../graph/contract.js';
 import { importAuthored } from './import-authored.js';
 import { authoredHistoryPresent } from '../adapters/authored-import.js';
-import { publishValidatedManifests, validateProductManifests, publishedSourceText, readPublishedManifest, readPublishedManifestWithRevision } from '../graph/manifest-publication.js';
+import { publishValidatedManifests, validateProductManifests, publishCatalogueLanguage, publishedSourceText, publishedManifestInstant, readPublishedManifest, readPublishedManifestWithRevision, type PublishedManifestPoint } from '../graph/manifest-publication.js';
 import { readDevelopment } from '../graph/development-read.js';
 import type { DevelopmentRequest } from '../graph/door-contract.js';
 import { importBeads } from '../graph/beads-import.js';
@@ -253,6 +251,7 @@ type StartFillOptions = FillPlanOptions & {
   readonly selected?: readonly string[];
   readonly vertex?: string;
   readonly planDigest?: string;
+  readonly targetRevision?: string;
   readonly signal?: AbortSignal;
   readonly expectAgent?: string | null;
   readonly task?: string;
@@ -262,7 +261,7 @@ type StartFillOptions = FillPlanOptions & {
 };
 
 type StartFillResult =
-  | { started: true; runId: string; fill: FillState; plan?: ConfirmableFillPlan }
+  | { started: true; runId: string; fill: FillState; plan?: ConfirmableFillPlan; updatedPreparation?: { plan: FillPlanView; order: readonly string[] } }
   | { started: false; message: string; fill: FillState; planChanged?: true };
 
 export interface KnowledgeProductOptions {
@@ -616,12 +615,12 @@ export class KnowledgeProduct {
   async readDescriptor(withSources?: boolean): Promise<ReadDescriptor> {
     // A GraphQL page reads its own snapshot. A source request needs the linked repositories' pins and fill state.
     const graphOnly = withSources === false;
-    await this.open(graphOnly);
+    const owner = await this.open(graphOnly);
     if (!graphOnly) await this.followStoreFill();
     const store = this.storeFolder();
     const endpoint = clusterEndpoint(clusterPaths(storeDatabasePath(store)).socketDir);
-    const product = withSources ? this.product() : undefined;
-    const sourceRevisions = product === undefined || 'message' in product ? undefined : { seq: this.reader!.seq, commits: await this.sourceRevisions(product) };
+    const product = withSources ? (await readPublishedManifest(owner))?.productIdentity : undefined;
+    const sourceRevisions = product === undefined ? undefined : { seq: this.reader!.seq, commits: await this.sourceRevisions(product) };
     return { folder: this.folder, connection: { ...endpoint, user: CLUSTER_USER, database: 'madarch' }, store, knowledgeRoot: this.options.storeRoot, ...(sourceRevisions === undefined ? {} : { sourceRevisions }) };
   }
 
@@ -630,8 +629,8 @@ export class KnowledgeProduct {
   }
 
 
-  private singleRepository(): { name: string; path: string; commit: string } | undefined {
-    const repositories = this.repositories().filter((repo) => repo.present);
+  private singleRepository(manifest: KindsManifest): { name: string; path: string; commit: string } | undefined {
+    const repositories = this.repositories(manifest.productIdentity).filter((repo) => repo.present);
     if (repositories.length !== 1) return undefined;
     const pin = this.pins.get(repositories[0]!.name);
     return pin === undefined || pin.head === '' ? undefined : { name: repositories[0]!.name, path: repositories[0]!.path, commit: pin.head };
@@ -769,15 +768,13 @@ export class KnowledgeProduct {
   }
 
   /** The product as its manifest reads; refused when it cannot be. */
-  product(): ProductIdentity | { message: string } {
-    const read = readProduct(this.options.productFolder);
+  product(): ProductLocation | { message: string } {
+    const read = readProductLocation(this.options.productFolder);
     if (!read.ok) return { message: `${read.file}:${read.line}: ${read.message}` };
     return read.product;
   }
 
   private storeFolder(): string {
-    const product = this.product();
-    if ('message' in product) throw new WikiReadError(product.message);
     return productStoreFolder(this.options.productFolder, this.options.storeRoot);
   }
 
@@ -814,7 +811,7 @@ export class KnowledgeProduct {
    */
   private async fillDatabase(owner:DatabaseOwner):Promise<FillStateDatabase>{
     const manifest=await owner.run(tx=>readPublishedManifest(tx));
-    const graphContract=withAssertionContract(manifest===undefined?await readPinnedGraphContract(this.folder):withManifestContract(graphContractOf(manifest)));
+    const graphContract=withAssertionContract(withManifestContract(manifest === undefined ? EMPTY_CONTRACT : graphContractOf(manifest)));
     return {transaction:owner.transaction.bind(owner),graphContract};
   }
 
@@ -825,21 +822,26 @@ export class KnowledgeProduct {
     return publication;
   }
 
-  private async open(graphOnly = false, publishedForPreparation = false, pinned?: NonNullable<Awaited<ReturnType<typeof committedFillManifests>>>): Promise<DatabaseOwner> {
+  private async open(graphOnly = false, publishedForPreparation = false): Promise<DatabaseOwner> {
     if (this.closed) throw new Error('the wiki is shutting down');
     const publication = this.requireManifestPublication(publishedForPreparation);
     this.lastUse = Date.now();
     this.opening ??= (async () => {
-      // Managed readers use only what the daemon published, not a second read of the checkout.
-      const manifests = publication === undefined ? validateProductManifests(this.folder, pinned?.files, pinned?.commit) : undefined;
-      let publicationContract = EMPTY_CONTRACT;
-      if (manifests !== undefined) {
-        if (!manifests.ok) throw new Error(manifests.findings.map((finding) => `${finding.file}:${finding.line}: ${finding.message}`).join('\n'));
-        publicationContract = manifests.value === undefined ? EMPTY_CONTRACT : graphContractOf(manifests.value.manifest);
-        await requestStorePreparation(storeDatabasePath(this.storeFolder()), withManifestContract(publicationContract));
-      }
-      const owner = await this.openStore();
+      let owner: DatabaseOwner | null = null;
       try {
+        // A standalone reader may publish the first catalogue to its own store. An existing publication
+        // remains the authority when this reader reopens, including after a working-tree edit.
+        if (publication === undefined) owner = await this.openStore(true);
+        const manifests = publication === undefined && (owner === null || await readPublishedManifest(owner) === undefined)
+          ? validateProductManifests(this.folder)
+          : undefined;
+        let publicationContract = EMPTY_CONTRACT;
+        if (manifests !== undefined) {
+          if (!manifests.ok) throw new Error(manifests.findings.map(finding => finding.file + ':' + finding.line + ': ' + finding.message).join('\n'));
+          publicationContract = manifests.value === undefined ? EMPTY_CONTRACT : graphContractOf(manifests.value.manifest);
+          await requestStorePreparation(storeDatabasePath(this.storeFolder()), withManifestContract(publicationContract));
+        }
+        owner ??= await this.openStore();
         await owner.ready;
         if (manifests?.ok && manifests.value !== undefined) await publishValidatedManifests(owner, manifests.value, withManifestContract(publicationContract));
         await this.ensureStoreTables(owner);
@@ -855,7 +857,7 @@ export class KnowledgeProduct {
         }
       } catch (error) {
         // An owner that failed to open is given back: a retry must not leave a connection behind per request.
-        await owner.close().catch(() => undefined);
+        await owner?.close().catch(() => undefined);
         this.storeOpening = undefined;
         throw error;
       }
@@ -961,10 +963,8 @@ export class KnowledgeProduct {
 
   /** One blob of a pinned repository, read through the store's one queue by the git plugin (decision 0037). */
   private async readPinnedBlob(pin: Pick<PinnedRepositoryPin, 'id' | 'root'>, blob: string, options: { readonly from?: number; readonly fromColumn?: number; readonly to?: number }): Promise<FileTextResult> {
-    const product = this.product();
-    if ('message' in product) throw new WikiReadError(product.message);
     return await readFileTextByBlob(await this.fileTextQueue(), {
-      product: product.folder, repository: pin.id, root: pin.root, blob,
+      product: this.folder, repository: pin.id, root: pin.root, blob,
       from: options.from ?? 1, fromColumn: options.fromColumn ?? null, to: options.to ?? null,
     });
   }
@@ -988,6 +988,12 @@ export class KnowledgeProduct {
       : { present: true, manifest };
     this.manifestMemo = { seq, folder, read };
     return read;
+  }
+
+  /** Validate selectors against the published graph, not unpublished catalogue edits. */
+  async publishedKindDeclared(kind: string, includeEdges = false): Promise<boolean> {
+    const read = await this.manifestRead(this.folder, true);
+    return !read.present || read.manifest.kinds.has(kind) || (includeEdges && (read.manifest.edges?.has(kind) ?? false));
   }
 
   /**
@@ -1178,7 +1184,6 @@ export class KnowledgeProduct {
     const read = productGraphRead({
       owner,
       folder: this.folder,
-      product: () => this.product(),
       fileTextQueue: async () => await this.fileTextQueue(),
       requestMissingIndex: true,
     });
@@ -1270,15 +1275,14 @@ export class KnowledgeProduct {
     // A product whose manifest links no repository has no repository fact to read, and asking the graph for one without
     // a repository bound is a read the manifest's binding refuses: the answer is no pin, stated without a failing read
     // (ALX-2067, finding 7: a product with empty `repos:`).
-    if (this.repositories().length === 0) {
-      this.replacePins([]);
-      return;
-    }
     const before = await readStoreStamp(owner);
     if (this.pinSnapshot?.owner === owner && this.pinSnapshot.stamp === before) return;
     const seq = this.reader?.seq;
     const manifest = (await owner.transaction('snapshot', tx => readPublishedManifestWithRevision(tx, {}, this.publishedManifests)))?.manifest;
-    if (manifest === undefined) throw new WikiReadError('the graph has no published manifest for repository reads');
+    if (manifest?.productIdentity === undefined || manifest.productIdentity.repos.length === 0) {
+      this.replacePins([]);
+      return;
+    }
     const held = await repositoryPins(owner, manifest).catch((error: unknown) => {
       // A store that cannot answer is said, never read as "this product has no repository".
       this.options.errorLog?.(`the knowledge wiki could not read the repositories of ${this.options.productFolder}: ${error instanceof Error ? error.message : String(error)}`);
@@ -1557,8 +1561,8 @@ export class KnowledgeProduct {
   }
 
   /** The names and checkouts of the repositories the manifest declares. */
-  repositories(product = this.product()): { name: string; path: string; present: boolean }[] {
-    if ('message' in product) return [];
+  private repositories(product: ProductIdentity | undefined): { name: string; path: string; present: boolean }[] {
+    if (product === undefined) return [];
     return product.repos.map((repo) => {
       const path = join(product.folder, 'repos', repo.name);
       return { name: repo.name, path, present: existsSync(join(path, '.git')) || existsSync(join(path, 'HEAD')) };
@@ -1660,8 +1664,10 @@ export class KnowledgeProduct {
   }
 
   /** The declared repositories whose checkout holds no commit yet: what a fill says it could not read. */
-  private unreadOf(): { repository: string; path: string; reason: string }[] {
-    return this.repositories()
+  private async unreadOf(): Promise<{ repository: string; path: string; reason: string }[]> {
+    const owner = this.reader?.owner;
+    const manifest = owner === undefined ? undefined : await readPublishedManifest(owner);
+    return this.repositories(manifest?.productIdentity)
       .filter((repo) => repo.present)
       .filter((repo) => headCommitOf(repo.path) === undefined)
       .map((repo) => ({ repository: repo.name, path: repo.path, reason: 'the checkout holds no commit yet' }));
@@ -1712,6 +1718,28 @@ export class KnowledgeProduct {
 
   // ---- the fill --------------------------------------------------------------------------
 
+  /** Prepares a selected fill using one graph snapshot for scope, rules and applicability. */
+  async resolveFillTargets(selected: readonly string[] | undefined, pluginsOnly: boolean, vertex?: string, signal?: AbortSignal) {
+    const publication = await waitForManifestPublication(this.folder, signal);
+    if (publication?.status === 'failed') throw new WikiReadError('The catalogue could not be published: ' + publication.message);
+    const owner = await this.open(true);
+    return await owner.transaction('snapshot', async tx => {
+      const published = await readPublishedManifestWithRevision(tx);
+      if (published === undefined) return undefined;
+      const prepared = await this.prepareSelectedFill(tx, published.manifest, selected, pluginsOnly, vertex);
+      return prepared.ok ? { ...prepared, revision: published.revision } : prepared;
+    });
+  }
+
+  private async prepareSelectedFill(tx: OuterTransaction, manifest: KindsManifest, selected: readonly string[] | undefined, pluginsOnly: boolean, vertex?: string) {
+    const targets = readFillTargets(manifest, { entities: selected ?? (vertex === undefined ? [...manifest.kinds.keys()] : []), vertex }, pluginsOnly);
+    if (!targets.ok) return targets;
+    const { order, entries } = targets.targets;
+    const requested = entries.filter(entry => entry.reason === 'requested').map(entry => entry.kind);
+    const marks = await readApplicability(tx, writeContractOf(manifest), applicabilitySnapshotOf(manifest));
+    return { ...targets, plan: fillPlanView(manifest, this.folder, order, requested, entries, pluginsOnly, marks) };
+  }
+
   /**
    * The plan one press of these kinds runs, before any unit does (madarch-64o5.63): which plugin fills which field, which
    * fields are the agent's, and which kinds the manifest holds no producer for. The fill route answers it, and a press
@@ -1734,64 +1762,47 @@ export class KnowledgeProduct {
     if ('message' in product) throw new WikiReadError(product.message);
     const publication = await waitForManifestPublication(this.folder, signal);
     if (publication?.status === 'failed') throw new WikiReadError(`The catalogue could not be published: ${publication.message}`);
-    const read = readKinds(product.folder);
-    if (!read.present) throw new WikiReadError(`${read.file}:1: the product has no kinds manifest: the catalogue shows the kinds that file declares`);
-    const snapshot = await committedApplicabilitySnapshot(product.folder);
-    const marks = snapshot === undefined ? [] : await storedApplicability(await this.open(), writeContractOf(snapshot.manifest), snapshot);
-    return { folder: product.folder, manifest: read.manifest, marks };
+    const owner = await this.open(true);
+    return await owner.transaction('snapshot', async tx => {
+      const published = await readPublishedManifestWithRevision(tx);
+      if (published === undefined) throw new FillPlanConflict(join(product.folder, KINDS_FILE) + ':1: the graph holds no published catalogue');
+      const { manifest, revision, recordedThrough } = published;
+      const point = { revision, at: await publishedManifestInstant(tx), recordedThrough };
+      const marks = await readApplicability(tx, writeContractOf(manifest), applicabilitySnapshotOf(manifest));
+      return { folder: product.folder, manifest, point, marks };
+    });
   }
 
   private async prepareFillPlan(
     selected: readonly string[] | undefined, pluginsOnly: boolean, signal: AbortSignal | undefined,
     vertex: string | undefined, options: FillPlanOptions,
   ) {
-    const publication = await waitForManifestPublication(this.folder, signal);
-    if (publication?.status === 'failed') throw new WikiReadError(`The catalogue could not be published: ${publication.message}`);
-    const folder = this.folder;
-    const pinned = await committedFillManifests(folder);
-    const { files, kindsRead, lockRead } = pinned ?? workingFillManifests(folder);
-    if (!kindsRead.present) throw new FillPlanConflict(`${kindsRead.file}:1: the product has no kinds manifest.`);
-    const manifest = kindsRead.manifest;
-    if (!lockRead.ok) throw new FillPlanConflict(`${folder}/${lockRead.file}:${lockRead.line}: ${lockRead.message}`);
-    if (manifest.findings.length > 0) {
-      throw new FillPlanConflict(manifest.findings.map(({ file, line, message }) => `${file}:${line}: ${message}`).join('\n'));
-    }
-    let identity: ProductIdentity;
-    let saved: ReturnType<typeof savedWritingAgent>;
+    const { folder, manifest, point, marks } = await this.readFillPlanInput(signal);
     try {
-      ({ identity } = fillFolderIdentity(folder, files));
-      saved = pluginsOnly || options.agent === null ? undefined : savedWritingAgent(this.storeFolder());
-    } catch (error) {
-      throw new FillPlanConflict(error instanceof Error ? error.message : String(error));
-    }
-    const agent = pluginsOnly ? null : options.agent === undefined ? saved?.agent ?? null : options.agent;
-    if (agent !== null && adapterOf(agent) === undefined) {
-      throw new FillPlanConflict(`${here()}: unknown agent ${JSON.stringify(agent)}. Choose one of ${WRITER_AGENTS.join(', ')}.`);
-    }
-    const defaults = saved?.agent === agent ? saved : undefined;
-    let model = agent === null ? null : options.model ?? defaults?.model ?? null;
-    let reasoning = agent === null ? null : options.reasoning ?? defaults?.reasoning ?? null;
-    if (agent !== null && model === null) {
-      const result = await this.agentChoicesFor(agent, true);
-      if (!result.ok) throw new FillPlanConflict(result.message);
-      model = result.choices.model?.current ?? null;
-      if (model === null) throw new FillPlanConflict(`Agent ${agent} did not report a default model. Choose a model before confirming the plan.`);
-      reasoning ??= result.choices.reasoning?.current ?? null;
-    }
-    const snapshot = { manifest, locks: new Map(lockRead.entries.map(entry => [entry.id, entry] as const)) };
-    const marks = pinned === undefined ? [] : await storedApplicability(await this.open(false, false, pinned), writeContractOf(manifest), snapshot);
-    try {
-      return {
-        ...prepareFillAdmission({
-          folder, commit: pinned?.commit, files, manifest, lock: lockRead, selected, vertex, pluginsOnly, marks,
-          executor: { agent, model, reasoning },
-          settings: {
-            language: options.language ?? manifest.language ?? 'en',
-            tokenCap: options.tokenCap, maxUnits: options.maxUnits, retries: options.retries,
-          },
-        }),
-        identity, manifest,
-      };
+      const saved = pluginsOnly || options.agent === null ? undefined : savedWritingAgent(this.storeFolder());
+      const agent = pluginsOnly ? null : options.agent === undefined ? saved?.agent ?? null : options.agent;
+      if (agent !== null && adapterOf(agent) === undefined) {
+        throw new FillPlanConflict(`${here()}: unknown agent ${JSON.stringify(agent)}. Choose one of ${WRITER_AGENTS.join(', ')}.`);
+      }
+      const defaults = saved?.agent === agent ? saved : undefined;
+      let model = agent === null ? null : options.model ?? defaults?.model ?? null;
+      let reasoning = agent === null ? null : options.reasoning ?? defaults?.reasoning ?? null;
+      if (agent !== null && model === null) {
+        const result = await this.agentChoicesFor(agent, true);
+        if (!result.ok) throw new FillPlanConflict(result.message);
+        model = result.choices.model?.current ?? null;
+        if (model === null) throw new FillPlanConflict(`Agent ${agent} did not report a default model. Choose a model before confirming the plan.`);
+        reasoning ??= result.choices.reasoning?.current ?? null;
+      }
+      const prepared = prepareFillAdmission({
+        folder, commit: headCommitOf(folder)?.commit, manifest, selected, vertex, pluginsOnly, marks,
+        executor: { agent, model, reasoning },
+        settings: {
+          language: options.language ?? manifest.language ?? 'en',
+          tokenCap: options.tokenCap, maxUnits: options.maxUnits, retries: options.retries,
+        },
+      });
+      return { ...prepared, admission: { ...prepared.admission, manifestPoint: point }, manifest, point };
     } catch (error) {
       if (error instanceof InvalidFillSelection || error instanceof FillPlanConflict) throw error;
       throw new FillPlanConflict(error instanceof Error ? error.message : String(error));
@@ -1835,15 +1846,45 @@ export class KnowledgeProduct {
     }
     const publication = manifestPublicationState(this.folder);
     if (publication?.status === 'failed') return { started: false, message: `The catalogue could not be published: ${publication.message}`, fill: this.fill };
-    const product = confirmed?.identity ?? this.product();
-    if ('message' in product) return { started: false, message: product.message, fill: this.fill };
-    // Starting a fill is a write path: its own reading of the product is the working tree the files producer is about to
-    // read, never the graph it is about to write (madarch-hsqs stage C).
-    const read = confirmed === undefined ? readKinds(product.folder) : { present: true as const, manifest: confirmed.manifest };
-    if (!read.present) return { started: false, message: `the product has no ${read.file}: the wiki shows the kinds that file declares`, fill: this.fill };
-    // Plugins-only is the person's explicit choice: it runs the deterministic producers and leaves the agent's fields
-    // unfilled. A press that names no agent and no plugins-only choice is the agent plan's to refuse or accept.
-    const pluginsOnly = options.pluginsOnly === true || options.targets?.pluginsOnly === true;
+    const location = this.product();
+    if ('message' in location) return { started: false, message: location.message, fill: this.fill };
+    let owner: DatabaseOwner;
+    let manifest: KindsManifest;
+    let manifestPoint: PublishedManifestPoint;
+    let targets = options.targets;
+    let updatedPreparation: { plan: FillPlanView; order: readonly string[] } | undefined;
+    const pluginsOnly = options.pluginsOnly === true || targets?.pluginsOnly === true;
+    try {
+      owner = await this.open(true, true);
+      const prepared = confirmed ?? await owner.transaction('snapshot', async tx => {
+        const published = await readPublishedManifestWithRevision(tx);
+        if (published === undefined) return undefined;
+        const selection = options.targetRevision !== undefined && options.targetRevision !== published.revision
+          ? await this.prepareSelectedFill(tx, published.manifest, options.selected, pluginsOnly, targets?.vertex)
+          : undefined;
+        return {
+          manifest: published.manifest,
+          point: { revision: published.revision, at: await publishedManifestInstant(tx), recordedThrough: published.recordedThrough },
+          selection,
+        };
+      });
+      if (prepared === undefined) {
+        return { started: false, message: join(location.folder, KINDS_FILE) + ':1: the graph holds no published catalogue', fill: this.fill };
+      }
+      manifest = prepared.manifest;
+      manifestPoint = prepared.point;
+      if ('selection' in prepared && prepared.selection !== undefined) {
+        if (!prepared.selection.ok) {
+          return { started: false, message: 'The catalogue was published again during preparation. ' + prepared.selection.message, fill: this.fill };
+        }
+        const { plan, targets: selection } = prepared.selection;
+        updatedPreparation = { plan, order: selection.order };
+        targets = { kinds: selection.order, requested: plan.requestedKinds, vertex: selection.vertex, pluginsOnly };
+      }
+    } catch (error) {
+      return { started: false, message: error instanceof Error ? error.message : String(error), fill: this.fill };
+    }
+    const product = manifest.productIdentity ?? location;
     // An explicit hard cap belongs to this press. The product's soft pause is recorded separately for agent runs.
     const tokenCap = options.tokenCap;
     // The press's own bounds on what it asks for (madarch-huq3.2): the units the run plans and the attempts one generation
@@ -1853,30 +1894,23 @@ export class KnowledgeProduct {
     let pauseAfterTokens: number | null;
     const admission = confirmed?.admission;
     try {
-      if (tokenCap !== undefined && (!Number.isInteger(tokenCap) || tokenCap < 1)) throw new Error(`${read.manifest.file}:1: token cap must be a positive integer`);
-      if (maxUnits !== undefined && (!Number.isInteger(maxUnits) || maxUnits < 1)) throw new Error(`${read.manifest.file}:1: max units must be a positive integer`);
-      if (retries !== undefined && (!Number.isInteger(retries) || retries < 0)) throw new Error(`${read.manifest.file}:1: retries must be a whole number, 0 or more`);
-      const selectedAgent = admission !== undefined ? admission.executor.agent
-        : pluginsOnly ? undefined : options.agent === undefined ? configuredPluginAgent(this.storeFolder(), this.env) : options.agent === null ? undefined : pluginAgentOptions(options.agent, this.env, join(this.storeFolder(), 'agent-runs'), preferences);
+      if (tokenCap !== undefined && (!Number.isInteger(tokenCap) || tokenCap < 1)) throw new Error(`${manifest.file}:1: token cap must be a positive integer`);
+      if (maxUnits !== undefined && (!Number.isInteger(maxUnits) || maxUnits < 1)) throw new Error(`${manifest.file}:1: max units must be a positive integer`);
+      if (retries !== undefined && (!Number.isInteger(retries) || retries < 0)) throw new Error(`${manifest.file}:1: retries must be a whole number, 0 or more`);
+      const selectedAgent = admission !== undefined ? admission.executor.agent : pluginsOnly ? undefined : options.agent === undefined ? configuredPluginAgent(this.storeFolder(), this.env) : options.agent === null ? undefined : pluginAgentOptions(options.agent, this.env, join(this.storeFolder(), 'agent-runs'), preferences);
       pauseAfterTokens = selectedAgent == null ? null : this.pauseAfterTokens();
-      if (confirmed !== undefined && selectedAgent == null && !pluginsOnly && confirmed.view.needsAgent.length > 0) {
-        throw new Error(`${read.manifest.file}:1: ${agentNeedMessage(confirmed.view.needsAgent)}`);
+      const plan = planManifestFill(manifest, product.folder, targets?.kinds, true, targets?.requested, pluginsOnly);
+      if (!pluginsOnly && selectedAgent == null && plan.agentNeeds.length > 0) {
+        const marks = await owner.transaction('snapshot', tx => readApplicability(tx, writeContractOf(manifest), applicabilitySnapshotOf(manifest)));
+        const view = fillPlanView(manifest, product.folder, targets?.kinds, targets?.requested, [], false, marks);
+        if (view.needsAgent.length > 0) throw new Error(`${manifest.file}:1: ${agentNeedMessage(view.needsAgent)}`);
       }
-      if (confirmed === undefined) {
-        const plan = planManifestFill(read.manifest, product.folder, options.targets?.kinds, true, options.targets?.requested, pluginsOnly);
-        if (!pluginsOnly && selectedAgent == null && plan.agentNeeds.length > 0) {
-          const snapshot = publication?.status === 'pending' ? undefined : await committedApplicabilitySnapshot(product.folder);
-          const marks = snapshot === undefined ? [] : await storedApplicability(await this.open(), writeContractOf(snapshot.manifest), snapshot);
-          const view = fillPlanView(snapshot?.manifest ?? read.manifest, product.folder, options.targets?.kinds, options.targets?.requested, [], false, marks);
-          if (view.needsAgent.length > 0) throw new Error(`${read.manifest.file}:1: ${agentNeedMessage(view.needsAgent)}`);
-        }
-        const files = workingTreeFiles(product.folder);
-        assertPluginTurnsEnabled(plan.order, files.has(WORKFLOWS_FILE) ? firstFillStagesOfFiles(files, product.folder) : engineFirstFillStages(), fillStageConfigurationFrom(files, product.folder));
-      }
+      assertPluginTurnsEnabled(plan.order, manifest.fill?.firstFill ?? engineFirstFillStages(),
+        manifest.fill?.stages ?? { ok: true, file: join(product.folder, MANIFEST_FILE), stages: {}, lines: {} });
     } catch (error) {
       return { started: false, message: error instanceof Error ? error.message : String(error), fill: this.fill };
     }
-    const repositories = this.repositories(confirmed?.identity);
+    const repositories = this.repositories(manifest.productIdentity);
     // A product's code comes only from the repositories its manifest links under `repos:` (ALX-1937): the product's own
     // checkout is pinned to read its manifests and reaches no plugin and no agent as source code. A product that links
     // none has no code to read, and its own folder is still the one repository the run stands on; a folder that is no
@@ -1897,35 +1931,27 @@ export class KnowledgeProduct {
         return { started: false, message: `the agent saved for this product is ${saved === null ? 'none' : saved}, not ${options.expectAgent === null ? 'none' : options.expectAgent} which this press was made for: read the choice again and press once more`, fill: this.fill };
       }
     }
-    // The content language: the manifest's, changed by this press when it names another (the pages are then written again).
-    // A paused run is taken up as it was: its language and the pages it already published are the pause's, not a fresh
-    // reading of `pages-language.json`, which still names the language before the run (madarch-m38l.17).
-    const current = read.manifest.language ?? 'en';
+    // A paused run keeps the language of the pages it already published (madarch-m38l.17).
+    const current = manifest.language ?? 'en';
     const paused = this.pausedRun;
     const resuming = admission === undefined && paused !== undefined && options.task === undefined && (options.language === undefined || options.language === paused.language);
     const wanted = admission?.settings.language ?? (resuming ? paused.language : options.language ?? current);
     if (!Object.keys(CONTENT_LANGUAGES).includes(wanted)) {
       return { started: false, message: `"language" is ${JSON.stringify(wanted)}: the pages are written in ${Object.keys(CONTENT_LANGUAGES).join(' or ')}`, fill: this.fill };
     }
-    // The pages are in the language they were last written whole in: a run that failed half way leaves the old one on
-    // record, so the next press writes them again. Pages from before the record are judged by what this press asks.
-    if (!resuming && options.language !== undefined && options.language !== read.manifest.language) {
-      const set = setKindsLanguage(product.folder, options.language);
-      if (set !== undefined) return { started: false, message: set, fill: this.fill };
-      this.notify();
-    }
+    // A language chosen for this press is a run setting. The product setting changes through catalogue publication.
     const startedAt = (this.options.now?.() ?? new Date()).toISOString();
     // The run's id names its trace, which the answer's progress is read from: it is the press's own moment, as every
     // reader of a run's trace finds it.
     const runId = `fill-${startedAt.replace(/[-:.]/gu, '').replace(/Z$/u, 'Z')}` + (admission === undefined ? '' : `-${crypto.randomUUID()}`);
-    const selection = options.targets === undefined ? undefined : {
-      selected: [...(options.selected ?? options.targets.kinds)], order: [...options.targets.kinds],
-      ...(options.targets.vertex === undefined ? {} : { vertex: options.targets.vertex }),
-      groups: options.targets.kinds.flatMap((kind) => {
-        const declaration = read.manifest.kinds.get(kind);
-        const plugins = confirmed === undefined ? pluginsFillingKind(read.manifest, kind)
+    const selection = targets === undefined ? undefined : {
+      selected: [...(options.selected ?? targets.kinds)], order: [...targets.kinds],
+      ...(targets.vertex === undefined ? {} : { vertex: targets.vertex }),
+      groups: targets.kinds.flatMap((kind) => {
+        const declaration = manifest.kinds.get(kind);
+        const plugins = confirmed === undefined ? pluginsFillingKind(manifest, kind)
           : confirmed.view.units.filter(unit => unit.kind === kind).map(unit => unit.plugin);
-        return plugins.map((plugin) => ({ kind, group: declaration?.group ?? null, plugin, stageUnitId: pluginTurnUnitId(plugin, kind, options.targets?.vertex) }));
+        return plugins.map((plugin) => ({ kind, group: declaration?.group ?? null, plugin, stageUnitId: pluginTurnUnitId(plugin, kind, targets?.vertex) }));
       }),
     };
     const runRecord = { runId, product: product.name, at: Date.parse(startedAt), selection, admission };
@@ -1988,17 +2014,17 @@ export class KnowledgeProduct {
     // store that stands, never pays its own open on a page's thread (measured: the first answers after a press waited
     // 1.9 s for it on two cores, one of them busy).
     if (publication?.status !== 'pending') await this.open().catch(() => undefined);
-    const request = { ...(options.agent === undefined ? {} : { agent: options.agent }), ...(options.model === undefined ? {} : { model: options.model }), ...(options.reasoning === undefined ? {} : { reasoning: options.reasoning }), ...(tokenCap === undefined ? {} : { tokenCap }), ...(maxUnits === undefined ? {} : { maxUnits }), ...(retries === undefined ? {} : { retries }), ...(wanted === undefined ? {} : { language: wanted }), ...(task === undefined ? {} : { task }), ...(options.targets === undefined ? {} : { targets: { ...options.targets, ...(pluginsOnly ? { pluginsOnly: true } : {}) } }) };
+    const request = { ...(options.agent === undefined ? {} : { agent: options.agent }), ...(options.model === undefined ? {} : { model: options.model }), ...(options.reasoning === undefined ? {} : { reasoning: options.reasoning }), ...(tokenCap === undefined ? {} : { tokenCap }), ...(maxUnits === undefined ? {} : { maxUnits }), ...(retries === undefined ? {} : { retries }), ...(wanted === undefined ? {} : { language: wanted }), ...(task === undefined ? {} : { task }), ...(targets === undefined ? {} : { targets: { ...targets, ...(pluginsOnly ? { pluginsOnly: true } : {}) } }) };
     if (queued === undefined && publication?.status !== 'pending') {
       const database = await this.fillDatabase(await this.open());
       await createRun(database, runRecord);
       if (pauseAfterTokens !== null) await recordRunPauseSetting(database, { runId, afterTokens: pauseAfterTokens });
     }
-    const press = { ...request, selection, admission };
+    const press = { ...request, manifestPoint, selection, admission };
     // The repository the run reads, as the product declares it: the card says what it is reading
     // before the run's own trace has a unit to count.
     this.fillRunId = runId;
-    this.fill = { state: 'running', runPhase: 'running', startedAt, runId, commit: 0, commits: 0, gaps: 0, ...(repositories[0] === undefined ? {} : { repository: repositories[0].name }), limits: { maxUnits: maxUnits ?? null, retries: retries ?? DEFAULT_ORCHESTRATOR_LIMITS.retries } };
+    this.fill = { state: 'running', runPhase: 'running', startedAt, runId, commit: 0, commits: 0, gaps: 0, ...(updatedPreparation === undefined ? {} : { message: 'The catalogue was published again during preparation. This fill uses the updated plan.' }), ...(repositories[0] === undefined ? {} : { repository: repositories[0].name }), limits: { maxUnits: maxUnits ?? null, retries: retries ?? DEFAULT_ORCHESTRATOR_LIMITS.retries } };
     this.notify();
     this.running = (async () => {
       try {
@@ -2019,7 +2045,7 @@ export class KnowledgeProduct {
       this.running = undefined;
       this.fillRun = undefined;
     });
-    return { started: true, runId, fill: this.fill, ...(confirmed === undefined ? {} : { plan: confirmed.view }) };
+    return { started: true, runId, fill: this.fill, ...(confirmed === undefined ? {} : { plan: confirmed.view }), ...(updatedPreparation === undefined ? {} : { updatedPreparation }) };
   }
 
   /**
@@ -2028,7 +2054,7 @@ export class KnowledgeProduct {
    * reads a record no threshold was ever kept on, and a run pressed while the catalogue published never takes the pause
    * it was pressed with. A run already standing was written by the press itself, threshold and all.
    */
-  private async pressRun(owner: DatabaseOwner, product: ProductIdentity, runId: string, asked: { readonly selection?: import('../fill/fsm.js').RunSelection; readonly admission?: FillAdmission }, pauseAfterTokens: number | null): Promise<void> {
+  private async pressRun(owner: DatabaseOwner, product: ProductLocation, runId: string, asked: { readonly selection?: import('../fill/fsm.js').RunSelection; readonly admission?: FillAdmission }, pauseAfterTokens: number | null): Promise<void> {
     if (await readRun(owner, runId) !== null) return;
     const database = await this.fillDatabase(owner);
     await createRun(database, { runId, product: product.name, at: Date.parse(this.fill.startedAt!), selection: asked.selection, admission: asked.admission });
@@ -2039,7 +2065,7 @@ export class KnowledgeProduct {
    * Fills the store in this process (madarch-8bdc.9): what `madarch fill`, a test that drives this class alone and every
    * caller that is not the api role does. The server's products ask a fill process instead (`runQueuedFill`).
    */
-  private async runInlineFill(product: ProductIdentity, runId: string, asked: { readonly admission?: FillAdmission; readonly agent?: string | null; readonly model?: string; readonly reasoning?: string; readonly tokenCap?: number; readonly maxUnits?: number; readonly retries?: number; readonly language?: string; readonly task?: string; readonly selection?: import('../fill/fsm.js').RunSelection; readonly targets?: { readonly kinds: readonly string[]; readonly vertex?: string; readonly requested?: readonly string[]; readonly pluginsOnly?: boolean } } = {}, pauseAfterTokens: number | null = null): Promise<void> {
+  private async runInlineFill(product: ProductLocation, runId: string, asked: { readonly admission?: FillAdmission; readonly manifestPoint: PublishedManifestPoint; readonly agent?: string | null; readonly model?: string; readonly reasoning?: string; readonly tokenCap?: number; readonly maxUnits?: number; readonly retries?: number; readonly language?: string; readonly task?: string; readonly selection?: import('../fill/fsm.js').RunSelection; readonly targets?: { readonly kinds: readonly string[]; readonly vertex?: string; readonly requested?: readonly string[]; readonly pluginsOnly?: boolean } }, pauseAfterTokens: number | null = null): Promise<void> {
     const storeFolder = this.storeFolder();
     this.fillRunId = runId;
     let result: KnowledgeFillResult | undefined;
@@ -2051,13 +2077,14 @@ export class KnowledgeProduct {
         storeFolder,
         runId,
         database: owner,
+        manifestPoint: asked.manifestPoint,
         env: this.env,
         ...(asked.admission === undefined ? {} : { admission: asked.admission }),
         ...(asked.admission !== undefined || asked.agent === undefined ? {} : { pluginAgent: asked.agent === null ? null : pluginAgentOptions(asked.agent, this.env, join(storeFolder, 'agent-runs'), { ...(asked.model === undefined ? {} : { model: asked.model }), ...(asked.reasoning === undefined ? {} : { reasoning: asked.reasoning }) }) }),
         ...(asked.tokenCap === undefined ? {} : { tokenCap: asked.tokenCap }),
         ...(asked.maxUnits === undefined ? {} : { maxUnits: asked.maxUnits }),
         ...(asked.retries === undefined ? {} : { retries: asked.retries }),
-        prepareContract: async (contract) => await requestStorePreparation(storeDatabasePath(storeFolder), contract),
+        prepareContract: async (contract, plugins) => await requestStorePreparation(storeDatabasePath(storeFolder), contract, plugins),
         ...(asked.targets === undefined ? {} : { targets: asked.targets }),
         onPublish: () => { void this.published(undefined).catch(() => undefined); },
       });
@@ -2101,7 +2128,7 @@ export class KnowledgeProduct {
    * api role never fills in the process that answers pages — a fill process of the same binary claims the job, reads git
    * and publishes into the store, and the pages read what it published. The two talk only through PostgreSQL.
    */
-  private async runQueuedFill(product: ProductIdentity, runId: string, asked: { readonly agent?: string | null; readonly model?: string; readonly reasoning?: string; readonly tokenCap?: number; readonly maxUnits?: number; readonly retries?: number; readonly language?: string; readonly task?: string; readonly selection?: import('../fill/fsm.js').RunSelection; readonly targets?: { readonly kinds: readonly string[]; readonly vertex?: string; readonly requested?: readonly string[]; readonly pluginsOnly?: boolean } }, pauseAfterTokens: number | null = null, queued?: Extract<EnqueueResult, { created: true }>): Promise<void> {
+  private async runQueuedFill(product: ProductLocation, runId: string, asked: { readonly manifestPoint: PublishedManifestPoint; readonly agent?: string | null; readonly model?: string; readonly reasoning?: string; readonly tokenCap?: number; readonly maxUnits?: number; readonly retries?: number; readonly language?: string; readonly task?: string; readonly selection?: import('../fill/fsm.js').RunSelection; readonly targets?: { readonly kinds: readonly string[]; readonly vertex?: string; readonly requested?: readonly string[]; readonly pluginsOnly?: boolean } }, pauseAfterTokens: number | null = null, queued?: Extract<EnqueueResult, { created: true }>): Promise<void> {
     const storeFolder = this.storeFolder();
     this.fillRunId = runId;
     let state: string | undefined;
@@ -2112,7 +2139,7 @@ export class KnowledgeProduct {
       // One queue per product, opened with its store and closed with it: starting and stopping the queue's own scheduler
       // around every press cost more than the fill it asked for.
       this.fillQueue ??= await openFillRunQueue(owner);
-      const job = { product: product.folder, store: storeFolder, runId, ...(asked.agent === undefined ? {} : { agent: asked.agent }), ...(asked.model === undefined ? {} : { model: asked.model }), ...(asked.reasoning === undefined ? {} : { reasoning: asked.reasoning }), ...(asked.tokenCap === undefined ? {} : { tokenCap: asked.tokenCap }), ...(asked.maxUnits === undefined ? {} : { maxUnits: asked.maxUnits }), ...(asked.retries === undefined ? {} : { retries: asked.retries }), ...(asked.language === undefined ? {} : { language: asked.language }), ...(asked.task === undefined ? {} : { task: asked.task }), ...(asked.targets === undefined ? {} : { targets: asked.targets }) };
+      const job = { product: product.folder, store: storeFolder, runId, manifestPoint: asked.manifestPoint, ...(asked.agent === undefined ? {} : { agent: asked.agent }), ...(asked.model === undefined ? {} : { model: asked.model }), ...(asked.reasoning === undefined ? {} : { reasoning: asked.reasoning }), ...(asked.tokenCap === undefined ? {} : { tokenCap: asked.tokenCap }), ...(asked.maxUnits === undefined ? {} : { maxUnits: asked.maxUnits }), ...(asked.retries === undefined ? {} : { retries: asked.retries }), ...(asked.language === undefined ? {} : { language: asked.language }), ...(asked.task === undefined ? {} : { task: asked.task }), ...(asked.targets === undefined ? {} : { targets: asked.targets }) };
       let asked0 = queued ?? await enqueueFillRun(this.fillQueue, job);
       if (!asked0.created) {
         // A job the queue still holds is one whose attempt ended without settling — a process that died — and the sweep
@@ -2198,7 +2225,7 @@ export class KnowledgeProduct {
     if (this.writer.state === 'waiting' && this.writer.units.length === 0) this.writer = { ...this.writer, state: 'idle' };
     // The repositories the run could not read are the checkouts with no commit: the answer names them from the files,
     // where the process that pressed the fill and the one that ran it agree without a second record.
-    const unread: { repository: string; path: string; reason: string }[] = end?.unread === undefined ? this.unreadOf() : [...end.unread];
+    const unread: { repository: string; path: string; reason: string }[] = end?.unread === undefined ? await this.unreadOf() : [...end.unread];
     this.fill = {
       state: 'done', runPhase: 'succeeded', startedAt: this.fill.startedAt, finishedAt: (this.options.now?.() ?? new Date()).toISOString(), gaps: 0,
       changed: this.lastChangedPages() ?? [],
@@ -3042,7 +3069,7 @@ export class KnowledgeProduct {
     // it changes, or the next refresh compares the new language with itself and rewrites nothing.
     const read = await this.manifestRead(product.folder);
     const current = read.present ? read.manifest.language ?? 'en' : 'en';
-    if (current !== language && this.pagesLanguage() === undefined && existsSync(join(product.folder, PRODUCT_PATH))) {
+    if (current !== language && this.pagesLanguage() === undefined && read.present) {
       const file = join(this.storeFolder(), 'pages-language.json');
       try {
         withSpanSync('fs.mkdir', { 'file.path': dirname(file) }, () => mkdirSync(dirname(file), { recursive: true }));
@@ -3051,8 +3078,9 @@ export class KnowledgeProduct {
         return { ok: false, message: `${file}: the language the pages are in now could not be recorded, so the language was not changed: ${(error as Error).message}` };
       }
     }
-    const failure = setKindsLanguage(product.folder, language);
+    const failure = await publishCatalogueLanguage(await this.open(), product.folder, language);
     if (failure !== undefined) return { ok: false, message: failure };
+    this.manifestMemo = undefined;
     this.notify();
     return { ok: true };
   }
@@ -3145,13 +3173,13 @@ export class KnowledgeProduct {
       product: { name: product.name, id: product.id },
       // Three states, never mixed: the file is absent (`no-manifest`), it stands in the repository but no fill has read
       // it into the graph yet (`not-filled`), or the graph holds it (`ok`).
-      manifest: read.present ? 'not-filled' : existsSync(manifestFile) ? 'not-filled' : 'no-manifest',
+      manifest: read.present ? 'not-filled' : this.localStatus(product).manifest,
       manifestFile,
       manifestGuide: MANIFESTS_GUIDE,
       language: read.present ? read.manifest.language ?? 'en' : 'en',
       kinds: [],
       groups: read.present ? groupViews(read.manifest) : [],
-      repositories: this.repositories().map((repo) => ({ name: repo.name, filled: (this.pins.get(repo.name)?.filledCommits ?? 0) > 0 })),
+      repositories: this.repositories(read.present ? read.manifest.productIdentity : undefined).map((repo) => ({ name: repo.name, filled: (this.pins.get(repo.name)?.filledCommits ?? 0) > 0 })),
       filled: runSnapshot?.snapshot.runs.some(run => run.state === 'succeeded') ?? false,
       incomplete: [...this.pins.values()].some((pin) => pin.filledCommits < pin.commits || pin.commits === 0),
       fill,
@@ -3273,7 +3301,7 @@ export class KnowledgeProduct {
     const seq = this.reader?.seq ?? 0;
     if (this.countsMemo?.seq === seq) return this.countsMemo.counts;
     const pinned = this.pinSnapshot?.owner === owner ? this.pinSnapshot : undefined;
-    const counts = await repositoryCounts(owner, this.repositories()[0]?.name, this.publishedManifests, pinned).catch(() => undefined);
+    const counts = await repositoryCounts(owner, (await readPublishedManifest(owner))?.productIdentity?.repos[0]?.name, this.publishedManifests, pinned).catch(() => undefined);
     if (this.reader?.seq === seq) this.countsMemo = { seq, ...(counts === undefined ? {} : { counts }) };
     return counts;
   }
@@ -3295,13 +3323,13 @@ export class KnowledgeProduct {
   }
 
   /** The status fields that can be read from local product files alone (decision 0036, section 8). */
-  private localStatus(product: ProductIdentity): Omit<WikiStatus, 'publication' | 'publicationMessage'> {
+  private localStatus(product: ProductLocation): Omit<WikiStatus, 'publication' | 'publicationMessage'> {
     const file = join(product.folder, KINDS_FILE);
     return {
       product: { name: product.name, id: product.id },
       manifest: existsSync(file) ? 'not-filled' : 'no-manifest', manifestFile: file, manifestGuide: MANIFESTS_GUIDE,
       language: 'en', kinds: [], groups: [],
-      repositories: this.repositories().map((repo) => ({ name: repo.name, filled: false })),
+      repositories: [],
       filled: false, incomplete: false, fill: this.fill, writer: this.writerOf(),
       bounds: { ...WRITER_BOUNDS, editorialRequestsPerPage: this.editorialRequestsPerPage() },
       chosenAgent: this.chosenAgent(), roles: {},
@@ -3447,7 +3475,7 @@ export class KnowledgeProduct {
         await this.warmReader().catch(() => undefined);
       }
       this.changedLoaded = false;
-      const unread = end.unread === undefined ? this.unreadOf() : [...end.unread];
+      const unread = end.unread === undefined ? await this.unreadOf() : [...end.unread];
       const finishedAt = (this.options.now?.() ?? new Date()).toISOString();
       this.fill = end.state === 'succeeded'
         ? {
@@ -3706,6 +3734,7 @@ export class KnowledgeProduct {
     const press = configuration?.snapshot.press;
     const job = {
       product: product.folder, store: this.storeFolder(), runId,
+      ...(run.admission === undefined ? {} : { confirmed: true as const }),
       ...(configuration?.snapshot.targets === undefined ? {} : { targets: configuration.snapshot.targets }),
       ...(press?.agent === undefined ? {} : { agent: press.agent }),
       ...(press?.model === undefined ? {} : { model: press.model }),
@@ -3778,30 +3807,29 @@ export class KnowledgeProduct {
 
   /** One reader-visible file, using published evidence before Git and never the working copy. */
   async fileText(repository: string | null, path: string, options: { readonly from?: number; readonly to?: number; readonly fromColumn?: number; readonly blob?: string } = {}): Promise<{ readonly text: string; readonly lines: number; readonly bytes: number; readonly binary: boolean; readonly blob: string; readonly from: number; readonly repository: string; readonly path: string; readonly language?: string; readonly complete: boolean; readonly next: { readonly line: number; readonly column: number } | null; readonly moved?: boolean; readonly commit: string | null } | undefined> {
-    await this.open();
+    const owner = await this.open();
     await this.followStoreFill();
-    const product = this.product();
-    if ('message' in product) throw new WikiReadError(product.message);
-    const own = productRepositoryId(product);
-    const named = repository ?? own;
-    if (named !== own && !product.repos.some(repo => repo.name === named)) return undefined;
-    // The visibility policy, published product text and graph lookup share one snapshot.
-    const selected = await (await this.open()).transaction('snapshot', async tx => {
+    // Repository admission, visibility and the blob lookup use one published snapshot.
+    const selected = await owner.transaction('snapshot', async tx => {
       const published = await readPublishedManifestWithRevision(tx, {}, this.publishedManifests);
-      if (published === undefined) return undefined;
-      const manifest = published.manifest;
+      const product = published?.manifest.productIdentity;
+      if (published === undefined || product === undefined) return undefined;
+      const { manifest } = published;
+      const own = productRepositoryId(product);
+      const named = repository ?? own;
+      if (named !== own && !product.repos.some(repo => repo.name === named)) return undefined;
       const roles = resolveFileText(manifest);
       if (!visibleSourcePath(path, roles.exclusions)) return undefined;
       if (named === own) {
         const stored = await publishedSourceText(tx, manifest, path);
-        return { roles, stored, graphBlob: undefined };
+        return { product, named, roles, stored, graphBlob: undefined };
       }
       const context = new ReadContext(tx, manifest, publishedManifestOf(manifest), product.folder, undefined, '', templatesOf([], new Map()), [], new Map(), [], undefined, undefined, { validAt: this.validAt() });
       const result = await context.fileBlob(named, path);
-      return { roles, stored: undefined, graphBlob: result === null ? null : result.blob };
+      return { product, named, roles, stored: undefined, graphBlob: result === null ? null : result.blob };
     });
     if (selected === undefined) return undefined;
-    const { roles, stored, graphBlob } = selected;
+    const { product, named, roles, stored, graphBlob } = selected;
     if (stored !== undefined) return { ...sourceTextOf(stored, options), repository: named, path, commit: null };
     if (graphBlob === null) return undefined;
     const held = graphBlob === undefined ? await (await this.pinnedSources(product))(named, path, roles.exclusions) : undefined;
@@ -3856,11 +3884,11 @@ export class KnowledgeProduct {
     const product = this.product();
     if ('message' in product) throw new WikiReadError(product.message);
     await this.open();
+    const read = await this.manifestRead(product.folder);
     const repositories: SourceRepository[] = [
       { name: null, present: headCommitOf(product.folder) !== undefined, filled: this.pins.size > 0 },
-      ...this.repositories().map((repository) => ({ name: repository.name, present: repository.present, filled: this.pins.has(repository.name) })),
+      ...this.repositories(read.present ? read.manifest.productIdentity : undefined).map((repository) => ({ name: repository.name, present: repository.present, filled: this.pins.has(repository.name) })),
     ];
-    const read = await this.manifestRead(product.folder);
     if (!read.present) {
       return { documents: [], repositories, truncated: [], note: `the product has no ${read.file} in the graph yet: start a fill to read its documents` };
     }
@@ -3984,7 +4012,7 @@ export class KnowledgeProduct {
   private async problemsUnder(owner: DatabaseOwner, manifest: KindsManifest, kinds: ReturnType<typeof graphKindsOf>, base?: ProblemListing): Promise<ProblemListing> {
     const graph = new GraphReader(owner, () => this.validAt(), undefined, undefined, kinds.declared, kinds.generated, kinds.edges, graphContractOf(manifest), manifest);
     if (base !== undefined) return await linkProblemTasks(base, graph, manifest);
-    const repository = this.singleRepository();
+    const repository = this.singleRepository(manifest);
     const question = questionProjection(manifest);
     const dismissals = await graphProblemDismissals(graph);
     const dismissed = new Set(dismissals.map((item) => item.id));
@@ -4097,7 +4125,7 @@ export class KnowledgeProduct {
     const read = await this.manifestRead(product.folder);
     // A product with no publication yet is said so by the one sentence a reader can act on: start the fill once.
     if (!read.present) return { available: false, reason: this.pins.size === 0 ? 'nothing has been read from the code yet: start the fill once to read it' : `the product has no ${file} in the graph` };
-    const repository = this.singleRepository();
+    const repository = this.singleRepository(read.manifest);
     if (repository === undefined) return { available: false, reason: this.pins.size === 0 ? 'nothing has been read from the code yet: start the fill once to read it' : 'the pages are written from one code repository and this product declares more or fewer' };
     const current = read.manifest.language ?? 'en';
     const wanted = language ?? current;

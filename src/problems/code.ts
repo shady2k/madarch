@@ -14,8 +14,7 @@ import type { KindsManifest } from '../product/manifest/kinds.js';
 import { pluralForm } from '../knowledge/plural.js';
 import { entityAddress } from '../knowledge/resolve.js';
 import { resolveFileText } from '../knowledge/file-text-kind.js';
-import { CATALOG_FILES } from '../knowledge/catalog-assets.js';
-import { parseCatalogYaml } from '../product/manifest/kinds.js';
+import { embeddedCatalogueValue } from '../knowledge/catalog-assets.js';
 import type { GraphEntity, GraphReader, RelationEdge } from '../knowledge/graph-read.js';
 import { ruleSpecs } from './rules.js';
 import type { ProblemDraft, ProblemLink, ProblemNote, ProblemScope, ProblemSettings, ProblemSeverity, ProblemText, RuleSpec } from './types.js';
@@ -47,7 +46,7 @@ export interface CodeSnapshot {
   readonly notes: readonly string[];
 }
 
-const codeKinds = parseCatalogYaml(CATALOG_FILES['policies/problem-facts.yaml']!) as Record<string, string>;
+const codeKinds = embeddedCatalogueValue('policies/problem-facts.yaml') as Record<string, string>;
 
 const LIMIT = 200_000;
 

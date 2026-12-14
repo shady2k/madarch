@@ -14,6 +14,7 @@ import { createDraft } from '../src/product/draft.js';
 import { parsePluginLock, type PluginLockEntry } from '../src/plugin/lock.js';
 import { dependencyStoreFolder, lockedClosureOf } from '../src/plugin/dependency-store.js';
 import { verifyBlobRead } from '../src/plugin/file-reads.js';
+import { fixtureBlobManifest } from './blob-read-fixture.js';
 import { PluginHost } from '../src/plugin/host.js';
 import { checkCgroupDelegation, cgroupParent } from '../src/plugin/cgroup.js';
 import { sandboxSetupProblem } from '../src/plugin/sandbox.js';
@@ -116,7 +117,9 @@ test('a fresh clone restores its plugin\'s dependency closure into the machine s
     writeFileSync(join(repository, 'a.ts'), 'export const answer = 42;\n');
     git(repository, 'add', '-A');
     git(repository, 'commit', '--quiet', '-m', 'first');
-    expect(refusalOf(() => verifyBlobRead({ product: clone, plugin: join('plugins', 'db-schema'), repository: 'sample', root: repository, blob: 'a'.repeat(40) }, store))).toContain(`and madarch/plugins.lock locks ${entry.closure}`);
+    const published = fixtureBlobManifest(clone);
+    const manifest = { ...published, productIdentity: { ...published.productIdentity!, repos: [{ name: 'sample', url: 'https://example.test/sample.git' }] } };
+    expect(refusalOf(() => verifyBlobRead({ product: clone, plugin: join('plugins', 'db-schema'), repository: 'sample', root: repository, blob: 'a'.repeat(40) }, { manifest, store }))).toContain(`and madarch/plugins.lock locks ${entry.closure}`);
   } finally {
     writeFileSync(changed, original);
   }

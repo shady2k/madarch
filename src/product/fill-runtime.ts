@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { withSpan } from '../obs/trace.js';
 import { readFile, unlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+const FILL_STATE_FOLDER = '.madarch/fill';
 type FillRunStatus = 'running' | 'paused' | 'stopped' | 'complete' | 'blocked';
 
 /** Persisted manifest at .madarch/fill/run.json. */
@@ -38,7 +39,7 @@ export function hashFillInputs(inputs: Readonly<Record<string, string | Uint8Arr
   return Object.fromEntries(Object.keys(inputs).sort().map((key) => [key, digest(inputs[key]!) ]));
 }
 export function fillStatePaths(productRoot: string): { root: string; run: string; units: string; outputs: string; events: string } {
-  const root = resolve(productRoot, '.madarch', 'fill');
+  const root = resolve(productRoot, FILL_STATE_FOLDER);
   return { root, run: join(root, 'run.json'), units: join(root, 'units'), outputs: join(root, 'outputs'), events: join(root, 'events.jsonl') };
 }
 export type FillControl = 'running' | 'paused' | 'stopped';
@@ -62,7 +63,7 @@ export async function withFillControlLock<T>(productRoot: string, action: () => 
 /** Read and consume a server-requested pause/stop control file. The orchestration caller maps it to its control callback. */
 export async function consumeFillControl(productRoot: string, runId: string, locked = false): Promise<FillControl | undefined> {
   if (!locked) return withFillControlLock(productRoot, () => consumeFillControl(productRoot, runId, true));
-  const file = join(fillStatePaths(productRoot).root, 'control.json');
+  const file = resolve(productRoot, FILL_STATE_FOLDER, 'control.json');
   let request: { runId?: string; action?: string };
   try { request = JSON.parse(await withSpan('fs.read', { 'file.path': file }, async (span) => { const text = await readFile(file, 'utf8'); span.setAttribute('file.bytes', Buffer.byteLength(text)); return text; })) as { runId?: string; action?: string }; }
   catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined; throw error; }

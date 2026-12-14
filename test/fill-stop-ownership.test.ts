@@ -15,6 +15,7 @@ import { createKnowledgePart } from '../src/server/knowledge.js';
 import { productStoreFolder } from '../src/product/store.js';
 import { gitEnv } from './git-env.js';
 import { SAMPLE_IDENTITY } from './knowledge-fixture.js';
+import { publishFixtureCatalogue } from './fill-publication-fixture.js';
 import { writeFolderManifest } from './catalog-folder-fixture.js';
 
 let owner: Awaited<ReturnType<typeof createTestDatabaseOwner>>;
@@ -97,6 +98,7 @@ test('the API stops its own exhausted request and presses the next Fill on the f
   git('init', '--quiet', '--initial-branch=main');
   git('add', 'madarch');
   git('-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'Fixture catalogue');
+  await publishFixtureCatalogue(owner, folder);
   const local = product as unknown as { running?: Promise<void>; fillRunId?: string; fill: { state: string } };
   const press = () => operationRequest(api, post('/api/fill-runs', { agent: null }));
   // Begin through the API so its local polling promise is real. Wait for the job, not for that poll's exhaustion check.

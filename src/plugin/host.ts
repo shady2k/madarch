@@ -1,3 +1,4 @@
+import { productRepositoryId } from '../product/identity.js';
 /**
  * The plugin host (decision 0035, items 5, 7 and 13): it starts one plugin as
  * a separate process in the sandbox, takes its introduction, hands it units,
@@ -14,11 +15,11 @@
  * extracted with its cause, never dropped silently, and every iteration and
  * every decision of the host leaves a span and a log line.
  */
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { snapshotTools, type TrustedTool } from './tools.js';
 import { snapshotFilesystemInputs } from './filesystem-inputs.js';
 import { PluginAgentBridge, type PluginAgentOptions, type PluginAgentReport } from './agent.js';
-import { basename, join, resolve } from 'node:path';
+import { basename, join } from 'node:path';
 import { Value } from 'typebox/value';
 import { byCodePoint } from '../model/order.js';
 import { log } from '../obs/log.js';
@@ -216,6 +217,7 @@ export interface PluginHostOptions {
   /** `journal.debug`: where the host records every request the plugin makes, refused and abandoned ones included. */
   readonly requests?: RequestLog;
   /** The run's isolated Git object store for a repository it pinned. */
+  readonly publishedBlobManifest?: import('./file-reads.js').BlobReadOptions['manifest'];
   readonly pinnedBlobRepository?: (repository: string) => Promise<string>;
   /**
    * The one reader of outside file bytes, when the caller has one (decision 0037, decision 0038): a fill role answers a
@@ -631,8 +633,9 @@ ${text === '' ? '(empty)' : text}` };
     if (basename(ask.repository) !== ask.repository || ask.repository === '.' || ask.repository === '..' || ask.repository.includes('\\')) {
       throw new Error(`${WHERE}:1: file.read requires one repository name`);
     }
-    const connected = join(this.options.repository, 'repos', ask.repository);
-    const root = existsSync(connected) || ask.repository !== basename(resolve(this.options.repository)) ? connected : this.options.repository;
+    const identity = this.options.publishedBlobManifest?.productIdentity;
+    const root = identity !== undefined && ask.repository === productRepositoryId(identity)
+      ? this.options.repository : join(this.options.repository, 'repos', ask.repository);
     const pinnedRoot = await this.options.pinnedBlobRepository?.(ask.repository);
     return await readBlobThroughPlugin({
       product: this.options.repository,
@@ -645,6 +648,7 @@ ${text === '' ? '(empty)' : text}` };
       ...(ask.to === undefined ? {} : { to: ask.to }),
     }, {
       ...(pinnedRoot === undefined ? {} : { pinnedRoot }),
+      ...(this.options.publishedBlobManifest === undefined ? {} : { manifest: this.options.publishedBlobManifest }),
       // The reader runs the way this host runs its own plugins (madarch-64o5.178): an unconfined fill whose plugin reads
       // a file gets an unconfined reader, and its environment is this host's, never that of the process beside it.
       ...(this.options.env === undefined ? {} : { env: this.options.env }),

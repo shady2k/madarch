@@ -8,7 +8,7 @@ import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import type { StartedServer } from '../src/server/http.js';
 import { startBrowserServer as startServer } from './browser-session.js';
 import { withStorePreparationOwner, requestStorePreparation } from '../src/product/store-preparation.js';
-import { readPinnedGraphContract } from '../src/product/fill-stages.js';
+import { fixtureGraphContract as readPinnedGraphContract } from './fill-publication-fixture.js';
 import { listProducts } from '../src/product/list.js';
 import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
 

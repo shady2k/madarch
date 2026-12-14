@@ -3,27 +3,48 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { makeProduct, commitProduct } from './knowledge-fixture.js';
-import { readPinnedPluginInstallations } from '../src/product/preparation-contract.js';
+import { commitProduct } from './knowledge-fixture.js';
+import { writeFolderManifest } from './catalog-folder-fixture.js';
+import { readPublishedManifestWithRevision, publishValidatedManifests, validateProductManifests } from '../src/graph/manifest-publication.js';
+import { withManifestContract } from '../src/graph/manifest-contract.js';
+import { EMPTY_CONTRACT } from '../src/graph/contract.js';
+import { createStagesFill } from '../src/product/fill-stages.js';
+import { createTestDatabaseOwner, prepareTestStore } from './test-database.js';
 
-test('startup installations include every approved lock entry and ignore uncommitted versions', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'madarch-pinned-installs-'));
+test('preparation uses the published lock after the checkout and HEAD change', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'madarch-published-installs-'));
+  const owner = await createTestDatabaseOwner({ graphContract: withManifestContract(EMPTY_CONTRACT) });
   try {
-    const home = join(root, 'home'); mkdirSync(home);
-    const repository = join(root, 'repo'); mkdirSync(repository);
-    execFileSync('git', ['init', '-q', repository]);
-    execFileSync('git', ['-C', repository, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--allow-empty', '-qm', 'Fixture repository']);
-    const folder = makeProduct(home, 'installations', repository);
-    mkdirSync(join(folder, 'madarch'), { recursive: true });
-    const lock = (version: string) => `plugins:\n  - id: idle\n    version: ${version}\n    path: plugins/idle\n    closure: ${'a'.repeat(64)}\n`;
+    execFileSync('git', ['init', '-q', folder]);
+    mkdirSync(join(folder, 'madarch'));
+    writeFolderManifest(folder, 'kinds:\n  term: { source: document, terms: ["docs/*.md"] }\n');
+    const lock = (version: string) => [
+      'plugins:', '  - id: idle', '    version: ' + version,
+      '    path: plugins/idle', '    closure: ' + 'a'.repeat(64), '',
+    ].join('\n');
     writeFileSync(join(folder, 'madarch/plugins.lock'), lock('1.0.0'));
     commitProduct(folder, 'Approve an idle installed plugin');
+    const validated = validateProductManifests(folder);
+    if (!validated.ok || validated.value === undefined) throw new Error(JSON.stringify(validated));
+    await publishValidatedManifests(owner, validated.value);
+    const before = await owner.transaction('snapshot', tx => readPublishedManifestWithRevision(tx));
     writeFileSync(join(folder, 'madarch/plugins.lock'), lock('9.0.0'));
-    expect(await readPinnedPluginInstallations(folder)).toEqual([{ id: 'idle', version: '1.0.0' }]);
-    const draft = join(root, 'draft'); mkdirSync(draft);
-    expect(await readPinnedPluginInstallations(draft)).toEqual([]);
-    mkdirSync(join(draft, 'madarch'));
-    writeFileSync(join(draft, 'madarch/plugins.lock'), lock('1.0.0'));
-    await expect(readPinnedPluginInstallations(draft)).rejects.toThrow(`${draft}/madarch/plugins.lock:1`);
-  } finally { rmSync(root, { recursive: true, force: true }); }
+    commitProduct(folder, 'Change the lock without publishing');
+    rmSync(join(folder, 'madarch/plugins.lock'));
+    let installed: string[] | undefined;
+    await createStagesFill({
+      product: folder,
+      database: owner,
+      prepareContract: async (contract, plugins) => {
+        await prepareTestStore(owner, { contract });
+        installed = plugins.map(({ id, version }) => id + '@' + version);
+      },
+    });
+    expect(installed).toEqual(['idle@1.0.0']);
+    const after = await owner.transaction('snapshot', tx => readPublishedManifestWithRevision(tx));
+    expect(after?.revision).toBe(before?.revision);
+  } finally {
+    await owner.close();
+    rmSync(folder, { recursive: true, force: true });
+  }
 });

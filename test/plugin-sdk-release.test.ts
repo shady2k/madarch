@@ -12,7 +12,7 @@ import { readKindAssertions } from '../src/graph/records.js';
 import { checkCgroupDelegation, cgroupParent } from '../src/plugin/cgroup.js';
 import { sandboxSetupProblem } from '../src/plugin/sandbox.js';
 import { createDraft } from '../src/product/draft.js';
-import { readPinnedGraphContract } from '../src/product/fill-stages.js';
+import { fixtureGraphContract as readPinnedGraphContract } from './fill-publication-fixture.js';
 import { manifestWithRepo } from '../src/product/manifest.js';
 import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
 import { localSignInUrl } from '../scripts/local-sign-in.js';

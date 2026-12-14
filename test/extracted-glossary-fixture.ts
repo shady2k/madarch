@@ -13,12 +13,15 @@ export function useExtractedGlossary(folder: string): void {
   manifest.setIn(['key'], ['name']);
   manifest.delete('key-edges');
   manifest.delete('derives-from');
+  manifest.delete('duplicate-subject-edge');
+  const outward = manifest.toJS()['relation-constraints']?.out;
+  if (Array.isArray(outward)) manifest.setIn(['relation-constraints', 'out'], outward.filter(edge => edge !== 'term.in-domain'));
   manifest.setIn(['title'], 'name');
   manifest.setIn(['fields'], [
     { name: 'name', type: 'text', binding: 'glossary@1.name' },
     { name: 'definition', type: 'text', binding: 'glossary@1.definition' },
-    { name: 'synonyms', type: 'json', schema: { $schema: 'https://json-schema.org/draft/2020-12/schema', type: 'array', items: { type: 'string' } }, nullable: true, binding: 'glossary@1.synonyms' },
-    { name: 'code', type: 'json', schema: { $schema: 'https://json-schema.org/draft/2020-12/schema', type: 'array', items: { type: 'string' } }, nullable: true, binding: 'glossary@1.code' },
+    { name: 'synonyms', type: 'json', schema: { $schema: 'https://json-schema.org/draft/2020-12/schema', $ref: 'urn:madarch:value-type:text-list:v1' }, nullable: true, binding: 'glossary@1.synonyms' },
+    { name: 'code', type: 'json', schema: { $schema: 'https://json-schema.org/draft/2020-12/schema', $ref: 'urn:madarch:value-type:text-list:v1' }, nullable: true, binding: 'glossary@1.code' },
   ]);
   writeFileSync(path, manifest.toString());
 

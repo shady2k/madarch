@@ -25,6 +25,11 @@ export interface ApplicabilitySnapshot {
   readonly locks: ReadonlyMap<string, PluginLockEntry>;
 }
 
+/** The rule revision that decides which stored applicability marks still apply. */
+export function applicabilitySnapshotOf(manifest: KindsManifest): ApplicabilitySnapshot {
+  return { manifest, locks: new Map((manifest.pluginLocks ?? []).map(entry => [entry.id, entry])) };
+}
+
 function fingerprint(snapshot: ApplicabilitySnapshot, sourceUid: string, producer: string, kind: string) {
   const declaration = snapshot.manifest.kinds.get(kind);
   if (declaration === undefined) return undefined;

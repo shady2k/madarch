@@ -23,7 +23,6 @@ import { WikiReadError, type KnowledgeProduct } from '../knowledge/product.js';
 import type { Handled, ReplyMaker } from './http.js';
 import { choosableRoles, readSettings, writePluginsUnconfined, writeRole } from '../knowledge/settings.js';
 import { probePluginSandbox } from '../plugin/sandbox-probe.js';
-import { readKinds } from '../product/manifest/kinds.js';
 import { MAX_EDITORIAL_REQUESTS } from '../knowledge/editorial.js';
 import type { DraftEnv } from '../product/home.js';
 import { manifestPublicationState } from '../product/manifest-publication-state.js';
@@ -156,8 +155,7 @@ export function createKnowledgePart(
         }
         parseRequest(querySchema, values);
         if (values['kind'] !== undefined) {
-          const kinds = readKinds(product.folder);
-          if (kinds.present && !kinds.manifest.kinds.has(values['kind']) && !(what === 'read the graph verdicts' && kinds.manifest.edges?.has(values['kind']))) throw new GraphRefusal('/kind', 'declared kind', values['kind']);
+          if (!await product.publishedKindDeclared(values['kind'], what === 'read the graph verdicts')) throw new GraphRefusal('/kind', 'declared kind', values['kind']);
         }
       }
       const commandSchema = commandRequests[what];

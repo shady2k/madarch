@@ -1,4 +1,4 @@
-import { committedApplicabilitySnapshot } from '../src/product/manifest/fill-config.js';
+import { publishedFixtureApplicability, publishFixtureCatalogue } from './fill-publication-fixture.js';
 import { expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
@@ -25,7 +25,7 @@ test('a second pinned fill withdraws producer and profile absence before running
     const outcomes = await readProducerOutcomes(owner, { runId: 'fixture-empty' });
     expect(outcomes.find(row => row.kind === 'B')).toMatchObject({ outcome: 'inapplicable' });
     expect(await rows('B')).toEqual([]);
-    const firstMarks = await storedApplicability(owner, contract, (await committedApplicabilitySnapshot(f.product))!);
+    const firstMarks = await storedApplicability(owner, contract, await publishedFixtureApplicability(owner));
     expect(firstMarks.find(row => row.kind === 'X')).toMatchObject({ state: 'inapplicable' });
     expect(firstMarks.find(row => row.kind === 'B')).toMatchObject({ state: 'inapplicable', ancestor: 'X' });
     expect(firstMarks.find(row => row.kind === 'Other')).toMatchObject({ state: 'empty' });
@@ -34,7 +34,7 @@ test('a second pinned fill withdraws producer and profile absence before running
     const second = await run(['X', 'B'], 'fixture-present', { pluginAgent });
     expect(second).toMatchObject({ ok: true, state: 'succeeded' });
     expect(await rows('B')).toEqual([expect.objectContaining({ text: 'dependent turn ran' })]);
-    const secondMarks = await storedApplicability(owner, contract, (await committedApplicabilitySnapshot(f.product))!);
+    const secondMarks = await storedApplicability(owner, contract, await publishedFixtureApplicability(owner));
     expect(secondMarks.find(row => row.kind === 'X')).toMatchObject({ state: 'applicable' });
     expect(secondMarks.find(row => row.kind === 'B')).toMatchObject({ state: 'applicable', contested: false });
     const [marks = [], sources = []] = await owner.run(tx => readKindsAssertions(tx, [
@@ -49,7 +49,7 @@ test('a second pinned fill withdraws producer and profile absence before running
     expect(scoped).toMatchObject({ ok: true, state: 'succeeded' });
     const scopedOutcome = (await readProducerOutcomes(owner, { runId: 'fixture-subset' })).find(row => row.kind === 'X');
     expect(scopedOutcome).toMatchObject({ outcome: 'empty' });
-    expect((await storedApplicability(owner, contract, (await committedApplicabilitySnapshot(f.product))!)).find(row => row.kind === 'X'))
+    expect((await storedApplicability(owner, contract, await publishedFixtureApplicability(owner))).find(row => row.kind === 'X'))
       .toMatchObject({ state: 'applicable' });
     const full = await run('X', 'fixture-full-again');
     expect(full).toMatchObject({ ok: true, state: 'succeeded' });
@@ -69,8 +69,7 @@ for (const disabled of [true, false]) test(`a pinned fill reconsiders a kind aft
     connect: async () => { throw new Error(`${import.meta.path}:1: the fixture plugin must use its local extractor`); },
   };
   const readMarks = async () => {
-    const snapshot = await committedApplicabilitySnapshot(f.product);
-    if (snapshot === undefined) throw new Error(`${f.product}/madarch/catalog.yaml:1: missing committed applicability snapshot`);
+    const snapshot = await publishedFixtureApplicability(owner);
     return storedApplicability(owner, contract, snapshot);
   };
   const absence = {kind:'B',state:'inapplicable',ancestor:'X'};
@@ -101,6 +100,8 @@ for (const disabled of [true, false]) test(`a pinned fill reconsiders a kind aft
     expect(await readMarks()).toEqual(expect.arrayContaining([expect.objectContaining(absence)]));
     execFileSync('git', ['-C', f.product, 'add', '-A']);
     execFileSync('git', ['-C', f.product, '-c', 'user.name=Fixture', '-c', 'user.email=f@example.invalid', 'commit', '-qm', 'update producer']);
+    expect(await readMarks()).toEqual(expect.arrayContaining([expect.objectContaining(absence)]));
+    await publishFixtureCatalogue(owner, f.product);
     expect((await readMarks()).find(mark => mark.kind === 'B')).toBeUndefined();
 
     expect(await run('B', 'after-change', {pluginAgent})).toMatchObject({ok:true,state:'succeeded'});

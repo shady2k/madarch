@@ -1,33 +1,35 @@
+import { createTestDatabaseOwner, type TestDatabaseOwner } from './test-database.js';
+import { publishValidatedManifests, validateProductManifests } from '../src/graph/manifest-publication.js';
+import { writeContractOf } from '../src/graph/graph-writes.js';
 import { operationRequest } from './operation-request.js';
 import { writeFolderManifest } from './catalog-folder-fixture.js';
-import { afterEach, expect, spyOn, test } from 'bun:test';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { afterAll, afterEach, expect, spyOn, test } from 'bun:test';
+import { chmodSync, existsSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createDraft } from '../src/product/draft.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createKnowledgePart } from '../src/server/knowledge.js';
 import { KnowledgeProduct } from '../src/knowledge/product.js';
 import { manifestPublicationState, setManifestPublicationState, waitForManifestPublication } from '../src/product/manifest-publication-state.js';
-import { gitEnv } from './git-env.js';
+import { fixture as fillFixture } from './plugin-fill-scenario-fixture.js';
 
-const IDENTITY = { GIT_AUTHOR_NAME: 'Fixture', GIT_AUTHOR_EMAIL: 'fixture@example.test', GIT_COMMITTER_NAME: 'Fixture', GIT_COMMITTER_EMAIL: 'fixture@example.test' };
 const products: KnowledgeProduct[] = [];
 const folders: string[] = [];
+const owners: TestDatabaseOwner[] = [];
 afterEach(async () => {
   for (const product of products.splice(0)) await product.close();
   for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
 });
 
+afterAll(async () => {
+  for (const owner of owners) await owner.close();
+});
+
 function fixture() {
   const work = mkdtempSync(join(tmpdir(), 'madarch-publication-'));
   folders.push(work);
-  const draft = createDraft({ home: join(work, 'home'), name: 'publication-shop', gitEnv: gitEnv(IDENTITY) });
-  if (draft.outcome !== 'created') throw new Error(`the product was not made: ${JSON.stringify(draft)}`);
-  // The bundled agent advertises capability; this kind explicitly opts into its participation.
-  const kind = join(draft.folder, 'madarch/kinds/documentation/document/guide.yaml');
-  writeFileSync(kind, readFileSync(kind, 'utf8') + '\nagent: { plugin: agent-fill, fields: "*" }\n');
-  setManifestPublicationState(draft.folder, { status: 'pending' });
+  const { product: folder, home } = fillFixture('applicability');
+  setManifestPublicationState(folder, { status: 'pending' });
   // These presses select a fixture adapter: admission sees the agent this fixture requires, but the queue spy
   // keeps publication tests from starting it. A launch would leave evidence and fail the assertion below.
   const launched = join(work, 'agent-launched');
@@ -38,13 +40,32 @@ writeFileSync(${JSON.stringify(launched)}, 'unexpected launch');
 process.exit(1);
 `);
   chmodSync(adapter, 0o700);
-  const product = new KnowledgeProduct({ productFolder: draft.folder, storeRoot: join(work, 'store'), fillQueued: true, env: { HOME: join(work, 'home'), PATH: work } });
+  const product = new KnowledgeProduct({ productFolder: folder, storeRoot: join(work, 'store'), fillQueued: true, env: { HOME: home, PATH: work } });
   products.push(product);
-  const internals = product as unknown as { open(): Promise<never>; runQueuedFill(): Promise<void> };
+  const internals = product as unknown as { open(graphOnly?: boolean, publishedForPreparation?: boolean): Promise<TestDatabaseOwner>; runQueuedFill(): Promise<void> };
   const realOpen = internals.open.bind(product);
   const open = spyOn(internals, 'open').mockImplementation(async () => { throw new Error('unexpected store open'); });
   const queued = spyOn(internals, 'runQueuedFill').mockResolvedValue(undefined);
-  return { folder: draft.folder, product, open, realOpen, queued, launched };
+  return { folder, product, open, realOpen, queued, launched };
+}
+
+async function publishedOwner(folder: string): Promise<TestDatabaseOwner> {
+  const validated = validateProductManifests(folder);
+  if (!validated.ok || validated.value === undefined) throw new Error(JSON.stringify(validated));
+  const owner = await createTestDatabaseOwner({ graphContract: writeContractOf(validated.value.manifest) });
+  owners.push(owner);
+  await publishValidatedManifests(owner, validated.value);
+  return owner;
+}
+
+async function fixtureWithPublishedCatalogue() {
+  const current = fixture();
+  const owner = await publishedOwner(current.folder);
+  current.open.mockImplementation(async (graphOnly, allowPending) => {
+    if (graphOnly === true && allowPending === true) return owner;
+    throw new Error('unexpected store open');
+  });
+  return current;
 }
 
 test('readiness answers HTTP 200 in all catalogue states without opening an unfilled store', async () => {
@@ -78,18 +99,18 @@ test('readiness answers HTTP 200 in all catalogue states without opening an unfi
 });
 
 test('pending publication does not bypass the declared plugin agent requirement', async () => {
-  const { product, open, queued } = fixture();
+  const { product, open, queued } = await fixtureWithPublishedCatalogue();
   expect(await product.startFill()).toMatchObject({ started: false, message: expect.stringContaining('to an agent, and none is chosen') });
-  expect(open).not.toHaveBeenCalled();
+  expect(open.mock.calls).toEqual([[true, true]]);
   expect(queued).not.toHaveBeenCalled();
 });
 
 test('one accepted fill waits for publication and dispatches through the existing queue once', async () => {
-  const { folder, product, open, queued, launched } = fixture();
+  const { folder, product, open, queued, launched } = await fixtureWithPublishedCatalogue();
   // A plan that runs the agent units carries the person's cap (madarch-64o5.63).
   expect(await product.startFill({ agent: 'claude-code', tokenCap: 1000 })).toMatchObject({ started: true, fill: { state: 'running' } });
   expect(await product.startFill()).toMatchObject({ started: false, message: 'a fill of this product is already running' });
-  expect(open).not.toHaveBeenCalled();
+  expect(open.mock.calls).toEqual([[true, true]]);
   expect(queued).not.toHaveBeenCalled();
   setManifestPublicationState(folder, { status: 'published' });
   await product.settled();
@@ -98,17 +119,17 @@ test('one accepted fill waits for publication and dispatches through the existin
 });
 
 test('publication failure ends the waiting fill with diagnostics and never queues it', async () => {
-  const { folder, product, open, queued } = fixture();
+  const { folder, product, open, queued } = await fixtureWithPublishedCatalogue();
   expect(await product.startFill({ agent: 'claude-code', tokenCap: 1000 })).toMatchObject({ started: true });
   setManifestPublicationState(folder, { status: 'failed', message: 'schema rejected' });
   await product.settled();
   expect(await product.status()).toMatchObject({ publication: 'failed', publicationMessage: 'schema rejected', fill: { state: 'failed', code: 'store', message: expect.stringContaining('schema rejected') } });
-  expect(open).not.toHaveBeenCalled();
+  expect(open.mock.calls).toEqual([[true, true]]);
   expect(queued).not.toHaveBeenCalled();
 });
 
 test('close cancels a waiting fill without waiting for daemon publication', async () => {
-  const { product, queued } = fixture();
+  const { product, queued } = await fixtureWithPublishedCatalogue();
   expect(await product.startFill({ agent: 'claude-code', tokenCap: 1000 })).toMatchObject({ started: true });
   const abort = spyOn(AbortController.prototype, 'abort');
   await product.close();
@@ -162,14 +183,14 @@ test('aborting a fill-plan request cancels a publication wait without opening th
   const { folder, product, open } = fixture();
   writeFolderManifest(folder, 'kinds:\n  probe.summary: {description: {en: A summary}, source: graph, derives-from: []}\n');
   setManifestPublicationState(folder, { status: 'published' });
-  const realPlan = product.fillPlan.bind(product);
+  const prepare = product.fillPlan.bind(product);
   let entered!: () => void;
   const planning = new Promise<void>(resolve => { entered = resolve; });
   // Publication can become pending after the HTTP guard and before the product's read.
-  spyOn(product, 'fillPlan').mockImplementation((selected, pluginsOnly, signal) => {
+  spyOn(product, 'fillPlan').mockImplementation((selected, pluginsOnly, signal, vertex, options) => {
     setManifestPublicationState(folder, { status: 'pending' });
     entered();
-    return realPlan(selected, pluginsOnly, signal);
+    return prepare(selected, pluginsOnly, signal, vertex, options);
   });
   const part = createKnowledgePart({
     json: (status, body) => Response.json(body, { status }),
@@ -193,12 +214,13 @@ test('aborting a fill-plan request cancels a publication wait without opening th
   expect(open).not.toHaveBeenCalled();
 });
 
-function selectedPress() {
+async function selectedPress() {
   const { folder, product, open, realOpen } = fixture();
   writeFolderManifest(folder, 'kinds:\n  probe.summary: {description: {en: A summary}, source: graph, derives-from: []}\n');
+  const owner = await publishedOwner(folder);
   open.mockImplementation(async () => {
     if (manifestPublicationState(folder)?.status !== 'published') return await realOpen();
-    return { transaction: async () => [] } as unknown as never;
+    return owner;
   });
   const started = spyOn(product, 'startFill').mockResolvedValue({ started: true, runId: 'publication-run', fill: { state: 'running' } } as Awaited<ReturnType<KnowledgeProduct['startFill']>>);
   const part = createKnowledgePart({
@@ -215,7 +237,7 @@ function selectedPress() {
 }
 
 test('a selected fill press waits for publication before opening the store and answers 202', async () => {
-  const { folder, open, started, press } = selectedPress();
+  const { folder, open, started, press } = await selectedPress();
   let answered = false;
   const response = press().then(answer => { answered = true; return answer.response; });
   await delay(10);
@@ -229,7 +251,7 @@ test('a selected fill press waits for publication before opening the store and a
 });
 
 test('aborting a selected fill request ends its publication wait without opening or starting', async () => {
-  const { folder, open, started, controller, press } = selectedPress();
+  const { folder, open, started, controller, press } = await selectedPress();
   const response = press();
   await delay(10);
   expect(open).not.toHaveBeenCalled();
@@ -242,7 +264,7 @@ test('aborting a selected fill request ends its publication wait without opening
 });
 
 test('a selected fill waiting on failed publication answers the same diagnostic as open', async () => {
-  const { folder, open, started, press } = selectedPress();
+  const { folder, open, started, press } = await selectedPress();
   const response = press();
   await delay(10);
   expect(open).not.toHaveBeenCalled();

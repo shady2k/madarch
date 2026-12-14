@@ -10,7 +10,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse, stringify } from 'yaml';
 import { readProgress, readRunEntityCounts } from '../src/graph/fill-orchestration.js';
-import { createStagesFill } from '../src/product/fill-stages.js';
+import { publishedFixtureStages as createStagesFill } from './fill-publication-fixture.js';
 import type { UnitRef } from '../src/fill/orchestrator.js';
 import { prepareTestStore } from './test-database.js';
 import { readFolderManifestText, writeFolderManifest } from './catalog-folder-fixture.js';

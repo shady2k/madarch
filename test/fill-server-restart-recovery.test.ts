@@ -9,7 +9,7 @@ import { FILL_UNIT_QUEUE } from '../src/fill/queue-limits.js';
 import { startRun, type FillOrchestrator } from '../src/fill/orchestrator.js';
 import { advanceChainIn, advanceRun, createRun, createUnitIn, openChainIn, readProductFillState } from '../src/graph/fill-state.js';
 import { recordUnitPlanIn, writeOrchestration } from '../src/graph/fill-orchestration.js';
-import { readPinnedGraphContract } from '../src/product/preparation-contract.js';
+import { fixtureGraphContract as readPinnedGraphContract } from './fill-publication-fixture.js';
 import { withManifestContract } from '../src/graph/manifest-contract.js';
 import type { StarterTemplate } from '../src/knowledge/starter-templates.js';
 import { createDraft } from '../src/product/draft.js';

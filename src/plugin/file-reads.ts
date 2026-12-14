@@ -5,18 +5,19 @@
  * queue's side of a read lives in src/knowledge/file-texts.ts.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import { startSpan } from '../obs/trace.js';
 import { byCodePoint } from '../model/order.js';
 import { PluginHost } from './host.js';
 import { type Closure } from './closure.js';
 import { lockedClosureOf } from './dependency-store.js';
-import { parsePluginLock, PLUGINS_LOCK_FILE } from './lock.js';
+import { PLUGINS_LOCK_FILE } from './lock.js';
 import { sandboxRepositoryPath } from './sandbox.js';
 import { createBlobObjectStore } from './repository-input.js';
-import { readProduct } from '../product/manifest.js';
+import type { KindsManifest } from '../product/manifest/kinds.js';
+import { productRepositoryId } from '../product/identity.js';
 import { RELEASE_CLOSURE_HASHES } from './release-closures.js';
 import { boundFileText, type FileTextResult } from '../knowledge/file-text-shape.js';
 
@@ -47,11 +48,15 @@ function inside(folder: string, path: string): boolean {
 }
 
 /** Checks a read's paths and returns the plugin folder, the repository root and the closure the product's lock names. */
-export function verifyBlobRead(read: BlobRead, store?: string): { pluginFolder: string; repositoryRoot: string; closure: Closure } {
+export function verifyBlobRead(read: BlobRead, options: Pick<BlobReadOptions, 'manifest' | 'store'> = {}): { pluginFolder: string; repositoryRoot: string; closure: Closure } {
   // The checks open the product's folders: one span covers the whole proof that a read stays inside them.
   const span = startSpan('plugin.read.verify', {});
   try {
-  if (!existsSync(join(read.product, 'workspace.yaml'))) throw new BlobReadRefusal(`${WHERE}:1: the product ${JSON.stringify(read.product)} holds no workspace.yaml, so no repository of it can be read`);
+  const identity = options.manifest?.productIdentity;
+  if (identity === undefined || resolve(identity.folder) !== resolve(read.product)) {
+    throw new BlobReadRefusal(WHERE + ':1: the read requires a published catalogue for ' + read.product);
+  }
+  const declared = identity.repos.find(repo => repo.name === read.repository);
   // Every path is checked by where it really goes, never by how it is spelled (the owner's review of madarch-u3vw.16): a
   // `repos/<name>` that is a link to a repository outside the product reads nothing, and neither does a plugin folder
   // that links out.
@@ -66,40 +71,27 @@ export function verifyBlobRead(read: BlobRead, store?: string): { pluginFolder: 
   // A path outside the product's repos/ (or its own folder) is refused by its spelling first, so a request that names
   // another place is told so; then the real path refuses a link that leaves the product.
   const lexicalRepos = join(read.product, 'repos');
-  const lexicalOwn = resolve(repositoryRoot) === resolve(read.product);
-  if (!lexicalOwn && !inside(lexicalRepos, repositoryRoot)) {
-    throw new BlobReadRefusal(`${WHERE}:1: the repository ${JSON.stringify(read.repository)} is not read from the product's repos/ folder: ${repositoryRoot} lies outside ${lexicalRepos}`);
+  const lexicalOwn = resolve(repositoryRoot) === resolve(read.product) && read.repository === productRepositoryId(identity);
+  if (!lexicalOwn && (declared === undefined || resolve(repositoryRoot) !== resolve(lexicalRepos, declared.name))) {
+    throw new BlobReadRefusal(WHERE + ':1: the repository ' + JSON.stringify(read.repository) + " is not read from the product's published repositories: " + repositoryRoot);
   }
   const rootReal = real(repositoryRoot);
   if (rootReal === undefined) throw new BlobReadRefusal(`${WHERE}:1: the repository folder ${repositoryRoot} is not there: connect the repository with "madarch repo add" and bootstrap it`);
   const repos = join(productReal, 'repos');
-  // A repository the product's manifest declares as a link to a local checkout (`repos: [{ name, linked: true }]`) is read
-  // where it lies: the manifest is the person's own declaration of it. Any other folder outside the product's repos/ is
-  // refused by its real path.
-  const declaredLink = (() => {
-    const held = readProduct(read.product);
-    return held.ok && held.product.repos.some((repo) => repo.name === read.repository && repo.linked === true);
-  })();
-  // The product's own repository is the product folder itself; any other repository is one its repos/ holds.
-  const own = rootReal === productReal;
-  if (!own && !declaredLink && !inside(repos, rootReal)) {
-    throw new BlobReadRefusal(`${WHERE}:1: the repository ${JSON.stringify(read.repository)} at ${repositoryRoot} resolves to ${rootReal}, which is neither the product ${productReal} nor a folder its repos/ holds (${repos}): a read follows no link out of the product`);
+  if (!lexicalOwn && declared?.linked !== true && !inside(repos, rootReal)) {
+    throw new BlobReadRefusal(WHERE + ':1: the repository ' + JSON.stringify(read.repository) + ' at ' + repositoryRoot +
+      ' resolves to ' + rootReal + ", which is outside the product's repos/ folder and has no published link");
   }
   let stat: ReturnType<typeof statSync> | undefined;
   try { stat = statSync(rootReal); } catch { stat = undefined; }
   if (stat === undefined || !stat.isDirectory()) throw new BlobReadRefusal(`${WHERE}:1: the repository folder ${repositoryRoot} is not there: connect the repository with "madarch repo add" and bootstrap it`);
   if (!existsSync(join(rootReal, 'HEAD')) && !existsSync(join(rootReal, '.git'))) throw new BlobReadRefusal(`${WHERE}:1: the repository folder ${repositoryRoot} is no git checkout, so git's object store cannot answer`);
   const lockFile = join(read.product, PLUGINS_LOCK_FILE);
-  let lockText: string | undefined;
-  try { lockText = readFileSync(lockFile, 'utf8'); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new BlobReadRefusal(`${lockFile}:1: the plugin lock cannot be read: ${(error as Error).message}`); }
-  const lock = parsePluginLock(lockText, lockFile);
-  if (!lock.ok) throw new BlobReadRefusal(`${lock.file}:${String(lock.line)}: ${lock.message}`);
-  const id = read.plugin.split('/').flatMap((part) => part.split(sep)).filter((part) => part !== '').at(-1) ?? read.plugin;
-  const locked = lock.entries.find((entry) => entry.id === id);
-  if (locked === undefined) throw new BlobReadRefusal(`${lock.file}:1: the product's lock names no plugin ${JSON.stringify(id)}, and a file's text is read only through a locked plugin`);
+  const locked = options.manifest?.pluginLocks?.find(entry => resolve(read.product, entry.path) === resolve(pluginFolder));
+  if (locked === undefined) throw new BlobReadRefusal(lockFile + ':1: the published lock names no plugin at ' + read.plugin);
   // The closure is the one the lock names, with the dependencies the release restores into the machine store when the
   // product's repository carries none (madarch-64o5.72): a read runs exactly those bytes, or it refuses before it starts.
-  const closure = lockedClosureOf(pluginFolder, locked, store, WHERE);
+  const closure = lockedClosureOf(pluginFolder, locked, options.store, WHERE);
   return { pluginFolder, repositoryRoot: rootReal, closure };
   } finally { span.end(); }
 }
@@ -123,6 +115,8 @@ interface Reader {
  * and whether that host runs them without isolation (madarch-64o5.178).
  */
 export interface BlobReadOptions {
+  /** Repository bindings and the lock the store or run has published. */
+  readonly manifest?: Pick<KindsManifest, 'productIdentity' | 'pluginLocks'>;
   readonly releaseHashes?: readonly string[];
   readonly env?: Readonly<Record<string, string | undefined>>;
   /** The host that asks for the text runs its plugins without isolation: the reader it opens does the same. */
@@ -248,7 +242,7 @@ function armIdle(reader: Reader): void {
  * restored from the release when the product's repository carries none (madarch-64o5.72).
  */
 export async function readBlobThroughPlugin(read: BlobRead, options: BlobReadOptions = {}): Promise<FileTextResult> {
-  const verified = verifyBlobRead(read, options.store);
+  const verified = verifyBlobRead(read, options);
   const repositoryRoot = options.pinnedRoot ?? verified.repositoryRoot;
   // The reader runs the way the host that asks for the text runs its own plugins (madarch-64o5.178): a host that chose no
   // isolation opens its reader without isolation too, and the reader is then told the repository's own path, as a child

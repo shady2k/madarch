@@ -23,7 +23,7 @@ import { publishSamplePageOpinions } from './knowledge-page-opinions.js';
 import { createDatabaseOwner } from '../src/adapters/database-owner.js';
 import { createRun } from '../src/graph/fill-state.js';
 import { withAssertionContract } from '../src/graph/system-contract.js';
-import { readPinnedGraphContract } from '../src/product/fill-stages.js';
+import { fixtureGraphContract as readPinnedGraphContract } from './fill-publication-fixture.js';
 import { productStoreFolder, storeDatabasePath } from '../src/product/store.js';
 
 const realKinds = await import('../src/product/manifest/kinds.js');

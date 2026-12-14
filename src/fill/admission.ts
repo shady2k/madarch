@@ -18,6 +18,7 @@ export interface FillAdmissionSettings {
 
 export interface FillAdmission {
   readonly planDigest: string;
+  readonly manifestPoint?: import('../graph/manifest-publication.js').PublishedManifestPoint;
   readonly commit?: string;
   readonly executor: FillExecutorChoice;
   readonly settings: FillAdmissionSettings;

@@ -1,4 +1,4 @@
-import { readPinnedGraphContract } from '../src/product/fill-stages.js';
+import { fixtureGraphContract as readPinnedGraphContract } from './fill-publication-fixture.js';
 /**
  * The one fill (madarch-8bdc.2.5, item 6): `runFill` over a neutral fixture — every
  * step, one step alone, and a path subset — through the same function every caller
@@ -10,12 +10,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { listFiles, productFileIndex, repositoryFacts } from '../src/graph/index.js';
-import { runFill } from '../src/fill/run.js';
+import { runPublishedFixtureFill as runFill } from './fill-publication-fixture.js';
 import { createTestDatabaseOwner, prepareTestStore as prepareStore, type TestDatabaseOwner } from './test-database.js';
 import { createDatabaseOwner } from '../src/adapters/database-owner.js';
 import { readFillEnd } from '../src/graph/fill-orchestration.js';
 import { readRun } from '../src/graph/fill-state.js';
-import { startKnowledgeFill } from '../src/knowledge/fill-run.js';
+import { startPublishedFixtureFill as startKnowledgeFill } from './fill-publication-fixture.js';
 import { fillSteps } from '../src/fill/steps.js';
 import { seedRepositoryPlugins } from './enabled-plugins-fixture.js';
 

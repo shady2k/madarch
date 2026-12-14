@@ -763,7 +763,7 @@
     {
       "path": "test/fill-partition-inheritance.test.ts",
       "cases": 2,
-      "seconds": 36.78,
+      "seconds": 273.612,
       "reason": "green-slow",
       "result": "green",
       "owner": "madarch-aljjs",
@@ -773,13 +773,13 @@
     },
     {
       "path": "test/plugin-fill-scenarios.test.ts",
-      "cases": 2,
-      "seconds": 47.826,
+      "cases": 7,
+      "seconds": 217.56,
       "reason": "green-slow",
       "result": "green",
       "owner": "madarch-cwu3w",
-      "defect": "Both cases pass. The file sat in the blocking shards, and its second case, ALX-3471's 'real plugin turns settle ordering dependencies and admit required roles against the pinned graph' (madarch-cwu3w, #591), took 14.9 s of the file's own case time: it pays four real fills of one product through the plugin turns \u2014 a required parent that abstains, a required parent role that no object of the product can have, a producer that returns an empty result and a parent that already stands \u2014 and reads each run's detail back. GitHub measured the complete file 37 629 ms in its shard and 47 826 ms alone in run 48548555466 (job 149171853582) of main d7557aeda, both over the 30 s bound, so that run's aggregator job was red until the file was listed. Listed on 2026-12-10 by beads madarch-plugin-fill-scenarios-slow-56wk3 (ALX-3510), whose id the owner pattern of scripts/check-slow-tests.ts does not accept, so this entry's owner names the task that owns the cost.",
-      "replacement": "The four fills are the case: each one proves a different branch of ADR 0043 \u2014 the stop that names the missing parent kind and its causal producer, the admission that no longer stops when the role is not applicable to the object, the empty producer's stop, and the admission that finds the parent standing \u2014 and the file's other case pays two more fills for its multi-output process. One pass of an already trimmed fixture costs 18.6-19.5 s on a runner, so no pass here can be cut without dropping the fact the case states, and the fixture is one small product already; the file returns to the shards when a fill's per-unit cost falls, not by shortening the scenarios. Stays a named required job in the slow-files matrix until a green complete-file runner measurement at or below 30 s exits it; the shards exclude it, so the matrix job is its required coverage.",
+      "defect": "All seven cases passed in 217.56 s in box alx3978-manifests on 2026-12-14 under delegated Linux confinement. The new publication case (ALX-3978) took 37.42 s and exercised a separately opened PostgreSQL store, queue claim and actual plugin execution after republication. The file also retains its multi-output, failure settlement, system Git and required-parent scenarios. This complete-file measurement is recorded in test/single-file-timings.json.",
+      "replacement": "The cases use real plugin turns to observe admission, source constraints, result publication, and revision retention from a queued run. Keep the existing required slow-files job until a complete runner sample fits the required shard budget.",
       "exit": "Remove this entry only after a green complete-file runner measurement of test/plugin-fill-scenarios.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the required job that runs this file stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
     }
   ]

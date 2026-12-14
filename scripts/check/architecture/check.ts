@@ -243,7 +243,7 @@ function describe(violation: ArchitectureViolation): string {
     case 'starter-data-when-copying':
       return `${violation.file} imports the starter set ${violation.symbol}, and only src/product/draft.ts (what \`madarch init\` runs) copies the starter set into a product: the engine reads the product's own catalogue, templates and loop kinds, and a file it lacks is a problem naming that file`;
     case 'product-file-readers':
-      return `${violation.file} reads or interprets product-file text through ${violation.symbol}: only src/plugin and src/product/manifest.ts may read product meaning`;
+      return `${violation.file} reads or interprets product-file text through ${violation.symbol}: consumers must read product declarations from the published graph`;
     case 'no-unreachable-code':
       // A plugin's entry points come from its own manifest (ALX-3183, review finding 3): that binding speaks for itself.
       if (violation.symbol !== null && (violation.symbol.startsWith('the plugin entry ') || violation.symbol.startsWith("the plugin's manifest"))) return violation.symbol;

@@ -1,3 +1,4 @@
+import { validateProductManifests } from '../src/graph/manifest-publication.js';
 import { withStorePreparationOwner } from '../src/adapters/store-preparation-owner.js';
 import { useRepositoryPlugins } from './enabled-plugins-fixture.js';
 
@@ -48,9 +49,9 @@ let watch: UpdateWatch | undefined;
 let first: FillRunResult | undefined;
 let update: RunStatus | undefined;
 let lastRequest = '';
+let commit = '';
 let lines: string[] = [];
 /** The wiki app's built files, as a served product needs them: the test's own folder with its shell in it. */
-let commit = '';
 let linkedCommit = '';
 
 /** One git call in a fixture checkout, through the project's own runner (which strips a caller's loader variables). */
@@ -96,8 +97,13 @@ beforeAll(async () => {
 
   const fills = daemonFills(home);
   service = fills;
+  const validated = validateProductManifests(product);
+  if (!validated.ok || validated.value === undefined) throw new Error(JSON.stringify(validated));
+  await fills.publishManifests(validated.value);
   const filled = await fills.run({ product: { name: 'shop', folder: product }, runId: 'first-fill' });
   if (!filled.ok) throw new Error(`the first fill was refused: ${filled.code}: ${filled.reason}`);
+  expect(filled.state, JSON.stringify(filled.units.filter(unit => unit.state !== 'published'))).toBe('succeeded');
+  expect(await fills.publishedRepositories(product)).toEqual([{ name: 'linked', branch: 'main' }]);
   first = filled;
   // This fixture runs deterministic plugins and drives updates without an agent.
   watch = daemonUpdateWatch(home, fills, { debounceMs: 40, intervalMs: 0, log: (line) => lines.push(line), enabled: () => true });
@@ -106,20 +112,13 @@ beforeAll(async () => {
   writeFileSync(join(linked, 'index.ts'), 'export const linked = 2;\n');
   linkedCommit = commitAll(linked, 'two');
   expect(linkedCommit).not.toBe(originalLinked);
-  await watch.pass();
   lastRequest = `update-shop-${linkedCommit.slice(0, 12)}`;
-  const deadline = Date.now() + 120_000;
-  while (Date.now() < deadline) {
-    await pause(250);
-    const status = await fills.status({ product: { name: 'shop', folder: product }, runId: lastRequest });
-    if (status !== null && ['succeeded', 'completed_partial', 'blocked', 'failed', 'cancelled'].includes(status.run.state)) {
-      update = status;
-      break;
-    }
-  }
-  // A durable terminal state precedes the watcher's completion log; drain its in-flight pass before observing both.
   await watch.pass();
-  if (update === undefined) throw new Error(`the watcher started no run named ${lastRequest} after a commit on the default branch: the commit is ${commit}`);
+  // Drive the pass after the debounce and join the watcher's own pass if its timer fired first.
+  await pause(50);
+  await watch.pass();
+  update = await fills.status({ product: { name: 'shop', folder: product }, runId: lastRequest }) ?? undefined;
+  if (update === undefined) throw new Error('The watcher started no run named ' + lastRequest + ' (' + lines.join(' | ') + ')');
 }, 900_000);
 
 afterAll(async () => {

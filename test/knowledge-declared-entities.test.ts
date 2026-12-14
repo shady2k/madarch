@@ -18,8 +18,8 @@ import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/p
 import type { StartedServer } from '../src/server/http.js';
 import { startPreparedServer } from './prepared-server.js';
 import { prepareStore } from '../src/adapters/prepare-store.js';
-import { readPinnedGraphContract } from '../src/product/fill-stages.js';
-import { runFill } from '../src/fill/run.js';
+import { fixtureGraphContract as readPinnedGraphContract } from './fill-publication-fixture.js';
+import { runPublishedFixtureFill as runFill } from './fill-publication-fixture.js';
 import { closureOf } from '../src/plugin/closure.js';
 import { SAMPLE_IDENTITY } from './knowledge-fixture.js';
 import { gitEnv } from './git-env.js';

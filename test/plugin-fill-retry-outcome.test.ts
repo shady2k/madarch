@@ -1,4 +1,4 @@
-import { committedApplicabilitySnapshot } from '../src/product/manifest/fill-config.js';
+import { publishedFixtureApplicability } from './fill-publication-fixture.js';
 /**
  * A retried unit's outcome reports the facts its generation already admitted (madarch-47vw.11).
  *
@@ -19,7 +19,8 @@ import { readAgentUsageRows } from '../src/adapters/agent-usage.js';
 import type { DatabaseOwner } from '../src/adapters/database-owner.js';
 import { prepareStore } from '../src/adapters/prepare-store.js';
 import { connectAcpAgent } from '../src/fill/acp.js';
-import { runFill, type FillRunAnswer, type RunFillOptions } from '../src/fill/run.js';
+import { type FillRunAnswer, type RunFillOptions } from '../src/fill/run.js';
+import { runPublishedFixtureFill as runFill } from './fill-publication-fixture.js';
 import { storedApplicability } from '../src/graph/applicability.js';
 import { readProgress } from '../src/graph/fill-orchestration.js';
 import { edgeRowsIn, readRecordsIn, readUnitGraphUidIn } from '../src/graph/fill-state.js';
@@ -29,7 +30,7 @@ import { readKindAssertions } from '../src/graph/records.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
 import { byCodePoint } from '../src/model/order.js';
 import { closureOf } from '../src/plugin/closure.js';
-import { readPinnedGraphContract } from '../src/product/fill-stages.js';
+import { fixtureGraphContract as readPinnedGraphContract } from './fill-publication-fixture.js';
 import { writeFolderManifest } from './catalog-folder-fixture.js';
 import { makeProduct } from './knowledge-fixture.js';
 import { createTestDatabaseOwner } from './test-database.js';
@@ -275,6 +276,6 @@ test('a retry cannot mark a kind inapplicable after its generation admitted fact
       expect.objectContaining({ outcome: 'failed', reason: expect.stringContaining('inapplicable result cannot contain instances') }),
     ]);
     expect(await admittedBodies(owner, unitId, 1)).toEqual([['alpha', 'beta', 'gamma']]);
-    expect((await storedApplicability(owner, contract, (await committedApplicabilitySnapshot(f.product))!)).find(row => row.kind === 'Retried')?.state).not.toBe('inapplicable');
+    expect((await storedApplicability(owner, contract, await publishedFixtureApplicability(owner))).find(row => row.kind === 'Retried')?.state).not.toBe('inapplicable');
   } finally { await owner.close(); }
 }, 120_000);

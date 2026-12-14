@@ -7,7 +7,6 @@
 import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { byCodePoint } from '../model/order.js';
-import type { SnapshotEntry } from './repository-snapshot.js';
 import { withSpanSync } from '../obs/trace.js';
 
 function withoutTrailingSlash(folder: string): string {
@@ -138,58 +137,5 @@ export function workingTreeFiles(productFolder: string): ProductFileSource {
       });
       return found.sort();
     },
-  };
-}
-
-/** One entry of a pinned tree, as the fill's snapshot reader states it. */
-interface SnapshotEntryLike {
-  readonly path: string;
-  readonly mode: string;
-  readonly form: SnapshotEntry['form'];
-  readonly bytes?: number;
-}
-
-/**
- * A product repository at the commit a fill pins, as a source of its files: the fill reads the declaration files it
- * stores from this tree, never from the working tree, so a fill that stores a commit and a reader that reads the graph
- * see the same bytes (madarch-hsqs stage C).
- */
-export async function snapshotFiles(reader: { entries(): readonly SnapshotEntryLike[]; readTexts(paths: readonly string[]): Promise<readonly string[]> }): Promise<ProductFileSource> {
-  const entries = new Map<string, SnapshotEntryLike>();
-  for (const entry of reader.entries()) {
-    // A symlink is a blob whose bytes are its target: no read follows one, as every reader of the tree skips them.
-    if (entry.mode === '120000') continue;
-    entries.set(entry.path, entry);
-  }
-  const held = new Map<string, string | null>();
-  return {
-    has: (path) => entries.has(path),
-    size: (path) => entries.get(path)?.bytes ?? null,
-    text: (path) => {
-      if (!held.has(path)) {
-        throw new Error(`${path}: the file was not read from the pinned tree by this fill: a reader asks the stored files through the source itself (src/plugin/product-files.ts)`);
-      }
-      return held.get(path) ?? undefined;
-    },
-    ensure: async (paths) => {
-      const pending = [...new Set(paths)].filter((path) => !held.has(path)).sort(byCodePoint);
-      if (pending.length === 0) return;
-      const blobs = pending.filter((path) => entries.get(path)?.form === 'blob');
-      const texts = await reader.readTexts(blobs);
-      if (texts.length !== blobs.length) {
-        throw new Error(`${blobs[0] ?? '(empty batch)'}: the pinned tree answered ${texts.length} files for ${blobs.length} requested paths`);
-      }
-      for (const path of pending) held.set(path, null);
-      for (let at = 0; at < blobs.length; at++) held.set(blobs[at]!, texts[at]!);
-    },
-    filesIn: (folder) => {
-      const prefix = withoutTrailingSlash(folder) + '/';
-      return [...entries.keys()].filter((path) => path.startsWith(prefix) && !path.slice(prefix.length).includes('/')).sort();
-    },
-    filesBelow: (folder) => {
-      const prefix = withoutTrailingSlash(folder) + '/';
-      return [...entries.keys()].filter((path) => path.startsWith(prefix)).sort();
-    },
-    paths: () => [...entries.keys()].sort(),
   };
 }

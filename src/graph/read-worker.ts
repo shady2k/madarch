@@ -7,8 +7,6 @@ import { publishedManifestOf } from '../graphql/manifest.js';
 import { executeGraphql, GraphqlRefusal, readErdProjection } from '../graph/graphql-execute.js';
 import type { KindsManifest } from '../product/manifest/kinds.js';
 import { declareFileTextQueue, readFileTextByBlob } from '../knowledge/file-texts.js';
-import { readProduct } from '../product/manifest.js';
-import { productRepositoryId } from '../product/identity.js';
 import { pinnedProductSources, sourceRange, type SourceRange } from '../knowledge/product-pinned-source.js';
 import type { QueueService } from '../fill/queue.js';
 import { openFillRunQueue } from '../fill/run-jobs.js';
@@ -227,7 +225,7 @@ self.onmessage = async (event: MessageEvent<ReadWork>) => {
     let answer: unknown;
     if (asked.kind === 'graphql') {
       texts = fileTextOf(asked.descriptor);
-      answer = await executeGraphql(owner!, { folder: asked.descriptor.folder, deadlineMs: asked.deadlineMs ?? 30_000, manifests, readText: texts.read, readPinnedText: texts.pinned, ...(texts.identity === undefined ? {} : { sourceProduct: texts.identity }), logs: logsReaderOf(asked.descriptor) }, asked.operation);
+      answer = await executeGraphql(owner!, { folder: asked.descriptor.folder, deadlineMs: asked.deadlineMs ?? 30_000, manifests, readText: texts.read, readPinnedText: texts.pinned, logs: logsReaderOf(asked.descriptor) }, asked.operation);
     } else answer = await diagram(asked, owner);
     await texts?.close();
     self.postMessage({ kind: 'read-complete', answer });
@@ -247,7 +245,7 @@ self.onmessage = async (event: MessageEvent<ReadWork>) => {
  * fill role until the commit, and the owner refuses a queue opened inside its own transaction (`OwnWorkError`). A page
  * that reads no source opens nothing and pays nothing.
  */
-let sourceMemo: { folder: string; seq: number; lookup: ReturnType<typeof pinnedProductSources> } | undefined;
+let sourceMemo: { folder: string; seq: number; manifest: KindsManifest; lookup: ReturnType<typeof pinnedProductSources> } | undefined;
 
 function fileTextOf({ connection, folder: product, sourceRevisions }: ReadDescriptor) {
   let queueOwner: DatabaseOwner | undefined;
@@ -257,24 +255,23 @@ function fileTextOf({ connection, folder: product, sourceRevisions }: ReadDescri
     opened ??= openFillRunQueue(queueOwner).then(async (held) => { await declareFileTextQueue(held); return held; });
     return await opened;
   };
-  const held = readProduct(product);
-  const identity = held.ok ? { own: productRepositoryId(held.product), linked: held.product.repos.map(repo => repo.name) } : undefined;
-  const read = async (ask: { readonly repository: string; readonly path: string; readonly blob: string; readonly moved: boolean; readonly from: number; readonly to?: number; readonly fromColumn?: number }) => {
-    if (!identity?.linked.includes(ask.repository)) return undefined;
+  const read = async (ask: { readonly repository: string; readonly path: string; readonly blob: string; readonly moved: boolean; readonly from: number; readonly to?: number; readonly fromColumn?: number }, manifest: KindsManifest) => {
+    if (!manifest.productIdentity?.repos.some(repo => repo.name === ask.repository)) return undefined;
     return await readBlob(ask.repository, join(product, 'repos', ask.repository), ask.blob, ask);
   };
   const readBlob = async (repository: string, root: string, blob: string, range: { moved: boolean; from: number; fromColumn?: number; to?: number }) => {
     const answer = await readFileTextByBlob(await queue(), { product, repository, root, blob, from: range.from, fromColumn: range.fromColumn ?? null, to: range.to ?? null });
     return { ...answer, blob, from: range.from, ...(range.moved ? { moved: true } : {}) };
   };
-  const pinned = async (repository: string, path: string, exclude: readonly string[], range: SourceRange) => {
-    if (!held.ok || sourceRevisions === undefined) return undefined;
-    if (sourceMemo?.folder !== product || sourceMemo.seq !== sourceRevisions.seq) {
-      sourceMemo = { folder: product, seq: sourceRevisions.seq, lookup: pinnedProductSources(held.product, sourceRevisions.commits) };
+  const pinned = async (repository: string, path: string, exclude: readonly string[], range: SourceRange, manifest: KindsManifest) => {
+    const identity = manifest.productIdentity;
+    if (identity === undefined || sourceRevisions === undefined) return undefined;
+    if (sourceMemo?.folder !== product || sourceMemo.seq !== sourceRevisions.seq || sourceMemo.manifest !== manifest) {
+      sourceMemo = { folder: product, seq: sourceRevisions.seq, manifest, lookup: pinnedProductSources({ ...identity, folder: product }, sourceRevisions.commits) };
     }
     const entry = await sourceMemo.lookup(repository, path, exclude);
     if (entry === undefined) return undefined;
     return await readBlob(repository, entry.pin.root, entry.blob, sourceRange(entry.blob, range));
   };
-  return { identity, read, pinned, close: async () => { await queueOwner?.close(); } };
+  return { read, pinned, close: async () => { await queueOwner?.close(); } };
 }

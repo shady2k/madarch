@@ -39,7 +39,7 @@ import { declaredEdgeReads, declaredKindReads, graphContractOf } from '../src/fi
 import { readKinds } from '../src/product/manifest/kinds.js';
 import { retainTestStorePreparationOwner } from './prepared-server.js';
 import { createTestDatabaseOwner } from './test-database.js';
-import { readPinnedGraphContract } from '../src/product/fill-stages.js';
+import { fixtureGraphContract as readPinnedGraphContract } from './fill-publication-fixture.js';
 import { withManifestContract } from '../src/graph/manifest-contract.js';
 import { productStoreFolder, storeDatabasePath } from '../src/product/store.js';
 import { readProgress } from '../src/graph/fill-orchestration.js';
@@ -48,7 +48,7 @@ import { readProducerOutcomes } from '../src/graph/producer-outcomes.js';
 import { FILE_TEXT_MAX_BYTES } from '../src/knowledge/file-text-shape.js';
 import { createKnowledgePart } from '../src/server/knowledge.js';
 import { prepareStore } from '../src/adapters/prepare-store.js';
-import { runFill } from '../src/fill/run.js';
+import { runPublishedFixtureFill as runFill } from './fill-publication-fixture.js';
 import { readKindAssertions } from '../src/graph/records.js';
 import { commitProduct, makeProduct } from './knowledge-fixture.js';
 

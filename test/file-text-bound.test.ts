@@ -9,8 +9,13 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { boundFileText, FILE_TEXT_MAX_BYTES } from '../src/knowledge/file-text-shape.js';
-import { closeFileTextSessions, readBlobThroughPlugin } from '../src/plugin/file-reads.js';
+import { closeFileTextSessions, readBlobThroughPlugin as readPublishedBlob } from '../src/plugin/file-reads.js';
+import { fixtureBlobManifest } from './blob-read-fixture.js';
 import { closureOf } from '../src/plugin/closure.js';
+
+function readBlobThroughPlugin(read: Parameters<typeof readPublishedBlob>[0], options: Parameters<typeof readPublishedBlob>[1] = {}) {
+  return readPublishedBlob(read, { ...options, manifest: fixtureBlobManifest(read.product) });
+}
 
 const IDENTITY = { GIT_AUTHOR_NAME: 'Fixture', GIT_AUTHOR_EMAIL: 'fixture@example.test', GIT_COMMITTER_NAME: 'Fixture', GIT_COMMITTER_EMAIL: 'fixture@example.test' };
 const git = (root: string, ...args: string[]): string => execFileSync('git', args, { cwd: root, env: { ...process.env, ...IDENTITY }, encoding: 'utf8' });

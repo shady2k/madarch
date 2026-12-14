@@ -31,12 +31,13 @@ import { readRunObservedUsage } from '../adapters/agent-usage.js';
 
 /** What one fill is asked for. */
 export interface RunFillOptions {
-  /** The owning process prepares the exact pinned contract before any fill client attaches. */
-  readonly prepareContract?: StagesFillOptions['prepareContract'];
+  /** The store owner prepares the published contract and plugin installations before the fill runs. */
+  readonly prepareContract?: NonNullable<Parameters<typeof createStagesFill>[0]['prepareContract']>;
   /** The product's folder: its manifest and the repositories it pins. */
   readonly product: string;
   /** The process's one database owner. */
   readonly database: StagesFillOptions['database'];
+  readonly manifestPoint?: StagesFillOptions['manifestPoint'];
   /** The steps of the one list to run; the whole list when it is left out. */
   readonly steps?: readonly string[];
   /** The repository paths this fill covers, as prefixes; the whole tree when it is left out. */
@@ -201,6 +202,7 @@ async function runFillTraced(options: RunFillOptions, runId: string, store: stri
       const budget = options.tokenCap === undefined ? undefined : new AgentRunBudget({ tokens: options.tokenCap });
       fill = await createStagesFill({
         product, database: options.database, store, runId,
+        ...(options.manifestPoint === undefined ? {} : { manifestPoint: options.manifestPoint }),
         prepareRepositoryInputs: repositoryInputs.prepare,
         ...(Object.keys(press).length === 0 ? {} : { press }),
         ...(options.pauseAfterTokens === undefined ? {} : { pauseAfterTokens: options.pauseAfterTokens }),

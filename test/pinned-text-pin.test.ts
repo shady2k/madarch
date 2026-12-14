@@ -18,10 +18,10 @@ import { join } from 'node:path';
 import { createTestDatabaseOwner, prepareTestStore } from './test-database.js';
 import { gitEnv } from './git-env.js';
 import { makeProduct, SAMPLE_IDENTITY, withRepositoryPluginsOnly } from './knowledge-fixture.js';
-import { readPinnedGraphContract } from '../src/product/preparation-contract.js';
+import { fixtureGraphContract as readPinnedGraphContract } from './fill-publication-fixture.js';
 import { withAssertionContract } from '../src/graph/system-contract.js';
 import { readKindAssertions, repositoryFacts } from '../src/graph/records.js';
-import { runFill } from '../src/fill/run.js';
+import { runPublishedFixtureFill as runFill } from './fill-publication-fixture.js';
 import type { GraphContract } from '../src/graph/contract.js';
 
 const ROOT = mkdtempSync(join(tmpdir(), 'madarch-pin-'));

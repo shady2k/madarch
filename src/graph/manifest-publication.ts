@@ -1,10 +1,10 @@
 /** Validate a product's declarations once, then publish only metadata through the graph writer. */
-import { isAbsolute, join, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import { reconcileDisputes } from './disputes.js';
 import { withSpan } from '../obs/trace.js';
 import { installationReadSelection, readKindAssertions, readKindsAssertions, type AssertionRecord } from './records.js';
 import type { DatabaseOwner } from '../adapters/database-owner.js';
-import type { SqlExecutor } from '../sql-driver.js';
+import { SQL_TRANSACTION_KINDS, type SqlExecutor } from '../sql-driver.js';
 import { assertionValueTableName, graphContractVersion, type EdgeDraft, type EdgeRemovalDraft, type GraphContract, type VertexDraft, type VertexRemovalDraft } from '../graph/contract.js';
 import { MANIFEST_CAPABILITY, MANIFEST_CONTRACT, manifestDeclaration, MANIFEST_DEPENDS_ON, MANIFEST_RELATION_EDGE, withManifestContract } from '../graph/manifest-contract.js';
 import { acquireGraphWriteLock, bindWriteCapability, bootstrapWriteIdentity, preparePublicationContract, publishGraphDrafts, publishStartupOperation, resolveEntityRefs, writeAssertion, writeAssertions, type GraphDrafts, type WriteCapability } from '../graph/write.js';
@@ -13,19 +13,22 @@ import { runningVersion } from '../product/version.js';
 import { vertexKindPresentSql, withAssertionContract } from './system-contract.js';
 import { sha256Hex } from './digest.js';
 import { byCodePoint } from '../model/order.js';
+import { PRODUCT_TEMPLATES_FOLDER } from '../product/manifest/paths.js';
 import { templatePathsBelow } from '../page-contract/template.js';
 import { canonicalJson } from '../model/canonical.js';
 import { headCommitOf } from '../product/fill-updates.js';
-import { KINDS_FILE, readKindsFrom, declarationContent, declarationText, type Finding, type KindsFileSource, type KindsManifest } from '../product/manifest/kinds.js';
+import { KINDS_FILE, readKinds, readKindsFrom, writeCatalogueLanguage, declarationContent, declarationText, type Finding, type KindsFileSource, type KindsManifest } from '../product/manifest/kinds.js';
+import { sanitizeRepositoryUrl } from '../plugin/repository-input.js';
 import { workingTreeFiles } from '../plugin/product-files.js';
-import { readWorkflowsFrom, workflowDependenciesOf, WORKFLOWS_FILE } from '../product/manifest/workflows.js';
+import { parseFillStageConfiguration } from '../product/manifest/fill-config.js';
+import { engineFirstFillStages, firstFillOf, readWorkflowsFrom, workflowDependenciesOf, WORKFLOWS_FILE } from '../product/manifest/workflows.js';
 import { pluginDeclarationFindings } from '../plugin/manifest-source.js';
 import { publishedManifestOf } from '../graphql/manifest.js';
 import { graphContractOf } from '../fill/stages/plugin-contract.js';
 import { graphqlSchemaOf } from '../graphql/schema.js';
 import { SchemaRefusal } from '../graphql/names.js';
 import { writeProductEntity } from './start-entity.js';
-import { productEntityOf } from '../product/manifest.js';
+import { MANIFEST_FILE, productEntityOf, productFromManifestText } from '../product/manifest.js';
 import { readPublicationFingerprint } from './startup-read.js';
 import { storeMemoryIn } from './store-identity.js';
 import { productPageTemplate } from '../knowledge/page-template-kind.js';
@@ -34,7 +37,7 @@ import { publicationContractOf, publicationReadSelector } from './publication-co
 import { evidenceSupportRoles } from './evidence-support.js';
 
 // Raise this whenever publication logic changes, even when its input and contract stay the same.
-const PUBLICATION_REVISION = 7;
+const PUBLICATION_REVISION = 10;
 
 export interface ValidatedManifests {
   readonly folder: string;
@@ -214,11 +217,34 @@ function decode(value: unknown): unknown {
   return value;
 }
 
+/** The publication watcher needs only local plugin paths, including during invalid edits. */
+export function manifestWatchPluginPaths(folder: string): Set<string> {
+  const read = readKinds(folder);
+  return new Set(read.present ? [...(read.manifest.plugins?.values() ?? [])].flatMap(plugin => {
+    if (plugin.path === undefined) return [];
+    const path = relative(folder, resolve(folder, plugin.path)).replaceAll('\\', '/');
+    return path.startsWith('../') || path === '..' ? [] : [path];
+  }) : []);
+}
+
+/** Authors a language change and publishes its validated catalogue through the same graph writer. */
+export async function publishCatalogueLanguage(owner: DatabaseOwner, folder: string, language: string): Promise<string | undefined> {
+  const failure = writeCatalogueLanguage(folder, language);
+  if (failure !== undefined) return failure;
+  const validated = validateProductManifests(folder);
+  if (!validated.ok) return validated.findings.map(finding => [finding.file, finding.line, finding.message].join(': ')).join('\n');
+  if (validated.value === undefined) return join(folder, KINDS_FILE) + ':1: the product holds no catalogue to publish';
+  await publishValidatedManifests(owner, validated.value);
+  return undefined;
+}
+
 /** Uses the same kinds/workflows checks as a fill; every finding retains its full path and line. */
 export function validateProductManifests(productFolder: string, files: KindsFileSource = workingTreeFiles(productFolder), commit?: string): ManifestValidation {
   const folder = resolve(productFolder);
   const read = readKindsFrom(files, folder);
-  const workflow = readWorkflowsFrom(files, folder);
+  const publishedWorkflows = read.present ? read.manifest.workflows : undefined;
+  const workflow = publishedWorkflows === undefined ? readWorkflowsFrom(files, folder)
+    : { ...publishedWorkflows, present: true };
   const findings: Finding[] = read.present ? [...read.manifest.findings] : [];
   // The names the schema derives are the manifest check's too (decision 0036, section 1): a reserved name, or two
   // declarations that encode to one, refuse the manifest here and name both.
@@ -249,7 +275,7 @@ export function validateProductManifests(productFolder: string, files: KindsFile
   const templateSources: { name: string; body: string; path: string }[] = [];
   // The one discovery of a product's template files (ALX-2806, finding 3): the catalog check reads the same paths it
   // publishes, so a `.yml` file or one in a nested folder is found, named and checked by both.
-  for (const { name, path } of templatePathsBelow(files.filesBelow('templates'))) {
+  for (const { name, path } of templatePathsBelow(files.filesBelow(PRODUCT_TEMPLATES_FOLDER))) {
     const body = declarationText(files, path);
     if (body === undefined) { findings.push({ file: path, line: 1, message: 'the template file cannot be read' }); continue; }
     templateSources.push({ name, body, path });
@@ -259,7 +285,23 @@ export function validateProductManifests(productFolder: string, files: KindsFile
   findings.sort((left, right) => byCodePoint(left.file, right.file) || left.line - right.line || byCodePoint(left.message, right.message));
   if (findings.length > 0) return { ok: false, findings, templatePaths };
   if (!read.present) return { ok: true, value: undefined };
-  const manifest = read.manifest;
+  const workspace = declarationText(files, MANIFEST_FILE);
+  const product = workspace === undefined ? undefined : productFromManifestText(folder, workspace);
+  if (product !== undefined && !product.ok) return { ok: false, findings: [product], templatePaths };
+  const stages = parseFillStageConfiguration(workspace, join(folder, MANIFEST_FILE));
+  const home = homeKind(read.manifest);
+  const productIdentity = product === undefined ? undefined : {
+    ...product.product,
+    repos: product.product.repos.map(({ url, ...binding }) => ({ ...binding, ...(url === undefined ? {} : { url: sanitizeRepositoryUrl(url) }) })),
+  };
+  const productHome = home === undefined || productIdentity === undefined ? undefined : productEntityOf(productIdentity, { home }, undefined);
+  const manifest: KindsManifest = {
+    ...read.manifest,
+    ...(productIdentity === undefined ? {} : { productIdentity }),
+    ...(productHome === undefined ? {} : { productHome }),
+    ...(workflow.present ? { workflows: { file: workflow.file, workflows: workflow.workflows, findings: workflow.findings } } : {}),
+    fill: { stages, firstFill: workflow.present ? firstFillOf(workflow) : engineFirstFillStages() },
+  };
   const vertices: VertexDraft[] = [];
   const edges: EdgeDraft[] = [];
   const head = commit === undefined ? headCommitOf(folder) : { commit };
@@ -474,8 +516,7 @@ export async function publishValidatedManifests(owner: DatabaseOwner, validated:
   signal?.throwIfAborted();
   const publishing = signal === undefined ? owner : publicationDatabaseOwner(owner, signal);
   const contract = publicationContractOf(validated.manifest, authored);
-  const home = homeKind(validated.manifest);
-  const entity = home === undefined ? undefined : productEntityOf(validated.folder, { home }, undefined);
+  const entity = validated.manifest.productHome;
   const fingerprint = publicationFingerprint(validated, contract, entity ?? null);
   const written = await publishing.transaction('write', async tx => {
     await acquireGraphWriteLock(tx);
@@ -668,9 +709,33 @@ async function publishDeclarations(tx: SqlExecutor, validated: ValidatedManifest
 }
 
 
-/** The complete validated metadata, never a read of the checkout or a fallback to it. */
-export async function readPublishedManifest(tx: SqlExecutor, selector: import('./records.js').AssertionRecordSelector = {}): Promise<KindsManifest | undefined> {
-  return (await readPublishedManifestWithRevision(tx, selector))?.manifest;
+/** The PostgreSQL instant and fingerprint identify the catalogue a fill press accepted. */
+export interface PublishedManifestPoint {
+  readonly revision: string;
+  readonly at: string;
+  readonly recordedThrough: Readonly<Record<number, string>>;
+}
+
+/** Captures the exact transaction timestamp used by the default published read. */
+export async function publishedManifestInstant(tx: SqlExecutor): Promise<string> {
+  const { rows } = await withSpan('graph.manifest.readInstant', {}, () => tx.query<{ at: string }>('SELECT transaction_timestamp()::text AS at'));
+  return rows[0]!.at;
+}
+
+/** Reads the catalogue published now or the exact publication selected by a fill press. */
+export async function readPublishedManifest(source: SqlExecutor | Pick<DatabaseOwner, 'transaction'>, selector: import('./records.js').AssertionRecordSelector | PublishedManifestPoint = {}): Promise<KindsManifest | undefined> {
+  const read = async (tx: SqlExecutor) => {
+    if (!('revision' in selector)) return (await readPublishedManifestWithRevision(tx, selector))?.manifest;
+    const held = await readPublishedManifestWithRevision(tx, {
+      validAt: selector.at, recordedAt: selector.at, contextRecordedThrough: selector.recordedThrough,
+      contexts: Object.keys(selector.recordedThrough).map(Number),
+    });
+    if (held?.revision !== selector.revision) {
+      throw new Error('The catalogue revision accepted for this fill is no longer available: ' + selector.revision);
+    }
+    return held.manifest;
+  };
+  return 'transaction' in source ? await source.transaction(SQL_TRANSACTION_KINDS.snapshot, read) : await read(source);
 }
 
 /**
@@ -683,27 +748,27 @@ export async function readPublishedManifest(tx: SqlExecutor, selector: import('.
  * The revision never moves on a fact: it names the catalogue's publication, and `fingerprint` says whether it covers the
  * whole published catalogue (declarations and templates) or only the declaration.
  */
-export async function readPublishedManifestWithRevision(tx: SqlExecutor, selector: import('./records.js').AssertionRecordSelector = {}, cached?: Map<string, KindsManifest>): Promise<{ manifest: KindsManifest; revision: string; fingerprint: boolean } | undefined> {
+export async function readPublishedManifestWithRevision(tx: SqlExecutor, selector: import('./records.js').AssertionRecordSelector = {}, cached?: Map<string, KindsManifest>): Promise<{ manifest: KindsManifest; revision: string; fingerprint: boolean; recordedThrough: Readonly<Record<number, string>> } | undefined> {
   return await withSpan('manifest.readPublished', {}, async () => {
-    if (cached !== undefined && cached.size > 0) {
-      const rows = await readKindAssertions(tx, 'vertex', 'manifest.catalogue', ['publication_fingerprint'], selector);
-      const revision = rows.find(one => one.key['name'] === 'product')?.values['publication_fingerprint'];
-      const manifest = typeof revision === 'string' ? cached.get(revision) : undefined;
-      if (manifest !== undefined) return { manifest, revision: String(revision), fingerprint: true };
-    }
     const rows = await readKindAssertions(tx, 'vertex', 'manifest.catalogue', ['declaration', 'publication_fingerprint'], selector);
     const row = rows.find(one => one.key['name'] === 'product');
     const value = row?.values['declaration'];
     if (value === undefined) return undefined;
     const text = String(value);
-    const manifest = decode(JSON.parse(text)) as KindsManifest;
     const fingerprint = row?.values['publication_fingerprint'];
+    const manifest = (typeof fingerprint === 'string' ? cached?.get(fingerprint) : undefined) ?? decode(JSON.parse(text)) as KindsManifest;
+    const recordedThrough: Record<number, string> = {};
+    for (const { context, property, recordedSequence } of row!.selectedAssertions) {
+      if (property !== 'declaration' && property !== 'publication_fingerprint') continue;
+      const held = recordedThrough[context];
+      if (held === undefined || BigInt(held) < recordedSequence) recordedThrough[context] = String(recordedSequence);
+    }
     if (cached !== undefined && typeof fingerprint === 'string' && fingerprint !== '') {
       cached.set(fingerprint, manifest);
       if (cached.size > 4) cached.delete(cached.keys().next().value!);
     }
     return typeof fingerprint === 'string' && fingerprint !== ''
-      ? { manifest, revision: fingerprint, fingerprint: true }
-      : { manifest, revision: sha256Hex(new TextEncoder().encode(text)), fingerprint: false };
+      ? { manifest, revision: fingerprint, fingerprint: true, recordedThrough }
+      : { manifest, revision: sha256Hex(new TextEncoder().encode(text)), fingerprint: false, recordedThrough };
   });
 }

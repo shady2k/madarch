@@ -14,7 +14,7 @@ import { commitFacts, fileFacts, listFiles, repositoryFacts } from '../src/graph
 
 import { assertionValueTableName } from '../src/graph/contract.js';
 import { repositoryContract as GIT_CONTRACT, repositoryKindReads, repositoryEdgeReads, restrictRepositoryDeclarations } from './repository-contract-fixture.js';
-import { runFill } from '../src/fill/run.js';
+import { runPublishedFixtureFill as runFill } from './fill-publication-fixture.js';
 import { readRunUnits } from '../src/graph/fill-state.js';
 import { readProgress } from '../src/graph/fill-orchestration.js';
 import { seedRepositoryPlugins, useFixturePlugins } from './enabled-plugins-fixture.js';

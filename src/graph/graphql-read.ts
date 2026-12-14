@@ -1,4 +1,3 @@
-import { productEntityOf } from '../product/manifest.js';
 /**
  * The read side of the GraphQL API (decision 0036, sections 2 to 4): one resolver layer over the store, one
  * read-only snapshot per operation, relations and fields batched per level so a list of entities costs a statement
@@ -2463,14 +2462,12 @@ export class ReadContext {
 
   private async readHome(): Promise<Record<string, unknown> | undefined> {
     return await withSpan('graph.home.read', {}, async () => {
-      const kind = homeKind(this.manifest);
-      if (kind === undefined) return undefined;
-      const product = productEntityOf(this.folder, { home: kind }, undefined);
+      const product = this.manifest.productHome;
       if (product === undefined) return undefined;
       const rows = await this.tx.query<Record<string, unknown>>(
         `SELECT n.id::text AS node_id, n.uid::text AS uid, n.key, en.name AS entity
-         FROM node n JOIN entity en ON en.id = n.entity_id WHERE en.name = $1 AND n.key=$2::jsonb AND ${this.active('vertex', 'n', new Set([kind.name]))}`,
-        [kind.name, JSON.stringify(product.key)],
+         FROM node n JOIN entity en ON en.id = n.entity_id WHERE en.name = $1 AND n.key=$2::jsonb AND ${this.active('vertex', 'n', new Set([product.kind]))}`,
+        [product.kind, JSON.stringify(product.key)],
       );
       return rows.rows[0];
     });

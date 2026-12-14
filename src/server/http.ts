@@ -60,7 +60,7 @@ import { createSourceStores, sourceNameProblem } from './sources.js';
 import { API, productWikiBase } from '../knowledge/addresses.js';
 import { createWikiPart, serveAppAssets, type WikiPart } from './wiki-app.js';
 import { productsHomePage, type HomeProduct } from './home-page.js';
-import { MANIFEST_FILE, readProduct } from '../product/manifest.js';
+import { MANIFEST_FILE, readProductLocation } from '../product/manifest.js';
 import { isExistingDirectoryWithoutManifest } from '../product-wiki/manifestless.js';
 import { listProducts } from '../product/list.js';
 import { basename } from 'node:path';
@@ -342,7 +342,7 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
   let appFolder = options.appFolder;
   try {
     if (options.productFolder !== undefined) {
-      const read = readProduct(options.productFolder);
+      const read = readProductLocation(options.productFolder);
       if (read.ok) product = read.product;
       else if (options.allowNoManifest === true && isExistingDirectoryWithoutManifest(options.productFolder)) {
         product = { name: basename(options.productFolder), folder: options.productFolder };
@@ -461,7 +461,7 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
         next.set(name, held);
         continue;
       }
-      const opened = readProduct(item.folder);
+      const opened = readProductLocation(item.folder);
       if (!opened.ok) {
         errorLog(`the product ${JSON.stringify(item.folder)} cannot be served as a wiki: ${opened.message}`);
         continue;

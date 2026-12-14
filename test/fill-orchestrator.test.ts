@@ -44,7 +44,7 @@ import { startupBinding } from '../src/graph/manifest-publication.js';
 import { AttemptStaleError, createOperationHost, resolveOperationScope, operationReceipt } from '../src/graph/operation-host.js';
 import { EMPTY_CONTRACT, assertionValueTableName } from '../src/graph/contract.js';
 import { execFileSync } from 'node:child_process';
-import { createStagesFill } from '../src/product/fill-stages.js';
+import { publishedFixtureStages as createStagesFill } from './fill-publication-fixture.js';
 import { prepareTestStore } from './test-database.js';
 import { unitJobAttemptSeconds } from '../src/fill/queue-limits.js';
 

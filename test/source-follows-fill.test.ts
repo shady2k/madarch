@@ -375,6 +375,16 @@ test('a source read reports the commit of a fill another process published, with
   } finally { await api.close(); }
 }, 180_000);
 
+/** Makes the source reader use the fixture's graph-backed file kind. */
+function declareFixtureFileTextRole(): void {
+  const declaration = parse(readFolderManifestText(folder));
+  delete declaration.kinds['code.file']['file-text'];
+  declaration.kinds['code.file'].exclude = declaration.kinds['code.file'].exclude.filter((pattern: string) => pattern !== 'local-only/**');
+  declaration.kinds['fixture-text']['file-text'] = { repository: 'source-repository', path: 'path', blob: 'blob' };
+  declaration.kinds['fixture-text'].exclude = ['local-only/**'];
+  writeFolderManifest(folder, stringify(declaration));
+}
+
 test('source-shared-linked-path: pinned and wiki reads honor a renamed published file-text role', async () => {
   const expected = 'export const archived = 19;\n';
   const graphBlob = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: repository, input: expected, encoding: 'utf8' }).trim();
@@ -382,12 +392,7 @@ test('source-shared-linked-path: pinned and wiki reads honor a renamed published
   await publishBlob('src/a.ts', graphBlob);
   await publishBlob('local-only/hidden.ts', blobOf('local-only/hidden.ts'));
   // Publish a catalogue revision after the bundled producers have filled their own declarations.
-  const declaration = parse(readFolderManifestText(folder));
-  delete declaration.kinds['code.file']['file-text'];
-  declaration.kinds['code.file'].exclude = declaration.kinds['code.file'].exclude.filter((pattern: string) => pattern !== 'local-only/**');
-  declaration.kinds['fixture-text']['file-text'] = { repository: 'source-repository', path: 'path', blob: 'blob' };
-  declaration.kinds['fixture-text'].exclude = ['local-only/**'];
-  writeFolderManifest(folder, stringify(declaration));
+  declareFixtureFileTextRole();
   const validation = validateProductManifests(folder);
   if (!validation.ok || validation.value === undefined) throw new Error(`${folder}:1: the renamed fixture catalogue did not validate: ${JSON.stringify(validation)}`);
   await publishValidatedManifests(readOwner!, validation.value);
@@ -458,8 +463,21 @@ test('both source endpoints select a linked repository and refuse an ambiguous p
 
   const manifest = join(folder, 'workspace.yaml');
   const original = readFileSync(manifest, 'utf8');
+  const originalCatalogue = readFolderManifestText(folder);
+  declareFixtureFileTextRole();
   writeFileSync(manifest, manifestWithRepo(original, { name: 'second', linked: true }));
   symlinkSync(linked, join(folder, 'repos', 'second'));
+  const publishBindings = async () => {
+    const owner = await createDatabaseOwner({ store: storeDatabasePath(productStoreFolder(folder, knowledgeRootOf(home))), connectOnly: true });
+    try {
+      const published = validateProductManifests(folder);
+      if (!published.ok || !published.value) throw new Error(JSON.stringify(published));
+      await publishValidatedManifests(owner, published.value);
+    } finally {
+      await owner.close();
+    }
+  };
+  await publishBindings();
   const appFolder = join(work, 'two-repositories-app');
   mkdirSync(appFolder);
   writeFileSync(join(appFolder, 'index.html'), '<!doctype html><title>Source</title>');
@@ -492,6 +510,8 @@ test('both source endpoints select a linked repository and refuse an ambiguous p
   } finally {
     await server.stop();
     writeFileSync(manifest, original);
+    writeFolderManifest(folder, originalCatalogue);
+    await publishBindings();
   }
 }, 60_000);
 

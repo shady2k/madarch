@@ -23,8 +23,7 @@
  * extractor until the graph records the fact.
  */
 import { canonicalJsonDigest } from '../model/canonical.js';
-import { parseCatalogYaml } from '../product/manifest/kinds.js';
-import { CATALOG_FILES } from './catalog-assets.js';
+import { embeddedCatalogueValue } from './catalog-assets.js';
 
 export type SpanPolicy = 'required' | 'optional' | 'if-present';
 
@@ -112,7 +111,7 @@ export interface GraphRuleSet {
 }
 
 /** The default rule declarations shipped with the starter catalogue. */
-export const GRAPH_RULES = parseCatalogYaml(CATALOG_FILES['policies/graph-verdicts.yaml']!) as GraphRuleSet;
+export const GRAPH_RULES = embeddedCatalogueValue('policies/graph-verdicts.yaml') as GraphRuleSet;
 export const GRAPH_NODE_RULES = GRAPH_RULES.nodes;
 export const GRAPH_EDGE_RULES = GRAPH_RULES.edges;
 

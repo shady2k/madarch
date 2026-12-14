@@ -19,7 +19,7 @@ import type { OuterTransaction } from '../history-types.js';
 import { byCodePoint } from '../model/order.js';
 import { errorText } from '../model/error-text.js';
 import { withSpan } from '../obs/trace.js';
-import { readProduct } from '../product/manifest.js';
+import { readProductLocation } from '../product/manifest.js';
 import { FILL_UNIT_QUEUE, unitJobAttemptSeconds } from './queue-limits.js';
 import { createPgBossQueue } from '../adapters/pg-boss-queue.js';
 import { consumeFillControl } from '../product/fill-runtime.js';
@@ -331,7 +331,7 @@ export function createFillOrchestratorService(options: FillOrchestratorServiceOp
   }
 
   function productNameOf(folder: string): string {
-    const read = readProduct(folder);
+    const read = readProductLocation(folder);
     if (!read.ok) throw new Error(`fill-orchestrator: the fill of ${folder} cannot name its product: ${read.message} (${read.file}, line ${read.line})`);
     return read.product.name;
   }

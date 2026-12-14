@@ -1,10 +1,10 @@
+import { existingStarterCatalogue } from '../product/manifest.js';
 import { withSpanSync } from '../obs/trace.js';
 import { existsSync, lstatSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join, sep } from 'node:path';
 import { CATALOG_KINDS, CATALOG_KIND_FILES, CATALOG_RAW_KINDS, type CatalogKindData } from './catalog-starter.js';
 import { stringify } from 'yaml';
-import { parseCatalogYaml } from '../product/manifest/kinds.js';
-import { CATALOG_FILES } from './catalog-assets.js';
+import { CATALOG_FILES, embeddedCatalogueValue } from './catalog-assets.js';
 import { STARTER_WORKFLOWS } from './starter-workflows.js';
 import { DEFAULT_STARTER_TEMPLATE, kindClosure, starterTemplateOf, type StarterTemplate } from './starter-templates.js';
 import { BUNDLED_PLUGINS, bundledPluginFiles, type BundledPlugin } from '../plugin/bundled.js';
@@ -43,7 +43,7 @@ interface CatalogMetadata {
   mapping?: Record<string, { kind?: unknown; 'external-reference'?: { kind?: unknown }; edges?: Record<string, unknown> }>;
 }
 
-const CATALOG_METADATA = parseCatalogYaml(CATALOG_FILES['catalog.yaml']!) as CatalogMetadata;
+const CATALOG_METADATA = embeddedCatalogueValue('catalog.yaml') as CatalogMetadata;
 
 /** The metadata a starter selection uses, read from the catalogue's data, not an engine-owned declaration. */
 function catalogMetadata(kinds: readonly CatalogKindData[], values: Readonly<Record<string, unknown>> | undefined, edgeChanges: { readonly omit?: readonly string[]; readonly add: NonNullable<CatalogMetadata['edges']> }): string {
@@ -208,7 +208,7 @@ export const STARTER_PAGE_TEMPLATES: readonly StarterFile[] = Object.entries(CAT
   .filter(([path]) => path.startsWith('templates/pages/'))
   .map(([path, content]) => ({ path: `templates/${path.slice('templates/pages/'.length)}`, content }));
 
-export function starterFilesFor(template: StarterTemplate): readonly StarterFile[] {
+export function starterFilesFor(template: StarterTemplate, language?: 'en' | 'ru'): readonly StarterFile[] {
   // A product with no manifest still opens pages: the base templates are written with every starter.
   if (template.kinds === 'none') return [...STARTER_PAGE_TEMPLATES];
   const kinds = template.kinds === 'all' ? undefined : starterKindNames(template);
@@ -223,9 +223,9 @@ export function starterFilesFor(template: StarterTemplate): readonly StarterFile
     if (text === undefined) throw new Error(`catalog/templates/${template.id}.yaml:1: no catalogue file ${path}`);
     return text;
   };
-  const catalogue = catalogMetadata(chosen, values, {
+  const catalogue = (language === undefined ? '' : stringify({ language })) + catalogMetadata(chosen, values, {
     ...(profile?.['omit-edges'] === undefined ? {} : { omit: profile['omit-edges'] }),
-    add: (profile?.edges ?? []).map(file => parseCatalogYaml(profileFile(file)) as NonNullable<CatalogMetadata['edges']>[number]),
+    add: (profile?.edges ?? []).map(file => embeddedCatalogueValue(`templates/${template.id}/${file}`) as NonNullable<CatalogMetadata['edges']>[number]),
   });
   // A workflow is the fill's stage set; only a kind read from a code repository needs one, and a tracker needs none.
   const workflows = chosen.some((kind) => kind.source === 'graph');
@@ -252,15 +252,14 @@ export const STARTER_FILES: readonly StarterFile[] = starterFilesFor(starterTemp
  * Writes one template's files into a product that has none: the files that are absent, never one that is there. Answers
  * the paths it wrote. An error names the file that could not be written.
  */
-export function seedStarterSet(productFolder: string, templateId: string = DEFAULT_STARTER_TEMPLATE, templates?: readonly StarterTemplate[]): string[] {
+export function seedStarterSet(productFolder: string, templateId: string = DEFAULT_STARTER_TEMPLATE, templates?: readonly StarterTemplate[], language?: 'en' | 'ru'): string[] {
   const template = starterTemplateOf(templateId, templates);
   if (template === undefined) throw new Error(`src/knowledge/seed.ts:1: no starter template is declared with the id ${JSON.stringify(templateId)}`);
   // The default template's files are the constant the tests and the catalog check read the starter set through.
-  const files = templates === undefined && template.id === DEFAULT_STARTER_TEMPLATE ? STARTER_FILES : starterFilesFor(template);
+  const files = templates === undefined && template.id === DEFAULT_STARTER_TEMPLATE && language === undefined
+    ? STARTER_FILES : starterFilesFor(template, language);
   if (template.catalogue !== undefined) {
-    const catalogue = [join(productFolder, 'madarch/catalog.yaml'), ...Object.keys(template.catalogue.kinds ?? {}).map(kind =>
-      join(productFolder, 'madarch/kinds', CATALOG_KIND_FILES[kind]!))];
-    const existing = catalogue.find(file => lstatSync(file, { throwIfNoEntry: false }) !== undefined);
+    const existing = existingStarterCatalogue(productFolder, Object.keys(template.catalogue.kinds ?? {}).map(kind => CATALOG_KIND_FILES[kind]!));
     if (existing !== undefined) throw new Error(`${existing}:1: template ${template.id} requires a new product catalogue`);
   }
   const written: string[] = [];

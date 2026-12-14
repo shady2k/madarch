@@ -1,4 +1,5 @@
 import { browserFetch } from './browser-session.js';
+import { validateProductManifests } from '../src/graph/manifest-publication.js';
 import { expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,9 +9,11 @@ import { createDatabaseOwner } from '../src/adapters/database-owner.js';
 import { claimFillRun, enqueueFillRun, openFillRunQueue, settleFillRun } from '../src/fill/run-jobs.js';
 import { advanceChainIn, advanceRun, createRun, openChainIn, readRun } from '../src/graph/fill-state.js';
 import { readFillEnd, writeOrchestration } from '../src/graph/fill-orchestration.js';
-import { readPinnedGraphContract } from '../src/product/preparation-contract.js';
+import { fixtureGraphContract as readPinnedGraphContract } from './fill-publication-fixture.js';
 import { withManifestContract } from '../src/graph/manifest-contract.js';
 import type { StarterTemplate } from '../src/knowledge/starter-templates.js';
+import { createStagesFill } from '../src/product/fill-stages.js';
+import { createTestDatabaseOwner } from './test-database.js';
 import { daemonFills } from '../src/product/daemon-fills.js';
 import { daemonUpdateWatch } from '../src/product/daemon.js';
 import { createDraft } from '../src/product/draft.js';
@@ -58,6 +61,19 @@ async function runDetail(url: string, product: string, run: string) {
   return (await answer.json()).run;
 }
 
+test('stage preparation refuses a product before its catalogue is published', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'madarch-unpublished-fill-'));
+  const { product } = fixture(root, 'shop', planningTemplate);
+  const owner = await createTestDatabaseOwner();
+  try {
+    await expect(createStagesFill({ product: product.folder, database: owner }))
+      .rejects.toThrow(product.folder + '/workspace.yaml:1: the graph holds no published catalogue');
+  } finally {
+    await owner.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('a daemon fill whose catalogue needs an agent fails planning and releases the product', async () => {
   const root = mkdtempSync(join(tmpdir(), 'madarch-daemon-plan-error-'));
   const { home, product } = fixture(root, 'shop', planningTemplate);
@@ -75,6 +91,9 @@ test('a daemon fill whose catalogue needs an agent fails planning and releases t
     writeFileSync(kind, readFileSync(kind, 'utf8') + '\nagent: { plugin: agent-fill, fields: "*" }\n');
     commit(product.folder);
     server = await serverFor(root, home);
+    const validated = validateProductManifests(product.folder);
+    if (!validated.ok || validated.value === undefined) throw new Error(JSON.stringify(validated));
+    await fills.publishManifests(validated.value);
     const runId = 'update-needs-agent';
     await expect(fills.run({ product, runId })).rejects.toThrow(/to an agent, and none is chosen/);
     expect(await runDetail(server.url, product.name, runId)).toMatchObject({
@@ -145,6 +164,7 @@ test('the daemon update watcher uses the product agent choice in a custom produc
   const started: string[] = [];
   const watch = daemonUpdateWatch(home, {
     filled: async () => true,
+    publishedRepositories: async () => [],
     activity: async () => ({ state: 'idle', activeRunId: null, activeRunState: null }),
     run: async ({ product, runId }) => {
       started.push(product.name);

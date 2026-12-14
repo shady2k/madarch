@@ -368,7 +368,7 @@
     "test/plugin-fill-declarations.test.ts": 4946,
     "test/plugin-fill-files.test.ts": 99371,
     "test/plugin-fill-retry-outcome.test.ts": 53678,
-    "test/plugin-fill-scenarios.test.ts": 47826,
+    "test/plugin-fill-scenarios.test.ts": 217560,
     "test/plugin-host.test.ts": 240000,
     "test/plugin-lock.test.ts": 6700,
     "test/plugin-output-partitions.test.ts": 428400,
@@ -646,6 +646,7 @@
     "test/catalog-concept-id-rename.test.ts": 7742,
     "test/concept-id-declarations.test.ts": 3067,
     "test/catalog-concept-id-rename-publication.test.ts": 25881,
-    "test/http-sign-in.test.ts": 25687
+    "test/http-sign-in.test.ts": 25687,
+    "test/fill-partition-inheritance.test.ts": 273612
   }
 }

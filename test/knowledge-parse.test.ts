@@ -14,7 +14,7 @@ import { CATALOG_KIND_FILES } from '../src/knowledge/catalog-starter.js';
 import { BUNDLED_PLUGINS } from '../src/plugin/bundled.js';
 import { byCodePoint } from '../src/model/order.js';
 import { createDraft } from '../src/product/draft.js';
-import { manifestWithRepo, productEntityOf } from '../src/product/manifest.js';
+import { manifestWithRepo, productEntityOf, readProductLocation } from '../src/product/manifest.js';
 import { gitEnv } from './git-env.js';
 
 const folders: string[] = [];
@@ -94,7 +94,9 @@ describe('the starter set madarch init seeds', () => {
     if (draft.outcome !== 'created') throw new Error(JSON.stringify(draft));
     const fields = ['title', 'body', 'body_line', 'file', 'relates', 'sources', 'statements', 'digest', 'producer', 'links', 'findings', 'ungrounded'].map((name) => ({ name }));
     const manifest = { home: { name: 'product', key: ['slug'], source: 'graph', fields } };
-    const empty = productEntityOf(draft.folder, manifest, 'fixture-commit');
+    const identity = readProductLocation(draft.folder);
+    if (!identity.ok) throw new Error(identity.message);
+    const empty = productEntityOf(identity.product, manifest, 'fixture-commit');
     // The key is the product's stable identity; the value is the manifest name, and the description stays unwritten.
     expect(empty).toMatchObject({ kind: 'product', key: { slug: draft.id }, values: { title: 'sample' } });
     expect(empty?.values).not.toHaveProperty('body');
@@ -102,10 +104,10 @@ describe('the starter set madarch init seeds', () => {
     mkdirSync(repository, { recursive: true });
     writeFileSync(join(draft.folder, 'workspace.yaml'), manifestWithRepo(readFileSync(join(draft.folder, 'workspace.yaml'), 'utf8'), { name: 'library', linked: true }));
     writeFileSync(join(repository, 'README.md'), '# Library\n\nA library for readers.\n');
-    const readme = productEntityOf(draft.folder, manifest, 'fixture-commit');
+    const readme = productEntityOf(identity.product, manifest, 'fixture-commit');
     expect(readme).toMatchObject({ key: empty!.key, values: { title: 'sample' } });
     expect(JSON.stringify(readme?.values)).not.toContain('A library for readers.');
-    expect(productEntityOf(draft.folder, { home: { ...manifest.home, fields: [{ name: 'title' }] } }, 'fixture-commit')?.values).toEqual({ title: 'sample' });
+    expect(productEntityOf(identity.product, { home: { ...manifest.home, fields: [{ name: 'title' }] } }, 'fixture-commit')?.values).toEqual({ title: 'sample' });
     expect(readme?.evidence).toEqual([{ repository: draft.folder, path: '.', lineStart: 1, lineEnd: 1, commit: 'fixture-commit' }]);
   });
 

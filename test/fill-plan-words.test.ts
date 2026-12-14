@@ -10,7 +10,7 @@ import { seedStarterSet } from '../src/knowledge/seed.js';
 import { readKinds } from '../src/product/manifest/kinds.js';
 import { parseDocument } from 'yaml';
 import { fillPlanView, prepareFillAdmission } from '../src/knowledge/fill-plan.js';
-import { committedFillManifests } from '../src/product/manifest/fill-config.js';
+import { validateProductManifests } from '../src/graph/manifest-publication.js';
 import { readFolderManifestText, writeFolderManifest } from './catalog-folder-fixture.js';
 import { commitProduct } from './knowledge-fixture.js';
 import { fixture } from './plugin-fill-scenario-fixture.js';
@@ -41,10 +41,10 @@ test('the plan names every kind with the words its declaration gives, in every l
 test('confirmation retains the applicability refresh edge from a deterministic producer to an agent', async () => {
   const { product } = fixture('applicability');
   const plan = async () => {
-    const snapshot = await committedFillManifests(product);
-    if (snapshot === undefined || !snapshot.kindsRead.present) throw new Error(`${product}:1: committed fixture catalogue missing`);
+    const snapshot = validateProductManifests(product);
+    if (!snapshot.ok || snapshot.value === undefined) throw new Error(`${product}:1: committed fixture catalogue missing`);
     return prepareFillAdmission({
-      folder: product, files: snapshot.files, manifest: snapshot.kindsRead.manifest, lock: snapshot.lockRead,
+      folder: product, manifest: snapshot.value.manifest,
       selected: ['B', 'X'], pluginsOnly: false, marks: [],
       settings: { language: 'en' }, executor: { agent: 'claude-code', model: 'fixture-model', reasoning: null },
     }).admission;

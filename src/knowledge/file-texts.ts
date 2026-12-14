@@ -1,3 +1,4 @@
+import { readPublishedManifest } from '../graph/manifest-publication.js';
 /**
  * The file-text queue (madarch-u3vw.16, decision 0037): a page's read of a file's text is a job on the one pg-boss queue,
  * claimed by the fill role, which asks the git plugin for the blob's lines through madarch.plugins/3 and settles the job
@@ -95,11 +96,18 @@ function failureOf(error: unknown): string {
 }
 
 /** Answers the reads waiting on the queue: the api role's pages wait on these jobs. Answers how many were served. */
-export async function serveFileTexts(queue: QueueService, options: { readonly releaseHashes?: readonly string[]; readonly env?: Readonly<Record<string, string | undefined>>; readonly store?: string; readonly unconfined?: boolean; readonly log?: (line: string) => void } = {}): Promise<number> {
+export async function serveFileTexts(queue: QueueService, owner: Parameters<typeof readPublishedManifest>[0], options: { readonly releaseHashes?: readonly string[]; readonly env?: Readonly<Record<string, string | undefined>>; readonly store?: string; readonly unconfined?: boolean; readonly log?: (line: string) => void } = {}): Promise<number> {
   const jobs = await claimFileTexts(queue);
+  if (jobs.length === 0) return 0;
+  const manifest = await readPublishedManifest(owner).catch((error: unknown) => {
+    if ((error as { code?: string })?.code === '42P01') return undefined;
+    return { error };
+  });
   for (const job of jobs) {
     try {
-      const answer = await readBlobThroughPlugin({ product: job.data.product, plugin: job.data.plugin, repository: job.data.repository, root: job.data.root, blob: job.data.blob, from: job.data.from, ...(job.data.fromColumn === null ? {} : { fromColumn: job.data.fromColumn }), ...(job.data.to === null ? {} : { to: job.data.to }) }, options);
+      if (manifest !== undefined && 'error' in manifest) throw manifest.error;
+      if (manifest === undefined) throw new Error('The graph holds no published catalogue for file reads.');
+      const answer = await readBlobThroughPlugin({ product: job.data.product, plugin: job.data.plugin, repository: job.data.repository, root: job.data.root, blob: job.data.blob, from: job.data.from, ...(job.data.fromColumn === null ? {} : { fromColumn: job.data.fromColumn }), ...(job.data.to === null ? {} : { to: job.data.to }) }, { ...options, manifest });
       await settleFileText(queue, job, answer);
     } catch (error) {
       const message = failureOf(error);

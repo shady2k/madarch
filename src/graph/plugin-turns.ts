@@ -156,6 +156,7 @@ export interface GraphFileRow {
  * what an older run left behind. A read that names no set lists every active file, as a conformance probe asks it.
  */
 interface GraphFileSelection {
+  readonly manifest?: KindsManifest;
   readonly repositories?: readonly string[];
   readonly matchesPath?: (path: string) => boolean;
 }
@@ -169,7 +170,7 @@ async function fileListingManifest(tx: SqlExecutor): Promise<KindsManifest> {
 
 export async function graphFiles(owner: DatabaseOwner, contract: GraphContract, options: GraphFileSelection = {}): Promise<GraphFileRow[]> {
   return await withSpan('graph.pluginFiles', {}, async () => await owner.transaction('snapshot', async tx => {
-    const manifest = await fileListingManifest(tx);
+    const manifest = options.manifest ?? await fileListingManifest(tx);
     const listed = await listedGraphFiles(tx, contract, manifest, options);
     const references = await referencesOf(tx, contract, resolveFileText(manifest).kind, listed.map(entry => entry.id), {}, { scoped: options.matchesPath !== undefined });
     const pinned = options.repositories === undefined ? undefined : new Set(options.repositories);
@@ -234,11 +235,11 @@ async function listedGraphFiles(tx: SqlExecutor, contract: GraphContract, manife
 }
 
 /** Test file availability in batches, without hydrating references for the entire file listing. */
-export async function activeFileParentExistsIn(tx: SqlExecutor, contract: GraphContract, repositories: readonly string[] | undefined): Promise<boolean> {
+export async function activeFileParentExistsIn(tx: SqlExecutor, contract: GraphContract, repositories: readonly string[] | undefined, published?: KindsManifest): Promise<boolean> {
   return await withSpan('graph.fill.requiredFileParent', {}, async () => {
     if (repositories?.length === 0) return false;
     const pinned = repositories === undefined ? undefined : new Set(repositories);
-    const manifest = await fileListingManifest(tx);
+    const manifest = published ?? await fileListingManifest(tx);
     const file = resolveFileText(manifest);
     if (file.membership === undefined || file.repositories.size === 0) return false;
     const pageSize = 128;
@@ -499,14 +500,17 @@ type PluginSnapshotVertexWithAssertions = PluginSnapshotVertex & {
 
 /** Read the captured unit's publication, or the standing facts at its boundary if requested. */
 export function pluginSnapshotVertices(owner: DatabaseOwner, snapshot: PluginSnapshot, kind: string, keysOnly?: boolean): Promise<readonly PluginSnapshotVertex[]>;
-export function pluginSnapshotVertices(owner: DatabaseOwner, snapshot: PluginSnapshot, kind: string, keysOnly: boolean, options: { readonly includeAssertionUids: true }): Promise<readonly PluginSnapshotVertexWithAssertions[]>;
-export async function pluginSnapshotVertices(owner: DatabaseOwner, snapshot: PluginSnapshot, kind: string, keysOnly = false, options?: { readonly includeAssertionUids: true }): Promise<readonly PluginSnapshotVertex[]> {
+export function pluginSnapshotVertices(owner: DatabaseOwner, snapshot: PluginSnapshot, kind: string, keysOnly: boolean, options: { readonly includeAssertionUids: true; readonly contract?: GraphContract }): Promise<readonly PluginSnapshotVertexWithAssertions[]>;
+export async function pluginSnapshotVertices(owner: DatabaseOwner, snapshot: PluginSnapshot, kind: string, keysOnly = false, options?: { readonly includeAssertionUids: true; readonly contract?: GraphContract }): Promise<readonly PluginSnapshotVertex[]> {
   return await withSpan('graph.pluginSnapshotVertices', {}, () => owner.transaction('snapshot', async tx => {
-    const { readPublishedManifest } = await import('./manifest-publication.js');
-    const { graphContractOf } = await import('../fill/stages/plugin-contract.js');
-    const manifest = await readPublishedManifest(tx);
-    if (manifest === undefined) throw new Error(`${import.meta.path}:160: snapshot requires the published contract`);
-    const contract = graphContractOf(manifest);
+    let contract = options?.contract;
+    if (contract === undefined) {
+      const { readPublishedManifest } = await import('./manifest-publication.js');
+      const { graphContractOf } = await import('../fill/stages/plugin-contract.js');
+      const manifest = await readPublishedManifest(tx);
+      if (manifest === undefined) throw new Error(import.meta.path + ':160: snapshot requires the published contract');
+      contract = graphContractOf(manifest);
+    }
     const declaration = contract.vertex.find(vertex => vertex.name === kind);
     if (declaration === undefined) throw new Error(`${import.meta.path}:163: snapshot kind ${kind} is undeclared`);
     // One recursive walk of the sealed children from the snapshot's unit, never a read of every unit. An edge
