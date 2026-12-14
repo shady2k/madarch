@@ -653,6 +653,8 @@
     "test/fill-steps.test.ts": 5492,
     "test/http-sign-in.test.ts": 25687,
     "test/cli-authorization.test.ts": 18702,
-    "test/authorization-gates.test.ts": 20579
+    "test/authorization-gates.test.ts": 20579,
+    "test/authored-work-links.test.ts": 9000,
+    "test/catalog-conversation-origin.test.ts": 7126
   }
 }
