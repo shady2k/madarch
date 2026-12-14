@@ -957,6 +957,9 @@ function writeRegistry(document: Document, registry: { readonly authorities?: YA
  * document that is written is the one that was read, with the missing rules added in the starter's own flow style on one
  * line each and the registry written as the starter writes it.
  *
+ * Unmodified legacy starter planning and requirements kinds also gain their new person origin. Customized kinds are
+ * never rewritten. The running product's manifest watcher republishes changed declarations.
+ *
  * A product with no manifest has nothing to update (it is a draft), and a manifest the YAML reader refuses is reported as
  * the file it is, never rewritten.
  */
@@ -976,7 +979,21 @@ export function updateProductCatalogue(options: { readonly productFolder: string
   const held = isMap(declared) ? new Set(declared.items.map(item => String(item.key))) : new Set<string>();
   const missing = Object.keys(rules).filter(id => !held.has(id)).sort(byCodePoint);
   const registry = writeRegistry(document, starterRegistry(catalogue));
-  if (missing.length === 0 && registry.length === 0) return { prints: ['madarch/catalog.yaml: every starter rule is declared; nothing changed'], errors: [], exit: 0 };
+  const kinds: string[] = [];
+  for (const [relative, current] of Object.entries(CATALOG_FILES)) {
+    if ((!relative.startsWith('work/planning/') && !relative.startsWith('requirements/')) || !current.includes('origin: person\n')) continue;
+    const target = join(options.productFolder, 'madarch/kinds', relative);
+    if (!existsSync(target) || lstatSync(target).isSymbolicLink()) continue;
+    // Only migrate an unmodified legacy starter file. Product-owned declarations remain authoritative.
+    const legacy = current.replace('origin: person\n', '');
+    if (readFileSync(target, 'utf8') !== legacy) continue;
+    const root = realpathSync(options.productFolder);
+    const real = realpathSync(target);
+    if (!real.startsWith(root + '/')) continue;
+    writeFileAtomically(target, current);
+    kinds.push(`madarch/kinds/${relative}: declares person origin now`);
+  }
+  if (missing.length === 0 && registry.length === 0) return { prints: kinds.length === 0 ? ['madarch/catalog.yaml: every starter rule is declared; nothing changed'] : kinds, errors: [], exit: 0 };
   for (const id of missing) {
     // The starter writes a rule as one flow line, and so does the update.
     const node = document.createNode(rules[id]);
@@ -990,7 +1007,7 @@ export function updateProductCatalogue(options: { readonly productFolder: string
     writeFileSync(path, written, 'utf8');
     span.setAttribute('file.bytes', Buffer.byteLength(written));
   });
-  return { prints: [...missing.map(id => `madarch/catalog.yaml: declares ${id} now`), ...registry], errors: [], exit: 0 };
+  return { prints: [...missing.map(id => `madarch/catalog.yaml: declares ${id} now`), ...registry, ...kinds], errors: [], exit: 0 };
 }
 
 

@@ -78,6 +78,21 @@ function seededProduct(): string {
 }
 
 describe('updating a product catalogue', () => {
+  test('migrates unchanged legacy starter kinds and preserves customized kinds', () => {
+    const home = mkdtempSync(join(tmpdir(), 'catalogue-legacy-'));
+    homes.push(home);
+    const kinds = join(home, 'madarch/kinds/work/planning');
+    mkdirSync(kinds, { recursive: true });
+    writeFileSync(join(home, 'madarch/catalog.yaml'), STARTER);
+    const milestone = CATALOG_FILES['work/planning/milestone.yaml']!.replace('origin: person\n', '');
+    const feature = CATALOG_FILES['work/planning/feature.yaml']!.replace('origin: person\n', '') + '\n# product customization\n';
+    writeFileSync(join(kinds, 'milestone.yaml'), milestone);
+    writeFileSync(join(kinds, 'feature.yaml'), feature);
+    expect(updateProductCatalogue({ productFolder: home }).exit).toBe(0);
+    expect(readFileSync(join(kinds, 'milestone.yaml'), 'utf8')).toBe(CATALOG_FILES['work/planning/milestone.yaml']);
+    expect(readFileSync(join(kinds, 'feature.yaml'), 'utf8')).toBe(feature);
+    expect(updateProductCatalogue({ productFolder: home }).exit).toBe(0);
+  });
   let folder: string;
 
   beforeEach(() => {

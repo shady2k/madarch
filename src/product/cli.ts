@@ -769,7 +769,7 @@ function productHomeOf(named: string | undefined): string {
   if (command === 'catalogue') {
     const verb = parsed.words[0];
     if (verb !== 'update') {
-      console.error(`usage: madarch catalogue update [--product <folder>]\n\n  update  Write the starter rules the product's manifest does not declare`);
+      console.error(`usage: madarch catalogue update [--product <folder>]\n\n  update  Add missing starter rules and upgrade unchanged legacy starter kinds`);
       return 2;
     }
     const { catalogueUpdateCommand } = await import('./lifecycle.js');

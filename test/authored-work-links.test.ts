@@ -1,6 +1,7 @@
 import { browserFetch, startBrowserServer as startServer } from './browser-session.js';
 import { expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { updateProductCatalogue } from '../src/product/manifest.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { starterTemplateOf } from '../src/knowledge/starter-templates.js';
@@ -19,6 +20,11 @@ test('a delegated person-authored milestone links existing tasks through declare
   };
   const draft = createDraft({ home, name: 'planning-links', template: template.id, templates: [template], gitEnv: env });
   if (draft.outcome !== 'created') throw new Error(`${home}:1: ${JSON.stringify(draft)}`);
+  const milestoneFile = join(draft.folder, 'madarch/kinds/work/planning/milestone.yaml');
+  writeFileSync(milestoneFile, readFileSync(milestoneFile, 'utf8').replace('origin: person\n', ''));
+  const upgrade = updateProductCatalogue({ productFolder: draft.folder });
+  expect(upgrade.exit).toBe(0);
+  expect(readFileSync(milestoneFile, 'utf8')).toContain('origin: person\n');
   const closePreparation = await prepareTestProduct(draft.folder, home);
   const app = join(home, 'app-test');
   mkdirSync(app);
