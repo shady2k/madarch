@@ -61,7 +61,8 @@ test('profile gates technical branches and concept labels do not determine conce
   expect(dependencies.get('product-profile')).toEqual(['system.product']);
   for (const name of ['technology', 'kubernetes-cluster', 'code.dockerfile', 'code.database', 'screen', 'ml-model', 'code.broker']) expect(dependencies.get(name)).toContain('product-profile');
   expect(CATALOG_RAW_KINDS['doc.term']!['key']).toEqual(['identifier']);
-  expect(CATALOG_RAW_KINDS['doc.term']!['key-edges']).toEqual([{ role: 'doc.term-subject', edge: 'term.in-domain', side: 'from' }]);
+  expect(dependencies.get('doc.term')).toEqual(['system.product']);
+  expect(CATALOG_RAW_KINDS['doc.term']!['key-edges']).toBeUndefined();
   const metadata = parseCatalogYaml(CATALOG_FILES['catalog.yaml']!) as { edges: { name: string; from: string[]; to: string[]; labels: unknown }[] };
   for (const name of ['domain', 'software-system', 'c4.component', 'token-group', 'organization']) {
     expect(metadata.edges.find((edge) => edge.name === `${name}.contains`)).toMatchObject({ from: [name], to: [name], labels: { ru: { out: 'содержит', in: 'входит в' } } });

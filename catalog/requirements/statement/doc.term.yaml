@@ -1,7 +1,7 @@
 id: local.glossary-term
 purpose: understand
 audience: [product, analyst, developer, architect, designer, tester]
-definition: A glossary term is a concept with a definition in one subject field, named by a preferred label and synonyms.
+definition: A glossary term is a product-wide concept with a definition, a preferred label, and optional synonyms.
 sources:
 - https://www.w3.org/TR/skos-reference/
 - https://www.iso.org/standard/79077.html
@@ -14,7 +14,6 @@ relation-constraints:
   - defines
   - partOf
   - implements
-  - term.in-domain
   in:
   - uses
 template-policy: page
@@ -24,7 +23,6 @@ title: name
 naming:
   label: name
   synonyms: synonyms
-duplicate-subject-edge: term.in-domain
 fields:
 - name: identifier
   type: text
@@ -32,14 +30,14 @@ fields:
     en: Identifier
     ru: Идентификатор
   binding:
-    agent: A stable identifier for this concept within its subject field, independent of its labels.
+    agent: A stable product-wide identifier for the concept. Reuse the existing identifier when editing its label, synonyms, or definition.
 - name: name
   type: text
   labels:
     en: Name
     ru: Имя
   binding:
-    agent: The preferred label of the concept; show the subject in brackets when the word is ambiguous.
+    agent: The preferred label of the concept. Distinct concepts can have the same label.
 - name: synonyms
   type: json
   labels:
@@ -50,14 +48,14 @@ fields:
     $ref: urn:madarch:value-type:text-list:v1
   nullable: true
   binding:
-    agent: Alternative labels for the same concept in this subject field.
+    agent: Alternative labels for this concept.
 - name: definition
   type: text
   labels:
     en: Definition
     ru: Определение
   binding:
-    agent: The meaning of this concept within its subject field.
+    agent: The meaning of this concept in the product. Cite the product and the source documents or files that support this meaning.
 - name: ambiguous
   type: text
   nullable: true
@@ -65,7 +63,7 @@ fields:
     en: Other meanings
     ru: Другие значения
   binding:
-    agent: Other meanings of this word in other subject fields; never merge them solely because their labels match.
+    agent: Explain other meanings of the same label when they could be confused with this concept.
 key:
 - identifier
 listing: glossary
@@ -78,14 +76,7 @@ labels:
     one: Термин
     many: Термины
 description:
-  en: A glossary term is a concept defined within a subject field. Its preferred name and synonyms are labels, not its identity.
-    The same word in two fields names two concepts; the field in brackets tells them apart.
-  ru: Термин — понятие, определённое в предметной области. Предпочтительное имя и синонимы служат обозначениями, а не идентичностью.
-    Одно слово в двух областях обозначает два понятия; область в скобках различает их.
+  en: A glossary term is a product-wide concept. Distinct concepts may share a preferred label and keep their own identifiers and definitions.
+  ru: Термин обозначает понятие в продукте. Разные понятия могут иметь одинаковое название и сохраняют собственные идентификаторы и определения.
 derives-from:
-- domain
-
-key-edges:
-- role: doc.term-subject
-  edge: term.in-domain
-  side: from
+- system.product

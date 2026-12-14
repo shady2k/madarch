@@ -10,6 +10,5 @@ kinds: all
 catalogue:
   kinds:
     doc.term: doc.term.yaml
-  omit-edges: [term.in-domain]
   edges: [doc.term-usage.yaml]
   values-from: everything

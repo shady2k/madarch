@@ -71,15 +71,12 @@ test('adding one kind to the full starter publishes only its own field, relation
         expectedPairs.add(JSON.stringify([MANIFEST_DEPENDS_ON, name, dependency, '']));
       }
     }
-    // Whole catalogue dependencies, concrete edge endpoints, a declared relation, and the six work kinds at both
-    // ends of work.depends-on. Parent and blocks each connect six kinds, including native tasks. The dependency count
-    // moves from 814 to 815 because catalog/work/execution/native-task.yaml declares system.product, which is the one
-    // pair the new kind adds: no other kind gains or loses a prerequisite.
-    // The two queue records derive from system.product. The six new relations add
-    // 6 roots, 1 holder, 6 members, 6 exception tasks, 1 author and 6 executor pairs.
-    // The tracker attaches comments through appliesTo, one endpoint pair for each of the six work kinds.
-    // Two import dependency relations connect all six work kinds. External references have seven source kinds.
-    expect(expectedPairs.size).toBe(815 + 258 + 1 + 36 + 2 + 26 + 6 + 2 * 36 + 7);
+    // The starter has 243 dependencies from manifest kinds and 574 from catalogue-only kinds.
+    // The 404 concrete edge pairs comprise 221 other pairs, four 6 × 6 relations (parent, blocks,
+    // work.depends-on and work.discovered-from), 26 queue pairs (6 roots, 1 holder, 6 members,
+    // 6 exception tasks, 1 author and 6 executors), 6 appliesTo pairs and 7 external-reference pairs.
+    // The manifest also names one directed relation.
+    expect(expectedPairs.size).toBe(243 + 574 + (221 + 4 * 36 + 26 + 6 + 7) + 1);
     expect(new Set(before.edges.map(one => JSON.stringify([one.kind, one.from.key['name'], one.to.key['name'], one.discriminator ?? ''])))).toEqual(expectedPairs);
     expect(before.edges).toHaveLength(expectedPairs.size);
 

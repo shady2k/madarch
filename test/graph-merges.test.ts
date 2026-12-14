@@ -5,8 +5,8 @@ import {pinContext} from '../src/graph/context.js';
 import {generatedTableName,type GraphContract} from '../src/graph/contract.js';
 import {withAssertionContract} from '../src/graph/system-contract.js';
 import {publishGraphDrafts,writeAssertion} from '../src/graph/write.js';
-import {bindGraphProducer} from '../src/graph/producer-binding.js';
-import {duplicateCandidates,resolveDuplicate,unmerge} from '../src/graph/merges.js';
+import {activateGraphProducer,bindGraphProducer} from '../src/graph/producer-binding.js';
+import {bindIdentityAliases,duplicateCandidates,resolveDuplicate,unmerge} from '../src/graph/merges.js';
 import {reconcileDisputes} from '../src/graph/disputes.js';
 import {listDisputeSlots} from '../src/graph/dispute-read.js';
 import {readKindAssertions,readKindsAssertions} from '../src/graph/records.js';
@@ -15,7 +15,7 @@ async function expectNoKeyAllocations(owner:import('../src/adapters/database-own
  const keys=await owner.transaction(SQL_TRANSACTION_KINDS.snapshot,tx=>tx.query(`SELECT a.assertion_id FROM edge allocation JOIN entity kind ON kind.id=allocation.entity_id AND kind.name='system.merge-allocation-assertion' JOIN assertion a ON a.assertion_id=allocation.to_node WHERE a.property='name'`));
  expect(keys.rows).toHaveLength(0);
 }
-test.each(['subjectIds','subjectUids'] as const)('readKindsAssertions resolves %s to the survivor with an existing system.merge',async filter=>{
+test.each(['subjectIds','subjectUids','subjectKeys'] as const)('readKindsAssertions resolves %s to the survivor with an existing system.merge',async filter=>{
  const f=await fixture();try{
  const [survivor,alias]=[...f.rows].sort((a,b)=>a.id-b.id);
  const merge={kind:'system.merge',key:{},uid:crypto.randomUUID()};
@@ -29,7 +29,10 @@ test.each(['subjectIds','subjectUids'] as const)('readKindsAssertions resolves %
  await f.owner.transaction(SQL_TRANSACTION_KINDS.snapshot,async tx=>{
   const at=(await tx.query<{at:string}>('SELECT transaction_timestamp()::text AS at')).rows[0]!.at;
   for(const times of [{},{validAt:at,recordedAt:at}]){
-   const batches=await readKindsAssertions(tx,[{sort:'vertex',kind:'sample',fields:['note'],...(filter==='subjectIds'?{subjectIds:[alias!.id]}:{subjectUids:[alias!.uid]})}],{contract,contexts:[1],...times});
+   const subject = filter === 'subjectIds' ? {subjectIds:[alias!.id]}
+     : filter === 'subjectUids' ? {subjectUids:[alias!.uid]}
+     : {subjectKeys:[{name:alias!.values.name}]};
+   const batches=await readKindsAssertions(tx,[{sort:'vertex',kind:'sample',fields:['note'],...subject}],{contract,contexts:[1],...times});
    expect(batches).toHaveLength(1);
    expect(batches[0]).toHaveLength(1);
    expect(batches[0]![0]!.id).toBe(survivor!.id);
@@ -39,6 +42,86 @@ test.each(['subjectIds','subjectUids'] as const)('readKindsAssertions resolves %
  });
  }finally{await f.owner.close();}
 });
+test('a verified key transition keeps previous addresses and accepts edits through both keys', async () => {
+ const usage = {...productContract.edge[0]!,name:'uses',from:['other'],to:['sample'],
+  cardinality:{from:'many' as const,to:'many' as const}};
+ const product = {...productContract,edge:[...productContract.edge,usage]};
+ const legacy=withAssertionContract({...product,vertex:product.vertex.map(kind=>kind.name==='sample'
+  ? {...kind,fields:[...kind.fields,{name:'identifier',type:'text',nullable:true}]} : kind)});
+ const f=await fixture(legacy);
+ try {
+  const {prepareGraphSchema}=await import('../src/adapters/schemas/graph.js');
+  const {keyUid}=await import('../src/graph/uid.js');
+  const next=withAssertionContract({...product,vertex:product.vertex.map(kind=>kind.name==='sample'
+   ? {...kind,key:['identifier'],fields:[...kind.fields,{name:'identifier',type:'text'}]} : kind)});
+  const row=f.rows.find(row=>row.values.note==='one')!;
+  const second=f.rows.find(legacy=>legacy.id!==row.id)!;
+  const scope=await f.owner.transaction('snapshot',async tx=>(await tx.query<{scope:string}>(
+   'SELECT identity_scope::text AS scope FROM node WHERE id=$1::bigint',[row.id])).rows[0]!.scope);
+  const uid=(identifier:string)=>keyUid(keyUid('madarch.catalogue.kind',['sample']),[scope,JSON.stringify(identifier)]);
+  const alias={kind:'sample',key:{identifier:'stable-one'},uid:uid('stable-one')};
+  const target={id:String(row.id),uid:row.uid,key:{name:'one'},scope};
+  const pair={alias,target};
+  await f.owner.transaction('write',async tx=>{
+   await bindTestWriteCapability(tx,legacy);
+   await publishGraphDrafts(tx,legacy,{vertices:[{kind:'sample',key:{name:'two'},
+    values:{identifier:'different'},producer:'fixture',producerVersion:'1'}],removals:[],
+    edges:[{kind:'uses',from:{kind:'other',key:{name:'parent'}},to:{kind:'sample',key:{name:'one'}},
+     producer:'fixture',producerVersion:'1',evidence:f.input.evidence}]});
+  });
+  const inbound=await f.owner.transaction('snapshot',tx=>readKindAssertions(tx,'edge','uses',[],
+   {contract:legacy,edgeEndpoints:{direction:'to',ids:[row.id]}}));
+  expect(inbound).toHaveLength(1);
+  await prepareGraphSchema(f.owner,next);
+  const resolver=bindGraphProducer(f.owner,next,{principal:f.resolver.principal,vertices:{sample:['note']},edges:{},actions:['assert','merge']});
+  const write=(address:{key:Record<string,string>;uid?:string},note:string)=>f.owner.transaction('write',async tx=>{
+   await activateGraphProducer(tx,next,resolver);
+   await publishGraphDrafts(tx,next,{vertices:[{kind:'sample',...address,values:{note},producer:'fixture',producerVersion:'1'}],removals:[]});
+  });
+  const migrate=(rows:Parameters<typeof bindIdentityAliases>[3])=>f.owner.transaction('write',tx=>
+   bindIdentityAliases(tx,next,resolver,rows,f.input.reason,f.input.evidence));
+  const counts=()=>f.owner.transaction('snapshot',async tx=>(await tx.query(
+   'SELECT (SELECT count(*) FROM node) AS nodes,(SELECT count(*) FROM assertion) AS assertions')).rows);
+  await expect(write({key:{},uid:row.uid},'must fail')).rejects.toThrow('IMMUTABLE_KEY');
+  const before=await counts();
+  await expect(migrate([pair,{alias:{...alias,key:{identifier:'stable-two'},uid:uid('stable-two')},
+   target:{id:String(second.id),uid:second.uid,key:{name:'two'},scope:crypto.randomUUID()}}])).rejects.toThrow('scope changed');
+  expect(await counts()).toEqual(before);
+  await expect(migrate([pair,{alias:{...alias,key:{identifier:'stable-two'},uid:uid('stable-two')},
+   target:{id:String(second.id),uid:second.uid,key:{name:'two'},scope}}])).rejects.toThrow('IMMUTABLE_KEY');
+  expect(await counts()).toEqual(before);
+  expect(await migrate([pair])).toBe(1);
+  const bound=await counts();
+  expect(await migrate([pair])).toBe(0);
+  expect(await counts()).toEqual(bound);
+  await expect(migrate([{...pair,alias:{...alias,key:{identifier:'ambiguous'},uid:uid('ambiguous')}}])).rejects.toThrow('IMMUTABLE_KEY');
+  expect(await counts()).toEqual(bound);
+  const rollbackAlias={...alias,key:{identifier:'different'},uid:uid('different')};
+  expect(await migrate([{alias:rollbackAlias,target:{id:String(second.id),uid:second.uid,key:{name:'two'},scope}}])).toBe(1);
+  const mergeUid=keyUid('system.merge.key-transition',[second.uid,rollbackAlias.uid,'1']);
+  expect((await f.owner.transaction('write',async tx=>{
+   await activateGraphProducer(tx,next,resolver);
+   return unmerge(tx,next,resolver,{mergeUid,reason:'Rollback before writes',evidence:f.input.evidence});
+  })).kind).toBe('system.merge');
+  const rolledBack=await f.owner.transaction('snapshot',tx=>readKindAssertions(tx,'vertex','sample',[],
+   {contract:next,subjectKeys:[rollbackAlias.key]}));
+  expect(rolledBack).toEqual([]);
+  await write({key:{},uid:row.uid},'edited by old UID');
+  await write({key:alias.key},'edited by new key');
+  const records=await f.owner.transaction('snapshot',tx=>readKindsAssertions(tx,[
+   {sort:'vertex',kind:'sample',fields:['identifier','note'],subjectUids:[row.uid]},
+   {sort:'vertex',kind:'sample',fields:['identifier','note'],subjectKeys:[alias.key]},
+   {sort:'edge',kind:'uses',fields:[],edgeEndpoints:{direction:'to',ids:[row.id]}},
+  ],{contract:next}));
+  expect(records[0]?.map(record=>record.id)).toEqual([row.id]);
+  expect(records[1]?.map(record=>record.id)).toEqual([row.id]);
+  expect(records.slice(0,2).map(batch=>batch[0]?.values.identifier)).toEqual(['stable-one','stable-one']);
+  expect(records[1]?.[0]?.assertions.filter(assertion=>assertion.property==='note').map(assertion=>assertion.value))
+   .toEqual(expect.arrayContaining(['one','edited by old UID','edited by new key']));
+  expect(records[2]).toEqual(inbound);
+ } finally {await f.owner.close();}
+});
+
 test('a broad canonical read finds a dispute anchored on a merged subject',async()=>{
  const f=await fixture();try{
   const [survivor,alias]=[...f.rows].sort((a,b)=>a.id-b.id);

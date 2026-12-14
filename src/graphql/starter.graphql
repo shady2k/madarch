@@ -6520,7 +6520,6 @@ type KindDocTerm implements Entity {
   ownedBy(where: OwnedByEdgeWhere, orderBy: [OwnedByEdgeOrder!], first: Int, after: String): OwnedByConnection!
   ownedByOf(where: OwnedByEdgeWhere, orderBy: [OwnedByEdgeOrder!], first: Int, after: String): OwnedByConnection!
   questionAboutOf(first: Int, after: String): QuestionAboutConnection!
-  termInDomain(first: Int, after: String): TermInDomainConnection!
 }
 
 type KindDocTermConnection {
@@ -6683,7 +6682,6 @@ type KindDomain implements Entity {
   ownedBy(where: OwnedByEdgeWhere, orderBy: [OwnedByEdgeOrder!], first: Int, after: String): OwnedByConnection!
   ownedByOf(where: OwnedByEdgeWhere, orderBy: [OwnedByEdgeOrder!], first: Int, after: String): OwnedByConnection!
   questionAboutOf(first: Int, after: String): QuestionAboutConnection!
-  termInDomainOf(first: Int, after: String): TermInDomainConnection!
 }
 
 type KindDomainConnection {
@@ -13265,25 +13263,6 @@ type TemplateFinding {
   line: Int!
   path: String!
   message: String!
-}
-
-type TermInDomainConnection {
-  edges: [TermInDomainConnectionEdge!]!
-  pageInfo: PageInfo!
-  totalCount: Int!
-  relationLabel: String
-}
-
-type TermInDomainConnectionEdge {
-  cursor: String!
-  node: TermInDomainEdge!
-}
-
-type TermInDomainEdge {
-  id: ID!
-  discriminator: String!
-  assertions: [Assertion!]!
-  node: Entity!
 }
 
 type TestResultTestConnection {

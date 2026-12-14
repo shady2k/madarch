@@ -40,7 +40,7 @@ test("a starter product's domain page and diagram name relations in the declared
     const module = { kind: 'code.module', key: { name: 'payments' } };
     const repository = { kind: 'code.repository', key: { name: 'app' } };
     const folderEntity = { kind: 'code.directory', key: { path: 'src/payments' }, keyEdges: { 'code.directory-repository': repository } };
-    const term = { kind: 'doc.term', key: { identifier: 'payment' }, keyEdges: { 'doc.term-subject': domain } };
+    const term = { kind: 'doc.term', key: { identifier: 'payment' } };
     const producer = { producer: 'fixture', producerVersion: '1' };
     const binding = await testHostBinding(owner, contract, 'fixture');
     await owner.transaction('write', async (tx) => await publishGraphDrafts(tx, contract, {

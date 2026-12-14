@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readKinds } from '../src/product/manifest/kinds.js';
 import { publishValidatedManifests, startupBinding, validateProductManifests } from '../src/graph/manifest-publication.js';
-import { publishGraphDrafts } from '../src/graph/write.js';
+import { declaredReference, publishGraphDrafts } from '../src/graph/write.js';
 import { sha256Hex } from '../src/graph/digest.js';
 import { withManifestContract } from '../src/graph/manifest-contract.js';
 import { withAssertionContract } from '../src/graph/system-contract.js';
@@ -21,9 +21,14 @@ import { assertionValueTableName } from '../src/graph/contract.js';
 import { publishedManifestOf } from '../src/graphql/manifest.js';
 import { executeGraphql } from '../src/graph/graphql-execute.js';
 import { putEntityAssertion } from '../src/graph/graph-writes.js';
-import { agentBinding } from '../src/graph/system-installation.js';
-import { activateGraphProducer } from '../src/graph/producer-binding.js';
+import { agentBinding, personBinding, registerSystemSource } from '../src/graph/system-installation.js';
+import { activateGraphProducer, bindGraphProducer } from '../src/graph/producer-binding.js';
 import { reconcileDisputes } from '../src/graph/disputes.js';
+import { prepareGraphSchema } from '../src/adapters/schemas/graph.js';
+import { authoredEntity } from '../src/graph/authored.js';
+import { ReadContext } from '../src/graph/graphql-read.js';
+import { bindIdentityAliases } from '../src/graph/merges.js';
+import { readKindAssertions } from '../src/graph/records.js';
 import { createTestDatabaseOwner } from './test-database.js';
 import { writeFolderManifest } from './catalog-folder-fixture.js';
 
@@ -176,6 +181,94 @@ test('a person-authored doc.term reads its details back, authorship and all', as
     expect(stated[0]?.author.label).toBe('Fixture Editor');
     // The kind's own list reads the same details, with no missing relation behind it.
     expect(body.data?.allDocTerm.edges.map((edge) => edge.node.id)).toContain(term?.id);
+  } finally {
+    await owner.close();
+  }
+}, 60_000);
+
+test('a narrowed term key requires an alias and all readers keep the authored address through deletion', async () => {
+  const folder = fixture();
+  const next = readKinds(folder);
+  if (!next.present) throw new Error('the fixture product declares no manifest');
+  const kind = 'doc.term';
+  const legacy = { ...next.manifest, kinds: new Map(next.manifest.kinds) };
+  legacy.kinds.set(kind, { ...legacy.kinds.get(kind)!, key: ['identifier', 'name'] });
+  const oldContract = withManifestContract(graphContractOf(legacy));
+  const declared = withManifestContract(graphContractOf(next.manifest));
+  const contract = withAssertionContract(declared);
+  const owner = await createTestDatabaseOwner({ graphContract: oldContract });
+  try {
+    const author = await personBinding(owner, graphContractOf(legacy));
+    const key = { identifier: 'stable-term' };
+    const oldKey = { ...key, name: 'Original term' };
+    const made = (await owner.transaction('write', tx =>
+      authoredEntity(tx, legacy, 'fixture', author, 'create', kind, { values: { ...oldKey, definition: 'A concept.' } }))).entity!;
+    const target = (await owner.transaction('snapshot', tx => tx.query<{ id: string; uid: string; scope: string }>(
+      'SELECT id::text, uid::text, identity_scope::text AS scope FROM node WHERE uid=$1::uuid', [made.uid],
+    ))).rows[0]!;
+    const content = 'Reviewed glossary migration.';
+    const digest = sha256Hex(Buffer.from(content));
+    const evidence = [{ target: { kind: 'system.content-snapshot', key: { digest } } }];
+    await owner.transaction('write', async tx => {
+      const installed = await startupBinding(tx, oldContract, 'fixture-evidence');
+      await publishGraphDrafts(tx, installed.contract, {
+        vertices: [{ kind: 'system.content-snapshot', key: { digest }, values: { content }, producer: 'fixture', producerVersion: '1' }],
+        removals: [],
+      });
+    });
+    await prepareGraphSchema(owner, contract);
+    const person = await personBinding(owner, graphContractOf(next.manifest));
+    const edit = () => owner.transaction('write', tx => authoredEntity(tx, next.manifest, 'fixture', person, 'edit', kind,
+      { uid: made.uid, values: { definition: 'Updated concept.' } }));
+    await expect(edit()).rejects.toThrow('IMMUTABLE_KEY');
+
+    const { principal } = await registerSystemSource(owner, contract, {
+      type: 'plugin', installationKey: 'fixture-term-transition', scope: target.scope, version: '1',
+    });
+    const resolver = bindGraphProducer(owner, contract, {
+      principal, vertices: { [kind]: [] }, edges: {}, actions: ['merge'],
+    });
+    const alias = await owner.transaction('write', async tx => {
+      await activateGraphProducer(tx, contract, resolver);
+      const ref = { kind, key, uid: (await declaredReference(tx, contract, { kind, key }, 1)).uid };
+      expect(await bindIdentityAliases(tx, contract, resolver, [{ alias: ref, target: { ...target, key: oldKey } }],
+        'An explicit product-wide key', evidence)).toBe(1);
+      return ref;
+    });
+    const validation = validateProductManifests(folder);
+    if (!validation.ok || validation.value === undefined) throw new Error(JSON.stringify(validation));
+    await publishValidatedManifests(owner, validation.value);
+
+    const answer = await executeGraphql(owner, { manifest: next.manifest, folder }, {
+      query: `{ entityByKey(kind: "doc.term", key: { identifier: "stable-term" }) { id details { name value } }
+        entity(id: "${made.uid}") { id details { name value } }
+        allDocTerm(first: 2) { edges { node { id identifier } } } }`,
+    });
+    const term = { id: made.uid, details: expect.arrayContaining([{ name: 'identifier', value: key.identifier }]) };
+    expect(answer.body).toMatchObject({ data: { entityByKey: term, entity: term,
+      allDocTerm: { edges: [{ node: { id: made.uid, identifier: key.identifier } }] } } });
+    await owner.transaction('snapshot', async tx => {
+      const reader = ReadContext.forDevelopment(tx, next.manifest, publishedManifestOf(next.manifest), folder, 'en');
+      expect(await reader.taskEntity({ kind, key })).toMatchObject({ uid: made.uid });
+      const read = await authoredEntity(tx, next.manifest, 'fixture', undefined, 'read', kind, { uid: made.uid });
+      const list = await authoredEntity(tx, next.manifest, 'fixture', undefined, 'list', kind);
+      expect(read.entity).toMatchObject({ uid: made.uid, values: key });
+      expect(list.entities).toMatchObject([{ uid: made.uid, values: key }]);
+      const records = await readKindAssertions(tx, 'vertex', kind, ['identifier'], { contract, subjectKeys: [key] });
+      expect(records).toMatchObject([{ uid: made.uid, values: key }]);
+      const identifier = records[0]!.assertions.find(row => row.property === 'identifier');
+      expect(identifier?.originalSubjectUid).toBe(alias.uid);
+    });
+    expect((await edit()).entity).toMatchObject({ uid: made.uid, values: { ...key, definition: 'Updated concept.' } });
+    const removed = await owner.transaction('write', tx =>
+      authoredEntity(tx, next.manifest, 'fixture', person, 'delete', kind, { uid: made.uid }));
+    expect(removed.entity).toMatchObject({ uid: made.uid, values: key });
+    const after = await executeGraphql(owner, { manifest: next.manifest, folder }, {
+      query: `{ entity(id: "${made.uid}") { id } byAlias: entity(id: "${alias.uid}") { id } }`,
+    });
+    expect(after.body).toEqual({ data: { entity: null, byAlias: null } });
+    await expect(owner.transaction('snapshot', tx =>
+      authoredEntity(tx, next.manifest, 'fixture', undefined, 'read', kind, { uid: alias.uid }))).rejects.toThrow('entity not found');
   } finally {
     await owner.close();
   }

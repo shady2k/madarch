@@ -195,7 +195,7 @@ async function readFilePaths(options: JournalSnapshot, uids: readonly string[], 
   const properties = ['$exists', file.path, ...(file.removedAt === undefined ? [] : [file.removedAt])];
   const [values] = await loadAssertionsBatch(tx, [{
     sort: 'vertex', kind: file.kind.name, properties, subjectIds: targets, originalSubjectIds: members,
-    unprojectedProperties: file.kind.key,
+    keyProperties: file.kind.key,
   }], { ...snapshot, currentValues: true });
   const fields = selectedFields(values!);
   for (const row of rows) {
@@ -381,7 +381,7 @@ export async function readPageJournal(
   const relations = await pageRelations(options, page, members);
   const historyRows = await loadAssertionsBatch(tx, [{
     sort: 'vertex', kind: kind.name, properties: ['$exists', ...kind.fields.map(field => field.name)],
-    subjectIds: [page], originalSubjectIds: members, unprojectedProperties: kind.key,
+    subjectIds: [page], originalSubjectIds: members, keyProperties: kind.key,
   }, ...relations], snapshot);
   const history = historyRows.flat().filter(row => recordedInSnapshot(row, snapshot)).sort(compareSequence);
   const effective = history.filter(row => Date.parse(row.validFrom) <= Date.parse(snapshot.validAt));

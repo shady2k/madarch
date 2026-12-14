@@ -11,7 +11,7 @@ import { canonicalJson, canonicalJsonDigest } from '../model/canonical.js';
  * or an outside address. The drafts go through `publishGraphDrafts`, the one writer, inside one write transaction;
  * nothing else writes.
  */
-import { generatedTableName, type FieldContract, type GraphContract, type VertexContract } from './contract.js';
+import { generatedTableName, hasExactKey, type FieldContract, type GraphContract, type VertexContract } from './contract.js';
 import type { EdgeDraft, EvidenceDraft, EvidenceEntry, EntityRefDraft, KeyValueDraft, VertexDraft, VertexRemovalDraft, EdgeRemovalDraft } from './contract.js';
 import type { KindsManifest } from '../product/manifest/kinds.js';
 import { graphContractOf } from '../fill/stages/plugin-contract.js';
@@ -151,8 +151,9 @@ export function valuesOfKind(vertex: VertexContract, values: unknown, keyed = fa
 /** The draft one put_entity call writes: the agent's opinion of the given fields. */
 export function entityDraft(contract: GraphContract, input: { kind: string; key: Record<string, unknown>; keyEdges?: unknown; values: unknown; uid?: string }, source: WriteSource, evidence: EvidenceDraft[]): { draft: VertexDraft; vertex: VertexContract } {
   const vertex = vertexOfKind(contract, input.kind);
-  const key = keyOfKind(vertex, input.key);
-  const values = valuesOfKind(vertex, input.values, Object.keys(key).length > 0);
+  const byUid = input.uid !== undefined && Object.keys(input.key).length === 0 && vertex.key.length > 0;
+  const key = byUid ? {} : keyOfKind(vertex, input.key);
+  const values = valuesOfKind(vertex, input.values, byUid || Object.keys(key).length > 0);
   return {
     vertex,
     draft: {
@@ -527,7 +528,7 @@ export async function putEntityAssertion(tx: OuterTransaction, source: WriteSour
         key = {};
         writeUid = input.id;
       } else {
-        key = rows.rows[0].key;
+        key = hasExactKey(vertex.key, rows.rows[0].key) ? rows.rows[0].key : {};
         writeUid = input.id;
       }
     } else if (input.key === undefined && vertex.key.length === 0 && (vertex.keyEdges?.length ?? 0) === 0) {
@@ -558,7 +559,8 @@ async function edgeEndOf(tx: OuterTransaction, contract: GraphContract, side: 'f
       [held['id'], kind],
     ));
     if (rows.rows[0] === undefined) throw new WriteRefusal(`the ${side} id ${JSON.stringify(held['id'])}: no entity of the kind ${JSON.stringify(kind)} has it`, side, 404);
-    return { kind, key: rows.rows[0].key as Record<string, KeyValueDraft>, uid: String(held['id']) };
+    const key = rows.rows[0].key as Record<string, KeyValueDraft>;
+    return { kind, key: hasExactKey(vertex.key, key) ? key : {}, uid: String(held['id']) };
   }
   return { kind, key: keyOfKind(vertex, held['key']), ...(held['keyEdges'] === undefined ? {} : { keyEdges: keyEdgesOf(held['keyEdges']) }) };
 }
@@ -604,7 +606,7 @@ export async function retractAssertion(tx: OuterTransaction, source: WriteSource
             [uid, held['kind']],
           ));
           if (rows.rows[0] === undefined) throw new WriteRefusal(`id ${JSON.stringify(uid)}: no entity of the kind ${JSON.stringify(held['kind'])} has it`, 'id', 404);
-          key = rows.rows[0].key;
+          key = hasExactKey(vertex.key, rows.rows[0].key) ? rows.rows[0].key : {};
         }
       } else key = keyOfKind(vertex, held['key']);
       const fields = Array.isArray(held['fields']) ? held['fields'].filter((one): one is string => typeof one === 'string') : undefined;

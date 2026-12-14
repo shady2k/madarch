@@ -10,10 +10,10 @@ This rubric accompanies `answer-key.json` v4 at `snapshot-final`
   architecture describe these business responsibilities.
 - **Required terms (7).** Each definition in `docs/glossary.md:3–9` counts
   once. The glossary line identifies the term and its meaning.
-- **Required memberships (8).** Orders uses Order, Outbox and Zero-rated.
+- **Optional domain associations (8).** Orders uses Order, Outbox and Zero-rated.
   Payments uses CardToken, PaymentToken and Capture. Both domains use
   Idempotency key, for repeating order placement and preventing repeat charges.
-  Each membership is an outgoing `term.in-domain` edge to the named domain.
+  Each association is an outgoing `term.in-domain` edge to the named domain.
 - **Acceptable variants.** Equivalent names such as “Ordering” and “Card
   payments”, and faithful paraphrases of the definitions, describe the same
   facts. Cite any of the listed evidence locations for the same fact. The
@@ -23,8 +23,8 @@ The automated match compares kind and overlapping source lines. Domains also
 require a name from the entry's `acceptedNames` list. Review the semantic
 fit of definitions and evidence separately. For `term.in-domain` precision,
 divide the matched count by the sum of matches, extras and
-`unmatchedEndpoints.get('term.in-domain')` (zero when absent). For recall,
-divide by the sum of matches and missing links.
+`unmatchedEndpoints.get('term.in-domain')` (zero when absent). Omitted
+associations do not count against recall.
 
 ## Scored kinds and relations
 
@@ -142,5 +142,5 @@ a lie.
 | `code.uses-database` | yes | yes | |
 | `code.uses-type` | yes | yes | |
 | `code.writes-table` | yes | yes | |
-| `term.in-domain` | yes | yes | |
+| `term.in-domain` | no | yes | Optional association |
 | `code.references` | no | no | the reference states calls (`code.calls`) and the types a signature names (`code.uses-type`); a name mention resolved to a symbol is an extraction reading the reference does not state, so the relation is not scored either way |

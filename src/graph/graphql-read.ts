@@ -880,12 +880,12 @@ export class ReadContext {
         const side = role.direction === 'from' ? 'from_node' : 'to_node';
         const other = role.direction === 'from' ? 'to_node' : 'from_node';
         return `EXISTS (SELECT 1 FROM edge e JOIN entity ek ON ek.id=e.entity_id
-          WHERE e.${side}=n.id AND e.${other}=${sql.param(parents[index]!.nodeId, '::bigint')}
+          WHERE e.${side}=alias.id AND ${this.canonicalNode('e.'+other)}=${sql.param(parents[index]!.nodeId, '::bigint')}
           AND ek.name=${sql.param(role.edge, '::text')} AND ${this.active('edge', 'e', new Set([role.edge]))})`;
       });
-      return `(SELECT ${slot} AS batch_slot, n.id::text AS node_id, n.uid::text AS uid, n.key, en.name AS entity
-        FROM node n JOIN entity en ON en.id=n.entity_id
-        WHERE en.name=${sql.param(kind.name, '::text')} AND n.key=${sql.param(JSON.stringify(key), '::jsonb')}
+      return `(SELECT DISTINCT ${slot} AS batch_slot, n.id::text AS node_id, n.uid::text AS uid, n.key, en.name AS entity
+        FROM node alias JOIN node n ON n.id=${this.canonicalNode('alias.id')} JOIN entity en ON en.id=alias.entity_id
+        WHERE en.name=${sql.param(kind.name, '::text')} AND alias.key=${sql.param(JSON.stringify(key), '::jsonb')}
         AND ${this.active('vertex', 'n', new Set([kind.name]))}${filters.map(filter => ` AND ${filter}`).join('')} LIMIT 2)`;
     });
     this.taskNaturalFlush ??= scheduled(async () => {
@@ -1391,7 +1391,7 @@ export class ReadContext {
       }
     }
     const requests = [...groups.values()].map(group => ({
-      ...group, properties: [...group.properties], unprojectedProperties: kindMap.get(group.kind)?.key ?? [],
+      ...group, properties: [...group.properties], keyProperties: kindMap.get(group.kind)?.key ?? [],
     }));
     const loaded = await loadAssertionsBatch(this.tx, requests, {
       validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts, contextRecordedThrough: this.contextRecordedThrough,
@@ -1614,12 +1614,12 @@ export class ReadContext {
       }
       return { kind, nodes, cache, wanted, declared };
     });
-    const batches = await loadAssertionsBatch(this.tx, requests.map(({ kind, nodes, wanted, declared }) => ({ sort: 'vertex', kind, properties: [...wanted], subjectIds: [...nodes.keys()].map(Number), unprojectedProperties: declared.key })), { validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts, contextRecordedThrough: this.contextRecordedThrough, projectMergedSubjects: this.hasMerges, resolvedAssertionIds: this.resolutionAssertionIds });
-    for (const [index, { kind, nodes, cache, wanted, declared }] of requests.entries()) {
+    const batches = await loadAssertionsBatch(this.tx, requests.map(({ kind, nodes, wanted, declared }) => ({ sort: 'vertex', kind, properties: [...wanted], subjectIds: [...nodes.keys()].map(Number), keyProperties: declared.key })), { validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts, contextRecordedThrough: this.contextRecordedThrough, projectMergedSubjects: this.hasMerges, resolvedAssertionIds: this.resolutionAssertionIds });
+    for (const [index, { kind, nodes, cache, wanted }] of requests.entries()) {
       const rows = batches[index]!;
       const byId = new Map<string, StoredAssertion[]>();
       for (const id of nodes.keys()) byId.set(id, []);
-      for (const row of rows) if(!declared.key.includes(row.property)||row.originalSubjectId===row.subjectId)byId.get(String(row.subjectId))?.push(row);
+      for (const row of rows) byId.get(String(row.subjectId))?.push(row);
       for (const id of nodes.keys()) cache.set(id, { columns: new Set(wanted), rows: byId.get(id) ?? [] });
       this.fieldCache.set(kind, cache);
     }
@@ -2320,7 +2320,8 @@ export class ReadContext {
         if (!this.published.kinds.some((one) => one.name === kind) || key === null || typeof key !== 'object' || Array.isArray(key)) return null;
         const rows = await this.tx.query<Record<string, unknown>>(
           `SELECT n.id::text AS node_id, n.uid::text AS uid, n.key, en.name AS entity
-           FROM node n JOIN entity en ON en.id=n.entity_id WHERE en.name=$1 AND n.key=$2::jsonb AND ${this.active('vertex', 'n')} LIMIT 1`,
+           FROM node alias JOIN node n ON n.id=${this.canonicalNode('alias.id')} JOIN entity en ON en.id=alias.entity_id
+           WHERE en.name=$1 AND alias.key=$2::jsonb AND ${this.active('vertex', 'n', new Set([kind]))} LIMIT 1`,
           [kind, JSON.stringify(key)]);
         return rows.rows[0] === undefined ? null : this.entityFromRow(rows.rows[0], lang) ?? null;
       }

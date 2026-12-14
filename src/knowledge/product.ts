@@ -641,28 +641,27 @@ export class KnowledgeProduct {
   async authored(action: 'create' | 'update' | 'delete' | 'list', kind: string, args: { uid?: string; values?: Readonly<Record<string, unknown>>; words?: string; ifRevision?: string } = {}) {
     return await withSpan('authored.action', { 'authored.action': action, 'authored.kind': kind }, async () => {
       const owner: DatabaseOwner = await this.open();
-      await this.followStoreFill();
-      const read = await this.manifestRead(this.options.productFolder);
+      const manifest = await owner.transaction('snapshot', tx => readPublishedManifest(tx));
       const identity = this.product();
       if ('message' in identity) throw new LoopRefusal(409, identity.message);
-      if (!read.present || (this.pins.size === 0 && !await hasSuccessfulFill(owner, identity.name))) throw new LoopRefusal(409, `${join(this.folder, KINDS_FILE)}:1: the graph has no permitted fill yet. Open the catalogue, select its kinds and press Fill first.`);
-      if (read.manifest.findings.length > 0) {
-        const first = read.manifest.findings[0]!;
+      if (manifest === undefined) throw new LoopRefusal(409, `${join(this.folder, KINDS_FILE)}:1: the graph holds no published catalogue`);
+      if (manifest.findings.length > 0) {
+        const first = manifest.findings[0]!;
         throw new LoopRefusal(409, `${resolve(this.folder, first.file)}:${first.line}: ${first.message}`);
       }
       const writing = action === 'create' || action === 'update' || action === 'delete';
       const by = writing ? await localIdentity(this.folder, { ...process.env, ...this.options.env }) : undefined;
 
-      const binding = by === undefined ? undefined : await personBinding(owner, graphContractOf(read.manifest), by.name);
+      const binding = by === undefined ? undefined : await personBinding(owner, graphContractOf(manifest), by.name);
       const answer = await owner.transaction(writing ? 'write' : 'snapshot', async (tx) => {
-        const result = await authoredEntity(tx, read.manifest, identity.name, binding, action === 'update' ? 'edit' : action, kind, args);
+        const result = await authoredEntity(tx, manifest, identity.name, binding, action === 'update' ? 'edit' : action, kind, args);
         if (writing) {
           await tx.query('SET CONSTRAINTS ALL IMMEDIATE');
         }
         return result;
       });
       if (writing) {
-        if (constitutionBindings(read.manifest)?.kinds.has(kind)) await this.refreshInstructions(owner, kind);
+        if (constitutionBindings(manifest)?.kinds.has(kind)) await this.refreshInstructions(owner, kind);
         this.generation += 1;
         if (this.reader !== undefined) this.reader.seq = this.generation;
         this.manifestMemo = undefined;

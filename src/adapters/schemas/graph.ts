@@ -25,7 +25,7 @@ export const RETIRED_GRAPH_DROP_SQL: readonly string[] = [
   'DROP TABLE IF EXISTS kind CASCADE',
 ];
 
-export async function prepareGraphSchema(owner: DatabaseOwner, declared: GraphContract = EMPTY_CONTRACT): Promise<{reset:boolean}> {
+export async function prepareGraphSchema(owner: DatabaseOwner, declared: GraphContract = EMPTY_CONTRACT, options?: { readonly preserveExisting: true }): Promise<{reset:boolean}> {
   return await withSpan('graph.schema.prepare',{},async () => await owner.transaction('write',async tx => {
     const contract=withAssertionContract(declared);
     validateValueContracts(contract);
@@ -52,6 +52,9 @@ export async function prepareGraphSchema(owner: DatabaseOwner, declared: GraphCo
       return { reset: false };
     }
     const reset=!held.rows.some(row=>row.name==='one-graph-revision'&&row.stamp===String(SCHEMA_REVISION));
+    if (reset && options?.preserveExisting === true) {
+      throw new Error(`${import.meta.path}:1: the stored graph needs a schema upgrade that would discard existing vertices`);
+    }
     const statements:string[]=[...METADATA_SCHEMA];
     if(reset) {
       const tables=await tx.query<{name:string}>(`SELECT c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=current_schema() AND c.relkind='r'`);

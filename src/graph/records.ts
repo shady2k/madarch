@@ -1,7 +1,7 @@
 /** Effective graph records from typed assertions (decision 0039, items 14, 25 and 30). */
 import type { DatabaseOwner } from '../adapters/database-owner.js';
 import type { GraphContract, KeyValueDraft } from './contract.js';
-import { assertionValueTableName } from './contract.js';
+import { assertionValueTableName, hasExactKey } from './contract.js';
 import type { SqlExecutor } from '../sql-driver.js';
 import type { KindsManifest } from '../product/manifest/kinds.js';
 import { withSpan } from '../obs/trace.js';
@@ -149,14 +149,18 @@ export async function readKindsAssertions(tx: SqlExecutor, requests: readonly As
       }
       if (request.sort === 'vertex' && request.subjectKeys !== undefined) {
         const keyFields = selector.contract?.vertex.find(kind => kind.name === request.kind)?.key ?? [];
-        const exact = request.subjectKeys.filter(key => Object.keys(key).length === keyFields.length && keyFields.every(field => Object.hasOwn(key, field)));
+        const exact = request.subjectKeys.filter(key => hasExactKey(keyFields, key));
         const partial = request.subjectKeys.filter(key => !exact.includes(key));
         const clauses = [];
         if (exact.length > 0) {
           const keys = `jsonb_array_elements(${param(JSON.stringify(exact))}::jsonb)`;
           // The hash selects index candidates. Only equality to a requested key admits a candidate.
-          clauses.push(`(jsonb_hash_extended(n.key,0)=ANY(ARRAY(SELECT jsonb_hash_extended(value,0) FROM ${keys}))
-            AND n.key IN (SELECT value FROM ${keys}))`);
+          const matches = (alias: string) => `(jsonb_hash_extended(${alias}.key,0)=ANY(ARRAY(SELECT jsonb_hash_extended(value,0) FROM ${keys}))
+            AND ${alias}.key IN (SELECT value FROM ${keys}))`;
+          clauses.push(hasMerges
+            ? `n.id IN (SELECT ${canonical('address.id')} FROM node address
+                WHERE address.entity_id=(SELECT id FROM entity WHERE name=${kind}) AND ${matches('address')})`
+            : matches('n'));
         }
         if (partial.length > 0) clauses.push(`EXISTS (SELECT 1 FROM jsonb_array_elements(${param(JSON.stringify(partial))}::jsonb) AS requested(key) WHERE n.key @> requested.key)`);
         where.push(`(${clauses.join(' OR ')})`);
@@ -184,7 +188,7 @@ export async function readKindsAssertions(tx: SqlExecutor, requests: readonly As
       sort: request.sort, kind: request.kind, properties: [...new Set(['$exists', ...request.fields])],
       ...(request.repositoryKinds === undefined ? {} : { repositoryKinds: request.repositoryKinds }),
       subjectIds: identities[index]!.map(row => Number(row.id)),
-      unprojectedProperties: selector.contract?.vertex.find(kind => kind.name === request.kind)?.key ?? [],
+      keyProperties: selector.contract?.vertex.find(kind => kind.name === request.kind)?.key ?? [],
     })), { ...selector, projectMergedSubjects: hasMerges, resolvedAssertionIds }, projection);
     const bySubject = loaded.map(assertions => {
       const grouped = new Map<number, StoredAssertion[]>();

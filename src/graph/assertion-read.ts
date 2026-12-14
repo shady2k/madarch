@@ -294,7 +294,8 @@ export interface AssertionReadRequest {
   readonly kind: string;
   readonly properties: readonly string[];
   readonly repositoryKinds?: readonly (string | RepositoryRelation)[];
-  readonly unprojectedProperties?: readonly string[];
+  /** An immutable key is projected only from the identity that holds the current contract's key. */
+  readonly keyProperties?: readonly string[];
   readonly subjectIds?: readonly number[];
   /** Bound the raw identities before projecting assertions onto a merged subject. */
   readonly originalSubjectIds?: readonly number[];
@@ -331,7 +332,7 @@ export async function loadAssertionsBatch(executor: SqlExecutor, requests: reado
     /** One unit flag per narrowed row, counted by the statement that narrows it (0039 item 25). */
     const unitFlag = (): string => selector?.unitUids === undefined ? 'TRUE'
       : `EXISTS(SELECT 1 FROM edge unit_edge JOIN entity unit_kind ON unit_kind.id=unit_edge.entity_id AND unit_kind.name='system.assertion-unit' JOIN node unit_node ON unit_node.id=unit_edge.to_node WHERE unit_edge.from_node=a.assertion_id AND unit_node.uid=ANY(${unitParameter ??= `${param(selector.unitUids)}::uuid[]`}))`;
-    for (const [requestIndex, { sort, kind, properties, subjectIds, originalSubjectIds, subjectLookups = [], repositoryKinds = [], unprojectedProperties = [] }] of requests.entries()) {
+    for (const [requestIndex, { sort, kind, properties, subjectIds, originalSubjectIds, subjectLookups = [], repositoryKinds = [], keyProperties = [] }] of requests.entries()) {
       if (properties.length === 0 || subjectIds?.length === 0 || originalSubjectIds?.length === 0 || subjectLookups.some(lookup => lookup.values.length === 0)) continue;
       for (const property of properties) {
         const table = assertionValueTableName(kind, sort, property);
@@ -349,8 +350,20 @@ export async function loadAssertionsBatch(executor: SqlExecutor, requests: reado
            JOIN node edge_to ON edge_to.id=subject.to_node`;
       const mergeExists = vertexKindPresentSql('system.merge');
       const projected = sort === 'vertex' && selector?.projectMergedSubjects;
-      const mapped = projected
-        ? `CASE WHEN a.property=ANY(${param(unprojectedProperties)}::text[]) THEN subject.id ELSE graph_assertion_target(subject.id,a.assertion_id,${param(selector.contexts?.[0] ?? 1)},${selector.validAt === undefined ? currentInstant : param(selector.validAt)+'::timestamptz'},${selector.recordedAt === undefined ? currentInstant : param(selector.recordedAt)+'::timestamptz'}) END` : 'subject.id';
+      const projectsKey = projected && keyProperties.some(property => properties.includes(property));
+      let mapped = 'subject.id';
+      if (projected) {
+        const at = `${param(selector.contexts?.[0] ?? 1)}::bigint,${selector.validAt === undefined ? currentInstant : param(selector.validAt)+'::timestamptz'},${selector.recordedAt === undefined ? currentInstant : param(selector.recordedAt)+'::timestamptz'}`;
+        mapped = `graph_assertion_target(subject.id,a.assertion_id,${at})`;
+        if (projectsKey) {
+          const fields = `${param(keyProperties)}::text[]`;
+          const target = `graph_merge_target(subject.id,${at})`;
+          mapped = `CASE WHEN a.property=ANY(${fields}) THEN (
+              SELECT CASE WHEN graph_identity_key_owner(canonical,${fields},${at})=subject.id THEN canonical.id END
+              FROM node canonical WHERE canonical.id=${target}
+            ) ELSE ${mapped} END`;
+        }
+      }
       // A subject's repository targets depend on the subject alone, so the batch answers them once per subject.
       for (const relation of repositoryKinds) {
         const legacy = typeof relation === 'string';
@@ -410,7 +423,8 @@ export async function loadAssertionsBatch(executor: SqlExecutor, requests: reado
          WHERE source_edge.from_node=a.assertion_id AND source_edge.entity_id=(SELECT id FROM entity WHERE name='system.assertion-source')) AS source
         FROM ${assertionFrom} JOIN node assertion_node ON assertion_node.id=a.assertion_id
         WHERE ${guard} AND subject_kind.name=${kindParameter} AND a.property=ANY(${propertiesParameter}::text[])
-          ${subjectsParameter === undefined ? '' : `AND (${subject})=ANY(${subjectsParameter}::bigint[])`}
+          ${subjectsParameter !== undefined ? `AND (${subject})=ANY(${subjectsParameter}::bigint[])`
+            : projectsKey && subject !== 'subject.id' ? `AND (${subject}) IS NOT NULL` : ''}
           ${originalsParameter === undefined ? '' : `AND subject.id=ANY(${originalsParameter}::bigint[])`}
         ${selector?.selectedOnly ? '' : `ORDER BY array_position(${propertiesParameter}::text[],a.property),a.recorded_sequence`}) assertion_rows`);
       }
