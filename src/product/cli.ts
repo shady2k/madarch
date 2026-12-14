@@ -29,11 +29,12 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { STARTER_TEMPLATES, starterTemplateIds, starterTemplateOf, templateMenuLines } from '../knowledge/starter-templates.js';
 import { listProducts, type ProductList } from './list.js';
 import { runningVersion } from './version.js';
-import { startDaemon, stopDaemon, daemonStatus, serveDaemon, ensureDaemon, daemonUrl } from './daemon.js';
+import { startDaemon, stopDaemon, daemonStatus, serveDaemon, ensureDaemon, daemonUrl, localSignInLink } from './daemon.js';
 import { API } from '../knowledge/addresses.js';
 import type { ResetPlan } from '../knowledge/reset.js';
 import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../product/store.js';
 import { upgrade, type UpgradeOptions } from './upgrade.js';
+import { exchangeLocalSignIn } from '../product-wiki/browser-session.js';
 import { machineOpener, type Opener, type ServeEnv } from '../product-wiki/serve.js';
 import type { LifecycleOutcome, RepoConnectMode } from './lifecycle.js';
 import { readProduct } from './manifest.js';
@@ -61,6 +62,7 @@ const SHORT_HELP = [
   '',
   'Server:',
   '  start     Start one background server for every product',
+  '  login     Print a one-time browser sign-in link',
   '  stop      Stop the background server',
   '  status    Show it: address, pid, uptime, products',
   '',
@@ -136,7 +138,8 @@ interface CommandSpec {
 
 /** The specs the subcommands answer to, whole. */
 export const COMMANDS: Record<string, CommandSpec> = {
-  start: { positionals: [], flags: { home: true, product: false, port: true, open: false, branch: false, yes: false, host: true } },
+  start: { positionals: [], flags: { home: true, product: false, port: true, open: true, branch: false, yes: false, host: true } },
+  login: { positionals: [], flags: { home: true, product: false, port: false, open: true, branch: false, yes: false } },
   stop: { positionals: [], flags: { home: true, product: false, port: false, open: false, branch: false, yes: false } },
   status: { positionals: [], flags: { home: true, product: false, port: false, open: false, branch: false, yes: false } },
   'daemon-serve': { positionals: [], flags: { home: true, product: false, port: true, open: false, branch: false, yes: false, host: true } },
@@ -602,12 +605,12 @@ export async function main(args: readonly string[], deps: CliDeps = {}): Promise
     return 0;
   }
   if (command.startsWith('--')) {
-    console.error(`unknown option "${command}" before the subcommand: the subcommands are "init", "start", "stop", "status", "list", "rename", "remote", "repo add", "bootstrap", "clone", "fill", "trace", "plugin", "version" and "upgrade"`);
+    console.error(`unknown option "${command}" before the subcommand: the subcommands are "init", "start", "login", "stop", "status", "list", "rename", "remote", "repo add", "bootstrap", "clone", "fill", "trace", "plugin", "version" and "upgrade"`);
     console.error('run madarch --help for help');
     return 2;
   }
   if (!(command in COMMANDS)) {
-    console.error(`unknown subcommand "${command}": the subcommands are "init", "start", "stop", "status", "list", "rename", "remote", "repo add", "bootstrap", "clone", "fill", "trace", "plugin", "version" and "upgrade"`);
+    console.error(`unknown subcommand "${command}": the subcommands are "init", "start", "login", "stop", "status", "list", "rename", "remote", "repo add", "bootstrap", "clone", "fill", "trace", "plugin", "version" and "upgrade"`);
     console.error('run madarch --help for help');
     return 2;
   }
@@ -658,7 +661,11 @@ export async function main(args: readonly string[], deps: CliDeps = {}): Promise
   const { home, port } = parsed;
 
   if (command === 'list') return list(home, parsed.json);
-  if (command === 'start') return await startDaemon({ home, port, host: parsed.host });
+  if (command === 'start') {
+    const started = await startDaemon({ home, port, host: parsed.host });
+    return started === 0 ? await printSignIn(parsed, deps) : started;
+  }
+  if (command === 'login') return await printSignIn(parsed, deps);
   if (command === 'stop') return stopDaemon({ home });
   if (command === 'status') return daemonStatus({ home });
   if (command === 'daemon-serve') return await serveDaemon({ home, port: port ?? 4180, host: parsed.host });
@@ -1043,12 +1050,30 @@ async function serveShared(parsed: Parsed, deps: CliDeps, folder: string, init: 
     console.log(`  ${tunnel}`);
     console.log(words.sshOpen(started.port, name));
   }
+  const signIn = await printSignIn(parsed, deps);
+  if (signIn !== 0) return signIn;
+  nextSteps(folder, init, language);
+  return 0;
+}
+
+async function printSignIn(parsed: Parsed, deps: CliDeps): Promise<number> {
+  let link: string;
+  try {
+    link = await localSignInLink(parsed.home);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    return 1;
+  }
+  console.log(link);
+  const env = deps.app?.env ?? process.env;
+  const ssh = Boolean(env.SSH_CONNECTION || env.SSH_TTY);
   const noDesktop = process.platform === 'linux' && !env.DISPLAY && !env.WAYLAND_DISPLAY;
   const open = parsed.open !== false && !ssh && (!noDesktop || Boolean(deps.opener || env.MADARCH_BROWSER?.trim() || env.BROWSER?.trim()));
   if (open) {
-    void (deps.opener ?? machineOpener(env))(url).then((opened) => { if (!opened.ok) console.error(words.browserFailed(opened.message)); });
+    void (deps.opener ?? machineOpener(env, { privateAddress: true }))(link).then((opened) => {
+      if (!opened.ok) console.error(initWords(commandLanguage()).browserFailed(opened.message));
+    });
   }
-  nextSteps(folder, init, language);
   return 0;
 }
 
@@ -1118,10 +1143,13 @@ async function resetCommand(name: string | undefined, homeOption: string | undef
     const { KnowledgeProduct } = await import('../knowledge/product.js');
     const product = asServer === undefined ? new KnowledgeProduct({ productFolder: folder, storeRoot: knowledgeRootOf(root) }) : undefined;
     try {
+      const link = asServer === undefined ? undefined : new URL(await localSignInLink(root));
+      if (link !== undefined && link.origin !== new URL(asServer!).origin) throw new Error('The local server address changed before reset.');
+      const session = link === undefined ? undefined : await exchangeLocalSignIn(link);
       let plan: ResetPlan;
       if (asServer !== undefined) {
         const answer = await withSpan('net.fetch', { 'http.method': 'GET', 'http.url': asServer }, async (span) => {
-          const result = await fetch(asServer);
+          const result = await fetch(asServer, { headers: session, redirect: 'error' });
           span.setAttribute('http.status', result.status);
           return result;
         });
@@ -1142,7 +1170,7 @@ async function resetCommand(name: string | undefined, homeOption: string | undef
       }
       if (asServer !== undefined) {
         const done = await withSpan('net.fetch', { 'http.method': 'POST', 'http.url': asServer }, async (span) => {
-          const result = await fetch(asServer, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ preview: plan }) });
+          const result = await fetch(asServer, { method: 'POST', headers: { ...session, 'content-type': 'application/json' }, redirect: 'error', body: JSON.stringify({ preview: plan }) });
           span.setAttribute('http.status', result.status);
           return result;
         });

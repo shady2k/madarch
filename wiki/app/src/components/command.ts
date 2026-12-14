@@ -4,6 +4,7 @@
  * reads and presses its commands. A page's graph data comes through `/graphql`; the fill's plan, its agents, its runs and
  * its controls are workflow state, not graph data, and they are read here.
  */
+import { browserCsrfHeader } from '../lib/browser-authorization.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { connectionGeneration, reportOffline, reportOnline, useConnection } from '../connection.js';
 import { i18n } from '../i18n.js';
@@ -676,7 +677,7 @@ export async function command<T>(base: string, path: string, init: RequestInit =
       const answer = await fetch(`${base}${path}`, {
         credentials: 'same-origin',
         ...init,
-        headers: { accept: 'application/json', ...(init.body === undefined ? {} : { 'content-type': 'application/json' }), ...init.headers },
+        headers: { accept: 'application/json', ...(init.body === undefined ? {} : { 'content-type': 'application/json' }), ...browserCsrfHeader(), ...init.headers },
       });
       span.setAttribute('http.status', answer.status);
       return answer;

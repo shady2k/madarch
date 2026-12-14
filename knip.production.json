@@ -8,6 +8,8 @@
     "src/assertion-prerequisites.ts!",
     "wiki/app/index.html!",
     "wiki/app/src/main.tsx!",
+    "wiki/app/login.html!",
+    "wiki/app/src/login.tsx!",
     "wiki/app/vite.config.ts!",
     "plugins/agent-fill/main.ts!",
     "plugins/db-schema/main.ts!",

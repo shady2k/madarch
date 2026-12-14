@@ -3,6 +3,10 @@
 Status: accepted
 Date: 2026-09-24
 
+## Superseded for HTTP
+
+The authorization amendment in [ADR 0031](0031-madarch-wiki-first-roles-and-identity.md#amendment-http-sign-in) replaces the first milestone's anonymous HTTP access. The local and network listeners both require authentication before product routes.
+
 ## Context and problem
 Architecture data is sensitive, but authentication and single sign-on would
 slow the first milestone, whose users are the owner, CI and agents.

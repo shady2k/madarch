@@ -1,3 +1,4 @@
+import { browserFetch } from './browser-session.js';
 import { readFolderManifestText, writeFolderManifest } from './catalog-folder-fixture.js';
 /**
  * The tree and history passes publish the mechanism entries always and only the entities the product's manifest
@@ -173,7 +174,7 @@ afterAll(async () => {
 
 /** One GraphQL answer as the status and body a reader sees, so a refused undeclared kind is an answer too. */
 async function graphql(product: string, query: string): Promise<{ status: number; body: Record<string, any> }> {
-  const answer = await fetch(`${server!.url}/products/${product}/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query }) });
+  const answer = await browserFetch(`${server!.url}/products/${product}/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query }) });
   return { status: answer.status, body: (await answer.json()) as Record<string, any> };
 }
 
@@ -181,7 +182,7 @@ describe('a manifest declares one code kind and not the other', () => {
   test('code.file without code.repository fills: files are published, no repository kind answers', async () => {
     const product = join(home, 'files-only');
     await fillInProcess(product, home);
-    const status = await (await fetch(`${server!.url}/products/files-only/api/status`, { headers: { accept: 'application/json' } })).json() as { filled: boolean; kinds: { kind: string; count: number }[] };
+    const status = await (await browserFetch(`${server!.url}/products/files-only/api/status`, { headers: { accept: 'application/json' } })).json() as { filled: boolean; kinds: { kind: string; count: number }[] };
     expect(status.filled, JSON.stringify({ status, errors })).toBe(true);
     expect(status.kinds.find((kind) => kind.kind === 'code.file')?.count).toBeGreaterThan(0);
     expect(status.kinds.some((kind) => kind.kind === 'code.repository')).toBe(false);
@@ -199,7 +200,7 @@ describe('a manifest declares one code kind and not the other', () => {
   test('code.repository without code.file fills: the repository is published, no file kind answers', async () => {
     const product = join(home, 'repos-only');
     await fillInProcess(product, home);
-    const status = await (await fetch(`${server!.url}/products/repos-only/api/status`, { headers: { accept: 'application/json' } })).json() as { filled: boolean; kinds: { kind: string; count: number }[] };
+    const status = await (await browserFetch(`${server!.url}/products/repos-only/api/status`, { headers: { accept: 'application/json' } })).json() as { filled: boolean; kinds: { kind: string; count: number }[] };
     expect(status.filled).toBe(true);
     expect(status.kinds.find((kind) => kind.kind === 'code.repository')?.count).toBe(1);
     expect(status.kinds.some((kind) => kind.kind === 'code.file')).toBe(false);

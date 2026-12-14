@@ -1,9 +1,10 @@
+import { browserFetch, startBrowserServer as startServer } from './browser-session.js';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setManifestPublicationState } from '../src/product/manifest-publication-state.js';
-import { startServer, type StartedServer } from '../src/server/http.js';
+import { type StartedServer } from '../src/server/http.js';
 
 let root = '';
 let product = '';
@@ -43,7 +44,7 @@ test('wiki refusals keep engine locations in the log and product locations in th
   ]) {
     const full = `${location}: ${detail}`;
     choicesFailure = full;
-    const response = await fetch(`${server.url}/api/agent-choices?agent=codex`);
+    const response = await browserFetch(`${server.url}/api/agent-choices?agent=codex`);
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({ message: shown, error: { message: shown } });
     expect(requests.some((line) => line.endsWith(full))).toBe(true);
@@ -53,7 +54,7 @@ test('wiki refusals keep engine locations in the log and product locations in th
 test('an unexpected wiki API failure sends a plain 500 and logs the stack', async () => {
   const cause = '/$bunfs/root/madarch-linux-x64:123:4: the model request failed';
   choicesFailure = new Error(cause);
-  const response = await fetch(`${server.url}/api/agent-choices?agent=codex`);
+  const response = await browserFetch(`${server.url}/api/agent-choices?agent=codex`);
   const message = "the wiki could not ask the agent for its models; the cause is in the server's log";
   expect(response.status).toBe(500);
   expect(await response.json()).toEqual({ message, error: { message } });
@@ -63,7 +64,7 @@ test('an unexpected wiki API failure sends a plain 500 and logs the stack', asyn
 
 test('publication 503s keep their status and retry headers with client-safe messages', async () => {
   const url = `${server.url}/graphql`;
-  const query = () => fetch(url, {
+  const query = () => browserFetch(url, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: '{ navigation { kinds { kind } } }' }),
   });
   setManifestPublicationState(product, { status: 'pending' });

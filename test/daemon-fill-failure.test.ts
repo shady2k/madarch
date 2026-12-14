@@ -1,3 +1,4 @@
+import { browserFetch } from './browser-session.js';
 import { expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -52,7 +53,7 @@ async function serverFor(root: string, home: string) {
 }
 
 async function runDetail(url: string, product: string, run: string) {
-  const answer = await fetch(`${url}/products/${product}/api/fill-runs/${run}`);
+  const answer = await browserFetch(`${url}/products/${product}/api/fill-runs/${run}`);
   expect(answer.status).toBe(200);
   return (await answer.json()).run;
 }

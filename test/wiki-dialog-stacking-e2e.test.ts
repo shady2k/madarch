@@ -4,6 +4,7 @@
  * own centre. The training product's home page draws LikeC4's navigation panel at the diagram's top-left; that panel
  * must stand under the card, not over it, at 1150 and 390 px. Run with MADARCH_WIKI_E2E=1 after building wiki/app.
  */
+import { browserGoto } from './browser-session.js';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -73,7 +74,7 @@ runDescribe('a first-visit dialog over a diagram (built app and Chromium)', () =
     test(`the last role choice is the topmost thing under the LikeC4 panel at ${viewport.width} px`, async () => {
       page = await browser!.newPage();
       await page.setViewport(viewport);
-      await page.goto(`${server!.url}/products/training/`, { waitUntil: 'domcontentloaded' });
+      await browserGoto(page, `${server!.url}/products/training/`, { waitUntil: 'domcontentloaded' });
       await page.waitForSelector('[data-testid=role-card]', { timeout: 20_000 });
       // The diagram is drawn by a web component: wait for the panel inside its shadow root, not just the page shell.
       await page.waitForFunction(() => {

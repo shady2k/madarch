@@ -2,6 +2,7 @@
  * The app's one client (decision 0036, section 7): `POST /graphql` for the bootstrap and for one page's operation. The
  * app imports no other API function; a page's data comes from the graph and nowhere else.
  */
+import { browserCsrfHeader } from './lib/browser-authorization.js';
 import type { Bootstrap } from '../../../src/page-contract/index.js';
 import { reportOffline, reportOnline } from './connection.js';
 import { CommandError, offlineWords, type FillPlanView, type FillRunSummary } from './components/command.js';
@@ -131,7 +132,7 @@ export async function postQuery<T>(base: string, query: string, variables: Recor
     response = await withSpan('net.fetch', { 'http.method': 'POST', 'http.url': `${base}/graphql` }, async (span) => {
       const answer = await fetch(`${base}/graphql`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        headers: { 'content-type': 'application/json', accept: 'application/json', ...browserCsrfHeader() },
         body: JSON.stringify({ query, variables }),
         credentials: 'same-origin',
         ...(signal === undefined ? {} : { signal }),

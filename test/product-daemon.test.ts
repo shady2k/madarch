@@ -1,3 +1,4 @@
+import { browserFetch, browserSession } from './browser-session.js';
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { cpSync, mkdtempSync, mkdirSync, rmSync, statSync, utimesSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -167,7 +168,7 @@ test('the home keeps a product whose manifest did not move, and opens one whose 
   server = await startServer({ productHome: home, appFolder: appDist(root), port: 0 });
   // The name the home lists for a product is the one its kept entry was opened with (the products list is read from the entries).
   const nameOf = async (): Promise<string> => {
-    const response = await fetch(`${server!.url}/api/products`);
+    const response = await browserFetch(`${server!.url}/api/products`);
     expect(response.status).toBe(200);
     return ((await response.json()) as { products: { name: string; folder: string }[] }).products.find((entry) => entry.folder === 'alpha')!.name;
   };
@@ -183,7 +184,7 @@ test('the home keeps a product whose manifest did not move, and opens one whose 
   expect(await nameOf()).toBe('Alpha renamed');
   // A newly published document opinion is read through the kept entry, from the graph, without a fill or a parser.
   await publishDocument(home, 'alpha', '# alpha vision\n\nThe saved body.\n');
-  const page = await fetch(`${server.url}/products/alpha/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: '{ allDocument(first: 10) { edges { node { label markdown } } } }' }) });
+  const page = await browserFetch(`${server.url}/products/alpha/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: '{ allDocument(first: 10) { edges { node { label markdown } } } }' }) });
   expect(page.status).toBe(200);
   expect(JSON.stringify(await page.json())).toContain('The saved body.');
 }, 40_000);
@@ -193,14 +194,14 @@ test('a doubled slash under a product mount opens the same app address', async (
   const home = join(root, 'products'); mkdirSync(home);
   product(home, 'sample', 'sample-id');
   server = await startServer({ productHome: home, appFolder: appDist(root), port: 0 });
-  const normal = await fetch(`${server.url}/products/sample/`);
-  const doubled = await fetch(`${server.url}/products/sample//`);
+  const normal = await browserFetch(`${server.url}/products/sample/`);
+  const doubled = await browserFetch(`${server.url}/products/sample//`);
   expect(normal.status).toBe(200);
   expect(doubled.status).toBe(200);
   expect(await doubled.text()).toBe(await normal.text());
-  const nested = await fetch(`${server.url}/products/sample//p/product-settings`);
+  const nested = await browserFetch(`${server.url}/products/sample//p/product-settings`);
   expect(nested.status).toBe(200);
-  const unknown = await fetch(`${server.url}/products/sample//missing.example/unknown`);
+  const unknown = await browserFetch(`${server.url}/products/sample//missing.example/unknown`);
   expect(unknown.status).toBe(404);
   const refusal = await unknown.json() as { message: string };
   expect(refusal.message).toContain('/missing.example/unknown');
@@ -212,8 +213,8 @@ test('a page-layer route under a product mount is no route, and the app answers 
   const home = join(root, 'products'); mkdirSync(home);
   product(home, 'sample', 'sample-id');
   server = await startServer({ productHome: home, appFolder: appDist(root), port: 0 });
-  expect((await fetch(`${server.url}/products/sample/kit`)).status).toBe(404);
-  const response = await fetch(`${server.url}/products/sample/p/product-settings`);
+  expect((await browserFetch(`${server.url}/products/sample/kit`)).status).toBe(404);
+  const response = await browserFetch(`${server.url}/products/sample/p/product-settings`);
   expect(response.status).toBe(200);
   expect(response.headers.get('content-type')).toContain('text/html');
   expect(await response.text()).toContain('/products/sample/assets/');
@@ -225,20 +226,20 @@ test('products-home mode lists products and routes each wiki under its folder', 
   product(home, 'alpha', 'alpha-id');
   product(home, 'beta', 'beta-id');
   server = await startServer({ productHome: home, appFolder: appDist(root), port: 0 });
-  const index = await fetch(server.url, { redirect: 'manual' });
+  const index = await browserFetch(server.url, { redirect: 'manual' });
   expect(index.status).toBe(302);
-  const first = await fetch(`${server.url}/products/alpha/api/product`);
-  const second = await fetch(`${server.url}/products/beta/api/product`);
+  const first = await browserFetch(`${server.url}/products/alpha/api/product`);
+  const second = await browserFetch(`${server.url}/products/beta/api/product`);
   expect((await first.json() as { id: string }).id).toBe('alpha-id');
   expect((await second.json() as { id: string }).id).toBe('beta-id');
-  const appPage = await fetch(`${server.url}/products/alpha/`);
+  const appPage = await browserFetch(`${server.url}/products/alpha/`);
   expect(await appPage.text()).toContain('/products/alpha/assets/');
-  const nestedPage = await fetch(`${server.url}/products/alpha/p/product-settings`);
+  const nestedPage = await browserFetch(`${server.url}/products/alpha/p/product-settings`);
   expect(await nestedPage.text()).toContain('/products/alpha/assets/');
-  expect((await fetch(`${server.url}/products/alpha/assets/app.js`)).status).toBe(200);
+  expect((await browserFetch(`${server.url}/products/alpha/assets/app.js`)).status).toBe(200);
   // The wiki's documents are read product-relative through the graph: the app adds its mount base itself.
   await publishDocument(home, 'alpha', '# alpha vision\n');
-  const documents = await fetch(`${server.url}/products/alpha/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: '{ allDocument(first: 10) { edges { node { label path } } } }' }) });
+  const documents = await browserFetch(`${server.url}/products/alpha/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: '{ allDocument(first: 10) { edges { node { label path } } } }' }) });
   expect(documents.status).toBe(200);
   expect(JSON.stringify(await documents.json())).toContain('docs/vision.md');
 });
@@ -248,11 +249,11 @@ test('the root opens a product directly: the only one, the last this browser ope
   const home = join(root, 'products'); mkdirSync(home);
   product(home, 'alpha', 'alpha-id');
   server = await startServer({ productHome: home, appFolder: appDist(root), port: 0 });
-  const only = await fetch(server.url, { redirect: 'manual' });
+  const only = await browserFetch(server.url, { redirect: 'manual' });
   expect(only.status).toBe(302);
   expect(only.headers.get('location')).toBe('/products/alpha/');
   // No page of products exists at the root or anywhere under it.
-  const followed = await (await fetch(server.url)).text();
+  const followed = await (await browserFetch(server.url)).text();
   expect(followed).not.toContain('product-card');
   expect(followed).not.toContain('<h1>Products</h1>');
   // A second product, changed later: the most recently changed one opens.
@@ -261,16 +262,16 @@ test('the root opens a product directly: the only one, the last this browser ope
   const later = new Date(Date.now() + 60_000);
   utimesSync(join(home, 'beta', 'workspace.yaml'), later, later);
   await Bun.sleep(5_200);
-  const newest = await fetch(server.url, { redirect: 'manual' });
+  const newest = await browserFetch(server.url, { redirect: 'manual' });
   expect(newest.headers.get('location')).toBe('/products/beta/');
   // A browser that opened alpha last is sent back to alpha: its page set the cookie.
-  const opened = await fetch(`${server.url}/products/alpha/`);
+  const opened = await browserFetch(`${server.url}/products/alpha/`);
   const cookie = (opened.headers.get('set-cookie') ?? '').split(';')[0]!;
   expect(cookie).toBe('madarch-last-product=alpha');
-  const again = await fetch(server.url, { redirect: 'manual', headers: { cookie } });
+  const again = await browserFetch(server.url, { redirect: 'manual', headers: { cookie } });
   expect(again.headers.get('location')).toBe('/products/alpha/');
   // A cookie naming a product that is gone falls back to the most recently changed one.
-  const gone = await fetch(server.url, { redirect: 'manual', headers: { cookie: 'madarch-last-product=vanished' } });
+  const gone = await browserFetch(server.url, { redirect: 'manual', headers: { cookie: 'madarch-last-product=vanished' } });
   expect(gone.headers.get('location')).toBe('/products/beta/');
 }, 30_000);
 
@@ -278,7 +279,7 @@ test('a products home with no product says what to do at the root', async () => 
   root = mkdtempSync(join(tmpdir(), 'madarch-daemon-root-empty-'));
   const home = join(root, 'products'); mkdirSync(home);
   server = await startServer({ productHome: home, appFolder: appDist(root), port: 0 });
-  const page = await fetch(server.url, { redirect: 'manual' });
+  const page = await browserFetch(server.url, { redirect: 'manual' });
   expect(page.status).toBe(200);
   expect(await page.text()).toContain('madarch init');
 });
@@ -287,25 +288,25 @@ test('products-home mode refuses unknown products and paths the home does not ho
   const home = join(root, 'products'); mkdirSync(home);
   product(home, 'alpha', 'alpha-id');
   server = await startServer({ productHome: home, appFolder: appDist(root), port: 0 });
-  const unknown = await fetch(`${server.url}/products/unknown/`);
+  const unknown = await browserFetch(`${server.url}/products/unknown/`);
   expect(unknown.status).toBe(404);
   expect((await unknown.json() as { message: string }).message).toContain('unknown');
-  const outside = await fetch(`${server.url}/nowhere`);
+  const outside = await browserFetch(`${server.url}/nowhere`);
   expect(outside.status).toBe(404);
   expect((await outside.json() as { message: string }).message).toContain('products home');
   // A browser gets a page in its language that names the products with links (madarch-64o5.98), never the JSON.
-  const page = await fetch(`${server.url}/products/unknown/`, { headers: { accept: 'text/html', 'accept-language': 'ru-RU,ru;q=0.9' } });
+  const page = await browserFetch(`${server.url}/products/unknown/`, { headers: { accept: 'text/html', 'accept-language': 'ru-RU,ru;q=0.9' } });
   expect(page.status).toBe(404);
   expect(page.headers.get('content-type')).toContain('text/html');
   const html = await page.text();
   expect(html).toContain('По этому адресу ничего не обслуживается');
   expect(html).toContain('href="/products/alpha/"');
   expect(html).not.toContain('{"');
-  const nowhere = await fetch(`${server.url}/nowhere`, { headers: { accept: 'text/html' } });
+  const nowhere = await browserFetch(`${server.url}/nowhere`, { headers: { accept: 'text/html' } });
   expect(nowhere.headers.get('content-type')).toContain('text/html');
   expect(await nowhere.text()).toContain('href="/products/alpha/"');
   // A path the product's own wiki does not serve is no JSON in a browser either.
-  const inside = await fetch(`${server.url}/products/alpha/no-such-page`, { headers: { accept: 'text/html' } });
+  const inside = await browserFetch(`${server.url}/products/alpha/no-such-page`, { headers: { accept: 'text/html' } });
   expect(inside.headers.get('content-type')).toContain('text/html');
   expect(await inside.text()).toContain('href="/products/alpha/"');
 });
@@ -315,12 +316,12 @@ test('products-home mode serves a product created after the server started', asy
   const home = join(root, 'products'); mkdirSync(home);
   product(home, 'alpha', 'alpha-id');
   server = await startServer({ productHome: home, appFolder: appDist(root), port: 0 });
-  expect((await fetch(`${server.url}/products/late/api/product`)).status).toBe(404);
+  expect((await browserFetch(`${server.url}/products/late/api/product`)).status).toBe(404);
   await Bun.sleep(10);
   product(home, 'late', 'late-id');
-  const late = await fetch(`${server.url}/products/late/api/product`);
+  const late = await browserFetch(`${server.url}/products/late/api/product`);
   expect((await late.json() as { id: string }).id).toBe('late-id');
-  const listed = await fetch(`${server.url}/api/products`);
+  const listed = await browserFetch(`${server.url}/api/products`);
   expect(JSON.stringify(await listed.json())).toContain('"late"');
 });
 
@@ -328,7 +329,7 @@ test('single-product foreground mode keeps wiki and API at root paths', async ()
   root = mkdtempSync(join(tmpdir(), 'madarch-daemon-root-'));
   const home = join(root, 'products'); mkdirSync(home); product(home, 'alpha', 'alpha-id');
   server = await startServer({ productFolder: join(home, 'alpha'), appFolder: appDist(root), port: 0 });
-  const answer = await fetch(`${server.url}/api/product`);
+  const answer = await browserFetch(`${server.url}/api/product`);
   expect((await answer.json() as { id: string }).id).toBe('alpha-id');
 });
 
@@ -439,7 +440,8 @@ test('daemon start treats --port 0 as a free port, records the real one, and sta
   const status = spawnSync('bun', ['scripts/madarch.ts', 'status', '--home', home], { encoding: 'utf8', env: process.env });
   expect(status.status).toBe(0);
   expect(status.stdout).toContain(`running: http://127.0.0.1:${state.port}`);
-  const answer = await fetch(`http://127.0.0.1:${state.port}/products/alpha/api/product`);
+  const signedFetch = await browserSession(`http://127.0.0.1:${state.port}`, home);
+  const answer = await signedFetch('/products/alpha/api/product');
   expect((await answer.json() as { id: string }).id).toBe('alpha-id');
   expect(stopDaemon({ home })).toBe(0);
   expect(existsSync(join(home, '.madarch-daemon.json'))).toBe(false);
@@ -515,7 +517,8 @@ test('a start that asked for a free port picks again when another process takes 
     const status = spawnSync('bun', ['scripts/madarch.ts', 'status', '--home', home], { encoding: 'utf8', env: process.env });
     expect(status.status).toBe(0);
     expect(status.stdout).toContain(`running: http://127.0.0.1:${started.port}`);
-    const answer = await fetch(`http://127.0.0.1:${started.port}/products/alpha/api/product`);
+    const signedFetch = await browserSession(`http://127.0.0.1:${started.port}`, home);
+    const answer = await signedFetch('/products/alpha/api/product');
     expect((await answer.json() as { id: string }).id).toBe('alpha-id');
     expect(stopDaemon({ home })).toBe(0);
   } finally {
@@ -576,7 +579,8 @@ test("a start goes on through the read of a child that has not exec'd yet", asyn
   daemonPid = started.pid;
   expect(started.reused).toBeFalse();
   expect(started.port).toBe(allocated);
-  const answer = await fetch(`http://127.0.0.1:${allocated}/products/alpha/api/product`);
+  const signedFetch = await browserSession(`http://127.0.0.1:${allocated}`, home);
+  const answer = await signedFetch('/products/alpha/api/product');
   expect((await answer.json() as { id: string }).id).toBe('alpha-id');
   expect(stopDaemon({ home })).toBe(0);
 });
@@ -817,7 +821,7 @@ test('daemon start refuses a port another process holds', async () => {
 
 /**
  * The address a start binds is its own flag (ALX-3301, R4): a server asked for another loopback address answers there
- * and names that address, a bind beyond loopback says the wiki answers the network without a password, and a request
+ * and names that address, a bind beyond loopback logs when it uses HTTP, and a request
  * for another address while one runs is reported rather than ignored.
  */
 test('a start binds the address it is given, names it, and warns when it answers the network', async () => {
@@ -840,7 +844,7 @@ test('a start binds the address it is given, names it, and warns when it answers
     expect(state.host).toBe('127.0.0.2');
     const started = printed.find((line) => line.startsWith('started: ')) ?? '';
     expect(started).toContain(`http://127.0.0.2:${String(state.port)}`);
-    expect(printed.some((line) => line.includes('reachable from the network'))).toBe(false);
+    expect(readFileSync(join(home, '.madarch-daemon.log'), 'utf8')).not.toContain('listening on the network without HTTPS');
     // The start itself proves the answer: it returned only after the child answered the daemon's own proof of a fresh
     // nonce over HTTP at that address (madarch-64o5.80), and no other server can answer that proof.
     // Asking the running home for another address is said plainly, and the running server keeps its own.
@@ -850,12 +854,10 @@ test('a start binds the address it is given, names it, and warns when it answers
     expect(code).toBe(0);
     expect(again.some((line) => line.includes('keeps the address 127.0.0.2'))).toBe(true);
     stopDaemon({ home });
-    // A bind beyond loopback answers the network, and the start says so.
-    const warned: string[] = [];
-    console.log = (line: unknown) => { warned.push(String(line)); };
-    try { code = await startDaemon({ home, port: await freePort(), host: '0.0.0.0' }); } finally { console.log = logged; }
+    // A network listener reports HTTP in its startup log.
+    code = await startDaemon({ home, port: await freePort(), host: '0.0.0.0' });
     expect(code).toBe(0);
-    expect(warned.some((line) => line.includes('Warning: this wiki is reachable from the network without a password.'))).toBe(true);
+    expect(readFileSync(join(home, '.madarch-daemon.log'), 'utf8')).toContain('listening on the network without HTTPS');
   } finally {
     stopDaemon({ home });
     if (previous.home === undefined) delete process.env.MADARCH_HOME; else process.env.MADARCH_HOME = previous.home;

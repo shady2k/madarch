@@ -99,6 +99,7 @@ export const SERVICE_COMMANDS: readonly { readonly command: string; readonly why
   { command: 'clone', why: 'clones a product from its remote into the products home' },
   { command: 'daemon-serve', why: 'the server process itself, started by the products home' },
   { command: 'init', why: 'makes a product folder and its manifests, before a product exists' },
+  { command: 'login', why: 'issues a one-time sign-in code to the local installation operator' },
   { command: 'list', why: 'lists the products of the products home, before any one server' },
   { command: 'remote', why: 'sets the Git remote of a product folder' },
   { command: 'rename', why: 'renames a product folder and its manifest' },
@@ -125,7 +126,6 @@ export const SERVICE_ROUTES: readonly (SurfaceRoute & { readonly why: string })[
   { method: 'POST', path: '/graphql', why: 'the page templates of decision 0036 are composed through GraphQL' },
   { method: 'GET', path: '/graphql/schema', why: 'the schema the page templates are composed against' },
   { method: 'GET', path: '/render/diagram', why: 'a diagram the reader asks for, built from the graph read layer' },
-  { method: 'GET', path: '/api/daemon', why: "the daemon's own proof of the process that answers on its port" },
   { method: 'GET', path: '/api/events', why: "the browser's event stream" },
   { method: 'GET', path: '/api/product', why: "the product's identity" },
   { method: 'GET', path: '/api/products', why: 'the products the server answers for' },
@@ -170,7 +170,6 @@ export const HOME_ROUTES: readonly (SurfaceRoute & { readonly why: string })[] =
   { method: 'ALL', path: '/assets/*', why: "the home app's built files" },
   { method: 'ALL', path: '/fonts/*', why: "the home app's fonts" },
   { method: 'GET', path: '/api/products', why: 'the products the home offers' },
-  { method: 'ALL', path: '/api/daemon', why: "the process's own unit tool and daemon proof" },
   { method: 'ALL', path: '/products/:product', why: "one product's wiki" },
   { method: 'ALL', path: '/products/:product/*', why: "one product's wiki" },
 ];

@@ -1,3 +1,4 @@
+import { browserSession } from './browser-session.js';
 import { expect, test } from 'bun:test';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -56,10 +57,11 @@ for (const running of [false, true]) test(`reset starts a filled fixture over ${
       expect(daemon.ok, JSON.stringify(daemon)).toBe(true);
       if (!daemon.ok) return;
       started = true;
+      const browserFetch = await browserSession(daemon.url, home);
       const readyBy = Date.now() + 15_000;
       let preview: Response;
       do {
-        preview = await fetch(`${daemon.url}/products/sample/api/reset`);
+        preview = await browserFetch(`${daemon.url}/products/sample/api/reset`);
         if (preview.status !== 503) break;
         await Bun.sleep(25);
       } while (Date.now() < readyBy);
@@ -68,7 +70,7 @@ for (const running of [false, true]) test(`reset starts a filled fixture over ${
       expect(reset.code, JSON.stringify(reset)).toBe(0);
       expect(reset.out).toContain('Starting sample over removes:');
       expect(reset.out).toContain('Done.');
-      const after = await (await fetch(`${daemon.url}/products/sample/api/status`)).json();
+      const after = await (await browserFetch(`${daemon.url}/products/sample/api/status`)).json();
       expect(after.manifest).toBe('not-filled');
       expect(after.fill.state).toBe('idle');
     } else {

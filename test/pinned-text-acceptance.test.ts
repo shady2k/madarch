@@ -14,6 +14,7 @@
  * silently skips is no acceptance — and without it the case is skipped, as the wiki's real builds are without
  * `MADARCH_WIKI_E2E`.
  */
+import { browserFetch, withBrowserProxy, startBrowserServer as startServer } from './browser-session.js';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -28,7 +29,7 @@ import { KnowledgeProduct } from '../src/knowledge/product.js';
 import { graphSearch, graphText } from '../src/operations/graph.js';
 import { operations } from '../src/operations/registry.js';
 import { productWikiBase } from '../src/knowledge/addresses.js';
-import { startServer } from '../src/server/http.js';
+
 import { runFill } from '../src/fill/run.js';
 import { repositoryFacts } from '../src/graph/records.js';
 import { runFillRole } from '../src/knowledge/fill-role.js';
@@ -150,19 +151,19 @@ test.skipIf(!ACCEPTANCE)('graph.search finds a pinned blob through published RES
     writeFileSync(join(appFolder, 'index.html'), '<!doctype html><title>Pinned text fixture</title>');
     server = await startServer({ productHome: HOME, appFolder, fillProcess: false, port: 0, log: () => undefined });
     const base = server.url + productWikiBase(basename(product));
-    const runCli = async (args: string[], status = 0) => {
-      const child = Bun.spawn([binary, ...args, '--api-url', base], {
+    const runCli = (args: string[], status = 0) => withBrowserProxy(server!.url, async address => {
+      const child = Bun.spawn([binary, ...args, '--api-url', address + productWikiBase(basename(product))], {
         stdout: 'pipe', stderr: 'pipe', env: process.env,
       });
       const [code, out, err] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
       if (code !== status) throw new Error(`madarch ${args.join(' ')}: expected exit ${status}, got ${code}. ${err} ${out}`);
       return out;
-    };
+    });
     const needle = 'beta gamma';
     const searchArgs = ['graph', 'search', needle, '--limit', '20', '--json'];
     const searchUrl = `${base}${graphSearch.path!}?query=${encodeURIComponent(needle)}&limit=20`;
     const parity = async (mustQueue = false) => {
-      const response = await fetch(searchUrl);
+      const response = await browserFetch(searchUrl);
       expect(response.status).toBe(200);
       const expected = await response.json();
       expect(graphSearch.output.safeParse(expected).success).toBe(true);
@@ -180,7 +181,7 @@ test.skipIf(!ACCEPTANCE)('graph.search finds a pinned blob through published RES
     const describe = operations.find(entry => entry.id === 'operations.describe')!;
     expect(describe.output.safeParse(description).success).toBe(true);
     const openapiUrl = `${base}/api/openapi.json`;
-    const openapi = await fetch(openapiUrl).then(result => result.json());
+    const openapi = await browserFetch(openapiUrl).then(result => result.json());
     expect(openapi.paths[graphSearch.path!].get.operationId).toBe(graphSearch.id);
     expect(new URL(openapi.servers[0].url, openapiUrl).href).toBe(base + '/');
     // The first product request queues the cold projection.
@@ -196,7 +197,7 @@ test.skipIf(!ACCEPTANCE)('graph.search finds a pinned blob through published RES
       'SELECT count(*)::int AS count FROM pgboss.job WHERE name = $1 AND state < $2', [PINNED_TEXT_QUEUE, 'completed']));
     expect(pending.rows[0]?.count).toBe(1);
     const badPath = '/api/graph/search?query=x&limit=invalid';
-    const [invalid, badStatus] = await fetch(base + badPath).then(async response => [await response.json(), response.status]);
+    const [invalid, badStatus] = await browserFetch(base + badPath).then(async response => [await response.json(), response.status]);
     expect(badStatus).toBe(400);
     expect(graphSearch.error.parse(invalid).error).toMatchObject({ code: 'INVALID_ARGUMENT', path: '/limit' });
     const bad = JSON.parse(await runCli(['graph', 'search', 'x', '--limit', 'invalid', '--json'], 2));
@@ -250,7 +251,7 @@ test.skipIf(!ACCEPTANCE)('graph.search finds a pinned blob through published RES
       expect(ready.hits.map(hit => hit.label)).toEqual([...grepFiles(needle)]);
       expect(ready.total).toBe(1);
       const uid = ready.hits[0]!.ref.uid;
-      const expectedText = await fetch(base + graphText.path!, {
+      const expectedText = await browserFetch(base + graphText.path!, {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ target: { uid } }),
       }).then(response => response.json());
       expect(graphText.output.safeParse(expectedText).success).toBe(true);

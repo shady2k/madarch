@@ -4,6 +4,7 @@
  * in the dependency order the manifest declares; `--vertex <entity id>` rewrites exactly that entity. A fill with no
  * entity named is the whole fill it always was.
  */
+import { withBrowserProxy } from './browser-session.js';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -54,9 +55,11 @@ let server: Awaited<ReturnType<typeof startPreparedServer>>;
 
 /** One `madarch fill` of the product, as it answered: its exit code and both streams. */
 async function fillCommand(...args: readonly string[]): Promise<{ code: number; stdout: string; stderr: string }> {
-  const answer = Bun.spawn(['bun', CLI, 'fill', 'start', '--wait', '--api-url', `${server.url}/products/entities-shop`, ...args], { env: { ...process.env, HOME: home }, stdout: 'pipe', stderr: 'pipe' });
-  const [code, stdout, stderr] = await Promise.all([answer.exited, new Response(answer.stdout).text(), new Response(answer.stderr).text()]);
-  return { code, stdout, stderr };
+  return await withBrowserProxy(server.url, async address => {
+    const answer = Bun.spawn(['bun', CLI, 'fill', 'start', '--wait', '--api-url', `${address}/products/entities-shop`, ...args], { env: { ...process.env, HOME: home }, stdout: 'pipe', stderr: 'pipe' });
+    const [code, stdout, stderr] = await Promise.all([answer.exited, new Response(answer.stdout).text(), new Response(answer.stderr).text()]);
+    return { code, stdout, stderr };
+  });
 }
 
 /** The terms the graph holds, as a page reads them through `/graphql`: each one's title and definition. */

@@ -1,4 +1,5 @@
 /// <reference lib="dom" />
+import { browserFetch, browserGoto } from './browser-session.js';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -81,7 +82,7 @@ runDescribe('inline code in links (built app and Chromium)', () => {
       log: () => undefined,
       errorLog: (line) => console.error(line),
     });
-    const seeded = await fetch(`${server.url}/api/status`);
+    const seeded = await browserFetch(`${server.url}/api/status`);
     if (seeded.status !== 200) throw new Error(`the status answer was ${seeded.status}`);
     browser = await puppeteer.launch({ executablePath: resolveBrowserExecutable(), headless: true, args: ['--no-sandbox'] });
   }, 120_000);
@@ -98,7 +99,7 @@ runDescribe('inline code in links (built app and Chromium)', () => {
     await page.setViewport({ width, height, deviceScaleFactor: 1 });
     await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
     await page.evaluateOnNewDocument(() => localStorage.setItem('madarch-wiki-language', 'ru'));
-    await page.goto(`${server!.url}/doc?path=docs%2Flinked-code.md`, { waitUntil: 'domcontentloaded' });
+    await browserGoto(page, `${server!.url}/doc?path=docs%2Flinked-code.md`, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('[data-testid=document-page]', { timeout: 30_000 });
     return page;
   }

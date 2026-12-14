@@ -44,7 +44,7 @@ import { setPriority } from 'node:os';
 import { dirname, join as joinPath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Value } from 'typebox/value';
-import { createHash, createHmac } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
 import type { Clock } from '../history-types.js';
@@ -70,6 +70,9 @@ import { KnowledgeHost, type AgentFactory, type KnowledgeProductOptions } from '
 import { createKnowledgePart, type KnowledgePart } from './knowledge.js';
 import { manifestPublicationReady } from '../product/manifest-publication-state.js';
 import { stripEngineLocation } from './engine-location.js';
+import { browserAuthorization, type BrowserAuthorization } from '../adapters/browser-authorization.js';
+import { prepareBrowserAuthorization } from '../adapters/schemas/browser-authorization.js';
+import { createHttpAccess, warnInsecureNetworkListener } from './browser-authorization.js';
 
 /** The largest body the server reads: 50 MB, far past any compiled model sent so far. */
 const MAX_BODY_BYTES = 50 * 1024 * 1024;
@@ -183,6 +186,8 @@ export interface ServerOptions {
   fillProcess?: boolean;
   /** The address to listen on; `127.0.0.1` unless said otherwise (decision 0012). */
   host?: string;
+  /** The listener's TLS certificate and key, when this process terminates HTTPS itself. */
+  tls?: Bun.TLSOptions;
   /** The port to listen on; 4180 by default, 0 for a free port. */
   port?: number;
   /** Supplies recorded time; tests inject a fake clock. */
@@ -581,9 +586,6 @@ const notServed = (message: string): Response => Response.json({ message }, { st
   homeApp.all('/fonts/*', (context) => serveHomeAssets(context.req.raw, new URL(context.req.raw.url).pathname));
   // The products the wiki's selector offers (decision 0029: the product is chosen at the top left): one answer for the whole home.
   homeApp.get('/api/products', () => Response.json({ products: productNames() }));
-  // The daemon's own proof answers for the process, not for one product: a start asks it of the home's own port
-  // (madarch-64o5.80).
-  homeApp.all('/api/daemon', (context) => handle(context.req.raw));
   homeApp.all('/products/:product', (context) => forwardToProduct(context.req.raw));
   homeApp.all('/products/:product/*', (context) => forwardToProduct(context.req.raw));
   homeApp.notFound((context) => {
@@ -593,19 +595,31 @@ const notServed = (message: string): Response => Response.json({ message }, { st
   let server: ReturnType<typeof Bun.serve>;
   const compressedAssets = new Map<string, Promise<Buffer>>();
   const bindTerminal = startupBegin('listener');
+  let authorization: BrowserAuthorization | undefined;
   try {
+    authorization = browserAuthorization(await prepareBrowserAuthorization(serveHome), () => clock.now());
+    const access = createHttpAccess({
+      appFolder, authorization, daemonToken: process.env.MADARCH_DAEMON_TOKEN,
+    });
     server = Bun.serve({
       hostname: options.host ?? '127.0.0.1',
       port: options.port ?? 4180,
-      fetch: async (request) => await compressWikiResponse(request, await (options.productHome === undefined ? handle(request) : homeApp.fetch(request)), compressedAssets),
+      ...(options.tls === undefined ? {} : { tls: options.tls }),
+      fetch: async (request) => {
+        const response = await access.fetch(request, async () =>
+          await (options.productHome === undefined ? handle(request) : homeApp.fetch(request)));
+        return await compressWikiResponse(request, response, compressedAssets);
+      },
       // A wiki's change stream goes quiet for minutes; the idle default would
       // end it. 255 s between incoming frames, plus the stream's own 30 s
       // comments, keeps one long-lived request alive without polling.
       idleTimeout: 255,
     });
     bindTerminal('ok');
+    warnInsecureNetworkListener(server.url, errorLog);
   } catch (error) {
     bindTerminal('error');
+    await authorization?.close().catch(() => {});
     await knowledgeHost.close().catch(() => {});
     await graphs?.close().catch(() => {});
     await queryDatabase?.close().catch(() => {});
@@ -630,6 +644,7 @@ const notServed = (message: string): Response => Response.json({ message }, { st
       try { await graphs?.close(); } catch (error) { failure ??= error; }
       try { await queryDatabase?.close(); } catch (error) { failure ??= error; }
       try { await sources?.close(); } catch (error) { failure ??= error; }
+      try { await authorization?.close(); } catch (error) { failure ??= error; }
       try { await options.orchestrator?.stop(); } catch (error) { failure ??= error; }
       try { await knowledgeHost.close(); } catch (error) { failure ??= error; }
       if (obsTrace !== undefined) {
@@ -929,16 +944,6 @@ export function createHandler(dependencies: {
   // The model routes are the server's own; the wiki's answer beside them,
   // both kept apart by what the server was given.
   //
-  // The daemon's own proof (madarch-64o5.80): a start proves that the process answering on its port is the child it
-  // spawned, without the token itself ever crossing the socket — the child answers an HMAC of the start's nonce with
-  // the token it was given. A server that is not this child cannot answer it. A standalone serve carries no token and
-  // answers that it is no daemon.
-  route('GET', '/api/daemon', (request): Handled => {
-    const token = process.env['MADARCH_DAEMON_TOKEN'];
-    if (token === undefined || token === '') return { response: makeJson(404, { daemon: false }) };
-    const nonce = new URL(request.url).searchParams.get('nonce') ?? '';
-    return { response: makeJson(200, { pid: process.pid, proof: createHmac('sha256', token).update(nonce).digest('hex') }) };
-  });
   if (sources !== undefined) {
     route('POST', '/models', (request) => serializeState(() => storeModel(request)));
     route('POST', '/views', (request) => serializeState(() => answerView(request)));

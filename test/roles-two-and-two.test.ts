@@ -4,6 +4,7 @@
  * queue, and the queue hands each job to exactly one of them. Every unit of the fill is published once, and both api
  * instances answer pages from what the fill wrote.
  */
+import { browserFetch, startBrowserServer as startServer } from './browser-session.js';
 import { useFixturePlugins } from './enabled-plugins-fixture.js';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -11,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { requestStorePreparation, withStorePreparationOwner } from '../src/product/store-preparation.js';
 import { readPinnedGraphContract } from '../src/product/fill-stages.js';
-import { startServer, type StartedServer } from '../src/server/http.js';
+import { type StartedServer } from '../src/server/http.js';
 import { commitProduct, generateTrainingRepository, makeProduct } from './knowledge-fixture.js';
 import { createTestDatabaseOwner } from './test-database.js';
 import { productStoreFolder, storeDatabasePath } from '../src/product/store.js';
@@ -105,15 +106,15 @@ describe.skipIf(skip)('two api and two fill instances against one store', () => 
   test('one press fills the product once, every unit publishes once, and both api instances answer from it', async () => {
     const base = (instance: StartedServer): string => `${instance.url}/products/shop`;
     /** One GraphQL operation against one api instance, as a page asks it. */
-    const graphql = async (instance: StartedServer, query: string): Promise<Response> => await fetch(`${base(instance)}/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query }) });
+    const graphql = async (instance: StartedServer, query: string): Promise<Response> => await browserFetch(`${base(instance)}/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query }) });
     // The wiki is open before the press, as a reader's browser has it: the graph answers, with nothing of the fill yet.
-    expect((await fetch(`${base(api[0]!)}/api/status`)).status).toBe(200);
+    expect((await browserFetch(`${base(api[0]!)}/api/status`)).status).toBe(200);
     expect((await graphql(api[0]!, '{ allCodeFile(first: 100) { totalCount } }')).status).toBe(200);
     const absent = await graphql(api[0]!, `{ entity(id: "${ABSENT_UID}") { id } }`);
     expect(absent.status).toBe(200);
     expect(await absent.json()).toEqual({ data: { entity: null } });
     // The press goes to the first api instance; the fill is claimed by one of the two fill processes.
-    const press = await fetch(`${base(api[0]!)}/api/fill-runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    const press = await browserFetch(`${base(api[0]!)}/api/fill-runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
     expect(press.status).toBe(202);
     const started = Date.now();
     // The other instance answers "idle" until the fill process has written the run: the press answers before the run
@@ -123,7 +124,7 @@ describe.skipIf(skip)('two api and two fill instances against one store', () => 
     while (state !== 'done' && state !== 'failed' && Date.now() - started < 600_000) {
       await new Promise((rest) => setTimeout(rest, 250));
       // The second api instance answers the status: the fill's state is the store's, not the pressing process's.
-      const status = await (await fetch(`${base(api[1]!)}/api/status`)).json() as { fill: { state: string } };
+      const status = await (await browserFetch(`${base(api[1]!)}/api/status`)).json() as { fill: { state: string } };
       lastStatus = status;
       state = status.fill.state;
     }
@@ -161,7 +162,7 @@ describe.skipIf(skip)('two api and two fill instances against one store', () => 
       expect(second.status, query).toBe(200);
       expect(await first.text(), query).toBe(await second.text());
     }
-    const statuses = await Promise.all(api.map(async (instance) => await (await fetch(`${base(instance)}/api/status`)).json() as { fill: { state: string }; kinds: unknown; repositories: unknown }));
+    const statuses = await Promise.all(api.map(async (instance) => await (await browserFetch(`${base(instance)}/api/status`)).json() as { fill: { state: string }; kinds: unknown; repositories: unknown }));
     for (const status of statuses) expect(status.fill.state).toBe('done');
     expect(statuses[1]!.kinds).toEqual(statuses[0]!.kinds);
     expect(statuses[1]!.repositories).toEqual(statuses[0]!.repositories);

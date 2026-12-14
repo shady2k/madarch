@@ -1,4 +1,6 @@
 #!/usr/bin/env bun
+import { exchangeLocalSignIn } from '../src/product-wiki/browser-session.js';
+import { localSignInUrl } from './local-sign-in.js';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -91,13 +93,13 @@ function endTree(pid: number | undefined): void {
 }
 
 /** Runs one step: says so first on stderr, streams what it prints, and ends its tree when it outlives its bound. */
-async function runStep(label: string, command: string, parameters: string[], cwd: string = process.cwd(), env: NodeJS.ProcessEnv = process.env, timeoutMs: number = STEP_TIMEOUT_MS): Promise<{ status: number; stdout: string; stderr: string }> {
+async function runStep(label: string, command: string, parameters: string[], cwd: string = process.cwd(), env: NodeJS.ProcessEnv = process.env, timeoutMs: number = STEP_TIMEOUT_MS, echoStdout = true): Promise<{ status: number; stdout: string; stderr: string }> {
   // stderr, so CI shows where a walk is the moment it is there: stdout of a step is its own, and it is asked for later.
   process.stderr.write(`walk: ${label}\n`);
   const child = spawn(command, shellParameters(parameters), { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32', shell: process.platform === 'win32' });
   let stdout = '';
   let stderr = '';
-  child.stdout?.setEncoding('utf8').on('data', (part: string) => { stdout += part; process.stdout.write(part); });
+  child.stdout?.setEncoding('utf8').on('data', (part: string) => { stdout += part; if (echoStdout) process.stdout.write(part); });
   child.stderr?.setEncoding('utf8').on('data', (part: string) => { stderr += part; process.stderr.write(part); });
   const ended = new Promise<number | null>((answer) => { child.once('error', () => answer(null)); child.once('close', (code) => answer(code)); });
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -185,7 +187,7 @@ async function verifyWindowsProcessOwnership(): Promise<void> {
   }
 }
 
-async function checkCleanStartBrowser(base: string): Promise<void> {
+async function checkCleanStartBrowser(base: string, link: URL): Promise<void> {
   const { resolveBrowserExecutable } = await import('./chromium.js');
   const { default: puppeteer } = await import('puppeteer');
   const browser = await puppeteer.launch({
@@ -202,7 +204,13 @@ async function checkCleanStartBrowser(base: string): Promise<void> {
       if (response.status() >= 400 && new URL(response.url()).origin === origin) problems.push(`HTTP ${response.status()}: ${response.url()}`);
     });
     try {
-      await page.goto(base, { waitUntil: 'domcontentloaded' });
+      await page.goto(link.href, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('button');
+      const exchanged = page.waitForResponse(response => response.url() === origin + '/api/login' && response.request().method() === 'POST');
+      await page.click('button');
+      if ((await exchanged).status() !== 204) throw new Error('The browser did not receive a local session.');
+      await page.waitForFunction(() => location.pathname.startsWith('/products/'));
+      if (page.url() !== base) await page.goto(base, { waitUntil: 'domcontentloaded' });
       await page.waitForSelector('[data-testid="first-run"]');
       // The change stream stays open while the page's startup reads finish.
       await page.waitForNetworkIdle({ concurrency: 1 });
@@ -229,12 +237,23 @@ async function checkCleanStartBrowser(base: string): Promise<void> {
   }
 }
 
-async function checkCleanStartApi(base: string): Promise<void> {
+const cleanWalkSessions = new Map<string, Record<string, string>>();
+
+function ownerRequest(address: URL | string, init: RequestInit = {}): Promise<Response> {
+  const origin = new URL(address).origin;
+  const session = cleanWalkSessions.get(origin);
+  if (session === undefined) throw new Error(`The walk has no browser session for ${origin}.`);
+  const headers = new Headers(init.headers);
+  for (const [name, value] of Object.entries(session)) headers.set(name, value);
+  return fetch(address, { ...init, headers, redirect: 'error' });
+}
+
+async function checkCleanStartApi(base: string, readAsOwner: typeof ownerRequest): Promise<void> {
   const jsonHeaders = { 'content-type': 'application/json' };
   const read = async (path: string, init?: RequestInit): Promise<string> => {
     const url = new URL(path, base);
     const request = `${init?.method ?? 'GET'} ${url}`;
-    const response = await fetch(url, { signal: AbortSignal.timeout(STATUS_TIMEOUT_MS), ...init }).catch((error: unknown) => {
+    const response = await readAsOwner(url, { signal: AbortSignal.timeout(STATUS_TIMEOUT_MS), ...init }).catch((error: unknown) => {
       throw new Error(`${request} could not be fetched: ${String(error)}`, { cause: error });
     });
     const body = await response.text();
@@ -245,7 +264,7 @@ async function checkCleanStartApi(base: string): Promise<void> {
   const until = Date.now() + STATUS_TIMEOUT_MS;
   let navigation: { data?: { navigation?: { kinds?: { kind: string }[] } }; errors?: unknown };
   for (;;) {
-    const response = await fetch(graphql, {
+    const response = await readAsOwner(graphql, {
       method: 'POST', headers: jsonHeaders, body: JSON.stringify({ query: '{ navigation { kinds { kind } } }' }),
       signal: AbortSignal.timeout(Math.max(1, until - Date.now())),
     });
@@ -282,13 +301,24 @@ async function checkCleanStartApi(base: string): Promise<void> {
 async function serveCheck(): Promise<void> {
   /** Runs one `npx madarch` command to its end, the way a person does, and answers what it printed. */
   const runMadarch = async (command: string, extra: string[]): Promise<{ status: number; stdout: string; stderr: string }> =>
-    await runStep(`npx madarch ${command}`, npx, [...npxArgs, command, ...extra], install, env, 190_000);
+    await runStep(`npx madarch ${command}`, npx, [
+      ...npxArgs, command, ...extra, ...(['start', 'login'].includes(command) ? ['--no-open'] : []),
+    ], install, env, 190_000, !['start', 'login'].includes(command));
+  const openSession = async (productsHome: string, base: string): Promise<URL> => {
+    const login = await runMadarch('login', ['--home', productsHome]);
+    if (login.status !== 0) throw new Error('The installed command could not issue a sign-in link.');
+    return localSignInUrl(login.stdout, new URL(base).origin);
+  };
+  const signIn = async (productsHome: string, base: string): Promise<void> => {
+    const link = await openSession(productsHome, base);
+    cleanWalkSessions.set(link.origin, await exchangeLocalSignIn(link));
+  };
   /** The product API answers the draft's id at an address the command printed. */
   const waitForProduct = async (url: string): Promise<boolean> => {
     const until = Date.now() + 30_000;
     while (Date.now() < until) {
       try {
-        const answer = await fetch(`${url}api/product`);
+        const answer = await ownerRequest(`${url}api/product`);
         if (answer.ok && (await answer.text()).includes('"id"')) return true;
       } catch { /* the server has not answered yet */ }
       await new Promise((done) => setTimeout(done, 150));
@@ -321,7 +351,7 @@ async function serveCheck(): Promise<void> {
     const until = Date.now() + 120_000;
     const settingsAnswer = async (): Promise<string> => {
       for (;;) {
-        const answer = await fetch(`${url}api/settings`, { signal: AbortSignal.timeout(30_000) });
+        const answer = await ownerRequest(`${url}api/settings`, { signal: AbortSignal.timeout(30_000) });
         const text = await answer.text();
         if (answer.ok) return text;
         let publishing = false;
@@ -341,7 +371,7 @@ async function serveCheck(): Promise<void> {
     if (held.pluginsUnconfined === false) throw new Error(`${settingsFile}:1: the preparation page's isolation question is answered "no" here, and Fill cannot run: ${isolation.reason}`);
     if (held.pluginsUnconfined === true) { console.log(`The preparation page's isolation question stands answered: ${isolation.reason}`); return; }
     // The page's own press — «run them without isolation» — for the machine that offers none.
-    const pressed = await fetch(`${url}api/settings`, {
+    const pressed = await ownerRequest(`${url}api/settings`, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pluginsUnconfined: true }),
       signal: AbortSignal.timeout(30_000),
     });
@@ -380,9 +410,10 @@ async function serveCheck(): Promise<void> {
   const checkHomeServe = async (product: string, productsHome: string, manifest: 'not-filled' | 'ok', serverPort: number, verifyCleanStart = false): Promise<void> => {
     const started = await runMadarch('start', ['--home', productsHome, '--port', String(serverPort)]);
     const url = started.stdout.match(/https?:\/\/\S+/)?.[0];
-    if (started.status !== 0 || url === undefined) throw new Error(`npx madarch start did not start the home's server (exit ${started.status}): ${started.stdout.trim()} ${started.stderr.trim()}${daemonTail()}`);
+    if (started.status !== 0 || url === undefined) throw new Error(`npx madarch start did not start the home's server (exit ${started.status}): ${started.stderr.trim()}${daemonTail()}`);
     const base = `${url.replace(/\/$/, '')}/products/${encodeURIComponent(basename(product))}/`;
     try {
+      await signIn(productsHome, base);
       if (!await waitForProduct(base)) throw new Error(`npx madarch start did not reopen the graph-backed product at ${base}${daemonTail()}`);
       // A server that has just started reads a product's store as its pages ask for it, so a status read taken the
       // moment the process answers can still say `not-filled` for a product a fill has read (the run snapshot is not
@@ -392,7 +423,7 @@ async function serveCheck(): Promise<void> {
       let answered = 0;
       const untilStatus = Date.now() + STATUS_TIMEOUT_MS;
       while (Date.now() < untilStatus) {
-        const response = await fetch(`${base}api/status`).catch(() => undefined);
+        const response = await ownerRequest(`${base}api/status`).catch(() => undefined);
         if (response !== undefined) {
           answered = response.status;
           if (response.ok) {
@@ -404,8 +435,8 @@ async function serveCheck(): Promise<void> {
       }
       if (state.manifest !== manifest) throw new Error(`${product}/madarch/catalog.yaml:1: the home's server read ${String(state.manifest)} instead of ${manifest} (HTTP ${String(answered)})${daemonTail()}`);
       if (verifyCleanStart) {
-        await checkCleanStartApi(base);
-        if (options.browser) await checkCleanStartBrowser(base);
+        await checkCleanStartApi(base, ownerRequest);
+        if (options.browser) await checkCleanStartBrowser(base, await openSession(productsHome, base));
       }
     } finally { await stopServer(productsHome); }
   };
@@ -453,6 +484,7 @@ async function serveCheck(): Promise<void> {
     let facts: { url: string; folder: string; port: number; reused: boolean };
     try { facts = JSON.parse(line) as typeof facts; } catch { throw new Error(`npx madarch init printed no facts to read the wiki's address from: ${created.stdout}`); }
     if (facts.reused !== false || facts.port !== port) throw new Error(`npx madarch init served on ${String(facts.port)} though the walk named the free port ${port}: ${line}`);
+    await signIn(home, facts.url);
     if (!await waitForProduct(facts.url)) throw new Error(`npx madarch init did not serve the graph-backed draft at ${facts.url}`);
     // The draft's manifest stands in its repository, and no fill has read it into the graph: the wiki reads the second
     // of its three states, `not-filled`, and nothing is written before the person presses Fill. The first answer may
@@ -463,7 +495,7 @@ async function serveCheck(): Promise<void> {
     let answered = 0;
     const untilStatus = Date.now() + STATUS_TIMEOUT_MS;
     while (Date.now() < untilStatus) {
-      const status = await fetch(`${facts.url}api/status`).catch(() => undefined);
+      const status = await ownerRequest(`${facts.url}api/status`).catch(() => undefined);
       if (status !== undefined) {
         answered = status.status;
         last = await status.text();
@@ -504,7 +536,7 @@ async function serveCheck(): Promise<void> {
     await answerIsolation(facts.url);
     // This is the first write and MUST open the installed store, even when the unfilled status is folder-only.
     const runsUrl = new URL('api/fill-runs', facts.url);
-    const pressed = await fetch(runsUrl, {
+    const pressed = await ownerRequest(runsUrl, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agent: null }),
       signal: AbortSignal.timeout(180_000),
     });
@@ -515,7 +547,7 @@ async function serveCheck(): Promise<void> {
     let completed = false;
     const fillDeadline = Date.now() + 180_000;
     while (Date.now() < fillDeadline) {
-      const answer = await fetch(`${facts.url}api/status`, { signal: AbortSignal.timeout(10_000) });
+      const answer = await ownerRequest(`${facts.url}api/status`, { signal: AbortSignal.timeout(10_000) });
       last = await answer.text();
       if (!answer.ok) throw new Error(`${facts.folder}:1: Fill status answered HTTP ${answer.status}: ${last}`);
       const filled = JSON.parse(last) as { manifest?: string; filled?: boolean; fill?: { state?: string } };
@@ -527,7 +559,7 @@ async function serveCheck(): Promise<void> {
     // Nothing was asked of a plugin here: the fixture declares every kept field a person's write, so the plan found 0
     // units and said so (`coverage: 'nothing-found'`), which is a fill that succeeded with nothing to fill.
     console.log(`Fill completed: the plugin-free fixture planned no unit, so this fill had nothing to fill, and it completed: ${last}`);
-    const entry = await fetch(facts.url);
+    const entry = await ownerRequest(facts.url);
     if (!entry.ok || !(await entry.text()).includes('<div id="root"')) throw new Error(`npx madarch init: ${facts.url} is not the wiki app's page (HTTP ${entry.status})`);
     product = facts.folder;
   } catch (error) {

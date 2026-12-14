@@ -13,6 +13,7 @@ import { startupBegin } from '../obs/log.js';
  * and cause. The child's output goes to a log file beside the state file, so
  * a failed start can be read up.
  */
+import { openBrowserAuthorization } from '../adapters/browser-authorization.js';
 import { withSpan, withSpanSync } from '../obs/trace.js';
 import { stopWindowsDaemon } from './windows-daemon-stop.js';
 import { existsSync, closeSync, openSync, readFileSync, unlinkSync, mkdirSync, writeFileSync, statSync, renameSync } from 'node:fs';
@@ -734,12 +735,21 @@ export async function startDaemon(options: { home?: string; port?: number; host?
   if (!started.ok) { console.error(started.message); return 1; }
   console.log(started.reused ? `already running: ${started.url} (pid ${started.pid})` : `started: ${started.url} (pid ${started.pid})`);
   if (started.note !== undefined) console.log(started.note);
-  // A server bound beyond loopback answers the network without asking for a password: the whole products home is open.
-  // Every address of `127.0.0.0/8` is this machine's loopback, as `localhost` and `::1` are; anything else answers the network.
-  const bound = options.host?.trim() ?? '';
-  const loopback = bound === '' || bound === 'localhost' || bound === '::1' || bound.startsWith('127.');
-  if (!loopback) console.log('Warning: this wiki is reachable from the network without a password.');
   return 0;
+}
+
+/** Only the local operator can create a browser sign-in code in the installation's database. */
+export async function localSignInLink(namedHome: string | undefined): Promise<string> {
+  const home = homePath(namedHome);
+  const state = readState(home);
+  if (state === undefined || !daemonIsAlive(state) || !await answersAsDaemon(state.port, state.token, state.host)) {
+    throw new Error('No local madarch server answered for this home. Run madarch start.');
+  }
+  const authorization = await openBrowserAuthorization(home);
+  try {
+    const code = await authorization.issueCode();
+    return `http://${reachableHost(state.host)}:${state.port}/login#code=${code}`;
+  } finally { await authorization.close(); }
 }
 
 /** The address of the home's running background server, or undefined when none runs. */

@@ -14,6 +14,7 @@
  * `{"message"}` because the app's reader shows the message straight from that
  * field (wiki/app/src/api.ts).
  */
+import { z } from 'zod';
 import { withSpanSync } from '../obs/trace.js';
 import { readFileSync, statSync } from 'node:fs';
 import { join as joinPath, normalize, resolve } from 'node:path';
@@ -137,6 +138,45 @@ export function createWikiPart(
       ? (): Handled | undefined => undefined
       : (pathname): Handled | undefined => serveAppFiles(json, refused, appFolder, pathname),
   };
+}
+
+/** Read the public sign-in entry and only the assets Vite put in its static import graph. */
+export function readLoginApp(appFolder: string | undefined) {
+  const assets = new Set<string>();
+  if (appFolder === undefined) return { assets };
+  try {
+    const html = withSpanSync('fs.read', { 'file.path': joinPath(appFolder, 'login.html') }, () =>
+      readFileSync(joinPath(appFolder, 'login.html'), 'utf8'));
+    const asset = z.string().refine(name => {
+      const [folder, file, ...rest] = name.split('/');
+      return folder === 'assets' && rest.length === 0 && file !== undefined && file !== '' &&
+        file !== '.' && file !== '..' && !file.includes('\\') && !file.includes('%');
+    });
+    const stored = withSpanSync('fs.read', { 'file.path': joinPath(appFolder, 'wiki-assets.json') }, () =>
+      readFileSync(joinPath(appFolder, 'wiki-assets.json'), 'utf8'));
+    const manifest = z.record(z.string(), z.object({
+      file: z.string(),
+      imports: z.array(z.string()).optional(),
+      css: z.array(asset).optional(),
+      assets: z.array(asset).optional(),
+    })).parse(JSON.parse(stored));
+    const pending = ['login.html'];
+    const visited = new Set<string>();
+    for (const name of pending) {
+      if (visited.has(name)) continue;
+      visited.add(name);
+      const entry = manifest[name];
+      if (entry === undefined) throw new Error('Missing sign-in asset entry');
+      for (const file of [asset.parse(entry.file), ...entry.css ?? [], ...entry.assets ?? []]) assets.add('/' + file);
+      pending.push(...entry.imports ?? []);
+    }
+    for (const font of ['InterVariable.woff2', 'InterVariable-Italic.woff2', 'JetBrainsMono-Regular.woff2', 'JetBrainsMono-Bold.woff2']) {
+      assets.add('/fonts/' + font);
+    }
+    return { html, assets };
+  } catch {
+    return { assets: new Set<string>() };
+  }
 }
 
 /**

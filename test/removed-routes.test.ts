@@ -2,6 +2,7 @@
  * Nothing deleted by decision 0036, section 8 is still served: every read route the record deletes answers 404, and the
  * one read API answers (C11: "a test that each removed route answers 404").
  */
+import { browserFetch } from './browser-session.js';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -72,19 +73,19 @@ afterAll(async () => {
 
 test('every read route section 8 deletes answers 404', async () => {
   for (const path of REMOVED) {
-    const response = await fetch(`${server!.url}/products/shop${path}`);
+    const response = await browserFetch(`${server!.url}/products/shop${path}`);
     expect({ path, status: response.status }).toEqual({ path, status: 404 });
   }
 }, 60_000);
 
 test('the removed rewrite command answers 404 to its former POST client', async () => {
-  const response = await fetch(`${server!.url}/products/shop/api/rewrite-pages`, { method: 'POST' });
+  const response = await browserFetch(`${server!.url}/products/shop/api/rewrite-pages`, { method: 'POST' });
   expect(response.status).toBe(404);
 });
 
 test('the app addresses answer the app shell as HTML, not a page rendered by the server', async () => {
   for (const path of APP_PAGES) {
-    const response = await fetch(`${server!.url}/products/shop${path}`);
+    const response = await browserFetch(`${server!.url}/products/shop${path}`);
     expect({ path, status: response.status }).toEqual({ path, status: 200 });
     expect(response.headers.get('content-type') ?? '').toContain('text/html');
     expect(await response.text()).toContain('<!doctype html>');
@@ -92,10 +93,10 @@ test('the app addresses answer the app shell as HTML, not a page rendered by the
 }, 60_000);
 
 test('the one read API answers, and the routes section 8 keeps are served', async () => {
-  const graphql = await fetch(`${server!.url}/products/shop/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: '{ __typename }' }) });
+  const graphql = await browserFetch(`${server!.url}/products/shop/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: '{ __typename }' }) });
   expect(graphql.status).toBe(200);
-  expect((await fetch(`${server!.url}/products/shop/api/status`)).status).toBe(200);
-  expect((await fetch(`${server!.url}/products/shop/api/product`)).status).toBe(200);
+  expect((await browserFetch(`${server!.url}/products/shop/api/status`)).status).toBe(200);
+  expect((await browserFetch(`${server!.url}/products/shop/api/product`)).status).toBe(200);
 }, 60_000);
 
 test('the diagnostic journal still reads legacy JSONL', async () => {
@@ -104,7 +105,7 @@ test('the diagnostic journal still reads legacy JSONL', async () => {
     tool: 'fixture', response: 'legacy diagnostics' };
   mkdirSync(diagnostics, { recursive: true });
   writeFileSync(join(diagnostics, `${run}.jsonl`), JSON.stringify(record) + '\n');
-  const response = await fetch(`${server!.url}/products/shop/api/journal?id=product%3Ashop&run=${run}`);
+  const response = await browserFetch(`${server!.url}/products/shop/api/journal?id=product%3Ashop&run=${run}`);
   expect(response.status).toBe(200);
   expect(await response.json()).toMatchObject({ run, records: [record], problems: [] });
 }, 60_000);

@@ -3,6 +3,7 @@
  * served as SDL, so the frontend and outside systems read the contract the server holds. It answers from the
  * manifest alone, before any store is opened.
  */
+import { browserFetch } from './browser-session.js';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { buildSchema } from 'graphql';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -47,7 +48,7 @@ afterAll(async () => {
 });
 
 test('GET /graphql/schema answers the SDL the product manifest derives', async () => {
-  const answer = await fetch(`${server!.url}/graphql/schema`);
+  const answer = await browserFetch(`${server!.url}/graphql/schema`);
   expect(answer.status).toBe(200);
   expect(answer.headers.get('content-type') ?? '').toContain('application/graphql');
   const text = await answer.text();
@@ -59,7 +60,7 @@ test('GET /graphql/schema answers the SDL the product manifest derives', async (
 
 /** One GraphQL operation as the wiki's client sends it. */
 async function post(body: unknown): Promise<{ status: number; body: any }> {
-  const answer = await fetch(`${server!.url}/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const answer = await browserFetch(`${server!.url}/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   return { status: answer.status, body: await answer.json() };
 }
 
@@ -123,7 +124,7 @@ test('the schema route serves the published manifest, not an unpublished edit (#
   const kindFile = fileNamed(join(product, 'madarch/kinds'), 'code.file.yaml');
   expect(kindFile).toBeDefined();
   rmSync(kindFile!);
-  const answer = await fetch(`${server!.url}/graphql/schema`);
+  const answer = await browserFetch(`${server!.url}/graphql/schema`);
   expect(answer.status).toBe(200);
   const text = await answer.text();
   expect(text).toContain('type KindCodeFile implements Entity');

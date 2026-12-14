@@ -10,6 +10,7 @@
  * supervision itself — the ladder, the healthy-uptime reset, a refused start, a stop cancelling a pending replacement — is
  * checked in milliseconds by `test/fill-role-supervision.test.ts`, which runs in the blocking shards.
  */
+import { browserFetch } from './browser-session.js';
 import { afterAll, expect, test } from 'bun:test';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -65,7 +66,7 @@ async function waitFor<T>(what: string, within: number, found: () => T | undefin
 
 /** The pressed fill's state, as the server reports it. */
 async function fillState(): Promise<string> {
-  const answer = await fetch(`${url}/api/status`);
+  const answer = await browserFetch(`${url}/api/status`);
   expect(answer.status).toBe(200);
   return ((await answer.json()) as { fill?: { state?: string } }).fill?.state ?? '';
 }
@@ -110,7 +111,7 @@ test('the role replaced by the server serves a queued confined fill to its end, 
 
   // The queue the daemon serves is taken again: the press reaches the replacement, which claims it and runs it.
   const pressedAt = Date.now();
-  const pressed = await fetch(`${url}/api/fill-runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agent: null }) });
+  const pressed = await browserFetch(`${url}/api/fill-runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agent: null }) });
   expect(pressed.status).toBe(202);
   let state = '';
   const finishedBy = Date.now() + 300_000;

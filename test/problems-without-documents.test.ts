@@ -7,6 +7,7 @@
  * The fixture is a product whose manifest declares its tasks, its repositories and no `document` role at all: the
  * read that used to refuse is the document projection (`src/knowledge/anchors.ts`), not the tasks' or the files'.
  */
+import { browserFetch, startBrowserServer as startServer } from './browser-session.js';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -22,7 +23,7 @@ import { TraceSpanReader } from '../src/obs/trace-report.js';
 import { setManifestPublicationState } from '../src/product/manifest-publication-state.js';
 import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
 import type { ProblemLink } from '../src/problems/types.js';
-import { startServer, type StartedServer } from '../src/server/http.js';
+import { type StartedServer } from '../src/server/http.js';
 import { writeFolderManifest } from './catalog-folder-fixture.js';
 import { gitEnv } from './git-env.js';
 import { SAMPLE_IDENTITY } from './knowledge-fixture.js';
@@ -155,7 +156,7 @@ type ProblemCount = Pick<ProblemListing, 'open' | 'closed' | 'dismissed' | 'sect
 async function problems(): Promise<{ status: number; body: ProblemListing }>;
 async function problems(query: '?count=1'): Promise<{ status: number; body: ProblemCount }>;
 async function problems(query = ''): Promise<{ status: number; body: ProblemListing | ProblemCount }> {
-  const response = await fetch(`${server!.url}/products/${PRODUCT}/api/problems${query}`, { headers: { accept: 'application/json' } });
+  const response = await browserFetch(`${server!.url}/products/${PRODUCT}/api/problems${query}`, { headers: { accept: 'application/json' } });
   return { status: response.status, body: (await response.json()) as ProblemListing | ProblemCount };
 }
 
@@ -163,7 +164,7 @@ test('Problems without documents lists and counts every finding, even after a ta
   const [{ status, body }, count, graph] = await Promise.all([
     problems(),
     problems('?count=1'),
-    fetch(`${server!.url}/products/${PRODUCT}/graphql`, {
+    browserFetch(`${server!.url}/products/${PRODUCT}/graphql`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ query: '{ __typename }' }),
@@ -194,7 +195,7 @@ test('Problems without documents lists and counts every finding, even after a ta
   expect(before.status).toBe(200);
   expect(before.body.problems.map(problem => problem.file)).toEqual(['src/alpha.ts', 'src/beta.ts']);
   const finding = before.body.problems[0]!;
-  const created = await fetch(`${server!.url}/products/${PRODUCT}/api/problem-task`, {
+  const created = await browserFetch(`${server!.url}/products/${PRODUCT}/api/problem-task`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: finding.id }),
   });
   const result = await created.json() as { state: string; task: ProblemLink };

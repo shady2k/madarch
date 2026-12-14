@@ -7,6 +7,7 @@
  * Run with `MADARCH_WIKI_E2E=1` after `bun run build` in `wiki/app`: filling the checkout and reading its history takes
  * minutes, which is the acceptance walk's cost, not the suite's.
  */
+import { browserFetch } from './browser-session.js';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -53,7 +54,7 @@ function builtBundle(): string {
 }
 
 async function graphql<T>(query: string, variables?: Record<string, unknown>): Promise<T> {
-  const response = await fetch(`${server!.url}/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query, ...(variables === undefined ? {} : { variables }) }) });
+  const response = await browserFetch(`${server!.url}/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query, ...(variables === undefined ? {} : { variables }) }) });
   const body = (await response.json()) as { data?: T; errors?: { message: string }[] };
   if (body.errors !== undefined) throw new Error(body.errors.map((one) => one.message).join('; '));
   return body.data as T;
@@ -191,10 +192,10 @@ run('the template frontend on madarch\'s own filled product', () => {
     expect(page.tabs).toEqual(['LikeC4', 'Mermaid', 'archify']);
     // Nothing is drawn until the reader picks a picture; the server's three answers are read below.
     // The server's own answers carry each node's page: the archify page and the Mermaid source alike.
-    const mermaidAnswer = await (await fetch(`${server!.url}/render/diagram?entity=${id}&format=mermaid`)).json() as { source: string };
+    const mermaidAnswer = await (await browserFetch(`${server!.url}/render/diagram?entity=${id}&format=mermaid`)).json() as { source: string };
     expect(mermaidAnswer.source).toContain('click ');
     expect(mermaidAnswer.source).toContain('/e/code.');
-    const archifyAnswer = await (await fetch(`${server!.url}/render/diagram?entity=${id}&format=archify`)).text();
+    const archifyAnswer = await (await browserFetch(`${server!.url}/render/diagram?entity=${id}&format=archify`)).text();
     expect(archifyAnswer).toContain('data-node-id');
     expect(archifyAnswer).toContain('/e/code.');
     expect(posts.filter((one) => one.query.includes('bootstrap'))).toHaveLength(1);

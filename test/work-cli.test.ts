@@ -1,10 +1,11 @@
+import { browserFetch, withBrowserProxy, startBrowserServer as startServer } from './browser-session.js';
 import { expect, spyOn, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { starterTemplateOf } from '../src/knowledge/starter-templates.js';
 import { KnowledgeProduct } from '../src/knowledge/product.js';
-import { startServer } from '../src/server/http.js';
+
 import { main } from '../src/product/cli.js';
 import { prepareTestProduct } from './prepared-server.js';
 import { createDraft } from '../src/product/draft.js';
@@ -35,10 +36,12 @@ test('work commands share a real product store and refuse invalid or ambiguous w
   const app = join(home, 'app-test');
   mkdirSync(app);
   writeFileSync(join(app, 'index.html'), '<!doctype html>');
-  const server = await startServer({ productHome: home, appFolder: app, knowledgeRoot: knowledgeRootOf(home), port: 0, env, log: () => {} });
+  const server = await startServer({
+    productHome: home, appFolder: app, knowledgeRoot: knowledgeRootOf(home), port: 0, env, fillProcess: false, log: () => {},
+  });
   const url = `${server.url}/products/work-demo`;
-  const run = async (args: string[], input = '', expected = 0) => {
-    const words = ['work', ...args, '--api-url', url, '--json'];
+  const run = (args: string[], input = '', expected = 0) => withBrowserProxy(server.url, async address => {
+    const words = ['work', ...args, '--api-url', address + '/products/work-demo', '--json'];
     let status: number;
     let stdout: string;
     let stderr: string;
@@ -57,9 +60,9 @@ test('work commands share a real product store and refuse invalid or ambiguous w
     expect(status, stdout + stderr).toBe(expected);
     const answer = JSON.parse(stdout);
     return expected === 0 ? answer : { error: answer.error.message };
-  };
+  });
   const create = async (title: string, options: { priority?: string; parent?: string; blockers?: string[] } = {}) => {
-    const response = await fetch(`${url}/api/work`, {
+    const response = await browserFetch(`${url}/api/work`, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title, words: title, ...options }),
     });
     const answer = await response.json() as { uid: string; values: Record<string, unknown> };
@@ -159,7 +162,7 @@ test('work commands share a real product store and refuse invalid or ambiguous w
     ];
     for (const [state, message] of publicationRefusals) {
       setManifestPublicationState(draft.folder, state);
-      const response = await fetch(`${url}/api/work`, {
+      const response = await browserFetch(`${url}/api/work`, {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: 'Refused task', words: '' }),
       });
       expect(response.status).toBe(503);

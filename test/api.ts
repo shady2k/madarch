@@ -2,7 +2,8 @@
 import type { CompiledModel, CompiledElement, CompiledEntity, CompiledInterface, CompiledRelation, CompiledScenario, CompiledState, CompiledZone, CompiledEnvironment } from '../src/model/compiled-schema.js';
 import type { AssertionChange, Clock, HistoryStore, StoreInput } from '../src/history-types.js';
 import { CLASHABLE_KINDS, type ReadModel } from '../src/history-assertions.js';
-import { startServer, type StartedServer } from '../src/server/http.js';
+import type { StartedServer } from '../src/server/http.js';
+import { startBrowserServer as startServer } from './browser-session.js';
 import type { DatabaseOwner } from '../src/adapters/database-owner.js';
 import type { ServerOptions as ServerOptionsImpl } from '../src/server/http.js';
 import { createGraphs as createGraphsImpl, type Graph, type Graphs, type GraphsOptions } from '../src/server/graphs.js';

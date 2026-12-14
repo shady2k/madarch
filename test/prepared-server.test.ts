@@ -1,3 +1,4 @@
+import { browserFetch } from './browser-session.js';
 import { expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -23,7 +24,7 @@ test('fixture acquisitions restore their live owner descriptor and retain it unt
     expect(process.env['MADARCH_STORE_OWNER_URL']).toBe(url);
     expect(process.env['MADARCH_STORE_OWNER_TOKEN']).toBe(token);
     await first.stop();
-    expect((await fetch(url!)).status).toBe(403);
+    expect((await browserFetch(url!)).status).toBe(403);
     expect(process.env['MADARCH_STORE_OWNER_URL']).toBe(url);
   } finally {
     await second?.stop();

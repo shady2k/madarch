@@ -1,3 +1,4 @@
+import { browserFetch } from './browser-session.js';
 import { agentSource, callProductTool } from './product-command-fixture.js';
 /**
  * A source read follows a fill another process published (decision 0036, section 8: `/api/source` answers the text of the
@@ -209,7 +210,7 @@ test('the first sources request after restart reports the filled repository', as
   writeFileSync(join(appFolder, 'index.html'), '<!doctype html><title>Sources</title>');
   const server = await startPreparedServer({ productFolder: folder, knowledgeRoot: knowledgeRootOf(home), appFolder, port: 0 });
   try {
-    const response = await fetch(`${server.url}/api/sources`);
+    const response = await browserFetch(`${server.url}/api/sources`);
     expect(response.status).toBe(200);
     const body = await response.json() as { repositories: { name: string | null; filled: boolean }[] };
     expect(body.repositories.find(repository => repository.name === 'code')?.filled).toBe(true);
@@ -251,7 +252,7 @@ test('a full source address opens the file in its own repository and the source 
   const server = await startPreparedServer({ productFolder: folder, knowledgeRoot: knowledgeRootOf(home), appFolder, port: 0 });
   try {
     const post = async (query: string, variables: Record<string, unknown> = {}) => {
-      const response = await fetch(`${server.url}/graphql`, {
+      const response = await browserFetch(`${server.url}/graphql`, {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query, variables }),
       });
       const result = await response.json() as any;
@@ -274,7 +275,7 @@ test('a full source address opens the file in its own repository and the source 
     expect(ownFile?.kind).toBe('code.file');
     expect(file.id).not.toBe(ownFile.id);
     for (const href of [`/e/code.file/${file.id}#L1`, '/p/source?repo=code&path=src%2Fa.ts&line=1#L1']) {
-      const direct = await fetch(server.url + href);
+      const direct = await browserFetch(server.url + href);
       expect(direct.status).toBe(200);
       expect(await direct.text()).toContain('<title>Source fixture</title>');
     }
@@ -297,10 +298,10 @@ test('source-denial-is-not-fallback: REST and GraphQL reject links and foreign r
   const server = await startPreparedServer({ productFolder: folder, knowledgeRoot: knowledgeRootOf(home), appFolder, port: 0 });
   try {
     for (const query of ['repo=code&path=link.ts', 'repo=code&path=module', 'repo=foreign&path=src/a.ts']) {
-      const response = await fetch(`${server.url}/api/source?${query}`);
+      const response = await browserFetch(`${server.url}/api/source?${query}`);
       expect(response.status).toBe(404);
     }
-    const response = await fetch(`${server.url}/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+    const response = await browserFetch(`${server.url}/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
       query: '{ link: source(repository: "code", path: "link.ts") { text } module: source(repository: "code", path: "module") { text } foreign: source(repository: "foreign", path: "src/a.ts") { text } }',
     }) });
     expect(await response.json()).toEqual({ data: { link: null, module: null, foreign: null } });
@@ -317,7 +318,7 @@ test('source-pinned-not-checkout: REST and GraphQL retain pinned content after b
   writeFileSync(join(appFolder, 'index.html'), '<!doctype html><title>Source fixture</title>');
   const server = await startPreparedServer({ productFolder: folder, knowledgeRoot: knowledgeRootOf(home), appFolder, port: 0 });
   try {
-    expect((await fetch(`${server.url}/graphql/schema`)).status).toBe(200);
+    expect((await browserFetch(`${server.url}/graphql/schema`)).status).toBe(200);
     writeFileSync(join(repository, 'src/a.ts'), 'export const linkedHead = 2;\n');
     git(repository, 'commit', '-qam', 'new linked HEAD');
     writeFileSync(join(repository, 'src/a.ts'), 'export const dirty = 3;\n');
@@ -326,14 +327,14 @@ test('source-pinned-not-checkout: REST and GraphQL retain pinned content after b
     git(folder, 'commit', '-qam', 'new product HEAD');
     writeFileSync(join(folder, 'src/uncommitted.ts'), 'export {};\n');
     const rest = async (query: string) => {
-      const response = await fetch(`${server.url}/api/source?${query}`);
+      const response = await browserFetch(`${server.url}/api/source?${query}`);
       expect(response.status).toBe(200);
       return await response.json();
     };
     expect(await rest('path=src/a.ts')).toMatchObject({ text: 'export const product = 1;\n', commit: productCommit });
     expect(await rest('repo=code&path=src/a.ts')).toMatchObject({ text: 'export const a = 1;\n', commit: linkedCommit });
     expect(await rest('repo=code-product&path=madarch/catalog.yaml')).toMatchObject({ text: manifest });
-    const queried = await fetch(`${server.url}/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+    const queried = await browserFetch(`${server.url}/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
       query: `query Page { ...PinnedSources }
       fragment PinnedSources on Query {
         linked: source(repository: "code", path: "src/a.ts") { text }
@@ -469,9 +470,9 @@ test('both source endpoints select a linked repository and refuse an ambiguous p
   await publishBlob(path, publishedOtherBlob, undefined, { repo: 'second', variant: 'primary' });
 
   const server = await startPreparedServer({ productFolder: folder, knowledgeRoot: knowledgeRootOf(home), appFolder, port: 0 });
-  const rest = (repo: string) => fetch(`${server.url}/api/source?${new URLSearchParams({ repo, path })}`);
+  const rest = (repo: string) => browserFetch(`${server.url}/api/source?${new URLSearchParams({ repo, path })}`);
   const graphql = async () => {
-    const response = await fetch(`${server.url}/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+    const response = await browserFetch(`${server.url}/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
       query: '{ first: source(repository: "code", path: "src/a.ts") { text blob } second: source(repository: "second", path: "src/a.ts") { text blob } }',
     }) });
     expect(response.status).toBe(200);

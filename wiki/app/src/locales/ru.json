@@ -1,4 +1,12 @@
 {
+  "signIn": {
+    "title": "Вход в Madarch",
+    "needLink": "Откройте ссылку из команды madarch login.",
+    "confirm": "Подтвердите вход в этом браузере.",
+    "failed": "Не удалось войти. Повторите попытку или получите новую ссылку командой madarch login.",
+    "pending": "Выполняется вход…",
+    "button": "Войти"
+  },
   "applicability": {
     "state": {
       "not-searched": "Не проверялось",

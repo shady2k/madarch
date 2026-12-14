@@ -3,6 +3,7 @@
  * repository, and whose wiki reads `not-filled` until a person presses Fill; the template that declares no kinds makes
  * a product whose wiki reads `no-manifest`, naming the file. Nothing here fills anything.
  */
+import { browserFetch } from './browser-session.js';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -126,7 +127,7 @@ describe('the templates madarch init offers', () => {
     const server = await startPreparedServer({ productHome: home, appFolder: app, port: 0, log: () => undefined, errorLog: () => undefined });
     try {
       for (const template of STARTER_TEMPLATES) {
-        const answer = await fetch(`${server.url}/products/${encodeURIComponent(template.id)}/api/status`, { headers: { accept: 'application/json' } });
+        const answer = await browserFetch(`${server.url}/products/${encodeURIComponent(template.id)}/api/status`, { headers: { accept: 'application/json' } });
         expect(answer.status).toBe(200);
         const status = (await answer.json()) as { manifest?: string; manifestFile?: string; fill?: { state?: string } };
         const expected = template.kinds === 'none' ? 'no-manifest' : 'not-filled';

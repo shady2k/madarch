@@ -1,3 +1,4 @@
+import { browserFetch } from './browser-session.js';
 import { agentFixtureProgram, startAgentFixtureObserver } from './agent-fixture-observer.js';
 /**
  * A product's catalogue is the manifest's, published when the wiki opens the product, and its code is the linked
@@ -176,7 +177,7 @@ test('a fresh start publishes the catalogue before any fill, and the product lin
   const served = await startPreparedServer({ productFolder, knowledgeRoot: knowledgeRootOf(base), appFolder: join(builtApp(base), 'dist'), port: 0 });
   servers.push(served);
   // The app's first read: the catalogue is the manifest's, so it stands before any fill and without an agent.
-  expect((await fetch(`${served.url}/api/status`)).status).toBe(200);
+  expect((await browserFetch(`${served.url}/api/status`)).status).toBe(200);
   const kinds = await kindsOf(productFolder, base);
   for (const kind of CATALOGUE_KINDS) expect([kind, (kinds.get(kind) ?? 0) > 0]).toEqual([kind, true]);
   // No fill has run: no code entity of any repository stands in the graph yet.
@@ -185,7 +186,7 @@ test('a fresh start publishes the catalogue before any fill, and the product lin
   expect(kinds.get('agent-session') ?? 0).toBe(0);
   // The reader sees the same catalogue through the GraphQL schema the wiki, MCP and outside systems read (decision
   // 0036): managed startup published it, and no fill was pressed for this answer (ALX-2067, finding 7).
-  const answered = await fetch(`${served.url}/graphql`, {
+  const answered = await browserFetch(`${served.url}/graphql`, {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ query: 'query { allManifestCatalogue(first: 1) { totalCount } allManifestField(first: 1) { totalCount } allManifestRelation(first: 1) { totalCount } allManifestWorkflow(first: 1) { totalCount } allCodeRepository(first: 1) { totalCount } }' }),
   });
@@ -219,7 +220,7 @@ test('a product that links no repository has its catalogue and no code entity at
   const productFolder = product(base, 'catalogue-empty');
   const served = await startPreparedServer({ productFolder, knowledgeRoot: knowledgeRootOf(base), appFolder: join(builtApp(base), 'dist'), port: 0 });
   servers.push(served);
-  expect((await fetch(`${served.url}/api/status`)).status).toBe(200);
+  expect((await browserFetch(`${served.url}/api/status`)).status).toBe(200);
   const run = await fillCode(productFolder, base);
   expect(run).toMatchObject({
     state: 'succeeded',
@@ -311,7 +312,7 @@ async function serveReady(folder: string, base: string): Promise<{ url: string; 
   let last = 'no request was made';
   while (Date.now() < deadline) {
     try {
-      const answer = await fetch(`${served.url}/api/status`);
+      const answer = await browserFetch(`${served.url}/api/status`);
       if (answer.status === 200) {
         const body = (await answer.json()) as { publication?: string; publicationMessage?: string };
         if (body.publication === 'failed') throw new Error(`${import.meta.path}:1: the store's publication failed before the press: ${body.publicationMessage ?? 'no reason'}`);
@@ -329,14 +330,14 @@ async function serveReady(folder: string, base: string): Promise<{ url: string; 
 
 /** Presses the fill for one kind with an agent chosen, and waits for the run's own end. */
 async function fillWithAgent(url: string, selected: readonly string[]) {
-  const pressed = await fetch(`${url}/api/fill-runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected, agent: 'claude-code', tokenCap: 100_000 }) });
+  const pressed = await browserFetch(`${url}/api/fill-runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected, agent: 'claude-code', tokenCap: 100_000 }) });
   const body = (await pressed.json()) as { runId?: string; order?: string[]; error?: { message?: string } };
   if (pressed.status !== 202 || body.runId === undefined) throw new Error(`${import.meta.path}:1: the press was not accepted (${String(pressed.status)}): ${body.error?.message ?? JSON.stringify(body)}`);
   const deadline = Date.now() + 240_000;
   let last = 'no answer was read';
   while (Date.now() < deadline) {
     try {
-      const answer = await fetch(`${url}/api/fill-runs/${encodeURIComponent(body.runId)}`);
+      const answer = await browserFetch(`${url}/api/fill-runs/${encodeURIComponent(body.runId)}`);
       const detail = (await answer.json()) as { run?: {
         state?: string; summary?: { error?: string }; error?: string;
         units?: { unitId: string; status: string; skippedBecause?: string; blockedBecause?: string }[];

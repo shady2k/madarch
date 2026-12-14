@@ -1,4 +1,5 @@
 /// <reference lib="dom" />
+import { browserFetch, browserGoto } from './browser-session.js';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -78,7 +79,7 @@ runDescribe('the catalogue in the built app (real server and Chromium)', () => {
       errorLog: (line) => console.error(line),
     });
     // The first answer seeds the starter set the catalogue lists.
-    const seeded = await fetch(`${server.url}/api/status`);
+    const seeded = await browserFetch(`${server.url}/api/status`);
     if (seeded.status !== 200) throw new Error(`the status answer was ${seeded.status}`);
     browser = await puppeteer.launch({ executablePath: resolveBrowserExecutable(), headless: true, args: ['--no-sandbox'] });
   }, 120_000);
@@ -97,7 +98,7 @@ runDescribe('the catalogue in the built app (real server and Chromium)', () => {
     await page.setViewport({ width, height, deviceScaleFactor: 1 });
     await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
     await page.evaluateOnNewDocument(() => localStorage.setItem('madarch-wiki-language', 'ru'));
-    await page.goto(`${server!.url}/p/catalogue`, { waitUntil: 'domcontentloaded' });
+    await browserGoto(page, `${server!.url}/p/catalogue`, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('[data-testid=catalogue-page]', { timeout: 30_000 });
     return page;
   }
@@ -130,7 +131,7 @@ runDescribe('the catalogue in the built app (real server and Chromium)', () => {
     const page = await browser!.newPage();
     await page.setViewport({ width: 1150, height: 900, deviceScaleFactor: 1 });
     await page.evaluateOnNewDocument(() => localStorage.setItem('madarch-wiki-language', 'ru'));
-    await page.goto(`${server!.url}/p/catalogue`, { waitUntil: 'domcontentloaded' });
+    await browserGoto(page, `${server!.url}/p/catalogue`, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('[data-testid="catalogue-page"]', { timeout: 30_000 });
     try {
       // Every operation the page sends while the reader types is one too many: the point of the change.
@@ -191,7 +192,7 @@ runDescribe('the catalogue in the built app (real server and Chromium)', () => {
     await page.setViewport({ width: 1150, height: 900, deviceScaleFactor: 1 });
     await page.evaluateOnNewDocument(() => localStorage.setItem('madarch-wiki-language', 'ru'));
     try {
-      await page.goto(`${server!.url}/p/catalogue?select=1`, { waitUntil: 'domcontentloaded' });
+      await browserGoto(page, `${server!.url}/p/catalogue?select=1`, { waitUntil: 'domcontentloaded' });
       await page.waitForSelector('[data-testid="catalogue-page"]', { timeout: 30_000 });
       let reads = 0;
       page.on('request', (request) => { if (request.url().includes('/graphql')) reads += 1; });
@@ -255,7 +256,7 @@ runDescribe('the catalogue in the built app (real server and Chromium)', () => {
     page.on('pageerror', (error) => { failures.push(String(error)); });
     page.on('console', (message) => { if (message.type() === 'error') failures.push(message.text()); });
     try {
-      await page.goto(`${server!.url}/`, { waitUntil: 'domcontentloaded' });
+      await browserGoto(page, `${server!.url}/`, { waitUntil: 'domcontentloaded' });
       await page.waitForSelector('[data-testid="nav-problems"]', { timeout: 30_000 });
       await page.click('[data-testid="nav-problems"]');
       await page.waitForSelector('[data-testid="problems-page"]', { timeout: 30_000 });
@@ -264,7 +265,7 @@ runDescribe('the catalogue in the built app (real server and Chromium)', () => {
       expect(await page.$eval('[data-testid="page-title"]', (one) => one.textContent)).toBe('Problems');
       expect(await page.$('[data-testid="wiki-error"]')).toBeNull();
       // The Logs template answers at its own address, drawn by the kit's log viewer.
-      await page.goto(`${server!.url}/p/logs`, { waitUntil: 'domcontentloaded' });
+      await browserGoto(page, `${server!.url}/p/logs`, { waitUntil: 'domcontentloaded' });
       await page.waitForSelector('[data-testid="logs-page"]', { timeout: 30_000 });
       expect(await page.$eval('[data-testid="page-title"]', (one) => one.textContent)).toBe('Logs');
       expect(await page.$('[data-testid="wiki-error"]')).toBeNull();

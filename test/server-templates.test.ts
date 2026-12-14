@@ -1,4 +1,5 @@
 /** Template faults stay on their page and in Problems; other pages keep serving. */
+import { browserFetch } from './browser-session.js';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -48,11 +49,11 @@ test('template component and parameter findings do not stop other pages serving'
     writeFileSync(path, body);
     const running = await startPreparedServer({ productFolder: product, knowledgeRoot: knowledgeRootOf(home), appFolder: app, port: 0, log: () => undefined, errorLog: () => undefined });
     try {
-      expect((await fetch(running.url)).status).toBe(200);
+      expect((await browserFetch(running.url)).status).toBe(200);
       const folderTemplates = readFolderTemplates(product);
       const findings = checkProductTemplates(folderTemplates.files, folderTemplates.bodies, folderTemplates.findings);
       expect(findings.some((one) => one.file === 'templates/probe.yaml' && one.line > 1 && one.message.includes('carousel'))).toBe(true);
-      const answer = await (await fetch(`${running.url}/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: '{ bootstrap { structureRevision catalogueTemplate templates { name body } recordTemplates { kind template } ownTemplates { id template } roles } }' }) })).json() as any;
+      const answer = await (await browserFetch(`${running.url}/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: '{ bootstrap { structureRevision catalogueTemplate templates { name body } recordTemplates { kind template } ownTemplates { id template } roles } }' }) })).json() as any;
       expect(composePage(answer.data.bootstrap, { template: 'search' }).findings).toEqual([]);
       expect(composePage(answer.data.bootstrap, { template: 'probe' }).findings.length).toBeGreaterThan(0);
     } finally {
@@ -69,14 +70,14 @@ test('a reduced manifest keeps query failures on their page and in Problems', as
   prepareStoreAcceptanceFixture(folder);
   let running = await startPreparedServer({ productFolder: folder, knowledgeRoot: knowledgeRootOf(home), appFolder: app, port: 0, log: () => undefined, errorLog: () => undefined });
   try {
-    const post = async (query: string, variables = {}) => await (await fetch(`${running.url}/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query, variables }) })).json() as any;
+    const post = async (query: string, variables = {}) => await (await browserFetch(`${running.url}/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query, variables }) })).json() as any;
     const answer = await post('{ bootstrap { structureRevision home { id kind template } catalogueTemplate templates { name body } recordTemplates { kind template } ownTemplates { id template } roles } }');
     const bootstrap = answer.data.bootstrap;
     const page = composePage(bootstrap, { kind: 'code.file', id: '00000000-0000-0000-0000-000000000001' });
     expect(page.findings).toEqual([]);
     const invalid = await post(page.operation, page.variables);
     for (const field of ['repository', 'path', 'language']) expect(invalid.errors.map((one: { message: string }) => one.message).join()).toContain(`Cannot query field "${field}"`);
-    expect((await fetch(running.url)).status).toBe(200);
+    expect((await browserFetch(running.url)).status).toBe(200);
     const valid = await post('{ bootstrap { roles } }');
     expect(valid.errors).toBeUndefined();
     const listing = await post('{ templateFindings { file line path message } }');
@@ -221,7 +222,7 @@ test('an intermediate template that only changes a section is no page of its own
 
 test('a product whose templates are whole serves, and the bootstrap lists them', async () => {
   server = await startPreparedServer({ productFolder: product, knowledgeRoot: knowledgeRootOf(home), appFolder: app, port: 0, log: () => undefined, errorLog: () => undefined });
-  const answer = await fetch(`${server.url}/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: '{ bootstrap { catalogueTemplate templates { name body } recordTemplates { kind template } roles } }' }) });
+  const answer = await browserFetch(`${server.url}/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: '{ bootstrap { catalogueTemplate templates { name body } recordTemplates { kind template } roles } }' }) });
   const body = (await answer.json()) as { data?: { bootstrap: { catalogueTemplate: string; templates: { name: string; body: string }[]; recordTemplates: { kind: string; template: string }[]; roles: string[] } } };
   const bootstrap = body.data!.bootstrap;
   expect(bootstrap.catalogueTemplate).toBe('catalogue-entity');
@@ -235,7 +236,7 @@ test('a product whose templates are whole serves, and the bootstrap lists them',
 }, 180_000);
 
 test('a fresh product names itself by its manifest name in the switcher and the home title', async () => {
-  const answer = await fetch(`${server!.url}/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: '{ home { id label } navigation { product } }' }) });
+  const answer = await browserFetch(`${server!.url}/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: '{ home { id label } navigation { product } }' }) });
   const body = (await answer.json()) as { data?: { home?: { id: string; label: string }; navigation?: { product: string } } };
   expect(body.data?.navigation?.product).toBe('templates');
   expect(body.data?.home?.label).toBe('templates');

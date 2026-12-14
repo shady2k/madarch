@@ -3,9 +3,10 @@
  * it, and the graph fill that gives the product page its LikeC4 diagram. The fill needs more memory than a browser test
  * process should carry, so `wiki-dialog-stacking-e2e.test.ts` runs this file as a child and serves its store afterwards.
  */
+import { browserFetch, startBrowserServer as startServer } from '../browser-session.js';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { startServer } from '../../src/server/http.js';
+
 import { generateTrainingRepository, makeProduct, writeSamplePages } from '../knowledge-fixture.js';
 
 const work = process.argv[2];
@@ -29,11 +30,11 @@ const server = await startServer({
   env: { ...process.env, HOME: user, MADARCH_HOME: join(user, 'madarch') },
 });
 try {
-  const started = await fetch(`${server.url}/products/training/api/fill-runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+  const started = await browserFetch(`${server.url}/products/training/api/fill-runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
   if (started.status !== 202) throw new Error(`the fill was refused: ${started.status} ${await started.text()}`);
   let done = false;
   for (let attempt = 0; attempt < 600; attempt += 1) {
-    const status = await (await fetch(`${server.url}/products/training/api/status`)).json() as { fill?: { state?: string; message?: string } };
+    const status = await (await browserFetch(`${server.url}/products/training/api/status`)).json() as { fill?: { state?: string; message?: string } };
     if (status.fill?.state === 'done') { done = true; break; }
     if (status.fill?.state === 'failed') throw new Error(`the fill failed: ${status.fill.message ?? 'no message'}`);
     await new Promise((rest) => setTimeout(rest, 250));

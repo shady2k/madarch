@@ -2,6 +2,7 @@
  * Entity ids carry the reference a kind's natural key names (review of the CI wiki walk): two repositories that
  * each hold `docs` are two directory entities, not one id twice.
  */
+import { browserFetch } from './browser-session.js';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -74,7 +75,7 @@ afterAll(async () => {
 
 test('two repositories sharing docs have two directory ids, each naming its repository', async () => {
   // The repository is the directory's parent edge (decision 0039, item 1: a reference is an edge, never a scalar field).
-  const answer = await fetch(`${server!.url}/products/shop/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: `{
+  const answer = await browserFetch(`${server!.url}/products/shop/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: `{
     allCodeDirectory(first: 10, where: { path: { _in: ["docs"] } }) { edges { node {
       id path
       codeDirectoryRepository(first: 1) { edges { node { node { ... on KindCodeRepository { name } } } } }

@@ -3,6 +3,7 @@
  * with the `everything` template publishes its catalogue, and the catalogue page lists the access kinds, the behaviour
  * kinds and the decision kinds the owner agreed. This is the acceptance walk the change record names.
  */
+import { browserFetch, startBrowserServer as startServer } from './browser-session.js';
 import { expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -21,7 +22,7 @@ import { gitEnv } from './git-env.js';
 import { SAMPLE_IDENTITY } from './knowledge-fixture.js';
 import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
 import { setManifestPublicationState } from '../src/product/manifest-publication-state.js';
-import { startServer } from '../src/server/http.js';
+
 import { bindTestWriteCapability } from './write-capability-fixture.js';
 import { traceFiles } from '../src/obs/trace.js';
 import { TraceSpanReader } from '../src/obs/trace-report.js';
@@ -212,11 +213,11 @@ test('the Problems API reads a cold listing and count on the populated starter c
           log: () => {}, errorLog: line => errors.push(line) });
         try {
           // Open the store without collecting a Problems listing on this server.
-          const schema = await fetch(`${server.url}/graphql/schema`);
+          const schema = await browserFetch(`${server.url}/graphql/schema`);
           expect(schema.status, JSON.stringify(errors)).toBe(200);
           await schema.text();
           const started = performance.now();
-          const response = await fetch(`${server.url}${path}`);
+          const response = await browserFetch(`${server.url}${path}`);
           const body = await response.json() as { open: number; problems?: { rule: string }[] };
           readings.push({ path, milliseconds: Math.round(performance.now() - started), open: body.open });
           expect(response.status, JSON.stringify({ body, errors })).toBe(200);

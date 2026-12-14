@@ -14,6 +14,7 @@
  *
  * No model is called: the peer is a repository-owned script that speaks the protocol on its own streams.
  */
+import { browserFetch } from './browser-session.js';
 import { fillCliPeer } from './fill-cli-peer.js';
 import { afterEach, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
@@ -206,7 +207,7 @@ async function runAnswer(server: StartedServer, product: string, runId: string):
     agentUsage: { lines: { kind: string; field: string; model: string; inputTokens: number; outputTokens: number; cachedWriteTokens: number; cachedReadTokens: number; totalTokens: number; turns: number }[]; inputTokens: number; outputTokens: number; cachedWriteTokens: number; cachedReadTokens: number; totalTokens: number; turns: number };
   };
 }> {
-  const answer = await fetch(`${server.url}/products/${encodeURIComponent(product)}/api/fill-runs/${encodeURIComponent(runId)}`, { headers: { accept: 'application/json' } });
+  const answer = await browserFetch(`${server.url}/products/${encodeURIComponent(product)}/api/fill-runs/${encodeURIComponent(runId)}`, { headers: { accept: 'application/json' } });
   if (answer.status !== 200) throw new Error(`${import.meta.path}:1: GET /api/fill-runs/${runId} answered ${String(answer.status)}: ${await answer.text()}`);
   return await answer.json() as never;
 }

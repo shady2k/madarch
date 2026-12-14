@@ -1,3 +1,4 @@
+import { startBrowserServer as startServer, withBrowserProxy } from './browser-session.js';
 import { expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,7 +10,7 @@ import { closeTrace, openTrace, runInTrace } from '../src/obs/trace.js';
 import { createDraft } from '../src/product/draft.js';
 import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
 import { parseBeadsExport } from '../src/product/beads-export.js';
-import { startServer } from '../src/server/http.js';
+
 import { gitEnv } from './git-env.js';
 import { SAMPLE_IDENTITY } from './knowledge-fixture.js';
 import { retainTestStorePreparationOwner } from './prepared-server.js';
@@ -130,11 +131,13 @@ test('beads import reconciles PostgreSQL, preserves provenance and isolates refu
     writeFileSync(join(app, 'index.html'), '<!doctype html>');
     const server = await startServer({ productHome: home, appFolder: app, knowledgeRoot: storeRoot, port: 0, env, log: () => {} });
     try {
-      const write = Bun.spawn([process.execPath, new URL('../scripts/madarch.ts', import.meta.url).pathname,
-        'work', 'comment', child.uid, '--api-url', `${server.url}/products/import-demo`, '--json'], {
-        cwd: checkout, env: { ...process.env, ...env }, stdin: new Blob(['A note from a checkout']), stderr: 'pipe',
+      const [exit, error] = await withBrowserProxy(server.url, async address => {
+        const write = Bun.spawn([process.execPath, new URL('../scripts/madarch.ts', import.meta.url).pathname,
+          'work', 'comment', child.uid, '--api-url', `${address}/products/import-demo`, '--json'], {
+          cwd: checkout, env: { ...process.env, ...env }, stdin: new Blob(['A note from a checkout']), stderr: 'pipe',
+        });
+        return await Promise.all([write.exited, new Response(write.stderr).text()]);
       });
-      const [exit, error] = await Promise.all([write.exited, new Response(write.stderr).text()]);
       expect(exit, error).toBe(0);
       expect((await product.workView(child.uid)).item?.comments).toContainEqual(expect.objectContaining({ text: 'A note from a checkout' }));
     } finally {

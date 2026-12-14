@@ -5,6 +5,7 @@
  *
  * The products are fixtures this test makes; no model runs.
  */
+import { browserFetch } from './browser-session.js';
 import { useFixturePlugins } from './enabled-plugins-fixture.js';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
@@ -45,13 +46,13 @@ function product(name: string, write: (repository: string) => void): string {
 }
 
 const json = async (server: StartedServer, productName: string, path: string): Promise<{ status: number; body: Record<string, unknown> }> => {
-  const answer = await fetch(`${server.url}/products/${productName}${path}`, { headers: { accept: 'application/json' } });
+  const answer = await browserFetch(`${server.url}/products/${productName}${path}`, { headers: { accept: 'application/json' } });
   return { status: answer.status, body: (await answer.json()) as Record<string, unknown> };
 };
 
 /** Presses the fill and follows the status while it runs, answering every answer it saw. */
 async function press(server: StartedServer, name: string): Promise<Record<string, unknown>[]> {
-  const pressed = await fetch(`${server.url}/products/${name}/api/fill-runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agent: null }) });
+  const pressed = await browserFetch(`${server.url}/products/${name}/api/fill-runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agent: null }) });
   expect(pressed.status).toBe(202);
   const seen: Record<string, unknown>[] = [];
   for (let attempt = 0; attempt < 1200; attempt++) {

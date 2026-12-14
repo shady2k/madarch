@@ -3,6 +3,7 @@
  * switcher and the «?» in the top bar, the catalogue's failed-kind badge, and the home's live fill line and incomplete
  * card, photographed at 1440 and 390 in light and dark from a served products home.
  */
+import { browserFetch, browserGoto } from './browser-session.js';
 import { afterAll, beforeAll, describe, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -31,10 +32,10 @@ let base = '';
 async function fill(folder: string, kind: string): Promise<{ state: string; message?: string }> {
   // A products home serves each product below its folder: its commands answer there.
   const productBase = `${base}products/${folder}/`;
-  const pressed = await fetch(`${productBase}api/fill-selected`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected: [kind], pluginsOnly: true }) });
+  const pressed = await browserFetch(`${productBase}api/fill-selected`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected: [kind], pluginsOnly: true }) });
   if (pressed.status !== 202) throw new Error(`fill refused: ${await pressed.text()}`);
   for (let at = 0; at < 240; at += 1) {
-    const status = (await (await fetch(`${productBase}api/status`)).json()) as { fill: { state: string; message?: string } };
+    const status = (await (await browserFetch(`${productBase}api/status`)).json()) as { fill: { state: string; message?: string } };
     if (['done', 'failed', 'stopped'].includes(status.fill.state)) return status.fill;
     await Bun.sleep(500);
   }
@@ -118,7 +119,7 @@ run('the restored items', () => {
     const open = async (path: string): Promise<void> => {
       // The app keeps a change stream open, so `networkidle0` never comes: the page's own frame is the readiness, and
       // then the page's sections — a slow read shows its shapes until the answer stands (madarch-64o5.136).
-      await page.goto(`${base}${path}`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+      await browserGoto(page, `${base}${path}`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
       await page.waitForSelector('[data-testid="wiki-app"], [data-testid="wiki-error"], [data-publication]', { timeout: 60_000 }).catch(() => null);
       for (let at = 0; at < 30; at += 1) {
         const ready = await page.evaluate(() => {
@@ -143,7 +144,7 @@ run('the restored items', () => {
       await page.keyboard.press('Escape');
 
       // The home: the live fill line while a fill runs, then the incomplete card after a later commit.
-      await fetch(`${base}products/alpha/api/fill-runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected: ['code.file'], pluginsOnly: true }) }).catch(() => undefined);
+      await browserFetch(`${base}products/alpha/api/fill-runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected: ['code.file'], pluginsOnly: true }) }).catch(() => undefined);
       await open('products/alpha/');
       // The home's sections stand as soon as their answer comes; a slow read under a running fill shows its shapes, and
       // the picture waits for the sections themselves (madarch-64o5.136).
@@ -157,11 +158,11 @@ run('the restored items', () => {
       }
       await shot('home-live');
       for (let at = 0; at < 120; at += 1) {
-        const status = (await (await fetch(`${base}products/alpha/api/status`)).json()) as { fill: { state: string } };
+        const status = (await (await browserFetch(`${base}products/alpha/api/status`)).json()) as { fill: { state: string } };
         if (['done', 'failed', 'stopped'].includes(status.fill.state)) break;
         await Bun.sleep(500);
       }
-      const after = (await (await fetch(`${base}products/alpha/api/status`)).json()) as { incomplete?: boolean };
+      const after = (await (await browserFetch(`${base}products/alpha/api/status`)).json()) as { incomplete?: boolean };
       if (after.incomplete === true) { await open('products/alpha/'); await shot('home-incomplete'); }
 
       // The catalogue's failed-kind badge on beta, whose fill failed.

@@ -3,6 +3,7 @@
  * its span names the method and the route, and a request still running past the bound warns with the stage it stands in —
  * so a hung API is visible in the trace and the log, and `madarch trace --slow` lists it.
  */
+import { browserFetch } from './browser-session.js';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -82,7 +83,7 @@ describe('the server logs and traces its requests', () => {
   });
 
   test('the request is in the trace with its method and route, and in the log at its start and its end', async () => {
-    const answer = await fetch(`${server!.url}/products/traced/api/status`, { headers: { accept: 'application/json' } });
+    const answer = await browserFetch(`${server!.url}/products/traced/api/status`, { headers: { accept: 'application/json' } });
     expect(answer.status).toBe(200);
     // The spans are written as they end, batched: the file is read once the server's flush has had its moment.
     for (let attempt = 0; attempt < 100; attempt += 1) {

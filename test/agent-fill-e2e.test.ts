@@ -1,3 +1,4 @@
+import { browserFetch, browserSession, startBrowserServer as startServer } from './browser-session.js';
 import { agentFixtureProgram, startAgentFixtureObserver } from './agent-fixture-observer.js';
 import { createHash } from 'node:crypto';
 import { fillCliPeer } from './fill-cli-peer.js';
@@ -8,7 +9,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { parseDocument, stringify } from 'yaml';
 import { prepareStore } from '../src/adapters/prepare-store.js';
 import { connectAcpAgent } from '../src/fill/acp.js';
@@ -28,7 +29,7 @@ import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/p
 import { createDatabaseOwner } from '../src/adapters/database-owner.js';
 import { executeGraphql } from '../src/graph/graphql-execute.js';
 import { makeProduct } from './knowledge-fixture.js';
-import { startServer } from '../src/server/http.js';
+
 import { activateTestProduct, retainTestStorePreparationOwner } from './prepared-server.js';
 
 const roots: string[] = [];
@@ -461,7 +462,8 @@ writeFileSync(${JSON.stringify(ready)}, server.url);
       if (!existsSync(ready)) return undefined;
       return readFileSync(ready, 'utf8') || undefined;
     });
-    const pressed = await fetch(`${originalUrl}/api/fill-runs`, {
+    const originalFetch = await browserSession(originalUrl, dirname(f.product));
+    const pressed = await originalFetch(`${originalUrl}/api/fill-runs`, {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ selected: ['doc.decision'], agent: 'opencode', tokenCap: 1_000, ...(bounded ? { maxUnits: 1000, retries: 0 } : {}) }),
     });
@@ -478,7 +480,7 @@ writeFileSync(${JSON.stringify(ready)}, server.url);
     replacement = await startServer(options);
     const runPath = `${replacement.url}/api/fill-runs/${encodeURIComponent(body.runId)}`;
     const run = async () => {
-      const response = await fetch(runPath);
+      const response = await browserFetch(runPath);
       const payload = await response.json() as { run?: { runId: string; state: string } };
       if (!response.ok || payload.run === undefined) throw new Error(`${import.meta.path}: ${runPath} answered ${response.status}: ${JSON.stringify(payload)}`);
       return payload.run;
@@ -486,7 +488,7 @@ writeFileSync(${JSON.stringify(ready)}, server.url);
     expect(await run()).toMatchObject({ runId: body.runId, state: 'running' });
     expect(started()).toEqual([first]);
     if (action === 'stop') {
-      const stop = await fetch(`${replacement.url}/api/fill-runs/${encodeURIComponent(body.runId)}/stop`, {
+      const stop = await browserFetch(`${replacement.url}/api/fill-runs/${encodeURIComponent(body.runId)}/stop`, {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ confirm: true }),
       });
       expect(stop.status).toBe(409);
@@ -506,7 +508,7 @@ writeFileSync(${JSON.stringify(ready)}, server.url);
     if (finished.state !== 'succeeded') {
       throw new Error(`${import.meta.path}: the reattached run did not succeed: ${JSON.stringify(finished)}`);
     }
-    const response = await fetch(`${replacement.url}/graphql`, {
+    const response = await browserFetch(`${replacement.url}/graphql`, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: DECISION_QUERY }),
     });
     const result = await response.json() as { data?: { allDocDecision: { edges: { node: { legacyId: string } }[] } } };
