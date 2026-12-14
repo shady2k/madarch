@@ -1,4 +1,4 @@
-import { browserFetch, withBrowserProxy, startBrowserServer as startServer } from './browser-session.js';
+import { browserFetch, issueCliToken, startBrowserServer as startServer } from './browser-session.js';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { KnowledgeProduct } from '../src/knowledge/product.js';
 import { callProductTool, agentSource } from './product-command-fixture.js';
@@ -112,12 +112,13 @@ test('wiki, CLI and the agent writer journal the configured person under one dur
 
     configureAuthor('Renamed Person');
     const renamedAuthor = { id: person.uid, label: 'Renamed Person' };
-    const [exit, cli, stderr] = await withBrowserProxy(server.url, async address => {
-      const child = Bun.spawn([process.execPath, new URL('../scripts/madarch.ts', import.meta.url).pathname,
-        'entity', 'update', 'note', created.entity.uid, '--field', 'title=From the CLI', '--json',
-        '--api-url', `${address}/products/authored`], { stdout: 'pipe', stderr: 'pipe' });
-      return await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+    const token = await issueCliToken(server.url, home);
+    const child = Bun.spawn([process.execPath, new URL('../scripts/madarch.ts', import.meta.url).pathname,
+      'entity', 'update', 'note', created.entity.uid, '--field', 'title=From the CLI', '--json',
+      '--api-url', `${server.url}/products/authored`], {
+      stdout: 'pipe', stderr: 'pipe', env: { ...process.env, MADARCH_TOKEN: token },
     });
+    const [exit, cli, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
     expect(exit, stderr + cli).toBe(0);
     expect(JSON.parse(cli).author).toEqual(renamedAuthor);
     expect(cli).not.toContain(privateEmail);

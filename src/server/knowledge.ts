@@ -9,14 +9,12 @@
  * after each commit, and a comment now and then so a quiet product keeps its
  * connection.
  */
-import { failure, suppliedAuthorship } from '../operations/contract.js';
-import { operationResponse } from './operations.js';
-import { invalidRequest, issuePath, queryRefusal } from './request-validation.js';
+import { suppliedAuthorship } from '../operations/contract.js';
 import { decodeSourceResponse, type SourceLanguage } from '../page-contract/source-response.js';
 import { z } from 'zod';
 import { here } from '../model/raise.js';
 import { commandRequests, queryRequests } from './knowledge-contract.js';
-import { GraphRefusal } from '../graph/validation.js';
+import { fieldPath, GraphRefusal } from '../graph/validation.js';
 import { parseRequest, readRequests } from '../graph/door-contract.js';
 import { AuthoredRefusal } from '../graph/authored.js';
 import type { ResetPlan } from '../knowledge/reset.js';
@@ -99,7 +97,7 @@ const SOURCE_VIEW_BYTES = 2 * 1024 * 1024;
 
 /** A write that is not JSON could be a form another site posted without a preflight: refused. */
 function notJson(request: Request): string | undefined {
-  return request.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() === 'application/json' ? undefined : 'the request body is JSON and says so (content-type: application/json)';
+  return request.headers.get('content-type')?.toLowerCase().includes('application/json') === true ? undefined : 'the request body is JSON and says so (content-type: application/json)';
 }
 
 /**
@@ -117,6 +115,8 @@ function foreign(request: Request): string | undefined {
 function reads(request: Request): boolean {
   return request.method === 'GET' || request.method === 'HEAD';
 }
+
+const emptyRequest = z.strictObject({});
 
 export function createKnowledgePart(
   makers: Pick<ReplyMaker, 'json' | 'refused'> & { errorLog: (line: string) => void },
@@ -137,25 +137,6 @@ export function createKnowledgePart(
   };
   const guarded = (what: string, work: (request: Request) => Promise<Handled>, needsPublication = true, allowPending = false) => async (request: Request): Promise<Handled> => {
     try {
-      const reading = reads(request);
-      const url = new URL(request.url);
-      const querySchema = reading ? queryRequests[what] : undefined;
-      const badQuery = queryRefusal(url, querySchema);
-      if (badQuery !== undefined) return { response: badQuery };
-      if (!reading) {
-        const commandSchema = commandRequests[what] ?? (what === 'run a GraphQL query' ? readRequests.graph_query : z.strictObject({}));
-        if (request.body !== null && notJson(request) !== undefined) {
-          return { response: operationResponse(failure('UNSUPPORTED_MEDIA_TYPE', 'Expected application/json.', '/content-type')) };
-        }
-        const body = request.body === null ? {} : await request.clone().json().catch(() => undefined);
-        const authorship = suppliedAuthorship(body);
-        if (authorship !== undefined) return { response: invalidRequest('/' + authorship, 'The server derives authorship from the credential.') };
-        const checked = commandSchema.safeParse(body);
-        if (!checked.success) {
-          const issue = checked.error.issues[0]!;
-          return { response: invalidRequest(issuePath(issue), issue.message) };
-        }
-      }
       // Identity and product selection read no catalogue or schema and remain available during startup.
       const publication = needsPublication ? blockedPublication(allowPending) : undefined;
       if (publication !== undefined) {
@@ -167,9 +148,28 @@ export function createKnowledgePart(
         if (publication.status === 'pending') response.headers.set('retry-after', '1');
         return { response, refusal: `${here()}: ${publication.detail}` };
       }
-      const kind = querySchema === undefined ? undefined : url.searchParams.get('kind') ?? undefined;
-      if (kind !== undefined && !await product.publishedKindDeclared(kind, what === 'read the graph verdicts')) {
-        return { response: invalidRequest('/kind', 'Supply a declared kind.') };
+      const reading = reads(request);
+      const query = new URL(request.url).searchParams;
+      const values = Object.fromEntries(query);
+      for (const key of Object.keys(values)) {
+        if (query.getAll(key).length > 1) throw new GraphRefusal(fieldPath('', key), 'one selector value', query.getAll(key));
+      }
+      parseRequest((reading ? queryRequests[what] : undefined) ?? emptyRequest, values);
+      if (reading) {
+        const kind = values['kind'];
+        if (kind !== undefined && !await product.publishedKindDeclared(kind, what === 'read the graph verdicts')) {
+          throw new GraphRefusal('/kind', 'declared kind', kind);
+        }
+      } else if (what !== 'run a GraphQL query') {
+        const raw = await request.clone().text();
+        let body: unknown = {};
+        if (raw !== '') {
+          try { body = JSON.parse(raw) as unknown; }
+          catch { throw new GraphRefusal('', 'JSON object', raw); }
+        }
+        const authorship = suppliedAuthorship(body);
+        if (authorship !== undefined) throw new GraphRefusal(fieldPath('', authorship), 'server-derived authorship', null);
+        parseRequest(commandRequests[what] ?? emptyRequest, body);
       }
       return await work(request);
     } catch (error) {

@@ -128,6 +128,10 @@ export const operationPathValue = z.string().refine(value =>
     return char !== '/' && char !== '\\' && code >= 32 && code !== 127;
   }), 'Supply a valid path parameter.');
 
+// An attempt unit is an opaque identifier whose encoded route parameter can contain slashes.
+export const attemptUnitPathValue = z.string().refine(value =>
+  value.split('/').every(segment => operationPathValue.safeParse(segment).success), 'Supply a valid fill unit identity.');
+
 export function issuePath(issue: z.core.$ZodIssue): string {
   const parts = issue.code === 'unrecognized_keys' ? [...issue.path, issue.keys[0]!] : issue.path;
   return parts.map(part => '/' + String(part).replaceAll('~', '~0').replaceAll('/', '~1')).join('').slice(0, 512);

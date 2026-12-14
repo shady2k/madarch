@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { Command } from 'commander';
 import { basename, resolve } from 'node:path';
 import { productWikiBase } from '../knowledge/addresses.js';
-import { failure, issuePath, operationNoteHeader, operationPathValue, suppliedAuthorship, type Operation } from '../operations/contract.js';
+import { attemptUnitPathValue, failure, issuePath, operationNoteHeader, operationPathValue, suppliedAuthorship, type Operation } from '../operations/contract.js';
 import { decodeValue, operationPath } from '../operations/http-values.js';
 import { operations } from '../operations/registry.js';
 import type { WorkImportReport } from '../operations/work.js';
@@ -145,7 +145,8 @@ async function request(entry: Operation, options: LocationOptions, input: Record
       pathNames.add(key);
       const value = entry.command![1] === 'unit'
         ? (key === 'run' ? process.env.MADARCH_RUN_ID : process.env.MADARCH_UNIT_ID) : input[key];
-      if (!operationPathValue.safeParse(value).success) {
+      const pathValue = runToken !== undefined && key === 'unit' ? attemptUnitPathValue : operationPathValue;
+      if (!pathValue.safeParse(value).success) {
         throw new Error(`Supply a valid ${key} identity.`);
       }
       return encodeURIComponent(value as string);
@@ -389,8 +390,8 @@ export function configureOperationCommands(root: Command, name: string, accept: 
         if (options.stdin) {
           if (args.some((_, index) => values[index] !== undefined) || parameters.length !== 0) throw new Error('--stdin cannot be combined with arguments or operation options.');
           stdin = await Bun.stdin.text();
-          const held: unknown = JSON.parse(stdin);
           if (entry.command![1] !== 'unit') {
+            const held: unknown = JSON.parse(stdin);
             if (held === null || typeof held !== 'object' || Array.isArray(held)) throw new Error('--stdin requires one JSON object.');
             input = held as Record<string, unknown>;
           }
@@ -429,11 +430,12 @@ export function configureOperationCommands(root: Command, name: string, accept: 
       }
       const selected = value === undefined && variants.length > 1 ? variants[0]! : entry;
       const validLocation = locationSchema.safeParse(Object.fromEntries(Object.entries(options).filter(([name]) => Object.hasOwn(locationSchema.shape, name))));
+      // The attempt listener validates against the live command contract and records refusals for replay.
       const operationInput = selected.method === undefined || selected.method === 'GET' || selected.permission === 'author' || selected.permission === 'work'
         ? input : Object.fromEntries(Object.entries(input).filter(([name]) => !selected.path?.split('/').includes(':' + name)));
-      const validated = selected.input.safeParse(selected.command![1] === 'unit' ? JSON.parse(stdin!) : operationInput);
+      const validated = audience === 'published' ? selected.input.safeParse(operationInput) : undefined;
       const authorship = selected.method === 'GET' ? undefined : suppliedAuthorship(input);
-      const invalid = validLocation.error?.issues[0] ?? validated.error?.issues[0];
+      const invalid = validLocation.error?.issues[0] ?? validated?.error?.issues[0];
       if (authorship !== undefined || invalid !== undefined) {
         printAnswer(failure('INVALID_ARGUMENT', authorship === undefined ? invalid!.message : 'The server derives authorship from the credential.',
           authorship === undefined ? issuePath(invalid!) : '/' + authorship).answer, options.json === true);

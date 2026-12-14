@@ -1,4 +1,4 @@
-import { startBrowserServer as startServer, withBrowserProxy } from './browser-session.js';
+import { startBrowserServer as startServer, issueCliToken } from './browser-session.js';
 import { expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -129,15 +129,14 @@ test('beads import reconciles PostgreSQL, preserves provenance and isolates refu
     const app = join(root, 'app');
     mkdirSync(app);
     writeFileSync(join(app, 'index.html'), '<!doctype html>');
-    const server = await startServer({ productHome: home, appFolder: app, knowledgeRoot: storeRoot, port: 0, env, log: () => {} });
+    const server = await startServer({ productHome: home, appFolder: app, knowledgeRoot: storeRoot, port: 0, env, fillProcess: false, log: () => {} });
     try {
-      const [exit, error] = await withBrowserProxy(server.url, async address => {
-        const write = Bun.spawn([process.execPath, new URL('../scripts/madarch.ts', import.meta.url).pathname,
-          'work', 'comment', child.uid, '--api-url', `${address}/products/import-demo`, '--json'], {
-          cwd: checkout, env: { ...process.env, ...env }, stdin: new Blob(['A note from a checkout']), stderr: 'pipe',
-        });
-        return await Promise.all([write.exited, new Response(write.stderr).text()]);
+      const token = await issueCliToken(server.url, home);
+      const write = Bun.spawn([process.execPath, new URL('../scripts/madarch.ts', import.meta.url).pathname,
+        'work', 'comment', child.uid, '--api-url', `${server.url}/products/import-demo`, '--json'], {
+        cwd: checkout, env: { ...process.env, ...env, MADARCH_TOKEN: token }, stdin: new Blob(['A note from a checkout']), stderr: 'pipe',
       });
+      const [exit, error] = await Promise.all([write.exited, new Response(write.stderr).text()]);
       expect(exit, error).toBe(0);
       expect((await product.workView(child.uid)).item?.comments).toContainEqual(expect.objectContaining({ text: 'A note from a checkout' }));
     } finally {

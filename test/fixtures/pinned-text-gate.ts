@@ -8,7 +8,7 @@ import { operations } from '../../src/operations/registry.js';
 import { operationPath } from '../../src/operations/http-values.js';
 import { localSignInUrl } from '../../scripts/local-sign-in.js';
 import type { Operation } from '../../src/operations/contract.js';
-import { browserFetch, completeBrowserFill, registerBrowserListener, withBrowserProxy } from '../browser-session.js';
+import { browserFetch, completeBrowserFill, registerBrowserListener, issueCliToken } from '../browser-session.js';
 import type { TestDatabaseOwner } from '../test-database.js';
 
 export const PINNED_PHRASE = 'amber kestrels reconcile invoices';
@@ -53,13 +53,14 @@ export async function runReleasePinnedTextGate(
   const route = '/' + randomUUID();
   let gate: Promise<readonly object[]> | undefined;
   let publicUrl = '';
+  let publicToken = '';
   const rendezvous = Bun.serve({
     hostname: '127.0.0.1', port: 0, idleTimeout: 185,
     async fetch(request) {
       if (request.method !== 'POST' || new URL(request.url).pathname !== route) return new Response(null, { status: 404 });
       if (gate !== undefined) return new Response('The gate already has its attempt.', { status: 409 });
       const attempt = await request.json() as Attempt;
-      gate = runPinnedTextGate(binary, attempt, route, owner, publicUrl);
+      gate = runPinnedTextGate(binary, attempt, route, owner, publicUrl, publicToken);
       try {
         return Response.json(await gate);
       } catch (error) {
@@ -112,10 +113,19 @@ export async function runReleasePinnedTextGate(
       throw new Error(`${statusUrl}: The daemon did not publish the catalogue (${lastStatus}).\n${tail}`);
     }
 
+    publicToken = await issueCliToken(address, home);
     await completeBrowserFill(browserFetch, publicUrl, { selected: ['domain'], agent: 'codex', retries: 0 }, 240_000);
     if (gate === undefined) throw new Error(`${import.meta.path}: The confined ACP peer never reached its prompt.`);
     await gate;
     await verify();
+  } catch (error) {
+    // The public run can reach its terminal state before the fixture reports the rejected call.
+    if (gate !== undefined) await gate;
+    const daemonLog = Bun.file(join(home, '.madarch-daemon.log'));
+    const diagnostics = await daemonLog.exists() ? (await daemonLog.text()).split('\n')
+      .filter(line => line.includes('madarch fill:') || line.includes('"level":"error"')).slice(-12) : [];
+    if (diagnostics.length > 0) throw new Error([String(error), ...diagnostics].join('\n'), { cause: error });
+    throw error;
   } finally {
     closeSession?.();
     await rendezvous.stop(true);
@@ -130,7 +140,7 @@ function operation(id: string): Operation {
 }
 
 async function runPinnedTextGate(
-  binary: string, attempt: Attempt, route: string, owner: TestDatabaseOwner, publicUrl: string,
+  binary: string, attempt: Attempt, route: string, owner: TestDatabaseOwner, publicUrl: string, publicToken: string,
 ): Promise<readonly object[]> {
   const { port, url, token, run, unit } = attempt;
   if (!port || !url || !token || !run || !unit) throw new Error(`${import.meta.path}:136: The fill did not grant an attempt endpoint.`);
@@ -235,13 +245,12 @@ async function runPinnedTextGate(
   const key = { name: 'Invoice reconciliation' };
   // The published API and CLI still share the text index. The attempt's Git search already answered while it was cold.
   const publicSearch = async () => {
-    const product = new URL(publicUrl);
     const args = ['graph', 'search', PINNED_PHRASE, '--limit', '20', '--json'];
     const address = `${publicUrl}${graphSearch.path}?query=${encodeURIComponent(PINNED_PHRASE)}&limit=20`;
     const response = await browserFetch(address, { signal: AbortSignal.timeout(15_000) });
     expect(response.status).toBe(200);
     const raw = await response.json();
-    const cli = await withBrowserProxy(product.origin, proxy => runCli([binary, ...args, '--api-url', proxy + product.pathname], {}));
+    const cli = await runCli([binary, ...args, '--api-url', publicUrl], { MADARCH_TOKEN: publicToken });
     expect(cli.code, cli.stderr).toBe(0);
     const actual = graphSearch.output.parse(JSON.parse(cli.stdout));
     const expected = graphSearch.output.parse(raw);

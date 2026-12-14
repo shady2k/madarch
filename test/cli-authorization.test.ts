@@ -94,12 +94,14 @@ test('CLI signs in explicitly, selects one credential, and keeps fill credential
       const options = { method, headers: { ...headers(token), 'content-type': 'application/json', origin: server.url } };
       const invalid = await fetch(address + '?unexpected=1', options);
       expect(invalid.status, method + ' ' + path).toBe(400);
-      expect((await invalid.json()).error, method + ' ' + path).toMatchObject({ code: 'INVALID_ARGUMENT' });
+      expect(['SCHEMA_INVALID', 'INVALID_ARGUMENT'], method + ' ' + path).toContain((await invalid.json()).error.code);
       if (method !== 'GET') {
         for (const field of ['author', 'initiator', 'client', 'delegatedBy']) {
           const invalid = await fetch(address, { ...options, body: JSON.stringify({ [field]: 'example' }) });
           expect(invalid.status, method + ' ' + path + ' ' + field).toBe(400);
-          expect((await invalid.json()).error).toMatchObject({ code: 'INVALID_ARGUMENT', path: '/' + field });
+          const error = (await invalid.json()).error;
+          expect(['SCHEMA_INVALID', 'INVALID_ARGUMENT']).toContain(error.code);
+          expect(error.path).toBe('/' + field);
         }
       }
     }

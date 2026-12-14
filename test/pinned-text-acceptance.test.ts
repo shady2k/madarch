@@ -14,7 +14,7 @@
  * silently skips is no acceptance — and without it the case is skipped, as the wiki's real builds are without
  * `MADARCH_WIKI_E2E`.
  */
-import { browserFetch, withBrowserProxy, startBrowserServer as startServer } from './browser-session.js';
+import { browserFetch, issueCliToken, startBrowserServer as startServer } from './browser-session.js';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -151,14 +151,15 @@ test.skipIf(!ACCEPTANCE)('graph.search finds a pinned blob through published RES
     writeFileSync(join(appFolder, 'index.html'), '<!doctype html><title>Pinned text fixture</title>');
     server = await startServer({ productHome: HOME, appFolder, fillProcess: false, port: 0, log: () => undefined });
     const base = server.url + productWikiBase(basename(product));
-    const runCli = (args: string[], status = 0) => withBrowserProxy(server!.url, async address => {
-      const child = Bun.spawn([binary, ...args, '--api-url', address + productWikiBase(basename(product))], {
-        stdout: 'pipe', stderr: 'pipe', env: process.env,
+    const token = await issueCliToken(server.url, HOME);
+    const runCli = async (args: string[], status = 0) => {
+      const child = Bun.spawn([binary, ...args, '--api-url', base], {
+        stdout: 'pipe', stderr: 'pipe', env: { ...process.env, MADARCH_TOKEN: token },
       });
       const [code, out, err] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
       if (code !== status) throw new Error(`madarch ${args.join(' ')}: expected exit ${status}, got ${code}. ${err} ${out}`);
       return out;
-    });
+    };
     const needle = 'beta gamma';
     const searchArgs = ['graph', 'search', needle, '--limit', '20', '--json'];
     const searchUrl = `${base}${graphSearch.path!}?query=${encodeURIComponent(needle)}&limit=20`;

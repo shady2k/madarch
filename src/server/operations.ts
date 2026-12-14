@@ -1,7 +1,7 @@
 import type { Hono } from 'hono';
 import { stripEngineLocation } from './engine-location.js';
 import type { UnitToolAnswer } from '../fill/commands/types.js';
-import { failure, operationError, operationNoteHeader, operationPathValue, suppliedAuthorship, type Operation, type OperationContext } from '../operations/contract.js';
+import { attemptUnitPathValue, failure, operationError, operationNoteHeader, operationPathValue, suppliedAuthorship, type Operation, type OperationContext } from '../operations/contract.js';
 import { decodeValue, operationPath } from '../operations/http-values.js';
 import { describeOperation, visibleOperations } from '../operations/registry.js';
 
@@ -53,7 +53,8 @@ export function mountOperations<E extends import('hono').Env>(
           }
         }
         for (const [name, value] of Object.entries(params)) {
-          if (!operationPathValue.safeParse(value).success) {
+          const pathValue = scope.audience === 'attempt' && name === 'unit' ? attemptUnitPathValue : operationPathValue;
+          if (!pathValue.safeParse(value).success) {
             return operationResponse(failure('INVALID_ARGUMENT', 'Supply a valid path parameter.', '/' + name));
           }
         }
@@ -67,7 +68,7 @@ export function mountOperations<E extends import('hono').Env>(
           if (raw.body === null && (entry.method === 'DELETE' || entry.permission === 'fill')) input = {};
           else {
             const type = raw.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
-            if (type !== 'application/json') {
+            if ((writesProduct || entry.permission === 'fill') && type !== 'application/json') {
               return operationResponse(failure('UNSUPPORTED_MEDIA_TYPE', 'Expected application/json.'));
             }
             let body: unknown;

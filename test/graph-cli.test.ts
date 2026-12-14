@@ -68,7 +68,7 @@ test('graph subcommands and their help are available through the public entry po
 
 test('path reads and problem reports share the scoped run client', async () => {
   const received: unknown[] = [];
-  const run = startFillRunHttp('commander-fixture', 'unit', undefined, async request => {
+  const run = startFillRunHttp('commander-fixture', 'stage/unit', undefined, async request => {
     const url = new URL(request.url);
     received.push([url.pathname, request.method === 'GET' ? Object.fromEntries(url.searchParams) : await request.json()]);
     return Response.json({ data: 'accepted' });
@@ -97,7 +97,7 @@ test('path reads and problem reports share the scoped run client', async () => {
     expect(received).toEqual([
       ['/api/attempt/source/grep', { text: 'Orchid', path: 'docs' }],
       ['/api/attempt/source/cat', { paths: ['docs/a.md:1-2', 'docs/b.md'] }],
-      ['/api/fill-runs/commander-fixture/units/unit/report-problem', problem],
+      ['/api/fill-runs/commander-fixture/units/stage%2Funit/report-problem', problem],
     ]);
   } finally {
     await run.close();

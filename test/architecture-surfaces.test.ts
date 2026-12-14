@@ -19,6 +19,10 @@ import { z } from 'zod';
 import { operationError } from '../src/operations/contract.js';
 import { operations, describeOperation } from '../src/operations/registry.js';
 import { mountOperations } from '../src/server/operations.js';
+import { createHttpAccess } from '../src/server/browser-authorization.js';
+import { browserAuthorization } from '../src/adapters/browser-authorization.js';
+import { prepareBrowserAuthorization } from '../src/adapters/schemas/browser-authorization.js';
+import { issueCliToken } from './browser-session.js';
 import { startAgentGraph } from '../src/fill/attempt-api.js';
 import { sharedGraphRead } from '../src/graph/shared-reads.js';
 import { publishValidatedManifests, validateProductManifests } from '../src/graph/manifest-publication.js';
@@ -258,7 +262,9 @@ test('real wire answers and refusals pass the operation\'s own Zod schemas', asy
     const source = { owner, folder: draft.folder };
     const read = sharedGraphRead(source);
     const handler = publishedHandler(publishedScope(async () => read.validated));
-    const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: handler });
+    const authorization = browserAuthorization(await prepareBrowserAuthorization(home));
+    const access = createHttpAccess({ authorization, appFolder: undefined, daemonToken: undefined });
+    const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: request => access.fetch(request, handler) });
     const attempt = startAgentGraph(source, { runId: 'wire-run', unitId: 'wire-unit' });
     const search = operations.find(entry => entry.id === 'graph.search')!;
     try {
@@ -266,9 +272,12 @@ test('real wire answers and refusals pass the operation\'s own Zod schemas', asy
       const bad = { ...good, limit: 51 };
       const url = new URL('/api/graph/search', server.url);
       url.search = new URLSearchParams({ query: good.query, includeCatalogue: 'true', kinds: 'catalogue' }).toString();
-      const ok = await fetch(url);
+      expect((await fetch(url)).status).toBe(401);
+      const token = await issueCliToken(server.url.origin, home);
+      const headers = { authorization: `Bearer ${token}` };
+      const ok = await fetch(url, { headers });
       url.searchParams.set('limit', '51');
-      const refused = await fetch(url);
+      const refused = await fetch(url, { headers });
       const success = await ok.json();
       const error = await refused.json();
       expect(ok.status, JSON.stringify(success)).toBe(200);
@@ -277,7 +286,7 @@ test('real wire answers and refusals pass the operation\'s own Zod schemas', asy
       expect(operationError.parse(error).error).toMatchObject({ code: 'INVALID_ARGUMENT', path: '/limit' });
 
       {
-        const env = { ...process.env, MADARCH_API_URL: server.url.origin, MADARCH_RUN_TOKEN: undefined };
+        const env = { ...process.env, MADARCH_API_URL: server.url.origin, MADARCH_RUN_TOKEN: undefined, MADARCH_TOKEN: token };
         const cli = async (args: string[], input?: object) => {
           const child = Bun.spawn([process.execPath, 'scripts/madarch.ts', ...args, '--json'], {
             cwd: root, env, stdin: input === undefined ? 'ignore' : new Blob([JSON.stringify(input)]), stdout: 'pipe', stderr: 'pipe',
@@ -309,6 +318,7 @@ test('real wire answers and refusals pass the operation\'s own Zod schemas', asy
     } finally {
       await attempt.close();
       await server.stop(true);
+      await authorization.close();
     }
   } finally {
     await owner.close();
