@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { createDatabaseOwner, leaseStoreCluster, clusterDatabases, renameClusterDatabase, type DatabaseOwner } from './database-owner.js';
 import { prepareStore } from './prepare-store.js';
 import { graphSchemaStamp } from './schemas/graph-definition.js';
+import type { GraphContract } from '../graph/contract.js';
 import { withManifestContract } from '../graph/manifest-contract.js';
 import { registerSystemSource } from '../graph/system-installation.js';
 import type { PreparationRequest } from '../product/store-preparation.js';
@@ -124,4 +125,9 @@ export async function withStorePreparationOwner<T>(work: () => Promise<T>): Prom
     const results = await Promise.allSettled([...owners.values()].map((owner) => owner.close()));
     for (const result of results) if (result.status === 'rejected') throw result.reason;
   }
+}
+
+/** Prepare generated assertions for an offline key transition, preserving every stored identity. */
+export async function prepareKeyTransitionStore(owner: DatabaseOwner, contract: GraphContract): Promise<void> {
+  await prepareStore(owner, { contract, preserveExisting: true });
 }

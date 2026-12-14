@@ -4,6 +4,7 @@
   "entry": [
     "src/product/fill-sandbox-entry.ts!",
     "scripts/madarch.ts!",
+    "scripts/apply-key-transition.ts!",
     "src/plugin-sdk.ts!",
     "src/assertion-prerequisites.ts!",
     "wiki/app/index.html!",

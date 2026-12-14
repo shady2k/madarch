@@ -81,7 +81,7 @@ describe('the templates madarch init offers', () => {
     const stand = readKinds(extracted);
     if (!originals.present || !stand.present) throw new Error('the starter has no catalogue');
     expect(originals.manifest.kinds.get('doc.term')?.key).toEqual(['identifier']);
-    expect(originals.manifest.edges?.has('term.in-domain')).toBe(true);
+    expect(originals.manifest.edges?.has('term.in-domain')).toBe(false);
     expect(originals.manifest.edges?.has('doc.term-usage')).toBe(false);
     expect(() => seedStarterSet(authored, 'extracted-glossary')).toThrow('requires a new product catalogue');
     expect(stand.manifest.kinds.get('doc.term')?.key).toEqual(['name']);

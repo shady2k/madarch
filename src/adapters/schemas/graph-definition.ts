@@ -161,6 +161,7 @@ export function generateContractStatements(declared: GraphContract) {
     END $$`);
     const valueChecks: string[] = [];
     const keyChecks: string[] = [];
+    const keyOwners: string[] = [];
     const keyedKinds = contract.vertex.filter(kind => kind.key.length > 0);
     const valueTables = (sort: 'vertex'|'edge') => Object.fromEntries(contract[sort].map(kind => [kind.name,
       Object.fromEntries(['$exists',...kind.fields.map(field => field.name)].map(property => [property,assertionValueTableName(kind.name,sort,property)]))]));
@@ -190,22 +191,42 @@ export function generateContractStatements(declared: GraphContract) {
               bad_id:=candidate_id; violation:=candidate_code;
             END IF; END IF;`);
           if (sort === 'vertex' && 'key' in kind && kind.key.includes(field.name)) {
-            const projected = field.type === 'json' ? `n.key->${literal(field.name)}` : `(n.key->>${literal(field.name)})::${sqlType(field)}`;
-            keyChecks.push(`SELECT n.id,${literal(kind.name)}::text AS kind,${literal(field.name)}::text AS property
-              FROM jsonb_array_elements_text(changed_keys->${literal(kind.name)}) changed(id) CROSS JOIN LATERAL (SELECT * FROM node WHERE id=changed.id::bigint AND entity_id=(SELECT id FROM entity WHERE name=${literal(kind.name)}) OFFSET 0) n CROSS JOIN LATERAL (
-                SELECT count(v.assertion_id) AS total,
+            const property = literal(field.name);
+            const projected = field.type === 'json' ? `owner.key->${property}` : `(owner.key->>${property})::${sqlType(field)}`;
+            keyChecks.push(`SELECT owner.id,${literal(kind.name)}::text AS kind,${property}::text AS property
+              FROM key_owners owner CROSS JOIN LATERAL (
+                SELECT count(v.assertion_id) FILTER (WHERE attachment.to_node=owner.key_id) AS total,
                   bool_or(a.operation<>'assert' OR a.language IS NOT NULL OR v.value IS DISTINCT FROM ${projected}) AS contradictory
-                FROM (SELECT id FROM edge WHERE to_node=n.id OFFSET 0) attachment
+                FROM (SELECT id,to_node FROM edge WHERE to_node=owner.key_id
+                  UNION ALL SELECT id,to_node FROM edge WHERE to_node=owner.id AND owner.key_id<>owner.id) attachment
                 CROSS JOIN LATERAL (SELECT assertion_id FROM assertion_vertex_subject WHERE subject_edge_id=attachment.id OFFSET 0) s
                 CROSS JOIN LATERAL (SELECT * FROM assertion WHERE assertion_id=s.assertion_id OFFSET 0) a
                 LEFT JOIN LATERAL (SELECT * FROM "${table}" WHERE assertion_id=a.assertion_id OFFSET 0) v ON true
-                WHERE a.property=${literal(field.name)}
+                WHERE a.property=${property}
               ) checked
-              WHERE n.entity_id=(SELECT id FROM entity WHERE name=${literal(kind.name)})
-                AND (NOT (n.key ? ${literal(field.name)}) OR checked.total=0 OR checked.contradictory)`);
+              WHERE owner.kind=${literal(kind.name)} AND (owner.key_id IS NULL OR checked.total=0 OR checked.contradictory)`);
           }
         }
       }
+    }
+
+    for (const kind of keyedKinds) {
+      const kindName = "'" + kind.name.replaceAll("'", "''") + "'";
+      const fields = `ARRAY[${kind.key.map(name => "'" + name.replaceAll("'", "''") + "'").join(',')}]::text[]`;
+      keyOwners.push(`SELECT n.id,${kindName}::text AS kind,
+        CASE WHEN n.key ?& ${fields} THEN n.id WHEN aliases.total=1 THEN aliases.id END AS key_id,
+        CASE WHEN n.key ?& ${fields} THEN n.key WHEN aliases.total=1 THEN aliases.key END AS key
+        FROM jsonb_to_recordset(changed_keys->${kindName}) changed(id bigint,ctx bigint)
+        CROSS JOIN LATERAL (SELECT * FROM node WHERE id=changed.id OFFSET 0) n
+        LEFT JOIN LATERAL (
+          SELECT count(*) AS total,min(candidate.id) AS id,(array_agg(candidate.key))[1] AS key
+          FROM (SELECT n.id WHERE NOT n.key ?& ${fields}) legacy
+          CROSS JOIN LATERAL graph_merge_members(legacy.id,changed.ctx,key_instant,key_instant) member(id)
+          CROSS JOIN LATERAL (SELECT * FROM node WHERE id=member.id OFFSET 0) candidate
+          WHERE candidate.id<>n.id AND candidate.entity_id=n.entity_id AND candidate.identity_scope=n.identity_scope
+            AND candidate.key ?& ${fields} AND candidate.key-${fields}='{}'::jsonb
+            AND graph_merge_target(n.id,changed.ctx,key_instant,key_instant)=n.id
+        ) aliases ON NOT n.key ?& ${fields}`);
     }
 
     // Deferred checks see the final operation, never a half-created child (0039.28).
@@ -265,30 +286,36 @@ export function generateContractStatements(declared: GraphContract) {
       $$`);
     }
     // 0039.20/32: immutable aliases and endpoints, selected through graph merge records.
-    statements.push(`CREATE OR REPLACE FUNCTION graph_merge_target(subject bigint,ctx bigint,valid_at timestamptz DEFAULT clock_timestamp(),recorded_cutoff timestamptz DEFAULT clock_timestamp()) RETURNS bigint LANGUAGE plpgsql STABLE AS $$
-      BEGIN
-        IF NOT EXISTS(SELECT 1 FROM node WHERE entity_id=(SELECT id FROM entity WHERE name='system.merge')) THEN RETURN subject; END IF;
-        RETURN (WITH RECURSIVE layers AS (
-          SELECT c.id,c.parent,c.parent_recorded_seq,NULL::bigint AS cutoff,0 AS depth FROM context c WHERE c.id=ctx
-          UNION ALL SELECT c.id,c.parent,c.parent_recorded_seq,least(l.cutoff,l.parent_recorded_seq),l.depth+1 FROM context c JOIN layers l ON c.id=l.parent
-        ), visible_states AS (
-          SELECT attachment.to_node AS merge_id,a.operation,v.value,a.valid_from,a.valid_to,a.recorded_sequence,l.depth,
-            min(l.depth) OVER (PARTITION BY attachment.to_node) AS nearest
-          FROM assertion a JOIN assertion_vertex_subject av ON av.assertion_id=a.assertion_id
-          JOIN edge attachment ON attachment.id=av.subject_edge_id
+    statements.push(`CREATE OR REPLACE FUNCTION graph_merge_members(subject bigint,ctx bigint,valid_at timestamptz,recorded_cutoff timestamptz)
+      RETURNS SETOF bigint LANGUAGE sql STABLE AS $$
+      WITH RECURSIVE layers AS (
+        SELECT c.id,c.parent,c.parent_recorded_seq,NULL::bigint AS cutoff,0 AS depth FROM context c WHERE c.id=ctx
+        UNION ALL SELECT c.id,c.parent,c.parent_recorded_seq,least(l.cutoff,l.parent_recorded_seq),l.depth+1 FROM context c JOIN layers l ON c.id=l.parent
+      ), component(id) AS (
+        SELECT subject
+        UNION
+        SELECT linked.to_node FROM component current
+        JOIN edge membership ON membership.to_node=current.id AND membership.entity_id=(SELECT id FROM entity WHERE name='system.merge-member')
+        JOIN node merge ON merge.id=membership.from_node AND merge.entity_id=(SELECT id FROM entity WHERE name='system.merge')
+        CROSS JOIN LATERAL (
+          SELECT CASE WHEN a.operation='assert' AND a.valid_from<=valid_at AND (a.valid_to IS NULL OR a.valid_to>valid_at) THEN v.value END AS state
+          FROM edge attachment JOIN assertion_vertex_subject av ON av.subject_edge_id=attachment.id
+          JOIN assertion a ON a.assertion_id=av.assertion_id AND a.property='state'
           LEFT JOIN "${assertionValueTableName('system.merge','vertex','state')}" v ON v.assertion_id=a.assertion_id
           JOIN layers l ON l.id=a.context_id AND (l.cutoff IS NULL OR a.recorded_sequence<=l.cutoff)
-          WHERE a.property='state' AND a.recorded_at<=recorded_cutoff
-            AND EXISTS(SELECT 1 FROM node n JOIN entity k ON k.id=n.entity_id WHERE n.id=attachment.to_node AND k.name='system.merge')
-        ), states AS (
-          SELECT DISTINCT ON (merge_id) merge_id,CASE WHEN operation='assert' THEN value ELSE NULL END AS value
-          FROM visible_states WHERE depth=nearest AND valid_from<=valid_at AND (valid_to IS NULL OR valid_to>valid_at)
-          ORDER BY merge_id,recorded_sequence DESC
-        ), membership AS (
-          SELECT e.from_node AS merge_id,e.to_node AS member FROM states JOIN edge e ON e.from_node=states.merge_id JOIN entity k ON k.id=e.entity_id AND k.name='system.merge-member' WHERE states.value='ACTIVE'
-        ), component(id) AS (
-          SELECT subject UNION SELECT b.member FROM component c JOIN membership a ON a.member=c.id JOIN membership b ON b.merge_id=a.merge_id
-        ) SELECT n.id FROM component c JOIN node n ON n.id=c.id ORDER BY (n.key<>'{}'::jsonb) DESC,n.id,n.uid LIMIT 1);
+          WHERE attachment.to_node=merge.id AND a.recorded_at<=recorded_cutoff
+          ORDER BY l.depth,
+            (a.valid_from<=valid_at AND (a.valid_to IS NULL OR a.valid_to>valid_at)) DESC,a.recorded_sequence DESC LIMIT 1
+        ) selected
+        JOIN edge linked ON linked.from_node=merge.id AND linked.entity_id=membership.entity_id
+        WHERE selected.state='ACTIVE'
+      ) SELECT id FROM component
+      $$`);
+    statements.push(`CREATE OR REPLACE FUNCTION graph_merge_target(subject bigint,ctx bigint,valid_at timestamptz DEFAULT clock_timestamp(),recorded_cutoff timestamptz DEFAULT clock_timestamp()) RETURNS bigint LANGUAGE plpgsql STABLE AS $$
+      BEGIN
+        IF NOT EXISTS(SELECT 1 FROM edge WHERE to_node=subject AND entity_id=(SELECT id FROM entity WHERE name='system.merge-member')) THEN RETURN subject; END IF;
+        RETURN (SELECT n.id FROM graph_merge_members(subject,ctx,valid_at,recorded_cutoff) member(id)
+          CROSS JOIN LATERAL (SELECT * FROM node WHERE id=member.id OFFSET 0) n ORDER BY (n.key<>'{}'::jsonb) DESC,n.id,n.uid LIMIT 1);
       END $$`);
     statements.push(`CREATE OR REPLACE FUNCTION graph_assertion_target(subject bigint,assertion bigint,ctx bigint,valid_at timestamptz,recorded_cutoff timestamptz,side text DEFAULT NULL) RETURNS bigint LANGUAGE plpgsql STABLE AS $$
       BEGIN
@@ -392,7 +419,8 @@ export function generateContractStatements(declared: GraphContract) {
         vertex_kind_ids bigint[],edge_kind_ids bigint[],vertex_kinds text[],edge_kinds text[],
         source_kind_id bigint,merge_present boolean,instant timestamptz,cardinality_targets jsonb
       ) RETURNS integer LANGUAGE plpgsql SET plan_cache_mode=force_generic_plan AS $$
-        DECLARE violation integer; BEGIN
+        DECLARE violation integer; allocations boolean; BEGIN
+        allocations := merge_present AND EXISTS(SELECT 1 FROM node WHERE entity_id=(SELECT id FROM entity WHERE name='system.merge-allocation'));
 WITH cardinality_vertices AS MATERIALIZED (
         SELECT * FROM jsonb_to_recordset(cardinality_targets) AS target(kind text,at_from boolean,vertex_id bigint)
       ), vertex_groups AS MATERIALIZED (
@@ -404,14 +432,26 @@ WITH cardinality_vertices AS MATERIALIZED (
         FROM (SELECT unnest(counted_edges) AS id UNION SELECT unnest(checked_edges)) candidate
         CROSS JOIN LATERAL (SELECT id,entity_id FROM edge WHERE id=candidate.id OFFSET 0) e
         GROUP BY e.entity_id
-      ), active_edges AS MATERIALIZED (
-        SELECT ctx.id AS context_id,k.name AS kind,e.id,e.discriminator,
-          CASE WHEN NOT merge_present OR k.name=ANY(ARRAY[${keyEdgeNames.map(literal).join(',')}]::text[]) THEN e.from_node ELSE graph_edge_endpoint(e.id,e.from_node,'from',ctx.id,instant,clock_timestamp()) END AS from_node,
-          CASE WHEN NOT merge_present OR k.name=ANY(ARRAY[${keyEdgeNames.map(literal).join(',')}]::text[]) THEN e.to_node ELSE graph_edge_endpoint(e.id,e.to_node,'to',ctx.id,instant,clock_timestamp()) END AS to_node
+      ), raw_edges AS MATERIALIZED (
+        SELECT ctx.id AS context_id,k.name AS kind,e.id,e.discriminator,e.from_node,e.to_node
         FROM unnest(checked_contexts) ctx(id)
         CROSS JOIN edge_groups k
         CROSS JOIN LATERAL graph_edge_active_ids_batch(k.name,ctx.id,k.ids,instant,source_kind_id) active(id)
         CROSS JOIN LATERAL (SELECT * FROM edge WHERE id=active.id OFFSET 0) e
+      ), projected_endpoints AS MATERIALIZED (
+        SELECT context_id,id,graph_merge_target(id,context_id,instant,clock_timestamp()) AS target FROM (
+          SELECT context_id,from_node AS id FROM raw_edges WHERE merge_present AND NOT allocations
+          UNION SELECT context_id,to_node FROM raw_edges WHERE merge_present AND NOT allocations
+        ) endpoint
+      ), active_edges AS MATERIALIZED (
+        SELECT e.context_id,e.kind,e.id,e.discriminator,
+          CASE WHEN NOT merge_present OR e.kind=ANY(ARRAY[${keyEdgeNames.map(literal).join(',')}]::text[]) THEN e.from_node
+            WHEN allocations THEN graph_edge_endpoint(e.id,e.from_node,'from',e.context_id,instant,clock_timestamp()) ELSE source.target END AS from_node,
+          CASE WHEN NOT merge_present OR e.kind=ANY(ARRAY[${keyEdgeNames.map(literal).join(',')}]::text[]) THEN e.to_node
+            WHEN allocations THEN graph_edge_endpoint(e.id,e.to_node,'to',e.context_id,instant,clock_timestamp()) ELSE destination.target END AS to_node
+        FROM raw_edges e
+        LEFT JOIN projected_endpoints source ON source.id=e.from_node AND source.context_id=e.context_id
+        LEFT JOIN projected_endpoints destination ON destination.id=e.to_node AND destination.context_id=e.context_id
       ), active_vertices AS MATERIALIZED (
         SELECT DISTINCT ctx.id AS context_id,k.name AS kind,n.id AS raw_id,
           CASE WHEN merge_present THEN graph_merge_target(n.id,ctx.id,instant,clock_timestamp()) ELSE n.id END AS id FROM unnest(checked_contexts) ctx(id)
@@ -610,7 +650,7 @@ WITH cardinality_vertices AS MATERIALIZED (
       DECLARE vertex_value_tables jsonb := ${literal(JSON.stringify(valueTables('vertex')))}::jsonb;
       edge_value_tables jsonb := ${literal(JSON.stringify(valueTables('edge')))}::jsonb;
       touched_value_tables jsonb := coalesce(nullif(current_setting('madarch.graph_value_tables',true),''),'{}')::jsonb;
-      revision text; violation integer; merge_present boolean; expected_values jsonb; required_values jsonb; bad_id bigint; candidate_id bigint; candidate_code integer; candidate_kind text; candidate_property text; changed_keys jsonb; bad_kind text; bad_property text;
+      key_instant timestamptz; revision text; violation integer; merge_present boolean; expected_values jsonb; required_values jsonb; bad_id bigint; candidate_id bigint; candidate_code integer; changed_keys jsonb; bad_kind text; bad_property text;
         node_lower bigint := coalesce(nullif(current_setting('madarch.graph_node_lower',true),'')::bigint,9223372036854775807);
         edge_lower bigint := coalesce(nullif(current_setting('madarch.graph_edge_lower',true),'')::bigint,9223372036854775807);
         context_lower bigint := coalesce(nullif(current_setting('madarch.graph_context_lower',true),'')::bigint,9223372036854775807);
@@ -679,20 +719,23 @@ IF violation=106 THEN RAISE EXCEPTION '${import.meta.path}:106: END_KIND_INVALID
       IF violation=43 THEN RAISE EXCEPTION '${import.meta.path}:43: assertion value does not match declared subject/property'; END IF;
       IF violation=60 THEN RAISE EXCEPTION '${import.meta.path}:60: assertion requires exactly one typed value; retraction requires none'; END IF;
       SELECT jsonb_object_agg(name,ids) INTO changed_keys FROM (
-        SELECT k.name,jsonb_agg(n.id ORDER BY n.id) AS ids FROM (
-          SELECT id FROM node WHERE id>=node_lower
-          UNION SELECT attachment.to_node FROM (SELECT * FROM assertion_vertex_subject WHERE assertion_id>=node_lower OFFSET 0) s
+        SELECT k.name,jsonb_agg(jsonb_build_object('id',n.id,'ctx',changed.ctx) ORDER BY n.id,changed.ctx) AS ids FROM (
+          SELECT id,context_id AS ctx FROM node WHERE id>=node_lower
+          UNION SELECT attachment.to_node,a.context_id FROM (SELECT * FROM assertion_vertex_subject WHERE assertion_id>=node_lower OFFSET 0) s
+            CROSS JOIN LATERAL (SELECT context_id FROM assertion WHERE assertion_id=s.assertion_id OFFSET 0) a
             CROSS JOIN LATERAL (SELECT to_node FROM edge WHERE id=s.subject_edge_id OFFSET 0) attachment
+          UNION SELECT to_node,context_id FROM edge WHERE id>=edge_lower
+            AND entity_id=(SELECT id FROM entity WHERE name='system.merge-survivor')
         ) changed CROSS JOIN LATERAL (SELECT id,entity_id FROM node WHERE id=changed.id OFFSET 0) n JOIN LATERAL (SELECT name FROM entity WHERE id=n.entity_id OFFSET 0) k ON true
         WHERE k.name=ANY(ARRAY[${keyedKinds.map(kind => literal(kind.name)).join(',')}]::text[]) GROUP BY k.name
       ) grouped;
       bad_id:=NULL;
-      ${keyChecks.map(query => `SELECT id,kind,property INTO candidate_id,candidate_kind,candidate_property FROM (
-        ${query}
-      ) failures ORDER BY id LIMIT 1;
-      IF candidate_id IS NOT NULL AND (bad_id IS NULL OR (candidate_id,candidate_kind COLLATE "C",candidate_property COLLATE "C")<(bad_id,bad_kind COLLATE "C",bad_property COLLATE "C")) THEN
-        bad_id:=candidate_id; bad_kind:=candidate_kind; bad_property:=candidate_property;
-      END IF;`).join('\n')}
+      key_instant:=clock_timestamp();
+      ${keyChecks.length === 0 ? '' : `
+      WITH key_owners AS MATERIALIZED (${keyOwners.join(' UNION ALL ')})
+      SELECT id,kind,property INTO bad_id,bad_kind,bad_property FROM (
+        ${keyChecks.join(' UNION ALL ')}
+      ) failures ORDER BY id,kind COLLATE "C",property COLLATE "C" LIMIT 1;`}
       IF bad_id IS NOT NULL THEN RAISE EXCEPTION '${import.meta.path}:214: IMMUTABLE_KEY missing or contradictory assertion for %.%',bad_kind,bad_property; END IF;
       SELECT id,EXISTS(SELECT 1 FROM node WHERE entity_id=(SELECT id FROM entity WHERE name='system.merge')) INTO source_kind_id,merge_present FROM entity WHERE name='system.assertion-source';
       SELECT array_agg(kind.id ORDER BY kind.name COLLATE "C"),array_agg(kind.name ORDER BY kind.name COLLATE "C") INTO vertex_kind_ids,vertex_kinds FROM unnest(vertex_kinds) wanted(name) CROSS JOIN LATERAL (SELECT id,name FROM entity WHERE name=wanted.name OFFSET 0) kind;

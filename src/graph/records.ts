@@ -155,8 +155,12 @@ export async function readKindsAssertions(tx: SqlExecutor, requests: readonly As
         if (exact.length > 0) {
           const keys = `jsonb_array_elements(${param(JSON.stringify(exact))}::jsonb)`;
           // The hash selects index candidates. Only equality to a requested key admits a candidate.
-          clauses.push(`(jsonb_hash_extended(n.key,0)=ANY(ARRAY(SELECT jsonb_hash_extended(value,0) FROM ${keys}))
-            AND n.key IN (SELECT value FROM ${keys}))`);
+          const matches = (alias: string) => `(jsonb_hash_extended(${alias}.key,0)=ANY(ARRAY(SELECT jsonb_hash_extended(value,0) FROM ${keys}))
+            AND ${alias}.key IN (SELECT value FROM ${keys}))`;
+          clauses.push(hasMerges
+            ? `n.id IN (SELECT ${canonical('address.id')} FROM node address
+                WHERE address.entity_id=(SELECT id FROM entity WHERE name=${kind}) AND ${matches('address')})`
+            : matches('n'));
         }
         if (partial.length > 0) clauses.push(`EXISTS (SELECT 1 FROM jsonb_array_elements(${param(JSON.stringify(partial))}::jsonb) AS requested(key) WHERE n.key @> requested.key)`);
         where.push(`(${clauses.join(' OR ')})`);

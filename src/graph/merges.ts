@@ -1,11 +1,11 @@
 /** Same-kind duplicate resolution and reversible graph membership (0039 items 20,32). */
 import type {SqlExecutor} from '../sql-driver.js';
-import {type GraphContract,type EvidenceDraft,type EntityRefDraft,type FieldContract} from './contract.js';
+import {type GraphContract,type EvidenceDraft,type EntityRefDraft,type FieldContract,type VertexDraft} from './contract.js';
 import {reconcileDisputes} from './disputes.js';
 import {withAssertionContract} from './system-contract.js';
 import {readKindAssertions,type AssertionRecord} from './records.js';
-import {publishGraphDrafts,requireWriteCapability,bindWriteCapability,requireAssertionScope,acquireGraphWriteLock,bootstrapWriteIdentity,writeAssertion} from './write.js';
-import {MERGE_ACTION,requireProducerAction,requirePublicationBinding,requireProducerBinding,type ProducerBinding} from './producer-binding.js';
+import {publishGraphDrafts,requireWriteCapability,bindWriteCapability,requireAssertionScope,acquireGraphWriteLock,bootstrapWriteIdentity,writeAssertion,declaredReference,sameValue} from './write.js';
+import {MERGE_ACTION,activateGraphProducer,checkGraphProducer,requireProducerAction,requirePublicationBinding,requireProducerBinding,type ProducerBinding} from './producer-binding.js';
 import {startupBinding} from './manifest-publication.js';
 import {keyUid,newUid} from './uid.js';
 import {byCodePoint} from '../model/order.js';
@@ -62,13 +62,42 @@ async function members(tx:SqlExecutor,input:MergeInput):Promise<Member[]> {
  return rows.sort((a,b)=>Number(a.id)-Number(b.id)||byCodePoint(a.uid,b.uid));
  });
 }
-async function save(tx:SqlExecutor,contract:GraphContract,kind:string,uid:string,values:Record<string,unknown>,edges:readonly {kind:string;target:EntityRefDraft}[],evidence:readonly EvidenceDraft[]):Promise<void>{
+interface JournalEntry {
+ readonly kind: string;
+ readonly uid: string;
+ readonly values: Record<string,unknown>;
+ readonly edges: readonly {kind:string;target:EntityRefDraft}[];
+ readonly alias?: VertexDraft;
+}
+async function save(tx:SqlExecutor,contract:GraphContract,kind:string,uid:string,values:Record<string,unknown>,edges:JournalEntry['edges'],evidence:readonly EvidenceDraft[]):Promise<void>{
+ await saveJournal(tx,contract,[{kind,uid,values,edges}],evidence);
+}
+
+async function saveJournal(tx:SqlExecutor,contract:GraphContract,entries:readonly JournalEntry[],evidence:readonly EvidenceDraft[]):Promise<void>{
  return await withSpan('graph.merge.save',{},async()=>{
- const prior=requireWriteCapability(tx);const internal=await startupBinding(tx,contract,'system.merges');
- try{
-  bindWriteCapability(tx,{...internal.binding,context:prior.context,principalUid:prior.principalUid,operationUid:prior.operationUid,...(prior.unitUid?{unitUid:prior.unitUid}:{}),permissions:[...contract.vertex,...contract.edge].filter(k=>k.name.startsWith('system.merge')).map(k=>({kind:k.name,properties:['*'],assert:true,retractOwn:true}))});
-  const from={kind,key:{},uid};await publishGraphDrafts(tx,contract,{vertices:[{...from,values,evidence,producer:'system.merges',producerVersion:'1'}],removals:[],edges:edges.map(edge=>({kind:edge.kind,from,to:edge.target,discriminator:edge.target.uid,producer:'system.merges',producerVersion:'1'}))},prior.context);
- }finally{bindWriteCapability(tx,prior);}
+  const prior=requireWriteCapability(tx);
+  const internal=await startupBinding(tx,contract,'system.merges');
+  const permissions=[...contract.vertex,...contract.edge].filter(kind=>kind.name.startsWith('system.merge'))
+   .map(kind=>({kind:kind.name,properties:['*'],assert:true,retractOwn:true}));
+  for(const name of new Set(entries.flatMap(entry=>entry.alias?[entry.alias.kind]:[]))){
+   const vertex=contract.vertex.find(kind=>kind.name===name)!;
+   permissions.push({kind:name,properties:['$exists',...vertex.key],assert:true,retractOwn:false});
+   for(const role of vertex.keyEdges??[]){
+    permissions.push({kind:role.edge,properties:['$exists'],assert:true,retractOwn:false});
+   }
+  }
+  const producer={producer:'system.merges',producerVersion:'1'};
+  try{
+   bindWriteCapability(tx,{...internal.binding,context:prior.context,principalUid:prior.principalUid,operationUid:prior.operationUid,
+    ...(prior.unitUid?{unitUid:prior.unitUid}:{}),permissions});
+   await publishGraphDrafts(tx,contract,{
+    vertices:entries.flatMap(({kind,uid,values,alias})=>[...(alias===undefined?[]:[alias]),{kind,key:{},uid,values,evidence,...producer}]),
+    edges:entries.flatMap(({kind,uid,edges})=>edges.map(edge=>({
+     kind:edge.kind,from:{kind,key:{},uid},to:edge.target,discriminator:edge.target.uid,...producer,
+    }))),
+    removals:[],
+   },prior.context);
+  }finally{bindWriteCapability(tx,prior);}
  });
 }
 
@@ -112,6 +141,77 @@ async function retractMergeSynonyms(tx: SqlExecutor, contract: GraphContract, me
     await writeAssertion(tx, contract, { ...row, sort: 'vertex', operation: 'retract', evidence }, prior.context);
   } finally { bindWriteCapability(tx, prior); }
 }
+function keyTransitionUid(targetUid:string,aliasUid:string,context:number):string {
+ return keyUid('system.merge.key-transition',[targetUid,aliasUid,String(context)]);
+}
+
+interface AliasBinding {
+ readonly alias: EntityRefDraft & { readonly uid: string };
+ readonly target: { readonly id: string; readonly uid: string; readonly key: EntityRefDraft['key']; readonly scope: string };
+}
+interface AliasMember extends Record<string,unknown> {
+ id: string; uid: string; target: string; kind: string; key: EntityRefDraft['key']; scope: string; context: number; active: boolean;
+}
+
+/** Apply an explicit, verified key transition inside the host's fenced write transaction. */
+export async function bindIdentityAliases(
+ tx:SqlExecutor,declared:GraphContract,binding:ProducerBinding,rows:readonly AliasBinding[],reason:string,evidence:readonly EvidenceDraft[],
+):Promise<number> {
+ return await withSpan('graph.merge.bindIdentityAliases',{},async()=>{
+ await acquireGraphWriteLock(tx);
+ requireProducerAction(binding,MERGE_ACTION);
+ const contract=withAssertionContract(declared),context=binding.contextId;
+ const capability=await checkGraphProducer(tx,contract,binding,context);
+ if(!reason||!evidence.length)throw new Error(`${WHERE}: EVIDENCE_INVALID alias binding needs a reason and evidence`);
+
+ const aliases=new Set(rows.map(row=>row.alias.uid));
+ const targets=new Set(rows.map(row=>row.target.uid));
+ if(aliases.size!==rows.length||targets.size!==rows.length||[...aliases].some(uid=>targets.has(uid)))
+  throw new Error(`${WHERE}: REVISION_CONFLICT alias binding must be one-to-one`);
+ const journalUid=({alias,target}:AliasBinding)=>keyTransitionUid(target.uid,alias.uid,context);
+ const held=(await tx.query<AliasMember>(`SELECT n.id::text,n.uid::text,n.key,n.identity_scope::text AS scope,
+   n.context_id AS context,k.name AS kind,graph_merge_target(n.id,$2::bigint)::text AS target,
+   graph_vertex_active(n.id,k.name,$2::bigint) AS active
+   FROM node n JOIN entity k ON k.id=n.entity_id WHERE n.uid=ANY($1::uuid[]) ORDER BY n.id FOR UPDATE OF n`,
+  [[...aliases,...targets,...rows.map(journalUid)],context])).rows;
+ const byUid=new Map(held.map(row=>[row.uid,row]));
+ const pending:AliasBinding[]=[];
+ for(const row of rows){
+  const {alias,target}=row;
+  requireProducerBinding(tx,contract,binding,context,'vertex',alias.kind,[],undefined,undefined,MERGE_ACTION);
+  const expected=await declaredReference(tx,contract,alias,context,[],capability);
+  const destination=byUid.get(target.uid),occupied=byUid.get(alias.uid),journal=byUid.get(journalUid(row));
+  if(destination===undefined||!destination.active||destination.id!==target.id||destination.kind!==alias.kind||destination.scope!==expected.scope
+    ||destination.scope!==target.scope||Number(destination.context)!==context||!sameValue(destination.key,target.key)
+    ||destination.target!==destination.id||Object.keys(destination.key).length===0)
+   throw new Error(`${WHERE}: REVISION_CONFLICT legacy identity or scope changed for ${target.uid}`);
+  await requireAssertionScope(tx,contract,capability,{sort:'vertex',subjectId:destination.id},context);
+  if(occupied!==undefined||journal!==undefined){
+   const active=journal?.kind==='system.merge' && (await readKindAssertions(tx,'vertex','system.merge',['state'],
+    {contract,contexts:[context],subjectUids:[journal.uid],currentStatement:true}))[0]?.values.state==='ACTIVE';
+   if(active&&occupied?.active&&occupied.kind===alias.kind&&occupied.scope===destination.scope&&Number(occupied.context)===context
+     &&occupied.target===destination.id&&sameValue(occupied.key,alias.key))continue;
+   throw new Error(`${WHERE}: REVISION_CONFLICT alias key already occupied at ${alias.uid}`);
+  }
+  pending.push(row);
+ }
+ if(pending.length===0)return 0;
+ await activateGraphProducer(tx,contract,binding,context);
+ await saveJournal(tx,contract,pending.map(row=>{
+  const {alias,target}=row;
+  const survivor={kind:alias.kind,key:{},uid:target.uid};
+  const member={kind:alias.kind,key:{},uid:alias.uid};
+  return {kind:'system.merge',uid:journalUid(row),values:{state:'ACTIVE',reason},edges:[
+   {kind:'system.merge-member',target:survivor},{kind:'system.merge-member',target:member},
+   {kind:'system.merge-survivor',target:survivor},
+  ],alias:{...alias,evidence,producer:'system.merges',producerVersion:'1'}};
+ }),evidence);
+ await tx.query('SET CONSTRAINTS ALL IMMEDIATE');
+ await tx.query('SET CONSTRAINTS ALL DEFERRED');
+ return pending.length;
+ });
+}
+
 /** Called inside the fenced operation host, never as a publication buffer. */
 export async function resolveDuplicate(tx:SqlExecutor,declared:GraphContract,binding:ProducerBinding,input:MergeInput):Promise<{kind:string;uid:string}> {
  return await withSpan('graph.merge.resolve',{},async()=>{
@@ -167,6 +267,20 @@ export async function unmerge(tx:SqlExecutor,declared:GraphContract,binding:Prod
  if(new Set(allocations.map(a=>JSON.stringify([a.assertionUid,a.direction??null]))).size!==allocations.length||allocations.some(a=>!edits.some(edit=>edit.uid===a.assertionUid&&edit.direction===(a.direction??null))||!links.some(member=>member.uid===a.memberUid)))throw new Error(`${WHERE}: SCHEMA_INVALID allocation must name a later assertion and original member`);
  if(edits.some(edit=>!allocations.some(a=>a.assertionUid===edit.uid&&(a.direction??null)===edit.direction))){const uid=newUid();await save(tx,contract,'system.merge-question',uid,{state:'OPEN',reason:'Explicit allocation required: '+input.reason},[{kind:'system.merge-question-merge',target:{kind:'system.merge',key:{},uid:input.mergeUid}},...links.map(member=>({kind:'system.merge-question-member',target:{kind:member.kind,key:{},uid:member.uid}}))],input.evidence);return {kind:'system.merge-question',uid};}
  for(const allocation of allocations){const member=links.find(member=>member.uid===allocation.memberUid)!;await save(tx,contract,'system.merge-allocation',newUid(),allocation.direction?{direction:allocation.direction}:{},[{kind:'system.merge-allocation-merge',target:{kind:'system.merge',key:{},uid:input.mergeUid}},{kind:'system.merge-allocation-assertion',target:{kind:'system.assertion',key:{},uid:allocation.assertionUid}},{kind:'system.merge-allocation-member',target:{kind:member.kind,key:{},uid:member.uid}}],input.evidence);}
+ const retained=links.find(member=>Number(member.id)===Number(survivor));
+ const freshAlias=retained===undefined?undefined:links.find(member=>member.uid!==retained.uid
+  &&keyTransitionUid(retained.uid,member.uid,capability.context)===input.mergeUid);
+ if(freshAlias!==undefined&&edits.length===0){
+  // Unlike an ordinary losing member, a transition alias was born with this journal.
+  // Before any later edits, undo its existence along with its membership.
+  const {binding:internal}=await startupBinding(tx,contract,'system.merges',undefined,capability.operationUid);
+  try{
+   bindWriteCapability(tx,{...internal,context:capability.context,principalUid:capability.principalUid,
+    permissions:[{kind:freshAlias.kind,properties:['$exists'],assert:false,retractOwn:true}]});
+   await writeAssertion(tx,contract,{sort:'vertex',kind:freshAlias.kind,subjectId:String(freshAlias.id),
+    property:'$exists',operation:'retract',evidence:input.evidence},capability.context);
+  }finally{bindWriteCapability(tx,capability);}
+ }
  await retractMergeSynonyms(tx,contract,input.mergeUid,input.evidence);
  await save(tx,contract,'system.merge',input.mergeUid,{state:'UNDONE' ,reason:input.reason},[],input.evidence);
  await reconcileDisputes(tx,contract,links.flatMap(member=>[{name:'$exists'},...contract.vertex.find(kind=>kind.name===member.kind)!.fields].map(field=>({sort:'vertex' as const,kind:member.kind,subjectId:Number(member.id),property:field.name}))));

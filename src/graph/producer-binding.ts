@@ -125,8 +125,8 @@ export function producerIdentityOf(binding: ProducerBinding): { readonly produce
 }
 
 /** Activate only a retained host grant on its own transaction; serialized copies have no authority. */
-export async function activateGraphProducer(executor: SqlExecutor, contract: GraphContract, binding: ProducerBinding, contextId = 1): Promise<WriteCapability> {
-  return await withSpan('graph.source.activate', {}, async () => {
+export async function checkGraphProducer(executor: SqlExecutor, contract: GraphContract, binding: ProducerBinding, contextId: number): Promise<Omit<WriteCapability, 'operationUid'>> {
+  return await withSpan('graph.source.check', {}, async () => {
     requirePublicationBinding(executor, contract, binding, contextId);
     const state = BINDINGS.get(binding)!;
     const scope = await executor.query("SELECT n.id FROM node n JOIN entity k ON k.id=n.entity_id WHERE n.uid::text=$1 AND graph_vertex_active(n.id,k.name,$2::bigint)", [state.scope, contextId]);
@@ -139,10 +139,16 @@ export async function activateGraphProducer(executor: SqlExecutor, contract: Gra
       const retained = await executor.query("SELECT n.id FROM node n JOIN entity k ON k.id=n.entity_id WHERE n.uid=$1::uuid AND graph_vertex_active(n.id,k.name,$2::bigint)", [uid, contextId]);
       if (retained.rows.length !== 1) throw new Error(`${WHERE}: authenticated source or principal ${uid} is no longer active`);
     }
-    const productUid = products[0]!.uid;
+    return { productUid: products[0]!.uid, sourceUid: state.principal.sourceUid, principalUid: state.principal.principalUid, context: contextId, scope: state.scope, contractVersion: graphContractVersion(withAssertionContract(contract)), capability: state.principal.producer, permissions };
+  });
+}
+
+export async function activateGraphProducer(executor: SqlExecutor, contract: GraphContract, binding: ProducerBinding, contextId = 1): Promise<WriteCapability> {
+  return await withSpan('graph.source.activate', {}, async () => {
+    const grant = await checkGraphProducer(executor, contract, binding, contextId);
     const operationUid = newUid();
-    await bootstrapWriteIdentity(executor, 'system.operation', operationUid, productUid, contextId);
-    const capability: WriteCapability = { productUid, operationUid, sourceUid: state.principal.sourceUid, principalUid: state.principal.principalUid, context: contextId, scope: state.scope, contractVersion: graphContractVersion(withAssertionContract(contract)), capability: state.principal.producer, permissions };
+    await bootstrapWriteIdentity(executor, 'system.operation', operationUid, grant.productUid, contextId);
+    const capability = { ...grant, operationUid };
     bindWriteCapability(executor, { ...capability, permissions: [{ kind: 'system.operation', properties: ['$exists'], assert: true, retractOwn: false }] });
     const operation = (await executor.query<{ id: string }>('SELECT id::text AS id FROM node WHERE uid=$1::uuid', [operationUid])).rows[0]!;
     await writeAssertion(executor, contract, { sort: 'vertex', kind: 'system.operation', subjectId: operation.id, property: '$exists', operation: 'assert', value: true }, contextId);
