@@ -77,6 +77,8 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
   const retriesShown = retriesText ?? (settings.data?.retries == null ? '' : String(settings.data.retries));
   const bounds = readBounds({ tokenCap: tokenCapShown, retries: retriesShown });
   const retries = retriesToSend(bounds.retries);
+  // This machine's plugin isolation is the frame's one read of the settings (`context.machine`): the page never asks a
+  // route of its own for it, and a saved choice asks the frame to read it again.
   const isolation = context.machine?.pluginIsolation ?? null;
   const unconfined = context.machine?.pluginsUnconfined ?? null;
   const isolationBlocked = context.machine === undefined || (isolation !== null && !isolation.capable && unconfined !== true);
