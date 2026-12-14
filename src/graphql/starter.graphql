@@ -78,6 +78,7 @@ type Assertion {
   operation: AssertionOperation!
   source: Entity!
   author: Entity!
+  delegation: AssertionDelegation
   unit: Entity
   validFrom: DateTime!
   validTo: DateTime
@@ -85,6 +86,11 @@ type Assertion {
   evidence: [AssertionEvidence!]!
   selected: Boolean!
   question: AssertionQuestion
+}
+
+type AssertionDelegation {
+  client: String!
+  confirmedBy: String!
 }
 
 type AssertionEvidence {
@@ -11025,6 +11031,8 @@ type KindSystemOperation implements Entity {
   digestAssertions: [Assertion!]!
   result: String
   resultAssertions: [Assertion!]!
+  delegation: String
+  delegationAssertions: [Assertion!]!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
   grounds(first: Int, after: String): GroundsConnection!
   groundsOf(first: Int, after: String): GroundsConnection!
@@ -24339,6 +24347,20 @@ input KindSystemOperationCanonicalRequestFilter {
   _is_null: Boolean
 }
 
+input KindSystemOperationDelegationFilter {
+  _eq: String
+  _neq: String
+  _in: [String!]
+  _nin: [String!]
+  _contains: String
+  _like: String
+  _lt: String
+  _lte: String
+  _gt: String
+  _gte: String
+  _is_null: Boolean
+}
+
 input KindSystemOperationDigestFilter {
   _eq: String
   _neq: String
@@ -24393,6 +24415,7 @@ input KindSystemOperationWhere {
   canonicalRequest: KindSystemOperationCanonicalRequestFilter
   digest: KindSystemOperationDigestFilter
   result: KindSystemOperationResultFilter
+  delegation: KindSystemOperationDelegationFilter
 }
 
 input KindSystemOperationWordsFilter {
@@ -27919,6 +27942,7 @@ enum KindSystemOperationOrderField {
   canonicalRequest
   digest
   result
+  delegation
 }
 
 enum KindSystemProblemOrderField {

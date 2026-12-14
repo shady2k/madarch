@@ -1,7 +1,7 @@
 import { createInterface } from 'node:readline';
 import { Command } from 'commander';
 import { z } from 'zod';
-import { cliAccessToken, credentialHelp, loginCode } from '../operations/credentials.js';
+import { cliAccessToken, cliDataToken, credentialHelp, loginCode } from '../operations/credentials.js';
 import { withSpan } from '../obs/trace.js';
 import { cliProfilePath, deleteCliProfile, readCliCredentialFile, saveCliProfile } from './home.js';
 import { daemonUrl } from './daemon.js';
@@ -35,7 +35,7 @@ export async function resolveCliCredential(origin: string, tokenFile?: string): 
       if (profile.origin !== origin) throw new Error('Profile server mismatch.');
       token = profile.token;
     }
-    if (!cliAccessToken.safeParse(token).success) throw new Error('Invalid credential format.');
+    if (!cliDataToken.safeParse(token).success) throw new Error('Invalid credential format.');
     return { token, source };
   } catch {
     throw new CredentialError(source === 'saved profile'
@@ -51,6 +51,14 @@ export async function verifyCliCredential(origin: string, credential: Credential
   })).catch(() => undefined);
   if (response?.status === 401) throw new CredentialError(`The server refused the ${credential.source} credential.`);
   if (response?.status !== 204) throw new Error(`The server could not verify the ${credential.source} credential.`);
+}
+
+export async function verifyPersonCliCredential(origin: string, tokenFile?: string): Promise<void> {
+  const credential = await resolveCliCredential(origin, tokenFile);
+  if (!cliAccessToken.safeParse(credential.token).success) {
+    throw new CredentialError('Local operations require a personal CLI credential. Sign in with madarch auth login.');
+  }
+  await verifyCliCredential(origin, credential);
 }
 
 async function signInInput(origin: string): Promise<string> {

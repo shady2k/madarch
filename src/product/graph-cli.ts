@@ -7,7 +7,7 @@ import { decodeValue, operationPath } from '../operations/http-values.js';
 import { operations } from '../operations/registry.js';
 import type { WorkImportReport } from '../operations/work.js';
 import { withSpan } from '../obs/trace.js';
-import { apiAddress, CredentialError, resolveCliCredential, verifyCliCredential } from './cli-authorization.js';
+import { apiAddress, CredentialError, resolveCliCredential, verifyPersonCliCredential } from './cli-authorization.js';
 import { credentialHelp, fillAccessToken } from '../operations/credentials.js';
 import { daemonUrl } from './daemon.js';
 import { productsHome } from './home.js';
@@ -118,7 +118,7 @@ async function request(entry: Operation, options: LocationOptions, path: string,
     const folder = resolve(options.product ?? process.cwd());
     const home = resolve(productsHome(process.env, options.home));
     let product = productInHome(folder, home);
-    if (product === undefined && (entry.command![0] === 'entity' || entry.command![0] === 'work')) {
+    if (product === undefined && (['entity', 'work', 'access'].includes(entry.command![0]!))) {
       const located = whereAmI({ folder });
       if (located.outcome !== 'none' && located.outcome !== 'refused') product = productInHome(located.product, home);
     }
@@ -273,8 +273,7 @@ async function localRequest(entry: Operation, options: LocationOptions, input: u
   try {
     if (process.env.MADARCH_RUN_TOKEN !== undefined) throw new CredentialError('Local operations are unavailable during a fill attempt.');
     const { origin } = operationUrl(options);
-    const credential = await resolveCliCredential(origin, options.tokenFile);
-    await verifyCliCredential(origin, credential);
+    await verifyPersonCliCredential(origin, options.tokenFile);
   } catch (error) {
     return requestFailure(error, options);
   }
@@ -315,7 +314,7 @@ async function localRequest(entry: Operation, options: LocationOptions, input: u
 }
 
 export function configureOperationCommands(root: Command, name: string, accept: (exit: number) => void, argv: readonly string[]): void {
-  root.description(({ graph: 'Read the product graph and pinned source text', describe: 'Discover the operation contract', entity: 'List and author entities', work: 'List, author and reserve work', plugin: 'Check and run local extraction plugins', fill: 'Plan, start, inspect and control product fills' } as Record<string, string>)[name] ?? name);
+  root.description(({ graph: 'Read the product graph and pinned source text', describe: 'Discover the operation contract', entity: 'List and author entities', work: 'List, author and reserve work', plugin: 'Check and run local extraction plugins', fill: 'Plan, start, inspect and control product fills', access: 'Manage delegated access tokens' } as Record<string, string>)[name] ?? name);
   const audience = process.env.MADARCH_RUN_TOKEN === undefined ? 'published' : 'attempt';
   if (audience === 'published') root.addHelpText('after', '\n' + credentialHelp);
   if (name === 'fill' && audience === 'published') {
@@ -334,7 +333,7 @@ export function configureOperationCommands(root: Command, name: string, accept: 
       }
       try {
         const { origin } = operationUrl(options);
-        await verifyCliCredential(origin, await resolveCliCredential(origin, options.tokenFile));
+        await verifyPersonCliCredential(origin, options.tokenFile);
       } catch (error) {
         accept(requestFailure(error, options));
         return;
@@ -447,7 +446,7 @@ export function configureOperationCommands(root: Command, name: string, accept: 
       }
       const wireInput = Object.fromEntries(Object.entries(input).filter(([name]) => !pathValues.has(name)));
       // The attempt listener validates against the live command contract and records refusals for replay.
-      const operationInput = selected.method === undefined || selected.method === 'GET' || selected.permission === 'author' || selected.permission === 'work'
+      const operationInput = selected.method === undefined || selected.method === 'GET' || selected.permission === 'author' || selected.permission === 'work' || selected.permission === 'access'
         ? input : wireInput;
       const validated = audience === 'published' ? selected.input.safeParse(operationInput) : undefined;
       const authorship = selected.method === 'GET' ? undefined : suppliedAuthorship(input);

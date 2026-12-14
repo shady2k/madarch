@@ -1591,6 +1591,7 @@
     "no": "No",
     "contested": "disputed",
     "details": {
+      "delegatedToken": "{{client}} on behalf of {{author}} (delegated token)",
       "representing": "{{producer}} on behalf of {{author}}",
       "incomplete": "Some information could not be read from the source.",
       "empty": "The graph states no field of it yet",
@@ -2174,6 +2175,32 @@
     "button": "Fill this kind"
   },
   "settings": {
+    "access": {
+      "title": "Delegated access",
+      "name": "Client name",
+      "product": "Product",
+      "actions": "Actions",
+      "kinds": "Kinds",
+      "expiry": "Expires",
+      "revocation": "Revoked",
+      "lastUse": "Last used",
+      "none": "—",
+      "allProducts": "All accessible products",
+      "currentProduct": "Current product",
+      "allKinds": "All catalogue kinds",
+      "action": {
+        "read": "Read",
+        "create": "Create",
+        "update": "Update",
+        "delete": "Delete"
+      },
+      "working": "Saving access settings",
+      "revoke": "Revoke",
+      "required": "Enter the name, actions, kinds and a future expiry",
+      "create": "Create token",
+      "once": "Copy this secret now. It is shown only once.",
+      "dismiss": "Hide secret"
+    },
       "isolation": {
         "title": "Plugin isolation on this machine",
         "intro": "How madarch runs plugins here. This is this machine and your setting, not the product’s.",

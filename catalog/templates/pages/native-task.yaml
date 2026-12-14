@@ -36,6 +36,7 @@ sections:
           id
           source { id kind label }
           author { id kind label }
+          delegation { client confirmedBy }
           recordedAt
           validFrom
           selected

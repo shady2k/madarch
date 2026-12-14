@@ -34,8 +34,23 @@ CREATE TABLE IF NOT EXISTS auth_access_tokens (
   revoked_at timestamptz
 )`] as const;
 
+const delegatedAccessMigration = `
+CREATE TABLE IF NOT EXISTS auth_delegated_tokens (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  client_name text NOT NULL,
+  secret_hash text NOT NULL UNIQUE,
+  rights jsonb NOT NULL,
+  delegated_by uuid REFERENCES auth_principals(id),
+  created_at timestamptz NOT NULL,
+  expires_at timestamptz NOT NULL CHECK (expires_at > created_at),
+  revoked_at timestamptz,
+  last_used_at timestamptz
+)`;
+
 const authorizationRelations = [
-  'auth_access_tokens', 'auth_access_tokens_pkey', 'auth_browser_sessions', 'auth_browser_sessions_pkey', 'auth_login_codes', 'auth_login_codes_pkey',
+  'auth_access_tokens', 'auth_access_tokens_pkey', 'auth_browser_sessions', 'auth_browser_sessions_pkey',
+  'auth_delegated_tokens', 'auth_delegated_tokens_pkey', 'auth_delegated_tokens_secret_hash_key',
+  'auth_login_codes', 'auth_login_codes_pkey',
   'auth_principals', 'auth_principals_local_owner', 'auth_principals_oidc', 'auth_principals_pkey',
 ];
 
@@ -64,6 +79,7 @@ export async function prepareBrowserAuthorization(home: string) {
       await tx.query("SELECT pg_advisory_xact_lock(hashtext('madarch:browser-authorization'))");
       for (const statement of browserAuthorizationMigration) await tx.query(statement);
       await upgradeUnboundAuthorization(tx);
+      await tx.query(delegatedAccessMigration);
       const inventory = await tx.query<{ relname: string }>(`
         SELECT c.relname FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
         WHERE n.nspname = 'public' ORDER BY c.relname COLLATE "C"

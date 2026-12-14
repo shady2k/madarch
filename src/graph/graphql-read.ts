@@ -15,6 +15,8 @@
  */
 import { Kind, type GraphQLFieldResolver, type GraphQLResolveInfo, type SelectionSetNode } from 'graphql';
 import { z } from 'zod';
+import { delegatedAttribution } from '../delegated-access.js';
+import { readKindAssertions } from './records.js';
 import { fits, GraphRefusal } from './validation.js';
 import type { OuterTransaction } from '../adapters/database-owner.js';
 import { assertionValueTableName, type FieldType, type VertexContract } from '../graph/contract.js';
@@ -575,9 +577,13 @@ export class ReadContext {
       else if (edge !== undefined) value = await this.edgeField(edge, info.fieldName);
       else if (source !== null && typeof source === 'object') {
         const fields = source as Record<string, unknown>;
-        value = info.parentType.name === 'RelationProjectionRow' && info.fieldName === 'property'
-          ? (fields['properties'] as Map<string, unknown> | undefined)?.get(String(args['name'])) ?? null
-          : fields[info.fieldName] ?? null;
+        if (info.parentType.name === 'Assertion' && info.fieldName === 'delegation') {
+          value = await this.assertionDelegation(fields['operationUid'] as string);
+        } else {
+          value = info.parentType.name === 'RelationProjectionRow' && info.fieldName === 'property'
+            ? (fields['properties'] as Map<string, unknown> | undefined)?.get(String(args['name'])) ?? null
+            : fields[info.fieldName] ?? null;
+        }
       }
       else value = null;
     }
@@ -1539,13 +1545,43 @@ export class ReadContext {
     return pending;
   }
 
+  private readonly delegationReads = new Map<string, Promise<{ client: string; confirmedBy: string } | null>>();
+  private readonly delegationQueue = new Set<string>();
+  private delegationBatch: Promise<Map<string, { client: string; confirmedBy: string }>> | undefined;
+
+  private assertionDelegation(operation: string) {
+    const cached = this.delegationReads.get(operation);
+    if (cached !== undefined) return cached;
+    this.delegationQueue.add(operation);
+    this.delegationBatch ??= scheduled(async () => {
+      const uids = [...this.delegationQueue];
+      this.delegationQueue.clear();
+      this.delegationBatch = undefined;
+      const rows = await readKindAssertions(this.tx, 'vertex', 'system.operation', ['delegation'], {
+        contract: this.readContract, subjectUids: uids, validAt: this.validAt, recordedAt: this.recordedAt,
+        contexts: this.contexts, contextRecordedThrough: this.contextRecordedThrough, currentValues: true,
+      });
+      const values = new Map<string, { client: string; confirmedBy: string }>();
+      for (const row of rows) {
+        const raw = row.values['delegation'];
+        if (typeof raw !== 'string') continue;
+        const value = delegatedAttribution.parse(JSON.parse(raw));
+        values.set(row.uid, { client: value.client, confirmedBy: value.confirmedBy });
+      }
+      return values;
+    });
+    const result = this.delegationBatch.then(values => values.get(operation) ?? null);
+    this.delegationReads.set(operation, result);
+    return result;
+  }
+
   private async assertionValue(row: StoredAssertion, selected: boolean, lang: string | undefined, includeQuestion = true): Promise<unknown> {
     const evidencePromise = this.assertionEvidence(row);
     const entity = async (uid: string) => await this.root('entity', { id: uid, lang });
     const subject = row.subject.type === 'vertex'
       ? { __typename: 'VertexIdentity', id: row.subject.uid, entity: await entity(row.subject.uid) }
       : { __typename: 'GraphEdge', id: row.subject.id, kind: row.subject.kind, from: await entity(row.subject.from), to: await entity(row.subject.to) };
-    return { id: row.id, subject, property: row.property, value: row.value,
+    return { id: row.id, subject, property: row.property, value: row.value, operationUid: row.operationUid,
       operation: row.operation.toUpperCase(), source: await entity(row.source), author: await entity(row.author),
       unit: row.unit === null ? null : await entity(row.unit), validFrom: row.validFrom, validTo: row.validTo,
       recordedAt: row.recordedAt, evidence: await Promise.all((await evidencePromise).map(async evidence => ({

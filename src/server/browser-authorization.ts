@@ -1,9 +1,11 @@
+import type { DelegatedAccess } from '../adapters/delegated-access.js';
+import type { DelegatedPrincipal } from '../delegated-access.js';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { isIP } from 'node:net';
 import { parse, serialize } from 'hono/utils/cookie';
 import { z } from 'zod';
 import { browserSessionMaxAge, type BrowserAuthorization } from '../adapters/browser-authorization.js';
-import { cliAccessToken, fillAccessToken, loginCode } from '../operations/credentials.js';
+import { cliAccessToken, delegatedAccessToken, fillAccessToken, loginCode } from '../operations/credentials.js';
 import { invalidRequest, issuePath, queryRefusal } from './request-validation.js';
 import { readLoginApp, serveAppAssets } from './wiki-app.js';
 
@@ -14,6 +16,10 @@ const credential = loginCode;
 const exchangeSchema = z.strictObject({ code: credential });
 const daemonQuery = z.strictObject({ nonce: z.uuid() });
 const safeMethods = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+export type HttpActor =
+  | { readonly kind: 'person'; readonly ownerId: string }
+  | { readonly kind: 'delegated'; readonly grant: DelegatedPrincipal };
 
 type MountedRoute = { method: string; path: string };
 export type ClassifiedHttpRoute = MountedRoute & { access: 'pre-login' | 'authenticated' };
@@ -64,6 +70,7 @@ function withSession(response: Response, session: string, secure: boolean): Resp
 export function createHttpAccess(options: {
   readonly appFolder: string | undefined;
   readonly authorization: BrowserAuthorization;
+  readonly delegated?: DelegatedAccess;
   readonly daemonToken: string | undefined;
   readonly publicOrigin?: URL;
 }) {
@@ -127,7 +134,7 @@ export function createHttpAccess(options: {
       });
       return [...preLogin, { method: 'GET', path: '/api/auth/status', access: 'authenticated' }, ...authenticated.map(route => ({ ...route, access: 'authenticated' as const }))];
     },
-    async fetch(request: Request, dispatch: (request: Request, ownerId: string) => Promise<Response> | Response, peer?: string): Promise<Response> {
+    async fetch(request: Request, dispatch: (request: Request, actor: HttpActor) => Promise<Response> | Response, peer?: string): Promise<Response> {
       const url = new URL(request.url);
       const external = options.publicOrigin;
       const forwarded = external !== undefined && url.protocol === 'http:' &&
@@ -150,6 +157,15 @@ export function createHttpAccess(options: {
         if (fillAccessToken.safeParse(bearer).success) {
           return refusal(401, 'INVALID_TOKEN', 'A fill attempt credential is only accepted by its fill listener.');
         }
+        const delegated = delegatedAccessToken.safeParse(bearer);
+        if (delegated.success) {
+          const grant = await options.delegated?.authenticate(delegated.data);
+          if (grant === undefined) return unauthorized();
+          if (status) return queryRefusal(url) ?? new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } });
+          const response = await dispatch(authorizedRequest, { kind: 'delegated', grant });
+          response.headers.set('cache-control', 'no-store');
+          return response;
+        }
         const token = cliAccessToken.safeParse(bearer);
         if (!token.success) return unauthorized();
         const ownerId = await options.authorization.authenticateBearer(token.data);
@@ -157,7 +173,7 @@ export function createHttpAccess(options: {
         if (status) {
           return queryRefusal(url) ?? new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } });
         }
-        const response = await dispatch(authorizedRequest, ownerId);
+        const response = await dispatch(authorizedRequest, { kind: 'person', ownerId });
         if (!response.headers.has('cache-control')) response.headers.set('cache-control', 'private');
         return response;
       }
@@ -171,9 +187,9 @@ export function createHttpAccess(options: {
       }
       if (principal.renew) {
         await options.authorization.renew(session.data);
-        return withSession(await dispatch(authorizedRequest, principal.ownerId), session.data, url.protocol === 'https:');
+        return withSession(await dispatch(authorizedRequest, { kind: 'person', ownerId: principal.ownerId }), session.data, url.protocol === 'https:');
       }
-      const response = await dispatch(authorizedRequest, principal.ownerId);
+      const response = await dispatch(authorizedRequest, { kind: 'person', ownerId: principal.ownerId });
       if (!response.headers.has('cache-control')) response.headers.set('cache-control', 'private');
       return response;
     },

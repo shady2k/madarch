@@ -199,7 +199,7 @@ export interface ScopePermission {
  * that build them, so a permission the product changes is a permission this gate reads.
  */
 export const SCOPES: readonly ScopePermission[] = [
-  { audience: 'published', permissions: ['read', 'discover', 'author', 'work', 'fill'] },
+  { audience: 'published', permissions: ['read', 'discover', 'author', 'work', 'fill', 'access'] },
   { audience: 'attempt', permissions: ['read', 'submit'] },
   { audience: 'plugin', permissions: ['discover', 'plugin-read', 'plugin-write'] },
   { audience: 'local', permissions: ['local', 'discover'] },

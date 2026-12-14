@@ -62,8 +62,13 @@ export function provenanceParts(value: unknown, base: string, translate: (key: s
   }
   const source = record(provenance['source']);
   const author = record(provenance['author']);
+  const delegation = record(provenance['delegation']);
+  const client = text(delegation['client']);
+  const authorName = text(author['label']);
   const label = text(source['label']) ?? text(provenance['source']);
-  if (label !== undefined) {
+  if (client !== undefined && authorName !== undefined && delegation['confirmedBy'] === 'delegated-token') {
+    parts.push({ label: translate('knowledge.details.delegatedToken', { client, author: authorName }) });
+  } else if (label !== undefined) {
     const delegated = text(author['label']);
     const represents = delegated !== undefined && typeof author['id'] === 'string' && typeof source['id'] === 'string'
       && author['id'] !== source['id'];

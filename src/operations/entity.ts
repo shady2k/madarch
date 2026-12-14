@@ -1,3 +1,4 @@
+import { delegatedAttribution } from '../delegated-access.js';
 import { z } from 'zod';
 import { operation, type OperationContext } from './contract.js';
 import { productAnswer, productErrors } from './product-errors.js';
@@ -12,7 +13,7 @@ const entity = z.strictObject({
 });
 const result = { kind, fields: z.array(z.record(z.string(), z.json())) };
 const author = z.strictObject({ id: z.string(), label: z.string() });
-const changedEntity = z.strictObject({ ...result, entity, author });
+const changedEntity = z.strictObject({ ...result, entity, author, delegation: delegatedAttribution.optional() });
 const published = ['published'] as const;
 const uidArgument = { name: 'uid', type: 'string', required: true, help: 'Entity UID or short ID' } as const;
 const kindArgument = { name: 'kind', type: 'string', required: true, help: 'A kind declared by this product' } as const;
@@ -26,12 +27,18 @@ function authored(context: OperationContext, action: 'list' | 'create' | 'update
   kind: string; uid?: string; values?: Record<string, unknown>; words?: string; ifRevision?: string;
 }) {
   if (context.product === undefined) throw new Error('Published entity operation requires a product.');
-  return productAnswer(() => context.product!.authored(action, kind, args));
+  const grant = context.delegated;
+  const delegation = grant === undefined || action === 'list' ? undefined : {
+    kinds: grant.rights.kinds,
+    attribution: { id: grant.tokenId, client: grant.clientName, delegatedBy: grant.ownerId, confirmedBy: 'delegated-token' as const },
+  };
+  return productAnswer(() => context.product!.authored(action, kind, args, delegation));
 }
 
 export const entityOperations = [
   operation({
     id: 'entity.list', command: ['entity', 'list'], method: 'GET', path: '/api/entities', permission: 'author', audiences: published,
+    delegation: { action: 'read', kinds: input => [input.kind] },
     help: 'List authored entities of a declared kind', example: 'madarch entity list doc.term --json',
     argument: kindArgument, query: { kind: 'string' }, errors: productErrors,
     input: z.strictObject({ kind }), output: z.strictObject({ ...result, entities: z.array(entity) }),
@@ -39,18 +46,21 @@ export const entityOperations = [
   }),
   operation({
     id: 'entity.create', command: ['entity', 'create'], method: 'POST', path: '/api/entities', permission: 'author', audiences: published,
+    delegation: { action: 'create', kinds: input => [input.kind] },
     help: 'Create one authored entity', example: 'madarch entity create doc.term --field title=Queue',
     argument: kindArgument, options: valueOptions, stdin: true, errors: productErrors, successStatus: 201,
     input: z.strictObject({ kind, values, words }), output: changedEntity, run: (context, input) => authored(context, 'create', input),
   }),
   operation({
     id: 'entity.update', command: ['entity', 'update'], method: 'PATCH', path: '/api/entities/:uid', permission: 'author', audiences: published,
+    delegation: { action: 'update', kinds: input => [input.kind] },
     help: 'Update one authored entity', example: 'madarch entity update doc.term <uid> --field title=Queue --if-revision 10',
     argument: kindArgument, trailingArgument: uidArgument, options: [...valueOptions, revisionOption], stdin: true, revision: true, errors: productErrors,
     input: z.strictObject({ uid, kind, values, words, ifRevision }), output: changedEntity, run: (context, input) => authored(context, 'update', input),
   }),
   operation({
     id: 'entity.delete', command: ['entity', 'delete'], method: 'DELETE', path: '/api/entities/:uid', permission: 'author', audiences: published,
+    delegation: { action: 'delete', kinds: input => [input.kind] },
     help: 'Delete one authored entity', example: 'madarch entity delete doc.term <uid> --if-revision 10',
     argument: kindArgument, trailingArgument: uidArgument, options: [valueOptions[1], revisionOption], stdin: true, revision: true, errors: productErrors,
     input: z.strictObject({ uid, kind, words, ifRevision }), output: changedEntity, run: (context, input) => authored(context, 'delete', input),

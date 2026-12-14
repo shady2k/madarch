@@ -183,10 +183,11 @@ function requireCapability(binding:WriteCapability,contract:GraphContract,kind:s
  if(declared?.reserved!==true||binding.capability===declared.capability)return;
  throw new Error(`${WHERE}:32: CAPABILITY_MISMATCH kind ${kind} declares the reserved capability ${declared.capability}; source ${binding.sourceUid} carries ${binding.capability??'no capability'}`);
 }
+export class SourceScopeRefusal extends Error {}
 function permitted(binding:WriteCapability,contract:GraphContract,kind:string,property:string,retract=false):void {
   requireCapability(binding,contract,kind);
   if(!binding.permissions.some(p=>p.kind===kind&&(p.properties.includes(property)||p.properties.includes('*'))&&(retract?p.retractOwn:p.assert)))
-    throw new Error(`${WHERE}:30: FORBIDDEN_SOURCE: ${kind}.${property}; create an evidenced question instead of changing another source`);
+    throw new SourceScopeRefusal(`${WHERE}:30: FORBIDDEN_SOURCE: ${kind}.${property}; create an evidenced question instead of changing another source`);
 }
 async function entityId(executor:SqlExecutor,kind:string,sort:'node'|'edge'):Promise<string>{
  return await withSpan('graph.write.entityId',{},async()=>{

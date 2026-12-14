@@ -1,9 +1,10 @@
+import type { DelegatedAttribution } from '../delegated-access.js';
 /** Manifest-driven authoring of graph entities; all mutations go through the graph writer. */
 import { randomBirthUid } from './uid.js';
 import type { WriteCapability } from './write.js';
 import type { OuterTransaction } from '../adapters/database-owner.js';
 import { graphContractVersion, hasExactKey, type EdgeDraft, type EntityRefDraft, type FieldContract, type KeyValueDraft } from '../graph/contract.js';
-import { acquireGraphWriteLock, bindWriteCapability, ensureVertex, publishGraphDrafts, removeEntity, requireWriteCapability, UidBirthCollision, writeAssertion } from '../graph/write.js';
+import { acquireGraphWriteLock, bindWriteCapability, ensureVertex, publishGraphDrafts, removeEntity, requireWriteCapability, SourceScopeRefusal, UidBirthCollision, writeAssertions } from '../graph/write.js';
 import { withAssertionContract } from './system-contract.js';
 import { graphContractOf } from '../fill/stages/plugin-contract.js';
 import { writeContractOf } from './graph-writes.js';
@@ -83,7 +84,7 @@ function validate(fields: readonly FieldContract[], values: Readonly<Record<stri
   }
 }
 
-export async function authoredEntity(tx: OuterTransaction, manifest: KindsManifest, prefix: string, person: ProducerBinding | undefined, action: AuthoredAction, kind: string, args: AuthoredArguments = {}, link?: (entity: EntityRefDraft) => readonly Omit<EdgeDraft, 'producer' | 'producerVersion'>[]): Promise<AuthoredResult> {
+export async function authoredEntity(tx: OuterTransaction, manifest: KindsManifest, prefix: string, person: ProducerBinding | undefined, action: AuthoredAction, kind: string, args: AuthoredArguments = {}, link?: (entity: EntityRefDraft) => readonly Omit<EdgeDraft, 'producer' | 'producerVersion'>[], delegation?: DelegatedAttribution): Promise<AuthoredResult> {
   return await withSpan('graph.authored', { 'authored.action': action, 'authored.kind': kind }, async () => {
   const declaration = manifest.kinds.get(kind);
   if (!isPersonAuthored(declaration)) throw new AuthoredRefusal(400, `kind ${JSON.stringify(kind)}: this product does not let a person author it`);
@@ -121,13 +122,22 @@ export async function authoredEntity(tx: OuterTransaction, manifest: KindsManife
       admitted = await activateGraphProducer(tx, graphContractOf(manifest), person!, 1);
       admitted = { ...admitted, contractVersion: graphContractVersion(contract) };
     }
-    bindWriteCapability(tx, { ...admitted, permissions: [...admitted.permissions, { kind: 'system.operation', properties: ['words'], assert: true, retractOwn: false }] });
+    const fields: Record<string, string> = {};
     if (args.words !== undefined) {
-      // The words are the person's request: they are kept as the bytes they are, so text the encoding cannot carry exactly
-      // is refused here rather than stored as something the person did not write (Q1.5).
+      // The request's bytes are kept exactly. Refuse values PostgreSQL text cannot carry.
       try { requestBytes(args.words); } catch (error) { if (error instanceof RequestRefusal) throw new AuthoredRefusal(400, error.reason); throw error; }
+      fields['words'] = args.words;
+    }
+    if (delegation !== undefined) fields['delegation'] = JSON.stringify(delegation);
+    const properties = Object.keys(fields);
+    bindWriteCapability(tx, properties.length === 0 ? admitted : { ...admitted, permissions: [...admitted.permissions, {
+      kind: 'system.operation', properties, assert: true, retractOwn: false,
+    }] });
+    if (properties.length > 0) {
       const operation = await tx.query<{ id: string }>('SELECT id::text AS id FROM node WHERE uid=$1::uuid', [admitted.operationUid]);
-      await writeAssertion(tx, contract, { sort: 'vertex', kind: 'system.operation', subjectId: operation.rows[0]!.id, property: 'words', operation: 'assert', value: args.words });
+      await writeAssertions(tx, contract, Object.entries(fields).map(([property, value]) => ({
+        sort: 'vertex', kind: 'system.operation', subjectId: operation.rows[0]!.id, property, operation: 'assert', value,
+      })));
     }
     });
   }
@@ -197,7 +207,17 @@ export async function authoredEntity(tx: OuterTransaction, manifest: KindsManife
       if (entity.revision !== args.ifRevision) throw new AuthoredRefusal(412, `entity changed since revision ${args.ifRevision}; current revision ${entity.revision}`);
     }
     await authorize();
-    await removeEntity(tx, contract, { ...addressOf(held), producer }, 1);
+    try { await removeEntity(tx, contract, { ...addressOf(held), producer }, 1); }
+    catch (error) {
+      if (delegation !== undefined && error instanceof SourceScopeRefusal) {
+        throw new AuthoredRefusal(403, 'Retirement would change a kind outside the delegated grant.');
+      }
+      throw error;
+    }
+    if (delegation !== undefined) {
+      const remaining = await tx.query<{ active: boolean }>('SELECT graph_vertex_active($1::bigint, $2, 1) AS active', [held.node_id, kind]);
+      if (remaining.rows[0]?.active === true) throw new AuthoredRefusal(403, 'An independent source still asserts this entity’s existence.');
+    }
     return { ...result, entity };
   }
   const values = args.values ?? {};

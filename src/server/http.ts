@@ -1,4 +1,7 @@
-import { mountOperations } from './operations.js';
+import { delegatedAccess, type DelegatedAccess } from '../adapters/delegated-access.js';
+import { allowsOperation, allowsProduct } from '../delegated-access.js';
+import { failure } from '../operations/contract.js';
+import { mountOperations, operationResponse } from './operations.js';
 import { invalidRequest, queryRefusal } from './request-validation.js';
 import { operationPathValue, suppliedAuthorship } from '../operations/contract.js';
 import { Hono, type Context } from 'hono';
@@ -74,7 +77,7 @@ import { manifestPublicationReady } from '../product/manifest-publication-state.
 import { stripEngineLocation } from './engine-location.js';
 import { browserAuthorization, type BrowserAuthorization } from '../adapters/browser-authorization.js';
 import { prepareBrowserAuthorization } from '../adapters/schemas/browser-authorization.js';
-import { createHttpAccess, warnInsecureNetworkListener, type ClassifiedHttpRoute } from './browser-authorization.js';
+import { createHttpAccess, warnInsecureNetworkListener, type ClassifiedHttpRoute, type HttpActor } from './browser-authorization.js';
 
 /** The largest body the server reads: 50 MB, far past any compiled model sent so far. */
 const MAX_BODY_BYTES = 50 * 1024 * 1024;
@@ -403,6 +406,7 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
   const knowledgeOf = (productFolder: string): KnowledgePart =>
     createKnowledgePart({ json: makeJson, refused: wikiRefused, errorLog }, knowledgeHost.of(productFolder), () => productNames(), env as Record<string, string | undefined>);
   const handle = createHandler({
+    accessStore: () => tokens,
     env,
     sources,
     graphs,
@@ -471,7 +475,7 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
       next.set(name, {
         product: opened.product,
         manifest,
-        handler: createHandler({ env, sources, graphs, log, errorLog, ...(obsTrace === undefined ? {} : { trace: obsTrace }), wiki: createWikiPart(makeJson, wikiRefused, knowledgeHost.of(item.folder).changes, appFolder), appFolder, knowledge: knowledgeOf(item.folder) }),
+        handler: createHandler({ accessStore: () => tokens, env, sources, graphs, log, errorLog, ...(obsTrace === undefined ? {} : { trace: obsTrace }), wiki: createWikiPart(makeJson, wikiRefused, knowledgeHost.of(item.folder).changes, appFolder), appFolder, knowledge: knowledgeOf(item.folder) }),
       });
     }
     productEntries.clear();
@@ -555,9 +559,10 @@ const notServed = (message: string): Response => Response.json({ message }, { st
    * and each product's wiki under `/products/<folder>/`, forwarded to the
    * product's own handler. A new home address is one more registration.
    */
-  const homeApp = new Hono();
+  const homeApp = new Hono<{ Bindings: { actor: HttpActor } }>();
+  const delegatedRefusal = () => operationResponse(failure('FORBIDDEN', 'The delegated grant does not cover this resource.'));
   /** Hand one request under `/products/<folder>/…` to that product's own app, under the product's address prefix. */
-  const forwardToProduct = async (request: Request): Promise<Response> => {
+  const forwardToProduct = async (request: Request, actor: HttpActor): Promise<Response> => {
     const url = new URL(request.url);
     const afterPrefix = url.pathname.slice('/products/'.length);
     const slash = afterPrefix.indexOf('/');
@@ -566,10 +571,12 @@ const notServed = (message: string): Response => Response.json({ message }, { st
     try { name = decodeURIComponent(rawName); }
     catch { return invalidRequest('/product', 'Supply a product folder name with valid URL encoding.'); }
     if (!operationPathValue.safeParse(name).success) return invalidRequest('/product', 'Supply a valid product folder name.');
+    if (actor.kind === 'delegated' && !allowsProduct(actor.grant.rights, name)) return delegatedRefusal();
     refreshProducts();
     const entry = productEntries.get(name);
+    if (actor.kind === 'delegated' && entry === undefined) return delegatedRefusal();
     if (entry === undefined) return notServedFor(request, `no product ${JSON.stringify(name)} is served: the products are listed at ${new URL('/', url).href}`);
-    if (opensPage(request) && manifestPublicationReady(entry.product.folder)) knowledgeHost.of(entry.product.folder).warm();
+    if (actor.kind === 'person' && opensPage(request) && manifestPublicationReady(entry.product.folder)) knowledgeHost.of(entry.product.folder).warm();
     const rest = slash < 0 ? '/' : afterPrefix.slice(slash).replace(/\/{2,}/g, '/');
     const forwardedUrl = new URL(url);
     forwardedUrl.pathname = rest;
@@ -578,24 +585,31 @@ const notServed = (message: string): Response => Response.json({ message }, { st
     // diagram's links could not otherwise stand under it (madarch-64o5.98).
     const base = productWikiBase(name);
     forwarded.headers.set('x-madarch-base', base);
-    let answered = await withProductPrefix(await entry.handler(forwarded), base);
+    let answered = await withProductPrefix(await entry.handler.authenticated(forwarded, actor), base);
     // A browser that reaches a path the product's wiki does not serve gets the home's page, never the API's JSON.
-    if (wantsHtml(request) && answered.status === 404 && (answered.headers.get('content-type') ?? '').includes('application/json')) {
+    if (actor.kind === 'person' && wantsHtml(request) && answered.status === 404 && (answered.headers.get('content-type') ?? '').includes('application/json')) {
       answered = notServedFor(request, `the wiki of the product ${JSON.stringify(name)} serves no such path`);
     }
     // The page a reader opens is the product this browser opens at the root next time.
     if ((answered.headers.get('content-type') ?? '').includes('text/html') && answered.status === 200) answered.headers.append('set-cookie', `${LAST_PRODUCT_COOKIE}=${encodeURIComponent(name)}; Path=/; Max-Age=31536000; SameSite=Lax`);
     return answered;
   };
-  homeApp.all('/', (context) => rootPage(context.req.raw));
-  homeApp.all('/assets', (context) => serveHomeAssets(context.req.raw, new URL(context.req.raw.url).pathname));
-  homeApp.all('/assets/*', (context) => serveHomeAssets(context.req.raw, new URL(context.req.raw.url).pathname));
-  homeApp.all('/fonts/*', (context) => serveHomeAssets(context.req.raw, new URL(context.req.raw.url).pathname));
+  homeApp.all('/', (context) => context.env.actor.kind === 'delegated' ? delegatedRefusal() : rootPage(context.req.raw));
+  homeApp.all('/assets', (context) => context.env.actor.kind === 'delegated' ? delegatedRefusal() : serveHomeAssets(context.req.raw, new URL(context.req.raw.url).pathname));
+  homeApp.all('/assets/*', (context) => context.env.actor.kind === 'delegated' ? delegatedRefusal() : serveHomeAssets(context.req.raw, new URL(context.req.raw.url).pathname));
+  homeApp.all('/fonts/*', (context) => context.env.actor.kind === 'delegated' ? delegatedRefusal() : serveHomeAssets(context.req.raw, new URL(context.req.raw.url).pathname));
   // The products the wiki's selector offers (decision 0029: the product is chosen at the top left): one answer for the whole home.
-  homeApp.get('/api/products', context => queryRefusal(new URL(context.req.url)) ?? Response.json({ products: productNames() }));
-  homeApp.all('/products/:product', (context) => forwardToProduct(context.req.raw));
-  homeApp.all('/products/:product/*', (context) => forwardToProduct(context.req.raw));
+  homeApp.get('/api/products', context => {
+    const { actor } = context.env;
+    const badQuery = queryRefusal(new URL(context.req.url));
+    if (badQuery !== undefined) return badQuery;
+    if (actor.kind === 'delegated' && !actor.grant.rights.actions.includes('read')) return delegatedRefusal();
+    return Response.json({ products: productNames().filter(item => actor.kind === 'person' || allowsProduct(actor.grant.rights, item.folder)) });
+  });
+  homeApp.all('/products/:product', (context) => forwardToProduct(context.req.raw, context.env.actor));
+  homeApp.all('/products/:product/*', (context) => forwardToProduct(context.req.raw, context.env.actor));
   homeApp.notFound((context) => {
+    if (context.env.actor.kind === 'delegated') return delegatedRefusal();
     const url = new URL(context.req.raw.url);
     return notServedFor(context.req.raw, `this server serves a products home: the products are listed at ${new URL('/', url).href}, and each product's wiki answers under /products/<folder>/`);
   });
@@ -603,19 +617,27 @@ const notServed = (message: string): Response => Response.json({ message }, { st
   const compressedAssets = new Map<string, Promise<Buffer>>();
   const bindTerminal = startupBegin('listener');
   let authorization: BrowserAuthorization | undefined;
+  let tokens: DelegatedAccess | undefined;
   let access: ReturnType<typeof createHttpAccess>;
   try {
-    authorization = browserAuthorization(await prepareBrowserAuthorization(serveHome), () => clock.now());
+    const authStore = await prepareBrowserAuthorization(serveHome);
+    authorization = browserAuthorization(authStore, () => clock.now());
+    tokens = delegatedAccess(authStore, () => clock.now());
     access = createHttpAccess({
-      appFolder, authorization, daemonToken: process.env.MADARCH_DAEMON_TOKEN, publicOrigin: options.publicOrigin,
+      appFolder, authorization, delegated: tokens, daemonToken: process.env.MADARCH_DAEMON_TOKEN, publicOrigin: options.publicOrigin,
     });
     server = Bun.serve({
       hostname: options.host ?? '127.0.0.1',
       port: options.port ?? 4180,
       ...(options.tls === undefined ? {} : { tls: options.tls }),
       fetch: async (request, listener) => {
-        const response = await access.fetch(request, async (authorized) =>
-          await (productHome === undefined ? handle(authorized) : homeApp.fetch(authorized)), listener.requestIP(request)?.address);
+        const response = await access.fetch(request, (authorized, actor) => {
+          if (productHome !== undefined) return homeApp.fetch(authorized, { actor });
+          if (actor.kind === 'delegated' && (product === undefined || !allowsProduct(actor.grant.rights, basename(product.folder)))) {
+            return delegatedRefusal();
+          }
+          return handle.authenticated(authorized, actor);
+        }, listener.requestIP(request)?.address);
         return await compressWikiResponse(request, response, compressedAssets);
       },
       // A wiki's change stream goes quiet for minutes; the idle default would
@@ -873,12 +895,14 @@ function startFillRole(options: { readonly home: string; readonly root: string; 
 export interface ServerHandler {
   routes(): readonly { method: string; path: string }[];
   (request: Request): Promise<Response>;
+  authenticated(request: Request, actor: HttpActor): Promise<Response>;
   /** Waits for in-flight state requests before persistence closes. */
   drain(): Promise<void>;
 }
 
 /** The request handler used by Bun; exported so tests can drive HTTP requests with controlled async dependencies. */
 export function createHandler(dependencies: {
+  accessStore?: () => DelegatedAccess | undefined;
   sources?: SourceStores;
   graphs?: Graphs;
   log: (line: string) => void;
@@ -905,6 +929,7 @@ export function createHandler(dependencies: {
 
   /** What one route's answer tells the request's log line: the source it named, and a refusal's message. */
   interface RequestLog {
+    actor?: HttpActor;
     source?: string;
     refusal?: string;
   }
@@ -923,10 +948,17 @@ export function createHandler(dependencies: {
     return handled.response;
   };
   /** One way in: the method (or methods) a path answers, and the handler that makes its answer. */
-  const route = (method: string | string[], path: string, handle: (request: Request) => Handled | Promise<Handled>, emptyQuery = false): void => {
+  const route = (
+    method: string | string[], path: string, handle: (request: Request, grant?: string | null) => Handled | Promise<Handled>,
+    emptyQuery = false, delegation?: { action: 'read'; kinds: 'all' },
+  ): void => {
     const answer = async (context: Context<{ Bindings: RequestLog }>): Promise<Response> => {
+      const { actor } = context.env;
+      if (actor?.kind === 'delegated' && (delegation === undefined || !allowsOperation(actor.grant.rights, delegation))) {
+        return operationResponse(failure('FORBIDDEN', 'The delegated grant does not allow this operation.'));
+      }
       const invalid = emptyQuery ? queryRefusal(new URL(context.req.url)) : undefined;
-      return invalid ?? reply(context, await handle(context.req.raw));
+      return invalid ?? reply(context, await handle(context.req.raw, actor?.kind === 'delegated' ? actor.grant.rights.product : undefined));
     };
     if (typeof method === 'string') app.on(method, path, answer);
     else app.on(method, path, answer);
@@ -939,6 +971,7 @@ export function createHandler(dependencies: {
   // answer HEAD, because no route is registered for them (see `notFound` below).
   app.use('*', async (context, next) => {
     if (context.req.method !== 'HEAD') return next();
+    if (context.env.actor?.kind === 'delegated') return operationResponse(failure('FORBIDDEN', 'The delegated grant does not allow this resource.'));
     const onPath = registered().filter((each) => each.path === context.req.path);
     if (onPath.length === 0) return next();
     const offered = onPath.map((each) => each.method).join(', ');
@@ -972,22 +1005,29 @@ export function createHandler(dependencies: {
     route('GET', '/sources', () => listSources(), true);
   }
   if (wiki !== undefined) {
-    route('GET', '/api/events', (request) => wiki.events(request), true);
+    const productRead = { action: 'read', kinds: 'all' } as const;
+    route('GET', '/api/events', (request) => wiki.events(request), true, productRead);
     const knowledge = dependencies.knowledge;
     if (knowledge !== undefined) {
       if (knowledge.operations !== undefined) {
-        mountOperations(app, knowledge.operations, error => errorLog(String(error)));
+        const scope = knowledge.operations;
+        mountOperations(app, scope, error => errorLog(String(error)), undefined, ({ actor }) => {
+          if (actor?.kind === 'delegated') return { ...scope, delegated: actor.grant };
+          const store = dependencies.accessStore?.();
+          if (actor?.kind !== 'person' || store === undefined || scope.product === undefined) return scope;
+          return { ...scope, access: { store, owner: actor.ownerId, product: basename(scope.product.folder) } };
+        }, ({ actor }) => actor?.kind !== 'delegated');
       }
-      route('GET', API.product, (request) => knowledge.identity(request));
-      route('GET', '/graphql/schema', (request) => knowledge.graphqlSchema(request));
-      route('POST', '/graphql', (request) => knowledge.graphql(request));
-      route('GET', '/render/diagram', (request) => knowledge.diagram(request));
+      route('GET', API.product, (request) => knowledge.identity(request), false, productRead);
+      route('GET', '/graphql/schema', (request) => knowledge.graphqlSchema(request), false, productRead);
+      route('POST', '/graphql', (request, grant) => knowledge.graphql(request, grant), false, productRead);
+      route('GET', '/render/diagram', (request) => knowledge.diagram(request), false, productRead);
       route('GET', API.status, (request) => knowledge.status(request));
       route('GET', API.kindUsage, (request) => knowledge.kindUsage(request));
-      route('GET', API.sources, (request) => knowledge.sources(request));
-      route('GET', API.source, (request) => knowledge.source(request));
+      route('GET', API.sources, (request) => knowledge.sources(request), false, productRead);
+      route('GET', API.source, (request) => knowledge.source(request), false, productRead);
       route('GET', API.run, (request) => knowledge.run(request));
-      route('GET', API.products, (request) => knowledge.products(request));
+      route('GET', API.products, (request, grant) => knowledge.products(request, grant), false, productRead);
       route('GET', API.problems, (request) => knowledge.problems(request));
       route('GET', API.logs, (request) => knowledge.logs(request));
       route('GET', API.agents, (request) => knowledge.agents(request));
@@ -1017,6 +1057,7 @@ export function createHandler(dependencies: {
   // A path the app has no route for, or a method a path does not offer: a
   // read first finds the static app files, then the named refusal.
   app.notFound((context) => {
+    if (context.env.actor?.kind === 'delegated') return operationResponse(failure('FORBIDDEN', 'The delegated grant does not allow this resource.'));
     const request = context.req.raw;
     // The framework matches the path with its percent escapes read (Hono's own `getPath`), so the refusal reads the
     // path in that same form: a route and the 405/404 beside it judge one path, never two spellings of one.
@@ -1523,7 +1564,7 @@ export function createHandler(dependencies: {
     return { response: json(200, list) };
   }
 
-  const handle = async (request: Request): Promise<Response> => {
+  const handle = async (request: Request, actor?: HttpActor): Promise<Response> => {
     const pathname = new URL(request.url).pathname;
     const requestId = crypto.randomUUID();
     const started = performance.now();
@@ -1547,7 +1588,7 @@ export function createHandler(dependencies: {
       try {
         if (dependencies.trace === undefined) {
           begin();
-          return finish(await handleUnspanned(request));
+          return finish(await handleUnspanned(request, actor));
         }
         return await runInTrace(dependencies.trace, async () => {
           begin();
@@ -1559,7 +1600,7 @@ export function createHandler(dependencies: {
             'http.method': request.method,
             'http.path': pathname,
           }, async (span) => {
-            const answered = await handleUnspanned(request);
+            const answered = await handleUnspanned(request, actor);
             span.setAttribute('http.response.status_code', answered.status);
             span.setAttribute('http.status', answered.status);
             return answered;
@@ -1582,13 +1623,13 @@ export function createHandler(dependencies: {
     if (pathname.startsWith('/p/')) return '/p/:template';
     return pathname;
   };
-  const handleUnspanned = async (request: Request): Promise<Response> => {
+  const handleUnspanned = async (request: Request, actor?: HttpActor): Promise<Response> => {
     const started = performance.now();
     const pathname = new URL(request.url).pathname;
-    dependencies.opened?.(request);
+    if (actor?.kind !== 'delegated') dependencies.opened?.(request);
     // The app writes what its log line says beside the answer into this
     // request's own env, so two requests in flight never read each other's.
-    const meta: RequestLog = {};
+    const meta: RequestLog = { actor };
     let response: Response;
     try {
       response = await app.fetch(request, meta);
@@ -1606,7 +1647,7 @@ export function createHandler(dependencies: {
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
   };
 
-  return Object.assign(handle, { routes: registered, drain: async () => { await stateTail; } });
+  return Object.assign((request: Request) => handle(request), { authenticated: handle, routes: registered, drain: async () => { await stateTail; } });
 }
 
 /** The escape itself: the readable forms for the line breaks and the tab, `\uXXXX` for every other control character. */

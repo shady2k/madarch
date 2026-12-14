@@ -4,6 +4,10 @@ export const loginCode = z.base64url().length(43);
 export const cliAccessPrefix = 'mda_';
 export const cliAccessToken = z.string().startsWith(cliAccessPrefix)
   .refine(value => loginCode.safeParse(value.slice(cliAccessPrefix.length)).success);
+export const delegatedTokenPrefix = 'mdd_';
+export const delegatedAccessToken = z.string().startsWith(delegatedTokenPrefix)
+  .refine(value => loginCode.safeParse(value.slice(delegatedTokenPrefix.length)).success);
+export const cliDataToken = z.union([cliAccessToken, delegatedAccessToken]);
 export const fillAccessToken = z.string().length(64)
   .refine(value => [...value].every(char => '0123456789abcdef'.includes(char)));
 

@@ -112,10 +112,19 @@ function writableSlots(contract: GraphContract): { vertices: Record<string, read
   return { vertices: Object.fromEntries(vertices),
     edges: Object.fromEntries(contract.edge.filter((kind) => !protectedContract.edge.some((system) => system.name === kind.name)).map((kind) => [kind.name, kind.fields.map((field) => field.name)])) };
 }
-export async function personBinding(owner: DatabaseOwner, contract: GraphContract, authorName?: string): Promise<ProducerBinding> {
+export async function personBinding(
+  owner: DatabaseOwner, contract: GraphContract, authorName?: string, kinds: readonly string[] | null = null,
+): Promise<ProducerBinding> {
   const { person } = await installSystemSources(owner, withSystemContract(contract), authorName);
-  // The local-unverified identity has no authenticated product-owner role.
-  return bindGraphProducer(owner, contract, { principal: person.principal, ...writableSlots(contract) });
+  // Limit the graph writer as well as the operation. A retirement can visit dependent records.
+  const slots = writableSlots(contract);
+  if (kinds === null) return bindGraphProducer(owner, contract, { principal: person.principal, ...slots });
+  const permitted = new Set(kinds);
+  return bindGraphProducer(owner, contract, {
+    principal: person.principal,
+    vertices: Object.fromEntries(Object.entries(slots.vertices).filter(([kind]) => permitted.has(kind))),
+    edges: Object.fromEntries(Object.entries(slots.edges).filter(([kind]) => permitted.has(kind))),
+  });
 }
 
 /** The local person can decide disputes and duplicate membership with a decision-only grant. */

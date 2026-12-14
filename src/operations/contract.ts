@@ -1,3 +1,5 @@
+import { allowsOperation, type DelegatedPrincipal, type DelegatedScope } from '../delegated-access.js';
+import type { DelegatedAccess } from '../adapters/delegated-access.js';
 import { z } from 'zod';
 import type { PluginOperationScope } from './plugin-stdio.js';
 import type { PluginLocalOperations } from './plugin.js';
@@ -7,7 +9,7 @@ import { operationPath } from './http-values.js';
 import type { KnowledgeProduct } from '../knowledge/product.js';
 
 export const operationMethods = ['GET', 'POST', 'PATCH', 'DELETE'] as const;
-export const operationPermissions = ['read', 'discover', 'author', 'work', 'fill', 'submit', 'plugin-read', 'plugin-write', 'local'] as const;
+export const operationPermissions = ['read', 'discover', 'author', 'work', 'fill', 'submit', 'plugin-read', 'plugin-write', 'local', 'access'] as const;
 
 const transportCodes = ['INVALID_ARGUMENT', 'OPERATION_UNAVAILABLE', 'ATTEMPT_ENDED', 'INVALID_TOKEN', 'INTERNAL', 'FORBIDDEN', 'UNSUPPORTED_MEDIA_TYPE'] as const;
 export const operationErrorCode = z.enum([
@@ -64,6 +66,8 @@ export interface OperationContext {
   readonly audience: 'published' | 'attempt' | 'plugin' | 'local';
   readonly permissions: readonly Permission[];
   readonly product?: KnowledgeProduct;
+  readonly delegated?: DelegatedPrincipal;
+  readonly access?: { readonly owner: string; readonly product: string; readonly store: DelegatedAccess };
   readonly attempt?: { readonly run: string; readonly unit: string; readonly commands?: ReturnType<typeof import('../fill/commands/dispatch.js').fillCommands> };
   readonly attemptReads?: ReturnType<typeof import('../fill/attempt-read-context.js').attemptReadContext>;
   readonly fill?: import('./fill.js').FillOperations;
@@ -101,6 +105,7 @@ interface Surface {
 
 export interface Operation extends Surface {
   readonly tool?: string;
+  readonly delegation?: { readonly action: DelegatedScope['action']; readonly scope: 'all' | 'kind' | 'none' };
   readonly input: z.ZodType;
   inputDescription(context?: OperationContext): Record<string, unknown>;
   allowed(context: OperationContext): boolean;
@@ -116,7 +121,7 @@ export function failure(code: z.output<typeof operationErrorCode>, message: stri
  * failing object accepts when the issue is an unknown one. A client that reads only the message still learns which
  * field and which bound it broke, instead of guessing a smaller number call after call (ALX-3803).
  */
-const authorshipKeys = ['author', 'initiator', 'client', 'delegatedBy'] as const;
+const authorshipKeys = ['author', 'initiator', 'client', 'delegatedBy', 'delegated_by'] as const;
 export function suppliedAuthorship(value: unknown): string | undefined {
   if (value === null || typeof value !== 'object') return undefined;
   return authorshipKeys.find(name => Object.hasOwn(value, name));
@@ -145,26 +150,32 @@ function inputRefusal(error: z.ZodError, hint: string): UnitToolAnswer {
 export function operation<T extends z.ZodType, O extends z.ZodType, const I extends string>(
   surface: Omit<Surface, 'error' | 'errors' | 'audiences' | 'id' | 'output'> & {
     id: I; output: O; authorize?: (context: OperationContext) => boolean; outputFor?: (input: z.output<T>) => z.ZodType;
+    delegation?: { action: DelegatedScope['action']; kinds?: 'none' | ((input: z.output<T>) => readonly string[]) };
     input: T; tool?: string; unitTool?: import('../fill/commands/port.js').CommandName; errors?: readonly z.output<typeof operationErrorCode>[]; audiences?: Surface['audiences'];
     run(context: OperationContext, input: z.output<T>, invocation: Invocation): Promise<UnitToolAnswer>;
   },
 ): Operation & { readonly id: I; readonly input: T; readonly output: O } {
-  const { run, tool, unitTool, authorize, outputFor, ...entry } = surface;
+  const { run, tool, unitTool, authorize, outputFor, delegation, ...entry } = surface;
   const pathParameters: string[] = [];
   if (entry.path !== undefined) operationPath(entry.path, name => { pathParameters.push(name); return name; });
   const errors = [...transportCodes, ...(surface.method === 'POST' ? ['CROSS_SITE', 'UNSUPPORTED_MEDIA_TYPE'] as const : []), ...surface.errors ?? []];
   const audiences = surface.audiences ?? ['published', 'attempt'];
   const allowed = (context: OperationContext) => audiences.includes(context.audience) && context.permissions.includes(surface.permission)
     && (context.audience === 'plugin' ? surface.stdio !== undefined && context.plugin?.active() === true : context.audience === 'local' ? surface.command !== undefined : surface.method !== undefined && surface.path !== undefined)
+    && (context.delegated === undefined || (delegation !== undefined && context.delegated.rights.actions.includes(delegation.action)
+      && (delegation.kinds !== undefined || context.delegated.rights.kinds === null)))
     && (authorize?.(context) ?? true)
     && (unitTool === undefined || context.attempt?.commands?.get(unitTool) !== undefined);
-  return { ...entry, ...(tool === undefined ? {} : { tool }), error: operationError, errors, audiences, allowed,
+  return { ...entry, ...(delegation === undefined ? {} : { delegation: { action: delegation.action, scope: typeof delegation.kinds === 'function' ? 'kind' as const : delegation.kinds ?? 'all' } }),
+    ...(tool === undefined ? {} : { tool }), error: operationError, errors, audiences, allowed,
     inputDescription(context) {
       return (unitTool === undefined ? undefined : context?.attempt?.commands?.get(unitTool)?.definition.inputSchema)
         ?? z.toJSONSchema(surface.input, { io: 'input' });
     },
     async dispatch(context, input, invocation = { params: {} }) {
     if (context.audience === 'plugin' && surface.stdio !== undefined && context.plugin?.active() !== true) return failure('ATTEMPT_ENDED', 'The plugin unit has ended.');
+    if (context.delegated !== undefined && !allowed(context)) return failure('FORBIDDEN', 'The delegated grant does not allow this operation.');
+    if (surface.permission === 'access' && context.access === undefined) return failure('FORBIDDEN', 'Sign in as a person to manage access.');
     if (!allowed(context)) return failure('OPERATION_UNAVAILABLE', 'This operation is unavailable in this context.');
     const bound = unitTool === undefined ? undefined : context.attempt!.commands!.get(unitTool)!;
     if (bound !== undefined) {
@@ -198,6 +209,9 @@ export function operation<T extends z.ZodType, O extends z.ZodType, const I exte
           : `madarch describe ${surface.id} --json`;
         return inputRefusal(parsed.error, `Run ${help} for the accepted keys and bounds.`);
       }
+      if (context.delegated !== undefined && delegation !== undefined && !allowsOperation(context.delegated.rights, {
+        action: delegation.action, kinds: typeof delegation.kinds === 'function' ? delegation.kinds(parsed.data as z.output<T>) : delegation.kinds ?? 'all',
+      })) return failure('FORBIDDEN', 'The delegated grant does not cover the operation’s kinds.');
       output = outputFor?.(parsed.data as z.output<T>) ?? output;
       return await run(context, parsed.data as z.output<T>, invocation);
     };

@@ -82,6 +82,17 @@ const SETTINGS = {
 };
 const RESET = { store: ['graph'], agentPages: ['docs/product.md'], keptPages: ['docs/handbook.md'], unansweredQuestions: ['Q-1'], keptAnswers: ['A-1'] };
 let pendingReset: ReturnType<typeof Promise.withResolvers<Response>> | undefined;
+const ACCESS_TOKEN = {
+  id: '155f9750-6f70-440f-97c3-950256355101',
+  name: 'Example client',
+  rights: { product: 'portal', actions: ['read'], kinds: ['demo.doc'] },
+  delegatedBy: '155f9750-6f70-440f-97c3-950256355102',
+  createdAt: '2026-11-15T10:00:00.000Z',
+  expiresAt: '2030-01-01T00:00:00.000Z',
+  lastUsedAt: null,
+};
+const ACCESS_TOKENS_PATH = '/api/access-tokens';
+let accessRevokedAt: string | null = null;
 
 /** What `/api/graph-verdicts` answers: the saved report and one page of the rows a person still has to look at. */
 const VERDICTS = {
@@ -108,6 +119,7 @@ function answer(body: unknown): Response {
 beforeEach(async () => {
   requests.length = 0;
   pendingReset = undefined;
+  accessRevokedAt = null;
   readerAnswer = { role: 'all', asked: true, roles: ['architect', 'all'], pluginsUnconfined: null, pluginIsolation: { capable: true, reason: 'plugins run isolated on this machine' } };
   agentOffers = [{ id: 'claude-code', label: 'Claude Code', installed: true, auth: 'configured', authSource: '/home/person/.claude/.credentials.json', authDetail: '', where: '/opt/claude', version: null, install: null }];
   await setWikiLanguage('ru');
@@ -121,6 +133,13 @@ beforeEach(async () => {
     if (url.pathname.endsWith('/api/problem-task')) return answer({ state: 'created', task: { label: 'Исправить: Экспорт без использования — src/old.ts:4', href: '/e/task/uid-task-2', key: 'task:uid-task-2' } });
     if (url.pathname.endsWith('/api/sources')) return answer(SOURCES);
     if (url.pathname.endsWith('/api/product-settings')) return answer(SETTINGS);
+    if (method === 'GET' && url.pathname === ACCESS_TOKENS_PATH) {
+      return answer({ data: [{ ...ACCESS_TOKEN, revokedAt: accessRevokedAt }], catalogueKinds: ['demo.doc'] });
+    }
+    if (method === 'DELETE' && url.pathname === ACCESS_TOKENS_PATH + '/' + ACCESS_TOKEN.id) {
+      accessRevokedAt = '2026-11-15T12:00:00.000Z';
+      return answer({ ...ACCESS_TOKEN, revokedAt: accessRevokedAt });
+    }
     if (url.pathname.endsWith('/api/graph-verdicts')) return answer(VERDICTS);
     if (url.pathname.endsWith('/api/reset')) return await (pendingReset?.promise ?? answer(RESET));
     if (url.pathname.endsWith('/api/start-fresh')) return answer({ plan: RESET, fill: {} });
@@ -240,6 +259,29 @@ test('the Sources page lists repositories and documents, and the filter hides a 
     expect(groups).toHaveLength(1);
     expect(page.container.textContent).toContain('App');
     expect(page.container.textContent).not.toContain('Guide');
+  } finally {
+    await page.close();
+  }
+});
+
+test('the settings page lists a delegated token and refreshes its row after revocation', async () => {
+  const page = await render('settings-form', { group: 'all' });
+  const findTokenRow = () => [...page.container.querySelectorAll('tr')]
+    .find(row => row.cells[0]?.textContent === ACCESS_TOKEN.name);
+  try {
+    expect(page.container.querySelector('button[aria-label="Действует до: —"]')).not.toBeNull();
+    const row = findTokenRow();
+    expect(row?.textContent).toContain('demo.doc');
+    const revoke = row?.querySelector('button');
+    expect(revoke?.textContent).toBe('Отозвать');
+    await act(async () => { revoke!.click(); });
+    await settle();
+    expect(requests.filter(({ path }) => path.startsWith(ACCESS_TOKENS_PATH)).slice(-2))
+      .toEqual([
+        { path: ACCESS_TOKENS_PATH + '/' + ACCESS_TOKEN.id, method: 'DELETE', body: undefined },
+        { path: ACCESS_TOKENS_PATH, method: 'GET', body: undefined },
+      ]);
+    expect(findTokenRow()?.querySelector('button')).toBeNull();
   } finally {
     await page.close();
   }
