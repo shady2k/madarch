@@ -17,6 +17,7 @@ export const fillStepView = z.strictObject({
   questions: z.array(z.strictObject({ id: z.string(), quote: z.string(), address: z.string() })).optional(),
   failure: z.strictObject({ reason: z.string(), details: z.string() }).optional(),
   stopRepeatReason: z.string().optional(),
+  checkResult: z.strictObject({ scope: z.string().optional(), reason: z.string().optional() }).optional(),
   executorType: z.enum(['agent', 'plugin', 'engine']).nullable(), model: z.string().optional(),
   state: z.enum(['pending', 'ready', 'waiting', 'running', 'settled']),
   outcome: fillStepOutcome.nullable(),

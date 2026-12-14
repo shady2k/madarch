@@ -477,6 +477,7 @@ function runSteps(input: {
         const outcome = completedStepOutcome(reused);
         observations.set(key, {
           state: 'settled', outcome,
+          ...(reused.reason === undefined ? {} : { checkResult: { reason: shown(reused.reason) } }),
           reuse: { runId: reused.producedIn, generation: reused.generation, outcome },
           wait: null, changes: { availability: 'unavailable', created: [], updated: [], retired: [] }, attempt: 0, attemptReason: null,
         });
@@ -486,7 +487,8 @@ function runSteps(input: {
     const generationKey = ref(unitId, unit.generation);
     const result = results.get(generationKey);
     const state = stepState(unit.state);
-    const wait = state === 'waiting' ? { reason: waitSentence(unit) ?? 'Waiting for a required input.' } : null;
+    const wait = state === 'waiting' ? { reason: waitSentence(unit) ?? 'Waiting for a required input.' }
+      : unit.state === 'skipped' && unit.context.skippedBecause != null ? { reason: shown(unit.context.skippedBecause) } : null;
     const retry = startedRetries.get(generationKey);
     // The unit counter also advances when a split parent resumes. A public attempt counts a start plus actual retries.
     const attempt = Math.min(unit.context.attempt, 1 + (retry?.count ?? 0));
@@ -513,7 +515,11 @@ function runSteps(input: {
         reason: shown(reason),
         details: [reason, failureEvent?.summary, waitSentence(unit)].filter((value, index, all): value is string => value !== undefined && all.indexOf(value) === index).map(shown).join('\n'),
       } } : {}),
-      ...(attemptReason === null ? {} : { stopRepeatReason: attemptReason }),
+      ...(unit.state === 'failed' && unit.context.retriesLeft === 0 && attempt >= retries + 1 ? { stopRepeatReason: shown(reason) } : {}),
+      ...(result === undefined || outcome === 'failure' ? {} : { checkResult: {
+        scope: shown(unit.scopeKey),
+        ...(result.reason === undefined ? {} : { reason: shown(result.reason) }),
+      } }),
       outcome,
       changes: (() => {
         const history = changesByStep.get(key)!;

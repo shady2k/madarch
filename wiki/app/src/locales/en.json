@@ -2080,6 +2080,56 @@
     "manifestGuide": "How to write a product's manifests",
     "manual": "Choose in the catalogue"
   },
+  "fillSteps": {
+    "title": "Fill plan",
+    "coverage": "Fields covered by the plan",
+    "state": {
+      "pending": "Will run",
+      "ready": "Will run",
+      "waiting": "Waiting",
+      "running": "Running",
+      "settled": "Finished"
+    },
+    "skipped": "Skipped",
+    "outcome": {
+      "completed": "Published",
+      "unchanged": "No changes",
+      "confirmed-empty": "Nothing found",
+      "insufficient-evidence": "Insufficient evidence",
+      "inapplicable": "Not applicable",
+      "question": "Waiting for an answer",
+      "failure": "Failed"
+    },
+    "executor": {
+      "plugin": "Plugin",
+      "agent": "Agent",
+      "engine": "Engine"
+    },
+    "waitsFor": "Waiting for: {{steps}}",
+    "dependsOn": "Depends on: {{steps}}",
+    "addedCheck": "Added check",
+    "requestedBy": "Requested by: {{steps}}",
+    "attempt": "Attempt {{attempt}} of {{limit}}",
+    "checkedScope": "Checked scope: {{scope}}",
+    "reused": "Reused",
+    "generation": "Generation {{generation}}",
+    "repeatStopped": "Retries stopped",
+    "change": {
+      "created": "Created: {{count}}",
+      "updated": "Updated: {{count}}",
+      "retired": "Retired: {{count}}"
+    },
+    "omittedChanges": "Additional changes: {{count}}",
+    "zeroChanges": "Recorded changes: 0",
+    "changesUnavailable": "Details were not saved",
+    "changesPartial": "Some details were not saved",
+    "settledCount": "Finished: {{count}}",
+    "runningCount": "Running: {{count}}",
+    "waitingCount": "Waiting: {{count}}",
+    "checkCount": "Added checks: {{count}}",
+    "indicatorPaused": "Fill paused",
+    "indicatorRunning": "Fill running"
+  },
   "prepare": {
     "isolationQuestion": "Plugins cannot be isolated on this machine: {{reason}}. Run them without isolation? They can read and write what you can.",
     "isolationRun": "Run without isolation",

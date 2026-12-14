@@ -16,6 +16,8 @@ import { parse, stringify } from 'yaml';
 import { resolveBrowserExecutable } from '../scripts/chromium.js';
 import type { StartedServer } from '../src/server/http.js';
 import { createDraft } from '../src/product/draft.js';
+import { starterKindNames } from '../src/knowledge/seed.js';
+import { starterTemplateOf } from '../src/knowledge/starter-templates.js';
 import { startPreparedServer } from './prepared-server.js';
 import { gitEnv } from './git-env.js';
 import { SAMPLE_IDENTITY, commitProduct } from './knowledge-fixture.js';
@@ -54,9 +56,15 @@ run('the fill flow on a product filled with disk and git', () => {
     if (!existsSync(join(APP, 'index.html'))) throw new Error(`the built app is missing: ${join(APP, 'index.html')}`);
     root = mkdtempSync(join(tmpdir(), 'madarch-fill-e2e-'));
     home = join(root, 'products');
-    const draft = createDraft({ home, name: 'portal-fill', gitEnv: gitEnv(SAMPLE_IDENTITY) });
+    const everything = starterTemplateOf('everything')!;
+    const kinds = starterKindNames(everything).filter(kind =>
+      !starterKindNames({ ...everything, kinds: [kind] }).includes('doc.term'));
+    const draft = createDraft({ home, name: 'portal-fill', gitEnv: gitEnv(SAMPLE_IDENTITY),
+      templates: [{ ...everything, kinds }],
+    });
     if (draft.outcome !== 'created') throw new Error(JSON.stringify(draft));
     folder = draft.folder;
+    expect(existsSync(join(folder, 'madarch/kinds/requirements/statement/doc.term.yaml'))).toBe(false);
     // The owner's shape: the disk and git plugins only, no agent and no model.
     useFixturePlugins(folder, ['disk', 'git']);
     // The fixture keeps only the disk and git plugins, so a field no enabled plugin fills is dropped rather than left
@@ -158,7 +166,6 @@ run('the fill flow on a product filled with disk and git', () => {
       await page.click('[data-testid="prepare-run"]');
       await page.waitForFunction(() => window.location.pathname === '/p/run', { timeout: 60_000 });
       await page.waitForSelector('[data-testid="run-indicator"]', { timeout: 60_000 });
-      await page.waitForFunction(() => /\d+ из [1-9]/u.test(document.querySelector('[data-testid="run-indicator"]')?.textContent ?? ''), { timeout: 60_000 });
       expect(await page.$eval('[data-testid="run-indicator"]', (element) => element.textContent ?? '')).toContain('Идёт заполнение');
       await shotAt('run-going', 1440, 900);
       await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
@@ -242,6 +249,64 @@ run('the fill flow on a product filled with disk and git', () => {
       await page.close();
     }
   }, 900_000);
+
+  test('the fill step panel follows a confirmed plan and fits both themes without a glossary', async () => {
+    const page = await browser!.newPage();
+    const failures: string[] = [];
+    page.on('pageerror', error => failures.push(String(error)));
+    try {
+      await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
+      await browserGoto(page, `${server!.url}/p/prepare?kinds=code.file&pluginsOnly=1`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+      await settleRole(page);
+      await page.waitForSelector('[data-testid="fill-steps"] [data-step-key]', { timeout: 30_000 });
+      const preparedSteps = await page.$$eval('[data-step-key]', rows => rows.map(row => row.getAttribute('data-step-key')));
+      await page.waitForSelector('[data-testid="prepare-run"]:enabled', { timeout: 30_000 }).catch(async error => {
+        const reason = await page.$eval('[data-testid="prepare-run"]', button =>
+          (button.getAttribute('aria-describedby') ?? '').split(' ').map(id => document.getElementById(id)?.textContent).filter(Boolean).join(' '));
+        throw new Error(`The prepared plan cannot start: ${reason}`, { cause: error });
+      });
+      await page.click('[data-testid="prepare-run"]');
+      await page.waitForFunction(() => location.pathname === '/p/run', { timeout: 30_000 });
+      await page.waitForFunction(() => {
+        const phase = document.querySelector('[data-testid="fill-run-page"]')?.getAttribute('data-phase');
+        return phase !== undefined && phase !== null && !['queued', 'running', 'paused'].includes(phase);
+      }, { timeout: 180_000 });
+      expect(['succeeded', 'partial']).toContain(await page.$eval('[data-testid="fill-run-page"]', node => node.getAttribute('data-phase') ?? ''));
+      await page.waitForSelector('[data-testid="fill-run-plan"] [data-step-key]', { timeout: 30_000 });
+      const runSteps = await page.$$eval('[data-step-key]', rows => rows.map(row => row.getAttribute('data-step-key')));
+      expect(runSteps.slice(0, preparedSteps.length)).toEqual(preparedSteps);
+      for (const width of [1440, 390]) {
+        await page.setViewport({ width, height: 900, deviceScaleFactor: 1 });
+        for (const scheme of ['light', 'dark']) {
+          await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
+          const overflow = await page.evaluate(() => {
+            const main = document.querySelector('[data-testid="shell-content"]')!;
+            const plan = document.querySelector('[data-testid="fill-run-plan"]')!;
+            return [document.documentElement, main, plan].map(node => node.scrollWidth - node.clientWidth);
+          });
+          expect(overflow).toEqual([0, 0, 0]);
+          await page.focus('[data-testid="fill-run-logs-link"]');
+          await page.keyboard.press('Tab');
+          expect(await page.evaluate(() => document.activeElement?.getAttribute('data-testid'))).toBe('fill-run-trace-link');
+          const summary = await page.$('[data-testid="fill-step-changes"] > summary');
+          if (summary !== null) {
+            await summary.focus();
+            await page.keyboard.press('Enter');
+            expect(await summary.evaluate(node => (node.parentElement as HTMLDetailsElement).open)).toBe(true);
+            await page.keyboard.press('Tab');
+            expect(await page.evaluate(() => Boolean(document.activeElement?.closest('[data-testid="fill-step-changes"]')))).toBe(true);
+            await summary.focus();
+            await page.keyboard.press('Space');
+            expect(await summary.evaluate(node => (node.parentElement as HTMLDetailsElement).open)).toBe(false);
+          }
+        }
+      }
+      await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
+      expect(failures).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 300_000);
 
   test('the agent plan and a kind page open the same preparation panel', async () => {
     const page = await browser!.newPage();

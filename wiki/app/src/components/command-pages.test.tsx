@@ -1920,7 +1920,7 @@ test('the run page shows progress per kind and plugin, a readable log, and contr
     const stages = page.container.querySelector('[data-testid="fill-run-stage-times"]');
     expect(stages?.textContent).toContain('Плагины · 29 с');
     expect(stages?.textContent).not.toContain('plugin-turns');
-    const logsLink = journal?.querySelector('[data-testid="fill-run-logs-link"]');
+    const logsLink = page.container.querySelector('[data-testid="fill-run-logs-link"]');
     expect(logsLink?.getAttribute('href')).toBe('/p/logs?run=fill-run-1');
     await act(async () => { (logsLink as HTMLElement).click(); });
     expect(page.opened).toContain('/p/logs?run=fill-run-1');
@@ -2279,7 +2279,7 @@ test('a blocked dependant names the producer it waits on, its outcome and its ow
     expect(questions?.querySelector('[data-testid="fill-run-question-text"]')?.textContent).toContain('I opened a question on the product entity');
     expect(questions?.textContent).toContain('Слова агента, как он их написал');
     expect(questions?.querySelector('[data-testid="fill-run-question"]')?.getAttribute('data-answered')).toBe('no');
-    expect(questions?.querySelector('[data-testid="fill-run-question-link"]')?.getAttribute('href')).toContain('/p/problems');
+    expect(questions?.querySelector('[data-testid="fill-run-question-link"]')?.getAttribute('href')).toMatch(/^\/e\/question\//);
     expect(questions?.querySelector('[data-testid="fill-run-question-link"]')?.textContent).toBe('Ответить на вопрос');
     // The waiting unit says the same thing beside the producer it waits on, and its rows are linked by the full unit id.
     const waits = page.container.querySelector('[data-testid="fill-run-unit-waits"]')?.textContent ?? '';
@@ -2875,5 +2875,61 @@ test.each([
   const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' }, NAVIGATION, { language });
   try {
     expect(page.container.querySelector('[data-testid="fill-run-stop"]')?.textContent).toContain(sentence);
+  } finally { await page.close(); }
+});
+
+test('the run uses ordered projected steps, with independent state, changes and open questions', async () => {
+  const step = {
+    stage: 'plugin-turns', kind: 'demo.alpha', plugin: 'disk', executorType: 'plugin', generation: 1,
+    dependsOn: [], addedCheck: null, outcome: null, reuse: null, attempt: 1, attemptLimit: 3,
+    attemptReason: null, wait: null, changes: { availability: 'unavailable', created: [], updated: [], retired: [] },
+  };
+  const change = { kind: 'demo.alpha', vertexUid: 'past/id', journal: { runId: 'fill-run-1', unitId: 'old', generation: 1, operationUid: 'op', assertionUid: 'assertion' } };
+  const snapshot = {
+    ...RUN,
+    planningClosed: false, runnableCount: 0,
+    stepCounters: { total: 4, pending: 0, ready: 0, waiting: 1, running: 2, settled: 1 },
+    steps: [
+      { ...step, stepKey: 'check', order: 3, unitId: 'check', state: 'waiting', dependsOn: ['a'],
+        addedCheck: { bySteps: ['a', 'b'], reason: 'A fresh source must be checked' }, questions: [{ id: 'q', quote: 'Which source?', address: '/e/question/q' }] },
+      { ...step, stepKey: 'past', order: 2, unitId: 'past', state: 'settled', outcome: 'completed',
+        changes: { availability: 'complete', counts: { created: 0, updated: 0, retired: 1 }, items: [{ type: 'retired', change }] } },
+      { ...step, stepKey: 'b', order: 1, unitId: 'b', plugin: 'indexer', state: 'running' },
+      { ...step, stepKey: 'a', order: 0, unitId: 'a', state: 'running' },
+    ],
+  };
+  runAnswer = snapshot;
+  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
+  try {
+    const rows = [...page.container.querySelectorAll('[data-step-key]')];
+    expect(rows.map(row => row.getAttribute('data-step-key'))).toEqual(['a', 'b', 'past', 'check']);
+    expect(rows.filter(row => row.getAttribute('data-state') === 'running')).toHaveLength(2);
+    expect(rows[3]?.textContent).toContain('Ждёт: Файлы · disk');
+    expect(rows[3]?.textContent).toContain('A fresh source must be checked');
+    expect(rows[3]?.textContent).toContain('indexer');
+    expect(rows[2]?.querySelector('a')?.getAttribute('href')).toBe('/e/demo.alpha/past%2Fid?view=journal&run=fill-run-1');
+    expect(page.container.querySelectorAll('a[href="/e/question/q"]')).toHaveLength(2);
+    expect(page.container.querySelector('[role="progressbar"][aria-valuenow]')).toBeNull();
+
+    const disclosure = rows[2]!.querySelector('details')!;
+    disclosure.open = true;
+    const summary = disclosure.querySelector('summary')!;
+    summary.focus();
+    page.container.scrollTop = 80;
+    runAnswer = { ...snapshot, stepCounters: { ...snapshot.stepCounters, total: 5, running: 1, settled: 2 }, steps: [
+      { ...step, stepKey: 'appended', order: 4, unitId: 'appended', state: 'ready' },
+      ...snapshot.steps.slice().reverse().map(one => one.stepKey !== 'a' ? one : {
+        ...one, state: 'settled', outcome: 'unchanged',
+        changes: { availability: 'complete', counts: { created: 0, updated: 0, retired: 0 }, items: [] },
+      }),
+    ] };
+    await act(async () => { page.container.querySelector<HTMLButtonElement>('[data-testid="run-pause"]')!.click(); });
+    await settle();
+    expect([...page.container.querySelectorAll('[data-step-key]')].map(row => row.getAttribute('data-step-key'))).toEqual(['a', 'b', 'past', 'check', 'appended']);
+    expect(page.container.querySelector('[data-step-key="past"] details')).toBe(disclosure);
+    expect(disclosure.open).toBe(true);
+    expect(document.activeElement).toBe(summary);
+    expect(page.container.scrollTop).toBe(80);
+    expect(page.container.querySelector('[data-step-key="a"]')?.textContent).toContain('Записано изменений: 0');
   } finally { await page.close(); }
 });

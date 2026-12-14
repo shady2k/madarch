@@ -80,8 +80,23 @@ export interface ConfirmableFillPlanView extends FillPlanView {
   readonly executor: { readonly agent: string | null; readonly model: string | null; readonly reasoning: string | null };
 }
 
-export interface FillPlanView {
+export interface FillStepCounters {
+  readonly total: number;
+  readonly pending: number;
+  readonly ready: number;
+  readonly waiting: number;
+  readonly running: number;
+  readonly settled: number;
+}
+
+interface FillStepProjection {
   readonly steps: readonly FillStep[];
+  readonly runnableCount: number;
+  readonly planningClosed: boolean;
+  readonly stepCounters: FillStepCounters;
+}
+
+export interface FillPlanView extends FillStepProjection {
   readonly plugins: readonly { readonly name: string; readonly labels: Readonly<Record<string, string>>; readonly agent: boolean }[];
   readonly selectedKinds: readonly string[];
   readonly requestedKinds: readonly string[];
@@ -585,8 +600,7 @@ export interface FillRunSummary extends FillRunHeader {
 }
 
 /** `GET /api/fill-runs/<id>`: the run's units, journal, usage and agent exchanges. */
-export interface FillRunDetail extends FillRunHeader {
-  readonly steps: readonly FillStep[];
+export interface FillRunDetail extends FillRunHeader, FillStepProjection {
   readonly units: readonly {
     readonly unitId: string; readonly stage: string; readonly scope: string; readonly status: string; readonly phase: string; readonly skippedBecause?: string;
     readonly blockedBecause?: string;
