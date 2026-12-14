@@ -588,6 +588,8 @@ export class ReadContext {
             const { value: label } = await this.fieldRead(author, OWNER_RUSSIAN_GENITIVE);
             if (typeof label === 'string' && label.length > 0) value = { ...author, attributionLabel: label };
           }
+        } else if (typeof fields[info.fieldName] === 'function') {
+          value = await (fields[info.fieldName] as () => unknown)();
         } else {
           value = info.parentType.name === 'RelationProjectionRow' && info.fieldName === 'property'
             ? (fields['properties'] as Map<string, unknown> | undefined)?.get(String(args['name'])) ?? null
@@ -618,7 +620,7 @@ export class ReadContext {
     if (name === 'template') return this.templateOf(entity, entity.kind);
     if (name === 'revision') return this.revisionOf(entity);
     if (name === 'contested') return this.contestedOf(entity);
-    if (name === 'details') return this.detailsOf(entity);
+    if (name === 'details') return this.detailsOf(entity, (args as { summary?: boolean }).summary === true);
     if (name === 'originalRequest' || name === 'clarifications') return this.wordsOf(entity, name);
     if (name === 'trail') return this.trailOf(entity);
     if (name === 'origin') return this.originOf(entity);
@@ -682,9 +684,11 @@ export class ReadContext {
       if (read.value !== null && read.value !== undefined) return String(read.value);
     }
     const kind = this.kindByType.get(entity.typeName);
+    const declaredKind = this.manifest.kinds.get(entity.kind);
     for (const name of kind?.key ?? []) {
       const keyField = typeFields?.get(fieldNameOf(name));
-      if (keyField?.type !== 'text') continue;
+      const declaredKey = declaredKind?.fields?.find(f => f.name === name);
+      if (keyField === undefined || (keyField.type !== 'text' && declaredKey?.valueType !== 'path')) continue;
       const read = await this.fieldRead(entity, keyField);
       if (typeof read.value === 'string' && read.value !== '') return read.value;
     }
@@ -715,13 +719,103 @@ export class ReadContext {
     return this.productTemplates.records.get(kind) ?? 'entity';
   }
 
-  private async detailsOf(entity: EntityValue): Promise<unknown[]> {
+  private fieldLabelOf(kindName: string, fieldName: string, lang: string | undefined): string | null {
+    const labels = this.manifest?.kinds.get(kindName)?.fields?.find(f => f.name === fieldName)?.labels;
+    if (labels === undefined) return null;
+    if (lang !== undefined && typeof labels[lang] === 'string' && labels[lang] !== '') return labels[lang];
+    const base = lang?.split('-')[0];
+    if (base !== undefined && typeof labels[base] === 'string' && labels[base] !== '') return labels[base];
+    if (typeof labels['en'] === 'string' && labels['en'] !== '') return labels['en'];
+    return null;
+  }
+
+  /**
+   * Selects the list-view summary fields purely from the kind declaration before reading any field values: at most one
+   * code key column (when distinct from the display label) plus up to two compact detail columns, never reading JSON,
+   * schema-structured fields, or full document bodies on a 50-row list page.
+   */
+  private listDetailFields(kind: PublishedKind): readonly PublishedField[] {
+    const declared = this.manifest.kinds.get(kind.name);
+    const declaredFields = new Map((declared?.fields ?? []).map((f, index) => [f.name, { field: f, index }]));
+    const isStructured = (field: PublishedField): boolean => {
+      const declaredField = declaredFields.get(field.name)?.field;
+      return field.type === 'json' || declaredField?.valueType === 'value-set-value-list' || declaredField?.schema !== undefined;
+    };
+    const labelNames = new Set<string>();
+    if (declared?.naming?.label !== undefined) {
+      labelNames.add(declared.naming.label);
+    } else if (declared?.title !== undefined) {
+      labelNames.add(declared.title);
+    } else {
+      for (const keyName of kind.key) {
+        const keyField = kind.fields.find(f => f.name === keyName);
+        const declaredKey = declaredFields.get(keyName)?.field;
+        if (keyField !== undefined && (keyField.type === 'text' || declaredKey?.valueType === 'path')) {
+          labelNames.add(keyField.name);
+          break;
+        }
+      }
+    }
+
+    const keyPriority = ['identifier', 'key', 'code', 'slug', 'number', 'id'];
+    const eligibleKeys = kind.key
+      .map(name => kind.fields.find(f => f.name === name))
+      .filter((f): f is PublishedField => f !== undefined && !isStructured(f) && !labelNames.has(f.name));
+    let chosenKey: PublishedField | undefined;
+    for (const preferred of keyPriority) {
+      chosenKey = eligibleKeys.find(f => f.name === preferred);
+      if (chosenKey !== undefined) break;
+    }
+    if (chosenKey === undefined && eligibleKeys.length > 0) {
+      chosenKey = eligibleKeys[eligibleKeys.length - 1];
+    }
+
+    const excluded = new Set<string>(labelNames);
+    if (chosenKey !== undefined) excluded.add(chosenKey.name);
+    if (chosenKey?.name === 'key') excluded.add('tracker');
+    const bodyFields = new Set(['content', 'body', 'markdown', 'raw', 'ddl', 'source', 'excerpt']);
+    const badgeFields = new Set(['status', 'priority']);
+    const dateTypes = new Set(['timestamp', 'date', 'datetime']);
+
+    const detailCandidates = kind.fields
+      .filter(f => !excluded.has(f.name) && !bodyFields.has(f.name) && !isStructured(f))
+      .map((f, fallbackIndex) => {
+        const order = declaredFields.get(f.name)?.index ?? (1000 + fallbackIndex);
+        const declaredField = declaredFields.get(f.name)?.field;
+        if (badgeFields.has(f.name) || declaredField?.valueType === 'value-set-value') {
+          const tie = f.name === 'status' ? 0 : f.name === 'priority' ? 1 : 2;
+          return { field: f, rank: 0, tie, order };
+        }
+        if (dateTypes.has(f.type)) return { field: f, rank: 1, tie: order, order };
+        if (f.type === 'text' || f.type === 'boolean' || declaredField?.valueType === 'path' || declaredField?.valueType === 'version') {
+          return { field: f, rank: 2, tie: order, order };
+        }
+        return { field: f, rank: 3, tie: order, order };
+      })
+      .sort((a, b) => a.rank - b.rank || a.tie - b.tie || a.order - b.order)
+      .slice(0, 2)
+      .map(one => one.field);
+
+    return chosenKey === undefined ? detailCandidates : [chosenKey, ...detailCandidates];
+  }
+
+  private async detailsOf(entity: EntityValue, summary = false): Promise<unknown[]> {
     const kind = this.kindByType.get(entity.typeName);
     if (kind === undefined) return [];
-    return await Promise.all([...kind.fields].sort((a, b) => byCodePoint(a.name, b.name)).map(async field => {
+    const fields = summary
+      ? this.listDetailFields(kind)
+      : [...kind.fields].sort((a, b) => byCodePoint(a.name, b.name));
+    return await Promise.all(fields.map(async field => {
       const read = await this.fieldRead(entity, field);
-      return { name: field.name, type: field.type, key: kind.key.includes(field.name), value: read.value,
-        contested: (await this.contestedOf(entity)).includes(fieldNameOf(field.name)), assertions: await this.fieldAssertions(entity, field) };
+      return {
+        name: field.name,
+        label: this.fieldLabelOf(kind.name, field.name, entity.lang),
+        type: field.type,
+        key: kind.key.includes(field.name),
+        value: read.value,
+        contested: async () => (await this.contestedOf(entity)).includes(fieldNameOf(field.name)),
+        assertions: async () => await this.fieldAssertions(entity, field),
+      };
     }));
   }
 
@@ -1193,7 +1287,7 @@ export class ReadContext {
     const field = (name: string | undefined) => kind.fields.find(field => field.name === name);
     const synonyms = declared === undefined ? undefined : field(synonymFieldOf(declared, this.manifest.valueTypes));
     const labels = naming === undefined
-      ? [...new Set([field(declared?.title), ...kind.key.map(field).filter(key => key?.type === 'text')])]
+      ? [...new Set([field(declared?.title), ...kind.key.map(field).filter(key => key !== undefined && (key.type === 'text' || declared?.fields?.find(f => f.name === key.name)?.valueType === 'path'))])]
       : [field(naming.label)];
     return { labels: labels.filter(label => label !== undefined), synonyms };
   }
@@ -3649,6 +3743,7 @@ export class ReadContext {
     if (name === 'id') return value.uid;
     if (name === 'kind') return 'catalogue';
     if (name === 'label' || name === 'title') return this.catalogueTitle(value, lang);
+    if (name === 'many') return this.catalogueWord(value, lang, 'many');
     if (name === 'template') return this.productTemplates.catalogue;
     if (name === 'contested') return [];
     if (name === 'related') return this.related({ ...args, id: value.uid }, lang);
@@ -3663,9 +3758,9 @@ export class ReadContext {
     if (name === 'standards') return Array.isArray(value.entry['sources']) ? value.entry['sources'] : [];
     if (name === 'taken') return value.taken;
     if (name === 'plugins') return value.plugins;
-    if (name === 'fields') return value.fields;
+    if (name === 'fields') return value.fields.map((field) => ({ ...field, label: this.fieldLabelOf(value.name, field.name, lang) }));
     if (name === 'keyEdgeRoles') return this.manifest.kinds.get(value.name)?.keyEdges?.map(role => role.role) ?? [];
-    if (name === 'details') return this.catalogueDetails(value);
+    if (name === 'details') return this.catalogueDetails(value, lang);
     // A kind's entry declares a kind: it is the root of its records, not a record of another kind, so it sits in no
     // container and its breadcrumb is empty.
     if (name === 'trail') return [];
@@ -3688,10 +3783,10 @@ export class ReadContext {
    * The details a catalogue entry states: the fields its declaration names, in code-point order. A declaration holds no
    * value of its own, so the entry states none and contests none; the key mark is the one its published kind gives.
    */
-  private catalogueDetails(value: CatalogueValue): unknown[] {
+  private catalogueDetails(value: CatalogueValue, lang: string | undefined): unknown[] {
     const key = this.published.kinds.find((one) => one.name === value.name)?.key ?? [];
     return [...value.fields].sort((a, b) => byCodePoint(a.name, b.name)).map((field) => ({
-      name: field.name, type: field.type, key: key.includes(field.name), value: null, contested: false, assertions: [],
+      name: field.name, label: this.fieldLabelOf(value.name, field.name, lang), type: field.type, key: key.includes(field.name), value: null, contested: false, assertions: [],
     }));
   }
 
@@ -3836,11 +3931,30 @@ export class ReadContext {
       const field = this.fieldsByType.get(type)?.get(name);
       // `label` is the name every entity has, whatever its kind's fields are: a template searches the column it draws as
       // the record's name without naming one kind's field (ALX-3426). A kind that declares a field of that name keeps it.
-      const expr = field === undefined ? (name === 'label' ? this.labelExpr(kind, valueOf) : undefined) : valueOf(field);
-      if (expr === undefined) throw new GraphRefusal(`/where/${name}`, `field of ${kind.name}`, name);
+      const virtualLabel = field === undefined && name === 'label';
+      const labelSources = virtualLabel ? this.labelFields(kind) : [];
+      if (field === undefined && (!virtualLabel || labelSources.length === 0)) {
+        throw new GraphRefusal(`/where/${name}`, `field of ${kind.name}`, name);
+      }
       if (filter === null || typeof filter !== 'object' || Array.isArray(filter)) throw new GraphRefusal(`/where/${name}`, 'filter object', filter);
+      let cachedExpr: string | undefined;
+      const exprOf = (): string => {
+        if (cachedExpr === undefined) {
+          cachedExpr = field === undefined ? this.labelExpr(kind, valueOf)! : valueOf(field);
+        }
+        return cachedExpr;
+      };
       for (const [operator, value] of Object.entries(filter as Record<string, unknown>)) {
-        const clause = compareClause(expr, field?.type ?? 'text', operator, value, sql);
+        // When a kind has both a human title and a visible code key (e.g. `title: name` + `key: [identifier]`),
+        // searching by `label` matches either the human title or the key so codes like `UC-001` remain searchable.
+        if (virtualLabel && labelSources.length > 1 && (operator === '_contains' || operator === '_like' || operator === '_eq' || operator === '_in')) {
+          const parts = labelSources
+            .map(source => compareClause(`NULLIF((${valueOf(source)})::text, '')`, 'text', operator, value, sql))
+            .filter((part): part is string => part !== undefined);
+          if (parts.length > 0) clauses.push(`(${parts.join(' OR ')})`);
+          continue;
+        }
+        const clause = compareClause(exprOf(), field?.type ?? 'text', operator, value, sql);
         if (clause !== undefined) clauses.push(clause);
       }
     }

@@ -38,16 +38,25 @@ fields:
 - name: target_date
   type: timestamp
   nullable: true
+  labels:
+    en: Target date
+    ru: Срок
   binding:
     agent: The date the milestone is planned to be reached.
 - name: status
   type: value-set-value
   nullable: true
+  labels:
+    en: Status
+    ru: Статус
   binding:
     agent: Where the milestone stands, as the work kinds keep it.
 - name: criterion
   type: text
   nullable: true
+  labels:
+    en: Done criterion
+    ru: Критерий готовности
   binding:
     agent: What has to be true on the date for the milestone to be reached.
 key:

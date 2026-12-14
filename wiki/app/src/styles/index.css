@@ -2735,8 +2735,13 @@ main [data-testid="catalogue-kinds"] tbody tr:hover { background: var(--surface-
   [data-testid="catalogue-kind"] > td[data-column="description"] > * { white-space: normal; overflow: visible; text-overflow: clip; }
   [data-testid="catalogue-kind"] > td[data-testid="catalogue-count"] { grid-column: 1 / -1; grid-row: 3; text-align: start; }
 }
-/* The page's action stands at the end of its heading's line. */
-.page-action { margin-inline-start: auto; }
+/* The page's actions stand at the end of its heading's line (ALX-3088, ALX-4138). */
+.page-action { margin-inline-start: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.page-action .dg-seg-options { --dg-seg-control: var(--control-page); }
+.page-action .dg-seg-options > button { height: auto; }
+@media (max-width: 640px) {
+  .page-action { margin-inline-start: 0; width: 100%; }
+}
 
 /* The frame's loading rule (ALX-3148, item 1 — the owner's Variant A, in the designer's numbers of ALX-3435): a page whose
    answer walks stands where it is, so a quick answer never flickers; past the hold the strip at the top edge of the work area

@@ -17,6 +17,7 @@ import type { SectionContext } from './types.js';
 
 interface DetailRow {
   readonly name?: unknown;
+  readonly label?: unknown;
   readonly type?: unknown;
   readonly key?: unknown;
   readonly value?: unknown;
@@ -66,6 +67,9 @@ export function DetailsSection({ context }: { readonly context: SectionContext }
     <DefinitionList columns data-testid="details">
       {values.map(({ row, name, primary, voices }) => {
         const words = name.replaceAll('_', ' ').replaceAll('-', ' ');
+        const displayLabel = typeof row.label === 'string' && row.label !== ''
+          ? row.label
+          : words.charAt(0).toLocaleUpperCase(context.language) + words.slice(1);
         const evidence = (shared && row.contested !== true) || (primary.length === 0 && voices.length === 0) ? null : (
           <Disclosure data-testid="detail-source">
             <DisclosureSummary><Metadata>{t('knowledge.details.evidence')}</Metadata></DisclosureSummary>
@@ -75,7 +79,7 @@ export function DetailsSection({ context }: { readonly context: SectionContext }
         );
         return <Fragment key={name}>
           <DefinitionTerm>
-            {words.charAt(0).toLocaleUpperCase(context.language) + words.slice(1)}
+            {displayLabel}
             {row.key === true ? <InlineGroup><Badge data-testid="detail-key">{t('knowledge.details.key')}</Badge></InlineGroup> : null}
           </DefinitionTerm>
           <DefinitionValue data-testid="detail-value">

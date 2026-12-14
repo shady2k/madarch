@@ -525,9 +525,9 @@ test('a table offers a sort only when its query declares the order variable, and
     expect(sort).not.toBeNull();
     await act(async () => { sort.click(); });
 
-    expect(withOrder.reloads).toEqual([{ rows_orderBy: [{ field: 'label', direction: 'ASC' }] }]);
+    expect(withOrder.reloads).toEqual([{ rows_orderBy: [{ field: 'label', direction: 'ASC' }], rows_after: null }]);
     await act(async () => { sort.click(); });
-    expect(withOrder.reloads).toEqual([{ rows_orderBy: [{ field: 'label', direction: 'ASC' }] }, { rows_orderBy: [{ field: 'label', direction: 'DESC' }] }]);
+    expect(withOrder.reloads).toEqual([{ rows_orderBy: [{ field: 'label', direction: 'ASC' }], rows_after: null }, { rows_orderBy: [{ field: 'label', direction: 'DESC' }], rows_after: null }]);
   } finally {
     await withOrder.close();
   }
@@ -562,7 +562,7 @@ test('a facet carries each value\'s count and narrows the server\'s where', asyn
     const typescript = page.container.querySelector('[data-testid="table-facet-language-typescript"]') as HTMLButtonElement;
     expect(typescript.textContent).toContain('3');
     await act(async () => { typescript.click(); });
-    expect(page.reloads).toEqual([{ records_where: { language: { _eq: 'typescript' } } }]);
+    expect(page.reloads).toEqual([{ records_where: { language: { _eq: 'typescript' } }, records_after: null }]);
     expect((page.container.querySelector('[data-testid="table-facet-language-typescript"]') as HTMLButtonElement).getAttribute('aria-pressed')).toBe('true');
   } finally {
     await page.close();
@@ -581,7 +581,7 @@ test('a facet whose value the graph does not hold names it in the reader\'s lang
     expect(empty.textContent).toBe(`value not stated (${count('en')})`);
     expect((english.container.querySelector('[data-testid="table-facet-class-code"]') as HTMLButtonElement).textContent).toBe(`code (${new Intl.NumberFormat('en').format(2)})`);
     await act(async () => { empty.click(); });
-    expect(english.reloads).toEqual([{ records_where: { class: { _eq: null } } }]);
+    expect(english.reloads).toEqual([{ records_where: { class: { _eq: null } }, records_after: null }]);
   } finally {
     await english.close();
   }
@@ -618,7 +618,7 @@ test('a facet group whose key is empty or absent is named the same way', async (
     expect(emptyString.getAttribute('aria-pressed')).toBe('false');
     expect(absent.getAttribute('aria-pressed')).toBe('false');
     await act(async () => { emptyString.click(); });
-    expect(page.reloads).toEqual([{ records_where: { class: { _eq: '' } } }]);
+    expect(page.reloads).toEqual([{ records_where: { class: { _eq: '' } }, records_after: null }]);
     // The chosen group is the one pressed; the others are not, whatever shape their key has.
     expect((page.container.querySelector('[data-testid="table-facet-class-"]') as HTMLButtonElement).getAttribute('aria-pressed')).toBe('true');
     expect((page.container.querySelector('[data-testid="table-facet-class-code"]') as HTMLButtonElement).getAttribute('aria-pressed')).toBe('false');

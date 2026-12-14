@@ -7,13 +7,15 @@
  */
 import { Fragment, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { PlusIcon } from 'lucide-react';
 import { Badge } from './ui/badge.js';
 import { InlineGroup } from './ui/typography.js';
 import { Button } from './ui/button.js';
-import { FilterBar, FilterField, PaginationBar, PaginationSummary } from './ui/filter-bar.js';
+import { ChoiceMenu } from './ui/choice-menu.js';
+import { FilterBar, FilterCount, FilterField, FilterSearchInput, PaginationBar, PaginationSummary } from './ui/filter-bar.js';
 import { Input } from './ui/input.js';
-
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table.js';
+import { useRecordActions } from './ui/page-actions.js';
+import { Table, TableBody, TableCell, TableClampedText, TableCodeLink, TableCodeText, TableDateText, TableEmptyState, TableHead, TableHeader, TableMutedDash, TablePrimaryLink, TableRow, TableSortButton } from './ui/table.js';
 import { Paragraph, TextLink } from './ui/typography.js';
 import { at, dateOf, formatValue, hostOf, localized } from './format.js';
 import { CommitLine, isCommit, type CommitNode } from './commit.js';
@@ -21,8 +23,17 @@ import { edgesOf, entityHref, nextOf, qualifiedLabel, totalOf } from './connecti
 import { follow } from './relations.js';
 import { AssertionSourceLink, RetainedSourceLink, selectedEvidence } from './source.js';
 import { isFieldFormat } from '../../../../src/page-contract/schema.js';
+import { prepareAddress } from '../address.js';
 import { postQuery } from '../client.js';
 import type { SectionContext } from './types.js';
+
+interface DetailEntry {
+  readonly name: string;
+  readonly label?: string | null;
+  readonly type: string;
+  readonly key?: boolean;
+  readonly value?: unknown;
+}
 
 interface Column {
   readonly label?: unknown;
@@ -47,6 +58,141 @@ interface Column {
   readonly total?: { readonly of?: unknown; readonly completePath?: unknown };
   /** The words a cell shows when it holds nothing, so a column the graph states no field for still says so. */
   readonly unspecified?: unknown;
+  /** Auto-derived column metadata (never written in templates). */
+  readonly detailField?: string;
+  readonly codeLink?: boolean;
+  readonly primaryTitle?: boolean;
+  readonly autoKind?: 'badge' | 'date' | 'clamped' | 'number';
+}
+
+const CODE_KEY_PRIORITY = ['identifier', 'key', 'code', 'slug', 'number', 'id'];
+const BADGE_FIELDS = new Set(['status', 'priority']);
+const BODY_FIELDS = new Set(['content', 'body', 'markdown', 'raw', 'ddl', 'source', 'excerpt']);
+
+function encodeFacetValue(value: unknown): string {
+  if (value === null) return '__null__';
+  if (value === undefined) return '__undefined__';
+  return `v:${String(value)}`;
+}
+const ACTIVE_STATUS_TOKENS = new Set(['in_progress', 'active', 'in_review']);
+
+const COMMON_VALUE_TOKENS: Readonly<Record<string, Readonly<{ en: string; ru: string }>>> = {
+  open: { en: 'Open', ru: 'Открыта' },
+  in_progress: { en: 'In progress', ru: 'В работе' },
+  blocked: { en: 'Blocked', ru: 'Заблокирована' },
+  closed: { en: 'Closed', ru: 'Закрыта' },
+  done: { en: 'Done', ru: 'Выполнена' },
+  archived: { en: 'Archived', ru: 'В архиве' },
+  p0: { en: 'Critical', ru: 'Критический' },
+  p1: { en: 'High', ru: 'Высокий' },
+  p2: { en: 'Normal', ru: 'Обычный' },
+  p3: { en: 'Low', ru: 'Низкий' },
+  p4: { en: 'Backlog', ru: 'Когда-нибудь' },
+};
+
+function detailsOfRow(row: Readonly<Record<string, unknown>>): readonly DetailEntry[] {
+  const node = (row['node'] ?? row) as Record<string, unknown>;
+  return Array.isArray(node['details']) ? node['details'] as DetailEntry[] : [];
+}
+
+function detailOf(row: Readonly<Record<string, unknown>>, fieldName: string): DetailEntry | undefined {
+  return detailsOfRow(row).find((entry) => entry.name === fieldName);
+}
+
+function humanizeFieldName(name: string, language: string): string {
+  const words = name.replaceAll('_', ' ').replaceAll('-', ' ');
+  return words.charAt(0).toLocaleUpperCase(language) + words.slice(1);
+}
+
+function isDateDetail(entry: DetailEntry): boolean {
+  return entry.type === 'timestamp' || entry.type === 'date' || entry.type === 'datetime';
+}
+
+function deriveAutoColumns(declared: readonly Column[], rows: readonly Record<string, unknown>[], language: string): readonly Column[] {
+  if (rows.length === 0) return declared;
+  const fieldMeta = new Map<string, { entry: DetailEntry; label: string; nonEmpty: boolean; equalsLabelCount: number; nonEmptyCount: number; order: number }>();
+  let order = 0;
+  for (const row of rows) {
+    const node = (row['node'] ?? row) as Record<string, unknown>;
+    const nodeLabel = typeof node['label'] === 'string' ? node['label'] : '';
+    for (const entry of detailsOfRow(row)) {
+      let meta = fieldMeta.get(entry.name);
+      if (meta === undefined) {
+        const label = typeof entry.label === 'string' && entry.label !== '' ? entry.label : humanizeFieldName(entry.name, language);
+        meta = { entry, label, nonEmpty: false, equalsLabelCount: 0, nonEmptyCount: 0, order: order++ };
+        fieldMeta.set(entry.name, meta);
+      } else if ((typeof entry.label === 'string' && entry.label !== '') && meta.label === humanizeFieldName(entry.name, language)) {
+        meta.label = entry.label;
+      }
+      if (hasValue(entry.value)) {
+        meta.nonEmpty = true;
+        meta.nonEmptyCount += 1;
+        if (String(entry.value) === nodeLabel) meta.equalsLabelCount += 1;
+      }
+    }
+  }
+  if (fieldMeta.size === 0) return declared;
+
+  const primaryDeclared = declared[0] ?? { label: { en: 'Label', ru: 'Название' }, path: 'node.label', sortField: 'label' };
+  const primaryColumn: Column = { ...primaryDeclared, primaryTitle: true };
+
+  // 1. Key column: mono code link when a key field differs from the display label on at least one row.
+  const keyFields = [...fieldMeta.values()].filter((m) => m.entry.key === true && m.entry.type !== 'json' && m.nonEmpty);
+  let chosenKey: typeof keyFields[number] | undefined;
+  for (const preferred of CODE_KEY_PRIORITY) {
+    chosenKey = keyFields.find((m) => m.entry.name === preferred);
+    if (chosenKey !== undefined) break;
+  }
+  if (chosenKey === undefined && keyFields.length > 0) {
+    chosenKey = keyFields[keyFields.length - 1];
+  }
+  const showKeyColumn = chosenKey !== undefined && chosenKey.equalsLabelCount < chosenKey.nonEmptyCount;
+  const codeColumn: Column | undefined = showKeyColumn && chosenKey !== undefined ? {
+    label: chosenKey.label,
+    detailField: chosenKey.entry.name,
+    codeLink: true,
+    hideIfAllEmpty: true,
+  } : undefined;
+
+  // 2. Up to two key detail fields: status/priority badges, dates tabular, short text line-clamped.
+  const excluded = new Set<string>();
+  if (chosenKey !== undefined) excluded.add(chosenKey.entry.name);
+  if (chosenKey?.entry.name === 'key') excluded.add('tracker');
+  for (const meta of fieldMeta.values()) {
+    if (meta.nonEmptyCount > 0 && meta.equalsLabelCount === meta.nonEmptyCount) excluded.add(meta.entry.name);
+  }
+
+  const candidates = [...fieldMeta.values()]
+    .filter((m) => !excluded.has(m.entry.name) && !BODY_FIELDS.has(m.entry.name) && m.nonEmpty && m.entry.type !== 'json' && m.entry.type !== 'value-set-value-list')
+    .map((m) => {
+      const name = m.entry.name;
+      if (BADGE_FIELDS.has(name) || m.entry.type === 'value-set-value') {
+        const tie = name === 'status' ? 0 : name === 'priority' ? 1 : 2;
+        return { meta: m, rank: 0, tie, autoKind: 'badge' as const };
+      }
+      if (isDateDetail(m.entry)) {
+        return { meta: m, rank: 1, tie: m.order, autoKind: 'date' as const };
+      }
+      if (m.entry.type === 'text') {
+        return { meta: m, rank: 2, tie: m.order, autoKind: 'clamped' as const };
+      }
+      if (m.entry.type === 'integer' || m.entry.type === 'number' || m.entry.type === 'bigint') {
+        return { meta: m, rank: 3, tie: m.order, autoKind: 'number' as const };
+      }
+      return { meta: m, rank: 4, tie: m.order, autoKind: 'clamped' as const };
+    })
+    .sort((a, b) => a.rank - b.rank || a.tie - b.tie || a.meta.order - b.meta.order)
+    .slice(0, 2);
+
+  const detailColumns: Column[] = candidates.map(({ meta, autoKind }) => ({
+    label: meta.label,
+    detailField: meta.entry.name,
+    autoKind,
+    format: autoKind === 'date' ? 'date' : autoKind === 'number' ? 'number' : 'text',
+    hideIfAllEmpty: true,
+  }));
+
+  return [...(codeColumn === undefined ? [] : [codeColumn]), primaryColumn, ...detailColumns];
 }
 
 /** The amount a column totals over one row's nested list, or undefined when that list was cut (madarch-47vw.23). */
@@ -67,6 +213,7 @@ function columnTotal(column: Column, row: Readonly<Record<string, unknown>>): nu
 }
 
 function columnValue(column: Column, row: Readonly<Record<string, unknown>>): unknown {
+  if (column.detailField !== undefined) return detailOf(row, column.detailField)?.value;
   return column.total === undefined ? at(row, column.path) : columnTotal(column, row);
 }
 function isNumeric(column: Column): boolean {
@@ -155,6 +302,7 @@ function rowsFromSource(data: unknown, source: RowSource | undefined) {
 export function TableSection({ context }: { readonly context: SectionContext }): ReactElement {
   const { t } = useTranslation();
   const { section, data, language } = context;
+  const recordActions = useRecordActions();
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
   const [page, setPage] = useState(0);
   const connection = at(data, section.params['path']);
@@ -163,7 +311,8 @@ export function TableSection({ context }: { readonly context: SectionContext }):
   const total = totalOf(connection ?? source.connection);
   const rows = connection == null ? source.rows : edgesOf(connection);
   const next = nextOf(connection ?? source.connection);
-  const declared = (Array.isArray(section.params['columns']) ? section.params['columns'] : []) as Column[];
+  const rawDeclared = (Array.isArray(section.params['columns']) ? section.params['columns'] : []) as Column[];
+  const declared = section.params['autoColumns'] === true ? deriveAutoColumns(rawDeclared, rows, language) : rawDeclared;
   const [qualified, setQualified] = useState<Record<string, string>>({});
   // The rows each visited page held: a template may ask `first: 20` while the component's own default is 50, so the
   // summary counts what the connection answered rather than what a parameter guessed.
@@ -214,6 +363,12 @@ export function TableSection({ context }: { readonly context: SectionContext }):
   const [filterText, setFilterText] = useState('');
   const [sortField, setSortField] = useState('');
   const [sortDirection, setSortDirection] = useState<'ASC' | 'DESC'>('ASC');
+  const [unfilteredTotal, setUnfilteredTotal] = useState<number | null>(null);
+  const hasWhere = Object.keys(where).length > 0;
+  const hasActiveFilter = filterText !== '' || hasWhere;
+  useEffect(() => {
+    if (!hasWhere) setUnfilteredTotal(total);
+  }, [hasWhere, total]);
   // The search asks the server once the reader stops typing, so one word costs one query, not one per letter; the
   // first draw asks nothing, since the page already holds the unfiltered rows.
   const lastAsked = useRef('');
@@ -226,6 +381,7 @@ export function TableSection({ context }: { readonly context: SectionContext }):
   const canPage = reads(section, `${section.id}_after`);
   const canFilter = (filters.length > 0 || facets.length > 0) && reads(section, `${section.id}_where`);
   const canSort = sortableOf(columns).length > 0 && reads(section, `${section.id}_orderBy`);
+  const compactToolbar = section.params['compactToolbar'] === true;
   // Keep the header and its filter visible when the filter returns no rows.
   const headerSearch = canFilter && searchField !== '' && section.params['searchInHeader'] === true;
 
@@ -261,20 +417,30 @@ export function TableSection({ context }: { readonly context: SectionContext }):
   const askWhere = (next: Record<string, unknown>): void => {
     if (!canFilter) return;
     setWhere(next);
-    context.reload({ [`${section.id}_where`]: Object.keys(next).length === 0 ? null : next });
+    const variables: Record<string, unknown> = { [`${section.id}_where`]: Object.keys(next).length === 0 ? null : next };
+    if (canPage) variables[`${section.id}_after`] = null;
+    context.reload(variables);
     setPage(0);
     setCursors([undefined]);
   };
   const askText = (text: string): void => {
     if (!canFilter || searchField === '') return;
+    lastAsked.current = text;
     askWhere(searchWhere(where, searchField, text));
+  };
+  const clearFilters = (): void => {
+    setFilterText('');
+    lastAsked.current = '';
+    askWhere({});
   };
   const askSort = (field: string): void => {
     if (!canSort) return;
     const direction = field === sortField && sortDirection === 'ASC' ? 'DESC' : 'ASC';
     setSortField(field);
     setSortDirection(direction);
-    context.reload({ [`${section.id}_orderBy`]: field === '' ? null : [{ field, direction }] });
+    const variables: Record<string, unknown> = { [`${section.id}_orderBy`]: field === '' ? null : [{ field, direction }] };
+    if (canPage) variables[`${section.id}_after`] = null;
+    context.reload(variables);
     setPage(0);
     setCursors([undefined]);
   };
@@ -341,7 +507,9 @@ export function TableSection({ context }: { readonly context: SectionContext }):
       // A value-set field holds a token; the template states the words that token reads as, and a token it states none
       // for stays as the graph wrote it (madarch-47vw.23's rule for the values a row names).
       const stated = typeof value === 'string' && column.values !== undefined && Object.hasOwn(column.values, value)
-        ? (localized(column.values[value], language) ?? '') : undefined;
+        ? (localized(column.values[value], language) ?? '')
+        : (column.autoKind === 'badge' && typeof value === 'string' && Object.hasOwn(COMMON_VALUE_TOKENS, value)
+          ? (localized(COMMON_VALUE_TOKENS[value], language) ?? '') : undefined);
       const held = stated ?? (named
         ? qualifiedLabel(subject as Record<string, unknown>)
         : format === 'date'
@@ -356,11 +524,32 @@ export function TableSection({ context }: { readonly context: SectionContext }):
         return text === '' ? [] : [prefix === '' ? text : `${prefix} ${text}`];
       });
       const written = [held === '' ? (localized(column.unspecified, language) ?? '') : held, ...parts].filter(Boolean).join(' · ');
-      // The first column of a row that is an entity reads as the link to it: a list is where a reader goes next.
+
+      if (column.codeLink === true) {
+        if (written === '') return <TableMutedDash />;
+        return href !== undefined
+          ? <TableCodeLink href={context.base + href} {...follow(context.open, context.base + href)}>{written}</TableCodeLink>
+          : <TableCodeText>{written}</TableCodeText>;
+      }
+      if (column.autoKind === 'badge') {
+        if (written === '') return <TableMutedDash />;
+        return <Badge variant={typeof value === 'string' && ACTIVE_STATUS_TOKENS.has(value) ? 'solid' : 'outline'}>{written}</Badge>;
+      }
+      if (column.autoKind === 'date') {
+        return written === '' ? <TableMutedDash /> : <TableDateText>{written}</TableDateText>;
+      }
+      if (column.autoKind === 'clamped') {
+        return written === '' ? <TableMutedDash /> : <TableClampedText>{written}</TableClampedText>;
+      }
+
+      // The primary column of a row that is an entity reads as the link to it: a list is where a reader goes next.
       const entity = at(row, column.entityPath);
-      const target = column.entityPath === undefined ? (index === 0 ? href : undefined) : typeof entity === 'object' && entity !== null ? hrefOf({ node: entity }) : undefined;
+      const isPrimary = column.primaryTitle === true || (column.entityPath === undefined && index === 0);
+      const target = column.entityPath === undefined ? (isPrimary ? href : undefined) : typeof entity === 'object' && entity !== null ? hrefOf({ node: entity }) : undefined;
       const label = target !== undefined
-        ? <TextLink href={context.base + target} {...follow(context.open, context.base + target)}>{written}</TextLink>
+        ? (isPrimary
+          ? <TablePrimaryLink href={context.base + target} {...follow(context.open, context.base + target)}>{written}</TablePrimaryLink>
+          : <TextLink href={context.base + target} {...follow(context.open, context.base + target)}>{written}</TextLink>)
         : written;
       const flags = column.badges === undefined ? [] : badgeLabels(column, row, language);
       return flags.length === 0 ? label : <InlineGroup flush>{label}{flags.map((flag, at) => <Badge key={at}>{flag}</Badge>)}</InlineGroup>;
@@ -371,12 +560,79 @@ export function TableSection({ context }: { readonly context: SectionContext }):
   const upTo = total > before ? Math.min(before + rows.length, total) : before + rows.length;
   // The connection's own paging state decides: a page before this one or a next page makes a pager.
   const paged = canPage && (page > 0 || next.hasNext);
-  const searchInput = <Input value={filterText} type="search" aria-label={searchLabel} placeholder={searchLabel} onChange={(event) => { setFilterText(event.target.value); }} onKeyDown={(event) => { if (event.key === 'Enter') askText(filterText); }} data-testid="table-search" />;
+  const searchProps = {
+    value: filterText,
+    type: 'search' as const,
+    'aria-label': searchLabel,
+    placeholder: searchLabel,
+    onChange: (event: { target: { value: string } }) => { setFilterText(event.target.value); },
+    onKeyDown: (event: { key: string; preventDefault: () => void }) => {
+      if (event.key === 'Enter') askText(filterText);
+      else if (event.key === 'Escape' && filterText !== '') {
+        event.preventDefault();
+        setFilterText('');
+        askText('');
+      }
+    },
+    'data-testid': 'table-search',
+  };
+  const searchInput = compactToolbar ? <FilterSearchInput {...searchProps} /> : <Input {...searchProps} />;
+
+  const showCompactToolbar = compactToolbar && canFilter && (total > 0 || hasActiveFilter);
+  const countText = hasActiveFilter && unfilteredTotal !== null
+    ? t('knowledge.tableCountFiltered', { shown: total, total: unfilteredTotal })
+    : t('knowledge.tableCount', { count: total });
 
   return (
     <>
-      {headerSearch ? <FilterBar><FilterField>{searchInput}</FilterField></FilterBar> : null}
-      {canFilter && section.params['searchInHeader'] !== true ? (
+      {showCompactToolbar ? (
+        <FilterBar compact data-testid="table-toolbar">
+          {searchField === '' ? null : searchInput}
+          {facets.map((facet, index) => {
+            const field = typeof facet.field === 'string' ? facet.field : '';
+            const groups = at(data, facet.path) as readonly { readonly key?: unknown; readonly count?: unknown }[] | undefined;
+            if (field === '' || groups === undefined || groups.length === 0) return null;
+            const active = where[field] as { _eq?: unknown } | undefined;
+            const activeValue = active !== undefined && '_eq' in active ? encodeFacetValue(active._eq) : '__all__';
+            const options = [
+              { value: '__all__', label: t('catalogue.any') },
+              ...groups.map((group) => {
+                const named = formatValue(group.key, 'text', language) || t('knowledge.tableFacetEmpty');
+                return {
+                  value: encodeFacetValue(group.key),
+                  label: `${named} (${new Intl.NumberFormat(language).format(Number(group.count ?? 0))})`,
+                };
+              }),
+            ];
+            return (
+              <ChoiceMenu
+                key={String(index)}
+                label={localized(facet.label, language) ?? field}
+                labelled
+                value={activeValue}
+                options={options}
+                testId={`table-facet-${field}`}
+                onChange={(chosen) => {
+                  const next = { ...where };
+                  if (chosen === '__all__') {
+                    delete next[field];
+                  } else {
+                    const matched = groups.find((group) => encodeFacetValue(group.key) === chosen);
+                    next[field] = { _eq: matched?.key };
+                  }
+                  askWhere(next);
+                }}
+              />
+            );
+          })}
+          {hasActiveFilter ? (
+            <Button variant="ghost" size="sm" onClick={clearFilters} data-testid="table-clear">{t('knowledge.tableClear')}</Button>
+          ) : null}
+          <FilterCount data-testid="table-count">{countText}</FilterCount>
+        </FilterBar>
+      ) : null}
+      {!compactToolbar && headerSearch ? <FilterBar><FilterField>{searchInput}</FilterField></FilterBar> : null}
+      {!compactToolbar && canFilter && section.params['searchInHeader'] !== true ? (
         <FilterBar>
           {searchField === '' ? null : (
             <FilterField>
@@ -387,11 +643,10 @@ export function TableSection({ context }: { readonly context: SectionContext }):
           {searchField === '' ? null : (
             <Button variant="default" size="sm" onClick={() => askText(filterText)} data-testid="table-find">{t('knowledge.tableFind')}</Button>
           )}
-          {Object.keys(where).length === 0 ? null : <Button variant="default" size="sm" onClick={() => { setFilterText(''); askWhere({}); }} data-testid="table-clear">{t('knowledge.tableClear')}</Button>}
-
+          {Object.keys(where).length === 0 ? null : <Button variant="default" size="sm" onClick={clearFilters} data-testid="table-clear">{t('knowledge.tableClear')}</Button>}
         </FilterBar>
       ) : null}
-      {facets.map((facet, index) => {
+      {compactToolbar ? null : facets.map((facet, index) => {
         const field = typeof facet.field === 'string' ? facet.field : '';
         const groups = at(data, facet.path) as readonly { readonly key?: unknown; readonly count?: unknown }[] | undefined;
         if (field === '' || groups === undefined) return null;
@@ -420,15 +675,30 @@ export function TableSection({ context }: { readonly context: SectionContext }):
           </FilterBar>
         );
       })}
-      {rows.length > 0 || headerSearch ? (
-        <Table data-testid="table" stickyHeader={section.params['stickyHeader'] === true}>
+      {rows.length > 0 || (!compactToolbar && headerSearch) ? (
+        <Table
+          data-testid="table"
+          stickyHeader={section.params['stickyHeader'] === true}
+          narrow={columns.length <= 2}
+        >
           <TableHeader>
             <TableRow>{columns.map((column, index) => {
               const field = typeof column.sortField === 'string' ? column.sortField : '';
-              const label = localized(column.label, language) ?? '';
+              const label = typeof column.label === 'string' ? column.label : (localized(column.label, language) ?? '');
+              const activeSort = canSort && field !== '' && field === sortField;
+              const indicator = activeSort ? (sortDirection === 'ASC' ? ' ↑' : ' ↓') : '';
               return (
-                <TableHead key={String(index)} numeric={isNumeric(column)} aria-sort={canSort && field !== '' && field === sortField ? (sortDirection === 'ASC' ? 'ascending' : 'descending') : undefined}>
-                  {canSort && field !== '' ? <Button variant="ghost" size="sm" onClick={() => askSort(field)} data-testid={`table-sort-${field}`}>{label}</Button> : label}
+                <TableHead
+                  key={String(index)}
+                  numeric={isNumeric(column)}
+                  code={column.codeLink === true}
+                  aria-sort={activeSort ? (sortDirection === 'ASC' ? 'ascending' : 'descending') : undefined}
+                >
+                  {canSort && field !== '' ? (
+                    <TableSortButton onClick={() => askSort(field)} data-testid={`table-sort-${field}`}>
+                      {label}{indicator}
+                    </TableSortButton>
+                  ) : label}
                 </TableHead>
               );
             })}</TableRow>
@@ -437,12 +707,73 @@ export function TableSection({ context }: { readonly context: SectionContext }):
             {body.map((cells, index) => {
               const anchor = at(rows[index], section.params['rowAnchorPath']);
               const id = typeof anchor === 'string' ? `${String(section.params['rowAnchorPrefix'] ?? '')}${anchor}` : undefined;
-              return <TableRow key={String(index)} id={id}>{cells.map((cell, at2) => <TableCell key={String(at2)} numeric={isNumeric(columns[at2]!)}>{cell}</TableCell>)}</TableRow>;
+              return (
+                <TableRow key={String(index)} id={id}>
+                  {cells.map((cell, at2) => (
+                    <TableCell
+                      key={String(at2)}
+                      numeric={isNumeric(columns[at2]!)}
+                      code={columns[at2]?.codeLink === true}
+                      primary={columns[at2]?.primaryTitle === true}
+                    >
+                      {cell}
+                    </TableCell>
+                  ))}
+                </TableRow>
+              );
             })}
           </TableBody>
         </Table>
       ) : null}
-      {rows.length === 0 ? <Paragraph data-testid="table-empty">{localized(section.params['emptyText'], language) ?? t('knowledge.tableEmpty')}</Paragraph> : null}
+      {rows.length === 0 ? (
+        compactToolbar ? (
+          hasActiveFilter ? (
+            <TableEmptyState
+              data-testid="table-empty"
+              title={t('knowledge.tableNoMatches')}
+              description={t('knowledge.tableNoMatchesHint')}
+              actions={
+                <Button variant="outline" size="sm" onClick={clearFilters} data-testid="table-reset-filters">
+                  {t('knowledge.tableResetFilters')}
+                </Button>
+              }
+            />
+          ) : (
+            <TableEmptyState
+              data-testid="table-empty"
+              title={localized(section.params['emptyText'], language) ?? t('knowledge.tableEmpty')}
+              description={(recordActions.fillKind !== null || recordActions.openCreate !== null) ? t('knowledge.tableEmptyHint') : undefined}
+              actions={(recordActions.fillKind !== null || recordActions.openCreate !== null) ? (
+                <>
+                  {recordActions.fillKind !== null ? (
+                    <Button
+                      variant={recordActions.openCreate !== null ? 'outline' : 'default'}
+                      size="default"
+                      onClick={() => { if (recordActions.fillKind !== null) context.open(prepareAddress([recordActions.fillKind])); }}
+                      data-testid="empty-fill-kind"
+                    >
+                      {t('fillKind.button')}
+                    </Button>
+                  ) : null}
+                  {recordActions.openCreate !== null ? (
+                    <Button
+                      variant="default"
+                      size="default"
+                      onClick={(event) => { recordActions.openCreate?.(event.currentTarget); }}
+                      data-testid="empty-create-authored"
+                    >
+                      <PlusIcon size={14} aria-hidden="true" />
+                      {t('authored.new')}
+                    </Button>
+                  ) : null}
+                </>
+              ) : undefined}
+            />
+          )
+        ) : (
+          <Paragraph data-testid="table-empty">{localized(section.params['emptyText'], language) ?? t('knowledge.tableEmpty')}</Paragraph>
+        )
+      ) : null}
       {rows.length === 0 || !paged ? null : (
         <PaginationBar>
           <PaginationSummary data-testid="pagination-summary">{`${String(before + 1)}–${String(upTo)} / ${new Intl.NumberFormat(language).format(total)}`}</PaginationSummary>

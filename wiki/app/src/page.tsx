@@ -2,14 +2,16 @@
  * One page drawn from its composition (decision 0036, sections 6 and 7): every section in the order the template put it,
  * each by the component it names, and a `tabs` section holding the sections it groups.
  */
-import type { ReactElement } from 'react';
+import { Fragment, type ReactElement } from 'react';
+import { createPortal } from 'react-dom';
 import { CATALOGUE_KIND, sectionOpenFor, titleIn, type ComposedSection, type PageComposition } from '../../../src/page-contract/index.js';
 import { useTranslation } from 'react-i18next';
 import { Disclosure, DisclosureSummary } from './components/ui/disclosure.js';
 import { Alert, AlertDescription, AlertTitle } from './components/ui/alert.js';
+import { SegmentedChoice } from './components/ui/segmented-choice.js';
 import { BulletList, InlineGroup, ListItem, PageArticle, PageSection, SectionTitle, TextLink } from './components/ui/typography.js';
 import { HeaderSection } from './components/header.js';
-import { PageActionsProvider } from './components/ui/page-actions.js';
+import { PageActionsProvider, usePageAction } from './components/ui/page-actions.js';
 import { at } from './components/format.js';
 import { edgesOf, nextOf, totalOf } from './components/connection.js';
 import { FactsSection } from './components/facts.js';
@@ -44,7 +46,7 @@ import { SettingsSection } from './components/settings.js';
 import { AgentJournalSection } from './components/agent-journal.js';
 import type { MachineSettings, SectionContext } from './components/types.js';
 import type { Navigation } from './client.js';
-import { entityAddress, entityJournalAddress, type OpenPage } from './address.js';
+import { entityAddress, entityJournalAddress, kindRecordsAddress, type OpenPage } from './address.js';
 
 export interface PageRuntime {
   readonly base: string;
@@ -118,8 +120,8 @@ export function PageView({ composition, data, runtime }: { readonly composition:
     const held = at(data[section.id], section.params['path']);
     return edgesOf(held).length === 0 && !cut(held);
   };
-  const kindHelp = composition.kindRecords === undefined ? null : runtime.base + entityAddress(CATALOGUE_KIND, composition.kindRecords.id);
-  const hasFillKind = composition.sections.some(section => section.component === 'fill-kind' && !tabbed.has(section.id));
+  const catalogueView = composition.catalogueView
+    ?? (composition.kindRecords === undefined ? undefined : { id: composition.kindRecords.id, view: 'records' as const });
   const render = (section: ComposedSection): ReactElement | null => {
     if (drawsNothing(section)) return null;
     // A header draws the page's own title, so it carries no section title above it.
@@ -158,14 +160,12 @@ export function PageView({ composition, data, runtime }: { readonly composition:
       // (madarch-47vw.39).
       ...(collapsed ? { titleStated: true } : {}),
     };
+    // Header-slot action sections portal their controls into PageActionsMount and need no flow wrapper.
+    if (section.component === 'fill-kind' || (section.component === 'authored' && section.params['mode'] === 'create')) {
+      return <Fragment key={section.id}>{componentOf(section, context, composition.sections, composition.journal)}</Fragment>;
+    }
     return (
       <PageSection key={section.id} data-section={section.id}>
-        {kindHelp !== null && section.component === 'fill-kind' ? (
-          <InlineGroup><FillKindSection context={context} /><TextLink href={kindHelp} {...follow(runtime.open, kindHelp)}>{t('knowledge.aboutKind')}</TextLink></InlineGroup>
-        ) : null}
-        {kindHelp !== null && !hasFillKind && section.component === 'table' ? (
-          <InlineGroup><TextLink href={kindHelp} {...follow(runtime.open, kindHelp)}>{t('knowledge.aboutKind')}</TextLink></InlineGroup>
-        ) : null}
         {collapsed
           ? (
             <Disclosure data-testid="collapsed-section" data-section-id={section.id}>
@@ -176,7 +176,7 @@ export function PageView({ composition, data, runtime }: { readonly composition:
           : (
             <>
               {named && section.component !== 'diagram' ? <SectionTitle>{title}</SectionTitle> : null}
-              {kindHelp !== null && section.component === 'fill-kind' ? null : componentOf(section, context, composition.sections, composition.journal)}
+              {componentOf(section, context, composition.sections, composition.journal)}
             </>
           )}
       </PageSection>
@@ -196,6 +196,7 @@ export function PageView({ composition, data, runtime }: { readonly composition:
   );
   return (
     <PageActionsProvider>
+    {catalogueView === undefined ? null : <KindViewSwitch id={catalogueView.id} view={catalogueView.view} open={runtime.open} />}
     <PageArticle data-testid="page">
       {journalPlace === 'top' ? journalLink : null}
       {findings.length === 0 ? null : (
@@ -212,6 +213,28 @@ export function PageView({ composition, data, runtime }: { readonly composition:
       {journalPlace === 'bottom' ? journalLink : null}
     </PageArticle>
     </PageActionsProvider>
+  );
+}
+
+function KindViewSwitch({ id, view, open }: { readonly id: string; readonly view: 'records' | 'about'; readonly open: OpenPage }): ReactElement | null {
+  const { t } = useTranslation();
+  const target = usePageAction(true, 'kind-view', 10);
+  if (target === null) return null;
+  return createPortal(
+    <SegmentedChoice
+      label={t('knowledge.kindViewMode')}
+      testId="kind-view-switch"
+      value={view}
+      options={[
+        { value: 'records', label: t('knowledge.viewRecords'), testId: 'kind-view-records' },
+        { value: 'about', label: t('knowledge.aboutKind'), testId: 'kind-view-about' },
+      ]}
+      onChange={(next) => {
+        if (next === view) return;
+        open(next === 'records' ? kindRecordsAddress(id) : entityAddress(CATALOGUE_KIND, id));
+      }}
+    />,
+    target,
   );
 }
 

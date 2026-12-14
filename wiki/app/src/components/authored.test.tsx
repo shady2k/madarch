@@ -37,13 +37,13 @@ function mount() {
   const root = createRoot(container);
   const fetchBefore = globalThis.fetch;
   const field = (name: string): HTMLInputElement | HTMLTextAreaElement => {
-    const label = [...container.querySelectorAll('label')].find((item) => item.textContent?.replace(' *', '') === name);
+    const label = [...document.body.querySelectorAll('label')].find((item) => item.textContent?.replace(' *', '') === name);
     return document.getElementById(label!.htmlFor) as HTMLInputElement | HTMLTextAreaElement;
   };
   return {
     container,
     field,
-    button: (name: string) => [...container.querySelectorAll('button')].find((item) => item.textContent === name),
+    button: (name: string) => [...document.body.querySelectorAll('button')].find((item) => item.textContent === name),
     render: (props: SectionContext) => act(async () => { root.render(<AuthoredSection context={props} />); }),
     click: async (button: HTMLButtonElement) => { await act(async () => { button.click(); }); },
     type: async (name: string, value: string) => {
@@ -74,19 +74,21 @@ test('authored creation places validation on the field and sends only supplied v
   ] };
   try {
     await view.render(context('create', data, false, opened));
-    expect(view.button('New')).toBeUndefined();
+    expect(view.button('Create')).toBeUndefined();
     await view.render(context('create', data, true, opened));
-    await view.click(view.button('New')!);
-    await view.click(view.button('Save')!);
+    await view.click(view.button('Create')!);
+    expect(document.body.querySelector('[data-testid="authored-create-dialog"]')).not.toBeNull();
+    const submitInDialog = () => [...document.body.querySelectorAll('[data-testid="authored-create-dialog"] button[type="submit"]')][0] as HTMLButtonElement;
+    await view.click(submitInDialog());
     expect(view.field('title').getAttribute('aria-invalid')).toBe('true');
     expect(calls).toEqual([]);
     await view.type('title', 'New note');
     await view.type('count', '99999999999');
-    await view.click(view.button('Save')!);
+    await view.click(submitInDialog());
     expect(view.field('count').getAttribute('aria-invalid')).toBe('true');
     expect(document.getElementById(view.field('count').getAttribute('aria-describedby')!)?.textContent).toContain('/values/count');
     await view.type('count', '');
-    await view.click(view.button('Save')!);
+    await view.click(submitInDialog());
     expect(calls).toEqual([
       { url: '/products/sample/api/entities', method: 'POST', kind: 'note', values: { title: 'New note', count: 99999999999 } },
       { url: '/products/sample/api/entities', method: 'POST', kind: 'note', values: { title: 'New note' } },
@@ -109,10 +111,12 @@ test('authored creation submits the published key-edge role separately from fiel
     await view.render(context('create', {
       name: 'note', fields: [{ name: 'title', type: 'text' }], keyEdgeRoles: ['parent'],
     }, true, []));
-    await view.click(view.button('New')!);
+    await view.click(view.button('Create')!);
+    expect(document.body.querySelector('[data-testid="authored-create-dialog"]')).not.toBeNull();
+    const submitInDialog = document.body.querySelector('[data-testid="authored-create-dialog"] button[type="submit"]') as HTMLButtonElement;
     await view.type('title', 'A child note');
     await view.type('Parent UID for parent', parent);
-    await view.click(view.button('Save')!);
+    await view.click(submitInDialog);
     expect(calls).toEqual([{ kind: 'note', values: { title: 'A child note' }, keyEdges: { parent } }]);
   } finally {
     await view.close();

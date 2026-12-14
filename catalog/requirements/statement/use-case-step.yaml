@@ -20,10 +20,16 @@ origin: person
 fields:
 - name: order
   type: integer
+  labels:
+    en: Order
+    ru: Порядок
   binding:
     agent: Where the step stands in the use case, lowest first.
 - name: action
   type: text
+  labels:
+    en: Action
+    ru: Действие
   binding:
     agent: What happens in the step, in one sentence.
 key:

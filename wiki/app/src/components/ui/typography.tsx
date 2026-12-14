@@ -245,7 +245,9 @@ export function PlainList({ flush = false, grid = false, gap, space, className, 
 export function SmallTitle({ small = false, emphasis = false, className, ...props }: HTMLAttributes<HTMLHeadingElement> & { small?: boolean; emphasis?: boolean }) {
   return <h3 className={cn(small && 'text-small', emphasis && 'font-medium', className)} {...props} />;
 }
-export function Form({ className, ...props }: FormHTMLAttributes<HTMLFormElement>) { return <form className={cn('my-4 max-w-2xl space-y-4', className)} {...props} />; }
+export function Form({ dialog = false, className, ...props }: FormHTMLAttributes<HTMLFormElement> & { readonly dialog?: boolean }) {
+  return <form className={cn(dialog ? 'flex min-h-0 flex-1 flex-col gap-0' : 'my-4 max-w-2xl space-y-4', className)} {...props} />;
+}
 /** A field's label: above its control (`stacked`), beside it (`inline`), or a block of its own; it may be pushed to the end
  * of its row (`pushed`) and read in the quiet tone of a secondary field. */
 export function FieldLabel({ stacked = false, inline = false, block = false, small = false, muted = false, emphasis = false, pushed = false, space, className, ...props }: LabelHTMLAttributes<HTMLLabelElement> & {
