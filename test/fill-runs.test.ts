@@ -17,7 +17,7 @@ import { readKindAssertions } from '../src/graph/records.js';
 import { readFillRunDetail, usageReportOf } from '../src/knowledge/fill-runs.js';
 import { failRequestedFill } from '../src/knowledge/fill-run.js';
 import { appendProgress, appendProgresses, readProgress, writeOrchestration, readFillEnd, writeFillEnd } from '../src/graph/fill-orchestration.js';
-import { recordUnitPlanIn } from '../src/graph/fill-orchestration.js';
+import { recordRunConfigurationIn, recordUnitPlanIn } from '../src/graph/fill-orchestration.js';
 import type { KindDecl, PluginDecl, KindsManifest } from '../src/product/manifest/kinds.js';
 import { pluginsFillingKind } from '../src/fill/plugin-turns.js';
 import { parsePluginManifest } from '../src/plugin/closure.js';
@@ -440,6 +440,34 @@ test('native app serves a fill run as a template page with its run in the addres
     expect(part.app('/fill/unrelated')?.response.status).toBe(404);
     expect(part.app('/fill/runs/id/unrelated')?.response.status).toBe(404);
   } finally { rmSync(folder, { recursive: true, force: true }); }
+});
+
+test('historical direct runs read executor and model only from their saved configuration', async () => {
+  const store = mkdtempSync(join(tmpdir(), 'madarch-run-config-'));
+  try {
+    writeFileSync(join(store, 'writer.json'), JSON.stringify({ agent: 'claude-code', model: 'model-B' }));
+    for (const [runId, model] of [['saved-model', 'model-A'], ['missing-model', undefined]] as const) {
+      await createRun(owner, { runId, product: 'shop', at: 6100 });
+      await writeOrchestration(owner, tx => recordRunConfigurationIn(tx, {
+        runId, digest: runId, at: 6101, snapshot: {
+          repository: 'fixture', defaultBranch: 'main', commit: 'fixture', registryHash: 'fixture',
+          stepPlan: [{ stage: 'plugin-turns', id: 'fixture:doc.term', plugin: 'fixture', kind: 'doc.term', after: [] }],
+          pluginExecutors: { fixture: 'agent' }, ...(model === undefined ? {} : { press: { model } }),
+        },
+      }));
+    }
+    const product = Object.create(KnowledgeProduct.prototype) as KnowledgeProduct;
+    Object.assign(product as unknown as Record<string, unknown>, {
+      open: async () => owner, product: () => ({ name: 'shop', folder: store }), runViewOf: async () => undefined,
+      storeFolder: () => store, options: { productFolder: store },
+    });
+    const [saved] = await product.fillRuns('saved-model');
+    const [missing] = await product.fillRuns('missing-model');
+    if (saved === undefined || missing === undefined || !('steps' in saved) || !('steps' in missing)) throw new Error('Missing run details');
+    expect(saved.steps?.[0]).toMatchObject({ executorType: 'agent', model: 'model-A' });
+    expect(missing?.steps?.[0]?.executorType).toBe('agent');
+    expect(missing?.steps?.[0]?.model).toBeUndefined();
+  } finally { rmSync(store, { recursive: true, force: true }); }
 });
 
 test('one run reads the agent exchanges madarch kept beside its trace', async () => {

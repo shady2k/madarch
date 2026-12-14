@@ -546,7 +546,7 @@ function runSteps(input: {
     });
   return projectFillSteps([...definitions.values()], retries + 1, observations, isFinalRunPhase(runPhaseOf(run.state)), undefined, saved, added).map(step => {
     const executorType: FillStep['executorType'] = step.plugin === null ? 'engine' : input.pluginExecutors?.get(step.plugin) ?? null;
-    const model = executorType === 'agent' && step.reuse === null ? run.admission?.executor.model ?? input.executionModel : null;
+    const model = executorType === 'agent' && step.reuse === null ? run.admission === undefined ? input.executionModel : run.admission.executor.model : null;
     return { ...step, executorType, ...(model == null ? {} : { model }) };
   });
 }

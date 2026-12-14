@@ -3581,12 +3581,12 @@ export class KnowledgeProduct {
     // The questions the run's own attempts opened, with the kind and fields the product binds (ALX-3472).
     const manifest = await this.manifestRead(product.folder);
     const question = manifest.present ? questionProjection(manifest.manifest) : undefined;
-    const admittedManifest = await readPublishedManifest(owner, run.admission?.manifestPoint);
-    const pluginExecutors = admittedManifest === undefined ? undefined : new Map(
-      [...(admittedManifest.plugins?.values() ?? [])].flatMap(plugin => plugin.declaration === undefined ? [] : [[
+    const admittedManifest = run.admission?.manifestPoint === undefined ? undefined : await readPublishedManifest(owner, run.admission.manifestPoint);
+    const pluginExecutors = admittedManifest === undefined
+      ? configuration?.snapshot.pluginExecutors === undefined ? undefined : new Map(Object.entries(configuration.snapshot.pluginExecutors))
+      : new Map([...(admittedManifest.plugins?.values() ?? [])].flatMap(plugin => plugin.declaration === undefined ? [] : [[
         plugin.declaration.name, plugin.declaration.agent === undefined ? 'plugin' as const : 'agent' as const,
-      ] as const]),
-    );
+      ] as const]));
     const detail = (await readFillRunDetail(owner, runId, {
       now: (this.options.now?.() ?? new Date()).getTime(), summary, detail: true, record: run, product: this.options.productFolder,
       stepPlan: configuration?.snapshot.stepPlan,

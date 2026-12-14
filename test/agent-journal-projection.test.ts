@@ -128,7 +128,7 @@ afterEach(async () => {
 });
 
 async function record(runName: string, subject: string, value: string | null, entries: readonly AgentJournalEntry[] = [], dropped = 0, language: string | null = 'en',
-  period?: { readonly context: number; readonly from: string; readonly to?: string },
+  period?: { readonly context: number; readonly from: string; readonly to?: string }, unitName = 'write-page', generation = 0,
 ) {
   const runUid = newUid(), unitUid = newUid();
   const context = period?.context ?? 1;
@@ -151,8 +151,8 @@ async function record(runName: string, subject: string, value: string | null, en
       removals: value === null ? [{ ...page(subject), producer: source.producer, selectedFields: ['description'] }] : [],
     });
     await publishAgentJournal(tx, contract, binding, {
-      attempt: { job: newUid(), jobAttempt: 1, unitGeneration: 0 },
-      scope: { runName, unitName: 'write-page', unitUid, dropped },
+      attempt: { job: newUid(), jobAttempt: 1, unitGeneration: generation },
+      scope: { runName, unitName, unitUid, dropped },
       operationUid: binding.operationUid,
       entries,
     });
@@ -290,6 +290,30 @@ test('the questions of one unit generation are read whatever run asked them', as
       })),
     });
   });
+  for (const [unit, generation] of [['other-one', 1], ['other-two', 2]] as const) {
+    await record(`run-${unit}`, 'first', 'a value', [], 0, 'en', undefined, unit, generation);
+    const others = await owner.transaction('snapshot', tx => readSubjectsByValueIn(tx, AGENT_JOURNAL_ATTEMPT, 'run_name', `run-${unit}`));
+    await owner.transaction('write', async tx => {
+      await startupBinding(tx, contract, source.producer);
+      await publishGraphDrafts(tx, contract, { vertices: [], removals: [], edges: [{
+        kind: AGENT_JOURNAL_QUESTION_ATTEMPT, from: { kind: 'question', uid: openQuestion, key: {} },
+        to: { kind: AGENT_JOURNAL_ATTEMPT, uid: others[0]!.uid, key: {} }, ...source,
+      }] });
+    });
+  }
+  const measure = async (pairs: { unitId: string; generation: number }[]) => owner.transaction('snapshot', async tx => {
+    let queries = 0;
+    const counted = new Proxy(tx, { get(target, key, receiver) {
+      if (key === 'query') return (...args: Parameters<typeof tx.query>) => { queries++; return tx.query(...args); };
+      return Reflect.get(target, key, receiver);
+    } });
+    const result = await readGenerationsQuestions(counted, pairs, question, contract);
+    return { queries, result };
+  });
+  const one = await measure([{ unitId: 'write-page', generation: 0 }]);
+  const many = await measure([{ unitId: 'write-page', generation: 0 }, { unitId: 'other-one', generation: 1 }, { unitId: 'other-two', generation: 2 }]);
+  expect(many.queries).toBe(one.queries);
+  expect(many.result.get(JSON.stringify(['other-two', 2]))?.map(row => row.uid)).toContain(openQuestion);
   // The fixture's attempt is generation 0 of the unit, and its questions are read through the generation alone.
   const batch = await owner.transaction('snapshot', tx => readGenerationsQuestions(tx, [{ unitId: 'write-page', generation: 0 }, { unitId: 'write-page', generation: 1 }, { unitId: 'no-such-unit', generation: 0 }], question, contract));
   const held = batch.get(JSON.stringify(['write-page', 0])) ?? [];
