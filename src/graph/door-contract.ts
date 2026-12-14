@@ -213,7 +213,7 @@ export function catalogueRequests(contract: GraphContract) {
   })));
   const attachedEdges = z.array(attachedEdge).optional();
   const authoredLinkTarget = z.string().refine(isCanonicalUuid, 'Supply a canonical entity UID.');
-  const authoredLinkOptions = contract.edge.filter(kind => kind.capability !== 'system' && kind.reservedCapability !== true && !kind.name.startsWith('system.')).map(kind => z.strictObject({
+  const authoredLinkOptions = contract.edge.filter(kind => kind.capability !== 'system' && kind.reservedCapability !== true && kind.requiresWorkOrderOverride !== true && kind.queueOwned !== true && !kind.name.startsWith('system.')).map(kind => z.strictObject({
     edge: z.literal(kind.name), target: authoredLinkTarget, side: z.enum(['from', 'to']).optional(),
     ...(kind.repeats ? { discriminator: text } : {}), values: fields(kind.fields, false).optional(),
   }));

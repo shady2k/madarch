@@ -114,6 +114,12 @@ test('a delegated person-authored milestone links existing tasks through declare
     const missingDiscriminator = await local({ values: { name: 'refused-4' }, links: [{ edge: 'linksTo', target: firstTask }] });
     expect(missingDiscriminator.status, await missingDiscriminator.clone().text()).toBe(400);
     expect(await missingDiscriminator.json()).toMatchObject({ error: { code: 'INVALID_ARGUMENT', path: '/links/0/discriminator' } });
+    for (const edge of ['work-reservation-root', 'work-reservation-holder', 'work-reservation-member', 'work-order-exception-task', 'work-order-exception-author']) {
+      const denied = await delegated(updater.token, `${base}/${milestone}`, 'PATCH', {
+        kind: 'milestone', links: [{ edge, target: firstTask }],
+      });
+      expect(denied.status, `${edge}: ${await denied.clone().text()}`).toBe(400);
+    }
     const systemEdge = await local({ values: { name: 'refused-5' }, links: [{ edge: 'system.merge-member', side: 'to', target: firstTask }] });
     expect(systemEdge.status, await systemEdge.clone().text()).toBe(400);
     expect(await systemEdge.json()).toMatchObject({ error: { code: 'INVALID_ARGUMENT', path: '/links/0/edge' } });

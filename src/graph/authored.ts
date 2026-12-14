@@ -112,10 +112,10 @@ async function resolveAuthoredKeyEdges(tx: OuterTransaction, contract: GraphCont
 }
 
 async function resolveAuthoredLinks(tx: OuterTransaction, contract: GraphContract, kind: string, links: readonly AuthoredLink[] | undefined) {
-  return await Promise.all((links ?? []).map(async (link, index) => {
+  const prepared = (links ?? []).map((link, index) => {
     const path = fieldPath('/links', String(index));
     const edge = contract.edge.find(held => held.name === link.edge);
-    if (edge === undefined || edge.capability === 'system' || edge.reservedCapability === true) {
+    if (edge === undefined || edge.capability === 'system' || edge.reservedCapability === true || edge.requiresWorkOrderOverride === true || edge.queueOwned === true) {
       const refusal = new GraphRefusal(fieldPath(path, 'edge'), 'a declared catalog edge', link.edge);
       throw new AuthoredRefusal(400, refusal.message, undefined, refusal);
     }
@@ -141,21 +141,27 @@ async function resolveAuthoredLinks(tx: OuterTransaction, contract: GraphContrac
       }
     }
     const targetKinds = endpointKindNames(side === 'from' ? edge.to : edge.from, contract.vertex);
-    const target = (await withSpan('graph.authored.linkTarget', { 'authored.edge': link.edge }, () => tx.query<{ kind: string }>(
-      `SELECT k.name AS kind FROM node n JOIN entity k ON k.id=n.entity_id
-       WHERE n.uid=$1::uuid AND n.context_id=1 AND k.name=ANY($2::text[]) AND graph_vertex_active(n.id,k.name,1)`,
-      [link.target, targetKinds],
-    ))).rows[0];
-    if (target === undefined) {
+    return { link, path, edge, side, targetKinds };
+  });
+  if (prepared.length === 0) return [];
+  const targets = await withSpan('graph.authored.linkTargets', {}, () => tx.query<{ uid: string; kind: string }>(
+    `SELECT n.uid::text AS uid, k.name AS kind FROM node n JOIN entity k ON k.id=n.entity_id
+     WHERE n.uid=ANY($1::uuid[]) AND n.context_id=1 AND graph_vertex_active(n.id,k.name,1)`,
+    [prepared.map(item => item.link.target)],
+  ));
+  const byUid = new Map(targets.rows.map(target => [target.uid, target.kind]));
+  return prepared.map(({ link, path, edge, side, targetKinds }) => {
+    const target = byUid.get(link.target);
+    if (target === undefined || !targetKinds.includes(target)) {
       const refusal = new GraphRefusal(fieldPath(path, 'target'), 'an active entity of a declared endpoint kind', link.target, 'TARGET_MISSING');
       throw new AuthoredRefusal(404, refusal.message, undefined, refusal);
     }
     return {
-      edge, side, target: { kind: target.kind, uid: link.target, key: {} },
+      edge, side, target: { kind: target, uid: link.target, key: {} },
       ...(link.discriminator === undefined ? {} : { discriminator: link.discriminator }),
       ...(link.values === undefined ? {} : { values: link.values }),
     };
-  }));
+  });
 }
 
 function validate(fields: readonly FieldContract[], values: Readonly<Record<string, unknown>>, required: boolean): void {
