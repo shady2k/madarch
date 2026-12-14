@@ -910,6 +910,7 @@ export function daemonUpdateWatch(home: string, fills: Pick<DaemonFills, 'activi
 
 /** The daemon child's own entry (`madarch daemon-serve`): serves every valid product in the home until stopped. */
 export async function serveDaemon(options: { home?: string; port: number; host?: string }): Promise<number> {
+  const daemonStartedAt = Date.now();
   const { validateProductManifests } = await import('../graph/manifest-publication.js');
   const { createManifestWatch } = await import('./manifest-watch.js');
   const home = homePath(options.home);
@@ -993,6 +994,8 @@ export async function serveDaemon(options: { home?: string; port: number; host?:
     const server = await startServer({
       productHome: home,
       knowledgeRoot: knowledgeRootOf(home),
+      daemonStartedAt,
+      directFillRunId: fills.directFillRunId,
       appFolder: process.env.MADARCH_APP_DIST,
       port: options.port,
       host: options.host ?? '127.0.0.1',

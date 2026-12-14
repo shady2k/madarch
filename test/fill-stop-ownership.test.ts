@@ -78,7 +78,7 @@ test('a repeated Stop leaves control for the exact live claim', async () => {
   try {
     expect(await owner.run((tx) => queue.isActive(job, tx))).toBe(true);
     for (const path of ['/api/fill-runs/held-run/stop', '/api/fill-runs/held-run/stop']) {
-      expect((await operationRequest(api, post(path, { confirm: true }))).response.status).toBe(200);
+      expect((await operationRequest(api, post(path, { confirm: true }))).response.status).toBe(409);
       expect(await peekRunControl(owner, 'held-run')).toBe('stop');
       expect((await readRun(owner, 'held-run'))?.state).toBe('running');
       expect(await readFillEnd(owner, 'held-run')).toBeNull();
@@ -155,7 +155,7 @@ test('a recent direct Fill progress event protects planning even without queue j
   await activeRun('direct', 'direct-run', orphanAt(), true);
   await appendProgress(owner, { runId: 'direct-run', at: Date.now(), stage: '', unitId: '', generation: null, kind: 'run-planned', summary: 'planning the direct fill' });
   const { api } = productOver('direct');
-  expect((await operationRequest(api, post('/api/fill-runs/direct-run/stop', { confirm: true }))).response.status).toBe(200);
+  expect((await operationRequest(api, post('/api/fill-runs/direct-run/stop', { confirm: true }))).response.status).toBe(409);
   expect((await readRun(owner, 'direct-run'))?.state).toBe('planning');
   expect(await peekRunControl(owner, 'direct-run')).toBe('stop');
 });
@@ -209,7 +209,7 @@ test('a real PostgreSQL error in the queue read still commits Stop', async () =>
     }))),
   };
   const { api } = productOver('queue-error', undefined, { fillDatabase: async () => database });
-  expect((await operationRequest(api, post(`/api/fill-runs/${runId}/stop`, { confirm: true }))).response.status).toBe(200);
+  expect((await operationRequest(api, post(`/api/fill-runs/${runId}/stop`, { confirm: true }))).response.status).toBe(503);
   expect(failedRead).toBe(true);
   expect((await readRun(owner, runId))?.state).toBe('running');
   expect(await peekRunControl(owner, runId)).toBe('stop');
@@ -262,7 +262,7 @@ test('a live active fill-units claim still protects an old run from immediate ca
   if (claimed === undefined) throw new Error('test/fill-stop-ownership.test.ts: expected to claim live-active-unit');
   try {
     const { api } = productOver(name);
-    expect((await operationRequest(api, post(`/api/fill-runs/${runId}/stop`, { confirm: true }))).response.status).toBe(200);
+    expect((await operationRequest(api, post(`/api/fill-runs/${runId}/stop`, { confirm: true }))).response.status).toBe(409);
     expect((await readRun(owner, runId))?.state).toBe('running');
     expect(await peekRunControl(owner, runId)).toBe('stop');
   } finally {
@@ -294,7 +294,10 @@ test('startup recovery preserves a post-startup direct run and retries after an 
   const freshRunId = 'update-post-startup';
   const startedAt = Date.now() - 1_000;
   await activeRun(freshName, freshRunId, Date.now());
-  const { product: freshProduct } = productOver(freshName, undefined, { startedAt });
+  const folder = join(work, freshName);
+  mkdirSync(folder, { recursive: true });
+  const freshProduct = new KnowledgeProduct({ productFolder: folder, storeRoot: join(work, 'knowledge'), fillQueued: true, daemonStartedAt: startedAt });
+  Object.assign(freshProduct, { fillDatabase: async () => owner, product: () => ({ name: freshName, folder }) });
   const recoverFresh = (freshProduct as unknown as { recoverInterruptedRun(db: typeof owner): Promise<boolean> }).recoverInterruptedRun.bind(freshProduct);
   expect(await recoverFresh(owner)).toBe(true);
   expect((await readRun(owner, freshRunId))?.state).toBe('running');
@@ -325,4 +328,41 @@ test('startup recovery preserves a post-startup direct run and retries after an 
   } finally {
     await owner.run((tx) => tx.query("DELETE FROM pgboss.job WHERE name = $1 AND singleton_key = $2", [FILL_UNIT_QUEUE, 'retry-lease-unit']));
   }
+});
+
+
+test('direct ownership protects only the matching run', async () => {
+  for (const [name, directId, expected] of [['direct-own', 'direct-own-run', 409], ['direct-other', 'another-run', 200]] as const) {
+    const runId = `${name}-run`;
+    await activeRun(name, runId, orphanAt());
+    const folder = join(work, name);
+    const { api } = productOver(name, folder, { options: { productFolder: folder, storeRoot: join(work, 'knowledge'), fillQueued: true, directFillRunId: () => directId } });
+    expect((await operationRequest(api, post(`/api/fill-runs/${runId}/stop`, { confirm: true }))).response.status).toBe(expected);
+  }
+});
+
+test('startup retries a partially cancelled run after a transient write failure', async () => {
+  const name = 'partial-recovery';
+  const runId = 'partial-recovery-run';
+  const at = Date.now() - 5000;
+  await activeRun(name, runId, at);
+  await writeOrchestration(owner, async tx => {
+    for (const [position, unitId] of ['partial-one', 'partial-two'].entries()) {
+      await createUnitIn(tx, { unitId, product: name, runId, stageId: 'fixture-stage', scopeKey: unitId, inputsDigest: 'fixture', retries: 0, at });
+      await recordUnitPlanIn(tx, { unitId, generation: 1, runId, stageId: 'fixture-stage', stageUnitId: unitId, scope: unitId, stagePosition: 0, planPosition: position, at });
+    }
+    await advanceRunIn(tx, { runId, event: { type: 'cancel', at: at + 1, cause: 'stopped before restart' } });
+  });
+  let writes = 0;
+  let failed = false;
+  const database: FillStateDatabase = { graphContract: owner.graphContract, transaction: async (kind, apply) => {
+    if (kind === 'write' && ++writes === 3 && !failed) { failed = true; throw new Error('transient failure'); }
+    return await owner.transaction(kind, apply);
+  } };
+  const { product } = productOver(name, undefined, { startedAt: Date.now(), recoveryCancellations: new Set<string>(), fillDatabase: async () => database });
+  const recover = (product as unknown as { recoverInterruptedRun(db: typeof owner): Promise<boolean> }).recoverInterruptedRun.bind(product);
+  expect(await recover(owner)).toBe(false);
+  expect(failed).toBe(true);
+  expect(await recover(owner)).toBe(true);
+  expect((await readRun(owner, runId))?.state).toBe('cancelled');
 });

@@ -33,6 +33,7 @@ export interface DaemonFills {
   filled(folder: string): Promise<boolean>;
   /** Whether a product fills now, read from its store's chain (asked before an update is started). */
   activity(request: { readonly product: FillProduct }): Promise<FillActivity>;
+  directFillRunId(productFolder: string): string | undefined;
   /** A person's pause or stop of one run, or null when the store holds no such run. */
   control(request: { readonly productFolder: string; readonly runId: string; readonly action: FillRunControl; readonly product?: string }): Promise<FillRunControlAnswer | null>;
   /** Stops the kept services and closes the stores; safe to call twice. */
@@ -47,7 +48,7 @@ interface HeldStore {
   instructions?: { readonly folder: string; kinds: ReadonlySet<string>; readonly listener: Promise<ChangeListener> };
   service?: FillOrchestratorService;
   /** True while one of this store's runs is in flight: the store's fill is one run at a time. */
-  running?: boolean;
+  runningRunId?: string;
 }
 
 /**
@@ -129,7 +130,7 @@ export function daemonFills(home: string, options: { readonly log?: (line: strin
   };
   /** The startup watch and the chain reader both revisit interrupted runs, even if no new fill is asked for. */
   const recoverPlanning = async (held: HeldStore, product: FillProduct): Promise<void> => {
-    if (held.running === true) return;
+    if (held.runningRunId !== undefined) return;
     const run = await readLiveRun(held.fillState, product.name);
     const cutoff = Date.now() - RUN_ORPHAN_AFTER_MS;
     if (run === null || isFinalRunState(run.state) || run.state === 'paused' || run.updatedAt > cutoff) return;
@@ -140,7 +141,7 @@ export function daemonFills(home: string, options: { readonly log?: (line: strin
         runId: run.runId,
         detail: 'the process that ran it ended',
         eligible: async tx => {
-          if (held.running === true) return false;
+          if (held.runningRunId !== undefined) return false;
           const current = await readRunIn(tx, run.runId);
           if (current === null || isFinalRunState(current.state) || current.state === 'paused' || current.updatedAt > cutoff) return false;
           const units = await readRunUnitsIn(tx, run.runId);
@@ -194,6 +195,7 @@ export function daemonFills(home: string, options: { readonly log?: (line: strin
     return result;
   };
   return {
+    directFillRunId(productFolder) { return stores.get(storeFolderOfProduct(productFolder))?.runningRunId; },
     publishManifests(validated: ValidatedManifests, requestedSignal?: AbortSignal, wikiOrigin?: string): Promise<void> {
       const signal = requestedSignal === undefined ? publicationAbort.signal : AbortSignal.any([publicationAbort.signal, requestedSignal]);
       const work = (async () => {
@@ -254,17 +256,17 @@ export function daemonFills(home: string, options: { readonly log?: (line: strin
       const held = await store(request.product.folder);
       // One run of a store at a time: a second start while the first is in flight is the chain's own refusal, and it
       // must not stop the first run's service or open a second connection (madarch-8bdc.2.5, item 4c).
-      if (held.running === true) {
+      if (held.runningRunId !== undefined) {
         return { ok: false, code: 'fill-orchestrator/chain-active', reason: `fill-orchestrator: the store ${held.storeFolder} is filling, and the run ${JSON.stringify(request.runId)} waits for that fill to end` };
       }
       let isolation: { readonly unconfined: boolean };
       try { isolation = options.unconfined === undefined ? await fillIsolation(process.env) : { unconfined: options.unconfined }; }
       catch (error) { return { ok: false, code: 'fill-orchestrator/sandbox', reason: (error as Error).message }; }
-      held.running = true;
+      held.runningRunId = request.runId;
       try {
         return await runInStore(held, request, isolation.unconfined);
       } finally {
-        held.running = false;
+        held.runningRunId = undefined;
       }
     },
     async status(request: { readonly product: FillProduct; readonly runId: string }): Promise<RunStatus | null> {

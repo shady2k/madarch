@@ -262,6 +262,9 @@ export interface KnowledgeProductOptions {
    * server's products do (the api role never fills), a `madarch fill` or a test that drives this class alone does not.
    */
   fillQueued?: boolean;
+  /** Boundary of the daemon instance and its direct fill owner. */
+  daemonStartedAt?: number;
+  directFillRunId?: (productFolder: string) => string | undefined;
   /** Asks an agent which models it offers; the production one starts its ACP adapter. Tests inject. */
   choicesQuery?: (agentId: string, env: DraftEnv) => Promise<{ ok: true; choices: AgentChoices } | { ok: false; message: string }>;
   /** Starts a graph verdict judge for a resolved pair; tests inject a scripted one, production starts its ACP agent. */
@@ -360,6 +363,8 @@ async function withSettingsWrite<T>(file: string, change: () => Promise<T>): Pro
     if (settingsWrites.get(file) === queue) settingsWrites.delete(file);
   }
 }
+
+const PROCESS_STARTED_AT = Date.now() - process.uptime() * 1000;
 
 export class KnowledgeProduct {
   private static readonly traceReader = new TraceSpanReader();
@@ -560,13 +565,15 @@ export class KnowledgeProduct {
   private changedPages: ChangedPage[] | undefined;
   private changedLoaded = false;
   /** When this product reader instance started: only runs older than this predate this server launch (ALX-3949). */
-  private readonly startedAt = Date.now();
+  private readonly startedAt: number;
   /** Whether this server instance confirmed no unrecovered pre-startup live run remains (ALX-3949). */
   private startupRecovered = false;
+  private readonly recoveryCancellations = new Set<string>();
   /** In-flight startup recovery check, shared by concurrent callers while `startupRecovered` is false. */
   private startupRecovery: Promise<void> | undefined;
 
   constructor(private readonly options: KnowledgeProductOptions) {
+    this.startedAt = options.daemonStartedAt ?? PROCESS_STARTED_AT;
     this.invalidateInterruptedRun();
   }
 
@@ -2115,25 +2122,29 @@ export class KnowledgeProduct {
    * lease deferred recovery so a subsequent request can retry after the lease expires.
    */
   private async recoverInterruptedRun(owner: DatabaseOwner): Promise<boolean> {
-    if (this.fillRun !== undefined || this.running !== undefined) return true;
+    if (this.fillRun !== undefined || this.running !== undefined) return false;
     const product = this.product();
     if ('message' in product) return true;
     try {
       const database = await this.fillDatabase(owner);
       const run = await readLiveRun(database, product.name);
       if (run === null || isFinalRunState(run.state) || run.state === 'paused') return true;
+      if (this.options.directFillRunId?.(product.folder) === run.runId) return false;
+      const retryingCancellation = run.state === 'cancelling' && this.recoveryCancellations?.has(run.runId) === true;
       // A run created or updated at/after this server launched may be a live direct update run (`daemonFills.run`).
-      if (run.createdAt >= this.startedAt || run.updatedAt >= this.startedAt) return true;
+      if (run.createdAt >= this.startedAt || (!retryingCancellation && run.updatedAt >= this.startedAt)) return true;
       const ownership = await openRunOwnership(owner, product.folder);
       if (ownership === null) return false;
       try {
         if (run.state === 'cancelling') {
           const initialUnits = await readRunUnits(database, run.runId);
-          if (initialUnits.some((unit) => unit.updatedAt >= this.startedAt)) return true;
-          const initialUnitIds = initialUnits.filter((unit) => !isFinalUnitState(unit.state)).map((unit) => unit.unitId);
+          if (!retryingCancellation && initialUnits.some((unit) => unit.updatedAt >= this.startedAt)) return true;
           const eligible = async (tx: OuterTransaction): Promise<boolean> => {
-            if (this.fillRun !== undefined || this.running !== undefined) return false;
-            return (await ownership.stateIn(tx, run.runId, initialUnitIds)) !== 'unfinished';
+            if (this.fillRun !== undefined || this.running !== undefined || this.options.directFillRunId?.(product.folder) === run.runId) return false;
+            const units = await readRunUnitsIn(tx, run.runId);
+            const unclaimed = (await ownership.stateIn(tx, run.runId, units.filter(unit => !isFinalUnitState(unit.state)).map(unit => unit.unitId))) !== 'unfinished';
+            if (unclaimed) this.recoveryCancellations?.add(run.runId);
+            return unclaimed;
           };
           const outcome = await cancelRun(this.controlContext(owner, database, product.name), {
             runId: run.runId, cause: 'the process that ran it ended', eligible,
@@ -2145,7 +2156,7 @@ export class KnowledgeProduct {
           return isFinalRunState(outcome.run.state) && !outcome.lapsed;
         }
         const eligible = async (tx: OuterTransaction): Promise<boolean> => {
-          if (this.fillRun !== undefined || this.running !== undefined) return false;
+          if (this.fillRun !== undefined || this.running !== undefined || this.options.directFillRunId?.(product.folder) === run.runId) return false;
           const current = await readRunIn(tx, run.runId);
           if (current === null || isFinalRunState(current.state) || current.state === 'paused') return false;
           if (current.createdAt >= this.startedAt || current.updatedAt >= this.startedAt) return false;
@@ -3463,13 +3474,29 @@ export class KnowledgeProduct {
       const database = await this.fillDatabase(owner);
       const decided = await askRunStop(database, {
         runId, at: Date.now(), whileStates: STOPPABLE_RUN_STATES, cause, orphanAfterMs: RUN_ORPHAN_AFTER_MS,
-        ...(ownership === null ? {} : { queueState: (tx, unitIds) => ownership.stateIn(tx, runId, unitIds) }),
+        ...(ownership === null ? {} : { queueState: (tx, unitIds) => this.options.directFillRunId?.(product.folder) === runId
+          ? Promise.resolve('unfinished' as const) : ownership.stateIn(tx, runId, unitIds) }),
       });
       if (decided === null) return { ok: false as const, status: 409, message: `${here()}: run ${runId} ended before the stop was recorded and cannot stop` };
       if (decided === 'cancel') {
-        const finalState = await this.cancelStoredRun(owner, database, product.name, runId, cause);
+        if (ownership === null && run.state !== 'paused') return { ok: false as const, status: 503, message: `${here()}: the fill queue could not be checked; try again` };
+        let queueUnavailable = false;
+        let finalState: RunState;
+        try {
+          finalState = await this.cancelStoredRun(owner, database, product.name, runId, cause, ownership === null || run.state === 'paused' ? undefined : async tx => {
+            if (this.options.directFillRunId?.(product.folder) === runId) return false;
+            const units = await readRunUnitsIn(tx, runId);
+            try { return (await ownership.stateIn(tx, runId, units.filter(unit => !isFinalUnitState(unit.state)).map(unit => unit.unitId))) !== 'unfinished'; }
+            catch (error) { queueUnavailable = true; throw error; }
+          });
+        } catch (error) {
+          if (!queueUnavailable) throw error;
+          return { ok: false as const, status: 503, message: `${here()}: the fill queue could not be checked; try again` };
+        }
         if (!isFinalRunState(finalState)) return { ok: false as const, status: 409, message: `${here()}: run ${runId} could not be stopped and still stands ${finalState}` };
       }
+      if (decided === 'unavailable') return { ok: false as const, status: 503, message: `${here()}: stop was recorded, but the fill queue could not be checked; try again` };
+      if (decided === 'asked') return { ok: false as const, status: 409, message: `${here()}: stop for run ${runId} is in progress` };
       return { ok: true as const, runId };
     } finally {
       await ownership?.close();
@@ -3580,8 +3607,8 @@ export class KnowledgeProduct {
    * paused run takes (ALX-2172). Only a run the machine took to `cancelled` is given an end, and an end another caller
    * already wrote is never replaced — the intermediate `paused` record of the pause it ends is the one that may be.
    */
-  private async cancelStoredRun(owner: DatabaseOwner, database: FillStateDatabase, product: string, runId: string, cause: string): Promise<RunState> {
-    const outcome = await cancelRun(this.controlContext(owner, database, product), { runId, cause });
+  private async cancelStoredRun(owner: DatabaseOwner, database: FillStateDatabase, product: string, runId: string, cause: string, eligible?: import('../fill/orchestrator.js').RunControlEligibility): Promise<RunState> {
+    const outcome = await cancelRun(this.controlContext(owner, database, product), { runId, cause, eligible });
     if (outcome.run.state === 'cancelled') await writeCancelledEndIfUnfinished(database, { runId, state: 'cancelled', message: 'the run was stopped' });
     return outcome.run.state;
   }
@@ -3989,7 +4016,7 @@ export class KnowledgeHost {
   /** The root the products' stores stand in: what the fill role of this server is told to watch (madarch-8bdc.9). */
   readonly root: string;
 
-  constructor(private readonly storeRoot: string, private readonly now?: () => Date, private readonly extra: Pick<KnowledgeProductOptions, 'env' | 'agentFactory' | 'errorLog' | 'snapshotMs' | 'choicesQuery' | 'fillQueued' | 'readDeadlineMs'> = {}) {
+  constructor(private readonly storeRoot: string, private readonly now?: () => Date, private readonly extra: Pick<KnowledgeProductOptions, 'env' | 'agentFactory' | 'errorLog' | 'snapshotMs' | 'choicesQuery' | 'fillQueued' | 'readDeadlineMs' | 'daemonStartedAt' | 'directFillRunId'> = {}) {
     this.root = storeRoot;
   }
 

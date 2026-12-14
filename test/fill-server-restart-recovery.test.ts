@@ -74,7 +74,8 @@ test('starting the server over an unfinished running run marks it terminal, free
     const graphContract = withManifestContract(await readPinnedGraphContract(product.folder));
     const database = { transaction: owner.transaction.bind(owner), graphContract };
     const runId = 'update-control-check-6feb1d09d64e';
-    const at = Date.now();
+    // The persisted run belongs to the previous daemon, not this test process.
+    const at = Date.now() - 60_000;
     await createRun(database, { product: product.name, runId, at });
     await writeOrchestration(database, async (tx) => {
       await openChainIn(tx, { product: product.name, at });
