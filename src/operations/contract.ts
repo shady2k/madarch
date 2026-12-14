@@ -121,7 +121,7 @@ export function failure(code: z.output<typeof operationErrorCode>, message: stri
  * failing object accepts when the issue is an unknown one. A client that reads only the message still learns which
  * field and which bound it broke, instead of guessing a smaller number call after call (ALX-3803).
  */
-const authorshipKeys = ['author', 'initiator', 'client', 'delegatedBy', 'delegated_by'] as const;
+const authorshipKeys = ['author', 'initiator', 'issuer', 'client', 'delegatedBy', 'delegated_by'] as const;
 export function suppliedAuthorship(value: unknown): string | undefined {
   if (value === null || typeof value !== 'object') return undefined;
   return authorshipKeys.find(name => Object.hasOwn(value, name));

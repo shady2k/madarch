@@ -10,13 +10,22 @@ import { LoopRefusal } from '../loop/answer.js';
 import { stripEngineLocation } from '../server/engine-location.js';
 import { failure, operationError } from './contract.js';
 
-export const productErrors = ['CATALOGUE_UNAVAILABLE', 'TARGET_UNAVAILABLE', 'REVISION_CONFLICT', 'CONFLICT', 'WORK_REFUSED', 'RESERVATION_REFUSED'] as const;
+export const productErrors = ['CATALOGUE_UNAVAILABLE', 'TARGET_UNAVAILABLE', 'REVISION_CONFLICT', 'CONFLICT', 'PARENT_DELETE_RESTRICTED', 'WORK_REFUSED', 'RESERVATION_REFUSED'] as const;
 
 export async function productAnswer(call: () => Promise<unknown>): Promise<UnitToolAnswer> {
   try {
     return { answer: await call(), isError: false };
   } catch (error) {
     if (error instanceof ProducerActionRefusal) return failure('FORBIDDEN', stripEngineLocation(error.message));
+    if (error instanceof Error && 'code' in error) {
+      if (error.code === 'PARENT_DELETE_RESTRICTED') return failure('PARENT_DELETE_RESTRICTED', stripEngineLocation(error.message));
+      if (error.code === 'P0001') {
+        // Published stores raise graph constraints with PostgreSQL's default
+        // RAISE EXCEPTION code and put the graph diagnostic after its location.
+        const relation = error.message.split(': CARDINALITY_INVALID for ')[1];
+        if (relation !== undefined) return failure('CONFLICT', 'The write would violate the cardinality of relation ' + relation + '.');
+      }
+    }
     if (!(error instanceof AuthoredRefusal || error instanceof EntityIdRefusal || error instanceof LoopRefusal
        || error instanceof WorkQueueRefusal || error instanceof GraphRefusal || error instanceof WikiReadError)) throw error;
     const message = stripEngineLocation(error.message);
