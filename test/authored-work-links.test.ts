@@ -6,7 +6,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { starterTemplateOf } from '../src/knowledge/starter-templates.js';
 import { createDraft } from '../src/product/draft.js';
-import { knowledgeRootOf } from '../src/product/store.js';
+import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
+import { createDatabaseOwner } from '../src/adapters/database-owner.js';
+import { createManifestWatch } from '../src/product/manifest-watch.js';
+import { publishValidatedManifests } from '../src/graph/manifest-publication.js';
 import { gitEnv } from './git-env.js';
 import { SAMPLE_IDENTITY } from './knowledge-fixture.js';
 import { prepareTestProduct } from './prepared-server.js';
@@ -22,9 +25,6 @@ test('a delegated person-authored milestone links existing tasks through declare
   if (draft.outcome !== 'created') throw new Error(`${home}:1: ${JSON.stringify(draft)}`);
   const milestoneFile = join(draft.folder, 'madarch/kinds/work/planning/milestone.yaml');
   writeFileSync(milestoneFile, readFileSync(milestoneFile, 'utf8').replace('origin: person\n', ''));
-  const upgrade = updateProductCatalogue({ productFolder: draft.folder });
-  expect(upgrade.exit).toBe(0);
-  expect(readFileSync(milestoneFile, 'utf8')).toContain('origin: person\n');
   const closePreparation = await prepareTestProduct(draft.folder, home);
   const app = join(home, 'app-test');
   mkdirSync(app);
@@ -66,12 +66,23 @@ test('a delegated person-authored milestone links existing tasks through declare
       expect(response.status, JSON.stringify(answer)).toBe(201);
       return answer.uid;
     };
-    const firstTask = await createTask('First task');
-    const secondTask = await createTask('Second task');
-    const creator = await issue('Milestone planner', ['read', 'create'], ['milestone']);
-    const updater = await issue('Milestone linker', ['read', 'update'], ['milestone']);
-    const reader = await issue('Milestone reader', ['read'], ['milestone']);
-    const outsider = await issue('Task-only planner', ['read', 'create'], ['task']);
+    const [firstTask, secondTask, creator, updater, reader, outsider] = await Promise.all([
+      createTask('First task'), createTask('Second task'),
+      issue('Milestone planner', ['read', 'create'], ['milestone']),
+      issue('Milestone linker', ['read', 'update'], ['milestone']),
+      issue('Milestone reader', ['read'], ['milestone']),
+      issue('Task-only planner', ['read', 'create'], ['task']),
+    ]);
+    const before = await delegated(creator.token, base, 'POST', { kind: 'milestone', values: { name: 'before' } });
+    expect(before.status, await before.clone().text()).toBe(400);
+    const owner = await createDatabaseOwner({ store: storeDatabasePath(productStoreFolder(draft.folder, knowledgeRootOf(home))), connectOnly: true });
+    const watcher = createManifestWatch([], async value => { await publishValidatedManifests(owner, value); }, line => errors.push(line));
+    try {
+      const upgrade = updateProductCatalogue({ productFolder: draft.folder });
+      expect(upgrade.exit).toBe(0);
+      expect(readFileSync(milestoneFile, 'utf8')).toContain('origin: person\n');
+      await watcher.refresh(draft.folder);
+    } finally { watcher.stop(); await owner.close(); }
 
     const blockedByAction = await delegated(reader.token, base, 'POST', {
       kind: 'milestone', values: { name: '0.2.6' },
@@ -108,25 +119,24 @@ test('a delegated person-authored milestone links existing tasks through declare
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ kind: 'milestone', ...body }),
     });
-    const unknownEdge = await local({ values: { name: 'refused-1' }, links: [{ edge: 'not-an-edge', target: firstTask }] });
+    const [unknownEdge, wrongSide, missingTarget, missingDiscriminator, systemEdge, ...deniedEdges] = await Promise.all([
+      local({ values: { name: 'refused-1' }, links: [{ edge: 'not-an-edge', target: firstTask }] }),
+      local({ values: { name: 'refused-2' }, links: [{ edge: 'work-executor', side: 'to', target: firstTask }] }),
+      local({ values: { name: 'refused-3' }, links: [{ edge: 'parent', side: 'to', target: '00000000-0000-4000-8000-000000000000' }] }),
+      local({ values: { name: 'refused-4' }, links: [{ edge: 'linksTo', target: firstTask }] }),
+      local({ values: { name: 'refused-5' }, links: [{ edge: 'system.merge-member', side: 'to', target: firstTask }] }),
+      ...['work-reservation-root', 'work-reservation-holder', 'work-reservation-member', 'work-order-exception-task', 'work-order-exception-author'].map(edge =>
+        delegated(updater.token, `${base}/${milestone}`, 'PATCH', { kind: 'milestone', links: [{ edge, target: firstTask }] })),
+    ]);
     expect(unknownEdge.status, await unknownEdge.clone().text()).toBe(400);
     expect(await unknownEdge.json()).toMatchObject({ error: { code: 'INVALID_ARGUMENT', path: '/links/0/edge' } });
-    const wrongSide = await local({ values: { name: 'refused-2' }, links: [{ edge: 'work-executor', side: 'to', target: firstTask }] });
     expect(wrongSide.status, await wrongSide.clone().text()).toBe(400);
     expect(await wrongSide.json()).toMatchObject({ error: { code: 'INVALID_ARGUMENT', path: '/links/0/side' } });
-    const missingTarget = await local({ values: { name: 'refused-3' }, links: [{ edge: 'parent', side: 'to', target: '00000000-0000-4000-8000-000000000000' }] });
     expect(missingTarget.status, await missingTarget.clone().text()).toBe(404);
     expect(await missingTarget.json()).toMatchObject({ error: { code: 'TARGET_UNAVAILABLE', path: '/links/0/target' } });
-    const missingDiscriminator = await local({ values: { name: 'refused-4' }, links: [{ edge: 'linksTo', target: firstTask }] });
     expect(missingDiscriminator.status, await missingDiscriminator.clone().text()).toBe(400);
     expect(await missingDiscriminator.json()).toMatchObject({ error: { code: 'INVALID_ARGUMENT', path: '/links/0/discriminator' } });
-    for (const edge of ['work-reservation-root', 'work-reservation-holder', 'work-reservation-member', 'work-order-exception-task', 'work-order-exception-author']) {
-      const denied = await delegated(updater.token, `${base}/${milestone}`, 'PATCH', {
-        kind: 'milestone', links: [{ edge, target: firstTask }],
-      });
-      expect(denied.status, `${edge}: ${await denied.clone().text()}`).toBe(400);
-    }
-    const systemEdge = await local({ values: { name: 'refused-5' }, links: [{ edge: 'system.merge-member', side: 'to', target: firstTask }] });
+    for (const denied of deniedEdges) expect(denied.status, await denied.clone().text()).toBe(400);
     expect(systemEdge.status, await systemEdge.clone().text()).toBe(400);
     expect(await systemEdge.json()).toMatchObject({ error: { code: 'INVALID_ARGUMENT', path: '/links/0/edge' } });
 
