@@ -882,9 +882,30 @@ const starterKindPredecessors: Readonly<Record<string, readonly string[]>> = {
   ],
 };
 
-/** Digests of legacy planning and requirements starter declarations that differ from the current one only by `origin: person`. */
+/** Planning and requirement starter kinds that gained `origin: person`; their legacy bytes are the current file without that line. */
+const ORIGIN_PERSON_STARTER_KINDS: ReadonlySet<string> = new Set([
+  'requirements/change/change-request.yaml',
+  'requirements/change/impact-analysis.yaml',
+  'requirements/change/requirement-baseline.yaml',
+  'requirements/change/requirement-change.yaml',
+  'requirements/document/requirements-specification.yaml',
+  'requirements/quality/architecturally-significant-requirement.yaml',
+  'requirements/quality/assurance-argument.yaml',
+  'requirements/quality/assurance-case.yaml',
+  'requirements/quality/assurance-claim.yaml',
+  'requirements/quality/quality-characteristic.yaml',
+  'requirements/quality/quality-scenario.yaml',
+  'requirements/statement/acceptance-criterion.yaml',
+  'requirements/statement/user-story.yaml',
+  'work/planning/epic.yaml',
+  'work/planning/feature.yaml',
+  'work/planning/milestone.yaml',
+  'work/planning/stage.yaml',
+]);
+
+/** Digests of legacy starter declarations of the kinds that gained `origin: person`. */
 function legacyOriginPredecessors(asset: string): readonly string[] {
-  if (!asset.startsWith('work/planning/') && !asset.startsWith('requirements/')) return [];
+  if (!ORIGIN_PERSON_STARTER_KINDS.has(asset)) return [];
   const current = CATALOG_FILES[asset];
   if (current === undefined || !current.includes('origin: person\n')) return [];
   return [createHash('sha256').update(current.replace('origin: person\n', '')).digest('hex')];
