@@ -1,5 +1,6 @@
 import { createDatabaseOwner } from '../src/adapters/database-owner.js';
 import { authorizationStoreOf } from '../src/adapters/browser-authorization.js';
+import { prepareBrowserAuthorization } from '../src/adapters/schemas/browser-authorization.js';
 import { EMPTY_CONTRACT } from '../src/graph/contract.js';
 import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import { authoredEntity } from '../src/graph/authored.js';
@@ -183,6 +184,7 @@ test('the operation checks its action and declared kind, and existing authoring 
   } finally {
     await authorization.close();
   }
+  await (await prepareBrowserAuthorization(home)).close();
   expect(await main(['owner-name', '   ', '--home', home])).toBe(2);
   expect(await main(['owner-name', 'Fixture Owner', '--home', home])).toBe(0);
   const personEdit = await fetch(base + '/' + original.entity.uid, {

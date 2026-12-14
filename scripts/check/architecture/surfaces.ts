@@ -139,6 +139,7 @@ export const SERVICE_COMMANDS: readonly { readonly command: string; readonly why
   { command: 'init', why: 'makes a product folder and its manifests, before a product exists' },
   { command: 'login', why: 'issues a one-time sign-in code to the local installation operator' },
   { command: 'list', why: 'lists the products of the products home, before any one server' },
+  { command: 'owner-name', why: 'configures the local installation owner profile in the prepared authorization store' },
   { command: 'remote', why: 'sets the Git remote of a product folder' },
   { command: 'rename', why: 'renames a product folder and its manifest' },
   { command: 'repo', why: 'connects, moves or clones a code repository of a product folder' },

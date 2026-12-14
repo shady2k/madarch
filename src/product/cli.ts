@@ -121,6 +121,7 @@ function commandHelp(command: string): string {
     ? ['Add missing starter rules and registry entries, and update known unchanged starter kind files.', 'Review reported skips for locally modified declarations.', '']
     : command === 'owner-name' ? [
       'Set the owner’s display name for new and existing authored history.',
+      'Start the installation once to prepare its authorization database.',
       'Optionally give its Russian genitive form for the delegated author signature.', '',
     ] : [];
   return [`usage: ${usage}`, '', ...details, ...(flags.length ? ['Options:', ...flags] : []), '', `Example: ${usage.split(' [')[0]}`].join('\n');
@@ -703,7 +704,10 @@ export async function main(args: readonly string[], deps: CliDeps = {}): Promise
     return started === 0 ? await printSignIn(parsed, deps) : started;
   }
   if (command === 'login') return await printSignIn(parsed, deps);
-  if (command === 'owner-name') return await ownerNameCommand(parsed.words, productHomeOf(home));
+  if (command === 'owner-name') {
+    if (process.env.MADARCH_RUN_TOKEN !== undefined) return printRefusal('Owner names are configured by the local installation operator.', false);
+    return await ownerNameCommand(parsed.words, productHomeOf(home));
+  }
   if (command === 'stop') return stopDaemon({ home });
   if (command === 'status') return daemonStatus({ home });
   if (command === 'daemon-serve') return await serveDaemon({ home, port: port ?? 4180, host: parsed.host });
@@ -799,19 +803,27 @@ function productHomeOf(named: string | undefined): string {
 }
 
 async function ownerNameCommand(names: readonly string[], home: string): Promise<number> {
+  const invalidCharacter = (character: string) => {
+    const code = character.codePointAt(0)!;
+    return code <= 0x1f || (code >= 0x7f && code <= 0x9f) || code === 0x2028 || code === 0x2029
+      || (code >= 0xd800 && code <= 0xdfff);
+  };
   const [label, russianGenitive] = names.map(name => name.trim());
   if (label === undefined || names.some(name =>
-    [...name.trim()].length > 120 || name.trim() === '' || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(name))) {
+    [...name.trim()].length > 120 || name.trim() === '' || [...name].some(invalidCharacter))) {
     return printRefusal('Each supplied owner name must be a single line of 1 to 120 characters.');
   }
   const listed = listProducts({ home });
   if (listed.outcome === 'refused') return printRefusal(listed.message, false);
-  const { prepareBrowserAuthorization } = await import('../adapters/schemas/browser-authorization.js');
-  const { browserAuthorization } = await import('../adapters/browser-authorization.js');
+  const { openBrowserAuthorization } = await import('../adapters/browser-authorization.js');
   const { KnowledgeProduct } = await import('../knowledge/product.js');
   const storeRoot = knowledgeRootOf(home);
   const failures = listed.unreadable.map(({ file, line, message }) => `${file}:${line}: ${message}`);
-  const authorization = browserAuthorization(await prepareBrowserAuthorization(home));
+  const authorization = await openBrowserAuthorization(home).catch((error: unknown) => {
+    printRefusal(`${home}:1: Cannot open the authorization database. Start this installation first. ${String(error)}`, false);
+    return undefined;
+  });
+  if (authorization === undefined) return 1;
   try {
     await authorization.setOwnerName({ label, russianGenitive: russianGenitive ?? null });
     for (const { folder } of listed.products) {

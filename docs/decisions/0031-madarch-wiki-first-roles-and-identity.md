@@ -87,8 +87,9 @@ blocks per role.
 ## Amendment (HTTP sign-in)
 
 The local installation administrator sets the owner’s display name with
-`madarch owner-name "Fixture Owner" --home <products-home>`. The command can
-run when setting up the installation or after it already has products and
+`madarch owner-name "Fixture Owner" --home <products-home>`. During initial
+setup, run it after the first `madarch start` prepares the authorization
+database. It also works for an existing installation with products and
 credentials. It stores the name on the local owner in `auth_principals` in the
 installation authorization database. Names are trimmed, single-line text of
 1 to 120 characters. Before setup, authored HTTP writes use the fixed label
