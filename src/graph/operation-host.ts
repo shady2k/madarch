@@ -1,5 +1,5 @@
 /** Immediate checked writes and graph receipts, decision 0039 item 24. */
-import { AGENT_USAGE, AGENT_USAGE_RUN, AGENT_USAGE_UNIT, CHANGE_HISTORY_START, CHANGE_HISTORY_VERSION } from './system-contract.js';
+import { AGENT_USAGE, AGENT_USAGE_RUN, AGENT_USAGE_UNIT, bookkeepingKindNames, CHANGE_HISTORY_START, CHANGE_HISTORY_VERSION } from './system-contract.js';
 import { publishAgentJournal, publishAgentJournalAttempt, publishAgentQuestion, installsAgentQuestions, type AgentQuestionReason, type AgentQuestionScope, type TextQuestionResult, type AgentJournalAttemptDraft, type AgentJournalEntry } from './agent-journal.js';
 // The journal's kind names and grant are contract data (madarch-56a80): reading them at this module's own
 // initialization must not reach the journal's writer and the fill it pulls in.
@@ -672,8 +672,11 @@ export function createOperationHost(options:OperationHostOptions):OperationHost 
         const unitFields = ['committed_operations','plan_scope','scope'];
         if (completesGeneration) unitFields.push('attempt');
         const measured=(await selectedFieldBatch(tx,[{kind:'system.unit',id:preflight.unitId!,properties:unitFields}],context))[0]!;
+        // Reconciliation can retract a public edge under this operation's lineage.
+        if (completesGeneration) await reconcileDisputes(tx,options.contract);
         const recordedResult = preflight.coveredStarts > 0 && measured.attempt === preflight.coveredStarts &&
-          typeof result === 'object' && result !== null
+          typeof result === 'object' && result !== null &&
+          !await hasPublicEdgeWrites(tx, preflight.unitId!, options.contract)
           ? { ...result, changeHistoryVersion: CHANGE_HISTORY_VERSION }
           : result;
         const canonicalResult = recordedResult === undefined ? undefined : canonicalJson(recordedResult);
@@ -683,7 +686,7 @@ export function createOperationHost(options:OperationHostOptions):OperationHost 
           {kind:'system.operation',uid:operationUid,key:{},values:{key:request.key,canonical_request:canonical,digest,...(canonicalResult === undefined ? {} : {result:canonicalResult})},producer:options.capability.sourceUid,producerVersion:options.capability.contractVersion??'system'},
           {kind:'system.unit',uid:options.unitUid,key:{},values:{committed_operations:count+1,last_progress:request.key},producer:options.capability.sourceUid,producerVersion:options.capability.contractVersion??'system'},
         ],removals:[]},context);
-        await reconcileDisputes(tx,options.contract);
+        if (!completesGeneration) await reconcileDisputes(tx,options.contract);
         if(request.completion){
           await withFillStateIn(tx,options.contract,{operationUid,unitUid:options.unitUid},async()=>{
             await set(tx,options.contract,'system.unit',options.unitUid,'state',request.completion!.unitState??'published',context);
@@ -710,6 +713,24 @@ export function createOperationHost(options:OperationHostOptions):OperationHost 
       });
     });
   }};
+}
+
+/** History v1 projects vertices. Check every edge assertion attributed to the generation, including earlier attempts. */
+async function hasPublicEdgeWrites(tx: OuterTransaction, unitNode: string, contract: GraphContract): Promise<boolean> {
+  return await withSpan('graph.operation.public-edge-writes', {}, async () => {
+    const { rows } = await tx.query<{ written: boolean }>(`
+      SELECT EXISTS (
+        SELECT 1 FROM edge attribution
+        JOIN assertion statement ON statement.assertion_id=attribution.from_node AND statement.context_id=1
+        JOIN assertion_edge_subject attachment ON attachment.assertion_id=statement.assertion_id
+        JOIN edge subject ON subject.id=attachment.edge_id
+        JOIN entity kind ON kind.id=subject.entity_id
+        WHERE attribution.to_node=$1::bigint
+          AND attribution.entity_id=(SELECT id FROM entity WHERE name='system.assertion-unit')
+          AND kind.name NOT LIKE 'system.%' AND NOT (kind.name=ANY($2::text[]))
+      ) AS written`, [unitNode, bookkeepingKindNames(contract)]);
+    return rows[0]!.written;
+  });
 }
 
 /** Serialize queue-start metadata with graph writes under the same active attempt. */

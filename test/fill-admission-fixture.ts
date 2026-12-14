@@ -230,7 +230,7 @@ export async function exerciseFillAdmission(scenario: 'dirty' | 'drift' | 'retry
       if (scenario !== 'drift') {
         expect(actualSteps).toContainEqual(expect.objectContaining({ kind: 'code.directory', attempt: 1 }));
         const repositoryStep = actualSteps.find(step => step.kind === 'code.repository');
-        expect(repositoryStep?.changes.availability).toBe('complete');
+        expect(repositoryStep?.changes.availability).toBe('partial');
         expect(repositoryStep?.changes.created).toContainEqual(expect.objectContaining({
           kind: 'code.repository', journal: {
             runId, generation: 1, unitId: 'plugin-turns/disk:code.repository', operationUid: expect.any(String), assertionUid: expect.any(String),

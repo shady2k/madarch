@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { createPgBossQueue } from '../src/adapters/pg-boss-queue.js';
 import { prepareQueueSchema } from '../src/adapters/schemas/queue.js';
 import { AGENT_JOURNAL_ATTEMPT, AGENT_JOURNAL_QUESTION_ATTEMPT } from '../src/graph/agent-journal.js';
+import { generatedTableName, type GraphContract } from '../src/graph/contract.js';
 import { appendProgress, recordRunBoundsIn, recordUnitPlanIn, writeOrchestration } from '../src/graph/fill-orchestration.js';
 import { advanceRun, advanceUnitIn, createRun, fillEdge, putFillVertexIn, readRunGraphUidIn, readUnitGraphUidIn, replaceStaleGenerationIn } from '../src/graph/fill-state.js';
 import { operationReceipt, type OperationWriteContext } from '../src/graph/operation-host.js';
@@ -20,6 +21,15 @@ const kind = 'fixture.item';
 const id = 'fixture:fixture.item';
 const unitId = `${stage}/${id}`;
 const stepPlan = [{ stage, id, kind, plugin: 'fixture', after: [] }];
+const relation = 'fixture.link';
+const graph: GraphContract = {
+  vertex: [{ name: kind, table: generatedTableName(kind, 'vertex'), key: ['name'], capability: 'fixture',
+    fields: [{ name: 'name', type: 'text' }] }],
+  edge: [{ name: relation, table: generatedTableName(relation, 'edge'), from: [kind], to: [kind], capability: 'fixture',
+    cardinality: { from: 'many', to: 'many' }, repeats: false, fields: [],
+    labels: { en: { out: 'links', in: 'linked by' }, ru: { out: 'связывает', in: 'связан с' } } }],
+  dictionary: [],
+};
 
 async function seed(owner: TestDatabaseOwner, runId: string, retries = 0, trackChangeHistory?: true) {
   await createRun(owner, { runId, product: 'fixture', at: 1 });
@@ -85,21 +95,54 @@ test.each([
   { name: 'covered start', tracked: true },
   { name: 'legacy start', tracked: false },
   { name: 'unknown version', tracked: false, recordedVersion: 2 },
-])('a terminal receipt certifies only a covered generation ($name)', async ({ tracked, recordedVersion }) => {
-  const owner = await createTestDatabaseOwner();
+  { name: 'public edges only', tracked: true, edgeOnly: true },
+  { name: 'legacy prefix and covered retry', tracked: false, mixedRetry: true },
+])('a terminal receipt certifies only a covered generation ($name)', async ({ tracked, recordedVersion, edgeOnly, mixedRetry }) => {
+  const owner = await createTestDatabaseOwner(edgeOnly || mixedRetry ? { graphContract: graph } : {});
   const declaration = { name: 'change-history', leaseSeconds: 60, retries: 0, retryDelaySeconds: 0, retryBackoff: false };
   const queue = await createPgBossQueue({ owner, supervise: false });
   try {
     await prepareQueueSchema(owner, { declarations: [declaration] });
     await queue.declare(declaration);
     const runId = 'receipt-history';
-    await seed(owner, runId, 0, tracked ? true : undefined);
+    await seed(owner, runId, mixedRetry ? 1 : 0, tracked ? true : undefined);
     const terminal = { unitId, generation: 1 };
-    await queue.enqueue({ queue: declaration.name, data: terminal });
-    const [job] = await queue.claim<typeof terminal>({ queue: declaration.name });
     const plan = { ...terminal, runId, stageId: stage, stageUnitId: id, scope: kind, stagePosition: 0, planPosition: 0, plannedAt: 4 };
-    const unit = (await readUnitGeneration(owner, unitId, 1))!;
-    const { host, unitUid } = await fixtureOperations(owner).open({ unit, plan, job: job!, queue });
+    const operations = fixtureOperations(owner, undefined, edgeOnly || mixedRetry ? graph : undefined);
+    const openAttempt = async () => {
+      await queue.enqueue({ queue: declaration.name, data: terminal });
+      const [job] = await queue.claim<typeof terminal>({ queue: declaration.name });
+      const unit = (await readUnitGeneration(owner, unitId, 1))!;
+      return { ...await operations.open({ unit, plan, job: job!, queue }), job: job! };
+    };
+    let attempt = await openAttempt();
+    const from = { kind, key: { name: 'first' } };
+    const to = { kind, key: { name: 'second' } };
+    const producer = { producer: attempt.sourceUid, producerVersion: '1' };
+    if (edgeOnly) {
+      await owner.transaction('write', async tx => {
+        await bindTestWriteCapability(tx, graph);
+        await publishGraphDrafts(tx, graph, { vertices: [from, to].map(vertex => ({ ...vertex, ...producer, values: {} })), removals: [] });
+      });
+      await attempt.host.execute({ key: 'link', request: {} }, tx =>
+        publishGraphDrafts(tx, graph, { vertices: [], removals: [], edges: [{ kind: relation, from, to, ...producer }] }));
+    }
+    if (mixedRetry) {
+      await attempt.host.execute({ key: 'legacy-write', request: {} }, tx =>
+        publishGraphDrafts(tx, graph, { vertices: [{ ...from, ...producer, values: {} }], removals: [] }));
+      await writeOrchestration(owner, async tx => {
+        for (const event of [
+          { type: 'retry', generation: 1, fence: 0, at: 7, cause: 'transient-failure', retryAt: 8 },
+          { type: 'retry', generation: 1, fence: null, at: 8, cause: 'transient-failure', retryAt: 8 },
+        ] as const) {
+          expect((await advanceUnitIn(tx, { unitId, event })).ok).toBe(true);
+        }
+        expect((await advanceUnitIn(tx, { unitId, event: { type: 'start', generation: 1, fence: 0, at: 9 }, trackChangeHistory: true })).ok).toBe(true);
+      });
+      await queue.complete(declaration.name, attempt.job);
+      attempt = await openAttempt();
+    }
+    const { host, unitUid } = attempt;
     const complete = { key: 'complete', request: terminal, completion: { output: terminal, enqueue: [] } };
     const receipt = () => owner.transaction('snapshot', tx => operationReceipt(tx, SYSTEM_CONTRACT, unitUid, 'complete'));
     const transition = async (tx: OuterTransaction, context: OperationWriteContext): Promise<{
@@ -113,9 +156,9 @@ test.each([
       throw new Error('roll back completion');
     })).rejects.toThrow('roll back completion');
     expect(await receipt()).toBeUndefined();
-    expect(await stepOf(owner, runId)).toMatchObject({ state: 'running', changes: { availability: 'unavailable' } });
+    expect(await stepOf(owner, runId)).toMatchObject({ state: 'running', changes: { availability: mixedRetry ? 'partial' : 'unavailable' } });
 
-    const version = tracked ? 1 : recordedVersion;
+    const version = tracked && !edgeOnly ? 1 : recordedVersion;
     const expected = { completed: true, ...(version === undefined ? {} : { changeHistoryVersion: version }) };
     expect(await host.execute(complete, transition)).toEqual(expected);
     const recorded = await receipt();
@@ -123,7 +166,10 @@ test.each([
     expect(await host.execute<typeof expected>(complete, async () => { throw new Error('receipt replay ran the writer'); })).toEqual(expected);
     expect(await receipt()).toEqual(recorded);
     expect(await stepOf(owner, runId)).toMatchObject({
-      state: 'settled', changes: { availability: tracked ? 'complete' : 'unavailable', created: [], updated: [], retired: [] },
+      state: 'settled', changes: {
+        availability: mixedRetry ? 'partial' : version === 1 ? 'complete' : 'unavailable',
+        created: mixedRetry ? [{ kind, journal: { runId, unitId, generation: 1 } }] : [], updated: [], retired: [],
+      },
     });
 
     await writeOrchestration(owner, async tx => {

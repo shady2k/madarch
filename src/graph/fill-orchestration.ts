@@ -14,7 +14,7 @@ import type { RunJobState } from '../fill/queue.js';
 import { readKindAssertions as readSelectedKindAssertions, type AssertionRecord } from './records.js';
 import { EMPTY_CONTRACT, type GraphContract } from './contract.js';
 import { startupBinding } from './manifest-publication.js';
-import { AGENT_USAGE, CHANGE_HISTORY_VERSION, withAssertionContract } from './system-contract.js';
+import { bookkeepingKindNames, CHANGE_HISTORY_VERSION, SYSTEM_QUESTION, withAssertionContract } from './system-contract.js';
 import { withManifestContract } from './manifest-contract.js';
 import { publishGraphDrafts, acquireGraphWriteLock, bindWriteCapability, type WriteCapability } from './write.js';
 import { newUid } from './uid.js';
@@ -1422,7 +1422,7 @@ export async function readRunStepHistory(database: FillStateSnapshotDatabase, ru
       JOIN edge subject ON subject.id=attachment.subject_edge_id
       JOIN node target ON target.id=subject.to_node
       JOIN entity kind ON kind.id=target.entity_id
-      WHERE a.context_id=1 AND kind.name NOT LIKE 'system.%' AND kind.name<>$2
+      WHERE a.context_id=1 AND kind.name NOT LIKE 'system.%' AND NOT (kind.name=ANY($2::text[]))
         AND NOT EXISTS (SELECT 1 FROM edge earlier WHERE earlier.from_node=a.assertion_id
           AND earlier.entity_id=lineage.entity_id AND earlier.id<lineage.id)
     )
@@ -1432,7 +1432,7 @@ export async function readRunStepHistory(database: FillStateSnapshotDatabase, ru
       (array_agg(assertion_uid ORDER BY recorded_sequence DESC) FILTER (WHERE property='$exists' AND operation='retract'))[1] AS "retirementUid",
       array_agg(DISTINCT property) AS properties
     FROM written GROUP BY kind,subject,vertex_uid,name,generation,operation_uid
-    ORDER BY min(recorded_sequence)`, [JSON.stringify(units), AGENT_USAGE]));
+    ORDER BY min(recorded_sequence)`, [JSON.stringify(units), bookkeepingKindNames().filter(kind => kind !== SYSTEM_QUESTION)]));
     if (rows.length === 0) return { units: history, changes: [] };
 
     const requested = new Map<string, { ids: Set<number>; properties: Set<string> }>();
