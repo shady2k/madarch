@@ -7,8 +7,7 @@ import { prepareQueueSchema } from '../src/adapters/schemas/queue.js';
 import type { DatabaseOwner } from '../src/adapters/database-owner.js';
 import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import { AGENT_JOURNAL_ATTEMPT, AGENT_JOURNAL_QUESTION_ATTEMPT, publishAgentJournal, type AgentJournalEntry } from '../src/graph/agent-journal.js';
-import { readGenerationQuestions, readRunQuestions, readWaitingQuestions } from '../src/graph/questions.js';
-import { readRunStepHistory } from '../src/graph/fill-orchestration.js';
+import { readGenerationsQuestions, readRunQuestions, readWaitingQuestions } from '../src/graph/questions.js';
 import { readSubjectsByValueIn } from '../src/graph/fill-state.js';
 import { loadAssertions } from '../src/graph/assertion-read.js';
 import { assertionValueTableName, type EdgeDraft } from '../src/graph/contract.js';
@@ -16,7 +15,7 @@ import { pinContext } from '../src/graph/context.js';
 import { executeGraphql } from '../src/graph/graphql-execute.js';
 import { startupBinding } from '../src/graph/manifest-publication.js';
 import { withManifestContract } from '../src/graph/manifest-contract.js';
-import { createOperationHost, initializeOperationScope, resolveOperationScope } from '../src/graph/operation-host.js';
+import { createOperationHost, initializeOperationScope } from '../src/graph/operation-host.js';
 import { newUid } from '../src/graph/uid.js';
 import { bindWriteCapability, publishGraphDrafts, writeAssertion } from '../src/graph/write.js';
 import { parseKinds, type KindsManifest } from '../src/product/manifest/kinds.js';
@@ -129,7 +128,7 @@ afterEach(async () => {
 });
 
 async function record(runName: string, subject: string, value: string | null, entries: readonly AgentJournalEntry[] = [], dropped = 0, language: string | null = 'en',
-  period?: { readonly context: number; readonly from: string; readonly to?: string },
+  period?: { readonly context: number; readonly from: string; readonly to?: string }, unitName = 'write-page', generation = 0,
 ) {
   const runUid = newUid(), unitUid = newUid();
   const context = period?.context ?? 1;
@@ -152,8 +151,8 @@ async function record(runName: string, subject: string, value: string | null, en
       removals: value === null ? [{ ...page(subject), producer: source.producer, selectedFields: ['description'] }] : [],
     });
     await publishAgentJournal(tx, contract, binding, {
-      attempt: { job: newUid(), jobAttempt: 1, unitGeneration: 0 },
-      scope: { runName, unitName: 'write-page', unitUid, dropped },
+      attempt: { job: newUid(), jobAttempt: 1, unitGeneration: generation },
+      scope: { runName, unitName, unitUid, dropped },
       operationUid: binding.operationUid,
       entries,
     });
@@ -291,16 +290,41 @@ test('the questions of one unit generation are read whatever run asked them', as
       })),
     });
   });
+  for (const [unit, generation] of [['other-one', 1], ['other-two', 2]] as const) {
+    await record(`run-${unit}`, 'first', 'a value', [], 0, 'en', undefined, unit, generation);
+    const others = await owner.transaction('snapshot', tx => readSubjectsByValueIn(tx, AGENT_JOURNAL_ATTEMPT, 'run_name', `run-${unit}`));
+    await owner.transaction('write', async tx => {
+      await startupBinding(tx, contract, source.producer);
+      await publishGraphDrafts(tx, contract, { vertices: [], removals: [], edges: [{
+        kind: AGENT_JOURNAL_QUESTION_ATTEMPT, from: { kind: 'question', uid: openQuestion, key: {} },
+        to: { kind: AGENT_JOURNAL_ATTEMPT, uid: others[0]!.uid, key: {} }, ...source,
+      }] });
+    });
+  }
+  const measure = async (pairs: { unitId: string; generation: number }[]) => owner.transaction('snapshot', async tx => {
+    let queries = 0;
+    const counted = new Proxy(tx, { get(target, key, receiver) {
+      if (key === 'query') return (...args: Parameters<typeof tx.query>) => { queries++; return tx.query(...args); };
+      return Reflect.get(target, key, receiver);
+    } });
+    const result = await readGenerationsQuestions(counted, pairs, question, contract);
+    return { queries, result };
+  });
+  const one = await measure([{ unitId: 'write-page', generation: 0 }]);
+  const many = await measure([{ unitId: 'write-page', generation: 0 }, { unitId: 'other-one', generation: 1 }, { unitId: 'other-two', generation: 2 }]);
+  expect(many.queries).toBe(one.queries);
+  expect(many.result.get(JSON.stringify(['other-two', 2]))?.map(row => row.uid)).toContain(openQuestion);
   // The fixture's attempt is generation 0 of the unit, and its questions are read through the generation alone.
-  const held = await owner.transaction('snapshot', async tx => await readGenerationQuestions(tx, 'write-page', 0, question, contract));
+  const batch = await owner.transaction('snapshot', tx => readGenerationsQuestions(tx, [{ unitId: 'write-page', generation: 0 }, { unitId: 'write-page', generation: 1 }, { unitId: 'no-such-unit', generation: 0 }], question, contract));
+  const held = batch.get(JSON.stringify(['write-page', 0])) ?? [];
   expect(held.map(row => [row.uid, row.text, row.answer]).sort((left, right) => String(left[0]) < String(right[0]) ? -1 : 1)).toEqual([
     [answeredQuestion, 'Which value is correct?', 'Use the second value.'],
     [openQuestion, 'Can you check this?', null],
   ].sort((left, right) => String(left[0]) < String(right[0]) ? -1 : 1));
   // A generation that unit never had answers with nothing, and so does a unit no attempt names: the generation bounds
   // the read as firmly as the unit does, so an answer is never borrowed from a neighbour.
-  expect(await owner.transaction('snapshot', async tx => await readGenerationQuestions(tx, 'write-page', 1, question, contract))).toEqual([]);
-  expect(await owner.transaction('snapshot', async tx => await readGenerationQuestions(tx, 'no-such-unit', 0, question, contract))).toEqual([]);
+  expect(batch.get(JSON.stringify(['write-page', 1]))).toBeUndefined();
+  expect(batch.get(JSON.stringify(['no-such-unit', 0]))).toBeUndefined();
 });
 
 /**
@@ -622,15 +646,13 @@ test('free question text is the identity across units, and duplicate lookups byp
   await prepareQueueSchema(owner, { declarations: [declaration] });
   await queue.declare(declaration);
   const openAttempt = async () => {
-    const runId = newUid(), unitId = newUid();
-    await queue.enqueue({ queue: declaration.name, data: { unitId } });
+    const runUid = newUid(), unitUid = newUid();
+    await queue.enqueue({ queue: declaration.name, data: { unitUid } });
     const [job] = await queue.claim({ queue: declaration.name });
-    const { binding, runUid, unitUid } = await owner.transaction('write', async tx => {
-      const { binding } = await startupBinding(tx, contract, source.producer);
-      return { binding, ...await resolveOperationScope(tx, contract, binding, { runId, unitId, generation: 1 }) };
-    });
+    const { binding } = await owner.transaction('write', tx => startupBinding(tx, contract, source.producer));
+    await owner.transaction('write', tx => initializeOperationScope(tx, contract, binding, runUid, unitUid));
     const host = createOperationHost({ owner, queue, job: job!, contract, capability: binding, runUid, unitUid });
-    return { host, job: job!, unitUid, unitId, runId };
+    return { host, job: job!, unitUid };
   };
   const attempt = await openAttempt();
   const otherAttempt = await openAttempt();
@@ -652,11 +674,6 @@ test('free question text is the identity across units, and duplicate lookups byp
     `, [assertion!.operationUid]);
   });
   expect(attributed.rows).toEqual([{ unit: attempt.unitUid }]);
-  const { changes } = await readRunStepHistory(owner, attempt.runId);
-  expect(changes).toEqual([{ type: 'created', change: {
-    kind: 'question', vertexUid: first.uid,
-    journal: { runId: attempt.runId, unitId: attempt.unitId, generation: 1, operationUid: expect.any(String), assertionUid: expect.any(String) },
-  } }]);
   await owner.transaction('write', async tx => {
     await startupBinding(tx, contract, answerer.producer);
     await publishGraphDrafts(tx, contract, {

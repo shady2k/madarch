@@ -66,6 +66,19 @@ export function browserAuthorization(db: DatabaseOwner, now = Date.now) {
         return session;
       }));
     },
+    /** A browser session of the local owner, without a one-time code: the local one-click sign-in. */
+    async localSession(): Promise<string> {
+      const session = secret();
+      const time = now();
+      await withSpan('auth.local-session', {}, async () => await db.transaction('write', async tx => {
+        await tx.query('DELETE FROM auth_browser_sessions WHERE expires_at <= $1', [new Date(time)]);
+        await tx.query(`INSERT INTO auth_browser_sessions (secret_hash, principal_id, expires_at)
+          VALUES ($1, (SELECT id FROM auth_principals WHERE local_owner), $2)`, [
+          hash(session), new Date(time + sessionLifetimeMs),
+        ]);
+      }));
+      return session;
+    },
     async authenticateBearer(token: string): Promise<string | undefined> {
       const held = await withSpan('auth.read-access-token', {}, () => db.run(tx => tx.query<{ principal_id: string }>(
         'SELECT principal_id FROM auth_access_tokens WHERE secret_hash = $1 AND expires_at > $2 AND revoked_at IS NULL',

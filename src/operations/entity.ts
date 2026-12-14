@@ -1,4 +1,5 @@
 import { delegatedAttribution } from '../delegated-access.js';
+import { isCanonicalUuid } from '../graph/uid.js';
 import { z } from 'zod';
 import { operation, type OperationContext } from './contract.js';
 import { productAnswer, productErrors } from './product-errors.js';
@@ -25,6 +26,7 @@ const revisionOption = { name: 'ifRevision', type: 'string', help: 'Revision ret
 
 function authored(context: OperationContext, action: 'list' | 'create' | 'update' | 'delete', { kind, ...args }: {
   kind: string; uid?: string; values?: Record<string, unknown>; words?: string; ifRevision?: string;
+  keyEdges?: Record<string, string>; catalogueRevision?: string;
 }) {
   if (context.product === undefined) throw new Error('Published entity operation requires a product.');
   const grant = context.delegated;
@@ -48,8 +50,15 @@ export const entityOperations = [
     id: 'entity.create', command: ['entity', 'create'], method: 'POST', path: '/api/entities', permission: 'author', audiences: published,
     delegation: { action: 'create', kinds: input => [input.kind] },
     help: 'Create one authored entity', example: 'madarch entity create doc.term --field title=Queue',
-    argument: kindArgument, options: valueOptions, stdin: true, errors: productErrors, successStatus: 201,
-    input: z.strictObject({ kind, values, words }), output: changedEntity, run: (context, input) => authored(context, 'create', input),
+    argument: kindArgument, options: [...valueOptions,
+      { name: 'keyEdge', type: 'assignments', path: ['keyEdges'], help: 'Set a published key edge as role=parent-uid (repeatable)', repeat: true },
+      { name: 'catalogueRevision', type: 'string', help: 'Require the catalogue revision returned by graph schema' },
+    ], stdin: true, errors: productErrors, successStatus: 201,
+    input: z.strictObject({
+      kind, values, words,
+      keyEdges: z.record(z.string().min(1), z.string().refine(isCanonicalUuid, 'Supply a canonical parent UID.')).optional(),
+      catalogueRevision: z.string().min(1).optional(),
+    }), output: changedEntity, run: (context, input) => authored(context, 'create', input),
   }),
   operation({
     id: 'entity.update', command: ['entity', 'update'], method: 'PATCH', path: '/api/entities/:uid', permission: 'author', audiences: published,

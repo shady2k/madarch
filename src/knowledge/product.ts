@@ -119,7 +119,7 @@ import { reportedNewTokens } from '../fill/agent-meter.js';
 import { noRunUsage, readKindUsage, readRunObservedUsage, readRunObservedUsages, type KindUsageView } from '../adapters/agent-usage.js';
 import type { AgentUsageReport } from '../graph/agent-usage.js';
 import { personBinding, personDecisionBinding, personOperationBinding, agentBinding } from '../graph/system-installation.js';
-import { authoredEntity } from '../graph/authored.js';
+import { authoredEntity, fenceAuthoredCatalogue, requireAuthoredRevision, type AuthoredArguments } from '../graph/authored.js';
 import { claimWork, readyWork, releaseWork, workView, type WorkListFilters } from '../graph/work-queue.js';
 import type { GraphContract } from '../graph/contract.js';
 import { importAuthored } from './import-authored.js';
@@ -639,13 +639,15 @@ export class KnowledgeProduct {
 
 
   /** A person's explicit entity action never fills the product or installs a manifest. */
-  async authored(action: 'create' | 'update' | 'delete' | 'list', kind: string, args: { uid?: string; values?: Readonly<Record<string, unknown>>; words?: string; ifRevision?: string } = {}, delegation?: { attribution: DelegatedAttribution; kinds: readonly string[] | null }) {
+  async authored(action: 'create' | 'update' | 'delete' | 'list', kind: string, args: AuthoredArguments = {}, delegation?: { attribution: DelegatedAttribution; kinds: readonly string[] | null }) {
     return await withSpan('authored.action', { 'authored.action': action, 'authored.kind': kind }, async () => {
       const owner: DatabaseOwner = await this.open();
-      const manifest = await owner.transaction('snapshot', tx => readPublishedManifest(tx));
+      const published = await owner.transaction('snapshot', tx => readPublishedManifestWithRevision(tx, {}, this.publishedManifests));
       const identity = this.product();
       if ('message' in identity) throw new LoopRefusal(409, identity.message);
-      if (manifest === undefined) throw new LoopRefusal(409, `${join(this.folder, KINDS_FILE)}:1: the graph holds no published catalogue`);
+      if (published === undefined) throw new LoopRefusal(409, `${join(this.folder, KINDS_FILE)}:1: the graph holds no published catalogue`);
+      const { manifest, revision } = published;
+      if (args.catalogueRevision !== undefined) requireAuthoredRevision(args.catalogueRevision, revision);
       if (manifest.findings.length > 0) {
         const first = manifest.findings[0]!;
         throw new LoopRefusal(409, `${resolve(this.folder, first.file)}:${first.line}: ${first.message}`);
@@ -655,6 +657,7 @@ export class KnowledgeProduct {
 
       const binding = by === undefined ? undefined : await personBinding(owner, graphContractOf(manifest), by.name, delegation?.kinds);
       const answer = await owner.transaction(writing ? 'write' : 'snapshot', async (tx) => {
+        if (writing) await fenceAuthoredCatalogue(tx, revision, this.publishedManifests);
         const result = await authoredEntity(tx, manifest, identity.name, binding, action === 'update' ? 'edit' : action, kind, args, undefined, delegation?.attribution);
         if (writing) {
           await tx.query('SET CONSTRAINTS ALL IMMEDIATE');
@@ -3582,14 +3585,15 @@ export class KnowledgeProduct {
     const manifest = await this.manifestRead(product.folder);
     const question = manifest.present ? questionProjection(manifest.manifest) : undefined;
     const admittedManifest = run.admission?.manifestPoint === undefined ? undefined : await readPublishedManifest(owner, run.admission.manifestPoint);
-    const pluginExecutors = admittedManifest === undefined ? undefined : new Map(
-      [...(admittedManifest.plugins?.values() ?? [])].flatMap(plugin => plugin.declaration === undefined ? [] : [[
+    const pluginExecutors = admittedManifest === undefined
+      ? configuration?.snapshot.pluginExecutors === undefined ? undefined : new Map(Object.entries(configuration.snapshot.pluginExecutors))
+      : new Map([...(admittedManifest.plugins?.values() ?? [])].flatMap(plugin => plugin.declaration === undefined ? [] : [[
         plugin.declaration.name, plugin.declaration.agent === undefined ? 'plugin' as const : 'agent' as const,
-      ] as const]),
-    );
+      ] as const]));
     const detail = (await readFillRunDetail(owner, runId, {
       now: (this.options.now?.() ?? new Date()).getTime(), summary, detail: true, record: run, product: this.options.productFolder,
       stepPlan: configuration?.snapshot.stepPlan,
+      executionModel: configuration?.snapshot.press?.model,
       ...(question === undefined ? {} : { question }),
       ...(manifest.present ? { contract: graphContractOf(manifest.manifest) } : {}),
       ...(pluginExecutors === undefined ? {} : { pluginExecutors }),

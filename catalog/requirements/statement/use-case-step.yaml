@@ -16,6 +16,7 @@ relation-constraints:
   - hasPart
 template-policy: member
 source: graph
+origin: person
 fields:
 - name: order
   type: integer
@@ -30,7 +31,7 @@ key:
 member:
   relation: partOf
   direction: out
-  parentKind: use-case
+  parentKind: doc.use-case
 derives-from:
 - doc.use-case
 labels:
