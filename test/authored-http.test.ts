@@ -1,3 +1,6 @@
+import { createDatabaseOwner } from '../src/adapters/database-owner.js';
+import { EMPTY_CONTRACT } from '../src/graph/contract.js';
+import { requestStoreReset } from '../src/product/store-preparation.js';
 import { browserFetch, startBrowserServer as startServer } from './browser-session.js';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -6,7 +9,7 @@ import { join } from 'node:path';
 import { type StartedServer } from '../src/server/http.js';
 import { activateTestProduct, retainTestStorePreparationOwner } from './prepared-server.js';
 import { KnowledgeProduct } from '../src/knowledge/product.js';
-import { knowledgeRootOf } from '../src/product/store.js';
+import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
 import { authoredEnv, authoredFixture } from './authored-fixture.js';
 
 let work: string;
@@ -190,3 +193,30 @@ test('the operation checks its action and declared kind, and existing authoring 
 
   expect(await call(target, 'DELETE', { kind: 'note' }).then(response => response.status)).toBe(200);
 });
+
+test('resetting the product graph leaves its delegated grant in the installation database', async () => {
+  const resettable = await authoredFixture(home, 'resettable', false);
+  await activateTestProduct(resettable, home);
+  const product = server.url + '/products/resettable';
+  const created = await browserFetch(product + '/api/access-tokens', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+      name: 'Read script', productScope: 'current', actions: ['read'],
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    }),
+  });
+  expect(created.status).toBe(201);
+  const { token, access } = await created.json();
+  const read = () => fetch(product + '/api/product', { headers: { authorization: 'Bearer ' + token } });
+  expect((await read()).status).toBe(200);
+  const store = storeDatabasePath(productStoreFolder(resettable, knowledgeRootOf(home)));
+  await requestStoreReset(store, EMPTY_CONTRACT);
+  const graph = await createDatabaseOwner({ store, connectOnly: true });
+  try {
+    const { rows } = await graph.run(tx => tx.query("SELECT to_regclass('public.auth_delegated_tokens') AS access"));
+    expect(rows).toEqual([{ access: null }]);
+  } finally { await graph.close(); }
+
+  expect((await read()).status).toBe(200);
+  const listed = await browserFetch(product + '/api/access-tokens');
+  expect((await listed.json()).data).toEqual(expect.arrayContaining([expect.objectContaining({ id: access.id })]));
+}, 60_000);
