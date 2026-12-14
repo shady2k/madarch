@@ -13,6 +13,11 @@ const vertexChange = z.strictObject({
 export const fillStepView = z.strictObject({
   stepKey: z.string(), stage: z.string(), plugin: z.string().nullable(), kind: z.string().nullable(),
   dependsOn: words,
+  order: z.int().nonnegative(), unitId: z.string(), generation: z.int().positive().optional(),
+  questions: z.array(z.strictObject({ id: z.string(), quote: z.string(), address: z.string() })).optional(),
+  failure: z.strictObject({ reason: z.string(), details: z.string() }).optional(),
+  stopRepeatReason: z.string().optional(),
+  executorType: z.enum(['agent', 'plugin', 'engine']).nullable(), model: z.string().optional(),
   state: z.enum(['pending', 'ready', 'waiting', 'running', 'settled']),
   outcome: fillStepOutcome.nullable(),
   reuse: z.strictObject({ runId: z.string(), outcome: fillStepOutcome, generation: z.int().positive() }).nullable(),
@@ -21,12 +26,15 @@ export const fillStepView = z.strictObject({
   changes: z.strictObject({
     availability: z.enum(['unavailable', 'partial', 'complete']),
     created: z.array(vertexChange), updated: z.array(vertexChange), retired: z.array(vertexChange),
+    counts: z.strictObject({ created: z.int().nonnegative(), updated: z.int().nonnegative(), retired: z.int().nonnegative() }).optional(),
+    items: z.array(z.strictObject({ type: z.enum(['created', 'updated', 'retired']), change: vertexChange })).optional(),
+    truncatedTotal: z.int().nonnegative().optional(),
   }),
   attempt: z.int().nonnegative(), attemptLimit: z.int().positive(), attemptReason: z.string().nullable(),
 });
 export type FillStep = z.infer<typeof fillStepView>;
 export type FillStepOutcome = z.infer<typeof fillStepOutcome>;
-export type FillStepObservation = Omit<FillStep, keyof FillStepDefinition | 'stepKey' | 'dependsOn' | 'attemptLimit'>;
+export type FillStepObservation = Omit<FillStep, keyof FillStepDefinition | 'stepKey' | 'dependsOn' | 'attemptLimit' | 'order' | 'unitId' | 'executorType'> & { executorType?: FillStep['executorType']; unitId?: string };
 
 /** Stable stage roots and their prerequisites, saved with a confirmed plan before execution. */
 export interface FillStepDefinition {

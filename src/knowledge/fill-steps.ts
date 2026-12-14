@@ -1,5 +1,6 @@
 /** Shared public projection of the plan's roots, with durable run observations when available. */
 import { FillPlanConflict } from '../fill/admission.js';
+import { unitIdFor } from '../fill/orchestrator.js';
 import type { FillStep, FillStepDefinition, FillStepObservation } from '../model/fill-step-view.js';
 import { byCodePoint } from '../model/order.js';
 
@@ -49,6 +50,22 @@ function fillStepTopology(definitions: readonly FillStepDefinition[], location: 
   return ordered;
 }
 
+export function countFillSteps(steps: readonly FillStep[]) {
+  return {
+    total: steps.length,
+    pending: steps.filter(step => step.state === 'pending').length,
+    ready: steps.filter(step => step.state === 'ready').length,
+    waiting: steps.filter(step => step.state === 'waiting').length,
+    running: steps.filter(step => step.state === 'running').length,
+    settled: steps.filter(step => step.state === 'settled').length,
+  };
+}
+
+export function runnableSteps(steps: readonly FillStep[]): number {
+  // retry_wait projects as running, so unlike runEvidence it is not runnable here.
+  return steps.filter(step => step.state === 'ready' || step.state === 'pending').length;
+}
+
 export function validateFillStepPlan(definitions: readonly FillStepDefinition[], location: string): void {
   fillStepTopology(definitions, location);
 }
@@ -59,17 +76,31 @@ export function projectFillSteps(
   observations: ReadonlyMap<string, FillStepObservation> = new Map(),
   runEnded = false,
   location = `${import.meta.path}:1`,
+  initialDefinitions: readonly FillStepDefinition[] = definitions,
+  addedDefinitions: readonly FillStepDefinition[] = [],
 ): FillStep[] {
-  const steps = fillStepTopology(definitions, location).map(({ stage, plugin, kind, stepKey, dependsOn, addedCheck }): FillStep => ({
-    stepKey, stage, plugin, kind, dependsOn, attemptLimit,
+  const initial = fillStepTopology(initialDefinitions, location).map(step => step.stepKey);
+  const rank = new Map(initial.map((key, index) => [key, index]));
+  for (const step of addedDefinitions) {
+    const key = fillStepKey(step.stage, step.id);
+    if (!rank.has(key)) rank.set(key, rank.size);
+  }
+  const topology = fillStepTopology(definitions, location);
+  for (const step of topology) if (!rank.has(step.stepKey)) rank.set(step.stepKey, rank.size);
+  const steps = topology.map(({ stage, id, plugin, kind, stepKey, dependsOn, addedCheck }): FillStep => {
+    const order = rank.get(stepKey)!;
+    return ({
+    stepKey, stage, plugin, kind, dependsOn, attemptLimit, order, unitId: unitIdFor(stage, id),
     addedCheck: addedCheck === undefined ? null : {
       bySteps: [...new Set(addedCheck.by.map(id => fillStepKey(stage, id)))].sort(byCodePoint), reason: addedCheck.reason,
     },
+    executorType: plugin === null ? 'engine' : null,
     state: 'pending', outcome: null, reuse: null, wait: null,
     changes: { availability: 'unavailable', created: [], updated: [], retired: [] }, attempt: 0, attemptReason: null,
     ...observations.get(stepKey),
     ...(runEnded ? { state: 'settled', wait: null } : {}),
-  }));
+    });
+  });
   const state = new Map(steps.map(step => [step.stepKey, step.state]));
   return steps.map(step => {
     const waitsForDependency = step.state === 'pending' && step.dependsOn.some(key => state.get(key) !== 'settled');
