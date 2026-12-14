@@ -221,7 +221,7 @@ test('the active server saved by sign-in is used when --api-url and MADARCH_API_
       expect(explicit.operations).toHaveLength(3);
       expect(localDaemon).toHaveBeenCalledWith({ home: config, preferPublic: true });
     } finally { localDaemon.mockRestore(); }
-    const stoppedHome = await runCli(['graph', 'schema', '--home', config, '--product', 'shop', '--json'], { token: null });
+    const stoppedHome = await runCli(['graph', 'schema', '--home', join(config, 'stopped'), '--product', 'shop', '--json'], { token: null });
     expect(stoppedHome.exit, stoppedHome.out).toBe(1);
     expect(JSON.parse(stoppedHome.out).error).toMatchObject({ code: 'OPERATION_UNAVAILABLE', message: expect.stringContaining('No madarch daemon is running for --home') });
     expect(operations).toHaveLength(1);
