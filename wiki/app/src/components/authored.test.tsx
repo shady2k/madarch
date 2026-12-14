@@ -97,6 +97,28 @@ test('authored creation places validation on the field and sends only supplied v
   }
 });
 
+test('authored creation submits the published key-edge role separately from field values', async () => {
+  const view = mount();
+  const calls: unknown[] = [];
+  const parent = crypto.randomUUID();
+  globalThis.fetch = (async (_url: string, init: RequestInit) => {
+    calls.push(JSON.parse(String(init.body)));
+    return Response.json({ entity: { uid: 'new-uid' } }, { status: 201 });
+  }) as typeof fetch;
+  try {
+    await view.render(context('create', {
+      name: 'note', fields: [{ name: 'title', type: 'text' }], keyEdgeRoles: ['parent'],
+    }, true, []));
+    await view.click(view.button('New')!);
+    await view.type('title', 'A child note');
+    await view.type('Parent UID for parent', parent);
+    await view.click(view.button('Save')!);
+    expect(calls).toEqual([{ kind: 'note', values: { title: 'A child note' }, keyEdges: { parent } }]);
+  } finally {
+    await view.close();
+  }
+});
+
 test('an open editor retains its old revision and reloading a conflict keeps the other draft', async () => {
   const view = mount();
   const calls: unknown[] = [];

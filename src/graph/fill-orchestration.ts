@@ -1118,10 +1118,12 @@ async function configurationIn(tx:SqlExecutor,runId:string,batchTargets=false):P
  // model, language and cap instead of today's settings. A row that does not read is no press, never a refused run.
  const stepPlanRow=targets.find(row=>row.values.role==='steps');
  const stepPlan=stepPlanRow===undefined?undefined:JSON.parse(String(stepPlanRow.values.name)) as RunSnapshot['stepPlan'];
+ const executorsRow=targets.find(row=>row.values.role==='executors');
+ const pluginExecutors=executorsRow===undefined?undefined:JSON.parse(String(executorsRow.values.name)) as RunSnapshot['pluginExecutors'];
  const pressRow=targets.find(row=>row.values.role==='press');
  let press: RunSnapshot['press'];
  if(pressRow!==undefined){try{const parsed=JSON.parse(String(pressRow.values.name)) as RunSnapshot['press'];if(parsed!==null&&typeof parsed==='object')press=parsed;}catch{press=undefined;}}
- return {runId,digest:String(v.configuration_digest),recordedAt:Number(v.configuration_recorded_at),snapshot:{repository:String(v.repository),defaultBranch:String(v.default_branch),commit:String(v.commit),registryHash:String(v.registry_hash),...(v.targets_present?{targets:{kinds:names('kind'),...(v.target_vertex?{vertex:String(v.target_vertex)}:{}),...(targets.some(row=>row.values.role==='requested')?{requested:names('requested')}:{}),...(v.target_plugins_only===undefined?{}:{pluginsOnly:Boolean(v.target_plugins_only)})}}:{}),...(press===undefined?{}:{press}),...(stepPlan===undefined?{}:{stepPlan})}};
+ return {runId,digest:String(v.configuration_digest),recordedAt:Number(v.configuration_recorded_at),snapshot:{repository:String(v.repository),defaultBranch:String(v.default_branch),commit:String(v.commit),registryHash:String(v.registry_hash),...(v.targets_present?{targets:{kinds:names('kind'),...(v.target_vertex?{vertex:String(v.target_vertex)}:{}),...(targets.some(row=>row.values.role==='requested')?{requested:names('requested')}:{}),...(v.target_plugins_only===undefined?{}:{pluginsOnly:Boolean(v.target_plugins_only)})}}:{}),...(press===undefined?{}:{press}),...(stepPlan===undefined?{}:{stepPlan}),...(pluginExecutors===undefined?{}:{pluginExecutors})}};
 }
 export async function recordRunConfigurationIn(tx:SqlExecutor,options:{readonly runId:string;readonly digest:string;readonly snapshot:RunSnapshot;readonly at:number;readonly ownerToken?:string;readonly ownerAt?:number}):Promise<RunConfigurationRecord>{
  await locked(tx);const existing=await configurationIn(tx,options.runId);if(existing)return existing;
@@ -1130,6 +1132,7 @@ export async function recordRunConfigurationIn(tx:SqlExecutor,options:{readonly 
  for(const [role,names] of [['kind',s.targets?.kinds??[]],['requested',s.targets?.requested??[]]] as const)for(const [position,name] of names.entries())await child(tx,'system.run-target','system.run-target-run','system.run',uid,{role,name,position});
  // The press is one row of its own (review ALX-2214): what a resume must keep of the run it continues.
  if(s.stepPlan!==undefined)await child(tx,'system.run-target','system.run-target-run','system.run',uid,{role:'steps',name:JSON.stringify(s.stepPlan),position:0});
+ if(s.pluginExecutors!==undefined)await child(tx,'system.run-target','system.run-target-run','system.run',uid,{role:'executors',name:JSON.stringify(s.pluginExecutors),position:0});
  if(s.press!==undefined)await child(tx,'system.run-target','system.run-target-run','system.run',uid,{role:'press',name:JSON.stringify(s.press),position:0});
  return {runId:options.runId,digest:options.digest,snapshot:s,recordedAt:options.at};
 }

@@ -264,7 +264,13 @@ test('real wire answers and refusals pass the operation\'s own Zod schemas', asy
     const handler = publishedHandler(publishedScope(async () => read.validated));
     const authorization = browserAuthorization(await prepareBrowserAuthorization(home));
     const access = createHttpAccess({ authorization, appFolder: undefined, daemonToken: undefined });
-    const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: request => access.fetch(request, handler) });
+    const server = Bun.serve({
+      port: 0, hostname: '127.0.0.1',
+      // This standalone fixture mounts only registered operations; it has no products-home listing.
+      fetch: request => new URL(request.url).pathname === '/api/products'
+        ? new Response(null, { status: 404 })
+        : access.fetch(request, handler),
+    });
     const attempt = startAgentGraph(source, { runId: 'wire-run', unitId: 'wire-unit' });
     const search = operations.find(entry => entry.id === 'graph.search')!;
     try {

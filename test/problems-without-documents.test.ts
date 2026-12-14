@@ -220,6 +220,17 @@ test('Problems without documents lists and counts every finding, even after a ta
   });
   expect(await problems('?count=1')).toEqual({ status: 200, body: { open, closed, dismissed, sections } });
 
+  const dismissal = await browserFetch(`${server!.url}/products/${PRODUCT}/api/problem-dismiss`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ id: finding.id, reason: 'This file is an exception.' }),
+  });
+  expect(dismissal.status, await dismissal.clone().text()).toBe(201);
+  expect(await dismissal.json()).toMatchObject({ committed: true });
+  const commit = execFileSync('git', ['show', '-s', '--format=%an%n%ae%n%cn%n%ce'], {
+    cwd: join(home, PRODUCT), env: gitEnv(SAMPLE_IDENTITY), encoding: 'utf8',
+  }).trim().split('\n');
+  expect(commit).toEqual([SAMPLE_IDENTITY.GIT_AUTHOR_NAME, SAMPLE_IDENTITY.GIT_AUTHOR_EMAIL, 'madarch', 'madarch@localhost']);
+
   await server!.stop();
   server = undefined;
   const spans = new TraceSpanReader().read(traceFiles(knowledgeRootOf(home))[0]!.file);

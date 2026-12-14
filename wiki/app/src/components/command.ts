@@ -763,14 +763,14 @@ export function readFillPlan(base: string, selected: readonly string[], signal?:
 
 /** The guarded authored command. Existing entities always carry the revision the reader opened. */
 export function writeAuthored(base: string, kind: string, action:
-  | { readonly method: 'POST'; readonly values: Readonly<Record<string, unknown>> }
+  | { readonly method: 'POST'; readonly values: Readonly<Record<string, unknown>>; readonly keyEdges?: Readonly<Record<string, string>> }
   | { readonly method: 'PATCH'; readonly uid: string; readonly revision: string; readonly values: Readonly<Record<string, unknown>> }
   | { readonly method: 'DELETE'; readonly uid: string; readonly revision: string },
 ): Promise<{ readonly entity: { readonly uid: string } }> {
   return command(base, 'uid' in action ? `/api/entities/${encodeURIComponent(action.uid)}` : '/api/entities', {
     method: action.method,
     ...('revision' in action ? { headers: { 'if-match': `"${action.revision}"` } } : {}),
-    body: JSON.stringify({ kind, ...('values' in action ? { values: action.values } : {}) }),
+    body: JSON.stringify({ kind, ...('values' in action ? { values: action.values } : {}), ...('keyEdges' in action ? { keyEdges: action.keyEdges } : {}) }),
   });
 }
 

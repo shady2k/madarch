@@ -41,8 +41,9 @@ evidence, revision checks and transactions remain with the existing services.
 Use Commander and Hono for routing. GraphQL serves composition of published
 wiki templates under ADR 0036.
 
-Authored entities and work use the product API's configured Git author. The
-attempt scope has neither permission. Use `graph show` and `graph schema` for
+Direct authored entity and work writes use the local signed-in person's
+configured Git identity. The attempt scope has neither permission. Use
+`graph show` and `graph schema` for
 entity discovery, `work list --ready` for the queue, and `work status` with a
 declared closed status. The wiki's search box and results page use
 `GET /api/graph/search` with the product's declared kinds. Work reservations,
@@ -128,7 +129,46 @@ from a script without the wiki.
 Registered entity writes use the existing graph writer with the issuing
 person's authority. Each delegated operation retains the client label,
 the stable installation principal, the token identifier and its confirmation
-method in graph history. Authored entity operations write graph assertions.
-Git operations are outside these entity routes. A retired object may still
-stand under an independent source. That case refuses the delegated deletion
-and rolls back its tentative assertions.
+method in graph history. In the wiki that history displays the client acting
+on behalf of the person. Later writes retain earlier assertions and authors.
+
+`entity.create` accepts `keyEdges` as a map of published role names to existing
+parent UIDs. It validates the roles and their endpoint kinds in the product
+catalogue and writes the vertex and its identity edges in one graph
+transaction. The operation's create permission covers the child and its
+identity edges. The creator of the parent has no bearing on that permission.
+A delegated delete may retract the issuing source's existence assertion on
+the child's key edges. The parent and other relations retain their existing
+permissions. A cardinality violation returns a conflict, and deleting a
+parent with active restricted children returns a parent-delete conflict.
+The graph write is fenced against catalogue publication. A caller can also
+pin the revision with `catalogueRevision` from `graph schema`'s
+`_meta.catalogueRevision` and receives a revision conflict if it has changed.
+
+`entity.create`, `entity.update`, `entity.delete`, `entity.import` and the work
+mutations write to the graph. They do not create Git commits. A retired
+object may still stand under an independent source. That case refuses the
+delegated deletion and rolls back its tentative assertions.
+
+The wiki's Problems dismissal writes and commits a file under the signed-in
+person's identity. It requires a person credential. The shared commit writer
+uses the person as Git Author and madarch as Git Committer. When called by an
+operation authorized to commit on behalf of a person, it uses that person
+as Author and the authenticated client label as Committer, with no duplicate
+co-author trailer. Git-specific normalization keeps stored client labels
+usable as commit identities. The published token grant currently allows graph
+operations and offers no delegated Git-writing operation.
+
+## Deterministic release checks
+
+`bun run check` compares the installation's PostgreSQL table inventory to ADR
+0039 §33 and exercises the authenticated surface over both HTTP modes. The
+surface check reads the Commander registrations and verifies that each
+published or fill operation command has a route in its credential's audience.
+
+The public repository runs `sh .githooks/privacy-range.sh --neutrality` on
+every push, including documentation, with no repository secret required.
+Locally, `bun run check:privacy -- origin/main` reads the same external
+pattern files as the pre-commit hook. The range check scans the index, working
+tree, untracked files and individual commits since the base, including a
+private addition removed by a later commit.

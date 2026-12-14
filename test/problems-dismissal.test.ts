@@ -5,16 +5,44 @@
  * leave out without trusting a position in a list.
  */
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { dismissalFile, writeProblemDismissal } from '../src/loop/problem-files.js';
 import { problemId } from '../src/problems/types.js';
+import { commitFiles } from '../src/loop/answer.js';
+import { gitEnv } from './git-env.js';
 
 const author = { name: 'Ada Reader', email: 'ada@example.test', verified: 'local, not verified' };
 const folder = (): string => mkdtempSync(join(tmpdir(), 'madarch-problems-dismissal-'));
 
 describe('a dismissal is a file of the product', () => {
+  test('Git preserves the person as author and attributes the commit to madarch or the delegated client', async () => {
+    const product = folder();
+    const env = gitEnv({ GIT_COMMITTER_NAME: 'Inherited committer', GIT_COMMITTER_EMAIL: 'inherited@example.test' });
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: product, env, encoding: 'utf8' }).trim();
+    try {
+      git('init', '-q');
+      const clients = [
+        { client: undefined, committer: 'madarch' },
+        { client: { tokenId: crypto.randomUUID(), clientName: 'Editor script' }, committer: 'Editor script' },
+        { client: { tokenId: crypto.randomUUID(), clientName: 'Nightly\r\n<editor>' }, committer: 'Nightly editor' },
+        { client: { tokenId: crypto.randomUUID(), clientName: '<>' }, committer: 'madarch delegated client' },
+      ];
+      for (const { client, committer } of clients) {
+        const file = 'record.md';
+        writeFileSync(join(product, file), client?.clientName ?? 'Direct edit');
+        const result = await commitFiles(product, [file], 'Record a decision', author, env, client);
+        expect(result.committed, result.note).toBe(true);
+        expect(git('show', '-s', '--format=%an%n%ae%n%cn%n%ce%n%B', result.commit!)).toBe([
+          author.name, author.email, committer,
+          client === undefined ? 'madarch@localhost' : client.tokenId + '@clients.madarch.invalid',
+          'Record a decision',
+        ].join('\n'));
+      }
+    } finally { rmSync(product, { recursive: true, force: true }); }
+  });
   test('the reason, who said it and the stable id are written once and read back', async () => {
     const product = folder();
     const written = writeProblemDismissal({
