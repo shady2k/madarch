@@ -181,7 +181,7 @@ describe('the answer key', () => {
       expect(scoring.get(name)).toMatchObject({scored: true, recall: true});
     }
     expect(scoring.get('term.in-domain')).toMatchObject({scored: true, recall: false});
-    const association = parse(await readFile(join(root, 'term-association.yaml'), 'utf8'));
+    const association = parse(await readFile(path.join(root, 'term-association.yaml'), 'utf8'));
     expect(association.edges).toEqual([expect.objectContaining({
       name: 'term.in-domain', from: ['doc.term'], to: ['domain'],
       cardinality: {from: {min: 0, max: null}, to: {min: 0, max: null}},
