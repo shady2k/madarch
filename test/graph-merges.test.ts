@@ -44,7 +44,7 @@ test.each(['subjectIds','subjectUids','subjectKeys'] as const)('readKindsAsserti
 });
 test('a verified key transition keeps previous addresses and accepts edits through both keys', async () => {
  const usage = {...productContract.edge[0]!,name:'uses',from:['other'],to:['sample'],
-  cardinality:{from:{min:0,max:null},to:{min:0,max:null}}};
+  cardinality:{from:'many' as const,to:'many' as const}};
  const product = {...productContract,edge:[...productContract.edge,usage]};
  const legacy=withAssertionContract({...product,vertex:product.vertex.map(kind=>kind.name==='sample'
   ? {...kind,fields:[...kind.fields,{name:'identifier',type:'text',nullable:true}]} : kind)});
