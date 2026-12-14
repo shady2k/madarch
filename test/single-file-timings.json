@@ -154,7 +154,7 @@
     "test/fill-role-parent.test.ts": 149500,
     "test/fill-role-service.test.ts": 146444,
     "test/fill-role-supervision.test.ts": 16919,
-    "test/fill-role-unprepared.test.ts": 20002,
+    "test/fill-role-unprepared.test.ts": 30327,
     "test/fill-run-budget-bound.test.ts": 4500,
     "test/fill-run-http.test.ts": 10852,
     "test/fill-run-partial.test.ts": 5000,
@@ -653,6 +653,7 @@
     "test/fill-steps.test.ts": 5492,
     "test/http-sign-in.test.ts": 25687,
     "test/cli-authorization.test.ts": 18702,
-    "test/cli-api-url.test.ts": 16827
+    "test/cli-api-url.test.ts": 16827,
+    "test/authorization-gates.test.ts": 20579
   }
 }

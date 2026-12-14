@@ -1,5 +1,11 @@
 import { createDatabaseOwner } from '../src/adapters/database-owner.js';
 import { EMPTY_CONTRACT } from '../src/graph/contract.js';
+import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
+import { authoredEntity } from '../src/graph/authored.js';
+import { readPublishedManifest, startupBinding } from '../src/graph/manifest-publication.js';
+import { bindGraphProducer, registerGraphPrincipal } from '../src/graph/producer-binding.js';
+import { newUid } from '../src/graph/uid.js';
+import { publishGraphDrafts } from '../src/graph/write.js';
 import { requestStoreReset } from '../src/product/store-preparation.js';
 import { browserFetch, startBrowserServer as startServer } from './browser-session.js';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
@@ -224,11 +230,37 @@ test('resetting the product graph leaves its delegated grant in the installation
 test('the published create operation uses declared key edges and preserves delegated history', async () => {
   const product = server.url + '/products/authored';
   const parent = await (await send('POST', { values: { title: 'Existing parent' } })).json();
-  const other = await (await send('POST', { values: { title: 'Another parent' } })).json();
-  const issue = (name: string, actions: string[]) => browserFetch(product + '/api/access-tokens', {
+  const otherAuthor = newUid();
+  // Sign-in is local-owner-only. Seed a distinct retained graph author through
+  // the writer, as a card from a second installation would already be stored.
+  const otherParent = await (async () => {
+    const owner = await createDatabaseOwner({ store: storeDatabasePath(productStoreFolder(folder, knowledgeRootOf(home))), connectOnly: true });
+    try {
+      const manifest = await readPublishedManifest(owner);
+      if (manifest === undefined) throw new Error('The fixture has no published catalogue.');
+      const contract = graphContractOf(manifest);
+      await owner.transaction('write', async tx => {
+        const system = await startupBinding(tx, contract, 'person-fixture');
+        await publishGraphDrafts(tx, system.contract, { vertices: [{
+          kind: 'person', uid: otherAuthor, key: {}, values: { installation: 'fixture-other-author' },
+          producer: 'system', producerVersion: '1',
+        }], removals: [] });
+      });
+      const principal = await registerGraphPrincipal(owner, {
+        producer: 'person:' + otherAuthor, version: '1', kind: 'person', scope: 'fixture-other-author',
+        uid: otherAuthor, sourceUid: otherAuthor, principalUid: otherAuthor,
+      });
+      const binding = bindGraphProducer(owner, contract, { principal, vertices: { note: ['title'] }, edges: {} });
+      const result = await owner.transaction('write', tx => authoredEntity(tx, manifest, 'authored', binding, 'create', 'note', {
+        values: { title: 'Another person’s card' },
+      }));
+      return result.entity!.uid;
+    } finally { await owner.close(); }
+  })();
+  const issue = (name: string, actions: string[], kind = 'item') => browserFetch(product + '/api/access-tokens', {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ name, productScope: 'current', actions,
-      kinds: ['item'], expiresAt: new Date(Date.now() + 120_000).toISOString() }),
+      kinds: [kind], expiresAt: new Date(Date.now() + 120_000).toISOString() }),
   });
   const response = await issue('Item creator', ['create', 'read']);
   expect(response.status, await response.clone().text()).toBe(201);
@@ -245,6 +277,10 @@ test('the published create operation uses declared key edges and preserves deleg
   }
   expect(await (await create({ ...input, kind: 'note' })).json()).toMatchObject({ error: { code: 'FORBIDDEN' } });
   expect((await create(input, server.url + '/products/empty/api/entities')).status).toBe(403);
+  expect((await fetch(base + '?kind=note', { headers })).status).toBe(403);
+  expect((await fetch(product + '/graphql', {
+    method: 'POST', headers, body: JSON.stringify({ query: '{ navigation { kinds { kind } } }' }),
+  })).status).toBe(403);
   expect(await (await fetch(base + '/' + parent.entity.uid, { method: 'DELETE', headers, body: JSON.stringify({ kind: 'item' }) })).json())
     .toMatchObject({ error: { code: 'FORBIDDEN' } });
   expect(await (await create({ ...input, catalogueRevision: 'retired-revision' })).json()).toMatchObject({
@@ -276,9 +312,23 @@ test('the published create operation uses declared key edges and preserves deleg
   expect(made.status, await made.clone().text()).toBe(201);
   const original = await made.json();
   expect(original.delegation).toMatchObject({ client: 'Item creator', delegatedBy: access.delegatedBy, confirmedBy: 'delegated-token' });
-  const [exit, sibling, diagnostics] = await cli(['--field', 'order=1', '--field', 'title=Another item', '--key-edge', 'parent=' + other.entity.uid]);
+  const [exit, sibling, diagnostics] = await cli(['--field', 'order=1', '--field', 'title=Another item', '--key-edge', 'parent=' + otherParent]);
   expect(exit, diagnostics + JSON.stringify(sibling)).toBe(0);
   expect(sibling.entity.uid).not.toBe(original.entity.uid);
+  expect(sibling.author.id).not.toBe(otherAuthor);
+  const otherParentHistory = () => graphql(
+    'query ($id: ID!) { entity(id: $id) { details { name assertions { id value author { id } delegation { client confirmedBy } } } } }',
+    { id: otherParent },
+  );
+  const beforeEdit = await otherParentHistory();
+  const originalTitleId = beforeEdit.data?.entity.details
+    .find((detail: { name: string }) => detail.name === 'title')
+    ?.assertions.find((assertion: { author: { id: string } }) => assertion.author.id === otherAuthor)?.id;
+  expect(typeof originalTitleId).toBe('string');
+  const originalTitle = { value: 'Another person’s card', author: { id: otherAuthor }, delegation: null };
+  expect(beforeEdit).toMatchObject({ data: { entity: { details: expect.arrayContaining([
+    { name: 'title', assertions: expect.arrayContaining([expect.objectContaining(originalTitle)]) },
+  ]) } } });
   expect(await graphql(
     'query ($id: ID!) { entity(id: $id) { details { name assertions { delegation { client confirmedBy } } } } }',
     { id: original.entity.uid },
@@ -294,8 +344,12 @@ test('the published create operation uses declared key edges and preserves deleg
     expect(await overCapacity.json()).toMatchObject({ error: { code: 'CONFLICT', message: expect.stringContaining('item-parent') } });
     const result = await graph.run(tx => tx.query(`SELECT child.uid::text AS child, parent.uid::text AS parent
       FROM edge e JOIN entity k ON k.id=e.entity_id JOIN node child ON child.id=e.from_node
-      JOIN node parent ON parent.id=e.to_node WHERE k.name='item-parent' AND child.uid=$1::uuid`, [original.entity.uid]));
-    expect(result.rows).toEqual([{ child: original.entity.uid, parent: parent.entity.uid }]);
+      JOIN node parent ON parent.id=e.to_node WHERE k.name='item-parent' AND child.uid IN ($1::uuid, $2::uuid)
+      ORDER BY (child.uid = $2::uuid)`, [original.entity.uid, sibling.entity.uid]));
+    expect(result.rows).toEqual([
+      { child: original.entity.uid, parent: parent.entity.uid },
+      { child: sibling.entity.uid, parent: otherParent },
+    ]);
     const identity = await graph.run(tx => tx.query(`SELECT n.uid FROM node n JOIN entity k ON k.id=n.entity_id
       WHERE k.name='item' AND n.key->>'order'='2'`));
     expect(identity.rows).toEqual([]);
@@ -311,6 +365,30 @@ test('the published create operation uses declared key edges and preserves deleg
   const changed = await edit.json();
   expect(changed.delegation).toMatchObject({ client: 'Item editor', id: editorGrant.access.id });
   expect(changed.entity.assertions).toEqual(expect.arrayContaining(original.entity.assertions));
+
+  const noteEditor = await issue('Note editor', ['update'], 'note');
+  expect(noteEditor.status, await noteEditor.clone().text()).toBe(201);
+  const noteGrant = await noteEditor.json();
+  const newTitle = 'Updated title for another person’s card';
+  const editedNote = await fetch(base + '/' + otherParent, {
+    method: 'PATCH', headers: { ...headers, authorization: 'Bearer ' + noteGrant.token },
+    body: JSON.stringify({ kind: 'note', values: { title: newTitle } }),
+  });
+  expect(editedNote.status, await editedNote.clone().text()).toBe(200);
+  expect(await editedNote.json()).toMatchObject({
+    entity: { uid: otherParent, values: { title: newTitle } },
+    author: { id: original.author.id },
+    delegation: { id: noteGrant.access.id, client: 'Note editor', delegatedBy: noteGrant.access.delegatedBy },
+  });
+  expect(await otherParentHistory()).toMatchObject({ data: { entity: { details: expect.arrayContaining([
+    { name: 'title', assertions: expect.arrayContaining([
+      expect.objectContaining({ id: originalTitleId, ...originalTitle }),
+      expect.objectContaining({
+        value: newTitle, author: { id: original.author.id },
+        delegation: { client: 'Note editor', confirmedBy: 'delegated-token' },
+      }),
+    ]) },
+  ]) } } });
 
   const restricted = await send('DELETE', {}, parent.entity.uid);
   expect(restricted.status).toBe(409);

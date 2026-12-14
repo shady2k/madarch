@@ -158,3 +158,17 @@ as Author and the authenticated client label as Committer, with no duplicate
 co-author trailer. Git-specific normalization keeps stored client labels
 usable as commit identities. The published token grant currently allows graph
 operations and offers no delegated Git-writing operation.
+
+## Deterministic release checks
+
+`bun run check` compares the installation's PostgreSQL table inventory to ADR
+0039 §33 and exercises the authenticated surface over both HTTP modes. The
+surface check reads the Commander registrations and verifies that each
+published or fill operation command has a route in its credential's audience.
+
+The public repository runs `sh .githooks/privacy-range.sh --neutrality` on
+every push, including documentation, with no repository secret required.
+Locally, `bun run check:privacy -- origin/main` reads the same external
+pattern files as the pre-commit hook. The range check scans the index, working
+tree, untracked files and individual commits since the base, including a
+private addition removed by a later commit.
