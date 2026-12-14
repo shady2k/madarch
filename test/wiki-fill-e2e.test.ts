@@ -259,14 +259,28 @@ run('the fill flow on a product filled with disk and git', () => {
       await browserGoto(page, `${server!.url}/p/prepare?kinds=code.file&pluginsOnly=1`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
       await settleRole(page);
       await page.waitForSelector('[data-testid="fill-steps"] [data-step-key]', { timeout: 30_000 });
-      const preparedSteps = await page.$$eval('[data-step-key]', rows => rows.map(row => row.getAttribute('data-step-key')));
-      await page.waitForSelector('[data-testid="prepare-run"]:enabled', { timeout: 30_000 }).catch(async error => {
-        const reason = await page.$eval('[data-testid="prepare-run"]', button =>
-          (button.getAttribute('aria-describedby') ?? '').split(' ').map(id => document.getElementById(id)?.textContent).filter(Boolean).join(' '));
-        throw new Error(`The prepared plan cannot start: ${reason}`, { cause: error });
-      });
-      await page.click('[data-testid="prepare-run"]');
-      await page.waitForFunction(() => location.pathname === '/p/run', { timeout: 30_000 });
+      const press = async () => {
+        const selector = '[data-testid="prepare-run"]:enabled';
+        await page.waitForSelector(selector, { timeout: 30_000 }).catch(async error => {
+          const reason = await page.$eval('[data-testid="prepare-run"]', button =>
+            (button.getAttribute('aria-describedby') ?? '').split(' ').map(id => document.getElementById(id)?.textContent).filter(Boolean).join(' '));
+          throw new Error(`The prepared plan cannot start: ${reason}`, { cause: error });
+        });
+        const keys = await page.$$eval('[data-step-key]', rows => rows.map(row => row.getAttribute('data-step-key')));
+        const [start] = await Promise.all([
+          page.waitForResponse(response => new URL(response.url()).pathname === '/api/fill-runs' &&
+            response.request().method() === 'POST', { timeout: 60_000 }),
+          page.locator(selector).setTimeout(60_000).click(),
+        ]);
+        return { keys, status: start.status() };
+      };
+      let confirmed = await press();
+      if (confirmed.status === 409) {
+        await page.waitForSelector('[data-testid="prepare-plan-changed"]', { timeout: 30_000 });
+        confirmed = await press();
+      }
+      expect(confirmed.status).toBe(202);
+      await page.waitForFunction(() => location.pathname === '/p/run', { timeout: 60_000 });
       await page.waitForFunction(() => {
         const phase = document.querySelector('[data-testid="fill-run-page"]')?.getAttribute('data-phase');
         return phase !== undefined && phase !== null && !['queued', 'running', 'paused'].includes(phase);
@@ -274,7 +288,7 @@ run('the fill flow on a product filled with disk and git', () => {
       expect(['succeeded', 'partial']).toContain(await page.$eval('[data-testid="fill-run-page"]', node => node.getAttribute('data-phase') ?? ''));
       await page.waitForSelector('[data-testid="fill-run-plan"] [data-step-key]', { timeout: 30_000 });
       const runSteps = await page.$$eval('[data-step-key]', rows => rows.map(row => row.getAttribute('data-step-key')));
-      expect(runSteps.slice(0, preparedSteps.length)).toEqual(preparedSteps);
+      expect(runSteps.slice(0, confirmed.keys.length)).toEqual(confirmed.keys);
       for (const width of [1440, 390]) {
         await page.setViewport({ width, height: 900, deviceScaleFactor: 1 });
         for (const scheme of ['light', 'dark']) {
@@ -302,6 +316,13 @@ run('the fill flow on a product filled with disk and git', () => {
         }
       }
       await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
+      const glossary = join(root, 'agent-products', 'agent-plan', 'madarch', 'kinds', 'requirements', 'statement', 'doc.term.yaml');
+      expect(existsSync(glossary)).toBe(true);
+      await browserGoto(page, `${planServer!.url}/p/prepare?kinds=code.directory&pluginsOnly=1`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+      await settleRole(page);
+      await page.waitForSelector('[data-testid="fill-steps"] [data-step-key]', { timeout: 30_000 });
+      const directorySteps = await page.$$eval('[data-step-key]', rows => rows.map(row => row.getAttribute('data-step-key')));
+      expect(directorySteps).not.toEqual(confirmed.keys);
       expect(failures).toEqual([]);
     } finally {
       await page.close();
