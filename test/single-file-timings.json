@@ -645,6 +645,7 @@
     "test/catalog-concept-prefixes.test.ts": 9404,
     "test/catalog-concept-id-rename.test.ts": 7742,
     "test/concept-id-declarations.test.ts": 3067,
-    "test/catalog-concept-id-rename-publication.test.ts": 25881
+    "test/catalog-concept-id-rename-publication.test.ts": 25881,
+    "test/http-sign-in.test.ts": 25687
   }
 }

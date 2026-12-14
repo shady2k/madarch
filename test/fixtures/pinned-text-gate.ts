@@ -6,7 +6,9 @@ import { graphSearch, graphText } from '../../src/operations/graph.js';
 import { attemptReadOperations } from '../../src/operations/attempt-read.js';
 import { operations } from '../../src/operations/registry.js';
 import { operationPath } from '../../src/operations/http-values.js';
+import { localSignInUrl } from '../../scripts/local-sign-in.js';
 import type { Operation } from '../../src/operations/contract.js';
+import { browserFetch, registerBrowserListener, withBrowserProxy } from '../browser-session.js';
 import type { TestDatabaseOwner } from '../test-database.js';
 
 export const PINNED_PHRASE = 'amber kestrels reconcile invoices';
@@ -74,6 +76,7 @@ export async function runReleasePinnedTextGate(
   delete env.MADARCH_STORE_OWNER_URL;
   delete env.MADARCH_STORE_OWNER_TOKEN;
   let started = false;
+  let closeSession: (() => void) | undefined;
   try {
     mkdirSync(join(app, 'dist'), { recursive: true });
     writeFileSync(join(app, 'dist', 'index.html'), '<!doctype html><title>Fixture</title>');
@@ -82,24 +85,32 @@ export async function runReleasePinnedTextGate(
     writeFileSync(peerSource, `const gateAddress = ${JSON.stringify(new URL(route, rendezvous.url).href)};\n`
       + readFileSync(join(import.meta.dir, 'pinned-text-peer.ts'), 'utf8').replace('declare const gateAddress: string;\n', ''));
     compile(join(adapter, 'codex-acp'), peerSource);
-    const daemon = await runCli([binary, 'start', '--home', home, '--port', '0'], env);
+    const daemon = await runCli([binary, 'start', '--home', home, '--port', '0', '--no-open'], env);
     expect(daemon.code, daemon.stdout + daemon.stderr).toBe(0);
     started = true;
     const address = /https?:\/\/\S+/u.exec(daemon.stdout)?.[0];
     if (address === undefined) throw new Error(`${import.meta.path}:98: The daemon printed no address: ${daemon.stdout}`);
     publicUrl = new URL('/products/graph-agent', address).href;
+    closeSession = registerBrowserListener(publicUrl, localSignInUrl(daemon.stdout, new URL(address).origin));
     const statusUrl = new URL('/products/graph-agent/api/status', address);
-    const deadline = Date.now() + 60_000;
+    const deadline = Date.now() + 120_000;
     let published = false;
+    let lastStatus = 'no response';
     while (Date.now() < deadline) {
-      const response = await fetch(statusUrl).catch(() => undefined);
-      if (response?.ok && (await response.json() as { publication?: string }).publication === 'published') {
+      const response = await browserFetch(statusUrl);
+      const status = await response.json() as { publication?: string; error?: { code: string } };
+      lastStatus = `HTTP ${response.status}, ${status.publication ?? status.error?.code ?? 'no publication state'}`;
+      if (response.ok && status.publication === 'published') {
         published = true;
         break;
       }
       await Bun.sleep(250);
     }
-    expect(published, `${statusUrl}: The daemon did not publish the catalogue.`).toBe(true);
+    if (!published) {
+      const log = Bun.file(join(home, '.madarch-daemon.log'));
+      const tail = await log.exists() ? (await log.text()).trim().split('\n').slice(-12).join('\n') : '';
+      throw new Error(`${statusUrl}: The daemon did not publish the catalogue (${lastStatus}).\n${tail}`);
+    }
 
     const fill = await runCli([binary, 'fill', 'start', '--product', product, '--home', home,
       '--kind', 'domain', '--agent', 'codex', '--retries', '0', '--wait', '--json'], env, undefined, 240_000);
@@ -112,6 +123,7 @@ export async function runReleasePinnedTextGate(
     expect(JSON.parse(run.stdout)).toMatchObject({ run: { state: 'succeeded' } });
     await verify();
   } finally {
+    closeSession?.();
     await rendezvous.stop(true);
     if (started) await runCli([binary, 'stop', '--home', home], env);
   }
@@ -229,12 +241,13 @@ async function runPinnedTextGate(
   const key = { name: 'Invoice reconciliation' };
   // The published API and CLI still share the text index. The attempt's Git search already answered while it was cold.
   const publicSearch = async () => {
-    const args = ['graph', 'search', PINNED_PHRASE, '--limit', '20', '--json', '--api-url', publicUrl];
+    const product = new URL(publicUrl);
+    const args = ['graph', 'search', PINNED_PHRASE, '--limit', '20', '--json'];
     const address = `${publicUrl}${graphSearch.path}?query=${encodeURIComponent(PINNED_PHRASE)}&limit=20`;
-    const response = await fetch(address, { signal: AbortSignal.timeout(15_000) });
+    const response = await browserFetch(address, { signal: AbortSignal.timeout(15_000) });
     expect(response.status).toBe(200);
     const raw = await response.json();
-    const cli = await runCli([binary, ...args], {});
+    const cli = await withBrowserProxy(product.origin, proxy => runCli([binary, ...args, '--api-url', proxy + product.pathname], {}));
     expect(cli.code, cli.stderr).toBe(0);
     const actual = graphSearch.output.parse(JSON.parse(cli.stdout));
     const expected = graphSearch.output.parse(raw);
@@ -250,13 +263,13 @@ async function runPinnedTextGate(
   let indexReady = false;
   for (const delay of [0, 1_000, 2_000, 4_000, 8_000, 16_000]) {
     if (delay > 0) await Bun.sleep(delay);
-    const response = await fetch(`${publicUrl}${graphSearch.path}?query=${encodeURIComponent(PINNED_PHRASE)}&limit=20`);
+    const response = await browserFetch(`${publicUrl}${graphSearch.path}?query=${encodeURIComponent(PINNED_PHRASE)}&limit=20`);
     const indexed = graphSearch.output.parse(await response.json()).data as Awaited<ReturnType<typeof publicSearch>>;
     if (indexed.coverage.sourceText !== 'complete') continue;
     const ready = await publicSearch();
     const hit = ready.hits.find(one => one.label === sourcePath);
     expect(hit).toBeDefined();
-    const publicRead = await fetch(`${publicUrl}${graphText.path}`, {
+    const publicRead = await browserFetch(`${publicUrl}${graphText.path}`, {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ target: { uid: hit!.ref.uid }, field: 'source', lineStart: 2, lineEnd: 2 }),
     });

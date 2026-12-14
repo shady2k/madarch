@@ -15,6 +15,8 @@ import { createDraft } from '../src/product/draft.js';
 import { readPinnedGraphContract } from '../src/product/fill-stages.js';
 import { manifestWithRepo } from '../src/product/manifest.js';
 import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
+import { localSignInUrl } from '../scripts/local-sign-in.js';
+import { browserSessionFromLink } from './browser-session.js';
 import { gitEnv } from './git-env.js';
 import { commitProduct, SAMPLE_IDENTITY } from './knowledge-fixture.js';
 
@@ -71,15 +73,16 @@ test.skipIf(sandboxProblem !== undefined)('the compiled CLI publishes an SDK glo
     delete env.MADARCH_STORE_OWNER_TOKEN;
     const contract = JSON.parse(readFileSync(join(folder, 'plugins/glossary/contract.json'), 'utf8'));
     expect(contract.rights.network).toBe('none');
-    const started = Bun.spawnSync([binary, 'start', '--home', home, '--port', '0'], { env, stdout: 'pipe', stderr: 'pipe' });
+    const started = Bun.spawnSync([binary, 'start', '--home', home, '--port', '0', '--no-open'], { env, stdout: 'pipe', stderr: 'pipe' });
     expect(started.exitCode, `${started.stdout.toString()}\n${started.stderr.toString()}`).toBe(0);
     daemonStarted = true;
     const address = /https?:\/\/\S+/u.exec(started.stdout.toString())?.[0];
     if (address === undefined) throw new Error(`Daemon printed no address: ${started.stdout}`);
+    const read = await browserSessionFromLink(localSignInUrl(started.stdout.toString(), address));
     const deadline = Date.now() + 120_000;
     let published = false;
     while (Date.now() < deadline) {
-      const response = await fetch(`${address}/products/glossary/api/status`).catch(() => undefined);
+      const response = await read('/products/glossary/api/status').catch(() => undefined);
       if (response?.ok && (await response.json() as { publication?: string }).publication === 'published') { published = true; break; }
       await Bun.sleep(250);
     }

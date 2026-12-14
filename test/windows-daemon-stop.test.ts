@@ -1,3 +1,4 @@
+import { authorizationStoreOf } from '../src/adapters/browser-authorization.js';
 import { expect, test } from 'bun:test';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -99,10 +100,12 @@ test('Windows daemon replacement leaves the fill worker, its adapter and the occ
   const database = join(home, '.madarch', 'knowledge');
   const active = join(database, 'active', 'graph', 'pgdata');
   const idle = join(database, 'idle', 'graph', 'pgdata');
+  const authorization = join(authorizationStoreOf(home), 'pgdata');
   const pgCtl = join(home, 'pg_ctl.exe');
-  for (const folder of [active, idle]) mkdirSync(folder, { recursive: true });
+  for (const folder of [active, idle, authorization]) mkdirSync(folder, { recursive: true });
   writeFileSync(join(active, 'postmaster.pid'), '41\n');
   writeFileSync(join(idle, 'postmaster.pid'), '42\n');
+  writeFileSync(join(authorization, 'postmaster.pid'), '43\n');
   writeFileSync(pgCtl, '');
 
   const machine = fakeWindowsMachine([
@@ -129,9 +132,9 @@ test('Windows daemon replacement leaves the fill worker, its adapter and the occ
     expect(stopWindowsDaemon({ pid: 10, home }, line => line === ROOT_CMD, reads)).toBe(true);
     expect(machine.endCalls.flatMap(call => call.map(({ pid }) => pid))).toEqual([15, 11, 10]);
     expect(machine.livePids()).toEqual([12, 13, 14, 16]);
-    expect(stopped).toEqual([idle]);
+    expect(stopped).toEqual([authorization, idle]);
     expect(stopWindowsDaemon({ pid: 10, home }, 'stores-only', reads)).toBe(true);
-    expect(stopped).toEqual([idle]);
+    expect(stopped).toEqual([authorization, idle]);
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 

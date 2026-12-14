@@ -47,8 +47,8 @@ export function ready(records: StartupRecord[], f: Fixture, roles: string[]) {
 export async function port(): Promise<number> {
  return await new Promise(resolve => { const server = createServer(); server.listen(0, '127.0.0.1', () => { const a = server.address(); if (a === null || typeof a === 'string') throw new Error(`${import.meta.path}:1: missing port receipt`); server.close(() => resolve(a.port)); }); });
 }
-export async function until(work: () => boolean | Promise<boolean>, what: string) {
- const limit = Date.now() + 15_000;
+export async function until(work: () => boolean | Promise<boolean>, what: string, waitMs = 15_000) {
+ const limit = Date.now() + waitMs;
  while (!(await work())) { if (Date.now() > limit) throw new Error(`${import.meta.path}:1: missing evidence: ${what}`); await Bun.sleep(20); }
 }
 export function clean(text: string) { return text.split('\n').filter(line => { try { return JSON.parse(line).version !== 1; } catch { return true; } }).join('\n'); }

@@ -1,3 +1,4 @@
+import { browserSession } from './browser-session.js';
 import { collectStartup } from './startup-trace-collector.js';
 import { afterEach, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -84,7 +85,8 @@ test('daemon publishes and refreshes a never-filled catalogue while content rema
     return diagnostics;
   })();
   const output = new Response(child.stdout).text();
-  const base = `http://127.0.0.1:${port}/products/sample/api`;
+  const origin = `http://127.0.0.1:${port}`;
+  const base = '/products/sample/api';
   async function until(read: () => Promise<boolean>): Promise<void> {
     const deadline = Date.now() + 60_000;
     while (Date.now() < deadline) {
@@ -95,15 +97,17 @@ test('daemon publishes and refreshes a never-filled catalogue while content rema
     throw new Error(`daemon catalogue did not reach the expected publication: ${diagnostics}`);
   }
   try {
-    await until(async () => (await fetch(`${base}/product`)).ok);
+    await until(async () => (await fetch(origin + '/healthz')).status === 204);
+    const read = await browserSession(origin, home);
+    expect((await read(`${base}/product`)).status).toBe(200);
     // The public listener precedes store preparation and publication, not validation.
     await until(async () => collectStartup(diagnostics).records.some(r => r.phase === 'listener' && r.edge === 'terminal'));
     expect(collectStartup(diagnostics).records.some(r => r.phase === 'manifest.validate' && r.edge === 'terminal')).toBe(true);
-    const publishing = await fetch(`${base}/status`);
+    const publishing = await read(`${base}/status`);
     expect(publishing.status).toBe(200);
     expect(await publishing.json()).toMatchObject({ publication: 'pending' });
     await releaseLock();
-    await until(async () => (await (await fetch(`${base}/status`)).json()).publication !== 'pending');
+    await until(async () => (await (await read(`${base}/status`)).json()).publication !== 'pending');
     await until(async () => collectStartup(diagnostics).records.some(r => r.phase === 'catalogue.publish' && r.edge === 'terminal'));
     const records = collectStartup(diagnostics).records;
     const validation = records.find(r => r.phase === 'manifest.validate' && r.edge === 'terminal')!;
@@ -118,16 +122,16 @@ test('daemon publishes and refreshes a never-filled catalogue while content rema
     expect(validation.pid).toBe(bindBegin.pid);
     expect(BigInt(validation.ns)).toBeLessThanOrEqual(BigInt(bindBegin.ns));
     expect(BigInt(bindEnd.ns)).toBeLessThanOrEqual(BigInt(publication.ns));
-    const initial = await (await fetch(`${base}/status`)).json() as { manifest: string; filled: boolean; kinds: { kind: string }[] };
+    const initial = await (await read(`${base}/status`)).json() as { manifest: string; filled: boolean; kinds: { kind: string }[] };
     expect(initial).toMatchObject({ manifest: 'not-filled', filled: false });
     // Prime the reader cache before the valid edit; the manifest journal must invalidate it.
     expect(initial.kinds).toEqual([]);
     writeFolderManifest(product, 'kinds:\n  term:\n    source: document\n    \n    terms: ["docs/*.md"]\n');
-    await until(async () => ((await (await fetch(`${base}/status`)).json()) as { kinds: { kind: string }[] }).kinds.some((one) => one.kind === 'term'));
-    expect(await (await fetch(`${base}/status`)).json()).toMatchObject({ manifest: 'not-filled', filled: false });
+    await until(async () => ((await (await read(`${base}/status`)).json()) as { kinds: { kind: string }[] }).kinds.some((one) => one.kind === 'term'));
+    expect(await (await read(`${base}/status`)).json()).toMatchObject({ manifest: 'not-filled', filled: false });
     writeFileSync(kinds, 'groups: [\n');
     await until(async () => diagnostics.includes(`${kinds}:`));
-    expect(((await (await fetch(`${base}/status`)).json()) as { kinds: { kind: string }[] }).kinds.map((one) => one.kind)).toEqual(['term']);
+    expect(((await (await read(`${base}/status`)).json()) as { kinds: { kind: string }[] }).kinds.map((one) => one.kind)).toEqual(['term']);
     expect(diagnostics).toMatch(new RegExp(kinds.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ':\\d+:'));
   } finally {
     await releaseLock();

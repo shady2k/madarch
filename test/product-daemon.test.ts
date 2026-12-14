@@ -205,7 +205,7 @@ test('a doubled slash under a product mount opens the same app address', async (
   expect(unknown.status).toBe(404);
   const refusal = await unknown.json() as { message: string };
   expect(refusal.message).toContain('/missing.example/unknown');
-  expect(refusal.message).toMatch(/wiki-app\.ts:\d+:/);
+  expect(refusal.message).toContain("the server offers the wiki's API and the app's routes");
 });
 
 test('a page-layer route under a product mount is no route, and the app answers its own addresses', async () => {

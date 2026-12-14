@@ -11,6 +11,8 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compilePatterns } from '../plugins/disk/glob.js';
+import { localSignInUrl } from '../scripts/local-sign-in.js';
+import { browserSessionFromLink } from './browser-session.js';
 import { readKinds } from '../src/product/manifest/kinds.js';
 
 const CLI = fileURLToPath(new URL('../scripts/madarch.ts', import.meta.url));
@@ -43,13 +45,14 @@ async function step(name: string, work: () => Promise<void>): Promise<void> {
 }
 
 async function graphql(query: string, variables: Record<string, unknown> = {}): Promise<Record<string, any>> {
-  const answer = await fetch(`${address}/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query, variables }) });
+  const answer = await read(`${address}/graphql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query, variables }) });
   const body = (await answer.json()) as { data?: Record<string, any>; errors?: { message: string }[] };
   if (answer.status !== 200 || (body.errors?.length ?? 0) > 0) throw new Error(`the graph answered ${String(answer.status)}: ${(body.errors ?? []).map((one) => one.message).join('; ') || JSON.stringify(body)}`);
   return body.data ?? {};
 }
 
 let address = '';
+let read: Awaited<ReturnType<typeof browserSessionFromLink>>;
 let folder = '';
 let runId = '';
 
@@ -96,17 +99,18 @@ test('the owner starts a fresh product, serves it, plans and runs the code fill,
     // One home, named one way: `MADARCH_HOME` is the madarch home whose `products` folder holds the products, and
     // `--home` names the products home itself — passing both here read two different folders (ALX-3301).
     run(['stop']);
-    const started = run(['start', '--port', String(await freePort())]);
+    const started = run(['start', '--port', String(await freePort()), '--no-open']);
     const url = started.stdout.match(/https?:\/\/\S+/)?.[0];
     address = url === undefined ? '' : `${url.replace(/\/$/, '')}/products/${encodeURIComponent(basename(folder))}/`;
-    if (address === '') throw new Error(`madarch start printed no address; stdout was ${JSON.stringify(started.stdout)}`);
+    if (started.status !== 0 || url === undefined) throw new Error(`madarch start failed: ${started.stderr}`);
+    read = await browserSessionFromLink(localSignInUrl(started.stdout, new URL(url).origin));
     // A fresh server answers its status before it has published the product's catalogue, and every read of the
     // catalogue answers 503 until it has: the case waits for the state a page waits for, as the clean-install walk does.
     const until = Date.now() + 120_000;
     let published = false;
     while (Date.now() < until) {
       try {
-        const status = await fetch(`${address}api/status`);
+        const status = await read(`${address}api/status`);
         if (status.ok) {
           const state = await status.json() as { publication?: string };
           if (state.publication === 'published') { published = true; break; }
@@ -119,11 +123,11 @@ test('the owner starts a fresh product, serves it, plans and runs the code fill,
   if (address === '') { expect(failures).toEqual([]); return; }
 
   await step('2 the wiki home answers 200', async () => {
-    const answer = await fetch(`${address}/`);
+    const answer = await read(`${address}/`);
     if (answer.status !== 200) throw new Error(`GET / answered ${String(answer.status)}: ${await answer.text()}`);
   });
   await step('2 the catalogue page answers 200', async () => {
-    const answer = await fetch(`${address}/p/catalogue`);
+    const answer = await read(`${address}/p/catalogue`);
     if (answer.status !== 200) throw new Error(`GET /p/catalogue answered ${String(answer.status)}: ${await answer.text()}`);
   });
   await step('2 the home and catalogue GraphQL reads answer without errors', async () => {
@@ -132,7 +136,7 @@ test('the owner starts a fresh product, serves it, plans and runs the code fill,
   });
 
   await step('3 the plugins-only fill plan leaves no field of the code kinds to the agent', async () => {
-    const planned = await fetch(`${address}/api/fill-plans`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected: ['code.repository', 'code.directory', 'code.file'], pluginsOnly: true }) });
+    const planned = await read(`${address}/api/fill-plans`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected: ['code.repository', 'code.directory', 'code.file'], pluginsOnly: true }) });
     const view = (await planned.json()) as { plan?: { needsAgent?: { kind: string; fields: string[] }[]; pluginsOnly?: boolean } };
     if (planned.status !== 200) throw new Error(`POST /api/fill-plans answered ${String(planned.status)}: ${JSON.stringify(view)}`);
     if (view.plan?.pluginsOnly !== true) throw new Error(`the plan is not plugins-only: ${JSON.stringify(view)}`);
@@ -143,7 +147,7 @@ test('the owner starts a fresh product, serves it, plans and runs the code fill,
   });
 
   await step('3 the fill plan names the code kinds and their product prerequisites, with plugin units and no agent', async () => {
-    const answer = await fetch(`${address}/api/fill-runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected: ['code.repository', 'code.directory', 'code.file'], agent: null, tokenCap: null, pluginsOnly: true }) });
+    const answer = await read(`${address}/api/fill-runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected: ['code.repository', 'code.directory', 'code.file'], agent: null, tokenCap: null, pluginsOnly: true }) });
     const body = (await answer.json()) as { runId?: string; order?: string[]; plan?: { needsAgent?: { kind: string; fields: string[] }[] }; error?: { message?: string } };
     if (answer.status !== 202) throw new Error(`POST /api/fill-runs answered ${String(answer.status)}: ${body.error?.message ?? JSON.stringify(body)}`);
     if (body.runId === undefined) throw new Error('the fill press answered no run id');
@@ -157,7 +161,7 @@ test('the owner starts a fresh product, serves it, plans and runs the code fill,
     const start = Date.now();
     let detail: any;
     while (Date.now() - start < 30_000) {
-      detail = ((await (await fetch(`${address}/api/fill-runs/${encodeURIComponent(runId)}`)).json()) as any).run;
+      detail = ((await (await read(`${address}/api/fill-runs/${encodeURIComponent(runId)}`)).json()) as any).run;
       if ((detail?.units?.length ?? 0) > 0 || ['succeeded', 'completed_partial', 'failed', 'blocked', 'cancelled'].includes(detail?.state)) break;
       await Bun.sleep(100);
     }
@@ -171,7 +175,7 @@ test('the owner starts a fresh product, serves it, plans and runs the code fill,
     const start = Date.now();
     let detail: any;
     while (Date.now() - start < 180_000) {
-      detail = ((await (await fetch(`${address}/api/fill-runs/${encodeURIComponent(runId)}`)).json()) as any).run;
+      detail = ((await (await read(`${address}/api/fill-runs/${encodeURIComponent(runId)}`)).json()) as any).run;
       if (['succeeded', 'completed_partial', 'failed', 'blocked', 'cancelled'].includes(detail?.state)) break;
       await Bun.sleep(250);
     }
@@ -189,7 +193,7 @@ test('the owner starts a fresh product, serves it, plans and runs the code fill,
       // is read as a plugin's own refusal.
       let own = '(the product stated no fill state)';
       try {
-        const answer = await fetch(`${address}api/status`);
+        const answer = await read(`${address}api/status`);
         const stated = (await answer.json()) as { fill?: { state?: string; message?: string; error?: { message?: string; file?: string; line?: number; path?: string } } };
         own = JSON.stringify({ state: stated.fill?.state, message: stated.fill?.message, error: stated.fill?.error });
       } catch (error) { own = `(the status could not be read: ${error instanceof Error ? error.message : String(error)})`; }
@@ -225,7 +229,7 @@ test('the owner starts a fresh product, serves it, plans and runs the code fill,
     if (!files.includes(file.path)) throw new Error(`the file ${file.path} is no file of the repositories`);
     const one = await graphql(`query ($id: ID!) { entity(id: $id) { kind label ... on KindCodeFile { path } } }`, { id: file.id });
     if (one['entity']?.path !== file.path) throw new Error(`the file page answered ${JSON.stringify(one['entity'])}, not the path ${file.path}`);
-    const page = await fetch(`${address}/e/code.file/${encodeURIComponent(file.id)}`);
+    const page = await read(`${address}/e/code.file/${encodeURIComponent(file.id)}`);
     if (page.status !== 200) throw new Error(`the file page answered ${String(page.status)}: ${await page.text()}`);
   });
 

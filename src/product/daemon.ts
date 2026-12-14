@@ -13,7 +13,7 @@ import { startupBegin } from '../obs/log.js';
  * and cause. The child's output goes to a log file beside the state file, so
  * a failed start can be read up.
  */
-import { openBrowserAuthorization } from '../adapters/browser-authorization.js';
+import { authorizationStoreOf, openBrowserAuthorization } from '../adapters/browser-authorization.js';
 import { withSpan, withSpanSync } from '../obs/trace.js';
 import { stopWindowsDaemon } from './windows-daemon-stop.js';
 import { existsSync, closeSync, openSync, readFileSync, unlinkSync, mkdirSync, writeFileSync, statSync, renameSync } from 'node:fs';
@@ -784,10 +784,13 @@ export function stopDaemon(options: { home?: string }): number {
     if (state === undefined || !daemonIsAlive(state)) {
       // A prior Windows stop may have ended the launcher but failed a store's shutdown.
       // Retry the stores without ever signaling a stale or recycled process id.
-      if (process.platform === 'win32' && state !== undefined && !stopWindowsDaemon(state, 'stores-only')) return stopFailure(state);
+      if (process.platform === 'win32' && !stopWindowsDaemon(state ?? { pid: 0, home }, 'stores-only')) {
+        if (state !== undefined) return stopFailure(state);
+        return 1;
+      }
       if (existsSync(statePath(home))) clearState(home);
       // A daemon that is gone may still have left the home's PostgreSQL servers running.
-      stopDatabasesUnderSync(knowledgeRootOf(home));
+      if (process.platform !== 'win32') stopDatabasesUnderSync(knowledgeRootOf(home), [authorizationStoreOf(home)]);
       console.log('not running');
       return 0;
     }
@@ -811,7 +814,7 @@ export function stopDaemon(options: { home?: string }): number {
     }
     // The daemon is gone, and so must be every PostgreSQL server it started for this home: a signal the launcher forwarded
     // can end its children before their last close, and the stores' data folders are then no process's to keep.
-    stopDatabasesUnderSync(knowledgeRootOf(home));
+    if (process.platform !== 'win32') stopDatabasesUnderSync(knowledgeRootOf(home), [authorizationStoreOf(home)]);
     const current = readState(home);
     if (current !== undefined && current.pid === state.pid && current.token === state.token) clearState(home);
     console.log(`stopped: http://${reachableHost(state.host)}:${state.port} (pid ${state.pid})`);
@@ -937,7 +940,7 @@ export async function serveDaemon(options: { home?: string; port: number; host?:
   // A start of this home stops a PostgreSQL server a crash left before it serves: its data folder is no process's to
   // keep when no madarch process uses it.
   phase('databases');
-  await stopDatabasesUnder(knowledgeRootOf(home));
+  await stopDatabasesUnder(knowledgeRootOf(home), { extraStores: [authorizationStoreOf(home)] });
   // One fill store, every run through `runFill` (madarch-8bdc.2.5, item 6): the address a unit's tools answer at is
   // this process's own, read when they are opened because the server knows its address only once it listens.
   phase('manifests');
@@ -1076,7 +1079,7 @@ export async function serveDaemon(options: { home?: string; port: number; host?:
     await server.stop();
     // A server that ended leaves no store's PostgreSQL server running: the last owner's close stops the ones it opened,
     // and this stops any a child or a failed close left with no madarch process using it.
-    await stopDatabasesUnder(knowledgeRootOf(home), { force: true });
+    await stopDatabasesUnder(knowledgeRootOf(home), { force: true, extraStores: [authorizationStoreOf(home)] });
     return 0;
   } catch (error) {
     await fills.stop().catch(() => undefined);

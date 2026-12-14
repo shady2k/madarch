@@ -70,7 +70,9 @@ for (const running of [false, true]) test(`reset starts a filled fixture over ${
       expect(reset.code, JSON.stringify(reset)).toBe(0);
       expect(reset.out).toContain('Starting sample over removes:');
       expect(reset.out).toContain('Done.');
-      const after = await (await browserFetch(`${daemon.url}/products/sample/api/status`)).json();
+      const response = await browserFetch(`${daemon.url}/products/sample/api/status`);
+      expect(response.status).toBe(200);
+      const after = await response.json();
       expect(after.manifest).toBe('not-filled');
       expect(after.fill.state).toBe('idle');
     } else {
@@ -90,6 +92,10 @@ for (const running of [false, true]) test(`reset starts a filled fixture over ${
     const owner = await createDatabaseOwner({ store: storeDatabasePath(productStoreFolder(folder, knowledgeRootOf(home))) });
     try {
       await owner.ready;
+      const authorizationTables = await owner.run(tx => tx.query(
+        "SELECT tablename FROM pg_catalog.pg_tables WHERE tablename IN ('auth_principals', 'auth_login_codes', 'auth_browser_sessions')",
+      ));
+      expect(authorizationTables.rows).toEqual([]);
       const kinds = await owner.run((tx) => tx.query<{ entity: string }>('SELECT DISTINCT e.name AS entity FROM node n JOIN entity e ON e.id=n.entity_id WHERE NOT n.removed ORDER BY entity'));
       expect(kinds.rows.map((row) => row.entity)).toContain('manifest.catalogue');
       // The manifest's own catalogue, its value sets, and the page templates it publishes at start (2026-11-15).

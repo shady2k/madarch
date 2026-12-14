@@ -11,12 +11,16 @@ export async function issueBrowserCode(home: string): Promise<string> {
   finally { await authorization.close(); }
 }
 
-async function exchangeBrowserCode(origin: string, home: string) {
-  const session = await exchangeLocalSignIn(new URL(origin + '/login#code=' + await issueBrowserCode(home)));
+async function exchangeBrowserLink(link: URL) {
+  const session = await exchangeLocalSignIn(link);
   return { cookies: session.cookie!.split('; '), csrf: session['x-madarch-csrf']! };
 }
 
-type FixtureSession = Awaited<ReturnType<typeof exchangeBrowserCode>>;
+function exchangeBrowserCode(origin: string, home: string) {
+  return issueBrowserCode(home).then(code => exchangeBrowserLink(new URL('/login#code=' + code, origin)));
+}
+
+type FixtureSession = Awaited<ReturnType<typeof exchangeBrowserLink>>;
 
 function browserRequest(origin: string, session: FixtureSession, address: URL | Request, init: RequestInit = {}): Promise<Response> {
   if (new URL(address instanceof Request ? address.url : address).origin !== origin) throw new Error('A fixture session can only be used on its own listener.');
@@ -33,12 +37,22 @@ export async function browserSession(origin: string, home: string) {
   return (address: URL | string, init?: RequestInit) => browserRequest(origin, session, new URL(address, origin), init);
 }
 
-/** Only listeners registered by test fixtures receive credentials. */
-const listeners = new Map<string, { home: string; session?: Promise<FixtureSession> }>();
+export async function browserSessionFromLink(link: URL) {
+  const session = await exchangeBrowserLink(link);
+  return (address: URL | string, init?: RequestInit) => browserRequest(link.origin, session, new URL(address, link.origin), init);
+}
 
-export function registerBrowserListener(url: string, home: string): () => void {
+/** Only listeners registered by test fixtures receive credentials. */
+const listeners = new Map<string, { signIn: () => Promise<FixtureSession>; session?: Promise<FixtureSession> }>();
+
+export function registerBrowserListener(url: string, homeOrLink: string | URL): () => void {
   const origin = new URL(url).origin;
-  const listener = { home };
+  if (homeOrLink instanceof URL && homeOrLink.origin !== origin) throw new Error('The sign-in link names a different listener.');
+  const listener = {
+    signIn: typeof homeOrLink === 'string'
+      ? () => exchangeBrowserCode(origin, homeOrLink)
+      : () => exchangeBrowserLink(homeOrLink),
+  };
   listeners.set(origin, listener);
   return () => { if (listeners.get(origin) === listener) listeners.delete(origin); };
 }
@@ -54,7 +68,7 @@ export async function startBrowserServer(options: ServerOptions): Promise<Starte
 function fixtureSession(origin: string): Promise<FixtureSession> | undefined {
   const listener = listeners.get(origin);
   if (listener === undefined) return undefined;
-  return listener.session ??= exchangeBrowserCode(origin, listener.home).catch((error: unknown) => {
+  return listener.session ??= listener.signIn().catch((error: unknown) => {
     delete listener.session;
     throw error;
   });

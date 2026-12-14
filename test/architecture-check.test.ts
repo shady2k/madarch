@@ -840,20 +840,22 @@ describe('the architecture check', () => {
     expect(commandSourceViolations(commandSource(root), groups)).toEqual([]);
     // The line answers some words before the registry — a program of its own must start outside any product — and a
     // retired name dispatched there is the same second surface.
-    writeModule(root, 'src/product/cli.ts', [
+    const serveDispatch = "  if (args[0] === 'serve') return 1;";
+    const commandLines = [
       ...['const SHORT_HELP: string[] = [];', 'export const COMMANDS: Record<string, unknown> = {', ...[...SERVICE_COMMANDS.map((entry) => entry.command), 'graph'].map(entry), '};'],
       '',
       'export async function run(args: string[]): Promise<number> {',
-      "  if (args[0] === 'serve') return 1;",
+      serveDispatch,
       "  if (args[0] === '--version') return 2;",
       '  return 0;',
       '}',
-    ]);
+    ];
+    writeModule(root, 'src/product/cli.ts', commandLines);
     const dispatched = commandSourceViolations(commandSource(root), groups);
     expect(dispatched.map(({ rule, symbol }) => ({ rule, symbol }))).toEqual([
       { rule: 'one-operation-surface', symbol: 'the command line dispatches "serve" before the registry' },
     ]);
-    expect(dispatched[0]!.line).toBe(23);
+    expect(dispatched[0]!.line).toBe(commandLines.indexOf(serveDispatch) + 1);
   });
 
   test(

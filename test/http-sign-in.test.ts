@@ -1,44 +1,29 @@
 import { openBrowserAuthorization } from '../src/adapters/browser-authorization.js';
-import { afterEach, expect, test } from 'bun:test';
+import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startServer, type StartedServer } from '../src/server/http.js';
 import { createHttpAccess, warnInsecureNetworkListener } from '../src/server/browser-authorization.js';
-import { createDatabaseOwner } from '../src/adapters/database-owner.js';
-import { productStoreFolder, knowledgeRootOf, storeDatabasePath } from '../src/product/store.js';
-import { startPreparedServer } from './prepared-server.js';
-import { requestStoreReset } from '../src/product/store-preparation.js';
-import { withManifestContract } from '../src/graph/manifest-contract.js';
-import { EMPTY_CONTRACT } from '../src/graph/contract.js';
 import { issueBrowserCode } from './browser-session.js';
 
-let home: string | undefined;
-let server: StartedServer | undefined;
+const home = mkdtempSync(join(tmpdir(), 'madarch-login-'));
+const appFolder = join(home, 'app');
+const options = { productHome: home, appFolder, port: 0, fillProcess: false, log: () => {} };
+let server: StartedServer;
 
-afterEach(async () => {
-  await server?.stop();
-  server = undefined;
-  if (home !== undefined) rmSync(home, { recursive: true, force: true });
-  home = undefined;
-});
-
-async function fixture(withProduct = false) {
-  const productHome = home = mkdtempSync(join(tmpdir(), 'madarch-login-'));
-  const appFolder = join(home, 'app');
+beforeAll(async () => {
   mkdirSync(join(appFolder, 'assets'), { recursive: true });
   writeFileSync(join(appFolder, 'login.html'), '<!doctype html><title>Sign in</title>');
   writeFileSync(join(appFolder, 'assets', 'login.js'), 'export {}');
   writeFileSync(join(appFolder, 'wiki-assets.json'), '{"login.html":{"file":"assets/login.js"}}');
-  const options = { productHome, appFolder, port: 0, fillProcess: false, log: () => {} };
-  if (withProduct) {
-    const folder = join(productHome, 'example');
-    mkdirSync(folder);
-    writeFileSync(join(folder, 'workspace.yaml'), 'schemaVersion: 1\nid: example\nname: Example\n');
-    server = await startPreparedServer(options);
-  } else server = await startServer(options);
-  return { options, productHome, url: server.url };
-}
+  server = await startServer(options);
+});
+
+afterAll(async () => {
+  await server?.stop();
+  rmSync(home, { recursive: true, force: true });
+});
 
 function exchange(url: string, body: unknown, origin = url) {
   return fetch(url + '/api/login', {
@@ -49,7 +34,7 @@ function exchange(url: string, body: unknown, origin = url) {
 }
 
 test('the HTTP entry refuses data requests before routing to the home or a product', async () => {
-  const { url } = await fixture();
+  const { url } = server;
   for (const [method, path] of [
     ['GET', '/'], ['GET', '/api/products'], ['POST', '/products/example/graphql'],
     ['GET', '/products/example/api/events'], ['GET', '/products/example/render/diagram'],
@@ -80,8 +65,8 @@ async function authenticatedOwner(home: string, cookie: string): Promise<string>
 }
 
 test('one POST wins a code exchange, and its persistent cookie signs in after restart', async () => {
-  const { options, productHome, url } = await fixture();
-  const code = await issueBrowserCode(productHome);
+  const { url } = server;
+  const code = await issueBrowserCode(home);
   expect(await fetch(url + '/login#code=' + code).then(response => response.status)).toBe(200);
   expect((await exchange(url, { code, author: 'anything' })).status).toBe(400);
   expect((await exchange(url, { code }, 'https://example.invalid')).status).toBe(403);
@@ -94,12 +79,12 @@ test('one POST wins a code exchange, and its persistent cookie signs in after re
   expect(session).toMatch(/Max-Age=[1-9]\d+/);
   expect(session).not.toContain('Secure');
   const headers = { cookie: cookies.map(cookie => cookie.split(';')[0]).join('; ') };
-  const originalOwnerId = await authenticatedOwner(productHome, session);
-  await server!.stop();
+  const originalOwnerId = await authenticatedOwner(home, session);
+  await server.stop();
   server = await startServer(options);
   expect(await fetch(server.url + '/api/products', { headers }).then(response => response.status)).toBe(200);
-  const nextSession = (await exchange(server.url, { code: await issueBrowserCode(productHome) })).headers.getSetCookie()[0]!;
-  expect(await authenticatedOwner(productHome, nextSession)).toBe(originalOwnerId);
+  const nextSession = (await exchange(server.url, { code: await issueBrowserCode(home) })).headers.getSetCookie()[0]!;
+  expect(await authenticatedOwner(home, nextSession)).toBe(originalOwnerId);
   for (const origin of [undefined, server.url, 'https://example.invalid']) {
     const requestHeaders = new Headers(headers);
     if (origin !== undefined) requestHeaders.set('origin', origin);
@@ -115,12 +100,11 @@ test('one POST wins a code exchange, and its persistent cookie signs in after re
 
 
 test('the single-product listener has the same closed entry', async () => {
-  const { options, productHome } = await fixture();
-  await server!.stop();
-  const folder = join(productHome, 'example');
+  await server.stop();
+  const folder = join(home, 'example');
   mkdirSync(folder);
   writeFileSync(join(folder, 'workspace.yaml'), 'schemaVersion: 1\nid: example\nname: Example\n');
-  const { productHome: _home, ...single } = options;
+  const single = { ...options, productHome: undefined };
   server = await startServer({ ...single, productFolder: folder });
   for (const path of ['/', '/api/products', '/api/openapi.json', '/api/events', '/api/status', '/sources']) {
     expect((await fetch(server.url + path, { redirect: 'manual' })).status, path).toBe(401);
@@ -128,28 +112,8 @@ test('the single-product listener has the same closed entry', async () => {
   expect((await fetch(server.url + '/login')).status).toBe(200);
 });
 
-test('product reset preserves the installation session and never puts authorization tables in the graph', async () => {
-  const { url, productHome } = await fixture(true);
-  const signedIn = await exchange(url, { code: await issueBrowserCode(productHome) });
-  expect(signedIn.status).toBe(204);
-  const cookies = signedIn.headers.getSetCookie().map(cookie => cookie.split(';')[0]!);
-  const headers = { cookie: cookies.join('; ') };
-  const graphStore = storeDatabasePath(productStoreFolder(join(productHome, 'example'), knowledgeRootOf(productHome)));
-  await requestStoreReset(graphStore, withManifestContract(EMPTY_CONTRACT));
-  expect((await fetch(url + '/api/products', { headers })).status).toBe(200);
-
-  const graph = await createDatabaseOwner({ store: graphStore, connectOnly: true });
-  try {
-    const found = await graph.run(tx => tx.query(
-      "SELECT tablename FROM pg_catalog.pg_tables WHERE tablename IN ('auth_principals', 'auth_login_codes', 'auth_browser_sessions')",
-    ));
-    expect(found.rows).toEqual([]);
-  } finally { await graph.close(); }
-});
-
 test('HTTPS adds Secure to the session cookie and network HTTP alone warns', async () => {
-  const { productHome } = await fixture();
-  const authorization = await openBrowserAuthorization(productHome);
+  const authorization = await openBrowserAuthorization(home);
   try {
     const access = createHttpAccess({
       authorization, appFolder: undefined, daemonToken: undefined,

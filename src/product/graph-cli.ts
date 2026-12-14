@@ -6,7 +6,8 @@ import { decodeValue, operationPath } from '../operations/http-values.js';
 import { operations } from '../operations/registry.js';
 import type { WorkImportReport } from '../operations/work.js';
 import { withSpan } from '../obs/trace.js';
-import { daemonUrl } from './daemon.js';
+import { exchangeLocalSignIn } from '../product-wiki/browser-session.js';
+import { daemonUrl, localSignInLink } from './daemon.js';
 import { productsHome } from './home.js';
 import { productInHome } from './list.js';
 import { whereAmI } from './lifecycle.js';
@@ -156,6 +157,10 @@ async function request(entry: Operation, options: LocationOptions, input: Record
     if (token !== undefined) {
       headers.set('authorization', `Bearer ${token}`);
       headers.set('x-madarch-argv', Buffer.from(JSON.stringify(argv), 'utf8').toString('base64url'));
+    } else if (productRoute !== undefined) {
+      const link = new URL(await localSignInLink(options.home));
+      if (link.origin !== url.origin) throw new Error('The local daemon address changed before the operation.');
+      for (const [name, value] of Object.entries(await exchangeLocalSignIn(link))) headers.set(name, value);
     }
     fetchOperation = (operation, address, body) => withSpan('cli.operation.request', { 'operation.id': operation.id }, () => fetch(address, {
       method: operation.method!, headers, redirect: 'error',

@@ -73,5 +73,5 @@ test("a start outlasts 8 s of a live child's slow start and reads readiness from
   if (!started.ok) return;
   expect(started.port).toBe(port);
   expect(started.reused).toBe(false);
-  expect((await fetch(`${started.url}/api/products`)).status).toBe(200);
+  expect((await fetch(`${started.url}/healthz`)).status).toBe(204);
 }, 60_000);

@@ -10,6 +10,8 @@ import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { authorizationStoreOf } from '../src/adapters/browser-authorization.js';
+import { browserSession } from './browser-session.js';
 import { ensureDaemon } from '../src/product/daemon.js';
 import { createDraft } from '../src/product/draft.js';
 import { manifestWithRepo } from '../src/product/manifest.js';
@@ -104,10 +106,10 @@ function catalogueShutdownFixture(): Fixture {
 /** Every PostgreSQL server this home's data folders record, by data folder and pid. */
 function servers(home: string): { dataDir: string; pid: number }[] {
   const knowledge = join(home, '.madarch', 'knowledge');
-  if (!existsSync(knowledge)) return [];
+  const graphStores = existsSync(knowledge) ? readdirSync(knowledge).map(id => join(knowledge, id, 'graph')) : [];
   const found: { dataDir: string; pid: number }[] = [];
-  for (const id of readdirSync(knowledge)) {
-    const dataDir = join(knowledge, id, 'graph', 'pgdata');
+  for (const store of [authorizationStoreOf(home), ...graphStores]) {
+    const { dataDir } = clusterPaths(store);
     try {
       const pid = Number(readFileSync(join(dataDir, 'postmaster.pid'), 'utf8').split('\n')[0]?.trim());
       if (Number.isInteger(pid) && pid > 1) found.push({ dataDir, pid });
@@ -148,9 +150,10 @@ async function noServers(home: string): Promise<void> {
 async function openStore(fix: Fixture, base: string): Promise<void> {
   // The kinds here are the ones the plugins finish alone: this case is about stopping the database server, never about
   // an agent, and the catalogue binds code.file's state machines to one, which a fill without an agent is refused for.
-  const started = await fetch(`${base}/api/fill-runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected: ['code.directory'], agent: null, tokenCap: null, pluginsOnly: true }) });
+  const read = await browserSession(new URL(base).origin, fix.home);
+  const started = await read(`${base}/api/fill-runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selected: ['code.directory'], agent: null, tokenCap: null, pluginsOnly: true }) });
   if (started.status !== 202) throw new Error(`the fill press answered ${String(started.status)}: ${await started.text()}`);
-  await waitUntil('the store PostgreSQL server to start', () => servers(fix.home).some((server) => alive(server.pid)), 30_000);
+  await waitUntil('the store PostgreSQL server to start', () => servers(fix.home).some((server) => server.dataDir !== clusterPaths(authorizationStoreOf(fix.home)).dataDir && alive(server.pid)), 30_000);
 }
 
 /** The home's server in the foreground (`madarch daemon-serve`), the server `madarch start` runs in the background. */
@@ -161,7 +164,7 @@ async function foreground(fix: Fixture): Promise<{ base: string; child: ReturnTy
   const base = `http://127.0.0.1:${String(port)}/products/${encodeURIComponent(fix.name)}`;
   const deadline = Date.now() + 60_000;
   for (;;) {
-    const answered = await fetch(`${base}/api/status`).then((response) => response.ok, () => false);
+    const answered = await fetch(new URL('/healthz', base)).then(response => response.status === 204, () => false);
     if (answered) return { base, child };
     if (Date.now() > deadline) throw new Error(`the foreground server answered nothing at ${base} within 60 s`);
     await Bun.sleep(100);
@@ -213,16 +216,17 @@ test('SIGTERM of the daemon stops the product PostgreSQL server', async () => {
 test('SIGTERM cancels a blocked watched catalogue before the daemon exits', async () => {
   const fix = catalogueShutdownFixture();
   const first = await daemon(fix);
+  const read = await browserSession(first.base, fix.home);
   const readyDeadline = Date.now() + 30_000;
   let published = false;
   while (Date.now() < readyDeadline) {
-    const response = await fetch(`${first.base}/products/${fix.name}/api/status`);
+    const response = await read(`/products/${fix.name}/api/status`);
     const status = await response.json() as { publication?: string };
     if (response.ok && status.publication === 'published') { published = true; break; }
     await Bun.sleep(100);
   }
   if (!published) throw new Error(`${fix.folder}:1: the initial catalogue was not published within 30000 ms`);
-  const recorded = servers(fix.home);
+  const recorded = servers(fix.home).filter(server => server.dataDir !== clusterPaths(authorizationStoreOf(fix.home)).dataDir);
   if (recorded.length !== 1) throw new Error(`${fix.home}:1: expected one prepared store, found ${JSON.stringify(recorded)}`);
   const dataDir = recorded[0]!.dataDir;
   const psql = join(postgresInstallFolder(fix.env), 'bin', postgresProgram('psql'));
@@ -278,10 +282,11 @@ test('SIGKILL of the daemon leaves no server after the next start, and opens the
     next = await restarting;
   }
   await waitUntil(`the server a killed daemon left to stop: ${JSON.stringify(before)}`, () => before.every((server) => !alive(server.pid)), 20_000);
-  const status = await fetch(`${next.base}/products/${fix.name}/api/status`);
+  const read = await browserSession(next.base, fix.home);
+  const status = await read(`/products/${fix.name}/api/status`);
   expect(status.status).toBe(200);
   const after = servers(fix.home);
-  expect(after.filter((server) => alive(server.pid)).length).toBeLessThanOrEqual(1);
+  expect(after.filter((server) => alive(server.pid)).length).toBeLessThanOrEqual(2);
 }, 120_000);
 test('madarch stop leaves a foreground home server\'s database alone', async () => {
   const fix = fixture();
@@ -293,7 +298,8 @@ test('madarch stop leaves a foreground home server\'s database alone', async () 
   await Bun.sleep(500);
   const after = servers(fix.home).filter((server) => alive(server.pid));
   if (after.length !== before.length) throw new Error(`madarch stop took the standalone serve's database: ${JSON.stringify(after)}`);
-  const status = await fetch(`${base}/api/status`);
+  const read = await browserSession(new URL(base).origin, fix.home);
+  const status = await read(`${base}/api/status`);
   if (status.status !== 200) throw new Error(`the standalone serve stopped answering: ${String(status.status)}`);
   serve.kill('SIGTERM');
   await serve.exited;

@@ -1,12 +1,14 @@
 #!/usr/bin/env bun
 import { exchangeLocalSignIn } from '../src/product-wiki/browser-session.js';
 import { localSignInUrl } from './local-sign-in.js';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { prepareStoreAcceptanceFixture } from './clean-install-fixture.js';
+import { authorizationStoreOf } from '../src/adapters/browser-authorization.js';
+import { clusterPaths } from '../src/adapters/postgres-cluster.js';
 import { postgresInstallFolder, postgresProgram } from '../src/adapters/postgres-builds.js';
 import { stopChildWithin } from '../src/product/child-stop.js';
 
@@ -96,7 +98,8 @@ function endTree(pid: number | undefined): void {
 async function runStep(label: string, command: string, parameters: string[], cwd: string = process.cwd(), env: NodeJS.ProcessEnv = process.env, timeoutMs: number = STEP_TIMEOUT_MS, echoStdout = true): Promise<{ status: number; stdout: string; stderr: string }> {
   // stderr, so CI shows where a walk is the moment it is there: stdout of a step is its own, and it is asked for later.
   process.stderr.write(`walk: ${label}\n`);
-  const child = spawn(command, shellParameters(parameters), { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32', shell: process.platform === 'win32' });
+  const shell = process.platform === 'win32' && command.toLowerCase().endsWith('.cmd');
+  const child = spawn(command, shell ? shellParameters(parameters) : parameters, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32', shell });
   let stdout = '';
   let stderr = '';
   child.stdout?.setEncoding('utf8').on('data', (part: string) => { stdout += part; if (echoStdout) process.stdout.write(part); });
@@ -117,31 +120,25 @@ const buildPlatform = (await runStep('build the platform package', 'bun', [packa
 if (buildPlatform !== 0) process.exit(buildPlatform);
 const buildWrapper = (await runStep('build the wrapper package', 'bun', [packageBuilder, '--version', '0.0.1', '--wrapper', '--local-walk', '--local-platform', platformKey, '--packages-dir', packages])).status;
 if (buildWrapper !== 0) process.exit(buildWrapper);
-const installCode = (await runStep('install the packages', 'npm', ['install', '--install-links', '--no-save', '--prefix', install, join(packages, 'madarch'), join(packages, `@madarch-${platformKey}`)])).status;
+const installCode = (await runStep('install the packages', process.platform === 'win32' ? 'npm.cmd' : 'npm', ['install', '--install-links', '--no-save', '--prefix', install, join(packages, 'madarch'), join(packages, `@madarch-${platformKey}`)])).status;
 if (installCode !== 0) process.exit(installCode);
 const npx = process.platform === 'win32' ? 'npx.cmd' : 'npx';
 const npxArgs = ['--yes', 'madarch'];
 const home = join(work, 'products');
 const env = { ...process.env, MADARCH_HOME: work, GIT_AUTHOR_NAME: 'Madarch Clean Walk', GIT_AUTHOR_EMAIL: 'walk@example.invalid', GIT_COMMITTER_NAME: 'Madarch Clean Walk', GIT_COMMITTER_EMAIL: 'walk@example.invalid' };
+function requireAuthorizationStopped(productsHome: string): void {
+  const pidFile = join(clusterPaths(authorizationStoreOf(productsHome)).dataDir, 'postmaster.pid');
+  if (existsSync(pidFile)) throw new Error(`${pidFile}:1: authorization PostgreSQL is still recorded after madarch stop`);
+}
 async function removeWork(): Promise<void> {
-  // Stop the home's background server after the foreground walk has ended too,
-  // on both success and failure, before deleting its files.
-  // Windows cannot unlink a running daemon's executable from the npm install.
-  const stopped = (await runStep('npx madarch stop (before removing the walk\'s folder)', npx, [...npxArgs, 'stop', '--home', home], install, env)).status;
-  if (stopped !== 0) throw new Error(`could not stop the walk's server before removing ${work} (exit ${stopped})`);
-  // The product's own store server is a process of its own, and it outlives the daemon that started it: the walk's
-  // scratch folder is named in its command line, so a walk stops what still names the folder before the folder goes
-  // (measured: a `postgres -D <scratch>/…/pgdata` left after `madarch stop`). The Windows foreground
-  // tree and its clusters have already been explicitly stopped and awaited by finish().
-  if (process.platform !== 'win32') spawnSync('pkill', ['-f', work], { stdio: 'ignore' });
-  await new Promise((done) => setTimeout(done, 500));
-  for (let attempt = 0; attempt < 20; attempt++) {
-    try { rmSync(work, { recursive: true, force: true }); return; }
-    catch (error) {
-      if (attempt === 19 || process.platform !== 'win32') throw error;
-      await new Promise((done) => setTimeout(done, 100));
-    }
+  for (const productsHome of [home, join(work, 'clean-start', 'products')]) {
+    if (!existsSync(productsHome)) continue;
+    // The release artifact remains available even if an earlier removal partially deleted the installed wrapper.
+    const stopped = (await runStep('madarch stop before removing the walk folder', binary, ['stop', '--home', productsHome], process.cwd(), env)).status;
+    if (stopped !== 0) throw new Error(`could not stop the walk's server before removing ${work} (exit ${stopped})`);
+    requireAuthorizationStopped(productsHome);
   }
+  rmSync(work, { recursive: true, force: true, maxRetries: process.platform === 'win32' ? 20 : 0, retryDelay: 100 });
 }
 /** One port nothing on this machine holds right now: the port the walk's own server is named on, never 4180. */
 async function freePort(): Promise<number> {
@@ -331,6 +328,7 @@ async function serveCheck(): Promise<void> {
     // The stop names on stderr why it failed: the walk's own message carries those words, since the CI summary shows
     // the error and not the commands' output.
     if (stopped.status !== 0 || !stopped.stdout.includes('stopped')) throw new Error(`npx madarch stop did not stop the server the walk started (exit ${stopped.status})${stopped.stderr.trim() === '' ? '' : `: ${stopped.stderr.trim()}`}`);
+    requireAuthorizationStopped(productsHome);
     const status = await runMadarch('status', ['--home', productsHome]);
     if (status.status !== 0 || status.stdout.trim() !== 'not running') throw new Error(`npx madarch status still reports a server after the walk stopped it: ${status.stdout.trim()}`);
   };
@@ -531,6 +529,7 @@ async function serveCheck(): Promise<void> {
     await checkHomeServe(facts.folder, home, 'not-filled', port);
     console.log(`Fresh unfilled product reopened by npx madarch start: ${facts.folder}`);
     const restarted = await runMadarch('start', ['--home', home, '--port', String(port)]);
+    if (restarted.status === 0) await signIn(home, facts.url);
     if (restarted.status !== 0 || !await waitForProduct(facts.url)) throw new Error(`${facts.folder}:1: could not restart the daemon after the fresh foreground check (exit ${restarted.status})${daemonTail()}`);
     // The preparation page's isolation question, answered on that page just before the person presses Fill there.
     await answerIsolation(facts.url);
