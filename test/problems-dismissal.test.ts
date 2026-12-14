@@ -24,14 +24,19 @@ describe('a dismissal is a file of the product', () => {
     const git = (...args: string[]) => execFileSync('git', args, { cwd: product, env, encoding: 'utf8' }).trim();
     try {
       git('init', '-q');
-      const clients = [undefined, { tokenId: crypto.randomUUID(), clientName: 'Editor script' }];
-      for (const client of clients) {
+      const clients = [
+        { client: undefined, committer: 'madarch' },
+        { client: { tokenId: crypto.randomUUID(), clientName: 'Editor script' }, committer: 'Editor script' },
+        { client: { tokenId: crypto.randomUUID(), clientName: 'Nightly\r\n<editor>' }, committer: 'Nightly editor' },
+        { client: { tokenId: crypto.randomUUID(), clientName: '<>' }, committer: 'madarch delegated client' },
+      ];
+      for (const { client, committer } of clients) {
         const file = 'record.md';
         writeFileSync(join(product, file), client?.clientName ?? 'Direct edit');
         const result = await commitFiles(product, [file], 'Record a decision', author, env, client);
         expect(result.committed, result.note).toBe(true);
         expect(git('show', '-s', '--format=%an%n%ae%n%cn%n%ce%n%B', result.commit!)).toBe([
-          author.name, author.email, client?.clientName ?? 'madarch',
+          author.name, author.email, committer,
           client === undefined ? 'madarch@localhost' : client.tokenId + '@clients.madarch.invalid',
           'Record a decision',
         ].join('\n'));

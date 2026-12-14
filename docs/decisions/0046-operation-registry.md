@@ -137,6 +137,10 @@ parent UIDs. It validates the roles and their endpoint kinds in the product
 catalogue and writes the vertex and its identity edges in one graph
 transaction. The operation's create permission covers the child and its
 identity edges. The creator of the parent has no bearing on that permission.
+A delegated delete may retract the issuing source's existence assertion on
+the child's key edges. The parent and other relations retain their existing
+permissions. A cardinality violation returns a conflict, and deleting a
+parent with active restricted children returns a parent-delete conflict.
 The graph write is fenced against catalogue publication. A caller can also
 pin the revision with `catalogueRevision` from `graph schema`'s
 `_meta.catalogueRevision` and receives a revision conflict if it has changed.
@@ -151,5 +155,6 @@ person's identity. It requires a person credential. The shared commit writer
 uses the person as Git Author and madarch as Git Committer. When called by an
 operation authorized to commit on behalf of a person, it uses that person
 as Author and the authenticated client label as Committer, with no duplicate
-co-author trailer. The published token grant currently allows graph
+co-author trailer. Git-specific normalization keeps stored client labels
+usable as commit identities. The published token grant currently allows graph
 operations and offers no delegated Git-writing operation.

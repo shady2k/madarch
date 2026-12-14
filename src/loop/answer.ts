@@ -53,6 +53,13 @@ async function insideRepository(productFolder: string, env: NodeJS.ProcessEnv): 
   }
 }
 
+function gitClientName(label: string): string {
+  const name = label.replaceAll('<', '').replaceAll('>', '').replaceAll('\r\n', ' ').replaceAll('\r', ' ').replaceAll('\n', ' ').trim();
+  // Git strips whitespace and punctuation at both ends of an identity.
+  const usable = Array.from(name).some(character => character.charCodeAt(0) > 32 && !".,:;\"\\'".includes(character));
+  return usable ? name : 'madarch delegated client';
+}
+
 /** Commits the files with the person as author. A delegated caller supplies its authenticated client. */
 export async function commitFiles(productFolder: string, files: readonly string[], message: string, by: Author, env: NodeJS.ProcessEnv = process.env, client?: Pick<DelegatedPrincipal, 'tokenId' | 'clientName'>): Promise<Committed> {
   const top = await insideRepository(productFolder, env);
@@ -66,7 +73,7 @@ export async function commitFiles(productFolder: string, files: readonly string[
       ...env,
       GIT_AUTHOR_NAME: by.name,
       GIT_AUTHOR_EMAIL: by.email,
-      GIT_COMMITTER_NAME: client?.clientName ?? 'madarch',
+      GIT_COMMITTER_NAME: client === undefined ? 'madarch' : gitClientName(client.clientName),
       GIT_COMMITTER_EMAIL: client === undefined ? 'madarch@localhost' : client.tokenId + '@clients.madarch.invalid',
     });
     return { committed: true, commit: await git(productFolder, ['rev-parse', 'HEAD'], env) };

@@ -290,8 +290,8 @@ test('the published create operation uses declared key edges and preserves deleg
     // The second edge exceeds the published cardinality after the writer has
     // attempted the new birth. Even its raw identity must be rolled back.
     const overCapacity = await create({ ...input, values: { order: 2, title: 'Must roll back' } });
-    expect(overCapacity.status).toBeGreaterThanOrEqual(400);
-    expect(await overCapacity.json()).toHaveProperty('error.code');
+    expect(overCapacity.status).toBe(409);
+    expect(await overCapacity.json()).toMatchObject({ error: { code: 'CONFLICT', message: expect.stringContaining('item-parent') } });
     const result = await graph.run(tx => tx.query(`SELECT child.uid::text AS child, parent.uid::text AS parent
       FROM edge e JOIN entity k ON k.id=e.entity_id JOIN node child ON child.id=e.from_node
       JOIN node parent ON parent.id=e.to_node WHERE k.name='item-parent' AND child.uid=$1::uuid`, [original.entity.uid]));
@@ -311,4 +311,21 @@ test('the published create operation uses declared key edges and preserves deleg
   const changed = await edit.json();
   expect(changed.delegation).toMatchObject({ client: 'Item editor', id: editorGrant.access.id });
   expect(changed.entity.assertions).toEqual(expect.arrayContaining(original.entity.assertions));
+
+  const restricted = await send('DELETE', {}, parent.entity.uid);
+  expect(restricted.status).toBe(409);
+  expect(await restricted.json()).toMatchObject({ error: { code: 'PARENT_DELETE_RESTRICTED' } });
+  const removalGrant = await issue('Item remover', ['delete']);
+  expect(removalGrant.status, await removalGrant.clone().text()).toBe(201);
+  const removalHeaders = { ...headers, authorization: 'Bearer ' + (await removalGrant.json()).token };
+  const blockedParent = await fetch(base + '/' + parent.entity.uid, {
+    method: 'DELETE', headers: removalHeaders, body: JSON.stringify({ kind: 'note' }),
+  });
+  expect(blockedParent.status).toBe(403);
+  const removed = await fetch(base + '/' + original.entity.uid, {
+    method: 'DELETE', headers: removalHeaders, body: JSON.stringify({ kind: 'item' }),
+  });
+  expect(removed.status, await removed.clone().text()).toBe(200);
+  expect((await list()).entities.map((entity: { uid: string }) => entity.uid)).toEqual([sibling.entity.uid]);
+  expect(await readNote(parent.entity.uid)).toMatchObject({ id: parent.entity.uid });
 }, 60_000);

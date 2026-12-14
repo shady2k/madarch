@@ -165,11 +165,11 @@ export async function authoredEntity(tx: OuterTransaction, manifest: KindsManife
     const properties = Object.keys(fields);
     const permissions = [...admitted.permissions];
     if (properties.length > 0) permissions.push({ kind: 'system.operation', properties, assert: true, retractOwn: false });
-    if (action === 'create' && delegation !== undefined) {
-      // Creating a child includes its immutable identity edges. The grant still
-      // has to permit the child itself, and it cannot edit or retire the parent.
+    if (delegation !== undefined && (action === 'create' || action === 'delete')) {
+      // Each operation may change the existence of the child's identity edges.
+      // Retraction still applies only to streams owned by the bound source.
       for (const role of vertex!.keyEdges ?? []) {
-        permissions.push({ kind: role.edge, properties: ['$exists'], assert: true, retractOwn: false });
+        permissions.push({ kind: role.edge, properties: ['$exists'], assert: action === 'create', retractOwn: action === 'delete' });
       }
     }
     bindWriteCapability(tx, { ...admitted, permissions });
