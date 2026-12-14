@@ -117,6 +117,7 @@ type CatalogueEntity implements Entity {
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String!
+  many: String!
   title: String
   definition: String
   group: String!
@@ -150,6 +151,7 @@ type CatalogueEntityEdge {
 
 type CatalogueField {
   name: String!
+  label: String
   type: String!
   nullable: Boolean!
   producers: [String!]!
@@ -273,6 +275,7 @@ type DemoTouchedEdge {
 
 type Detail {
   name: String!
+  label: String
   type: String!
   key: Boolean!
   value: JSON

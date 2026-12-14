@@ -111,10 +111,12 @@ test('authored creation submits the published key-edge role separately from fiel
     await view.render(context('create', {
       name: 'note', fields: [{ name: 'title', type: 'text' }], keyEdgeRoles: ['parent'],
     }, true, []));
-    await view.click(view.button('New')!);
+    await view.click(view.button('Create')!);
+    expect(document.body.querySelector('[data-testid="authored-create-dialog"]')).not.toBeNull();
+    const submitInDialog = document.body.querySelector('[data-testid="authored-create-dialog"] button[type="submit"]') as HTMLButtonElement;
     await view.type('title', 'A child note');
     await view.type('Parent UID for parent', parent);
-    await view.click(view.button('Save')!);
+    await view.click(submitInDialog);
     expect(calls).toEqual([{ kind: 'note', values: { title: 'A child note' }, keyEdges: { parent } }]);
   } finally {
     await view.close();
