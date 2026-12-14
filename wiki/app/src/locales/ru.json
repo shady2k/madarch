@@ -92,6 +92,7 @@
     "required": "Введите значение.",
     "unset": "Не задано",
     "new": "Создать",
+    "createTitle": "Создать: {{kind}}",
     "edit": "Изменить",
     "delete": "Удалить",
     "save": "Сохранить",
@@ -513,6 +514,8 @@
       "none": "Ни один вид пока не объявляет зависимостей."
     },
     "aboutKind": "О виде",
+    "viewRecords": "Записи",
+    "kindViewMode": "Режим просмотра",
     "files": {
       "area": "Площадь",
       "lines": "Строки",
@@ -725,8 +728,17 @@
     "searchButton": "Найти",
     "tableFilter": "Фильтр",
     "tableSearch": "Поиск по записям",
-    "tableClear": "Сбросить фильтры",
+    "tableClear": "Сбросить",
+    "tableResetFilters": "Сбросить фильтры",
+    "tableCount_one": "{{count}} запись",
+    "tableCount_few": "{{count}} записи",
+    "tableCount_many": "{{count}} записей",
+    "tableCount_other": "{{count}} записей",
+    "tableCountFiltered": "Найдено {{shown}} из {{total}}",
     "tableEmpty": "Пока нет записей",
+    "tableEmptyHint": "Создайте первую запись вручную или запустите заполнение из источников продукта.",
+    "tableNoMatches": "Ничего не найдено",
+    "tableNoMatchesHint": "По текущему запросу записей нет.",
     "tableFacetEmpty": "значение не указано",
     "textEmpty": "Описание пока не написано.",
     "source": {
@@ -2175,7 +2187,8 @@
     "kinds": "Виды, которые просил этот прогон ({{count}})"
   },
   "fillKind": {
-    "button": "Заполнить этот вид"
+    "button": "Заполнить",
+    "ariaLabel": "Заполнить вид «{{kind}}»"
   },
   "settings": {
     "access": {

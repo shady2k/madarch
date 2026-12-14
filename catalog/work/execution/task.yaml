@@ -69,6 +69,9 @@ details:
 fields:
 - name: tracker
   type: text
+  labels:
+    en: Tracker
+    ru: Трекер
   binding:
     agent: The tracker the task is written in, such as the product’s own journal or
       a Git host.
@@ -82,36 +85,57 @@ fields:
       the task's natural key.
 - name: title
   type: text
+  labels:
+    en: Title
+    ru: Название
   binding:
     agent: What the task is, in one line, as its author words it.
 - name: description
   type: text
   nullable: true
+  labels:
+    en: Description
+    ru: Описание
   binding:
     agent: What has to change and how a reader sees that it is done, in the words
       of the task.
 - name: status
   type: value-set-value
   nullable: true
+  labels:
+    en: Status
+    ru: Статус
   binding:
     agent: Where the task stands, as the tracker keeps it.
 - name: priority
   type: value-set-value
   nullable: true
+  labels:
+    en: Priority
+    ru: Приоритет
   binding:
     agent: The priority level set by the product owner; suggested by the configured method, WSJF by default.
 - name: scope
   type: text
   nullable: true
+  labels:
+    en: Scope
+    ru: Область
   binding:
     agent: What the task covers and what it leaves out, in one or two sentences.
 - name: done_criterion
   type: text
   nullable: true
+  labels:
+    en: Done criterion
+    ru: Критерий готовности
   binding:
     agent: What has to hold for the task to be done, in the words of its acceptance.
 - name: labels
   type: value-set-value-list
+  labels:
+    en: Labels
+    ru: Метки
   schema:
     $schema: https://json-schema.org/draft/2020-12/schema
     $ref: urn:madarch:value-type:value-set-value-list:v1
@@ -121,6 +145,9 @@ fields:
 - name: queue_position
   type: integer
   nullable: true
+  labels:
+    en: Queue position
+    ru: Позиция в очереди
   binding:
     agent: The position of this work among work at the same priority level; a smaller number comes first.
 key:

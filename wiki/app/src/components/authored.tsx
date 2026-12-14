@@ -1,5 +1,7 @@
-import { useId, useState, type ReactElement } from 'react';
+import { useCallback, useId, useRef, useState, type ReactElement } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import { PlusIcon } from 'lucide-react';
 import { CATALOGUE_KIND } from '../../../../src/page-contract/index.js';
 import { entityAddress } from '../address.js';
 import { postQuery } from '../client.js';
@@ -7,13 +9,16 @@ import { CommandError, offlineWords, writeAuthored } from './command.js';
 import type { SectionContext } from './types.js';
 import { Button } from './ui/button.js';
 import { ConfirmationPanel } from './ui/confirmation-panel.js';
+import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from './ui/dialog.js';
 import { Input } from './ui/input.js';
+import { usePageAction, useRegisterCreateAuthored } from './ui/page-actions.js';
 import { RadioGroup, RadioGroupItem } from './ui/radio-group.js';
 import { Textarea } from './ui/textarea.js';
 import { FieldLabel, Form, InlineGroup, Paragraph, Stack, Text } from './ui/typography.js';
 
 interface Field {
   readonly name: string;
+  readonly label?: string | null;
   readonly type: string;
   readonly nullable?: boolean;
   readonly key?: boolean;
@@ -42,13 +47,18 @@ function fieldText(field: Field): string {
   return field.type === 'json' ? JSON.stringify(field.value, null, 2) : String(field.value);
 }
 
-function AuthoredForm({ context, kind, fields, keyEdgeRoles = [], entity, close }: {
+function fieldDisplayLabel(field: Field): string {
+  return typeof field.label === 'string' && field.label !== '' ? field.label : field.name;
+}
+
+function AuthoredForm({ context, kind, fields, keyEdgeRoles = [], entity, close, inDialog = false }: {
   readonly context: SectionContext;
   readonly kind: string;
   readonly fields: readonly Field[];
   readonly keyEdgeRoles?: readonly string[];
   readonly entity?: EditData;
   readonly close: () => void;
+  readonly inDialog?: boolean;
 }): ReactElement {
   const { t } = useTranslation();
   const id = useId();
@@ -67,7 +77,7 @@ function AuthoredForm({ context, kind, fields, keyEdgeRoles = [], entity, close 
     setError(null);
     try {
       const answer = await postQuery<{ entity: Snapshot | null }>(context.base, `query ReloadAuthored($id: ID!, $lang: String) {
-        entity(id: $id, lang: $lang) { revision details { name type key value } }
+        entity(id: $id, lang: $lang) { revision details { name label type key value } }
       }`, { id: entity.id, lang: context.language });
       if (answer.offline === true) throw new Error(offlineWords());
       const fresh = answer.data?.entity;
@@ -152,7 +162,7 @@ function AuthoredForm({ context, kind, fields, keyEdgeRoles = [], entity, close 
     }
   }
 
-  return <Form aria-label={t(entity === undefined ? 'authored.new' : 'authored.edit')} onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+  const fieldInputs = <>
     {shown.map((field, index) => {
       const fieldId = `${id}-${index}`;
       const locked = snapshot !== undefined && field.key === true;
@@ -170,7 +180,7 @@ function AuthoredForm({ context, kind, fields, keyEdgeRoles = [], entity, close 
         onInput: (event: { currentTarget: { value: string } }) => change(event.currentTarget.value) };
       const boolean = field.type === 'boolean' && !locked;
       return <Stack layout="text" key={field.name}>
-        <FieldLabel id={`${fieldId}-label`} htmlFor={boolean ? undefined : fieldId}>{field.name}{field.nullable === false && <Text aria-hidden="true"> *</Text>}</FieldLabel>
+        <FieldLabel id={`${fieldId}-label`} htmlFor={boolean ? undefined : fieldId}>{fieldDisplayLabel(field)}{field.nullable === false && <Text aria-hidden="true"> *</Text>}</FieldLabel>
         {boolean ? <RadioGroup {...validity} aria-labelledby={`${fieldId}-label`} aria-required={field.nullable === false}
           disabled={busy} value={value || 'unset'} onValueChange={(next) => change(next === 'unset' ? '' : next)}>
           {(field.nullable === false ? ['true', 'false'] : ['unset', 'true', 'false']).map((option) => (
@@ -201,11 +211,32 @@ function AuthoredForm({ context, kind, fields, keyEdgeRoles = [], entity, close 
       </Stack>;
     })}
     {error !== null && !shown.some((field) => field.name === error.field) && <Paragraph role="alert">{error.message}</Paragraph>}
-    <InlineGroup>
-      <Button type="submit" variant="default" size="default" disabled={busy || conflicts.size > 0}
-        disabledReason={t(busy ? 'authored.actionInProgress' : 'authored.reloadConflicts')}>{t(busy ? 'authored.saving' : 'authored.save')}</Button>
-      <Button type="button" variant="ghost" size="default" disabled={busy} disabledReason={t('authored.actionInProgress')} onClick={close}>{t('authored.cancel')}</Button>
-    </InlineGroup>
+  </>;
+
+  const submitButton = (
+    <Button type="submit" variant="default" size="default" disabled={busy || conflicts.size > 0}
+      disabledReason={t(busy ? 'authored.actionInProgress' : 'authored.reloadConflicts')}>
+      {t(busy ? 'authored.saving' : (entity === undefined && inDialog ? 'authored.new' : 'authored.save'))}
+    </Button>
+  );
+  const cancelButton = (
+    <Button type="button" variant="ghost" size="default" disabled={busy} disabledReason={t('authored.actionInProgress')} onClick={close}>
+      {t('authored.cancel')}
+    </Button>
+  );
+
+  if (inDialog) {
+    return (
+      <Form dialog aria-label={t(entity === undefined ? 'authored.new' : 'authored.edit')} onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+        <DialogBody>{fieldInputs}</DialogBody>
+        <DialogFooter>{cancelButton}{submitButton}</DialogFooter>
+      </Form>
+    );
+  }
+
+  return <Form aria-label={t(entity === undefined ? 'authored.new' : 'authored.edit')} onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+    {fieldInputs}
+    <InlineGroup>{submitButton}{cancelButton}</InlineGroup>
   </Form>;
 }
 
@@ -218,7 +249,17 @@ export function AuthoredSection({ context }: { readonly context: SectionContext 
   const [action, setAction] = useState<'form' | EditData | null>(null);
   const [error, setError] = useState<Error | null>(null);
   const [busy, setBusy] = useState(false);
-  if (nav?.authored !== true || nav.entryId === null || (!creating && entity?.revision == null)) return null;
+
+  const canShow = nav?.authored === true && nav.entryId !== null && (creating || entity?.revision != null);
+  const actionTarget = usePageAction(creating && canShow, 'create-authored', 30);
+  const returnFocusTo = useRef<HTMLElement | null>(null);
+  const openCreate = useCallback((trigger?: HTMLElement | null) => {
+    returnFocusTo.current = trigger ?? (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    setAction('form');
+  }, []);
+  useRegisterCreateAuthored(creating && canShow ? openCreate : null);
+
+  if (!canShow || nav === undefined || nav.entryId === null) return null;
   const { kind, entryId } = nav;
   const close = (): void => { setAction(null); setError(null); };
 
@@ -234,6 +275,57 @@ export function AuthoredSection({ context }: { readonly context: SectionContext 
     } finally {
       setBusy(false);
     }
+  }
+
+  if (creating) {
+    const trigger = (
+      <Button
+        type="button"
+        variant="default"
+        size="default"
+        disabled={context.busy}
+        disabledReason={t('authored.loading')}
+        onClick={(event) => { openCreate(event.currentTarget); }}
+        data-testid="create-authored"
+      >
+        <PlusIcon size={14} aria-hidden="true" />
+        {t('authored.new')}
+      </Button>
+    );
+    return (
+      <>
+        {actionTarget === null ? trigger : createPortal(trigger, actionTarget)}
+        <Dialog open={action === 'form'} onOpenChange={(open) => { if (!open) close(); }}>
+          <DialogContent
+            closeLabel={t('authored.cancel')}
+            data-testid="authored-create-dialog"
+            onCloseAutoFocus={(event) => {
+              const target = returnFocusTo.current;
+              returnFocusTo.current = null;
+              if (target !== null && target.isConnected) {
+                event.preventDefault();
+                target.focus();
+              }
+            }}
+          >
+            <DialogHeader>
+              <DialogTitle>{t('authored.createTitle', { kind: nav.one })}</DialogTitle>
+            </DialogHeader>
+            {action === 'form' && (
+              <AuthoredForm
+                key={kind}
+                context={context}
+                kind={kind}
+                fields={catalogue?.fields ?? []}
+                keyEdgeRoles={catalogue?.keyEdgeRoles ?? []}
+                close={close}
+                inDialog
+              />
+            )}
+          </DialogContent>
+        </Dialog>
+      </>
+    );
   }
 
   if (action === 'form') return <AuthoredForm key={entity?.id ?? kind} context={context} kind={kind} fields={catalogue?.fields ?? []}
@@ -253,7 +345,7 @@ export function AuthoredSection({ context }: { readonly context: SectionContext 
   }
   return <InlineGroup>
     <Button type="button" variant="default" size="default" disabled={context.busy} disabledReason={t('authored.loading')}
-      onClick={() => setAction('form')}>{t(creating ? 'authored.new' : 'authored.edit')}</Button>
+      onClick={() => setAction('form')}>{t('authored.edit')}</Button>
     {entity !== undefined && <Button type="button" variant="ghost" size="default" disabled={context.busy} disabledReason={t('authored.loading')}
       onClick={() => setAction(entity)}>{t('authored.delete')}</Button>}
   </InlineGroup>;

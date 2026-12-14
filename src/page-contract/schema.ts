@@ -228,6 +228,7 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
       /** The table's header stays at the top of the region that scrolls the page, so a long list keeps its columns named. */
       stickyHeader: { type: 'boolean' },
       searchInHeader: { type: 'boolean' },
+      autoColumns: { type: 'boolean' },
       filterFields: {
         type: 'array',
         items: {

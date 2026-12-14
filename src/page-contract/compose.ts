@@ -128,6 +128,8 @@ export interface PageComposition {
   /** Where the page's own way into that journal stands: the template says, and the top is the default. */
   readonly journalLink?: JournalLinkPlace;
   readonly kindRecords?: { readonly id: string };
+  /** A catalogue kind page that supports switching between its records list and its "About kind" description. */
+  readonly catalogueView?: { readonly id: string; readonly view: 'records' | 'about' };
 }
 
 /** The alias one section's data answers under. */
@@ -297,15 +299,32 @@ export function composePage(bootstrap: Bootstrap, address: PageAddress, onlySect
   const role = address.role ?? EVERY_ROLE;
   const lang = address.lang;
   const visible = resolved.resolved.sections.filter((section) => sectionShownFor(section, role));
-  const kindId = address.kind === CATALOGUE_KIND && address.view === 'records' ? address.id : undefined;
-  const records = kindId === undefined ? undefined
+  const catalogueId = address.kind === CATALOGUE_KIND ? address.id : undefined;
+  const recordsSection = catalogueId === undefined ? undefined
     : visible.find((section) => section.component === 'table' && (section.id === 'records' || section.params['path'] === 'instances'));
+  const catalogueView = catalogueId !== undefined && recordsSection !== undefined
+    ? { id: catalogueId, view: address.view === 'records' ? 'records' as const : 'about' as const }
+    : undefined;
+  const kindId = address.kind === CATALOGUE_KIND && address.view === 'records' ? address.id : undefined;
+  const records = kindId === undefined ? undefined : recordsSection;
   // Reuse the table and commands from the product's own template, including the templates of existing products.
   const kindRecords = records === undefined || kindId === undefined ? undefined : { id: kindId };
-  const pageSections = records === undefined ? visible : [
-    ...visible.filter((section) => section.component === 'header' || section.component === 'stats-strip' || section.component === 'fill-kind'),
-    records,
+  const recordsForView: PageSection | undefined = records === undefined ? undefined : {
+    ...records,
+    title: undefined,
+    params: { ...records.params, compactToolbar: true },
+  };
+  const headerForView = (section: PageSection): PageSection => {
+    if (section.component !== 'header') return section;
+    const titlePath = section.params['titlePath'];
+    if (titlePath !== undefined && titlePath !== 'label') return section;
+    return { ...section, params: { ...section.params, titlePath: 'many', fallbackTitlePath: 'label' } };
+  };
+  const pageSections = recordsForView === undefined ? visible : [
+    ...visible.filter((section) => section.component === 'header').map(headerForView),
+    ...visible.filter((section) => section.component === 'stats-strip' || section.component === 'fill-kind'),
     ...visible.filter((section) => section.component === 'authored' && section.params['mode'] === 'create'),
+    recordsForView,
   ];
   const sections = onlySection === undefined ? pageSections : pageSections.filter(section => section.id === onlySection);
   const subjectSections = sections.filter((section) => section.on === 'subject' && (section.query ?? '').trim() !== '');
@@ -424,7 +443,9 @@ export function composePage(bootstrap: Bootstrap, address: PageAddress, onlySect
     template, operation, variables: values, sections: composed, findings,
     ...(routeParams.length === 0 ? {} : { routeParams: Object.fromEntries(routeParams) }),
     ...(onlySection === undefined ? {} : { variableNames: declared.map(([name]) => name) }),
-    ...(journal === undefined ? {} : { journal, journalLink: resolved.resolved.journalLink }), ...(kindRecords === undefined ? {} : { kindRecords }),
+    ...(journal === undefined ? {} : { journal, journalLink: resolved.resolved.journalLink }),
+    ...(kindRecords === undefined ? {} : { kindRecords }),
+    ...(catalogueView === undefined ? {} : { catalogueView }),
   };
 }
 

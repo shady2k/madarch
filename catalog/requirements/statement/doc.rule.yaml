@@ -29,11 +29,17 @@ fields:
     agent: The name the rule is known by, such as Orders over the limit need approval; it is the rule's key.
 - name: statement
   type: text
+  labels:
+    en: Statement
+    ru: Формулировка
   binding:
     agent: The rule itself, in one sentence a person can check.
 - name: rationale
   type: text
   nullable: true
+  labels:
+    en: Rationale
+    ru: Обоснование
   binding:
     agent: 'Why the rule holds: the law, the policy or the need behind it.'
 key:
