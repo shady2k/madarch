@@ -1,27 +1,36 @@
 /**
  * `madarch catalogue update` (ALX-3472; the review's second finding): a rule the engine's starter catalogue gained
  * reaches a product that already existed only through the product's own `madarch/catalog.yaml`, and the Problems page
- * runs the rules that file declares. This command writes exactly the starter rules the product does not declare: the
- * product's own rules stand as written, a rule it switched off stays switched off, and its kinds, edges and words are
- * left alone.
+ * runs the rules that file declares. The product's own rules stand as written, including disabled rules.
  *
  * The same command carries the concept-id registry (ALX-3997): a product made before the starter set declared
  * `catalog.concept-authorities` and `catalog.concept-prefixes` gains both maps with the starter's own words, and a
  * product that declares either map keeps its own entries and gains only the starter's remaining ones.
  */
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { isMap, parseDocument } from 'yaml';
 import { updateProductCatalogue } from '../src/product/manifest.js';
 import { CATALOG_FILES } from '../src/knowledge/catalog-assets.js';
+import { starterFilesFor } from '../src/knowledge/seed.js';
+import { starterTemplateOf } from '../src/knowledge/starter-templates.js';
 import { readKinds } from '../src/product/manifest/kinds.js';
 import { createDraft } from '../src/product/draft.js';
 import { gitEnv } from './git-env.js';
 import { SAMPLE_IDENTITY } from './knowledge-fixture.js';
+import { publishValidatedManifests, readPublishedManifest, validateProductManifests } from '../src/graph/manifest-publication.js';
+import { publicationContractOf } from '../src/graph/publication-contract.js';
+import { createTestDatabaseOwner } from './test-database.js';
+import { createManifestWatch } from '../src/product/manifest-watch.js';
 
 const STARTER = CATALOG_FILES['catalog.yaml']!;
+const STEP_DECLARATION = 'requirements/statement/use-case-step.yaml';
+const CURRENT_STEP = CATALOG_FILES[STEP_DECLARATION]!;
+// The former shipped declaration, before person authorship and the local concept id.
+const OLD_STEP = readFileSync(new URL('./fixtures/catalogue-update/use-case-step.yaml', import.meta.url), 'utf8');
+const BEFORE_AUTHORSHIP = OLD_STEP.replace('id: practice.', 'id: local.').replace('parentKind: doc.use-case', 'parentKind: use-case');
 /** The starter catalogue as it stood before this change: the same file without the rule an agent's question needs. */
 const OLD_STARTER = STARTER.split('\n').filter(line => !line.trimStart().startsWith('wiki.open-question:')).join('\n');
 /**
@@ -257,5 +266,106 @@ describe('updating a product catalogue', () => {
     const outcome = updateProductCatalogue({ productFolder: folder });
     expect(outcome.exit).toBe(2);
     expect(outcome.errors[0]).toContain('madarch/catalog.yaml');
+  });
+
+  test('the server publishes an upgraded kind in a legacy catalogue without migrating its registry', async () => {
+    const home = join(folder, 'products');
+    const made = createDraft({ home, name: 'legacy', template: 'none', gitEnv: gitEnv(SAMPLE_IDENTITY) });
+    if (made.outcome !== 'created') throw new Error(JSON.stringify(made));
+    const product = made.folder;
+    const template = { ...starterTemplateOf('everything')!, kinds: ['doc.use-case', 'use-case-step'] };
+    for (const file of starterFilesFor(template)) {
+      if (file.path !== 'madarch/catalog.yaml' && !file.path.startsWith('madarch/kinds/')) continue;
+      const path = join(product, file.path);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, file.content);
+    }
+    const step = join(product, 'madarch/kinds', STEP_DECLARATION);
+    const catalog = join(product, 'madarch/catalog.yaml');
+    const metadata = withoutRegistry(readFileSync(catalog, 'utf8'));
+    const otherKind = join(product, 'madarch/kinds/requirements/statement/doc.use-case.yaml');
+    const legacyOtherKind = readFileSync(otherKind, 'utf8').replace('id: local.', 'id: practice.');
+    writeFileSync(otherKind, legacyOtherKind);
+    writeFileSync(catalog, metadata);
+    writeFileSync(step, OLD_STEP);
+    const before = validateProductManifests(product);
+    if (!before.ok || before.value === undefined) throw new Error(JSON.stringify(before));
+    const owner = await createTestDatabaseOwner({ graphContract: publicationContractOf(before.value.manifest) });
+    const published = Promise.withResolvers<void>();
+    let watch: ReturnType<typeof createManifestWatch> | undefined;
+    try {
+      await publishValidatedManifests(owner, before.value);
+      const publishedStep = async () => (await readPublishedManifest(owner))?.kinds.get('use-case-step');
+      expect(await publishedStep()).toBeDefined();
+      expect((await publishedStep())?.origin).not.toBe('person');
+      watch = createManifestWatch([product], async validated => {
+        await publishValidatedManifests(owner, validated);
+        published.resolve();
+      }, line => published.reject(new Error(line)));
+
+      const entry = process.env.MADARCH_TEST_RELEASE_BINARY === undefined
+        ? [process.execPath, 'scripts/madarch.ts'] : [process.env.MADARCH_TEST_RELEASE_BINARY];
+      const outcome = Bun.spawnSync([...entry, 'catalogue', 'update', '--product', product, '--kinds-only']);
+      expect(outcome.exitCode, outcome.stderr.toString()).toBe(0);
+      expect(outcome.stdout.toString()).toContain(step);
+      expect(readFileSync(step, 'utf8')).toBe(CURRENT_STEP);
+      expect(readFileSync(catalog, 'utf8')).toBe(metadata);
+      expect(readFileSync(otherKind, 'utf8')).toBe(legacyOtherKind);
+      await published.promise;
+      expect((await publishedStep())?.origin).toBe('person');
+      expect(updateProductCatalogue({ productFolder: product, kindsOnly: true }).prints).toEqual([
+        'Starter kind declarations: nothing changed',
+      ]);
+    } finally {
+      watch?.stop();
+      await owner.close();
+    }
+  });
+
+  test('updates a known kind when catalogue metadata already declares all starter entries', () => {
+    const step = join(folder, 'madarch/kinds', STEP_DECLARATION);
+    writeFileSync(join(folder, 'madarch/catalog.yaml'), STARTER);
+    mkdirSync(join(folder, 'madarch/kinds/requirements/statement'), { recursive: true });
+    writeFileSync(step, BEFORE_AUTHORSHIP);
+
+    const outcome = updateProductCatalogue({ productFolder: folder });
+    expect(outcome).toMatchObject({ exit: 0, errors: [] });
+    expect(outcome.prints.join('\n')).toContain(step);
+    expect(readFileSync(step, 'utf8')).toBe(CURRENT_STEP);
+  });
+
+  test('reports a customized declaration and does not recreate one removed from the product', () => {
+    const product = folder;
+    const step = join(product, 'madarch/kinds', STEP_DECLARATION);
+    writeFileSync(join(product, 'madarch/catalog.yaml'), STARTER);
+    mkdirSync(join(product, 'madarch/kinds/requirements/statement'), { recursive: true });
+    const edited = OLD_STEP + '# Project-specific declaration\n';
+    writeFileSync(step, edited);
+
+    const outcome = updateProductCatalogue({ productFolder: product });
+    expect(outcome.exit).toBe(0);
+    expect(outcome.prints.join('\n')).toContain(step + ':1: skipped');
+    expect(readFileSync(step, 'utf8')).toBe(edited);
+
+    rmSync(step);
+    expect(updateProductCatalogue({ productFolder: product }).exit).toBe(0);
+    expect(existsSync(step)).toBe(false);
+  });
+
+  test('leaves a linked declaration directory and its target alone', () => {
+    const product = folder;
+    const directory = join(product, 'madarch/kinds/requirements/statement');
+    writeFileSync(join(product, 'madarch/catalog.yaml'), STARTER);
+    mkdirSync(join(product, 'madarch/kinds/requirements'), { recursive: true });
+    const target = join(folder, 'external');
+    mkdirSync(target);
+    const file = join(target, 'use-case-step.yaml');
+    writeFileSync(file, OLD_STEP);
+    symlinkSync(target, directory, 'dir');
+
+    const outcome = updateProductCatalogue({ productFolder: product });
+    expect(outcome.exit).toBe(0);
+    expect(outcome.prints.join('\n')).toContain(join(product, 'madarch/kinds', STEP_DECLARATION) + ':1: skipped');
+    expect(readFileSync(file, 'utf8')).toBe(OLD_STEP);
   });
 });

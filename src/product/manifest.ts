@@ -24,10 +24,10 @@
  * examples' products under `examples/contract/` are folders this reader
  * opens.
  */
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { withSpanSync } from '../obs/trace.js';
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { porcelainStatus, runGit, sameFolder, type GitEnv } from './git.js';
 import { isMap, isScalar, isSeq, parseDocument, type Document, type Node, type YAMLMap } from 'yaml';
 import { CATALOG_FILES } from '../knowledge/catalog-assets.js';
@@ -873,6 +873,58 @@ export interface CatalogueUpdateResult {
   readonly exit: 0 | 1 | 2;
 }
 
+/** Exact SHA-256 digests of shipped kind files eligible for replacement, by starter asset path. */
+const starterKindPredecessors: Readonly<Record<string, readonly string[]>> = {
+  'requirements/statement/use-case-step.yaml': [
+    'b17ad987216db2ee6ce84afe386f21714eb0cf3a6d9c088d09a98c5d9a0f3062', // before the local concept id
+    '0239aac47066355ce03f05289d06f7bc6dd17c0cee513be98ff4dbdf7bf4a894', // practice id and doc.use-case parent
+    '86016fdac1fc00c0493d797daad7c6ba43b93793f30cf08dfa606f490fa3be16', // immediately before #673
+  ],
+};
+
+/** Replaces only known starter bytes, leaving a missing kind or any product variant alone. */
+function updateStarterKinds(productFolder: string): Pick<CatalogueUpdateResult, 'prints' | 'errors'> {
+  const folder = realpathSync(productFolder);
+  const prints: string[] = [];
+  const errors: string[] = [];
+  for (const [asset, predecessors] of Object.entries(starterKindPredecessors)) {
+    const path = join(folder, 'madarch/kinds', asset);
+    const entryAtPath = () => withSpanSync('fs.stat', { 'file.path': path }, () => lstatSync(path, { throwIfNoEntry: false }));
+    const ownDirectory = () => realpathSync(dirname(path)) === dirname(path);
+    const read = () => withSpanSync('fs.read', { 'file.path': path }, (span) => {
+      const bytes = readFileSync(path);
+      span.setAttribute('file.bytes', bytes.length);
+      return bytes;
+    });
+    try {
+      const current = CATALOG_FILES[asset];
+      if (current === undefined) throw new Error(`the build has no starter declaration for ${asset}`);
+      const entry = entryAtPath();
+      if (entry === undefined) continue;
+      if (!entry.isFile() || !ownDirectory()) {
+        prints.push(`${path}:1: skipped catalogue update: declaration or its directory is linked or is not a regular file`);
+        continue;
+      }
+      const held = read();
+      if (held.equals(Buffer.from(current))) continue;
+      if (!predecessors.includes(createHash('sha256').update(held).digest('hex'))) {
+        prints.push(`${path}:1: skipped catalogue update: declaration differs from known starter versions`);
+        continue;
+      }
+      const updated = writeFileAtomically(path, current, entry.mode & 0o777, temporary => {
+        if (entryAtPath()?.isFile() !== true || !ownDirectory() || !read().equals(held)) return false;
+        withSpanSync('fs.rename', { 'file.path': path }, () => renameSync(temporary, path));
+        return true;
+      });
+      prints.push(updated ? `${path}:1: updated to the current starter declaration`
+        : `${path}:1: skipped catalogue update: declaration changed during the update`);
+    } catch (error) {
+      errors.push(`${path}:1: could not update the starter declaration: ${(error as Error).message}`);
+    }
+  }
+  return { prints, errors };
+}
+
 /** The rules the engine's starter catalogue declares, by id, as that catalogue writes them. */
 export function starterRules(catalogue: string = CATALOG_FILES['catalog.yaml']!): Readonly<Record<string, unknown>> {
   const parsed = parseDocument(catalogue).toJS() as { problems?: { rules?: Record<string, unknown> } } | null;
@@ -946,9 +998,9 @@ function writeRegistry(document: Document, registry: { readonly authorities?: YA
 /**
  * `madarch catalogue update` (ALX-3472; the review's second finding): the Problems page runs the rules the product's own
  * manifest declares, so a rule the engine's starter catalogue gained reaches a product that already existed only when
- * that product's `madarch/catalog.yaml` declares it. This writes the starter rules the product does not declare, and
- * nothing else: a rule the product states — plain or switched off — stands as the product wrote it, and the kinds, edges,
- * thresholds and words around it are untouched.
+ * that product's `madarch/catalog.yaml` declares it. A rule the product states — plain or switched off — stands
+ * as the product wrote it. Registered kind upgrades also replace recognized older starter copies in place.
+ * A kinds-only update keeps the catalogue metadata intact so it can run separately from a registry migration.
  *
  * The same command carries the concept-id registry (ALX-3997): a product made before the starter set declared
  * `catalog.concept-authorities` and `catalog.concept-prefixes` gains both maps, and a product that declares either map
@@ -960,7 +1012,11 @@ function writeRegistry(document: Document, registry: { readonly authorities?: YA
  * A product with no manifest has nothing to update (it is a draft), and a manifest the YAML reader refuses is reported as
  * the file it is, never rewritten.
  */
-export function updateProductCatalogue(options: { readonly productFolder: string; readonly catalogue?: string }): CatalogueUpdateResult {
+export function updateProductCatalogue(options: {
+  readonly productFolder: string;
+  readonly catalogue?: string;
+  readonly kindsOnly?: boolean;
+}): CatalogueUpdateResult {
   const path = join(options.productFolder, 'madarch/catalog.yaml');
   if (!existsSync(path)) return { prints: [], errors: [`${path}: the product has no manifest, so there is no catalogue to update`], exit: 2 };
   const source = withSpanSync('fs.read', { 'file.path': path }, (span) => {
@@ -970,13 +1026,23 @@ export function updateProductCatalogue(options: { readonly productFolder: string
   });
   const document = parseDocument(source);
   if (document.errors.length > 0) return { prints: [], errors: [`${path}: ${document.errors[0]!.message}`], exit: 2 };
-  const catalogue = options.catalogue ?? CATALOG_FILES['catalog.yaml']!;
+  const prints = options.kindsOnly === true ? []
+    : extendCatalogueMetadata(path, document, options.catalogue ?? CATALOG_FILES['catalog.yaml']!);
+  const kinds = updateStarterKinds(options.productFolder);
+  prints.push(...kinds.prints);
+  if (prints.length === 0 && kinds.errors.length === 0) {
+    prints.push(options.kindsOnly === true ? 'Starter kind declarations: nothing changed'
+      : 'madarch/catalog.yaml: every starter rule is declared; nothing changed');
+  }
+  return { prints, errors: kinds.errors, exit: kinds.errors.length === 0 ? 0 : 1 };
+}
+
+function extendCatalogueMetadata(path: string, document: Document, catalogue: string): string[] {
   const rules = starterRules(catalogue);
   const declared = document.getIn(['problems', 'rules']);
   const held = isMap(declared) ? new Set(declared.items.map(item => String(item.key))) : new Set<string>();
   const missing = Object.keys(rules).filter(id => !held.has(id)).sort(byCodePoint);
   const registry = writeRegistry(document, starterRegistry(catalogue));
-  if (missing.length === 0 && registry.length === 0) return { prints: ['madarch/catalog.yaml: every starter rule is declared; nothing changed'], errors: [], exit: 0 };
   for (const id of missing) {
     // The starter writes a rule as one flow line, and so does the update.
     const node = document.createNode(rules[id]);
@@ -985,12 +1051,14 @@ export function updateProductCatalogue(options: { readonly productFolder: string
   }
   // The rules are written as one flow line each and the registry as the starter writes it, so the document is
   // serialized without wrapping: a long line the product already holds stays the one line it is.
-  const written = document.toString({ lineWidth: 0 });
-  withSpanSync('fs.write', { 'file.path': path }, (span) => {
-    writeFileSync(path, written, 'utf8');
-    span.setAttribute('file.bytes', Buffer.byteLength(written));
-  });
-  return { prints: [...missing.map(id => `madarch/catalog.yaml: declares ${id} now`), ...registry], errors: [], exit: 0 };
+  if (missing.length > 0 || registry.length > 0) {
+    const written = document.toString({ lineWidth: 0 });
+    withSpanSync('fs.write', { 'file.path': path }, (span) => {
+      writeFileSync(path, written, 'utf8');
+      span.setAttribute('file.bytes', Buffer.byteLength(written));
+    });
+  }
+  return [...missing.map(id => `madarch/catalog.yaml: declares ${id} now`), ...registry];
 }
 
 
