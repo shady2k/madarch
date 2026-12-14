@@ -5,14 +5,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}-${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')) && github.run_id || 'branch' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
 
-# Run product checks on pushes that can affect the product or its CI.
+# Privacy checks apply to every pushed path, including documentation and hooks.
 on:
   push:
-    paths-ignore:
-      - 'docs/**'
-      - '.beads/**'
-      - '.githooks/**'
-      - '*.md'
 
 jobs:
   test-shard:
@@ -336,6 +331,17 @@ jobs:
           sudo chown -R "$(id -u):$(id -g)" /sys/fs/cgroup/madarch-test
       - name: Note the home and the temporary folder before the checks
         run: node scripts/ci/run-scratch-check.mjs snapshot "$RUNNER_TEMP/before-run.txt"
+      - name: Check repository neutrality in pushed commits
+        env:
+          PUSH_BASE: ${{ github.event.before }}
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            PUSH_BASE=origin/main
+          elif ! git cat-file -e "${PUSH_BASE}^{commit}" 2>/dev/null; then
+            echo "Cannot resolve the previous commit for the push to main." >&2
+            exit 1
+          fi
+          sh .githooks/privacy-range.sh --neutrality "$PUSH_BASE"
       # The product's type check and its architecture check (decision 0033, item 4):
       # one writer for the graph, one storage layer, one entry point per fill, and no
       # code unreachable from the declared entry points, each held against
