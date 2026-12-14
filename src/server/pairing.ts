@@ -59,10 +59,12 @@ function sourceAddress(peer: string | undefined): string {
   if (isIP(address) === 4) return address;
   if (isIP(address) !== 6) return 'unknown';
   const canonical = new URL(`http://[${address}]`).hostname.slice(1, -1);
-  const mapped = /^::ffff:([0-9a-f]+):([0-9a-f]+)$/u.exec(canonical);
-  if (mapped === null) return canonical;
-  const high = Number.parseInt(mapped[1]!, 16);
-  const low = Number.parseInt(mapped[2]!, 16);
+  const mappedPrefix = '::ffff:';
+  if (!canonical.startsWith(mappedPrefix)) return canonical;
+  const [highWord, lowWord, extra] = canonical.slice(mappedPrefix.length).split(':');
+  if (!highWord || !lowWord || extra !== undefined) return canonical;
+  const high = Number.parseInt(highWord, 16);
+  const low = Number.parseInt(lowWord, 16);
   return [high >> 8, high & 255, low >> 8, low & 255].join('.');
 }
 

@@ -1,6 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Command } from 'commander';
 import { z } from 'zod';
+import { withSpan } from '../obs/trace.js';
 import { accessMetadata } from '../operations/access.js';
 import { delegatedAccessToken, pairingWaitToken } from '../operations/credentials.js';
 import { accessExpiry, pairingStart, productScope } from '../pairing.js';
@@ -29,27 +30,28 @@ function splitList(value: string | undefined) {
 
 async function submit(origin: string, path: string, body: string, timeout: number, token?: string) {
   try {
-    return await fetch(new URL(path, origin), {
+    return await withSpan('auth.pairing.http', { 'http.route': path }, () => fetch(new URL(path, origin), {
       method: 'POST', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(timeout),
       headers: {
         'content-type': 'application/json',
         ...(token === undefined ? {} : { authorization: 'Bearer ' + token }),
       },
       body,
-    });
+    }));
   } catch {
     throw new Error('The pairing server could not be reached before the request deadline.');
   }
 }
 
-async function connect(options: Options) {
+async function pairClient(options: Options) {
   const address = options.apiUrl ?? process.env.MADARCH_API_URL ?? daemonUrl({ preferPublic: true });
   if (address === undefined) throw new Error('No madarch daemon is running for this products home. Supply --api-url or run madarch start.');
   const url = apiAddress(address);
   const { origin } = url;
   const scope = productScope.optional().safeParse(options.productScope);
   if (!scope.success) throw new Error('Invalid --product-scope. Choose current or all.');
-  const productSegment = /^\/products\/([^/]+)/u.exec(url.pathname)?.[1];
+  const [, area, segment] = url.pathname.split('/');
+  const productSegment = area === 'products' && segment ? segment : undefined;
   const proposedProduct = scope.data === 'all' ? null
     : scope.data === 'current' ? (productSegment === undefined ? undefined : decodeURIComponent(productSegment)) : undefined;
   const proposal = pairingStart.safeParse({
@@ -113,7 +115,7 @@ export function configureConnectCommand(root: Command, acceptExit: (exit: number
     .option('--json', 'Print connection metadata as JSON')
     .addHelpText('after', '\nExample: madarch connect --api-url https://wiki.example.org --name "Example client" --actions read')
     .action(async (options: Options) => {
-      try { await connect(options); }
+      try { await pairClient(options); }
       catch (error) {
         console.error(error instanceof Error ? error.message : 'Pairing failed.');
         acceptExit(1);

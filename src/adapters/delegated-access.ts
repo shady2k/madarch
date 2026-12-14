@@ -33,10 +33,10 @@ function hash(token: string): string {
 async function issueDelegatedAccess(tx: OuterTransaction, owner: string, name: string, rights: AccessRights, time: Date, expires: Date) {
   if (expires <= time) return undefined;
   const token = delegatedTokenPrefix + randomBytes(32).toString('base64url');
-  const result = await tx.query<AccessRow>(`
+  const result = await withSpan('auth.delegation.insert', {}, () => tx.query<AccessRow>(`
     INSERT INTO auth_delegated_tokens (client_name, secret_hash, rights, delegated_by, created_at, expires_at)
     SELECT $1, $2, $3::jsonb, id, $5, $6 FROM auth_principals WHERE id = $4 AND local_owner AND kind = 'person'
-    RETURNING ${projection}`, [name, hash(token), JSON.stringify(rights), owner, time, expires]);
+    RETURNING ${projection}`, [name, hash(token), JSON.stringify(rights), owner, time, expires]));
   const row = result.rows[0];
   return row === undefined ? undefined : { token, access: metadata(row) };
 }

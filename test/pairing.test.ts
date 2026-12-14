@@ -6,10 +6,13 @@ import { join } from 'node:path';
 import { authorizationStoreOf } from '../src/adapters/browser-authorization.js';
 import { createDatabaseOwner } from '../src/adapters/database-owner.js';
 import { main } from '../src/product/cli.js';
+import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
 import { startServer } from '../src/server/http.js';
 import { exchangeLocalSignIn } from '../scripts/local-sign-in.js';
 import { issueBrowserCode, issueCliToken } from './browser-session.js';
-import { prepareTestProduct } from './prepared-server.js';
+import { authoredFixture } from './authored-fixture.js';
+import { publishFixtureCatalogue } from './fill-publication-fixture.js';
+import { retainTestStorePreparationOwner } from './prepared-server.js';
 
 const startPath = '/api/pairing/requests';
 const claimPath = '/api/pairing/claim';
@@ -28,9 +31,17 @@ const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 
 async function fixture(prepareGraph = false) {
   const home = mkdtempSync(join(tmpdir(), 'pairing-'));
-  mkdirSync(join(home, 'example'));
-  writeFileSync(join(home, 'example', 'workspace.yaml'), 'schemaVersion: 1\nid: example\nname: Example\n');
-  const closePreparation = prepareGraph ? await prepareTestProduct(join(home, 'example'), home) : undefined;
+  const closePreparation = prepareGraph ? await retainTestStorePreparationOwner() : undefined;
+  if (prepareGraph) {
+    const folder = await authoredFixture(home, 'example', false);
+    const writer = await createDatabaseOwner({ store: storeDatabasePath(productStoreFolder(folder, knowledgeRootOf(home))) });
+    try { await publishFixtureCatalogue(writer, folder); }
+    finally { await writer.close(); }
+  } else {
+    const folder = join(home, 'example');
+    mkdirSync(folder);
+    writeFileSync(join(folder, 'workspace.yaml'), 'schemaVersion: 1\nid: example\nname: Example\n');
+  }
   const appFolder = join(home, 'app');
   mkdirSync(appFolder);
   writeFileSync(join(appFolder, 'index.html'), '<!doctype html><title>Wiki</title>');
@@ -231,8 +242,9 @@ test('connect saves a private file or usable profile and reports rejection witho
     }
     expect((await run(['auth', 'status', '--api-url', f.origin, '--token-file', file])).out).toContain('--token-file');
     expect((await run(['auth', 'status', '--api-url', f.origin])).out).toContain('saved profile');
-    const graph = await run(['graph', 'schema', '--api-url', f.product, '--json']);
+    const graph = await run(['graph', 'schema', '--include-empty', '--api-url', f.product, '--json']);
     expect(graph.exit, graph.out + graph.err).toBe(0);
+    expect(JSON.parse(graph.out).data.kinds).toContainEqual(expect.objectContaining({ kind: 'note' }));
   } finally {
     for (const [index, name] of names.entries()) {
       if (previous[index] === undefined) delete process.env[name];
