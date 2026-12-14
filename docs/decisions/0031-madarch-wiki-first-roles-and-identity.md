@@ -142,3 +142,41 @@ person who issued the token as Git Author and the client's recorded label
 as Git Committer. The commit carries no duplicate `Co-authored-by` trailer.
 The public delegated operations currently write only to the graph. See
 [0046](0046-operation-registry.md) for the published operation contract.
+
+## Amendment (the sign-in screen and local one-click sign-in, 2026-12-14)
+
+The owner, 2026-12-14: «А почему так? UI нельзя было сделать?» — a browser that opens the wiki
+without a session saw the raw JSON refusal on a black screen. The refusal is still the rule for
+data, and the browser now sees the sign-in screen.
+
+A `GET` that carries no `Authorization`, accepts `text/html`, and names no data or asset surface
+(the first segment of its path, or the first segment after `/products/<product>/`, is not `api`,
+`graphql` or `assets`; a page whose deeper path holds such a segment is still a page) is a browser
+navigation. Without a valid
+session the answer is `401` with the bytes of `login.html` (the page `GET /login` serves),
+`content-type: text/html; charset=utf-8`, `cache-control: no-store`,
+`referrer-policy: no-referrer`, `vary: Accept`, and no `Location`. Every page path — an existing
+product, an unknown one, a nested one — gets the same answer, so the refusal never says whether a
+product or a route exists. A tree whose `login.html` was not built keeps the strict JSON refusal;
+the response does not report the build. Everything else — any request with `Authorization`
+(including a rejected Bearer or a fill credential), any `/api/*`, `/graphql`, `/assets/*`,
+non-`GET` methods, and any request that does not accept `text/html` — keeps the strict JSON `401`
+with `INVALID_TOKEN` and no redirect. Pre-login routes, cookies, CSRF and forwarding are unchanged.
+
+Until the shared server brings its external provider (OIDC), every installation is in the local
+mode, named by one predicate `localSignInEnabled()` (`src/local-sign-in.ts`): local identity is the
+machine's own (above), so a person opening the wiki on the machine signs in with one press of
+«Войти» instead of pasting the link `madarch login` prints. The pre-login route
+`POST /api/auth/local` takes an empty `application/json` object strictly, requires this site's
+`Origin` (no header or a foreign one is `403`), and creates the same persistent browser session of
+the local owner that the code exchange creates — one transaction through the same authorization
+seam, the same `HttpOnly`, `SameSite=Lax` session cookie and CSRF cookie, `Secure` only over HTTPS.
+It admits no Bearer credential and writes nothing else. The sign-in screen returns the person to
+the page that asked for a session (a local path only; `/` otherwise, and `/login` itself goes to
+`/`).
+
+The one-time code exchange `POST /api/login` stays for the CLI and as the reserve way in: a link
+printed by `madarch start` or `madarch login` with a code in the URL fragment still opens the
+sign-in screen in its confirmation form (`signIn.confirm`), and `madarch auth login` still
+exchanges its code for a 30-day Bearer credential. The CLI, the API, fill agents and Bearer
+requests are served exactly as before.
