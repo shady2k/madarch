@@ -6,6 +6,15 @@ import { pairingFixture, permitted, tenMinutes } from './pairing-fixture.js';
 
 test('connect saves a private file or usable profile and reports rejection without exposing credentials', async () => {
   const f = await pairingFixture(true);
+  const second = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    fetch(request) {
+      const url = new URL(request.url);
+      return fetch(new Request(new URL(url.pathname + url.search, f.origin), request));
+    },
+  });
+  const catalogue = fetch(f.product + '/api/graph/schema', { headers: f.person }).catch(() => undefined);
   const config = join(f.home, 'config');
   const names = ['XDG_CONFIG_HOME', 'MADARCH_TOKEN', 'MADARCH_RUN_TOKEN'] as const;
   const previous = names.map(name => process.env[name]);
@@ -37,8 +46,12 @@ test('connect saves a private file or usable profile and reports rejection witho
 
   try {
     const file = join(f.home, 'credential');
+    const dir = join(config, 'madarch', 'cli-profiles');
+    const active = join(dir, 'active.json');
+    const secondProduct = new URL(new URL(f.product).pathname, second.url);
     for (const destination of ['file', 'profile', 'reject', 'expire']) {
-      const { exit, out, err } = await run(['connect', '--api-url', f.product, '--name', destination,
+      const targetProduct = destination === 'profile' ? secondProduct : new URL(f.product);
+      const { exit, out, err } = await run(['connect', '--api-url', targetProduct.href, '--name', destination,
         '--actions', 'read', '--product-scope', 'current', '--json',
         ...(destination === 'file' ? ['--token-file', file] : [])], async () => {
         const { data } = await (await f.pending()).json();
@@ -51,12 +64,16 @@ test('connect saves a private file or usable profile and reports rejection witho
         expect(exit).toBe(1);
         expect(err).toContain(destination === 'expire' ? 'expired' : 'rejected');
         expect(out + err).not.toMatch(/md[dp]_[A-Za-z0-9_-]{43}/u);
+        expect(JSON.parse(readFileSync(active, 'utf8'))).toEqual({ origin: secondProduct.origin });
         continue;
       }
       expect(exit, err).toBe(0);
-      expect(JSON.parse(out)).toMatchObject({ origin: f.origin, access: { name: permitted.name } });
-      const dir = join(config, 'madarch', 'cli-profiles');
-      const target = destination === 'file' ? file : join(dir, readdirSync(dir)[0]!);
+      expect(JSON.parse(out)).toMatchObject({ origin: targetProduct.origin, access: { name: permitted.name } });
+      expect(statSync(active).mode & 0o777).toBe(0o600);
+      expect(JSON.parse(readFileSync(active, 'utf8'))).toEqual({ origin: targetProduct.origin });
+      const profiles = readdirSync(dir).filter(name => name !== 'active.json');
+      expect(profiles).toHaveLength(destination === 'file' ? 0 : 1);
+      const target = destination === 'file' ? file : join(dir, profiles[0]!);
       expect(statSync(target).mode & 0o777).toBe(0o600);
       const saved = readFileSync(target, 'utf8').trim();
       const token = destination === 'file' ? saved : JSON.parse(saved).token;
@@ -65,15 +82,21 @@ test('connect saves a private file or usable profile and reports rejection witho
       expect(out + err).not.toMatch(/mdp_[A-Za-z0-9_-]{43}/u);
     }
     expect((await run(['auth', 'status', '--api-url', f.origin, '--token-file', file])).out).toContain('--token-file');
-    expect((await run(['auth', 'status', '--api-url', f.origin])).out).toContain('saved profile');
-    const graph = await run(['graph', 'schema', '--include-empty', '--api-url', f.product, '--json']);
+    expect((await run(['auth', 'status', '--api-url', secondProduct.origin])).out).toContain('saved profile');
+    expect((await catalogue)?.status).toBe(200);
+    const graph = await run(['graph', 'schema', '--include-empty', '--api-url', secondProduct.href, '--json']);
     expect(graph.exit, graph.out + graph.err).toBe(0);
     expect(JSON.parse(graph.out).data.kinds).toContainEqual(expect.objectContaining({ kind: 'note' }));
+    expect((await run(['auth', 'logout', '--api-url', f.origin])).exit).toBe(0);
+    expect(JSON.parse(readFileSync(active, 'utf8'))).toEqual({ origin: secondProduct.origin });
+    expect((await run(['auth', 'logout', '--api-url', secondProduct.origin])).exit).toBe(0);
+    expect(readdirSync(dir)).toEqual([]);
   } finally {
     for (const [index, name] of names.entries()) {
       if (previous[index] === undefined) delete process.env[name];
       else process.env[name] = previous[index];
     }
+    await second.stop();
     await f.close();
   }
 }, 30_000);

@@ -7,7 +7,7 @@ import { delegatedAccessToken, pairingWaitToken } from '../operations/credential
 import { accessExpiry, pairingStart, productScope } from '../pairing.js';
 import { apiAddress } from './cli-authorization.js';
 import { daemonUrl } from './daemon.js';
-import { saveCliProfile, writeCliCredentialFile } from './home.js';
+import { saveActiveCliOrigin, saveCliProfile, writeCliCredentialFile } from './home.js';
 
 const startReply = z.strictObject({ requestId: z.uuid(), waitToken: pairingWaitToken, expiresAt: accessExpiry });
 const claimReply = z.strictObject({ status: z.literal('approved'), token: delegatedAccessToken, access: accessMetadata });
@@ -93,7 +93,10 @@ async function pairClient(options: Options) {
     if (!issued.success) throw new Error('The server returned an invalid pairing approval.');
     try {
       if (options.tokenFile === undefined) await saveCliProfile(origin, issued.data.token);
-      else await writeCliCredentialFile(options.tokenFile, issued.data.token);
+      else {
+        await writeCliCredentialFile(options.tokenFile, issued.data.token);
+        await saveActiveCliOrigin(origin);
+      }
     } catch {
       throw new Error('Pairing was approved, but the CLI could not save the credential.');
     }

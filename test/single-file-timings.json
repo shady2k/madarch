@@ -2,7 +2,7 @@
   "version": 1,
   "files": {
     "test/pairing.test.ts": 18064,
-    "test/pairing-cli.test.ts": 29219,
+    "test/pairing-cli.test.ts": 24789,
     "test/acp-plugin-files.test.ts": 6700,
     "test/agent-exchange.test.ts": 6000,
     "test/agent-phase.test.ts": 3191,

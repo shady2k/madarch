@@ -106,7 +106,9 @@ request issues no credential. A successful claim creates an ordinary
 delegated token and marks the request retrieved in one transaction. Only
 the first successful claim returns the secret. Manual token creation and
 revocation continue through the wiki and `madarch access`. A saved CLI
-profile can hold a personal or delegated credential.
+profile can hold a personal or delegated credential. Pairing records the
+active server origin in `cli-profiles/active.json` in both output modes. The
+file contains the origin alone and is written atomically with mode `0600`.
 
 The local operator runs `madarch start` or `madarch login` to get a link with
 a five-minute code in the URL fragment. The reader confirms the code on the

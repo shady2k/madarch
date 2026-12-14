@@ -78,6 +78,7 @@ test('CLI signs in explicitly, selects one credential, and keeps fill credential
     expect(login.exit, login.err).toBe(0);
     const dir = join(config, 'madarch', 'cli-profiles');
     const activeFile = join(dir, 'active.json');
+    expect(JSON.parse(readFileSync(activeFile, 'utf8'))).toEqual({ origin: server.url });
     const file = join(dir, readdirSync(dir).find(name => name !== 'active.json')!);
     expect(statSync(file).mode & 0o777).toBe(0o600);
     expect(statSync(activeFile).mode & 0o777).toBe(0o600);
