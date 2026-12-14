@@ -10,7 +10,7 @@ import type { FillRunView } from './model.js';
 import { SKIPPED_UNIT_PHASE, type UnitState, isFinalUnitState, isFinalRunPhase, isFinalUnitPhase, runPhaseOf, unitPhaseOf } from '../fill/fsm.js';
 import { engineDisplay } from '../server/engine-location.js';
 import { blockCauseOf, skipCauseOf } from '../fill/wait-cause.js';
-import { producerSucceeded } from '../fill/producer-outcomes.js';
+import { producerClean, producerSucceeded } from '../fill/producer-outcomes.js';
 import { refusalOf } from './refusal-code.js';
 import { readGenerationQuestions, readRunQuestions, type AskedQuestion } from '../graph/questions.js';
 import type { QuestionProjection } from './question-projection.js';
@@ -348,12 +348,15 @@ const projectedOutcome: Record<ProducerOutcome, FillStepOutcome> = {
   abstained: 'insufficient-evidence', failed: fillStepOutcome.enum.failure,
 };
 
+function completedStepOutcome(result: ProducerRunOutcome): FillStepOutcome {
+  if (result.end === 'partial' || (result.problems ?? 0) > 0) return 'insufficient-evidence';
+  return projectedOutcome[result.sourceOutcome ?? result.outcome];
+}
+
 function stepOutcome(unit: Awaited<ReturnType<typeof readRunUnitHistory>>[number], outcome: ProducerRunOutcome | undefined, question: boolean): FillStepOutcome | null {
-  if (question) return fillStepOutcome.enum.question;
-  if (unit.state === 'failed') return fillStepOutcome.enum.failure;
+  if (unit.state === 'failed' || outcome?.outcome === 'failed') return fillStepOutcome.enum.failure;
   if (outcome === undefined || unit.state !== 'published') return null;
-  if (outcome.end === 'partial' || (outcome.problems ?? 0) > 0) return 'insufficient-evidence';
-  return projectedOutcome[outcome.outcome];
+  return question && producerClean(outcome) ? fillStepOutcome.enum.question : completedStepOutcome(outcome);
 }
 
 function runSteps(input: {
@@ -389,7 +392,7 @@ function runSteps(input: {
   }
   const rootUnits = new Map<string, string>();
   const retryWaiting = new Map<string, string>();
-  const attemptReasons = new Map<string, string>();
+  const startedRetries = new Map<string, { count: number; reason: string }>();
   const plannedByGeneration = new Map<string, string>();
   for (const event of events) {
     if (event.generation === null) continue;
@@ -397,7 +400,8 @@ function runSteps(input: {
     if (event.kind === 'unit-retried' && !retryWaiting.has(key)) retryWaiting.set(key, shown(event.summary));
     if (event.kind === 'unit-started') {
       const reason = retryWaiting.get(key);
-      if (reason !== undefined) attemptReasons.set(key, reason);
+      // The retry's scheduling and wake can both be journaled. Count the next start once.
+      if (reason !== undefined) startedRetries.set(key, { count: (startedRetries.get(key)?.count ?? 0) + 1, reason });
       retryWaiting.delete(key);
     }
     if (event.kind === 'unit-planned') plannedByGeneration.set(key, shown(event.summary));
@@ -449,25 +453,27 @@ function runSteps(input: {
     if (unit === undefined) {
       // An inherited producer is recorded by its outcome even when the run owns no generation of the unit.
       const reused = inherited.get(unitId);
-      if (reused?.producedIn !== undefined) observations.set(key, {
-        state: 'settled', outcome: projectedOutcome[reused.sourceOutcome ?? reused.outcome],
-        reuse: { runId: reused.producedIn, generation: reused.generation, outcome: projectedOutcome[reused.sourceOutcome ?? reused.outcome] },
-        wait: null, changes: { created: [], updated: [], retired: [] }, attempt: 0, attemptReason: null,
-      });
+      if (reused?.producedIn !== undefined) {
+        const outcome = completedStepOutcome(reused);
+        observations.set(key, {
+          state: 'settled', outcome,
+          reuse: { runId: reused.producedIn, generation: reused.generation, outcome },
+          wait: null, changes: { created: [], updated: [], retired: [] }, attempt: 0, attemptReason: null,
+        });
+      }
       continue;
     }
     const generationKey = ref(unitId, unit.generation);
     const result = results.get(generationKey);
     const state = stepState(unit.state);
-    const wait = state !== 'waiting' ? null : { reason: waitSentence(unit) ?? (unit.state === 'waiting_children'
-      ? 'Waiting for the step’s partitions to settle.'
-      : unit.state === 'retry_wait' ? retryWaiting.get(generationKey) ?? 'Waiting for the next attempt.'
-        : 'Waiting for a required input.') };
-    const attemptReason = unit.context.attempt > 1
-      ? attemptReasons.get(generationKey) ?? 'The preceding attempt was retried.'
-      : unit.generation > 1 ? plannedByGeneration.get(generationKey) ?? 'A new generation was planned.' : null;
+    const wait = state === 'waiting' ? { reason: waitSentence(unit) ?? 'Waiting for a required input.' } : null;
+    const retry = startedRetries.get(generationKey);
+    // The unit counter also advances when a split parent resumes. A public attempt counts a start plus actual retries.
+    const attempt = Math.min(unit.context.attempt, 1 + (retry?.count ?? 0));
+    const attemptReason = retryWaiting.get(generationKey) ?? retry?.reason
+      ?? (unit.generation > 1 ? plannedByGeneration.get(generationKey) ?? 'A new generation was planned.' : null);
     observations.set(key, {
-      state, wait, attemptReason, attempt: unit.context.attempt, reuse: null,
+      state, wait, attemptReason, attempt, reuse: null,
       outcome: stepOutcome(unit, result, questionRoots.has(unitId)),
       changes: changesByStep.get(key) ?? { created: [], updated: [], retired: [] },
     });
@@ -477,6 +483,7 @@ function runSteps(input: {
 
 function stepState(state: UnitState): FillStep['state'] {
   if (isFinalUnitState(state)) return 'settled';
-  if (state === 'running' || state === 'ready') return state;
+  if (state === 'running' || state === 'waiting_children' || state === 'retry_wait') return 'running';
+  if (state === 'ready') return 'ready';
   return state === 'planned' ? 'pending' : 'waiting';
 }

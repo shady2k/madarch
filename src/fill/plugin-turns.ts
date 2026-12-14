@@ -1988,7 +1988,8 @@ export function pluginTurnStepPlan(
 }
 
 function missingKindRoots(plan: Pick<ExecutableDeclarations, 'errors'>) {
-  return plan.errors.map(error => ({ id: `${MISSING_KIND_UNIT}${error.kind}`, scope: error.kind }));
+  const kinds = [...new Set(plan.errors.map(error => error.kind))].sort(byCodePoint);
+  return kinds.map(kind => ({ id: `${MISSING_KIND_UNIT}${kind}`, scope: kind }));
 }
 
 /** The fill stage of the plugin turns: the units are the manifest's, the work is each plugin's own. */

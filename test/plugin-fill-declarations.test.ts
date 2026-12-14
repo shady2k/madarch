@@ -770,3 +770,20 @@ test('a cycle between ordering and an explicit read is refused outside the curre
     selectedKinds: ['C'],
   })).toThrow('fill declarations form a cycle');
 });
+
+test('two diagnostics for one kind produce one missing-kind step in the preview', async () => {
+  const manifest = manifestWithFields([
+    { name: 'File', fields: [
+      { name: 'title', type: 'text' },
+      { name: 'body', type: 'text', binding: { kind: 'plugin', plugin: 'missing' } },
+      { name: 'summary', type: 'text' },
+    ] },
+    { name: 'Note', fields: [{ name: 'text', type: 'text' }] },
+  ], [plugin('index', [output('File', ['title'])]), plugin('writer', [output('Note', '*')], true)]);
+  const { fillPlanView } = await import('../src/knowledge/fill-plan.js');
+  const plan = planManifestFill(manifest, '/product', ['File'], true);
+  expect(plan.errors.map(error => error.fields)).toEqual([['body'], ['summary']]);
+  const view = fillPlanView(manifest, '/product', ['File']);
+  expect(view.errors).toHaveLength(2);
+  expect(view.steps.filter(step => step.kind === 'File' && step.plugin === null)).toHaveLength(1);
+});
