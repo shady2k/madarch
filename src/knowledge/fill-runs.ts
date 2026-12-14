@@ -516,7 +516,7 @@ function runSteps(input: {
         details: [reason, failureEvent?.summary, waitSentence(unit)].filter((value, index, all): value is string => value !== undefined && all.indexOf(value) === index).map(shown).join('\n'),
       } } : {}),
       ...(unit.state === 'failed' && unit.context.retriesLeft === 0 && attempt >= retries + 1 ? { stopRepeatReason: shown(reason) } : {}),
-      ...(result === undefined || outcome === 'failure' ? {} : { checkResult: {
+      ...(result === undefined || outcome === fillStepOutcome.enum.failure ? {} : { checkResult: {
         scope: shown(unit.scopeKey),
         ...(result.reason === undefined ? {} : { reason: shown(result.reason) }),
       } }),

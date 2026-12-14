@@ -109,8 +109,7 @@ export function FillSteps({ steps, navigation, kindName, pluginName, runId }: {
           <InlineGroup flush>
             <Text emphasis breakAll>{labels.get(step.stepKey)}</Text>
             <Badge variant={step.state === 'running' ? 'solid' : 'outline'}>{t(skipped ? 'fillSteps.skipped' : `fillSteps.state.${step.state}`)}</Badge>
-            {step.outcome === null || (step.outcome === 'question' && questions.length === 0)
-              ? null : <Badge>{t(`fillSteps.outcome.${step.outcome}`)}</Badge>}
+            {step.outcome === null ? null : <Badge>{t(`fillSteps.outcome.${step.outcome}`)}</Badge>}
           </InlineGroup>
           {executor === null ? null : <Paragraph small tone="muted"><Text breakAll>{[executor, step.model].filter(Boolean).join(t('common.separator'))}</Text></Paragraph>}
           {step.state === 'running' ? <Progress thin value={null} max={1} aria-label={t('fillSteps.state.running')} /> : null}
@@ -140,7 +139,7 @@ export function FillSteps({ steps, navigation, kindName, pluginName, runId }: {
           </Text></Paragraph>}
           {step.state !== 'settled' && step.attemptReason !== null ? <Paragraph small tone="muted"><Text breakAll>{step.attemptReason}</Text></Paragraph> : null}
           {questions.length === 0 ? null : <Stack grid gap={1}>
-            {step.outcome === 'question' ? null : <Text small emphasis>{t('fillSteps.outcome.question')}</Text>}
+            {step.outcome === null ? <Text small emphasis>{t('fillSteps.outcome.question')}</Text> : null}
             <FillStepQuestions questions={questions} navigation={navigation} />
           </Stack>}
           {step.failure === undefined ? null : <Stack grid gap={1}>

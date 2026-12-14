@@ -2409,9 +2409,9 @@ export class ReadContext {
     // A run-scoped journal can open a retired subject. Its history must contain that run's retraction.
     const retired = row === null;
     const subject = row ?? (typeof run !== 'string' || run === '' ? undefined
-      : (await this.tx.query<Record<string, unknown>>(
+      : (await withSpan('graph.journal.retired-subject', {}, () => this.tx.query<Record<string, unknown>>(
         `SELECT n.id::text AS node_id, en.name AS entity FROM node n
-         JOIN entity en ON en.id=n.entity_id WHERE n.uid=$1::uuid`, [uid])).rows[0]);
+         JOIN entity en ON en.id=n.entity_id WHERE n.uid=$1::uuid`, [uid]))).rows[0]);
     const kind = this.published.kinds.find(one => one.name === subject?.['entity']);
     if (subject === undefined || kind === undefined) return null;
 
