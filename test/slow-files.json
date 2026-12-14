@@ -781,6 +781,17 @@
       "defect": "All seven cases passed in 217.56 s in box alx3978-manifests on 2026-12-14 under delegated Linux confinement. The new publication case (ALX-3978) took 37.42 s and exercised a separately opened PostgreSQL store, queue claim and actual plugin execution after republication. The file also retains its multi-output, failure settlement, system Git and required-parent scenarios. This complete-file measurement is recorded in test/single-file-timings.json.",
       "replacement": "The cases use real plugin turns to observe admission, source constraints, result publication, and revision retention from a queued run. Keep the existing required slow-files job until a complete runner sample fits the required shard budget.",
       "exit": "Remove this entry only after a green complete-file runner measurement of test/plugin-fill-scenarios.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the required job that runs this file stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
+    },
+    {
+      "path": "test/startup-trace-launch-evidence.test.ts",
+      "cases": 4,
+      "seconds": 35.311,
+      "reason": "green-slow",
+      "result": "green",
+      "owner": "madarch-alx4117",
+      "defect": "All four cases pass; each starts a real madarch CLI/daemon process to observe startup tracing evidence, so the file sits at the 30 s bound. Its committed single-file evidence before this entry was 28.028 s, and GitHub Actions run 49312400653 measured the complete file 31.011 s in its shard (over the bound) and 35.311 s alone (over the bound), which made the run's `test` gate fail because the file was not listed. The 35.311 s alone measurement is the number test/single-file-timings.json holds.",
+      "replacement": "Keep the four real-process cases in the required slow-files matrix while the file sits over the shard bound; the shards exclude listed files, so the matrix job is its blocking coverage.",
+      "exit": "Remove this entry only after a green complete-file runner measurement of test/startup-trace-launch-evidence.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the required job that runs this file stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
     }
   ]
 }
