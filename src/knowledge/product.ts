@@ -200,6 +200,11 @@ const READER_IDLE_MS = 10 * 60_000;
  */
 const WATCH_RETRY_MS = 2_000;
 
+/** Store stamps are assertion sequences. The empty store has no sequence yet. */
+function newerStoreStamp(stamp: string, current: string | undefined): boolean {
+  return stamp !== current && (current === undefined || (stamp !== '-' && (current === '-' || BigInt(stamp) > BigInt(current))));
+}
+
 /**
  * The store's connections the Problems listing may hold at once (ALX-2081). The pool holds eight; a listing that took
  * all of them made every page wait for a connection and answer TIMEOUT, so it is given two.
@@ -421,6 +426,7 @@ export class KnowledgeProduct {
     configuration: Awaited<ReturnType<typeof readRunConfiguration>>;
     usage: AgentUsageReport | null | undefined;
     outcomes: Map<string, Awaited<ReturnType<typeof readProducerOutcomes>>>;
+    outcomesComplete: boolean;
     ends: Map<string, Awaited<ReturnType<typeof readFillEnd>>>;
     /** The bounds the runs the answer names were pressed with and what their planning made of them (madarch-huq3.2). */
     bounds: Map<string, RunBounds>;
@@ -442,7 +448,7 @@ export class KnowledgeProduct {
     const openingStamp = cached === undefined && this.fillStateFlight === undefined && this.reader?.owner === owner
       ? this.storeStamp : undefined;
     const stamp = openingStamp ?? await readStoreStamp(owner);
-    if (cached?.owner === owner && cached.snapshot.stamp === stamp && cached.usage !== undefined) return cached;
+    if (cached?.owner === owner && cached.snapshot.stamp === stamp && cached.usage !== undefined && cached.outcomesComplete) return cached;
     const flight = this.fillStateFlight;
     if (flight?.owner === owner && flight.product === product && flight.stamp === stamp) return await flight.pending;
     const pending = this.readProductFillMemo(owner, product);
@@ -482,8 +488,9 @@ export class KnowledgeProduct {
         if (runId === undefined || runId === null) continue;
         bounds.set(runId, await readRunBounds(database, runId).catch(() => ({ maxUnits: null, retries: null, plannedUnits: 0, leftOutUnits: 0 })));
       }
-      const outcomes = await withSpan('fill.producer-outcomes.snapshot', {}, async () => {
+      const { outcomes, outcomesComplete } = await withSpan('fill.producer-outcomes.snapshot', {}, async () => {
         const outcomes = new Map<string, Awaited<ReturnType<typeof readProducerOutcomes>>>();
+        let outcomesComplete = true;
         const runIds = new Set([latest?.runId, this.fillRunId, snapshot.chain?.context.activeRunId]);
         for (const runId of runIds) {
           if (runId === undefined || runId === null) continue;
@@ -493,11 +500,12 @@ export class KnowledgeProduct {
             outcomes.set(runId, await readProducerOutcomes(database, { runId }));
           } catch {
             await tx.query('ROLLBACK TO SAVEPOINT producer_outcomes');
+            outcomesComplete = false;
           } finally {
             await tx.query('RELEASE SAVEPOINT producer_outcomes');
           }
         }
-        return outcomes;
+        return { outcomes, outcomesComplete };
       });
       let usage: AgentUsageReport | null | undefined = null;
       if (latest !== undefined) {
@@ -512,14 +520,14 @@ export class KnowledgeProduct {
           await tx.query('RELEASE SAVEPOINT agent_usage');
         }
       }
-      return { owner, snapshot, configuration, usage, outcomes, ends, bounds, ...(progress === undefined ? {} : { progress }) };
+      return { owner, snapshot, configuration, usage, outcomes, outcomesComplete, ends, bounds, ...(progress === undefined ? {} : { progress }) };
     });
     const previous = this.fillStateMemo;
     if (previous?.owner === owner) {
       const before = previous.snapshot.stamp;
       const after = memo.snapshot.stamp;
-      if (before === after && previous.usage !== undefined) return previous;
-      if (before !== '-' && after !== '-' && BigInt(before) > BigInt(after)) return previous;
+      if (before === after && previous.usage !== undefined && previous.outcomesComplete) return previous;
+      if (newerStoreStamp(before, after)) return previous;
     }
     this.fillStateMemo = memo;
     return memo;
@@ -1534,8 +1542,8 @@ export class KnowledgeProduct {
     if (this.closed || this.listeners.size === 0 || owner === undefined) return;
     const stamp = await readStoreStamp(owner).catch(() => undefined);
     if (stamp === undefined || this.reader?.owner !== owner || this.listeners.size === 0) return;
-    if (stamp !== this.storeStamp) this.adoptStoreStamp(owner, stamp);
-    this.announcedStoreStamp = stamp;
+    this.adoptStoreStamp(owner, stamp);
+    if (newerStoreStamp(stamp, this.announcedStoreStamp)) this.announcedStoreStamp = stamp;
     let facts: number | undefined;
     if (scopes.has('fact')) {
       const product = this.product();
@@ -1550,12 +1558,15 @@ export class KnowledgeProduct {
    * are made under the revision they name. It is the store's global stamp, so a request that comes later reads no state
    * twice — the notice is the signal, the request reads the graph.
    */
-  private adoptStoreStamp(owner: DatabaseOwner, stamp: string): void {
+  private adoptStoreStamp(owner: DatabaseOwner, stamp: string): boolean {
+    // An older wake can finish after a request has already adopted a later commit.
+    if (!newerStoreStamp(stamp, this.storeStamp)) return false;
     this.storeStamp = stamp;
     this.generation += 1;
     this.kindCountsCache.clear();
     this.countsMemo = undefined;
     this.reader = { owner, seq: this.generation };
+    return true;
   }
 
   /**
@@ -1571,10 +1582,11 @@ export class KnowledgeProduct {
     if (stamp === undefined || this.closed || this.reader?.owner !== owner || this.listeners.size === 0) return;
     // Reopening a cold reader can adopt the new stamp before LISTEN. Pages that waited still need a refresh.
     const refresh = listening && this.changeWatchNeedsRefresh;
-    if (stamp === this.announcedStoreStamp && !refresh) return;
+    const newer = newerStoreStamp(stamp, this.announcedStoreStamp);
+    if (!newer && !refresh) return;
     if (refresh) this.changeWatchNeedsRefresh = false;
-    if (stamp !== this.storeStamp) this.adoptStoreStamp(owner, stamp);
-    this.announcedStoreStamp = stamp;
+    this.adoptStoreStamp(owner, stamp);
+    if (newer) this.announcedStoreStamp = stamp;
     this.notifyScopes(CHANGE_SCOPES);
   }
 
@@ -3046,6 +3058,7 @@ export class KnowledgeProduct {
       } });
       this.generation += 1;
       this.storeStamp = undefined;
+      this.announcedStoreStamp = undefined;
       this.countsMemo = undefined;
       this.manifestMemo = undefined;
       this.kindCountsCache.clear();
@@ -3453,25 +3466,26 @@ export class KnowledgeProduct {
    * answered as done — two api instances of one server agree about the same fill, and neither has to have pressed it.
    */
   private async followStoreFill(): Promise<void> {
-    if (this.reader === undefined) return;
+    const owner = this.reader?.owner;
+    if (owner === undefined) return;
     // A publication of a fill this process did not run moves the numbers an answer states (madarch-8bdc.9): the store's
     // stamp is read before the answer, and a moved stamp reads its pins and its numbers again.
     const identity = this.product();
     if ('message' in identity) return;
     let memo: NonNullable<KnowledgeProduct['fillStateMemo']>;
     try {
-      memo = await this.productFillState(this.reader.owner, identity.name);
+      memo = await this.productFillState(owner, identity.name);
     } catch {
       // The store cannot be read: the answer is what this process last knew.
       return;
     }
-    const moved = this.storeStamp !== memo.snapshot.stamp;
+    if (this.reader?.owner !== owner) return;
+    const moved = this.adoptStoreStamp(owner, memo.snapshot.stamp);
     if (moved) {
       try {
-        this.adoptStoreStamp(this.reader.owner, memo.snapshot.stamp);
         // A request is what reads the repositories' pins and warms the page templates: the wake path above reads neither,
         // and a request that shows them pays for them once per publication (ALX-2181).
-        await this.loadPins(this.reader.owner).catch(() => undefined);
+        await this.loadPins(owner).catch(() => undefined);
         void this.warmReader().catch(() => undefined);
       } catch {
         // Retain the last known publication when its reader cannot refresh.
