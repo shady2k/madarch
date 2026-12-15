@@ -192,13 +192,13 @@ describe('the entry stylesheet', () => {
     expect(indexCss).toContain('border-block-end: 1px solid var(--link-underline);');
   });
 
-  test('the table scrolls in its own wrap and phone cells hold the 9em minimum', () => {
-    expect(indexCss).toMatch(/main \.table-wrap \{[\s\S]*overflow: auto;/s);
-    expect(indexCss).toMatch(/@media \(max-width: 700px\)[\s\S]*main \.table-wrap th,\s*main \.table-wrap td \{[\s\S]*min-width: 9em;/s);
+  test('Markdown and UI Kit tables scroll in their own wraps and wiki cells hold the 9em minimum on phones', () => {
+    expect(indexCss).toMatch(/^main \.table-wrap,\s*\.ui-table-wrap\s*\{[^}]*\boverflow:\s*auto;/mu);
+    expect(indexCss).toMatch(/@media \(max-width: 700px\)\s*\{\s*main \.table-wrap th,\s*main \.table-wrap td\s*\{[^}]*\bmin-width:\s*9em;/u);
   });
 
   test('a sticky-header wrap scrolls locally only when its table is wide', () => {
-    expect(indexCss).toMatch(/main \.table-wrap\.table-wrap-sticky \{\s*overflow: visible;\s*\}/u);
-    expect(indexCss).toMatch(/main \.table-wrap-sticky\[data-wide\] \{\s*max-block-size: 65dvh;\s*overflow: auto;\s*\}/u);
+    expect(indexCss).toMatch(/^\.table-wrap\.table-wrap-sticky\s*\{\s*overflow: visible;\s*\}/mu);
+    expect(indexCss).toMatch(/^\.table-wrap\.table-wrap-sticky\[data-wide\]\s*\{\s*max-block-size: 65dvh;\s*overflow: auto;\s*\}/mu);
   });
 });
