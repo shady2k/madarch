@@ -194,6 +194,8 @@ async function runFillTraced(options: RunFillOptions, runId: string, store: stri
       // agent or scope (review ALX-2214).
       const press = {
         ...(options.pluginAgent === undefined ? {} : { agent: options.pluginAgent === null ? null : options.pluginAgent.adapter.id }),
+        ...(options.pluginAgent?.adapterRevision === undefined ? {} : { adapterRevision: options.pluginAgent.adapterRevision }),
+        ...(options.pluginAgent?.reasoningUnavailable === true ? { reasoningUnavailable: true } : {}),
         ...(options.pluginAgent?.preferences?.model === undefined ? {} : { model: options.pluginAgent.preferences.model }),
         ...(options.pluginAgent?.preferences?.reasoning === undefined ? {} : { reasoning: options.pluginAgent.preferences.reasoning }),
         ...(options.language === undefined ? {} : { language: options.language }),

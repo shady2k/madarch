@@ -13,7 +13,7 @@
  */
 import { withSpanSync, withSpan } from '../obs/trace.js';
 import path from 'node:path';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { ACP_ADAPTERS, acpAdapterBinFolder, acpAgentFolder, acpAuthState, acpInstallOffer, acpLaunchArgsOf, acpLaunchOf, type AcpAdapterCatalogueEntry } from '../fill/acp-probe.js';
 import { installAcpAdapter } from '../fill/acp-install.js';
 import { resolveExecutable } from '../fill/acp.js';
@@ -21,7 +21,7 @@ import { DEFAULT_STAGE_LIMITS } from '../fill/stage.js';
 import { homeFromEnv, scratchBase, type DraftEnv } from '../product/home.js';
 import { DEFAULT_UNIT_BOUNDS, MAX_DOMAINS } from '../knowledge/units.js';
 import { DEFAULT_EDITORIAL_REQUESTS_PER_PAGE } from '../knowledge/editorial.js';
-import { connectAcpAgent } from '../fill/acp.js';
+import { connectAcpAgent, FILL_ACP_INTEGRATION_REVISION } from '../fill/acp.js';
 import { choicesOf, type AgentChoices, type AgentPreferences } from '../fill/acp-choices.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import type { UnitAgent } from '../knowledge/units.js';
@@ -51,7 +51,7 @@ function searchPathOf(entry: AcpAdapterCatalogueEntry, env: DraftEnv): string {
   return `${acpAdapterBinFolder(acpAgentFolder(entry, env, homeFromEnv(env)))}${path.delimiter}${env.PATH ?? process.env.PATH ?? ''}`;
 }
 
-function launchOf(entry: AcpAdapterCatalogueEntry, env: DraftEnv): { binary: string; args: readonly string[] } | undefined {
+function launchOf(entry: AcpAdapterCatalogueEntry, env: DraftEnv): AcpAdapterCatalogueEntry['launches'][number] | undefined {
   const searchPath = searchPathOf(entry, env);
   return entry.launches.find((candidate) => resolveExecutable(candidate.binary, searchPath) !== undefined);
 }
@@ -155,25 +155,61 @@ export function configuredPluginAgent(storeFolder: string, env: DraftEnv): Plugi
   return pluginAgentOptions(agent, env, path.join(storeFolder, 'agent-runs'), preferences);
 }
 
+function launchRevision(entry: AcpAdapterCatalogueEntry, command: string): string | undefined {
+  if (entry.install.kind !== 'npm') return undefined;
+  try {
+    const executable = realpathSync(command);
+    for (let folder = path.dirname(executable); folder !== path.dirname(folder); folder = path.dirname(folder)) {
+      let text: string;
+      try {
+        const file = path.join(folder, 'package.json');
+        text = withSpanSync('fs.read', { 'file.path': file }, () => readFileSync(file, 'utf8'));
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+        return undefined;
+      }
+      const pkg = JSON.parse(text) as { name?: string; version?: string };
+      if (pkg.name === entry.install.package && typeof pkg.version === 'string' && pkg.version !== '') {
+        return `${pkg.name}@${pkg.version}+${FILL_ACP_INTEGRATION_REVISION}`;
+      }
+    }
+  } catch {
+    // An external launcher without a known package cannot promise repeatable execution.
+  }
+  return undefined;
+}
+
+function resolvedLaunch(entry: AcpAdapterCatalogueEntry, env: DraftEnv) {
+  const launch = launchOf(entry, env);
+  const command = launch === undefined ? undefined : resolveExecutable(launch.binary, searchPathOf(entry, env));
+  return launch === undefined || command === undefined ? undefined : { command, args: launch.args, fillProfile: launch.fillProfile, revision: launchRevision(entry, command) };
+}
+
+export function fillAdapterRevision(id: string, env: DraftEnv): string | undefined {
+  const entry = adapterOf(id);
+  return entry === undefined ? undefined : resolvedLaunch(entry, env)?.revision;
+}
+
 /** Resolves the selected adapter for one pressed fill; constructing options starts no process. */
 export function pluginAgentOptions(id: string, env: DraftEnv, workFolder: string, preferences: AgentPreferences = {}, repositories: Readonly<Record<string, string>> = {}): PluginAgentOptions {
   const entry = adapterOf(id);
   if (entry === undefined) throw new Error(`src/knowledge/agents.ts:1: ${import.meta.dir}/agents.ts: unknown agent ${JSON.stringify(id)}`);
-  const launch = launchOf(entry, env);
-  const command = launch === undefined ? undefined : resolveExecutable(launch.binary, searchPathOf(entry, env));
-  if (launch === undefined || command === undefined) throw new Error(`src/knowledge/agents.ts:1: ${import.meta.dir}/agents.ts: ${entry.label} has no installed ACP adapter; install it in the wiki's agent settings before filling`);
+  const launch = resolvedLaunch(entry, env);
+  if (launch === undefined) throw new Error(`src/knowledge/agents.ts:1: ${import.meta.dir}/agents.ts: ${entry.label} has no installed ACP adapter; install it in the wiki's agent settings before filling`);
   withSpanSync('fs.mkdir', { 'file.path': workFolder }, () => mkdirSync(workFolder, { recursive: true }));
   const prepared = acpLaunchOf(entry, env, workFolder, { ...process.env, ...env, PATH: searchPathOf(entry, env) }, launch.args);
   return {
     adapter: {
-      id, command, args: prepared.args,
+      id, command: launch.command, args: prepared.args,
       ...(entry.usageAccounting === undefined ? {} : { usageAccounting: entry.usageAccounting }),
+      fillProfile: launch.fillProfile ?? null,
       fillAccess: {
         environment: [...(entry.apiKeyEnvs ?? []), ...(entry.confinedAuth?.environment ?? []),
           ...(entry.machineLaunch === undefined ? [] : Object.keys(prepared.env))],
         homePaths: [...(entry.login.kind === 'files' ? entry.login.paths : []), ...(entry.confinedAuth?.homePaths ?? [])],
       },
     },
+    adapterRevision: launch.revision,
     environment: prepared.env,
     cwd: workFolder, repositories, preferences,
     connect: connectAcpAgent,

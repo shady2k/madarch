@@ -7,9 +7,9 @@ import { decodeValue, operationPath } from '../operations/http-values.js';
 import { operations } from '../operations/registry.js';
 import type { WorkImportReport } from '../operations/work.js';
 import { withSpan } from '../obs/trace.js';
-import { apiAddress, API_URL_OPTION_HELP, CredentialError, PRODUCT_OPTION_HELP, resolveCliCredential, resolveCliEndpoint, verifyPersonCliCredential } from './cli-authorization.js';
+import { API_URL_OPTION_HELP, CredentialError, PRODUCT_OPTION_HELP, resolveCliCredential, resolveCliEndpoint, verifyPersonCliCredential } from './cli-authorization.js';
 import { credentialHelp, fillAccessToken } from '../operations/credentials.js';
-import { daemonUrl } from './daemon.js';
+import { attemptEndpoint } from '../operations/attempt-context.js';
 import { productsHome } from './home.js';
 import { productInHome } from './list.js';
 import { whereAmI } from './lifecycle.js';
@@ -68,19 +68,8 @@ function printAnswer(value: unknown, json: boolean, graph = true): void {
 
 class ArgumentError extends Error {}
 
-function scopedOperationUrl(options: LocationOptions): URL {
-  const endpoint = process.env.MADARCH_API_URL;
-  const local = endpoint === undefined ? daemonUrl({ home: options.home, preferPublic: true }) : undefined;
-  if (endpoint === undefined && local === undefined) throw new Error('No madarch daemon is running for this products home. Run madarch start.');
-  const url = apiAddress(endpoint ?? local!);
-  if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || url.pathname !== '/') {
-    throw new Error('The fill endpoint must be HTTP on 127.0.0.1.');
-  }
-  return url;
-}
-
 async function operationEndpoint(options: LocationOptions): Promise<{ url: URL; local: boolean }> {
-  if (process.env.MADARCH_RUN_TOKEN !== undefined) return { url: scopedOperationUrl(options), local: false };
+  if (process.env.MADARCH_RUN_TOKEN !== undefined) return { url: attemptEndpoint(process.env), local: false };
   return await resolveCliEndpoint({ apiUrl: options.apiUrl, home: options.home });
 }
 
@@ -291,6 +280,7 @@ async function request(entry: Operation, options: LocationOptions, path: string,
     }
     fetchOperation = (operation, address, body) => withSpan('cli.operation.request', { 'operation.id': operation.id }, () => fetch(address, {
       method: operation.method!, headers, redirect: 'error',
+      ...(runToken === undefined ? {} : { proxy: false as const }),
       ...(operation.method! !== 'GET' ? {
         body, headers: new Headers([...headers, ['content-type', 'application/json']]),
       } : {}),

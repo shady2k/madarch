@@ -7,11 +7,15 @@ import type { attemptReadContext } from './attempt-read-context.js';
 const sorted = <Value>(entries: Iterable<readonly [string, Value]>) =>
   Object.fromEntries([...entries].sort(([a], [b]) => byCodePoint(a, b)));
 
+/** Bump when the host guide or fixed ACP prompt envelope changes. Plugin prompt text is pinned by the closure. */
+export const FILL_PROMPT_REVISION = 'fill-agent-guide-v1';
+
 export async function agentSummary(
   manifest: KindsManifest, kind: KindDecl,
   reads: Pick<ReturnType<typeof attemptReadContext>, 'inventory' | 'summaryCounts'>,
   snapshots: ReadonlyMap<string, PluginSnapshot>,
   product?: { readonly kind: string; readonly key: Readonly<Record<string, unknown>> },
+  language = manifest.language ?? 'en',
 ): Promise<string> {
   const [files, entities] = await Promise.all([reads.inventory(), reads.summaryCounts()]);
   const types = new Map<string, number>();
@@ -45,7 +49,7 @@ export async function agentSummary(
   ] };
   return [
     'Graph summary',
-    'Languages: ' + JSON.stringify({ product: manifest.language ?? 'en', catalogue: Object.keys(entry?.labels ?? {}).sort(byCodePoint) }),
+    'Languages: ' + JSON.stringify({ product: language, catalogue: Object.keys(entry?.labels ?? {}).sort(byCodePoint) }),
     'Files by type: ' + JSON.stringify(sorted(types)),
     'Top folders: ' + JSON.stringify([...folders].sort(byCodePoint).slice(0, 24)),
     'Entities by kind: ' + JSON.stringify(sorted(entities ?? [])),

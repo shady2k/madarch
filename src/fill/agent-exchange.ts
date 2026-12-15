@@ -9,8 +9,8 @@
  * contract), the update kinds `message`, `tool-call`, `tool-call-update`,
  * `plan` and any unknown one, every file the agent read through madarch's file
  * callbacks, the answer text, the agent's own usage report, and the stop reason. It
- * never holds an environment value, an authentication header, the adapter's standard
- * error, tool input or output, or the agent's hidden reasoning.
+ * keeps bounded, redacted diagnostics when a failed tool reports them, and omits
+ * tool inputs, successful tool output, environment values and hidden reasoning.
  *
  * The bounds are the record's own: each text, the prompt, the answer and each list have
  * their own cut, and their sum keeps one unit's exchange under a few hundred kilobytes.
@@ -25,6 +25,7 @@ import { join } from 'node:path';
 import { byCodePoint } from '../model/order.js';
 import { withSpanSync } from '../obs/trace.js';
 import { noteSideBytes } from '../obs/retention.js';
+import type { AcpCommandDiagnostic } from './acp-command-diagnostic.js';
 import type { AcpUpdate } from './acp.js';
 import { agentExchangeFolder, recordFileName } from './run-records.js';
 
@@ -99,6 +100,8 @@ export interface AgentExchangeStep {
   readonly title?: string;
   readonly tool?: string;
   readonly status?: string;
+  readonly toolCallId?: string;
+  readonly diagnostic?: AcpCommandDiagnostic;
   /** The file a tool call names in its locations, when it names one. */
   readonly path?: string;
   /** A message or a thought's text. */
@@ -272,6 +275,9 @@ export class AgentExchangeRecorder {
       ...(update.title === undefined ? {} : { title: cut(update.title, MAX_FILE_NAME_CHARACTERS).text }),
       ...(update.toolKind === undefined ? {} : { tool: update.toolKind }),
       ...(update.status === undefined ? {} : { status: update.status }),
+      ...(update.toolCallId === undefined ? {} : { toolCallId: cut(update.toolCallId, MAX_FILE_NAME_CHARACTERS).text }),
+      ...(update.kind !== 'tool-call-update' || update.status !== 'failed' ? {}
+        : { diagnostic: update.diagnostic ?? { unavailable: true } }),
       ...(path === undefined ? {} : { path: cut(path, MAX_FILE_NAME_CHARACTERS).text }),
       ...(text === undefined ? {} : { text: text.text, cut: text.cut, bytes: Buffer.byteLength(update.text ?? '', 'utf8') }),
     };

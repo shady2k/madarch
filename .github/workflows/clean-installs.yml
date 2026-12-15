@@ -5,6 +5,7 @@ on:
     branches: [main]
     tags: ['v*']
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'scripts/install*'
       - 'scripts/build-binary.ts'
@@ -27,10 +28,11 @@ on:
       - 'package.json'
   workflow_dispatch:
 
-# Keep protected refs isolated; branch updates supersede older work.
+# Release tags stay isolated; newer updates on the same ref supersede queued
+# runs so rapid main merges and Draft PR iterations do not pile up (ALX-2352, ALX-4240).
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')) && github.run_id || 'branch' }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}-${{ startsWith(github.ref, 'refs/tags/') && github.run_id || 'ref' }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 permissions:
   contents: read
@@ -42,7 +44,41 @@ env:
   PUPPETEER_SKIP_DOWNLOAD: "1"
 
 jobs:
+  # On main pushes classify the changed paths before spending six heavy
+  # Linux/macOS/Windows slots; pull requests, release tags, workflow_dispatch
+  # and an unresolvable event.before run the full walk.
+  changes:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-24.04
+    outputs:
+      run: ${{ steps.classify.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Classify changed main paths
+        id: classify
+        env:
+          EVENT_BEFORE: ${{ github.event.before }}
+        run: |
+          run=true
+          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            run=false
+            if [ -z "$EVENT_BEFORE" ] || [ "$EVENT_BEFORE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${EVENT_BEFORE}^{commit}" 2>/dev/null; then
+              run=true
+            elif changed=$(git diff --name-only "$EVENT_BEFORE" "$GITHUB_SHA" 2>/dev/null); then
+              if printf '%s\n' "$changed" | grep -Eq '^(scripts/install|scripts/build-binary\.ts$|scripts/clean-homebrew-walk\.sh$|src/product/daemon\.ts$|src/adapters/postgres-[^/]*\.ts$|src/adapters/database-owner\.ts$|Formula/|scripts/publish-homebrew-tap\.sh$|\.github/workflows/release\.yml$|\.github/workflows/clean-installs\.yml$|scripts/clean-install-walk\.ts$|scripts/chromium\.ts$|scripts/clean-install-fixture\.ts$|scripts/smoke-binary\.sh$|src/product/cli\.ts$|src/product/lifecycle\.ts$|scripts/madarch\.ts$|package\.json$)'; then
+                run=true
+              fi
+            else
+              run=true
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
   build-linux-fixture:
+    needs: changes
+    if: (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && needs.changes.outputs.run == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -67,7 +103,8 @@ jobs:
           path: dist/madarch-linux-x64
 
   linux-supported:
-    needs: build-linux-fixture
+    needs: [changes, build-linux-fixture]
+    if: (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && needs.changes.outputs.run == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -94,7 +131,8 @@ jobs:
           path: ${{ runner.temp }}/clean-start-home.png
 
   linux-homebrew:
-    needs: build-linux-fixture
+    needs: [changes, build-linux-fixture]
+    if: (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && needs.changes.outputs.run == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -112,7 +150,8 @@ jobs:
           sh scripts/clean-homebrew-walk.sh dist/madarch-linux-x64
 
   published-linux-homebrew:
-    if: github.event_name == 'workflow_dispatch'
+    needs: changes
+    if: (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && needs.changes.outputs.run == 'true' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - name: Install and initialize Linuxbrew
@@ -162,6 +201,8 @@ jobs:
           madarch stop --home "$HOME/products"
 
   macos-arm64:
+    needs: changes
+    if: (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && needs.changes.outputs.run == 'true'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
@@ -186,6 +227,8 @@ jobs:
         run: sh scripts/clean-homebrew-walk.sh dist/madarch-darwin-arm64
 
   windows-x64:
+    needs: changes
+    if: (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && needs.changes.outputs.run == 'true'
     runs-on: windows-latest
     timeout-minutes: 20
     steps:

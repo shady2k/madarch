@@ -76,6 +76,7 @@ export type GraphOwner = Parameters<typeof producerEntities>[0];
 
 /** What the plugin turn reads: the product's manifest, its lock, its checkouts and the graph the fill writes. */
 export interface PluginTurnWiring {
+  readonly language?: string;
   readonly declarations?: ExecutableDeclarations;
   readonly addressedCheck?: StageContext['addressedCheck'];
   readonly sourceUid?: string;
@@ -1491,7 +1492,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
     progress?.('Fill agent confinement was explicitly disabled (MADARCH_FILL_SANDBOX=off).');
   }
   const summary = agentGraph === undefined ? undefined : await withSpan('fill.agent.startup', {}, async () =>
-    await agentSummary(wiring.manifest, unit.kind, agentGraph.reads, snapshots, product)).catch(async error => {
+    await agentSummary(wiring.manifest, unit.kind, agentGraph.reads, snapshots, product, wiring.language)).catch(async error => {
       await agentGraph.close();
       rmSync(workRoot, { recursive: true, force: true });
       phases?.close();

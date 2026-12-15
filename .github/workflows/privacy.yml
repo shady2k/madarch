@@ -1,0 +1,21 @@
+name: Privacy
+
+# Branch pushes get the fast neutrality scan without the heavy CI toolchain;
+# main, tags and pull requests are covered by ci.yml's checks job.
+on:
+  push:
+    branches-ignore: [main]
+    tags-ignore: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  neutrality:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Check repository neutrality in pushed commits
+        run: sh .githooks/privacy-range.sh --neutrality origin/main

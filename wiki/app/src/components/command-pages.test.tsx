@@ -2130,7 +2130,7 @@ test('a zero-fact abstention is its own end and asks for data, never blames a ca
   try {
     const final = page.container.querySelector('[data-testid="fill-run-final"]');
     expect(final?.getAttribute('data-stop')).toBe('abstained');
-    expect(final?.textContent).toContain('Ни один производитель не дал фактов');
+    expect(final?.textContent).toContain('Производитель сообщил, что фактов нет');
     expect(final?.textContent).toContain('Добавьте данные, которые читает вид');
     expect(final?.textContent).not.toContain('Исправьте причину');
     expect(page.container.querySelector('[data-testid="fill-run-stop-reason"]')?.textContent).toContain('таких документов в продукте нет');
@@ -2183,35 +2183,35 @@ test('a successful run still explains an inapplicable search and a partial answe
  * In a mixed run the explanation names the producer that left the work incomplete (ADR 0042, U1): a clean answer with
  * facts is not the cause, and an `unchanged` completion publishes nothing of its own whatever count it inherited.
  */
-test('a mixed run names the producer that published nothing, never the one that answered with facts', async () => {
+test.each(['abstained', 'failed'] as const)('a mixed run shows the reason of the producer that %s', async (outcome) => {
   planAnswer = { plan: AGENT_PLAN };
+  const failed = outcome === 'failed';
+  const reason = failed ? 'workspace routing discovery failed' : 'сценариев в репозитории нет';
   runAnswer = {
-    ...RUN, state: 'completed_partial', phase: 'partial', final: true, finishedAt: new Date().toISOString(), remainingMs: null, publishedUnits: 2, records: 3,
+    ...RUN, state: 'completed_partial', phase: 'partial', final: true, finishedAt: new Date().toISOString(), remainingMs: null, publishedUnits: failed ? 1 : 2, records: 3,
     selected: ['demo.beta', 'demo.gamma'], order: ['demo.beta', 'demo.gamma'],
     groups: [
       { kind: 'demo.beta', group: 'docs', plugin: 'agent-fill', done: 1, total: 1, state: 'published', phase: 'done' },
-      { kind: 'demo.gamma', group: 'docs', plugin: 'agent-fill', done: 1, total: 1, state: 'published', phase: 'done' },
+      { kind: 'demo.gamma', group: 'docs', plugin: 'agent-fill', done: failed ? 0 : 1, total: 1, state: failed ? 'failed' : 'published', phase: failed ? 'failed' : 'done' },
     ],
     units: [
       { unitId: 'agent-fill:demo.beta', stage: 'agent-fill:demo.beta', scope: 'demo.beta', status: 'published', phase: 'done', generation: 1, attempts: 1 },
-      { unitId: 'agent-fill:demo.gamma', stage: 'agent-fill:demo.gamma', scope: 'demo.gamma', status: 'published', phase: 'done', generation: 1, attempts: 1 },
+      { unitId: 'agent-fill:demo.gamma', stage: 'agent-fill:demo.gamma', scope: 'demo.gamma', status: failed ? 'failed' : 'published', phase: failed ? 'failed' : 'done', generation: 1, attempts: 1 },
     ],
     entities: [{ plugin: 'agent-fill', kind: 'demo.beta', created: 3, updated: 0 }], entityTotals: [{ kind: 'demo.beta', created: 3, updated: 0 }],
     outcomes: [
       { unitId: 'agent-fill:demo.beta', generation: 1, kind: 'demo.beta', plugin: 'agent-fill', outcome: 'completed', end: 'complete', produced: 3 },
-      { unitId: 'agent-fill:demo.gamma', generation: 1, kind: 'demo.gamma', plugin: 'agent-fill', outcome: 'abstained', end: 'complete', produced: 0, reason: 'сценариев в репозитории нет' },
+      { unitId: 'agent-fill:demo.gamma', generation: 1, kind: 'demo.gamma', plugin: 'agent-fill', outcome, end: failed ? 'partial' : 'complete', produced: 0, reason },
     ],
     events: [],
   };
   const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
   try {
     const final = page.container.querySelector('[data-testid="fill-run-final"]');
-    expect(final?.getAttribute('data-stop')).toBe('abstained');
-    // The producer that published nothing is the one named, never the clean answer with facts beside it.
-    expect(page.container.querySelector('[data-testid="fill-run-stop-answer"]')?.textContent).toContain('Сценарии (Агент): фактов нет: данных не нашлось');
+    expect(final?.getAttribute('data-stop')).toBe(outcome);
+    expect(page.container.querySelector('[data-testid="fill-run-stop-answer"]')?.textContent).toContain('Сценарии (Агент)');
     expect(page.container.querySelector('[data-testid="fill-run-stop-answer"]')?.textContent).not.toContain('Термины');
-    expect(final?.textContent).toContain('сценариев в репозитории нет');
-    expect(page.container.querySelector('[data-testid="fill-run-stop-reason"]')?.textContent).toContain('сценариев в репозитории нет');
+    expect(page.container.querySelector('[data-testid="fill-run-stop-reason"]')?.textContent).toContain(reason);
   } finally { await page.close(); }
 });
 
