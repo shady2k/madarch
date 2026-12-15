@@ -74,12 +74,11 @@ kinds:
   const item = { kind, key: { name: 'shared' }, producer: 'fixture', producerVersion: '1' };
   const at = Date.now();
   try {
-    await createRun(owner, { runId: 'retirement', product: 'fixture', at });
-    await advanceRun(owner, { runId: 'retirement', event: { type: 'plan', at: at + 1, configuration: 'fixture' } });
-    const roots = ['first', 'second'];
     const units = new Map<string, string>();
-    for (const unitId of roots) {
-      await createUnit(owner, { unitId, product: 'fixture', runId: 'retirement', stageId: 'test', scopeKey: unitId, inputsDigest: 'fixture', retries: 0, at: at + 2 });
+    for (const [runId, unitId] of [['first-withdrawal', 'first'], ['last-withdrawal', 'second']] as const) {
+      await createRun(owner, { runId, product: 'fixture', at });
+      await advanceRun(owner, { runId, event: { type: 'plan', at: at + 1, configuration: 'fixture' } });
+      await createUnit(owner, { unitId, product: 'fixture', runId, stageId: 'test', scopeKey: unitId, inputsDigest: 'fixture', retries: 0, at: at + 2 });
       units.set(unitId, (await owner.transaction('snapshot', tx => readUnitGraphUidIn(tx, unitId, 1)))!);
     }
     const publish = (unitId: string, source: string, action: 'create' | 'update' | 'retire') => owner.transaction('write', async tx => {
@@ -96,28 +95,30 @@ kinds:
     });
     await publish('first', TEST_SOURCE_UID, 'create');
     await publish('first', TEST_SOURCE_UID, 'update');
+    const created = (await readRunStepHistory(owner, 'first-withdrawal')).changes[0]!;
     await publish('second', otherSource, 'update');
     await publish('first', TEST_SOURCE_UID, 'retire');
-    const { changes: before } = await readRunStepHistory(owner, 'retirement');
+    const { changes: before } = await readRunStepHistory(owner, 'first-withdrawal');
     expect(before.map(change => change.type)).toEqual(['created', 'updated']);
-    await publish('second', otherSource, 'retire');
-    const retired = (await readRunStepHistory(owner, 'retirement')).changes.filter(change => change.type === 'retired');
-    expect(retired).toEqual([{
-      type: 'retired',
-      change: { kind, vertexUid: before[0]!.change.vertexUid, journal: {
-        runId: 'retirement', unitId: 'second', generation: 1, operationUid: expect.any(String), assertionUid: expect.any(String),
-      } },
-    }]);
-    const id = retired[0]!.change.vertexUid;
     const query = 'query ($id: ID!, $run: String!) { entity(id: $id) { id } pageJournal(id: $id, run: $run) { selectedRun attempts { unit changes { field operation } } } }';
+    const id = created.change.vertexUid;
     const read = async (run: string) => {
       const response = await executeGraphql(owner, { manifest, folder: import.meta.dir }, { query, variables: { id, run } });
       expect(response.body.errors).toBeUndefined();
       return response.body.data;
     };
-    expect(await read('retirement')).toMatchObject({
+    expect(await read('first-withdrawal')).toMatchObject({ entity: { id } });
+    await publish('second', otherSource, 'retire');
+    const retired = (await readRunStepHistory(owner, 'last-withdrawal')).changes.filter(change => change.type === 'retired');
+    expect(retired).toEqual([{
+      type: 'retired',
+      change: { kind, vertexUid: before[0]!.change.vertexUid, journal: {
+        runId: 'last-withdrawal', unitId: 'second', generation: 1, operationUid: expect.any(String), assertionUid: expect.any(String),
+      } },
+    }]);
+    expect(await read('last-withdrawal')).toMatchObject({
       entity: null,
-      pageJournal: { selectedRun: 'retirement', attempts: expect.arrayContaining([
+      pageJournal: { selectedRun: 'last-withdrawal', attempts: expect.arrayContaining([
         expect.objectContaining({ unit: 'second', changes: [{ field: '$exists', operation: 'RETRACT' }] }),
       ]) },
     });

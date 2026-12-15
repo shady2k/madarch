@@ -1,7 +1,7 @@
 import { onTestFinished } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { stringify } from 'yaml';
@@ -30,7 +30,10 @@ export function fixture(mode: Mode) {
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   const repo = join(root, 'repo'); mkdirSync(repo);
   // The partitioned producer enumerates the pinned tree whole, so its repository holds the pages it reads and nothing else.
-  if (mode !== 'partitioned-repository') writeFileSync(join(repo, 'source.md'), 'Authored source.\n');
+  const sourcePath = mode === 'addressed-check' ? 'relay.ts' : 'source.md';
+  if (mode === 'addressed-check') {
+    copyFileSync(join(import.meta.dir, 'fixtures/observation-relay/repository/relay.ts'), join(repo, sourcePath));
+  } else if (mode !== 'partitioned-repository') writeFileSync(join(repo, sourcePath), 'Authored source.\n');
   // A partitioned repository: the producer enumerates one partition per file of the pinned repository, so the partitions
   // of an unchanged repository are the same work on a later fill (madarch-aljjs).
   const files = mode === 'files' ? Array.from({ length: 2603 }, (_, index) => {
@@ -42,7 +45,7 @@ export function fixture(mode: Mode) {
     mkdirSync(join(repo, 'docs'), { recursive: true });
     writeFileSync(join(repo, path), `Authored page ${name}.\n`);
     return { path, content: readFileSync(join(repo, path), 'utf8'), description: `Description of page ${name}.` };
-  }) : [{ path: 'source.md', content: readFileSync(join(repo, 'source.md'), 'utf8'), description: 'Authored source.' }];
+  }) : [{ path: sourcePath, content: readFileSync(join(repo, sourcePath), 'utf8'), description: 'Authored source.' }];
   const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: 'pipe' });
   git(repo, 'init', '-q', '-b', 'main'); git(repo, 'add', '-A');
   git(repo, '-c', 'user.name=Fixture', '-c', 'user.email=f@example.invalid', 'commit', '-qm', 'authored sources');
@@ -90,7 +93,8 @@ export function fixture(mode: Mode) {
       role: role.edge, edge: role.edge, direction: 'from', onDelete: 'restrict',
     })) }),
   })), edges: [] };
-  const produces = entries.filter(([kind]) => !unproduced.has(kind) && (mode !== 'system-git' || kind !== 'Healthy') && (!hasAgent || kind === 'X'))
+  const separate = mode === 'system-git' ? 'Healthy' : mode === 'addressed-check' ? 'Independent' : undefined;
+  const produces = entries.filter(([kind]) => !unproduced.has(kind) && kind !== separate && (!hasAgent || kind === 'X'))
     .map(([kind, reads]) => kind === 'Partitioned'
       ? { kind, fields: '*', reads: [{ kind: 'code.file', version: 'earlier', producer: 'scenarios' }], partition: 'key' }
       : mode === 'partitioned-repository'
@@ -144,6 +148,26 @@ await definePlugin({ name: 'probe-agent', version: '1.0.0', contract: ${JSON.str
     writeFileSync(join(healthy, 'main.js'), `import { definePlugin } from 'madarch-plugin-sdk'; await definePlugin({ name: 'healthy', version: '1.0.0', contract: ${JSON.stringify(outputs)}, async extract() { return { vertices: [{ kind: 'Healthy', key: { id: 'independent' }, values: { text: 'still filled' }, evidence: { target: { kind: 'system.content-snapshot', key: { digest: '${digestOf('Authored source.\n')}' } }, path: 'source.md', lineStart: 1, lineEnd: 1 } }], end: { state: 'complete' } }; } });`);
     plugins[0]!.outputs = ['X', 'Y'];
     plugins.push({ id: 'healthy', version: 1, path: 'plugins/healthy', inputs: [], outputs: ['Healthy'], closure: ['plugins/healthy/plugin.json', 'plugins/healthy/contract.json', 'plugins/healthy/main.js'] });
+  }
+  if (mode === 'addressed-check') {
+    const path = 'plugins/independent';
+    const folder = join(product, path);
+    mkdirSync(folder);
+    const outputs = { vertices: contract.vertices.filter(vertex => vertex.kind === 'Independent'), edges: [] };
+    writeFileSync(join(folder, 'plugin.json'), JSON.stringify({
+      name: 'independent', version: '1.0.0', entry: 'main.js', runtime: { name: 'bun', version: Bun.version },
+      produces: [{ kind: 'Independent', fields: '*', reads: [] }],
+    }));
+    writeFileSync(join(folder, 'contract.json'), JSON.stringify({
+      id: 'independent', version: '1.0.0', outputs, rights: { network: 'none', graph: true, graphReads: ['value', 'ownFacts'] },
+    }));
+    const evidence = { target: { kind: 'system.content-snapshot', key: { digest: digestOf(files[0]!.content) } }, path: sourcePath, lineStart: 1, lineEnd: 1 };
+    writeFileSync(join(folder, 'main.js'), `import { definePlugin } from 'madarch-plugin-sdk';
+await definePlugin({ name: 'independent', version: '1.0.0', graph: true, graphReads: ['value', 'ownFacts'], contract: ${JSON.stringify(outputs)}, async extract() {
+  return { vertices: [{ kind: 'Independent', key: { id: 'result' }, values: { text: 'turn ran' }, evidence: ${JSON.stringify(evidence)} }], end: { state: 'complete' } };
+} });`);
+    plugins.push({ id: 'independent', version: 1, path, inputs: [], outputs: ['Independent'],
+      closure: ['plugin.json', 'contract.json', 'main.js'].map(file => `${path}/${file}`) });
   }
   if (mode === 'files') plugins.push({ id: 'agent-fill', version: 1, path: 'plugins/agent-fill', inputs: [], outputs: [], closure: ['plugins/agent-fill/plugin.json', 'plugins/agent-fill/contract.json', 'plugins/agent-fill/main.ts', 'plugins/agent-fill/prompt.md'] });
   const edges = roles.map(role => ({

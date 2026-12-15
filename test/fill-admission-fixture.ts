@@ -1,7 +1,7 @@
 import { expect } from 'bun:test';
 import { parseDocument } from 'yaml';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDatabaseOwner } from '../src/adapters/database-owner.js';
@@ -25,14 +25,26 @@ import { commitProduct, makeProduct, SAMPLE_IDENTITY } from './knowledge-fixture
 import { useFixturePlugins } from './enabled-plugins-fixture.js';
 import { operationRequest } from './operation-request.js';
 import { publishFixtureCatalogue } from './fill-publication-fixture.js';
+import { browserFetch } from './browser-session.js';
+import { startPreparedServer } from './prepared-server.js';
+import type { StartedServer } from '../src/server/http.js';
 
-export async function exerciseFillAdmission(scenario: 'dirty' | 'drift' | 'retry' | 'without-digest'): Promise<void> {
+interface BrowserAdmission {
+  appFolder: string;
+  confirm(input: {
+    url: string;
+    changeCondition(): Promise<void>;
+    queued(): Promise<unknown[]>;
+  }): Promise<Response>;
+  observeRun(url: string, runId: string): Promise<void>;
+}
+
+export async function exerciseFillAdmission(scenario: 'dirty' | 'drift' | 'retry' | 'without-digest', browser?: BrowserAdmission): Promise<void> {
   await withStorePreparationOwner(async () => {
     const home = mkdtempSync(join(tmpdir(), 'madarch-admission-'));
     const source = join(home, 'source');
-    mkdirSync(source);
+    cpSync(join(import.meta.dir, 'fixtures/observation-relay/repository'), source, { recursive: true });
     execFileSync('git', ['init', '--quiet', '--initial-branch=main'], { cwd: source, env: gitEnv(SAMPLE_IDENTITY) });
-    writeFileSync(join(source, 'example.ts'), 'export const value = 1;\n');
     commitProduct(source, 'Add source');
     const folder = makeProduct(home, 'fixture', source, 'source');
     useFixturePlugins(folder, ['disk']);
@@ -51,6 +63,7 @@ export async function exerciseFillAdmission(scenario: 'dirty' | 'drift' | 'retry
     }), error => errors.push(error instanceof Error ? error.message : String(error)))).response;
     let owner: Awaited<ReturnType<typeof createDatabaseOwner>> | undefined;
     let queue: Awaited<ReturnType<typeof openFillRunQueue>> | undefined;
+    let server: StartedServer | undefined;
     try {
       const workspace = join(folder, 'workspace.yaml');
       const committedWorkspace = readFileSync(workspace, 'utf8');
@@ -58,6 +71,13 @@ export async function exerciseFillAdmission(scenario: 'dirty' | 'drift' | 'retry
       const committedLock = readFileSync(lockFile, 'utf8');
       const disabledStage = '\nfill:\n  stages:\n    plugin-turns:\n      enabled: false\n';
       const catalogueAtStart = readFolderManifestText(folder);
+      if (browser !== undefined) {
+        const env = { ...process.env, MADARCH_HOME: home };
+        writePluginsUnconfined(env, true);
+        server = await startPreparedServer({
+          productFolder: folder, appFolder: browser.appFolder, knowledgeRoot: storeRoot, fillProcess: false, port: 0, env,
+        });
+      }
       const selection = { selected: ['code.directory'], pluginsOnly: true, retries: 2, ...(scenario === 'dirty' ? { language: 'ru' } : {}) };
       const initial = await post('/api/fill-plans', selection);
       const initialPlan = await initial.json();
@@ -159,23 +179,35 @@ export async function exerciseFillAdmission(scenario: 'dirty' | 'drift' | 'retry
       }
 
       const confirmed = scenario !== 'without-digest';
-      const accepted = await post('/api/fill-runs', confirmed ? { ...selection, planDigest } : selection);
+      const queued = async () => (await owner!.run(tx => tx.query<{ data: unknown }>(
+        "SELECT data FROM pgboss.job WHERE name = 'fill-runs' AND state = 'created'",
+      ))).rows;
+      const changeCondition = async () => {
+        const changedRules = parseDocument(readFolderManifestText(folder));
+        changedRules.setIn(['kinds', 'code.directory', 'applicability'], { dependencies: ['code.repository'], markers: [] });
+        writeFolderManifest(folder, changedRules.toString());
+        commitProduct(folder, 'Change the directory applicability dependency before confirmation');
+        await publishFixtureCatalogue(owner!, folder);
+      };
+      const accepted = browser === undefined
+        ? await post('/api/fill-runs', confirmed ? { ...selection, planDigest } : selection)
+        : await browser.confirm({ url: server!.url, changeCondition, queued });
       const started = await accepted.json();
       expect(accepted.status, JSON.stringify(started)).toBe(202);
       const { runId } = started;
-      expect(started.plan.steps).toEqual(previewSteps);
+      const acceptedDigest = browser === undefined ? planDigest : started.plan.planDigest as string;
+      const acceptedSteps = browser === undefined ? previewSteps : started.plan.steps as FillStep[];
+      const attemptLimit = acceptedSteps[0]!.attemptLimit;
+      expect(started.plan.steps).toEqual(acceptedSteps);
       if (confirmed) {
         // Read the durable job without claiming it. The role must do the first claim, after any catalogue change.
-        const { rows: jobs } = await owner.run(tx => tx.query<{ data: unknown }>(
-          "SELECT data FROM pgboss.job WHERE name = 'fill-runs' AND state = 'created'",
-        ));
-        expect(jobs).toEqual([{ data: { product: folder, store, runId, confirmed: true } }]);
+        expect(await queued()).toEqual([{ data: { product: folder, store, runId, confirmed: true } }]);
         expect(await readRun(owner, runId)).toMatchObject({
-          admission: { planDigest, executor: { agent: null, model: null }, targets: { requested: ['code.directory'] } },
+          admission: { planDigest: acceptedDigest, executor: { agent: null, model: null }, targets: { requested: ['code.directory'] } },
         });
         const waiting = (await operationRequest(part, new Request(`http://localhost/api/fill-runs/${runId}`))).response;
         expect(waiting.status).toBe(200);
-        expect((await waiting.json()).run.steps).toEqual(previewSteps);
+        expect((await waiting.json()).run.steps).toEqual(acceptedSteps);
       }
 
       if (scenario === 'dirty') {
@@ -220,13 +252,15 @@ export async function exerciseFillAdmission(scenario: 'dirty' | 'drift' | 'retry
       } finally {
         clearInterval(timer);
       }
-      const response = (await operationRequest(part, new Request(`http://localhost/api/fill-runs/${runId}`))).response;
+      const response = server === undefined
+        ? (await operationRequest(part, new Request(`http://localhost/api/fill-runs/${runId}`))).response
+        : await browserFetch(`${server.url}/api/fill-runs/${runId}`);
       const run = (await response.json()).run;
       expect(response.status).toBe(200);
       const actualSteps = run.steps as FillStep[];
       const topology = (steps: readonly FillStep[]) => steps.map(({ stepKey, dependsOn }) => ({ stepKey, dependsOn }));
-      expect(topology(actualSteps)).toEqual(topology(previewSteps));
-      expect(actualSteps.every(step => step.state === 'settled' && step.attemptLimit === 3)).toBe(true);
+      expect(topology(actualSteps)).toEqual(topology(acceptedSteps));
+      expect(actualSteps.every(step => step.state === 'settled' && step.attemptLimit === attemptLimit)).toBe(true);
       if (scenario !== 'drift') {
         expect(actualSteps).toContainEqual(expect.objectContaining({ kind: 'code.directory', attempt: 1 }));
         const repositoryStep = actualSteps.find(step => step.kind === 'code.repository');
@@ -237,7 +271,7 @@ export async function exerciseFillAdmission(scenario: 'dirty' | 'drift' | 'retry
           },
         }));
       }
-      expect(run.planDigest).toBe(confirmed ? planDigest : undefined);
+      expect(run.planDigest).toBe(confirmed ? acceptedDigest : undefined);
       if (!confirmed) {
         const stepPlan = (await readRunConfiguration(owner, runId))?.snapshot.stepPlan;
         expect(stepPlan).toHaveLength(previewSteps.length);
@@ -250,6 +284,7 @@ export async function exerciseFillAdmission(scenario: 'dirty' | 'drift' | 'retry
         expect(run.message).toContain('selected producer disk has no enabled lock');
         expect(plans).toEqual([]);
         expect((await readProgress(owner, runId)).some(event => event.kind === 'unit-started')).toBe(false);
+        await browser?.observeRun(server!.url, runId);
       } else {
         expect(run.state, logs.join('\n')).toBe('succeeded');
         expect(run.publishedUnits).toBeGreaterThan(0);
@@ -266,6 +301,7 @@ export async function exerciseFillAdmission(scenario: 'dirty' | 'drift' | 'retry
         expect(published.seq).toBeLessThan(started.seq);
       }
     } finally {
+      await server?.stop();
       await product.close();
       await queue?.stop();
       await owner?.close();

@@ -435,6 +435,22 @@ test('a failed run states its failure, never that its agent found nothing', asyn
   } finally { await page.close(); }
 });
 
+test('the run page shows why the confirmed run stopped before its first step', async () => {
+  planAnswer = { plan: ALL_PLAN };
+  runAnswer = {
+    ...(emptyAgentRun([]) as Record<string, unknown>),
+    state: 'failed', phase: 'failed', final: true, publishedUnits: 0, records: 0, groups: [], units: [],
+    message: 'The confirmed fill plan can no longer run. Prepare a new plan. The selected producer disk has no enabled lock.',
+  };
+  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
+  try {
+    expect(page.container.querySelector('[data-testid="fill-run-result-title"]')?.textContent).toBe('Запуск завершился ошибкой.');
+    expect(page.container.querySelector('[data-testid="fill-run-final"]')?.textContent)
+      .toContain('The selected producer disk has no enabled lock.');
+    expect(page.container.querySelector('[data-testid="fill-run-retry"]')).not.toBeNull();
+  } finally { await page.close(); }
+});
+
 test('a stopped run states that it was stopped, never that its agent found nothing', async () => {
   planAnswer = { plan: AGENT_PLAN };
   runAnswer = {

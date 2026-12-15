@@ -57,11 +57,12 @@ await definePlugin({
       const isCheck = unit.inputs.addressedCheck?.scope === unit.kind;
       if (unit.kind === 'Other' || (unit.kind === 'Parent' && !isCheck)) {
         return { vertices: [], end: { state: 'partial', cause: 'No matching source found' },
-          ...(unit.kind === 'Other' && isCheck ? { problems: [{ path: 'source.md', line: 1, message: 'The source is incomplete' }] } : {}),
+          ...(unit.kind === 'Other' && isCheck ? { problems: [{ path: files[0].path, line: 1, message: 'The source is incomplete' }] } : {}),
         };
       }
       const role = { First: 'first-input', Second: 'second-input' }[unit.kind];
-      return { vertices: [{ kind: unit.kind, key: { id: 'result' }, values: { text: 'turn ran' }, evidence,
+      const relayEvidence = { ...evidence, path: files[0].path, target: { ...evidence.target, key: { digest: files[0].digest } } };
+      return { vertices: [{ kind: unit.kind, key: { id: 'result' }, values: { text: 'turn ran' }, evidence: relayEvidence,
         ...(role === undefined ? {} : { keyEdges: { [role]: { kind: 'Parent', key: { id: 'result' } } } }),
       }], end: { state: 'complete' } };
     }
