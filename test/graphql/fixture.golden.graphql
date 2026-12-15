@@ -2394,6 +2394,8 @@ type KindSystemUnit implements Entity {
   planStageUnitNameAssertions: [Assertion!]!
   planScope: String
   planScopeAssertions: [Assertion!]!
+  planAddressedCheck: String
+  planAddressedCheckAssertions: [Assertion!]!
   planStagePosition: Int
   planStagePositionAssertions: [Assertion!]!
   planPosition: Int
@@ -6561,6 +6563,20 @@ input KindSystemUnitOutcomeFilter {
   _is_null: Boolean
 }
 
+input KindSystemUnitPlanAddressedCheckFilter {
+  _eq: String
+  _neq: String
+  _in: [String!]
+  _nin: [String!]
+  _contains: String
+  _like: String
+  _lt: String
+  _lte: String
+  _gt: String
+  _gte: String
+  _is_null: Boolean
+}
+
 input KindSystemUnitPlanPositionFilter {
   _eq: Int
   _neq: Int
@@ -6879,6 +6895,7 @@ input KindSystemUnitWhere {
   planStageName: KindSystemUnitPlanStageNameFilter
   planStageUnitName: KindSystemUnitPlanStageUnitNameFilter
   planScope: KindSystemUnitPlanScopeFilter
+  planAddressedCheck: KindSystemUnitPlanAddressedCheckFilter
   planStagePosition: KindSystemUnitPlanStagePositionFilter
   planPosition: KindSystemUnitPlanPositionFilter
   plannedAt: KindSystemUnitPlannedAtFilter
@@ -7408,6 +7425,7 @@ enum KindSystemUnitOrderField {
   planStageName
   planStageUnitName
   planScope
+  planAddressedCheck
   planStagePosition
   planPosition
   plannedAt
