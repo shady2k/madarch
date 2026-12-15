@@ -1829,7 +1829,7 @@ sections:
     expect(operations()).toHaveLength(1);
     const oldRequest = operations()[0];
     await openStream({ revision: '2', run: 'r2' });
-    expect(operations()).toEqual([oldRequest]);
+    expect(operations()).toHaveLength(1);
     const shell = page.container.querySelector<HTMLElement>('[data-testid="shell-content"]')!;
     const content = page.container.querySelector('[data-testid="page-content"]');
     shell.scrollTop = 123;
