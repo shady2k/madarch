@@ -162,4 +162,14 @@ describe('clean install platform contracts', () => {
     expect(workflow).toContain("'login', '--home'");
     expect(workflow).toContain('-WebSession');
   });
+
+  test('the Windows release smoke keeps its products home on the user temp folder', () => {
+    const workflow = readFileSync('.github/workflows/release.yml', 'utf8');
+    const step = workflow.slice(workflow.indexOf('name: prove the Windows binary'), workflow.indexOf('- name: checksum'));
+    expect(step).toContain('[System.IO.Path]::GetTempPath()');
+    expect(step).not.toContain('$env:RUNNER_TEMP');
+    expect(step).toContain("'init', '--template', 'everything', '--home', $products");
+    expect(step).toContain("$status.manifest -eq 'not-filled'");
+    expect(step).toContain('<div id="root"');
+  });
 });

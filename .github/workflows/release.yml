@@ -111,15 +111,18 @@ jobs:
           GIT_COMMITTER_EMAIL: madarch-ci@example.invalid
         run: |
           $binary = Resolve-Path ./dist/madarch-windows-x64.exe
-          $smokeHome = Join-Path $env:RUNNER_TEMP 'madarch-smoke'
+          # RUNNER_TEMP is on D: on windows-latest, where initdb cannot change the permissions of the pgdata folder;
+          # the user temp folder on C: works, as the clean-install walk's mkdtemp(tmpdir()) already shows.
+          $temp = [System.IO.Path]::GetTempPath()
+          $smokeHome = Join-Path $temp 'madarch-smoke'
           $products = Join-Path $smokeHome 'products'
           $port = 18127
           try {
             # `init` returns at once; the products home's background server serves the draft.
             # The daemon the command starts inherits its output handles, so a pipe would never close: the output goes to files.
-            $out = Join-Path $env:RUNNER_TEMP 'madarch-init-out.txt'
-            $err = Join-Path $env:RUNNER_TEMP 'madarch-init-err.txt'
-            $created = Start-Process -FilePath $binary -ArgumentList @('init', '--template', 'everything', '--home', $products, '--port', "$port", '--json', '--no-open') -WorkingDirectory $env:RUNNER_TEMP -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+            $out = Join-Path $temp 'madarch-init-out.txt'
+            $err = Join-Path $temp 'madarch-init-err.txt'
+            $created = Start-Process -FilePath $binary -ArgumentList @('init', '--template', 'everything', '--home', $products, '--port', "$port", '--json', '--no-open') -WorkingDirectory $temp -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
             if (-not $created.WaitForExit(120000)) { throw 'madarch init did not return within 120 s' }
             if ($created.ExitCode -ne 0) { throw "madarch init exited $($created.ExitCode): $(Get-Content $err -Raw)" }
             $facts = (Get-Content $out | Select-Object -Last 1) | ConvertFrom-Json
@@ -128,9 +131,9 @@ jobs:
             if ($url -notlike "http://127.0.0.1:$port/products/*") { throw "madarch init printed no product address on port ${port}: $url" }
             # The wiki's HTTP surface answers only a signed-in reader: exchange the one-time link the installed command prints for the session cookies a browser carries.
             $origin = "http://127.0.0.1:$port"
-            $loginOut = Join-Path $env:RUNNER_TEMP 'madarch-login-out.txt'
-            $loginErr = Join-Path $env:RUNNER_TEMP 'madarch-login-err.txt'
-            $signedIn = Start-Process -FilePath $binary -ArgumentList @('login', '--home', $products, '--no-open') -WorkingDirectory $env:RUNNER_TEMP -PassThru -RedirectStandardOutput $loginOut -RedirectStandardError $loginErr
+            $loginOut = Join-Path $temp 'madarch-login-out.txt'
+            $loginErr = Join-Path $temp 'madarch-login-err.txt'
+            $signedIn = Start-Process -FilePath $binary -ArgumentList @('login', '--home', $products, '--no-open') -WorkingDirectory $temp -PassThru -RedirectStandardOutput $loginOut -RedirectStandardError $loginErr
             if (-not $signedIn.WaitForExit(30000)) { throw 'madarch login did not return within 30 s' }
             if ($signedIn.ExitCode -ne 0) { throw "madarch login exited $($signedIn.ExitCode): $(Get-Content $loginErr -Raw)" }
             $loginLink = Get-Content $loginOut | ForEach-Object { $_.Trim() } | Where-Object { $_.StartsWith("$origin/login#") } | Select-Object -First 1
@@ -157,13 +160,13 @@ jobs:
             Get-ChildItem $products -Filter '*.log' -Recurse -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "--- $($_.FullName)"; Get-Content $_.FullName -Tail 40 }
             # The reader the server starts, run by hand on a fresh folder: what it says on standard error is not in the log.
             try {
-              $probe = Join-Path $env:RUNNER_TEMP 'madarch-probe'
+              $probe = Join-Path $temp 'madarch-probe'
               $line = (@{ type = 'open'; path = (Join-Path $probe 'db'); create = $true } | ConvertTo-Json -Compress)
-              Set-Content -Path (Join-Path $env:RUNNER_TEMP 'probe-in.txt') -Value $line
-              $worker = Start-Process -FilePath $binary -ArgumentList @('knowledge-read-worker') -PassThru -RedirectStandardInput (Join-Path $env:RUNNER_TEMP 'probe-in.txt') -RedirectStandardOutput (Join-Path $env:RUNNER_TEMP 'probe-out.txt') -RedirectStandardError (Join-Path $env:RUNNER_TEMP 'probe-err.txt')
+              Set-Content -Path (Join-Path $temp 'probe-in.txt') -Value $line
+              $worker = Start-Process -FilePath $binary -ArgumentList @('knowledge-read-worker') -PassThru -RedirectStandardInput (Join-Path $temp 'probe-in.txt') -RedirectStandardOutput (Join-Path $temp 'probe-out.txt') -RedirectStandardError (Join-Path $temp 'probe-err.txt')
               [void]$worker.WaitForExit(90000)
-              Write-Host '--- probe stdout'; Get-Content (Join-Path $env:RUNNER_TEMP 'probe-out.txt') -Tail 20
-              Write-Host '--- probe stderr'; Get-Content (Join-Path $env:RUNNER_TEMP 'probe-err.txt') -Tail 40
+              Write-Host '--- probe stdout'; Get-Content (Join-Path $temp 'probe-out.txt') -Tail 20
+              Write-Host '--- probe stderr'; Get-Content (Join-Path $temp 'probe-err.txt') -Tail 40
             } catch { Write-Host "probe failed: $_" }
             throw
           } finally {
