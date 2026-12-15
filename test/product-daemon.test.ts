@@ -447,6 +447,48 @@ test('daemon start treats --port 0 as a free port, records the real one, and sta
   expect(existsSync(join(home, '.madarch-daemon.json'))).toBe(false);
 });
 
+test('the daemon of --home reads and writes the settings beside that home, never the account madarch home', async () => {
+  root = mkdtempSync(join(tmpdir(), 'madarch-daemon-settings-home-'));
+  const account = join(root, 'account'); mkdirSync(account, { recursive: true });
+  writeFileSync(join(account, 'settings.json'), `${JSON.stringify({ pluginsUnconfined: false }, null, 2)}\n`);
+  const home = join(root, 'stand', 'products'); mkdirSync(home, { recursive: true });
+  product(home, 'alpha', 'alpha-id');
+  previousAppDist = process.env.MADARCH_APP_DIST;
+  previousApp = process.env.MADARCH_APP;
+  process.env.MADARCH_APP_DIST = appDist(root);
+  process.env.MADARCH_APP = appFolderAround(process.env.MADARCH_APP_DIST, root);
+  previousMadarchHome = process.env.MADARCH_HOME;
+  process.env.MADARCH_HOME = account;
+  daemonHome = home;
+  const allocated = await freePort();
+  const started = await ensureDaemon({ home, port: allocated, print: () => undefined });
+  expect(started.ok).toBe(true);
+  if (!started.ok) return;
+  daemonPid = started.pid;
+  const signedFetch = await browserSession(`http://127.0.0.1:${started.port}`, home);
+  let read = await signedFetch('/products/alpha/api/settings');
+  let readBody = await read.text();
+  // Publication runs in the background after the listener answers; a slow runner may take many seconds.
+  for (let attempt = 0; read.status === 503 && attempt < 600; attempt++) {
+    if ((JSON.parse(readBody) as { publication?: string }).publication !== 'pending') break;
+    await Bun.sleep(50);
+    read = await signedFetch('/products/alpha/api/settings');
+    readBody = await read.text();
+  }
+  expect(read.status, readBody).toBe(200);
+  const before = JSON.parse(readBody) as { pluginsUnconfined: boolean | null };
+  // The account home says false; the products home has no answer, so the API must answer null.
+  expect(before.pluginsUnconfined).toBeNull();
+  const wrote = await signedFetch('/products/alpha/api/settings', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pluginsUnconfined: true }),
+  });
+  expect(wrote.status).toBe(200);
+  expect((await wrote.json() as { pluginsUnconfined: boolean }).pluginsUnconfined).toBe(true);
+  expect(JSON.parse(readFileSync(join(root, 'stand', 'settings.json'), 'utf8'))).toMatchObject({ pluginsUnconfined: true });
+  expect(JSON.parse(readFileSync(join(account, 'settings.json'), 'utf8'))).toMatchObject({ pluginsUnconfined: false });
+  expect(stopDaemon({ home })).toBe(0);
+}, 90_000);
+
 test('another HTTP server on the picked port is no readiness: only the child\'s own proof counts (madarch-64o5.80)', async () => {
   // The pid and the token prove the child exists, not that it answers on the port: a foreign HTTP server that took the
   // port answers any 2xx, and the start must not read that as its own server being up.

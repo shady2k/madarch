@@ -124,5 +124,7 @@ export async function fillIsolation(env: Readonly<Record<string, string | undefi
   if (choice === true) return { unconfined: true };
   const probe = await probePluginSandbox({ env });
   if (probe.state === 'confined') return { unconfined: false };
-  throw new Error(`${WHERE}:1: ${HERE}: plugins cannot be isolated on this machine (${probe.reason}); run them without isolation on the preparation page, or do not fill`);
+  // This refusal reaches the run page as the failure's cause, so it carries no internal file or line: the detail stays
+  // in the probe's own answer for the log.
+  throw new Error(`plugins cannot be isolated on this machine (${probe.reason}); run them without isolation on the preparation page, or do not fill`);
 }
