@@ -9,6 +9,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { closeTrace, openTrace, runInTrace, withSpan, withSpanSync } from '../src/obs/trace.js';
 import { readTraceSpans } from '../src/obs/trace-report.js';
+import { enqueueFillRun, FILL_RUN_QUEUE, openFillRunQueue } from '../src/fill/run-jobs.js';
+import { createTestDatabaseOwner } from './test-database.js';
 
 const scratch = mkdtempSync(join(tmpdir(), 'madarch-trace-aggregation-'));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -30,6 +32,38 @@ function numbersOf(span: { attributes: Readonly<Record<string, unknown>> }): Rec
 }
 
 describe('micro spans are folded into the boundary that holds them', () => {
+  test('background queue reads and their real PostgreSQL calls fold into the server summary', async () => {
+    const owner = await createTestDatabaseOwner({ authenticated: false });
+    const store = join(scratch, 'background');
+    const queue = await openFillRunQueue(owner);
+    const job = await enqueueFillRun(queue, { store, product: store, runId: 'fixture' });
+    const run = openTrace({ store, runId: 'server-background' });
+    try {
+      if (!job.created) throw new Error('the fixture job was not enqueued');
+      for (let index = 0; index < 40; index += 1) {
+        expect(await queue.job(FILL_RUN_QUEUE, job.id)).toMatchObject({ state: 'created' });
+      }
+      await expect(owner.run(async (db) => await db.query('SELECT 1 / 0'))).rejects.toThrow('division by zero');
+      closeTrace(run);
+      const spans = readTraceSpans(run.file);
+      const summary = spans.find((span) => span.name === 'trace.summary');
+      expect(summary?.attributes).toMatchObject({
+        'agg.queue.job.read.count': 40,
+        'agg.db.statement.errors': 1,
+      });
+      expect(summary?.attributes['agg.db.run.count']).toBeGreaterThanOrEqual(41);
+      expect(summary?.attributes['agg.db.statement.count']).toBeGreaterThanOrEqual(41);
+      expect(summary?.attributes['db.statement.count']).toBe(summary?.attributes['agg.db.statement.count']);
+      expect(spans.filter((span) => span.name === 'queue.job.read')).toHaveLength(0);
+      expect(spans.filter((span) => span.name === 'db.statement')).toMatchObject([{ failed: true, attributes: { 'db.operation': 'SELECT' } }]);
+      expect(readFileSync(run.file).length).toBeLessThan(12_000);
+    } finally {
+      closeTrace(run);
+      await queue.stop();
+      await owner.close();
+    }
+  });
+
   test('a request states its statements and reads once, with their count, time and rows', async () => {
     const run = await runOf(async () => {
       await withSpan('graphql.request', {}, async () => {
