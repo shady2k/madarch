@@ -39,6 +39,7 @@ import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../produ
 import { upgrade, type UpgradeOptions } from './upgrade.js';
 import { machineOpener, type Opener, type ServeEnv } from '../product-wiki/serve.js';
 import type { LifecycleOutcome, RepoConnectMode } from './lifecycle.js';
+import { hasAttemptContext } from '../operations/attempt-context.js';
 import { readProductLocation } from './manifest.js';
 import { runGit } from './git.js';
 import { productsHome, shellWord, type DraftEnv } from './home.js';
@@ -588,6 +589,25 @@ export async function main(args: readonly string[], deps: CliDeps = {}): Promise
   if (options.some(word => word === '--token' || word.startsWith('--token='))) {
     return printRefusal('The --token flag is unavailable. ' + credentialHelp, false);
   }
+  let attempt: boolean;
+  try {
+    attempt = hasAttemptContext(process.env, process.execPath);
+  } catch (error) {
+    return printRefusal(`error: Invalid fill attempt context: ${(error as Error).message}.`, false);
+  }
+  if (attempt) {
+    // The shipped Bun runtime also consults the process proxy variables for fetch.
+    // Set its bypass in this scoped CLI process even when the shell stripped it.
+    const bypass = process.env.no_proxy || process.env.NO_PROXY;
+    process.env.no_proxy = process.env.NO_PROXY = [bypass, '127.0.0.1'].filter(Boolean).join(',');
+  }
+  if (attempt && (args.length === 0 || ['help', '--help', '-h'].includes(args[0]!))) {
+    createProductCommand([]).program.outputHelp();
+    return 0;
+  }
+  if (attempt && !usesNativeCommands(args)) {
+    return printRefusal('error: This command is unavailable during a fill attempt.', false);
+  }
   if (usesNativeCommands(args)) {
     const result = await parseProductCommand(args);
     if (typeof result === 'number') return result;
@@ -629,8 +649,7 @@ export async function main(args: readonly string[], deps: CliDeps = {}): Promise
   }
   if (args.length === 1 && (args[0] === '--version' || args[0] === '-v')) return versionCommand();
   if (args.length === 0 || args[0] === 'help' || args[0] === '--help' || args[0] === '-h') {
-    if (process.env.MADARCH_RUN_TOKEN !== undefined) createProductCommand([]).program.outputHelp();
-    else console.log(args.length === 0 ? `${await whereHelp()}\n\n${SHORT_HELP}` : SHORT_HELP);
+    console.log(args.length === 0 ? `${await whereHelp()}\n\n${SHORT_HELP}` : SHORT_HELP);
     return 0;
   }
   const command = args[0]!;
@@ -705,7 +724,6 @@ export async function main(args: readonly string[], deps: CliDeps = {}): Promise
   }
   if (command === 'login') return await printSignIn(parsed, deps);
   if (command === 'owner-name') {
-    if (process.env.MADARCH_RUN_TOKEN !== undefined) return printRefusal('Owner names are configured by the local installation operator.', false);
     return await ownerNameCommand(parsed.words, productHomeOf(home));
   }
   if (command === 'stop') return stopDaemon({ home });

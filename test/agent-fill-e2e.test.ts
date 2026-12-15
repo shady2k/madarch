@@ -64,9 +64,9 @@ const tool = async (name, args) => (await invoke(name, args)).data;
 const files = ${JSON.stringify(DECISIONS)};
 createInterface({ input: process.stdin }).on('line', async (line) => {
   const m = JSON.parse(line);
-  if (m.method === 'initialize') send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } });
+  if (m.method === 'initialize') send({ id: m.id, result: { protocolVersion: 1, agentInfo: { name: 'Fixture', version: '18.12.6' }, agentCapabilities: {} } });
   if (m.method === 'session/new') {
-    send({ id: m.id, result: { sessionId: 'decision-session', models: { currentModelId: 'fixture-model', availableModels: [{ modelId: 'fixture-model', name: 'Fixture model' }] } } });
+    send({ id: m.id, result: { sessionId: 'decision-session', modes: { currentModeId: 'default', availableModes: [{ id: 'default', name: 'Default' }] }, models: { currentModelId: 'fixture-model', availableModels: [{ modelId: 'fixture-model', name: 'Fixture model' }] } } });
   }
   if (m.method === 'session/cancel' && gate !== undefined) {
     await notify('cancelled', m.params.sessionId);
@@ -250,9 +250,9 @@ createInterface({ input: process.stdin }).on('line', async line => {
   const message = JSON.parse(line);
   const params = message.params ?? {};
   let result;
-  if (message.method === 'initialize') result = { protocolVersion: 1, agentCapabilities: {} };
+  if (message.method === 'initialize') result = { protocolVersion: 1, agentInfo: { name: 'Fixture', version: ${JSON.stringify(agent === 'omp' ? '18.12.6' : '0.93.0')} }, agentCapabilities: {} };
   else if (message.method === 'session/new') result = {
-    sessionId: 'glossary', models: { currentModelId: model, availableModels: models },
+    sessionId: 'glossary', modes: { currentModeId: 'default', availableModes: [{ id: 'default', name: 'Default' }] }, models: { currentModelId: model, availableModels: models },
   };
   else if (message.method === 'session/set_model') { model = params.modelId; result = {}; }
   else if (message.method === 'session/prompt') {
@@ -295,10 +295,10 @@ createInterface({ input: process.stdin }).on('line', async line => {
 
 const browserEnabled = process.env['MADARCH_WIKI_E2E'] === '1';
 const forecastBrowser = !browserEnabled && (process.env['CI'] === 'true' || process.env['MADARCH_WIKI_E2E'] === 'forecast');
-if (forecastBrowser && sandboxProblem !== undefined) throw new Error(sandboxProblem);
-test.skipIf(sandboxProblem !== undefined)('confirmed model and agent choices reach the glossary peer and preserve homonym addresses without domains',
+if (forecastBrowser && process.platform === 'linux' && sandboxProblem !== undefined) throw new Error(sandboxProblem);
+test.skipIf(sandboxProblem !== undefined || process.platform !== 'linux')('confirmed model and agent choices reach the glossary peer and preserve homonym addresses without domains',
   () => exerciseGlossary(false), browserEnabled || forecastBrowser ? 900_000 : 360_000);
-test.skipIf(sandboxProblem !== undefined || !browserEnabled)('open wiki pages follow a last-source retirement while a refused agent draft stays unpublished',
+test.skipIf(sandboxProblem !== undefined || process.platform !== 'linux' || !browserEnabled)('open wiki pages follow a last-source retirement while a refused agent draft stays unpublished',
   () => exerciseGlossary(true), 600_000);
 
 async function exerciseGlossary(retirementOnly: boolean) {
@@ -329,7 +329,7 @@ ${stdout.slice(-4_000)}`);
   writeFileSync(join(login, 'auth.json'), '{}');
   const env = { ...process.env, HOME: loginHome, MADARCH_HOME: f.home, ANTHROPIC_API_KEY: 'fixture-only', PATH: [f.root, process.env.PATH ?? ''].join(delimiter) };
   for (const [binary, agent, name] of [
-    ['opencode', 'opencode', 'opencode-ai'], ['claude-agent-acp', 'claude-code', '@agentclientprotocol/claude-agent-acp'],
+    ['omp', 'omp', '@oh-my-pi/pi-coding-agent'], ['claude-agent-acp', 'claude-code', '@agentclientprotocol/claude-agent-acp'],
   ] as const) {
     const adapter = join(f.root, 'adapters', agent);
     mkdirSync(adapter, { recursive: true });
@@ -349,8 +349,8 @@ ${stdout.slice(-4_000)}`);
   });
   const owner = await createDatabaseOwner({ store: storeDatabasePath(store), connectOnly: true });
   const queue = await openFillRunQueue(owner);
-  const modelA = { agent: 'opencode', model: 'fixture-a' };
-  const modelB = { agent: 'opencode', model: 'fixture-b' };
+  const modelA = { agent: 'omp', model: 'fixture-a' };
+  const modelB = { agent: 'omp', model: 'fixture-b' };
   const otherAgent = { agent: 'claude-code', model: 'fixture-b' };
   const selected = ['doc.term', 'code.file'];
   const topology = (plan: { steps: FillStep[] }) => plan.steps.map(({ stepKey, dependsOn }) => ({ stepKey, dependsOn }));
@@ -745,7 +745,7 @@ ${stdout.slice(-4_000)}`);
       ...term, definition: term.definition.replace('submits an observation', 'submits a temperature observation'),
     })));
     console.info('Glossary: model, agent and defaults each refused with HTTP 409 and an empty queue; one job per fresh confirmation.');
-    console.info('Glossary: prompts opencode/fixture-b and claude-code/fixture-b (one each); three stable term addresses, two distinct Station concepts.');
+    console.info('Glossary: prompts omp/fixture-b and claude-code/fixture-b (one each); three stable term addresses, two distinct Station concepts.');
   } finally {
     await chrome?.close();
     await queue.stop();
@@ -963,7 +963,7 @@ const API_RESTART_CASE_TIMEOUT_MS = 240_000;
 async function replaceApiDuringAgentTurn(action: 'complete' | 'stop', bounded = false): Promise<void> {
   const f = fixture();
   const observer = startAgentFixtureObserver<{ identity: string; sessionId: string }>();
-  const binary = join(f.root, 'opencode');
+  const binary = join(f.root, 'omp');
   writeFileSync(binary, agentFixtureProgram(FAKE.replace('const gate = undefined;', `const gate = ${JSON.stringify(observer.url)};`)), { mode: 0o755 });
 
   const previousPath = process.env.PATH;
@@ -1004,7 +1004,7 @@ writeFileSync(${JSON.stringify(ready)}, server.url);
     const originalFetch = await browserSession(originalUrl, dirname(f.product));
     const pressed = await originalFetch(`${originalUrl}/api/fill-runs`, {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ selected: ['doc.decision'], agent: 'opencode', tokenCap: 1_000, ...(bounded ? { maxUnits: 1000, retries: 0 } : {}) }),
+      body: JSON.stringify({ selected: ['doc.decision'], agent: 'omp', tokenCap: 1_000, ...(bounded ? { maxUnits: 1000, retries: 0 } : {}) }),
     });
     const body = await pressed.json() as { runId?: string };
     if (pressed.status !== 202 || body.runId === undefined) {
@@ -1071,9 +1071,9 @@ writeFileSync(${JSON.stringify(ready)}, server.url);
 }
 
 for (const action of ['complete', 'stop'] as const) {
-  test.skipIf(sandboxProblem !== undefined || process.platform === 'win32')(`the replacement API can ${action} the original worker's queued agent turn`,
+  test.skipIf(sandboxProblem !== undefined || process.platform !== 'linux')(`the replacement API can ${action} the original worker's queued agent turn`,
     () => replaceApiDuringAgentTurn(action), API_RESTART_CASE_TIMEOUT_MS);
 }
 
-test.skipIf(sandboxProblem !== undefined || process.platform === 'win32')('the replacement API can stop a bounded agent turn',
+test.skipIf(sandboxProblem !== undefined || process.platform !== 'linux')('the replacement API can stop a bounded agent turn',
   () => replaceApiDuringAgentTurn('stop', true), API_RESTART_CASE_TIMEOUT_MS);

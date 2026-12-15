@@ -1,14 +1,17 @@
 import { expect, test } from 'bun:test';
+import { Database } from 'bun:sqlite';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { connectAcpAgent } from '../src/fill/acp.js';
+import { AcpSessionOpenError, connectAcpAgent, type AcpFillProfile } from '../src/fill/acp.js';
 import { startFillRunHttp } from '../src/fill/attempt-listener.js';
+import { fillAgentLaunch } from '../src/plugin/agent-sandbox.js';
 import { darwinFillProfile } from '../src/plugin/sandbox-darwin.js';
 
 const available = process.platform === 'linux' ? Bun.which('bwrap') !== null
   : process.platform === 'darwin';
+const linuxSandboxAvailable = process.platform === 'linux' && available;
 
 const bwrap = process.platform === 'linux' ? Bun.which('bwrap') : null;
 test.skipIf(bwrap === null)(
@@ -114,6 +117,106 @@ test.skipIf(!available).each(['confined', 'off'])('an ACP fill reads and reports
     await connection?.close();
     await endpoint.close();
     rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
+test('a production adapter without a verified profile is refused before its process starts', async () => {
+  await expect(connectAcpAgent({
+    id: 'sandbox-fixture', command: process.execPath, fillProfile: null,
+  }, { cwd: tmpdir(), fillSandbox: true })).rejects.toThrow('no verified shell profile for the selected executable');
+});
+
+test('a verified profile requires native confinement even when unconfined fill is configured', async () => {
+  const savedMode = process.env.MADARCH_FILL_SANDBOX;
+  process.env.MADARCH_FILL_SANDBOX = 'off';
+  try {
+    await expect(connectAcpAgent({
+      id: 'fixture', command: process.execPath, fillProfile: { platform: 'linux', version: '1.0.0' },
+    }, { cwd: tmpdir(), fillSandbox: true })).rejects.toThrow('verified native confinement is required on linux');
+  } finally {
+    if (savedMode === undefined) delete process.env.MADARCH_FILL_SANDBOX;
+    else process.env.MADARCH_FILL_SANDBOX = savedMode;
+  }
+});
+
+test.skipIf(!linuxSandboxAvailable).each([
+  { installed: undefined, reason: 'could not establish the version of @openai/codex/bin/codex.js' },
+  { installed: '0.160.0', reason: 'the profile requires @openai/codex/bin/codex.js at version 0.160.1' },
+])('a verified profile refuses an incompatible Codex dependency ($installed)', async ({ installed, reason }) => {
+  const root = mkdtempSync(join(tmpdir(), 'fill-profile-dependency-'));
+  try {
+    const command = join(root, 'fixture-acp');
+    writeFileSync(command, '#!/bin/sh\nexit 0\n', { mode: 0o700 });
+    if (installed !== undefined) {
+      const dependency = join(root, 'node_modules', '@openai', 'codex');
+      mkdirSync(join(dependency, 'bin'), { recursive: true });
+      writeFileSync(join(dependency, 'bin', 'codex.js'), '');
+      writeFileSync(join(dependency, 'package.json'), JSON.stringify({ version: installed }));
+    }
+    await expect(connectAcpAgent({
+      id: 'fixture', command, fillProfile: {
+        platform: 'linux', version: '1.0.0',
+        dependency: { entry: '@openai/codex/bin/codex.js', packageFile: '../package.json', version: '0.160.1' },
+      },
+    }, { cwd: root, fillSandbox: true })).rejects.toThrow(reason);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test.skipIf(!linuxSandboxAvailable).each([
+  { scenario: 'default', version: '2.0.0', reason: 'the adapter did not report verified version 2.0.0' },
+  { scenario: 'config-no-state', version: '1.0.0', reason: 'the adapter did not confirm its verified session mode' },
+  { scenario: 'refuse-mode', version: '1.0.0', reason: 'Mode is unavailable for this fixture' },
+])('a verified profile reports the adapter refusal ($scenario)', async ({ scenario, version, reason }) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'fill-profile-refusal-'));
+  const fillProfile: AcpFillProfile = {
+    platform: 'linux', version, mode: { id: 'mode', value: 'fixture-mode', select: true },
+  };
+  let connection: Awaited<ReturnType<typeof connectAcpAgent>> | undefined;
+  try {
+    const active = await connectAcpAgent({
+      id: 'fixture', command: process.execPath, fillProfile,
+      args: [fileURLToPath(new URL('./fixtures/acp-fake-agent/acp-fake-agent.ts', import.meta.url)), '--scenario', scenario],
+    }, { cwd, fillSandbox: true });
+    connection = active;
+    const failure = await (async () => {
+      await active.initialize();
+      await active.newSession({ cwd });
+    })().catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(AcpSessionOpenError);
+    expect(failure).toMatchObject({ diagnostic: expect.stringContaining(reason) });
+    if (scenario !== 'default') {
+      expect(await Promise.race([active.closed.then(() => true), Bun.sleep(1_000).then(() => false)])).toBe(true);
+    }
+  } finally {
+    await connection?.close();
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test.skipIf(!linuxSandboxAvailable).each([false, true])('OMP marks credentials opaque when a host database is copied (%s)', async (hasDatabase) => {
+  const root = mkdtempSync(join(tmpdir(), 'fill-omp-state-'));
+  const home = join(root, 'home');
+  const cwd = join(root, 'workspace');
+  mkdirSync(cwd);
+  mkdirSync(home);
+  let launch: Awaited<ReturnType<typeof fillAgentLaunch>> | undefined;
+  try {
+    if (hasDatabase) {
+      const state = join(home, '.omp', 'agent');
+      mkdirSync(state, { recursive: true });
+      const database = new Database(join(state, 'agent.db'));
+      database.exec('CREATE TABLE fixture (id INTEGER)');
+      database.close();
+    }
+    launch = await fillAgentLaunch({ id: 'omp', command: process.execPath }, process.execPath, {
+      cwd, fillSandbox: true, env: { HOME: home }, exactEnv: true,
+    });
+    expect(launch.opaqueCredentials).toBe(hasDatabase);
+  } finally {
+    launch?.dispose?.();
+    rmSync(root, { recursive: true, force: true });
   }
 });
 

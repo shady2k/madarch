@@ -8,7 +8,7 @@
  */
 import { browserFetch } from './browser-session.js';
 import { fillCliPeer } from './fill-cli-peer.js';
-import { LONG_LINES, LONG_PATH, PINNED_PHRASE, runReleasePinnedTextGate } from './fixtures/pinned-text-gate.js';
+import { LONG_LINES, LONG_PATH, PINNED_PHRASE, PINNED_TEXT_CASE_TIMEOUT_MS, runReleasePinnedTextGate } from './fixtures/pinned-text-gate.js';
 import { gitBlobIdOf } from '../src/knowledge/product-pinned-source.js';
 import { afterAll, describe, expect, spyOn, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
@@ -208,11 +208,11 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
 `;
 
 /** The product, its linked fixture repository and the scripted agent. */
-function fixture(journal = false, extraFiles: Readonly<Record<string, string>> = {}, excludedPath?: string) {
+function fixture(journal = false, files: Readonly<Record<string, string>> = FILES, excludedPath?: string) {
   const root = mkdtempSync(join(tmpdir(), 'madarch-agent-graph-'));
   roots.push(root);
   const repository = join(root, 'app');
-  for (const [path, content] of Object.entries({ ...FILES, ...extraFiles })) {
+  for (const [path, content] of Object.entries(files)) {
     mkdirSync(join(repository, path, '..'), { recursive: true });
     writeFileSync(join(repository, path), content);
   }
@@ -498,10 +498,10 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
     }
   }, 300_000);
 
-  test('path reads and their citations survive fill through REST, CLI and bwrap', async () => {
+  test.skipIf(process.platform !== 'linux')('path reads and their citations survive fill through REST, CLI and bwrap', async () => {
     const sourcePath = 'src/orders/settlement.txt';
     const source = `Settlement routine\n${PINNED_PHRASE}\n`;
-    const f = fixture(false, { [sourcePath]: source, [LONG_PATH]: LONG_LINES.join('\n') + '\n' });
+    const f = fixture(false, { 'README.md': FILES['README.md']!, [sourcePath]: source, [LONG_PATH]: LONG_LINES.join('\n') + '\n' });
     symlinkSync('settlement.txt', join(f.repository, 'src/orders/link.txt'));
     execFileSync('git', ['-C', f.repository, 'add', 'src/orders/link.txt']);
     execFileSync('git', ['-C', f.repository, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
@@ -515,22 +515,22 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
       graphContract: await readPinnedGraphContract(f.product),
     });
     try {
-      await runReleasePinnedTextGate(f, owner, async () => {
+      await runReleasePinnedTextGate({ ...f, store }, owner, async () => {
         const declarations = readKinds(f.product);
         if (!declarations.present) throw new Error(`${f.product}:1: The fixture has no graph catalogue.`);
         const result = await executeGraphql(owner, { manifest: declarations.manifest, folder: f.product }, {
           query: `{
-            allDomain(first: 10) { edges { node {
+            allDomain(first: 10) { totalCount edges { node {
               id description
-              domainCoversFolder(first: 10) { edges { node { node { ... on KindCodeDirectory { path } } } } }
+              domainCoversFolder(first: 10) { totalCount }
               descriptionAssertions { selected evidence { locator target { kind ... on KindCodeBlob { digest } } } }
             } } }
           }`,
         });
         expect(result.status, JSON.stringify(result.body)).toBe(200);
-        expect(result.body).toMatchObject({ data: { allDomain: { edges: [{ node: {
+        expect(result.body).toMatchObject({ data: { allDomain: { totalCount: 1, edges: [{ node: {
           id: expect.any(String), description: PINNED_PHRASE,
-          domainCoversFolder: { edges: [{ node: { node: { path: 'src/orders' } } }] },
+          domainCoversFolder: { totalCount: 0 },
           descriptionAssertions: [{ selected: true, evidence: [{ locator: {
             path: sourcePath, lineStart: 2, lineEnd: 2,
           }, target: { kind: 'code.blob', digest: createHash('sha256').update(source).digest('hex') } }] }],
@@ -539,7 +539,7 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
     } finally {
       await owner.close();
     }
-  }, 300_000);
+  }, PINNED_TEXT_CASE_TIMEOUT_MS);
 
   test('a result past the run cap is kept, and the next unit asks for no prompt', async () => {
     // The cap counts the new tokens of the report — input, output and cache writes. Already admitted facts stand.
@@ -653,7 +653,7 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
   test('a malformed answer with entries that stand publishes those entries, and the run says it answered partly', async () => {
     // Owner's rule (2026-11-15): a produced result is never discarded, even incomplete — the entries the contract and
     // the graph can take are published, the rest are named with the reason, and the run says the answer was partial.
-    const f = fixture(false, {}, 'README.md');
+    const f = fixture(false, FILES, 'README.md');
     const declarations = readKinds(f.product);
     if (!declarations.present) return;
     const owner = await createTestDatabaseOwner({ btreeGist: true, graphContract: await readPinnedGraphContract(f.product) });

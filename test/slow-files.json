@@ -814,6 +814,17 @@
       "defect": "All three cases passed in GitHub Actions run 49382930823. The complete file took 30.010 s in shard 4 and 34.321 s alone in job 151992489038, both over the 30 s shard limit. The cases drive eight real fills to verify applicability after source, scope, and producer changes.",
       "replacement": "Keep the three cases in the required slow-files matrix, with the complete case count checked in CI.",
       "exit": "Return the file to the required shards after two green complete-file runner samples at or below 30 seconds and verify that the shard runs all three cases."
+    },
+    {
+      "path": "test/fill-adapter-profiles.test.ts",
+      "cases": 4,
+      "seconds": 208.803,
+      "reason": "green-slow",
+      "result": "green",
+      "owner": "madarch-alx4239",
+      "defect": "The complete-file run in the Linux box took 208.803 seconds. Setup installs the pinned npm adapters in a fresh temporary prefix and builds the CLI. Each case runs a real adapter's shell in Bubblewrap and verifies that the CLI reaches the scoped attempt listener.",
+      "replacement": "Run the four Linux executor cases in the required slow-files matrix. The batch runner checks that all four pass.",
+      "exit": "Return the file to the required shards after two green complete-file runner samples at or below 30 seconds with a fresh adapter install, and verify that the shard runs all four cases."
     }
   ]
 }

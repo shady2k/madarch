@@ -51,7 +51,7 @@ function searchPathOf(entry: AcpAdapterCatalogueEntry, env: DraftEnv): string {
   return `${acpAdapterBinFolder(acpAgentFolder(entry, env, homeFromEnv(env)))}${path.delimiter}${env.PATH ?? process.env.PATH ?? ''}`;
 }
 
-function launchOf(entry: AcpAdapterCatalogueEntry, env: DraftEnv): { binary: string; args: readonly string[] } | undefined {
+function launchOf(entry: AcpAdapterCatalogueEntry, env: DraftEnv): AcpAdapterCatalogueEntry['launches'][number] | undefined {
   const searchPath = searchPathOf(entry, env);
   return entry.launches.find((candidate) => resolveExecutable(candidate.binary, searchPath) !== undefined);
 }
@@ -182,7 +182,7 @@ function launchRevision(entry: AcpAdapterCatalogueEntry, command: string): strin
 function resolvedLaunch(entry: AcpAdapterCatalogueEntry, env: DraftEnv) {
   const launch = launchOf(entry, env);
   const command = launch === undefined ? undefined : resolveExecutable(launch.binary, searchPathOf(entry, env));
-  return launch === undefined || command === undefined ? undefined : { command, args: launch.args, revision: launchRevision(entry, command) };
+  return launch === undefined || command === undefined ? undefined : { command, args: launch.args, fillProfile: launch.fillProfile, revision: launchRevision(entry, command) };
 }
 
 export function fillAdapterRevision(id: string, env: DraftEnv): string | undefined {
@@ -202,6 +202,7 @@ export function pluginAgentOptions(id: string, env: DraftEnv, workFolder: string
     adapter: {
       id, command: launch.command, args: prepared.args,
       ...(entry.usageAccounting === undefined ? {} : { usageAccounting: entry.usageAccounting }),
+      fillProfile: launch.fillProfile ?? null,
       fillAccess: {
         environment: [...(entry.apiKeyEnvs ?? []), ...(entry.confinedAuth?.environment ?? []),
           ...(entry.machineLaunch === undefined ? [] : Object.keys(prepared.env))],
