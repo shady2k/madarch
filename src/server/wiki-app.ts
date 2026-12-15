@@ -17,7 +17,7 @@
 import { z } from 'zod';
 import { withSpanSync } from '../obs/trace.js';
 import { readFileSync, statSync } from 'node:fs';
-import { join as joinPath, normalize, resolve } from 'node:path';
+import { join as joinPath, posix, resolve } from 'node:path';
 import { isWikiPagePath, wikiPageAddresses } from '../knowledge/addresses.js';
 import type { ChangeNotice } from '../knowledge/model.js';
 import type { Handled, ReplyMaker } from './http.js';
@@ -188,17 +188,26 @@ export function readLoginApp(appFolder: string | undefined) {
   }
 }
 
+/** A requested app path in POSIX form, without leading slashes, or `undefined` when its escape is malformed. */
+function appPathOf(pathname: string): string | undefined {
+  try {
+    return posix.normalize(decodeURIComponent(pathname).replaceAll('\\', '/')).replace(/^\/+/, '');
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * One built app file under `assets/` — the styles and fonts other surfaces
  * (the products home) read from the same build as the wikis. A file answer
  * or undefined; there is no index fallback and nothing else is offered.
  */
 export function serveAppAssets(appFolder: string, pathname: string): Response | undefined {
-  let wanted: string | undefined;
-  try { wanted = normalize(decodeURIComponent(pathname)).replace(/^\/+/, ''); } catch { return undefined; }
+  const wanted = appPathOf(pathname);
+  if (wanted === undefined) return undefined;
   // The built stylesheet names its fonts at the root (`/fonts/…`): a products home answers them too, or the app's own faces never load under a product's prefix.
-  const folder = wanted?.startsWith('fonts/') === true ? 'fonts/' : 'assets/';
-  if (wanted === undefined || !wanted.startsWith(folder) || wanted.split('/').includes('..')) return undefined;
+  const folder = wanted.startsWith('fonts/') ? 'fonts/' : 'assets/';
+  if (!wanted.startsWith(folder) || wanted.split('/').includes('..')) return undefined;
   const rest = wanted.slice(folder.length).split('/');
   if (rest.some((part) => part === '')) return undefined;
   const full = joinPath(resolve(appFolder), ...wanted.split('/'));
@@ -211,12 +220,7 @@ export function serveAppAssets(appFolder: string, pathname: string): Response | 
 
 function serveAppFiles(_json: ReplyMaker['json'], refused: ReplyMaker['refused'], appFolder: string, pathname: string): Handled {
   const root = resolve(appFolder);
-  let wanted: string | undefined;
-  try {
-    wanted = normalize(decodeURIComponent(pathname)).replace(/^\/+/, '');
-  } catch {
-    wanted = undefined; // A path holding an unknown % escape names no file the app holds.
-  }
+  const wanted = appPathOf(pathname);
   if (wanted !== undefined && !wanted.split('/').includes('..')) {
     const full = joinPath(root, ...wanted.split('/'));
     try {
