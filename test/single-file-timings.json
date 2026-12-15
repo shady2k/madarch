@@ -661,6 +661,7 @@
     "test/catalog-conversation-origin.test.ts": 7126,
     "test/wiki-fill-admission-e2e.test.ts": 12843,
     "test/fill-acp-preflight.test.ts": 20590,
-    "test/fill-adapter-profiles.test.ts": 208803
+    "test/fill-adapter-profiles.test.ts": 208803,
+    "test/wiki-live-refresh-e2e.test.ts": 11073
   }
 }

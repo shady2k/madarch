@@ -32,7 +32,7 @@ import { Skeleton } from './ui/skeleton.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table.js';
 import { Toggle } from './ui/toggle.js';
 import { FieldLabel, InlineGroup, Paragraph, SectionTitle, SmallTitle, Stack, Text, TextLink } from './ui/typography.js';
-import { readFillPlan, useCommandRead, useChangeStream, type FillPlanError, type FillPlanView, type FillRunSummary } from './command.js';
+import { readFillPlan, useCommandRead, useScopedChange, type FillPlanError, type FillPlanView, type FillRunSummary } from './command.js';
 import { fetchFillRuns } from '../client.js';
 import { fieldLabel, filledBy, planKindOf } from './plan-words.js';
 import { PluginNames } from './plugin-names.js';
@@ -129,7 +129,8 @@ export function CatalogueSection({ context }: { readonly context: SectionContext
   // graph's count says whether it holds anything of the kind (madarch-64o5.133). The runs are read through the one
   // read API, as the rest of the page's data is (madarch-64o5.136 restore).
   const runs = useCommandRead('fill-runs', (signal) => fetchFillRuns(context.base, signal));
-  useChangeStream(context.base, () => { runs.reload(); });
+  useScopedChange(context.base, runs.reload, 'catalogue', 'run');
+  useScopedChange(context.base, () => { allRead.reload(); planRead.reload(); }, 'catalogue', 'fact');
   const failed = failedKinds(runs.data?.runs ?? []);
 
   // A new address (the kind page's «Изменить состав», a reload, a Back) resets the mode, the explicit selection and the

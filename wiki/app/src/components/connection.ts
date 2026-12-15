@@ -47,3 +47,21 @@ export function entityHref(entity: Record<string, unknown>): string | undefined 
   if (typeof kind !== 'string' || typeof id !== 'string') return undefined;
   return entityAddress(kind, id);
 }
+
+/** A projected row can be an entity, an edge wrapper, or a value with its own key. */
+export function rowKey(row: Record<string, unknown>): string {
+  const node = (row['node'] ?? row) as Record<string, unknown>;
+  const id = node['uid'] ?? node['id'] ?? node['key'];
+  return id == null ? JSON.stringify(row) : JSON.stringify([node['kind'], id]);
+}
+
+/** Repeated projections of one identity need distinct keys within their own sibling list. */
+export function rowKeys<T>(rows: readonly T[], keyOf: (row: T) => string): string[] {
+  const counts = new Map<string, number>();
+  return rows.map(row => {
+    const key = keyOf(row);
+    const count = counts.get(key) ?? 0;
+    counts.set(key, count + 1);
+    return JSON.stringify([key, count]);
+  });
+}

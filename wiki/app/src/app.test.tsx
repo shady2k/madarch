@@ -22,6 +22,7 @@ GlobalRegistrator.register({ url: 'http://localhost/', settings: { fetch: { inte
 const { act, createElement } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { App } = await import('./app.js');
+const { reportOffline, reportOnline } = await import('./connection.js');
 const { i18n, languageStorageKey } = await import('./i18n.js');
 
 afterAll(() => { GlobalRegistrator.unregister(); });
@@ -194,6 +195,7 @@ function answerFor(query: string, variables: Record<string, unknown>): unknown {
   } };
   // The frame's product menu reads the served products through the same API; it is the frame's answer, not a page's.
   if (query.includes('products')) return { data: { products: { current: 'shop', products: [] } } };
+  if (query.includes('query Navigation')) return { data: { navigation } };
   const after = variables['records_after'];
   return {
     data: {
@@ -262,12 +264,19 @@ async function settle(): Promise<void> {
   for (let at = 0; at < 8; at += 1) await act(async () => { await Promise.resolve(); });
 }
 
-async function render(): Promise<{ container: HTMLElement; close: () => Promise<void> }> {
+async function render(opening = true): Promise<{ container: HTMLElement; close: () => Promise<void> }> {
   const container = document.createElement('div');
   document.body.append(container);
   const root = createRoot(container);
   await act(async () => { root.render(createElement(App)); });
   await settle();
+  if (opening) {
+    const source = globalThis.EventSource as unknown as { all?: { emit(data: string): void }[] } | undefined;
+    await act(async () => {
+      source?.all?.at(-1)?.emit(JSON.stringify({ revision: '1', catalogue: 'c1', fact: 'f1', run: 'r1' }));
+    });
+    await settle();
+  }
   return { container, close: async () => { await act(async () => { root.unmount(); }); container.remove(); } };
 }
 
@@ -351,11 +360,15 @@ test('the catalogue only sends a bounded area diagram to Mermaid', async () => {
 test('a filter typed into the catalogue keeps its table, its focus and asks the page no second time (ALX-3122)', async () => {
   cataloguePage = 'graph';
   window.history.pushState({}, '', '/p/catalogue');
+  CaseSource.all.length = 0;
+  globalThis.EventSource = CaseSource as unknown as typeof EventSource;
   const page = await render();
   try {
     const search = page.container.querySelector<HTMLInputElement>('[data-testid="catalogue-search"]');
     expect(search).not.toBeNull();
     const asked = pageReads().length;
+    const operations = () => pageReads().filter(one => one.query.includes('s_catalogue'));
+    const initialOperations = operations().length;
     // The areas stand collapsed until the reader opens one; the kinds of the chosen area are the page's rows.
     const row = page.container.querySelector<HTMLButtonElement>('[data-testid="master-detail-row"][data-group="code"]');
     await act(async () => { row?.click(); });
@@ -377,6 +390,15 @@ test('a filter typed into the catalogue keeps its table, its focus and asks the 
     expect(document.activeElement).toBe(search);
     expect(pageReads()).toHaveLength(asked);
     expect(window.location.search).toContain('q=As');
+    search!.setSelectionRange(1, 1);
+    await openStream({ revision: '2', catalogue: 'c2' });
+    expect(operations()).toHaveLength(initialOperations + 1);
+    const afterRefresh = pageReads().length;
+    expect(page.container.querySelector('[data-testid="catalogue-kinds"]')).toBe(table);
+    expect(document.activeElement).toBe(search);
+    expect(search?.value).toBe('As');
+    expect(search?.selectionStart).toBe(1);
+    expect(window.location.search).toContain('q=As');
     // The page did not move, so the tab in front keeps the name its page gave it: no «Loading…», and no other tab of the
     // window comes forward because of a filter (ALX-3122).
     const tabs = [...page.container.querySelectorAll('[data-testid="tab"]')];
@@ -390,7 +412,7 @@ test('a filter typed into the catalogue keeps its table, its focus and asks the 
     expect(window.location.pathname).toBe('/p/catalogue');
     expect(window.location.search).toBe('');
     expect((page.container.querySelector('[data-testid="catalogue-search"]') as HTMLInputElement).value).toBe('');
-    expect(pageReads()).toHaveLength(asked);
+    expect(pageReads()).toHaveLength(afterRefresh);
     // Back returns to the slice the address held before the press, and forward clears it again: neither asks the page.
     await act(async () => {
       window.history.replaceState({}, '', '/p/catalogue?q=As');
@@ -404,7 +426,7 @@ test('a filter typed into the catalogue keeps its table, its focus and asks the 
     });
     await settle();
     expect((page.container.querySelector('[data-testid="catalogue-search"]') as HTMLInputElement).value).toBe('');
-    expect(pageReads()).toHaveLength(asked);
+    expect(pageReads()).toHaveLength(afterRefresh);
   } finally {
     await page.close();
     window.history.pushState({}, '', '/');
@@ -731,7 +753,7 @@ test('a change event refreshes the navigation and asks the current page again', 
     expect(FakeSource.all).toHaveLength(1);
     expect((FakeSource as unknown as { registered: number }).registered).toBeGreaterThan(0);
     // The stream opens by naming the revision the page already read: that notice is not a change.
-    await act(async () => { for (const source of FakeSource.all) source.emit(); });
+    await act(async () => { for (const source of FakeSource.all) source.emit(JSON.stringify({ revision: '1' })); });
     await settle();
     expect(bootstraps).toBe(1);
     expect(pages).toBe(1);
@@ -1621,10 +1643,13 @@ test('a diagram redraws for a kind its section names, even when the page holds n
   const page = await render();
   try {
     expect(diagramReads).toHaveLength(1);
+    const diagram = page.container.querySelector('[data-testid="projected-diagram"]');
+    expect(diagram).not.toBeNull();
     await openStream();
     await act(async () => { for (const source of CaseSource.all) source.emit(JSON.stringify({ revision: '2', catalogue: 'c1', fact: 'f2', run: 'r1', kinds: ['quill.file'], facts: 3 })); });
     await settle();
     expect(diagramReads).toHaveLength(2);
+    expect(page.container.querySelector('[data-testid="projected-diagram"]') === diagram).toBe(true);
     await act(async () => { for (const source of CaseSource.all) source.emit(JSON.stringify({ revision: '3', catalogue: 'c1', fact: 'f3', run: 'r1', kinds: ['quill.other'], facts: 5 })); });
     await settle();
     expect(diagramReads).toHaveLength(2);
@@ -1756,6 +1781,245 @@ test('a notice of a kind the page does not show redraws no diagram (ALX-3461)', 
     await act(async () => { for (const source of CaseSource.all) source.emit(JSON.stringify({ revision: '3', catalogue: 'c1', fact: 'f3', run: 'r1', kinds: ['a.b'], facts: 2 })); });
     await settle();
     expect(diagramReads).toHaveLength(2);
+  } finally {
+    await page.close();
+  }
+});
+
+test('the opening snapshot precedes the first page read, and mixed notices coalesce while it refreshes', async () => {
+  CaseSource.all.length = 0;
+  globalThis.EventSource = CaseSource as unknown as typeof EventSource;
+  window.history.pushState({}, '', '/');
+  const read = globalThis.fetch;
+  const releases: (() => void)[] = [];
+  let label = 'Home before subscription';
+  let delay = false;
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    const query = JSON.parse(typeof init?.body === 'string' ? init.body : '{}').query as string | undefined;
+    if (query?.includes('bootstrap')) {
+      const response = await read(url, init);
+      const answer = await response.json() as { data: { bootstrap: { home: unknown; templates: { name: string; body: string }[] } } };
+      answer.data.bootstrap.home = { id: ID, kind: 'a.b', template: 'home-probe' };
+      answer.data.bootstrap.templates.push({ name: 'home-probe', body: `template: home-probe
+sections:
+  - id: header
+    component: header
+    'on': root
+    query: |
+      home { id label }
+    params:
+      titlePath: label
+` });
+      return Response.json(answer);
+    }
+    if (query?.includes('s_header') !== true) return read(url, init);
+    await read(url, init);
+    const answer = Response.json({ data: { s_header: { id: ID, label } } });
+    if (delay) await new Promise<void>(resolve => releases.push(resolve));
+    return answer;
+  }) as typeof fetch;
+  const operations = () => pageReads().filter(one => one.query.includes('s_header'));
+  const page = await render(false);
+  try {
+    expect(CaseSource.all).toHaveLength(1);
+    expect(operations()).toHaveLength(0);
+    label = 'Home published before subscription';
+    await openStream();
+    expect(page.container.textContent).toContain(label);
+    expect(operations()).toHaveLength(1);
+    const oldRequest = operations()[0];
+    await openStream({ revision: '2', run: 'r2' });
+    expect(operations()).toHaveLength(1);
+    const shell = page.container.querySelector<HTMLElement>('[data-testid="shell-content"]')!;
+    const content = page.container.querySelector('[data-testid="page-content"]');
+    shell.scrollTop = 123;
+    delay = true;
+    await openStream({ revision: '3', fact: 'f2', run: 'r3' });
+    for (let revision = 4; revision <= 6; revision += 1) {
+      await openStream({ revision: String(revision), fact: 'f' + revision, run: 'r' + revision });
+    }
+    expect(operations()).toHaveLength(2);
+    expect(releases).toHaveLength(1);
+    expect(page.container.textContent).toContain(label);
+    expect(page.container.querySelector('[data-testid="page-loading-strip"]')).toBeNull();
+    label = 'Home updated in place';
+    delay = false;
+    await act(async () => { releases.shift()?.(); });
+    await settle();
+    expect(operations()).toHaveLength(3);
+    expect(operations().at(-1)).toEqual(oldRequest);
+    expect(page.container.textContent).toContain(label);
+    expect(page.container.querySelector('[data-testid="page-content"]')).toBe(content);
+    expect(shell.scrollTop).toBe(123);
+  } finally {
+    for (const release of releases) release();
+    await page.close();
+  }
+});
+
+test('an entity keeps its focus and its last answer through a failed refresh, then falls back on withdrawal', async () => {
+  CaseSource.all.length = 0;
+  globalThis.EventSource = CaseSource as unknown as typeof EventSource;
+  window.history.pushState({}, '', `/e/a.b/${ID}`);
+  const fetchPage = globalThis.fetch;
+  let outcome: 'normal' | 'error' | 'withdrawn' = 'normal';
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    const response = await fetchPage(url, init);
+    const query = JSON.parse(typeof init?.body === 'string' ? init.body : '{}').query as string | undefined;
+    if (query?.includes('s_header') !== true || outcome === 'normal') return response;
+    return outcome === 'error'
+      ? Response.json({ errors: [{ message: 'fixture refresh failed' }] })
+      : Response.json({ data: { s_header: null, s_records: null } });
+  }) as typeof fetch;
+  const page = await render();
+  try {
+    const operations = () => pageReads().filter(one => one.query.includes('s_header'));
+    const first = operations()[0]!;
+    const button = page.container.querySelector<HTMLButtonElement>('main [aria-label="Next page"]')!;
+    expect(button).not.toBeNull();
+    button.focus();
+    await openStream({ revision: '2', run: 'r2' });
+    expect(operations()).toEqual([first]);
+
+    outcome = 'error';
+    await openStream({ revision: '3', fact: 'f2', kinds: ['related.kind'] });
+    expect(operations()).toEqual([first, first]);
+    expect(page.container.querySelector('main h1')?.textContent).toBe('A kind');
+    expect(page.container.querySelector('[data-testid="connection-banner"]')?.textContent).toContain('could not be updated');
+    expect(document.activeElement === button).toBe(true);
+
+    outcome = 'normal';
+    await openStream({ revision: '4', fact: 'f3' });
+    expect(document.activeElement === button).toBe(true);
+    expect(page.container.querySelector('[data-testid="connection-banner"]')).toBeNull();
+
+    outcome = 'withdrawn';
+    await openStream({ revision: '5', fact: 'f4' });
+    expect(page.container.textContent).toContain('The entity was not returned.');
+    expect(document.activeElement === page.container.querySelector('main')).toBe(true);
+  } finally {
+    await page.close();
+  }
+});
+
+test('a failed navigation refresh survives a page success and retries on recovery', async () => {
+  CaseSource.all.length = 0;
+  globalThis.EventSource = CaseSource as unknown as typeof EventSource;
+  window.history.pushState({}, '', `/e/a.b/${ID}`);
+  const fetchPage = globalThis.fetch;
+  let navigationReads = 0;
+  let outcome: 'error' | 'success' = 'error';
+  let release: (() => void) | undefined;
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    const query = JSON.parse(typeof init?.body === 'string' ? init.body : '{}').query as string | undefined;
+    if (query?.includes('query Navigation') !== true) return fetchPage(url, init);
+    navigationReads += 1;
+    if (outcome === 'error') return Response.json({ errors: [{ message: 'fixture navigation refresh failed' }] });
+    if (navigationReads === 4) await new Promise<void>(resolve => { release = resolve; });
+    return Response.json({ data: { navigation: { ...navigation, kinds: [{ ...navigation.kinds[0], count: 7 }] } } });
+  }) as typeof fetch;
+  const page = await render();
+  const banner = () => page.container.querySelector('[data-testid="connection-banner"]');
+  try {
+    await openStream({ revision: '2', fact: 'f2' });
+    expect(banner()?.getAttribute('data-state')).toBe('refresh-failed');
+    outcome = 'success';
+    await openStream({ revision: '3', fact: 'f3' });
+    expect(banner()).toBeNull();
+
+    outcome = 'error';
+    await openStream({ revision: '4', fact: 'f4' });
+    outcome = 'success';
+    await act(async () => {
+      reportOffline('offline', { stream: true });
+      reportOnline({ revalidate: false });
+    });
+    await settle();
+    expect(navigationReads).toBe(4);
+    expect(banner()?.getAttribute('data-state')).toBe('refresh-failed');
+    expect(banner()?.textContent).toContain('could not be updated');
+    await act(async () => { release?.(); });
+    await settle();
+    expect(banner()?.getAttribute('data-state')).toBe('restored');
+  } finally {
+    release?.();
+    await page.close();
+  }
+});
+
+test('a fact notice keeps the queued pagination read in the foreground', async () => {
+  CaseSource.all.length = 0;
+  globalThis.EventSource = CaseSource as unknown as typeof EventSource;
+  window.history.pushState({}, '', `/e/a.b/${ID}`);
+  const fetchPage = globalThis.fetch;
+  let held = false;
+  let release: (() => void) | undefined;
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    const response = await fetchPage(url, init);
+    const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as {
+      query?: string; variables?: Record<string, unknown>;
+    };
+    if (body.query?.includes('s_header') !== true || !held) return response;
+    if (body.variables?.['records_after'] !== undefined) {
+      return Response.json({ errors: [{ message: 'fixture pagination failed' }] });
+    }
+    await new Promise<void>(resolve => { release = resolve; });
+    return response;
+  }) as typeof fetch;
+  const page = await render();
+  try {
+    held = true;
+    await openStream({ revision: '2', fact: 'f2' });
+    const next = page.container.querySelector<HTMLButtonElement>('main [aria-label="Next page"]')!;
+    expect(next.disabled).toBe(false);
+    await act(async () => { next.click(); });
+    await openStream({ revision: '3', fact: 'f3' });
+    expect(release).toBeDefined();
+    await act(async () => { release?.(); });
+    await settle();
+    const reads = pageReads().filter(one => one.query.includes('s_header'));
+    expect(reads).toHaveLength(3);
+    expect(reads.at(-1)?.variables['records_after']).toBe('cursor-2');
+    expect(page.container.querySelector('[data-testid="wiki-error"]')?.textContent).toContain('fixture pagination failed');
+    expect(page.container.querySelector('[data-testid="connection-banner"]')).toBeNull();
+  } finally {
+    release?.();
+    await page.close();
+  }
+});
+
+test('a refreshed facet keeps focus on the same value when a group is inserted before it', async () => {
+  CaseSource.all.length = 0;
+  globalThis.EventSource = CaseSource as unknown as typeof EventSource;
+  window.history.pushState({}, '', `/e/a.b/${ID}`);
+  const fetchPage = globalThis.fetch;
+  let groups = [{ key: 'typescript', count: 2 }];
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    const response = await fetchPage(url, init);
+    const query = JSON.parse(typeof init?.body === 'string' ? init.body : '{}').query as string | undefined;
+    if (query?.includes('bootstrap')) {
+      const answer = await response.json() as { data: { bootstrap: { templates: { name: string; body: string }[] } } };
+      const probe = answer.data.bootstrap.templates.find(one => one.name === 'probe')!;
+      probe.body = probe.body.replace('      pageSize: 2', `      pageSize: 2
+      facets:
+        - { field: language, label: { en: Language }, path: facetsLanguage.groupBy }`);
+      return Response.json(answer);
+    }
+    if (query?.includes('s_records') !== true) return response;
+    const answer = await response.json() as { data: { s_records: { facetsLanguage: { groupBy: typeof groups } } } };
+    answer.data.s_records.facetsLanguage.groupBy = groups;
+    return Response.json(answer);
+  }) as typeof fetch;
+  const page = await render();
+  const facet = '[data-testid="table-facet-language-typescript"]';
+  try {
+    const button = page.container.querySelector<HTMLButtonElement>(facet)!;
+    expect(button).not.toBeNull();
+    button.focus();
+    groups = [{ key: 'javascript', count: 1 }, ...groups];
+    await openStream({ revision: '2', fact: 'f2' });
+    expect(page.container.querySelector(facet) === button).toBe(true);
+    expect(document.activeElement === button).toBe(true);
   } finally {
     await page.close();
   }

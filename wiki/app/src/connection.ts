@@ -1,7 +1,7 @@
 /**
  * The app's link to its server (madarch-64o5.85): one place that knows the server cannot be reached, one retry schedule
  * and one recovered state. A request that fails at the network level, or a proxy's 503 while the server starts, reports
- * the loss; a probe asks the server again with backoff until it answers, and every open page reads again then. The reader
+ * the loss; a probe asks the server again with backoff until it answers. The reader
  * sees one calm line with the next retry, never a request's own words.
  */
 import { useSyncExternalStore } from 'react';
@@ -33,6 +33,7 @@ const RETRY_DELAYS_MS = [500, 1000, 2000, 4000, 8000, 10_000] as const;
 const RESTORED_MS = 2000;
 
 let offline = false;
+let failedHttpRead = false;
 let reason: UnreachableReason | null = null;
 let attempt = 0;
 let nextRetryAt: number | null = null;
@@ -82,7 +83,8 @@ async function askAgain(): Promise<void> {
  * Reports a request that could not reach the server. A 503 is the server saying it is starting, and that reason stays
  * until the server answers: a probe's connection refusal in the same restart must not turn a restart into a lost tunnel.
  */
-export function reportOffline(why: UnreachableReason = 'offline'): void {
+export function reportOffline(why: UnreachableReason = 'offline', options?: { readonly stream?: boolean }): void {
+  if (options?.stream !== true) failedHttpRead = true;
   const nextReason: UnreachableReason = why === 'starting' || reason === 'starting' ? 'starting' : 'offline';
   if (!offline) {
     offline = true;
@@ -102,15 +104,14 @@ export function reportOffline(why: UnreachableReason = 'offline'): void {
 }
 
 /**
- * Reports that the server answered: the calm state lifts. A request or the app's own probe invalidates every read, because
- * a request's success says only that the server is back, not what moved meanwhile. The change stream's own reconnection
- * does not (ALX-2181, the review of ALX-2200 finding 9): its opening notice compares the revisions the tab holds with the
- * store's and reads back only the scopes that moved, so a stream that reconnected on an idle link invalidates nothing.
+ * A recovered HTTP read may need to repeat the requests that failed. A connection lost only by the stream recovers
+ * through its opening snapshot, even when the app's probe answers before the stream reconnects.
  */
 export function reportOnline(options: { readonly revalidate?: boolean } = {}): void {
-  const revalidate = options.revalidate !== false;
+  const revalidate = options.revalidate ?? failedHttpRead;
   if (!offline) return;
   offline = false;
+  failedHttpRead = false;
   reason = null;
   attempt = 0;
   if (timer !== undefined) {
@@ -165,6 +166,7 @@ function forgetConnection(): void {
     restoredTimer = undefined;
   }
   offline = false;
+  failedHttpRead = false;
   reason = null;
   attempt = 0;
   nextRetryAt = null;

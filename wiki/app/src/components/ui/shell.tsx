@@ -38,3 +38,8 @@ export function ShellAnswersCount(props: HTMLAttributes<HTMLSpanElement>) { retu
 export function ShellNavigationLoading() { return <><Skeleton className="h-7 w-32" /><Skeleton className="h-9 w-full" />{[70, 55, 62, 48].map((width, index) => <Skeleton key={index} className="h-5" style={{ width: `${width}%` }} />)}</>; }
 export function ShellToolbarLoading() { return <header className="shell-toolbar min-h-[58px] border-b border-line" />; }
 export function ShellNavigationSheet(props: ComponentProps<typeof SheetContent>) { return <SheetContent className="app-nav w-[min(280px,_82vw)] px-[14px] py-3" {...props} />; }
+
+/** Announces an update without taking room in the work area or moving focus. */
+export function ShellUpdate({ count, label }: { readonly count: number; readonly label: string }) {
+  return <span className="ui-visually-hidden" aria-live="polite">{count === 0 ? null : <span key={count}>{label}</span>}</span>;
+}

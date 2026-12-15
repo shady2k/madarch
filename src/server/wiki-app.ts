@@ -72,7 +72,8 @@ function streamingEvents(changes: OutsideChanges, request: Request): Handled {
       // The opening notice waits for that ask: a `LISTEN` set now compares the store with the revisions the server holds
       // first, so a stream that opens on a store which moved unannounced speaks after that comparison, never before it.
       const watching = Promise.resolve(changes.watch?.()).catch(() => undefined);
-      const off = changes.subscribe(ask);
+      let opened = false;
+      const off = changes.subscribe(notice => { if (opened) ask(notice); });
       const keepAlive = setInterval(() => write(': ping\n\n'), 30_000);
       close = (): void => {
         if (ended) return;
@@ -83,7 +84,11 @@ function streamingEvents(changes: OutsideChanges, request: Request): Handled {
         if (!cancelled) into.close();
       };
       write('retry: 3000\n\n');
-      void watching.then(() => { if (!ended) ask(); });
+      void watching.then(() => {
+        if (ended) return;
+        ask();
+        opened = true;
+      });
       request.signal.addEventListener('abort', close);
       if (request.signal.aborted) close();
     },

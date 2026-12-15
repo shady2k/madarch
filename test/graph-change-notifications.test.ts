@@ -113,6 +113,8 @@ test('a notification is delivered after the commit that raised it and never afte
     expect((await recorder.next()).scopes).toEqual(['fact']);
     const before = recorder.count;
     await expect(owner.transaction('write', async (tx) => { await announceGraphChange(tx, ['manifest.kind']); throw new Error('fixture rollback'); })).rejects.toThrow('fixture rollback');
+    // A refused operation may commit its receipt and author without publishing any entity.
+    await publish(owner, ['system.operation', 'system.operation-author']);
     // The rollback discards the notification with the transaction it was raised in.
     await Bun.sleep(150);
     expect(recorder.count).toBe(before);

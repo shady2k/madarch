@@ -12,7 +12,7 @@ import { Skeleton } from './ui/skeleton.js';
 import { Disclosure, DisclosureSummary } from './ui/disclosure.js';
 import { ListItem, Paragraph, PlainList, Stack, TextLink } from './ui/typography.js';
 import { durationWords, momentWords } from './format.js';
-import { readFillRuns, useChangeStream, useCommandRead, type FillRunSummary } from './command.js';
+import { readFillRuns, useScopedChange, useCommandRead, type FillRunSummary } from './command.js';
 import { catalogueSelectionAddress, runAddress } from '../address.js';
 import type { SectionContext } from './types.js';
 
@@ -20,7 +20,7 @@ export function RunsSection({ context }: { readonly context: SectionContext }): 
   const { t, i18n } = useTranslation();
   const language = (context.language !== undefined && context.language !== '' ? context.language : (i18n.resolvedLanguage ?? 'en').startsWith('ru') ? 'ru' : 'en');
   const read = useCommandRead('fill-runs', (signal) => readFillRuns(context.base, signal));
-  useChangeStream(context.base, read.reload);
+  useScopedChange(context.base, read.reload, 'catalogue', 'run');
   const labelOf = (kind: string): string | undefined => context.navigation?.kinds.find((one) => one.kind === kind)?.many;
   const selection = (run: FillRunSummary): string => {
     const kinds = (run.order ?? run.selected ?? []).map(labelOf).filter((label): label is string => label !== undefined);
