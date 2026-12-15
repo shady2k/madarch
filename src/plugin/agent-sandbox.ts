@@ -1,5 +1,6 @@
+import { ATTEMPT_CONTEXT_FIELDS } from '../operations/attempt-context.js';
 import { FACTS_FILE } from '../fill/attempt-paths.js';
-import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { Database } from 'bun:sqlite';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path';
@@ -17,31 +18,35 @@ interface AgentLaunch {
   readonly args: string[];
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly dispose?: () => void;
+  readonly confinement?: 'linux' | 'darwin';
+  readonly opaqueCredentials: boolean;
 }
 
 let sourceCli: Promise<string> | undefined;
 const certificateEnvs = ['SSL_CERT_FILE', 'SSL_CERT_DIR', 'NODE_EXTRA_CA_CERTS', 'CURL_CA_BUNDLE', 'REQUESTS_CA_BUNDLE'];
+const linuxCertificates = '/etc/ssl/certs';
 const proxyEnvs = ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY'];
-const baseEnvs = ['MADARCH_API_URL', 'MADARCH_RUN_TOKEN', 'MADARCH_RUN_ID', 'MADARCH_UNIT_ID', ...certificateEnvs, ...proxyEnvs,
+const baseEnvs = [...ATTEMPT_CONTEXT_FIELDS, ...certificateEnvs, ...proxyEnvs,
   ...proxyEnvs.map(name => name.toLowerCase())];
 
 function failure(message: string): Error {
   return new Error(`${import.meta.path}:28: ${message}`);
 }
 
-function seedOmpState(hostHome: string, home: string): void {
+function seedOmpState(hostHome: string, home: string): boolean {
   const path = '.omp/agent/agent.db';
   const source = join(hostHome, path);
   const destination = join(home, path);
   // Omp updates SQLite during startup. Read a snapshot so committed WAL entries
   // are included and updates in the sandbox stay in its private home.
-  withSpanSync('fs.copy', { 'file.path': source }, () => {
-    if (!existsSync(source)) return;
+  return withSpanSync('fs.copy', { 'file.path': source }, () => {
+    if (!existsSync(source)) return false;
     try {
       const db = new Database(source, { readonly: true });
       try {
         mkdirSync(dirname(destination), { recursive: true, mode: 0o700 });
         writeFileSync(destination, db.serialize(), { mode: 0o600, flag: 'wx' });
+        return true;
       } finally {
         db.close();
       }
@@ -97,9 +102,10 @@ export async function fillAgentLaunch(
     }
   });
   try {
+    let opaqueCredentials = unconfined;
     const sandboxBin = !unconfined && linux ? '/runtime' : support!;
-    const use = (command: string, args: string[], env: AgentLaunch['env']): AgentLaunch => ({
-      command, args, env, dispose,
+    const use = (command: string, args: string[], env: AgentLaunch['env'], confinement?: AgentLaunch['confinement']): AgentLaunch => ({
+      command, args, env, dispose, opaqueCredentials, ...(confinement === undefined ? {} : { confinement }),
     });
     const mounts: { source: string; destination: string }[] = [];
     const executables = new Set<string>();
@@ -155,15 +161,23 @@ export async function fillAgentLaunch(
     }
     if (mac && !compiled) executableDirs.add(dirname(process.execPath));
     if (linux) {
-      for (const file of ['/etc/resolv.conf', '/etc/nsswitch.conf', '/etc/hosts', '/etc/ssl/certs']) {
+      for (const file of ['/etc/resolv.conf', '/etc/nsswitch.conf', '/etc/hosts']) {
         if (existsSync(file)) addFile(file);
+      }
+      if (existsSync(linuxCertificates)) {
+        // Bind each certificate at the path a TLS client opens. Binding the
+        // directory would keep links into /etc/static dangling on NixOS.
+        for (const entry of readdirSync(linuxCertificates, { withFileTypes: true })) {
+          const path = join(linuxCertificates, entry.name);
+          if (entry.isDirectory() || (existsSync(path) && statSync(path).isFile())) addFile(path);
+        }
       }
     }
 
     const hostHome = options.env?.HOME ?? homedir();
     const realHome = existsSync(hostHome) ? realpathSync(hostHome) : resolve(hostHome);
     home = mkdtempSync(join(tmpdir(), 'madarch-agent-home-'));
-    if (spec.id === 'omp') seedOmpState(hostHome, home);
+    if (spec.id === 'omp' && seedOmpState(hostHome, home)) opaqueCredentials = true;
     const privateDirectory = (actual: string) => {
       const within = relative(actual, realHome);
       if (within === '' || (within !== '..' && !within.startsWith('../') && !isAbsolute(within))) {
@@ -173,6 +187,7 @@ export async function fillAgentLaunch(
     for (const path of spec.fillAccess?.homePaths ?? []) {
       const source = join(hostHome, path);
       if (!existsSync(source)) continue;
+      opaqueCredentials = true;
       const actual = realpathSync(source);
       if (statSync(actual).isDirectory()) privateDirectory(actual);
       const destination = join(home, path);
@@ -210,22 +225,30 @@ export async function fillAgentLaunch(
       const value = options.env?.[name];
       if (value !== undefined) env[name] = value;
     }
+    if (linux && env.SSL_CERT_FILE === undefined) {
+      const bundle = process.env.SSL_CERT_FILE ?? process.env.NIX_SSL_CERT_FILE;
+      if (bundle !== undefined && isAbsolute(bundle) && statSync(bundle, { throwIfNoEntry: false })?.isFile()) {
+        env.SSL_CERT_FILE = bundle;
+      }
+    }
     for (const name of certificateEnvs) {
       const value = env[name];
       for (const path of name === 'SSL_CERT_DIR' ? (value ?? '').split(delimiter) : [value ?? '']) {
         if (!isAbsolute(path) || !existsSync(path)) continue;
         const stat = statSync(path);
         if (name === 'SSL_CERT_DIR' && stat.isDirectory()) {
+          if (linux && resolve(path) === linuxCertificates) continue;
           privateDirectory(realpathSync(path));
           addFile(path);
         } else if (name !== 'SSL_CERT_DIR' && stat.isFile()) addFile(path);
       }
     }
+    Object.assign(env, spec.fillProfile?.environment?.(env));
     env.NO_PROXY = env.no_proxy = [env.no_proxy ?? env.NO_PROXY, '127.0.0.1'].filter(Boolean).join(',');
     const command = [realAgent, ...args];
     if (mac) {
       return use(macSandbox, ['-p', darwinFillProfile(realpathSync(cwd), mounts.map(mount => mount.source), [...executables],
-        adapterPackage === undefined ? [] : [realpathSync(adapterPackage)], realpathSync(home)), '--', ...command], env);
+        adapterPackage === undefined ? [] : [realpathSync(adapterPackage)], realpathSync(home)), '--', ...command], env, 'darwin');
     }
 
     const loader = runtimeSandbox(runtime, process.env);
@@ -236,7 +259,7 @@ export async function fillAgentLaunch(
       Object.assign(env, dependencies.environment);
     }
     Object.assign(env, loader.environment);
-    return use(bwrap!, fillBwrapArguments(loader, { cwd, home, mounts, command, runtimeMounts: [...runtimeMounts] }), env);
+    return use(bwrap!, fillBwrapArguments(loader, { cwd, home, mounts, command, runtimeMounts: [...runtimeMounts] }), env, 'linux');
   } catch (error) {
     dispose();
     throw error;

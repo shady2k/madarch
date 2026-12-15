@@ -320,7 +320,7 @@ describe('madarch init', () => {
   });
 
   test('attempt root help lists the registered attempt commands', () => {
-    const environment = { MADARCH_RUN_TOKEN: 'fixture-token' };
+    const environment = { MADARCH_RUN_TOKEN: 'a'.repeat(64), MADARCH_API_URL: 'http://127.0.0.1:4321', MADARCH_RUN_ID: 'fixture-run', MADARCH_UNIT_ID: 'fixture-unit' };
     const help = runCommand(['--help'], environment);
     expect(help.status).toBe(0);
     expect(help.stderr).toBe('');
@@ -329,6 +329,16 @@ describe('madarch init', () => {
     }
     expect(help.stdout).not.toMatch(/^\s*(?:graph|describe|init|work)\b/m);
     expect(runCommand([], environment)).toEqual(help);
+  });
+
+  test('an incomplete fill attempt refuses before dispatching operator commands', () => {
+    const environment = { MADARCH_RUN_ID: 'fixture-run', MADARCH_UNIT_ID: 'fixture-unit', MADARCH_API_URL: 'http://127.0.0.1:4321' };
+    for (const words of [['--help'], ['ls'], ['list']]) {
+      const cli = runCommand(words, environment);
+      expect(cli.status).toBe(2);
+      expect(cli.stderr).toContain('Invalid fill attempt context');
+      expect(cli.stdout).toBe('');
+    }
   });
 
   // One child per command: a command added to the list adds its own start-up, and

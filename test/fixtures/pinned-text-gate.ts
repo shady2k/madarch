@@ -1,16 +1,22 @@
 import { expect } from 'bun:test';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { delimiter, dirname, join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { graphSearch, graphText } from '../../src/operations/graph.js';
 import { attemptReadOperations } from '../../src/operations/attempt-read.js';
 import { operations } from '../../src/operations/registry.js';
+import { readTraceSpans } from '../../src/obs/trace-report.js';
+import { traceFileOf } from '../../src/obs/trace.js';
 import { operationPath } from '../../src/operations/http-values.js';
 import { localSignInUrl } from '../../scripts/local-sign-in.js';
 import type { Operation } from '../../src/operations/contract.js';
 import { browserFetch, completeBrowserFill, registerBrowserListener, issueCliToken } from '../browser-session.js';
 import type { TestDatabaseOwner } from '../test-database.js';
 
+// The release gate starts PostgreSQL and the daemon before it walks the compiled CLI repeatedly.
+export const PINNED_TEXT_CASE_TIMEOUT_MS = 540_000;
+const FILL_TIMEOUT_MS = 420_000;
+const PEER_TIMEOUT_MS = 300_000;
 export const PINNED_PHRASE = 'amber kestrels reconcile invoices';
 export const LONG_PATH = 'src/orders/details/deep/source.txt';
 export const LONG_LINES = Array.from({ length: 3_100 }, (_, index) =>
@@ -42,7 +48,7 @@ async function runCli(argv: string[], env: NodeJS.ProcessEnv, body?: unknown, ti
 }
 
 export async function runReleasePinnedTextGate(
-  fixture: { root: string; home: string },
+  fixture: { root: string; home: string; store: string },
   owner: TestDatabaseOwner,
   verify: () => Promise<void>,
 ): Promise<void> {
@@ -52,15 +58,16 @@ export async function runReleasePinnedTextGate(
   // The ACP peer accepts fixture commands only after the real session prompts it.
   const route = '/' + randomUUID();
   let gate: Promise<readonly object[]> | undefined;
+  let issued: Attempt | undefined;
   let publicUrl = '';
   let publicToken = '';
   const rendezvous = Bun.serve({
-    hostname: '127.0.0.1', port: 0, idleTimeout: 185,
+    hostname: '127.0.0.1', port: 0, idleTimeout: 0,
     async fetch(request) {
       if (request.method !== 'POST' || new URL(request.url).pathname !== route) return new Response(null, { status: 404 });
       if (gate !== undefined) return new Response('The gate already has its attempt.', { status: 409 });
-      const attempt = await request.json() as Attempt;
-      gate = runPinnedTextGate(binary, attempt, route, owner, publicUrl, publicToken);
+      issued = await request.json() as Attempt;
+      gate = runPinnedTextGate(binary, issued, route, owner, publicUrl, publicToken);
       try {
         return Response.json(await gate);
       } catch (error) {
@@ -82,9 +89,18 @@ export async function runReleasePinnedTextGate(
     mkdirSync(join(app, 'dist'), { recursive: true });
     writeFileSync(join(app, 'dist', 'index.html'), '<!doctype html><title>Fixture</title>');
     mkdirSync(adapter);
+    // This gate covers the compiled CLI and publication. The separate executor
+    // gate installs the real adapter and verifies the same version and mode.
+    const dependency = join(adapter, 'node_modules', '@openai', 'codex');
+    mkdirSync(join(dependency, 'bin'), { recursive: true });
+    writeFileSync(join(dependency, 'bin', 'codex.js'), '');
+    writeFileSync(join(dependency, 'package.json'), JSON.stringify({ version: '0.160.1' }));
     const peerSource = join(root, 'peer.ts');
+    const hostFile = join(root, 'host-only.txt');
+    writeFileSync(hostFile, 'Only the host can read this file.');
     writeFileSync(peerSource, `const gateAddress = ${JSON.stringify(new URL(route, rendezvous.url).href)};\n`
-      + readFileSync(join(import.meta.dir, 'pinned-text-peer.ts'), 'utf8').replace('declare const gateAddress: string;\n', ''));
+      + `const hostFile = ${JSON.stringify(hostFile)};\nconst gateTimeoutMs = ${PEER_TIMEOUT_MS};\n`
+      + readFileSync(join(import.meta.dir, 'pinned-text-peer.ts'), 'utf8').replace(/^declare const (?:gateAddress|hostFile|gateTimeoutMs): (?:string|number);\n/gm, ''));
     compile(join(adapter, 'codex-acp'), peerSource);
     const daemon = await runCli([binary, 'start', '--home', home, '--port', '0', '--no-open'], env);
     expect(daemon.code, daemon.stdout + daemon.stderr).toBe(0);
@@ -114,10 +130,25 @@ export async function runReleasePinnedTextGate(
     }
 
     publicToken = await issueCliToken(address, home);
-    await completeBrowserFill(browserFetch, publicUrl, { selected: ['domain'], agent: 'codex', retries: 0 }, 240_000);
-    if (gate === undefined) throw new Error(`${import.meta.path}: The confined ACP peer never reached its prompt.`);
+    const run = await completeBrowserFill(browserFetch, publicUrl, { selected: ['domain'], agent: 'codex', retries: 0 }, FILL_TIMEOUT_MS);
+    if (gate === undefined || issued === undefined) throw new Error(`${import.meta.path}: The confined ACP peer never reached its prompt.`);
     await gate;
+    const traceFile = traceFileOf(fixture.store, run);
+    expect(traceFile).toBeDefined();
+    const reads = readTraceSpans(traceFile!).filter(span => span.name === 'fill.agent.command'
+      && span.attributes['madarch.run'] === run && span.attributes['http.response.status_code'] === 200);
+    for (const entry of attemptReadOperations) {
+      expect(reads.some(span => span.attributes['madarch.command'] === entry.path!.slice(1)
+        && String(span.attributes['madarch.argv']).startsWith(entry.command!.join(' ')))).toBe(true);
+    }
     await verify();
+    const revoked = await fetch(new URL(attemptReadOperations[0].path!, issued.url), {
+      headers: { authorization: `Bearer ${issued.token}` }, signal: AbortSignal.timeout(2_000),
+    }).catch((error: Error) => {
+      if (error.name === 'TimeoutError') throw error;
+      return undefined;
+    });
+    expect(revoked?.ok ?? false).toBe(false);
   } catch (error) {
     // The public run can reach its terminal state before the fixture reports the rejected call.
     if (gate !== undefined) await gate;
@@ -197,17 +228,28 @@ async function runPinnedTextGate(
     const answer = await call('REST', entry, input, status);
     // The turn breaker stops after three identical refusals. Compare refusals twice within this same live attempt.
     const compared = status === 200 ? origins.slice(1) : ['bwrap'] as const;
-    for (const origin of compared) expect(await call(origin, entry, input, status), `${entry.id} ${origin}`).toEqual(answer);
+    await Promise.all(compared.map(async origin => {
+      expect(await call(origin, entry, input, status), `${entry.id} ${origin}`).toEqual(answer);
+    }));
     return answer;
   };
 
   const [ls, cat, grep, show] = attemptReadOperations;
-  for (const origin of ['CLI', 'bwrap'] as const) {
+  for (const context of ['missing', 'invalid']) {
+    const response = await fetch(`http://127.0.0.1:${port}${route}`, {
+      method: 'POST', body: JSON.stringify({ args: ['--help'], context }), signal: AbortSignal.timeout(10_000),
+    });
+    expect(await response.json()).toMatchObject({ code: 2, stdout: '', stderr: expect.stringContaining('Invalid fill attempt context') });
+  }
+  await Promise.all((['CLI', 'bwrap'] as const).map(async origin => {
+    const help = (await command(origin, ['--help'])).stdout;
+    expect(help).toMatch(/^  ls\b/m);
+    expect(help).not.toMatch(/^  (?:start|login|work)\b/m);
     expect((await command(origin, ['grep', '--help'])).stdout).toContain('Literal, case-sensitive search text');
     for (const args of [['describe'], ['graph', 'schema'], ['graph', 'search'], ['graph', 'show'], ['graph', 'text']]) {
       expect((await command(origin, args, undefined, 2)).stdout).toBe('');
     }
-  }
+  }));
   for (const id of ['operations.list', 'graph.schema', 'graph.search', 'graph.show', 'graph.text']) {
     const entry = operation(id);
     const refused = await fetch(new URL(entry.path!, url), { method: entry.method!, headers: { authorization: `Bearer ${token}` } });
@@ -215,13 +257,13 @@ async function runPinnedTextGate(
   }
   const unauthorized = await fetch(new URL(ls.path!, url));
   expect(unauthorized.status).toBe(401);
+  const foreign = await fetch(new URL(ls.path!, url), { headers: { authorization: 'Bearer ' + 'f'.repeat(64) } });
+  expect(foreign.status).toBe(401);
 
   const folder = await parity(ls, { path: 'src/orders' });
   expect(ls.output.parse(folder)).toMatchObject({ data: { text: expect.stringContaining('src/orders/details/\n') } });
   const deep = await parity(ls, { path: 'src/orders/details' });
   expect(ls.output.parse(deep)).toEqual({ data: { text: 'src/orders/details/deep/\n' } });
-  const scope = await parity(show, { kind: 'domain' });
-  expect(show.output.parse(scope)).toMatchObject({ data: { text: expect.stringContaining('domain\n') } });
 
   const sourcePath = 'src/orders/settlement.txt';
   const batch = cat.output.parse(await parity(cat, { paths: [sourcePath + ':2-2', 'README.md:1-1'] })).data!;
@@ -241,6 +283,8 @@ async function runPinnedTextGate(
   expect(found.text).toContain(`${sourcePath}:1:Settlement routine`);
   const literal = grep.output.parse(await parity(grep, { text: '[amber.*]', path: sourcePath })).data!;
   expect(literal.text).toBe('');
+  const scope = await parity(show, { kind: 'domain' });
+  expect(show.output.parse(scope)).toMatchObject({ data: { text: expect.stringContaining('domain\n') } });
 
   const key = { name: 'Invoice reconciliation' };
   // The published API and CLI still share the text index. The attempt's Git search already answered while it was cold.
@@ -325,11 +369,5 @@ async function runPinnedTextGate(
     method: 'POST', headers: { authorization: 'Bearer ' + token },
   });
   expect(retired.status).toBe(404);
-  return [
-    { key, values: { description: PINNED_PHRASE }, evidence },
-    { kind: 'domain.covers-folder', from: { kind: 'domain', key },
-      to: { kind: 'code.directory', key: { path: dirname(sourcePath) }, keyEdges: {
-        'code.directory-repository': { kind: 'code.repository', key: { name: 'app' } },
-      } }, evidence },
-  ];
+  return [{ key, values: { description: PINNED_PHRASE }, evidence }];
 }

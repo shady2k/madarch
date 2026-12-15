@@ -28,8 +28,9 @@ import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } 
 import { withSpanSync } from '../obs/trace.js';
 import { delimiter, dirname, join } from 'node:path';
 import { madarchHome, homeFromEnv, type DraftEnv } from '../product/home.js';
+import { ATTEMPT_CONTEXT_FIELDS } from '../operations/attempt-context.js';
 import { AGENT_API_KEY_ENV } from '../product/fill-agents.js';
-import { connectAcpAgent, resolveExecutable, type AcpConnection } from './acp.js';
+import { connectAcpAgent, resolveExecutable, type AcpConnection, type AcpFillProfile } from './acp.js';
 import { primeRuntime } from './prime-runtime.js';
 
 /**
@@ -85,7 +86,12 @@ export interface AcpAdapterCatalogueEntry {
   /** The fill's own agent kind this adapter runs; absent when the fill cannot drive it yet. */
   fillAgent?: 'claude' | 'codex' | 'omp';
   /** The commands that start it as an ACP server, most current first. */
-  launches: readonly { binary: string; args: readonly string[] }[];
+  launches: readonly {
+    binary: string;
+    args: readonly string[];
+    /** The platform and version exercised through this executable's real shell. */
+    fillProfile?: AcpFillProfile;
+  }[];
   /** Builds machine-owned launch arguments and the complete child environment when the adapter requires them. */
   machineLaunch?: (options: { env: DraftEnv; cwd: string }) => { args: readonly string[]; env: Readonly<Record<string, string>> };
   /**
@@ -116,17 +122,29 @@ export interface AcpAdapterCatalogueEntry {
   evidence: string;
 }
 
+const CODEX_ADAPTER_VERSION = '2.2.2';
+const CLAUDE_ADAPTER_VERSION = '0.93.0';
+const OMP_ADAPTER_VERSION = '18.12.6';
+
 /** The agents the fill considers, in the order a report lists them. */
 export const ACP_ADAPTERS: readonly AcpAdapterCatalogueEntry[] = [
   {
     id: 'claude-code',
     label: 'Claude Code',
     fillAgent: 'claude',
-    launches: [{ binary: 'claude-agent-acp', args: [] }, { binary: 'claude-code-acp', args: [] }],
+    launches: [
+      { binary: 'claude-agent-acp', args: [], fillProfile: {
+        platform: 'linux', version: CLAUDE_ADAPTER_VERSION, mode: { id: 'mode', value: 'default' },
+      } },
+      { binary: 'claude-code-acp', args: [], fillProfile: {
+        platform: 'linux', version: '0.16.2', mode: { id: 'mode', value: 'default' },
+        permissionKindFromCall: true,
+      } },
+    ],
     install: {
       kind: 'npm',
       package: '@agentclientprotocol/claude-agent-acp',
-      version: '0.93.0',
+      version: CLAUDE_ADAPTER_VERSION,
       unpackedBytes: 1_956_577,
       installedBytes: 313_672_155,
       sizeEvidence: 'measured with du -sb on the installed tree on 2026-10-19 (madarch-tzte.22.4): 313 672 155 B, of which node_modules holds 311 715 578 B (@anthropic-ai/claude-agent-sdk 0.3.300, @agentclientprotocol/sdk 1.9.0, diff 9.0.0, zod 4.6.7)',
@@ -147,11 +165,34 @@ export const ACP_ADAPTERS: readonly AcpAdapterCatalogueEntry[] = [
     usageAccounting: { tokens: 'delta' },
     label: 'Codex',
     fillAgent: 'codex',
-    launches: [{ binary: 'codex-acp', args: [] }, { binary: 'codex-acp.js', args: [] }],
+    launches: [{ binary: 'codex-acp', args: [], fillProfile: {
+      platform: 'linux',
+      version: CODEX_ADAPTER_VERSION,
+      dependency: { entry: '@openai/codex/bin/codex.js', packageFile: '../package.json', version: '0.160.1' },
+      // In 2.2.2 every other session mode sets networkAccess: false on each turn.
+      // Select this mode after the ACP handshake through the mandatory OS launcher.
+      mode: { id: 'mode', value: 'agent-full-access', select: true },
+      environment(env) {
+        const modelProvider = 'madarch_openai';
+        const custom = env.OPENAI_BASE_URL && env.OPENAI_API_KEY;
+        const config = {
+          shell_environment_policy: {
+            inherit: 'all',
+            include_only: ['PATH', 'HOME', 'LANG', 'PWD', 'TMPDIR', 'SHELL',
+              'NIX_LD', 'NIX_LD_LIBRARY_PATH', ...ATTEMPT_CONTEXT_FIELDS],
+          },
+          ...(custom ? { model_provider: modelProvider, model_providers: {
+            [modelProvider]: { name: 'OpenAI-compatible', base_url: env.OPENAI_BASE_URL, wire_api: 'responses',
+              env_key: 'OPENAI_API_KEY', supports_websockets: false },
+          } } : {}),
+        };
+        return { CODEX_CONFIG: JSON.stringify(config), ...(custom ? { MODEL_PROVIDER: modelProvider } : {}) };
+      },
+    } }, { binary: 'codex-acp.js', args: [] }],
     install: {
       kind: 'npm',
       package: '@agentclientprotocol/codex-acp',
-      version: '2.2.2',
+      version: CODEX_ADAPTER_VERSION,
       unpackedBytes: 1_748_544,
       installedBytes: 461_758_222,
       sizeEvidence: 'measured with du -sb on the installed tree on 2026-10-19 (madarch-tzte.22.4): 461 758 222 B, of which node_modules holds 460 009 678 B (@openai/codex ^0.160.1, @agentclientprotocol/sdk ^1.5.0, cross-spawn, diff, open, vscode-jsonrpc, zod)',
@@ -171,7 +212,9 @@ export const ACP_ADAPTERS: readonly AcpAdapterCatalogueEntry[] = [
     usageAccounting: { tokens: 'delta' },
     label: 'omp',
     fillAgent: 'omp',
-    launches: [{ binary: 'omp', args: ['acp'] }],
+    launches: [{ binary: 'omp', args: ['acp'], fillProfile: {
+      platform: 'linux', version: OMP_ADAPTER_VERSION, mode: { id: 'mode', value: 'default' },
+    } }],
     // A machine names the model and the gateway extension here, so a stand with no wizard runs the free model from the
     // first press: MADARCH_FILL_MODEL -> `--model`, MADARCH_OMP_EXTENSION -> `--extension` (owner's decision, 2026-12-07).
     launchArgs: (env) => [
@@ -184,7 +227,7 @@ export const ACP_ADAPTERS: readonly AcpAdapterCatalogueEntry[] = [
     install: {
       kind: 'npm',
       package: '@oh-my-pi/pi-coding-agent',
-      version: '18.12.6',
+      version: OMP_ADAPTER_VERSION,
       unpackedBytes: 49_180_942,
       installedBytes: 1_040_656_290,
       sizeEvidence: 'measured with du -sb on the installed tree on the SkyPilot pod on 2026-10-23 (madarch-m38l.4): 1 040 656 290 B; the registry reports 49 180 942 B unpacked for the package alone. The program starts with #!/usr/bin/env bun, so the machine needs bun on PATH',

@@ -80,7 +80,7 @@ test('the public plan and named run have the same step schema', async () => {
 
 test('fill plan and fill show preserve the server steps in CLI JSON output', async () => {
   const app = new Hono();
-  const steps = [{ stepKey: '["fixture","root"]', dependsOn: [], state: 'pending' }];
+  const steps = [{ stepKey: '["fixture","root"]', dependsOn: [], state: 'pending', forecast: { state: 'plan', cause: 'No earlier result.' } }];
   app.post('/api/fill-plans', context => context.json({ plan: { steps } }));
   app.get('/api/fill-runs/:run', context => context.json({ run: { steps } }));
   const { main } = await import('../src/product/cli.js');

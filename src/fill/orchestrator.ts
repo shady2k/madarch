@@ -7,6 +7,7 @@ import { addressedCheckId, addressedCheckProducer } from '../model/fill-addresse
 import { canonicalJsonDigest } from '../model/canonical.js';
 import { errorText } from '../model/error-text.js';
 import { producerSucceeded, producerClean, type ProducerOutcomeDraft } from './producer-outcomes.js';
+import { PLUGIN_TURN_STAGE_ID } from './stages/plugin-turn-declaration.js';
 import { failedUnitSkipCause, missingParentReason, producerBlockReason } from './wait-cause.js';
 import { ClosureRefusal } from '../plugin/closure-refusal.js';
 import { ContractRefusal } from '../plugin/results.js';
@@ -450,7 +451,7 @@ function stageConfiguration(graph: DerivedStageGraph, stageId: string): Resolved
 }
 
 /** The registered stage module, raised where the graph names one the registry does not hold. */
-function stageOf(orchestrator: FillOrchestrator, stageId: string): FillStage {
+function stageOf(orchestrator: PlanningReads, stageId: string): FillStage {
   const stage = orchestrator.registry.get(stageId);
   if (stage === undefined) raise(`the stage graph names stage "${stageId}", which the registry does not hold`);
   return stage;
@@ -480,15 +481,21 @@ function stageCacheVersions(stage: FillStage): Readonly<Record<string, string>> 
  * two parts of 0026's key — its reads with their membership and its spans — are rechecked against the graph and
  * the pins (`generationFresh`).
  */
-async function cacheKeyOf(orchestrator: FillOrchestrator, unit: UnitRecord, plan: UnitPlanRecord): Promise<CacheKeyParts> {
+async function cacheKeyOf(orchestrator: PlanningReads, unit: UnitRecord, plan: UnitPlanRecord): Promise<CacheKeyParts> {
   return await cacheKeyFor(orchestrator, unitRef(unit, plan));
 }
 
 /** One unit's cache key's known part, from the reference the run's seams name it by. */
-async function cacheKeyFor(orchestrator: FillOrchestrator, ref: UnitRef): Promise<CacheKeyParts> {
-  const inputs = hashFillInputs(await orchestrator.inputs(ref));
+async function cacheKeyFor(orchestrator: PlanningReads, ref: UnitRef): Promise<CacheKeyParts> {
+  const named = await orchestrator.inputs(ref);
+  const inputs = hashFillInputs(named);
   const versions = stageCacheVersions(stageOf(orchestrator, ref.stageId));
-  return { digest: canonicalJsonDigest({ inputs, versions }), versions };
+  const execution = named['agent-execution'];
+  // Keep the component hash on the plan row for diagnostics. The execution fingerprint enters the key through inputs.
+  return {
+    digest: canonicalJsonDigest({ inputs, versions }),
+    versions: typeof execution === 'string' ? { ...versions, 'agent-execution': execution === '' ? '' : canonicalJsonDigest(execution) } : versions,
+  };
 }
 
 /** The digest of a unit's named inputs and of the versions that decide what it reads and answers. */
@@ -509,10 +516,24 @@ function movedVersions(recorded: Readonly<Record<string, string>> | undefined, n
   return keys.filter((key) => recorded[key] !== now[key]).map((key) => `${key} ${recorded[key] ?? 'none'} → ${now[key] ?? 'none'}`);
 }
 
+function movedKeyReason(plan: UnitPlanRecord, key: CacheKeyParts, previousDigest: string): string {
+  const executor = key.versions['agent-execution'];
+  if (executor !== undefined && executor !== plan.cacheVersions?.['agent-execution']) {
+    return plan.cacheVersions?.['agent-execution'] === undefined
+      ? 'the previous generation recorded no agent execution fingerprint'
+      : 'the agent executor or its revisions changed';
+  }
+  const versions = movedVersions(plan.cacheVersions, key.versions);
+  if (versions.length > 0) return `the versions that decide what it reads and answers moved: ${versions.join(', ')}`;
+  return plan.cacheVersions === undefined
+    ? `its named inputs moved, or the versions it was planned under are not recorded: ${previousDigest} is now ${key.digest}`
+    : `its named inputs moved: ${previousDigest} is now ${key.digest}`;
+}
+
 /** Why a generation's cache key moved, or that it did not: decision 0026's four parts, as a run reads them. */
 type CacheKeyVerdict =
   | { readonly fresh: true }
-  | { readonly fresh: false; readonly cause: string; /** The digest the generation's known part resolves to now. */ readonly digest: string };
+  | { readonly fresh: false; readonly cause: string; readonly key: CacheKeyParts };
 
 /**
  * Whether one generation still stands for what a run would plan of it (decision 0026, "Updates"): its
@@ -521,29 +542,24 @@ type CacheKeyVerdict =
  * whose bytes at the run's own pin changed, included. A generation whose key moved is replaced, never
  * inherited and never overwritten (0027): a published one keeps its publication as its record.
  */
-async function generationFresh(orchestrator: FillOrchestrator, unit: UnitRecord, known?: { readonly digest: string; readonly versions: Readonly<Record<string, string>> }): Promise<CacheKeyVerdict> {
+async function generationFresh(orchestrator: PlanningReads, unit: UnitRecord, known?: CacheKeyParts): Promise<CacheKeyVerdict> {
   const plan = await readUnitPlan(orchestrator.database, unit.unitId, unit.generation);
   if (plan === null) {
     // Nothing says what the generation's scope was, so its key cannot be read: it is reported as stale with the
     // digest the run resolves for it, never with the one it stands on — a replacement under an old digest would
     // move again on the next run.
     const resolved = known ?? await cacheKeyFor(orchestrator, { stageId: unit.stageId, stageUnitId: unit.scopeKey, unitId: unit.unitId, scope: unit.scopeKey, generation: unit.generation });
-    return { fresh: false, cause: `the generation ${unit.generation} of "${unit.unitId}" holds no plan row, so nothing says what its scope was`, digest: resolved.digest };
+    return { fresh: false, cause: `the generation ${unit.generation} of "${unit.unitId}" holds no plan row, so nothing says what its scope was`, key: resolved };
   }
   // A caller that has just computed this unit's key hands it over: planning compares the generation it would plan
   // with the one standing, and the two are one key.
   const key = known ?? await cacheKeyOf(orchestrator, unit, plan);
   if (key.digest !== unit.inputsDigest) {
-    const versions = movedVersions(plan.cacheVersions, key.versions);
-    if (versions.length > 0) return { fresh: false, cause: `the versions that decide what it reads and answers moved: ${versions.join(', ')}`, digest: key.digest };
-    if (plan.cacheVersions === undefined) {
-      return { fresh: false, cause: `its named inputs moved, or the versions it was planned under are not recorded: ${unit.inputsDigest} is now ${key.digest}`, digest: key.digest };
-    }
-    return { fresh: false, cause: `its named inputs moved: ${unit.inputsDigest} is now ${key.digest}`, digest: key.digest };
+    return { fresh: false, cause: movedKeyReason(plan, key, unit.inputsDigest), key };
   }
   const moved = await movedRead(orchestrator, unit, plan);
   if (moved !== null) {
-    return { fresh: false, cause: movedReadReason(moved), digest: key.digest };
+    return { fresh: false, cause: movedReadReason(moved), key };
   }
   return { fresh: true };
 }
@@ -553,7 +569,7 @@ async function generationFresh(orchestrator: FillOrchestrator, unit: UnitRecord,
  * answers what it answered (empty answers included, and a span's bytes at the run's own pin, `answerMembership`).
  * The read is named, so the generation the sweep replaces says which part of its cache key moved.
  */
-async function movedRead(orchestrator: FillOrchestrator, unit: UnitRecord, plan: UnitPlanRecord, tx?: SqlExecutor): Promise<MovedRead | null> {
+async function movedRead(orchestrator: PlanningReads, unit: UnitRecord, plan: UnitPlanRecord, tx?: SqlExecutor): Promise<MovedRead | null> {
   const reads = tx === undefined
     ? await readUnitReads(orchestrator.database, unit.unitId, unit.generation)
     : await readUnitReadsIn(tx, unit.unitId, unit.generation);
@@ -861,6 +877,55 @@ async function planStageUnits(
   });
 }
 
+type PlanningReads = Pick<FillOrchestrator, 'database' | 'registry' | 'inputs' | 'graph'>;
+
+type CrossRunDecision =
+  | { readonly state: 'reuse' }
+  | { readonly state: 'plan' | 'unknown'; readonly cause: string };
+
+/** Applies only to a standing generation owned by another run. In-run freshness uses generationFresh. */
+async function crossRunDecision(
+  orchestrator: PlanningReads, ref: UnitRef, unit: UnitRecord | null, key: CacheKeyParts, settlement?: DeferredSettlement,
+): Promise<CrossRunDecision> {
+  const stage = stageOf(orchestrator, ref.stageId);
+  if (stage.unitScheduling?.(ref.stageUnitId, ref.scope)?.reuseAcrossRuns === false) {
+    return { state: 'plan', cause: 'the work this unit finishes belongs to the run that recorded it' };
+  }
+  if (unit?.state === 'published' && stage.id === PLUGIN_TURN_STAGE_ID) {
+    if (unit.outcome === 'inapplicable' || unit.end === 'inapplicable') {
+      return { state: 'plan', cause: 'the unit must recheck its applicability in this run' };
+    }
+    if (!completionClean(unit)) {
+      return { state: 'plan', cause: 'the previous result was incomplete' };
+    }
+  }
+  if (unit === null) return { state: 'plan', cause: 'no previous generation' };
+  if (unit.state === 'stale') return { state: 'plan', cause: 'the previous generation is stale' };
+  if (unit.state !== 'published') {
+    const owner = await readRun(orchestrator.database, unit.runId);
+    return owner === null || ENDED_RUN_STATES.includes(owner.state)
+      ? { state: 'plan', cause: 'the previous run ended without publishing this generation' }
+      : { state: 'unknown', cause: 'another fill owns the current generation' };
+  }
+  if (key.versions['agent-execution'] === '') {
+    return { state: 'unknown', cause: 'the agent execution settings are not fully resolved' };
+  }
+  if (stage.finalizesDeferred !== undefined) {
+    const { open } = settlement ?? await readDeferredSettlement(orchestrator.database, unit);
+    if (open.length > 0) {
+      return { state: 'plan', cause: `the previous run left confirmed deferred groups unsettled: ${open.map(group => `${group.operationKey}/${group.groupKey}`).join(', ')}` };
+    }
+  }
+  const verdict = await generationFresh(orchestrator, unit, key);
+  return verdict.fresh ? { state: 'reuse' } : { state: 'plan', cause: verdict.cause };
+}
+
+/** Forecasts a known root without creating a run, generation, or plan row. */
+export async function predictUnitReuse(orchestrator: PlanningReads, ref: UnitRef): Promise<CrossRunDecision> {
+  const key = await cacheKeyFor(orchestrator, ref);
+  return await crossRunDecision(orchestrator, ref, await readUnit(orchestrator.database, ref.unitId), key);
+}
+
 /** One stage's planning wave, with the step's span already around it. */
 async function planStageUnitsSpanned(
   orchestrator: FillOrchestrator,
@@ -892,7 +957,8 @@ async function planStageUnitsSpanned(
 
     const unitId = unitIdFor(stageId, scope.id);
     const ref: UnitRef = { stageId, stageUnitId: scope.id, unitId, scope: scope.scope, generation: 1 };
-    const digest = canonicalJsonDigest({ inputs: hashFillInputs(await orchestrator.inputs(ref)), versions: stageCacheVersions(stage) });
+    const cache = await cacheKeyFor(orchestrator, ref);
+    const { digest } = cache;
     let plannedEvent: FillProgressEvent | undefined;
     const { before, answer } = await ownTransaction(here(), orchestrator, `planUnit(${unitId})`, ['node','edge','assertion'], async executor => {
       await lockFillScope(executor, run.runId);
@@ -903,50 +969,20 @@ async function planStageUnitsSpanned(
       });
       if (answer.runId === run.runId) await recordUnitPlanIn(executor, {
         unitId, generation: answer.generation, runId: run.runId, stageId, stageUnitId: scope.id,
-        scope: scope.scope, stagePosition, planPosition, at, cacheVersions: stageCacheVersions(stage),
+        scope: scope.scope, stagePosition, planPosition, at, cacheVersions: cache.versions,
       });
       if (before === null && answer.runId === run.runId) plannedEvent = await appendProgressIn(executor, { runId: run.runId, at, stage: stageId, unitId, generation: answer.generation, kind: 'unit-planned', summary: `planned ${unitId} (${scope.scope})` });
       return { before, answer };
     });
     if (answer.runId !== run.runId) {
-        // The identity already has a generation another run owns. Decision 0027's reuse is exact, and decision
-        // 0026's cache key decides it whole: a published generation whose key did not move — its named inputs and
-        // versions, every read it recorded, the spans it read — is inherited and planned for nothing, a published
-        // or stale one whose key moved is replaced under this run, and anything else — a generation another run is
-        // working on, or one that ended blocked, failed or cancelled — is refused, because two runs may not work
-        // one unit and a lost generation is not silently reused.
+        // Another run owns this identity. Only an eligible publication can be inherited. The replacement
+        // and retry paths below open a new generation, subject to the same ownership checks.
         if (answer.state === 'published' || answer.state === 'stale') {
           if (answer.state === 'published') {
-            // The digest this planning computed is the key the standing generation is compared with: one
-            // computation of the unit's inputs per unit, not two. A unit the stage does not carry between runs is
-            // never inherited, however its cache key stands: the work it finishes belongs to the run that recorded
-            // it, so this run plans generation N+1 on top of the publication instead of reusing it.
-            const scheduling = stage.unitScheduling?.(scope.id, scope.scope);
-            // A published root is inherited only where the run that recorded it settled the work it left: a generation
-            // whose confirmed deferred groups nothing replayed is work this run plans again instead of carrying a promise
-            // no barrier will keep (decision 0027, ALX-2108). This is the crossing of runs alone — inside one run a unit
-            // whose groups wait for its barrier is not invalidated for waiting. Only a stage that uses deferred
-            // finalization has such work; every other stage's publications are settled as they stand (ALX-2113).
-            //
-            // The promise is the confirmed set and nothing else (madarch-aljjs): a publication that confirmed no group
-            // owes no barrier, so the recording run's own barrier outcome — a run that ended partially, its barrier
-            // skipped because another root failed — is no reason to redo work whose cache key stands. Before this, one
-            // partial run made every deterministic disk and git partition run again on the next fill (fill-
-            // 20261207T211503081Z: five units replaced with "the run that recorded it did not finalize its deferred work",
-            // and the disk plugin re-read all 3 889 files).
-            const settled = scheduling?.reuseAcrossRuns === false || stage.finalizesDeferred === undefined
-              ? undefined
-              : standing.get(unitId)?.generation === answer.generation
-                ? standing.get(unitId)!.settlement
-                : await readDeferredSettlement(database, { unitId: answer.unitId, generation: answer.generation });
-            const verdict = stage.id === 'plugin-turns' && answer.outcome === 'inapplicable'
-              ? { fresh: false as const, cause: 'the unit must recheck its applicability in this run', digest }
-              : scheduling?.reuseAcrossRuns === false
-              ? { fresh: false as const, cause: `the unit is not carried between runs: the work it finishes belongs to the run that recorded it`, digest }
-              : settled !== undefined && settled.open.length > 0
-                ? { fresh: false as const, cause: `the run that recorded it left ${String(settled.open.length)} confirmed deferred group${settled.open.length === 1 ? '' : 's'} nothing replayed: ${settled.open.map((group) => `${group.operationKey}/${group.groupKey}`).join(', ')}`, digest }
-                : await generationFresh(orchestrator, answer, { digest, versions: stageCacheVersions(stage) });
-            if (verdict.fresh) {
+            const settled = standing.get(unitId);
+            const verdict = await crossRunDecision(orchestrator, ref, answer, cache,
+              settled?.generation === answer.generation ? settled.settlement : undefined);
+            if (verdict.state === 'reuse') {
               const inheritedEvent = await writeOrchestration(database, async tx => {
                 await lockFillScope(tx, run.runId);
                 const current = await readUnitIn(tx, unitId);
@@ -968,14 +1004,14 @@ async function planStageUnitsSpanned(
               await lockFillScope(tx, run.runId);
               const current = await readUnitIn(tx, unitId);
               if (current === null || current.generation !== answer.generation || current.state !== answer.state || current.inputsDigest !== answer.inputsDigest) raise(`unit "${unitId}" changed while the replacement of generation ${String(answer.generation)} was prepared`);
-              const invalidated = await advanceUnitIn(tx, { unitId, actingRunId: run.runId, event: { type: 'invalidate', at, replacement: answer.generation + 1, cause: `the run ${run.runId} plans this unit against a cache key that moved: ${verdict.cause}` } });
+              const invalidated = await advanceUnitIn(tx, { unitId, actingRunId: run.runId, event: { type: 'invalidate', at, replacement: answer.generation + 1, cause: `the run ${run.runId} plans a replacement: ${verdict.cause}` } });
               if (!invalidated.ok) return { outcome: 'invalidated' as const, step: invalidated };
               staleEvent = await appendProgressIn(tx, { runId: run.runId, at, stage: stageId, unitId, generation: answer.generation, kind: 'unit-stale', summary: `${unitId} went stale (${verdict.cause}); generation ${answer.generation + 1} replaces it` });
               const replaced = await replaceStaleGenerationIn(tx, { unitId, runId: run.runId, inputsDigest: digest, retries: orchestrator.limits.retries, at });
               if (!replaced.ok) return { outcome: 'replaced' as const, step: replaced };
               await recordUnitPlanIn(tx, {
                 unitId, generation: replaced.record.generation, runId: run.runId, stageId, stageUnitId: scope.id,
-                scope: scope.scope, stagePosition, planPosition, at, cacheVersions: stageCacheVersions(stage),
+                scope: scope.scope, stagePosition, planPosition, at, cacheVersions: cache.versions,
               });
               generationEvent = await appendProgressIn(tx, { runId: run.runId, at, stage: stageId, unitId, generation: replaced.record.generation, kind: 'unit-planned', summary: `planned ${unitId} (${scope.scope}) as generation ${replaced.record.generation}, replacing the stale generation ${answer.generation} this unit stood on` });
               return { outcome: 'planned' as const, step: replaced };
@@ -998,7 +1034,7 @@ async function planStageUnitsSpanned(
             if (replaced.ok) {
           await recordUnitPlanIn(tx, {
             unitId, generation: replaced.record.generation, runId: run.runId, stageId, stageUnitId: scope.id,
-            scope: scope.scope, stagePosition, planPosition, at, cacheVersions: stageCacheVersions(stage),
+            scope: scope.scope, stagePosition, planPosition, at, cacheVersions: cache.versions,
           });
               generationEvent = await appendProgressIn(tx, { runId: run.runId, at, stage: stageId, unitId, generation: replaced.record.generation, kind: 'unit-planned', summary: `planned ${unitId} (${scope.scope}) as generation ${replaced.record.generation}, replacing the stale generation ${answer.generation} this unit stood on` });
             }
@@ -1039,7 +1075,7 @@ async function planStageUnitsSpanned(
             if (retried.ok) {
           await recordUnitPlanIn(tx, {
             unitId, generation: retried.record.generation, runId: run.runId, stageId, stageUnitId: scope.id,
-            scope: scope.scope, stagePosition, planPosition, at, cacheVersions: stageCacheVersions(stage),
+            scope: scope.scope, stagePosition, planPosition, at, cacheVersions: cache.versions,
           });
               generationEvent = await appendProgressIn(tx, { runId: run.runId, at, stage: stageId, unitId, generation: retried.record.generation, kind: 'unit-planned', summary: `planned ${unitId} (${scope.scope}) as generation ${retried.record.generation}, retrying the ${answer.state} generation ${answer.generation} run "${answer.runId}" left` });
             }
@@ -2674,7 +2710,7 @@ async function splitAttempt(
       continue;
     }
     const childRef: UnitRef = { stageId: unit.stageId, stageUnitId: child.id, unitId: childUnitId, scope: child.scope, generation: existing.generation };
-    const childDigest = canonicalJsonDigest({ inputs: hashFillInputs(await orchestrator.inputs(childRef)), versions: stageCacheVersions(stageOf(orchestrator, unit.stageId)) });
+    const childDigest = (await cacheKeyFor(orchestrator, childRef)).digest;
     if (existing.inputsDigest !== childDigest) {
       return await refuse(`the split names "${childUnitId}" as a child, and its generation ${existing.generation} stands on inputs ${existing.inputsDigest}, which are not this split's ${childDigest}`);
     }
@@ -2713,9 +2749,9 @@ async function splitAttempt(
   if (work > orchestrator.limits.maxSplitWork) {
     return await refuse(`the split's children estimate ${work} tokens of work together, past the ${orchestrator.limits.maxSplitWork} one split may seal`);
   }
-  const childDigests = await Promise.all(request.children.map(async child => {
+  const childKeys = await Promise.all(request.children.map(async child => {
     const ref: UnitRef = { stageId: unit.stageId, stageUnitId: child.id, unitId: unitIdFor(unit.stageId, child.id), scope: child.scope, generation: 1 };
-    return canonicalJsonDigest({ inputs: hashFillInputs(await orchestrator.inputs(ref)), versions: stageCacheVersions(stageOf(orchestrator, unit.stageId)) });
+    return await cacheKeyFor(orchestrator, ref);
   }));
   class SplitRefused extends Error {
     constructor(readonly refusal: { readonly code: string; readonly reason: string }) { super(refusal.reason); }
@@ -2726,7 +2762,7 @@ async function splitAttempt(
     const children: { unitId: string; generation: number }[] = [];
     for (const [index, child] of request.children.entries()) {
       const childUnitId = unitIdFor(unit.stageId, child.id);
-      const digest = childDigests[index]!;
+      const { digest, versions } = childKeys[index]!;
       const realized = await sealedChildGenerationIn(executor, {
         unitId: childUnitId, product: orchestrator.product, runId: unit.runId, stageId: unit.stageId,
         scopeKey: child.id, inputsDigest: digest, retries: orchestrator.limits.retries, at,
@@ -2737,7 +2773,7 @@ async function splitAttempt(
         unitId: childUnitId, generation: created.generation, runId: unit.runId, stageId: unit.stageId,
         stageUnitId: child.id, scope: child.scope, stagePosition: request.plan.stagePosition,
         planPosition: request.plan.planPosition + index, at,
-        cacheVersions: stageCacheVersions(stageOf(orchestrator, unit.stageId)),
+        cacheVersions: versions,
       });
       children.push({ unitId: childUnitId, generation: created.generation });
     }
@@ -3520,7 +3556,8 @@ export async function invalidateStaleUnits(orchestrator: FillOrchestrator, optio
   const stale: StaleUnit[] = [];
   const refused: UnitRefusal[] = [];
   /** Opens the replacement of one generation the sweep found stale, and records what it replaced. */
-  const replace = async (unit: UnitRecord, plan: UnitPlanRecord, digest: string, cause: string): Promise<void> => {
+  const replace = async (unit: UnitRecord, plan: UnitPlanRecord, key: CacheKeyParts, cause: string): Promise<void> => {
+    const { digest, versions } = key;
     let stored: FillProgressEvent | undefined;
     const result = await writeOrchestration(database, async tx => {
       await lockFillScope(tx, run.runId);
@@ -3533,7 +3570,7 @@ export async function invalidateStaleUnits(orchestrator: FillOrchestrator, optio
       await recordUnitPlanIn(tx, {
         unitId: unit.unitId, generation: replaced.record.generation, runId: run.runId, stageId: unit.stageId,
         stageUnitId: plan.stageUnitId, scope: plan.scope, stagePosition: plan.stagePosition, planPosition: plan.planPosition, at,
-        cacheVersions: stageCacheVersions(stageOf(orchestrator, unit.stageId)),
+        cacheVersions: versions,
       });
       stored = await appendProgressIn(tx, { runId: run.runId, at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-stale', summary: `${unit.unitId} went stale (${cause}); generation ${replaced.record.generation} replaces it` });
       return replaced;
@@ -3556,18 +3593,14 @@ export async function invalidateStaleUnits(orchestrator: FillOrchestrator, optio
       // Every part of the key: the inputs and versions, and every read the publication recorded.
       const verdict = await generationFresh(orchestrator, unit);
       if (verdict.fresh) continue;
-      await replace(unit, plan, verdict.digest, verdict.cause);
+      await replace(unit, plan, verdict.key, verdict.cause);
       continue;
     }
     // A generation an attempt still holds, or one waiting for a retry: its named inputs and the versions decide,
     // because its reads are a previous attempt's and the attempt that runs next reads again.
     const key = await cacheKeyOf(orchestrator, unit, plan);
     if (key.digest === unit.inputsDigest) continue;
-    const versions = movedVersions(plan.cacheVersions, key.versions);
-    const cause = versions.length > 0
-      ? `the versions that decide what it reads and answers moved: ${versions.join(', ')}`
-      : `the unit's named inputs moved: ${unit.inputsDigest} is now ${key.digest}`;
-    await replace(unit, plan, key.digest, cause);
+    await replace(unit, plan, key, movedKeyReason(plan, key, unit.inputsDigest));
   }
 
   // A run's finalizing barrier stands on the root generations it confirmed. When one of those roots moved on to
@@ -3587,7 +3620,7 @@ export async function invalidateStaleUnits(orchestrator: FillOrchestrator, optio
       if (current !== null && current.generation !== root.generation) moved.push(`${root.unitId} generation ${root.generation} is now ${current.generation}`);
     }
     if (moved.length === 0) continue;
-    await replace(unit, plan, unit.inputsDigest, `the roots it finalized moved: ${moved.join('; ')}`);
+    await replace(unit, plan, { digest: unit.inputsDigest, versions: stageCacheVersions(stageOf(orchestrator, unit.stageId)) }, `the roots it finalized moved: ${moved.join('; ')}`);
   }
 
   // What a commit reaches over the graph's edges: the product's published generations this run did not
@@ -3601,7 +3634,7 @@ export async function invalidateStaleUnits(orchestrator: FillOrchestrator, optio
       unitId: unit.unitId, generation: unit.generation, runId: unit.runId, stageId: unit.stageId,
       stageUnitId: unit.scopeKey, scope: unit.scopeKey, stagePosition: 0, planPosition: 0, plannedAt: unit.updatedAt,
     };
-    await replace(unit, resolved, verdict.digest, `the change this run published reached it: ${verdict.cause}`);
+    await replace(unit, resolved, verdict.key, `the change this run published reached it: ${verdict.cause}`);
   }
   return { invalidated: stale, refused };
 }
@@ -3695,6 +3728,8 @@ interface SchedulerOutcome {
   /** The run as it stands after the pass. */
   readonly run: RunRecord;
   readonly admitted: number;
+  /** Units that are ready for a worker in the settlement snapshot. */
+  readonly ready: number;
   readonly swept: number;
   /** The generations the pass found stale and replaced. */
   readonly stale: number;
@@ -3757,7 +3792,7 @@ export async function schedulerPass(orchestrator: FillOrchestrator, options: { r
     stopHeartbeat(orchestrator);
     const settlement = await settleRun(orchestrator, options, state);
     tick('settle');
-    return { run: settlement.run, admitted: 0, swept: 0, stale: 0, settlement, refused: [], moved: false, guarded: [], reused: [], foundNothing: [], units: 0, ms: elapsed(), phases: { ...phases } };
+    return { run: settlement.run, admitted: 0, ready: 0, swept: 0, stale: 0, settlement, refused: [], moved: false, guarded: [], reused: [], foundNothing: [], units: 0, ms: elapsed(), phases: { ...phases } };
   }
   const control = await orchestrator.control(run.runId, options.eligible !== undefined);
   if (control === 'stopped') {
@@ -3765,12 +3800,12 @@ export async function schedulerPass(orchestrator: FillOrchestrator, options: { r
     if (cancelled.run.state === 'cancelled' && options.eligible === undefined) await clearRunControl(database, run.runId, 'stop');
     tick('read');
     const refusal = cancelled.settlement.refusal;
-    return { run: cancelled.run, admitted: 0, swept: cancelled.cancelledUnits.length, stale: 0, settlement: cancelled.settlement, refused: cancelled.lapsed && refusal ? [{ unitId: '', ...refusal }] : cancelled.refused, moved: !cancelled.lapsed, guarded: [], reused: [], foundNothing: [], units: 0, ms: elapsed(), phases: { ...phases } };
+    return { run: cancelled.run, admitted: 0, ready: 0, swept: cancelled.cancelledUnits.length, stale: 0, settlement: cancelled.settlement, refused: cancelled.lapsed && refusal ? [{ unitId: '', ...refusal }] : cancelled.refused, moved: !cancelled.lapsed, guarded: [], reused: [], foundNothing: [], units: 0, ms: elapsed(), phases: { ...phases } };
   }
   if (control === 'paused' && run.state === 'running') {
     const settlement = await pauseRun(orchestrator, options);
     tick('read');
-    return { run: settlement.run, admitted: 0, swept: 0, stale: 0, settlement, refused: [], moved: true, guarded: [], reused: [], foundNothing: [], units: 0, ms: elapsed(), phases: { ...phases } };
+    return { run: settlement.run, admitted: 0, ready: 0, swept: 0, stale: 0, settlement, refused: [], moved: true, guarded: [], reused: [], foundNothing: [], units: 0, ms: elapsed(), phases: { ...phases } };
   }
   // The run's size, for the pass timing: a count is what tells a pass that costs what it does from one
   // that costs what the run holds. The ordinary graph supplies the run-unit membership.
@@ -3825,7 +3860,7 @@ export async function schedulerPass(orchestrator: FillOrchestrator, options: { r
         guarded.push(stageId);
         const blocked = await blockRun(orchestrator, { runId: run.runId, reason: `human-edit-wins: the published output of stage ${stageId} was edited by a person, and the run waits for that review` });
         tick('guard');
-        return { run: blocked.run, admitted: admission.admittedNow, swept: swept.swept.length, stale: 0, settlement: blocked, refused, moved: true, guarded, reused: waveReused, foundNothing: waveFoundNothing, units: unitsInRun, ms: elapsed(), phases: { ...phases } };
+        return { run: blocked.run, admitted: admission.admittedNow, ready: 0, swept: swept.swept.length, stale: 0, settlement: blocked, refused, moved: true, guarded, reused: waveReused, foundNothing: waveFoundNothing, units: unitsInRun, ms: elapsed(), phases: { ...phases } };
       }
     }
   }
@@ -3848,6 +3883,7 @@ export async function schedulerPass(orchestrator: FillOrchestrator, options: { r
   return {
     run: settlement.run,
     admitted: admission.admittedNow,
+    ready: countIn((cached ?? staleSnapshot).units, ['ready']),
     swept: swept.swept.length,
     stale: stale.invalidated.length,
     settlement,
@@ -3929,9 +3965,9 @@ export async function driveRun(
       if (refusal.unitId === '' && !refused.some((held) => held.code === refusal.code && held.reason === refusal.reason)) refused.push({ code: refusal.code, reason: refusal.reason });
     }
     if (pass.settlement.refusal?.code === 'fill-orchestrator/claim-lapsed') return { run, passes, work, settled: false, stoppedBecause: pass.settlement.refusal.reason, reused, foundNothing, refused };
-    if (run.state === 'paused') return { run, passes, work, settled: true, reused, foundNothing, refused };
+    if (run.state === 'paused' || isFinalRunState(run.state)) return { run, passes, work, settled: true, reused, foundNothing, refused };
     const workStarted = performance.now();
-    const slots = Math.min(Math.ceil(workers), Math.max(1, pass.settlement.evidence.runnable));
+    const slots = Math.min(Math.ceil(workers), Math.max(1, pass.ready));
     // Admission has already applied dependencies and producer limits. Each worker claims
     // through the existing queue, and a failed worker cannot leave another claim in flight.
     const outcomes = await Promise.allSettled(Array.from({ length: slots }, (_, worker) =>
@@ -3944,7 +3980,6 @@ export async function driveRun(
     work += claimedThisPass;
     const workMs = performance.now() - workStarted;
     annotateSpan({ 'madarch.claimed': claimedThisPass, 'madarch.workMs': Math.round(workMs) });
-    if ((TERMINAL_RUN_STATES as readonly string[]).includes(run.state)) return { run, passes, work, settled: true, reused, foundNothing, refused };
     if (claimedThisPass === 0 && !pass.moved) {
       // A pass that moved nothing while the run still owes work is a run held by a state its own claims cannot
       // reach: name the counts the loop waited on, so the 5 s wait that follows is not a silence.

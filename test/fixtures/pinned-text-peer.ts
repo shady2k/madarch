@@ -3,6 +3,8 @@ import { createInterface } from 'node:readline';
 
 // The test prepends its one loopback rendezvous URL when compiling this ACP adapter.
 declare const gateAddress: string;
+declare const hostFile: string;
+declare const gateTimeoutMs: number;
 
 const reply = (id: unknown, result: unknown) => {
   process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\n');
@@ -10,10 +12,12 @@ const reply = (id: unknown, result: unknown) => {
 
 createInterface({ input: process.stdin }).on('line', async line => {
   const request = JSON.parse(line);
+  const configOptions = [{ id: 'mode', name: 'Mode', category: 'mode', type: 'select',
+    currentValue: 'agent-full-access', options: [{ value: 'agent-full-access', name: 'Fixture mode' }] }];
   if (request.method === 'initialize') {
-    reply(request.id, { protocolVersion: 1, agentCapabilities: {} });
+    reply(request.id, { protocolVersion: 1, agentInfo: { name: 'Fixture', version: '2.2.2' }, agentCapabilities: {} });
   } else if (request.method === 'session/new') {
-    reply(request.id, { sessionId: 'pinned-text-gate' });
+    reply(request.id, { sessionId: 'pinned-text-gate', configOptions });
   } else if (request.method === 'session/prompt') {
     const commands = Bun.serve({
       hostname: '127.0.0.1', port: 0,
@@ -21,9 +25,16 @@ createInterface({ input: process.stdin }).on('line', async line => {
         if (message.method !== 'POST' || new URL(message.url).pathname !== new URL(gateAddress).pathname) {
           return new Response(null, { status: 404 });
         }
-        const { args, body } = await message.json() as { args: string[]; body?: unknown };
+        const { args, body, context } = await message.json() as { args: string[]; body?: unknown; context?: 'missing' | 'invalid' };
+        const env = { ...process.env };
+        if (context === 'missing') {
+          for (const name of ['MADARCH_API_URL', 'MADARCH_RUN_TOKEN', 'MADARCH_RUN_ID', 'MADARCH_UNIT_ID']) delete env[name];
+        } else if (context === 'invalid') {
+          env.MADARCH_RUN_TOKEN = 'invalid';
+        }
         try {
           const cli = Bun.spawn(['madarch', ...args], {
+            env,
             stdin: body === undefined ? 'ignore' : new Blob([JSON.stringify(body)]),
             stdout: 'pipe', stderr: 'pipe',
           });
@@ -37,6 +48,7 @@ createInterface({ input: process.stdin }).on('line', async line => {
       },
     });
     try {
+      if (await Bun.file(hostFile).exists()) throw new Error('The confined ACP peer can see the host fixture file.');
       const result = await fetch(gateAddress, {
         method: 'POST',
         body: JSON.stringify({
@@ -46,7 +58,7 @@ createInterface({ input: process.stdin }).on('line', async line => {
           run: process.env.MADARCH_RUN_ID,
           unit: process.env.MADARCH_UNIT_ID,
         }),
-        signal: AbortSignal.timeout(180_000),
+        signal: AbortSignal.timeout(gateTimeoutMs),
       });
       if (!result.ok) throw new Error(await result.text());
       const facts = await result.json() as readonly object[];

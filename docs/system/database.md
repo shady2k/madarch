@@ -124,6 +124,13 @@ the fill keeps no `fill_run_lease`, `fill_unit_lease`, `fill_control`, `fill_uni
 `<store>/traces` and `<store>/journal`, bounded by the machine's `settings.json`
 (`traceRetentionDays`, three days by default, `traceRetentionBytes` and `traceRuns`).
 
+Without a configured byte budget, the server replaces its span file at 16 MiB and each fill
+keeps up to 64 MiB of spans plus its final accounting record. With `traceRetentionBytes` set,
+the span writer uses the room left under the store budget. The server keeps recent spans under
+the same filename. A fill preserves the prefix it has written and reports bytes it dropped in
+`trace.summary`. Frequent queue, database and file operations are counted on their enclosing
+span or the run summary. Set `MADARCH_TRACE_DETAIL=1` for individual spans during diagnosis.
+
 ## Store metadata (`madarch_meta`)
 
 | Table | Rows here | What it holds |
