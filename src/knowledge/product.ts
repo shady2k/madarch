@@ -77,7 +77,7 @@ import type { AgentOffer, ChangeNotice, ChangedPage, FillErrorView, FillProgress
 import { kindOfUnit } from './unit-kind.js';
 import { fillProgressOfUnits } from './fill-progress.js';
 import { readTraceRunSummary, TraceChangedError, TraceSpanReader, type TraceRunSummaryValue } from '../obs/trace-report.js';
-import { withSpan } from '../obs/trace.js';
+import { traceContext, withSpan, withTraceContext } from '../obs/trace.js';
 import { assertPluginTurnsEnabled } from '../product/manifest/fill-config.js';
 import { engineFirstFillStages } from '../product/manifest/workflows.js';
 import { agentNeedMessage, planManifestFill } from '../plugin/fill-declarations.js';
@@ -1454,6 +1454,8 @@ export class KnowledgeProduct {
   }
 
   private async openChangeWatch(): Promise<void> {
+    // The wake belongs to the work that opened the observation, never to whichever trace is open when a commit lands.
+    const trace = traceContext();
     try {
       await this.open();
     } catch (error) {
@@ -1468,8 +1470,8 @@ export class KnowledgeProduct {
     try {
       const store = this.storeFolder();
       const endpoint = clusterEndpoint(clusterPaths(storeDatabasePath(store)).socketDir);
-      listener = await listenForGraphChanges({ ...endpoint, user: CLUSTER_USER, database: 'madarch', application_name: 'madarch-wiki-watch' }, (scopes, kinds) => { this.applyStoreChange(scopes, kinds); }, {
-        onListening: async () => { await this.resyncStoreRevisions(true); },
+      listener = await listenForGraphChanges({ ...endpoint, user: CLUSTER_USER, database: 'madarch', application_name: 'madarch-wiki-watch' }, (scopes, kinds) => { withTraceContext(trace, () => { this.applyStoreChange(scopes, kinds); }); }, {
+        onListening: async () => { await withTraceContext(trace, () => this.resyncStoreRevisions(true)); },
       });
     } catch (error) {
       this.options.errorLog?.(`the knowledge wiki could not hear the commits of ${this.options.productFolder}: ${error instanceof Error ? error.message : String(error)}`);

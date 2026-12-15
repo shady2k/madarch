@@ -117,12 +117,20 @@ async function trialNoOpPlugin(env: Readonly<Record<string, string | undefined>>
   return await withSpan('sandbox.probe.trial', { 'madarch.sandbox.platform': sandboxPlatform() }, async () => trial());
 }
 
-/** The isolation this fill runs with, or the plain refusal a page should have prevented. */
-export async function fillIsolation(env: Readonly<Record<string, string | undefined>> = process.env): Promise<{ readonly unconfined: boolean }> {
+/**
+ * The isolation this fill runs with, or the plain refusal a page should have prevented. `env` reaches the probe and the
+ * sandbox's tools; `settingsEnv` is where the machine's isolation answer is read, the caller's `env` when omitted.
+ */
+export async function fillIsolation(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+  settingsEnv: Readonly<Record<string, string | undefined>> = env,
+): Promise<{ readonly unconfined: boolean }> {
   if (env['MADARCH_PLUGIN_SANDBOX'] === 'off') return { unconfined: true };
-  const choice = readPluginsUnconfined(env);
+  const choice = readPluginsUnconfined(settingsEnv);
   if (choice === true) return { unconfined: true };
   const probe = await probePluginSandbox({ env });
   if (probe.state === 'confined') return { unconfined: false };
-  throw new Error(`${WHERE}:1: ${HERE}: plugins cannot be isolated on this machine (${probe.reason}); run them without isolation on the preparation page, or do not fill`);
+  // This refusal reaches the run page as the failure's cause, so it carries no internal file or line: the detail stays
+  // in the probe's own answer for the log.
+  throw new Error(`plugins cannot be isolated on this machine (${probe.reason}); run them without isolation on the preparation page, or do not fill`);
 }

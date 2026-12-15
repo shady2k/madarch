@@ -557,6 +557,28 @@ test('a page that listens keeps the reader, and the reader and its observation e
   expect((await reader.status()).product.name).toBe('poll');
 }, 60_000);
 
+test('a stale store stamp read never moves the reader back or drops the cached counts of the newer revision', async () => {
+  await reader.status();
+  const internals = reader as unknown as {
+    adoptStoreStamp(owner: DatabaseOwner, stamp: string): boolean;
+    storeStamp: string | undefined;
+  };
+  const current = internals.storeStamp;
+  if (current === undefined || current === '-') throw new Error('fixture store has no stamp');
+  // A wake that read the store before the latest commit arrives after the reader already adopted it: its stamp is
+  // behind the reader, so it neither moves the reader back nor invalidates counts the newer revision already cached.
+  expect(internals.adoptStoreStamp(owner, (BigInt(current) - 1n).toString())).toBe(false);
+  expect(internals.storeStamp).toBe(current);
+  const trace = openTrace({ store: join(root, 'poll-traces'), runId: 'stale-stamp', console: false });
+  try {
+    await runInTrace(trace, () => reader.status());
+  } finally { closeTrace(trace); }
+  const spans = readTraceSpans(trace.file);
+  const reads = ['graph.assertions.read', 'graph.records.batch'].filter(name =>
+    spans.some(span => span.name === name || Number(span.attributes[`agg.${name}.count`] ?? 0) > 0));
+  expect(reads).toEqual([]);
+}, 60_000);
+
 test('a page that opens while the catalogue is publishing hears the store once it can be read', async () => {
   const { setManifestPublicationState } = await import('../src/product/manifest-publication-state.js');
   const notices: ChangeNotice[] = [];

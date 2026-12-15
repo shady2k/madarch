@@ -132,6 +132,8 @@ export interface KnowledgeFillOptions {
   readonly unconfined?: boolean;
   /** Adapter discovery and credential environment; the process environment when omitted. */
   readonly env?: DraftEnv;
+  /** The environment the machine's isolation answer is read from; `env` when omitted. */
+  readonly settingsEnv?: DraftEnv;
   /**
    * The content language the press named, when it named one: the run states it in its own record (its trace's root span,
    * `madarch.language`), so a run another process pressed is read with the language it was asked for (madarch-8bdc.12 —
@@ -376,10 +378,13 @@ export async function startKnowledgeFill(options: KnowledgeFillOptions): Promise
         // The run's own pause threshold is what a resumed run keeps (owner's decision, 2026-11-30): the record written
         // when the person set it is read here, and a run a caller pressed with its own bound keeps that one.
         const pauseSetting = await readRunPauseSetting(owner, options.runId).catch(() => ({ afterTokens: null, reason: null, resumeRevision: null }));
-        const isolation = options.unconfined === undefined ? await fillIsolation(options.env ?? process.env) : { unconfined: options.unconfined };
+        const isolation = options.unconfined === undefined
+          ? await fillIsolation(options.env ?? process.env, options.settingsEnv ?? options.env ?? process.env)
+          : { unconfined: options.unconfined };
         const result = await runFill({
           product: options.productFolder,
           database: owner,
+          ...(options.settingsEnv === undefined ? {} : { settingsEnv: options.settingsEnv }),
           ...(options.manifestPoint === undefined ? {} : { manifestPoint: options.manifestPoint }),
           ...(options.prepareContract === undefined ? {} : { prepareContract: options.prepareContract }),
           runId: options.runId,
