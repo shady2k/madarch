@@ -8,9 +8,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { Badge } from './badge.js';
 import { ShellTab, ShellToolbar } from './shell.js';
 
-test('a surface that paints the page names the page\'s ink', () => {
+test('chrome and page surfaces name the theme ink', () => {
   const toolbar = renderToStaticMarkup(<ShellToolbar />);
-  expect(toolbar).toContain('bg-page');
+  expect(toolbar).toContain('bg-chrome');
   expect(toolbar).toContain('text-ink');
   const tab = renderToStaticMarkup(<ShellTab active={true} />);
   expect(tab).toContain('bg-page');

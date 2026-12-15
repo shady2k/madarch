@@ -5,8 +5,9 @@
  * read and the drawing apart.
  */
 import type { ReactElement } from 'react';
+import { ActivityIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { Button } from './ui/button.js';
+import { ShellCompactAction } from './ui/shell.js';
 import { noticeMoves, readFillRun, readFillStatus, useChangeStream, useCommandRead, type CommandRead, type FillRunDetail, type FillStatusAnswer } from './command.js';
 import { RUNS_PAGE } from '../address.js';
 import { FillEntry } from './fill-entry.js';
@@ -60,9 +61,7 @@ export function RunIndicator({ live, run, open }: { readonly live: boolean; read
     ? t('fillSteps.indicatorPaused')
     : t('fillSteps.indicatorRunning');
   return (
-    <Button variant="default" size="default" data-testid="run-indicator" onClick={() => open(RUNS_PAGE)}>
-      {words}
-    </Button>
+    <ShellCompactAction icon={ActivityIcon} label={words} data-testid="run-indicator" onClick={() => open(RUNS_PAGE)} />
   );
 }
 

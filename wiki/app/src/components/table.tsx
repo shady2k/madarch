@@ -646,9 +646,9 @@ export function TableSection({ context }: { readonly context: SectionContext }):
             </FilterField>
           )}
           {searchField === '' ? null : (
-            <Button variant="default" size="sm" onClick={() => askText(filterText)} data-testid="table-find">{t('knowledge.tableFind')}</Button>
+            <Button variant="outline" size="sm" onClick={() => askText(filterText)} data-testid="table-find">{t('knowledge.tableFind')}</Button>
           )}
-          {Object.keys(where).length === 0 ? null : <Button variant="default" size="sm" onClick={clearFilters} data-testid="table-clear">{t('knowledge.tableClear')}</Button>}
+          {Object.keys(where).length === 0 ? null : <Button variant="outline" size="sm" onClick={clearFilters} data-testid="table-clear">{t('knowledge.tableClear')}</Button>}
         </FilterBar>
       ) : null}
       {compactToolbar ? null : facets.map((facet) => {

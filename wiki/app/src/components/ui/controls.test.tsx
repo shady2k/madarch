@@ -123,6 +123,10 @@ test('the kit menu names the empty choice and reports it back (madarch-64o5.88)'
   });
   const trigger = host.querySelector('[data-testid="kit-menu"]') as HTMLElement;
   expect(trigger).not.toBeNull();
+  // A menu trigger is a quiet outline control, not the primary action plate.
+  expect(trigger.className).toContain('bg-[var(--surface-card)]');
+  expect(trigger.className).toContain('border-[var(--border-strong)]');
+  expect(trigger.className).not.toContain('--action-bg');
   // The empty value stands as the chosen item, not as a missing value.
   expect(trigger.textContent).toContain('None');
   await act(async () => {

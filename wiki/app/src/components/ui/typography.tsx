@@ -123,7 +123,7 @@ const stackLayouts = {
   text: 'grid gap-3',
   contents: 'contents',
   navigation: 'flex min-h-0 h-full w-full flex-col px-[14px] wide:px-[18px]',
-  shell: 'shell flex h-dvh overflow-hidden bg-page text-ink [font-family:var(--font-sans)] text-body',
+  shell: 'shell flex h-dvh flex-col overflow-hidden bg-chrome text-ink [font-family:var(--font-sans)] text-body',
 };
 /**
  * A stack of parts: a column by default, a row or a grid when the page says so, with the space between them named on the

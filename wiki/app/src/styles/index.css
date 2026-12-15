@@ -88,14 +88,132 @@
   border: 0;
 }
 
-/* The search stands in the top bar and takes the free width between the bar's left edge and its controls, up to the
-   reading measure on very wide screens. At a phone's width its field opens over the bar (below). */
+.shell-toolbar {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 500px) minmax(max-content, 1fr);
+  align-items: center;
+  gap: 12px;
+  block-size: 56px;
+  padding-inline: 14px;
+}
+
+.shell-toolbar-start,
+.shell-actions {
+  display: flex;
+  align-items: center;
+  min-inline-size: 0;
+  gap: 6px;
+}
+
+.shell-actions {
+  justify-content: end;
+}
+
+.shell-toolbar :is(.shell-actions button, .shell-menu, .shell-search-toggle) {
+  block-size: 28px;
+  min-inline-size: 28px;
+}
+
+.shell-toolbar :is(.shell-actions button, .shell-menu, .shell-search-toggle) svg {
+  inline-size: 16px;
+  block-size: 16px;
+}
+
+.shell-toolbar .btn-collapse {
+  inline-size: 26px;
+  block-size: 26px;
+  flex: none;
+}
+
+.shell-toolbar .btn-collapse svg {
+  inline-size: 16px;
+  block-size: 16px;
+}
+
+.shell-brand {
+  flex: none;
+  color: var(--text);
+  font-size: 15px;
+  letter-spacing: -0.035em;
+  text-decoration: none;
+}
+
+.shell-brand span {
+  display: none;
+}
+
+.shell-product-divider {
+  flex: none;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+}
+
+.shell-product {
+  display: flex;
+  min-inline-size: 0;
+  block-size: 30px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-card);
+  background: var(--surface-card);
+}
+
+.shell-product-link {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-inline-size: 0;
+  padding-inline: 8px;
+  border-radius: inherit;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.shell-product-link:hover,
+.shell-toolbar .shell-product-menu:hover:enabled {
+  background: var(--surface-hover);
+}
+
+.shell-product-status {
+  inline-size: 7px;
+  block-size: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--facet-code);
+}
+
+.shell-product-status[data-status="filling"] { background: var(--facet-proc); }
+.shell-product-status[data-status="offline"] { background: var(--facet-risk); }
+
+.shell-product-name {
+  overflow: hidden;
+  font-size: var(--fs-small);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shell-product-revision,
+.shell-search-hint {
+  flex: none;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.shell-toolbar .shell-product-menu {
+  inline-size: 24px;
+  block-size: 28px;
+  flex: none;
+  border: 0;
+  background-color: transparent;
+}
+
 .shell-search {
   position: relative;
   display: flex;
-  flex: 1 1 auto;
   min-inline-size: 0;
-  max-inline-size: var(--measure);
+  max-inline-size: 500px;
   align-items: center;
   gap: 4px;
 }
@@ -103,19 +221,87 @@
 .shell-search .shell-search-input {
   width: 100%;
   min-width: 0;
+  height: 34px;
+  border-color: var(--border-strong);
+  border-radius: var(--radius-card);
 }
 
-.shell-search-toggle {
+.shell-search:has(.shell-search-hint) .shell-search-input {
+  padding-inline-end: 56px;
+}
+
+.shell-search-hint {
+  position: absolute;
+  inset-inline-end: 7px;
+  padding: 1px 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface-code);
+  pointer-events: none;
+}
+
+.shell-toolbar .shell-search-toggle {
   display: none;
 }
 
-@media (max-width: 699px) {
-  .shell-search-toggle {
-    display: grid;
+@media (700px <= width < 1150px) {
+  .shell-toolbar {
+    grid-template-columns: minmax(140px, 1fr) minmax(0, 500px) minmax(max-content, 1fr);
+  }
+  .shell-product-revision {
+    display: none;
+  }
+}
+
+@media (width < 700px) {
+  .shell-toolbar {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    column-gap: 4px;
   }
 
-  .shell-search {
-    flex: 0 1 auto;
+  .shell-toolbar-start,
+  .shell-actions {
+    gap: 2px;
+  }
+
+  .shell-toolbar .btn-collapse,
+  .shell-brand strong {
+    display: none;
+  }
+
+  .shell-brand span {
+    display: inline;
+    font-weight: 700;
+  }
+
+  .shell-product-link {
+    gap: 4px;
+    padding-inline: 5px;
+  }
+
+  .shell-product-revision,
+  .shell-product-divider,
+  .shell-search-hint {
+    display: none;
+  }
+
+  .shell-toolbar .shell-action-compact {
+    inline-size: 28px;
+    padding: 0;
+  }
+
+  .shell-action-label,
+  .shell-action-compact:disabled + span {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .shell-toolbar .shell-search-toggle {
+    display: grid;
   }
 
   .shell-search .shell-search-input {
@@ -123,11 +309,11 @@
   }
 
   .shell-search[data-open="true"] {
-    position: fixed;
+    position: absolute;
     inset-inline: 8px;
     top: 6px;
     z-index: 60;
-    padding: 6px;
+    padding: 5px;
     border: 1px solid var(--border);
     border-radius: var(--radius-card);
     background: var(--surface-page);
@@ -136,12 +322,10 @@
 
   .shell-search[data-open="true"] .shell-search-input {
     display: block;
-    max-width: none;
   }
 }
 
-/* The work area is a single, flush surface. Only its reading content gets a
-   cap; it uses all available width at the owner's narrower window sizes. */
+/* The reading content keeps its own measure inside the scrolling page. */
 .shell-document {
   box-sizing: border-box;
   width: 100%;
@@ -214,27 +398,6 @@
 }
 
 @media (max-width: 700px) {
-  /* The top bar stays one row at a phone's width: a flex line that never wraps, its controls shrinking to what they
-     need — the badge keeps its state's icon and its count, «Синхронизировать» its icon, and every whole sentence stays
-     the control's name for a screen reader. */
-  .shell-toolbar {
-    display: flex;
-    flex-wrap: nowrap;
-    align-items: center;
-    gap: 8px;
-    min-height: 58px;
-  }
-
-  /* The cluster carries no box of its own: its controls are the bar's own flex items, and each may shrink. */
-  .shell-toolbar > span:last-child {
-    display: contents;
-  }
-
-  .shell-toolbar > span:last-child > * {
-    flex: 0 1 auto;
-    min-inline-size: 0;
-  }
-
   .shell-document {
     min-block-size: 100%;
     padding: var(--page-top) 20px 2.5em;
@@ -556,7 +719,16 @@ main tbody tr:nth-child(odd) {
   min-height: 0;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
+  margin: 0 10px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-page);
   background: var(--surface-page);
+}
+
+@media (width < 700px) {
+  .shell-scroll {
+    margin: 0 6px 6px;
+  }
 }
 
 .document-bar {
@@ -1053,6 +1225,24 @@ main .footnotes {
   outline: 1px solid var(--border);
   outline-offset: -1px;
 }
+
+.nav-count {
+  padding-inline: 4px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  color: var(--text-secondary);
+}
+
+.nav-count[data-facet] {
+  border-color: var(--nav-facet-line);
+  background: var(--nav-facet-soft);
+}
+
+.nav-count[data-facet="arch"] { --nav-facet-line: var(--facet-arch-line); --nav-facet-soft: var(--facet-arch-soft); }
+.nav-count[data-facet="code"] { --nav-facet-line: var(--facet-code-line); --nav-facet-soft: var(--facet-code-soft); }
+.nav-count[data-facet="proc"] { --nav-facet-line: var(--facet-proc-line); --nav-facet-soft: var(--facet-proc-soft); }
+.nav-count[data-facet="key"] { --nav-facet-line: var(--facet-key-line); --nav-facet-soft: var(--facet-key-soft); }
+.nav-count[data-facet="attention"] { --nav-facet-line: var(--facet-risk-line); --nav-facet-soft: var(--facet-risk-soft); }
 
 .app-nav a:focus-visible {
   outline-offset: -2px;

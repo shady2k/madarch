@@ -6,6 +6,7 @@ const meta = {
   component: Input,
   args: {
     placeholder: 'Search entities',
+    'aria-label': 'Search entities',
   },
 } satisfies Meta<typeof Input>;
 
@@ -17,7 +18,17 @@ export const Default: Story = {
     <div className="grid w-80 gap-3">
       <Input {...args} />
       <Input {...args} defaultValue="orders" />
-      <Input {...args} disabled />
+      <Input {...args} disabled defaultValue="Disabled value" />
+      <Input {...args} aria-invalid="true" aria-label="Invalid field" defaultValue="invalid" />
+    </div>
+  ),
+};
+
+export const Search: Story = {
+  render: (args) => (
+    <div className="grid w-96 gap-3 rounded-[var(--radius-card)] bg-[var(--bg-chrome)] p-3">
+      <Input {...args} type="search" shellSearch placeholder="Search the graph" />
+      <Input {...args} type="search" placeholder="Filter sources" />
     </div>
   ),
 };

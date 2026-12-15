@@ -4,21 +4,22 @@
  * breadcrumb, the search and the reader's own controls in the top bar. Everything it draws comes from the one navigation
  * answer and the app's own words: a kind row opens the records of that kind using the product's template.
  */
-import { useEffect, useRef, useState, type AnchorHTMLAttributes, type MouseEvent, type ReactElement, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactElement, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import {
   AlertTriangleIcon, BookOpenIcon, CheckIcon, FileTextIcon, FolderGit2Icon, FolderIcon, GlobeIcon,
-  HistoryIcon, HomeIcon, LayoutGridIcon, MenuIcon, RefreshCwIcon, SearchIcon, SettingsIcon, UserRoundIcon,
+  ChevronDownIcon, HistoryIcon, HomeIcon, LayoutGridIcon, MenuIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, RefreshCwIcon, SearchIcon, SettingsIcon, SunMoonIcon, UserRoundIcon,
 } from 'lucide-react';
 import {
-  BrandLink, NavigationCount, NavigationFooter, NavigationGroup, NavigationGroupTrigger, NavigationHeading,
+  NavigationCount, NavigationFooter, NavigationGroup, NavigationGroupTrigger, NavigationHeading,
   NavigationLabel, NavigationLink, NavigationPending, NavigationScroll, NavigationSection, NavigationSubheading,
-  ProductLink,
 } from './components/ui/navigation.js';
+import type { Facet } from './components/ui/facets.js';
 import {
-  ShellActions, ShellBrandMark, ShellLanguageButton, ShellMenuButton, ShellNavigationSheet,
-  ShellRoleButton, ShellRoleLabel, ShellToolbar,
+  ShellActions, ShellBrandLink, ShellCollapseButton, ShellLanguageButton, ShellMenuButton, ShellNavigationSheet,
+  ShellProduct, ShellProductLink, ShellProductMenuButton, ShellRoleButton, ShellRoleLabel, ShellSearchHint,
+  ShellSearchToggle, ShellToolbar, ShellToolbarStart,
 } from './components/ui/shell.js';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup,
@@ -29,6 +30,8 @@ import { Input } from './components/ui/input.js';
 import { SearchContainer, SearchResults } from './components/ui/search-results.js';
 import { askSearch, GroupsOf, rowsOf, type SearchGroup } from './components/search.js';
 import { Sheet, SheetTrigger } from './components/ui/sheet.js';
+import { useConnection } from './connection.js';
+import { colorScheme } from './lib/color-scheme.js';
 import { FillControl, type LiveRun } from './components/run-indicator.js';
 import { Paragraph, TextLink } from './components/ui/typography.js';
 import { EVERY_ROLE } from '../../../src/page-contract/index.js';
@@ -59,6 +62,18 @@ interface GroupNode {
 interface PurposeNode {
   readonly purpose: NavigationPurpose;
   readonly kinds: readonly NavigationKind[];
+}
+
+// Manifest purposes and group roots with a matching facet. Product-defined names use the neutral count.
+const navigationFacets: Readonly<Partial<Record<string, Facet>>> = {
+  architecture: 'arch', structure: 'arch', code: 'code', data: 'code',
+  operations: 'proc', delivery: 'proc', history: 'proc',
+  strategy: 'key', understand: 'key', requirements: 'key',
+  quality: 'attention', security: 'attention', privacy: 'attention', resilience: 'attention',
+};
+
+function facetOf(name: string | null): Facet | undefined {
+  return name === null ? undefined : navigationFacets[name.split('.')[0] ?? ''];
 }
 
 /** The word a group or a kind is drawn with in the reader's language, else English, else its name. */
@@ -118,7 +133,7 @@ export function purposeTree(navigation: Navigation, role: string): PurposeNode[]
  * The product's sidebar: its name and the sections every reader opens, the purposes or the groups of the kinds the graph
  * holds, and the footer's two places. Rows of kinds with pages the agent has still to write wear «+N» while a fill runs.
  */
-export function FrameNavigation({ navigation, base, path, open, tasks, role, problemsOpen = null, productName = null, grown, leads = [], changed }: {
+export function FrameNavigation({ navigation, base, path, open, tasks, role, problemsOpen = null, grown, leads = [], changed }: {
   readonly navigation: Navigation | null;
   readonly base: string;
   /** The address in front, without the base and the query. */
@@ -129,8 +144,6 @@ export function FrameNavigation({ navigation, base, path, open, tasks, role, pro
   readonly role: string;
   /** The open problems, for the «Ждёт вас» count; null until the listing is read. */
   readonly problemsOpen?: number | null;
-  /** The product's own name from `/api/product`, when the graph holds no product label yet. */
-  readonly productName?: string | null;
   /** What a live fill has written of each kind so far, for the sidebar's «+K» (ALX-3148, item 7). */
   readonly grown?: Readonly<Record<string, number>>;
   /** The groups the reader's role leads, in the role's own order (the bootstrap's `roleLeads`). */
@@ -159,7 +172,7 @@ export function FrameNavigation({ navigation, base, path, open, tasks, role, pro
     return (
       <NavigationLink icon={FileTextIcon} key={kind.kind} active={here(address)} empty={kind.count === 0} depth={depth} data-testid="nav-kind" data-empty={kind.count === 0 ? 'true' : 'false'} data-changed={changed?.has(kind.kind) ? 'true' : undefined} {...link(address)}>
         <NavigationLabel>{kind.many}</NavigationLabel>
-        <NavigationCount data-testid="nav-count">
+        <NavigationCount facet={facetOf(kind.group) ?? facetOf(kind.purpose)} data-testid="nav-count">
           {kind.count}
           {grownOf(kind) > 0 ? <NavigationPending title={t('knowledge.pendingCount', { count: grownOf(kind) })} data-testid="nav-pending">{`+${String(grownOf(kind))}`}</NavigationPending> : null}
         </NavigationCount>
@@ -168,8 +181,6 @@ export function FrameNavigation({ navigation, base, path, open, tasks, role, pro
   };
   return (
     <>
-      <BrandLink data-testid="nav-brand" concept={t('brand.concept')} {...link('/')}><ShellBrandMark /></BrandLink>
-      <ProductCard name={productName ?? navigation?.product ?? t('brand.product')} href={base + '/'} onClick={follow('/')} />
       <NavigationScroll aria-label={t('navigation.pages')} data-testid="nav-scroll">
         <NavigationLink icon={HomeIcon} active={tasks.home} aria-current={tasks.home ? 'page' : undefined} data-testid="nav-home" {...link('/')}>
           <NavigationLabel>{t('knowledge.home')}</NavigationLabel>
@@ -187,7 +198,7 @@ export function FrameNavigation({ navigation, base, path, open, tasks, role, pro
           <NavigationHeading>{t('knowledge.waiting')}</NavigationHeading>
           <NavigationLink icon={AlertTriangleIcon} active={here(PAGE_ADDRESSES.problems)} aria-current={here(PAGE_ADDRESSES.problems) ? 'page' : undefined} data-testid="nav-problems" {...link(PAGE_ADDRESSES.problems)}>
             <NavigationLabel>{t('loop.problemsTitle')}</NavigationLabel>
-            {problemsOpen === null || problemsOpen === 0 ? null : <NavigationCount data-testid="nav-problems-count">{problemsOpen}</NavigationCount>}
+            {problemsOpen === null || problemsOpen === 0 ? null : <NavigationCount facet="attention" data-testid="nav-problems-count">{problemsOpen}</NavigationCount>}
           </NavigationLink>
         </NavigationSection>
         {purposes.map((node) => (
@@ -206,7 +217,7 @@ export function FrameNavigation({ navigation, base, path, open, tasks, role, pro
             <NavigationGroup key={key} data-nav-group={node.group?.name ?? ''}>
               <NavigationGroupTrigger icon={FolderIcon} open={open} empty={node.total === 0} data-empty={node.total === 0 ? 'true' : 'false'} onClick={() => { setOpened({ ...opened, [key]: !open }); }} data-testid="nav-group">
                 <NavigationLabel>{node.group === null ? t('knowledge.groupOther') : word(node.group.short ?? node.group.labels, node.group.name, language)}</NavigationLabel>
-                <NavigationCount data-testid="nav-group-count">{node.total}</NavigationCount>
+                <NavigationCount facet={facetOf(node.group?.name ?? null)} data-testid="nav-group-count">{node.total}</NavigationCount>
               </NavigationGroupTrigger>
               {open ? (
                 <>
@@ -215,7 +226,7 @@ export function FrameNavigation({ navigation, base, path, open, tasks, role, pro
                     <NavigationGroup key={subgroup.group.name} data-nav-subgroup={subgroup.group.name} data-testid="nav-subgroup">
                       <NavigationSubheading icon={FolderIcon} empty={subgroup.kinds.every((kind) => kind.count === 0)} data-empty={subgroup.kinds.every((kind) => kind.count === 0) ? 'true' : 'false'}>
                         <NavigationLabel>{word(subgroup.group.short ?? subgroup.group.labels, subgroup.group.name, language)}</NavigationLabel>
-                        <NavigationCount data-testid="nav-subgroup-count">{subgroup.kinds.reduce((sum, kind) => sum + kind.count, 0)}</NavigationCount>
+                        <NavigationCount facet={facetOf(subgroup.group.name)} data-testid="nav-subgroup-count">{subgroup.kinds.reduce((sum, kind) => sum + kind.count, 0)}</NavigationCount>
                       </NavigationSubheading>
                       {subgroup.kinds.map((kind) => kindLink(kind, 2))}
                     </NavigationGroup>
@@ -250,11 +261,7 @@ export function productChoices(base: string, products: readonly ProductChoice[],
   return products.map((product) => ({ name: product.name, folder: product.folder, href: base === '' ? '/' : `/products/${encodeURIComponent(product.folder)}/`, here: product.folder === current || product.folder === here }));
 }
 
-/**
- * The served products in the top bar (madarch-64o5.132, restored by madarch-64o5.136): a kit menu lists every product
- * this server serves, the one in front marked; a press opens another product's wiki. The product block itself stays the
- * brand's link with no chevron, so the switcher is reached from the bar and not from the block.
- */
+/** The product pill’s menu lists the served wikis and marks the current product. */
 function ProductMenu({ base, products, current }: { readonly base: string; readonly products: readonly ProductChoice[] | null; readonly current: string | null }): ReactElement | null {
   const { t } = useTranslation();
   if (products === null || products.length === 0) return null;
@@ -262,11 +269,11 @@ function ProductMenu({ base, products, current }: { readonly base: string; reado
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" aria-label={t('knowledge.chooseProduct')} title={t('knowledge.chooseProduct')} data-testid="product-menu">
-          <LayoutGridIcon aria-hidden="true" size={18} />
-        </Button>
+        <ShellProductMenuButton aria-label={t('knowledge.chooseProduct')} title={t('knowledge.chooseProduct')} data-testid="product-menu">
+          <ChevronDownIcon aria-hidden="true" size={14} />
+        </ShellProductMenuButton>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
+      <DropdownMenuContent align="start">
         <DropdownMenuLabel>{t('knowledge.products')}</DropdownMenuLabel>
         {choices.map((product) => (
           <DropdownMenuItem key={product.folder} asChild>
@@ -279,15 +286,6 @@ function ProductMenu({ base, products, current }: { readonly base: string; reado
       </DropdownMenuContent>
     </DropdownMenu>
   );
-}
-
-/**
- * The product at the top left (madarch-64o5.122): its name and the space it stands in, as a link to the product's own
- * home. The brand keeps its lowercase mark, and a control that only navigates is a link with no chevron.
- */
-function ProductCard({ name, href, onClick }: { readonly name: string; readonly href: string; readonly onClick?: AnchorHTMLAttributes<HTMLAnchorElement>['onClick'] }): ReactElement {
-  const { t } = useTranslation();
-  return <ProductLink name={name} description={t('product.space')} href={href} onClick={onClick} data-testid="product-selector" aria-label={t('knowledge.home')} />;
 }
 
 /** The reader's role: what the page opens and which groups stand first (decision 0031). */
@@ -354,34 +352,54 @@ function SearchBox({ base, open, navigation, language }: { readonly base: string
   const [failed, setFailed] = useState<string | undefined>(undefined);
   const box = useRef<HTMLDivElement | null>(null);
   const field = useRef<HTMLInputElement | null>(null);
+  const toggle = useRef<HTMLButtonElement | null>(null);
+  const focusField = useRef(false);
+  const mac = typeof navigator !== 'undefined' && ['Mac', 'iPhone', 'iPad'].some((platform) => navigator.platform.startsWith(platform));
+  useLayoutEffect(() => {
+    if (shown && focusField.current) {
+      focusField.current = false;
+      field.current?.focus();
+    }
+  }, [shown]);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const alive = useRef(true);
+  const cancelSuggestions = (): void => {
+    if (timer.current !== null) clearTimeout(timer.current);
+    timer.current = null;
+    request.current?.abort();
+  };
+  const closeSearch = (): void => {
+    cancelSuggestions();
+    setShown(false);
+    setActive(-1);
+  };
   useEffect(() => () => { alive.current = false; request.current?.abort(); if (timer.current !== null) clearTimeout(timer.current); }, []);
   // The one shortcut of the bar: Ctrl+K, or Cmd+K on a Mac, puts the field in hand from anywhere on the page.
   useEffect(() => {
     const shortcut = (event: KeyboardEvent): void => {
       if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return;
       event.preventDefault();
+      if (field.current?.getClientRects().length) field.current.focus();
+      else focusField.current = true;
       setShown(true);
-      field.current?.focus();
     };
     window.addEventListener('keydown', shortcut);
     return () => { window.removeEventListener('keydown', shortcut); };
   }, []);
-  // A press anywhere else closes the answers; the field keeps its words for the next opening.
+  // A press anywhere else closes the answers and cancels a pending ask, so it cannot reopen them; the field keeps its
+  // words for the next opening.
   useEffect(() => {
     if (!shown) return undefined;
     const outside = (event: Event): void => {
       const target = event.target as Node | null;
       if (target !== null && box.current?.contains(target) === true) return;
-      setShown(false);
+      closeSearch();
     };
     document.addEventListener('pointerdown', outside, true);
     return () => { document.removeEventListener('pointerdown', outside, true); };
   }, [shown]);
   const ask = (value: string): void => {
-    if (timer.current !== null) clearTimeout(timer.current);
-    request.current?.abort();
+    cancelSuggestions();
     const pending = new AbortController();
     request.current = pending;
     timer.current = setTimeout(() => {
@@ -398,30 +416,30 @@ function SearchBox({ base, open, navigation, language }: { readonly base: string
   };
   const goResults = (): void => {
     if (text.trim() === '') return;
-    setShown(false);
+    closeSearch();
     open(`/p/search?text=${encodeURIComponent(text.trim())}`);
   };
   const words = text.trim();
   return (
     <SearchContainer ref={box} data-open={shown ? 'true' : 'false'} data-testid="search-box">
-      <Button
+      <ShellSearchToggle
+        ref={toggle}
         type="button"
-        variant="ghost"
-        size="icon"
         aria-label={t('knowledge.searchLabel')}
         aria-expanded={shown}
         title={t('knowledge.searchHint')}
         data-testid="search-toggle"
-        onClick={() => { setShown(!shown); field.current?.focus(); }}
+        onClick={() => { focusField.current = !shown; setShown(!shown); }}
       >
-        <SearchIcon aria-hidden="true" size={20} />
-      </Button>
+        <SearchIcon aria-hidden="true" size={16} />
+      </ShellSearchToggle>
       <Input
         ref={field}
         type="search"
         shellSearch
         value={text}
         aria-label={t('knowledge.searchLabel')}
+        aria-keyshortcuts="Control+K Meta+K"
         placeholder={t('knowledge.searchPlaceholder')}
         title={t('knowledge.searchHint')}
         data-testid="top-search"
@@ -435,13 +453,17 @@ function SearchBox({ base, open, navigation, language }: { readonly base: string
             event.preventDefault();
             const chosen = active >= 0 ? rows[active] : undefined;
             if (chosen === undefined) { goResults(); return; }
-            setShown(false);
+            closeSearch();
             open(chosen.href);
             return;
           }
-          if (event.key === 'Escape') { setShown(false); setActive(-1); }
+          if (event.key === 'Escape') {
+            closeSearch();
+            if (toggle.current?.getClientRects().length) toggle.current.focus();
+          }
         }}
       />
+      {!shown && words === '' ? <ShellSearchHint>{mac ? '⌘ K' : 'Ctrl K'}</ShellSearchHint> : null}
       {shown && words !== '' && failed !== undefined
         ? <SearchResults data-testid="search-results"><Paragraph role="alert" data-testid="search-error">{t('knowledge.searchFailed', { message: failed })}</Paragraph></SearchResults>
         : null}
@@ -449,14 +471,14 @@ function SearchBox({ base, open, navigation, language }: { readonly base: string
         ? <SearchResults data-testid="search-results"><Paragraph data-testid="search-empty">{t('knowledge.searchEmpty', { text: words })}</Paragraph></SearchResults>
         : null}
       {shown && failed === undefined && groups !== undefined && groups.length > 0
-        ? <GroupsOf groups={groups} base={base} active={active} total={total} open={(path) => { setShown(false); open(path); }} resultsHref={words === '' ? undefined : `/p/search?text=${encodeURIComponent(words)}`} />
+        ? <GroupsOf groups={groups} base={base} active={active} total={total} open={(path) => { closeSearch(); open(path); }} resultsHref={words === '' ? undefined : `/p/search?text=${encodeURIComponent(words)}`} />
         : null}
     </SearchContainer>
   );
 }
 
 /** The top bar: the search, then the way to the fill, the run, the role, the docs and the language. */
-export function FrameToolbar({ base, language, role, roles, busy, menu, open, run, products = null, currentProduct = null, navigation = null, onLanguage, onRole, onReload }: {
+export function FrameToolbar({ base, language, role, roles, busy, menu, open, run, products = null, currentProduct = null, productName, revision, navigation = null, sidebarCollapsed, onToggleSidebar, onLanguage, onRole, onReload }: {
   readonly base: string;
   readonly language: 'en' | 'ru';
   readonly role: string;
@@ -471,22 +493,62 @@ export function FrameToolbar({ base, language, role, roles, busy, menu, open, ru
   /** The products this server serves, for the switcher and the «?» of madarch's own docs. */
   readonly products?: readonly ProductChoice[] | null;
   readonly currentProduct?: string | null;
+  readonly productName?: string | null;
+  readonly revision?: string;
+  readonly sidebarCollapsed?: boolean;
+  readonly onToggleSidebar?: () => void;
   readonly onLanguage: (language: 'en' | 'ru') => void;
   readonly onRole: (role: string) => void;
   readonly onReload: () => void;
 }): ReactElement {
   const { t } = useTranslation();
+  const connection = useConnection();
+  const product = productName ?? navigation?.product ?? t('brand.product');
+  const status = connection.offline ? 'offline' : run.live ? 'filling' : 'ready';
+  const sidebarLabel = sidebarCollapsed ? t('navigation.expandSidebar') : t('navigation.collapseSidebar');
+  const SidebarIcon = sidebarCollapsed ? PanelLeftOpenIcon : PanelLeftCloseIcon;
+  const goHome = (event: MouseEvent<HTMLAnchorElement>): void => {
+    if (event.button !== 0 || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    open('/', { newTab: event.ctrlKey || event.metaKey });
+  };
+  const homeLink = {
+    href: base + '/',
+    onClick: goHome,
+    onAuxClick: (event: MouseEvent<HTMLAnchorElement>): void => {
+      if (event.button !== 1) return;
+      event.preventDefault();
+      open('/', { newTab: true });
+    },
+  };
   return (
     <ShellToolbar>
-      {menu}
+      <ShellToolbarStart>
+        <ShellBrandLink {...homeLink} data-testid="nav-brand" />
+        {menu}
+        {onToggleSidebar === undefined ? null : (
+          <ShellCollapseButton aria-label={sidebarLabel} title={sidebarLabel} aria-expanded={!sidebarCollapsed} aria-controls="app-nav" onClick={onToggleSidebar}>
+            <SidebarIcon aria-hidden="true" size={16} />
+          </ShellCollapseButton>
+        )}
+        <ShellProduct>
+          <ShellProductLink name={product} revision={revision} revisionLabel={t('navigation.productRevision', { revision })}
+            status={status} statusLabel={t(`navigation.productStatus.${status}`)} {...homeLink} data-testid="product-selector" />
+          <ProductMenu base={base} products={products} current={currentProduct} />
+        </ShellProduct>
+      </ShellToolbarStart>
       <SearchBox base={base} open={open} navigation={navigation} language={language} />
       <ShellActions>
         <FillControl run={run} open={open} />
-        <ProductMenu base={base} products={products} current={currentProduct} />
-        <Button variant="ghost" size="icon" aria-label={t('knowledge.refresh')} title={t('knowledge.refresh')} disabled={busy} disabledReason={t('knowledge.loading')} onClick={onReload} data-testid="reload">
+        <Button variant="ghost" size="icon-sm" aria-label={t('knowledge.refresh')} title={t('knowledge.refresh')} disabled={busy} disabledReason={t('knowledge.loading')} onClick={onReload} data-testid="reload">
           <RefreshCwIcon aria-hidden="true" size={18} />
         </Button>
         <RoleMenu role={role} roles={roles} onRole={onRole} />
+        <Button variant="ghost" size="icon-sm" aria-label={t('navigation.toggleTheme')} title={t('navigation.toggleTheme')} onClick={() => {
+          document.documentElement.dataset['theme'] = colorScheme() === 'dark' ? 'light' : 'dark';
+        }}>
+          <SunMoonIcon aria-hidden="true" size={16} />
+        </Button>
         <LanguageMenu language={language} onLanguage={onLanguage} />
       </ShellActions>
     </ShellToolbar>
@@ -500,7 +562,7 @@ export function PhoneNavigation({ open, onOpenChange, children }: { readonly ope
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetTrigger asChild>
         <ShellMenuButton aria-label={t('navigation.menu')} aria-expanded={open} data-testid="phone-menu">
-          <MenuIcon aria-hidden="true" size={24} />
+          <MenuIcon aria-hidden="true" size={18} />
         </ShellMenuButton>
       </SheetTrigger>
       <ShellNavigationSheet side={TOOLBAR_PLACEMENT.side} title={t('navigation.aria')} closeLabel={t('navigation.close')} data-testid="phone-nav">

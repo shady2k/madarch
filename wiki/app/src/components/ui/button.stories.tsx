@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import { ChevronLeftIcon, SearchIcon } from 'lucide-react';
 import { Button } from './button.js';
 
 const meta = {
@@ -7,7 +8,11 @@ const meta = {
   args: {
     children: 'Run fill',
     variant: 'default',
-    size: 'sm',
+    size: 'default',
+  },
+  argTypes: {
+    variant: { control: 'select', options: ['default', 'outline', 'ghost', 'link'] },
+    size: { control: 'select', options: ['default', 'sm', 'content', 'icon', 'icon-sm'] },
   },
 } satisfies Meta<typeof Button>;
 
@@ -15,12 +20,35 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Variants: Story = {
-  render: (args) => (
+  render: () => (
     <div className="flex flex-wrap items-center gap-3">
-      <Button {...args} variant="default">Primary</Button>
-      <Button {...args} variant="outline">Outline</Button>
-      <Button {...args} variant="ghost">Ghost</Button>
-      <Button {...args} variant="link">Link</Button>
+      <Button variant="default" size="default">Primary</Button>
+      <Button variant="outline" size="default">Secondary</Button>
+      <Button variant="ghost" size="default">Ghost</Button>
+      <Button variant="link" size="default">Link</Button>
+    </div>
+  ),
+};
+
+export const Sizes: Story = {
+  render: () => (
+    <div className="flex flex-wrap items-center gap-3">
+      <Button variant="default" size="default">Default · 28</Button>
+      <Button variant="outline" size="sm">Small · 28</Button>
+      <Button variant="ghost" size="icon" aria-label="Search"><SearchIcon aria-hidden="true" size={16} /></Button>
+      <Button variant="outline" size="icon" aria-label="Back"><ChevronLeftIcon aria-hidden="true" size={16} /></Button>
+      <Button variant="ghost" size="icon-sm" aria-label="Search mini"><SearchIcon aria-hidden="true" size={14} /></Button>
+    </div>
+  ),
+};
+
+export const States: Story = {
+  render: () => (
+    <div className="flex flex-wrap items-center gap-3">
+      <Button variant="default" size="default">Primary</Button>
+      <Button variant="default" size="default" disabled disabledReason="This control is disabled">Unavailable</Button>
+      <Button variant="outline" size="default" disabled disabledReason="This control is disabled">Secondary</Button>
+      <Button variant="ghost" size="icon-sm" aria-label="Next page" disabled disabledReason="Loading…"><ChevronLeftIcon aria-hidden="true" size={14} /></Button>
     </div>
   ),
 };

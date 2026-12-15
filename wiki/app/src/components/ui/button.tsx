@@ -23,18 +23,20 @@ export type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'disable
   | { disabled: boolean | undefined; disabledReason: string }
 );
 
+// v4 · Madarch: the primary action is the ink plate (`--action-bg`/`--action-ink`), secondary is the raised card with
+// the strong outline, and ghost/link stay quiet until hovered. Every variant keeps the same 28px control height.
 const variantClasses: Record<ButtonVariant, string> = {
-  default: 'bg-chrome text-ink border border-line shadow-none hover:bg-[var(--surface-hover)]',
-  ghost: 'text-secondary hover:enabled:bg-[var(--surface-hover)] hover:enabled:text-ink',
-  link: 'text-secondary underline underline-offset-2 hover:enabled:text-ink',
-  outline: 'border border-line bg-transparent text-ink hover:enabled:bg-[var(--surface-hover)]',
+  default: 'border border-transparent bg-[var(--action-bg)] text-[var(--action-ink)] font-semibold hover:enabled:opacity-90 active:enabled:opacity-100',
+  ghost: 'border border-transparent text-secondary hover:enabled:bg-[var(--surface-hover)] hover:enabled:text-ink',
+  link: 'border border-transparent text-secondary underline underline-offset-2 hover:enabled:text-ink',
+  outline: 'border border-[var(--border-strong)] bg-[var(--surface-card)] text-ink hover:enabled:bg-[var(--surface-hover)]',
 };
 
 const sizeClasses = {
-  default: 'h-9 px-3 text-small',
+  default: 'h-7 px-3 text-small',
   sm: 'h-7 px-2 text-small',
   content: 'h-auto p-0 text-left text-small',
-  icon: 'size-9',
+  icon: 'size-7',
   'icon-sm': 'size-6',
 };
 
@@ -54,7 +56,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
         ref={ref}
         title={iconOnly && title === undefined && reason !== '' ? reason : title}
         className={cn(
-          'ui-button inline-flex select-none items-center justify-center gap-2 rounded-[var(--radius-control)] outline-none transition-colors duration-150 motion-reduce:transition-none',
+          'ui-button inline-flex select-none items-center justify-center gap-2 rounded-[var(--radius-control)] outline-none transition-[color,background-color,border-color,box-shadow,opacity] duration-150 motion-reduce:transition-none',
           'focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 focus-visible:ring-offset-page',
           'disabled:pointer-events-none disabled:opacity-50',
           variantClasses[variant],

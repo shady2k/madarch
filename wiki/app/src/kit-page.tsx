@@ -275,6 +275,13 @@ export function KitPage(): ReactElement {
 
       <KitSection title={state('componentBadgeAlertCardSkeleton')}>
         <KitState label={state('default')}><Badge>{state('sample')}</Badge><Badge variant="outline">{state('outline')}</Badge><Badge variant="solid">{state('selected')}</Badge></KitState>
+        <KitState label={state('facets')}>
+          <Badge variant="arch">{state('facetArch')}</Badge>
+          <Badge variant="code">{state('facetCode')}</Badge>
+          <Badge variant="proc">{state('facetProc')}</Badge>
+          <Badge variant="key">{state('facetKey')}</Badge>
+          <Badge variant="attention">{state('facetAttention')}</Badge>
+        </KitState>
         <KitState label={state('error')}><Alert variant="problem"><AlertTitle>{state('error')}</AlertTitle><AlertDescription>{state('required')}</AlertDescription></Alert></KitState>
         <KitState label={state('componentCard')}><Card><CardHeader><CardTitle>{state('sample')}</CardTitle><CardDescription>{state('description')}</CardDescription></CardHeader><CardContent>{state('content')}</CardContent></Card></KitState>
         <KitState label={state('loading')}><Skeleton shape="short-row" /><Skeleton shape="medium-block" /></KitState>

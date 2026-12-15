@@ -239,7 +239,7 @@ export function LogViewer({ entries, filters, onFilters, sources, runs, labels, 
         </Toggle>
       </FilterBar>
       {summary === undefined ? null : <Metadata data-testid="log-summary">{summary}</Metadata>}
-      {more && onOlder !== undefined ? <Stack><Button size="sm" variant="default" onClick={onOlder} data-testid="log-older">{labels.older}</Button></Stack> : null}
+      {more && onOlder !== undefined ? <Stack><Button size="sm" variant="outline" onClick={onOlder} data-testid="log-older">{labels.older}</Button></Stack> : null}
       <div
         ref={list}
         data-testid="log-rows"

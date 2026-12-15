@@ -577,11 +577,41 @@ test('Enter in the toolbar opens the results page and searches the submitted wor
       field.dispatchEvent(new Event('input', { bubbles: true }));
     });
     await act(async () => { field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+    await act(async () => { await Bun.sleep(220); });
     await settle();
 
     expect(window.location.pathname + window.location.search).toBe('/p/search?text=repository');
     expect(searchReads).toEqual(['repository']);
     expect(page.container.querySelector('[data-testid="search-page-results"] [data-testid="search-title"]')?.textContent).toBe('Repository');
+  } finally {
+    await page.close();
+  }
+});
+
+test('a press outside the toolbar search cancels a pending ask and keeps the list closed', async () => {
+  window.history.pushState({}, '', `/e/catalogue/${ID}`);
+  const page = await render();
+  try {
+    const field = page.container.querySelector<HTMLInputElement>('[data-testid="top-search"]')!;
+    await act(async () => {
+      field.focus();
+      field.value = 'repository';
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => { await Bun.sleep(220); });
+    await settle();
+    expect(searchReads).toEqual(['repository']);
+    expect(page.container.querySelector('[data-testid="search-results"]')).not.toBeNull();
+    // A new ask is still inside its debounce when the press lands outside the box: it must not reopen the list.
+    await act(async () => {
+      field.value = 'second';
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      document.body.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true, button: 0, pointerType: 'mouse' }));
+    });
+    await act(async () => { await Bun.sleep(220); });
+    await settle();
+    expect(searchReads).toEqual(['repository']);
+    expect(page.container.querySelector('[data-testid="search-results"]')).toBeNull();
   } finally {
     await page.close();
   }
@@ -1292,7 +1322,7 @@ test('the failure of a page the reader left says nothing on the page in front (A
   }
 });
 
-test('the brand is lowercase and the product block is a link with no chevron', async () => {
+test('the toolbar keeps brand and product home links and controls desktop navigation', async () => {
   const page = await render();
   try {
     const brand = page.container.querySelector('[data-testid="nav-brand"]');
@@ -1302,10 +1332,17 @@ test('the brand is lowercase and the product block is a link with no chevron', a
     expect(product?.tagName).toBe('A');
     expect(product?.getAttribute('href')).toBe('/');
     expect(product?.querySelector('svg')).toBeNull();
-    const initial = product?.querySelector('.product-initial');
-    expect(initial?.className).toContain('font-sans');
-    expect(initial?.className).not.toContain('font-serif');
-    expect(initial?.textContent).toBe('M');
+    expect(product?.querySelector('[data-status="ready"]')?.getAttribute('aria-label')).toBe('Wiki available');
+
+    const sidebar = page.container.querySelector('#app-nav') as HTMLElement;
+    const collapse = page.container.querySelector('[aria-controls="app-nav"]') as HTMLButtonElement;
+    expect(collapse.getAttribute('aria-expanded')).toBe('true');
+    expect(sidebar.hidden).toBe(false);
+    await act(async () => { collapse.click(); });
+    expect(collapse.getAttribute('aria-expanded')).toBe('false');
+    expect(sidebar.hidden).toBe(true);
+    await act(async () => { collapse.click(); });
+    expect(sidebar.hidden).toBe(false);
   } finally { await page.close(); }
 });
 
