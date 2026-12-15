@@ -19,10 +19,6 @@ on:
     paths:
       - '.github/workflows/release.yml'
   push:
-    branches:
-      - '**'
-    paths:
-      - '.github/workflows/release.yml'
     tags:
       - 'v*'
 
