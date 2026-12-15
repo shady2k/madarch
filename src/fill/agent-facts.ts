@@ -15,8 +15,11 @@ export interface AgentFileTurn {
   readonly bytes: Buffer;
   readonly stopReason: string;
   readonly text: string;
+  readonly usageReported: boolean;
   readonly bound?: string;
 }
+
+export class AgentFactTurnFailure extends Error {}
 
 export async function settleAgentFacts(turn: AgentFileTurn, host: {
   accept(row: unknown): Promise<string | undefined>;
@@ -62,6 +65,14 @@ export async function settleAgentFacts(turn: AgentFileTurn, host: {
   const submitted = host.read();
   const marker = turn.text.trim();
   const hasFacts = submitted.vertices.length + submitted.edges.length > 0;
+  const validMarker = marker === 'complete' || marker === 'partial' || marker === 'none';
+  if (!hasFacts && turn.stopReason === 'end_turn' && turn.bound === undefined && (!turn.usageReported || !validMarker)) {
+    const lines = validMarker ? [] : marker.split('\n').map(line => line.trim()).filter(Boolean);
+    const diagnostic = lines.find(line => !line.startsWith('Warning:')) ?? lines[0];
+    throw new AgentFactTurnFailure(diagnostic ?? (turn.usageReported
+      ? 'The agent returned no coverage marker.'
+      : 'The agent reported no model usage.'));
+  }
   const cleanNone = marker === 'none' && !hasFacts && accepted === 0 && rejected === 0;
   const cause = turn.bound ?? (turn.stopReason !== 'end_turn' ? 'ACP stopped with ' + turn.stopReason + '.' :
     rejected > 0 ? String(rejected) + ' fact line(s) refused. See the output line diagnostics.' :
