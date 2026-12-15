@@ -704,9 +704,11 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
   const started = new Date(run.startedAt);
   const elapsed = live ? Math.max(run.elapsedMs, now - started.getTime()) : run.elapsedMs;
   const terminal = run.final || ['succeeded', 'partial', 'failed', 'stopped'].includes(run.phase);
+  const refusedBeforeExecution = run.phase === 'failed' && run.units.length === 0 ? run.message?.trim() : undefined;
   const emptyWords = t(terminal ? 'knowledge.fillRun.noUnits' : 'knowledge.fillRun.planning');
   // The run's own headline is what it wrote in entities, never the engine's work units (madarch-64o5.106).
-  const resultWords = run.units.length === 0 ? emptyWords : terminal ? runResultWords(run, agentOf, labelOf, t) : t('knowledge.fillRun.active');
+  const resultWords = run.units.length === 0 && !refusedBeforeExecution ? emptyWords
+    : terminal ? runResultWords(run, agentOf, labelOf, t) : t('knowledge.fillRun.active');
   const agentUsage = run.agentUsage;
   // The run's spend as the kit's segmented bar draws it (ALX-3474): a report keeps its four categories, an estimate wears
   // its badge, and a run whose turns reported nothing says so instead of showing an empty bar.
@@ -722,7 +724,6 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
   const liveRun = run;
   // How the run ended, said from its producers' own records: an inapplicable search and a partial answer end a run
   // `succeeded`, so the explanation is built from the completions rather than from the phase (ADR 0042, U1).
-  const refusedBeforeExecution = run.phase === 'failed' && run.units.length === 0 ? run.message?.trim() : undefined;
   const stopWords = refusedBeforeExecution || (stop === null || stop.kind === 'none'
     ? null
     // A producer's own words say how it ended; where the run holds no completion for it, the page says that instead of

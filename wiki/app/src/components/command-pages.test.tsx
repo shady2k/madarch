@@ -444,6 +444,7 @@ test('the run page shows why the confirmed run stopped before its first step', a
   };
   const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
   try {
+    expect(page.container.querySelector('[data-testid="fill-run-result-title"]')?.textContent).toBe('Запуск завершился ошибкой.');
     expect(page.container.querySelector('[data-testid="fill-run-final"]')?.textContent)
       .toContain('The selected producer disk has no enabled lock.');
     expect(page.container.querySelector('[data-testid="fill-run-retry"]')).not.toBeNull();
