@@ -4,6 +4,51 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { connectAcpAgent, normalizeUpdate, resolveExecutable, type AcpConnection, type AcpSession, type AcpUpdate } from '../src/fill/acp.js';
+import { acpCommandDiagnostics } from '../src/fill/acp-command-diagnostic.js';
+
+import { AgentExchangeRecorder, agentExchangeFolder, readRunAgentExchanges } from '../src/fill/agent-exchange.js';
+
+test('failed tool diagnostics fall back to terminal output and redact it', async () => {
+  const secret = 'fixture-attempt-secret';
+  const traces = scratchFolder();
+  const run = 'diagnostic';
+  const recorder = new AgentExchangeRecorder({ folder: agentExchangeFolder(traces, run), run, unit: 'unit', agent: 'fake' });
+  const providerKey = 'fixture-provider-secret';
+  const { connection } = await connect('failed-tool-diagnostic', {
+    env: { MADARCH_RUN_TOKEN: secret, OPENAI_API_KEY: providerKey }, secretNames: ['OPENAI_API_KEY'],
+  });
+  await connection.initialize();
+  const session = await connection.newSession({ cwd: traces });
+  await session.prompt('Exercise the fixture.', { onUpdate: update => recorder.step(update) });
+  recorder.finish();
+  const steps = readRunAgentExchanges(traces, run).units[0]!.steps;
+  const diagnostic = steps[0]?.diagnostic;
+  expect(diagnostic?.text).toContain('CLI failed: [redacted]');
+  expect(Buffer.byteLength(diagnostic!.text!, 'utf8')).toBeLessThanOrEqual(2048);
+  expect(steps[0]?.toolCallId).toBe('failed');
+  expect(diagnostic?.exitCode).toBe(7);
+  expect(diagnostic?.cut).toBe(true);
+  expect(steps.find(step => step.toolCallId === 'terminal' && step.status === 'failed')?.diagnostic)
+    .toEqual({ exitCode: 8, text: 'After exit: [redacted]' });
+  expect(steps.find(step => step.toolCallId === 'unavailable')?.diagnostic).toEqual({ unavailable: true });
+  expect(steps.find(step => step.toolCallId === 'completed')?.diagnostic).toBeUndefined();
+  const text = JSON.stringify(steps);
+  for (const value of [secret, providerKey, 'fixture-other-credential', 'opaque-raw-fixture', 'successful-output-fixture']) {
+    expect(text).not.toContain(value);
+  }
+});
+
+test('failed tools share the 16 KiB attempt budget across turns', () => {
+  const diagnostics = acpCommandDiagnostics([], true);
+  const report = (toolCallId: string, rawOutput: string) => diagnostics.observe({
+    sessionUpdate: 'tool_call_update', toolCallId, status: 'failed', rawOutput,
+  });
+  for (let index = 0; index < 8; index++) {
+    expect(report(String(index), 'é'.repeat(1025))).toEqual({ text: 'é'.repeat(1024), cut: true });
+    diagnostics.clear();
+  }
+  expect(report('exhausted', 'another failure')).toEqual({ unavailable: true });
+});
 
 /** The fake agent, started the way a real adapter is: a program on this machine speaking ACP over stdio. */
 const FAKE_AGENT = join(import.meta.dir, 'fixtures', 'acp-fake-agent', 'acp-fake-agent.ts');
@@ -51,13 +96,15 @@ async function waitFor<T>(check: () => T | undefined, what: string, bound = 10_0
 }
 
 /** A connection to the fake agent in one of its scenarios, with its recording file. */
-async function connect(scenario: string, options: { timeoutMs?: number; env?: Record<string, string>; args?: readonly string[] } = {}): Promise<{ connection: AcpConnection; record: string; pid: string; messages: () => { method?: string; params?: Record<string, unknown>; argv?: string[] }[] }> {
+async function connect(scenario: string, options: { timeoutMs?: number; env?: Record<string, string>; args?: readonly string[]; secretNames?: readonly string[] } = {}): Promise<{ connection: AcpConnection; record: string; pid: string; messages: () => { method?: string; params?: Record<string, unknown>; argv?: string[] }[] }> {
   const folder = scratchFolder();
   const record = join(folder, 'record.jsonl');
   const pid = join(folder, 'pid');
   writeFileSync(record, '');
   const connection = await connectAcpAgent(
-    { id: 'fake', command: process.execPath, args: [FAKE_AGENT, '--scenario', scenario, '--record', record, '--pid-file', pid, ...(options.args ?? [])] },
+    { id: 'fake', command: process.execPath,
+      ...(options.secretNames === undefined ? {} : { fillAccess: { environment: options.secretNames, homePaths: [] } }),
+      args: [FAKE_AGENT, '--scenario', scenario, '--record', record, '--pid-file', pid, ...(options.args ?? [])] },
     { cwd: process.cwd(), ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }), ...(options.env === undefined ? {} : { env: options.env }) },
   );
   connections.push(connection);

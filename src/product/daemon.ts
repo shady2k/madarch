@@ -18,7 +18,7 @@ import { withSpan, withSpanSync } from '../obs/trace.js';
 import { stopWindowsDaemon } from './windows-daemon-stop.js';
 import { existsSync, closeSync, openSync, readFileSync, unlinkSync, mkdirSync, writeFileSync, statSync, renameSync } from 'node:fs';
 import { connect as netConnect, createServer as netServer } from 'node:net';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHmac, randomUUID } from 'node:crypto';
 import { productsHome, type DraftEnv } from './home.js';
@@ -638,9 +638,7 @@ async function startChild(home: string, port: number, appDist: string, reads: Ch
   catch (error) { return { ok: false, taken: false, message: `the daemon log at ${logPath(home)} cannot be written: ${(error as Error).message}` }; }
   const token = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const child = daemonCommand(home, port, { host });
-  // A products home passed as `--home` may stand outside the account's own madarch home; its settings live in the
-  // madarch home holding it (`dirname(home)/settings.json`), the same file `init` and the fill role read (ALX-3285).
-  const env: NodeJS.ProcessEnv = startupChildEnv({ ...process.env, MADARCH_DAEMON_TOKEN: token, MADARCH_APP_DIST: appDist, MADARCH_HOME: dirname(home) });
+  const env: NodeJS.ProcessEnv = startupChildEnv({ ...process.env, MADARCH_DAEMON_TOKEN: token, MADARCH_APP_DIST: appDist });
   delete env.MADARCH_STORE_OWNER_URL;
   delete env.MADARCH_STORE_OWNER_TOKEN;
   let spawned: ReturnType<typeof startupBegin> | undefined;
@@ -659,10 +657,10 @@ async function startChild(home: string, port: number, appDist: string, reads: Ch
   // state file, the command-line check and stop all name the daemon rather than systemd-run.
   const pidFile = join(home, `.madarch-daemon-pid-${token}`);
   const delegated = await canStartDelegatedScope();
-  const runtime = delegatedRuntimeDir(env);
   let delegatedAttempt = delegated;
   let proc: import('node:child_process').ChildProcess;
   if (delegated) {
+    const runtime = delegatedRuntimeDir(env);
     // The scope's receipt script is written beside the pid file before anything is spawned; a write that fails is a start
     // that did not happen, reported as one, the way the log and the state record are (madarch-4ag1).
     let scope: { command: string; args: string[] };
@@ -671,7 +669,7 @@ async function startChild(home: string, port: number, appDist: string, reads: Ch
       closeSync(log);
       return { ok: false, taken: false, message: `the daemon did not start: the scope wrapper beside ${pidFile} cannot be written: ${(error as Error).message}` };
     }
-    proc = start(scope.command, scope.args, delegatedScopeEnv(env));
+    proc = start(scope.command, scope.args, delegatedScopeEnv(env, undefined, undefined, runtime));
     const pidWritten = await waitUntil(() => existsSync(pidFile), 2500);
     if (!pidWritten) {
       spawned?.('unknown');
@@ -953,10 +951,6 @@ export async function serveDaemon(options: { home?: string; port: number; host?:
   const { validateProductManifests } = await import('../graph/manifest-publication.js');
   const { createManifestWatch } = await import('./manifest-watch.js');
   const home = homePath(options.home);
-  // Every role this daemon runs — the settings door of the API and the fill worker it starts — reads settings from the
-  // madarch home that holds the products home it serves; a `--home` run must not reach into the account's own home
-  // (ALX-3285, ALX-4236).
-  process.env.MADARCH_HOME = dirname(home);
   const token = process.env.MADARCH_DAEMON_TOKEN;
   const phase = (value: StartPhase): void => { if (token !== undefined) writeStart(home, token, value); };
   phase('sandbox');

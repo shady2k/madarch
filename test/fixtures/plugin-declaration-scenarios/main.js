@@ -56,7 +56,6 @@ await definePlugin({
     if (mode === 'addressed-check') {
       const isCheck = unit.inputs.addressedCheck?.scope === unit.kind;
       if (unit.kind === 'Other' || (unit.kind === 'Parent' && !isCheck)) {
-        if (!isCheck) await Bun.sleep(2000);
         return { vertices: [], end: { state: 'partial', cause: 'No matching source found' },
           ...(unit.kind === 'Other' && isCheck ? { problems: [{ path: files[0].path, line: 1, message: 'The source is incomplete' }] } : {}),
         };

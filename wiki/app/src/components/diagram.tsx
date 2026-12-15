@@ -63,7 +63,7 @@ const ERD_ENGINES = enginesNamed('archify', 'mermaid');
 export function DiagramSection({ context }: { readonly context: SectionContext }): ReactElement | null {
   if (diagramDrawsNothing(context.section.params, context.data)) return null;
   if (context.section.params['variant'] === 'erd') {
-    return <ProjectedDiagram key={JSON.stringify([context.base, context.subject, context.section.id, context.language, context.diagramRevision, context.role, context.routeParams])} context={context} />;
+    return <ProjectedDiagram key={JSON.stringify([context.base, context.subject, context.section.id, context.language, context.role, context.routeParams])} context={context} />;
   }
   return <NeighbourhoodDiagram context={context} />;
 }
@@ -229,6 +229,8 @@ function ProjectedDiagram({ context }: { readonly context: SectionContext }): Re
   // One attempt's own number: a press on «Повторить» starts the next one, and an answer from an older attempt is dropped.
   const [mermaidTry, setMermaidTry] = useState(0);
   const mermaidRun = useRef(0);
+  const lastMermaidAddress = useRef<string | undefined>(undefined);
+  const followedConstraint = useRef<string | undefined>(undefined);
   const { recovery } = useConnection();
   const lastRecovery = useRef(recovery);
   const header = titleIn(context.section.title, context.language);
@@ -245,7 +247,10 @@ function ProjectedDiagram({ context }: { readonly context: SectionContext }): Re
   if (hideIsolated) query.set('hideIsolated', '1');
   if (context.role !== undefined) query.set('role', context.role);
   if (context.routeParams !== undefined) query.set('params', JSON.stringify(context.routeParams));
-  const mermaidQuery = new URLSearchParams(query);
+  const archifyQuery = new URLSearchParams(query);
+  // The render URL changes without replacing the picture controls or restarting their loading state.
+  if (context.diagramRevision !== undefined) archifyQuery.set('revision', context.diagramRevision);
+  const mermaidQuery = new URLSearchParams(archifyQuery);
   mermaidQuery.set('format', 'mermaid');
   const mermaidAddress = `${context.base}/render/diagram?${mermaidQuery.toString()}`;
   // A cancelled iframe can stay on about:blank without a load event. The stream can restore the connection without
@@ -258,11 +263,11 @@ function ProjectedDiagram({ context }: { readonly context: SectionContext }): Re
     if (engine.id === 'mermaid' && (mermaid === undefined || mermaidStage === 'failed')) setMermaidTry(current => current + 1);
   }, [recovery, pending, engine.id, mermaid, mermaidStage]);
   useEffect(() => {
-    if ((engine.id !== 'mermaid' && !disabled) || mermaid !== undefined) return;
+    if ((engine.id !== 'mermaid' && !disabled) || (mermaid !== undefined && lastMermaidAddress.current === mermaidAddress)) return;
     const run = mermaidRun.current + 1;
     mermaidRun.current = run;
     const current = (): boolean => mermaidRun.current === run;
-    setMermaidStage('loading');
+    if (mermaid === undefined) setMermaidStage('loading');
     setMermaidFailure(undefined);
     setMermaidPlace(undefined);
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -279,7 +284,7 @@ function ProjectedDiagram({ context }: { readonly context: SectionContext }): Re
         });
         if (!response.ok) {
           const said = (await response.json().catch(() => ({}))) as { code?: string; message?: unknown };
-          if (!current()) return;
+          if (!current() || mermaid !== undefined) return;
           const place = typeof said.message === 'string' ? said.message : '';
           setMermaidFailure(said.code === 'TIMEOUT' ? t('knowledge.diagramTooLong')
             : said.code === 'TOO_LARGE' ? t('knowledge.diagramTooLarge')
@@ -290,11 +295,12 @@ function ProjectedDiagram({ context }: { readonly context: SectionContext }): Re
         }
         const body = (await response.json()) as ErdMermaidAnswer;
         if (!current()) return;
+        lastMermaidAddress.current = mermaidAddress;
         setMermaid(body);
         if (body.isolatedCount !== undefined) setIsolatedCount(body.isolatedCount);
         setMermaidStage('ready');
       } catch (error) {
-        if (!current()) return;
+        if (!current() || mermaid !== undefined) return;
         setMermaidFailure(t(error instanceof Error && error.name === 'AbortError' ? 'knowledge.diagramTooLong' : 'knowledge.diagramFailed'));
         setMermaidStage('failed');
       } finally {
@@ -308,7 +314,8 @@ function ProjectedDiagram({ context }: { readonly context: SectionContext }): Re
   useEffect(() => {
     if (shown === undefined) return;
     const id = new URLSearchParams(window.location.search).get('diagramLink');
-    if (id !== null && shown.constraints.some(constraint => constraint.id === id)) {
+    if (id !== null && followedConstraint.current !== id && shown.constraints.some(constraint => constraint.id === id)) {
+      followedConstraint.current = id;
       const row = document.getElementById(id);
       row?.scrollIntoView({ block: 'center' });
       row?.focus({ preventScroll: true });
@@ -355,7 +362,7 @@ function ProjectedDiagram({ context }: { readonly context: SectionContext }): Re
     : mermaidFailure ?? t('knowledge.diagramFailed');
   const render = (fullscreen: boolean, onDraw: () => void, onFailure: (message: string) => void): ReactElement | null => {
     if (engine.id === 'archify') {
-      return <ArchifyPane key={attempt} src={`${context.base}/render/diagram?${query}${fullscreen ? '&present=1' : ''}`} root={null} base={context.base} open={open}
+      return <ArchifyPane key={attempt} src={`${context.base}/render/diagram?${archifyQuery}${fullscreen ? '&present=1' : ''}`} root={null} base={context.base} open={open}
         title={frameTitle} fitHeight={!fullscreen} hidden={pending || answer?.state !== 'ready'} onDraw={onDraw} onFailure={onFailure} onDocument={page => {
           const data = page?.getElementById('madarch-erd-data')?.textContent;
           try {
@@ -364,7 +371,7 @@ function ProjectedDiagram({ context }: { readonly context: SectionContext }): Re
             setAnswer(received);
             if (received.isolatedCount !== undefined) setIsolatedCount(received.isolatedCount);
           } catch {
-            setAnswer(previous => ({ state: 'failed', constraints: previous?.constraints ?? [] }));
+            setAnswer(previous => previous ?? { state: 'failed', constraints: [] });
           }
           setPending(false);
         }} />;
@@ -401,7 +408,7 @@ function ProjectedDiagram({ context }: { readonly context: SectionContext }): Re
         }
         choose(id);
       }}
-      renderKey={engine.id === 'archify' ? `${query}:${attempt}` : `${mermaidAddress}:${mermaidTry}`}
+      renderKey={`${engine.id}:${query}:${engine.id === 'archify' ? attempt : mermaidTry}`}
       status={status}
       title={shellTitle}
       controls={filter}

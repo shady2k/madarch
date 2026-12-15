@@ -9,13 +9,13 @@ import { Alert, AlertDescription } from './ui/alert.js';
 import { Badge } from './ui/badge.js';
 import { Skeleton } from './ui/skeleton.js';
 import { ListItem, PlainList, Stack, Text } from './ui/typography.js';
-import { readSources, useChangeStream, useCommandRead, type SourcesAnswer } from './command.js';
+import { readSources, useScopedChange, useCommandRead, type SourcesAnswer } from './command.js';
 import type { SectionContext } from './types.js';
 
 export function RepositoriesSection({ context }: { readonly context: SectionContext }): ReactElement {
   const { t } = useTranslation();
   const read = useCommandRead<SourcesAnswer>('sources', (signal) => readSources(context.base, signal));
-  useChangeStream(context.base, read.reload);
+  useScopedChange(context.base, read.reload, 'catalogue', 'fact');
   const listing = read.data;
   const repoName = (name: string | null): string => name === null ? t('knowledge.productRepository') : name;
   if (read.error !== null) return <Alert variant="problem" data-testid="home-repositories-error"><AlertDescription>{read.error}</AlertDescription></Alert>;

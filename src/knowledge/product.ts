@@ -81,9 +81,11 @@ import { withSpan } from '../obs/trace.js';
 import { assertPluginTurnsEnabled } from '../product/manifest/fill-config.js';
 import { engineFirstFillStages } from '../product/manifest/workflows.js';
 import { agentNeedMessage, planManifestFill } from '../plugin/fill-declarations.js';
+import { previewStagesFill } from '../product/fill-stages.js';
 import { describeFillPlan, fillPlanView, prepareFillAdmission, type ConfirmableFillPlan, type FillPlanView } from './fill-plan.js';
+import { fillStepKey } from './fill-steps.js';
 import { readFillTargets } from './fill-targets.js';
-import { configuredPluginAgent, savedWritingAgent, pluginAgentOptions, adapterOf, readAgentSettings, installAdapter, offers, queryAgentChoices, WRITER_AGENTS, WRITER_BOUNDS } from './agents.js';
+import { configuredPluginAgent, savedWritingAgent, pluginAgentOptions, fillAdapterRevision, adapterOf, readAgentSettings, installAdapter, offers, queryAgentChoices, WRITER_AGENTS, WRITER_BOUNDS } from './agents.js';
 import { DEFAULT_EDITORIAL_REQUESTS_PER_PAGE, MAX_EDITORIAL_REQUESTS } from '../knowledge/editorial.js';
 import { isModelRole, modelPair, resolveModelRoles, type ModelAssignments, type ModelPair, type ModelRole, type ModelRoleView } from './model-roles.js';
 import type { AgentChoices, AgentPreferences } from '../fill/acp-choices.js';
@@ -405,6 +407,7 @@ export class KnowledgeProduct {
   private generation = 0;
   /** The store's own stamp when this process last read it: a publication moves it, whoever ran the fill. */
   private storeStamp: string | undefined;
+  private announcedStoreStamp: string | undefined;
   private openedStoreStamp: string | undefined;
   private fillRunListMemo: {
     owner: DatabaseOwner;
@@ -670,7 +673,6 @@ export class KnowledgeProduct {
         if (this.reader !== undefined) this.reader.seq = this.generation;
         this.manifestMemo = undefined;
         this.kindCountsCache.clear();
-        this.notify();
       }
       if (binding === undefined || ownerName === undefined) return answer;
       return { ...answer, author: { id: producerIdentityOf(binding).principalUid, label: ownerName.label },
@@ -723,7 +725,6 @@ export class KnowledgeProduct {
     const { owner, manifest } = await this.publishedWork();
     const result = await importBeads(owner, manifest, () => this.workBinding(owner, manifest), file, lines);
     this.kindCountsCache.clear();
-    this.notify();
     return result;
   }
 
@@ -731,7 +732,6 @@ export class KnowledgeProduct {
     const { owner, identity, manifest, binding } = await this.workAuthor();
     const answer = await changeWork(owner, manifest, identity.name, binding, command);
     this.kindCountsCache.clear();
-    this.notify();
     return answer;
   }
 
@@ -864,6 +864,7 @@ export class KnowledgeProduct {
         // The opening stream names the store revision even when this reader has emitted no changes.
         const stamp = this.storeStamp;
         if (stamp !== undefined && CHANGE_SCOPES.every(scope => this.scopeRevisions[scope] === '')) {
+          this.announcedStoreStamp = stamp;
           for (const scope of CHANGE_SCOPES) this.scopeRevisions[scope] = stamp;
         }
       } catch (error) {
@@ -1400,7 +1401,7 @@ export class KnowledgeProduct {
     },
   };
 
-  private notify(notice: Omit<ChangeNotice, 'revision'> = { structure: true }): void {
+  private notify(notice: Omit<ChangeNotice, 'revision'> = { structure: true, catalogue: this.scopeStamp() }): void {
     this.revision += 1;
     // A notice that names a scope's revision records it as the scope's own: the next opening notice answers it.
     for (const scope of CHANGE_SCOPES) {
@@ -1415,6 +1416,15 @@ export class KnowledgeProduct {
         // a listener that fails is its own stream's problem
       }
     }
+  }
+
+  /** A notice stays distinct even when consecutive wakes read the same latest store stamp. */
+  private scopeStamp(): string {
+    return `${this.storeStamp ?? '-'}:${String(this.revision + 1)}`;
+  }
+
+  private notifyRun(): void {
+    this.notify({ run: this.scopeStamp() });
   }
 
   fillState(): FillState {
@@ -1523,8 +1533,9 @@ export class KnowledgeProduct {
     const owner = this.reader?.owner;
     if (this.closed || this.listeners.size === 0 || owner === undefined) return;
     const stamp = await readStoreStamp(owner).catch(() => undefined);
-    if (stamp === undefined || stamp === this.storeStamp) return;
-    this.adoptStoreStamp(owner, stamp);
+    if (stamp === undefined || this.reader?.owner !== owner || this.listeners.size === 0) return;
+    if (stamp !== this.storeStamp) this.adoptStoreStamp(owner, stamp);
+    this.announcedStoreStamp = stamp;
     let facts: number | undefined;
     if (scopes.has('fact')) {
       const product = this.product();
@@ -1560,9 +1571,10 @@ export class KnowledgeProduct {
     if (stamp === undefined || this.closed || this.reader?.owner !== owner || this.listeners.size === 0) return;
     // Reopening a cold reader can adopt the new stamp before LISTEN. Pages that waited still need a refresh.
     const refresh = listening && this.changeWatchNeedsRefresh;
-    if (stamp === this.storeStamp && !refresh) return;
+    if (stamp === this.announcedStoreStamp && !refresh) return;
     if (refresh) this.changeWatchNeedsRefresh = false;
     if (stamp !== this.storeStamp) this.adoptStoreStamp(owner, stamp);
+    this.announcedStoreStamp = stamp;
     this.notifyScopes(CHANGE_SCOPES);
   }
 
@@ -1571,7 +1583,7 @@ export class KnowledgeProduct {
     const stamp = this.storeStamp ?? '';
     if (stamp === '' || this.reader === undefined) return;
     const revisions: Partial<Record<ChangeScope, string>> = {};
-    for (const scope of scopes) revisions[scope] = stamp;
+    for (const scope of scopes) revisions[scope] = this.scopeStamp();
     if (Object.keys(revisions).length === 0) return;
     this.notify({ ...extra, ...revisions });
   }
@@ -1600,7 +1612,7 @@ export class KnowledgeProduct {
     const paused = await this.controlPause();
     if (paused === undefined || !paused.ok) return { ok: false, status: 409, message: paused?.message ?? 'no fill of this product is running: there is nothing to pause' };
     this.fill = { ...this.fill, state: 'paused', runPhase: 'paused' };
-    this.notify();
+    this.notifyRun();
     return { ok: true, fill: this.fill, writer: this.writer };
   }
 
@@ -1630,7 +1642,7 @@ export class KnowledgeProduct {
     if (!stopped.ok) return { ok: false as const, status: 409, message: stopped.message ?? 'no fill of this product is running: there is nothing to stop' };
     this.stopAsked = true;
     this.pausedRun = undefined;
-    this.notify();
+    this.notifyRun();
     return { ok: true as const, runId: run.runId };
   }
 
@@ -1668,7 +1680,7 @@ export class KnowledgeProduct {
     }
     // What the press changed is the store's own answer: the run the fill holds reads the stop before its next step.
     await this.followStoreFill().catch(() => undefined);
-    this.notify();
+    this.notifyRun();
     return { ok: true, fill: this.fill, writer: this.writer };
   }
 
@@ -1765,7 +1777,23 @@ export class KnowledgeProduct {
     selected: readonly string[] | undefined, pluginsOnly = false, signal?: AbortSignal, vertex?: string,
     options: FillPlanOptions = {},
   ): Promise<ConfirmableFillPlan> {
-    return (await this.prepareFillPlan(selected, pluginsOnly, signal, vertex, options)).view;
+    const prepared = await this.prepareFillPlan(selected, pluginsOnly, signal, vertex, options);
+    return (await this.forecastFillPlan(prepared)).view;
+  }
+
+  private async forecastFillPlan(prepared: Awaited<ReturnType<KnowledgeProduct['prepareFillPlan']>>) {
+    const { admission, view } = prepared;
+    if (view.steps.length === 0) return prepared;
+    const database = await this.open(true);
+    const adapterRevision = admission.executor.agent === null ? undefined : fillAdapterRevision(admission.executor.agent, this.env);
+    const steps = await previewStagesFill(this.folder, database, admission, view.steps, adapterRevision);
+    // Record the admission-time forecast alongside the roots. The plan digest still describes the execution inputs.
+    const forecasts = new Map(steps.map(step => [step.stepKey, step.forecast]));
+    const definitions = admission.steps.map(step => {
+      const forecast = forecasts.get(fillStepKey(step.stage, step.id));
+      return forecast === undefined ? step : { ...step, forecast };
+    });
+    return { ...prepared, view: { ...view, steps }, admission: { ...admission, steps: definitions } };
   }
 
   async describeFill(selected: readonly string[] | undefined, pluginsOnly: boolean, signal?: AbortSignal, vertex?: string, retries?: number) {
@@ -1803,16 +1831,20 @@ export class KnowledgeProduct {
       const defaults = saved?.agent === agent ? saved : undefined;
       let model = agent === null ? null : options.model ?? defaults?.model ?? null;
       let reasoning = agent === null ? null : options.reasoning ?? defaults?.reasoning ?? null;
-      if (agent !== null && model === null) {
-        const result = await this.agentChoicesFor(agent, true);
-        if (!result.ok) throw new FillPlanConflict(result.message);
-        model = result.choices.model?.current ?? null;
-        if (model === null) throw new FillPlanConflict(`Agent ${agent} did not report a default model. Choose a model before confirming the plan.`);
-        reasoning ??= result.choices.reasoning?.current ?? null;
+      let reasoningUnavailable = false;
+      if (agent !== null && (model === null || reasoning === null)) {
+        const result = await this.agentChoicesFor(agent, model === null);
+        if (!result.ok && model === null) throw new FillPlanConflict(result.message);
+        if (result.ok) {
+          model ??= result.choices.model?.current ?? null;
+          if (model === null) throw new FillPlanConflict(`Agent ${agent} did not report a default model. Choose a model before confirming the plan.`);
+          reasoningUnavailable = reasoning === null && result.choices.reasoning === null;
+          if (reasoning === null && result.choices.model?.current === model) reasoning = result.choices.reasoning?.current ?? null;
+        }
       }
       const prepared = prepareFillAdmission({
         folder, commit: headCommitOf(folder)?.commit, manifest, selected, vertex, pluginsOnly, marks,
-        executor: { agent, model, reasoning },
+        executor: { agent, model, reasoning }, reasoningUnavailable,
         settings: {
           language: options.language ?? manifest.language ?? 'en',
           tokenCap: options.tokenCap, maxUnits: options.maxUnits, retries: options.retries,
@@ -1838,12 +1870,26 @@ export class KnowledgeProduct {
     }
   }
 
+  private async queuedFillHasSettled(): Promise<boolean> {
+    const { fillQueue, fillRunId } = this;
+    const owner = this.reader?.owner;
+    if (fillQueue === undefined || fillRunId === undefined || owner === undefined) return false;
+    const product = this.product();
+    if ('message' in product) return false;
+    // The fill process publishes its end before settling the job. Both writes must be visible before
+    // treating the API's running state as stale.
+    const state = await fillQueue.runJobState(FILL_RUN_QUEUE, product.folder, fillRunId).catch(() => undefined);
+    if (state !== 'finished') return false;
+    return await readFillEnd(owner, fillRunId).catch(() => null) !== null;
+  }
+
   private async admitFill(options: StartFillOptions): Promise<StartFillResult> {
     let confirmed: Awaited<ReturnType<KnowledgeProduct['prepareFillPlan']>> | undefined;
     if (options.planDigest !== undefined) {
       try {
-        confirmed = await this.prepareFillPlan(options.selected, options.pluginsOnly === true, options.signal, options.vertex, options);
-        if (confirmed.admission.planDigest !== options.planDigest) throw new FillPlanChanged('The selection, inputs or executor changed.');
+        const prepared = await this.prepareFillPlan(options.selected, options.pluginsOnly === true, options.signal, options.vertex, options);
+        if (prepared.admission.planDigest !== options.planDigest) throw new FillPlanChanged('The selection, inputs or executor changed.');
+        confirmed = await this.forecastFillPlan(prepared);
         options = { ...options, targets: confirmed.admission.targets };
       } catch (error) {
         if (options.signal?.aborted) throw error;
@@ -1855,8 +1901,10 @@ export class KnowledgeProduct {
     const preferences: AgentPreferences = { ...(options.model === undefined ? {} : { model: options.model }), ...(options.reasoning === undefined ? {} : { reasoning: options.reasoning }) };
     if (this.running !== undefined) {
       const busy = this.fill.state === 'running' || this.writer.state === 'running' || this.writer.state === 'waiting';
-      if (busy) return { started: false, message: 'a fill of this product is already running', fill: this.fill };
-      // The fill and the agent stage are over; the worker is closing its store and ending. A press now waits for that.
+      if (busy && !await this.queuedFillHasSettled() && this.running !== undefined) {
+        return { started: false, message: 'a fill of this product is already running', fill: this.fill };
+      }
+      // Wait for cleanup before starting another fill, including when the API has yet to see a settled job.
       await Promise.race([this.running, new Promise<void>((resolve) => setTimeout(resolve, 10_000))]);
       if (this.running !== undefined) return { started: false, message: 'the previous fill of this product is still closing its store; press again in a moment', fill: this.fill };
     }
@@ -2041,7 +2089,7 @@ export class KnowledgeProduct {
     // before the run's own trace has a unit to count.
     this.fillRunId = runId;
     this.fill = { state: 'running', runPhase: 'running', startedAt, runId, commit: 0, commits: 0, gaps: 0, ...(updatedPreparation === undefined ? {} : { message: 'The catalogue was published again during preparation. This fill uses the updated plan.' }), ...(repositories[0] === undefined ? {} : { repository: repositories[0].name }), limits: { maxUnits: maxUnits ?? null, retries: retries ?? DEFAULT_ORCHESTRATOR_LIMITS.retries } };
-    this.notify();
+    this.notifyRun();
     this.running = (async () => {
       try {
         const ready = await waitForManifestPublication(this.folder, this.publicationWait.signal);
@@ -2053,7 +2101,7 @@ export class KnowledgeProduct {
         if (this.closed) return;
         this.fill = { state: 'failed', runPhase: 'failed', startedAt, finishedAt: (this.options.now?.() ?? new Date()).toISOString(), message: error instanceof Error ? error.message : String(error), code: 'store' };
         if (this.writer.state === 'waiting') this.writer = { ...this.writer, state: 'idle' };
-        this.notify();
+        this.notifyRun();
       }
     })().finally(() => {
       // The mark goes only when the run is over, after its result is recorded: a restart before this point has no list.
@@ -2114,7 +2162,7 @@ export class KnowledgeProduct {
     } catch (error) {
       await failRequestedFill(await this.fillDatabase(await this.open()), runId, error instanceof Error ? error.message : String(error));
       this.fill = { state: 'failed', startedAt: this.fill.startedAt, finishedAt: (this.options.now?.() ?? new Date()).toISOString(), message: error instanceof Error ? error.message : String(error), code: 'store' };
-      this.notify();
+      this.notifyRun();
       return;
     }
     if (result === undefined || !result.ok) {
@@ -2122,7 +2170,7 @@ export class KnowledgeProduct {
         state: result?.state === 'paused' ? 'paused' : result?.state === 'cancelled' ? 'stopped' : 'failed', runPhase: result?.state === 'paused' ? 'paused' : result?.state === 'cancelled' ? 'stopped' : result?.state === 'completed_partial' ? 'partial' : 'failed', runId, startedAt: this.fill.startedAt, finishedAt: (this.options.now?.() ?? new Date()).toISOString(),
         ...(result?.message === undefined ? {} : { message: result.message }), code: 'fill',
       };
-      this.notify();
+      this.notifyRun();
       return;
     }
     await this.published(undefined).catch(() => undefined);
@@ -2133,7 +2181,7 @@ export class KnowledgeProduct {
       changed: this.lastChangedPages() ?? [],
       ...(result.unread === undefined || result.unread.length === 0 ? {} : { unread: [...result.unread] }),
     };
-    this.notify();
+    this.notifyRun();
     // A standalone fill owns the fill only. The serving host validates after queued fills; an inline caller asks
     // graphVerdicts explicitly when it needs validation, rather than inheriting unrelated work at close.
     this.lastUse = Date.now();
@@ -2169,7 +2217,7 @@ export class KnowledgeProduct {
         const message = 'a fill of this product is already running';
         await failRequestedFill(await this.fillDatabase(owner), runId, message);
         this.fill = { state: 'failed', startedAt: this.fill.startedAt, finishedAt: (this.options.now?.() ?? new Date()).toISOString(), message, code: 'fill' };
-        this.notify();
+        this.notifyRun();
         return;
       }
       const cleanup: RunCleanupContext = { database: await this.fillDatabase(owner), product: product.name, clock: Date.now };
@@ -2223,12 +2271,12 @@ export class KnowledgeProduct {
     } catch (error) {
       await failRequestedFill(await this.fillDatabase(await this.open()), runId, error instanceof Error ? error.message : String(error));
       this.fill = { state: 'failed', startedAt: this.fill.startedAt, finishedAt: (this.options.now?.() ?? new Date()).toISOString(), message: error instanceof Error ? error.message : String(error), code: 'store' };
-      this.notify();
+      this.notifyRun();
       return;
     }
     if (state !== 'succeeded') {
       this.fill = { state: state === 'paused' ? 'paused' : state === 'cancelled' ? 'stopped' : 'failed', runPhase: state === 'paused' ? 'paused' : state === 'cancelled' ? 'stopped' : state === 'completed_partial' ? 'partial' : 'failed', runId, startedAt: this.fill.startedAt, finishedAt: (this.options.now?.() ?? new Date()).toISOString(), message: end?.message ?? `the fill ended ${state ?? 'without a run'}`, code: 'fill' };
-      this.notify();
+      this.notifyRun();
       return;
     }
     // The run's end read its pins into the store: the answers after it state what it published.
@@ -2247,7 +2295,7 @@ export class KnowledgeProduct {
       changed: this.lastChangedPages() ?? [],
       ...(unread.length === 0 ? {} : { unread }),
     };
-    this.notify();
+    this.notifyRun();
     this.lastUse = Date.now();
     // The rules and the judge read the store as soon as the fill ends (madarch-mwhd.1 finding 6): a reader who opens the
     // settings page afterwards sees what was decided, not a page that has to start the work itself.
@@ -3499,7 +3547,7 @@ export class KnowledgeProduct {
           changed: this.lastChangedPages() ?? [], ...(unread.length === 0 ? {} : { unread }),
         }
         : { state: 'failed', runPhase: end.state === 'completed_partial' ? 'partial' : end.state === 'cancelled' ? 'stopped' : 'failed', startedAt: this.fill.startedAt, finishedAt, message: end.message ?? `the fill ended ${end.state}`, code: 'fill' };
-      if (!restoring) this.notify();
+      if (!restoring) this.notifyRun();
     }
   }
 

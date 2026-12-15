@@ -22,6 +22,7 @@ export interface FillAdmission {
   readonly manifestPoint?: import('../graph/manifest-publication.js').PublishedManifestPoint;
   readonly commit?: string;
   readonly executor: FillExecutorChoice;
+  readonly reasoningUnavailable?: boolean;
   readonly settings: FillAdmissionSettings;
   readonly targets: {
     readonly mode: 'all' | 'kinds' | 'vertex';

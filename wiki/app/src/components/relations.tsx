@@ -17,7 +17,7 @@ import { formatValue } from './format.js';
 import { InlineGroup, Metadata, PageSection, Paragraph, SectionTitle, TextLink } from './ui/typography.js';
 import { at, localized } from './format.js';
 import { CommitLine, isCommit, type CommitNode } from './commit.js';
-import { entityHref, edgesOf, nextOf, qualifiedLabel, totalOf } from './connection.js';
+import { entityHref, edgesOf, nextOf, qualifiedLabel, rowKey, rowKeys, totalOf } from './connection.js';
 import type { OpenPage } from '../address.js';
 import type { SectionContext } from './types.js';
 
@@ -73,21 +73,24 @@ export function RelationsSection({ context }: { readonly context: SectionContext
   const hasNamedSection = named !== undefined && titleIn(context.section.title, context.language) !== undefined;
   return (
     <>
-      {drawn.map((group) => (
-        <PageSection unstyled key={group.key} data-testid="relation-group" data-relation={group.key}>
-          {compact && hasNamedSection ? null : <SectionTitle>{`${group.word} · ${String(group.total ?? group.rows.length)}`}</SectionTitle>}
-          {/* A list of one column needs no header row: an empty cell over every relation says nothing (ALX-2610, flow C). */}
-          {compact ? <InlineGroup flush data-testid="relation-chips">
-            {group.rows.map((row, index) => <RelationLink key={index} row={row} labelPath={labelPath} context={context} chip />)}
-          </InlineGroup> : <Table>
-            <TableBody>
-              {group.rows.map((row, at2) => (
-                <TableRow key={`${group.key}-${String(at2)}`}><TableCell>{<RelationLink row={row} labelPath={labelPath} context={context} />}</TableCell></TableRow>
-              ))}
-            </TableBody>
-          </Table>}
-        </PageSection>
-      ))}
+      {drawn.map((group) => {
+        const keys = rowKeys(group.rows, relationKey);
+        return (
+          <PageSection unstyled key={group.key} data-testid="relation-group" data-relation={group.key}>
+            {compact && hasNamedSection ? null : <SectionTitle>{`${group.word} · ${String(group.total ?? group.rows.length)}`}</SectionTitle>}
+            {/* A list of one column needs no header row: an empty cell over every relation says nothing (ALX-2610, flow C). */}
+            {compact ? <InlineGroup flush data-testid="relation-chips">
+              {group.rows.map((row, index) => <RelationLink key={keys[index]} row={row} labelPath={labelPath} context={context} chip />)}
+            </InlineGroup> : <Table>
+              <TableBody>
+                {group.rows.map((row, at2) => (
+                  <TableRow key={keys[at2]}><TableCell>{<RelationLink row={row} labelPath={labelPath} context={context} />}</TableCell></TableRow>
+                ))}
+              </TableBody>
+            </Table>}
+          </PageSection>
+        );
+      })}
       {/* A pager is drawn only when a page stands before or after this one: a lone page needs no bar (ALX-2610, flow C). */}
       {paged && (next.hasNext || page > 0) ? (
         <PaginationBar>
@@ -128,6 +131,7 @@ function DirectedRelations({ context, sources }: { readonly context: SectionCont
     ? t('knowledge.relationsMoreUnstated', { shown: part.shown })
     : t('knowledge.tableMoreRelations', { shown: part.shown, total: part.total })).join(' · ');
   const rows = directions.flatMap(direction => sources.filter(source => source.direction === direction).flatMap(source => edgesOf(at(context.data, source.path)).map(row => ({ direction, row }))));
+  const keys = rowKeys(rows, ({ direction, row }) => JSON.stringify([direction, relationKey(row)]));
   // A page that read nothing but was cut still says so: hiding it would hide the cut with it.
   const canReturn = sources.some(source => (pages[source.path] ?? 0) > 0);
   if (rows.length === 0 && cut.length === 0 && !canReturn && params['omitEmpty'] === true) return <></>;
@@ -139,7 +143,7 @@ function DirectedRelations({ context, sources }: { readonly context: SectionCont
   const labels: Record<string, string> = ru ? { outgoing: 'Исходящий ↗', incoming: 'Входящий ↙', self: 'На себя ↺' } : { outgoing: 'Outgoing ↗', incoming: 'Incoming ↙', self: 'Self ↺' };
   const unspecified = localized(params['unspecified'], context.language) ?? '—';
   if (params['layout'] === 'list') return <>
-    {rows.map(({ direction, row }, index) => <Paragraph key={index}>
+    {rows.map(({ direction, row }, index) => <Paragraph key={keys[index]}>
       <Metadata>{labels[direction]} · </Metadata><RelationLink row={row} labelPath="label" context={context} />
     </Paragraph>)}
     {sources.map(source => {
@@ -168,7 +172,7 @@ function DirectedRelations({ context, sources }: { readonly context: SectionCont
     {params['showDirection'] === true ? <TableHead>{ru ? 'Направление' : 'Direction'}</TableHead> : null}
     {columns.map((column, index) => <TableHead key={index}>{localized(column.label, context.language) ?? ''}</TableHead>)}
     {typeof params['sourcePath'] === 'string' ? <TableHead>{ru ? 'Источник' : 'Source'}</TableHead> : null}
-  </TableRow></TableHeader><TableBody>{rows.map(({ direction, row }, index) => <TableRow key={index}>
+  </TableRow></TableHeader><TableBody>{rows.map(({ direction, row }, index) => <TableRow key={keys[index]}>
     {params['showDirection'] === true ? <TableCell>{labels[direction]}</TableCell> : null}
     {columns.map((column, columnIndex) => <TableCell key={columnIndex}>{formatValue(at(row, column.path), 'text', context.language) || unspecified}</TableCell>)}
     {typeof params['sourcePath'] === 'string' ? <TableCell>{(() => {
@@ -180,6 +184,12 @@ function DirectedRelations({ context, sources }: { readonly context: SectionCont
   </TableRow>)}</TableBody></Table>
   {cut.length === 0 ? null : <Paragraph data-testid="relations-cut">{cutSentence}</Paragraph>}
   </>;
+}
+
+function relationKey(row: Record<string, unknown>): string {
+  const node = (row['node'] ?? row) as Record<string, unknown>;
+  const other = (node['from'] ?? node['to'] ?? node) as Record<string, unknown>;
+  return JSON.stringify([node['edge'] ?? node['relation'], node['id'] ?? row['cursor'], rowKey(other)]);
 }
 
 /** One row per entity: a relation may repeat between the same ends (two imports on two lines), and a reader sees the file once. */

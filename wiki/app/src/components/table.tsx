@@ -19,7 +19,7 @@ import { Table, TableBody, TableCell, TableClampedText, TableCodeLink, TableCode
 import { Paragraph, TextLink } from './ui/typography.js';
 import { at, dateOf, formatValue, hostOf, localized } from './format.js';
 import { CommitLine, isCommit, type CommitNode } from './commit.js';
-import { edgesOf, entityHref, nextOf, qualifiedLabel, totalOf } from './connection.js';
+import { edgesOf, entityHref, nextOf, qualifiedLabel, rowKey, rowKeys, totalOf } from './connection.js';
 import { follow } from './relations.js';
 import { AssertionSourceLink, RetainedSourceLink, selectedEvidence } from './source.js';
 import { isFieldFormat } from '../../../../src/page-contract/schema.js';
@@ -445,6 +445,11 @@ export function TableSection({ context }: { readonly context: SectionContext }):
     setCursors([undefined]);
   };
 
+  const keys = rowKeys(rows, row => {
+    const key = rowSource === undefined ? undefined : row[rowSource.key];
+    return key == null ? rowKey(row) : JSON.stringify(key);
+  });
+  const columnKeys = rowKeys(columns, column => JSON.stringify([column.path, column.detailField, column.label]));
   const body: ReactNode[][] = rows.map((row) => {
     const href = hrefOf(row) ?? (rowSource === undefined ? undefined : source.links.get(row[rowSource.key]));
     return columns.map((column, index) => {
@@ -588,7 +593,7 @@ export function TableSection({ context }: { readonly context: SectionContext }):
       {showCompactToolbar ? (
         <FilterBar compact data-testid="table-toolbar">
           {searchField === '' ? null : searchInput}
-          {facets.map((facet, index) => {
+          {facets.map((facet) => {
             const field = typeof facet.field === 'string' ? facet.field : '';
             const groups = at(data, facet.path) as readonly { readonly key?: unknown; readonly count?: unknown }[] | undefined;
             if (field === '' || groups === undefined || groups.length === 0) return null;
@@ -606,7 +611,7 @@ export function TableSection({ context }: { readonly context: SectionContext }):
             ];
             return (
               <ChoiceMenu
-                key={String(index)}
+                key={field}
                 label={localized(facet.label, language) ?? field}
                 labelled
                 value={activeValue}
@@ -646,13 +651,13 @@ export function TableSection({ context }: { readonly context: SectionContext }):
           {Object.keys(where).length === 0 ? null : <Button variant="default" size="sm" onClick={clearFilters} data-testid="table-clear">{t('knowledge.tableClear')}</Button>}
         </FilterBar>
       ) : null}
-      {compactToolbar ? null : facets.map((facet, index) => {
+      {compactToolbar ? null : facets.map((facet) => {
         const field = typeof facet.field === 'string' ? facet.field : '';
         const groups = at(data, facet.path) as readonly { readonly key?: unknown; readonly count?: unknown }[] | undefined;
         if (field === '' || groups === undefined) return null;
         const active = where[field] as { _eq?: unknown } | undefined;
         return (
-          <FilterBar key={String(index)} data-testid={`table-facet-${field}`}>
+          <FilterBar key={field} data-testid={`table-facet-${field}`}>
             <FilterField>{localized(facet.label, language) ?? field}</FilterField>
             {groups.map((group, at2) => {
               const value = group.key;
@@ -689,7 +694,7 @@ export function TableSection({ context }: { readonly context: SectionContext }):
               const indicator = activeSort ? (sortDirection === 'ASC' ? ' ↑' : ' ↓') : '';
               return (
                 <TableHead
-                  key={String(index)}
+                  key={columnKeys[index]}
                   numeric={isNumeric(column)}
                   code={column.codeLink === true}
                   aria-sort={activeSort ? (sortDirection === 'ASC' ? 'ascending' : 'descending') : undefined}
@@ -708,10 +713,10 @@ export function TableSection({ context }: { readonly context: SectionContext }):
               const anchor = at(rows[index], section.params['rowAnchorPath']);
               const id = typeof anchor === 'string' ? `${String(section.params['rowAnchorPrefix'] ?? '')}${anchor}` : undefined;
               return (
-                <TableRow key={String(index)} id={id}>
+                <TableRow key={keys[index]} id={id}>
                   {cells.map((cell, at2) => (
                     <TableCell
-                      key={String(at2)}
+                      key={columnKeys[at2]}
                       numeric={isNumeric(columns[at2]!)}
                       code={columns[at2]?.codeLink === true}
                       primary={columns[at2]?.primaryTitle === true}

@@ -54,6 +54,23 @@ export function productsHome(env: DraftEnv, given?: string, home = homeFromEnv(e
 }
 
 /**
+ * The madarch home whose `settings.json` serves a products home: the folder that holds that products home. `madarch
+ * init --home <products home>` writes its answer there, and every role serving that home reads it there.
+ */
+export function settingsHomeOf(productsHome: string): string {
+  return dirname(productsHome);
+}
+
+/**
+ * The environment the settings functions read for one products home: the caller's environment with `MADARCH_HOME`
+ * naming the folder that holds that products home. Only the settings read use this copy; `MADARCH_HOME` itself stays
+ * the account's madarch home for `tools/` and `agents/`.
+ */
+export function settingsEnvForProductsHome(productsHome: string, env: DraftEnv = process.env): DraftEnv {
+  return { ...env, MADARCH_HOME: settingsHomeOf(productsHome) };
+}
+
+/**
  * The folder madarch makes its throwaway folders in (ALX-3957): `MADARCH_SCRATCH` when it names one, else the system's
  * temporary folder when that folder is still there, else `tmp` under the madarch home. A daemon started from a task run
  * keeps the task's `TMPDIR` after the platform deletes the folder it named, and `mkdtemp` under a folder that is gone

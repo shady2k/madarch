@@ -1,20 +1,69 @@
 name: CI
 
-# Keep protected refs isolated; branch updates supersede older work.
+# Keep release tags isolated; newer pushes on main and branch updates supersede
+# queued runs so rapid merges do not pile up the shared runner pool (ALX-4240).
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}-${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')) && github.run_id || 'branch' }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}-${{ startsWith(github.ref, 'refs/tags/') && github.run_id || 'ref' }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
-# Privacy checks apply to every pushed path, including documentation and hooks.
+# Branch pushes get only the lightweight neutrality check in privacy.yml;
+# heavy CI runs on main, release tags and pull requests (Draft PRs are skipped).
 on:
   push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 
 jobs:
+  # Classify the branch or pull request diff against origin/main once. `checks`
+  # runs on every push for privacy and neutrality; a documentation-only branch
+  # or pull request skips the heavy test jobs. main and tags always run the full
+  # suite, and an unresolvable base runs it too.
+  changes:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-24.04
+    outputs:
+      docs-only: ${{ steps.classify.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Classify the branch or pull request paths
+        id: classify
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          docs_only=false
+          if [ "$GITHUB_REF" != "refs/heads/main" ] && [[ "$GITHUB_REF" != refs/tags/* ]]; then
+            base=""
+            if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+              base="${PR_BASE:-origin/main}"
+            elif [ "$GITHUB_EVENT_NAME" = "push" ]; then
+              base=origin/main
+            fi
+            if [ -n "$base" ] && git cat-file -e "${base}^{commit}" 2>/dev/null; then
+              merge_base=$(git merge-base "$base" "$GITHUB_SHA" 2>/dev/null || true)
+              if [ -n "$merge_base" ]; then
+                changed=$(git diff --name-only "$merge_base" "$GITHUB_SHA")
+                if [ -n "$changed" ] && ! printf '%s\n' "$changed" | grep -Ev '^(docs/|.*\.md$)' >/dev/null; then
+                  docs_only=true
+                fi
+              fi
+            fi
+          fi
+          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
+
   test-shard:
     name: test shard ${{ matrix.shard }}
+    needs: changes
+    if: (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && needs.changes.outputs.docs-only != 'true'
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
+      # Bound one run's peak: five shards plus five slow batches plus checks and
+      # bootstrap otherwise take 13-14 of the account's 20 ubuntu slots at once.
+      max-parallel: 3
       matrix:
         shard: [1, 2, 3, 4, 5]
     steps:
@@ -90,6 +139,8 @@ jobs:
   # the run selected no file or reported fewer passing cases than the file has;
   # a green job that cannot show the file ran is not coverage.
   partition-bootstrap:
+    needs: changes
+    if: (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && needs.changes.outputs.docs-only != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
@@ -219,6 +270,8 @@ jobs:
   # named step of its own job (`partition-bootstrap`), so the list stays the one
   # place that decides a file's required coverage.
   slow-plan:
+    needs: changes
+    if: (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && needs.changes.outputs.docs-only != 'true'
     runs-on: ubuntu-24.04
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
@@ -240,10 +293,12 @@ jobs:
   slow-files:
     name: slow batch ${{ matrix.batch }}
     needs: slow-plan
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
+      max-parallel: 3
       matrix: ${{ fromJson(needs.slow-plan.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v7
@@ -275,6 +330,7 @@ jobs:
         run: bash scripts/ci/run-slow-batch.sh
 
   checks:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-24.04
     services:
       postgres:
@@ -373,6 +429,8 @@ jobs:
   # Repair feedback only: this job is deliberately absent from test.needs.
   quarantine:
     name: quarantine
+    needs: [changes, checks]
+    if: "!cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && needs.changes.outputs.docs-only != 'true'"
     runs-on: ubuntu-24.04
     continue-on-error: true
     timeout-minutes: 60
@@ -412,29 +470,35 @@ jobs:
           path: ${{ runner.temp }}/quarantine-results.json
           if-no-files-found: error
 
-  # Keep the stable "test" status required by branch protection. always() makes
-  # this run after a failed, skipped, or cancelled dependency; none can go green.
+  # Keep the stable "test" status required by branch protection. !cancelled() makes
+  # this run after a failed or skipped dependency; none can go green, and a
+  # cancelled workflow does not start it at all.
   # slow-plan, partition-bootstrap and slow-files must succeed too: the slow-list
   # growth check is not coverage, and a matrix that could not be read leaves the
   # slow files unrun.
   test:
-    if: always()
-    needs: [test-shard, checks, partition-bootstrap, slow-plan, slow-files]
+    if: "!cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)"
+    needs: [changes, test-shard, checks, partition-bootstrap, slow-plan, slow-files]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+        if: needs.changes.outputs.docs-only != 'true'
         with:
           fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
+        if: needs.changes.outputs.docs-only != 'true'
         with:
           bun-version: 1.4.2
       - run: bun install --frozen-lockfile
+        if: needs.changes.outputs.docs-only != 'true'
       - name: Cache the installed PostgreSQL server
+        if: needs.changes.outputs.docs-only != 'true'
         uses: actions/cache@v5
         with:
           path: ~/madarch/tools/postgresql
           key: postgres-18.6.1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/adapters/postgres-builds.ts') }}
       - name: Delegate a cgroup to the plugin sandbox, and allow user namespaces
+        if: needs.changes.outputs.docs-only != 'true'
         run: |
           if ! command -v bwrap >/dev/null; then
             sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
@@ -451,26 +515,41 @@ jobs:
         if: needs.test-shard.result == 'success'
         run: bun scripts/check-slow-tests.ts --growth
       - uses: actions/download-artifact@v8
+        if: needs.changes.outputs.docs-only != 'true'
         with:
           pattern: test-files-*
           path: ${{ runner.temp }}/shard-files
           merge-multiple: true
       - name: Verify every blocking test file ran exactly once
+        if: needs.changes.outputs.docs-only != 'true'
         run: node scripts/ci/check-test-shards.mjs "$RUNNER_TEMP/shard-files" 5 --exclude test/slow-files.json
       # Confirm a shard outlier alone before requiring a slow-list entry.
       # Both measurements must exceed 30 seconds to report a speed finding.
       - name: No test over 30 s hides outside the slow list
+        if: needs.changes.outputs.docs-only != 'true'
         run: bun scripts/check-slow-tests.ts --measured "$RUNNER_TEMP/shard-files"
       - name: Require every shard and CI check to pass
         if: always()
         env:
+          DOCS_ONLY: ${{ needs.changes.outputs.docs-only }}
           SHARDS_RESULT: ${{ needs.test-shard.result }}
           CHECKS_RESULT: ${{ needs.checks.result }}
           BOOTSTRAP_RESULT: ${{ needs.partition-bootstrap.result }}
           SLOW_PLAN_RESULT: ${{ needs.slow-plan.result }}
           SLOW_FILES_RESULT: ${{ needs.slow-files.result }}
         run: |
-          if [[ "$SHARDS_RESULT" != success || "$CHECKS_RESULT" != success || "$BOOTSTRAP_RESULT" != success || "$SLOW_PLAN_RESULT" != success || "$SLOW_FILES_RESULT" != success ]]; then
+          if [ "$DOCS_ONLY" = "true" ]; then
+            if [[ "$CHECKS_RESULT" != success ]]; then
+              echo "checks result: $CHECKS_RESULT" >&2
+              exit 1
+            fi
+            for result in "$SHARDS_RESULT" "$BOOTSTRAP_RESULT" "$SLOW_PLAN_RESULT" "$SLOW_FILES_RESULT"; do
+              if [[ "$result" != success && "$result" != skipped ]]; then
+                echo "docs-only run had unexpected heavy job result: $result" >&2
+                exit 1
+              fi
+            done
+          elif [[ "$SHARDS_RESULT" != success || "$CHECKS_RESULT" != success || "$BOOTSTRAP_RESULT" != success || "$SLOW_PLAN_RESULT" != success || "$SLOW_FILES_RESULT" != success ]]; then
             echo "test-shard result: $SHARDS_RESULT; checks result: $CHECKS_RESULT; partition-bootstrap result: $BOOTSTRAP_RESULT; slow-plan result: $SLOW_PLAN_RESULT; slow-files result: $SLOW_FILES_RESULT" >&2
             exit 1
           fi

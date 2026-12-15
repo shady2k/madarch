@@ -3,18 +3,57 @@
  * with statement counts as attributes, and keeps only the newest N runs.
  */
 import { expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { closeTrace, openTrace, runInTrace, withSpan, withSpanSync } from '../src/obs/trace.js';
 import { noteSideBytes, sweepRawTelemetry } from '../src/obs/retention.js';
 import { rawRetentionOf } from '../src/knowledge/settings.js';
 import { createTestDatabaseOwner } from './test-database.js';
+import { readSlowRequests, TraceSpanReader } from '../src/obs/trace-report.js';
 
-test('transactions aggregate statements and rows while standalone statements keep their span', async () => {
+test.each([
+  { limit: 16 * 1024 * 1024, retention: {}, padding: 70_000 },
+  { limit: 12_000, retention: { bytes: 12_000 }, padding: 64 },
+])('the active server trace keeps recent requests under its $limit byte limit', async ({ limit, retention, padding }) => {
+  const store = mkdtempSync(join(tmpdir(), 'madarch-trace-rotation-'));
+  const run = openTrace({ store, runId: 'server-rotation', retention, rolling: true });
+  const reader = new TraceSpanReader();
+  try {
+    const requests = (batch: number): Promise<void> => runInTrace(run, async () => {
+      // One writer batch. This exercises the live flush without waiting for its timer.
+      for (let index = 0; index < 256; index += 1) {
+        withSpanSync('http.request', {
+          'http.request.method': 'GET', 'url.path': `/${String(batch)}/${String(index)}`, 'fixture.text': 'Ж'.repeat(padding),
+        }, () => undefined);
+      }
+    });
+    await requests(1);
+    const first = statSync(run.file);
+    expect(first.size).toBeLessThanOrEqual(limit);
+    expect(await reader.readTraceRunSummary(run.file)).toMatchObject({ runId: run.runId });
+    await requests(2);
+    expect(statSync(run.file).size).toBeLessThanOrEqual(limit);
+    expect(statSync(run.file).ino).not.toBe(first.ino);
+    expect(await reader.readTraceRunSummary(run.file)).toMatchObject({ runId: run.runId });
+    const paths = readSlowRequests({ store, runId: run.runId, overMs: 0 }).map((entry) => entry.path);
+    expect(paths).toContain('/2/255');
+    expect(paths.some((path) => path.startsWith('/1/'))).toBe(false);
+    expect(readdirSync(join(store, 'traces')).sort()).toEqual(['server-rotation.jsonl', 'server-rotation.log.jsonl']);
+  } finally {
+    closeTrace(run);
+    rmSync(store, { recursive: true, force: true });
+  }
+});
+
+test('detailed tracing keeps standalone statement spans alongside transaction counts and errors', async () => {
   const store = mkdtempSync(join(tmpdir(), 'madarch-trace-spans-'));
   const owner = await createTestDatabaseOwner({ authenticated: false });
+  const detail = process.env['MADARCH_TRACE_DETAIL'];
+  process.env['MADARCH_TRACE_DETAIL'] = '1';
   const trace = openTrace({ store, runId: 'policy' });
+  if (detail === undefined) delete process.env['MADARCH_TRACE_DETAIL'];
+  else process.env['MADARCH_TRACE_DETAIL'] = detail;
   try {
     await runInTrace(trace, async () => {
       await owner.transaction('write', async (tx) => {

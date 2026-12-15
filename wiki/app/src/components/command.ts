@@ -6,8 +6,8 @@ import type { FillStep } from '../../../../src/model/fill-step-view.js';
  * its controls are workflow state, not graph data, and they are read here.
  */
 import { browserCsrfHeader } from '../lib/browser-authorization.js';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { connectionGeneration, reportOffline, reportOnline, useConnection } from '../connection.js';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { connectionGeneration, connectionState, reportOffline, reportOnline, useConnection } from '../connection.js';
 import { i18n } from '../i18n.js';
 import { withSpan } from '../trace.js';
 import { graphRefusalMessage } from '../graph-refusal.js';
@@ -951,6 +951,24 @@ interface ReadEntry {
 
 const readEntries = new Map<string, ReadEntry>();
 const queuedReloads = new Set<ReadEntry>();
+const refreshListeners = new Set<() => void>();
+
+function subscribeRefreshFailure(listener: () => void): () => void {
+  refreshListeners.add(listener);
+  return () => { refreshListeners.delete(listener); };
+}
+
+function hasRefreshFailure(): boolean {
+  for (const entry of readEntries.values()) {
+    if (entry.listeners.size > 0 && entry.hasAnswer && entry.error !== null) return true;
+  }
+  return false;
+}
+
+/** The frame's banner reports a failed refresh while the command component keeps its last answer. */
+export function useCommandRefreshFailure(): boolean {
+  return useSyncExternalStore(subscribeRefreshFailure, hasRefreshFailure);
+}
 
 function entryFor(key: string): ReadEntry {
   let entry = readEntries.get(key);
@@ -961,8 +979,13 @@ function entryFor(key: string): ReadEntry {
   return entry;
 }
 
+function announceRefreshFailure(): void {
+  for (const listener of refreshListeners) listener();
+}
+
 function announce(entry: ReadEntry): void {
   for (const listener of entry.listeners) listener();
+  announceRefreshFailure();
 }
 
 function start(entry: ReadEntry): void {
@@ -974,7 +997,7 @@ function start(entry: ReadEntry): void {
   const controller = new AbortController();
   entry.controller = controller;
   entry.busy = true;
-  entry.error = null;
+  if (!entry.hasAnswer) entry.error = null;
   announce(entry);
   const loader = entry.loader;
   const answeredAt = changes;
@@ -982,8 +1005,11 @@ function start(entry: ReadEntry): void {
   const settled = (): void => {
     entry.controller = null;
     announce(entry);
-    if (entry.dirty && entry.listeners.size > 0) start(entry);
-    else entry.dirty = false;
+    if (entry.dirty && entry.listeners.size > 0) {
+      if (!connectionState().offline) { start(entry); return; }
+      entry.stale = true;
+    }
+    entry.dirty = false;
   };
   loader(controller.signal).then(
     (answer) => {
@@ -1002,8 +1028,8 @@ function start(entry: ReadEntry): void {
       entry.busy = false;
       if (controller.signal.aborted) { entry.dirty = false; settled(); return; }
       // The frame already says the server cannot be reached: a page does not repeat it in a request's words.
+      entry.stale = true;
       entry.error = isOffline(failure) ? null : failure instanceof Error ? failure.message : String(failure);
-      entry.hasAnswer = false;
       settled();
     },
   );
@@ -1015,7 +1041,7 @@ function requestReload(entry: ReadEntry): void {
   queuedReloads.add(entry);
   queueMicrotask(() => {
     queuedReloads.delete(entry);
-    if (entry.listeners.size > 0) start(entry);
+    if (entry.listeners.size > 0 && !connectionState().offline) start(entry);
   });
 }
 
@@ -1030,9 +1056,6 @@ export function useCommandRead<T>(key: string, load: (signal: AbortSignal) => Pr
   loader.current = load;
   const held = useRef<ReadEntry | null>(null);
   const connection = useConnection();
-  // The banner's probe owns the retry schedule while the link is away; a retained page must not keep pressing beside it.
-  const offline = useRef(connection.offline);
-  offline.current = connection.offline;
   useEffect(() => {
     if (!enabled) {
       held.current = null;
@@ -1042,15 +1065,14 @@ export function useCommandRead<T>(key: string, load: (signal: AbortSignal) => Pr
     const entry = entryFor(key);
     held.current = entry;
     entry.loader = loader.current;
-    const update = (): void => setState({ data: entry.data as T | null, error: entry.error, busy: entry.busy });
+    const update = (): void => setState({ data: entry.data as T | null, error: entry.hasAnswer ? null : entry.error, busy: entry.busy });
     entry.listeners.add(update);
     update();
+    announceRefreshFailure();
     const returned = connection.generation !== entry.generation;
     entry.generation = connection.generation;
     const fresh = entry.hasAnswer && !entry.stale && entry.changeCount === changes && !returned;
-    if (connection.offline && !entry.hasAnswer) return;
-    if (returned) start(entry);
-    else if (!entry.busy && !fresh) start(entry);
+    if (!connection.offline && (returned || (!entry.busy && !fresh))) start(entry);
     return () => {
       if (held.current === entry) held.current = null;
       entry.listeners.delete(update);
@@ -1061,9 +1083,17 @@ export function useCommandRead<T>(key: string, load: (signal: AbortSignal) => Pr
         entry.busy = false;
         entry.stale = true;
         forgetReadsWhenIdle();
+        announceRefreshFailure();
       }
     };
   }, [key, enabled, connection.generation]);
+  const lastRecovery = useRef(connection.recovery);
+  useEffect(() => {
+    if (lastRecovery.current === connection.recovery) return;
+    lastRecovery.current = connection.recovery;
+    const entry = held.current;
+    if (entry !== null && !entry.busy && entry.stale) requestReload(entry);
+  }, [connection.recovery]);
   // A read that starts later — a change notice, or a reload a page asks for — asks with the loader of the last render, so a
   // reader whose loader closes over what the page now shows re-reads with what the person sees and not with what stood
   // there when the key last changed (ALX-4105).
@@ -1072,7 +1102,7 @@ export function useCommandRead<T>(key: string, load: (signal: AbortSignal) => Pr
   });
   const reload = useCallback(() => {
     const entry = held.current;
-    if (entry !== null && !offline.current) requestReload(entry);
+    if (entry !== null && !connectionState().offline) requestReload(entry);
   }, []);
   return { data: state.data, error: state.error, busy: state.busy, reload };
 }
@@ -1082,6 +1112,8 @@ export function useCommandRead<T>(key: string, load: (signal: AbortSignal) => Pr
 interface SharedStream {
   source: EventSource;
   readonly listeners: Set<(notice: ChangeNotice) => void>;
+  readonly opening: Set<() => void>;
+  reconnecting: boolean;
   /** The last revision this tab read; a reconnect's opening revision is a change only if it moved. */
   seenRevision: string | undefined;
   /** The revision each scope stood at when this tab last read it (ALX-2181): a reconnect compares against these. */
@@ -1104,13 +1136,13 @@ function scopesIn(notice: ChangeNotice): ChangeScope[] {
 function wire(stream: SharedStream): void {
   const source = stream.source;
   source.addEventListener('change', (event: MessageEvent<string>) => {
+    if (source !== stream.source) return;
     let notice: ChangeNotice = { revision: '' };
     try {
       const data = JSON.parse(event.data) as Record<string, unknown>;
       notice = {
         revision: typeof data['revision'] === 'string' ? data['revision'] : '',
         ...(Array.isArray(data['kinds']) ? { kinds: data['kinds'].filter((kind): kind is string => typeof kind === 'string') } : {}),
-        ...(typeof data['facts'] === 'number' ? { facts: data['facts'] } : {}),
         ...(data['structure'] === true ? { structure: true } : {}),
         ...(typeof data['catalogue'] === 'string' ? { catalogue: data['catalogue'] } : {}),
         ...(typeof data['fact'] === 'string' ? { fact: data['fact'] } : {}),
@@ -1120,32 +1152,40 @@ function wire(stream: SharedStream): void {
       // A notice without JSON is a revision change alone.
     }
     const named = scopesIn(notice);
-    // The scopes whose revision this tab has not read yet (ALX-2181): a reconnect compares the store's revisions with
-    // the ones this tab read, and reads again only when one of them moved while the stream was away.
     const moved = named.filter((scope) => stream.scopes[scope] !== notice[scope]);
-    const first = named.length > 0 && CHANGE_SCOPE_NAMES.every((scope) => stream.scopes[scope] === undefined);
-    for (const scope of named) stream.scopes[scope] = notice[scope];
-    const travelled = stream.seenRevision !== undefined && notice.revision !== stream.seenRevision;
-    stream.seenRevision = notice.revision;    // The stream's first word is the state the page already reads on its own mount.
-    if (first) return;
-    // A notice is read when it names a scope this tab has not read, when it names kinds or the structure, or when the
-    // revision travelled since the last notice — the last one is what a reconnect answers when a product file moved
-    // while the stream was away. A duplicate wake (the same revision again) is nothing to read.
-    if (moved.length === 0 && notice.kinds === undefined && notice.structure !== true && !travelled) return;
+    const first = stream.seenRevision === undefined;
+    const duplicate = notice.revision === stream.seenRevision && (!stream.reconnecting || moved.length === 0);
+    stream.reconnecting = false;
+    // A repeated global revision can only add scope information, as when an opening snapshot follows a commit.
+    for (const scope of named) {
+      if (!duplicate || stream.scopes[scope] === undefined) stream.scopes[scope] = notice[scope];
+    }
+    stream.seenRevision = notice.revision;
+    if (first) {
+      for (const opened of stream.opening) opened();
+      return;
+    }
+    if (duplicate || (named.length > 0 && moved.length === 0 && notice.structure !== true)) return;
     changes += 1;
     const counted: ChangeNotice = { ...notice, ...(moved.length === 0 ? {} : { moved }) };
     for (const listener of stream.listeners) listener(counted);
   });
-  source.addEventListener('error', () => { reportOffline(); });
+  source.addEventListener('error', () => {
+    if (source === stream.source) reportOffline('offline', { stream: true });
+  });
   // The transport is back; what moved meanwhile is the opening notice's to say (ALX-2181, the review of ALX-2200 finding
   // 9): a stream that reconnected on its own invalidates no read, and only the scopes the notice names are read again.
-  source.addEventListener('open', () => { reportOnline({ revalidate: false }); });
+  source.addEventListener('open', () => {
+    if (source !== stream.source) return;
+    stream.reconnecting = stream.seenRevision !== undefined;
+    reportOnline({ revalidate: false });
+  });
 }
 
 function streamFor(base: string): SharedStream {
   let stream = changeStreams.get(base);
   if (stream === undefined) {
-    stream = { source: new EventSource(eventsAddress(base)), listeners: new Set(), seenRevision: undefined, scopes: {} };
+    stream = { source: new EventSource(eventsAddress(base)), listeners: new Set(), opening: new Set(), reconnecting: false, seenRevision: undefined, scopes: {} };
     wire(stream);
     changeStreams.set(base, stream);
   }
@@ -1162,29 +1202,54 @@ function reopenChangeStream(base: string): void {
   old.close();
 }
 
-/** Calls the listener whenever the product's change stream says something changed; one stream is shared by every caller. */
-export function useChangeStream(base: string, onChange: (notice: ChangeNotice) => void, enabled = true): void {
+/** Sections share the frame's publication gate, including while it retains an older page. */
+export const ChangeStreamEnabled = createContext(true);
+
+export function noticeMoves(notice: ChangeNotice, ...scopes: ChangeScope[]): boolean {
+  if (notice.structure === true) return scopes.includes('catalogue');
+  const moved = notice.moved ?? (notice.kinds === undefined ? CHANGE_SCOPE_NAMES : ['fact']);
+  return scopes.some(scope => moved.includes(scope));
+}
+
+/** Calls the listener for committed changes. Its opening snapshot can fence the frame's first graph read. */
+export function useChangeStream(base: string, onChange: (notice: ChangeNotice) => void, enabled = true, onOpening?: () => void): void {
+  const published = useContext(ChangeStreamEnabled);
   const listener = useRef(onChange);
   listener.current = onChange;
+  const opening = useRef(onOpening);
+  opening.current = onOpening;
   const connection = useConnection();
   useEffect(() => {
-    if (!enabled || typeof EventSource === 'undefined') return;
+    if (!enabled || !published) return;
+    if (typeof EventSource === 'undefined') {
+      opening.current?.();
+      return;
+    }
     const stream = streamFor(base);
     const call = (notice: ChangeNotice): void => { listener.current(notice); };
+    const opened = (): void => { opening.current?.(); };
     stream.listeners.add(call);
+    stream.opening.add(opened);
+    if (stream.seenRevision !== undefined) opened();
     return () => {
       stream.listeners.delete(call);
+      stream.opening.delete(opened);
       if (stream.listeners.size === 0) {
         stream.source.close();
         if (changeStreams.get(base) === stream) changeStreams.delete(base);
         forgetReadsWhenIdle();
       }
     };
-  }, [base, enabled]);
+  }, [base, enabled, published]);
   useEffect(() => {
-    if (!enabled || typeof EventSource === 'undefined') return;
-    if (connection.generation > 0) reopenChangeStream(base);
-  }, [base, connection.generation, enabled]);
+    if (!enabled || !published || typeof EventSource === 'undefined') return;
+    if (connection.recovery > 0) reopenChangeStream(base);
+  }, [base, connection.recovery, enabled, published]);
+}
+
+/** A command section refreshes only the keys that read the scopes it displays. */
+export function useScopedChange(base: string, reload: () => void, ...scopes: ChangeScope[]): void {
+  useChangeStream(base, notice => { if (noticeMoves(notice, ...scopes)) reload(); });
 }
 
 /** A tab with no reader and no stream forgets what it read: the next app on the page starts from nothing. */

@@ -29,7 +29,7 @@ import { operations } from '../operations/registry.js';
 import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { createInterface } from 'node:readline/promises';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { STARTER_TEMPLATES, starterTemplateIds, starterTemplateOf, templateMenuLines } from '../knowledge/starter-templates.js';
 import { listProducts, type ProductList } from './list.js';
 import { runningVersion } from './version.js';
@@ -39,9 +39,10 @@ import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../produ
 import { upgrade, type UpgradeOptions } from './upgrade.js';
 import { machineOpener, type Opener, type ServeEnv } from '../product-wiki/serve.js';
 import type { LifecycleOutcome, RepoConnectMode } from './lifecycle.js';
+import { hasAttemptContext } from '../operations/attempt-context.js';
 import { readProductLocation } from './manifest.js';
 import { runGit } from './git.js';
-import { productsHome, shellWord, type DraftEnv } from './home.js';
+import { productsHome, settingsEnvForProductsHome, shellWord, type DraftEnv } from './home.js';
 import { readSlowRequests, readTraceReport, renderTraceReport } from '../obs/trace-report.js';
 import { readFillProgress, type FillProgress } from '../obs/progress.js';
 
@@ -588,6 +589,25 @@ export async function main(args: readonly string[], deps: CliDeps = {}): Promise
   if (options.some(word => word === '--token' || word.startsWith('--token='))) {
     return printRefusal('The --token flag is unavailable. ' + credentialHelp, false);
   }
+  let attempt: boolean;
+  try {
+    attempt = hasAttemptContext(process.env, process.execPath);
+  } catch (error) {
+    return printRefusal(`error: Invalid fill attempt context: ${(error as Error).message}.`, false);
+  }
+  if (attempt) {
+    // The shipped Bun runtime also consults the process proxy variables for fetch.
+    // Set its bypass in this scoped CLI process even when the shell stripped it.
+    const bypass = process.env.no_proxy || process.env.NO_PROXY;
+    process.env.no_proxy = process.env.NO_PROXY = [bypass, '127.0.0.1'].filter(Boolean).join(',');
+  }
+  if (attempt && (args.length === 0 || ['help', '--help', '-h'].includes(args[0]!))) {
+    createProductCommand([]).program.outputHelp();
+    return 0;
+  }
+  if (attempt && !usesNativeCommands(args)) {
+    return printRefusal('error: This command is unavailable during a fill attempt.', false);
+  }
   if (usesNativeCommands(args)) {
     const result = await parseProductCommand(args);
     if (typeof result === 'number') return result;
@@ -629,8 +649,7 @@ export async function main(args: readonly string[], deps: CliDeps = {}): Promise
   }
   if (args.length === 1 && (args[0] === '--version' || args[0] === '-v')) return versionCommand();
   if (args.length === 0 || args[0] === 'help' || args[0] === '--help' || args[0] === '-h') {
-    if (process.env.MADARCH_RUN_TOKEN !== undefined) createProductCommand([]).program.outputHelp();
-    else console.log(args.length === 0 ? `${await whereHelp()}\n\n${SHORT_HELP}` : SHORT_HELP);
+    console.log(args.length === 0 ? `${await whereHelp()}\n\n${SHORT_HELP}` : SHORT_HELP);
     return 0;
   }
   const command = args[0]!;
@@ -705,7 +724,6 @@ export async function main(args: readonly string[], deps: CliDeps = {}): Promise
   }
   if (command === 'login') return await printSignIn(parsed, deps);
   if (command === 'owner-name') {
-    if (process.env.MADARCH_RUN_TOKEN !== undefined) return printRefusal('Owner names are configured by the local installation operator.', false);
     return await ownerNameCommand(parsed.words, productHomeOf(home));
   }
   if (command === 'stop') return stopDaemon({ home });
@@ -730,10 +748,9 @@ async function fillRoleCommand(rest: readonly string[]): Promise<number> {
   return await runFillRole({
     knowledgeRoot: root === undefined || root === '' ? knowledgeRootOf(home) : root,
     ...(Number.isInteger(parent) && parent > 1 ? { parentPid: parent } : {}),
-    // The settings of the home this role serves: `madarch init --home <products home>` writes its isolation answer beside
-    // that home (`dirname(home)/settings.json`), so the role must read the settings from there and not from the account's
-    // own madarch home, which a `--home` run never touches (ALX-3285).
-    env: { ...process.env, MADARCH_HOME: dirname(home) },
+    // The settings of the home this role serves live beside that home; `MADARCH_HOME` stays the account's own for tools
+    // and agents (ALX-3285, ALX-4236).
+    settingsEnv: settingsEnvForProductsHome(home),
     // The process that owns the binary opens the stores it works: the role itself holds no connection (decision 0033, 3).
     openStore: async (databaseFolder) => await createDatabaseOwner({ store: databaseFolder, connectOnly: true }),
   });
@@ -976,16 +993,16 @@ async function askLanguage(): Promise<CommandLanguage> {
 async function isolationChoice(parsed: Parsed, language: CommandLanguage, home: string): Promise<void> {
   if (parsed.json === true || !(process.stdin.isTTY && process.stdout.isTTY)) return;
   const { readPluginsUnconfined, writePluginsUnconfined } = await import('../knowledge/settings.js');
-  // The settings file of a products home stands in the madarch home that holds it.
-  const env = { ...process.env, MADARCH_HOME: dirname(home) };
-  if (readPluginsUnconfined(env) !== undefined) return;
+  // The settings file of a products home stands beside that home; the probe keeps the account's madarch home for tools.
+  const settingsEnv = settingsEnvForProductsHome(home);
+  if (readPluginsUnconfined(settingsEnv) !== undefined) return;
   const { probePluginSandbox } = await import('../plugin/sandbox-probe.js');
-  const probe = await probePluginSandbox({ env });
+  const probe = await probePluginSandbox({ env: process.env });
   if (probe.state === 'confined') return;
   const words = initWords(language);
   console.log(words.isolationQuestion(probe.reason));
   const answer = await askIsolation(language);
-  try { writePluginsUnconfined(env, answer); }
+  try { writePluginsUnconfined(settingsEnv, answer); }
   catch (error) { console.error(`the isolation answer could not be remembered: ${(error as Error).message}`); }
 }
 

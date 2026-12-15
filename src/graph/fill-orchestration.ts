@@ -218,7 +218,7 @@ export interface UnitPlanRecord {
   readonly plannedAt: number;
   /**
    * The versions the unit's cache key held when it was planned: the stage's `id@version` and its own prompt,
-   * answer-schema and model versions (`stageCacheVersions`). Absent for a plan row a build before this recorded
+   * answer-schema and model versions (`stageCacheVersions`), plus the agent input hash where selected. Absent for a plan row a build before this recorded
    * none, which a run reports as an unknown version rather than as an unchanged one.
    */
   readonly cacheVersions?: Readonly<Record<string, string>>;
