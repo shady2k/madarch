@@ -319,9 +319,13 @@ async function exerciseGlossary(retirementOnly: boolean) {
   const store = productStoreFolder(f.product, knowledgeRoot);
   const wiki = browserEnabled;
   const shots = process.env['MADARCH_WIKI_SHOTS'] ?? '/work/shots';
+  const appFolder = wiki ? join(import.meta.dir, '../wiki/app/dist') : join(f.root, 'wiki-app');
+  if (!wiki) {
+    mkdirSync(appFolder);
+    writeFileSync(join(appFolder, 'index.html'), '<!doctype html><title>Fixture wiki</title>');
+  }
   const server = await startPreparedServer({
-    productFolder: f.product, knowledgeRoot, port: 0, fillProcess: false, env,
-    ...(wiki ? { appFolder: join(import.meta.dir, '../wiki/app/dist') } : {}),
+    productFolder: f.product, knowledgeRoot, appFolder, port: 0, fillProcess: false, env,
   });
   const owner = await createDatabaseOwner({ store: storeDatabasePath(store), connectOnly: true });
   const queue = await openFillRunQueue(owner);

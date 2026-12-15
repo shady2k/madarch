@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { chmodSync, mkdirSync, readFileSync, renameSync, utimesSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { runFill } from '../src/fill/run.js';
@@ -286,7 +286,10 @@ test('addressed fill checks merge waiting consumers and admit only consumers who
   const knowledgeRoot = knowledgeRootOf(f.home);
   const store = productStoreFolder(f.product, knowledgeRoot);
   const env = { ...process.env, MADARCH_HOME: f.home };
-  const server = await startPreparedServer({ productFolder: f.product, knowledgeRoot, fillProcess: false, port: 0, env });
+  const appFolder = join(dirname(f.home), 'wiki-app');
+  mkdirSync(appFolder);
+  writeFileSync(join(appFolder, 'index.html'), '<!doctype html><title>Fixture wiki</title>');
+  const server = await startPreparedServer({ productFolder: f.product, knowledgeRoot, appFolder, fillProcess: false, port: 0, env });
   const owner = await createDatabaseOwner({ store: storeDatabasePath(store), connectOnly: true });
   const queue = await openFillRunQueue(owner);
   const post = (path: string, input: object) => browserFetch(server.url + path, {
