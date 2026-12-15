@@ -16,7 +16,7 @@ import {readKindAssertions} from '../src/graph/records.js';
  * process's database owner, the state machines' store and the pg-boss
  * queue on that same owner.
  */
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { Type } from 'typebox';
 import { requestStorePreparation, withStorePreparationOwner } from '../src/product/store-preparation.js';
 import { createPgBossQueue } from '../src/adapters/pg-boss-queue.js';
@@ -1108,6 +1108,45 @@ describe('the human-edit guard', () => {
   });
 
 describe('driving a whole run', () => {
+  test('claims only the ready units while later stages are planned and skips claims after settlement', async () => {
+    const { world: opened, runId } = await plannedWorld({ registry: basicRegistry(), limits: { maxInFlight: 2 } });
+    const claim = spyOn(opened.queue, 'claim');
+    try {
+      const first = await driveRun(opened.orchestrator, { runId, workers: 16, maxPasses: 1 });
+      expect(claim).toHaveBeenCalledTimes(2);
+      expect(first.work).toBe(2);
+      expect((await readRunUnits(opened.owner, runId)).filter(unit => unit.state === 'planned')).toHaveLength(2);
+      expect((await driveRun(opened.orchestrator, { runId, workers: 16 })).run.state).toBe('succeeded');
+      claim.mockClear();
+      expect((await driveRun(opened.orchestrator, { runId, workers: 16 })).settled).toBe(true);
+      expect(claim).not.toHaveBeenCalled();
+    } finally {
+      claim.mockRestore();
+    }
+  });
+
+  test('probes the queue once while multiple retries are waiting for the clock', async () => {
+    const registry = new StageRegistry().register(fakeStage('snapshot', {
+      plan: () => ({ units: ['src', 'docs'].map(id => ({ id, scope: id })), coverage: 'planned' }),
+      execute: () => { throw new Error('transient producer failure'); },
+      defaults: { ...DEFAULT_STAGE_DEFAULTS, concurrency: 2 },
+    }));
+    const { world: opened, runId } = await plannedWorld({ registry, limits: { retryDelayMs: 10_000 } });
+    expect((await driveRun(opened.orchestrator, { runId, workers: 2, maxPasses: 1 })).work).toBe(2);
+    expect((await readRunUnits(opened.owner, runId)).map(unit => unit.state)).toEqual(['retry_wait', 'retry_wait']);
+    const claim = spyOn(opened.queue, 'claim');
+    try {
+      const waiting = await driveRun(opened.orchestrator, { runId, workers: 16, maxPasses: 1 });
+      expect(waiting.settled).toBe(false);
+      expect(claim).toHaveBeenCalledTimes(1);
+      expect((await readRunUnits(opened.owner, runId)).map(unit => [unit.state, unit.context.attempt])).toEqual([
+        ['retry_wait', 1], ['retry_wait', 1],
+      ]);
+    } finally {
+      claim.mockRestore();
+    }
+  });
+
   test('planning, admission, three stages and one publication per generation, with no sleeps', async () => {
     const { world: opened, runId } = await plannedWorld({ registry: basicRegistry() });
     const driven = await driveRun(opened.orchestrator, { runId, workers: 2 });

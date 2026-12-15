@@ -3695,6 +3695,8 @@ interface SchedulerOutcome {
   /** The run as it stands after the pass. */
   readonly run: RunRecord;
   readonly admitted: number;
+  /** Units that are ready for a worker in the settlement snapshot. */
+  readonly ready: number;
   readonly swept: number;
   /** The generations the pass found stale and replaced. */
   readonly stale: number;
@@ -3757,7 +3759,7 @@ export async function schedulerPass(orchestrator: FillOrchestrator, options: { r
     stopHeartbeat(orchestrator);
     const settlement = await settleRun(orchestrator, options, state);
     tick('settle');
-    return { run: settlement.run, admitted: 0, swept: 0, stale: 0, settlement, refused: [], moved: false, guarded: [], reused: [], foundNothing: [], units: 0, ms: elapsed(), phases: { ...phases } };
+    return { run: settlement.run, admitted: 0, ready: 0, swept: 0, stale: 0, settlement, refused: [], moved: false, guarded: [], reused: [], foundNothing: [], units: 0, ms: elapsed(), phases: { ...phases } };
   }
   const control = await orchestrator.control(run.runId, options.eligible !== undefined);
   if (control === 'stopped') {
@@ -3765,12 +3767,12 @@ export async function schedulerPass(orchestrator: FillOrchestrator, options: { r
     if (cancelled.run.state === 'cancelled' && options.eligible === undefined) await clearRunControl(database, run.runId, 'stop');
     tick('read');
     const refusal = cancelled.settlement.refusal;
-    return { run: cancelled.run, admitted: 0, swept: cancelled.cancelledUnits.length, stale: 0, settlement: cancelled.settlement, refused: cancelled.lapsed && refusal ? [{ unitId: '', ...refusal }] : cancelled.refused, moved: !cancelled.lapsed, guarded: [], reused: [], foundNothing: [], units: 0, ms: elapsed(), phases: { ...phases } };
+    return { run: cancelled.run, admitted: 0, ready: 0, swept: cancelled.cancelledUnits.length, stale: 0, settlement: cancelled.settlement, refused: cancelled.lapsed && refusal ? [{ unitId: '', ...refusal }] : cancelled.refused, moved: !cancelled.lapsed, guarded: [], reused: [], foundNothing: [], units: 0, ms: elapsed(), phases: { ...phases } };
   }
   if (control === 'paused' && run.state === 'running') {
     const settlement = await pauseRun(orchestrator, options);
     tick('read');
-    return { run: settlement.run, admitted: 0, swept: 0, stale: 0, settlement, refused: [], moved: true, guarded: [], reused: [], foundNothing: [], units: 0, ms: elapsed(), phases: { ...phases } };
+    return { run: settlement.run, admitted: 0, ready: 0, swept: 0, stale: 0, settlement, refused: [], moved: true, guarded: [], reused: [], foundNothing: [], units: 0, ms: elapsed(), phases: { ...phases } };
   }
   // The run's size, for the pass timing: a count is what tells a pass that costs what it does from one
   // that costs what the run holds. The ordinary graph supplies the run-unit membership.
@@ -3825,7 +3827,7 @@ export async function schedulerPass(orchestrator: FillOrchestrator, options: { r
         guarded.push(stageId);
         const blocked = await blockRun(orchestrator, { runId: run.runId, reason: `human-edit-wins: the published output of stage ${stageId} was edited by a person, and the run waits for that review` });
         tick('guard');
-        return { run: blocked.run, admitted: admission.admittedNow, swept: swept.swept.length, stale: 0, settlement: blocked, refused, moved: true, guarded, reused: waveReused, foundNothing: waveFoundNothing, units: unitsInRun, ms: elapsed(), phases: { ...phases } };
+        return { run: blocked.run, admitted: admission.admittedNow, ready: 0, swept: swept.swept.length, stale: 0, settlement: blocked, refused, moved: true, guarded, reused: waveReused, foundNothing: waveFoundNothing, units: unitsInRun, ms: elapsed(), phases: { ...phases } };
       }
     }
   }
@@ -3848,6 +3850,7 @@ export async function schedulerPass(orchestrator: FillOrchestrator, options: { r
   return {
     run: settlement.run,
     admitted: admission.admittedNow,
+    ready: countIn((cached ?? staleSnapshot).units, ['ready']),
     swept: swept.swept.length,
     stale: stale.invalidated.length,
     settlement,
@@ -3929,9 +3932,9 @@ export async function driveRun(
       if (refusal.unitId === '' && !refused.some((held) => held.code === refusal.code && held.reason === refusal.reason)) refused.push({ code: refusal.code, reason: refusal.reason });
     }
     if (pass.settlement.refusal?.code === 'fill-orchestrator/claim-lapsed') return { run, passes, work, settled: false, stoppedBecause: pass.settlement.refusal.reason, reused, foundNothing, refused };
-    if (run.state === 'paused') return { run, passes, work, settled: true, reused, foundNothing, refused };
+    if (run.state === 'paused' || isFinalRunState(run.state)) return { run, passes, work, settled: true, reused, foundNothing, refused };
     const workStarted = performance.now();
-    const slots = Math.min(Math.ceil(workers), Math.max(1, pass.settlement.evidence.runnable));
+    const slots = Math.min(Math.ceil(workers), Math.max(1, pass.ready));
     // Admission has already applied dependencies and producer limits. Each worker claims
     // through the existing queue, and a failed worker cannot leave another claim in flight.
     const outcomes = await Promise.allSettled(Array.from({ length: slots }, (_, worker) =>
@@ -3944,7 +3947,6 @@ export async function driveRun(
     work += claimedThisPass;
     const workMs = performance.now() - workStarted;
     annotateSpan({ 'madarch.claimed': claimedThisPass, 'madarch.workMs': Math.round(workMs) });
-    if ((TERMINAL_RUN_STATES as readonly string[]).includes(run.state)) return { run, passes, work, settled: true, reused, foundNothing, refused };
     if (claimedThisPass === 0 && !pass.moved) {
       // A pass that moved nothing while the run still owes work is a run held by a state its own claims cannot
       // reach: name the counts the loop waited on, so the 5 s wait that follows is not a silence.

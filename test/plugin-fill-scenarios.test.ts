@@ -292,7 +292,7 @@ test('addressed fill checks merge waiting consumers and admit only consumers who
   const post = (path: string, input: object) => browserFetch(server.url + path, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input),
   });
-  const run = async (selected: string[], contract: ReturnType<typeof writeContractOf>) => {
+  const run = async (selected: string[], contract: ReturnType<typeof writeContractOf>, sink?: ProgressSink) => {
     const input = { selected, pluginsOnly: true, retries: 2 };
     const preview = await post('/api/fill-plans', input);
     expect(preview.status, await preview.clone().text()).toBe(200);
@@ -310,7 +310,7 @@ test('addressed fill checks merge waiting consumers and admit only consumers who
       product: f.product, home: f.home, store, database: owner, runId,
       steps: ['plugin-turns'], targets: admission.targets, manifestPoint: admission.manifestPoint,
       admission, verifyAdmission: true, releaseHashes: f.releaseHashes,
-      workers: 2,
+      workers: 2, sink,
       claim: { queueService: queue, queue: FILL_RUN_QUEUE, job },
       limits: { retries: 2, retryDelayMs: 1 },
       prepareContract: async contract => { await prepareTestStore(owner, { contract }); },
@@ -334,7 +334,27 @@ test('addressed fill checks merge waiting consumers and admit only consumers who
     const rows = async (kind: string) => (await owner.transaction('snapshot', tx =>
       readKindsAssertions(tx, [{ sort: 'vertex', kind, fields: [] }], { contract })))[0];
     const targets = ['First', 'Second', 'Third', 'Independent'];
-    const detail = await run(targets, contract);
+    const independentId = 'plugin-turns/independent:Independent';
+    const prerequisitesIds = ['plugin-turns/scenarios:Parent', 'plugin-turns/scenarios:Other'];
+    const started = new Set<string>();
+    const overlap = Promise.withResolvers<void>();
+    const detail = await run(targets, contract, async event => {
+      if (event.kind !== 'unit-started' || (event.unitId !== independentId && !prerequisitesIds.includes(event.unitId))) return;
+      started.add(event.unitId);
+      // A fenced worker has started. Hold it until the other branch's worker starts.
+      if (started.has(independentId) && prerequisitesIds.some(id => started.has(id))) overlap.resolve();
+      const timeout = new AbortController();
+      try {
+        await Promise.race([
+          overlap.promise,
+          delay(15_000, undefined, { signal: timeout.signal }).then(() => {
+            throw new Error(`Expected the independent and prerequisite workers to overlap. Started: ${[...started].join(', ')}`);
+          }),
+        ]);
+      } finally {
+        timeout.abort();
+      }
+    });
     const { runId } = detail;
     const checks = detail.steps.filter(step => step.addedCheck !== null);
     expect(detail.steps.filter(step => step.failure !== undefined)).toEqual([]);
