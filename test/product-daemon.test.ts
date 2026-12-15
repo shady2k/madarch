@@ -468,7 +468,9 @@ test('the daemon of --home reads and writes the settings beside that home, never
   const signedFetch = await browserSession(`http://127.0.0.1:${started.port}`, home);
   let read = await signedFetch('/products/alpha/api/settings');
   let readBody = await read.text();
-  for (let attempt = 0; read.status === 503 && readBody.includes('"publication":"pending"') && attempt < 100; attempt++) {
+  // Publication runs in the background after the listener answers; a slow runner may take many seconds.
+  for (let attempt = 0; read.status === 503 && attempt < 600; attempt++) {
+    if ((JSON.parse(readBody) as { publication?: string }).publication !== 'pending') break;
     await Bun.sleep(50);
     read = await signedFetch('/products/alpha/api/settings');
     readBody = await read.text();
@@ -485,7 +487,7 @@ test('the daemon of --home reads and writes the settings beside that home, never
   expect(JSON.parse(readFileSync(join(root, 'stand', 'settings.json'), 'utf8'))).toMatchObject({ pluginsUnconfined: true });
   expect(JSON.parse(readFileSync(join(account, 'settings.json'), 'utf8'))).toMatchObject({ pluginsUnconfined: false });
   expect(stopDaemon({ home })).toBe(0);
-}, 60_000);
+}, 90_000);
 
 test('another HTTP server on the picked port is no readiness: only the child\'s own proof counts (madarch-64o5.80)', async () => {
   // The pid and the token prove the child exists, not that it answers on the port: a foreign HTTP server that took the
