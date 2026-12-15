@@ -67,7 +67,7 @@ export async function settleAgentFacts(turn: AgentFileTurn, host: {
   const hasFacts = submitted.vertices.length + submitted.edges.length > 0;
   const validMarker = marker === 'complete' || marker === 'partial' || marker === 'none';
   if (!hasFacts && turn.stopReason === 'end_turn' && turn.bound === undefined && (!turn.usageReported || !validMarker)) {
-    const lines = validMarker ? [] : marker.split(/\r?\n/u).map(line => line.trim()).filter(Boolean);
+    const lines = validMarker ? [] : marker.split('\n').map(line => line.trim()).filter(Boolean);
     const diagnostic = lines.find(line => !line.startsWith('Warning:')) ?? lines[0];
     throw new AgentFactTurnFailure(diagnostic ?? (turn.usageReported
       ? 'The agent returned no coverage marker.'
