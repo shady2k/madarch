@@ -387,9 +387,18 @@ function SearchBox({ base, open, navigation, language }: { readonly base: string
     document.addEventListener('pointerdown', outside, true);
     return () => { document.removeEventListener('pointerdown', outside, true); };
   }, [shown]);
-  const ask = (value: string): void => {
+  const cancelSuggestions = (): void => {
     if (timer.current !== null) clearTimeout(timer.current);
+    timer.current = null;
     request.current?.abort();
+  };
+  const closeSearch = (): void => {
+    cancelSuggestions();
+    setShown(false);
+    setActive(-1);
+  };
+  const ask = (value: string): void => {
+    cancelSuggestions();
     const pending = new AbortController();
     request.current = pending;
     timer.current = setTimeout(() => {
@@ -406,7 +415,7 @@ function SearchBox({ base, open, navigation, language }: { readonly base: string
   };
   const goResults = (): void => {
     if (text.trim() === '') return;
-    setShown(false);
+    closeSearch();
     open(`/p/search?text=${encodeURIComponent(text.trim())}`);
   };
   const words = text.trim();
@@ -443,13 +452,12 @@ function SearchBox({ base, open, navigation, language }: { readonly base: string
             event.preventDefault();
             const chosen = active >= 0 ? rows[active] : undefined;
             if (chosen === undefined) { goResults(); return; }
-            setShown(false);
+            closeSearch();
             open(chosen.href);
             return;
           }
           if (event.key === 'Escape') {
-            setShown(false);
-            setActive(-1);
+            closeSearch();
             if (toggle.current?.getClientRects().length) toggle.current.focus();
           }
         }}
@@ -462,7 +470,7 @@ function SearchBox({ base, open, navigation, language }: { readonly base: string
         ? <SearchResults data-testid="search-results"><Paragraph data-testid="search-empty">{t('knowledge.searchEmpty', { text: words })}</Paragraph></SearchResults>
         : null}
       {shown && failed === undefined && groups !== undefined && groups.length > 0
-        ? <GroupsOf groups={groups} base={base} active={active} total={total} open={(path) => { setShown(false); open(path); }} resultsHref={words === '' ? undefined : `/p/search?text=${encodeURIComponent(words)}`} />
+        ? <GroupsOf groups={groups} base={base} active={active} total={total} open={(path) => { closeSearch(); open(path); }} resultsHref={words === '' ? undefined : `/p/search?text=${encodeURIComponent(words)}`} />
         : null}
     </SearchContainer>
   );

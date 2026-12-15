@@ -577,6 +577,7 @@ test('Enter in the toolbar opens the results page and searches the submitted wor
       field.dispatchEvent(new Event('input', { bubbles: true }));
     });
     await act(async () => { field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+    await act(async () => { await Bun.sleep(220); });
     await settle();
 
     expect(window.location.pathname + window.location.search).toBe('/p/search?text=repository');
