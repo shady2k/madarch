@@ -899,9 +899,6 @@ async function crossRunDecision(
       return { state: 'plan', cause: 'the previous result was incomplete' };
     }
   }
-  if (key.versions['agent-execution'] === '') {
-    return { state: 'unknown', cause: 'the agent execution settings are not fully resolved' };
-  }
   if (unit === null) return { state: 'plan', cause: 'no previous generation' };
   if (unit.state === 'stale') return { state: 'plan', cause: 'the previous generation is stale' };
   if (unit.state !== 'published') {
@@ -909,6 +906,9 @@ async function crossRunDecision(
     return owner === null || ENDED_RUN_STATES.includes(owner.state)
       ? { state: 'plan', cause: 'the previous run ended without publishing this generation' }
       : { state: 'unknown', cause: 'another fill owns the current generation' };
+  }
+  if (key.versions['agent-execution'] === '') {
+    return { state: 'unknown', cause: 'the agent execution settings are not fully resolved' };
   }
   if (stage.finalizesDeferred !== undefined) {
     const { open } = settlement ?? await readDeferredSettlement(orchestrator.database, unit);

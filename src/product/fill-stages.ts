@@ -6,7 +6,7 @@ import { addressedCheckProducer } from '../model/fill-addressed-check.js';
  */
 import { applicabilitySnapshotOf, storedApplicability } from '../graph/applicability.js';
 import { writeContractOf } from '../graph/graph-writes.js';
-import { validateFillStepPlan } from '../knowledge/fill-steps.js';
+import { fillStepDependencyOrder, validateFillStepPlan } from '../knowledge/fill-steps.js';
 import { prepareFillAdmission } from '../knowledge/fill-plan.js';
 import { admittedDeclarations, FillPlanChanged, type FillAdmission } from '../fill/admission.js';
 import { execFileSync } from 'node:child_process';
@@ -238,8 +238,11 @@ async function wireStagesFill(options: StagesFillOptions, preview?: { readonly a
   }
   const executor = preview === undefined ? {
     agent: recordedExecutor?.agent ?? agent?.adapter.id, model: recordedExecutor?.model ?? agent?.preferences?.model,
-    reasoning: recordedExecutor?.reasoning ?? agent?.preferences?.reasoning ?? (agent?.reasoningUnavailable === true ? null : undefined),
-    adapterRevision: agent?.adapterRevision,
+    reasoning: recordedExecutor?.reasoning
+      ?? (recordedExecutor?.reasoningUnavailable === true
+        ? null
+        : agent?.preferences?.reasoning ?? (agent?.reasoningUnavailable === true ? null : undefined)),
+    adapterRevision: recordedExecutor?.adapterRevision ?? agent?.adapterRevision,
   } : {
     agent: admission?.executor.agent, model: admission?.executor.model,
     reasoning: admission?.executor.reasoning ?? (admission?.reasoningUnavailable === true ? null : undefined),
@@ -384,12 +387,20 @@ async function wireStagesFill(options: StagesFillOptions, preview?: { readonly a
     const limit = admission?.settings.maxUnits ?? definitions.length;
     const bounded = new Set(definitions.slice(0, limit).map(step => unitIdFor(step.stage, step.id)));
     const candidates = new Map(definitions.map(step => [unitIdFor(step.stage, step.id), step]));
+    const dependencyOrder = fillStepDependencyOrder(definitions, `${manifest?.file ?? import.meta.path}:1`);
+    const positions = new Map(dependencyOrder.map((key, index) => [key, index]));
     const verdicts = new Map<string, FillForecast>();
     const reads = { database: { transaction: options.database.transaction.bind(options.database), graphContract: contract },
       registry, graph: async (ref: UnitRef, tx?: Parameters<ProductFillWiring['graph']>[1]) => await wiring.graph(ref, tx),
       inputs: async (ref: UnitRef) => await wiring.inputs(ref) };
-    for (const step of [...steps].sort((a, b) => a.order - b.order)) {
+    const byDependency = steps.toSorted((left, right) =>
+      (positions.get(left.stepKey) ?? steps.length) - (positions.get(right.stepKey) ?? steps.length));
+    for (const step of byDependency) {
       const definition = candidates.get(step.unitId);
+      if (step.stage === PLUGIN_TURN_STAGE_ID && definition?.id === FINALIZE_RETIREMENTS_UNIT) {
+        verdicts.set(step.stepKey, { state: 'plan', cause: 'retirements are finalized separately for each run' });
+        continue;
+      }
       const decision = definition === undefined || step.kind === null || unread.length > 0 || !bounded.has(step.unitId) || (step.plugin !== null && !locks.has(step.plugin))
         ? { state: 'unknown' as const, cause: 'the complete unit scope is resolved at launch' }
         : await predictUnitReuse(reads, {

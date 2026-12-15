@@ -235,9 +235,12 @@ test('each agent execution input invalidates the agent alone and a legacy genera
     return result;
   }
   try {
+    const ref = { stageId: 'plugin-turns', stageUnitId: 'agent', unitId: 'plugin-turns/agent', scope: 'agent', generation: 1 };
+    inputs.set('agent', '');
+    expect(await predictUnitReuse(orchestrator, ref)).toEqual({ state: 'plan', cause: 'no previous generation' });
+    inputs.set('agent', JSON.stringify(fingerprint));
     await plan('first');
     expect((await driveRun(orchestrator, { runId: 'first', workers: 4 })).run.state).toBe('succeeded');
-    const ref = { stageId: 'plugin-turns', stageUnitId: 'agent', unitId: 'plugin-turns/agent', scope: 'agent', generation: 1 };
     expect(await predictUnitReuse(orchestrator, ref)).toEqual({ state: 'reuse' });
     for (const key of keys) {
       inputs.set('agent', JSON.stringify({ ...fingerprint, [key]: 'changed' }));

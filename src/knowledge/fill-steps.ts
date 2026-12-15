@@ -47,7 +47,11 @@ function fillStepTopology(definitions: readonly FillStepDefinition[], location: 
     throw new FillPlanConflict(`${location}: Fill step dependency cycle blocks ${blocked.map(step => step.stepKey).join(', ')}`);
   }
 
-  return ordered;
+  return { ordered, dependencyOrder: ready };
+}
+
+export function fillStepDependencyOrder(definitions: readonly FillStepDefinition[], location: string): readonly string[] {
+  return fillStepTopology(definitions, location).dependencyOrder;
 }
 
 export function countFillSteps(steps: readonly FillStep[]) {
@@ -79,13 +83,13 @@ export function projectFillSteps(
   initialDefinitions: readonly FillStepDefinition[] = definitions,
   addedDefinitions: readonly FillStepDefinition[] = [],
 ): FillStep[] {
-  const initial = fillStepTopology(initialDefinitions, location).map(step => step.stepKey);
+  const initial = fillStepTopology(initialDefinitions, location).ordered.map(step => step.stepKey);
   const rank = new Map(initial.map((key, index) => [key, index]));
   for (const step of addedDefinitions) {
     const key = fillStepKey(step.stage, step.id);
     if (!rank.has(key)) rank.set(key, rank.size);
   }
-  const topology = fillStepTopology(definitions, location);
+  const { ordered: topology } = fillStepTopology(definitions, location);
   for (const step of topology) if (!rank.has(step.stepKey)) rank.set(step.stepKey, rank.size);
   const steps = topology.map(({ stage, id, plugin, kind, stepKey, dependsOn, addedCheck, forecast }): FillStep => {
     const order = rank.get(stepKey)!;

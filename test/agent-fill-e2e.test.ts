@@ -693,8 +693,9 @@ ${stdout.slice(-4_000)}`);
     const deterministic = same.steps.find(step => step.executorType === 'plugin' && step.forecast?.state === 'reuse');
     if (deterministic === undefined) throw new Error(`No reusable deterministic root in ${JSON.stringify(same.steps.map(step => [step.unitId, step.forecast]))}`);
     const termForecast = same.steps.find(step => step.unitId === termUnit)?.forecast;
-    if (termForecast === undefined) throw new Error('The term root reported no reuse forecast.');
-    expect(termForecast.state).not.toBe('plan');
+    expect(termForecast).toEqual({ state: 'reuse' });
+    expect(same.steps.find(step => step.unitId === 'plugin-turns/finalize-retirements')?.forecast)
+      .toMatchObject({ state: 'plan' });
     expect((await prepare(modelA)).steps.find(step => step.unitId === termUnit)?.forecast).toEqual({
       state: 'plan', cause: 'the agent executor or its revisions changed',
     });
@@ -710,8 +711,9 @@ ${stdout.slice(-4_000)}`);
         await page.waitForSelector(selector);
         const row = await page.$eval(selector, element => (element as HTMLElement).innerText);
         expect(row).toMatch(/Will be reused|Переиспользуется/u);
-        expect(await page.$eval('[data-step-key*="agent-fill:doc.term"]', element => element.getAttribute('data-forecast')))
-          .toBe(termForecast.state);
+        const termRow = await page.waitForSelector('[data-step-key*="agent-fill:doc.term"][data-forecast="reuse"]');
+        expect(await termRow?.evaluate(element => (element as HTMLElement).innerText))
+          .toMatch(/Will be reused|Переиспользуется/u);
       } finally {
         await page.close();
       }
@@ -720,10 +722,6 @@ ${stdout.slice(-4_000)}`);
     const inherited = (await readProgress(owner, reusedRun)).filter(event => event.kind === 'unit-inherited').map(event => event.unitId);
     expect(inherited).toContain(deterministic.unitId);
     expect(inherited, JSON.stringify(same.steps.map(step => [step.unitId, step.forecast]))).toContain(termUnit);
-    if (forecastBrowser) {
-      expect(observer.observations('prompt')).toEqual([modelB]);
-      return;
-    }
     const initial = await terms();
     expect(initial).toEqual([
       { id: expect.any(String), identifier: 'field-station', name: 'Station', definition: 'A Station is the field instrument that submits an observation.' },
