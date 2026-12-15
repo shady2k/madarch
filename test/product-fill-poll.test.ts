@@ -573,8 +573,10 @@ test('a stale store stamp read never moves the reader back or drops the cached c
   try {
     await runInTrace(trace, () => reader.status());
   } finally { closeTrace(trace); }
-  const spans = readFileSync(trace.file, 'utf8').trim().split('\n').map(line => JSON.parse(line) as { name: string });
-  expect(spans.filter(span => ['graph.records.batch', 'graph.assertions.read'].includes(span.name)).map(span => span.name)).toEqual([]);
+  const spans = readTraceSpans(trace.file);
+  const reads = ['graph.assertions.read', 'graph.records.batch'].filter(name =>
+    spans.some(span => span.name === name || Number(span.attributes[`agg.${name}.count`] ?? 0) > 0));
+  expect(reads).toEqual([]);
 }, 60_000);
 
 test('a page that opens while the catalogue is publishing hears the store once it can be read', async () => {
