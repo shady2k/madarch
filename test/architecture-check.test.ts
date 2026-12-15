@@ -10,6 +10,7 @@ import { pluginEntryViolations } from '../scripts/check/architecture/reachabilit
 import { baseGuard, baseGuardPasses, baseGuardProblemLines } from '../scripts/check/architecture/base-guard.js';
 import { IMPORT_CYCLE_LIST, renderCycleList } from '../scripts/check/architecture/import-cycles.js';
 import { commandSource, commandSourceViolations, routeSourceViolations, SERVICE_COMMANDS, sourceRoutes } from '../scripts/check/architecture/surfaces.js';
+import { importPathOf } from '../scripts/check/architecture/sources.js';
 import type { ArchitectureRule, ListedViolation } from '../scripts/check/architecture/violation.js';
 
 /**
@@ -1514,6 +1515,13 @@ describe('the reads and names of decision 0036, section 8', () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  test('an import path resolves the same from a Windows module path (ALX-4261)', () => {
+    const specifier = '../sql-driver.js';
+    expect(importPathOf('src/adapters/database-owner.ts', specifier)).toBe('/src/sql-driver.js');
+    expect(importPathOf('src\\adapters\\database-owner.ts', specifier)).toBe('/src/sql-driver.js');
+    expect(importPathOf('src\\adapters\\sub\\use.ts', '../sql-driver.js')).toBe('/src/adapters/sql-driver.js');
   });
 
   test('a plugin module and an export only a test reaches are the product\'s dead code (ALX-3183, review finding 4)', async () => {
