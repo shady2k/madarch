@@ -10,6 +10,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DrawingSurface, EmbeddedFrame } from '../ui/drawing.js';
+import { watchColorScheme } from "../../lib/color-scheme.js";
 import { readDiagramTheme, type DiagramTheme } from '../diagram-theme.js';
 
 const MAX_FITTED_FRAME_HEIGHT = 900;
@@ -101,11 +102,7 @@ export function ArchifyPane({ src, root, base = '', open, onDocument, onDraw, on
     if (size !== undefined && size.width > 0 && size.height > 0) onDraw();
     else if (onDocument === undefined) onFailure(t('knowledge.diagramFailed'));
   }, [loaded, height, fitHeight, onDraw, onFailure, onDocument, t]);
-  useEffect(() => {
-    const scheme = window.matchMedia('(prefers-color-scheme: dark)');
-    scheme.addEventListener('change', paint);
-    return () => scheme.removeEventListener('change', paint);
-  }, []);
+  useEffect(() => watchColorScheme(paint), []);
   const pending = hidden || (fitHeight && height === undefined);
   return (
     <DrawingSurface variant={fitHeight ? 'erd-frame' : 'frame'} data-testid="archify-pane" data-hidden={pending || undefined} aria-hidden={pending || undefined}>

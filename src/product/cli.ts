@@ -29,7 +29,7 @@ import { operations } from '../operations/registry.js';
 import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { createInterface } from 'node:readline/promises';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { STARTER_TEMPLATES, starterTemplateIds, starterTemplateOf, templateMenuLines } from '../knowledge/starter-templates.js';
 import { listProducts, type ProductList } from './list.js';
 import { runningVersion } from './version.js';
@@ -42,7 +42,7 @@ import type { LifecycleOutcome, RepoConnectMode } from './lifecycle.js';
 import { hasAttemptContext } from '../operations/attempt-context.js';
 import { readProductLocation } from './manifest.js';
 import { runGit } from './git.js';
-import { productsHome, settingsEnvForProductsHome, shellWord, type DraftEnv } from './home.js';
+import { productsHome, shellWord, type DraftEnv } from './home.js';
 import { readSlowRequests, readTraceReport, renderTraceReport } from '../obs/trace-report.js';
 import { readFillProgress, type FillProgress } from '../obs/progress.js';
 
@@ -748,9 +748,10 @@ async function fillRoleCommand(rest: readonly string[]): Promise<number> {
   return await runFillRole({
     knowledgeRoot: root === undefined || root === '' ? knowledgeRootOf(home) : root,
     ...(Number.isInteger(parent) && parent > 1 ? { parentPid: parent } : {}),
-    // The settings of the home this role serves live beside that home; `MADARCH_HOME` stays the account's own for tools
-    // and agents (ALX-3285, ALX-4236).
-    settingsEnv: settingsEnvForProductsHome(home),
+    // The settings of the home this role serves: `madarch init --home <products home>` writes its isolation answer beside
+    // that home (`dirname(home)/settings.json`), so the role must read the settings from there and not from the account's
+    // own madarch home, which a `--home` run never touches (ALX-3285).
+    env: { ...process.env, MADARCH_HOME: dirname(home) },
     // The process that owns the binary opens the stores it works: the role itself holds no connection (decision 0033, 3).
     openStore: async (databaseFolder) => await createDatabaseOwner({ store: databaseFolder, connectOnly: true }),
   });
@@ -993,16 +994,16 @@ async function askLanguage(): Promise<CommandLanguage> {
 async function isolationChoice(parsed: Parsed, language: CommandLanguage, home: string): Promise<void> {
   if (parsed.json === true || !(process.stdin.isTTY && process.stdout.isTTY)) return;
   const { readPluginsUnconfined, writePluginsUnconfined } = await import('../knowledge/settings.js');
-  // The settings file of a products home stands beside that home; the probe keeps the account's madarch home for tools.
-  const settingsEnv = settingsEnvForProductsHome(home);
-  if (readPluginsUnconfined(settingsEnv) !== undefined) return;
+  // The settings file of a products home stands in the madarch home that holds it.
+  const env = { ...process.env, MADARCH_HOME: dirname(home) };
+  if (readPluginsUnconfined(env) !== undefined) return;
   const { probePluginSandbox } = await import('../plugin/sandbox-probe.js');
-  const probe = await probePluginSandbox({ env: process.env });
+  const probe = await probePluginSandbox({ env });
   if (probe.state === 'confined') return;
   const words = initWords(language);
   console.log(words.isolationQuestion(probe.reason));
   const answer = await askIsolation(language);
-  try { writePluginsUnconfined(settingsEnv, answer); }
+  try { writePluginsUnconfined(env, answer); }
   catch (error) { console.error(`the isolation answer could not be remembered: ${(error as Error).message}`); }
 }
 

@@ -179,6 +179,7 @@ export function App(): ReactElement {
   const highlightTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const navigationRequest = useRef(0);
   const [refreshFailed, setRefreshFailed] = useState(false);
+  const [failedNavigation, setFailedNavigation] = useState<string | null>(null);
   const [updated, setUpdated] = useState(0);
   const [failure, setFailure] = useState<Failure | null>(null);
   // The graph answered NO_MANIFEST: a product whose kinds manifest a fill has still to write (madarch-64o5.133).
@@ -303,7 +304,10 @@ export function App(): ReactElement {
       setNoManifest(false);
       setRefreshFailed(false);
       setBootstrap(read.bootstrap);
-      if (request === navigationRequest.current) setNavigation(read.navigation ?? null);
+      if (request === navigationRequest.current) {
+        setFailedNavigation(null);
+        setNavigation(read.navigation ?? null);
+      }
       setLastDataAt(Date.now());
       await adoptProductLanguage(read.bootstrap.language);
     });
@@ -316,13 +320,14 @@ export function App(): ReactElement {
       const read = await readNavigation(base, language, signal);
       if (signal.aborted || request !== navigationRequest.current) return;
       if (read.navigation === undefined) {
-        if (read.offline !== true) setRefreshFailed(true);
+        setFailedNavigation(frameKey);
         return;
       }
+      setFailedNavigation(null);
       setNavigation(read.navigation);
       setLastDataAt(Date.now());
     });
-  }, [base, language, queueNavigation, ready, streamOpened]);
+  }, [base, frameKey, language, queueNavigation, ready, streamOpened]);
 
   // The probe that lifts the calm state: the product read the server answers first, without touching the graph.
   useEffect(() => setConnectionProbe(async () => {
@@ -378,10 +383,10 @@ export function App(): ReactElement {
     setBusy(false);
   }, [readKey]);
 
-  const ask = useCallback((composition: PageComposition, variables: Record<string, unknown>, background: boolean): void => {
+  const ask = useCallback((composition: PageComposition, variables: Record<string, unknown>, requestedInBackground: boolean): void => {
     if (!ready) return;
     latestAsk.current = { key: readKey, composition, variables };
-    queuePage(async (signal) => {
+    queuePage(async (signal, background) => {
       if (!background) setBusy(true);
       const answer = await postQuery<Record<string, unknown>>(base, composition.operation, variables, signal);
       if (signal.aborted) return;
@@ -418,7 +423,7 @@ export function App(): ReactElement {
       const missing = address.page.id !== undefined && header !== undefined && data[header.id] === null;
       setFailure(missing ? { address: route, message: t('authored.missingEntity') } : null);
       setLoaded({ composition, variables, data, address: route, reader, missing, ...(subject === undefined ? {} : { subject }) });
-    });
+    }, requestedInBackground);
   }, [address, base, bootstrap, loadBootstrap, queuePage, readKey, reader, ready, route, t]);
 
   // One page view, one operation: the page is composed from the bootstrap and the address, then asked once.
@@ -493,8 +498,11 @@ export function App(): ReactElement {
     const previous = lastRecovery.current;
     if (previous.recovery === connection.recovery) return;
     lastRecovery.current = { generation: connection.generation, recovery: connection.recovery };
-    if (connection.generation === previous.generation && failedPage.current === readKey) refreshPage();
-  }, [connection.generation, connection.recovery, readKey, refreshPage]);
+    // An HTTP recovery already queues a bootstrap read, which also reads the navigation.
+    if (connection.generation !== previous.generation) return;
+    if (failedNavigation === frameKey) refreshNavigation();
+    if (failedPage.current === readKey) refreshPage();
+  }, [connection.generation, connection.recovery, failedNavigation, frameKey, readKey, refreshNavigation, refreshPage]);
 
   const replyToNotice = useCallback((notice: ChangeNotice): void => {
     const unknown = notice.moved === undefined && notice.kinds === undefined && notice.structure !== true;
@@ -519,10 +527,10 @@ export function App(): ReactElement {
       }, 2000);
     }
     if (fact) refreshNavigation();
-    if (unknown || (fact && !['run', 'runs', 'prepare'].includes(address.page.template ?? '')) || (address.home && noticeMoves(notice, 'run'))) {
+    if (unknown || (fact && !['run', 'runs', 'prepare'].includes(address.page.template ?? ''))) {
       refreshPage();
     }
-  }, [address.home, address.page.template, loadBootstrap, problems.reload, refreshNavigation, refreshPage]);
+  }, [address.page.template, loadBootstrap, problems.reload, refreshNavigation, refreshPage]);
 
   // The first snapshot arrives after the server starts listening, so a commit before subscription is in the first read.
   useChangeStream(base, replyToNotice, ready, () => { setStreamOpened(true); });
@@ -618,12 +626,12 @@ export function App(): ReactElement {
       role={role}
       leads={leads}
       problemsOpen={problems.data?.open ?? null}
-      productName={productName}
       grown={grown}
       changed={changedKinds}
     />
   );
   const [menuOpen, setMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   // A product that has no kinds manifest has no graph to ask: the frame names the file and the guide that writes one,
   // instead of the failure the empty catalogue would raise (madarch-64o5.133).
   if (bootstrap === null && !connection.offline && noManifest) {
@@ -651,17 +659,19 @@ export function App(): ReactElement {
   if (bootstrap === null) {
     return (
       <Stack layout={STACK_LAYOUT.shell} data-testid="wiki-loading">
-        <ShellSidebar loading aria-hidden="true"><ShellNavigationLoading /></ShellSidebar>
-        <ShellMain>
-          <ShellToolbarLoading />
-          <ShellScroll data-testid="shell-content">
-            <ShellDocument>
-              <ShellContent>
-                <PageLoading label={t('common.pageLoading')} />
-              </ShellContent>
-            </ShellDocument>
-          </ShellScroll>
-        </ShellMain>
+        <ShellToolbarLoading />
+        <ShellRow>
+          <ShellSidebar loading aria-hidden="true"><ShellNavigationLoading /></ShellSidebar>
+          <ShellMain>
+            <ShellScroll data-testid="shell-content">
+              <ShellDocument>
+                <ShellContent>
+                  <PageLoading label={t('common.pageLoading')} />
+                </ShellContent>
+              </ShellDocument>
+            </ShellScroll>
+          </ShellMain>
+        </ShellRow>
       </Stack>
     );
   }
@@ -672,63 +682,69 @@ export function App(): ReactElement {
     <TooltipProvider delayDuration={200} skipDelayDuration={100}>
       <RoleFirstVisit base={base} onChosen={applyRole} />
       <Stack layout={STACK_LAYOUT.shell} data-testid="wiki-app">
-        <ShellSidebar id="app-nav" aria-label={t('navigation.aria')}>
-          <Stack layout={STACK_LAYOUT.navigation}>{navigationPanel(() => undefined)}</Stack>
-        </ShellSidebar>
-        <ShellMain>
-          <ShellFixed data-testid="shell-fixed">
-            <FrameToolbar
-              base={base}
-              language={language}
-              role={role}
-              roles={bootstrap.roles}
-              navigation={navigation}
-              busy={busy}
-              menu={<PhoneNavigation open={menuOpen} onOpenChange={setMenuOpen}>{navigationPanel(() => { setMenuOpen(false); })}</PhoneNavigation>}
-              open={open}
-              run={liveRun}
-              products={products.data?.products ?? null}
-              currentProduct={servedFolderOf(base) ?? products.data?.current ?? null}
-              onLanguage={(next) => { void setWikiLanguage(next); }}
-              onRole={chooseRole}
-              onReload={() => { void loadBootstrap(); }}
-            />
+        <ShellFixed data-testid="shell-fixed">
+          <FrameToolbar
+            base={base}
+            language={language}
+            role={role}
+            roles={bootstrap.roles}
+            navigation={navigation}
+            busy={busy}
+            menu={<PhoneNavigation open={menuOpen} onOpenChange={setMenuOpen}>{navigationPanel(() => { setMenuOpen(false); })}</PhoneNavigation>}
+            open={open}
+            run={liveRun}
+            products={products.data?.products ?? null}
+            productName={productName}
+            revision={bootstrap.structureRevision}
+            sidebarCollapsed={sidebarCollapsed}
+            onToggleSidebar={() => { setSidebarCollapsed((collapsed) => !collapsed); }}
+            currentProduct={servedFolderOf(base) ?? products.data?.current ?? null}
+            onLanguage={(next) => { void setWikiLanguage(next); }}
+            onRole={chooseRole}
+            onReload={() => { void loadBootstrap(); }}
+          />
+        </ShellFixed>
+        <ShellRow>
+          <ShellSidebar id="app-nav" aria-label={t('navigation.aria')} hidden={sidebarCollapsed}>
+            <Stack layout={STACK_LAYOUT.navigation}>{navigationPanel(() => undefined)}</Stack>
+          </ShellSidebar>
+          <ShellMain>
             <PageTabs tabs={tabs.tabs} active={tabs.active} activate={activate} close={close} />
-          </ShellFixed>
-          <ShellRow>
-            <PageLoadingStrip active={walking && waited} label={t('common.pageLoading')} />
-            <ShellScroll data-testid="shell-content" ref={scroll}>
-              <ShellDocument>
-                <ShellContent data-testid="wiki-main" tabIndex={-1}>
-                  <ConnectionBanner lastDataAt={lastDataAt} refreshFailed={refreshFailed} />
-                  <ShellUpdate count={updated} label={t('connection.updated')} />
-                  {publication === null || connection.offline ? null : <PublicationNote publication={publication} />}
-                  {shownFailure === null ? null : (
-                    <Alert variant="problem" space={{ bottom: 4 }} data-testid="wiki-error">
-                      <AlertDescription>{shownFailure}</AlertDescription>
-                    </Alert>
-                  )}
-                  <Stack layout={connection.offline ? 'stalePageContent' : 'pageContent'} data-testid="page-content" data-stale={connection.offline ? 'true' : 'false'}>
-                    {section === null ? null : <PageBreadcrumb label={t('knowledge.breadcrumb')} items={[{ label: frameWord(section, t) }]} />}
-                    {page}
-                    {/* The body is the answer of the address in front; while that answer walks, the frame keeps the page it shows —
-                        the owner's rule of ALX-3148, item 1, which supersedes ALX-2610's flow C — and quiets it once the strip
-                        states the wait. A server that cannot be reached is the frame's own calm state, which keeps the last page
-                        the reader saw, dimmed and dated. */}
-                    {loaded === null
-                      ? (page === null && shownFailure === null ? <PageLoading label={t('common.pageLoading')} /> : null)
-                      : loaded.missing === true ? null
-                        : (
-                          <ChangeStreamEnabled.Provider value={ready}>
-                            <PageView composition={loaded.composition} data={loaded.data} runtime={runtime} />
-                          </ChangeStreamEnabled.Provider>
-                        )}
-                  </Stack>
-                </ShellContent>
-              </ShellDocument>
-            </ShellScroll>
-          </ShellRow>
-        </ShellMain>
+            <ShellRow>
+              <PageLoadingStrip active={walking && waited} label={t('common.pageLoading')} />
+              <ShellScroll data-testid="shell-content" ref={scroll}>
+                <ShellDocument>
+                  <ShellContent data-testid="wiki-main" tabIndex={-1}>
+                    <ConnectionBanner lastDataAt={lastDataAt} refreshFailed={refreshFailed || failedNavigation === frameKey} />
+                    <ShellUpdate count={updated} label={t('connection.updated')} />
+                    {publication === null || connection.offline ? null : <PublicationNote publication={publication} />}
+                    {shownFailure === null ? null : (
+                      <Alert variant="problem" space={{ bottom: 4 }} data-testid="wiki-error">
+                        <AlertDescription>{shownFailure}</AlertDescription>
+                      </Alert>
+                    )}
+                    <Stack layout={connection.offline ? 'stalePageContent' : 'pageContent'} data-testid="page-content" data-stale={connection.offline ? 'true' : 'false'}>
+                      {section === null ? null : <PageBreadcrumb label={t('knowledge.breadcrumb')} items={[{ label: frameWord(section, t) }]} />}
+                      {page}
+                      {/* The body is the answer of the address in front; while that answer walks, the frame keeps the page it shows —
+                          the owner's rule of ALX-3148, item 1, which supersedes ALX-2610's flow C — and quiets it once the strip
+                          states the wait. A server that cannot be reached is the frame's own calm state, which keeps the last page
+                          the reader saw, dimmed and dated. */}
+                      {loaded === null
+                        ? (page === null && shownFailure === null ? <PageLoading label={t('common.pageLoading')} /> : null)
+                        : loaded.missing === true ? null
+                          : (
+                            <ChangeStreamEnabled.Provider value={ready}>
+                              <PageView composition={loaded.composition} data={loaded.data} runtime={runtime} />
+                            </ChangeStreamEnabled.Provider>
+                          )}
+                    </Stack>
+                  </ShellContent>
+                </ShellDocument>
+              </ShellScroll>
+            </ShellRow>
+          </ShellMain>
+        </ShellRow>
       </Stack>
     </TooltipProvider>
   );

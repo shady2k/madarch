@@ -63,6 +63,27 @@ describe('the entry stylesheet', () => {
     }
   });
 
+  test('the v4 palette, fonts, radii and five facets stay in the tokens', () => {
+    for (const token of [
+      '--font-serif: "Source Serif 4", Georgia, serif;',
+      '--font-sans: "Geist", system-ui, -apple-system, "Segoe UI", Roboto,',
+      '--font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas,',
+      '--radius-control: 6px;', '--radius-pill: 4px;', '--radius-card: 8px;', '--radius-panel: 8px;',
+      '--radius-page: 12px;', '--radius-full: 999px;',
+      '--surface-ground: #EAE6E1;', '--surface-page: #FAF9F7;', '--surface-card: #FFFFFF;',
+      '--surface-code: #F2EFEA;', '--text: #181614;', '--text-secondary: #4C4740;', '--text-muted: #6B655D;',
+      '--surface-ground: #11100E;', '--surface-page: #181614;', '--surface-card: #211F1C;',
+      '--surface-hover: #292622;', '--surface-active: #302C27;', '--surface-code: #131210;',
+      '--text: #F5F2EC;', '--text-secondary: #BEB7AC;', '--text-muted: #968F84;',
+      '--facet-arch: #1D5EDB;', '--facet-code: #0F7A52;', '--facet-proc: #6D3FD6;', '--facet-key: #9A5B0B;',
+      '--facet-risk: #C53030;', '--facet-arch: #6CA8FF;', '--facet-code: #4FD19B;', '--facet-proc: #B59CFF;',
+      '--facet-key: #E8BA6B;', '--facet-risk: #F28482;',
+      ':root[data-theme="dark"] {',
+    ]) {
+      expect(tokensCss).toContain(token);
+    }
+  });
+
   test('the LikeC4 diagram takes its accent from the kit tokens', () => {
     const held = [...indexCss.matchAll(/\.dg-likec4-view\s*\{([^}]*)\}/gsu)].map((match) => match[1] ?? '').find((block) => block.includes('--colors-likec4-accent-5')) ?? '';
     for (const shade of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]) {
@@ -87,7 +108,7 @@ describe('the entry stylesheet', () => {
     expect(indexCss).toContain('max-inline-size: var(--prose);');
   });
 
-  test('the work area is flush and its text measure is fluid, capped only on wide windows', () => {
+  test('the work area is framed and its text measure is fluid, capped only on wide windows', () => {
     const workArea = indexCss.slice(indexCss.indexOf('.shell-document {'), indexCss.indexOf('}', indexCss.indexOf('.shell-document {')));
     const content = indexCss.slice(indexCss.indexOf('.shell-document > main,'), indexCss.indexOf('}', indexCss.indexOf('.shell-document > main,')));
     expect(workArea).toContain('width: 100%;');
@@ -104,6 +125,8 @@ describe('the entry stylesheet', () => {
     expect(indexCss).toMatch(/@media \(max-width: 700px\)[\s\S]*?padding: var\(--page-top\) 20px 2.5em;/);
     const scroll = indexCss.slice(indexCss.indexOf('.shell-scroll {'), indexCss.indexOf('}', indexCss.indexOf('.shell-scroll {')));
     expect(scroll).toContain('background: var(--surface-page);');
+    expect(scroll).toContain('border: 1px solid var(--border);');
+    expect(scroll).toContain('border-radius: var(--radius-page);');
   });
 
   test('the paragraph gap is the research value, first paragraph above it keeps 0', () => {

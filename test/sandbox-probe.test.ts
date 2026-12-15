@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync }
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fillIsolation, probePluginSandbox } from '../src/plugin/sandbox-probe.js';
-import { delegatedRuntimeDir, delegatedScopeCommand, delegatedScopeEnv } from '../src/plugin/sandbox-delegation.js';
+import { delegatedScopeCommand } from '../src/plugin/sandbox-delegation.js';
 import { isolationFromAnswer } from '../src/product/cli.js';
 import { readPluginsUnconfined, readSettings, writePluginsUnconfined, writeRole } from '../src/knowledge/settings.js';
 
@@ -81,52 +81,6 @@ test.skipIf(!existsSync('/bin/sh'))('the delegated scope writes the scoped proce
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
-test('a delegated start resolves the account user runtime folder when XDG_RUNTIME_DIR names another directory', () => {
-  const current = '/run/service-runtime';
-  const real = '/run/user/4242';
-  const exists = (path: string): boolean => path === `${real}/bus` || path === '/custom/bus';
-  expect(delegatedRuntimeDir({ XDG_RUNTIME_DIR: current }, 4242, exists)).toEqual({ dir: real });
-  expect(delegatedScopeEnv({ XDG_RUNTIME_DIR: current, HOME: '/home/person' }, 4242, exists)).toEqual({
-    XDG_RUNTIME_DIR: real,
-    HOME: '/home/person',
-    DBUS_SESSION_BUS_ADDRESS: `unix:path=${real}/bus`,
-  });
-  // A folder that already holds the user manager's socket is kept, and a valid explicit session bus is not replaced.
-  expect(delegatedScopeEnv({ XDG_RUNTIME_DIR: real, DBUS_SESSION_BUS_ADDRESS: 'unix:path=/custom/bus' }, 4242, exists)).toEqual({
-    XDG_RUNTIME_DIR: real,
-    DBUS_SESSION_BUS_ADDRESS: 'unix:path=/custom/bus',
-  });
-  expect(delegatedScopeEnv({ XDG_RUNTIME_DIR: current, DBUS_SESSION_BUS_ADDRESS: 'unix:path=/custom/bus' }, 4242, exists)).toEqual({
-    XDG_RUNTIME_DIR: real,
-    DBUS_SESSION_BUS_ADDRESS: 'unix:path=/custom/bus',
-  });
-  // When the target folder has no bus socket, a stale address into the old folder is dropped rather than pointing there,
-  // and a missing bus path in the target folder is never synthesized.
-  const privateOnly = (path: string): boolean => path === `${real}/systemd/private`;
-  expect(delegatedScopeEnv({ XDG_RUNTIME_DIR: current, DBUS_SESSION_BUS_ADDRESS: `unix:path=${current}/bus` }, 4242, privateOnly)).toEqual({
-    XDG_RUNTIME_DIR: real,
-  });
-  expect(delegatedScopeEnv({ XDG_RUNTIME_DIR: current }, 4242, privateOnly)).toEqual({ XDG_RUNTIME_DIR: real });
-  // A stale address from the old folder is replaced by the found bus when that socket exists.
-  expect(delegatedScopeEnv(
-    { XDG_RUNTIME_DIR: current, DBUS_SESSION_BUS_ADDRESS: `unix:path=${current}/bus` },
-    4242,
-    (path) => path === `${real}/bus`,
-  )).toEqual({ XDG_RUNTIME_DIR: real, DBUS_SESSION_BUS_ADDRESS: `unix:path=${real}/bus` });
-  // An address naming a socket that is gone is replaced by the found bus, and a non-unix address stands as given.
-  expect(delegatedScopeEnv({ XDG_RUNTIME_DIR: current, DBUS_SESSION_BUS_ADDRESS: 'unix:path=/gone/bus' }, 4242, exists)).toEqual({
-    XDG_RUNTIME_DIR: real,
-    DBUS_SESSION_BUS_ADDRESS: `unix:path=${real}/bus`,
-  });
-  expect(delegatedScopeEnv({ XDG_RUNTIME_DIR: current, DBUS_SESSION_BUS_ADDRESS: 'tcp:host=127.0.0.1,port=1234' }, 4242, exists)).toEqual({
-    XDG_RUNTIME_DIR: real,
-    DBUS_SESSION_BUS_ADDRESS: 'tcp:host=127.0.0.1,port=1234',
-  });
-  // With no user manager socket at all the environment is unchanged and the failure names the missing bus.
-  expect(delegatedScopeEnv({ XDG_RUNTIME_DIR: current }, 4242, () => false)).toEqual({ XDG_RUNTIME_DIR: current });
-  expect(delegatedRuntimeDir({ XDG_RUNTIME_DIR: current }, 4242, () => false).problem).toContain('no user manager bus');
-});
-
 test('the machine setting is remembered in settings.json beside the reader role, without another file', () => {
   const home = mkdtempSync(join(tmpdir(), 'madarch-isolation-'));
   try {
@@ -149,9 +103,6 @@ test('a fill without an isolation answer refuses in plain words, and the operato
     try { await fillIsolation(env); } catch (error) { refusal = (error as Error).message; }
     expect(refusal).toContain('preparation page');
     expect(refusal).not.toContain('MADARCH_PLUGIN_SANDBOX');
-    // The run page shows this sentence as the failure's cause; an internal source path or line must not leak into it.
-    expect(refusal).not.toContain('sandbox-probe.ts');
-    expect(refusal).not.toContain('file://');
     await expect(fillIsolation({ ...env, MADARCH_PLUGIN_SANDBOX: 'off' })).resolves.toEqual({ unconfined: true });
   } finally { rmSync(home, { recursive: true, force: true }); }
 });

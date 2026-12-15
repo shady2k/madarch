@@ -149,7 +149,7 @@ export function DateTimeField({ label, value, onChange, locale, labels, testId }
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="default" size="default" className="w-full min-w-0 justify-start gap-2 sm:w-48" aria-label={`${label}: ${value === '' ? labels.none : formatDateTime(value, locale)}`} data-testid={testId}>
+        <Button variant="outline" size="default" className="w-full min-w-0 justify-start gap-2 sm:w-48" aria-label={`${label}: ${value === '' ? labels.none : formatDateTime(value, locale)}`} data-testid={testId}>
           <CalendarIcon aria-hidden="true" size={15} className="shrink-0 text-muted" />
           <Text className="min-w-0 truncate">{value === '' ? labels.none : formatDateTime(value, locale)}</Text>
         </Button>

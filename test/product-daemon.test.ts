@@ -17,12 +17,6 @@ import { createServer as netServer, type Socket as Sock } from 'node:net';
 
 import { withStorePreparationOwner } from '../src/product/store-preparation.js';
 import { writeFolderManifest } from './catalog-folder-fixture.js';
-import { settingsEnvForProductsHome } from '../src/product/home.js';
-import { readPluginsUnconfined, settingsPath } from '../src/knowledge/settings.js';
-import { fillIsolation } from '../src/plugin/sandbox-probe.js';
-import { madarchAgentsFolder } from '../src/fill/acp-probe.js';
-import { postgresInstallFolder, POSTGRES_VERSION } from '../src/adapters/postgres-builds.js';
-import { bwrapInstallFolder, BWRAP_VERSION } from '../src/plugin/bwrap-builds.js';
 
 let endOwner: () => void;
 let ownerDone: Promise<void>;
@@ -44,7 +38,6 @@ let daemonPid: number | undefined;
 let previousAppDist: string | undefined;
 let previousApp: string | undefined;
 let previousMadarchHome: string | undefined;
-let previousTools: string | undefined;
 function product(home: string, folder: string, id: string): void {
   const path = join(home, folder); mkdirSync(join(path, 'docs'), { recursive: true });
   writeFileSync(join(path, 'workspace.yaml'), `schemaVersion: 1\nid: ${id}\nname: ${folder}\n`);
@@ -143,10 +136,9 @@ afterEach(async () => {
   }
   daemonHome = undefined; daemonPid = undefined;
   if (previousMadarchHome === undefined) delete process.env.MADARCH_HOME; else process.env.MADARCH_HOME = previousMadarchHome;
-  if (previousTools === undefined) delete process.env.MADARCH_TOOLS; else process.env.MADARCH_TOOLS = previousTools;
   if (previousAppDist === undefined) delete process.env.MADARCH_APP_DIST; else process.env.MADARCH_APP_DIST = previousAppDist;
   if (previousApp === undefined) delete process.env.MADARCH_APP; else process.env.MADARCH_APP = previousApp;
-  previousMadarchHome = undefined; previousTools = undefined; previousAppDist = undefined; previousApp = undefined;
+  previousMadarchHome = undefined; previousAppDist = undefined; previousApp = undefined;
   if (root) rmSync(root, { recursive: true, force: true }); root = undefined;
 });
 
@@ -454,68 +446,6 @@ test('daemon start treats --port 0 as a free port, records the real one, and sta
   expect(stopDaemon({ home })).toBe(0);
   expect(existsSync(join(home, '.madarch-daemon.json'))).toBe(false);
 });
-
-test('the daemon of --home reads and writes the settings beside that home, never the account madarch home', async () => {
-  root = mkdtempSync(join(tmpdir(), 'madarch-daemon-settings-home-'));
-  const account = join(root, 'account'); mkdirSync(account, { recursive: true });
-  writeFileSync(join(account, 'settings.json'), `${JSON.stringify({ pluginsUnconfined: false }, null, 2)}\n`);
-  const home = join(root, 'stand', 'products'); mkdirSync(home, { recursive: true });
-  product(home, 'alpha', 'alpha-id');
-  previousAppDist = process.env.MADARCH_APP_DIST;
-  previousApp = process.env.MADARCH_APP;
-  process.env.MADARCH_APP_DIST = appDist(root);
-  process.env.MADARCH_APP = appFolderAround(process.env.MADARCH_APP_DIST, root);
-  previousMadarchHome = process.env.MADARCH_HOME;
-  process.env.MADARCH_HOME = account;
-  // On a real machine MADARCH_TOOLS is unset; the test preload's install cache must not hide where tools come from.
-  previousTools = process.env.MADARCH_TOOLS;
-  delete process.env.MADARCH_TOOLS;
-  daemonHome = home;
-  const allocated = await freePort();
-  const started = await ensureDaemon({ home, port: allocated, print: () => undefined });
-  expect(started.ok).toBe(true);
-  if (!started.ok) return;
-  daemonPid = started.pid;
-  const signedFetch = await browserSession(`http://127.0.0.1:${started.port}`, home);
-  let read = await signedFetch('/products/alpha/api/settings');
-  let readBody = await read.text();
-  // Publication runs in the background after the listener answers; a slow runner may take many seconds.
-  for (let attempt = 0; read.status === 503 && attempt < 600; attempt++) {
-    if ((JSON.parse(readBody) as { publication?: string }).publication !== 'pending') break;
-    await Bun.sleep(50);
-    read = await signedFetch('/products/alpha/api/settings');
-    readBody = await read.text();
-  }
-  expect(read.status, readBody).toBe(200);
-  const before = JSON.parse(readBody) as { pluginsUnconfined: boolean | null };
-  // The account home says false; the products home has no answer, so the API must answer null.
-  expect(before.pluginsUnconfined).toBeNull();
-  const wrote = await signedFetch('/products/alpha/api/settings', {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pluginsUnconfined: true }),
-  });
-  expect(wrote.status).toBe(200);
-  expect((await wrote.json() as { pluginsUnconfined: boolean }).pluginsUnconfined).toBe(true);
-  expect(JSON.parse(readFileSync(join(root, 'stand', 'settings.json'), 'utf8'))).toMatchObject({ pluginsUnconfined: true });
-  expect(JSON.parse(readFileSync(join(account, 'settings.json'), 'utf8'))).toMatchObject({ pluginsUnconfined: false });
-  // Tools and agents stay in the account's madarch home; only settings move beside the products home.
-  const agentsRead = await signedFetch('/products/alpha/api/agents');
-  expect(agentsRead.status).toBe(200);
-  const agentsBody = await agentsRead.json() as { agents: { id: string; install: { kind: string; folder?: string } | null }[] };
-  const npmOffers = agentsBody.agents.filter((offer) => offer.install?.kind === 'npm');
-  expect(npmOffers.length).toBeGreaterThan(0);
-  for (const offer of npmOffers) expect(offer.install?.folder?.startsWith(`${join(account, 'agents')}/`)).toBe(true);
-  const fillEnv: NodeJS.ProcessEnv = { ...process.env, MADARCH_HOME: account, HOME: root, MADARCH_PLUGIN_CGROUP: join(root, 'missing-cgroup') };
-  delete fillEnv.MADARCH_PLUGIN_SANDBOX;
-  delete fillEnv.MADARCH_TOOLS;
-  expect(madarchAgentsFolder(fillEnv)).toBe(join(account, 'agents'));
-  expect(postgresInstallFolder(fillEnv)).toBe(join(account, 'tools', 'postgresql', POSTGRES_VERSION));
-  expect(bwrapInstallFolder(fillEnv)).toBe(join(account, 'tools', 'bubblewrap', BWRAP_VERSION));
-  const settingsEnv = settingsEnvForProductsHome(home, fillEnv);
-  expect(settingsPath(settingsEnv)).toBe(join(root, 'stand', 'settings.json'));
-  expect(readPluginsUnconfined(settingsEnv)).toBe(true);
-  await expect(fillIsolation(fillEnv, settingsEnv)).resolves.toEqual({ unconfined: true });
-  expect(stopDaemon({ home })).toBe(0);
-}, 90_000);
 
 test('another HTTP server on the picked port is no readiness: only the child\'s own proof counts (madarch-64o5.80)', async () => {
   // The pid and the token prove the child exists, not that it answers on the port: a foreign HTTP server that took the

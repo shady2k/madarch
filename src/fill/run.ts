@@ -80,8 +80,6 @@ export interface RunFillOptions {
    * succeeds or fails.
    */
   readonly store?: string;
-  /** The environment the machine's settings are read from (`settings.json`); the process's own when left out. */
-  readonly settingsEnv?: Readonly<Record<string, string | undefined>>;
   /** The home folder the host keeps its own files under; a temporary folder when it is left out. */
   readonly home?: string;
   readonly clock?: () => number;
@@ -154,7 +152,7 @@ export async function runFill(options: RunFillOptions): Promise<FillRunAnswer> {
   if (retries !== undefined && (!Number.isInteger(retries) || retries < 0)) throw new Error(`${resolve(product, 'madarch/catalog.yaml')}:1: retries must be a whole number, 0 or more`);
   const runId = options.runId ?? `fill-${String(Date.now())}`;
   const store = options.store ?? options.home ?? join(tmpdir(), 'madarch-fill-home');
-  const traced = openTrace({ store, runId, append: options.claim !== undefined, retention: rawRetentionOf(options.settingsEnv ?? process.env) });
+  const traced = openTrace({ store, runId, append: options.claim !== undefined, retention: rawRetentionOf(process.env as Record<string, string | undefined>) });
   const steps = [...(options.steps ?? fillSteps())];
   try {
     return await runInTrace(traced, async () => await withSpan('fill.run', {

@@ -11,9 +11,10 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
       ref={ref}
       type={type}
       className={cn(
-        'ui-input h-9 w-full rounded-[var(--radius-control)] border border-line bg-page px-3 text-small text-ink outline-none placeholder:text-muted',
-        'aria-invalid:border-ink aria-invalid:ring-2 aria-invalid:ring-ink/30 focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 focus-visible:ring-offset-page disabled:opacity-50',
-        shellSearch && 'shell-search-input',
+        'ui-input h-[var(--control-page)] w-full rounded-[var(--radius-control)] border border-[var(--border-strong)] bg-[var(--surface-card)] px-3 text-small text-ink outline-none placeholder:text-muted placeholder:opacity-100',
+        'aria-invalid:border-ink aria-invalid:ring-2 aria-invalid:ring-ink/30 focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 focus-visible:ring-offset-page disabled:cursor-not-allowed disabled:opacity-50',
+        // The top bar's search keeps its own 34px height and the card radius (v4 · Madarch).
+        shellSearch && 'shell-search-input h-[34px] rounded-[var(--radius-card)]',
         className,
       )}
       {...props}

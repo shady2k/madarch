@@ -35,19 +35,17 @@ const span = (spanId: string, name = 'fill.unit'): string => JSON.stringify({
  */
 function productOver(work: string, name: string, fields: Record<string, unknown> = {}): { product: KnowledgeProduct; store: string } {
   const productFolder = join(work, name);
+  const storeRoot = join(work, 'knowledge');
   mkdirSync(productFolder, { recursive: true });
-  const store = productStoreFolder(productFolder, join(work, 'knowledge'));
+  const store = productStoreFolder(productFolder, storeRoot);
   mkdirSync(storeDatabasePath(store), { recursive: true });
   mkdirSync(join(store, 'traces'), { recursive: true });
-  const product = Object.create(KnowledgeProduct.prototype) as KnowledgeProduct;
+  const product = new KnowledgeProduct({ productFolder, storeRoot });
   Object.assign(product, {
-    listeners: new Set(), revision: 0, scopeRevisions: { catalogue: '', fact: '', run: '' },
-    options: { productFolder, storeRoot: join(work, 'knowledge') },
     open: async () => owner,
     openStore: async () => owner,
     fillDatabase: async () => owner as unknown as FillStateDatabase,
     product: () => ({ name, folder: productFolder }),
-    fill: { state: 'idle' }, writer: { state: 'idle', units: [] },
     ...fields,
   });
   return { product, store };

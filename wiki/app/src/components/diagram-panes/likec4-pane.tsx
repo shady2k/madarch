@@ -9,6 +9,7 @@ import { Stack } from '../ui/typography.js';
 import { DrawingSurface } from '../ui/drawing.js';
 import type { LikeC4Answer } from '../diagram-types.js';
 import { linkOfNode } from '../diagram-links.js';
+import { colorScheme, watchColorScheme } from '../../lib/color-scheme.js';
 import { DIAGRAM_CATEGORY_TOKENS, DIAGRAM_TINT, DIAGRAM_TOKENS } from '../diagram-theme.js';
 
 const MODEL_VIEW = {
@@ -95,11 +96,10 @@ function cssText(value: string): string {
 /**
  * The shadow root's colour rules: every node takes its kind's categorical fill and border, and the page's own entity the
  * focus pair (madarch-47vw.15). Rules rather than inline styles, because the runtime mounts its nodes after this sheet is
- * written; and each fill is a mix of the kit's own token, so a scheme switch recolours the picture with no listener.
+ * written; and each fill is a mix of the kit's own tokens for the active scheme.
  */
-export function likeC4PaintCss(view: unknown, focus: string): string {
-  const tint = `.likec4-root { --dg-fill: ${String(DIAGRAM_TINT.fill.light)}%; --dg-stroke: ${String(DIAGRAM_TINT.stroke.light)}%; }
-@media (prefers-color-scheme: dark) { .likec4-root { --dg-fill: ${String(DIAGRAM_TINT.fill.dark)}%; --dg-stroke: ${String(DIAGRAM_TINT.stroke.dark)}%; } }`;
+export function likeC4PaintCss(view: unknown, focus: string, scheme: 'light' | 'dark' = 'light'): string {
+  const tint = `.likec4-root { --dg-fill: ${String(DIAGRAM_TINT.fill[scheme])}%; --dg-stroke: ${String(DIAGRAM_TINT.stroke[scheme])}%; }`;
   const paint = (at: number): [string, string] => {
     const name = DIAGRAM_CATEGORY_TOKENS[at % DIAGRAM_CATEGORY_TOKENS.length]!;
     return [`color-mix(in srgb, var(${name}) var(--dg-fill), var(--surface-page))`, `color-mix(in srgb, var(${name}) var(--dg-stroke), var(--surface-page))`];
@@ -184,11 +184,14 @@ export function LikeC4Pane({ answer, open, onDraw, onFailure }: { readonly answe
       colours.dataset['madarchLikec4Colours'] = 'true';
       root.append(colours);
     }
-    colours.textContent = likeC4PaintCss(answer?.view, answer?.root ?? '');
+    const sheet = colours;
+    const paint = (): void => { sheet.textContent = likeC4PaintCss(answer?.view, answer?.root ?? '', colorScheme()); };
+    paint();
     // A node whose shown name is its last segment carries the whole path as its hover text (madarch-64o5.96).
     for (const [id, title] of Object.entries(answer?.titles ?? {})) {
       root.querySelector<HTMLElement>(`[data-id="${id}"]`)?.setAttribute('title', title);
     }
+    return watchColorScheme(paint);
   }, [pane, themeId, answer]);
 
   useEffect(() => {

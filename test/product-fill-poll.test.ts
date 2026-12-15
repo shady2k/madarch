@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDraft } from '../src/product/draft.js';
@@ -17,6 +17,7 @@ import type { AgentUsageRecord } from '../src/graph/agent-usage.js';
 import { withManifestContract } from '../src/graph/manifest-contract.js';
 import { productStoreFolder, storeDatabasePath } from '../src/product/store.js';
 import { openTrace, runInTrace, closeTrace } from '../src/obs/trace.js';
+import { readTraceSpans } from '../src/obs/trace-report.js';
 import { prepareTestProduct } from './prepared-server.js';
 import { gitEnv } from './git-env.js';
 import { SAMPLE_IDENTITY } from './knowledge-fixture.js';
@@ -115,17 +116,21 @@ afterAll(async () => {
   if (root !== undefined) rmSync(root, { recursive: true, force: true });
 });
 
+async function statusWithoutAssertionReads(runId: string) {
+  const trace = openTrace({ store: join(root, 'poll-traces'), runId, console: false });
+  const status = await runInTrace(trace, () => reader.status()).finally(() => closeTrace(trace));
+  const spans = readTraceSpans(trace.file);
+  const reads = ['graph.assertions.read', 'graph.records.batch'].filter(name =>
+    spans.some(span => span.name === name || Number(span.attributes[`agg.${name}.count`] ?? 0) > 0));
+  expect(reads).toEqual([]);
+  return status;
+}
+
 test('unchanged active and settled status polls read no assertions, while run, usage and progress writes invalidate them', async () => {
   const notices: ChangeNotice[] = [];
   const unsubscribe = reader.changes.subscribe(notice => notices.push(notice));
   let traceIndex = 0;
-  async function unchangedPoll() {
-    const trace = openTrace({ store: join(root, 'poll-traces'), runId: `poll-${String(traceIndex++)}`, console: false });
-    const status = await runInTrace(trace, () => reader.status()).finally(() => closeTrace(trace));
-    const spans = readFileSync(trace.file, 'utf8').trim().split('\n').map(line => JSON.parse(line) as { name: string });
-    expect(spans.filter(span => ['graph.records.batch', 'graph.assertions.read'].includes(span.name)).map(span => span.name)).toEqual([]);
-    return status;
-  }
+  const unchangedPoll = () => statusWithoutAssertionReads(`poll-${String(traceIndex++)}`);
   try {
     // A page that shows the fill opens the store's observation, which is what names a movement's kinds (ALX-3478).
     await reader.changes.watch();
@@ -151,6 +156,7 @@ test('unchanged active and settled status polls read no assertions, while run, u
     expect(factual[0]?.kinds).toEqual(expect.arrayContaining([FIRST_FACT, 'system.progress', 'system.progress-run']));
     // The progress rows' unit ids name kinds of their own; the store's list never carries those as the movement's kinds.
     expect(factual[0]?.kinds).not.toContain('note');
+    expect((await reader.status()).kinds.find(kind => kind.kind === FIRST_FACT)?.count).toBe(1);
     await unchangedPoll();
     await advanceRun(database, { runId: 'first', event: { type: 'start', at: 103, stages: 1 } });
     await advanceRun(database, { runId: 'first', event: { type: 'complete', at: 104, evidence: { runnable: 0, inFlight: 0, waiting: 0, coverageMet: true } } });
@@ -169,24 +175,47 @@ test('unchanged active and settled status polls read no assertions, while run, u
 }, 60_000);
 
 test('optional producer outcome read failure does not fail status or poison its next poll', async () => {
-  const transaction = owner.transaction.bind(owner);
-  const queryFault: DatabaseOwner = Object.create(owner) as DatabaseOwner;
+  const runId = 'outcomes-retry';
+  const unitId = 'retry-outcomes-unit';
+  await createRun(database, { runId, product: 'poll', at: 225 });
+  await createUnit(database, { unitId, product: 'poll', runId, stageId: 'outcomes-retry', scopeKey: 'note', inputsDigest: 'fixture', retries: 0, at: 226 });
+  await database.transaction('write', async tx => {
+    const uid = await readUnitGraphUidIn(tx, unitId, 1);
+    if (uid === undefined) throw new Error('fixture unit missing');
+    await putFillVertexIn(tx, 'system.unit', uid, { producer: 'fixture', produced_kind: 'note', outcome: 'completed', produced: 3 });
+  });
+  await advanceRun(database, { runId, event: { type: 'plan', at: 227, configuration: 'fixture' } });
+  await advanceRun(database, { runId, event: { type: 'start', at: 228, stages: 1 } });
+  await advanceRun(database, { runId, event: { type: 'complete-partial', at: 229, evidence: { runnable: 0, inFlight: 0, waiting: 0, coverageMet: false } } });
+  await writeFillEnd(database, { runId, state: 'completed_partial' });
+  await reader.status();
+  const cached = reader as unknown as { reader: { owner: DatabaseOwner; seq: number }; fillStateMemo: unknown };
+  const original = cached.reader;
+  const transaction = original.owner.transaction.bind(original.owner);
+  const queryFault: DatabaseOwner = Object.create(original.owner) as DatabaseOwner;
+  let failedReads = 0;
   queryFault.transaction = (kind, work, options) => transaction(kind, tx => work({
     ...tx,
     query: (sql, values) => {
-      if (values?.[0] === 'system.unit-run') throw new Error('fixture optional outcomes unavailable');
+      if (failedReads === 0 && sql.includes("name='system.unit-run'") && sql.includes("name='system.run-inherited-unit'")) {
+        failedReads += 1;
+        return tx.query('SELECT 1 / 0');
+      }
       return tx.query(sql, values);
     },
   }), options);
-  // Replace the private reader only to inject a database fault; clearing the memo forces the real snapshot path.
-  const cached = reader as unknown as { reader: { owner: DatabaseOwner; seq: number }; fillStateMemo: unknown };
-  const original = cached.reader;
+  // Keep the same owner and store stamp across both polls so the second exercises memo reuse.
   cached.reader = { ...original, owner: queryFault };
   cached.fillStateMemo = undefined;
   try {
-    expect((await reader.status()).fill.run?.runId).toBe('second');
+    const first = await reader.status();
+    expect(failedReads).toBe(1);
+    expect(first.fill.run?.runId).toBe(runId);
+    expect(first.fill.outcomes ?? []).toEqual([]);
+    const retry = await reader.status();
+    expect(retry.fill.run?.runId).toBe(runId);
+    expect(retry.fill.outcomes).toEqual([{ runId, unitId, generation: 1, plugin: 'fixture', kind: 'note', outcome: 'completed', produced: 3 }]);
   } finally { cached.reader = original; cached.fillStateMemo = undefined; }
-  expect((await reader.status()).fill.run?.runId).toBe('second');
 }, 60_000);
 
 test('a failed usage query keeps the current run and retries at the same store stamp', async () => {
@@ -380,6 +409,58 @@ test('a wake reads the store\u2019s revision and none of the run\u2019s history 
   }
 }, 60_000);
 
+test('a delayed wake preserves the status cache and still announces its committed kinds', async () => {
+  await reader.status();
+  const held = reader as unknown as {
+    reader: { owner: DatabaseOwner; seq: number };
+    followStoreFill(): Promise<void>;
+    wakeStore(scopes: ReadonlySet<'run'>, kinds: readonly string[]): Promise<void>;
+  };
+  const store = held.reader.owner;
+  const original = store.transaction;
+  const transaction = original.bind(store);
+  const follow = held.followStoreFill;
+  const stampRead = Promise.withResolvers<void>();
+  const releaseWake = Promise.withResolvers<void>();
+  const notices: ChangeNotice[] = [];
+  const unsubscribe = reader.changes.subscribe(notice => notices.push(notice));
+  store.transaction = async (kind, work, options) => {
+    store.transaction = original;
+    const result = await transaction(kind, work, options).catch(error => {
+      stampRead.reject(error);
+      throw error;
+    });
+    stampRead.resolve();
+    await releaseWake.promise;
+    return result;
+  };
+  const wake = held.wakeStore(new Set(['run']), ['system.run']);
+  try {
+    await stampRead.promise;
+    const runId = 'after-delayed-wake';
+    await createRun(database, { runId, product: 'poll', at: 2_900 });
+    expect((await reader.status()).fill.run?.runId).toBe(runId);
+    const seq = held.reader.seq;
+    notices.length = 0;
+    held.followStoreFill = async () => {
+      await follow.call(reader);
+      // Deliver the older stamp after this poll checks its fill memo and before it reads the catalogue.
+      releaseWake.resolve();
+      await wake;
+    };
+    const status = await statusWithoutAssertionReads('delayed-wake');
+    expect(status.fill.run?.runId).toBe(runId);
+    expect(notices).toMatchObject([{ run: expect.any(String), kinds: ['system.run'] }]);
+    expect(held.reader.seq).toBe(seq);
+  } finally {
+    held.followStoreFill = follow;
+    store.transaction = original;
+    releaseWake.resolve();
+    await wake;
+    unsubscribe();
+  }
+}, 60_000);
+
 test('the unit publications of one wake are one notice, naming every kind it moved', async () => {
   const notices: ChangeNotice[] = [];
   const unsubscribe = reader.changes.subscribe(notice => notices.push(notice));
@@ -474,26 +555,6 @@ test('a page that listens keeps the reader, and the reader and its observation e
   expect(held.reader).toBeUndefined();
   expect(held.changeListener).toBeUndefined();
   expect((await reader.status()).product.name).toBe('poll');
-}, 60_000);
-
-test('a stale store stamp read never moves the reader back or drops the cached counts of the newer revision', async () => {
-  await reader.status();
-  const internals = reader as unknown as {
-    adoptStoreStamp(owner: DatabaseOwner, stamp: string): boolean;
-    storeStamp: string | undefined;
-  };
-  const current = internals.storeStamp;
-  if (current === undefined || current === '-') throw new Error('fixture store has no stamp');
-  // A wake that read the store before the latest commit arrives after the reader already adopted it: its stamp is
-  // behind the reader, so it neither moves the reader back nor invalidates counts the newer revision already cached.
-  expect(internals.adoptStoreStamp(owner, (BigInt(current) - 1n).toString())).toBe(false);
-  expect(internals.storeStamp).toBe(current);
-  const trace = openTrace({ store: join(root, 'poll-traces'), runId: 'stale-stamp', console: false });
-  try {
-    await runInTrace(trace, () => reader.status());
-  } finally { closeTrace(trace); }
-  const spans = readFileSync(trace.file, 'utf8').trim().split('\n').map(line => JSON.parse(line) as { name: string });
-  expect(spans.filter(span => ['graph.records.batch', 'graph.assertions.read'].includes(span.name)).map(span => span.name)).toEqual([]);
 }, 60_000);
 
 test('a page that opens while the catalogue is publishing hears the store once it can be read', async () => {

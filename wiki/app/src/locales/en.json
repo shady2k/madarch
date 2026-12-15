@@ -123,6 +123,15 @@
     "local": "Served locally"
   },
   "navigation": {
+    "expandSidebar": "Show sidebar",
+    "collapseSidebar": "Hide sidebar",
+    "toggleTheme": "Switch color theme",
+    "productRevision": "Wiki structure revision {{revision}}",
+    "productStatus": {
+      "ready": "Wiki available",
+      "filling": "Fill in progress",
+      "offline": "Wiki unavailable"
+    },
     "fill": "Fill",
     "runs": "Runs",
     "runGoing": "Filling · {{done}} of {{total}}",
@@ -2446,6 +2455,12 @@
   },
   "kit": {
     "componentBadgeAlertCardSkeleton": "Badge / Alert / Card / Skeleton",
+    "facets": "Semantic facets",
+    "facetArch": "Architecture",
+    "facetCode": "Code",
+    "facetProc": "Process",
+    "facetKey": "Key",
+    "facetAttention": "Attention",
     "componentButton": "Button",
     "componentCard": "Card",
     "componentCheckbox": "Checkbox",

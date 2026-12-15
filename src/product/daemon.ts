@@ -34,7 +34,7 @@ import { runningVersion } from './version.js';
 import { here } from '../model/raise.js';
 import type { ValidatedManifests } from '../graph/manifest-publication.js';
 import { setManifestPublicationState } from './manifest-publication-state.js';
-import { canStartDelegatedScope, delegatedRuntimeDir, delegatedScopeCommand, delegatedScopeEnv } from '../plugin/sandbox-delegation.js';
+import { canStartDelegatedScope, delegatedScopeCommand } from '../plugin/sandbox-delegation.js';
 
 interface DaemonState { pid: number; port: number; startedAt: number; home: string; token: string; /** The address the server binds; `127.0.0.1` for a record written before it was kept. */ host?: string; publicOrigin?: string; /** The madarch version the server runs; a record written before versions were kept names none. */ version?: string; }
 const STATE_FILE = '.madarch-daemon.json';
@@ -642,11 +642,11 @@ async function startChild(home: string, port: number, appDist: string, reads: Ch
   delete env.MADARCH_STORE_OWNER_URL;
   delete env.MADARCH_STORE_OWNER_TOKEN;
   let spawned: ReturnType<typeof startupBegin> | undefined;
-  const start = (command: string, args: string[], spawnEnv: NodeJS.ProcessEnv = env): import('node:child_process').ChildProcess => {
+  const start = (command: string, args: string[]): import('node:child_process').ChildProcess => {
     const attempt = startupBegin('daemon.spawn');
     spawned = attempt;
     try {
-      const started = withSpanSync('process.run', { 'process.command': command, 'process.args': args }, () => spawn(command, args, { detached: true, stdio: ['ignore', log, log], env: spawnEnv }));
+      const started = withSpanSync('process.run', { 'process.command': command, 'process.args': args }, () => spawn(command, args, { detached: true, stdio: ['ignore', log, log], env }));
       if (started.pid === undefined) attempt('error');
       started.unref();
       return started;
@@ -660,7 +660,6 @@ async function startChild(home: string, port: number, appDist: string, reads: Ch
   let delegatedAttempt = delegated;
   let proc: import('node:child_process').ChildProcess;
   if (delegated) {
-    const runtime = delegatedRuntimeDir(env);
     // The scope's receipt script is written beside the pid file before anything is spawned; a write that fails is a start
     // that did not happen, reported as one, the way the log and the state record are (madarch-4ag1).
     let scope: { command: string; args: string[] };
@@ -669,15 +668,12 @@ async function startChild(home: string, port: number, appDist: string, reads: Ch
       closeSync(log);
       return { ok: false, taken: false, message: `the daemon did not start: the scope wrapper beside ${pidFile} cannot be written: ${(error as Error).message}` };
     }
-    proc = start(scope.command, scope.args, delegatedScopeEnv(env, undefined, undefined, runtime));
+    proc = start(scope.command, scope.args);
     const pidWritten = await waitUntil(() => existsSync(pidFile), 2500);
     if (!pidWritten) {
       spawned?.('unknown');
       try { proc.kill('SIGTERM'); } catch { /* already gone */ }
       try { unlinkSync(pidFile); } catch { /* never written */ }
-      // A launcher that cannot open the delegated scope must not look as if it did: the server still starts for fills
-      // the person allowed unconfined, and the reason is printed where the operator sees it.
-      print(`warning: plugin isolation is unavailable: ${runtime.problem ?? 'systemd-run --user did not open the delegated scope'}; the server starts without a plugin cgroup (see ${logPath(home)})`);
       delegatedAttempt = false;
       proc = start(child.command, child.args);
     }

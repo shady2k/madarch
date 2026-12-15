@@ -15,7 +15,6 @@ const mode: string = 'fallback';
   let finalStop: Awaited<ReturnType<typeof run.result>> | undefined;
   try {
    start = await run.result(); expect(start.code, start.stdout + start.stderr).toBe(0);
-   expect(start.stderr, 'a silent fallback from the delegated scope must say why').toContain('plugin isolation is unavailable');
    await until(() => observed(f).some(r => r.fillSignalReady), 'fill installed real signal handler');
    expect(collectStartup(readFileSync(log).subarray(offset).toString()).records.some(r => r.role === 'fill' && r.edge === 'begin'), 'real fill entry must emit begin before its signal-ready receipt').toBe(true);
   } finally { finalStop = await launch(f, ['stop', '--home', f.home]).result(); expect(finalStop.code).toBe(0); }
