@@ -37,6 +37,12 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # Tests launch the runner's system Chrome through scripts/chromium.ts, which
+  # falls back to PATH; skip Puppeteer's ~250 MB Chrome-for-Testing download so
+  # `bun install` never depends on that CDN (ALX-4255).
+  PUPPETEER_SKIP_DOWNLOAD: "1"
+
 jobs:
   # On main pushes classify the changed paths before spending six heavy
   # Linux/macOS/Windows slots; pull requests, release tags, workflow_dispatch

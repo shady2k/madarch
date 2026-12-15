@@ -29,6 +29,12 @@ on:
 permissions:
   contents: read
 
+env:
+  # Tests launch the runner's system Chrome through scripts/chromium.ts, which
+  # falls back to PATH; skip Puppeteer's ~250 MB Chrome-for-Testing download so
+  # `bun install` never depends on that CDN (ALX-4255).
+  PUPPETEER_SKIP_DOWNLOAD: "1"
+
 jobs:
   binary:
     runs-on: ${{ matrix.runs-on }}
@@ -55,6 +61,8 @@ jobs:
       VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v0.0.0' }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.2
