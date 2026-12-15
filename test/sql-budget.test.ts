@@ -186,6 +186,15 @@ test('a budget raised together with its entry is still a raise against the base'
   ]);
 });
 
+test('a budget problem names its file with forward slashes on every platform', () => {
+  const entry = (counter: string, statements: number): SqlBudgetFile['entries'][number] => ({ counter, statements, note: 'the fixture budget of this case' });
+  const base: SqlBudgetFile = { version: 1, measuredOn: '2026-12-07', environment: 'fixture', entries: [entry('fill.turn-read.units@12', 13)] };
+  const raised: SqlBudgetFile = { ...base, entries: [entry('fill.turn-read.units@12', 14)] };
+  expect(sqlBudgetBaseProblemLines({ root: 'D:\\repo', base: 'abc123', baseHasBudget: true, ...budgetChanges(base, raised) })).toEqual([
+    'D:/repo/.architecture/sql-budgets.json:1: fill.turn-read.units@12: 14 statements since abc123, above the 13 the base holds: the budgets only shrink, so the statements are lowered instead of the number raised',
+  ]);
+});
+
 test('the applicability read answers the marks the fixture wrote', async () => {
   if (applicability === undefined || applicabilityMeasurer === undefined) throw new Error('the fixture did not open');
   const { phase, marks } = await measureApplicability(applicability, applicabilityMeasurer);
