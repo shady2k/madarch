@@ -1,6 +1,7 @@
 interface AgentFixtureObserver<Observation> {
   readonly url: string;
   observations(name: string): readonly Observation[];
+  hold(): void;
   release(): void;
   close(): Promise<void>;
 }
@@ -24,6 +25,7 @@ export function startAgentFixtureObserver<Observation>(): AgentFixtureObserver<O
   return {
     url: server.url.origin,
     observations: (name) => observations.get(name) ?? [],
+    hold: () => { released = false; },
     release: () => { released = true; },
     async close() { await server.stop(true); },
   };

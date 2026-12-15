@@ -1,4 +1,4 @@
-import { browserFetch, browserSession, startBrowserServer as startServer } from './browser-session.js';
+import { browserFetch, browserGoto, browserSession, startBrowserServer as startServer } from './browser-session.js';
 import { agentFixtureProgram, startAgentFixtureObserver } from './agent-fixture-observer.js';
 import { createHash } from 'node:crypto';
 import { fillCliPeer } from './fill-cli-peer.js';
@@ -7,16 +7,20 @@ import { readFolderManifestText, writeFolderManifest } from './catalog-folder-fi
 /** End to end with a scripted ACP peer: one fill plans the agent for a kind's fields, runs it, and the graph carries it. */
 import { afterAll, describe, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { parseDocument, stringify } from 'yaml';
 import { prepareStore } from '../src/adapters/prepare-store.js';
 import { connectAcpAgent } from '../src/fill/acp.js';
+import { openFillRunQueue } from '../src/fill/run-jobs.js';
 import { runPublishedFixtureFill as runFill } from './fill-publication-fixture.js';
-import { readProgress } from '../src/graph/fill-orchestration.js';
+import { readFillEnd, readProgress } from '../src/graph/fill-orchestration.js';
+import { readRun } from '../src/graph/fill-state.js';
 import { readKindAssertions } from '../src/graph/records.js';
+import type { FillStep } from '../src/model/fill-step-view.js';
 import { fillPlanView } from '../src/knowledge/fill-plan.js';
+import { runFillRole } from '../src/knowledge/fill-role.js';
 import { KnowledgeProduct } from '../src/knowledge/product.js';
 import { kindClosure } from '../src/knowledge/starter-templates.js';
 import { readTraceSpans } from '../src/obs/trace-report.js';
@@ -28,9 +32,11 @@ import { manifestWithRepo } from '../src/product/manifest.js';
 import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
 import { createDatabaseOwner } from '../src/adapters/database-owner.js';
 import { executeGraphql } from '../src/graph/graphql-execute.js';
-import { makeProduct } from './knowledge-fixture.js';
+import puppeteer from 'puppeteer';
+import { resolveBrowserExecutable } from '../scripts/chromium.js';
+import { commitProduct, makeProduct } from './knowledge-fixture.js';
 
-import { activateTestProduct, retainTestStorePreparationOwner } from './prepared-server.js';
+import { activateTestProduct, retainTestStorePreparationOwner, startPreparedServer } from './prepared-server.js';
 
 const roots: string[] = [];
 afterAll(() => { for (const root of roots) rmSync(root, { recursive: true, force: true }); });
@@ -144,24 +150,27 @@ function expectedEvidence(file: typeof DECISIONS[number]) {
     path: file.path, lineStart: 1, lineEnd: 3, files: [{ repository: 'app', path: file.path }] }];
 }
 
-function fixture(options: { readonly agent?: boolean } = {}) {
+function fixture(options: { readonly agent?: boolean; readonly glossary?: boolean } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'madarch-agent-decisions-'));
   roots.push(root);
   const repository = join(root, 'app');
-  mkdirSync(join(repository, 'docs/decisions'), { recursive: true });
-  for (const file of DECISIONS) writeFileSync(join(repository, file.path), `# ${file.title}\n\n${file.body}\n`);
-  // The linked repository alone supplies this graph's code rows (ALX-1937: the product's own checkout is no code input),
-  // so the first page of ten has to be shorter than the graph: twelve further files keep more rows behind it.
-  mkdirSync(join(repository, 'docs/notes'), { recursive: true });
-  for (let at = 1; at <= 12; at += 1) {
-    writeFileSync(join(repository, 'docs/notes', `note-${String(at).padStart(2, '0')}.md`), `# Note ${at}\n\nA note of the linked repository, number ${at}.\n`);
+  if (options.glossary) {
+    cpSync(join(import.meta.dir, 'fixtures/observation-relay/repository'), repository, { recursive: true });
+  } else {
+    mkdirSync(join(repository, 'docs/decisions'), { recursive: true });
+    for (const file of DECISIONS) writeFileSync(join(repository, file.path), `# ${file.title}\n\n${file.body}\n`);
+    // Twelve more files ensure that the first page does not contain the whole evidence inventory.
+    mkdirSync(join(repository, 'docs/notes'), { recursive: true });
+    for (let at = 1; at <= 12; at += 1) {
+      writeFileSync(join(repository, 'docs/notes', `note-${String(at).padStart(2, '0')}.md`), `# Note ${at}\n\nA note of the linked repository, number ${at}.\n`);
+    }
   }
   const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
   git(repository, 'init', '-q', '-b', 'main');
   git(repository, 'add', '-A');
   git(repository, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'two decisions');
   const home = join(root, 'home');
-  const product = makeProduct(home, 'decision-shop', repository, 'app');
+  const product = makeProduct(home, options.glossary ? 'observation-relay' : 'decision-shop', repository, 'app');
   const starter = parseDocument(readFolderManifestText(product)).toJS() as Record<string, any>;
   const selectedKinds = ['code.repository', 'code.directory', 'code.file', 'code.blob', 'code.gitlink', 'code.commit', 'code.author'];
   // The kinds the selected ones rest on, from the same closure a template uses: code.repository derives from
@@ -169,7 +178,8 @@ function fixture(options: { readonly agent?: boolean } = {}) {
   const codeKinds = [...kindClosure(selectedKinds, (name) => starter['kinds'][name]?.['derives-from'])]
     .filter((name) => starter['kinds'][name] !== undefined);
   const kinds: Record<string, unknown> = Object.fromEntries(codeKinds.map((name) => [name, starter['kinds'][name]]));
-  kinds['doc.decision'] = {
+  if (options.glossary) kinds['doc.term'] = starter['kinds']['doc.term'];
+  else kinds['doc.decision'] = {
     id: 'local.decision',
     group: 'rd.decision',
     purpose: 'history',
@@ -215,6 +225,254 @@ function fixture(options: { readonly agent?: boolean } = {}) {
   writeFileSync(fake, FAKE);
   return { root, home, product, repository, fake, starter };
 }
+
+function glossaryPeer(agent: string, observer: string): string {
+  return `#!/usr/bin/env bun
+import { createInterface } from 'node:readline';
+import { appendFileSync } from 'node:fs';
+${fillCliPeer}
+const send = message => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\\n');
+let model = 'fixture-a';
+const models = ['fixture-a', 'fixture-b'].map(modelId => ({ modelId, name: modelId }));
+createInterface({ input: process.stdin }).on('line', async line => {
+  const message = JSON.parse(line);
+  const params = message.params ?? {};
+  let result;
+  if (message.method === 'initialize') result = { protocolVersion: 1, agentCapabilities: {} };
+  else if (message.method === 'session/new') result = {
+    sessionId: 'glossary', models: { currentModelId: model, availableModels: models },
+  };
+  else if (message.method === 'session/set_model') { model = params.modelId; result = {}; }
+  else if (message.method === 'session/prompt') {
+    await fetch(${JSON.stringify(observer)} + '/prompt', {
+      method: 'POST', body: JSON.stringify({ agent: ${JSON.stringify(agent)}, model }),
+    });
+    while (!await (await fetch(${JSON.stringify(observer)} + '/release')).json()) await Bun.sleep(50);
+    const ranges = [
+      ['field-station', 'Station', 1, 2],
+      ['review-station', 'Station', 4, 5],
+      ['reading', 'Reading', 7, 8],
+    ];
+    for (const [identifier, name, lineStart, lineEnd] of ranges) {
+      const read = (await invoke('cat', ['relay.ts:' + lineStart + '-' + lineEnd])).data;
+      const quote = unnumber(read.data.text).trimEnd();
+      const definition = quote.split('\\n')[0].slice(4, -3).trim();
+      appendFileSync('out/facts.jsonl', JSON.stringify({
+        key: { identifier }, values: { name, definition },
+        evidence: { path: 'relay.ts', lineStart, lineEnd, quote },
+      }) + '\\n');
+    }
+    result = { stopReason: 'end_turn' };
+  } else return;
+  send({ id: message.id, result });
+});
+`;
+}
+
+test.skipIf(sandboxProblem !== undefined)('confirmed model and agent choices reach the glossary peer and preserve homonym addresses without domains', async () => {
+  const f = fixture({ glossary: true });
+  const observer = startAgentFixtureObserver<{ agent: string; model: string }>();
+  const env = { ...process.env, MADARCH_HOME: f.home, PATH: [f.root, process.env.PATH ?? ''].join(delimiter) };
+  for (const [binary, agent] of [['opencode', 'opencode'], ['claude-agent-acp', 'claude-code']] as const) {
+    writeFileSync(join(f.root, binary), glossaryPeer(agent, observer.url), { mode: 0o755 });
+  }
+  const knowledgeRoot = knowledgeRootOf(f.home);
+  const store = productStoreFolder(f.product, knowledgeRoot);
+  const wiki = process.env['MADARCH_WIKI_E2E'] === '1';
+  const shots = process.env['MADARCH_WIKI_SHOTS'] ?? '/work/shots';
+  const server = await startPreparedServer({
+    productFolder: f.product, knowledgeRoot, port: 0, fillProcess: false, env,
+    ...(wiki ? { appFolder: join(import.meta.dir, '../wiki/app/dist') } : {}),
+  });
+  const owner = await createDatabaseOwner({ store: storeDatabasePath(store), connectOnly: true });
+  const queue = await openFillRunQueue(owner);
+  const modelA = { agent: 'opencode', model: 'fixture-a' };
+  const modelB = { agent: 'opencode', model: 'fixture-b' };
+  const otherAgent = { agent: 'claude-code', model: 'fixture-b' };
+  const selected = ['doc.term', 'code.file'];
+  const topology = (plan: { steps: FillStep[] }) => plan.steps.map(({ stepKey, dependsOn }) => ({ stepKey, dependsOn }));
+  const post = (path: string, body: object) => browserFetch(server.url + path, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const prepare = async (choice: object) => {
+    const response = await post('/api/fill-plans', { selected, ...choice });
+    expect(response.status, await response.clone().text()).toBe(200);
+    return (await response.json()).plan;
+  };
+  const queued = async () => (await owner.run(tx => tx.query<{ runId: string }>(
+    "SELECT data->>'runId' AS \"runId\" FROM pgboss.job WHERE name = 'fill-runs' AND state = 'created'",
+  ))).rows;
+  const refuse = async (choice: object, planDigest: string) => {
+    const response = await post('/api/fill-runs', { selected, ...choice, planDigest });
+    expect(response.status, await response.clone().text()).toBe(409);
+    expect(await response.json()).toEqual({ error: expect.objectContaining({ code: 'FILL_PLAN_CHANGED' }) });
+    expect(await queued()).toEqual([]);
+  };
+  const execute = async (choice: { agent: string; model: string }, planDigest: string,
+    observe?: (runId: string, start: () => void) => Promise<void>) => {
+    const response = await post('/api/fill-runs', { selected, ...choice, planDigest });
+    expect(response.status, await response.clone().text()).toBe(202);
+    const { runId } = await response.json() as { runId: string };
+    expect(await queued()).toEqual([{ runId }]);
+    expect((await readRun(owner, runId))?.admission).toMatchObject({ planDigest, executor: choice });
+    const logs: string[] = [];
+    let done = false;
+    const timer = setInterval(() => { void readFillEnd(owner, runId).then(end => { done ||= end !== null; }).catch(() => undefined); }, 100);
+    if (observe === undefined) observer.release();
+    else observer.hold();
+    let worker: Promise<number> | undefined;
+    const start = () => {
+      worker ??= runFillRole({
+        knowledgeRoot, env, idle: () => done, log: line => logs.push(line),
+        openStore: graph => createDatabaseOwner({ store: graph, connectOnly: true }),
+      });
+    };
+    try {
+      try {
+        if (observe === undefined) start();
+        else await observe(runId, start);
+      } finally { observer.release(); }
+      expect(await worker, logs.join('\n')).toBe(0);
+    } finally {
+      done = true;
+      clearInterval(timer);
+      await worker;
+    }
+    const { run } = await (await browserFetch(`${server.url}/api/fill-runs/${runId}`)).json();
+    expect(run, logs.join('\n')).toMatchObject({ executor: choice, state: 'succeeded' });
+  };
+  let chrome: Awaited<ReturnType<typeof puppeteer.launch>> | undefined;
+  const terms = async () => {
+    const answer = await post('/graphql', {
+      query: '{ allDocTerm(first: 10, orderBy: [{ field: identifier }]) { edges { node { id identifier name definition } } } }',
+    });
+    const body = await answer.json();
+    expect(body.errors).toBeUndefined();
+    return body.data.allDocTerm.edges.map(({ node }: { node: { id: string; identifier: string; name: string; definition: string } }) => node);
+  };
+  try {
+    const catalogue = readKinds(f.product);
+    if (!catalogue.present) throw new Error('The observation relay has no catalogue.');
+    expect(catalogue.manifest.kinds.has('domain')).toBe(false);
+    const oldModel = await prepare(modelA);
+    const newModel = await prepare(modelB);
+    expect(topology(newModel)).toEqual(topology(oldModel));
+    await refuse(modelB, oldModel.planDigest);
+    const defaults = join(store, 'writer.json');
+    writeFileSync(defaults, JSON.stringify(modelA));
+    const fromDefaults = await prepare({});
+    expect(fromDefaults.executor).toMatchObject(modelA);
+    writeFileSync(defaults, JSON.stringify(modelB));
+    await refuse({}, fromDefaults.planDigest);
+    expect(observer.observations('prompt')).toEqual([]);
+
+    if (wiki) {
+      mkdirSync(shots, { recursive: true });
+      const role = await post('/api/settings', { role: 'everything' });
+      expect(role.status, await role.clone().text()).toBe(200);
+      chrome = await puppeteer.launch({ executablePath: resolveBrowserExecutable(), headless: true,
+        args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+    }
+    const watchPublication = (change: 'created' | 'updated') => chrome === undefined ? undefined : async (runId: string, start: () => void) => {
+      const beforeLines = change === 'created' ? null : '13';
+      const afterLines = change === 'created' ? '13' : '14';
+      const home = await chrome!.newPage();
+      const plan = await chrome!.newPage();
+      const affected = await chrome!.newPage();
+      const catalogue = await post('/graphql', { query: '{ catalogueEntity(name: "code.file") { id } }' });
+      const { data } = await catalogue.json();
+      const pages = [home, plan, affected];
+      const open = async (page: typeof home, path: string) => {
+        await page.setViewport({ width: 1440, height: 900 });
+        await browserGoto(page, server.url + path);
+      };
+      try {
+        await Promise.all([
+          open(home, '/'),
+          open(plan, `/p/run?run=${encodeURIComponent(runId)}`),
+          open(affected, `/e/catalogue/${encodeURIComponent(data.catalogueEntity.id)}?view=records`),
+        ]);
+        await plan.waitForSelector('[data-testid="fill-run-page"]');
+        await affected.waitForSelector('[data-testid="page-title"]');
+        const relayLines = () => Array.from(document.querySelectorAll('tr'))
+          .find(row => row.cells[0]?.textContent?.trim() === 'relay.ts')?.cells[3]?.textContent?.trim() ?? null;
+        if (beforeLines === null) expect(await affected.evaluate(relayLines)).toBeNull();
+        else await affected.waitForFunction((read, count) =>
+          Array.from(document.querySelectorAll('tr')).find(row => row.cells[0]?.textContent?.trim() === read)?.cells[3]?.textContent?.trim() === count,
+        { polling: 100 }, 'relay.ts', beforeLines);
+        const priorTerms = await terms();
+        start();
+        await plan.bringToFront();
+        await Promise.all([
+          plan.waitForFunction(() => !!document.querySelector('[data-step-key*="disk:code.file"][data-state="settled"] [data-testid="fill-step-changes"]'), { timeout: 120_000, polling: 100 }),
+          plan.waitForFunction(() => !!document.querySelector('[data-step-key*="agent-fill:doc.term"][data-state="running"]'), { timeout: 120_000, polling: 100 }),
+          affected.waitForFunction((path, count) =>
+            Array.from(document.querySelectorAll('tr')).find(row => row.cells[0]?.textContent?.trim() === path)?.cells[3]?.textContent?.trim() === count,
+          { timeout: 120_000, polling: 100 }, 'relay.ts', afterLines),
+        ]).catch(async error => {
+          const { run } = await (await browserFetch(`${server.url}/api/fill-runs/${runId}`)).json();
+          const steps = (run.steps as FillStep[]).map(({ kind, state, outcome, changes }) =>
+            ({ kind, state, outcome, counts: changes.counts, created: changes.created.map(change => change.kind) }));
+          throw new Error(`Wiki did not show the published file while the glossary peer was held: ${JSON.stringify({
+            state: run.state, message: run.message, prompts: observer.observations('prompt'), steps,
+          })}`, { cause: error });
+        });
+        const live = await (await browserFetch(`${server.url}/api/fill-runs/${runId}`)).json();
+        expect(live.run.state).toBe('running');
+        expect(live.run.steps).toContainEqual(expect.objectContaining({ kind: 'doc.term', state: 'running' }));
+        expect((live.run.steps as FillStep[]).some(step => step.changes[change].some(item => item.kind === 'code.file'))).toBe(true);
+        expect(await terms()).toEqual(priorTerms);
+        await plan.$eval('[data-step-key*="disk:code.file"] [data-testid="fill-step-changes"]', element => {
+          const details = element as HTMLDetailsElement;
+          details.open = true;
+          details.scrollIntoView({ block: 'center' });
+        });
+        for (const [at, page] of pages.entries()) {
+          await page.bringToFront();
+          await page.screenshot({ path: join(shots, `live-${change}-${['home', 'plan', 'files'][at]}.png`) });
+        }
+        console.info(`Live wiki: the open plan and file list showed the ${change} file while the glossary peer was still held.`);
+        observer.release();
+        await home.bringToFront();
+        await home.waitForFunction(id => Array.from(document.querySelectorAll('a')).some(anchor =>
+          anchor.dataset.testid === 'overview-last-fill' && anchor.href.includes(id)), { timeout: 90_000, polling: 100 }, runId);
+        await home.screenshot({ path: join(shots, `live-${change}-home-final.png`) });
+      } finally {
+        await Promise.all(pages.map(page => page.close()));
+      }
+    };
+    await execute(modelB, newModel.planDigest, watchPublication('created'));
+    const initial = await terms();
+    expect(initial).toEqual([
+      { id: expect.any(String), identifier: 'field-station', name: 'Station', definition: 'A Station is the field instrument that submits an observation.' },
+      { id: expect.any(String), identifier: 'reading', name: 'Reading', definition: 'A Reading is a measured value associated with its originating instrument.' },
+      { id: expect.any(String), identifier: 'review-station', name: 'Station', definition: 'A Station is also the receiving workspace where observations are reviewed.' },
+    ]);
+    expect(new Set(initial.map((term: { id: string }) => term.id)).size).toBe(3);
+    expect(observer.observations('prompt')).toEqual([modelB]);
+    const source = join(f.repository, 'relay.ts');
+    writeFileSync(source, readFileSync(source, 'utf8').replace('submits an observation', 'submits a temperature observation')
+      + '// The destination receives only finite temperatures.\n');
+    commitProduct(f.repository, 'Clarify what the instrument submits');
+    const oldAgent = await prepare(modelB);
+    const newAgent = await prepare(otherAgent);
+    expect(topology(newAgent)).toEqual(topology(oldAgent));
+    await refuse(otherAgent, oldAgent.planDigest);
+    await execute(otherAgent, newAgent.planDigest, watchPublication('updated'));
+    expect(observer.observations('prompt')).toEqual([modelB, otherAgent]);
+    expect(await terms()).toEqual(initial.map((term: typeof initial[number]) => ({
+      ...term, definition: term.definition.replace('submits an observation', 'submits a temperature observation'),
+    })));
+    console.info('Glossary: model, agent and defaults each refused with HTTP 409 and an empty queue; one job per fresh confirmation.');
+    console.info('Glossary: prompts opencode/fixture-b and claude-code/fixture-b (one each); three stable term addresses, two distinct Station concepts.');
+  } finally {
+    await chrome?.close();
+    await queue.stop();
+    await owner.close();
+    await server.stop();
+    await observer.close();
+  }
+}, process.env['MADARCH_WIKI_E2E'] === '1' ? 600_000 : 360_000);
 
 describe.skipIf(sandboxProblem !== undefined)('the agent fills a kind the manifest leaves to it', () => {
   test('a fill of doc.decision plans agent-fill, runs it over two files, and the graph answers its evidence', async () => {
