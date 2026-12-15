@@ -26,7 +26,7 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, closeSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { errorText } from '../model/error-text.js';
 import { DEFAULT_RAW_DAYS, forgetSideBytes, holdTraceWriter, isSweeping, releaseTraceWriter, sideBytesSinceWeigh, sweepRawTelemetry, type RawRetention } from './retention.js';
 import { dirname, join, resolve } from 'node:path';
@@ -71,6 +71,8 @@ export interface TraceRun {
   readonly console: boolean;
   /** The machine's bounds on the raw records of this store (decision 0039, item 33), read when the run opens. */
   readonly retention: RawRetention;
+  /** The server replaces a full trace to keep recording current requests. A fill keeps its recorded run history. */
+  readonly rolling: boolean;
   buffer: string[];
   lines: number;
   closed: boolean;
@@ -78,6 +80,8 @@ export interface TraceRun {
   bytesWritten: number;
   /** Bytes of spans this run refused to write because the machine's byte bound was reached: never silently lost. */
   bytesDropped: number;
+  /** Bytes retired through server trace rotation. */
+  bytesRotated: number;
   /** Bytes written since the last retention sweep, so the bound applies while the run writes rather than at its next start. */
   bytesSinceSweep: number;
   /** The bytes the store's other records took at the last sweep: the room this run's own trace has left. */
@@ -90,8 +94,8 @@ export interface TraceRun {
   final: boolean;
   /** Whether this run writes every micro span on its own (`MADARCH_TRACE_DETAIL`), read once when it opens. */
   readonly detailed: boolean;
-  /** The bytes the trace file stood at when the run opened it: a queued retry appends to the generation before it. */
-  openBytes: number;
+  /** Bytes in the current file, including any earlier attempt a queued retry appends to. */
+  fileBytes: number;
   /** The pending batch flush, so a burst of spans costs one write rather than one per span (see `pushLine`). */
   flushSoon?: ReturnType<typeof setTimeout>;
   /** The standard OTLP exporter of this run, when the environment names a collector (`OTEL_EXPORTER_OTLP_ENDPOINT`). */
@@ -196,16 +200,19 @@ function memory(): { rss: number; heap: number } {
 const TRACE_FLUSH_MS = 10;
 /** How many lines one batch holds before it is written without waiting: a trace never grows the process unboundedly. */
 const TRACE_BATCH_LINES = 256;
+const DEFAULT_SERVER_TRACE_BYTES = 16 * 1024 * 1024;
+const DEFAULT_RUN_TRACE_BYTES = 64 * 1024 * 1024;
 /**
  * The spans that are one call among thousands — a file read, a stat, a statement — and are folded into the boundary
  * that holds them rather than written one line each (ALX-2182). A page issues fifty statements; a fill issues
  * hundreds of thousands of file reads and writes. The boundary states their count, their time, their rows and bytes
  * and their failures; the family's dimensions stay fixed, so the trace cannot grow a key per path or statement.
  *
- * A name left out stays its own span: a transaction, a batch, a plugin run and a step are the boundaries themselves,
+ * A name left out stays its own span: a transaction, a plugin run and a step are boundaries themselves,
  * and a span of a library that starts without its parent keeps its own line.
  */
 const AGGREGATED_SPANS: ReadonlySet<string> = new Set([
+  'queue.job.read', 'queue.claim', 'db.run', 'db.statement', 'db.connection.wait', 'db.batch',
   'db.query', 'fs.read', 'fs.stat', 'fs.write', 'fs.mkdir', 'fs.remove', 'fs.readdir', 'fs.rename', 'fs.copy',
   // The two families a fill issues per batch and per assertion read: on the 2026 run they were 49 000 lines of the
   // 323 MB trace, and the approved plan folds them like the statements around them (ALX-2211, ALX-2182).
@@ -258,6 +265,7 @@ function aggregateHandle(numbers: Map<string, number>, status: { errors: number;
 
 /** Folds one finished micro span into the family its boundary holds; a run with no boundary open keeps it for its summary. */
 function foldAggregate(run: TraceRun, boundary: Span | undefined, name: string, numbers: Map<string, number>, status: { errors: number; message?: string }, ms: number): void {
+  if (name === 'db.statement') run.statements += 1;
   const bucket = boundary === undefined ? run.aggregates : (spanAggregates.get(boundary as unknown as object) ?? ((): Map<string, Aggregate> => {
     const created = new Map<string, Aggregate>();
     spanAggregates.set(boundary as unknown as object, created);
@@ -323,16 +331,55 @@ function sweepEvery(retention: RawRetention): number {
   return retention.bytes === null ? 4 * 1024 * 1024 : Math.max(16 * 1024, Math.floor(retention.bytes / 16));
 }
 
-/**
- * Whether this run's own trace has no room left under the machine's byte bound: what the store kept at the last sweep
- * plus what this run holds and the write being asked for. The run's own record is the generation it opened (a queued
- * retry appends to the one before it), what it has written, and what it keeps beside its trace (ALX-2211). The active
- * trace is never removed by a sweep, so past this point its new lines are dropped and counted rather than silently
- * written past the bound.
- */
-function overBudget(run: TraceRun, bytes: number): boolean {
-  const budget = run.retention.bytes;
-  return budget !== null && run.budgetBase + run.openBytes + run.bytesWritten + sideBytesSinceWeigh(run.file) + bytes > budget;
+/** Room for the span file after accounting for the rest of the store under a configured budget. */
+function traceCapacity(run: TraceRun): number {
+  if (run.retention.bytes === null) return run.rolling ? DEFAULT_SERVER_TRACE_BYTES : DEFAULT_RUN_TRACE_BYTES;
+  return Math.max(0, run.retention.bytes - run.budgetBase - sideBytesSinceWeigh(run.file));
+}
+
+/** Pick whole lines when a batch will not fit. A rolling trace prefers the latest lines of the batch. */
+function fittingLines(lines: string[], capacity: number, recent: boolean): { text: string; bytes: number; dropped: number } {
+  const candidates = recent ? lines.toReversed() : lines;
+  const accepted: string[] = [];
+  let kept = 0;
+  let dropped = 0;
+  for (const line of candidates) {
+    const bytes = Buffer.byteLength(line);
+    if (bytes > capacity) {
+      dropped += bytes;
+      continue;
+    }
+    accepted.push(line);
+    capacity -= bytes;
+    kept += bytes;
+  }
+  return { text: (recent ? accepted.reverse() : accepted).join(''), bytes: kept, dropped };
+}
+
+/** Publish a new generation without redirecting a writer or reader that opened the previous inode. */
+function rotateTrace(run: TraceRun, writer: { local: number; mirror: number | undefined }, lines: string[], capacity: number): boolean {
+  try {
+    const old = fstatSync(writer.local);
+    const published = statSync(run.file);
+    if (old.dev !== published.dev || old.ino !== published.ino) return false;
+    const recent = fittingLines(lines, capacity, true);
+    const local = publishTraceFile(run.file, recent.text);
+    closeTraceFile(writer.local);
+    if (writer.mirror !== undefined) closeTraceFile(writer.mirror);
+    let mirror: number | undefined;
+    try {
+      if (run.outputFile !== undefined) mirror = publishTraceFile(run.outputFile, recent.text);
+    } catch { /* outside evidence must not fail the work */ }
+    traceWriters.set(run, { local, mirror });
+    run.bytesRotated += run.fileBytes;
+    run.fileBytes = recent.bytes;
+    run.bytesWritten += run.fileBytes;
+    run.bytesDropped += recent.dropped;
+    return true;
+  } catch {
+    // A failed publication keeps the existing generation, with the same append limit.
+    return false;
+  }
 }
 
 /** Writes what a run has buffered; a run whose file cannot be written is not the caller's to crash on. */
@@ -342,43 +389,39 @@ function flushRun(run: TraceRun): void {
   run.buffer = [];
   const writer = traceWriters.get(run);
   if (writer === undefined) return;
-  let accepted = lines;
+  let text = lines.join('');
+  let bytes = Buffer.byteLength(text);
   if (run.retention.bytes !== null && !run.final) {
-    const bytes = Buffer.byteLength(lines.join(''));
     run.bytesSinceSweep += bytes;
-    // A sweep runs when the interval comes round, and when this write needs the room other records take: the oldest
-    // go first, and the write is counted in the bound so the room is really there. A write larger than the whole
-    // budget has no room to free, so it is dropped rather than costing the store its other records.
-    const room = overBudget(run, bytes) && run.budgetBase > 0 && bytes <= run.retention.bytes;
+    // Reserve only what could be appended to this generation before asking retention to remove other records.
+    const appendCapacity = run.retention.bytes - run.fileBytes;
+    const reserve = bytes <= appendCapacity ? bytes : fittingLines(lines, appendCapacity, false).bytes;
+    const room = run.fileBytes + reserve > traceCapacity(run);
     if (run.bytesSinceSweep >= sweepEvery(run.retention) || room) {
       run.bytesSinceSweep = 0;
       run.sweeps += 1;
       try {
-        const swept = sweepRawTelemetry(run.store, run.retention, Date.now(), run.file, bytes);
-        // What the store kept includes this run's own file as it stands on disk (the generation it opened plus what it
-        // has written since) and what stands beside it; its remaining room is what is left.
-        run.budgetBase = Math.max(0, swept.keptBytes - run.openBytes - run.bytesWritten - sideBytesSinceWeigh(run.file));
+        const swept = sweepRawTelemetry(run.store, run.retention, Date.now(), run.file, reserve);
+        run.budgetBase = Math.max(0, swept.keptBytes - run.fileBytes);
         forgetSideBytes(run.file);
       } catch { /* the raw record is evidence, not the work */ }
     }
-    // Every line asks for its own room (ALX-2211): a batch of two spans where one fits keeps the one and counts the
-    // other, where dropping the whole buffer lost the record of a span that stood under the bound.
-    accepted = [];
-    let pending = 0;
-    for (const line of lines) {
-      const lineBytes = Buffer.byteLength(line);
-      if (overBudget(run, pending + lineBytes)) {
-        run.bytesDropped += lineBytes;
-        continue;
-      }
-      accepted.push(line);
-      pending += lineBytes;
-    }
   }
-  if (accepted.length === 0) return;
-  const text = accepted === lines ? lines.join('') : accepted.join('');
-  const bytes = Buffer.byteLength(text);
-  try { appendFileSync(writer.local, text, 'utf8'); run.bytesWritten += bytes; } catch { /* the trace is evidence, not the work: a full disk must not fail a fill */ }
+  const capacity = traceCapacity(run);
+  if (!run.final && run.fileBytes + bytes > capacity) {
+    const rolling = run.rolling && lines.some((line) => Buffer.byteLength(line) <= capacity);
+    if (rolling && run.fileBytes > 0 && rotateTrace(run, writer, lines, capacity)) return;
+    const accepted = fittingLines(lines, capacity - run.fileBytes, rolling && run.fileBytes === 0);
+    run.bytesDropped += accepted.dropped;
+    text = accepted.text;
+    bytes = accepted.bytes;
+  }
+  if (bytes === 0) return;
+  try {
+    appendFileSync(writer.local, text, 'utf8');
+    run.bytesWritten += bytes;
+    run.fileBytes += bytes;
+  } catch { /* the trace is evidence, not the work: a full disk must not fail a fill */ }
   if (writer.mirror !== undefined) {
     try { appendFileSync(writer.mirror, text, 'utf8'); } catch { /* outside evidence must not fail the work */ }
   }
@@ -444,7 +487,7 @@ class JsonlSpanProcessor implements SpanProcessor {
     try { run.network?.onEnd(span); } catch { /* the collector is not the work */ }
     // Only the accounting record may pass the bound while a run closes: its summary line, and no span beside it.
     if (run.final && span.name !== 'trace.summary') return;
-    if (span.name === 'db.statement') run.statements += 1;
+    if (span.name === 'db.statement' && span.attributes['micro.failed'] !== true) run.statements += 1;
     if (span.name === 'db.transaction') {
       const statements = span.attributes['db.statements'];
       if (typeof statements === 'number') run.statements += statements;
@@ -515,11 +558,12 @@ function closeTraceFile(fd: number): void {
   try { closeSync(fd); } catch { /* evidence loss must not fail the work */ }
 }
 
-/** Publishes an empty generation without truncating the file a reader or earlier writer holds. */
-function publishTraceFile(file: string): number {
+/** Publishes a complete generation without truncating the file a reader or earlier writer holds. */
+function publishTraceFile(file: string, initial = ''): number {
   const temp = join(dirname(file), `.trace-${randomUUID()}.tmp`);
   const fd = openSync(temp, 'ax');
   try {
+    if (initial !== '') appendFileSync(fd, initial, 'utf8');
     renameSync(temp, file);
     return fd;
   } catch (error) {
@@ -530,7 +574,7 @@ function publishTraceFile(file: string): number {
 }
 
 /** Opens one run's trace: its file starts empty and its lines are buffered. */
-export function openTrace(options: { readonly store: string; readonly runId: string; readonly console?: boolean; readonly retention?: Partial<RawRetention>; readonly append?: boolean }): TraceRun {
+export function openTrace(options: { readonly store: string; readonly runId: string; readonly console?: boolean; readonly retention?: Partial<RawRetention>; readonly append?: boolean; readonly rolling?: boolean }): TraceRun {
   enabled = process.env['MADARCH_TRACE'] !== 'off';
   const folder = join(options.store, 'traces');
   withSpanSync('fs.mkdir', { 'file.path': folder }, () => mkdirSync(folder, { recursive: true }));
@@ -581,8 +625,8 @@ export function openTrace(options: { readonly store: string; readonly runId: str
   const network = networkExporter();
   const run: TraceRun = {
     runId: options.runId, store: options.store, file, logFile, startedAt: Date.now(), console: options.console === true,
-    retention, buffer: [], lines: 0, closed: !enabled, samples: [], statements: 0,
-    bytesWritten: 0, bytesDropped: 0, bytesSinceSweep: 0, budgetBase, sweeps: 0, aggregates: new Map(), final: false, openBytes,
+    retention, rolling: options.rolling === true, buffer: [], lines: 0, closed: !enabled, samples: [], statements: 0,
+    bytesWritten: 0, bytesDropped: 0, bytesRotated: 0, bytesSinceSweep: 0, budgetBase, sweeps: 0, aggregates: new Map(), final: false, fileBytes: openBytes,
     detailed: detailed(),
     ...(outputFile === undefined ? {} : { outputFile, outputLogFile }),
     ...(network === undefined ? {} : { network }),
@@ -624,6 +668,7 @@ export function closeTrace(run: TraceRun): void {
     'trace.bytes.dropped': run.bytesDropped,
     'trace.retention.sweeps': run.sweeps,
   };
+  if (run.rolling) summary['trace.bytes.rotated'] = run.bytesRotated;
   // A run with no boundary at all still states what its micro spans did.
   for (const [name, held] of run.aggregates) {
     summary[`agg.${name}.count`] = held.count;
@@ -703,7 +748,7 @@ export function currentSpan(): Span | undefined {
  */
 export async function withSpan<T>(name: string, attributes: SpanAttributes, work: (span: Span) => Promise<T> | T): Promise<T> {
   if (!enabled) return await work(NOOP_SPAN);
-  const run = runStorage.getStore();
+  const run = currentTrace();
   if (run !== undefined && !run.closed && !run.detailed && AGGREGATED_SPANS.has(name)) {
     // The numbers a call site states when it opens the span are part of the family too (ALX-2211): `fs.write` hands
     // its byte count at the open, and a reader asking where the bytes went must find it in the aggregate.
@@ -757,7 +802,7 @@ export function startSpan(name: string, attributes: SpanAttributes): Span {
 /** The synchronous form of `withSpan`, for a call that cannot wait: a child process read whole, a small git answer. */
 export function withSpanSync<T>(name: string, attributes: SpanAttributes, work: (span: Span) => T): T {
   if (!enabled) return work(NOOP_SPAN);
-  const run = runStorage.getStore();
+  const run = currentTrace();
   if (run !== undefined && !run.closed && !run.detailed && AGGREGATED_SPANS.has(name)) {
     // The numbers a call site states when it opens the span are part of the family too (ALX-2211): `fs.write` hands
     // its byte count at the open, and a reader asking where the bytes went must find it in the aggregate.
