@@ -178,12 +178,16 @@ test('optional producer outcome read failure does not fail status or poison its 
   const runId = 'outcomes-retry';
   const unitId = 'retry-outcomes-unit';
   await createRun(database, { runId, product: 'poll', at: 225 });
-  await createUnit(database, { unitId, product: 'poll', runId, stageId: 'fixture', scopeKey: 'note', inputsDigest: 'fixture', retries: 0, at: 226 });
+  await createUnit(database, { unitId, product: 'poll', runId, stageId: 'outcomes-retry', scopeKey: 'note', inputsDigest: 'fixture', retries: 0, at: 226 });
   await database.transaction('write', async tx => {
     const uid = await readUnitGraphUidIn(tx, unitId, 1);
     if (uid === undefined) throw new Error('fixture unit missing');
     await putFillVertexIn(tx, 'system.unit', uid, { producer: 'fixture', produced_kind: 'note', outcome: 'completed', produced: 3 });
   });
+  await advanceRun(database, { runId, event: { type: 'plan', at: 227, configuration: 'fixture' } });
+  await advanceRun(database, { runId, event: { type: 'start', at: 228, stages: 1 } });
+  await advanceRun(database, { runId, event: { type: 'complete-partial', at: 229, evidence: { runnable: 0, inFlight: 0, waiting: 0, coverageMet: false } } });
+  await writeFillEnd(database, { runId, state: 'completed_partial' });
   await reader.status();
   const cached = reader as unknown as { reader: { owner: DatabaseOwner; seq: number }; fillStateMemo: unknown };
   const original = cached.reader;
