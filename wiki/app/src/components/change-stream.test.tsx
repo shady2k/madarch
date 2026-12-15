@@ -9,7 +9,7 @@ GlobalRegistrator.register({ url: 'http://localhost/' });
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const { act, createElement, useEffect } = await import('react');
 const { createRoot } = await import('react-dom/client');
-const { useChangeStream, useCommandRead } = await import('./command.js');
+const { useChangeStream, useCommandRead, useCommandRefreshFailure } = await import('./command.js');
 const { connectionGeneration, reportOffline, reportOnline } = await import('../connection.js');
 
 afterAll(() => { GlobalRegistrator.unregister(); });
@@ -204,5 +204,39 @@ test('a stream that reconnects on its own invalidates no read, and only the scop
   } finally {
     await act(async () => { root.unmount(); });
     host.remove();
+  }
+});
+
+test('a failed command refresh keeps its answer and retries on reconnection', async () => {
+  let calls = 0;
+  let reload: (() => void) | undefined;
+  let snapshot: [number | undefined, string | null, boolean] | undefined;
+  function CommandSection(): null {
+    const read = useCommandRead('retained-answer', async () => {
+      calls += 1;
+      if (calls === 2) throw new Error('fixture command failure');
+      return { count: calls };
+    });
+    const failed = useCommandRefreshFailure();
+    useEffect(() => {
+      reload = read.reload;
+      snapshot = [read.data?.count, read.error, failed];
+    }, [read.data, read.error, read.reload, failed]);
+    return null;
+  }
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  await act(async () => { root.render(createElement(CommandSection)); });
+  try {
+    expect(snapshot).toEqual([1, null, false]);
+    await act(async () => { reload?.(); });
+    expect(snapshot).toEqual([1, null, true]);
+    await act(async () => {
+      reportOffline('offline', { stream: true });
+      reportOnline({ revalidate: false });
+    });
+    expect(snapshot).toEqual([3, null, false]);
+  } finally {
+    await act(async () => { root.unmount(); });
   }
 });

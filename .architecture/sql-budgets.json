@@ -47,7 +47,7 @@
     },
     {
       "counter": "fill.publication.unit-plan",
-      "statements": 31,
+      "statements": 30,
       "note": "One unit's plan publication, the batch a plugin turn publishes once per unit (recordUnitPlanIn with three cache versions): the write lock, the immutable catalogue lookups, the admission of the inputs and the one batch of assertions."
     },
     {

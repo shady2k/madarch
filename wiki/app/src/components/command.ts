@@ -6,7 +6,7 @@ import type { FillStep } from '../../../../src/model/fill-step-view.js';
  * its controls are workflow state, not graph data, and they are read here.
  */
 import { browserCsrfHeader } from '../lib/browser-authorization.js';
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { connectionGeneration, connectionState, reportOffline, reportOnline, useConnection } from '../connection.js';
 import { i18n } from '../i18n.js';
 import { withSpan } from '../trace.js';
@@ -951,6 +951,24 @@ interface ReadEntry {
 
 const readEntries = new Map<string, ReadEntry>();
 const queuedReloads = new Set<ReadEntry>();
+const refreshListeners = new Set<() => void>();
+
+function subscribeRefreshFailure(listener: () => void): () => void {
+  refreshListeners.add(listener);
+  return () => { refreshListeners.delete(listener); };
+}
+
+function hasRefreshFailure(): boolean {
+  for (const entry of readEntries.values()) {
+    if (entry.listeners.size > 0 && entry.hasAnswer && entry.error !== null) return true;
+  }
+  return false;
+}
+
+/** The frame's banner reports a failed refresh while the command component keeps its last answer. */
+export function useCommandRefreshFailure(): boolean {
+  return useSyncExternalStore(subscribeRefreshFailure, hasRefreshFailure);
+}
 
 function entryFor(key: string): ReadEntry {
   let entry = readEntries.get(key);
@@ -961,8 +979,13 @@ function entryFor(key: string): ReadEntry {
   return entry;
 }
 
+function announceRefreshFailure(): void {
+  for (const listener of refreshListeners) listener();
+}
+
 function announce(entry: ReadEntry): void {
   for (const listener of entry.listeners) listener();
+  announceRefreshFailure();
 }
 
 function start(entry: ReadEntry): void {
@@ -974,7 +997,7 @@ function start(entry: ReadEntry): void {
   const controller = new AbortController();
   entry.controller = controller;
   entry.busy = true;
-  entry.error = null;
+  if (!entry.hasAnswer) entry.error = null;
   announce(entry);
   const loader = entry.loader;
   const answeredAt = changes;
@@ -982,8 +1005,11 @@ function start(entry: ReadEntry): void {
   const settled = (): void => {
     entry.controller = null;
     announce(entry);
-    if (entry.dirty && entry.listeners.size > 0) start(entry);
-    else entry.dirty = false;
+    if (entry.dirty && entry.listeners.size > 0) {
+      if (!connectionState().offline) { start(entry); return; }
+      entry.stale = true;
+    }
+    entry.dirty = false;
   };
   loader(controller.signal).then(
     (answer) => {
@@ -1003,7 +1029,7 @@ function start(entry: ReadEntry): void {
       if (controller.signal.aborted) { entry.dirty = false; settled(); return; }
       // The frame already says the server cannot be reached: a page does not repeat it in a request's words.
       entry.stale = true;
-      entry.error = entry.hasAnswer || isOffline(failure) ? null : failure instanceof Error ? failure.message : String(failure);
+      entry.error = isOffline(failure) ? null : failure instanceof Error ? failure.message : String(failure);
       settled();
     },
   );
@@ -1015,7 +1041,7 @@ function requestReload(entry: ReadEntry): void {
   queuedReloads.add(entry);
   queueMicrotask(() => {
     queuedReloads.delete(entry);
-    if (entry.listeners.size > 0) start(entry);
+    if (entry.listeners.size > 0 && !connectionState().offline) start(entry);
   });
 }
 
@@ -1039,9 +1065,10 @@ export function useCommandRead<T>(key: string, load: (signal: AbortSignal) => Pr
     const entry = entryFor(key);
     held.current = entry;
     entry.loader = loader.current;
-    const update = (): void => setState({ data: entry.data as T | null, error: entry.error, busy: entry.busy });
+    const update = (): void => setState({ data: entry.data as T | null, error: entry.hasAnswer ? null : entry.error, busy: entry.busy });
     entry.listeners.add(update);
     update();
+    announceRefreshFailure();
     const returned = connection.generation !== entry.generation;
     entry.generation = connection.generation;
     const fresh = entry.hasAnswer && !entry.stale && entry.changeCount === changes && !returned;
@@ -1056,9 +1083,17 @@ export function useCommandRead<T>(key: string, load: (signal: AbortSignal) => Pr
         entry.busy = false;
         entry.stale = true;
         forgetReadsWhenIdle();
+        announceRefreshFailure();
       }
     };
   }, [key, enabled, connection.generation]);
+  const lastRecovery = useRef(connection.recovery);
+  useEffect(() => {
+    if (lastRecovery.current === connection.recovery) return;
+    lastRecovery.current = connection.recovery;
+    const entry = held.current;
+    if (entry !== null && !entry.busy && entry.stale) requestReload(entry);
+  }, [connection.recovery]);
   // A read that starts later — a change notice, or a reload a page asks for — asks with the loader of the last render, so a
   // reader whose loader closes over what the page now shows re-reads with what the person sees and not with what stood
   // there when the key last changed (ALX-4105).
