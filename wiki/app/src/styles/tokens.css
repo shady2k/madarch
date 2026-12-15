@@ -225,6 +225,12 @@
   }
 }
 
+/* An explicit light theme (Storybook's toolbar, or a reader's choice) keeps the Archival Stone palette and the
+   light native controls even when the system prefers dark. */
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
 /* An explicit dark theme (Storybook's toolbar, or a reader's choice) paints the same Warm Obsidian palette even
    when the system prefers light. */
 :root[data-theme="dark"] {

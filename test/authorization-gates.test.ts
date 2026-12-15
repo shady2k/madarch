@@ -96,8 +96,9 @@ test('both HTTP modes enforce JSON refusals for data requests and unauthenticate
     'login.html': { file: 'assets/login.js' }, 'index.html': { file: 'assets/wiki.js' },
   }));
   const loginAssets = new Set([
-    '/assets/login.js', '/fonts/InterVariable.woff2', '/fonts/InterVariable-Italic.woff2',
-    '/fonts/JetBrainsMono-Regular.woff2', '/fonts/JetBrainsMono-Bold.woff2',
+    '/assets/login.js', '/fonts/GeistVariable.woff2', '/fonts/GeistVariable-Italic.woff2',
+    '/fonts/GeistMonoVariable.woff2', '/fonts/GeistMonoVariable-Italic.woff2',
+    '/fonts/SourceSerif4Variable-Roman.woff2', '/fonts/SourceSerif4Variable-Italic.woff2',
   ]);
   for (const options of [{ productHome: home }, { productFolder: product }]) {
     const server = await startServer({ ...options, appFolder: app, fillProcess: false, port: 0, log: () => {} });

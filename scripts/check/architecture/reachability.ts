@@ -165,9 +165,9 @@ export function pluginEntryViolations(root: string): ArchitectureViolation[] {
   return orderedViolations(violations);
 }
 
-/** Whether a path is a test file: the non-production pass's own, wherever it stands. */
+/** Whether a path is a test or story file: the non-production pass's own, wherever it stands. */
 function isTestFile(file: string): boolean {
-  return file.startsWith('test/') || file.startsWith('wiki/app/test/') || /\.(?:test|spec)\.(?:[cm]?[jt]sx?)$/.test(file);
+  return file.startsWith('test/') || file.startsWith('wiki/app/test/') || /\.(?:test|spec|stories)\.(?:[cm]?[jt]sx?)$/.test(file);
 }
 
 /**
