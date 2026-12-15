@@ -139,6 +139,43 @@
         }
       ]
     },
+    "forecast": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "reuse"
+            }
+          },
+          "required": [
+            "state"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "enum": [
+                "plan",
+                "unknown"
+              ]
+            },
+            "cause": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "state",
+            "cause"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
     "reuse": {
       "anyOf": [
         {

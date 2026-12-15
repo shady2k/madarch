@@ -51,4 +51,5 @@ export interface FillStepDefinition {
   readonly kind: string | null;
   readonly after: readonly string[];
   readonly addedCheck?: { readonly by: readonly string[]; readonly reason: string };
+  readonly forecast?: FillForecast;
 }

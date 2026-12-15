@@ -83,6 +83,7 @@ import { engineFirstFillStages } from '../product/manifest/workflows.js';
 import { agentNeedMessage, planManifestFill } from '../plugin/fill-declarations.js';
 import { previewStagesFill } from '../product/fill-stages.js';
 import { describeFillPlan, fillPlanView, prepareFillAdmission, type ConfirmableFillPlan, type FillPlanView } from './fill-plan.js';
+import { fillStepKey } from './fill-steps.js';
 import { readFillTargets } from './fill-targets.js';
 import { configuredPluginAgent, savedWritingAgent, pluginAgentOptions, fillAdapterRevision, adapterOf, readAgentSettings, installAdapter, offers, queryAgentChoices, WRITER_AGENTS, WRITER_BOUNDS } from './agents.js';
 import { DEFAULT_EDITORIAL_REQUESTS_PER_PAGE, MAX_EDITORIAL_REQUESTS } from '../knowledge/editorial.js';
@@ -1767,11 +1768,22 @@ export class KnowledgeProduct {
     options: FillPlanOptions = {},
   ): Promise<ConfirmableFillPlan> {
     const prepared = await this.prepareFillPlan(selected, pluginsOnly, signal, vertex, options);
-    if (prepared.view.steps.length === 0) return prepared.view;
+    return (await this.forecastFillPlan(prepared)).view;
+  }
+
+  private async forecastFillPlan(prepared: Awaited<ReturnType<KnowledgeProduct['prepareFillPlan']>>) {
     const { admission, view } = prepared;
+    if (view.steps.length === 0) return prepared;
     const database = await this.open(true);
     const adapterRevision = admission.executor.agent === null ? undefined : fillAdapterRevision(admission.executor.agent, this.env);
-    return { ...view, steps: await previewStagesFill(this.folder, database, admission, view.steps, adapterRevision) };
+    const steps = await previewStagesFill(this.folder, database, admission, view.steps, adapterRevision);
+    // Record the admission-time forecast alongside the roots. The plan digest still describes the execution inputs.
+    const forecasts = new Map(steps.map(step => [step.stepKey, step.forecast]));
+    const definitions = admission.steps.map(step => {
+      const forecast = forecasts.get(fillStepKey(step.stage, step.id));
+      return forecast === undefined ? step : { ...step, forecast };
+    });
+    return { ...prepared, view: { ...view, steps }, admission: { ...admission, steps: definitions } };
   }
 
   async describeFill(selected: readonly string[] | undefined, pluginsOnly: boolean, signal?: AbortSignal, vertex?: string, retries?: number) {
@@ -1865,8 +1877,9 @@ export class KnowledgeProduct {
     let confirmed: Awaited<ReturnType<KnowledgeProduct['prepareFillPlan']>> | undefined;
     if (options.planDigest !== undefined) {
       try {
-        confirmed = await this.prepareFillPlan(options.selected, options.pluginsOnly === true, options.signal, options.vertex, options);
-        if (confirmed.admission.planDigest !== options.planDigest) throw new FillPlanChanged('The selection, inputs or executor changed.');
+        const prepared = await this.prepareFillPlan(options.selected, options.pluginsOnly === true, options.signal, options.vertex, options);
+        if (prepared.admission.planDigest !== options.planDigest) throw new FillPlanChanged('The selection, inputs or executor changed.');
+        confirmed = await this.forecastFillPlan(prepared);
         options = { ...options, targets: confirmed.admission.targets };
       } catch (error) {
         if (options.signal?.aborted) throw error;

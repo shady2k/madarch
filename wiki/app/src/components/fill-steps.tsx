@@ -104,14 +104,15 @@ export function FillSteps({ steps, navigation, kindName, pluginName, runId }: {
       const executor = step.executorType === null ? null : t(`fillSteps.executor.${step.executorType}`);
       const sourceRun = step.reuse === null ? null : runAddress(step.reuse.runId);
       const log = runId === undefined ? null : logsAddress(runId, { q: step.unitId });
-      return <ListItem key={step.stepKey} data-step-key={step.stepKey} data-state={step.state} data-forecast={step.forecast?.state} variant="divided" density="normal">
+      const forecast = runId === undefined ? step.forecast : undefined;
+      return <ListItem key={step.stepKey} data-step-key={step.stepKey} data-state={step.state} data-forecast={forecast?.state} variant="divided" density="normal">
         <Stack grid gap={2}>
           <InlineGroup flush>
             <Text emphasis breakAll>{labels.get(step.stepKey)}</Text>
-            <Badge variant={step.state === 'running' ? 'solid' : 'outline'}>{t(step.forecast !== undefined ? `fillSteps.forecast.${step.forecast.state}` : skipped ? 'fillSteps.skipped' : `fillSteps.state.${step.state}`)}</Badge>
+            <Badge variant={step.state === 'running' ? 'solid' : 'outline'}>{t(forecast !== undefined ? `fillSteps.forecast.${forecast.state}` : skipped ? 'fillSteps.skipped' : `fillSteps.state.${step.state}`)}</Badge>
             {step.outcome === null ? null : <Badge>{t(`fillSteps.outcome.${step.outcome}`)}</Badge>}
           </InlineGroup>
-          {step.forecast === undefined || step.forecast.state === 'reuse' ? null : <Paragraph small tone="muted">{step.forecast.cause}</Paragraph>}
+          {forecast === undefined || forecast.state === 'reuse' ? null : <Paragraph small tone="muted">{forecast.cause}</Paragraph>}
           {executor === null ? null : <Paragraph small tone="muted"><Text breakAll>{[executor, step.model].filter(Boolean).join(t('common.separator'))}</Text></Paragraph>}
           {step.state === 'running' ? <Progress thin value={null} max={1} aria-label={t('fillSteps.state.running')} /> : null}
           {step.dependsOn.length === 0 ? null : <Paragraph small><Text breakAll>

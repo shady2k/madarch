@@ -193,7 +193,7 @@ export function prepareFillAdmission(input: {
   readonly reasoningUnavailable?: boolean;
   readonly settings: FillAdmissionSettings;
   readonly marks: readonly KindApplicability[];
-}): { readonly admission: FillAdmission; readonly view: ConfirmableFillPlan } {
+}): { readonly admission: FillAdmission & { readonly steps: readonly FillStepDefinition[] }; readonly view: ConfirmableFillPlan } {
   const { folder, commit, manifest, selected, vertex, pluginsOnly, executor, settings, marks } = input;
   const { targets, entries } = selectionOf(manifest, selected, vertex, pluginsOnly);
   const { kinds, requested } = targets;
