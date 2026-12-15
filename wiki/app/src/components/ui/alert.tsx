@@ -11,8 +11,8 @@ export type AlertVariant = 'default' | 'problem' | 'warning';
 
 const variants: Record<AlertVariant, string> = {
   default: 'border border-line bg-[var(--surface-soft)]',
-  warning: 'border border-line border-l-4 border-l-ink bg-[var(--surface-soft)]',
-  problem: 'border border-ink bg-[var(--surface-soft)]',
+  warning: 'border border-line border-s-4 border-s-[var(--facet-key)] bg-[var(--surface-soft)]',
+  problem: 'border border-[var(--facet-risk-line)] border-s-4 border-s-[var(--facet-risk)] bg-[var(--surface-soft)]',
 };
 
 export const Alert = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement> & { variant?: AlertVariant; space?: SpaceAround }>(function Alert({ className, variant = 'default', space, ...props }, ref) {

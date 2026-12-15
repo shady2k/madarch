@@ -11,7 +11,7 @@ export type SkeletonShape = 'heading' | 'title' | 'row' | 'line' | 'short-line' 
 
 const shapes: Record<SkeletonShape, string> = {
   heading: 'h-9 w-72',
-  title: 'h-8 w-72',
+  title: 'h-[var(--control-page)] w-72',
   row: 'h-6 w-72',
   line: 'h-5 w-full',
   'short-line': 'h-5 w-4/5',
@@ -23,5 +23,5 @@ const shapes: Record<SkeletonShape, string> = {
 };
 
 export function Skeleton({ className, shape, ...props }: HTMLAttributes<HTMLDivElement> & { shape?: SkeletonShape }) {
-  return <div aria-hidden="true" className={cn('ui-skeleton animate-pulse rounded-[var(--radius-row)] bg-[var(--surface-active)] motion-reduce:animate-none', shape !== undefined && shapes[shape], className)} {...props} />;
+  return <div aria-hidden="true" className={cn('ui-skeleton max-w-full animate-pulse rounded-[var(--radius-row)] bg-[var(--surface-active)] motion-reduce:animate-none', shape !== undefined && shapes[shape], className)} {...props} />;
 }

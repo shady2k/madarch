@@ -1,5 +1,6 @@
 import { createElement } from 'react';
 import type { Decorator, Preview } from '@storybook/react-vite';
+import { TooltipProvider } from '../src/components/ui/tooltip.js';
 import '../src/styles/index.css';
 
 /**
@@ -25,7 +26,7 @@ const withTheme: Decorator = (Story, context) => {
         color: 'var(--text)',
       },
     },
-    createElement(Story),
+    createElement(TooltipProvider, { children: createElement(Story) }),
   );
 };
 

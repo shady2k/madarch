@@ -61,6 +61,18 @@ sections:
         en: Condition
         ru: Условие
       path: where
+- id: structure
+  after: facts
+  component: tabs
+  params:
+    label: { en: Schema views, ru: Представления схемы }
+    keepVisited: true
+    groups:
+    - title: { en: Table, ru: Таблица }
+      sections: [columns]
+    - title: { en: Source, ru: Исходник }
+      sections: [definition]
+
 - id: columns
   component: table
   title:
@@ -111,6 +123,7 @@ sections:
     trail { kind label }
     nameAssertions { selected evidence { targetUid locator } }
   params:
+    openExcerpt: true
     assertionsPath: nameAssertions
     repositoryPath: trail
     repositoryKind: code.repository

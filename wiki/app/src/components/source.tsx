@@ -4,13 +4,15 @@ import { useTranslation } from 'react-i18next';
 import { uuid } from 'zod';
 import { decodeCitation, type Citation } from '../../../../src/page-contract/citation.js';
 import { Button } from './ui/button.js';
+import { Alert, AlertDescription } from './ui/alert.js';
 import { Badge } from './ui/badge.js';
 import { Card, CardHeader, CardContent } from './ui/card.js';
 import { Disclosure, DisclosureSummary } from './ui/disclosure.js';
+import { FileCard, FileCardBody, FileCardHeader } from './ui/file-card.js';
 import { FileSource } from './ui/drawing.js';
 import { SyntaxToken } from './ui/syntax-token.js';
 import { TechnicalText } from './ui/technical-text.js';
-import { InlineGroup, Metadata, Paragraph, SectionTitle, Stack, TextLink } from './ui/typography.js';
+import { InlineGroup, Metadata, Paragraph, SectionTitle, TextLink } from './ui/typography.js';
 import { entityAddress, retainedSourceAddress, sourceAddress } from '../address.js';
 import { postQuery } from '../client.js';
 import { grammarOf, highlightLines, plainLines, type HighlightedLine } from './file-highlight.js';
@@ -141,6 +143,9 @@ export function SourceSection({ context }: { readonly context: SectionContext })
       : at(context.data, evidencePath);
     const place = pinnedCitation(evidence, at(context.data, context.section.params['repositoryPath']), context.section.params['repositoryKind']);
     if (place === undefined) return <Metadata>{t('knowledge.source.missing')}</Metadata>;
+    if (context.section.params['openExcerpt'] === true) {
+      return <CitationExcerpt context={context} evidence={evidence} place={place} snapshot={place.snapshot} />;
+    }
     const identity = JSON.stringify([context.base, place.repository, place.path, place.snapshot, place.lineStart, place.lineEnd]);
     return <RetainedCitation key={identity} context={context} evidence={evidence} place={place} />;
   }
@@ -244,16 +249,17 @@ function CitationExcerpt({ context, evidence, place, snapshot }: {
   const shown = answer === null || answer.text === '' ? 0 : plainLines(answer.text).length;
   const total = end === undefined ? answer?.lines ?? 0 : end - start + 1;
   return <Card data-testid="source-card">
-    <CardHeader><InlineGroup>
+    <CardHeader><InlineGroup flush>
       <TextLink href={href}>{location}</TextLink>
       {answer?.language == null ? null : <Badge>{answer.language}</Badge>}
       {web === null ? null : <TextLink href={web.href} target="_blank" rel="noreferrer noopener">{t('knowledge.source.openOnHost', { host: web.hostname })}</TextLink>}
     </InlineGroup></CardHeader>
     <CardContent>
-      {failure !== null ? <Paragraph role="alert">{failure === 'unavailable' ? t(snapshot === undefined ? 'knowledge.source.unavailable' : 'knowledge.source.retainedUnavailable') : t('knowledge.source.failed', { message: failure })}</Paragraph>
-        : answer === null ? <Metadata>{t('knowledge.source.loading')}</Metadata>
+      {failure !== null ? <Alert variant="problem"><AlertDescription>{failure === 'unavailable' ? t(snapshot === undefined ? 'knowledge.source.unavailable' : 'knowledge.source.retainedUnavailable') : t('knowledge.source.failed', { message: failure })}</AlertDescription></Alert>
+        : answer === null ? <Metadata role="status">{t('knowledge.source.loading')}</Metadata>
         : answer.binary ? <Metadata>{t('knowledge.source.binary')}</Metadata>
-        : <TechnicalText data-testid="source-excerpt">{lines.map((line, index) => <SyntaxToken key={index} colors={{}} fontStyle={0}>{`${String(answer.from + index)}  `}{line.map((token, at) => <SyntaxToken key={at} colors={token.color === undefined ? {} : { color: token.color }} fontStyle={token.fontStyle ?? 0}>{token.content}</SyntaxToken>)}{'\n'}</SyntaxToken>)}</TechnicalText>}
+        : answer.text === '' ? <Metadata>{t('knowledge.fileText.empty')}</Metadata>
+        : <TechnicalText surface data-testid="source-excerpt">{lines.map((line, index) => <SyntaxToken key={index} colors={{}} fontStyle={0}>{`${String(answer.from + index)}  `}{line.map((token, at) => <SyntaxToken key={at} colors={token.color === undefined ? {} : { color: token.color }} fontStyle={token.fontStyle ?? 0}>{token.content}</SyntaxToken>)}{'\n'}</SyntaxToken>)}</TechnicalText>}
       {answer !== null && !answer.binary && (shown < total || answer.next !== null) ? <Paragraph data-testid="source-cut">
         {t('knowledge.source.cut', { shown, total })}{' '}
         {snapshot === undefined ? <TextLink href={href}>{t('knowledge.source.open')}</TextLink>
@@ -301,7 +307,7 @@ export function SourcePageSection({ context }: { readonly context: SectionContex
   if (typeof repository !== 'string' || typeof path !== 'string') return <Metadata>{t('knowledge.source.missing')}</Metadata>;
   if ((pinned && !valid) || failure === 'unavailable') return <Paragraph role="alert">{t(pinned ? 'knowledge.source.retainedUnavailable' : 'knowledge.source.unavailable')}</Paragraph>;
   if (failure !== null) return <Paragraph role="alert">{t('knowledge.source.failed', { message: failure })}</Paragraph>;
-  if (answer === null) return <Metadata>{t('knowledge.source.loading')}</Metadata>;
+  if (answer === null) return <Metadata role="status">{t('knowledge.source.loading')}</Metadata>;
   // A retained source is a citation opened as a page: the reader must see which file it is and be able to walk to the whole
   // of it from here (ALX-3114). The path is the link, and «Открыть полный файл» is the same walk stated as a press; both
   // open at the first cited line.
@@ -309,26 +315,36 @@ export function SourcePageSection({ context }: { readonly context: SectionContex
   const fullHref = context.base + (answer.fileId == null || answer.fileKind == null
     ? sourceAddress(repository, path, fullLine)
     : `${entityAddress(answer.fileKind, answer.fileId)}#L${String(fullLine)}`);
-  return <Stack data-testid="source-page">
-    <Stack>
+  return <FileCard data-testid="source-page">
+    <FileCardHeader>
       <SectionTitle data-testid="source-file-name">{fileNameOf(path)}</SectionTitle>
-      <InlineGroup>
+      <InlineGroup flush>
         {pinned ? <Badge>{t('knowledge.source.retained')}</Badge> : null}
         <Badge>{repository}</Badge>
         {answer.language === null ? null : <Badge>{answer.language}</Badge>}
         <Metadata>{t('knowledge.source.count', { count: answer.lines })}</Metadata>
       </InlineGroup>
-    </Stack>
-    <InlineGroup>
-      {pinned
-        ? <TextLink data-testid="source-path" href={fullHref} {...follow(context.open, fullHref)}>{path}</TextLink>
-        : <Metadata>{path}</Metadata>}
-      {pinned
-        ? <TextLink data-testid="source-open-full" href={fullHref} {...follow(context.open, fullHref)}>{t('knowledge.source.openFull')}</TextLink>
-        : null}
-    </InlineGroup>
-    {moved ? <Metadata>{t('knowledge.source.moved')}</Metadata> : null}
-    {answer.binary ? <Paragraph>{t('knowledge.source.binary')}</Paragraph> : <FileSource ref={box} lines={lines} startLine={answer.from} wrap />}
-    {answer.next === null ? null : <Stack><Metadata>{t('knowledge.fileText.cut', { line: answer.next.line, column: answer.next.column })}</Metadata><Button disabled={busy} disabledReason={t('knowledge.source.loading')} onClick={() => void more()}>{t('knowledge.source.more')}</Button>{busy ? <Metadata>{t('knowledge.source.loading')}</Metadata> : null}</Stack>}
-  </Stack>;
+    </FileCardHeader>
+    <FileCardBody source>
+      <InlineGroup flush>
+        {pinned
+          ? <TextLink data-testid="source-path" href={fullHref} {...follow(context.open, fullHref)}>{path}</TextLink>
+          : <Metadata>{path}</Metadata>}
+        {pinned
+          ? <TextLink data-testid="source-open-full" href={fullHref} {...follow(context.open, fullHref)}>{t('knowledge.source.openFull')}</TextLink>
+          : null}
+      </InlineGroup>
+      {moved ? <Metadata>{t('knowledge.source.moved')}</Metadata> : null}
+      {answer.binary ? <Paragraph>{t('knowledge.source.binary')}</Paragraph>
+        : answer.text === '' ? <Paragraph>{t('knowledge.fileText.empty')}</Paragraph>
+        : <FileSource ref={box} lines={lines} startLine={answer.from} wrap />}
+      {answer.next === null ? null : (
+        <InlineGroup flush>
+          <Metadata>{t('knowledge.fileText.cut', { line: answer.next.line, column: answer.next.column })}</Metadata>
+          <Button size="sm" variant="outline" disabled={busy} disabledReason={t('knowledge.source.loading')} onClick={() => void more()}>{t('knowledge.source.more')}</Button>
+          {busy ? <Metadata role="status">{t('knowledge.source.loading')}</Metadata> : null}
+        </InlineGroup>
+      )}
+    </FileCardBody>
+  </FileCard>;
 }

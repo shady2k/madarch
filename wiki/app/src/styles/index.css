@@ -645,7 +645,8 @@ main pre code {
 /* 4.3/4.4 Tables: the collapsed 1px grid, header cells on the chrome ground;
    the wrap keeps a wide table scrolling in its own container (never the
    page). The wrap is the hook Markdown renders (view.tsx). */
-main .table-wrap {
+main .table-wrap,
+.ui-table-wrap {
   margin-block: 1em;
   overflow: auto;
   border: 1px solid var(--border);
@@ -656,11 +657,11 @@ main .table-wrap {
 
 /* A table that fits follows the document's scroll. When it is wider than its wrapper, both axes scroll locally so
    its sticky header follows the rows and the document keeps its own width. */
-main .table-wrap.table-wrap-sticky {
+.table-wrap.table-wrap-sticky {
   overflow: visible;
 }
 
-main .table-wrap-sticky[data-wide] {
+.table-wrap.table-wrap-sticky[data-wide] {
   max-block-size: 65dvh;
   overflow: auto;
 }
@@ -687,6 +688,32 @@ main th {
   text-transform: none;
   letter-spacing: normal;
   background: var(--surface-soft);
+  vertical-align: bottom;
+}
+
+/* UI Kit tables share the same grid on a wiki page and on the Storybook canvas. */
+.ui-table-wrap > .ui-table {
+  margin: 0;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--fs-body);
+  line-height: var(--fs-body-line);
+}
+
+.ui-table :is(th, td) {
+  border: 0;
+  border-block-end: 1px solid var(--border);
+  border-inline-end: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.ui-table :is(th, td):last-child { border-inline-end: 0; }
+.ui-table tbody tr:last-child td { border-block-end: 0; }
+.ui-table thead th {
+  border-block-end-color: var(--border-strong);
+  background: var(--surface-soft);
+  color: var(--text-secondary);
+  font-weight: 600;
   vertical-align: bottom;
 }
 
@@ -1334,19 +1361,18 @@ likec4-view {
   font-size: var(--fs-small);
 }
 
-/* A file's source on its page (madarch-u3vw.16): the page's full width, its own scroll, and line numbers that line up
-   whether the lines wrap or run long. */
+/* Source follows the page vertically. A long, unwrapped line can scroll horizontally inside its frame. */
 .file-source {
   max-inline-size: 100%;
-  overflow: auto;
-  max-block-size: 70vh;
+  overflow-x: auto;
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-card);
-  background: var(--code-bg);
+  border-radius: var(--radius-code);
+  background: var(--surface-code);
+  color: var(--code-ink);
 }
 .file-source-lines {
   margin: 0;
-  padding: 0;
+  padding: 8px 0;
   list-style: none;
   min-inline-size: max-content;
 }
@@ -1356,7 +1382,7 @@ likec4-view {
   grid-template-columns: max-content minmax(0, 1fr);
   gap: 12px;
   padding-inline: 12px;
-  font: 13px/1.5 var(--font-mono);
+  font: var(--fs-code)/var(--fs-code-line) var(--font-mono);
 }
 .file-source-number { color: var(--text-muted); text-align: right; user-select: none; }
 .file-source-code { white-space: pre; }
@@ -2489,7 +2515,7 @@ a.graph-diagram-element-label:hover {
 [data-testid="page-kind"] { height: 22px; padding: 0 8px; font-size: var(--fs-small); font-weight: 500; color: var(--text-secondary); }
 
 /* The source line is prose about the value, not a pill: one quiet 12.5px run with the links underlining only on hover. */
-.provenance-line { font-size: var(--fs-small); color: var(--text-muted); }
+.provenance-line { color: var(--text-muted); }
 .provenance-line a { text-decoration: none; }
 .provenance-line a:hover,
 .provenance-line a:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
@@ -2560,9 +2586,10 @@ a.graph-diagram-element-label:hover {
    metadata, the buttons a compact 26px, and a body inset from the card's edge (ALX-3062). */
 .file-text-card {
   border: 1px solid var(--border);
-  border-radius: 8px;
-  overflow: hidden;
-  background: var(--surface-page);
+  min-inline-size: 0;
+  border-radius: var(--radius-card);
+  background: var(--surface-card);
+  color: var(--text);
 }
 .file-text-head {
   display: flex;
@@ -2570,15 +2597,18 @@ a.graph-diagram-element-label:hover {
   align-items: center;
   gap: 8px;
   min-height: 40px;
-  padding: 0 10px;
+  padding: 4px 12px;
+  border-start-start-radius: inherit;
+  border-start-end-radius: inherit;
   border-block-end: 1px solid var(--border);
   background: var(--surface-subtle);
 }
+.file-text-head > .file-text-actions { margin-inline-start: auto; }
 .file-text-head .dg-seg-options { --dg-seg-control: var(--control-compact); }
 .file-text-head .dg-seg-options > button { height: auto; }
 .file-text-head .ui-button { height: var(--control-compact); padding-inline: 8px; }
 .file-text-body { padding: 20px 24px; font-size: var(--fs-prose); line-height: var(--fs-prose-line); }
-.file-text-body-source { padding: 0; font-family: var(--font-mono); font-size: var(--fs-code); line-height: 1.55; }
+.file-text-body-source { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-inline-size: 0; padding: 12px; }
 
 /* A fact's term and its value sit on one baseline; a warning is the row itself, so it is not a term in a column with a
    notice beside it but one strip across the whole width, the label inside it (ALX-3062). */

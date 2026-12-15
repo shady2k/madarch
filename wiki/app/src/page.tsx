@@ -255,7 +255,7 @@ function componentOf(section: ComposedSection, context: SectionContext, sections
     case 'source-page': return <SourcePageSection context={context} />;
     case 'agent-journal': return <AgentJournalSection context={context} entity={journal} />;
     case 'file-text': return <FileTextSection context={context} />;
-    case 'tabs': return <TabsSection context={context} sections={sections} />;
+    case 'tabs': return <TabsSection key={context.subject ?? context.pageName} context={context} sections={sections} />;
     case 'search': return <SearchSection context={context} />;
     case 'kinds': return <KindsSection context={context} />;
     case 'catalogue': return <CatalogueSection context={context} />;

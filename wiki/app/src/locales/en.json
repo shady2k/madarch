@@ -775,6 +775,7 @@
       "wrap": "Soft wrap",
       "noWrap": "No wrap",
       "download": "Download whole file",
+      "downloadFailed": "The file could not be downloaded.",
       "copy": "Copy",
       "copied": "Copied",
       "copiedStatus": "The whole file is in the clipboard.",

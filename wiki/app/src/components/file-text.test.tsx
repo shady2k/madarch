@@ -6,6 +6,10 @@
 import { afterAll, beforeEach, expect, spyOn, test } from 'bun:test';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 
+// Initialise the real Shiki engine in Bun before the test creates its browser globals.
+const { highlightLines } = await import("./file-highlight.js");
+await highlightLines("export const answer = 42;", "typescript");
+
 GlobalRegistrator.register({ url: 'http://localhost/' });
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 (globalThis as { EventSource?: unknown }).EventSource = undefined;
@@ -107,8 +111,8 @@ test('a file that is no Markdown shows only its source, and a binary file says i
     expect(page.container.querySelector('[data-testid="file-text-view"]')).toBeNull();
     expect(page.container.querySelector('.file-source-code')?.textContent).toBe('export const answer = 42;');
     // The source is highlighted: the tokens carry the kit's own colours (madarch-u3vw.16).
-    const colours = [...page.container.querySelectorAll('.shiki-token')].map((token) => (token as HTMLElement).style.color);
-    expect(colours).toContain('var(--syntax-keyword)');
+    const colours = [...page.container.querySelectorAll<HTMLElement>(".shiki-token")].map((token) => token.style.color);
+    expect(colours).toContain("var(--syntax-keyword)");
   } finally {
     await page.close();
   }
@@ -149,20 +153,37 @@ test('a later range is appended once, in its place: scrolling a long file never 
       complete: to >= all.length, next: to >= all.length ? null : { line: to + 1, column: 1 },
     };
   });
-  const page = await render(context('src/long.ts'));
+  const Observer = globalThis.IntersectionObserver;
+  let intersect: (() => void) | undefined;
+  globalThis.IntersectionObserver = class extends Observer {
+    constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+      super(callback, options);
+      intersect = () => callback([{ isIntersecting: true } as IntersectionObserverEntry], this);
+    }
+    disconnect() {
+      intersect = undefined;
+      super.disconnect();
+    }
+  };
   try {
-    expect(sourceLines(page.container)).toEqual(all.slice(0, 400));
-    const box = page.container.querySelector('[data-testid="file-text-source"]') as HTMLElement;
-    await act(async () => { box.scrollTop = box.scrollHeight; box.dispatchEvent(new Event('scroll', { bubbles: true })); });
-    await settle();
-    expect(requests.at(-1)).toBe('/graphql');
-    expect(sourceLines(page.container)).toEqual(all.slice(0, 800));
-    await act(async () => { box.scrollTop = box.scrollHeight; box.dispatchEvent(new Event('scroll', { bubbles: true })); });
-    await settle();
-    expect(requests.at(-1)).toBe('/graphql');
-    expect(sourceLines(page.container)).toEqual(all.slice(0, 1200));
+    const page = await render(context('src/long.ts'));
+    try {
+      expect(sourceLines(page.container)).toEqual(all.slice(0, 400));
+      expect(intersect).toBeDefined();
+      await act(async () => intersect?.());
+      await settle();
+      expect(requests.at(-1)).toBe('/graphql');
+      expect(sourceLines(page.container)).toEqual(all.slice(0, 800));
+      expect(intersect).toBeDefined();
+      await act(async () => intersect?.());
+      await settle();
+      expect(requests.at(-1)).toBe('/graphql');
+      expect(sourceLines(page.container)).toEqual(all.slice(0, 1200));
+    } finally {
+      await page.close();
+    }
   } finally {
-    await page.close();
+    globalThis.IntersectionObserver = Observer;
   }
 });
 
@@ -235,8 +256,9 @@ test('a later range names the blob the first answer held, and a moved blob resta
   try {
     expect(sourceLines(page.container)[0]).toBe('A line 1');
     moved = true;
-    const box = page.container.querySelector('[data-testid="file-text-source"]') as HTMLElement;
-    await act(async () => { box.scrollTop = box.scrollHeight; box.dispatchEvent(new Event('scroll', { bubbles: true })); });
+    const continuation = page.container.querySelector<HTMLButtonElement>('.file-text-actions:has([data-testid="file-text-cut"]) button');
+    expect(continuation).not.toBeNull();
+    await act(async () => { continuation?.click(); });
     await settle();
     // The later request names the blob the first answer held.
     expect(asked.at(-1)?.['blob']).toBe('a'.repeat(40));
