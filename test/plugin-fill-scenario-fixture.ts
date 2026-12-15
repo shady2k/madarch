@@ -22,7 +22,7 @@ import { createTestDatabaseOwner } from './test-database.js';
 export const digestOf = (content: string) => createHash('sha256').update(content).digest('hex');
 
 const field = (name: string) => ({ name, type: 'text', meaning: name, example: name, required: true });
-type Mode = 'files' | 'multi' | 'unselected-write' | 'undeclared-read' | 'system-git' | 'applicability' | 'profile-applicability' | 'incomplete-partition' | 'partitioned-repository' | 'key-parents';
+type Mode = 'files' | 'multi' | 'unselected-write' | 'undeclared-read' | 'system-git' | 'applicability' | 'profile-applicability' | 'incomplete-partition' | 'partitioned-repository' | 'key-parents' | 'addressed-check';
 
 /** Authored source records are captured into a locked ordinary source plugin, never a native Git stage. */
 export function fixture(mode: Mode) {
@@ -51,7 +51,11 @@ export function fixture(mode: Mode) {
   const product = makeProduct(home, 'scenarios', repo, 'repo');
   const plugin = join(product, 'plugins/scenarios'); mkdirSync(plugin, { recursive: true });
   const hasAgent = mode === 'applicability' || mode === 'profile-applicability';
-  const roles = mode === 'key-parents' ? [
+  const roles = mode === 'addressed-check' ? [
+    { child: 'First', edge: 'first-input', parents: ['Parent'] },
+    { child: 'Second', edge: 'second-input', parents: ['Parent'] },
+    { child: 'Third', edge: 'third-input', parents: ['Other'] },
+  ] : mode === 'key-parents' ? [
     { child: 'Required', edge: 'required-parent', parents: ['Parent', 'Alternative'] },
     { child: 'Required', edge: 'required-anchor', parents: ['Anchor'] },
     { child: 'EmptyChild', edge: 'empty-parent', parents: ['A is missing'] },
@@ -60,7 +64,10 @@ export function fixture(mode: Mode) {
   ] : [];
   const rolesOf = (kind: string) => roles.filter(role => role.child === kind);
   const unproduced = new Set(mode === 'key-parents' ? ['Alternative', 'Anchor', 'File', 'Repository'] : []);
-  const entries = mode === 'key-parents'
+  const entries = mode === 'addressed-check'
+    ? [['Parent', [], ['id', 'text']], ['Other', [], ['id', 'text']], ['First', [], ['id', 'text']],
+        ['Second', [], ['id', 'text']], ['Third', [], ['id', 'text']], ['Independent', [], ['id', 'text']]] as const
+    : mode === 'key-parents'
     ? [
         ['Parent', [], ['id', 'text']], ['Alternative', [], ['id']], ['Anchor', [], ['id']],
         ['Ordering', ['Parent'], ['id', 'text']], ['Required', [], ['id', 'text']],

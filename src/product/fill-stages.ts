@@ -1,3 +1,4 @@
+import { addressedCheckProducer } from '../model/fill-addressed-check.js';
 /**
  * Product wiring for ordinary declared plugin execution. The host pins repository
  * bytes and configuration once per run; plugins interpret those bytes and publish
@@ -277,7 +278,7 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
         const {binding:capability}=await startupBinding(tx,fullContract,authority?.sourceName ?? unit.stageId,authority?.permissions ?? []);
         const parentUids:string[]=[];
         for(const parent of parents)parentUids.push((await resolveOperationScope(tx,fullContract,capability,{runId:unit.runId,unitId:parent.unitId,generation:parent.generation})).unitUid);
-        const scope=await resolveOperationScope(tx,fullContract,capability,{runId:unit.runId,unitId:unit.unitId,generation:unit.generation,scope:plan.stageUnitId,parentUids});
+        const scope=await resolveOperationScope(tx,fullContract,capability,{runId:unit.runId,unitId:unit.unitId,generation:unit.generation,scope:addressedCheckProducer(plan.stageUnitId),parentUids});
         await tx.query('SET CONSTRAINTS ALL IMMEDIATE');
         return {...scope,capability};
       }));
@@ -537,7 +538,7 @@ async function inputsOf(registry: StageRegistry, pins: readonly RepositoryPin[],
  * code repositories alone.
  */
 function pluginOfUnit(stageUnitId: string): string | undefined {
-  const unit = stageUnitId.split('#')[0] ?? '';
+  const unit = addressedCheckProducer(stageUnitId).split('#')[0] ?? '';
   const cut = unit.indexOf(':');
   return cut <= 0 ? undefined : unit.slice(0, cut);
 }
@@ -548,7 +549,7 @@ function pluginOfUnit(stageUnitId: string): string | undefined {
  * declaration of the product's.
  */
 function kindOfUnit(stageUnitId: string): string | undefined {
-  const unit = stageUnitId.split('#')[0] ?? '';
+  const unit = addressedCheckProducer(stageUnitId).split('#')[0] ?? '';
   const cut = unit.indexOf(':');
   if (cut <= 0) return undefined;
   const kind = unit.slice(cut + 1).split('@')[0] ?? '';

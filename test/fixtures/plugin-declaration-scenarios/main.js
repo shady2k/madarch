@@ -53,6 +53,18 @@ await definePlugin({
   } : {}),
   async extract(unit, context) {
     const evidence = { target: { kind: 'system.content-snapshot', key: { digest: sourceDigest } }, path: 'source.md', lineStart: 1, lineEnd: 1 };
+    if (mode === 'addressed-check') {
+      const isCheck = unit.inputs.addressedCheck?.scope === unit.kind;
+      if (unit.kind === 'Other' || (unit.kind === 'Parent' && !isCheck)) {
+        return { vertices: [], end: { state: 'partial', cause: 'No matching source found' },
+          ...(unit.kind === 'Other' && isCheck ? { problems: [{ path: 'source.md', line: 1, message: 'The source is incomplete' }] } : {}),
+        };
+      }
+      const role = { First: 'first-input', Second: 'second-input' }[unit.kind];
+      return { vertices: [{ kind: unit.kind, key: { id: 'result' }, values: { text: 'turn ran' }, evidence,
+        ...(role === undefined ? {} : { keyEdges: { [role]: { kind: 'Parent', key: { id: 'result' } } } }),
+      }], end: { state: 'complete' } };
+    }
     if (mode === 'key-parents') {
       if (unit.kind === 'Parent') return { vertices: [], end: { state: 'partial', cause: 'The fixture abstained' } };
       if (unit.kind === 'A is missing') return { vertices: [], end: { state: 'complete' } };

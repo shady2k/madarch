@@ -77,6 +77,18 @@
       ],
       "additionalProperties": false
     },
+    "checkResult": {
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
     "stopRepeatReason": {
       "type": "string"
     },
