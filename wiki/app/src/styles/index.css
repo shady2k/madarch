@@ -645,12 +645,14 @@ main pre code {
 /* 4.3/4.4 Tables: the collapsed 1px grid, header cells on the chrome ground;
    the wrap keeps a wide table scrolling in its own container (never the
    page). The wrap is the hook Markdown renders (view.tsx). */
-main .table-wrap {
-  margin-block: 1em;
+main .table-wrap,
+.ui-table-wrap {
+  margin-block: 0.75em;
   overflow: auto;
+  overscroll-behavior: contain;
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
-  background: var(--surface-page);
+  background: var(--surface-card);
   box-shadow: var(--shadow-low);
 }
 
@@ -674,18 +676,24 @@ main table {
 
 main th,
 main td {
-  border: 1px solid var(--border);
-  /* Rows share one rhythm and one baseline: a cell's text starts at the top of its row, a badge sits on the cell's own
-     line instead of floating in the middle of a tall row (ALX-3062). */
-  padding: 6px 10px;
+  /* v4 hairline grid: one rule between cells, never a doubled one; the last column and last row stay open. */
+  border: 0;
+  border-block-end: 1px solid var(--border);
+  border-inline-end: 1px solid var(--border);
+  padding: 8px 12px;
   vertical-align: top;
 }
 
+main :is(th, td):last-child { border-inline-end: 0; }
+main tbody tr:last-child td { border-block-end: 0; }
+main thead tr th { border-block-end-color: var(--border-strong); }
+
 main th {
   font-size: var(--fs-small);
-  font-weight: 500;
+  font-weight: 600;
   text-transform: none;
   letter-spacing: normal;
+  color: var(--text-secondary);
   background: var(--surface-soft);
   vertical-align: bottom;
 }
@@ -1339,10 +1347,13 @@ likec4-view {
 .file-source {
   max-inline-size: 100%;
   overflow: auto;
+  overscroll-behavior: contain;
   max-block-size: 70vh;
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-card);
-  background: var(--code-bg);
+  border-radius: var(--radius-code);
+  background: var(--surface-code);
+  color: var(--code-ink);
+  scrollbar-gutter: stable;
 }
 .file-source-lines {
   margin: 0;
@@ -1356,9 +1367,12 @@ likec4-view {
   grid-template-columns: max-content minmax(0, 1fr);
   gap: 12px;
   padding-inline: 12px;
-  font: 13px/1.5 var(--font-mono);
+  font: var(--fs-code)/1.55 var(--font-mono);
 }
-.file-source-number { color: var(--text-muted); text-align: right; user-select: none; }
+.file-source-line:target { background: var(--surface-active); }
+.file-source-number { color: var(--text-muted); text-align: right; user-select: none; font-variant-numeric: tabular-nums; }
+.file-source-number a { color: inherit; text-decoration: none; }
+.file-source-number a:hover { color: var(--text); text-decoration: underline; }
 .file-source-code { white-space: pre; }
 .file-source-wrap .file-source-code { white-space: pre-wrap; overflow-wrap: anywhere; }
 
@@ -2560,25 +2574,29 @@ a.graph-diagram-element-label:hover {
    metadata, the buttons a compact 26px, and a body inset from the card's edge (ALX-3062). */
 .file-text-card {
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-card);
   overflow: hidden;
-  background: var(--surface-page);
+  background: var(--surface-card);
+  box-shadow: var(--shadow-low);
 }
 .file-text-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  min-height: 40px;
-  padding: 0 10px;
+  min-height: 44px;
+  padding: 6px 12px;
   border-block-end: 1px solid var(--border);
-  background: var(--surface-subtle);
+  background: var(--surface-soft);
 }
 .file-text-head .dg-seg-options { --dg-seg-control: var(--control-compact); }
 .file-text-head .dg-seg-options > button { height: auto; }
 .file-text-head .ui-button { height: var(--control-compact); padding-inline: 8px; }
 .file-text-body { padding: 20px 24px; font-size: var(--fs-prose); line-height: var(--fs-prose-line); }
 .file-text-body-source { padding: 0; font-family: var(--font-mono); font-size: var(--fs-code); line-height: 1.55; }
+.file-text-body-source .file-source { max-block-size: min(70vh, 42rem); border: 0; border-radius: 0; }
+.source-view { max-block-size: 60vh; overflow: auto; overscroll-behavior: contain; }
+.source-view pre { margin: 0; border: 0; border-radius: 0; box-shadow: none; }
 
 /* A fact's term and its value sit on one baseline; a warning is the row itself, so it is not a term in a column with a
    notice beside it but one strip across the whole width, the label inside it (ALX-3062). */
@@ -2984,3 +3002,31 @@ main [data-testid="catalogue-kinds"] tbody tr:hover { background: var(--surface-
   .page-loading-strip [data-state='indeterminate'] { animation: none; width: 100%; transform: none; background: color-mix(in srgb, var(--text) 40%, transparent); }
   .page-loading-spinner { animation: none; }
 }
+
+/* ---- v4 · Madarch: the screen pass for the table + source pages (Iteration 2) ------------------------------- */
+/* The trail: a quiet line of links with a clear focus and hover rule, never an underline forest. */
+.page-trail ol { gap: 2px 6px; }
+.page-trail a { padding: 2px 4px; margin-inline: -4px; border-radius: var(--radius-row); }
+.page-trail a:hover { background: var(--surface-hover); text-decoration: none; }
+.page-trail li[role='presentation'] { color: var(--text-muted); }
+
+/* Page tabs: underline tabs on the page, not a second chrome plate. */
+.ui-tabs-list { max-inline-size: 100%; overflow-x: auto; }
+.ui-tabs-trigger { color: var(--text-secondary); }
+.ui-tabs-content { margin-block-start: 16px; }
+
+/* Cards and empty states: one card surface and one quiet empty panel, with no extra borders. */
+.ui-card > :first-child { border-start-start-radius: inherit; border-start-end-radius: inherit; }
+.ui-table-wrap .ui-table { margin: 0; }
+main .table-wrap:has(table:empty) { display: none; }
+
+/* The source page: the file's own header line and a readable code frame. */
+[data-testid="source-page"] { min-width: 0; }
+[data-testid="source-page"] .file-source { margin-block-start: 4px; }
+[data-testid="file-text"] { min-width: 0; }
+[data-testid="file-text-rendered"] { max-inline-size: var(--prose); }
+[data-testid="file-text-body"] > [role='status'] { margin-block-end: 8px; }
+.file-text-body .ui-alert { margin-block-end: 12px; }
+
+/* Storybook's own canvas reads on the same ground as the app. */
+.docs-story, .sb-show-main { background: var(--bg-ground); }

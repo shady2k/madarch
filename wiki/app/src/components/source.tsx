@@ -11,6 +11,7 @@ import { FileSource } from './ui/drawing.js';
 import { SyntaxToken } from './ui/syntax-token.js';
 import { TechnicalText } from './ui/technical-text.js';
 import { InlineGroup, Metadata, Paragraph, SectionTitle, Stack, TextLink } from './ui/typography.js';
+import { Alert } from './ui/alert.js';
 import { entityAddress, retainedSourceAddress, sourceAddress } from '../address.js';
 import { postQuery } from '../client.js';
 import { grammarOf, highlightLines, plainLines, type HighlightedLine } from './file-highlight.js';
@@ -204,7 +205,7 @@ function RelationSourceExcerpt({ context, evidence, entityId, repositoryKind }: 
     return () => controller.abort();
   }, [context.base, entityId]);
   if (result === undefined) return <Metadata>{t('knowledge.source.loading')}</Metadata>;
-  if (result.failure !== undefined) return <Paragraph role="alert">{t('knowledge.source.failed', { message: result.failure })}</Paragraph>;
+  if (result.failure !== undefined) return <Alert variant="problem">{t('knowledge.source.failed', { message: result.failure })}</Alert>;
   const place = pinnedCitation(evidence, result.trail, repositoryKind);
   if (place === undefined) return <Metadata>{t('knowledge.source.missing')}</Metadata>;
   return <CitationExcerpt context={context} evidence={evidence} place={place} snapshot={place.snapshot} />;
@@ -250,7 +251,7 @@ function CitationExcerpt({ context, evidence, place, snapshot }: {
       {web === null ? null : <TextLink href={web.href} target="_blank" rel="noreferrer noopener">{t('knowledge.source.openOnHost', { host: web.hostname })}</TextLink>}
     </InlineGroup></CardHeader>
     <CardContent>
-      {failure !== null ? <Paragraph role="alert">{failure === 'unavailable' ? t(snapshot === undefined ? 'knowledge.source.unavailable' : 'knowledge.source.retainedUnavailable') : t('knowledge.source.failed', { message: failure })}</Paragraph>
+      {failure !== null ? <Alert variant="problem">{failure === 'unavailable' ? t(snapshot === undefined ? 'knowledge.source.unavailable' : 'knowledge.source.retainedUnavailable') : t('knowledge.source.failed', { message: failure })}</Alert>
         : answer === null ? <Metadata>{t('knowledge.source.loading')}</Metadata>
         : answer.binary ? <Metadata>{t('knowledge.source.binary')}</Metadata>
         : <TechnicalText data-testid="source-excerpt">{lines.map((line, index) => <SyntaxToken key={index} colors={{}} fontStyle={0}>{`${String(answer.from + index)}  `}{line.map((token, at) => <SyntaxToken key={at} colors={token.color === undefined ? {} : { color: token.color }} fontStyle={token.fontStyle ?? 0}>{token.content}</SyntaxToken>)}{'\n'}</SyntaxToken>)}</TechnicalText>}
@@ -299,8 +300,8 @@ export function SourcePageSection({ context }: { readonly context: SectionContex
     }
   }, [answer, busy, failure, line, lines.length, more, path, pinned, repository]);
   if (typeof repository !== 'string' || typeof path !== 'string') return <Metadata>{t('knowledge.source.missing')}</Metadata>;
-  if ((pinned && !valid) || failure === 'unavailable') return <Paragraph role="alert">{t(pinned ? 'knowledge.source.retainedUnavailable' : 'knowledge.source.unavailable')}</Paragraph>;
-  if (failure !== null) return <Paragraph role="alert">{t('knowledge.source.failed', { message: failure })}</Paragraph>;
+  if ((pinned && !valid) || failure === 'unavailable') return <Alert variant="problem">{t(pinned ? 'knowledge.source.retainedUnavailable' : 'knowledge.source.unavailable')}</Alert>;
+  if (failure !== null) return <Alert variant="problem">{t('knowledge.source.failed', { message: failure })}</Alert>;
   if (answer === null) return <Metadata>{t('knowledge.source.loading')}</Metadata>;
   // A retained source is a citation opened as a page: the reader must see which file it is and be able to walk to the whole
   // of it from here (ALX-3114). The path is the link, and «Открыть полный файл» is the same walk stated as a press; both

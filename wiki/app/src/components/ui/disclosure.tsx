@@ -10,7 +10,7 @@ export function Disclosure({ card = false, anchor = false, small = false, space,
   readonly small?: boolean;
   readonly space?: SpaceAround;
 }) {
-  return <details className={cn(card && 'rounded-lg border border-line p-3', anchor && 'scroll-mt-4', small && 'text-small', spaceClasses(space), className)} {...props} />;
+  return <details className={cn(card && 'ui-disclosure rounded-[var(--radius-card)] border border-line bg-[var(--surface-soft)] px-3 py-2', anchor && 'scroll-mt-4', small && 'text-small', spaceClasses(space), className)} {...props} />;
 }
 
 /** The line a reader clicks: a row of parts that wraps (`row`), standing on the baseline of its first part or centred,
@@ -25,5 +25,5 @@ export function DisclosureSummary({ row = false, align, full = false, muted = fa
   readonly gapX?: Space;
   readonly gapY?: Space;
 }) {
-  return <summary className={cn('cursor-pointer', row && 'flex flex-wrap', align === 'baseline' && 'items-baseline', align === 'center' && 'items-center', full && 'w-full', muted && 'text-muted', small && 'text-small', spacious && 'py-3', gapClasses(undefined, gapX, gapY), className)} {...props} />;
+  return <summary className={cn('cursor-pointer rounded-[var(--radius-row)] outline-none transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-ink', row && 'flex flex-wrap', align === 'baseline' && 'items-baseline', align === 'center' && 'items-center', full && 'w-full', muted && 'text-muted', small && 'text-small', spacious && 'py-3', gapClasses(undefined, gapX, gapY), className)} {...props} />;
 }

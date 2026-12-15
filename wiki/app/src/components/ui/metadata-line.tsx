@@ -25,7 +25,7 @@ export function StatsStrip({ items }: { readonly items: readonly LabelledValue[]
 }
 
 export function LinkChip({ children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) {
-  return <a className="inline-flex min-w-0 max-w-full items-center rounded-full border border-line px-2 py-0.5 text-small text-ink hover:bg-[var(--surface-hover)] focus-visible:outline-2" {...props}>
+  return <a className="inline-flex min-w-0 max-w-full items-center rounded-[var(--radius-pill)] border border-line bg-[var(--surface-soft)] px-2 py-0.5 text-small text-ink hover:bg-[var(--surface-hover)] focus-visible:outline-2" {...props}>
     <span className="truncate">{children}</span>
   </a>;
 }

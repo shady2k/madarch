@@ -10,5 +10,5 @@ export const TooltipProvider = TooltipPrimitive.Provider;
 export const Tooltip = TooltipPrimitive.Root;
 export const TooltipTrigger = TooltipPrimitive.Trigger;
 export function TooltipContent({ children, ...props }: React.ComponentProps<typeof TooltipPrimitive.Content>) {
-  return <TooltipPrimitive.Portal><TooltipPrimitive.Content className="rounded-[var(--radius-control)] border border-line bg-[var(--surface-menu)] px-3 py-2 text-small text-ink shadow-[var(--shadow-medium)]" sideOffset={4} {...props}>{children}</TooltipPrimitive.Content></TooltipPrimitive.Portal>;
+  return <TooltipPrimitive.Portal><TooltipPrimitive.Content className="rounded-[var(--radius-control)] border border-line bg-[var(--surface-menu)] px-2.5 py-1.5 text-small text-ink shadow-[var(--shadow-medium)]" sideOffset={4} {...props}>{children}</TooltipPrimitive.Content></TooltipPrimitive.Portal>;
 }

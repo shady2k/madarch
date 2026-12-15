@@ -14,6 +14,8 @@ import { useCallback, useEffect, useRef, useState, type ReactElement } from 'rea
 import { useTranslation } from 'react-i18next';
 import { Button } from './ui/button.js';
 import { Metadata, Paragraph, Stack } from './ui/typography.js';
+import { Alert } from './ui/alert.js';
+import { Skeleton } from './ui/skeleton.js';
 import { SegmentedChoice } from './ui/segmented-choice.js';
 import { FileSource } from './ui/drawing.js';
 import { FileCard, FileCardActions, FileCardBody, FileCardHeader } from './ui/file-card.js';
@@ -202,9 +204,9 @@ export function FileTextSection({ context }: { readonly context: SectionContext 
     );
   }
   if (failure !== null) {
-    return <Paragraph role="alert" data-testid="file-text-error">{failure}</Paragraph>;
+    return <Alert variant="problem" data-testid="file-text-error">{failure}</Alert>;
   }
-  if (answer === null) return <Metadata data-testid="file-text-loading">{t('knowledge.fileText.loading')}</Metadata>;
+  if (answer === null) return <Stack gap={2}><Skeleton shape="panel" /><Metadata role="status" data-testid="file-text-loading">{t('knowledge.fileText.loading')}</Metadata></Stack>;
   if (answer.binary) {
     return <Paragraph data-testid="file-text-binary">{t('knowledge.fileText.binary', { path, bytes: new Intl.NumberFormat(context.language).format(answer.bytes) })}</Paragraph>;
   }

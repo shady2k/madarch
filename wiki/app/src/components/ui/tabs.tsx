@@ -16,7 +16,7 @@ export const TabsList = forwardRef<
     <TabsPrimitive.List
       ref={ref}
       className={cn(
-        'ui-tabs-list inline-flex h-9 items-center justify-center rounded-[var(--radius-control)] bg-chrome p-1 text-secondary',
+        'ui-tabs-list inline-flex items-center gap-1 border-b border-line bg-transparent p-0 text-secondary',
         className,
       )}
       {...props}
@@ -32,9 +32,9 @@ export const TabsTrigger = forwardRef<
     <TabsPrimitive.Trigger
       ref={ref}
       className={cn(
-        'ui-tabs-trigger inline-flex items-center justify-center whitespace-nowrap rounded-[var(--radius-control)] px-3 py-1 text-small font-medium outline-none transition-colors duration-150 motion-reduce:transition-none',
-        'hover:text-ink focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 focus-visible:ring-offset-page',
-        'data-[state=active]:bg-[var(--surface-active)] data-[state=active]:text-ink disabled:pointer-events-none disabled:opacity-50',
+        'ui-tabs-trigger -mb-px inline-flex items-center justify-center whitespace-nowrap rounded-t-[var(--radius-row)] border-b-2 border-transparent px-3 py-2 text-small font-medium outline-none transition-colors duration-150 motion-reduce:transition-none',
+        'hover:bg-[var(--surface-hover)] hover:text-ink focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-inset',
+        'data-[state=active]:border-[var(--text)] data-[state=active]:text-ink disabled:pointer-events-none disabled:opacity-50',
         className,
       )}
       {...props}
