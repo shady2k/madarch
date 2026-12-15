@@ -295,7 +295,7 @@ createInterface({ input: process.stdin }).on('line', async line => {
 
 const browserEnabled = process.env['MADARCH_WIKI_E2E'] === '1';
 const forecastBrowser = !browserEnabled && (process.env['CI'] === 'true' || process.env['MADARCH_WIKI_E2E'] === 'forecast');
-if (forecastBrowser && sandboxProblem !== undefined || process.platform !== 'linux') throw new Error(sandboxProblem);
+if (forecastBrowser && process.platform === 'linux' && sandboxProblem !== undefined) throw new Error(sandboxProblem);
 test.skipIf(sandboxProblem !== undefined || process.platform !== 'linux')('confirmed model and agent choices reach the glossary peer and preserve homonym addresses without domains',
   () => exerciseGlossary(false), browserEnabled || forecastBrowser ? 900_000 : 360_000);
 test.skipIf(sandboxProblem !== undefined || process.platform !== 'linux' || !browserEnabled)('open wiki pages follow a last-source retirement while a refused agent draft stays unpublished',

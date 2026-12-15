@@ -71,7 +71,12 @@ test.each(profiles)('$binary shell runs the compiled fill CLI inside the product
   symlinkSync(realpathSync(join(adapterBin, binary)), join(bin, binary));
   const paths: string[] = [];
   const updates: AcpUpdate[] = [];
-  const command = `test ! -r '${outside}' && ${agent === 'codex' ? 'test -z "$OPENAI_API_KEY" && ' : ''}NO_PROXY='' no_proxy='' ./madarch ls`;
+  const command = [
+    'test "$(command -v madarch)" = /runtime/madarch',
+    `test ! -r '${outside}'`,
+    ...(agent === 'codex' ? ['test -z "$OPENAI_API_KEY"'] : []),
+    "NO_PROXY='' no_proxy='' ./madarch ls",
+  ].join(' && ');
   const attempt = startFillRunHttp('local-adapter', 'fixture-unit', undefined, request => {
     paths.push(new URL(request.url).pathname);
     return Response.json({ data: { text: scopedOutput + '\n' } });

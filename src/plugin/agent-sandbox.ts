@@ -33,19 +33,20 @@ function failure(message: string): Error {
   return new Error(`${import.meta.path}:28: ${message}`);
 }
 
-function seedOmpState(hostHome: string, home: string): void {
+function seedOmpState(hostHome: string, home: string): boolean {
   const path = '.omp/agent/agent.db';
   const source = join(hostHome, path);
   const destination = join(home, path);
   // Omp updates SQLite during startup. Read a snapshot so committed WAL entries
   // are included and updates in the sandbox stay in its private home.
-  withSpanSync('fs.copy', { 'file.path': source }, () => {
-    if (!existsSync(source)) return;
+  return withSpanSync('fs.copy', { 'file.path': source }, () => {
+    if (!existsSync(source)) return false;
     try {
       const db = new Database(source, { readonly: true });
       try {
         mkdirSync(dirname(destination), { recursive: true, mode: 0o700 });
         writeFileSync(destination, db.serialize(), { mode: 0o600, flag: 'wx' });
+        return true;
       } finally {
         db.close();
       }
@@ -101,7 +102,7 @@ export async function fillAgentLaunch(
     }
   });
   try {
-    let opaqueCredentials = unconfined || spec.id === 'omp';
+    let opaqueCredentials = unconfined;
     const sandboxBin = !unconfined && linux ? '/runtime' : support!;
     const use = (command: string, args: string[], env: AgentLaunch['env'], confinement?: AgentLaunch['confinement']): AgentLaunch => ({
       command, args, env, dispose, opaqueCredentials, ...(confinement === undefined ? {} : { confinement }),
@@ -176,7 +177,7 @@ export async function fillAgentLaunch(
     const hostHome = options.env?.HOME ?? homedir();
     const realHome = existsSync(hostHome) ? realpathSync(hostHome) : resolve(hostHome);
     home = mkdtempSync(join(tmpdir(), 'madarch-agent-home-'));
-    if (spec.id === 'omp') seedOmpState(hostHome, home);
+    if (spec.id === 'omp' && seedOmpState(hostHome, home)) opaqueCredentials = true;
     const privateDirectory = (actual: string) => {
       const within = relative(actual, realHome);
       if (within === '' || (within !== '..' && !within.startsWith('../') && !isAbsolute(within))) {

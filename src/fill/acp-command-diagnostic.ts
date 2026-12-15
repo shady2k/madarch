@@ -66,7 +66,7 @@ function finalOutput(update: CommandUpdate): string | undefined {
       || held.length + part.content.text.length > MAX_INPUT_BYTES) return undefined;
     held += part.content.text;
   }
-  return held;
+  return held === '' ? undefined : held;
 }
 
 /** Hold terminal chunks only during the turn. A failed tool can publish one redacted snapshot. */

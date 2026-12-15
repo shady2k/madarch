@@ -316,7 +316,7 @@ async function runPrompt(id: number | string, sessionId: string, text: string): 
       sendUpdate({ sessionUpdate: 'tool_call_update', toolCallId: 'terminal',
         _meta: { terminal_output_delta: { terminal_id: 'terminal', data } } });
     }
-    sendUpdate({ sessionUpdate: 'tool_call_update', toolCallId: 'terminal', status: 'failed',
+    sendUpdate({ sessionUpdate: 'tool_call_update', toolCallId: 'terminal', status: 'failed', content: [],
       _meta: { terminal_exit: { terminal_id: 'terminal', exit_code: 8 } } });
     sendUpdate({ sessionUpdate: 'tool_call_update', toolCallId: 'unavailable', status: 'failed' });
     sendUpdate({ sessionUpdate: 'tool_call_update', toolCallId: 'completed', status: 'completed',
@@ -533,6 +533,10 @@ lines.on('line', (line: string) => {
       return;
     }
     case 'session/set_config_option': {
+      if (scenario === 'refuse-mode') {
+        send({ jsonrpc: '2.0', id: message.id, error: { code: -32602, message: 'Mode is unavailable for this fixture' } });
+        return;
+      }
       const params = message.params ?? {};
       chosen[String(params['configId'])] = String(params['value']);
       if (scenario === 'config-no-state') { respond(message.id, {}); return; }

@@ -712,7 +712,7 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
       : child?.exitCode != null
         ? `; the process exited with ${String(child.exitCode)}`
         : startFailure === undefined ? '' : `; the process could not start: ${startFailure}`;
-    const text = (options.transport?.stderr() ?? stderrText).trim();
+    const text = launch?.opaqueCredentials === true ? '' : (options.transport?.stderr() ?? stderrText).trim();
     const tail = text === '' ? '' : `; its standard error ended with: ${text}`;
     const failure = `the agent ${spec.id} (${executable}) in ${cwd} failed: ${detail}${code}${end}`;
     const message = redactAcpText(`src/fill/acp.ts:${method}: ${failure}${tail}`, secrets);
@@ -999,12 +999,18 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
     if (profile?.mode !== undefined) {
       const mode = profile.mode;
       const reported = () => state.options.find(option => option.id === mode.id)?.current ?? answer.modes?.currentModeId;
-      if (mode.select === true && reported() !== mode.value) await session.setConfigOption(mode.id, mode.value);
-      if (reported() !== mode.value) {
-        sessions.delete(sessionId);
-        const message = `Fill profile refused for ${spec.id} (${executable}): the adapter did not confirm its verified session mode.`;
-        throw new AcpSessionOpenError(message, message);
+      let reason = 'the adapter did not confirm its verified session mode.';
+      try {
+        if (mode.select === true && reported() !== mode.value) await session.setConfigOption(mode.id, mode.value);
+        if (reported() === mode.value) return session;
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        reason = `could not select verified session mode ${mode.value}: ${detail}`;
       }
+      sessions.delete(sessionId);
+      await connection.close().catch(() => undefined);
+      const message = redactAcpText(`Fill profile refused for ${spec.id} (${executable}): ${reason}`, secrets);
+      throw new AcpSessionOpenError(message, message);
     }
     return session;
   }

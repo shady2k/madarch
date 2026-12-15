@@ -4,10 +4,11 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { connectAcpAgent, normalizeUpdate, resolveExecutable, type AcpConnection, type AcpSession, type AcpUpdate } from '../src/fill/acp.js';
+import { acpCommandDiagnostics } from '../src/fill/acp-command-diagnostic.js';
 
 import { AgentExchangeRecorder, agentExchangeFolder, readRunAgentExchanges } from '../src/fill/agent-exchange.js';
 
-test('the exchange holds only bounded, redacted failed tool diagnostics', async () => {
+test('failed tool diagnostics fall back to terminal output and redact it', async () => {
   const secret = 'fixture-attempt-secret';
   const traces = scratchFolder();
   const run = 'diagnostic';
@@ -35,6 +36,18 @@ test('the exchange holds only bounded, redacted failed tool diagnostics', async 
   for (const value of [secret, providerKey, 'fixture-other-credential', 'opaque-raw-fixture', 'successful-output-fixture']) {
     expect(text).not.toContain(value);
   }
+});
+
+test('failed tools share the 16 KiB attempt budget across turns', () => {
+  const diagnostics = acpCommandDiagnostics([], true);
+  const report = (toolCallId: string, rawOutput: string) => diagnostics.observe({
+    sessionUpdate: 'tool_call_update', toolCallId, status: 'failed', rawOutput,
+  });
+  for (let index = 0; index < 8; index++) {
+    expect(report(String(index), 'é'.repeat(1025))).toEqual({ text: 'é'.repeat(1024), cut: true });
+    diagnostics.clear();
+  }
+  expect(report('exhausted', 'another failure')).toEqual({ unavailable: true });
 });
 
 /** The fake agent, started the way a real adapter is: a program on this machine speaking ACP over stdio. */
