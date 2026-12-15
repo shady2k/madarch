@@ -8,6 +8,8 @@
  * `getComputedStyle` resolves the tokens' variables to colours, so what is handed to a renderer or to an archify frame is
  * a concrete colour, never a var() the other document could not read.
  */
+import { colorScheme } from '../lib/color-scheme.js';
+
 export interface DiagramTheme {
   /** The scheme the palette was read in: an archify frame paints itself in it. */
   readonly scheme: 'light' | 'dark';
@@ -106,7 +108,7 @@ function token(name: string): string {
 
 /** The palette of the scheme on screen. */
 export function readDiagramTheme(): DiagramTheme {
-  const scheme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  const scheme = colorScheme();
   const canvas = token(DIAGRAM_TOKENS.canvas);
   const tints = (percent: number): string[] => DIAGRAM_CATEGORY_TOKENS.map((name) => tintOf(canvas, token(name), percent));
   return {

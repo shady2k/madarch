@@ -123,6 +123,15 @@
     "local": "Served locally"
   },
   "navigation": {
+    "expandSidebar": "Show sidebar",
+    "collapseSidebar": "Hide sidebar",
+    "toggleTheme": "Switch color theme",
+    "productRevision": "Wiki structure revision {{revision}}",
+    "productStatus": {
+      "ready": "Wiki available",
+      "filling": "Fill in progress",
+      "offline": "Wiki unavailable"
+    },
     "fill": "Fill",
     "runs": "Runs",
     "runGoing": "Filling · {{done}} of {{total}}",

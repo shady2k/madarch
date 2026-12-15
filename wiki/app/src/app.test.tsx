@@ -1292,7 +1292,7 @@ test('the failure of a page the reader left says nothing on the page in front (A
   }
 });
 
-test('the brand is lowercase and the product block is a link with no chevron', async () => {
+test('the toolbar keeps brand and product home links and controls desktop navigation', async () => {
   const page = await render();
   try {
     const brand = page.container.querySelector('[data-testid="nav-brand"]');
@@ -1302,10 +1302,17 @@ test('the brand is lowercase and the product block is a link with no chevron', a
     expect(product?.tagName).toBe('A');
     expect(product?.getAttribute('href')).toBe('/');
     expect(product?.querySelector('svg')).toBeNull();
-    const initial = product?.querySelector('.product-initial');
-    expect(initial?.className).toContain('font-sans');
-    expect(initial?.className).not.toContain('font-serif');
-    expect(initial?.textContent).toBe('M');
+    expect(product?.querySelector('[data-status="ready"]')?.getAttribute('aria-label')).toBe('Wiki available');
+
+    const sidebar = page.container.querySelector('#app-nav') as HTMLElement;
+    const collapse = page.container.querySelector('[aria-controls="app-nav"]') as HTMLButtonElement;
+    expect(collapse.getAttribute('aria-expanded')).toBe('true');
+    expect(sidebar.hidden).toBe(false);
+    await act(async () => { collapse.click(); });
+    expect(collapse.getAttribute('aria-expanded')).toBe('false');
+    expect(sidebar.hidden).toBe(true);
+    await act(async () => { collapse.click(); });
+    expect(sidebar.hidden).toBe(false);
   } finally { await page.close(); }
 });
 

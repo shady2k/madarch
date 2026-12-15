@@ -123,6 +123,15 @@
     "local": "Локально"
   },
   "navigation": {
+    "expandSidebar": "Показать боковую панель",
+    "collapseSidebar": "Скрыть боковую панель",
+    "toggleTheme": "Переключить тему",
+    "productRevision": "Версия структуры вики {{revision}}",
+    "productStatus": {
+      "ready": "Вики доступна",
+      "filling": "Идёт заполнение",
+      "offline": "Вики недоступна"
+    },
     "fill": "Заполнение",
     "runs": "Запуски",
     "runGoing": "Идёт заполнение · {{done}} из {{total}}",

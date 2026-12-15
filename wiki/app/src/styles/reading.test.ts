@@ -108,7 +108,7 @@ describe('the entry stylesheet', () => {
     expect(indexCss).toContain('max-inline-size: var(--prose);');
   });
 
-  test('the work area is flush and its text measure is fluid, capped only on wide windows', () => {
+  test('the work area is framed and its text measure is fluid, capped only on wide windows', () => {
     const workArea = indexCss.slice(indexCss.indexOf('.shell-document {'), indexCss.indexOf('}', indexCss.indexOf('.shell-document {')));
     const content = indexCss.slice(indexCss.indexOf('.shell-document > main,'), indexCss.indexOf('}', indexCss.indexOf('.shell-document > main,')));
     expect(workArea).toContain('width: 100%;');
@@ -125,6 +125,8 @@ describe('the entry stylesheet', () => {
     expect(indexCss).toMatch(/@media \(max-width: 700px\)[\s\S]*?padding: var\(--page-top\) 20px 2.5em;/);
     const scroll = indexCss.slice(indexCss.indexOf('.shell-scroll {'), indexCss.indexOf('}', indexCss.indexOf('.shell-scroll {')));
     expect(scroll).toContain('background: var(--surface-page);');
+    expect(scroll).toContain('border: 1px solid var(--border);');
+    expect(scroll).toContain('border-radius: var(--radius-page);');
   });
 
   test('the paragraph gap is the research value, first paragraph above it keeps 0', () => {

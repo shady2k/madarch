@@ -6,6 +6,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
+import { colorScheme, watchColorScheme } from '../../lib/color-scheme.js';
 import { Button } from '../ui/button.js';
 import { Metadata, Stack } from '../ui/typography.js';
 import { DiagramScaled, DiagramZoomBar, DiagramZoomBox } from '../ui/drawing.js';
@@ -103,13 +104,8 @@ export function linkErdEntities(svg: string, links: Readonly<Record<string, stri
 
 /** The scheme on screen, so a picture drawn in one scheme is drawn again in the other. */
 function useScheme(): 'light' | 'dark' {
-  const [scheme, setScheme] = useState<'light' | 'dark'>(() => (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
-  useEffect(() => {
-    const query = window.matchMedia('(prefers-color-scheme: dark)');
-    const onChange = (): void => setScheme(query.matches ? 'dark' : 'light');
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
-  }, []);
+  const [scheme, setScheme] = useState(colorScheme);
+  useEffect(() => watchColorScheme(() => { setScheme(colorScheme()); }), []);
   return scheme;
 }
 
