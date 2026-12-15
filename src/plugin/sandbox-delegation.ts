@@ -102,6 +102,52 @@ export async function canStartDelegatedScope(root = CGROUP_ROOT): Promise<boolea
   return await userManagerDelegates(root) && existsSync(join(root, 'user.slice'));
 }
 
+/** The user runtime folder a `systemd-run --user` call needs, or the plain reason none is reachable. */
+export interface DelegatedRuntime {
+  readonly dir?: string;
+  readonly problem?: string;
+}
+
+/**
+ * Resolves the folder `systemd-run --user` must see in `XDG_RUNTIME_DIR`. A service or agent context may carry another
+ * value (for example `/run/openbot`) even though the account's own manager bus stands at `/run/user/<uid>`; systemd-run
+ * then fails to find the private socket and the start silently falls back to a direct child. The current folder wins
+ * when it holds the user manager's socket, otherwise the account's own runtime folder is used.
+ */
+export function delegatedRuntimeDir(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+  uid = typeof process.getuid === 'function' ? process.getuid() : undefined,
+  exists: (path: string) => boolean = existsSync,
+): DelegatedRuntime {
+  const hasBus = (folder: string | undefined): folder is string =>
+    folder !== undefined && folder !== '' && (exists(join(folder, 'systemd', 'private')) || exists(join(folder, 'bus')));
+  const current = env['XDG_RUNTIME_DIR']?.trim();
+  if (hasBus(current)) return { dir: current };
+  if (uid !== undefined) {
+    const real = `/run/user/${String(uid)}`;
+    if (hasBus(real)) return { dir: real };
+  }
+  const named = current === undefined || current === '' ? 'XDG_RUNTIME_DIR is not set' : `XDG_RUNTIME_DIR=${current} has no user manager bus`;
+  return { problem: uid === undefined ? named : `${named}, and /run/user/${String(uid)} has no user manager bus` };
+}
+
+/** The environment for a delegated scope: the caller's, with `XDG_RUNTIME_DIR` (and a missing session bus) at the found runtime folder. */
+export function delegatedScopeEnv(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+  uid = typeof process.getuid === 'function' ? process.getuid() : undefined,
+  exists: (path: string) => boolean = existsSync,
+): NodeJS.ProcessEnv {
+  const runtime = delegatedRuntimeDir(env, uid, exists);
+  if (runtime.dir === undefined || runtime.dir === env['XDG_RUNTIME_DIR']) return { ...env };
+  return {
+    ...env,
+    XDG_RUNTIME_DIR: runtime.dir,
+    ...(env['DBUS_SESSION_BUS_ADDRESS'] === undefined || env['DBUS_SESSION_BUS_ADDRESS'] === ''
+      ? { DBUS_SESSION_BUS_ADDRESS: `unix:path=${join(runtime.dir, 'bus')}` }
+      : {}),
+  };
+}
+
 /** The file beside a pid receipt that holds the wrapper script: one per daemon home, written whole on each start. */
 const RECEIPT_SCRIPT_NAME = '.madarch-daemon-scope.sh';
 

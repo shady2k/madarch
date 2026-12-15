@@ -18,7 +18,7 @@ import { withSpan, withSpanSync } from '../obs/trace.js';
 import { stopWindowsDaemon } from './windows-daemon-stop.js';
 import { existsSync, closeSync, openSync, readFileSync, unlinkSync, mkdirSync, writeFileSync, statSync, renameSync } from 'node:fs';
 import { connect as netConnect, createServer as netServer } from 'node:net';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHmac, randomUUID } from 'node:crypto';
 import { productsHome, type DraftEnv } from './home.js';
@@ -34,7 +34,7 @@ import { runningVersion } from './version.js';
 import { here } from '../model/raise.js';
 import type { ValidatedManifests } from '../graph/manifest-publication.js';
 import { setManifestPublicationState } from './manifest-publication-state.js';
-import { canStartDelegatedScope, delegatedScopeCommand } from '../plugin/sandbox-delegation.js';
+import { canStartDelegatedScope, delegatedRuntimeDir, delegatedScopeCommand, delegatedScopeEnv } from '../plugin/sandbox-delegation.js';
 
 interface DaemonState { pid: number; port: number; startedAt: number; home: string; token: string; /** The address the server binds; `127.0.0.1` for a record written before it was kept. */ host?: string; publicOrigin?: string; /** The madarch version the server runs; a record written before versions were kept names none. */ version?: string; }
 const STATE_FILE = '.madarch-daemon.json';
@@ -638,15 +638,17 @@ async function startChild(home: string, port: number, appDist: string, reads: Ch
   catch (error) { return { ok: false, taken: false, message: `the daemon log at ${logPath(home)} cannot be written: ${(error as Error).message}` }; }
   const token = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const child = daemonCommand(home, port, { host });
-  const env: NodeJS.ProcessEnv = startupChildEnv({ ...process.env, MADARCH_DAEMON_TOKEN: token, MADARCH_APP_DIST: appDist });
+  // A products home passed as `--home` may stand outside the account's own madarch home; its settings live in the
+  // madarch home holding it (`dirname(home)/settings.json`), the same file `init` and the fill role read (ALX-3285).
+  const env: NodeJS.ProcessEnv = startupChildEnv({ ...process.env, MADARCH_DAEMON_TOKEN: token, MADARCH_APP_DIST: appDist, MADARCH_HOME: dirname(home) });
   delete env.MADARCH_STORE_OWNER_URL;
   delete env.MADARCH_STORE_OWNER_TOKEN;
   let spawned: ReturnType<typeof startupBegin> | undefined;
-  const start = (command: string, args: string[]): import('node:child_process').ChildProcess => {
+  const start = (command: string, args: string[], spawnEnv: NodeJS.ProcessEnv = env): import('node:child_process').ChildProcess => {
     const attempt = startupBegin('daemon.spawn');
     spawned = attempt;
     try {
-      const started = withSpanSync('process.run', { 'process.command': command, 'process.args': args }, () => spawn(command, args, { detached: true, stdio: ['ignore', log, log], env }));
+      const started = withSpanSync('process.run', { 'process.command': command, 'process.args': args }, () => spawn(command, args, { detached: true, stdio: ['ignore', log, log], env: spawnEnv }));
       if (started.pid === undefined) attempt('error');
       started.unref();
       return started;
@@ -657,6 +659,7 @@ async function startChild(home: string, port: number, appDist: string, reads: Ch
   // state file, the command-line check and stop all name the daemon rather than systemd-run.
   const pidFile = join(home, `.madarch-daemon-pid-${token}`);
   const delegated = await canStartDelegatedScope();
+  const runtime = delegatedRuntimeDir(env);
   let delegatedAttempt = delegated;
   let proc: import('node:child_process').ChildProcess;
   if (delegated) {
@@ -668,12 +671,15 @@ async function startChild(home: string, port: number, appDist: string, reads: Ch
       closeSync(log);
       return { ok: false, taken: false, message: `the daemon did not start: the scope wrapper beside ${pidFile} cannot be written: ${(error as Error).message}` };
     }
-    proc = start(scope.command, scope.args);
+    proc = start(scope.command, scope.args, delegatedScopeEnv(env));
     const pidWritten = await waitUntil(() => existsSync(pidFile), 2500);
     if (!pidWritten) {
       spawned?.('unknown');
       try { proc.kill('SIGTERM'); } catch { /* already gone */ }
       try { unlinkSync(pidFile); } catch { /* never written */ }
+      // A launcher that cannot open the delegated scope must not look as if it did: the server still starts for fills
+      // the person allowed unconfined, and the reason is printed where the operator sees it.
+      print(`warning: plugin isolation is unavailable: ${runtime.problem ?? 'systemd-run --user did not open the delegated scope'}; the server starts without a plugin cgroup (see ${logPath(home)})`);
       delegatedAttempt = false;
       proc = start(child.command, child.args);
     }
@@ -947,6 +953,10 @@ export async function serveDaemon(options: { home?: string; port: number; host?:
   const { validateProductManifests } = await import('../graph/manifest-publication.js');
   const { createManifestWatch } = await import('./manifest-watch.js');
   const home = homePath(options.home);
+  // Every role this daemon runs — the settings door of the API and the fill worker it starts — reads settings from the
+  // madarch home that holds the products home it serves; a `--home` run must not reach into the account's own home
+  // (ALX-3285, ALX-4236).
+  process.env.MADARCH_HOME = dirname(home);
   const token = process.env.MADARCH_DAEMON_TOKEN;
   const phase = (value: StartPhase): void => { if (token !== undefined) writeStart(home, token, value); };
   phase('sandbox');
