@@ -8,7 +8,7 @@
  */
 import { browserFetch, browserGoto } from './browser-session.js';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import puppeteer, { type Browser, type Page } from 'puppeteer';
@@ -78,7 +78,7 @@ run('the fill flow on a product filled with disk and git', () => {
     writeFileSync(fileKindFile, stringify(fileKind));
     // A little code and a note for the fill to read.
     mkdirSync(join(folder, 'src'), { recursive: true });
-    copyFileSync(join(ROOT, 'test/fixtures/observation-relay/repository/relay.ts'), join(folder, 'src', 'relay.ts'));
+    writeFileSync(join(folder, 'src', 'index.ts'), 'export const answer = 42;\n');
     // A file past the large-file rule's line bound, so the Problems page has a finding to group.
     writeFileSync(join(folder, 'src', 'large.ts'), Array.from({ length: 700 }, (_, at) => `export const value${String(at)} = ${String(at)};`).join('\n') + '\n');
     writeFileSync(join(folder, 'README.md'), '# Portal fill\n\nA product to fill with disk and git.\n');
@@ -236,11 +236,11 @@ run('the fill flow on a product filled with disk and git', () => {
       await browserGoto(page, `${server!.url}/p/catalogue`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
       await page.waitForSelector('[data-testid="top-search"]', { timeout: 60_000 });
       await page.click('[data-testid="top-search"]');
-      await page.keyboard.type('relay');
+      await page.keyboard.type('index');
       await page.keyboard.press('Enter');
       await page.waitForFunction(() => window.location.pathname === '/p/search', { timeout: 30_000 });
       await page.waitForSelector('[data-testid="search-page-results"]', { timeout: 30_000 });
-      expect(new URL(page.url()).searchParams.get('text')).toBe('relay');
+      expect(new URL(page.url()).searchParams.get('text')).toBe('index');
       expect(await page.$('[data-testid="page-search"]')).toBeNull();
       expect(await page.$('[data-testid="top-search"]')).not.toBeNull();
       expect(await page.$('[data-testid="fill-entry"]')).not.toBeNull();

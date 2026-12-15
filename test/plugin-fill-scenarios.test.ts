@@ -4,22 +4,27 @@ import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { runFill } from '../src/fill/run.js';
+import { createDatabaseOwner } from '../src/adapters/database-owner.js';
 import { claimFillRun, FILL_RUN_QUEUE, openFillRunQueue, settleFillRun } from '../src/fill/run-jobs.js';
 import { writeContractOf } from '../src/graph/graph-writes.js';
-import { productStoreFolder, storeDatabasePath } from '../src/product/store.js';
+import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
 import { KnowledgeProduct } from '../src/knowledge/product.js';
 import { createTestDatabaseOwner, prepareTestStore } from './test-database.js';
 import type { DatabaseOwner } from '../src/adapters/database-owner.js';
 import type { StoredAssertion } from '../src/graph/assertion-read.js';
 import { readProducerOutcomes } from '../src/graph/producer-outcomes.js';
 import type { ProgressSink } from '../src/fill/orchestrator.js';
-import { readProgress, readRunConfiguration, writeFillEndIfAbsent } from '../src/graph/fill-orchestration.js';
-import { edgeRowsIn } from '../src/graph/fill-state.js';
+import { readProgress, writeFillEndIfAbsent } from '../src/graph/fill-orchestration.js';
+import { edgeRowsIn, readRun } from '../src/graph/fill-state.js';
 import { publishValidatedManifests, readPublishedManifestWithRevision, startupBinding, validateProductManifests } from '../src/graph/manifest-publication.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
 import { readFillRunDetail } from '../src/knowledge/fill-runs.js';
 import { readKindsAssertions } from '../src/graph/records.js';
+import { withAssertionContract } from '../src/graph/system-contract.js';
 import { fixture, open, publishSnapshot } from './plugin-fill-scenario-fixture.js';
+import { browserFetch } from './browser-session.js';
+import { publishFixtureCatalogue } from './fill-publication-fixture.js';
+import { startPreparedServer } from './prepared-server.js';
 
 async function expectOutputOperation(owner: DatabaseOwner, kind: string, assertion: StoredAssertion | undefined) {
   if (!assertion?.unit) throw new Error(`${kind}.text has no published unit lineage`);
@@ -277,13 +282,60 @@ test('working declarations and HEAD stay invisible until publication and an acce
 }, 180_000);
 
 test('addressed fill checks merge waiting consumers and admit only consumers whose input exists', async () => {
-  const { owner, run, rows } = await open(fixture('addressed-check'));
+  const f = fixture('addressed-check');
+  const knowledgeRoot = knowledgeRootOf(f.home);
+  const store = productStoreFolder(f.product, knowledgeRoot);
+  const env = { ...process.env, MADARCH_HOME: f.home };
+  const server = await startPreparedServer({ productFolder: f.product, knowledgeRoot, fillProcess: false, port: 0, env });
+  const owner = await createDatabaseOwner({ store: storeDatabasePath(store), connectOnly: true });
+  const queue = await openFillRunQueue(owner);
+  const post = (path: string, input: object) => browserFetch(server.url + path, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input),
+  });
+  const run = async (selected: string[], contract: ReturnType<typeof writeContractOf>) => {
+    const input = { selected, pluginsOnly: true, retries: 2 };
+    const preview = await post('/api/fill-plans', input);
+    expect(preview.status, await preview.clone().text()).toBe(200);
+    const { plan } = await preview.json();
+    const start = await post('/api/fill-runs', { ...input, planDigest: plan.planDigest });
+    expect(start.status, await start.clone().text()).toBe(202);
+    const { runId } = await start.json() as { runId: string };
+    const job = await claimFillRun(queue);
+    const admission = (await readRun(owner, runId))?.admission;
+    if (job === null || job.data.runId !== runId || admission === undefined) {
+      throw new Error(`The queue did not yield the confirmed run ${runId}.`);
+    }
+    // Run the actual fenced job with trust limited to the closure this fixture wrote and hashed.
+    const executed = await runFill({
+      product: f.product, home: f.home, store, database: owner, runId,
+      steps: ['plugin-turns'], targets: admission.targets, manifestPoint: admission.manifestPoint,
+      admission, verifyAdmission: true, releaseHashes: f.releaseHashes,
+      workers: 2,
+      claim: { queueService: queue, queue: FILL_RUN_QUEUE, job },
+      limits: { retries: 2, retryDelayMs: 1 },
+      prepareContract: async contract => { await prepareTestStore(owner, { contract }); },
+    });
+    if (!executed.ok) throw new Error(JSON.stringify(executed));
+    const database = { transaction: owner.transaction.bind(owner), graphContract: withAssertionContract(contract) };
+    expect(await writeFillEndIfAbsent(database, { runId, state: executed.state }, tx => queue.fence(job, tx))).toBe(true);
+    expect(await settleFillRun(owner, queue, job, { ok: true })).toBe('completed');
+    const response = await browserFetch(`${server.url}/api/fill-runs/${runId}`);
+    expect(response.status, await response.clone().text()).toBe(200);
+    const { run: result } = await response.json() as { run: NonNullable<Awaited<ReturnType<typeof readFillRunDetail>>> };
+    if (!('steps' in result)) throw new Error('The run has no step projection');
+    return { ...result, runId };
+  };
   try {
-    const runId = 'addressed-check';
+    await publishFixtureCatalogue(owner, f.product);
+    const manifest = await owner.transaction('snapshot', tx => readPublishedManifestWithRevision(tx));
+    if (manifest === undefined) throw new Error('The addressed check fixture has no published catalogue.');
+    const contract = writeContractOf(manifest.manifest);
+    await publishSnapshot(owner, contract, f.files.map(file => file.content));
+    const rows = async (kind: string) => (await owner.transaction('snapshot', tx =>
+      readKindsAssertions(tx, [{ sort: 'vertex', kind, fields: [] }], { contract })))[0];
     const targets = ['First', 'Second', 'Third', 'Independent'];
-    expect((await run(targets, runId, { limits: { retries: 2, retryDelayMs: 1 } })).ok).toBe(true);
-    const detail = await readFillRunDetail(owner, runId, { now: Date.now(), detail: true });
-    if (detail === null || !('steps' in detail)) throw new Error('The run has no step projection');
+    const detail = await run(targets, contract);
+    const { runId } = detail;
     const checks = detail.steps.filter(step => step.addedCheck !== null);
     expect(detail.steps.filter(step => step.failure !== undefined)).toEqual([]);
     expect(checks).toHaveLength(2);
@@ -304,6 +356,19 @@ test('addressed fill checks merge waiting consumers and admit only consumers who
       addedCheck: { bySteps: [detail.steps.find(step => step.kind === 'Third')!.stepKey] },
     });
     const progress = await readProgress(owner, runId);
+    const sequenceOf = (unitId: string | null, kind: 'unit-started' | 'unit-published') => {
+      const event = progress.find(entry => entry.unitId === unitId && entry.kind === kind);
+      if (event === undefined) throw new Error(`${unitId} did not record ${kind}.`);
+      return event.seq;
+    };
+    const starts = consumers.map(step => sequenceOf(step.unitId, 'unit-started'));
+    expect(sequenceOf(parent.unitId, 'unit-published')).toBeLessThan(Math.min(...starts));
+    const independent = detail.steps.find(step => step.kind === 'Independent')!;
+    const prerequisites = detail.steps.filter(step => (step.kind === 'Parent' || step.kind === 'Other') && step.addedCheck === null);
+    const independentStart = sequenceOf(independent.unitId, 'unit-started');
+    const independentFinish = sequenceOf(independent.unitId, 'unit-published');
+    expect(prerequisites.some(step => sequenceOf(step.unitId, 'unit-started') < independentFinish
+      && independentStart < sequenceOf(step.unitId, 'unit-published'))).toBe(true);
     expect(progress.filter(event => event.unitId === other.unitId && event.kind === 'unit-admitted')).toHaveLength(1);
     expect(progress.some(event => event.unitId === detail.steps.find(step => step.kind === 'Third')!.unitId
       && event.kind === 'unit-admitted')).toBe(false);
@@ -312,13 +377,13 @@ test('addressed fill checks merge waiting consumers and admit only consumers who
     expect(await rows('Third')).toHaveLength(0);
     expect(await rows('Independent')).toHaveLength(1);
 
-    expect((await run('Independent', 'reuse-confirmed')).ok).toBe(true);
-    const plan = await readRunConfiguration(owner, 'reuse-confirmed');
-    const reused = await readFillRunDetail(owner, 'reuse-confirmed', { now: Date.now(), detail: true, stepPlan: plan?.snapshot.stepPlan });
-    if (reused === null || !('steps' in reused)) throw new Error('The reused run has no step projection');
+    const reused = await run(['Independent'], contract);
     expect(reused.steps.find(step => step.kind === 'Independent')?.reuse).toMatchObject({ runId, outcome: 'completed' });
     expect(reused.steps.every(step => step.addedCheck === null)).toBe(true);
+    console.info(`Addressed checks: ${runId}, a prerequisite and the independent producer ran in parallel. First and Second waited for one Parent check. Other stopped at attempt ${other.attempt} of ${other.attemptLimit}; Third was never admitted. Independent was reused by ${reused.runId}.`);
   } finally {
+    await queue.stop();
     await owner.close();
+    await server.stop();
   }
-});
+}, 180_000);

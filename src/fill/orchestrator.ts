@@ -3931,13 +3931,17 @@ export async function driveRun(
     if (pass.settlement.refusal?.code === 'fill-orchestrator/claim-lapsed') return { run, passes, work, settled: false, stoppedBecause: pass.settlement.refusal.reason, reused, foundNothing, refused };
     if (run.state === 'paused') return { run, passes, work, settled: true, reused, foundNothing, refused };
     const workStarted = performance.now();
+    const slots = Math.min(Math.ceil(workers), Math.max(1, pass.settlement.evidence.runnable));
+    // Admission has already applied dependencies and producer limits. Each worker claims
+    // through the existing queue, and a failed worker cannot leave another claim in flight.
+    const outcomes = await Promise.allSettled(Array.from({ length: slots }, (_, worker) =>
+      workOnce(orchestrator, { worker: `worker-${worker + 1}` })));
     let claimedThisPass = 0;
-    for (let worker = 0; worker < workers; worker += 1) {
-      const outcome = await workOnce(orchestrator, { worker: `worker-${worker + 1}` });
-      if (!outcome.claimed) break;
-      claimedThisPass += 1;
-      work += 1;
+    for (const outcome of outcomes) {
+      if (outcome.status === 'rejected') throw outcome.reason;
+      if (outcome.value.claimed) claimedThisPass += 1;
     }
+    work += claimedThisPass;
     const workMs = performance.now() - workStarted;
     annotateSpan({ 'madarch.claimed': claimedThisPass, 'madarch.workMs': Math.round(workMs) });
     if ((TERMINAL_RUN_STATES as readonly string[]).includes(run.state)) return { run, passes, work, settled: true, reused, foundNothing, refused };
