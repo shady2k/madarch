@@ -2095,6 +2095,56 @@
     "manifestGuide": "Как написать манифесты продукта",
     "manual": "Выбрать в каталоге"
   },
+  "fillSteps": {
+    "title": "План заполнения",
+    "coverage": "Какие поля заполнит план",
+    "state": {
+      "pending": "Запустится",
+      "ready": "Запустится",
+      "waiting": "Ждёт",
+      "running": "Выполняется",
+      "settled": "Завершён"
+    },
+    "skipped": "Пропущен",
+    "outcome": {
+      "completed": "Опубликовано",
+      "unchanged": "Без изменений",
+      "confirmed-empty": "Не найдено",
+      "insufficient-evidence": "Недостаточно подтверждения",
+      "inapplicable": "Неприменимо",
+      "question": "Ждёт ответа",
+      "failure": "Сбой"
+    },
+    "executor": {
+      "plugin": "Плагин",
+      "agent": "Агент",
+      "engine": "Движок"
+    },
+    "waitsFor": "Ждёт: {{steps}}",
+    "dependsOn": "Зависит от: {{steps}}",
+    "addedCheck": "Добавленная проверка",
+    "requestedBy": "Запросили: {{steps}}",
+    "attempt": "Попытка {{attempt}} из {{limit}}",
+    "checkedScope": "Проверено: {{scope}}",
+    "reused": "Переиспользовано",
+    "generation": "Поколение {{generation}}",
+    "repeatStopped": "Повтор остановлен",
+    "change": {
+      "created": "Создано: {{count}}",
+      "updated": "Обновлено: {{count}}",
+      "retired": "Выведено из актуального графа: {{count}}"
+    },
+    "omittedChanges": "Остальные изменения: {{count}}",
+    "zeroChanges": "Записано изменений: 0",
+    "changesUnavailable": "Детали не сохранены",
+    "changesPartial": "Часть деталей не сохранена",
+    "settledCount": "Завершено: {{count}}",
+    "runningCount": "Выполняется: {{count}}",
+    "waitingCount": "Ждёт: {{count}}",
+    "checkCount": "Добавлено проверок: {{count}}",
+    "indicatorPaused": "Заполнение приостановлено",
+    "indicatorRunning": "Идёт заполнение"
+  },
   "prepare": {
     "isolationQuestion": "На этой машине плагины нельзя изолировать: {{reason}}. Запустить их без изоляции? Они смогут читать и писать то же, что и вы.",
     "isolationRun": "Запустить без изоляции",

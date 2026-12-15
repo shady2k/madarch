@@ -140,7 +140,7 @@ function AttemptView({ attempt }: { readonly attempt: Attempt }): ReactElement {
   );
   return (
     <Stack layout="text" data-journal="attempt">
-      <SmallTitle>{t('journal.attempt', { unit: attempt.unit, number: attempt.number })}</SmallTitle>
+      <SmallTitle>{attempt.number === 0 ? attempt.unit : t('journal.attempt', { unit: attempt.unit, number: attempt.number })}</SmallTitle>
       {attempt.dropped > 0 && <Paragraph role="status">{t('journal.dropped', { count: attempt.dropped })}</Paragraph>}
       {plan.length > 0 && (
         <PageSection>

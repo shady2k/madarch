@@ -30,6 +30,7 @@ import {
 import { fieldLabel, filledBy, kindName, planKindOf } from './plan-words.js';
 import { fillEstimate } from './prepare-estimate.js';
 import { readBounds, retriesToSend } from './prepare-bounds.js';
+import { FillSteps } from './fill-steps.js';
 import { PluginNames } from './plugin-names.js';
 import { catalogueSelectionAddress, PAGE_ADDRESSES, prepareAddress, runAddress } from '../address.js';
 import type { SectionContext } from './types.js';
@@ -360,6 +361,16 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
             </Stack>
           ) : (
             <>
+          {plan.steps.length === 0 ? null : (
+            <FillSteps steps={plan.steps} navigation={context}
+              kindName={(kind) => kindName(plan, navigation, kind, language)}
+              pluginName={(name) => {
+                const labels = plan.plugins.find(plugin => plugin.name === name)?.labels;
+                return labels?.[language] ?? labels?.['en'];
+              }} />
+          )}
+          <Disclosure open={plan.steps.length === 0 ? true : undefined} data-testid="prepare-coverage">
+            <DisclosureSummary small>{t('fillSteps.coverage')}</DisclosureSummary>
           <PlainList flush grid gap={2}>
             {plan.selectedKinds.map((kind, at) => {
               const filled = filledBy(planKindOf(plan, kind));
@@ -377,6 +388,7 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
               );
             })}
           </PlainList>
+          </Disclosure>
           {otherSkips.length === 0 ? null : (
             <Stack grid gap={2} space={{ top: 3 }} data-testid="prepare-skipped">
               <Text small emphasis>{t('prepare.skippedTitle')}</Text>

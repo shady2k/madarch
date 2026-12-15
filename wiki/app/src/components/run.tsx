@@ -1,3 +1,5 @@
+import { FillSteps, FillStepSummary } from './fill-steps.js';
+import { follow } from './relations.js';
 
 /**
  * The run page (decision 0036, sections 7 and 8): one fill run's progress per kind and plugin, its result, the reader's
@@ -18,14 +20,14 @@ import { Disclosure, DisclosureSummary } from './ui/disclosure.js';
 import { Progress } from './ui/progress.js';
 import { SegmentedBar, type SegmentedBarProps, type SegmentedBarSegment } from './ui/segmented-bar.js';
 import { Skeleton } from './ui/skeleton.js';
-import { FieldLabel, ListItem, Metadata, Paragraph, PlainList, Stack, Text, TextLink } from './ui/typography.js';
+import { FieldLabel, InlineGroup, ListItem, Metadata, Paragraph, PlainList, Stack, Text, TextLink } from './ui/typography.js';
 import { TechnicalText } from './ui/technical-text.js';
 import {
   finishFillRunPartial, isOffline, pauseFillRun, planKindsOf, readFillPlan, readFillRun, resumeFillRun, stopFillRun, useChangeStream, useCommandRead,
   type FillPlanView, type FillRunCompletion, type FillRunDetail, type FillRunGroup, type FillRunWait,
 } from './command.js';
 import { Input } from './ui/input.js';
-import { entityAddress, logsAddress, PAGE_ADDRESSES, prepareAddress, RUNS_PAGE } from '../address.js';
+import { entityAddress, logsAddress, prepareAddress, RUNS_PAGE } from '../address.js';
 import { InlineCode } from './ui/inline-content.js';
 import { OfflineAction } from './ui/offline-action.js';
 import { useConnection } from '../connection.js';
@@ -695,9 +697,10 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
   };
 
   if (runId === '') return <Alert variant="problem" data-testid="fill-run-missing"><AlertDescription>{t('knowledge.fillRun.noRun')}</AlertDescription></Alert>;
-  if (read.error !== null) return <Alert variant="problem" data-testid="fill-run-error"><AlertDescription>{read.error}</AlertDescription></Alert>;
+  if (read.error !== null && run === null) return <Alert variant="problem" data-testid="fill-run-error"><AlertDescription>{read.error}</AlertDescription></Alert>;
   if (run === null) return <Skeleton shape="wide-block" data-testid="fill-run-loading" />;
 
+  const steps = run.steps ?? [];
   const started = new Date(run.startedAt);
   const elapsed = live ? Math.max(run.elapsedMs, now - started.getTime()) : run.elapsedMs;
   const terminal = run.final || ['succeeded', 'partial', 'failed', 'stopped'].includes(run.phase);
@@ -763,8 +766,10 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
   // The questions this run's own agents opened stand on the run's page whether or not the run ended for a cause
   // (ALX-3472): a run that published its entities can still have asked a person something, so the card is the run's own
   // and never a part of the explanation. The agent's words are quoted as it wrote them, labelled as its own, and each
-  // row links to the Problems page, where the person answers the question and the row closes.
-  const runQuestions = run.questions === undefined || run.questions.length === 0 ? null : (
+  // row links to the question, where the person can read or answer it.
+  const projectedQuestionIds = new Set(steps.flatMap(step => (step.questions ?? []).map(question => question.id)));
+  const otherQuestions = run.questions?.filter(question => question.answer !== null || !projectedQuestionIds.has(question.uid)) ?? [];
+  const runQuestions = otherQuestions.length === 0 ? null : (
     <Card data-testid="fill-run-questions-card">
       <CardHeader>
         <CardTitle data-testid="fill-run-questions-title">{t('knowledge.fillRun.questions')}</CardTitle>
@@ -772,13 +777,13 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
       <CardContent>
         <Paragraph small tone="muted" data-testid="fill-run-questions-lead">{t('knowledge.fillRun.questionsLead')}</Paragraph>
         <PlainList flush data-testid="fill-run-question-list">
-          {run.questions.map((question) => (
+          {otherQuestions.map((question) => (
             <ListItem key={question.uid} small data-testid="fill-run-question" data-answered={question.answer === null ? 'no' : 'yes'}>
               <Metadata>{t('knowledge.fillRun.agentWords')}{t('common.separator')}</Metadata>
               <Text data-testid="fill-run-question-text">{t('common.quoted', { text: question.text })}</Text>{' '}
               <TextLink
-                href={context.base + PAGE_ADDRESSES.problems}
-                onClick={(event) => { event.preventDefault(); context.open(PAGE_ADDRESSES.problems); }}
+                href={context.base + entityAddress(question.kind, question.uid)}
+                {...follow(context.open, entityAddress(question.kind, question.uid))}
                 data-testid="fill-run-question-link"
               >{t(question.answer === null ? 'knowledge.fillRun.answerQuestion' : 'knowledge.fillRun.openQuestion')}</TextLink>
               {question.answer === null ? null : <Paragraph small tone="muted" data-testid="fill-run-question-answer">{question.answer}</Paragraph>}
@@ -830,7 +835,7 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
           {names.length === 0 ? null : <Paragraph small tone="muted" data-testid="fill-run-selection">{names.join(', ')}</Paragraph>}
         </CardHeader>
         <CardContent>
-          {run.units.length > 0 && !terminal ? <Progress value={run.publishedUnits} max={run.units.length} aria-label={t('knowledge.fillRun.progress')} /> : null}
+          {run.stepCounters === undefined ? null : <FillStepSummary steps={steps} counters={run.stepCounters} navigation={context} />}
           <Paragraph small space={{ top: 3 }} data-testid="fill-run-time">
             {t('knowledge.fillRun.elapsed', { seconds: seconds(elapsed) })}{terminal ? null : <>{t('common.separator')}{run.remainingMs === null ? t('knowledge.fillRun.remainingUnknown') : t('knowledge.fillRun.remaining', { seconds: seconds(run.remainingMs) })}</>}
           </Paragraph>
@@ -877,8 +882,16 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
         </CardContent>
       </Card>
 
-      {runQuestions}
+      {read.error === null ? null : <Alert variant="problem"><AlertDescription>{read.error}</AlertDescription></Alert>}
 
+      {steps.length > 0 ? (
+        <Card data-testid="fill-run-plan">
+          <CardHeader><CardTitle>{t('fillSteps.title')}</CardTitle></CardHeader>
+          <CardContent><FillSteps key={runId} steps={steps} navigation={context} kindName={labelOf} pluginName={pluginName} runId={runId} /></CardContent>
+        </Card>
+      ) : null}
+
+      {steps.length === 0 ? (
       <Card data-testid="fill-run-groups">
         <CardHeader><CardTitle>{t('knowledge.fillRun.resultTitle')}</CardTitle></CardHeader>
         <CardContent>
@@ -1030,7 +1043,8 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
           ) : null}
         </CardContent>
       </Card>
-
+      ) : null}
+      {runQuestions}
 
       {liveRun.agentExchanges === undefined ? null : (
         <Card data-testid="fill-run-agents">
@@ -1163,15 +1177,17 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
               ))}
             </Stack>
           )}
-          <Paragraph space={{ top: 3 }}><TextLink href={context.base + logsAddress(runId)} onClick={(event) => { event.preventDefault(); context.open(logsAddress(runId)); }} data-testid="fill-run-logs-link">{t('knowledge.fillRun.logsLink')}</TextLink></Paragraph>
+        </CardContent>
+      </Card>
+      <InlineGroup flush>
+          <TextLink href={context.base + logsAddress(runId)} onClick={(event) => { event.preventDefault(); context.open(logsAddress(runId)); }} data-testid="fill-run-logs-link">{t('knowledge.fillRun.logsLink')}</TextLink>
           {/*
             The trace is the run's technical record, and the source menu's «Все» leaves it out on purpose (ALX-3959): the
             run names it here, so a reader who needs the machine's spans reaches them in one press rather than concluding
             the run kept no trace.
           */}
-          <Paragraph><TextLink href={context.base + logsAddress(runId, { source: 'trace' })} onClick={(event) => { event.preventDefault(); context.open(logsAddress(runId, { source: 'trace' })); }} data-testid="fill-run-trace-link">{t('knowledge.fillRun.traceLink')}</TextLink></Paragraph>
-        </CardContent>
-      </Card>
+          <TextLink href={context.base + logsAddress(runId, { source: 'trace' })} onClick={(event) => { event.preventDefault(); context.open(logsAddress(runId, { source: 'trace' })); }} data-testid="fill-run-trace-link">{t('knowledge.fillRun.traceLink')}</TextLink>
+      </InlineGroup>
 
       <Paragraph><TextLink href={context.base + RUNS_PAGE} onClick={(event) => { event.preventDefault(); context.open(RUNS_PAGE); }}>{t('runs.back')}</TextLink></Paragraph>
 

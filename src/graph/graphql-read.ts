@@ -2511,9 +2511,14 @@ export class ReadContext {
   /** One page of a kind's vertices, filtered and ordered in SQL over the agreed values; the total is before the cursor. */
   private async pageJournal(uid: string, run: string | null | undefined, lang: string | undefined): Promise<unknown> {
     const row = await this.metadataEntityRow(uid);
-    const page = row === null ? undefined : this.entityFromRow(row, lang);
-    const kind = page === undefined ? undefined : this.kindByType.get(page.typeName);
-    if (page === undefined || kind === undefined) return null;
+    // A run-scoped journal can open a retired subject. Its history must contain that run's retraction.
+    const retired = row === null;
+    const subject = row ?? (typeof run !== 'string' || run === '' ? undefined
+      : (await withSpan('graph.journal.retired-subject', {}, () => this.tx.query<Record<string, unknown>>(
+        `SELECT n.id::text AS node_id, en.name AS entity FROM node n
+         JOIN entity en ON en.id=n.entity_id WHERE n.uid=$1::uuid`, [uid]))).rows[0]);
+    const kind = this.published.kinds.find(one => one.name === subject?.['entity']);
+    if (subject === undefined || kind === undefined) return null;
 
     const fileRole = resolveFileText(this.manifest);
     const fileKind = this.published.kinds.find(one => one.name === fileRole.kind);
@@ -2542,7 +2547,7 @@ export class ReadContext {
       file: fileKind === undefined || !fileKind.fields.some(field => field.name === fileRole.path) ? undefined : {
         kind: fileKind, blob: fileRole.blob, path: fileRole.path, removedAt, exclusions: fileRole.exclusions,
       },
-    }, Number(page.nodeId), kind, run, [...new Set([lang ?? this.lang, this.fallbackLang, null])]);
+    }, Number(subject['node_id']), kind, run, [...new Set([lang ?? this.lang, this.fallbackLang, null])], retired);
   }
 
   private async listOfKind(kind: PublishedKind, args: ConnectionArgs, lang: string | undefined, ownerName?: string): Promise<unknown> {

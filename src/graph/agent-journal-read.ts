@@ -371,36 +371,74 @@ async function pageRelations(options: JournalSnapshot, page: number, members: re
   });
 }
 
+/** An existence retraction belongs to the run that owns its writing unit, including writes without an agent attempt. */
+async function readRetractionsByOperation(tx: SqlExecutor, history: readonly StoredAssertion[], snapshot: Snapshot) {
+  const operations = [...new Set(history.flatMap(row => row.subject.type === 'vertex' && row.property === '$exists' &&
+    row.operation === 'retract' && row.operationUid !== null ? [row.operationUid] : []))];
+  const byOperation = new Map<string, { node: number; uid: string; unit: string; run: string }>();
+  if (operations.length === 0) return byOperation;
+  const { rows } = await journalQuery<{ operation: string; unit: string; uid: string; run: string }>(tx, 'retirement-operations', `
+    SELECT operation.uid::text AS operation, unit.id::text AS unit, unit.uid::text AS uid, ownership.to_node::text AS run
+    FROM node operation
+    JOIN edge receipt ON receipt.from_node=operation.id AND receipt.entity_id=(SELECT id FROM entity WHERE name='system.operation-unit')
+    JOIN node unit ON unit.id=receipt.to_node
+    JOIN edge ownership ON ownership.from_node=unit.id AND ownership.entity_id=(SELECT id FROM entity WHERE name='system.unit-run')
+    WHERE operation.uid=ANY($1::uuid[]) AND receipt.context_id=ANY($2::bigint[]) AND ownership.context_id=ANY($2::bigint[])`,
+  [operations, snapshot.contexts]);
+  const fields = await loadAssertionsBatch(tx, [
+    { sort: 'vertex', kind: 'system.unit', subjectIds: [...new Set(rows.map(row => Number(row.unit)))], properties: ['unit_name'] },
+    { sort: 'vertex', kind: 'system.run', subjectIds: [...new Set(rows.map(row => Number(row.run)))], properties: ['run_name'] },
+  ], { ...snapshot, projectMergedSubjects: false, currentValues: true });
+  const units = selectedFields(fields[0] ?? []);
+  const runs = selectedFields(fields[1] ?? []);
+  for (const row of rows) {
+    const node = Number(row.unit);
+    const unit = field(units.get(node), 'unit_name')?.value;
+    const run = field(runs.get(Number(row.run)), 'run_name')?.value;
+    if (typeof unit === 'string' && typeof run === 'string') byOperation.set(row.operation, { node, uid: row.uid, unit, run });
+  }
+  return byOperation;
+}
+
 export async function readPageJournal(
   options: JournalSnapshot, page: number, kind: PublishedKind, requestedRun: string | null | undefined,
-  languages: readonly (string | null)[],
+  languages: readonly (string | null)[], retired = false,
 ) {
   const { tx, snapshot } = options;
   const members = await journalMembers(tx, [page], snapshot.projectMergedSubjects === true);
-  const questions = await readQuestions(options, page, members, languages);
-  const relations = await pageRelations(options, page, members);
+  const questions = retired ? [] : await readQuestions(options, page, members, languages);
+  const relations = retired ? [] : await pageRelations(options, page, members);
   const historyRows = await loadAssertionsBatch(tx, [{
     sort: 'vertex', kind: kind.name, properties: ['$exists', ...kind.fields.map(field => field.name)],
     subjectIds: [page], originalSubjectIds: members, keyProperties: kind.key,
   }, ...relations], snapshot);
   const history = historyRows.flat().filter(row => recordedInSnapshot(row, snapshot)).sort(compareSequence);
   const effective = history.filter(row => Date.parse(row.validFrom) <= Date.parse(snapshot.validAt));
-  const { byOperation, fields } = await readAttempts(tx, effective, snapshot);
+  const retirementRows = effective.filter(row => row.subject.type === 'vertex' && row.property === '$exists' && row.operation === 'retract');
+  const { byOperation, fields } = await readAttempts(tx, retired ? retirementRows : effective, snapshot);
+  const retractions = await readRetractionsByOperation(tx, retirementRows, snapshot);
   const runs = new Map<string, number[]>();
   const facts = new Map<number, StoredAssertion[]>();
   const attemptInfo = new Map<number, { id: string; unit: string; number: number; dropped: number }>();
-  for (const row of effective) {
-    const id = byOperation.get(row.operationUid);
-    if (id === undefined) continue;
-    const held = fields.get(id);
+  for (const row of retired ? retirementRows : effective) {
+    const attempt = byOperation.get(row.operationUid);
+    const held = attempt === undefined ? undefined : fields.get(attempt);
     const exists = field(held, '$exists');
-    const run = field(held, 'run_name')?.value;
-    const unit = field(held, 'unit_name')?.value;
+    const attemptRun = field(held, 'run_name')?.value;
+    const attemptUnit = field(held, 'unit_name')?.value;
     const number = field(held, 'job_attempt')?.value;
     const dropped = field(held, 'dropped')?.value;
-    if (exists?.value !== true || exists.subject.type !== 'vertex' || typeof run !== 'string' || run === '' ||
-      typeof unit !== 'string' || typeof number !== 'number') continue;
-    if (!attemptInfo.has(id)) attemptInfo.set(id, { id: exists.subject.uid, unit, number, dropped: typeof dropped === 'number' ? dropped : 0 });
+    const retirement = row.subject.type === 'vertex' && row.property === '$exists' && row.operation === 'retract'
+      ? retractions.get(row.operationUid) : undefined;
+    const agent = attempt !== undefined && exists?.value === true && exists.subject.type === 'vertex' &&
+      typeof attemptRun === 'string' && attemptRun !== '' && typeof attemptUnit === 'string' && typeof number === 'number' &&
+      (retirement === undefined || retirement.run === attemptRun)
+      ? { node: attempt, uid: exists.subject.uid, unit: attemptUnit, run: attemptRun, number, dropped: typeof dropped === 'number' ? dropped : 0 }
+      : undefined;
+    const writer = agent ?? (retirement === undefined ? undefined : { ...retirement, number: 0, dropped: 0 });
+    if (writer === undefined || (retired && writer.run !== requestedRun)) continue;
+    const { node: id, run, uid, unit } = writer;
+    if (!attemptInfo.has(id)) attemptInfo.set(id, { id: uid, unit, number: writer.number, dropped: writer.dropped });
     let changes = facts.get(id);
     if (changes === undefined) {
       changes = [];
@@ -416,6 +454,7 @@ export async function readPageJournal(
   const availableRuns = [...runs.keys()].reverse();
   const selectedRun = requestedRun === undefined ? availableRuns[0] ?? null : requestedRun;
   const ids = selectedRun === null ? [] : runs.get(selectedRun) ?? [];
+  if (retired && ids.length === 0) return null;
   const changes = ids.flatMap(id => facts.get(id)!);
   const previous = previousValues(history, new Set(changes.map(row => row.id)), snapshot);
   const entries = new Map<number, Awaited<ReturnType<typeof readEntries>>>();

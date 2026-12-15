@@ -89,6 +89,7 @@ export function projectFillSteps(
   for (const step of topology) if (!rank.has(step.stepKey)) rank.set(step.stepKey, rank.size);
   const steps = topology.map(({ stage, id, plugin, kind, stepKey, dependsOn, addedCheck }): FillStep => {
     const order = rank.get(stepKey)!;
+    const observation = observations.get(stepKey);
     return ({
     stepKey, stage, plugin, kind, dependsOn, attemptLimit, order, unitId: unitIdFor(stage, id),
     addedCheck: addedCheck === undefined ? null : {
@@ -97,8 +98,8 @@ export function projectFillSteps(
     executorType: plugin === null ? 'engine' : null,
     state: 'pending', outcome: null, reuse: null, wait: null,
     changes: { availability: 'unavailable', created: [], updated: [], retired: [] }, attempt: 0, attemptReason: null,
-    ...observations.get(stepKey),
-    ...(runEnded ? { state: 'settled', wait: null } : {}),
+    ...observation,
+    ...(runEnded ? { state: 'settled', wait: observation?.state === 'settled' ? observation.wait : null } : {}),
     });
   });
   const state = new Map(steps.map(step => [step.stepKey, step.state]));

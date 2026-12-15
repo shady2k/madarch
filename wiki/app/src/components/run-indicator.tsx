@@ -56,11 +56,9 @@ export function grownByKind(run: FillRunDetail | null): Readonly<Record<string, 
 export function RunIndicator({ live, run, open }: { readonly live: boolean; readonly run: FillRunDetail | null; readonly open: (path: string) => void }): ReactElement | null {
   const { t } = useTranslation();
   if (!live) return null;
-  const done = run?.publishedUnits ?? 0;
-  const total = run?.units.length ?? 0;
   const words = run?.phase === 'paused'
-    ? t('navigation.runPaused', { done, total })
-    : t('navigation.runGoing', { done, total });
+    ? t('fillSteps.indicatorPaused')
+    : t('fillSteps.indicatorRunning');
   return (
     <Button variant="default" size="default" data-testid="run-indicator" onClick={() => open(RUNS_PAGE)}>
       {words}

@@ -48,7 +48,10 @@ test('refuses duplicate step identities, missing dependencies, and dependency cy
 });
 
 test('retirement requires the last active source to withdraw and retains the run journal', async () => {
-  const { generatedTableName } = await import('../src/graph/contract.js');
+  const { graphContractOf } = await import('../src/fill/stages/plugin-contract.js');
+  const { withManifestContract } = await import('../src/graph/manifest-contract.js');
+  const { executeGraphql } = await import('../src/graph/graphql-execute.js');
+  const { parseKinds } = await import('../src/product/manifest/kinds.js');
   const { readRunStepHistory } = await import('../src/graph/fill-orchestration.js');
   const { advanceRun, createRun, readUnitGraphUidIn } = await import('../src/graph/fill-state.js');
   const { createUnit } = await import('./fill-unit-fixture.js');
@@ -56,10 +59,16 @@ test('retirement requires the last active source to withdraw and retains the run
   const { createTestDatabaseOwner } = await import('./test-database.js');
   const { bindTestWriteCapability, TEST_SOURCE_UID } = await import('./write-capability-fixture.js');
   const kind = 'fixture.item';
-  const graph = { vertex: [{
-    name: kind, table: generatedTableName(kind, 'vertex'), key: ['name'], capability: 'fixture',
-    fields: [{ name: 'name', type: 'text' as const }, { name: 'text', type: 'text' as const }],
-  }], edge: [], dictionary: [] };
+  const manifest = parseKinds(`language: en
+kinds:
+  fixture.item:
+    source: graph
+    key: [name]
+    fields:
+      - {name: name, type: text, producers: [fixture]}
+      - {name: text, type: text, producers: [fixture]}`, 'fixture.yaml', import.meta.dir);
+  expect(manifest.findings).toEqual([]);
+  const graph = withManifestContract(graphContractOf(manifest));
   const owner = await createTestDatabaseOwner({ graphContract: graph, authenticated: false });
   const otherSource = '019a0000-0000-7000-8000-000000000004';
   const item = { kind, key: { name: 'shared' }, producer: 'fixture', producerVersion: '1' };
@@ -99,5 +108,19 @@ test('retirement requires the last active source to withdraw and retains the run
         runId: 'retirement', unitId: 'second', generation: 1, operationUid: expect.any(String), assertionUid: expect.any(String),
       } },
     }]);
+    const id = retired[0]!.change.vertexUid;
+    const query = 'query ($id: ID!, $run: String!) { entity(id: $id) { id } pageJournal(id: $id, run: $run) { selectedRun attempts { unit changes { field operation } } } }';
+    const read = async (run: string) => {
+      const response = await executeGraphql(owner, { manifest, folder: import.meta.dir }, { query, variables: { id, run } });
+      expect(response.body.errors).toBeUndefined();
+      return response.body.data;
+    };
+    expect(await read('retirement')).toMatchObject({
+      entity: null,
+      pageJournal: { selectedRun: 'retirement', attempts: expect.arrayContaining([
+        expect.objectContaining({ unit: 'second', changes: [{ field: '$exists', operation: 'RETRACT' }] }),
+      ]) },
+    });
+    expect(await read('another-run')).toMatchObject({ entity: null, pageJournal: null });
   } finally { await owner.close(); }
 });
