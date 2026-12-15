@@ -131,19 +131,33 @@ export function delegatedRuntimeDir(
   return { problem: uid === undefined ? named : `${named}, and /run/user/${String(uid)} has no user manager bus` };
 }
 
+/** The sockets a D-Bus address list names through `unix:path=`; other transports name no path. */
+function dbusUnixPaths(address: string): string[] {
+  const paths: string[] = [];
+  for (const entry of address.split(';')) {
+    const colon = entry.indexOf(':');
+    if (colon < 0 || entry.slice(0, colon) !== 'unix') continue;
+    for (const pair of entry.slice(colon + 1).split(',')) {
+      const equal = pair.indexOf('=');
+      if (equal > 0 && pair.slice(0, equal) === 'path') {
+        const value = pair.slice(equal + 1);
+        if (value !== '') paths.push(value);
+      }
+    }
+  }
+  return paths;
+}
+
 /** Whether a session bus address names a usable socket: a non-unix address stands, a `unix:path=` must exist. */
 function dbusAddressUsable(address: string, exists: (path: string) => boolean): boolean {
-  const paths = [...address.matchAll(/unix:path=([^;,]+)/gu)].map((match) => match[1]!);
+  const paths = dbusUnixPaths(address);
   return paths.length === 0 || paths.some((path) => exists(path));
 }
 
 /** Whether a session bus address points into the runtime folder being left behind. */
 function dbusPointsInto(address: string, folder: string | undefined): boolean {
   if (folder === undefined || folder === '') return false;
-  return [...address.matchAll(/unix:path=([^;,]+)/gu)].some((match) => {
-    const path = match[1]!;
-    return path === folder || path.startsWith(`${folder}/`);
-  });
+  return dbusUnixPaths(address).some((path) => path === folder || path.startsWith(`${folder}/`));
 }
 
 /**

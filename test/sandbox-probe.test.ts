@@ -100,17 +100,18 @@ test('a delegated start resolves the account user runtime folder when XDG_RUNTIM
     XDG_RUNTIME_DIR: real,
     DBUS_SESSION_BUS_ADDRESS: 'unix:path=/custom/bus',
   });
-  // With no user manager socket in either folder, the stale address is dropped rather than pointing into the old one.
-  const noBus = (path: string): boolean => path === `${current}/bus`;
-  expect(delegatedScopeEnv({ XDG_RUNTIME_DIR: current, DBUS_SESSION_BUS_ADDRESS: `unix:path=${current}/bus` }, 4242, noBus)).toEqual({
+  // When the target folder has no bus socket, a stale address into the old folder is dropped rather than pointing there,
+  // and a missing bus path in the target folder is never synthesized.
+  const privateOnly = (path: string): boolean => path === `${real}/systemd/private`;
+  expect(delegatedScopeEnv({ XDG_RUNTIME_DIR: current, DBUS_SESSION_BUS_ADDRESS: `unix:path=${current}/bus` }, 4242, privateOnly)).toEqual({
     XDG_RUNTIME_DIR: real,
   });
-  // A missing bus in the new folder is replaced by the old one only when that socket exists, never synthesized.
-  expect(delegatedScopeEnv({ XDG_RUNTIME_DIR: current }, 4242, noBus)).toEqual({ XDG_RUNTIME_DIR: real });
+  expect(delegatedScopeEnv({ XDG_RUNTIME_DIR: current }, 4242, privateOnly)).toEqual({ XDG_RUNTIME_DIR: real });
+  // A stale address from the old folder is replaced by the found bus when that socket exists.
   expect(delegatedScopeEnv(
     { XDG_RUNTIME_DIR: current, DBUS_SESSION_BUS_ADDRESS: `unix:path=${current}/bus` },
     4242,
-    (path) => path === `${current}/bus` || path === `${real}/bus`,
+    (path) => path === `${real}/bus`,
   )).toEqual({ XDG_RUNTIME_DIR: real, DBUS_SESSION_BUS_ADDRESS: `unix:path=${real}/bus` });
   // An address naming a socket that is gone is replaced by the found bus, and a non-unix address stands as given.
   expect(delegatedScopeEnv({ XDG_RUNTIME_DIR: current, DBUS_SESSION_BUS_ADDRESS: 'unix:path=/gone/bus' }, 4242, exists)).toEqual({
