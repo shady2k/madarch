@@ -27,3 +27,12 @@ export const Default: Story = {
     return <SegmentedChoice {...args} value={value} onChange={(next) => { setValue(next); args.onChange(next); }} />;
   },
 };
+
+export const Disabled: Story = {
+  args: {
+    disabled: true,
+  },
+  render: function Render(args) {
+    return <SegmentedChoice {...args} />;
+  },
+};

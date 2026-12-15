@@ -21,7 +21,7 @@ export function SegmentedChoice({ label, testId, value, options, onChange, disab
         type="single"
         value={value}
         aria-label={label}
-        className="flex items-center gap-0.5 rounded-[var(--radius-control)] border border-line p-0.5 dg-seg-options"
+        className="flex items-center gap-0.5 rounded-[var(--radius-control)] border border-[var(--border-strong)] bg-[var(--surface-code)] p-0.5 dg-seg-options"
         onValueChange={(next) => { if (next !== '') onChange(next); }}
       >
         {options.map((option) => (
@@ -30,7 +30,7 @@ export function SegmentedChoice({ label, testId, value, options, onChange, disab
             value={option.value}
             disabled={disabled}
             data-testid={option.testId}
-            className="inline-flex cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-[var(--radius-control)] font-medium text-secondary outline-none transition-colors hover:bg-[var(--surface-hover)] hover:text-ink disabled:pointer-events-none disabled:opacity-50 data-[state=on]:font-semibold data-[state=on]:text-ink"
+            className="inline-flex cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-[var(--radius-control)] border border-transparent px-2.5 font-medium text-secondary outline-none transition-colors hover:bg-[var(--surface-hover)] hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text)] disabled:pointer-events-none disabled:opacity-50 data-[state=on]:border-[var(--border-strong)] data-[state=on]:bg-[var(--surface-active)] data-[state=on]:font-semibold data-[state=on]:text-ink"
           >
             {option.label}
           </ToggleGroup.Item>
