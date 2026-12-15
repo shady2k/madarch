@@ -16,7 +16,7 @@ import { connectAcpAgent } from '../src/fill/acp.js';
 import { openFillRunQueue } from '../src/fill/run-jobs.js';
 import { runPublishedFixtureFill as runFill } from './fill-publication-fixture.js';
 import { readFillEnd, readProgress } from '../src/graph/fill-orchestration.js';
-import { readRun } from '../src/graph/fill-state.js';
+import { readRun, readUnit } from '../src/graph/fill-state.js';
 import { readKindAssertions } from '../src/graph/records.js';
 import type { FillStep } from '../src/model/fill-step-view.js';
 import { fillPlanView } from '../src/knowledge/fill-plan.js';
@@ -294,8 +294,9 @@ createInterface({ input: process.stdin }).on('line', async line => {
 }
 
 const browserEnabled = process.env['MADARCH_WIKI_E2E'] === '1';
+const forecastBrowser = process.env['MADARCH_WIKI_E2E'] === 'forecast';
 test.skipIf(sandboxProblem !== undefined)('confirmed model and agent choices reach the glossary peer and preserve homonym addresses without domains',
-  () => exerciseGlossary(false), browserEnabled ? 900_000 : 360_000);
+  () => exerciseGlossary(false), browserEnabled || forecastBrowser ? 900_000 : 360_000);
 test.skipIf(sandboxProblem !== undefined || !browserEnabled)('open wiki pages follow a last-source retirement while a refused agent draft stays unpublished',
   () => exerciseGlossary(true), 600_000);
 
@@ -312,12 +313,18 @@ async function exerciseGlossary(retirementOnly: boolean) {
   mkdirSync(login, { recursive: true });
   writeFileSync(join(login, 'auth.json'), '{}');
   const env = { ...process.env, HOME: loginHome, MADARCH_HOME: f.home, ANTHROPIC_API_KEY: 'fixture-only', PATH: [f.root, process.env.PATH ?? ''].join(delimiter) };
-  for (const [binary, agent] of [['opencode', 'opencode'], ['claude-agent-acp', 'claude-code']] as const) {
-    writeFileSync(join(f.root, binary), glossaryPeer(agent, observer.url), { mode: 0o755 });
+  for (const [binary, agent, name] of [
+    ['opencode', 'opencode', 'opencode-ai'], ['claude-agent-acp', 'claude-code', '@agentclientprotocol/claude-agent-acp'],
+  ] as const) {
+    const adapter = join(f.root, 'adapters', agent);
+    mkdirSync(adapter, { recursive: true });
+    writeFileSync(join(adapter, 'package.json'), JSON.stringify({ name, version: '1.0.0' }));
+    writeFileSync(join(adapter, binary), glossaryPeer(agent, observer.url), { mode: 0o755 });
+    symlinkSync(join(adapter, binary), join(f.root, binary));
   }
   const knowledgeRoot = knowledgeRootOf(f.home);
   const store = productStoreFolder(f.product, knowledgeRoot);
-  const wiki = browserEnabled;
+  const wiki = browserEnabled || forecastBrowser;
   const shots = process.env['MADARCH_WIKI_SHOTS'] ?? '/work/shots';
   const appFolder = wiki ? join(import.meta.dir, '../wiki/app/dist') : join(f.root, 'wiki-app');
   if (!wiki) {
@@ -340,7 +347,7 @@ async function exerciseGlossary(retirementOnly: boolean) {
   const prepare = async (choice: object, kinds = selected) => {
     const response = await post('/api/fill-plans', { selected: kinds, ...choice });
     expect(response.status, await response.clone().text()).toBe(200);
-    return (await response.json()).plan;
+    return (await response.json()).plan as { planDigest: string; executor: { agent: string; model: string }; steps: FillStep[] };
   };
   const queued = async () => (await owner.run(tx => tx.query<{ runId: string }>(
     "SELECT data->>'runId' AS \"runId\" FROM pgboss.job WHERE name = 'fill-runs' AND state = 'created'",
@@ -519,7 +526,7 @@ async function exerciseGlossary(retirementOnly: boolean) {
     expect(observer.observations('prompt')).toEqual([]);
 
     const confirmInBrowser = async (before: typeof modelA, choice: typeof modelA, change: 'model' | 'agent', fallback: string) => {
-      if (chrome === undefined) return { planDigest: fallback };
+      if (chrome === undefined || !browserEnabled) return { planDigest: fallback };
       writeFileSync(defaults, JSON.stringify(before));
       const page = await chrome.newPage();
       const run = '[data-testid="prepare-run"]';
@@ -594,7 +601,7 @@ async function exerciseGlossary(retirementOnly: boolean) {
         await page.close();
       }
     };
-    const watchPublication = (change: 'created' | 'updated') => chrome === undefined ? undefined : async (runId: string, start: () => void) => {
+    const watchPublication = (change: 'created' | 'updated') => chrome === undefined || !browserEnabled ? undefined : async (runId: string, start: () => void) => {
       const beforeLines = change === 'created' ? null : '13';
       const afterLines = change === 'created' ? '13' : '14';
       const home = await chrome!.newPage();
@@ -664,7 +671,46 @@ async function exerciseGlossary(retirementOnly: boolean) {
       }
     };
     const modelPress = await confirmInBrowser(modelA, modelB, 'model', newModel.planDigest);
-    await execute(modelB, modelPress.planDigest, watchPublication('created'), modelPress.runId);
+    const createdRun = await execute(modelB, modelPress.planDigest, watchPublication('created'), modelPress.runId);
+    const initialEvents = await readProgress(owner, createdRun);
+    const termUnit = 'plugin-turns/agent-fill:doc.term';
+    const same = await prepare(modelB);
+    const earlier = await readUnit(owner, termUnit);
+    expect(earlier).toMatchObject({ runId: createdRun, generation: 1 });
+    const deterministic = same.steps.find(step => step.executorType === 'plugin' && step.forecast?.state === 'reuse');
+    if (deterministic === undefined) throw new Error(`No reusable deterministic root in ${JSON.stringify(same.steps.map(step => [step.unitId, step.forecast]))}`);
+    const termForecast = same.steps.find(step => step.unitId === termUnit)?.forecast;
+    if (termForecast === undefined) throw new Error('The term root reported no reuse forecast.');
+    expect(termForecast.state).not.toBe('plan');
+    expect((await prepare(modelA)).steps.find(step => step.unitId === termUnit)?.forecast).toEqual({
+      state: 'plan', cause: 'the agent executor or its revisions changed',
+    });
+    expect((await prepare({ agent: null })).steps.find(step => step.unitId === termUnit)?.forecast).toMatchObject({ state: 'unknown' });
+    expect(await readUnit(owner, termUnit)).toEqual(earlier);
+    expect(initialEvents.some(event => event.unitId === termUnit && event.kind === 'unit-planned')).toBe(true);
+    if (chrome !== undefined) {
+      writeFileSync(defaults, JSON.stringify(modelB));
+      const page = await chrome.newPage();
+      try {
+        await browserGoto(page, server.url + '/p/prepare?kinds=code.file%2Cdoc.term');
+        const selector = `[data-step-key*="${deterministic.unitId.split('/')[1]}"][data-forecast="reuse"]`;
+        await page.waitForSelector(selector);
+        const row = await page.$eval(selector, element => (element as HTMLElement).innerText);
+        expect(row).toMatch(/Will be reused|Переиспользуется/u);
+        expect(await page.$eval('[data-step-key*="agent-fill:doc.term"]', element => element.getAttribute('data-forecast')))
+          .toBe(termForecast.state);
+      } finally {
+        await page.close();
+      }
+    }
+    const reusedRun = await execute(modelB, same.planDigest);
+    const inherited = (await readProgress(owner, reusedRun)).filter(event => event.kind === 'unit-inherited').map(event => event.unitId);
+    expect(inherited).toContain(deterministic.unitId);
+    expect(inherited, JSON.stringify(same.steps.map(step => [step.unitId, step.forecast]))).toContain(termUnit);
+    if (forecastBrowser) {
+      expect(observer.observations('prompt')).toEqual([modelB]);
+      return;
+    }
     const initial = await terms();
     expect(initial).toEqual([
       { id: expect.any(String), identifier: 'field-station', name: 'Station', definition: 'A Station is the field instrument that submits an observation.' },

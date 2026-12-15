@@ -10,7 +10,7 @@ import { createPgBossQueue } from '../src/adapters/pg-boss-queue.js';
 import { createOrchestratorSchema } from '../src/graph/fill-orchestration.js';
 import { StageRegistry } from '../src/fill/registry.js';
 import { DEFAULT_STAGE_DEFAULTS, type FillStage, type StageUnitScope } from '../src/fill/stage.js';
-import { DEFAULT_ORCHESTRATOR_LIMITS, createOrchestrator, stopHeartbeat, type FillOrchestrator } from '../src/fill/orchestrator.js';
+import { DEFAULT_ORCHESTRATOR_LIMITS, createOrchestrator, stopHeartbeat, type FillOrchestrator, type OrchestratorLimits } from '../src/fill/orchestrator.js';
 import { FINALIZE_RETIREMENTS_UNIT, finalizeRetirementsScheduling, finalizeRetirementsScope } from '../src/fill/plugin-turns.js';
 
 /** The finalizing barrier's unit as the store names it inside the seam stage. */
@@ -54,7 +54,11 @@ export interface World {
 }
 
 /** The real store, queue and orchestrator, over one stage of the seam, with the named inputs the run reads. */
-export async function barrierWorld(stage: FillStage, inputs: { value: string } = { value: 'same' }): Promise<World> {
+export async function barrierWorld(
+  stage: FillStage,
+  inputs: { value: string } | FillOrchestrator['inputs'] = { value: 'same' },
+  limits: Partial<OrchestratorLimits> = {},
+): Promise<World> {
   const owner = await createTestDatabaseOwner();
   await createOrchestratorSchema(owner);
   const queue = await createPgBossQueue({ owner, supervise: false });
@@ -65,9 +69,9 @@ export async function barrierWorld(stage: FillStage, inputs: { value: string } =
     snapshot: () => ({ repository: 'example.invalid/product', defaultBranch: 'main', commit: 'abc', registryHash: 'registry' }),
     graph: () => ({ query: async () => [] }),
     // The barrier's own key never moves with the roots': only a root's named inputs decide what it finalizes.
-    inputs: (ref) => ({ input: ref.stageUnitId === FINALIZE_RETIREMENTS_UNIT ? 'same' : inputs.value }),
+    inputs: typeof inputs === 'function' ? inputs : (ref) => ({ input: ref.stageUnitId === FINALIZE_RETIREMENTS_UNIT ? 'same' : inputs.value }),
     operations: fixtureOperations(owner),
-    limits: { ...DEFAULT_ORCHESTRATOR_LIMITS, retries: 0 },
+    limits: { ...DEFAULT_ORCHESTRATOR_LIMITS, retries: 0, ...limits },
   });
   return { orchestrator, close: async () => { stopHeartbeat(orchestrator); await queue.stop(); await owner.close(); } };
 }

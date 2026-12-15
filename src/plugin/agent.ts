@@ -58,6 +58,8 @@ export type PluginAgentConnection = AcpConnection & { freeze?(): void; thaw?(): 
 
 export interface PluginAgentOptions {
   readonly adapter: AcpAgentSpec;
+  readonly adapterRevision?: string;
+  readonly reasoningUnavailable?: boolean;
   readonly preferences?: AgentPreferences;
   /** Host-owned adapter environment, including the person’s authentication settings. */
   readonly environment?: Readonly<Record<string, string>>;
@@ -343,14 +345,16 @@ export class PluginAgentBridge {
           }
           const session = await connection.newSession(sessionOptions);
           sessionId = session.sessionId;
-          const choices = choicesOf(session);
           for (const kind of ['model', 'reasoning'] as const) {
             const wanted = this.options.preferences?.[kind];
             if (wanted === undefined) continue;
-            const choice = choices[kind];
+            const choice = choicesOf(session)[kind];
             if (choice === null || !choice.values.some((value) => value.value === wanted)) throw new Error(`${WHERE}: agent does not offer ${kind} ${wanted}`);
             if (choice.configId === null) await session.setModel(wanted);
             else await session.setConfigOption(choice.configId, wanted);
+          }
+          if (this.options.reasoningUnavailable === true && choicesOf(session).reasoning !== null) {
+            throw new Error(`${WHERE}: the selected model offers reasoning settings. Prepare the fill again with a reasoning choice.`);
           }
           recovery?.opened(session.sessionId);
           return session;

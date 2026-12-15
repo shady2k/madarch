@@ -729,38 +729,40 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
     } finally { await owner.close(); }
   }, 120_000);
 
-  test('a unit with a malformed result reports partial coverage and retracts nothing', async () => {
+  test('another partial generation preserves the fact the previous partial turn published', async () => {
     const f = fixture(true);
     const contract = await readPinnedGraphContract(f.product);
     const owner = await createTestDatabaseOwner({ btreeGist: true, graphContract: contract });
+    const unitId = 'plugin-turns/probe-summary:probe.summary';
+    const fact = { ...answer.vertices[0]!, evidence: { path: 'docs/a.md', lineStart: 1, lineEnd: 1, quote: 'Alpha' } };
+    const repeat = () => runFill({
+      product: f.product, targets: { kinds: ['probe.summary'] }, tokenCap: 1000, database: owner,
+      prepareContract: async contract => { await prepareStore(owner, { contract }); },
+      home: f.home, releaseHashes: [...RELEASE_CLOSURE_HASHES, f.closure], steps: ['plugin-turns'],
+      limits: { retryDelayMs: 0 },
+      pluginAgent: { adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake] }, connect: connectAcpAgent },
+    });
     try {
-      const first = await runFill({ sink: () => undefined, product: f.product, targets: { kinds: ['probe.summary'] }, tokenCap: 1000, database: owner, prepareContract: async (contract) => { await prepareStore(owner, { contract }); }, home: f.home, releaseHashes: [...RELEASE_CLOSURE_HASHES, f.closure], steps: ['plugin-turns'], pluginAgent: {
-        adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake] },
-        connect: connectAcpAgent,
-      } });
-      expect(first.ok).toBe(true);
-      if (!first.ok) return;
-      expect(first.state).toBe('succeeded');
-      // The agent now answers a collection that is no list. The documents moved, so the unit runs again.
+      writeFileSync(f.fake, submissionPeer('appendFixtureFact("out/facts.jsonl", ' + JSON.stringify(JSON.stringify(fact) + '\n') + '); process.exit(17);'));
+      const first = await repeat();
+      if (!first.ok) throw new Error(JSON.stringify(first));
+      expect((await readProducerOutcomes(owner, { runId: first.runId, unitId })).at(-1))
+        .toMatchObject({ generation: 1, outcome: 'completed', produced: 1, end: 'partial' });
+      expect((await readSummaries(owner, contract)).map(row => row.values.title)).toEqual(['Alpha and Beta']);
+
+      // The same pinned inputs and a partial turn with no usable facts. It may revise only facts it actually covers.
       writeFileSync(f.fake, MALFORMED);
-      writeFileSync(join(f.repo, 'docs/a.md'), 'Alpha, changed\n');
-      execFileSync('git', ['-C', f.repo, 'add', '-A']);
-      execFileSync('git', ['-C', f.repo, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'the documents moved']);
-      const second = await runFill({ sink: () => undefined, product: f.product, targets: { kinds: ['probe.summary'] }, tokenCap: 1000, database: owner, prepareContract: async (contract) => { await prepareStore(owner, { contract }); }, home: f.home, releaseHashes: [...RELEASE_CLOSURE_HASHES, f.closure], steps: ['plugin-turns'], limits: { retryDelayMs: 0 }, pluginAgent: {
-        adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake] },
-        connect: connectAcpAgent,
-      } });
-      expect(second.ok).toBe(true);
-      if (!second.ok) return;
-      // One failed unit, the run partial, and the answer's malformed collection named in the run's own words.
-      const unitId = 'plugin-turns/probe-summary:probe.summary';
-      expect(second.units.find(unit => unit.unitId === unitId)?.attempts).toBe(1);
+      const second = await repeat();
+      if (!second.ok) throw new Error(JSON.stringify(second));
+      expect(second.units.find(unit => unit.unitId === unitId)).toMatchObject({ generation: 2, attempts: 1 });
       expect((await readProducerOutcomes(owner, { runId: second.runId, unitId })).at(-1))
         .toMatchObject({ outcome: 'abstained', produced: 0, end: 'partial' });
       const events = await readProgress(owner, second.runId);
+      expect(events.find(event => event.unitId === unitId && event.kind === 'unit-stale')?.summary)
+        .toContain('the previous result was incomplete');
+      expect(events.some(event => event.unitId === unitId && event.kind === 'unit-inherited')).toBe(false);
       expect(events.some(event => event.summary.startsWith('out/facts.jsonl:1 '))).toBe(true);
-      // The producer's earlier entity stands: a malformed answer names nothing, so it retracts nothing.
-      expect((await readSummaries(owner, contract)).map((row) => row.values.title)).toEqual(['Alpha and Beta']);
+      expect((await readSummaries(owner, contract)).map(row => row.values.title)).toEqual(['Alpha and Beta']);
     } finally { await owner.close(); }
-  }, 120_000);
+  }, 180_000);
 });

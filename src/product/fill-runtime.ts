@@ -27,7 +27,7 @@ export interface FillRun {
      * language and explicit cap, so none of them is read again from the product's current settings. Recorded with the
      * run's configuration and read back when a person continues a paused run.
      */
-    press?: { readonly agent?: string | null; readonly model?: string; readonly reasoning?: string; readonly language?: string; readonly tokenCap?: number };
+    press?: { readonly agent?: string | null; readonly model?: string; readonly reasoning?: string; readonly language?: string; readonly tokenCap?: number; readonly adapterRevision?: string; readonly reasoningUnavailable?: boolean };
   };
   agentBranch: string;
   status: FillRunStatus;

@@ -30,7 +30,11 @@ import { planManifestFill } from '../plugin/fill-declarations.js';
 import type { PluginAgentOptions } from '../plugin/agent.js';
 import type { PluginLockEntry } from '../plugin/lock.js';
 import type { FillProduct, ProductFillWiring } from '../fill/orchestrator-host.js';
-import type { UnitRef } from '../fill/orchestrator.js';
+import { predictUnitReuse, unitIdFor, type UnitRef } from '../fill/orchestrator.js';
+import { canonicalJson } from '../model/canonical.js';
+import { FILL_PROMPT_REVISION } from '../fill/agent-summary.js';
+import { FILL_ANSWER_SCHEMA_REVISION } from '../fill/agent-facts.js';
+import type { FillForecast, FillStep } from '../model/fill-step-view.js';
 import {readConfirmedRoots,readOpenDeferred,readRunConfiguration,readRunPauseSetting,readSplitParents} from '../graph/fill-orchestration.js';
 import type { RunSnapshot } from '../graph/fill-orchestration.js';
 import type { StageRegistry } from '../fill/registry.js';
@@ -119,7 +123,7 @@ export interface StagesFillOptions {
    * What the press asked this run for (review ALX-2214): its agent, model, reasoning, language and explicit cap, recorded
    * with the run's configuration so a resume continues the same run rather than today's settings.
    */
-  readonly press?: { readonly agent?: string | null; readonly model?: string; readonly reasoning?: string; readonly language?: string; readonly tokenCap?: number };
+  readonly press?: RunSnapshot['press'];
   /** This machine and its person chose to run plugins without isolation. */
   readonly unconfined?: boolean;
 }
@@ -139,6 +143,7 @@ export interface StagesFill {
    * it did for these, rather than refusing the product.
    */
   readonly unread: () => readonly UnreadRepository[];
+  readonly previewSteps: (steps: readonly FillStep[]) => Promise<FillStep[]>;
 }
 
 /**
@@ -153,9 +158,21 @@ function declaredStagesDigest(registry: StageRegistry): string {
 
 /** Builds a run from the published declarations and its own repository pins. */
 export async function createStagesFill(options: StagesFillOptions): Promise<StagesFill> {
+  return await wireStagesFill(options);
+}
+
+/** Previews declared roots through the same cache inputs and graph reader, without preparing a store for writes. */
+export async function previewStagesFill(
+  product: string, database: FillDatabase, admission: FillAdmission, steps: readonly FillStep[], adapterRevision?: string,
+): Promise<FillStep[]> {
+  const fill = await wireStagesFill({ product, database, admission, targets: admission.targets }, { adapterRevision });
+  return await fill.previewSteps(steps);
+}
+
+async function wireStagesFill(options: StagesFillOptions, preview?: { readonly adapterRevision?: string }): Promise<StagesFill> {
   const folder = resolve(options.product);
   const admission = options.admission;
-  const verifyAdmission = admission !== undefined && options.verifyAdmission !== false;
+  const verifyAdmission = admission !== undefined && options.verifyAdmission !== false && preview === undefined;
   const resumed = (options.resume === true || (admission !== undefined && !verifyAdmission)) && options.runId !== undefined
     ? await readRunConfiguration(options.database, options.runId)
     : null;
@@ -204,7 +221,7 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
       const marks = await storedApplicability(options.database, writeContractOf(published), applicabilitySnapshotOf(published));
       const { mode, requested, vertex, pluginsOnly } = admission.targets;
       const current = prepareFillAdmission({ folder, manifest: published, selected: mode === 'kinds' ? requested : undefined,
-        vertex, pluginsOnly, marks, executor: admission.executor, settings: admission.settings });
+        vertex, pluginsOnly, marks, executor: admission.executor, reasoningUnavailable: admission.reasoningUnavailable, settings: admission.settings });
       if (current.admission.planDigest !== admission.planDigest) throw new Error('The published catalogue, producer configuration or applicability of a selected kind changed.');
     } catch (error) {
       throw new FillPlanChanged(error instanceof Error ? error.message : String(error));
@@ -213,7 +230,22 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
   // The plugins whose turn drives an agent: their units stand on every pin the run reads, because an agent turn may read
   // the product's own files as its roots, where a deterministic plugin enumerates the linked repositories (madarch-aljjs).
   const agentPlugins = new Set([...(manifest !== undefined ? manifest.plugins?.values() ?? [] : [])].filter((plugin) => plugin.declaration?.agent !== undefined).map((plugin) => plugin.id));
-  const unitInputs = { locks, agents: agentPlugins };
+  const language = admission?.settings.language ?? options.press?.language ?? manifest?.language ?? 'en';
+  const agent = options.pluginAgent;
+  const recordedExecutor = resumed?.snapshot.press;
+  if (recordedExecutor?.adapterRevision !== undefined && recordedExecutor.adapterRevision !== agent?.adapterRevision) {
+    throw new FillPlanChanged(`${folder}/madarch/catalog.yaml:1: the installed agent adapter changed since this run was planned.`);
+  }
+  const executor = preview === undefined ? {
+    agent: recordedExecutor?.agent ?? agent?.adapter.id, model: recordedExecutor?.model ?? agent?.preferences?.model,
+    reasoning: recordedExecutor?.reasoning ?? agent?.preferences?.reasoning ?? (agent?.reasoningUnavailable === true ? null : undefined),
+    adapterRevision: agent?.adapterRevision,
+  } : {
+    agent: admission?.executor.agent, model: admission?.executor.model,
+    reasoning: admission?.executor.reasoning ?? (admission?.reasoningUnavailable === true ? null : undefined),
+    adapterRevision: preview.adapterRevision,
+  };
+  const unitInputs = { locks, agents: agentPlugins, executor, language };
   // Each plugin declares its own bounds; a caller may supply a budget for this run.
   const budget = options.budget;
   const declaredBounds = [...(manifest !== undefined ? manifest.plugins?.values() ?? [] : [])].filter((plugin) => plugin.bounds !== undefined).sort((left, right) => byCodePoint(left.id, right.id));
@@ -248,8 +280,8 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
   };
   // Only the product's declarations introduce graph kinds.
   const kinds = contract.vertex.length === 0 && contract.edge.length === 0 ? false : { vertex: contract.vertex.map((kind) => kind.name), edge: contract.edge.map((kind) => kind.name) };
-  if (options.prepareContract !== undefined) await options.prepareContract(withManifestContract(contract), installedPlugins.map(({ id, version }) => ({ id, version })));
-  await createOneGraphSchema(options.database, withManifestContract(contract));
+  if (preview === undefined && options.prepareContract !== undefined) await options.prepareContract(withManifestContract(contract), installedPlugins.map(({ id, version }) => ({ id, version })));
+  if (preview === undefined) await createOneGraphSchema(options.database, withManifestContract(contract));
   // Read the run's existing spend once the graph schema is ready. Meters report only deltas from here on.
   if (pause !== undefined) await pause.initialize();
   // Building the registry loads the stages' own modules and their parsers: one span names what that cost.
@@ -259,7 +291,7 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
       // The product's plugins and the graph their turns read (decision 0035, items 15 and 20): the lock names the exact
       // version and closure, the manifest names the kinds and documents, and the store is where the file units stand.
       ...(manifest !== undefined
-        ? { plugins: (pluginWiring={ ...(options.pluginAgent === undefined ? {} : { agent: options.pluginAgent }), productFolder: folder, get pinnedRepositories() { return pinnedCodeRepositories(); }, expectedCodeRepositories: read.product ? identity.repos.length : 1, manifest, locks, ...(admission === undefined ? {} : { declarations: admittedDeclarations(admission.declaration) }), owner: options.database, snapshots, ...(options.store === undefined ? {} : { traces: resolve(options.store, 'traces'), store: resolve(options.store) }), ...(options.prepareRepositoryInputs === undefined ? {} : { prepareRepositoryInputs: options.prepareRepositoryInputs }), contract, ...(options.paths === undefined ? {} : { paths: options.paths }), ...(options.releaseHashes === undefined ? {} : { releaseHashes: options.releaseHashes }), ...(options.targets === undefined ? {} : { targets: options.targets }), ...(manifest.journal?.debug === true ? { debug: true } : {}), ...(process.env['MADARCH_PLUGIN_CGROUP'] === undefined ? {} : { cgroupParent: process.env['MADARCH_PLUGIN_CGROUP'] }), ...(options.unconfined === true ? { unconfined: true } : {}), ...(agentUsage === undefined ? {} : { agentUsage }), ...(pause === undefined ? {} : { pause }) }) }
+        ? { plugins: (pluginWiring={ ...(options.pluginAgent === undefined ? {} : { agent: options.pluginAgent }), language, productFolder: folder, get pinnedRepositories() { return pinnedCodeRepositories(); }, expectedCodeRepositories: read.product ? identity.repos.length : 1, manifest, locks, ...(admission === undefined ? {} : { declarations: admittedDeclarations(admission.declaration) }), owner: options.database, snapshots, ...(options.store === undefined ? {} : { traces: resolve(options.store, 'traces'), store: resolve(options.store) }), ...(options.prepareRepositoryInputs === undefined ? {} : { prepareRepositoryInputs: options.prepareRepositoryInputs }), contract, ...(options.paths === undefined ? {} : { paths: options.paths }), ...(options.releaseHashes === undefined ? {} : { releaseHashes: options.releaseHashes }), ...(options.targets === undefined ? {} : { targets: options.targets }), ...(manifest.journal?.debug === true ? { debug: true } : {}), ...(process.env['MADARCH_PLUGIN_CGROUP'] === undefined ? {} : { cgroupParent: process.env['MADARCH_PLUGIN_CGROUP'] }), ...(options.unconfined === true ? { unconfined: true } : {}), ...(agentUsage === undefined ? {} : { agentUsage }), ...(pause === undefined ? {} : { pause }) }) }
         : {}),
     });
     span.setAttribute('madarch.stages', held.all().length);
@@ -346,7 +378,30 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
 
     inputs: (ref) => inputsOf(registry, pins(), ref, pathSelection, unitInputs, manifest !== undefined ? { manifest, contract } : undefined),
   };
-  return { product, registry, wiring, kinds, unread: () => unread };
+  const previewSteps: StagesFill['previewSteps'] = async steps => {
+    pins();
+    const definitions = admission?.steps ?? [];
+    const limit = admission?.settings.maxUnits ?? definitions.length;
+    const bounded = new Set(definitions.slice(0, limit).map(step => unitIdFor(step.stage, step.id)));
+    const candidates = new Map(definitions.map(step => [unitIdFor(step.stage, step.id), step]));
+    const verdicts = new Map<string, FillForecast>();
+    const reads = { database: { transaction: options.database.transaction.bind(options.database), graphContract: contract },
+      registry, graph: async (ref: UnitRef, tx?: Parameters<ProductFillWiring['graph']>[1]) => await wiring.graph(ref, tx),
+      inputs: async (ref: UnitRef) => await wiring.inputs(ref) };
+    for (const step of [...steps].sort((a, b) => a.order - b.order)) {
+      const definition = candidates.get(step.unitId);
+      const decision = definition === undefined || step.kind === null || unread.length > 0 || !bounded.has(step.unitId) || (step.plugin !== null && !locks.has(step.plugin))
+        ? { state: 'unknown' as const, cause: 'the complete unit scope is resolved at launch' }
+        : await predictUnitReuse(reads, {
+          stageId: step.stage, stageUnitId: definition.id, unitId: step.unitId, scope: step.kind, generation: 1,
+        });
+      verdicts.set(step.stepKey, decision.state === 'reuse' && step.dependsOn.some(key => verdicts.get(key)?.state !== 'reuse')
+        ? { state: 'unknown', cause: 'a prerequisite can change the inputs of this step' }
+        : decision);
+    }
+    return steps.map(step => ({ ...step, forecast: verdicts.get(step.stepKey) }));
+  };
+  return { product, registry, wiring, kinds, unread: () => unread, previewSteps };
 }
 
 /**
@@ -506,15 +561,39 @@ function checkoutFolderOf(identity: ProductIdentity, name: string): string {
  * partitions that did not move (madarch-aljjs). An agent turn may read the product's own files as its roots, so it
  * stands on every pin of the run instead.
  */
-async function inputsOf(registry: StageRegistry, pins: readonly RepositoryPin[], ref: UnitRef, pathSelection: string | undefined, plugins: { readonly locks: ReadonlyMap<string, PluginLockEntry>; readonly agents: ReadonlySet<string> }, declarations: RequestDeclarations | undefined): Promise<Readonly<Record<string, string>>> {
+interface PluginUnitInputs {
+  readonly locks: ReadonlyMap<string, PluginLockEntry>;
+  readonly agents: ReadonlySet<string>;
+  readonly executor: {
+    readonly agent?: string | null;
+    readonly model?: string | null;
+    readonly reasoning?: string | null;
+    readonly adapterRevision?: string;
+  };
+  readonly language: string;
+}
+
+async function inputsOf(registry: StageRegistry, pins: readonly RepositoryPin[], ref: UnitRef, pathSelection: string | undefined, plugins: PluginUnitInputs, declarations: RequestDeclarations | undefined): Promise<Readonly<Record<string, string>>> {
   const inputs: Record<string, string> = { stages: declaredStagesDigest(registry) };
+  const plugin = ref.stageId === PLUGIN_TURN_STAGE_ID ? pluginOfUnit(ref.stageUnitId) : undefined;
+  if (plugin !== undefined && plugins.agents.has(plugin)) {
+    const { agent, model, reasoning, adapterRevision } = plugins.executor;
+    const lock = plugins.locks.get(plugin);
+    // An unresolved choice never proves that another run can inherit this result.
+    inputs['agent-execution'] = agent == null || model == null || reasoning === undefined || adapterRevision === undefined || lock === undefined
+      ? ''
+      : canonicalJson({
+        agentId: agent, modelId: model, reasoningId: reasoning,
+        promptRevision: `${lock.closure}+${FILL_PROMPT_REVISION}`, answerSchemaRevision: FILL_ANSWER_SCHEMA_REVISION,
+        adapterRevision, language: plugins.language,
+      });
+  }
   if (ref.stageId === PLUGIN_TURN_STAGE_ID && pathSelection !== undefined) inputs['path-selection'] = pathSelection;
   const path = pathOfScope(pins, ref.scope);
   if (path !== undefined) {
     const repository = repositoryOfScope(pins, ref.scope) ?? '';
     inputs['entry'] = blobOf(pins, repository, path);
   } else if (ref.stageId === PLUGIN_TURN_STAGE_ID) {
-    const plugin = pluginOfUnit(ref.stageUnitId);
     const lock = plugin === undefined ? undefined : plugins.locks.get(plugin);
     if (lock !== undefined) inputs['plugin'] = `${lock.id}@${lock.version}+${lock.closure}`;
     inputs['repositories'] = onePinDigest(plugin !== undefined && plugins.agents.has(plugin) ? pins : codeRepositoryPins(pins), repositoryOfScope(pins, ref.scope));

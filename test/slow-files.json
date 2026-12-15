@@ -762,7 +762,7 @@
     },
     {
       "path": "test/fill-partition-inheritance.test.ts",
-      "cases": 2,
+      "cases": 4,
       "seconds": 273.612,
       "reason": "green-slow",
       "result": "green",

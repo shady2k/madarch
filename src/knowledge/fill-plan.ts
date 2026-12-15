@@ -190,6 +190,7 @@ export function prepareFillAdmission(input: {
   readonly vertex?: string;
   readonly pluginsOnly: boolean;
   readonly executor: FillExecutorChoice;
+  readonly reasoningUnavailable?: boolean;
   readonly settings: FillAdmissionSettings;
   readonly marks: readonly KindApplicability[];
 }): { readonly admission: FillAdmission; readonly view: ConfirmableFillPlan } {
@@ -212,8 +213,9 @@ export function prepareFillAdmission(input: {
   });
   const { errors, skipped, ...schedule } = declaration;
   const repositories = [...(manifest.productIdentity?.repos ?? [])].sort((left, right) => byCodePoint(left.name, right.name));
+  const reasoning = input.reasoningUnavailable === true ? { reasoningUnavailable: true } : {};
   const decision = {
-    version: 1, folder, repositories, targets, executor, settings, schedule, producers,
+    version: 1, folder, repositories, targets, executor, ...reasoning, settings, schedule, producers,
     applicabilityRules: [...new Set(kinds.flatMap(kind => [...applicabilityAncestors(manifest, kind)]))].sort(byCodePoint)
       .map(kind => [kind, manifest.kinds.get(kind)?.applicability ?? null]),
     stages: workflow.ok ? workflow.stages : [],
@@ -225,5 +227,5 @@ export function prepareFillAdmission(input: {
     runnable: view.units, needsAgent: view.needsAgent, added: view.added,
   };
   const planDigest = canonicalJsonDigest(JSON.parse(JSON.stringify(decision)));
-  return { admission: { planDigest, ...(commit === undefined ? {} : { commit }), targets, executor, settings, declaration, steps: definitions }, view: { ...view, steps: view.steps.map(step => step.executorType === 'agent' && executor.model !== null ? { ...step, model: executor.model } : step), planDigest, executor } };
+  return { admission: { planDigest, ...(commit === undefined ? {} : { commit }), targets, executor, ...reasoning, settings, declaration, steps: definitions }, view: { ...view, steps: view.steps.map(step => step.executorType === 'agent' && executor.model !== null ? { ...step, model: executor.model } : step), planDigest, executor } };
 }

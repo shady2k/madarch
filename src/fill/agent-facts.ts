@@ -2,6 +2,9 @@ import { z } from 'zod';
 import { FACTS_FILE, PathReadRefusal } from './attempt-paths.js';
 import type { AgentSubmissionView } from './agent-submit.js';
 
+/** Bump when the accepted fact rows or terminal coverage markers change. */
+export const FILL_ANSWER_SCHEMA_REVISION = 'fill-fact-lines-v1';
+
 const locator = z.strictObject({
   path: z.string().min(1),
   lineStart: z.int().positive(),

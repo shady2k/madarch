@@ -10,6 +10,11 @@ const vertexChange = z.strictObject({
     operationUid: z.string(), assertionUid: z.string(),
   }),
 });
+const fillForecast = z.union([
+  z.strictObject({ state: z.literal('reuse') }),
+  z.strictObject({ state: z.enum(['plan', 'unknown']), cause: z.string() }),
+]);
+export type FillForecast = z.infer<typeof fillForecast>;
 export const fillStepView = z.strictObject({
   stepKey: z.string(), stage: z.string(), plugin: z.string().nullable(), kind: z.string().nullable(),
   dependsOn: words,
@@ -21,6 +26,7 @@ export const fillStepView = z.strictObject({
   executorType: z.enum(['agent', 'plugin', 'engine']).nullable(), model: z.string().optional(),
   state: z.enum(['pending', 'ready', 'waiting', 'running', 'settled']),
   outcome: fillStepOutcome.nullable(),
+  forecast: fillForecast.optional(),
   reuse: z.strictObject({ runId: z.string(), outcome: fillStepOutcome, generation: z.int().positive() }).nullable(),
   wait: z.strictObject({ reason: z.string() }).nullable(),
   addedCheck: z.strictObject({ bySteps: words, reason: z.string() }).nullable(),
