@@ -599,6 +599,8 @@ export function isInterfaceSource(file: string): boolean {
   if (!file.startsWith(`${I18N_SOURCE_ROOT}/`)) return false;
   if (file.startsWith(`${I18N_SOURCE_ROOT}/locales/`)) return false;
   if (file.endsWith('.test.ts') || file.endsWith('.test.tsx')) return false;
+  // Storybook stories are not shipped interface copy: they exercise the kit in isolation.
+  if (file.endsWith('.stories.ts') || file.endsWith('.stories.tsx')) return false;
   return file.endsWith('.ts') || file.endsWith('.tsx');
 }
 

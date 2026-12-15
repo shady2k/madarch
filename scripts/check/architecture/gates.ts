@@ -76,7 +76,7 @@ function parseModule(file: string, text: string, tsx: boolean): GateModule {
 export function isEngineModule(file: string): boolean {
   if (!/^(?:src|wiki\/app\/src)\//u.test(file)) return false;
   if (file.startsWith('wiki/app/src/locales/') || file.startsWith('wiki/app/dist/')) return false;
-  if (/\.(?:test|spec)\.(?:ts|tsx)$/u.test(file) || /(?:^|\/)(?:__tests__|__fixtures__)\//u.test(file)) return false;
+  if (/\.(?:test|spec|stories)\.(?:ts|tsx)$/u.test(file) || /(?:^|\/)(?:__tests__|__fixtures__)\//u.test(file)) return false;
   return file.endsWith('.ts') || file.endsWith('.tsx');
 }
 
