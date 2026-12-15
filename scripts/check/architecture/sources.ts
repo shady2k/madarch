@@ -48,6 +48,16 @@ export function absolutePathOf(root: string, file: string): string {
 }
 
 /**
+ * The repository path an import specifier names, from the repository root and
+ * beginning with `/`. A module's path and its specifier are written with forward
+ * slashes on every platform, so the resolution is a posix one: a separator the
+ * platform handed in (`\` on Windows) is read as a separator too.
+ */
+export function importPathOf(fromFile: string, specifier: string): string {
+  return posix.resolve('/', fromFile.replaceAll('\\', '/'), '..', specifier);
+}
+
+/**
  * The modules of one repository, walked once: the paths the rules speak (from the
  * repository root, in code point order) and the same paths as a set, so resolving
  * an import asks a set rather than the file system.

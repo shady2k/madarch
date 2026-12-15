@@ -1,9 +1,10 @@
 #!/bin/sh
 # The release smoke of one madarch binary (madarch-m38l.4 left one wiki app):
 # version, list, then `init` in a scratch home and the wiki read the way a reader
-# reaches it - the root answers (a redirect to the product is followed), the
-# product's /api/status answers with a manifest that is not-filled, and the product's
-# page is the wiki app's HTML. The home's server is stopped at the end.
+# reaches it - the command signs in through a one-time link, the root answers (a
+# redirect to the product is followed), the product's /api/status answers with a
+# manifest that is not-filled, and the product's page is the wiki app's HTML. The
+# home's server is stopped at the end.
 # Usage: scripts/smoke-binary.sh <binary>
 set -eu
 BINARY=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
@@ -19,12 +20,47 @@ cat "$TMP/init.txt"
 URL=$(tail -n 1 "$TMP/init.txt" | sed -n 's/.*"url":"\([^"]*\)".*/\1/p')
 case "$URL" in "http://127.0.0.1:$PORT/products/"*) ;; *) echo "madarch init printed no product address on port $PORT: $URL" >&2; exit 1 ;; esac
 ROOT="http://127.0.0.1:$PORT/"
+# The wiki's HTTP surface answers only a signed-in reader: exchange the one-time
+# link the installed command prints for the session cookie a browser carries.
+(umask 077; "$BINARY" login --home "$TMP/home" --no-open > "$TMP/login.txt")
+python3 - "$PORT" "$TMP/login.txt" > "$TMP/session.headers" <<'PY'
+from contextlib import closing
+from http.client import HTTPConnection
+from http.cookies import SimpleCookie
+import json
+from pathlib import Path
+import sys
+from urllib.parse import parse_qs, urlsplit
+
+port = int(sys.argv[1])
+origin = f"http://127.0.0.1:{port}"
+lines = Path(sys.argv[2]).read_text(encoding="utf-8").splitlines()
+link = next((line.strip() for line in lines if line.strip().startswith(origin + "/login#")), "")
+codes = parse_qs(urlsplit(link).fragment).get("code", [])
+if len(codes) != 1:
+    raise SystemExit("The CLI did not print a sign-in code for the expected listener.")
+with closing(HTTPConnection("127.0.0.1", port, timeout=15)) as connection:
+    connection.request("POST", "/api/login", json.dumps({"code": codes[0]}),
+                       {"Origin": origin, "Content-Type": "application/json"})
+    response = connection.getresponse()
+    if response.status != 204:
+        raise SystemExit(f"The sign-in exchange answered HTTP {response.status}.")
+    cookies = SimpleCookie()
+    for header in response.headers.get_all("Set-Cookie", []):
+        cookies.load(header)
+names = ("madarch-session", "madarch-csrf")
+if any(name not in cookies or not cookies[name].value for name in names):
+    raise SystemExit("The sign-in exchange did not return the session cookies.")
+print("Cookie: " + "; ".join(f"{name}={cookies[name].coded_value}" for name in names))
+PY
+rm "$TMP/login.txt"
+owner_request() { curl -fsS --header "@$TMP/session.headers" "$@"; }
 n=0
-until curl -fsS -L "${URL}api/status" > "$TMP/status.json" 2>/dev/null && grep -q '"manifest":"not-filled"' "$TMP/status.json"; do
+until owner_request -L "${URL}api/status" > "$TMP/status.json" 2>/dev/null && grep -q '"manifest":"not-filled"' "$TMP/status.json"; do
   n=$((n + 1))
   [ "$n" -lt 300 ] || { echo "the product's api/status never answered a manifest that is not-filled at $URL" >&2; cat "$TMP/status.json" 2>/dev/null || true; exit 1; }
   sleep 0.1
 done
-curl -fsS -L "$ROOT" > "$TMP/root.html"
-curl -fsS -L "$URL" | grep -q '<div id="root"' || { echo "the product page at $URL is not the wiki app's HTML" >&2; exit 1; }
+owner_request -L "$ROOT" > "$TMP/root.html"
+owner_request -L "$URL" | grep -q '<div id="root"' || { echo "the product page at $URL is not the wiki app's HTML" >&2; exit 1; }
 echo "smoke passed: root, $URL""api/status (manifest not-filled) and the wiki page answered"

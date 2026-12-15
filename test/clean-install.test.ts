@@ -153,4 +153,35 @@ describe('clean install platform contracts', () => {
     expect(readFileSync('.github/workflows/release.yml', 'utf8')).toContain('scripts/smoke-binary.sh');
     expect(readFileSync('scripts/smoke-binary.sh', 'utf8')).toContain('api/status');
   });
+
+  test('the release smokes sign in before reading the wiki', () => {
+    const smoke = readFileSync('scripts/smoke-binary.sh', 'utf8');
+    expect(smoke).toContain('login --home');
+    expect(smoke).toContain('session.headers');
+    const workflow = readFileSync('.github/workflows/release.yml', 'utf8');
+    expect(workflow).toContain("'login', '--home'");
+    expect(workflow).toContain('-WebSession');
+  });
+
+  test('the build smoke gives its diagram read a bounded budget and keeps the render checks', () => {
+    const build = readFileSync('scripts/build-binary.ts', 'utf8');
+    expect(build).toContain("MADARCH_READ_DEADLINE_MS: '120000'");
+    // The budget reaches the daemon `init` starts through its inherited environment; ordinary servers keep the 30 s default.
+    const daemon = readFileSync('src/product/daemon.ts', 'utf8');
+    expect(daemon).toContain('startupChildEnv({ ...process.env, MADARCH_DAEMON_TOKEN: token, MADARCH_APP_DIST: appDist })');
+    expect(readFileSync('src/knowledge/product.ts', 'utf8')).toContain('Number(this.env.MADARCH_READ_DEADLINE_MS ?? 30_000)');
+    // The diagram check still demands the renderer's page: HTTP 200, the HTML document and rendered node ids.
+    expect(build).toContain('render/diagram?entity=${encodeURIComponent(entity)}&format=archify&lang=ru');
+    expect(build).toContain("!diagram.ok || !drawn.toLowerCase().includes('<!doctype html') || !drawn.includes('data-node-id')");
+  });
+
+  test('the Windows release smoke keeps its products home on the user temp folder', () => {
+    const workflow = readFileSync('.github/workflows/release.yml', 'utf8');
+    const step = workflow.slice(workflow.indexOf('name: prove the Windows binary'), workflow.indexOf('- name: checksum'));
+    expect(step).toContain('[System.IO.Path]::GetTempPath()');
+    expect(step).not.toContain('$env:RUNNER_TEMP');
+    expect(step).toContain("'init', '--template', 'everything', '--home', $products");
+    expect(step).toContain("$status.manifest -eq 'not-filled'");
+    expect(step).toContain('<div id="root"');
+  });
 });

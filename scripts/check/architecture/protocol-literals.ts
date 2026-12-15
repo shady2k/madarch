@@ -1,5 +1,5 @@
-import { resolve } from 'node:path';
 import type { GateModule } from './gates.js';
+import { importPathOf } from './sources.js';
 
 type Node = Record<string, unknown>;
 interface Context { readonly nodes: readonly Node[]; readonly parents: Map<Node, readonly Node[]> }
@@ -51,7 +51,7 @@ function declaration(module: GateModule, identifier: Node, modules: Map<string, 
     if (entry['type'] !== 'ImportDeclaration') continue;
     const specifier = (entry['specifiers'] as Node[]).find(item => item['type'] === 'ImportSpecifier' && same(item['local'] as Node, identifier));
     if (specifier === undefined) continue;
-    const path = resolve('/', module.file, '..', value(entry['source'] as Node) ?? '').replace(/\.js$/u, '.ts').slice(1);
+    const path = importPathOf(module.file, value(entry['source'] as Node) ?? '').replace(/\.js$/u, '.ts').slice(1);
     const authority = modules.get(path);
     if (authority === undefined) return undefined;
     const imported = specifier['imported'] ?? specifier['local'];
@@ -636,7 +636,7 @@ function guardedPageFormatLiteral(module: GateModule, node: Node, modules: Map<s
   const authority = modules.get('src/page-contract/schema.ts');
   if (authority === undefined) return false;
   const imported = context(module).nodes.some(part => part['type'] === 'ImportDeclaration'
-    && resolve('/', module.file, '..', value(part['source'] as Node) ?? '') === '/src/page-contract/schema.js'
+    && importPathOf(module.file, value(part['source'] as Node) ?? '') === '/src/page-contract/schema.js'
     && (part['specifiers'] as Node[]).some(specifier => specifier['type'] === 'ImportSpecifier'
       && same(specifier['local'] as Node, test['callee'] as Node) && named(specifier['imported'] ?? specifier['local'], 'isFieldFormat')));
   if (!imported) return false;
