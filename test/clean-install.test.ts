@@ -153,4 +153,13 @@ describe('clean install platform contracts', () => {
     expect(readFileSync('.github/workflows/release.yml', 'utf8')).toContain('scripts/smoke-binary.sh');
     expect(readFileSync('scripts/smoke-binary.sh', 'utf8')).toContain('api/status');
   });
+
+  test('the release smokes sign in before reading the wiki', () => {
+    const smoke = readFileSync('scripts/smoke-binary.sh', 'utf8');
+    expect(smoke).toContain('login --home');
+    expect(smoke).toContain('session.headers');
+    const workflow = readFileSync('.github/workflows/release.yml', 'utf8');
+    expect(workflow).toContain("'login', '--home'");
+    expect(workflow).toContain('-WebSession');
+  });
 });

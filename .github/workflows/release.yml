@@ -126,16 +126,31 @@ jobs:
             $url = $facts.url
             Write-Host "madarch init served $url (pid $($facts.pid))"
             if ($url -notlike "http://127.0.0.1:$port/products/*") { throw "madarch init printed no product address on port ${port}: $url" }
+            # The wiki's HTTP surface answers only a signed-in reader: exchange the one-time link the installed command prints for the session cookies a browser carries.
+            $origin = "http://127.0.0.1:$port"
+            $loginOut = Join-Path $env:RUNNER_TEMP 'madarch-login-out.txt'
+            $loginErr = Join-Path $env:RUNNER_TEMP 'madarch-login-err.txt'
+            $signedIn = Start-Process -FilePath $binary -ArgumentList @('login', '--home', $products, '--no-open') -WorkingDirectory $env:RUNNER_TEMP -PassThru -RedirectStandardOutput $loginOut -RedirectStandardError $loginErr
+            if (-not $signedIn.WaitForExit(30000)) { throw 'madarch login did not return within 30 s' }
+            if ($signedIn.ExitCode -ne 0) { throw "madarch login exited $($signedIn.ExitCode): $(Get-Content $loginErr -Raw)" }
+            $loginLink = Get-Content $loginOut | ForEach-Object { $_.Trim() } | Where-Object { $_.StartsWith("$origin/login#") } | Select-Object -First 1
+            Remove-Item $loginOut, $loginErr -ErrorAction SilentlyContinue
+            if (-not $loginLink) { throw "madarch login printed no sign-in link for ${origin}" }
+            if ($loginLink -notmatch '#.*[?&]?code=([^&]+)') { throw 'madarch login printed a link with no sign-in code' }
+            $code = [Uri]::UnescapeDataString($Matches[1])
+            $webSession = $null
+            $login = Invoke-WebRequest -TimeoutSec 30 -UseBasicParsing -Method Post -Uri "$origin/api/login" -ContentType 'application/json' -Headers @{ Origin = $origin } -Body (ConvertTo-Json -Compress @{ code = $code }) -SessionVariable webSession
+            if ($login.StatusCode -ne 204) { throw "the sign-in exchange answered HTTP $($login.StatusCode)" }
             $served = $false
             $until = (Get-Date).AddSeconds(60)
             while ((Get-Date) -lt $until) {
-              try { $status = Invoke-RestMethod -TimeoutSec 10 "${url}api/status"; if ($status.manifest -eq 'not-filled') { $served = $true; break } } catch {}
+              try { $status = Invoke-RestMethod -TimeoutSec 10 -WebSession $webSession "${url}api/status"; if ($status.manifest -eq 'not-filled') { $served = $true; break } } catch {}
               Start-Sleep -Milliseconds 100
             }
             if (-not $served) { throw "the product's api/status never answered a manifest that is not-filled at $url" }
-            $root = Invoke-WebRequest -TimeoutSec 30 -UseBasicParsing "http://127.0.0.1:$port/"
+            $root = Invoke-WebRequest -TimeoutSec 30 -UseBasicParsing -WebSession $webSession "http://127.0.0.1:$port/"
             if ($root.StatusCode -ne 200) { throw "the root answered $($root.StatusCode)" }
-            $page = Invoke-WebRequest -TimeoutSec 30 -UseBasicParsing $url
+            $page = Invoke-WebRequest -TimeoutSec 30 -UseBasicParsing -WebSession $webSession $url
             if ($page.Content -notmatch '<div id="root"') { throw "the product page at $url is not the wiki app's HTML" }
           } catch {
             Write-Host "FAILED: $_"
