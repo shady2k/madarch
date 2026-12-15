@@ -1,3 +1,4 @@
+import { addressedCheckPlan, type AddressedCheckPlan } from '../model/fill-addressed-check.js';
 /** Typed orchestration records in the one graph. */
 import { AGENT_RETIREMENTS_GROUP } from './graph-writes.js';
 import type { SqlExecutor } from '../sql-driver.js';
@@ -42,7 +43,7 @@ async function transaction<R>(database:OrchestratorDatabase,kind:'write',work:(t
   return result;
  })));
 }
-async function snapshotTransaction<R>(database:FillStateSnapshotDatabase,work:(tx:OuterTransaction)=>Promise<R>):Promise<R>{
+export async function snapshotTransaction<R>(database:FillStateSnapshotDatabase,work:(tx:OuterTransaction)=>Promise<R>):Promise<R>{
  const site=here();
  return withSpan('graph.orchestration.snapshot',{},()=>withLocation(site,'orchestration metadata',['node','edge','assertion'],()=>database.transaction('snapshot',work)));
 }
@@ -209,6 +210,7 @@ export interface UnitPlanRecord {
   readonly stageUnitId: string;
   /** What the unit covers, in the graph's own terms, as the plan named it. */
   readonly scope: string;
+  readonly addressedCheck?: AddressedCheckPlan;
   /** Where the stage stands in the run's derived order; a lower number plans earlier. */
   readonly stagePosition: number;
   /** Where the stage's own plan named this unit, most important first (the PageRank-like importance). */
@@ -229,6 +231,7 @@ export interface UnitPlanOptions {
   readonly stageId: string;
   readonly stageUnitId: string;
   readonly scope: string;
+  readonly addressedCheck?: AddressedCheckPlan;
   readonly stagePosition: number;
   readonly planPosition: number;
   readonly at: number;
@@ -280,7 +283,7 @@ const fields: Record<string, readonly string[]> = {
  'system.operation':['key','digest','result'],
 };
 const runFields=['run_name','configuration_digest','configuration_recorded_at','repository','default_branch','commit','registry_hash','target_vertex','target_plugins_only','targets_present','end_state','end_message','end_recorded','control_action','control_at','pause_after_tokens','pause_reason','pause_resume_revision'];
-const unitFields=['unit_name','generation','stage_name','plan_stage_name','plan_stage_unit_name','plan_scope','plan_stage_position','plan_position','planned_at','state','outcome','produced','updated_at','published_at'];
+const unitFields=['unit_name','generation','stage_name','plan_stage_name','plan_stage_unit_name','plan_scope','plan_addressed_check','plan_stage_position','plan_position','planned_at','state','outcome','produced','updated_at','published_at'];
 async function read(tx:SqlExecutor,kind:string,uid:string):Promise<AssertionRecord|undefined>{
  return (await readKindAssertions(tx,'vertex',kind,kind==='system.run'?runFields:kind==='system.unit'?unitFields:fields[kind]??[],[uid]))[0];
 }
@@ -1487,6 +1490,16 @@ export async function readRunStepHistory(database: FillStateSnapshotDatabase, ru
   });
 }
 
+function readAddressedCheck(value: unknown): { addressedCheck?: AddressedCheckPlan } {
+  return typeof value === 'string' ? { addressedCheck: addressedCheckPlan.parse(JSON.parse(value)) } : {};
+}
+
+export async function recordAddressedCheckIn(tx: SqlExecutor, unitId: string, generation: number, check: AddressedCheckPlan): Promise<void> {
+  await locked(tx);
+  const uid = await requiredUnit(tx, unitId, generation);
+  await write(tx, 'system.unit', uid, { plan_addressed_check: JSON.stringify(check) });
+}
+
 export async function unitPlanIn(tx:SqlExecutor,unitId:string,generation:number):Promise<UnitPlanRecord|null>{
  const uid=await readUnitGraphUidIn(tx,unitId,generation);if(!uid)return null;
  const unit=await read(tx,'system.unit',uid),v=unit?.values;if(!v||v.planned_at===undefined)return null;
@@ -1494,11 +1507,11 @@ export async function unitPlanIn(tx:SqlExecutor,unitId:string,generation:number)
  const edge=(await edgeRowsIn(tx,'system.unit-run','from',[unit!.id]))[0];
  const run=edge===undefined?undefined:(await readRecordsIn(tx,'vertex','system.run',['run_name'],[edge.to]))[0];
  if(!run)throw new Error(`${import.meta.path}: planned unit ${unitId}/${generation} has no run`);
- return {unitId,generation,runId:String(run.values.run_name),stageId:String(v.plan_stage_name),stageUnitId:String(v.plan_stage_unit_name),scope:String(v.plan_scope),stagePosition:Number(v.plan_stage_position),planPosition:Number(v.plan_position),plannedAt:Number(v.planned_at),...(versions.length?{cacheVersions:Object.fromEntries(versions.map(row=>[String(row.values.name),String(row.values.version)]))}:{})};
+ return {unitId,generation,runId:String(run.values.run_name),stageId:String(v.plan_stage_name),stageUnitId:String(v.plan_stage_unit_name),scope:String(v.plan_scope),...readAddressedCheck(v.plan_addressed_check),stagePosition:Number(v.plan_stage_position),planPosition:Number(v.plan_position),plannedAt:Number(v.planned_at),...(versions.length?{cacheVersions:Object.fromEntries(versions.map(row=>[String(row.values.name),String(row.values.version)]))}:{})};
 }
 export async function recordUnitPlanIn(tx:SqlExecutor,options:UnitPlanOptions):Promise<UnitPlanRecord>{
  await locked(tx);const uid=await requiredUnit(tx,options.unitId,options.generation);
- const vertices:import('./contract.js').VertexDraft[]=[{kind:'system.unit',uid,key:{},values:{plan_stage_name:options.stageId,plan_stage_unit_name:options.stageUnitId,plan_scope:options.scope,plan_stage_position:options.stagePosition,plan_position:options.planPosition,planned_at:options.at},producer:'fill-orchestration',producerVersion:'1'}];
+ const vertices:import('./contract.js').VertexDraft[]=[{kind:'system.unit',uid,key:{},values:{plan_stage_name:options.stageId,plan_stage_unit_name:options.stageUnitId,plan_scope:options.scope,plan_stage_position:options.stagePosition,plan_position:options.planPosition,planned_at:options.at,...(options.addressedCheck === undefined ? {} : { plan_addressed_check: JSON.stringify(options.addressedCheck) })},producer:'fill-orchestration',producerVersion:'1'}];
  const versions=await related(tx,'system.unit-cache-version','system.unit-cache-version-unit',uid);
  const {contract,binding}=await orchestrationBinding(tx);
  const edges:import('./contract.js').EdgeDraft[]=[];
@@ -1530,7 +1543,7 @@ export async function readRunPlansIn(tx:SqlExecutor,runId:string,options:{readon
   for(const link of active){const version=byId.get(link.from!);if(version){let held=byUnit.get(link.to!);if(!held){held={};byUnit.set(link.to!,held);}held[String(version.values.name)]=String(version.values.version);}}
   return planned.map(row=>{
    const v=row.values,cacheVersions=byUnit.get(row.id);
-   return {unitId:String(v.unit_name),generation:Number(v.generation),runId,stageId:String(v.plan_stage_name),stageUnitId:String(v.plan_stage_unit_name),scope:String(v.plan_scope),stagePosition:Number(v.plan_stage_position),planPosition:Number(v.plan_position),plannedAt:Number(v.planned_at),...(cacheVersions?{cacheVersions}:{})};
+   return {unitId:String(v.unit_name),generation:Number(v.generation),runId,stageId:String(v.plan_stage_name),stageUnitId:String(v.plan_stage_unit_name),scope:String(v.plan_scope),...readAddressedCheck(v.plan_addressed_check),stagePosition:Number(v.plan_stage_position),planPosition:Number(v.plan_position),plannedAt:Number(v.planned_at),...(cacheVersions?{cacheVersions}:{})};
   }).sort((a,b)=>byCodePoint(a.unitId,b.unitId));
  }
 export async function appendProgressIn(tx:SqlExecutor,event:Omit<FillProgressEvent,'seq'>):Promise<FillProgressEvent>{

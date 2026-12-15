@@ -404,6 +404,7 @@ function runSteps(input: {
     if (result.producedIn !== undefined && result.generation > (inherited.get(result.unitId)?.generation ?? 0)) inherited.set(result.unitId, result);
   }
   const rootUnits = new Map<string, string>();
+  const addressedChecks = new Map<string, (typeof plans)[number]>();
   const retryWaiting = new Map<string, string>();
   const startedRetries = new Map<string, { count: number; reason: string }>();
   const plannedByGeneration = new Map<string, string>();
@@ -433,6 +434,10 @@ function runSteps(input: {
     const unit = heldUnits.get(generationKey);
     const result = results.get(generationKey);
     if (unit !== undefined && unit.generation > (currentUnits.get(key)?.generation ?? 0)) currentUnits.set(key, unit);
+    if (plan.addressedCheck !== undefined) {
+      if ((addressedChecks.get(key)?.generation ?? 0) <= plan.generation) addressedChecks.set(key, plan);
+      continue;
+    }
     if (!definitions.has(key)) {
       const separator = root.indexOf(':');
       const barrier = plan.stageId === PLUGIN_TURN_STAGE_ID && root === FINALIZE_RETIREMENTS_UNIT;
@@ -441,6 +446,20 @@ function runSteps(input: {
         plugin: result?.plugin ?? (separator < 0 || root.startsWith('missing:') ? null : root.slice(0, separator)),
         after: barrier ? finalizeRetirementsScheduling(plan.scope).after : [],
       });
+    }
+  }
+
+  for (const [key, plan] of addressedChecks) {
+    const check = plan.addressedCheck!;
+    const producer = definitions.get(fillStepKey(plan.stageId, check.producer));
+    definitions.set(key, {
+      stage: plan.stageId, id: plan.stageUnitId, kind: plan.scope, plugin: producer?.plugin ?? check.producer.split(':')[0]!,
+      after: producer === undefined ? [] : [check.producer], addedCheck: { by: check.by, reason: check.reason },
+    });
+    for (const consumer of check.by) {
+      const consumerKey = fillStepKey(plan.stageId, consumer);
+      const definition = definitions.get(consumerKey);
+      if (definition !== undefined) definitions.set(consumerKey, { ...definition, after: [...definition.after, plan.stageUnitId] });
     }
   }
 
@@ -511,7 +530,10 @@ function runSteps(input: {
     const retry = startedRetries.get(generationKey);
     // The unit counter also advances when a split parent resumes. A public attempt counts a start plus actual retries.
     const attempt = Math.min(unit.context.attempt, 1 + (retry?.count ?? 0));
+    const checkPlan = addressedChecks.get(key);
+    const check = checkPlan?.addressedCheck;
     const attemptReason = retryWaiting.get(generationKey) ?? retry?.reason
+      ?? check?.reason
       ?? (unit.generation > 1 ? plannedByGeneration.get(generationKey) ?? 'A new generation was planned.' : null);
     const heldWait = waits.get(`${unitId}@${unit.generation}`);
     const openQuestions = [...new Map([...(questionsByStep.get(key) ?? []), ...waitedQuestions(heldWait)].filter(question => question.answer === null)
@@ -519,18 +541,24 @@ function runSteps(input: {
     const outcome = stepOutcome(unit, result, openQuestions.length > 0);
     const failureEvent = failureEvents.get(generationKey);
     const reason = result?.reason ?? failureEvent?.summary ?? waitSentence(unit) ?? 'The step failed without a recorded cause.';
+    const exhaustedReason = unit.state === 'failed' && unit.context.retriesLeft === 0 && attempt >= retries + 1 ? reason : undefined;
+    const stopRepeatReason = check?.stopReason ?? exhaustedReason;
     observations.set(key, {
       state, wait, attemptReason, attempt, reuse: null, unitId, generation: unit.generation,
+      ...(stopRepeatReason === undefined ? {} : { stopRepeatReason: shown(stopRepeatReason) }),
       ...(openQuestions.length === 0 ? {} : { questions: openQuestions }),
       ...(outcome === fillStepOutcome.enum.failure ? { failure: {
         reason: shown(reason),
         details: [reason, failureEvent?.summary, waitSentence(unit)].filter((value, index, all): value is string => value !== undefined && all.indexOf(value) === index).map(shown).join('\n'),
       } } : {}),
-      ...(unit.state === 'failed' && unit.context.retriesLeft === 0 && attempt >= retries + 1 ? { stopRepeatReason: shown(reason) } : {}),
-      ...(result === undefined || outcome === fillStepOutcome.enum.failure ? {} : { checkResult: {
-        scope: shown(unit.scopeKey),
-        ...(result.reason === undefined ? {} : { reason: shown(result.reason) }),
-      } }),
+      ...(checkPlan !== undefined ? {
+        ...(result === undefined ? {} : { checkResult: { scope: checkPlan.scope, ...(result.reason === undefined ? {} : { reason: shown(result.reason) }) } }),
+      } : {
+        ...(result === undefined || outcome === fillStepOutcome.enum.failure ? {} : { checkResult: {
+          scope: shown(unit.scopeKey),
+          ...(result.reason === undefined ? {} : { reason: shown(result.reason) }),
+        } }),
+      }),
       outcome,
       changes: (() => {
         const history = changesByStep.get(key)!;

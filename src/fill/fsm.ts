@@ -55,7 +55,7 @@ export interface UnitContext {
 export type UnitFailCause = 'budget-exhausted' | 'retries-exhausted' | 'bound-exhausted' | 'contract-refused' | 'child-failed';
 
 /** What sent a unit back to a retry wait. */
-export type UnitRetryCause = 'lease-expired' | 'transient-failure';
+export type UnitRetryCause = 'lease-expired' | 'transient-failure' | 'check-evidence-changed';
 
 /** One child of a split, as the parent's join judges it. */
 export interface UnitChildOutcome {
@@ -131,6 +131,10 @@ const unitGuards: MachineSpec<UnitState, UnitEvent, UnitContext>['guards'] = {
   'cause-transient-failure': {
     describe: 'the attempt failed transiently',
     check: (_context, event) => event.type === 'retry' && event.cause === 'transient-failure',
+  },
+  'cause-check-evidence-changed': {
+    describe: 'the addressed check found different evidence for the missing input',
+    check: (_context, event) => event.type === 'retry' && event.cause === 'check-evidence-changed',
   },
   'fail-cause': {
     describe: 'the step fails the unit for the run\'s spent budget, for a bound its run declares, or because the attempt ended with no retry left',
@@ -292,6 +296,7 @@ const unitTransitions: MachineSpec<UnitState, UnitEvent, UnitContext>['transitio
   // late must not move the attempt that replaced it, and the lease it held is revoked with it.
   unitTransition('running', 'retry', 'retry_wait', { label: 'lease-expired', guards: ['generation-current', 'retries-remain', 'retry-time-named', 'cause-lease-expired'], actions: retryActionsFenced }),
   unitTransition('running', 'retry', 'retry_wait', { label: 'transient-failure', guards: ['generation-current', 'fence-current', 'retries-remain', 'retry-time-named', 'cause-transient-failure'], actions: retryActionsFenced }),
+  unitTransition('running', 'retry', 'retry_wait', { label: 'check-evidence-changed', guards: ['generation-current', 'fence-current', 'retries-remain', 'retry-time-named', 'cause-check-evidence-changed'], actions: retryActionsFenced }),
   unitTransition('retry_wait', 'retry', 'ready', { guards: ['generation-current', 'retry-elapsed'], actions: ['clear-retry', 'enqueue-ready', 'emit-progress'] }),
   // A block names the token in force even where no lease is held: the token is the unit's, not the lease's,
   // so a message from an attempt the unit already left cannot block it.

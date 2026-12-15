@@ -77,20 +77,20 @@
       ],
       "additionalProperties": false
     },
-    "stopRepeatReason": {
-      "type": "string"
-    },
     "checkResult": {
-      "type": "object",
+      "additionalProperties": false,
       "properties": {
-        "scope": {
+        "reason": {
           "type": "string"
         },
-        "reason": {
+        "scope": {
           "type": "string"
         }
       },
-      "additionalProperties": false
+      "type": "object"
+    },
+    "stopRepeatReason": {
+      "type": "string"
     },
     "executorType": {
       "anyOf": [

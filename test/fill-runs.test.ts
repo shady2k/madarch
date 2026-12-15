@@ -908,6 +908,7 @@ test('two real fills leave the same generation to a dependant, with the run that
     const detail = await readFillRunDetail(graph, 'real-key-parents-2', { now: Date.now(), detail: true }) as unknown as {
       readonly outcomes: readonly Record<string, unknown>[];
       readonly units: readonly Record<string, unknown>[];
+      readonly steps: readonly import('../src/model/fill-step-view.js').FillStep[];
     };
     // The second run holds the first run's generation as its own alias: the answer it shows is the answer that run gave.
     expect(detail.outcomes).toContainEqual(expect.objectContaining({
@@ -920,10 +921,13 @@ test('two real fills leave the same generation to a dependant, with the run that
       status: 'skipped', phase: 'skipped',
       wait: {
         cause: 'missing-parent', parentKind: 'Alternative', parentKinds: ['Alternative', 'Parent'],
-        producers: [{ unitId: 'plugin-turns/scenarios:Parent', generation: 1, outcome: 'abstained' }],
+        producers: expect.arrayContaining([expect.objectContaining({ unitId: 'plugin-turns/scenarios:Parent', generation: 1, outcome: 'abstained' })]),
         unitId: 'plugin-turns/scenarios:Parent', generation: 1,
         completion: expect.objectContaining({ kind: 'Parent', plugin: 'scenarios', outcome: 'abstained', answer: 'abstained', reused: true, producedIn: 'real-key-parents-1', produced: 0 }),
       },
+    });
+    expect(detail.steps.find(step => step.kind === 'Parent' && step.addedCheck !== null)).toMatchObject({
+      outcome: 'insufficient-evidence', attempt: 1, stopRepeatReason: expect.stringContaining('same inputs and outcome'),
     });
   } finally { await graph.close(); }
 }, 180_000);

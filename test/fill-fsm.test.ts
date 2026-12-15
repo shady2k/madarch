@@ -61,6 +61,7 @@ const UNIT_EXPECTED: readonly UnitExpectation[] = [
   // A worker's retry is the one retry that names a token: the attempt that sent it, so a late attempt's
   // failure cannot be spent on the attempt that replaced it, and the lease it held goes with it.
   { from: 'running', event: 'retry', to: 'retry_wait', cause: 'transient-failure', guards: ['generation-current', 'fence-current', 'retries-remain', 'retry-time-named', 'cause-transient-failure'], actions: ['spend-retry', 'wait-for-retry', 'revoke-lease', 'schedule-retry', 'emit-progress'] },
+  { from: 'running', event: 'retry', to: 'retry_wait', cause: 'check-evidence-changed', guards: ['generation-current', 'fence-current', 'retries-remain', 'retry-time-named', 'cause-check-evidence-changed'], actions: ['spend-retry', 'wait-for-retry', 'revoke-lease', 'schedule-retry', 'emit-progress'] },
   { from: 'retry_wait', event: 'retry', to: 'ready', guards: ['generation-current', 'retry-elapsed'], actions: ['clear-retry', 'enqueue-ready', 'emit-progress'] },
   { from: 'ready', event: 'block', to: 'blocked', guards: [...fenced, 'block-reason-named'], actions: ['emit-progress'] },
   ...LEASED_STATES.map((from): UnitExpectation => ({ from, event: 'block', to: 'blocked', guards: [...fenced, 'block-reason-named'], actions: ['revoke-lease', 'emit-progress'] })),
@@ -291,7 +292,7 @@ describe('unit machine: the properties decision 0027 states in prose', () => {
       if (transition.event === 'retry') {
         // A retry a worker sends names that worker's token; the sweep's own causes are the only retries
         // without one, and a state reached by waking an elapsed wait names no token either.
-        const fromAWorker = transition.guards.includes('cause-transient-failure');
+        const fromAWorker = transition.from === 'running' && !transition.guards.includes('cause-lease-expired');
         expect(transition.guards.includes('fence-current')).toBe(fromAWorker);
         continue;
       }
@@ -376,8 +377,9 @@ describe('unit machine: a disallowed step is refused with the guard that refused
     for (const guard of refusal.guards ?? [refusal.guard]) expect(result.refusal.guards).toContain(guard);
   });
 
-  const retryCauseGuards = ['cause-lease-expired', 'cause-transient-failure'] as const;
-  test('each retry route refuses the other route’s cause', () => {
+  const retryCauseGuards = ['cause-lease-expired', 'cause-transient-failure', 'cause-check-evidence-changed'] as const;
+  test('each retry route refuses another route’s cause', () => {
+    expect(unitMachine.spec.guards['cause-check-evidence-changed']!.check(held('running'), {type:'retry',at:10,generation:1,fence:1,cause:'transient-failure',retryAt:30})).toBe(false);
     expect(unitMachine.spec.guards['cause-lease-expired']!.check(held('running'), {type:'retry',at:10,generation:1,fence:1,cause:'transient-failure',retryAt:30})).toBe(false);
     expect(unitMachine.spec.guards['cause-transient-failure']!.check(held('running'), {type:'retry',at:10,generation:1,fence:null,cause:'lease-expired',retryAt:30})).toBe(false);
   });

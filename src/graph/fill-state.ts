@@ -725,7 +725,7 @@ export async function readRunStateSnapshot(database: FillStateSnapshotDatabase, 
   const node=await runNode(tx,runId);
   if(node===undefined)return {runId,stamp,run:null,units:[],producerOutcomes:[],plans:[]};
   // Keep all generations for producer completion; only unreplaced generations drive scheduling.
-  const all=await readRecordsIn(tx,'vertex','system.unit',[...fields.unit,'plan_stage_name','plan_stage_unit_name','plan_scope','plan_stage_position','plan_position','planned_at'],(await edgeRowsIn(tx,'system.unit-run','to',[node.id])).map(edge=>edge.from));
+  const all=await readRecordsIn(tx,'vertex','system.unit',[...fields.unit,'plan_stage_name','plan_stage_unit_name','plan_scope','plan_addressed_check','plan_stage_position','plan_position','planned_at'],(await edgeRowsIn(tx,'system.unit-run','to',[node.id])).map(edge=>edge.from));
   const replaced=new Set((await edgeRowsIn(tx,'system.unit-replacement','from',all.map(row=>row.id))).map(edge=>edge.from));
   const current=all.filter(row=>!replaced.has(row.id));
   const units=current.map(row=>decodeUnitRecord(row,node)).sort((a,b)=>byCodePoint(a.unitId,b.unitId)||a.generation-b.generation);

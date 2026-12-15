@@ -237,6 +237,8 @@ export type ReplayDeferredResult =
 
 /** What a stage's `execute` runs in: never a database, never a file path. */
 export interface StageContext {
+  /** The missing result the planner asked this producer to check again. */
+  readonly addressedCheck?: { readonly scope: string; readonly reason: string };
   /** A required role with no producer in this run and no active parent when the unit starts. */
   readonly inapplicableParentKinds?: readonly string[];
   /** Whether THIS run's plan holds the stage's finalizing barrier, read from the plan rows of the run. */

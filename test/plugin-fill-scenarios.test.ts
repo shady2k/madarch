@@ -13,7 +13,7 @@ import type { DatabaseOwner } from '../src/adapters/database-owner.js';
 import type { StoredAssertion } from '../src/graph/assertion-read.js';
 import { readProducerOutcomes } from '../src/graph/producer-outcomes.js';
 import type { ProgressSink } from '../src/fill/orchestrator.js';
-import { readProgress, writeFillEndIfAbsent } from '../src/graph/fill-orchestration.js';
+import { readProgress, readRunConfiguration, writeFillEndIfAbsent } from '../src/graph/fill-orchestration.js';
 import { edgeRowsIn } from '../src/graph/fill-state.js';
 import { publishValidatedManifests, readPublishedManifestWithRevision, startupBinding, validateProductManifests } from '../src/graph/manifest-publication.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
@@ -173,7 +173,7 @@ test('real plugin turns settle ordering dependencies and admit required roles ag
     });
     expect(await blocked(first, 'Required')).toMatchObject({
       cause: 'missing-parent', parentKind: 'Alternative', parentKinds: ['Alternative', 'Parent'],
-      producers: [{ unitId: turnId('Parent'), generation: 1, outcome: 'abstained' }],
+      producers: expect.arrayContaining([expect.objectContaining({ unitId: turnId('Parent'), generation: 1, outcome: 'abstained' })]),
     });
     const foreign = await detailOf('FileChild', 'key-parents-foreign');
     expect(foreign.state).toBe('succeeded');
@@ -275,3 +275,50 @@ test('working declarations and HEAD stay invisible until publication and an acce
     await owner.close();
   }
 }, 180_000);
+
+test('addressed fill checks merge waiting consumers and admit only consumers whose input exists', async () => {
+  const { owner, run, rows } = await open(fixture('addressed-check'));
+  try {
+    const runId = 'addressed-check';
+    const targets = ['First', 'Second', 'Third', 'Independent'];
+    expect((await run(targets, runId, { limits: { retries: 2, retryDelayMs: 1 } })).ok).toBe(true);
+    const detail = await readFillRunDetail(owner, runId, { now: Date.now(), detail: true });
+    if (detail === null || !('steps' in detail)) throw new Error('The run has no step projection');
+    const checks = detail.steps.filter(step => step.addedCheck !== null);
+    expect(detail.steps.filter(step => step.failure !== undefined)).toEqual([]);
+    expect(checks).toHaveLength(2);
+    const parent = checks.find(step => step.kind === 'Parent')!;
+    const other = checks.find(step => step.kind === 'Other')!;
+    const consumers = detail.steps.filter(step => step.kind === 'First' || step.kind === 'Second');
+    expect(parent).toMatchObject({
+      outcome: 'completed', attempt: 1, attemptLimit: 3,
+      addedCheck: { bySteps: consumers.map(step => step.stepKey).sort(), reason: expect.stringContaining('Parent') },
+    });
+    for (const consumer of consumers) {
+      expect(consumer.dependsOn).toContain(parent.stepKey);
+      expect(consumer.outcome).toBe('completed');
+    }
+    expect(other).toMatchObject({
+      outcome: 'insufficient-evidence', attempt: 2, attemptLimit: 3, stopRepeatReason: expect.stringContaining('same inputs and outcome'),
+      checkResult: { scope: 'Other', reason: expect.stringContaining('The source is incomplete') },
+      addedCheck: { bySteps: [detail.steps.find(step => step.kind === 'Third')!.stepKey] },
+    });
+    const progress = await readProgress(owner, runId);
+    expect(progress.filter(event => event.unitId === other.unitId && event.kind === 'unit-admitted')).toHaveLength(1);
+    expect(progress.some(event => event.unitId === detail.steps.find(step => step.kind === 'Third')!.unitId
+      && event.kind === 'unit-admitted')).toBe(false);
+    expect(await rows('First')).toHaveLength(1);
+    expect(await rows('Second')).toHaveLength(1);
+    expect(await rows('Third')).toHaveLength(0);
+    expect(await rows('Independent')).toHaveLength(1);
+
+    expect((await run('Independent', 'reuse-confirmed')).ok).toBe(true);
+    const plan = await readRunConfiguration(owner, 'reuse-confirmed');
+    const reused = await readFillRunDetail(owner, 'reuse-confirmed', { now: Date.now(), detail: true, stepPlan: plan?.snapshot.stepPlan });
+    if (reused === null || !('steps' in reused)) throw new Error('The reused run has no step projection');
+    expect(reused.steps.find(step => step.kind === 'Independent')?.reuse).toMatchObject({ runId, outcome: 'completed' });
+    expect(reused.steps.every(step => step.addedCheck === null)).toBe(true);
+  } finally {
+    await owner.close();
+  }
+});

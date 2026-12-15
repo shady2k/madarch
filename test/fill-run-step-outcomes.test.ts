@@ -293,3 +293,36 @@ test('a scheduled retry keeps its cause while it waits and after it starts', asy
     expect(await stepOf(owner, runId)).toMatchObject({ attempt: 2, attemptLimit: 2, attemptReason: cause });
   } finally { await owner.close(); }
 });
+
+test('an exhausted addressed check reports its failure when the run stops before readmission', async () => {
+  const owner = await createTestDatabaseOwner();
+  const runId = 'exhausted-check';
+  const checkId = 'fixture:check';
+  const checkUnit = `${stage}/${checkId}`;
+  const reason = 'The producer stopped responding.';
+  try {
+    await seed(owner, runId);
+    await createUnit(owner, { runId, unitId: checkUnit, product: 'fixture', stageId: stage, scopeKey: checkId, at: 7, inputsDigest: 'fixture', retries: 0 });
+    await writeOrchestration(owner, async tx => {
+      await recordUnitPlanIn(tx, {
+        runId, unitId: checkUnit, generation: 1, stageId: stage, stageUnitId: checkId, scope: kind,
+        stagePosition: 0, planPosition: 1, at: 7,
+        addressedCheck: { producer: 'fixture:parent', by: [id], reason: 'A required result is missing.', evidence: 'fixture' },
+      });
+      for (const event of [
+        { type: 'admit', generation: 1, at: 8 },
+        { type: 'start', generation: 1, fence: 0, at: 9 },
+        { type: 'fail', generation: 1, fence: 0, at: 10, cause: 'retries-exhausted' },
+      ] as const) {
+        expect((await advanceUnitIn(tx, { unitId: checkUnit, event })).ok).toBe(true);
+      }
+    });
+    await appendProgress(owner, { runId, stage, unitId: checkUnit, generation: 1, at: 10, kind: 'unit-failed', summary: reason });
+    expect((await advanceRun(owner, { runId, event: { type: 'fail', cause: 'budget-exhausted', detail: 'The run budget was exhausted.', at: 11 } })).ok).toBe(true);
+    const detail = await readFillRunDetail(owner, runId, { now: 20, detail: true, stepPlan });
+    if (detail === null || !('steps' in detail)) throw new Error('Missing steps');
+    expect(detail.steps.find(step => step.unitId === checkUnit)).toMatchObject({
+      outcome: 'failure', attempt: 1, attemptLimit: 1, stopRepeatReason: reason,
+    });
+  } finally { await owner.close(); }
+});

@@ -3,9 +3,10 @@ import { RUN_JOB_HEARTBEAT_SECONDS, UNIT_JOB_ATTEMPT_SECONDS } from './queue-lim
 /** Queue-driven fill scheduling. Accepted graph operations commit immediately; terminal receipts settle claims. */
 import { DEFAULT_SPLIT_BOUNDS } from './stage.js';
 import type {StageContext,StageExecutionResult,StageGraphReader,ResolvedStageConfiguration,DeferredOperationRef,ReplayDeferredResult} from './stage.js';
+import { addressedCheckId, addressedCheckProducer } from '../model/fill-addressed-check.js';
 import { canonicalJsonDigest } from '../model/canonical.js';
 import { errorText } from '../model/error-text.js';
-import { producerSucceeded, producerClean } from './producer-outcomes.js';
+import { producerSucceeded, producerClean, type ProducerOutcomeDraft } from './producer-outcomes.js';
 import { failedUnitSkipCause, missingParentReason, producerBlockReason } from './wait-cause.js';
 import { ClosureRefusal } from '../plugin/closure-refusal.js';
 import { ContractRefusal } from '../plugin/results.js';
@@ -22,7 +23,7 @@ import { SnapshotError } from '../plugin/repository-snapshot.js';
 import { FINAL_RUN_STATES, isFinalRunState, isFinalUnitState, runPhaseOf, type UnitAdvanceEvent, type UnitChildOutcome, type UnitFailedChildPolicy, type UnitRetryCause, type UnitState } from './fsm.js';
 import { UnitBoundStop } from './unit-bound.js';
 import {
-  writeOrchestration,
+  writeOrchestration, snapshotTransaction,
   type OrchestratorDatabase,
   appendProgress, recordInheritedUnitIn, readSealedChildrenIn,
   appendProgressIn, appendProgressBatchIn, recordUnitReadBatchIn, unitPlanIn, type FillProgressEvent,
@@ -41,7 +42,7 @@ import {
   recordUnitReads,
   recordRunConfigurationIn, recordRunStagePlannedIn,
   recordRunBoundsIn, readRunBounds, readRunBoundsIn, type RunBounds,
-  recordUnitPlanIn,
+  recordUnitPlanIn, recordAddressedCheckIn,
   readRunPauseSettingIn, recordRunPauseSettingIn, clearRunControlIn,
   sealSplitIn,
   writeFillEndIfAbsent,
@@ -1238,6 +1239,7 @@ interface AdmissionOutcome {
    * pass that blocked a unit moved the run even though it admitted nothing (ALX-2118).
    */
   readonly blockedNow: number;
+  readonly checksPlanned: number;
 }
 
 /** What a run's barrier found in the roots it waits for: ready with the generations it confirmed, still waiting, or a root that ended un-successfully. */
@@ -1353,12 +1355,69 @@ async function plannedParentRolesIn(
   }));
 }
 
+function addressedEvidence(inputs: string, result: ProducerOutcomeDraft): string {
+  return canonicalJsonDigest([inputs, result.outcome, result.end ?? null, result.produced, result.problems ?? 0]);
+}
+
+/** Reuse the ordinary unit plan and admission queue. The run identity keeps this evidence out of later plans. */
+async function planAddressedCheckIn(
+  orchestrator: FillOrchestrator, tx: OwnerTransaction,
+  options: {
+    readonly run: RunRecord; readonly at: number; readonly sourcePlan: UnitPlanRecord; readonly consumer: string;
+    readonly currentPlans: ReadonlyMap<string, UnitPlanRecord>; readonly evidence: string;
+  },
+): Promise<{
+  readonly waiting: boolean;
+  readonly event?: FillProgressEvent;
+  readonly result?: { readonly unitId: string; readonly generation: number; readonly outcome: string };
+} | undefined> {
+  const { run, at, sourcePlan, consumer, currentPlans } = options;
+  const { stageId, stageUnitId: producer, scope, stagePosition } = sourcePlan;
+  const key = canonicalJsonDigest([run.runId, producer, scope]);
+  const stageUnitId = addressedCheckId(key, producer);
+  const unitId = unitIdFor(stageId, stageUnitId);
+  const existing = currentPlans.get(unitId);
+  if (existing !== undefined) {
+    const check = existing.addressedCheck!;
+    const unit = await readUnitIn(tx, unitId);
+    if (unit === null) raise(`addressed check ${unitId} has a plan but no unit`);
+    const waiting = !isFinalUnitState(unit.state) && unit.state !== 'blocked';
+    const by = check.by.includes(consumer) ? check.by : [...check.by, consumer].sort(byCodePoint);
+    const result = waiting ? undefined : (await readProducerOutcomesIn(tx, { unitId, generation: unit.generation })).at(-1);
+    const stopReason = check.stopReason ?? (waiting ? undefined
+      : unit.context.retriesLeft === 0 ? `The check reached its attempt limit without supplying the required ${scope} input.`
+      : `The check settled without supplying the required ${scope} input.`);
+    if (by !== check.by || stopReason !== check.stopReason) await recordAddressedCheckIn(tx, unitId, unit.generation, {
+      ...check, by, ...(stopReason === undefined ? {} : { stopReason }),
+    });
+    return { waiting, ...(result === undefined ? {} : { result }) };
+  }
+  const bounds = await readRunBoundsIn(tx, run.runId);
+  if (bounds.maxUnits !== null && bounds.plannedUnits >= bounds.maxUnits) return undefined;
+  const cache = await cacheKeyFor(orchestrator, { stageId, stageUnitId, unitId, scope, generation: 1 });
+  const unit = await createUnitIn(tx, {
+    unitId, runId: run.runId, product: orchestrator.product, stageId, scopeKey: stageUnitId,
+    inputsDigest: cache.digest, retries: bounds.retries ?? orchestrator.limits.retries, at,
+  });
+  const reason = `The required ${scope} input is missing after its producer settled.`;
+  const lastPosition = [...currentPlans.values()].reduce((last, plan) => plan.stageId === stageId ? Math.max(last, plan.planPosition) : last, 0);
+  await recordUnitPlanIn(tx, {
+    unitId, generation: unit.generation, runId: run.runId, stageId, stageUnitId, scope, stagePosition,
+    planPosition: lastPosition + 1, at, cacheVersions: cache.versions, addressedCheck: { producer, by: [consumer], reason, evidence: options.evidence },
+  });
+  await recordRunBoundsIn(tx, { ...bounds, runId: run.runId, plannedUnits: bounds.plannedUnits + 1 });
+  const event = await appendProgressIn(tx, {
+    runId: run.runId, at, stage: stageId, unitId, generation: unit.generation, kind: 'unit-planned', summary: reason,
+  });
+  return { waiting: true, event };
+}
+
 export async function admitUnits(orchestrator: FillOrchestrator, options: { readonly runId: string }, state?: RunStateReader): Promise<AdmissionOutcome> {
   const database = orchestrator.database;
   const at = orchestrator.clock();
   const run = (state === undefined ? await readRun(database, options.runId) : (await state()).run);
   if (run === null) raise(`no run ${options.runId} is recorded: a run is created before it admits anything`);
-  if (run.state !== 'running') return { run, admitted: [], waitingForSlot: [], refused: [], admittedNow: 0, blockedNow: 0 };
+  if (run.state !== 'running') return { run, admitted: [], waitingForSlot: [], refused: [], admittedNow: 0, blockedNow: 0, checksPlanned: 0 };
   const graph = await currentGraph(orchestrator, run.runId);
   const snapshot = state === undefined ? undefined : await state();
   const units = snapshot === undefined ? await readRunUnits(database, run.runId) : snapshot.units;
@@ -1388,6 +1447,7 @@ export async function admitUnits(orchestrator: FillOrchestrator, options: { read
   // admission, so this is an early answer and never the decision.
   let held = 0;
   let blocked = 0;
+  let checksPlanned = 0;
   const heldByStage = new Map<string, number>();
   const unitsById = new Map(units.map((unit) => [unit.unitId, unit]));
   const statesByUnit = new Map(units.map((unit) => [unit.unitId, unit.state]));
@@ -1453,6 +1513,7 @@ export async function admitUnits(orchestrator: FillOrchestrator, options: { read
     }
     const priority = ordered.length - index;
     let admissionEvent: FillProgressEvent | undefined;
+    const checkEvents: FillProgressEvent[] = [];
     const outcome = await ownTransaction(here(), orchestrator, `admitUnit(${unit.unitId}/${unit.generation})`, ['node','edge','assertion'], async (executor) => {
       // The run's own row is taken first: two admission passes of one run are serialized here, so the
       // limits are counted and the step taken under one lock and a slot can never be given twice.
@@ -1481,7 +1542,10 @@ export async function admitUnits(orchestrator: FillOrchestrator, options: { read
       if (scheduling !== undefined && scheduling.reuseAcrossRuns === false) {
         // A unit its stage does not carry between runs is the run's barrier: its dependencies are the roots of THIS
         // run's plan or the published generations it recorded as inherited, answered by their recorded completion.
-        const readiness = await barrierReadinessIn(executor, { runId: run.runId, stageId: unit.stageId, roots: scheduling.after });
+        const checks = [...currentPlans.values()].filter(plan => plan.stageId === unit.stageId && plan.addressedCheck !== undefined);
+        const readiness = await barrierReadinessIn(executor, {
+          runId: run.runId, stageId: unit.stageId, roots: [...scheduling.after, ...checks.map(plan => plan.stageUnitId)],
+        });
         if (readiness.state === 'waiting') return { admitted: false as const, why: 'dependencies' as const };
         // The generations the barrier confirmed are recorded with its own row: the sweep reads them back to tell when a
         // root moved on to another generation, which is work this answer never covered.
@@ -1492,6 +1556,7 @@ export async function admitUnits(orchestrator: FillOrchestrator, options: { read
         const { strict, parents, gated } = admissionDependencies({ ...scheduling, requiredParents: roles });
         let failedParent: string | undefined;
         const parentOutcomes = new Map<string, { unitId: string; generation: number; outcome: string }>();
+        const checkable = new Map<string, { unit: UnitRecord; result: ProducerOutcomeDraft }>();
         for (const dependency of gated) {
           const dependencyId = unitIdFor(unit.stageId, dependency);
           const previous=await readUnitIn(executor,dependencyId);
@@ -1508,6 +1573,11 @@ export async function admitUnits(orchestrator: FillOrchestrator, options: { read
             || (state === 'published' && unit.stageId === 'plugin-turns'
               && (latest === undefined || (!producerSucceeded(latest.outcome) && !(parent && !strict.has(dependency) && latest.outcome === 'abstained'))));
           const outcome = latest?.outcome ?? state ?? 'unknown';
+          const originalOutcome = latest?.sourceOutcome ?? latest?.outcome;
+          if (parent && previous !== null && latest !== undefined && !failed
+            && (!producerClean(latest) || originalOutcome === 'completed' || originalOutcome === 'unchanged')) {
+            checkable.set(dependency, { unit: previous, result: { ...latest, outcome: originalOutcome ?? latest.outcome } });
+          }
           if (parent && (failed || (state === 'published' && latest !== undefined))) {
             parentOutcomes.set(dependency, { unitId: dependencyId, generation, outcome });
           }
@@ -1528,13 +1598,28 @@ export async function admitUnits(orchestrator: FillOrchestrator, options: { read
         for (const parent of roles) {
           if (parent.producers.length === 0) continue;
           const found = await (stage.requiredParentAvailable?.(executor, parent.kinds) ?? activeParentExistsIn(executor, parent.kinds));
-          if (!found) {
-            const reason = missingParentReason(parent.kinds, parent.producers.flatMap(producer => {
-              const outcome = parentOutcomes.get(producer);
-              return outcome === undefined ? [] : [outcome];
-            }));
-            return await blockBeforeEnqueue(reason);
+          if (found) continue;
+          const checks = [];
+          for (const producer of parent.producers) {
+            const eligible = checkable.get(producer);
+            if (eligible === undefined || unit.stageId !== 'plugin-turns' || currentPlan === undefined
+              || addressedCheckProducer(currentPlan.stageUnitId) !== currentPlan.stageUnitId) continue;
+            const { unit: previous, result } = eligible;
+            const sourcePlan = currentPlans.get(previous.unitId) ?? await unitPlanIn(executor, previous.unitId, previous.generation);
+            if (sourcePlan === null) continue;
+            const answer = await planAddressedCheckIn(orchestrator, executor, {
+              run, at, sourcePlan, consumer: currentPlan.stageUnitId.split('#')[0]!, currentPlans, evidence: addressedEvidence(previous.inputsDigest, result),
+            });
+            if (answer === undefined) continue;
+            if (answer.event !== undefined) checkEvents.push(answer.event);
+            checks.push(answer);
           }
+          if (checks.some(check => check.waiting)) return { admitted: false as const, why: 'dependencies' as const };
+          const causal = parent.producers.flatMap(producer => {
+            const outcome = parentOutcomes.get(producer);
+            return outcome === undefined ? [] : [outcome];
+          });
+          return await blockBeforeEnqueue(missingParentReason(parent.kinds, [...causal, ...checks.flatMap(check => check.result ?? [])]));
         }
         if (failedParent !== undefined) return await blockBeforeEnqueue(failedParent);
       }
@@ -1562,6 +1647,8 @@ export async function admitUnits(orchestrator: FillOrchestrator, options: { read
       admissionEvent = await appendProgressIn(executor, { runId: run.runId, at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-admitted', summary: `admitted ${unit.unitId} at priority ${priority}${jobId === null ? ' (its job was already queued)' : ''}` });
       return { admitted: true as const, jobId };
     });
+    for (const event of checkEvents) await orchestrator.sink?.(event);
+    checksPlanned += checkEvents.length;
     if (admissionEvent !== undefined) await orchestrator.sink?.(admissionEvent);
     if (!outcome.admitted) {
       if (outcome.why === 'refused') refused.push({ unitId: unit.unitId, code: outcome.refusal.code, reason: outcome.refusal.reason });
@@ -1585,7 +1672,7 @@ export async function admitUnits(orchestrator: FillOrchestrator, options: { read
     admitted.push({ unitId: unit.unitId, generation: unit.generation, stageId: unit.stageId, priority, jobId: outcome.jobId });
 
   }
-  return { run, admitted, waitingForSlot, refused, admittedNow: admitted.length, blockedNow: blocked };
+  return { run, admitted, waitingForSlot, refused, admittedNow: admitted.length, blockedNow: blocked, checksPlanned };
 }
 
 
@@ -2065,7 +2152,7 @@ async function attemptUnitPhases(
   try {
     for (const event of startEvents) await orchestrator.sink?.(event);
 
-    let producerOutcome:import('./producer-outcomes.js').ProducerOutcomeDraft|undefined;
+    let producerOutcome: ProducerOutcomeDraft | undefined;
     const notes: { note: string; fraction: number | null; at: number }[] = [];
     const reader = await orchestrator.graph(unitRef(unit, plan));
     // The graph this attempt's stage reads through: every read is recorded as the generation's dependency, and the
@@ -2174,6 +2261,7 @@ async function attemptUnitPhases(
       const finalizerPlanned = stage.finalizesDeferred === undefined ? undefined
         : (await readUnit(database, unitIdFor(unit.stageId, stage.finalizesDeferred)))?.runId === unit.runId;
       context = {
+        ...(plan.addressedCheck === undefined ? {} : { addressedCheck: { scope: plan.scope, reason: plan.addressedCheck.reason } }),
         ...(finalizerPlanned === undefined ? {} : { finalizerPlanned }),
         ...(inapplicableParentKinds === undefined ? {} : { inapplicableParentKinds }),
         ...{operationSourceUid:immediate.sourceUid,operationUnitUid:immediate.unitUid,executeOperation:<Result>(key:string,request:unknown,apply:(tx:import('../history-types.js').OuterTransaction,context:import('../graph/operation-host.js').OperationWriteContext)=>Promise<Result>,preconditions?:readonly import('../graph/operation-host.js').OperationPrecondition[],agentSubmission?:true)=>immediate.host.execute({key,request,...(preconditions===undefined?{}:{preconditions}),...(agentSubmission===undefined?{}:{agentSubmission})},apply)},
@@ -2300,6 +2388,26 @@ async function attemptUnitPhases(
       return await splitAttempt(orchestrator, { unit: started.record, plan, fence, job: request.job, children: result.children, ...(result.plan === undefined ? {} : { splitPlan: result.plan }) });
     }
 
+    let stopCheck: string | undefined;
+    if (plan.addressedCheck !== undefined && producerOutcome !== undefined && !producerClean(producerOutcome)) {
+      const found = await snapshotTransaction(database, tx =>
+        stage.requiredParentAvailable?.(tx, [plan.scope]) ?? activeParentExistsIn(tx, [plan.scope]));
+      if (!found) {
+        const evidence = addressedEvidence(started.record.inputsDigest, producerOutcome);
+        if (evidence === plan.addressedCheck.evidence) {
+          stopCheck = `The same inputs and outcome provided no new evidence for the required ${plan.scope} input.`;
+        } else if (started.record.context.retriesLeft === 0) {
+          stopCheck = `The check reached its attempt limit without supplying the required ${plan.scope} input.`;
+        } else {
+          const reason = `The check found different evidence, but the required ${plan.scope} input is still missing.`;
+          return await retryAttempt(orchestrator, {
+            unit: started.record, fence, job: request.job, cause: 'check-evidence-changed',
+            reason, summary: reason, addressedEvidence: evidence,
+          });
+        }
+      }
+    }
+
     {
       const immediate=attemptOperations ?? await orchestrator.operations.open({unit,plan,job:request.job,queue:orchestrator.queue});
       const terminal={unitId:unit.unitId,generation:unit.generation};
@@ -2308,6 +2416,7 @@ async function attemptUnitPhases(
         await immediate.host.execute({key:'complete',request:terminal,completion:{output:terminal,enqueue:[],...(producerOutcome===undefined?{}:{outcome:producerOutcome})}},async (tx,writeContext)=>{
           const step=await advanceUnitIn(tx,{unitId:unit.unitId,event:{type:'complete',at:orchestrator.clock(),generation:unit.generation,fence}},writeContext);
           if(!step.ok)throw new Error(`${new URL(import.meta.url).pathname}:1850: TERMINAL_CONFLICT ${step.refusal.reason}`);
+          if (stopCheck !== undefined) await updateAddressedCheckIn(tx, plan, { stopReason: stopCheck });
           published=await appendProgressIn(tx,{runId:unit.runId,at:orchestrator.clock(),stage:unit.stageId,unitId:unit.unitId,generation:unit.generation,kind:'unit-published',summary:`${unit.unitId} completed; accepted operations remain visible`});
           return {completed:true};
         });
@@ -2403,10 +2512,17 @@ async function claimLapsed(orchestrator: FillOrchestrator, unit: UnitRecord, job
   return { claimed: true, unitId: unit.unitId, generation: unit.generation, result: 'refused', refusal, job: ended.settledJob ? 'completed' : 'none' };
 }
 
+async function updateAddressedCheckIn(tx: SqlExecutor, plan: UnitPlanRecord, update: { evidence?: string; stopReason?: string }): Promise<void> {
+  // Admission may have attached more consumers while this attempt was running.
+  const latest = await unitPlanIn(tx, plan.unitId, plan.generation);
+  if (latest?.addressedCheck === undefined) raise(`no addressed check recorded for ${plan.unitId}/${plan.generation}`);
+  await recordAddressedCheckIn(tx, plan.unitId, plan.generation, { ...latest.addressedCheck, ...update });
+}
+
 /** Sends one attempt into a retry wait, or fails the generation when no retry is left. */
 async function retryAttempt(
   orchestrator: FillOrchestrator,
-  request: { readonly unit: UnitRecord; readonly fence: number; readonly job: ClaimedJob<{ unitId: string; generation: number }>; readonly cause: UnitRetryCause; readonly reason: string; readonly summary: string },
+  request: { readonly unit: UnitRecord; readonly fence: number; readonly job: ClaimedJob<{ unitId: string; generation: number }>; readonly cause: UnitRetryCause; readonly reason: string; readonly summary: string; readonly addressedEvidence?: string },
 ): Promise<WorkOutcome> {
   const unit = request.unit;
   const at = orchestrator.clock();
@@ -2435,6 +2551,7 @@ async function retryAttempt(
     await operation.host.execute({key:`retry:${unit.context.attempt}`,request:{cause:request.cause,reason:request.reason},completion:{unitState:'retry_wait',output:{reason:request.reason},enqueue:[{queue:orchestrator.queueName,data:{unitId:unit.unitId,generation:unit.generation},singletonKey:unit.unitId,startAfter:new Date(retryAt)}]}},async(tx,writeContext)=>{
       const step=await advanceUnitIn(tx,{unitId:unit.unitId,event:{type:'retry',at,generation:unit.generation,cause:request.cause,retryAt,fence:request.fence}},writeContext);
       if(!step.ok)throw new Error(`${new URL(import.meta.url).pathname}:1750: RETRY_CONFLICT ${step.refusal.reason}`);
+      if (request.addressedEvidence !== undefined) await updateAddressedCheckIn(tx, plan, { evidence: request.addressedEvidence });
       stored=await appendProgressIn(tx,{ runId: unit.runId, at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-retried', summary: `${request.summary}; the attempt is retried at ${retryAt}` });
       return true;
     });
@@ -3434,7 +3551,7 @@ export async function invalidateStaleUnits(orchestrator: FillOrchestrator, optio
   for (const unit of own) {
     if (!LIVE_STATES.includes(unit.state) && unit.state !== 'published') continue;
     const plan = plans.get(unit.unitId);
-    if (plan === undefined) continue;
+    if (plan === undefined || addressedCheckProducer(plan.stageUnitId) !== plan.stageUnitId) continue;
     if (unit.state === 'published') {
       // Every part of the key: the inputs and versions, and every read the publication recorded.
       const verdict = await generationFresh(orchestrator, unit);
@@ -3507,7 +3624,7 @@ async function propagatedUnits(
   const enabled = new Set(graph.order);
   const published = await readProductUnits(orchestrator.database, { product: orchestrator.product, state: 'published' });
   const ownIds = new Set(options.own.map((unit) => unit.unitId));
-  const candidates = published.filter((unit) => !ownIds.has(unit.unitId) && enabled.has(unit.stageId));
+  const candidates = published.filter((unit) => !ownIds.has(unit.unitId) && enabled.has(unit.stageId) && addressedCheckProducer(unit.scopeKey) === unit.scopeKey);
   if (candidates.length === 0) return [];
   // The kinds this run published: the `produces` of every stage whose units stand published in it.
   const movedKinds = new Set<string>();
@@ -3735,7 +3852,7 @@ export async function schedulerPass(orchestrator: FillOrchestrator, options: { r
     stale: stale.invalidated.length,
     settlement,
     refused,
-    moved: admission.admittedNow > 0 || admission.blockedNow > 0 || swept.swept.length > 0 || stale.invalidated.length > 0 || (wave.outcome === 'planned' && wave.planned) || (settlement.outcome !== 'waiting' && settlement.outcome !== 'unchanged'),
+    moved: admission.admittedNow > 0 || admission.blockedNow > 0 || admission.checksPlanned > 0 || swept.swept.length > 0 || stale.invalidated.length > 0 || (wave.outcome === 'planned' && wave.planned) || (settlement.outcome !== 'waiting' && settlement.outcome !== 'unchanged'),
     guarded,
     reused: waveReused,
     foundNothing: waveFoundNothing,

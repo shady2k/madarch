@@ -1,3 +1,4 @@
+import { addressedCheckProducer } from '../model/fill-addressed-check.js';
 /**
  * The plugin turn (decision 0035, items 1, 6, 9, 15 and 16): one fill step that runs each plugin
  * the product holds for a kind, once for the kind. A unit is not a path: the plugin asks its host
@@ -76,6 +77,7 @@ export type GraphOwner = Parameters<typeof producerEntities>[0];
 /** What the plugin turn reads: the product's manifest, its lock, its checkouts and the graph the fill writes. */
 export interface PluginTurnWiring {
   readonly declarations?: ExecutableDeclarations;
+  readonly addressedCheck?: StageContext['addressedCheck'];
   readonly sourceUid?: string;
   /**
    * Whether THIS run's plan holds the finalizing barrier (decision 0027, the stage barrier). A final `facts.apply` is
@@ -416,10 +418,11 @@ function evidenceDeclarations(manifest: KindsManifest): EvidenceDeclaration[] {
 
 /** The unit a worker re-derives from its id, against the manifest it reads itself. */
 function unitOf(wiring: PluginTurnWiring, id: string): PluginTurnUnit {
-  const cut = id.indexOf(':');
+  const producerId = addressedCheckProducer(id);
+  const cut = producerId.indexOf(':');
   if (cut < 0) throw new Error(`${import.meta.path}:1: the unit id ${JSON.stringify(id)} is no plugin turn: it is <plugin>:<kind>`);
-  const rest = id.slice(cut + 1).split('#')[0]!;
-  const plugin = wiring.manifest.plugins?.get(id.slice(0, cut));
+  const rest = producerId.slice(cut + 1).split('#')[0]!;
+  const plugin = wiring.manifest.plugins?.get(producerId.slice(0, cut));
   const lock = plugin === undefined ? undefined : wiring.locks.get(plugin.id);
   const at = rest.indexOf('@');
   const kindName = at < 0 ? rest : rest.slice(0, at);
@@ -446,9 +449,10 @@ function entityIdOf(wiring: PluginTurnWiring, kind: string, key: import('../plug
 
 async function producerOwnFacts(wiring: Pick<PluginTurnWiring, 'owner' | 'manifest' | 'contract' | 'sourceUid'>,
   query: Parameters<NonNullable<GraphAnswerer['ownFacts']>>[0], scope?: Parameters<typeof producerFacts>[5]) {
-  const separator = query.unitId.indexOf(':');
-  const producer = query.unitId.slice(0, separator);
-  const kindName = query.unitId.slice(separator + 1).split('@')[0]!.split('#')[0]!;
+  const producerId = addressedCheckProducer(query.unitId);
+  const separator = producerId.indexOf(':');
+  const producer = producerId.slice(0, separator);
+  const kindName = producerId.slice(separator + 1).split('@')[0]!.split('#')[0]!;
   const plugin = wiring.manifest.plugins?.get(producer);
   const kind = wiring.manifest.kinds.get(kindName);
   if (separator < 0 || plugin === undefined || kind === undefined || !fills(plugin, kind)) throw new Error(`${import.meta.path}:218: invalid own-facts unit ${query.unitId}`);
@@ -1666,7 +1670,9 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
             }))))
         : { contract: outputs, kinds: [unit.kind], kind: unit.kind, files: [] };
       const inventoryDigests = await publishedInventories(wiring, unit, supportOutputs, codePins, runId);
-      const request = { unitId: id, kind: unit.kind.name, key: { pattern: patterns[0] ?? '' }, inputs: catalogueAgent && agentInputs !== undefined ? agentInputs : { ...(agentInputs ?? { ...(patterns[0] === undefined ? {} : { pattern: patterns[0] }), patterns: [...patterns] }), ...(companionSelection === undefined ? {} : { companionSelection }),
+      const checkInput = wiring.addressedCheck === undefined ? {} : { addressedCheck: wiring.addressedCheck };
+      const request = { unitId: id, kind: unit.kind.name, key: { pattern: patterns[0] ?? '' }, inputs: catalogueAgent && agentInputs !== undefined ? { ...agentInputs, ...checkInput } : {
+        ...checkInput, ...(agentInputs ?? { ...(patterns[0] === undefined ? {} : { pattern: patterns[0] }), patterns: [...patterns] }), ...(companionSelection === undefined ? {} : { companionSelection }),
         ...(vertexSelection === undefined ? {} : { vertexSelection }),
         ...(inventoryDigests === undefined ? {} : { inventoryDigests }),
         ...(incompleteFiles ? { incompleteFiles } : {}), contract: outputs, edgeOutputs, outputKinds: outputOrder, declaredKeyEdges, repositories: repositoryInputs.repositories, ...(product === undefined ? {} : { product: { kind: product.kind, key: product.key } }), ...(unit.kind.classes === undefined ? {} : { classRules: unit.kind.classes }), ...(exclude === undefined ? {} : { exclude }), ...(wiring.paths === undefined ? {} : { paths: [...wiring.paths] }), ...(partition?.keys === undefined ? {} : { keys: partition.keys }), ...(partition?.data === undefined ? {} : { partitionData: partition.data }), ...(edgeRange === undefined ? {} : { partitionEdgeRange: edgeRange }), ...(partition?.retired === true ? { partitionRetired: true } : {}), ...(wiring.finalReconciliation === true ? { finalReconciliation: true } : {}) } };
@@ -2008,7 +2014,7 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
       if (id.startsWith(MISSING_KIND_UNIT)) return { after: [], group: id, concurrency: 1 };
       const unit = unitOf(wiring, id);
       const plan = declarationPlan;
-      return pluginTurnScheduling(wiring, plan, refreshes, withoutSource, id, unit.plugin.id, unit.kind.name, edgeOnlyOutput(unit) !== undefined);
+      return pluginTurnScheduling(wiring, plan, refreshes, withoutSource, addressedCheckProducer(id), unit.plugin.id, unit.kind.name, edgeOnlyOutput(unit) !== undefined);
     },
     async requiredParentAvailable(tx, kinds) {
       const file = resolveFileText(wiring.manifest).kind;
@@ -2043,6 +2049,7 @@ export function createPluginTurnStage(wiring: PluginTurnWiring): FillStage {
     async execute(unit, context) {
       const scopedWiring: PluginTurnWiring = {
         ...wiring,
+        addressedCheck: context.addressedCheck,
         // What the run's plan says decides: a plan without the finalizing barrier admits no final batch (ALX-2107).
         finalReconciliation: context.finalizerPlanned ?? wiring.finalReconciliation,
         ...(wiring.agentUsage === undefined ? {} : { agentUsage: {
