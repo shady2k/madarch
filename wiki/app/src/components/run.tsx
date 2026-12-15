@@ -707,7 +707,7 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
   const refusedBeforeExecution = run.phase === 'failed' && run.units.length === 0 ? run.message?.trim() : undefined;
   const emptyWords = t(terminal ? 'knowledge.fillRun.noUnits' : 'knowledge.fillRun.planning');
   // The run's own headline is what it wrote in entities, never the engine's work units (madarch-64o5.106).
-  const resultWords = run.units.length === 0 && !refusedBeforeExecution ? emptyWords
+  const resultWords = run.units.length === 0 && run.phase !== 'failed' && run.phase !== 'stopped' ? emptyWords
     : terminal ? runResultWords(run, agentOf, labelOf, t) : t('knowledge.fillRun.active');
   const agentUsage = run.agentUsage;
   // The run's spend as the kit's segmented bar draws it (ALX-3474): a report keeps its four categories, an estimate wears
