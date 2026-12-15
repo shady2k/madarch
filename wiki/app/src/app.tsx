@@ -179,6 +179,7 @@ export function App(): ReactElement {
   const highlightTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const navigationRequest = useRef(0);
   const [refreshFailed, setRefreshFailed] = useState(false);
+  const [failedNavigation, setFailedNavigation] = useState<string | null>(null);
   const [updated, setUpdated] = useState(0);
   const [failure, setFailure] = useState<Failure | null>(null);
   // The graph answered NO_MANIFEST: a product whose kinds manifest a fill has still to write (madarch-64o5.133).
@@ -303,7 +304,10 @@ export function App(): ReactElement {
       setNoManifest(false);
       setRefreshFailed(false);
       setBootstrap(read.bootstrap);
-      if (request === navigationRequest.current) setNavigation(read.navigation ?? null);
+      if (request === navigationRequest.current) {
+        setFailedNavigation(null);
+        setNavigation(read.navigation ?? null);
+      }
       setLastDataAt(Date.now());
       await adoptProductLanguage(read.bootstrap.language);
     });
@@ -316,13 +320,14 @@ export function App(): ReactElement {
       const read = await readNavigation(base, language, signal);
       if (signal.aborted || request !== navigationRequest.current) return;
       if (read.navigation === undefined) {
-        if (read.offline !== true) setRefreshFailed(true);
+        setFailedNavigation(frameKey);
         return;
       }
+      setFailedNavigation(null);
       setNavigation(read.navigation);
       setLastDataAt(Date.now());
     });
-  }, [base, language, queueNavigation, ready, streamOpened]);
+  }, [base, frameKey, language, queueNavigation, ready, streamOpened]);
 
   // The probe that lifts the calm state: the product read the server answers first, without touching the graph.
   useEffect(() => setConnectionProbe(async () => {
@@ -378,10 +383,10 @@ export function App(): ReactElement {
     setBusy(false);
   }, [readKey]);
 
-  const ask = useCallback((composition: PageComposition, variables: Record<string, unknown>, background: boolean): void => {
+  const ask = useCallback((composition: PageComposition, variables: Record<string, unknown>, requestedInBackground: boolean): void => {
     if (!ready) return;
     latestAsk.current = { key: readKey, composition, variables };
-    queuePage(async (signal) => {
+    queuePage(async (signal, background) => {
       if (!background) setBusy(true);
       const answer = await postQuery<Record<string, unknown>>(base, composition.operation, variables, signal);
       if (signal.aborted) return;
@@ -418,7 +423,7 @@ export function App(): ReactElement {
       const missing = address.page.id !== undefined && header !== undefined && data[header.id] === null;
       setFailure(missing ? { address: route, message: t('authored.missingEntity') } : null);
       setLoaded({ composition, variables, data, address: route, reader, missing, ...(subject === undefined ? {} : { subject }) });
-    });
+    }, requestedInBackground);
   }, [address, base, bootstrap, loadBootstrap, queuePage, readKey, reader, ready, route, t]);
 
   // One page view, one operation: the page is composed from the bootstrap and the address, then asked once.
@@ -493,8 +498,11 @@ export function App(): ReactElement {
     const previous = lastRecovery.current;
     if (previous.recovery === connection.recovery) return;
     lastRecovery.current = { generation: connection.generation, recovery: connection.recovery };
-    if (connection.generation === previous.generation && failedPage.current === readKey) refreshPage();
-  }, [connection.generation, connection.recovery, readKey, refreshPage]);
+    // An HTTP recovery already queues a bootstrap read, which also reads the navigation.
+    if (connection.generation !== previous.generation) return;
+    if (failedNavigation === frameKey) refreshNavigation();
+    if (failedPage.current === readKey) refreshPage();
+  }, [connection.generation, connection.recovery, failedNavigation, frameKey, readKey, refreshNavigation, refreshPage]);
 
   const replyToNotice = useCallback((notice: ChangeNotice): void => {
     const unknown = notice.moved === undefined && notice.kinds === undefined && notice.structure !== true;
@@ -519,10 +527,10 @@ export function App(): ReactElement {
       }, 2000);
     }
     if (fact) refreshNavigation();
-    if (unknown || (fact && !['run', 'runs', 'prepare'].includes(address.page.template ?? '')) || (address.home && noticeMoves(notice, 'run'))) {
+    if (unknown || (fact && !['run', 'runs', 'prepare'].includes(address.page.template ?? ''))) {
       refreshPage();
     }
-  }, [address.home, address.page.template, loadBootstrap, problems.reload, refreshNavigation, refreshPage]);
+  }, [address.page.template, loadBootstrap, problems.reload, refreshNavigation, refreshPage]);
 
   // The first snapshot arrives after the server starts listening, so a commit before subscription is in the first read.
   useChangeStream(base, replyToNotice, ready, () => { setStreamOpened(true); });
@@ -700,7 +708,7 @@ export function App(): ReactElement {
             <ShellScroll data-testid="shell-content" ref={scroll}>
               <ShellDocument>
                 <ShellContent data-testid="wiki-main" tabIndex={-1}>
-                  <ConnectionBanner lastDataAt={lastDataAt} refreshFailed={refreshFailed} />
+                  <ConnectionBanner lastDataAt={lastDataAt} refreshFailed={refreshFailed || failedNavigation === frameKey} />
                   <ShellUpdate count={updated} label={t('connection.updated')} />
                   {publication === null || connection.offline ? null : <PublicationNote publication={publication} />}
                   {shownFailure === null ? null : (

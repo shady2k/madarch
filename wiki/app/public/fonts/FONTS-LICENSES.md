@@ -6,61 +6,55 @@ every shipped face, where it came from, and what madarch ships of it. The
 licence texts are copied verbatim from the upstream repositories and sit
 beside the faces they cover; they are not modified.
 
-## Inter Variable (upright)
+## Geist Variable (upright and italic)
 
-- Upstream: [rsms/inter](https://github.com/rsms/inter), release
-  [v4.1](https://github.com/rsms/inter/releases/tag/v4.1), asset `Inter-4.1.zip`,
-  file `web/InterVariable.woff2` inside that asset.
-- Shipped as: `public/fonts/InterVariable.woff2` (sha-256 starts `693b77d4f32ee9b8`).
-- Format: WOFF2 variable font, axes `opsz` 14-32 and `wght` 100-900, upright
-  only. Upstream serves latin, cyrillic, cyrillic-ext, greek and vietnamese
-  subsets from this single file; coverage was verified against the release
-  file itself (code points U+0410, U+0430, U+0401, U+0462 present).
-- Licence: SIL Open Font License 1.1, upstream
-  [`LICENSE.txt`](https://github.com/rsms/inter/blob/v4.1/LICENSE.txt),
-  shipped verbatim as `public/fonts/Inter-OFL.txt`.
+- Upstream: [vercel/geist-font](https://github.com/vercel/geist-font), release
+  [v1.10.0](https://github.com/vercel/geist-font/releases/tag/v1.10.0), asset
+  `geist-font-v1.10.0.zip`, files `geist-font/Geist/webfonts/Geist[wght].woff2`
+  and `geist-font/Geist/webfonts/Geist-Italic[wght].woff2` inside that asset.
+- Shipped as: `public/fonts/GeistVariable.woff2` (sha-256 starts
+  `67bf41ef6cef0fc7`) and `public/fonts/GeistVariable-Italic.woff2` (sha-256
+  starts `8f9705d0a8cec531`).
+- Format: WOFF2 variable font, axis `wght` 100-900. Covers latin, latin-ext
+  and cyrillic, checked against the release files (code points U+0410, U+0430,
+  U+0401 and U+0462 present).
+- Licence: SIL Open Font License 1.1, upstream `geist-font/OFL.txt` in the
+  same release, shipped verbatim as `public/fonts/Geist-OFL.txt`.
 
-## Inter Variable (italic)
+## Geist Mono Variable (upright and italic)
 
-- Upstream: same release as above, file `web/InterVariable-Italic.woff2` inside
-  `Inter-4.1.zip`.
-- Shipped as: `public/fonts/InterVariable-Italic.woff2` (sha-256 starts
-  `e564f652916db6c1`).
-- Format: WOFF2 variable font, same axes, italic. Verified to cover cyrillic
-  the same way as the upright face.
-- Licence: SIL Open Font License 1.1, same `LICENSE.txt`, covered by the same
-  `public/fonts/Inter-OFL.txt`.
-
-## JetBrains Mono Regular
-
-- Upstream: [JetBrains/JetBrainsMono](https://github.com/JetBrains/JetBrainsMono),
-  release [v2.304](https://github.com/JetBrains/JetBrainsMono/releases/tag/v2.304),
-  asset `JetBrainsMono-2.304.zip`, file `fonts/webfonts/JetBrainsMono-Regular.woff2`
-  inside that asset.
-- Shipped as: `public/fonts/JetBrainsMono-Regular.woff2` (sha-256 starts
-  `a9cb1cd82332b23a`).
-- Format: WOFF2 static, weight 400. Covers latin, latin-ext, cyrillic
-  (verified U+0410, U+0430, U+0401) and greek; it does not carry the
-  cyrillic-ext code points (e.g. U+0462), which upstream does not include in
-  this webfont either.
-- Licence: SIL Open Font License 1.1, upstream
-  [`OFL.txt`](https://github.com/JetBrains/JetBrainsMono/blob/v2.304/OFL.txt),
-  shipped verbatim as `public/fonts/JetBrainsMono-OFL.txt`.
-
-## JetBrains Mono Bold
-
-- Upstream: same release as above, file `fonts/webfonts/JetBrainsMono-Bold.woff2`
-  inside `JetBrainsMono-2.304.zip`.
-- Shipped as: `public/fonts/JetBrainsMono-Bold.woff2` (sha-256 starts
-  `c503cc5ec5f8b2c7`).
-- Format: WOFF2 static, weight 700. Same coverage and licence as the Regular.
+- Upstream: same release as above, files
+  `geist-font/GeistMono/webfonts/GeistMono[wght].woff2` and
+  `geist-font/GeistMono/webfonts/GeistMono-Italic[wght].woff2`.
+- Shipped as: `public/fonts/GeistMonoVariable.woff2` (sha-256 starts
+  `a3046bc79f889894`) and `public/fonts/GeistMonoVariable-Italic.woff2`
+  (sha-256 starts `91c98ea1f2d6a313`).
+- Format: WOFF2 variable font, axis `wght` 100-900, same Cyrillic coverage as
+  the sans.
 - Licence: SIL Open Font License 1.1, covered by the same
-  `public/fonts/JetBrainsMono-OFL.txt`.
+  `public/fonts/Geist-OFL.txt`.
+
+## Source Serif 4 Variable (upright and italic)
+
+- Upstream: [adobe-fonts/source-serif](https://github.com/adobe-fonts/source-serif),
+  release [4.005R](https://github.com/adobe-fonts/source-serif/releases/tag/4.005R),
+  asset `source-serif-4.005_WOFF2.zip`, files
+  `source-serif-4.005_WOFF2/VAR/SourceSerif4Variable-Roman.otf.woff2` and
+  `source-serif-4.005_WOFF2/VAR/SourceSerif4Variable-Italic.otf.woff2` inside
+  that asset.
+- Shipped as: `public/fonts/SourceSerif4Variable-Roman.woff2` (sha-256 starts
+  `f146ee102dddcc5b`) and `public/fonts/SourceSerif4Variable-Italic.woff2`
+  (sha-256 starts `da0aa4649d3a48d1`).
+- Format: WOFF2 variable font, axes `wght` 200-900 and `opsz` 8-60. Covers
+  latin, latin-ext and cyrillic, checked the same way (U+0410, U+0430, U+0401
+  and U+0462 present).
+- Licence: SIL Open Font License 1.1, upstream
+  [`LICENSE.md`](https://github.com/adobe-fonts/source-serif/blob/4.005R/LICENSE.md),
+  shipped verbatim as `public/fonts/SourceSerif-OFL.txt`.
 
 ## What madarch does not ship
 
-- The remaining static weights and the display faces from both releases.
-- A separate italic for JetBrains Mono (the wiki does not style code as
-  italic; the browser synthesizes one if it is ever asked for).
+- The static weights, display/subhead/caption variants and the TTF-based
+  WOFF2 files from the two releases.
 - No other face is modified: the files are byte-identical copies of the
   release artefacts.

@@ -175,7 +175,11 @@ export function readLoginApp(appFolder: string | undefined) {
       for (const file of [asset.parse(entry.file), ...entry.css ?? [], ...entry.assets ?? []]) assets.add('/' + file);
       pending.push(...entry.imports ?? []);
     }
-    for (const font of ['InterVariable.woff2', 'InterVariable-Italic.woff2', 'JetBrainsMono-Regular.woff2', 'JetBrainsMono-Bold.woff2']) {
+    for (const font of [
+      'GeistVariable.woff2', 'GeistVariable-Italic.woff2',
+      'GeistMonoVariable.woff2', 'GeistMonoVariable-Italic.woff2',
+      'SourceSerif4Variable-Roman.woff2', 'SourceSerif4Variable-Italic.woff2',
+    ]) {
       assets.add('/fonts/' + font);
     }
     return { html, assets };

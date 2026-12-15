@@ -11,6 +11,12 @@ concurrency:
   group: slow-tests-${{ github.ref }}-${{ github.run_id }}
   cancel-in-progress: false
 
+env:
+  # Tests launch the runner's system Chrome through scripts/chromium.ts, which
+  # falls back to PATH; skip Puppeteer's ~250 MB Chrome-for-Testing download so
+  # `bun install` never depends on that CDN (ALX-4255).
+  PUPPETEER_SKIP_DOWNLOAD: "1"
+
 jobs:
   slow-tests:
     name: slow tests

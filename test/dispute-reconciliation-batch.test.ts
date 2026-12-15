@@ -166,12 +166,12 @@ test('opening questions reads the same statements and rows per change',async()=>
  // Each new question validates its endpoints and refreshes the reconciliation snapshot.
  expect(large.endpointChecks-small.endpointChecks).toBe(largeSlots-smallSlots);
  expect(large.independentClockReads-small.independentClockReads).toBe(largeSlots-smallSlots);
- // The fixed part of the transaction is the reconciliation snapshot and the write rights: 21 statements and
- // 26 rows, which a started installation answers from what it installed rather than reading again per
- // transaction (madarch-64o5.176). A clean operation's publication names only its receipt and author, so
- // announceGraphChange raises no wake for it (ALX-4236); everything else is per slot.
- expect((large.total-21)/largeSlots).toBe((small.total-21)/smallSlots);
- expect((large.rows-small.rows)/(largeSlots-smallSlots)).toBe((small.rows-26)/smallSlots);
+ // The reconciliation snapshot and write rights cost 21 statements and 26 rows per transaction.
+ // The startup operation and its author record lineage without a PostgreSQL notification.
+ // The remaining statements and rows are per slot.
+ const fixedStatements=21,fixedRows=26;
+ expect((large.total-fixedStatements)/largeSlots).toBe((small.total-fixedStatements)/smallSlots);
+ expect((large.rows-fixedRows)/largeSlots).toBe((small.rows-fixedRows)/smallSlots);
 },60000);
 
 // Exercise the production default through the fenced host, not an explicit slot list.
