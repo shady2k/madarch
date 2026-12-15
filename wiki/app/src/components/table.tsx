@@ -659,7 +659,7 @@ export function TableSection({ context }: { readonly context: SectionContext }):
         return (
           <FilterBar key={field} data-testid={`table-facet-${field}`}>
             <FilterField>{localized(facet.label, language) ?? field}</FilterField>
-            {groups.map((group, at2) => {
+            {groups.map((group) => {
               const value = group.key;
               // A group whose key the answer omits is not a pressed filter: with no filter active, nothing was chosen by the
               // reader (`undefined === undefined` would otherwise read as chosen).
@@ -669,7 +669,7 @@ export function TableSection({ context }: { readonly context: SectionContext }):
               // an absent value, so the label stands where that nothing would — the shape `bars.tsx` already uses.
               const named = formatValue(value, 'text', language) || t('knowledge.tableFacetEmpty');
               return (
-                <Button key={String(at2)} variant={pressed ? 'default' : 'ghost'} size="sm" aria-pressed={pressed} data-testid={`table-facet-${field}-${String(value)}`} onClick={() => {
+                <Button key={encodeFacetValue(value)} variant={pressed ? 'default' : 'ghost'} size="sm" aria-pressed={pressed} data-testid={`table-facet-${field}-${String(value)}`} onClick={() => {
                   const next = { ...where };
                   if (pressed) delete next[field];
                   else next[field] = { _eq: value };

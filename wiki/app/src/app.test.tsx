@@ -22,6 +22,7 @@ GlobalRegistrator.register({ url: 'http://localhost/', settings: { fetch: { inte
 const { act, createElement } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { App } = await import('./app.js');
+const { reportOffline, reportOnline } = await import('./connection.js');
 const { i18n, languageStorageKey } = await import('./i18n.js');
 
 afterAll(() => { GlobalRegistrator.unregister(); });
@@ -1827,12 +1828,14 @@ sections:
     expect(page.container.textContent).toContain(label);
     expect(operations()).toHaveLength(1);
     const oldRequest = operations()[0];
+    await openStream({ revision: '2', run: 'r2' });
+    expect(operations()).toEqual([oldRequest]);
     const shell = page.container.querySelector<HTMLElement>('[data-testid="shell-content"]')!;
     const content = page.container.querySelector('[data-testid="page-content"]');
     shell.scrollTop = 123;
     delay = true;
-    await openStream({ revision: '2', fact: 'f2', run: 'r2' });
-    for (let revision = 3; revision <= 5; revision += 1) {
+    await openStream({ revision: '3', fact: 'f2', run: 'r3' });
+    for (let revision = 4; revision <= 6; revision += 1) {
       await openStream({ revision: String(revision), fact: 'f' + revision, run: 'r' + revision });
     }
     expect(operations()).toHaveLength(2);
@@ -1894,6 +1897,129 @@ test('an entity keeps its focus and its last answer through a failed refresh, th
     await openStream({ revision: '5', fact: 'f4' });
     expect(page.container.textContent).toContain('The entity was not returned.');
     expect(document.activeElement === page.container.querySelector('main')).toBe(true);
+  } finally {
+    await page.close();
+  }
+});
+
+test('a failed navigation refresh survives a page success and retries on recovery', async () => {
+  CaseSource.all.length = 0;
+  globalThis.EventSource = CaseSource as unknown as typeof EventSource;
+  window.history.pushState({}, '', `/e/a.b/${ID}`);
+  const fetchPage = globalThis.fetch;
+  let navigationReads = 0;
+  let outcome: 'error' | 'success' = 'error';
+  let release: (() => void) | undefined;
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    const query = JSON.parse(typeof init?.body === 'string' ? init.body : '{}').query as string | undefined;
+    if (query?.includes('query Navigation') !== true) return fetchPage(url, init);
+    navigationReads += 1;
+    if (outcome === 'error') return Response.json({ errors: [{ message: 'fixture navigation refresh failed' }] });
+    if (navigationReads === 4) await new Promise<void>(resolve => { release = resolve; });
+    return Response.json({ data: { navigation: { ...navigation, kinds: [{ ...navigation.kinds[0], count: 7 }] } } });
+  }) as typeof fetch;
+  const page = await render();
+  const banner = () => page.container.querySelector('[data-testid="connection-banner"]');
+  try {
+    await openStream({ revision: '2', fact: 'f2' });
+    expect(banner()?.getAttribute('data-state')).toBe('refresh-failed');
+    outcome = 'success';
+    await openStream({ revision: '3', fact: 'f3' });
+    expect(banner()).toBeNull();
+
+    outcome = 'error';
+    await openStream({ revision: '4', fact: 'f4' });
+    outcome = 'success';
+    await act(async () => {
+      reportOffline('offline', { stream: true });
+      reportOnline({ revalidate: false });
+    });
+    await settle();
+    expect(navigationReads).toBe(4);
+    expect(banner()?.getAttribute('data-state')).toBe('refresh-failed');
+    expect(banner()?.textContent).toContain('could not be updated');
+    await act(async () => { release?.(); });
+    await settle();
+    expect(banner()?.getAttribute('data-state')).toBe('restored');
+  } finally {
+    release?.();
+    await page.close();
+  }
+});
+
+test('a fact notice keeps the queued pagination read in the foreground', async () => {
+  CaseSource.all.length = 0;
+  globalThis.EventSource = CaseSource as unknown as typeof EventSource;
+  window.history.pushState({}, '', `/e/a.b/${ID}`);
+  const fetchPage = globalThis.fetch;
+  let held = false;
+  let release: (() => void) | undefined;
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    const response = await fetchPage(url, init);
+    const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as {
+      query?: string; variables?: Record<string, unknown>;
+    };
+    if (body.query?.includes('s_header') !== true || !held) return response;
+    if (body.variables?.['records_after'] !== undefined) {
+      return Response.json({ errors: [{ message: 'fixture pagination failed' }] });
+    }
+    await new Promise<void>(resolve => { release = resolve; });
+    return response;
+  }) as typeof fetch;
+  const page = await render();
+  try {
+    held = true;
+    await openStream({ revision: '2', fact: 'f2' });
+    const next = page.container.querySelector<HTMLButtonElement>('main [aria-label="Next page"]')!;
+    expect(next.disabled).toBe(false);
+    await act(async () => { next.click(); });
+    await openStream({ revision: '3', fact: 'f3' });
+    expect(release).toBeDefined();
+    await act(async () => { release?.(); });
+    await settle();
+    const reads = pageReads().filter(one => one.query.includes('s_header'));
+    expect(reads).toHaveLength(3);
+    expect(reads.at(-1)?.variables['records_after']).toBe('cursor-2');
+    expect(page.container.querySelector('[data-testid="wiki-error"]')?.textContent).toContain('fixture pagination failed');
+    expect(page.container.querySelector('[data-testid="connection-banner"]')).toBeNull();
+  } finally {
+    release?.();
+    await page.close();
+  }
+});
+
+test('a refreshed facet keeps focus on the same value when a group is inserted before it', async () => {
+  CaseSource.all.length = 0;
+  globalThis.EventSource = CaseSource as unknown as typeof EventSource;
+  window.history.pushState({}, '', `/e/a.b/${ID}`);
+  const fetchPage = globalThis.fetch;
+  let groups = [{ key: 'typescript', count: 2 }];
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    const response = await fetchPage(url, init);
+    const query = JSON.parse(typeof init?.body === 'string' ? init.body : '{}').query as string | undefined;
+    if (query?.includes('bootstrap')) {
+      const answer = await response.json() as { data: { bootstrap: { templates: { name: string; body: string }[] } } };
+      const probe = answer.data.bootstrap.templates.find(one => one.name === 'probe')!;
+      probe.body = probe.body.replace('      pageSize: 2', `      pageSize: 2
+      facets:
+        - { field: language, label: { en: Language }, path: facetsLanguage.groupBy }`);
+      return Response.json(answer);
+    }
+    if (query?.includes('s_records') !== true) return response;
+    const answer = await response.json() as { data: { s_records: { facetsLanguage: { groupBy: typeof groups } } } };
+    answer.data.s_records.facetsLanguage.groupBy = groups;
+    return Response.json(answer);
+  }) as typeof fetch;
+  const page = await render();
+  const facet = '[data-testid="table-facet-language-typescript"]';
+  try {
+    const button = page.container.querySelector<HTMLButtonElement>(facet)!;
+    expect(button).not.toBeNull();
+    button.focus();
+    groups = [{ key: 'javascript', count: 1 }, ...groups];
+    await openStream({ revision: '2', fact: 'f2' });
+    expect(page.container.querySelector(facet) === button).toBe(true);
+    expect(document.activeElement === button).toBe(true);
   } finally {
     await page.close();
   }
