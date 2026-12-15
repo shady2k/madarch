@@ -1,5 +1,5 @@
 import { FACTS_FILE } from '../fill/attempt-paths.js';
-import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { Database } from 'bun:sqlite';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path';
@@ -21,6 +21,7 @@ interface AgentLaunch {
 
 let sourceCli: Promise<string> | undefined;
 const certificateEnvs = ['SSL_CERT_FILE', 'SSL_CERT_DIR', 'NODE_EXTRA_CA_CERTS', 'CURL_CA_BUNDLE', 'REQUESTS_CA_BUNDLE'];
+const linuxCertificates = '/etc/ssl/certs';
 const proxyEnvs = ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY'];
 const baseEnvs = ['MADARCH_API_URL', 'MADARCH_RUN_TOKEN', 'MADARCH_RUN_ID', 'MADARCH_UNIT_ID', ...certificateEnvs, ...proxyEnvs,
   ...proxyEnvs.map(name => name.toLowerCase())];
@@ -155,8 +156,16 @@ export async function fillAgentLaunch(
     }
     if (mac && !compiled) executableDirs.add(dirname(process.execPath));
     if (linux) {
-      for (const file of ['/etc/resolv.conf', '/etc/nsswitch.conf', '/etc/hosts', '/etc/ssl/certs']) {
+      for (const file of ['/etc/resolv.conf', '/etc/nsswitch.conf', '/etc/hosts']) {
         if (existsSync(file)) addFile(file);
+      }
+      if (existsSync(linuxCertificates)) {
+        // Bind each certificate at the path a TLS client opens. Binding the
+        // directory would keep links into /etc/static dangling on NixOS.
+        for (const entry of readdirSync(linuxCertificates, { withFileTypes: true })) {
+          const path = join(linuxCertificates, entry.name);
+          if (entry.isDirectory() || (existsSync(path) && statSync(path).isFile())) addFile(path);
+        }
       }
     }
 
@@ -210,12 +219,19 @@ export async function fillAgentLaunch(
       const value = options.env?.[name];
       if (value !== undefined) env[name] = value;
     }
+    if (linux && env.SSL_CERT_FILE === undefined) {
+      const bundle = process.env.SSL_CERT_FILE ?? process.env.NIX_SSL_CERT_FILE;
+      if (bundle !== undefined && isAbsolute(bundle) && statSync(bundle, { throwIfNoEntry: false })?.isFile()) {
+        env.SSL_CERT_FILE = bundle;
+      }
+    }
     for (const name of certificateEnvs) {
       const value = env[name];
       for (const path of name === 'SSL_CERT_DIR' ? (value ?? '').split(delimiter) : [value ?? '']) {
         if (!isAbsolute(path) || !existsSync(path)) continue;
         const stat = statSync(path);
         if (name === 'SSL_CERT_DIR' && stat.isDirectory()) {
+          if (linux && resolve(path) === linuxCertificates) continue;
           privateDirectory(realpathSync(path));
           addFile(path);
         } else if (name !== 'SSL_CERT_DIR' && stat.isFile()) addFile(path);

@@ -12,6 +12,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { connectAcpAgent } from '../src/fill/acp.js';
+import { settleAgentFacts } from '../src/fill/agent-facts.js';
 import { readRunAgentExchanges } from '../src/fill/agent-exchange.js';
 import { pluginLogFolder } from '../src/fill/run-records.js';
 import type { PluginAgentReport } from '../src/plugin/agent.js';
@@ -27,6 +28,7 @@ import type { DatabaseOwner } from '../src/adapters/database-owner.js';
 import type { GraphContract } from '../src/graph/contract.js';
 import { readRunPauseSetting, readProgress } from '../src/graph/fill-orchestration.js';
 import { readProducerOutcomes } from '../src/graph/producer-outcomes.js';
+import { readFillRunDetail } from '../src/knowledge/fill-runs.js';
 import { readKindAssertions } from '../src/graph/records.js';
 import { byCodePoint } from '../src/model/order.js';
 import { closureOf } from '../src/plugin/closure.js';
@@ -114,6 +116,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
         const note = reply.headers.get('x-madarch-note');
         if (note !== null) throw new Error('A cache read spends nothing, so no answer should wrap: ' + decodeURIComponent(note));
       }
+      send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'none' } } } });
       send({ id: m.id, result: { stopReason: 'end_turn', usage: delayedUsage } });
       return;
     }
@@ -279,7 +282,7 @@ plugins:
 }
 
 /** A scripted peer that leaves the fixture output under ACP control. */
-const submissionPeer = (prompt: string) => `import { createInterface } from 'node:readline';
+const submissionPeer = (prompt: string, usage?: { inputTokens: number; outputTokens: number }) => `import { createInterface } from 'node:readline';
 ${fillCliPeer}
 const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\\n');
 let sequence = 0;
@@ -289,12 +292,13 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   if (m.method === 'initialize') { send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } }); return; }
   if (m.method === 'session/new') { send({ id: m.id, result: { sessionId: 'malformed-session', models: { currentModelId: 'fixture-model', availableModels: [{ modelId: 'fixture-model', name: 'Fixture model' }] } } }); return; }
   if (m.method !== 'session/prompt') return;
+  const say = (text) => send({ method: 'session/update', params: { sessionId: m.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } } });
   ${prompt}
-  send({ id: m.id, result: { stopReason: 'end_turn' } });
+  send({ id: m.id, result: ${JSON.stringify({ stopReason: 'end_turn', usage })} });
 });
 `;
 
-const MALFORMED = submissionPeer("appendFixtureFact('out/facts.jsonl', '{');");
+const MALFORMED = submissionPeer("appendFixtureFact('out/facts.jsonl', '{'); say('partial');", { inputTokens: 2, outputTokens: 1 });
 
 async function readSummaries(owner: DatabaseOwner, contract: GraphContract) {
   return await owner.transaction('snapshot', (tx) => readKindAssertions(tx, 'vertex', 'probe.summary', ['title'], { contract }));
@@ -311,7 +315,51 @@ async function readSummaryOpinions(owner: DatabaseOwner, contract: GraphContract
   });
 }
 
+test('a factless ACP turn requires a valid coverage marker and usage', async () => {
+  const host = {
+    read: () => ({ vertices: [], edges: [], removals: [], problems: [], end: undefined, dropped: [] }),
+    accept: async () => undefined,
+    note: () => {},
+    diagnose: () => {},
+  };
+  const turn = { bytes: Buffer.alloc(0), stopReason: 'end_turn' };
+  await expect(settleAgentFacts({ ...turn, text: 'Unexpected adapter output\nSecond line', usageReported: true }, host))
+    .rejects.toThrow('Unexpected adapter output');
+  await expect(settleAgentFacts({ ...turn, text: 'none', usageReported: false }, host))
+    .rejects.toThrow('The agent reported no model usage.');
+  await expect(settleAgentFacts({ ...turn, text: 'none', usageReported: true }, host))
+    .resolves.toMatchObject({ end: { state: 'partial', cause: 'The agent found no facts.' } });
+});
+
 describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fill', () => {
+  test('a factless ACP turn shows the adapter failure in the run detail', async () => {
+    const f = fixture(true);
+    const reason = 'workspace routing discovery failed';
+    const answer = `Warning: Falling back from WebSockets to HTTPS transport. ${reason}\n\n${reason}\n\n`;
+    writeFileSync(f.fake, submissionPeer(`say(${JSON.stringify(answer)});`));
+    const contract = await readPinnedGraphContract(f.product);
+    const owner = await createTestDatabaseOwner({ btreeGist: true, graphContract: contract });
+    try {
+      const run = await runFill({
+        product: f.product, targets: { kinds: ['probe.summary'] }, tokenCap: 10_000, database: owner, home: f.home,
+        prepareContract: async graphContract => { await prepareStore(owner, { contract: graphContract }); },
+        releaseHashes: [...RELEASE_CLOSURE_HASHES, f.closure], steps: ['plugin-turns'], limits: { retries: 0 },
+        pluginAgent: { adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake] }, connect: connectAcpAgent },
+      });
+      if (!run.ok) throw new Error(JSON.stringify(run));
+      const unitId = 'plugin-turns/probe-summary:probe.summary';
+      const completion = (await readProducerOutcomes(owner, { runId: run.runId, unitId })).at(-1);
+      expect(completion?.outcome).toBe('failed');
+      expect(completion?.reason).toContain(reason);
+      expect(completion?.reason).not.toContain('Warning:');
+      const detail = await readFillRunDetail(owner, run.runId, { detail: true, now: Date.now() });
+      if (detail === null || !('steps' in detail)) throw new Error('The run detail has no step projection');
+      expect(detail.steps.find(step => step.unitId === unitId)).toMatchObject({
+        outcome: 'failure', failure: { reason: expect.stringContaining(reason) },
+      });
+    } finally { await owner.close(); }
+  }, 120_000);
+
   test.each(['partial', 'empty', 'long', 'loop'] as const)('file submission preserves the outcome of the %s ACP turn', async (mode) => {
     const f = fixture(true);
     const contract = await readPinnedGraphContract(f.product);
@@ -632,11 +680,10 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
         expect(run.state).toBe('completed_partial');
         expect(events.some(event => event.kind === 'run-paused')).toBe(false);
         expect(events.some(event => event.kind === 'run-token-overrun')).toBe(false);
-        // The reading turn states no fact and no marker, which is an abstention the unit publishes and no failure: the
-        // run stops nothing, and every read it took was one the share left open.
+        // The reading turn reports that it found no facts. Every read it took was one the share left open.
         expect(run.units.find(unit => unit.unitId === reader)).toMatchObject({ state: 'published', attempts: 1 });
         expect(events.find(event => event.kind === 'unit-progress' && event.unitId === reader)?.summary)
-          .toContain('abstained: The attempt supplied no usable facts.');
+          .toContain('abstained: The agent found no facts.');
         expect(events.find(event => event.kind === 'unit-published' && event.unitId === writer)).toBeDefined();
         expect(await readAgentUsageRows(owner, run.runId, 'agent-fill:probe.reader')).toEqual([
           expect.objectContaining({ totalTokens: 974_677, cachedReadTokens: 960_384, stopped: null, stoppedScope: null }),
