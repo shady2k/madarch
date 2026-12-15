@@ -359,9 +359,12 @@ function fittingLines(lines: string[], capacity: number, recent: boolean): { tex
 /** Publish a new generation without redirecting a writer or reader that opened the previous inode. */
 function rotateTrace(run: TraceRun, writer: { local: number; mirror: number | undefined }, lines: string[], capacity: number): boolean {
   try {
-    const old = fstatSync(writer.local);
-    const published = statSync(run.file);
-    if (old.dev !== published.dev || old.ino !== published.ino) return false;
+    const ownsFile = withSpanSync('fs.stat', { 'file.path': run.file }, () => {
+      const old = fstatSync(writer.local);
+      const published = statSync(run.file);
+      return old.dev === published.dev && old.ino === published.ino;
+    });
+    if (!ownsFile) return false;
     const recent = fittingLines(lines, capacity, true);
     const local = publishTraceFile(run.file, recent.text);
     closeTraceFile(writer.local);
