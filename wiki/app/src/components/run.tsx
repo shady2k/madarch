@@ -295,9 +295,9 @@ export function runStopOf(run: FillRunDetail): RunStop {
   if (waiting !== undefined) {
     return { kind: 'dependency-blocked', waiting: waiting.unitId, ...(waiting.wait!.completion === undefined ? { wait: waiting.wait! } : { producer: waiting.wait!.completion, wait: waiting.wait! }) };
   }
-  if (run.phase === 'failed') {
-    const failed = run.units.find((unit) => unit.phase === 'failed');
-    const producer = completionOf(failed?.unitId, failed?.generation);
+  const failed = run.units.find((unit) => unit.phase === 'failed');
+  const producer = completionOf(failed?.unitId, failed?.generation);
+  if (run.phase === 'failed' || (run.phase === 'partial' && producer?.outcome === 'failed')) {
     return { kind: 'failed', ...(producer === undefined ? {} : { producer }) };
   }
   const gap = incompleteProducer(outcomes);
