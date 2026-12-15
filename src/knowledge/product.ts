@@ -394,6 +394,14 @@ async function withSettingsWrite<T>(file: string, change: () => Promise<T>): Pro
 
 const PROCESS_STARTED_AT = Date.now() - process.uptime() * 1000;
 
+/** Whether a store stamp is later than the one a reader holds: stamps are the assertion log's maximum sequence, '-' when empty. */
+function laterStoreStamp(candidate: string, held: string | undefined): boolean {
+  if (held === undefined) return true;
+  if (candidate === held || candidate === '-') return false;
+  if (held === '-') return true;
+  return BigInt(candidate) > BigInt(held);
+}
+
 export class KnowledgeProduct {
   private static readonly traceReader = new TraceSpanReader();
   /** The store the reads are made on: a snapshot of the primary store, or an empty one before any fill (see `fill-protocol.ts`). */
@@ -1534,8 +1542,8 @@ export class KnowledgeProduct {
     if (this.closed || this.listeners.size === 0 || owner === undefined) return;
     const stamp = await readStoreStamp(owner).catch(() => undefined);
     if (stamp === undefined || this.reader?.owner !== owner || this.listeners.size === 0) return;
-    if (stamp !== this.storeStamp) this.adoptStoreStamp(owner, stamp);
-    this.announcedStoreStamp = stamp;
+    this.adoptStoreStamp(owner, stamp);
+    if (laterStoreStamp(stamp, this.announcedStoreStamp)) this.announcedStoreStamp = stamp;
     let facts: number | undefined;
     if (scopes.has('fact')) {
       const product = this.product();
@@ -1550,12 +1558,16 @@ export class KnowledgeProduct {
    * are made under the revision they name. It is the store's global stamp, so a request that comes later reads no state
    * twice — the notice is the signal, the request reads the graph.
    */
-  private adoptStoreStamp(owner: DatabaseOwner, stamp: string): void {
+  private adoptStoreStamp(owner: DatabaseOwner, stamp: string): boolean {
+    // A wake's stamp read can finish after a newer publication was already adopted: the store's stamp only moves
+    // forward, so an older answer must not invalidate the newer revision's cached counts.
+    if (!laterStoreStamp(stamp, this.storeStamp)) return false;
     this.storeStamp = stamp;
     this.generation += 1;
     this.kindCountsCache.clear();
     this.countsMemo = undefined;
     this.reader = { owner, seq: this.generation };
+    return true;
   }
 
   /**
@@ -1573,8 +1585,8 @@ export class KnowledgeProduct {
     const refresh = listening && this.changeWatchNeedsRefresh;
     if (stamp === this.announcedStoreStamp && !refresh) return;
     if (refresh) this.changeWatchNeedsRefresh = false;
-    if (stamp !== this.storeStamp) this.adoptStoreStamp(owner, stamp);
-    this.announcedStoreStamp = stamp;
+    this.adoptStoreStamp(owner, stamp);
+    if (laterStoreStamp(stamp, this.announcedStoreStamp)) this.announcedStoreStamp = stamp;
     this.notifyScopes(CHANGE_SCOPES);
   }
 
@@ -3465,14 +3477,15 @@ export class KnowledgeProduct {
       // The store cannot be read: the answer is what this process last knew.
       return;
     }
-    const moved = this.storeStamp !== memo.snapshot.stamp;
+    const moved = laterStoreStamp(memo.snapshot.stamp, this.storeStamp);
     if (moved) {
       try {
-        this.adoptStoreStamp(this.reader.owner, memo.snapshot.stamp);
-        // A request is what reads the repositories' pins and warms the page templates: the wake path above reads neither,
-        // and a request that shows them pays for them once per publication (ALX-2181).
-        await this.loadPins(this.reader.owner).catch(() => undefined);
-        void this.warmReader().catch(() => undefined);
+        if (this.adoptStoreStamp(this.reader.owner, memo.snapshot.stamp)) {
+          // A request is what reads the repositories' pins and warms the page templates: the wake path above reads neither,
+          // and a request that shows them pays for them once per publication (ALX-2181).
+          await this.loadPins(this.reader.owner).catch(() => undefined);
+          void this.warmReader().catch(() => undefined);
+        }
       } catch {
         // Retain the last known publication when its reader cannot refresh.
       }
