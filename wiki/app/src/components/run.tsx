@@ -722,7 +722,8 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
   const liveRun = run;
   // How the run ended, said from its producers' own records: an inapplicable search and a partial answer end a run
   // `succeeded`, so the explanation is built from the completions rather than from the phase (ADR 0042, U1).
-  const stopWords = stop === null || stop.kind === 'none'
+  const refusedBeforeExecution = run.phase === 'failed' && run.units.length === 0 ? run.message?.trim() : undefined;
+  const stopWords = refusedBeforeExecution || (stop === null || stop.kind === 'none'
     ? null
     // A producer's own words say how it ended; where the run holds no completion for it, the page says that instead of
     // leaving a template with a hole in it.
@@ -736,12 +737,12 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
         ? t('knowledge.fillRun.stop.dependency-blocked-unnamed')
         : t(`knowledge.fillRun.stop.${stop.kind}`, {
           ...(stop.producer === undefined ? {} : { producer: producerWords(stop.producer, labelOf, pluginName, t), outcome: completionWords(stop.producer, t) }),
-        });
+        }));
   // The producer that explains the end, named beside the sentence where the sentence does not name it itself.
   const stopAnswer = stop?.producer === undefined || stop.kind === 'dependency-blocked' ? null : (
     <Paragraph small data-testid="fill-run-stop-answer">{t('knowledge.fillRun.stopAnswer', { producer: producerWords(stop.producer, labelOf, pluginName, t), outcome: completionWords(stop.producer, t) })}</Paragraph>
   );
-  const stopNext = stop === null || stop.kind === 'none' ? null : t(`knowledge.fillRun.next.${STOP_NEXT[stop.kind]}`);
+  const stopNext = refusedBeforeExecution || stop === null || stop.kind === 'none' ? null : t(`knowledge.fillRun.next.${STOP_NEXT[stop.kind]}`);
   // A producer's own reason, in the reader's words where the engine recorded a coded refusal (ALX-3148, item 5): the
   // sentence it carries names a local path and the closure's 64-character hash, so it stands behind the disclosure.
   const stopReason = stop?.producer === undefined || stop.producer.reason === undefined || stop.producer.reason.trim() === '' ? null : refusalReasonOf(stop.producer.reason, stop.producer.refusal, t);

@@ -601,6 +601,8 @@ export interface FillRunSummary extends FillRunHeader {
 
 /** `GET /api/fill-runs/<id>`: the run's units, journal, usage and agent exchanges. */
 export interface FillRunDetail extends FillRunHeader, FillStepProjection {
+  /** The recorded failure of the run itself, including a refusal before any unit started. */
+  readonly message?: string;
   readonly units: readonly {
     readonly unitId: string; readonly stage: string; readonly scope: string; readonly status: string; readonly phase: string; readonly skippedBecause?: string;
     readonly blockedBecause?: string;
