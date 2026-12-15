@@ -40,15 +40,9 @@ if (sandboxChild) {
   try {
     const workspace = join(scratch, 'workspace');
     const home = join(scratch, 'home');
-    const installation = process.argv[2] ?? join(scratch, 'adapter');
+    const installation = process.argv[2] ?? join(import.meta.dir, '..');
     await Promise.all([mkdir(workspace), mkdir(join(home, '.codex'), { recursive: true })]);
     await writeFile(join(home, '.codex', 'auth.json'), JSON.stringify({ auth_mode: 'apikey', OPENAI_API_KEY: 'fixture-offline-key' }), { mode: 0o600 });
-    if (process.argv[2] === undefined) {
-      const installationRun = Bun.spawn(['npm', 'install', '--prefix', installation, '--no-audit', '--no-fund', `${pinned.package}@${pinned.version}`], {
-        stdout: 'inherit', stderr: 'inherit',
-      });
-      if (await installationRun.exited !== 0) throw new Error(`${import.meta.path}: pinned Codex ACP installation failed`);
-    }
     const pkg = await Bun.file(join(installation, 'node_modules', pinned.package, 'package.json')).json();
     if (pkg.version !== pinned.version) throw new Error(`${import.meta.path}: expected Codex ACP ${pinned.version}, found ${pkg.version}`);
     const binary = join(installation, 'node_modules', '.bin', 'codex-acp');

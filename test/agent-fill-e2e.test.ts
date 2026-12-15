@@ -294,7 +294,8 @@ createInterface({ input: process.stdin }).on('line', async line => {
 }
 
 const browserEnabled = process.env['MADARCH_WIKI_E2E'] === '1';
-const forecastBrowser = process.env['MADARCH_WIKI_E2E'] === 'forecast';
+const forecastBrowser = !browserEnabled && (process.env['CI'] === 'true' || process.env['MADARCH_WIKI_E2E'] === 'forecast');
+if (forecastBrowser && sandboxProblem !== undefined) throw new Error(sandboxProblem);
 test.skipIf(sandboxProblem !== undefined)('confirmed model and agent choices reach the glossary peer and preserve homonym addresses without domains',
   () => exerciseGlossary(false), browserEnabled || forecastBrowser ? 900_000 : 360_000);
 test.skipIf(sandboxProblem !== undefined || !browserEnabled)('open wiki pages follow a last-source retirement while a refused agent draft stays unpublished',
@@ -302,6 +303,20 @@ test.skipIf(sandboxProblem !== undefined || !browserEnabled)('open wiki pages fo
 
 async function exerciseGlossary(retirementOnly: boolean) {
   const f = fixture({ glossary: true, retirement: retirementOnly });
+  const wiki = browserEnabled || forecastBrowser;
+  const app = join(import.meta.dir, '../wiki/app');
+  const appFolder = wiki ? join(app, 'dist') : join(f.root, 'wiki-app');
+  if (wiki && !existsSync(join(appFolder, 'index.html'))) {
+    for (const args of [['install', '--frozen-lockfile'], ['run', 'build']]) {
+      const child = Bun.spawn([process.execPath, ...args], { cwd: app, stdout: 'pipe', stderr: 'pipe' });
+      const [status, stdout, stderr] = await Promise.all([
+        child.exited, new Response(child.stdout).text(), new Response(child.stderr).text(),
+      ]);
+      if (status !== 0) throw new Error(`${app}: bun ${args.join(' ')} failed
+${stderr}
+${stdout.slice(-4_000)}`);
+    }
+  }
   const withdrawn = join(f.repository, 'old-relay.txt');
   if (retirementOnly) {
     writeFileSync(withdrawn, 'An obsolete relay source with no dependants.\n');
@@ -324,9 +339,7 @@ async function exerciseGlossary(retirementOnly: boolean) {
   }
   const knowledgeRoot = knowledgeRootOf(f.home);
   const store = productStoreFolder(f.product, knowledgeRoot);
-  const wiki = browserEnabled || forecastBrowser;
-  const shots = process.env['MADARCH_WIKI_SHOTS'] ?? '/work/shots';
-  const appFolder = wiki ? join(import.meta.dir, '../wiki/app/dist') : join(f.root, 'wiki-app');
+  const shots = process.env['MADARCH_WIKI_SHOTS'] ?? join(f.root, 'shots');
   if (!wiki) {
     mkdirSync(appFolder);
     writeFileSync(join(appFolder, 'index.html'), '<!doctype html><title>Fixture wiki</title>');

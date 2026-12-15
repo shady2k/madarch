@@ -6,19 +6,25 @@
  */
 import { expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse, stringify } from 'yaml';
 import { readProgress, readRunEntityCounts } from '../src/graph/fill-orchestration.js';
-import { publishedFixtureStages as createStagesFill } from './fill-publication-fixture.js';
+import { publishedFixtureStages as createStagesFill, fixtureGraphContract, runPublishedFixtureFill } from './fill-publication-fixture.js';
 import { admitUnits, driveRun, planRun, predictUnitReuse, startRun, workOnce, type UnitRef } from '../src/fill/orchestrator.js';
 import { FINALIZE_RETIREMENTS_UNIT, finalizeRetirementsScope } from '../src/fill/plugin-turns.js';
 import type { ProducerOutcomeDraft } from '../src/fill/producer-outcomes.js';
 import { readUnit } from '../src/graph/fill-state.js';
 import { barrierWorld, seamsStage } from './fill-barrier-fixture.js';
-import { prepareTestStore } from './test-database.js';
+import { createTestDatabaseOwner, prepareTestStore } from './test-database.js';
 import { readFolderManifestText, writeFolderManifest } from './catalog-folder-fixture.js';
 import { fixture, open, publishSnapshot } from './plugin-fill-scenario-fixture.js';
+
+import { connectAcpAgent } from '../src/fill/acp.js';
+import { prepareStore } from '../src/adapters/prepare-store.js';
+import { readProducerOutcomes } from '../src/graph/producer-outcomes.js';
+import { RELEASE_CLOSURE_HASHES } from '../src/plugin/release-closures.js';
+import { answer, createProbeSummaryFixture, MALFORMED, readSummaries, submissionPeer } from './probe-summary-fixture.js';
 
 /** One commit in the fixture product's own repository. */
 function commitToProduct(product: string, message: string): void {
@@ -260,3 +266,45 @@ test('each agent execution input invalidates the agent alone and a legacy genera
     await opened.close();
   }
 }, 60_000);
+
+test('another partial generation preserves the fact the previous partial turn published', async () => {
+  const f = createProbeSummaryFixture(true, submissionPeer(
+    'appendFixtureFact("out/facts.jsonl", ' + JSON.stringify(JSON.stringify({
+      ...answer.vertices[0]!, evidence: { path: 'docs/a.md', lineStart: 1, lineEnd: 1, quote: 'Alpha' },
+    }) + '\n') + '); process.exit(17);',
+  ));
+  const contract = await fixtureGraphContract(f.product);
+  const owner = await createTestDatabaseOwner({ btreeGist: true, graphContract: contract });
+  const unitId = 'plugin-turns/probe-summary:probe.summary';
+  const repeat = () => runPublishedFixtureFill({
+    product: f.product, targets: { kinds: ['probe.summary'] }, tokenCap: 1000, database: owner,
+    prepareContract: async contract => { await prepareStore(owner, { contract }); },
+    home: f.home, releaseHashes: [...RELEASE_CLOSURE_HASHES, f.closure], steps: ['plugin-turns'],
+    limits: { retryDelayMs: 0 },
+    pluginAgent: { adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake] }, connect: connectAcpAgent },
+  });
+  try {
+    const first = await repeat();
+    if (!first.ok) throw new Error(JSON.stringify(first));
+    expect((await readProducerOutcomes(owner, { runId: first.runId, unitId })).at(-1))
+      .toMatchObject({ generation: 1, outcome: 'completed', produced: 1, end: 'partial' });
+    expect((await readSummaries(owner, contract)).map(row => row.values.title)).toEqual(['Alpha and Beta']);
+
+    // The same pinned inputs and a partial turn with no usable facts. It may revise only facts it actually covers.
+    writeFileSync(f.fake, MALFORMED);
+    const second = await repeat();
+    if (!second.ok) throw new Error(JSON.stringify(second));
+    expect(second.units.find(unit => unit.unitId === unitId)).toMatchObject({ generation: 2, attempts: 1 });
+    expect((await readProducerOutcomes(owner, { runId: second.runId, unitId })).at(-1))
+      .toMatchObject({ outcome: 'abstained', produced: 0, end: 'partial' });
+    const events = await readProgress(owner, second.runId);
+    expect(events.find(event => event.unitId === unitId && event.kind === 'unit-stale')?.summary)
+      .toContain('the previous result was incomplete');
+    expect(events.some(event => event.unitId === unitId && event.kind === 'unit-inherited')).toBe(false);
+    expect(events.some(event => event.summary.startsWith('out/facts.jsonl:1 '))).toBe(true);
+    expect((await readSummaries(owner, contract)).map(row => row.values.title)).toEqual(['Alpha and Beta']);
+  } finally {
+    await owner.close();
+    rmSync(f.root, { recursive: true, force: true });
+  }
+}, 180_000);
