@@ -318,6 +318,7 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
     parameters: {
       path: { type: 'string' }, urlPath: { type: 'string' },
       evidencePath: { type: 'string' }, assertionsPath: { type: 'string' },
+      openExcerpt: { type: 'boolean' },
       repositoryPath: { type: 'string' }, repositoryKind: { type: 'string' },
     },
     required: [],
@@ -334,6 +335,8 @@ export const COMPONENT_SCHEMAS: Readonly<Record<ComponentName, {
   'agent-journal': { parameters: {}, required: [] },
   tabs: {
     parameters: {
+      label: LOCALIZED_TEXT_SCHEMA,
+      keepVisited: { type: 'boolean' },
       sections: { type: 'array', items: { type: 'string' } },
       /** A tab that holds several sections: the overview a page opens with, and its picture. */
       groups: {

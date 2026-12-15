@@ -1059,7 +1059,7 @@ test.skipIf(!browserEnabled)('Chromium follows the complete database diagram to 
       const tableTitle = titles[items.indexOf('items')];
       expect(tableTitle).toBeDefined();
       await tableTitle!.click();
-      await page.waitForFunction(id => location.pathname.endsWith(id) && document.querySelector('[data-section="definition"] summary') !== null, {}, uid('items'));
+      await page.waitForFunction(id => location.pathname.endsWith(id) && document.querySelector('[data-section="structure"] [role="tab"]') !== null, {}, uid('items'));
       const table = await frameOf();
       expect(await table.$$(edge)).toHaveLength(4);
       expect(renderRequests).toHaveLength(2);
@@ -1086,13 +1086,13 @@ test.skipIf(!browserEnabled)('Chromium follows the complete database diagram to 
       await page.keyboard.press('Enter');
       await page.waitForFunction(() => location.pathname.includes('/e/code.column/'));
       await page.goBack();
-      await page.waitForSelector('[data-section="definition"] summary');
+      await page.waitForSelector('[data-section="structure"] [role="tab"]');
       expect(evidenceReads).toBe(0);
       const foreignKeySource = await page.waitForSelector('[data-testid="diagram-constraints"] summary');
       await foreignKeySource!.click();
       await page.waitForFunction(() => document.querySelector('[data-testid="diagram-constraints"] [data-testid="source-excerpt"]')?.textContent?.includes('ALTER TABLE items ADD CONSTRAINT pair'));
       expect(evidenceReads).toBe(1);
-      await page.click('[data-section="definition"] summary');
+      await page.click('[data-section="structure"] [role="tab"][aria-selected="false"]');
       await page.waitForFunction(() => document.querySelector('[data-section="definition"] [data-testid="source-excerpt"]')?.textContent?.includes('CREATE TABLE items'));
       expect(evidenceReads).toBe(2);
       writeFileSync(join(folder, 'db/schema.sql'), '-- newer content\n');
@@ -1103,9 +1103,11 @@ test.skipIf(!browserEnabled)('Chromium follows the complete database diagram to 
         && document.querySelector('[data-testid="source-page"] #L2')?.textContent?.includes('CREATE TABLE items'));
       expect(evidenceReads).toBe(3);
       await page.goBack();
-      await page.waitForSelector('[data-section="indexes"]');
+      const tableTab = await page.waitForSelector('[data-section="structure"] [role="tab"][aria-selected="false"]');
+      await tableTab!.click();
+      await page.waitForSelector('[data-section="indexes"]', { visible: true });
       await page.click(`[data-section="indexes"] a[href$="/e/code.index/${uid('items_order')}"]`);
-      await page.waitForFunction((id) => location.pathname.endsWith(id) && document.querySelector('[data-section="definition"] summary') !== null, {}, uid('items_order'));
+      await page.waitForFunction((id) => location.pathname.endsWith(id) && document.querySelector('[data-section="structure"] [role="tab"]') !== null, {}, uid('items_order'));
       expect(await page.$(diagram)).toBeNull();
       expect(errors).toEqual([]);
     } finally { await browser.close(); }
@@ -1158,6 +1160,54 @@ async function collapsedSections(page: {
     return { raw, open: raw.filter(([, open]) => open).map(([id]) => id) };
   });
 }
+
+test.skipIf(!browserEnabled)('Chromium switches between table structure and retained SQL', async () => {
+  const [{ default: puppeteer }, { resolveBrowserExecutable }, { startPreparedServer }] = await Promise.all([
+    import('puppeteer'), import('../scripts/chromium.js'), import('./prepared-server.js'),
+  ]);
+  const server = await startPreparedServer({ productHome: root, appFolder: join(import.meta.dir, '../wiki/app/dist'), port: 0, log() {} });
+  try {
+    const browser = await puppeteer.launch({ executablePath: resolveBrowserExecutable(), headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+    try {
+      const page = await browser.newPage();
+      const base = `/products/${basename(folder)}`;
+      const problems: string[] = [];
+      page.on('pageerror', error => problems.push(String(error)));
+      page.on('console', message => { if (message.type() === 'error') problems.push(message.text()); });
+      page.on('response', response => { if (response.status() >= 400) problems.push(`HTTP ${response.status()} ${response.url()}`); });
+      await page.setViewport({ width: 390, height: 844 });
+      await visit(page, `${server.url}${base}/e/code.table/${uid('items')}`);
+      const table = '[data-section="columns"] tbody';
+      const source = '[data-section="definition"] [data-testid="source-excerpt"]';
+      const tabs = '[data-section="structure"] [role="tab"]';
+      await page.waitForSelector(table, { visible: true }).catch(async (error) => {
+        const text = await page.$eval('body', element => element.innerText.slice(-1500));
+        throw new Error(`Could not open table: ${text}; ${problems.join(', ')}`, { cause: error });
+      });
+      expect(await page.$(source)).toBeNull();
+      const triggers = await page.$$(tabs);
+      await triggers[0]!.focus();
+      await page.keyboard.press('ArrowRight');
+      await page.waitForSelector(source, { visible: true });
+      expect(await page.$eval(source, node => node.textContent)).toContain('CREATE TABLE items');
+      expect(await page.$eval(table, node => node.closest('[role="tabpanel"]')?.hasAttribute('hidden'))).toBe(true);
+      await page.keyboard.press('ArrowLeft');
+      await page.waitForSelector(table, { visible: true });
+      expect(await triggers[0]!.evaluate(tab => tab.getAttribute('aria-selected'))).toBe('true');
+      await page.click('[data-section="indexes"] a[href*="/e/code.index/"]');
+      await page.waitForFunction(() => location.pathname.includes('/e/code.index/')
+        && document.querySelector('[data-testid="page-title"]')?.textContent?.trim() === 'items_order');
+      await page.waitForSelector(table, { visible: true });
+      await page.click(tabs + '[aria-selected=false]');
+      await page.waitForSelector(source, { visible: true });
+      expect(await page.$eval(source, node => node.textContent)).toContain('CREATE INDEX items_order');
+      await page.click('[data-section="definition"] [data-testid="source-card"] a');
+      await page.waitForSelector('[data-testid="source-page"] #L3', { visible: true });
+      expect(await page.$eval('[data-testid="source-page"] #L3', node => node.textContent)).toContain('CREATE INDEX items_order');
+      expect(problems).toEqual([]);
+    } finally { await browser.close(); }
+  } finally { await server.stop(); }
+}, 120_000);
 
 test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to-DDL route in English and Russian', async () => {
   const [{ default: puppeteer }, { resolveBrowserExecutable }, { startPreparedServer }] = await Promise.all([
@@ -1351,6 +1401,19 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
         await schemaFrame.click(`svg a[data-madarch-link][href$="${tablePath}"]`);
         await page.waitForFunction(path => location.pathname.endsWith(path), {}, tablePath);
         await openDiagram();
+        const schemaViews = '[data-section="structure"] [role="tab"]';
+        const [tableTab, sourceTab] = await page.$$(schemaViews);
+        expect(await tableTab!.evaluate(tab => tab.textContent)).toBe(lang === 'ru' ? 'Таблица' : 'Table');
+        expect(await sourceTab!.evaluate(tab => tab.textContent)).toBe(lang === 'ru' ? 'Исходник' : 'Source');
+        await tableTab!.focus();
+        await page.keyboard.press('ArrowRight');
+        await page.waitForFunction(() => document.querySelector('[data-section="definition"] [data-testid="source-excerpt"]')
+          ?.textContent?.includes('CREATE TABLE items'));
+        expect(await sourceTab!.evaluate(tab => tab.getAttribute('aria-selected'))).toBe('true');
+        expect(await page.$eval('[data-section="columns"]', section => section.closest('[role="tabpanel"]')?.hasAttribute('hidden'))).toBe(true);
+        await page.keyboard.press('ArrowLeft');
+        expect(await tableTab!.evaluate(tab => tab.getAttribute('aria-selected'))).toBe('true');
+        await page.waitForSelector('[data-section="columns"] tbody', { visible: true });
         expect(await page.$$('[data-testid="header-metadata"] [data-testid="provenance-chip"]')).toHaveLength(1);
         await page.click('[data-testid="header-metadata"] [data-testid="provenance-chip"] a[href*="/p/source-evidence"]');
         await page.waitForFunction(() => location.pathname.endsWith('/p/source-evidence')
@@ -1396,9 +1459,9 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
         await page.waitForSelector('[data-section="definition"] [data-testid="source-excerpt"]');
         await page.goBack();
         await follow('indexes', 'code.index', uid('items_order'));
-        const disclosure = await page.waitForSelector('[data-section="definition"] summary');
-        expect(await disclosure!.evaluate(summary => summary.textContent?.trim())).toBe(ddl);
-        await disclosure!.click();
+        const tabs = await page.$$(schemaViews);
+        expect(tabs).toHaveLength(2);
+        await tabs[1]!.click();
         await page.waitForFunction(() => document.querySelector('[data-section="definition"] [data-testid="source-excerpt"]')
           ?.textContent?.includes('CREATE INDEX items_order'));
         const source = await page.waitForSelector('[data-section="definition"] [data-testid="source-card"] a');
@@ -1527,11 +1590,11 @@ test.skipIf(!browserEnabled)('the database route draws the reader\'s first scree
       await browserGoto(page, `${server.url}${base}/e/code.table/${uid('items')}`, { waitUntil: 'domcontentloaded' });
       await page.waitForSelector('[data-testid="archify-pane"]:not([data-hidden]) iframe');
       expect(await collapsedSections(page)).toEqual({ raw: [], open: [] });
-      expect(await page.$('[data-section="definition"] summary')).not.toBeNull();
+      expect(await page.$$('[data-section="structure"] [role="tab"]')).toHaveLength(2);
       expect(await page.$$eval('[data-testid="page"] > *', (nodes) => nodes.at(-1)?.getAttribute('data-journal') ?? null)).toBe('navigation');
       expect(requests).toEqual([`${base}/render/diagram`]);
       await browserGoto(page, `${server.url}${base}/e/code.index/${uid('items_order')}`, { waitUntil: 'domcontentloaded' });
-      await page.waitForSelector('[data-section="definition"] summary');
+      await page.waitForSelector('[data-section="structure"] [role="tab"]');
       expect(await collapsedSections(page)).toEqual({ raw: [], open: [] });
       expect(await page.$$eval('[data-testid="page"] > *', (nodes) => nodes.at(-1)?.getAttribute('data-journal') ?? null)).toBe('navigation');
       expect(await page.$('[data-testid="projected-diagram"]')).toBeNull();
@@ -1655,6 +1718,13 @@ describe('the database route reads as documentation, not as the graph own record
       if (kind !== 'code.database') {
         const definition = composition.sections.find((section) => section.id === 'definition')!;
         expect(definition.component).toBe('source');
+        expect(definition.params['openExcerpt']).toBe(true);
+        const structure = sectionOf(composition, 'structure');
+        expect(structure.component).toBe('tabs');
+        expect(structure.params['groups']).toEqual([
+          { title: { en: 'Table', ru: 'Таблица' }, sections: kind === 'code.table' ? ['columns', 'indexes', 'triggers', 'diagram'] : ['columns'] },
+          { title: { en: 'Source', ru: 'Исходник' }, sections: ['definition'] },
+        ]);
         const held = data[definition.id] as { nameAssertions: { evidence: { locator: { path: string } }[] }[] };
         expect(held.nameAssertions[0]?.evidence[0]?.locator.path).toContain('schema.sql');
       }

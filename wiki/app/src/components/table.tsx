@@ -683,6 +683,7 @@ export function TableSection({ context }: { readonly context: SectionContext }):
       {rows.length > 0 || (!compactToolbar && headerSearch) ? (
         <Table
           data-testid="table"
+          aria-busy={context.busy || undefined}
           stickyHeader={section.params['stickyHeader'] === true}
           narrow={columns.length <= 2}
         >
@@ -731,7 +732,7 @@ export function TableSection({ context }: { readonly context: SectionContext }):
         </Table>
       ) : null}
       {rows.length === 0 ? (
-        compactToolbar ? (
+        context.busy ? <Paragraph role="status">{t('common.loading')}</Paragraph> : compactToolbar ? (
           hasActiveFilter ? (
             <TableEmptyState
               data-testid="table-empty"

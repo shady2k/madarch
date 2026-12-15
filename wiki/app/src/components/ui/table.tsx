@@ -40,7 +40,7 @@ export const Table = forwardRef<HTMLTableElement, TableProps>(function Table({ c
     };
   }, [stickyHeader]);
   return (
-    <div ref={wrapper} className={cn('table-wrap ui-table-wrap relative w-full rounded-[var(--radius-card)] border border-line', stickyHeader
+    <div ref={wrapper} className={cn('table-wrap ui-table-wrap relative w-full rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] text-ink', stickyHeader
       ? 'table-wrap-sticky [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-10 [&_thead_th]:bg-[var(--surface-soft)]'
       : 'overflow-x-auto', narrow && 'max-w-[var(--measure)]')}>
       <table ref={ref} className={cn('ui-table m-0 w-full caption-bottom border-collapse text-body', layout === 'fixed' && 'table-fixed min-w-full', density === 'compact' && '[&_td]:px-2 [&_th]:px-2', className)} {...props}>
@@ -59,11 +59,11 @@ export const TableBody = forwardRef<HTMLTableSectionElement, HTMLAttributes<HTML
 });
 
 export const TableRow = forwardRef<HTMLTableRowElement, HTMLAttributes<HTMLTableRowElement>>(function TableRow({ className, ...props }, ref) {
-  return <tr ref={ref} className={cn('border-b border-line transition-colors hover:bg-[var(--surface-hover)] motion-reduce:transition-none', className)} {...props} />;
+  return <tr ref={ref} className={cn('border-b border-line transition-colors hover:bg-[var(--surface-hover)] focus-within:bg-[var(--surface-hover)] motion-reduce:transition-none', className)} {...props} />;
 });
 
 export const TableHead = forwardRef<HTMLTableCellElement, ThHTMLAttributes<HTMLTableCellElement> & { numeric?: boolean; code?: boolean }>(function TableHead({ className, align, numeric = false, code = false, ...props }, ref) {
-  return <th ref={ref} className={cn('whitespace-nowrap px-2.5 py-1.5 text-left align-bottom text-small font-medium text-secondary', numeric && 'w-[100px] min-w-[88px] max-w-[110px] tabular-nums', (numeric || align === 'right') && 'text-right', align === 'center' && 'text-center', code && 'w-24 whitespace-nowrap', className)} {...props} />;
+  return <th ref={ref} className={cn('whitespace-nowrap px-2.5 py-1.5 text-left align-bottom text-meta font-semibold text-secondary', numeric && 'w-[100px] min-w-[88px] max-w-[110px] tabular-nums', (numeric || align === 'right') && 'text-right', align === 'center' && 'text-center', code && 'w-24 whitespace-nowrap', className)} {...props} />;
 });
 
 export const TableCell = forwardRef<HTMLTableCellElement, TdHTMLAttributes<HTMLTableCellElement> & { numeric?: boolean; code?: boolean; primary?: boolean }>(function TableCell({ className, align, numeric = false, code = false, primary = false, ...props }, ref) {

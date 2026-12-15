@@ -8,7 +8,7 @@ export const Breadcrumb = forwardRef<HTMLElement, ComponentProps<'nav'>>(functio
 });
 
 export const BreadcrumbList = forwardRef<HTMLOListElement, ComponentProps<'ol'>>(function BreadcrumbList({ className, ...props }, ref) {
-  return <ol ref={ref} className={cn('m-0 flex list-none flex-wrap items-center gap-1.5 p-0 text-meta text-secondary', className)} {...props} />;
+  return <ol ref={ref} className={cn('m-0 flex list-none flex-wrap items-center gap-[var(--crumb-gap)] p-0 text-meta text-secondary', className)} {...props} />;
 });
 
 export const BreadcrumbItem = forwardRef<HTMLLIElement, ComponentProps<'li'>>(function BreadcrumbItem({ className, ...props }, ref) {
@@ -60,7 +60,7 @@ export function PageBreadcrumb({ items, label, className, ...props }: Omit<Compo
                   ? <BreadcrumbPage className="block truncate">{item.label}</BreadcrumbPage>
                   : item.href === undefined
                     ? <span className="block truncate">{item.label}</span>
-                    : <a href={item.href} onClick={item.onClick} className="block truncate rounded-[var(--radius-control)] text-secondary no-underline outline-none hover:text-ink hover:underline focus-visible:ring-2 focus-visible:ring-ink">{item.label}</a>}
+                    : <BreadcrumbLink href={item.href} onClick={item.onClick} onAuxClick={item.onAuxClick} className="block truncate">{item.label}</BreadcrumbLink>}
               </BreadcrumbItem>
             </Fragment>
           );

@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils.js';
 import { Input } from './input.js';
 
 export function FilterBar({ compact = false, className, ...props }: HTMLAttributes<HTMLDivElement> & { readonly compact?: boolean }) {
-  return <div className={cn(compact ? 'mb-3 flex flex-wrap items-center gap-2' : 'mb-2.5 flex flex-wrap items-end gap-x-3.5 gap-y-2', className)} {...props} />;
+  return <div className={cn('mb-3 flex flex-wrap gap-2', compact ? 'items-center' : 'items-end gap-x-3', className)} {...props} />;
 }
 
 /** Nest the input to keep its visible label and accessible name together. */
