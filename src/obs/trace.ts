@@ -359,7 +359,7 @@ function fittingLines(lines: string[], capacity: number, recent: boolean): { tex
 /** Publish a new generation without redirecting a writer or reader that opened the previous inode. */
 function rotateTrace(run: TraceRun, writer: { local: number; mirror: number | undefined }, lines: string[], capacity: number): boolean {
   try {
-    const ownsFile = withSpanSync('fs.stat', { 'file.path': run.file }, () => {
+    const ownsFile = withSpanSync('trace.rotate', { 'file.path': run.file }, () => {
       const old = fstatSync(writer.local);
       const published = statSync(run.file);
       return old.dev === published.dev && old.ino === published.ino;
@@ -480,9 +480,8 @@ class JsonlSpanProcessor implements SpanProcessor {
   }
 
   onEnd(span: ReadableSpan): void {
-    // A sweep's own spans are no part of a run's record (ALX-2211): written into the buffer that asked for the sweep,
-    // they grew it until they asked for another one, and an idle run swept for as long as its span count allowed.
-    if (isSweeping()) return;
+    // Writing the sink's own I/O spans back to it can cause another sweep or rotation with no new work.
+    if (isSweeping() || span.name === 'trace.rotate') return;
     const run = spanRuns.get(span as unknown as object) ?? runStorage.getStore() ?? latest;
     if (run === undefined || run.closed) return;
     // The standard export is independent of the store's bounds: a collector states what a run did, not what the
