@@ -659,6 +659,6 @@
     "test/authorization-gates.test.ts": 20579,
     "test/authored-work-links.test.ts": 9000,
     "test/catalog-conversation-origin.test.ts": 7126,
-    "test/wiki-fill-admission-e2e.test.ts": 19272
+    "test/wiki-fill-admission-e2e.test.ts": 12843
   }
 }
