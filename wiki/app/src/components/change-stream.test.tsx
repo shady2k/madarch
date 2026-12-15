@@ -20,13 +20,16 @@ class FakeSource {
   closed = false;
   private readonly change: ((event: MessageEvent<string>) => void)[] = [];
   private readonly open: (() => void)[] = [];
+  private readonly error: (() => void)[] = [];
   constructor() { FakeSource.all.push(this); }
   addEventListener(type: string, listener: (event: MessageEvent<string>) => void): void {
     if (type === 'change') this.change.push(listener);
     if (type === 'open') this.open.push(listener as () => void);
+    if (type === 'error') this.error.push(listener as () => void);
   }
   close(): void { this.closed = true; this.readyState = 2; }
   emitOpen(): void { for (const listener of this.open) listener(); }
+  emitError(): void { for (const listener of this.error) listener(); }
   emit(data: string): void { for (const listener of this.change) listener({ data } as MessageEvent<string>); }
 }
 
@@ -125,7 +128,7 @@ test('a notice names the scopes that moved, and the stream\u2019s first word is 
     expect(seen).toHaveLength(1);
     expect(seen[0]!.moved).toEqual(['run']);
     // The same revision again is a duplicate wake, not a change.
-    source.emit(JSON.stringify({ revision: '2', catalogue: 'c1', fact: 'f1', run: 'r2' }));
+    source.emit(JSON.stringify({ revision: '2', catalogue: 'c1', fact: 'f1', run: 'r2', kinds: ['note'] }));
     expect(seen).toHaveLength(1);
     // A published catalogue moves one scope, and a published fact another.
     source.emit(JSON.stringify({ revision: '4', catalogue: 'c2', fact: 'f1', run: 'r2' }));
@@ -189,9 +192,9 @@ test('a stream that reconnects on its own invalidates no read, and only the scop
     // The stream's own error is the link's loss; its return is the transport coming back, not the product returning
     // (the review of ALX-2200, finding 9): no read is invalidated, and nothing is read before the opening notice.
     source.emit(JSON.stringify({ revision: '1', catalogue: 'c1', fact: 'f1', run: 'r1' }));
-    await act(async () => { reportOffline(); });
+    await act(async () => { source.emitError(); });
     const before = connectionGeneration();
-    await act(async () => { source.emitOpen(); });
+    await act(async () => { reportOnline(); source.emitOpen(); });
     expect(connectionGeneration()).toBe(before);
     expect(seen).toHaveLength(0);
     // The opening notice compares the revisions this tab read: only the scope that moved while the stream was away is read.

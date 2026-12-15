@@ -4,14 +4,14 @@
  * names. Once the catalogue is published, the app reads the product's bootstrap and navigation, composes the page its
  * address names, and asks the graph one operation for it. A press re-asks the operation with the variables it named.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useLayoutEffect, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { EVERY_ROLE, composePage, diagramInputsOf, splitResponse, type Bootstrap, type PageComposition } from '../../../src/page-contract/index.js';
 import { basePathOf, codesOf, fetchProducts, postQuery, readBootstrap, readNavigation, type Navigation, type ProductsAnswer, type PublicationState } from './client.js';
 import { reportOffline, reportOnline, setConnectionProbe, useConnection } from './connection.js';
 import { ConnectionBanner } from './components/connection-banner.js';
-import { readProblemsCount, readProduct, readReaderSettings, saveReaderRole, kindsOnPage, useChangeStream, useCommandRead, type ChangeNotice, type ChangeScope, type ProblemsCount, type ReaderSettingsAnswer } from './components/command.js';
+import { readProblemsCount, readProduct, readReaderSettings, saveReaderRole, kindsOnPage, useChangeStream, useCommandRead, ChangeStreamEnabled, noticeMoves, type ChangeNotice, type ProblemsCount, type ReaderSettingsAnswer } from './components/command.js';
 import { MissingManifest } from './components/missing-manifest.js';
 import { adoptProductLanguage, normalizeLanguage, setWikiLanguage } from './i18n.js';
 import { frameWord, FrameNavigation, FrameToolbar, PhoneNavigation } from './frame.js';
@@ -26,7 +26,7 @@ import { PageView, type PageRuntime } from './page.js';
 import { Alert, AlertDescription } from './components/ui/alert.js';
 import {
   ShellContent, ShellDocument, ShellError, ShellFixed, ShellMain, ShellNavigationLoading, ShellRow, ShellScroll, ShellSidebar,
-  ShellToolbarLoading,
+  ShellToolbarLoading, ShellUpdate,
 } from './components/ui/shell.js';
 import { PageLoading, PageLoadingStrip, LOADING_HOLD_MS } from './components/ui/page-loading.js';
 import { PageBreadcrumb } from './components/ui/breadcrumb.js';
@@ -34,6 +34,7 @@ import { Paragraph, Stack, STACK_LAYOUT } from './components/ui/typography.js';
 import { TooltipProvider } from './components/ui/tooltip.js';
 import { RoleFirstVisit } from './components/role-first.js';
 import { STALE_STRUCTURE } from './stale.js';
+import { usePageRead } from './page-read.js';
 
 const ROLE_KEY = 'madarch-wiki-role';
 
@@ -81,6 +82,7 @@ interface Loaded {
   readonly data: Record<string, unknown>;
   /** The address the answer was asked for: a page whose address moved keeps its last data until the next answer stands. */
   readonly address: string;
+  readonly missing?: boolean;
   readonly reader: string;
   /**
    * The entity the answer stands for (ALX-3440, defect 1): the page keeps the context it drew, so its sections name the
@@ -110,10 +112,9 @@ function pageKindsOf(loaded: Loaded | null, declared: readonly string[]): Readon
  * address and reader, kept to the ones the new composition's operation declares. A template's own variables are the
  * page's starting state, never a reset of what the reader set — a filter the reader pressed, the sort, the page.
  */
-function carriedOf(composition: PageComposition, loaded: Loaded | null, route: string, reader: string): Record<string, unknown> {
-  if (loaded === null || loaded.address !== route || loaded.reader !== reader) return {};
+function carriedOf(composition: PageComposition, variables: Record<string, unknown>): Record<string, unknown> {
   const carried: Record<string, unknown> = {};
-  for (const [name, value] of Object.entries(loaded.variables)) if (composition.operation.includes(`$${name}`)) carried[name] = value;
+  for (const [name, value] of Object.entries(variables)) if (composition.operation.includes(`$${name}`)) carried[name] = value;
   return carried;
 }
 
@@ -146,6 +147,7 @@ export function App(): ReactElement {
   const { data: status, error: statusError, busy: statusBusy, reload: reloadStatus } = liveRun.status;
   const publicationStatus = status?.publication;
   const ready = publicationStatus === 'published';
+  const [streamOpened, setStreamOpened] = useState(false);
   const publication: PublicationState | null = publicationStatus === 'pending' || publicationStatus === 'failed'
     ? { status: publicationStatus, message: status?.publicationMessage ?? null }
     : graphPublication;
@@ -157,7 +159,7 @@ export function App(): ReactElement {
   // The run page polls its own run; the problems listing reads the whole product and would stand in its way while a
   // fill writes. Its count is read on every other page.
   const onRunPage = path.split('?')[0] === '/p/run';
-  const problems = useCommandRead<ProblemsCount>('problems-count', (signal) => readProblemsCount(base, signal), ready && !onRunPage);
+  const problems = useCommandRead<ProblemsCount>('problems-count', (signal) => readProblemsCount(base, signal), ready && streamOpened && !onRunPage);
   const identity = useCommandRead<{ readonly id: string; readonly name: string }>('product', (signal) => readProduct(base, signal));
   // The products this server serves, for the top bar's switcher and the «?» of madarch's own docs.
   const products = useCommandRead<ProductsAnswer>('products', (signal) => fetchProducts(base, signal), ready);
@@ -176,13 +178,15 @@ export function App(): ReactElement {
   const [changedKinds, setChangedKinds] = useState<ReadonlySet<string>>(new Set());
   const highlightTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const navigationRequest = useRef(0);
+  const [refreshFailed, setRefreshFailed] = useState(false);
+  const [updated, setUpdated] = useState(0);
   const [failure, setFailure] = useState<Failure | null>(null);
   // The graph answered NO_MANIFEST: a product whose kinds manifest a fill has still to write (madarch-64o5.133).
   const [noManifest, setNoManifest] = useState(false);
   const [busy, setBusy] = useState(false);
   const bootstrapVersion = useRef(0);
-  const alive = useRef(true);
-  const pageRequest = useRef(0);
+  const bootstrappedFor = useRef<string | undefined>(undefined);
+
 
   // The address the page is composed for (ALX-3122): the catalogue's own state — its filters, its selection mode and the
   // kinds it names — is written into the address bar for a reload and a Back, and a press of it never re-composes or re-asks
@@ -268,55 +272,57 @@ export function App(): ReactElement {
     return () => { window.removeEventListener('popstate', follow); };
   }, [applyTabs, base]);
 
-  useEffect(() => {
-    alive.current = true;
-    return () => { alive.current = false; };
-  }, []);
-
   // A page's address that moved without its route moving — a filter's press, a menu press that clears the slice, a Back
   // within one page — is the page's own state: the answer stands, and the page that keeps that state follows it (ALX-3122).
   useEffect(() => {
     window.dispatchEvent(new CustomEvent(ADDRESS_EVENT, { detail: path }));
   }, [path]);
 
-  const loadBootstrap = useCallback(async (current: () => boolean = () => alive.current): Promise<Bootstrap | undefined> => {
-    if (!ready) return undefined;
-    const read = await readBootstrap(base, language);
-    if (!alive.current || !current()) return undefined;
-    // The frame's calm state stands for an unreachable server; it is not a failure of the product's page.
-    if (read.offline === true) return undefined;
-    // A catalogue being published, or one that could not be, is the product's own state: the frame says it in its words.
-    if (read.publication !== undefined) {
-      setGraphPublication(read.publication);
-      return undefined;
-    }
-    setGraphPublication(null);
-    bootstrapVersion.current += 1;
-    if (read.bootstrap === undefined) {
-      setNoManifest((read.codes ?? []).includes('NO_MANIFEST'));
-      setFailure({ message: read.message ?? 'the bootstrap could not be read' });
-      return undefined;
-    }
-    setNoManifest(false);
-    setBootstrap(read.bootstrap);
-    setNavigation(read.navigation ?? null);
-    setLastDataAt(Date.now());
-    // A reader who saved no language reads the wiki in the product's own: the first open of a product made in Russian
-    // speaks Russian, and a reader's saved choice always stands (madarch-64o5.84).
-    await adoptProductLanguage(read.bootstrap.language);
-    return read.bootstrap;
-  }, [base, language, ready]);
+  const frameKey = `${language}\u0000${String(ready)}`;
+  const queueBootstrap = usePageRead(frameKey);
+  const queueNavigation = usePageRead(frameKey);
+  const loadBootstrap = useCallback((background = false): void => {
+    if (!ready || !streamOpened) return;
+    queueBootstrap(async (signal) => {
+      const request = ++navigationRequest.current;
+      const read = await readBootstrap(base, language, signal);
+      if (signal.aborted || read.offline === true) return;
+      if (read.publication !== undefined) {
+        setGraphPublication(read.publication);
+        return;
+      }
+      setGraphPublication(null);
+      if (read.bootstrap === undefined) {
+        if (background) { setRefreshFailed(true); return; }
+        setNoManifest((read.codes ?? []).includes('NO_MANIFEST'));
+        setFailure({ message: read.message ?? 'the bootstrap could not be read' });
+        return;
+      }
+      bootstrapVersion.current += 1;
+      bootstrappedFor.current = frameKey;
+      setNoManifest(false);
+      setRefreshFailed(false);
+      setBootstrap(read.bootstrap);
+      if (request === navigationRequest.current) setNavigation(read.navigation ?? null);
+      setLastDataAt(Date.now());
+      await adoptProductLanguage(read.bootstrap.language);
+    });
+  }, [base, frameKey, language, queueBootstrap, ready, streamOpened]);
 
-  /** The frame's navigation alone: a unit publication changes its kind counts, not the product's templates. */
-  const refreshNavigation = useCallback(async (): Promise<void> => {
-    if (!ready) return;
-    const request = ++navigationRequest.current;
-    const read = await readNavigation(base, language);
-    if (!alive.current || request !== navigationRequest.current) return;
-    if (read.navigation === undefined) return;
-    setNavigation(read.navigation);
-    setLastDataAt(Date.now());
-  }, [base, language, ready]);
+  const refreshNavigation = useCallback((): void => {
+    if (!ready || !streamOpened) return;
+    queueNavigation(async (signal) => {
+      const request = ++navigationRequest.current;
+      const read = await readNavigation(base, language, signal);
+      if (signal.aborted || request !== navigationRequest.current) return;
+      if (read.navigation === undefined) {
+        if (read.offline !== true) setRefreshFailed(true);
+        return;
+      }
+      setNavigation(read.navigation);
+      setLastDataAt(Date.now());
+    });
+  }, [base, language, queueNavigation, ready, streamOpened]);
 
   // The probe that lifts the calm state: the product read the server answers first, without touching the graph.
   useEffect(() => setConnectionProbe(async () => {
@@ -336,15 +342,19 @@ export function App(): ReactElement {
   useEffect(() => {
     if (connection.generation === lastGeneration.current) return;
     lastGeneration.current = connection.generation;
-    void loadBootstrap();
+    loadBootstrap(loadedNow.current !== null);
   }, [connection.generation, loadBootstrap]);
 
   // The bootstrap and the navigation are read once per structure and language: what they hold changes only with the
   // product's files or the reader's language.
   useEffect(() => {
-    setBootstrap(null);
-    void loadBootstrap();
+    loadBootstrap();
   }, [loadBootstrap]);
+  useEffect(() => {
+    if (ready) return;
+    bootstrappedFor.current = undefined;
+    setStreamOpened(false);
+  }, [ready]);
 
   // The saved role is the active role on every browser, not only in the first-visit dialog. A role changed on this page or
   // in Settings is applied by `applyRole` and, for the top bar's menu, saved back to the same file.
@@ -354,44 +364,67 @@ export function App(): ReactElement {
     keepRole(savedRole.data.role);
   }, [savedRole.data]);
 
-  const ask = useCallback(async (composition: PageComposition, variables: Record<string, unknown>, asked: string): Promise<void> => {
-    if (!ready) return;
-    const request = ++pageRequest.current;
-    const current = (): boolean => alive.current && request === pageRequest.current;
-    setBusy(true);
-    const answer = await postQuery<Record<string, unknown>>(base, composition.operation, variables);
-    if (!current()) return;
+  const readKey = `${frameKey}\u0000${reader}\u0000${route}`;
+  const queuePage = usePageRead(readKey);
+  const latestAsk = useRef<{ key: string; composition: PageComposition; variables: Record<string, unknown> } | null>(null);
+  const staleStructure = useRef<string | null>(null);
+  const failedPage = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    latestAsk.current = null;
+    staleStructure.current = null;
+    failedPage.current = null;
+    setRefreshFailed(false);
+    setUpdated(0);
     setBusy(false);
-    // The frame's calm state stands for the unreachable server, and the page keeps what it last held.
-    if (answer.offline === true) return;
-    if (answer.publication !== undefined) {
-      setGraphPublication(answer.publication);
-      return;
-    }
-    setGraphPublication(null);
-    const codes = codesOf(answer.errors);
-    if (answer.errors.length > 0) {
-      if (codes.includes(STALE_STRUCTURE) && bootstrap !== null) {
-        const read = await loadBootstrap(current);
-        if (current() && read !== undefined) {
-          const again = composePage(read, { ...address.page, lang: language, role, ...(address.home ? { home: true } : {}) });
-          if (again.findings.length === 0) await ask(again, again.variables, asked);
+  }, [readKey]);
+
+  const ask = useCallback((composition: PageComposition, variables: Record<string, unknown>, background: boolean): void => {
+    if (!ready) return;
+    latestAsk.current = { key: readKey, composition, variables };
+    queuePage(async (signal) => {
+      if (!background) setBusy(true);
+      const answer = await postQuery<Record<string, unknown>>(base, composition.operation, variables, signal);
+      if (signal.aborted) return;
+      if (!background) setBusy(false);
+      if (latestAsk.current?.variables !== variables) return;
+      if (answer.offline === true) { failedPage.current = readKey; return; }
+      if (answer.publication !== undefined) {
+        setGraphPublication(answer.publication);
+        return;
+      }
+      setGraphPublication(null);
+      if (answer.errors.length > 0) {
+        if (codesOf(answer.errors).includes(STALE_STRUCTURE) && staleStructure.current !== readKey) {
+          staleStructure.current = readKey;
+          loadBootstrap(background);
+          return;
+        }
+        if (background) {
+          failedPage.current = readKey;
+          setRefreshFailed(true);
+        } else {
+          setFailure({ address: route, message: answer.errors.map((error) => error.message).join('; ') });
         }
         return;
       }
-      setFailure({ address: asked, message: answer.errors.map((error) => error.message).join('; ') });
-      return;
-    }
-    setFailure(null);
-    setLastDataAt(Date.now());
-    const subject = address.home ? bootstrap?.home?.id : address.page.id;
-    setLoaded({ composition, variables, data: splitResponse(composition, answer.data ?? {}), address: asked, reader, ...(subject === undefined ? {} : { subject }) });
-  }, [address, base, bootstrap, language, loadBootstrap, reader, ready, role]);
+      staleStructure.current = null;
+      failedPage.current = null;
+      setRefreshFailed(false);
+      setLastDataAt(Date.now());
+      if (background) setUpdated(count => count + 1);
+      const subject = address.home ? bootstrap?.home?.id : address.page.id;
+      const data = splitResponse(composition, answer.data ?? {});
+      const header = composition.sections.find(section => section.component === 'header');
+      const missing = address.page.id !== undefined && header !== undefined && data[header.id] === null;
+      setFailure(missing ? { address: route, message: t('authored.missingEntity') } : null);
+      setLoaded({ composition, variables, data, address: route, reader, missing, ...(subject === undefined ? {} : { subject }) });
+    });
+  }, [address, base, bootstrap, loadBootstrap, queuePage, readKey, reader, ready, route, t]);
 
   // One page view, one operation: the page is composed from the bootstrap and the address, then asked once.
-  const compositionKey = `${language}\u0000${role}\u0000${route}\u0000${bootstrap?.structureRevision ?? ''}\u0000${String(bootstrapVersion.current)}`;
+  const compositionKey = `${String(ready && streamOpened)}\u0000${language}\u0000${role}\u0000${route}\u0000${bootstrap?.structureRevision ?? ''}\u0000${String(bootstrapVersion.current)}`;
   useEffect(() => {
-    if (bootstrap === null) return;
+    if (bootstrap === null || !ready || !streamOpened || bootstrappedFor.current !== frameKey) return;
     if (address.unknown) {
       setFailure({ address: route, message: `no page stands at ${window.location.pathname}` });
       setLoaded(null);
@@ -423,8 +456,10 @@ export function App(): ReactElement {
       setLoaded({ composition, variables: composition.variables, data: {}, address: route, reader, ...held });
       return;
     }
-    void ask(composition, { ...composition.variables, ...carriedOf(composition, loadedNow.current, route, reader) }, route);
-    return () => { pageRequest.current += 1; };
+    const heldAsk = latestAsk.current;
+    const background = loadedNow.current?.address === route && loadedNow.current.reader === reader;
+    const previous = heldAsk?.key === readKey ? heldAsk.variables : background ? loadedNow.current?.variables : undefined;
+    ask(composition, { ...composition.variables, ...carriedOf(composition, previous ?? {}) }, background);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [compositionKey]);
 
@@ -438,39 +473,44 @@ export function App(): ReactElement {
     // reload would send an empty operation, which the server refuses and the frame would show over the page (the review
     // of ALX-2200, finding 4). The page's sections read again through their own stream listener.
     if (loaded.composition.operation === '') return;
-    const merged = { ...loaded.variables, ...variables };
+    const held = latestAsk.current?.key === readKey ? latestAsk.current : loaded;
+    const merged = { ...held.variables, ...variables };
     // A key set to null drops the variable, as the connection's own default asks.
     for (const [key, value] of Object.entries(variables)) if (value === null) delete merged[key];
-    void ask(loaded.composition, merged, loaded.address);
-  }, [ask, loaded, reader, route]);
+    ask(held.composition, merged, false);
+  }, [ask, loaded, readKey, reader, route]);
 
-  /**
-   * A change notice (ALX-2181): the notice says which scopes moved, and the frame reads only what they cover. The
-   * catalogue (or an unscoped notice, which stands for a product file moving) is the whole frame: its bootstrap,
-   * its navigation and its page. A fact notice is the frame's counts and, when the page shows one of the kinds it
-   * names, that page. A run notice is the page that shows runs — the home and a run's own page — and never the
-   * catalogue. An unscoped, kindless notice is a revision that moved while the stream was away: it reads everything.
-   */
+  const refreshPage = useCallback((): void => {
+    const held = latestAsk.current;
+    if (held?.key !== readKey) return;
+    staleStructure.current = null;
+    failedPage.current = null;
+    ask(held.composition, held.variables, true);
+  }, [ask, readKey]);
+
+  const lastRecovery = useRef({ generation: connection.generation, recovery: connection.recovery });
+  useEffect(() => {
+    const previous = lastRecovery.current;
+    if (previous.recovery === connection.recovery) return;
+    lastRecovery.current = { generation: connection.generation, recovery: connection.recovery };
+    if (connection.generation === previous.generation && failedPage.current === readKey) refreshPage();
+  }, [connection.generation, connection.recovery, readKey, refreshPage]);
+
   const replyToNotice = useCallback((notice: ChangeNotice): void => {
-    problems.reload();
-    const moved: readonly ChangeScope[] = notice.moved ?? (notice.structure === true ? ['catalogue', 'fact', 'run'] : ['fact']);
-    // A notice that names no scope and no kinds is a revision that moved while the stream was away: read everything.
-    const everything = notice.structure === true || (notice.moved === undefined && notice.kinds === undefined);
+    const unknown = notice.moved === undefined && notice.kinds === undefined && notice.structure !== true;
+    const catalogue = !unknown && noticeMoves(notice, 'catalogue');
+    const fact = !unknown && noticeMoves(notice, 'fact');
+    if (catalogue || fact) problems.reload();
     const kinds = notice.kinds;
-    // The picture a page draws is the graph read at the kinds and edges it shows (ALX-3461): a notice that moved none of
-    // them moved nothing the picture holds, so the diagram is not asked again for it. That holds only for a list proven
-    // whole: the store names every kind a commit writes on the notice's own fact revision, and a list that names kinds
-    // without that revision (ALX-3478, finding 1), a notice that names none, a manifest notice, and a page whose answer
-    // names nothing are read conservatively — those redraw.
     const shows = pageKinds.current;
     const whole = kinds !== undefined && kinds.length > 0 && notice.fact !== undefined;
     const pictureMoved = !whole || shows.size === 0 || kinds.some((kind) => shows.has(kind));
-    if (everything || moved.includes('catalogue') || (moved.includes('fact') && pictureMoved)) setDiagramRevision(notice.revision);
-    if (everything || moved.includes('catalogue')) {
-      void loadBootstrap();
+    if (unknown || catalogue || (fact && pictureMoved)) setDiagramRevision(notice.revision);
+    if (catalogue) {
+      loadBootstrap(loadedNow.current !== null);
       return;
     }
-    if (moved.includes('fact') && kinds !== undefined && kinds.length > 0) {
+    if (fact && kinds !== undefined && kinds.length > 0) {
       setChangedKinds((held) => new Set([...held, ...kinds]));
       if (highlightTimer.current !== undefined) clearTimeout(highlightTimer.current);
       highlightTimer.current = setTimeout(() => {
@@ -478,22 +518,40 @@ export function App(): ReactElement {
         setChangedKinds(new Set());
       }, 2000);
     }
-    // The navigation's counts move with the product's facts, never with a run: a run notice reads the page that shows
-    // runs and leaves the frame's own numbers alone (the review of ALX-2200, finding 4).
-    if (moved.includes('fact')) void refreshNavigation();
-    // The home shows the fill's last run and its counts, so a run notice reads it; a run's own page reads itself.
-    if (moved.includes('run') && address.home === true) reload({});
-    if (!moved.includes('fact')) return;
-    // A catalogue entry page lists the kind its entry names, so that kind's change reads the entry page; an entity
-    // page reads again when the product's facts moved. The kinds a notice names are what the frame highlights: a wake
-    // that names one kind never stands for the whole scope, because the commits coalesced into it may have written kinds
-    // nobody named (the review of ALX-2200, finding 5), so a fact notice reads the page whatever kinds it names.
-    if (address.home === true || address.page.kind !== undefined) reload({});
-  }, [address.home, address.page.kind, loadBootstrap, problems.reload, refreshNavigation, reload]);
+    if (fact) refreshNavigation();
+    if (unknown || (fact && !['run', 'runs', 'prepare'].includes(address.page.template ?? '')) || (address.home && noticeMoves(notice, 'run'))) {
+      refreshPage();
+    }
+  }, [address.home, address.page.template, loadBootstrap, problems.reload, refreshNavigation, refreshPage]);
 
-  // The product's one event stream: a unit publication changes counts, a structure notice changes the frame.
-  useChangeStream(base, replyToNotice, ready);
+  // The first snapshot arrives after the server starts listening, so a commit before subscription is in the first read.
+  useChangeStream(base, replyToNotice, ready, () => { setStreamOpened(true); });
   useEffect(() => () => { if (highlightTimer.current !== undefined) clearTimeout(highlightTimer.current); }, []);
+
+  const scroll = useRef<HTMLDivElement>(null);
+  const hasFrame = bootstrap !== null;
+  useEffect(() => {
+    const container = scroll.current;
+    if (!hasFrame || container === null) return;
+    let focused: Element | null = null;
+    const rememberFocus = (event: FocusEvent): void => {
+      const content = container.querySelector('[data-testid="page-content"]');
+      focused = event.target instanceof Element && content?.contains(event.target) ? event.target : null;
+    };
+    const observer = new MutationObserver(() => {
+      if (focused === null || focused.isConnected) return;
+      focused = null;
+      const active = document.activeElement;
+      if (active !== document.body && active?.isConnected) return;
+      container.querySelector<HTMLElement>('main')?.focus({ preventScroll: true });
+    });
+    document.addEventListener('focusin', rememberFocus);
+    observer.observe(container, { childList: true, subtree: true });
+    return () => {
+      document.removeEventListener('focusin', rememberFocus);
+      observer.disconnect();
+    };
+  }, [hasFrame, route]);
 
   const productName = identity.data?.name ?? navigation?.product ?? null;
   const applyRole = useCallback((next: string): void => { setRole(next); keepRole(next); }, []);
@@ -507,8 +565,7 @@ export function App(): ReactElement {
   // defect 1) — and states a longer wait with the strip. The wait is the answer's own life: it begins when the page asks
   // the graph and ends with the answer, a failure included, so a page an answer could not replace is never left under a
   // strip that says it is still on its way (ALX-3440, defect 2).
-  const answeredHere = loaded !== null && loaded.address === route && loaded.reader === reader;
-  const walking = loaded !== null && busy && !answeredHere && !connection.offline;
+  const walking = loaded !== null && loaded.address !== route && busy && !connection.offline;
   const [waited, setWaited] = useState(false);
   useEffect(() => {
     if (!walking) { setWaited(false); return; }
@@ -640,10 +697,11 @@ export function App(): ReactElement {
           </ShellFixed>
           <ShellRow>
             <PageLoadingStrip active={walking && waited} label={t('common.pageLoading')} />
-            <ShellScroll data-testid="shell-content">
+            <ShellScroll data-testid="shell-content" ref={scroll}>
               <ShellDocument>
-                <ShellContent data-testid="wiki-main">
-                  <ConnectionBanner lastDataAt={lastDataAt} />
+                <ShellContent data-testid="wiki-main" tabIndex={-1}>
+                  <ConnectionBanner lastDataAt={lastDataAt} refreshFailed={refreshFailed} />
+                  <ShellUpdate count={updated} label={t('connection.updated')} />
                   {publication === null || connection.offline ? null : <PublicationNote publication={publication} />}
                   {shownFailure === null ? null : (
                     <Alert variant="problem" space={{ bottom: 4 }} data-testid="wiki-error">
@@ -659,7 +717,12 @@ export function App(): ReactElement {
                         the reader saw, dimmed and dated. */}
                     {loaded === null
                       ? (page === null && shownFailure === null ? <PageLoading label={t('common.pageLoading')} /> : null)
-                      : <PageView composition={loaded.composition} data={loaded.data} runtime={runtime} />}
+                      : loaded.missing === true ? null
+                        : (
+                          <ChangeStreamEnabled.Provider value={ready}>
+                            <PageView composition={loaded.composition} data={loaded.data} runtime={runtime} />
+                          </ChangeStreamEnabled.Provider>
+                        )}
                   </Stack>
                 </ShellContent>
               </ShellDocument>

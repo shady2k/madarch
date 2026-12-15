@@ -49,6 +49,8 @@
     "count": "Entities"
   },
   "connection": {
+    "updated": "Updated",
+    "refreshFailed": "The page could not be updated. The last available data is still shown.",
     "offline": "No connection to the madarch server — reconnecting…",
     "starting": "The server is starting…",
     "restored": "Connection restored",

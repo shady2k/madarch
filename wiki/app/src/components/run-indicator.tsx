@@ -7,7 +7,7 @@
 import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from './ui/button.js';
-import { readFillRun, readFillStatus, useChangeStream, useCommandRead, type CommandRead, type FillRunDetail, type FillStatusAnswer } from './command.js';
+import { noticeMoves, readFillRun, readFillStatus, useChangeStream, useCommandRead, type CommandRead, type FillRunDetail, type FillStatusAnswer } from './command.js';
 import { RUNS_PAGE } from '../address.js';
 import { FillEntry } from './fill-entry.js';
 
@@ -32,7 +32,7 @@ export function useLiveRun(base: string): LiveRun & { readonly status: CommandRe
   // The store's committed run publications wake the frame (ALX-2181): the indicator and the sidebar's counts read the
   // run again then, and nothing reads it on a timer while the fill writes.
   useChangeStream(base, (notice) => {
-    if (notice.moved === undefined || notice.moved.includes('run') || notice.structure === true) { status.reload(); detail.reload(); }
+    if (noticeMoves(notice, 'catalogue', 'run')) { status.reload(); detail.reload(); }
   }, ready);
   return { live, run: live ? detail.data?.run ?? null : null, status };
 }

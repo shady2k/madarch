@@ -98,6 +98,8 @@ export function noticeOfPayload(payload: string, includesKind?: (kind: string) =
  */
 export async function announceGraphChange(executor: SqlExecutor, kinds: Iterable<string>): Promise<void> {
   const changed = [...new Set(kinds)].sort();
+  // The operation journal can record a refusal or a read. Its receipt and author alone publish no page facts.
+  if (changed.length > 0 && changed.every(kind => kind === 'system.operation' || kind === 'system.operation-author')) return;
   const scopes = changeScopesOf(changed);
   await withSpan('db.query', { 'db.system': 'postgres' }, async (span) => {
     const sql = 'SELECT pg_notify($1, $2)';

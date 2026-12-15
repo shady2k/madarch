@@ -15,7 +15,7 @@ import { Button } from './ui/button.js';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card.js';
 import { INLINE_ALIGN, InlineGroup, Paragraph, Stack, TextLink } from './ui/typography.js';
 import {
-  planKindsOf, readProblemsCount, useChangeStream, useCommandRead,
+  planKindsOf, readProblemsCount, useScopedChange, useCommandRead,
   type FillPlanView, type ProblemsCount,
 } from './command.js';
 import { fetchFillPlan, fetchFillRuns } from '../client.js';
@@ -43,7 +43,8 @@ export function ProductOverviewSection({ context }: { readonly context: SectionC
   // the same run is measured once and both places say the same count in the same words (madarch-64o5.136).
   const frameRun = useLiveRun(context.base);
   const status = frameRun.status;
-  useChangeStream(context.base, () => { problems.reload(); runs.reload(); status.reload(); });
+  useScopedChange(context.base, problems.reload, 'catalogue', 'fact');
+  useScopedChange(context.base, runs.reload, 'catalogue', 'run');
   const live = frameRun.live;
   const running = live ? frameRun.run ?? last : undefined;
   // The kind and plugin words of the last thing a running fill did, as its own run page writes them: the plan names the

@@ -18,7 +18,7 @@ import { InlineCode } from './ui/inline-content.js';
 import { SegmentedChoice } from './ui/segmented-choice.js';
 import { Textarea } from './ui/textarea.js';
 import { FieldLabel, ListItem, Paragraph, PlainList, Stack, Text, TextLink } from './ui/typography.js';
-import { dismissProblem, isOffline, makeProblemTask, readProblems, useChangeStream, useCommandRead, writeAuthored, type Problem, type ProblemLink, type ProblemListing } from './command.js';
+import { dismissProblem, isOffline, makeProblemTask, readProblems, useScopedChange, useCommandRead, writeAuthored, type Problem, type ProblemLink, type ProblemListing } from './command.js';
 import { postQuery } from '../client.js';
 import { offlineWords } from './command.js';
 import type { SectionContext } from './types.js';
@@ -195,7 +195,7 @@ export function ProblemsSection({ context }: { readonly context: SectionContext 
   const { t, i18n } = useTranslation();
   const language = context.language !== undefined && context.language !== '' ? context.language : (i18n.resolvedLanguage ?? 'en').startsWith('ru') ? 'ru' : 'en';
   const read = useCommandRead<ProblemListing>('problems', (signal) => readProblems(context.base, signal));
-  useChangeStream(context.base, read.reload);
+  useScopedChange(context.base, read.reload, 'catalogue', 'fact');
   const [section, setSection] = useState<string>('all');
   const listing = read.data;
   const say = (key: string, values: Record<string, string | number>): string => t(key, { ...values, defaultValue: '' });

@@ -22,7 +22,7 @@ import { ChoiceMenu } from './ui/choice-menu.js';
 import {
   chooseAgent, chooseModelRole, isOffline, peekGraphVerdicts, readAgentChoices, readAgents, graphVerdictRows, readProductSettings, readReaderSettings,
   previewReset, runGraphVerdicts, saveGraphVerdictBudgets, saveProductSettings, saveReaderRole, saveReaderIsolation, startFresh,
-  useChangeStream, useCommandRead,
+  useScopedChange, useCommandRead,
   type AgentChoice, type AgentChoicesAnswer, type AgentsAnswer, type GraphVerdictsAnswer, type ProductSettingsAnswer, type ReaderSettingsAnswer, type ResolvedModelRole, type ResetPlanAnswer,
 } from './command.js';
 import { agentAuthSignal, agentNote } from './agent-words.js';
@@ -412,7 +412,7 @@ export function SettingsSection({ context }: { readonly context: SectionContext 
   const settings = useCommandRead<ProductSettingsAnswer>('product-settings', (signal) => readProductSettings(base, signal));
   const agents = useCommandRead<AgentsAnswer>('agents', (signal) => readAgents(base, signal));
   const reader = useCommandRead<ReaderSettingsAnswer>('reader-settings', (signal) => readReaderSettings(base, signal));
-  useChangeStream(base, () => { settings.reload(); agents.reload(); reader.reload(); });
+  useScopedChange(base, () => { settings.reload(); agents.reload(); reader.reload(); }, 'catalogue');
   const [round, setRound] = useState(0);
   const [working, setWorking] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);

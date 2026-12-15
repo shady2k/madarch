@@ -15,7 +15,7 @@ function words(state: ConnectionState, t: (key: string, options?: Record<string,
   return state.reason === 'starting' ? t('connection.starting') : t('connection.offline');
 }
 
-export function ConnectionBanner({ lastDataAt }: { readonly lastDataAt: number | null }): ReactElement | null {
+export function ConnectionBanner({ lastDataAt, refreshFailed = false }: { readonly lastDataAt: number | null; readonly refreshFailed?: boolean }): ReactElement | null {
   const { t, i18n } = useTranslation();
   const connection = useConnection();
   const [, tick] = useState(0);
@@ -25,7 +25,7 @@ export function ConnectionBanner({ lastDataAt }: { readonly lastDataAt: number |
     const timer = setInterval(() => { tick((at) => at + 1); }, 500);
     return () => { clearInterval(timer); };
   }, [connection.offline]);
-  if (!connection.offline && !connection.restored) return null;
+  if (!connection.offline && !connection.restored && !refreshFailed) return null;
   const seconds = connection.nextRetryAt === null ? null : Math.max(0, Math.ceil((connection.nextRetryAt - Date.now()) / 1000));
   const language = (i18n.resolvedLanguage ?? 'en').startsWith('ru') ? 'ru' : 'en';
   const dataTime = lastDataAt === null ? null : new Date(lastDataAt).toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' });
@@ -35,11 +35,11 @@ export function ConnectionBanner({ lastDataAt }: { readonly lastDataAt: number |
       role="status"
       aria-live="polite"
       data-testid="connection-banner"
-      data-state={connection.restored ? 'restored' : connection.reason ?? 'offline'}
+      data-state={connection.restored ? 'restored' : connection.reason ?? 'refresh-failed'}
     >
       <AlertDescription>
         <Stack row wrap align="center" gapX={3} gapY={2}>
-          <Text emphasis data-testid="connection-message">{words(connection, t)}</Text>
+          <Text emphasis data-testid="connection-message">{!connection.offline && refreshFailed ? t('connection.refreshFailed') : words(connection, t)}</Text>
           {connection.offline ? (
             <Text secondary data-testid="connection-countdown">
               {seconds === null ? t('connection.checking') : t('connection.retryIn', { seconds })}

@@ -11,7 +11,7 @@ import { Badge } from './ui/badge.js';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card.js';
 import { Input } from './ui/input.js';
 import { FieldLabel, ListItem, Paragraph, PlainList, SectionTitle, Stack, Text, TextLink } from './ui/typography.js';
-import { readSources, useChangeStream, useCommandRead, type SourcesAnswer } from './command.js';
+import { readSources, useScopedChange, useCommandRead, type SourcesAnswer } from './command.js';
 import { entityAddress } from '../address.js';
 import type { SectionContext } from './types.js';
 
@@ -22,7 +22,7 @@ export function SourcesSection({ context }: { readonly context: SectionContext }
   const { t, i18n } = useTranslation();
   const language = context.language !== undefined && context.language !== '' ? context.language : (i18n.resolvedLanguage ?? 'en').startsWith('ru') ? 'ru' : 'en';
   const read = useCommandRead<SourcesAnswer>('sources', (signal) => readSources(context.base, signal));
-  useChangeStream(context.base, read.reload);
+  useScopedChange(context.base, read.reload, 'catalogue', 'fact');
   const [query, setQuery] = useState('');
   const listing = read.data;
   const needle = lower(query.trim(), language);

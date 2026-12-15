@@ -24,7 +24,7 @@ import { Input } from './ui/input.js';
 import { useConnection } from '../connection.js';
 import { agentAuthSignal, agentUsable } from './agent-words.js';
 import {
-  chooseAgent, CommandError, isOffline, readAgentChoices, readAgents, readFillPlan, readFillStatus, readProduct, readProductSettings, saveReaderIsolation, saveProductSettings, startFillSelection, useCommandRead,
+  chooseAgent, CommandError, isOffline, readAgentChoices, readAgents, readFillPlan, readFillStatus, readProduct, readProductSettings, saveReaderIsolation, saveProductSettings, startFillSelection, useCommandRead, useScopedChange,
   type AgentChoicesAnswer, type AgentsAnswer, type ConfirmableFillPlanView, type FillPlanView, type FillPressSettings, type FillStatusAnswer, type ProductSettingsAnswer,
 } from './command.js';
 import { fieldLabel, filledBy, kindName, planKindOf } from './plan-words.js';
@@ -157,6 +157,8 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
   }, [readKey, sendsAgent, pressKey]);
   // What the page draws is the last plan it was given, and what a press may start is only the answer prepared for this very
   // press: an answer that belongs to an earlier press is drawn as it is and never confirmed (ALX-4105).
+  useScopedChange(base, () => { kindsRead.reload(); pressRead.reload(); }, 'catalogue', 'fact', 'run');
+  useScopedChange(base, () => { product.reload(); settings.reload(); agents.reload(); }, 'catalogue');
   const plan = pressRead.data?.plan ?? kindsRead.data?.plan;
   const confirmable = pressRead.data !== null && pressRead.data.press === pressKey ? pressRead.data.plan
     : kindsRead.data !== null && kindsRead.data.press === pressKey ? kindsRead.data.plan : undefined;
