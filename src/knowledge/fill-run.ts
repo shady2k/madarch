@@ -359,6 +359,10 @@ export async function startKnowledgeFill(options: KnowledgeFillOptions): Promise
             const offered = await queryAgentChoices(agent, env);
             if (!offered.ok) throw new Error(offered.message);
             const choices = offered.choices;
+            if (admission.reasoningUnavailable === true && choices.reasoning !== null) {
+              throw new Error(`Agent ${agent} now offers reasoning settings. Prepare the plan with a reasoning choice.`);
+            }
+            pluginAgent = { ...pluginAgent, reasoningUnavailable: choices.reasoning === null };
             if (!choices.model?.values.some(value => value.value === model)) {
               throw new Error(`Agent ${agent} cannot use the confirmed model ${model}.`);
             }

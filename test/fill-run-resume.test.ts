@@ -6,10 +6,15 @@
  * run's state machine takes through the functions the fill driver and the page press it with.
  */
 import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { rm } from 'node:fs/promises';
 import { createTestDatabaseOwner } from './test-database.js';
 import { advanceRun, createRun, readRun } from '../src/graph/fill-state.js';
 import { askRunControl, peekRunControl, readProgress, readRunConfiguration, readRunPauseSetting, recordRunConfigurationIn, recordRunPauseSetting } from '../src/graph/fill-orchestration.js';
 import { resumeRun, type RunControlContext } from '../src/fill/orchestrator.js';
+import { connectAcpAgent } from '../src/fill/acp.js';
+import { createStagesFill } from '../src/product/fill-stages.js';
+import { publishedFixtureStages } from './fill-publication-fixture.js';
+import { createProbeSummaryFixture } from './probe-summary-fixture.js';
 
 let owner: Awaited<ReturnType<typeof createTestDatabaseOwner>>;
 beforeAll(async () => { owner = await createTestDatabaseOwner(); });
@@ -143,4 +148,37 @@ test('the run\'s recorded configuration carries the press a resume continues (re
   // product's current agent instead of the one the run used.
   expect(read?.snapshot.targets).toEqual(snapshot.targets);
   expect(read?.snapshot.press).toEqual(snapshot.press);
+});
+
+test('resume preserves the saved agent cache input when the adapter offered no reasoning setting', async () => {
+  const fixture = createProbeSummaryFixture(true, '');
+  const database = await createTestDatabaseOwner();
+  try {
+    const runId = 'resume-agent-execution';
+    const adapterRevision = 'fixture-adapter-v1';
+    const pluginAgent = {
+      adapter: { id: 'fixture-acp', command: process.execPath, args: [fixture.fake] },
+      preferences: { model: 'fixture-model' },
+      adapterRevision,
+      connect: connectAcpAgent,
+    };
+    const press = { agent: pluginAgent.adapter.id, model: pluginAgent.preferences.model, adapterRevision, reasoningUnavailable: true };
+    const options = { product: fixture.product, database, runId };
+    const initial = await publishedFixtureStages({ ...options, press, pluginAgent: { ...pluginAgent, reasoningUnavailable: true } });
+    await createRun(database, { runId, product: initial.product.name, at: 1000 });
+    const snapshot = await initial.wiring.snapshot();
+    await database.transaction('write', tx => recordRunConfigurationIn(tx, { runId, digest: 'fixture', snapshot, at: 1001 }));
+
+    const ref = {
+      stageId: 'plugin-turns', stageUnitId: 'probe-summary:probe.summary',
+      unitId: 'plugin-turns/probe-summary:probe.summary', scope: 'probe.summary', generation: 1,
+    };
+    const before = await initial.wiring.inputs(ref);
+    expect(before['agent-execution']).toMatch(/"reasoningId":null/u);
+    const resumed = await createStagesFill({ ...options, resume: true, pluginAgent });
+    expect((await resumed.wiring.inputs(ref))['agent-execution']).toBe(before['agent-execution']);
+  } finally {
+    await database.close();
+    await rm(fixture.root, { recursive: true, force: true });
+  }
 });

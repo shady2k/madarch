@@ -2096,6 +2096,11 @@
     "manual": "Choose in the catalogue"
   },
   "fillSteps": {
+    "forecast": {
+      "plan": "Will run",
+      "reuse": "Will be reused",
+      "unknown": "Resolved at launch"
+    },
     "title": "Fill plan",
     "coverage": "Fields covered by the plan",
     "state": {

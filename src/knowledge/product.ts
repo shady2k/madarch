@@ -81,9 +81,11 @@ import { withSpan } from '../obs/trace.js';
 import { assertPluginTurnsEnabled } from '../product/manifest/fill-config.js';
 import { engineFirstFillStages } from '../product/manifest/workflows.js';
 import { agentNeedMessage, planManifestFill } from '../plugin/fill-declarations.js';
+import { previewStagesFill } from '../product/fill-stages.js';
 import { describeFillPlan, fillPlanView, prepareFillAdmission, type ConfirmableFillPlan, type FillPlanView } from './fill-plan.js';
+import { fillStepKey } from './fill-steps.js';
 import { readFillTargets } from './fill-targets.js';
-import { configuredPluginAgent, savedWritingAgent, pluginAgentOptions, adapterOf, readAgentSettings, installAdapter, offers, queryAgentChoices, WRITER_AGENTS, WRITER_BOUNDS } from './agents.js';
+import { configuredPluginAgent, savedWritingAgent, pluginAgentOptions, fillAdapterRevision, adapterOf, readAgentSettings, installAdapter, offers, queryAgentChoices, WRITER_AGENTS, WRITER_BOUNDS } from './agents.js';
 import { DEFAULT_EDITORIAL_REQUESTS_PER_PAGE, MAX_EDITORIAL_REQUESTS } from '../knowledge/editorial.js';
 import { isModelRole, modelPair, resolveModelRoles, type ModelAssignments, type ModelPair, type ModelRole, type ModelRoleView } from './model-roles.js';
 import type { AgentChoices, AgentPreferences } from '../fill/acp-choices.js';
@@ -1765,7 +1767,23 @@ export class KnowledgeProduct {
     selected: readonly string[] | undefined, pluginsOnly = false, signal?: AbortSignal, vertex?: string,
     options: FillPlanOptions = {},
   ): Promise<ConfirmableFillPlan> {
-    return (await this.prepareFillPlan(selected, pluginsOnly, signal, vertex, options)).view;
+    const prepared = await this.prepareFillPlan(selected, pluginsOnly, signal, vertex, options);
+    return (await this.forecastFillPlan(prepared)).view;
+  }
+
+  private async forecastFillPlan(prepared: Awaited<ReturnType<KnowledgeProduct['prepareFillPlan']>>) {
+    const { admission, view } = prepared;
+    if (view.steps.length === 0) return prepared;
+    const database = await this.open(true);
+    const adapterRevision = admission.executor.agent === null ? undefined : fillAdapterRevision(admission.executor.agent, this.env);
+    const steps = await previewStagesFill(this.folder, database, admission, view.steps, adapterRevision);
+    // Record the admission-time forecast alongside the roots. The plan digest still describes the execution inputs.
+    const forecasts = new Map(steps.map(step => [step.stepKey, step.forecast]));
+    const definitions = admission.steps.map(step => {
+      const forecast = forecasts.get(fillStepKey(step.stage, step.id));
+      return forecast === undefined ? step : { ...step, forecast };
+    });
+    return { ...prepared, view: { ...view, steps }, admission: { ...admission, steps: definitions } };
   }
 
   async describeFill(selected: readonly string[] | undefined, pluginsOnly: boolean, signal?: AbortSignal, vertex?: string, retries?: number) {
@@ -1803,16 +1821,20 @@ export class KnowledgeProduct {
       const defaults = saved?.agent === agent ? saved : undefined;
       let model = agent === null ? null : options.model ?? defaults?.model ?? null;
       let reasoning = agent === null ? null : options.reasoning ?? defaults?.reasoning ?? null;
-      if (agent !== null && model === null) {
-        const result = await this.agentChoicesFor(agent, true);
-        if (!result.ok) throw new FillPlanConflict(result.message);
-        model = result.choices.model?.current ?? null;
-        if (model === null) throw new FillPlanConflict(`Agent ${agent} did not report a default model. Choose a model before confirming the plan.`);
-        reasoning ??= result.choices.reasoning?.current ?? null;
+      let reasoningUnavailable = false;
+      if (agent !== null && (model === null || reasoning === null)) {
+        const result = await this.agentChoicesFor(agent, model === null);
+        if (!result.ok && model === null) throw new FillPlanConflict(result.message);
+        if (result.ok) {
+          model ??= result.choices.model?.current ?? null;
+          if (model === null) throw new FillPlanConflict(`Agent ${agent} did not report a default model. Choose a model before confirming the plan.`);
+          reasoningUnavailable = reasoning === null && result.choices.reasoning === null;
+          if (reasoning === null && result.choices.model?.current === model) reasoning = result.choices.reasoning?.current ?? null;
+        }
       }
       const prepared = prepareFillAdmission({
         folder, commit: headCommitOf(folder)?.commit, manifest, selected, vertex, pluginsOnly, marks,
-        executor: { agent, model, reasoning },
+        executor: { agent, model, reasoning }, reasoningUnavailable,
         settings: {
           language: options.language ?? manifest.language ?? 'en',
           tokenCap: options.tokenCap, maxUnits: options.maxUnits, retries: options.retries,
@@ -1855,8 +1877,9 @@ export class KnowledgeProduct {
     let confirmed: Awaited<ReturnType<KnowledgeProduct['prepareFillPlan']>> | undefined;
     if (options.planDigest !== undefined) {
       try {
-        confirmed = await this.prepareFillPlan(options.selected, options.pluginsOnly === true, options.signal, options.vertex, options);
-        if (confirmed.admission.planDigest !== options.planDigest) throw new FillPlanChanged('The selection, inputs or executor changed.');
+        const prepared = await this.prepareFillPlan(options.selected, options.pluginsOnly === true, options.signal, options.vertex, options);
+        if (prepared.admission.planDigest !== options.planDigest) throw new FillPlanChanged('The selection, inputs or executor changed.');
+        confirmed = await this.forecastFillPlan(prepared);
         options = { ...options, targets: confirmed.admission.targets };
       } catch (error) {
         if (options.signal?.aborted) throw error;
