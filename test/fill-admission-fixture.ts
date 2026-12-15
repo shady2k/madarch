@@ -95,6 +95,7 @@ export async function exerciseFillAdmission(scenario: 'dirty' | 'drift' | 'retry
       expect(body.plan.executor).toEqual({ agent: null, model: null, reasoning: null });
       const previewSteps = body.plan.steps as FillStep[];
       expect(previewSteps.length).toBeGreaterThan(1);
+      expect(previewSteps.every(step => step.forecast !== undefined)).toBe(true);
       expect(previewSteps).toContainEqual(expect.objectContaining({ state: 'waiting', wait: { reason: expect.any(String) } }));
       expect(previewSteps.every(step => step.attempt === 0 && step.attemptLimit === 3)).toBe(true);
       expect(previewSteps.every(step => step.changes.availability === 'unavailable')).toBe(true);
@@ -196,7 +197,8 @@ export async function exerciseFillAdmission(scenario: 'dirty' | 'drift' | 'retry
       expect(accepted.status, JSON.stringify(started)).toBe(202);
       const { runId } = started;
       const acceptedDigest = browser === undefined ? planDigest : started.plan.planDigest as string;
-      const acceptedSteps = browser === undefined ? previewSteps : started.plan.steps as FillStep[];
+      const expectedSteps = confirmed ? previewSteps : previewSteps.map(({ forecast: _forecast, ...step }) => step);
+      const acceptedSteps = browser === undefined ? expectedSteps : started.plan.steps as FillStep[];
       const attemptLimit = acceptedSteps[0]!.attemptLimit;
       expect(started.plan.steps).toEqual(acceptedSteps);
       if (confirmed) {
@@ -258,8 +260,8 @@ export async function exerciseFillAdmission(scenario: 'dirty' | 'drift' | 'retry
       const run = (await response.json()).run;
       expect(response.status).toBe(200);
       const actualSteps = run.steps as FillStep[];
-      const topology = (steps: readonly FillStep[]) => steps.map(({ stepKey, dependsOn }) => ({ stepKey, dependsOn }));
-      expect(topology(actualSteps)).toEqual(topology(acceptedSteps));
+      const plannedSteps = (steps: readonly FillStep[]) => steps.map(({ stepKey, dependsOn, forecast }) => ({ stepKey, dependsOn, forecast }));
+      expect(plannedSteps(actualSteps)).toEqual(plannedSteps(acceptedSteps));
       expect(actualSteps.every(step => step.state === 'settled' && step.attemptLimit === attemptLimit)).toBe(true);
       if (scenario !== 'drift') {
         expect(actualSteps).toContainEqual(expect.objectContaining({ kind: 'code.directory', attempt: 1 }));

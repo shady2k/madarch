@@ -23,8 +23,8 @@ test('opt-in output mirrors live spans and unit reasons, and closes with run que
     const logFile = join(folder, 'evidence', 'fill-output.log.jsonl');
     const live = lines(traceFile);
     const unit = live.find(span => span.name === 'fill.unit')!;
-    expect(live.filter(span => span.name === 'db.statement')).toHaveLength(2);
-    expect(live.filter(span => span.name === 'db.statement').every(span => span.parentSpanId === unit.spanId)).toBe(true);
+    expect(live.filter(span => span.name === 'db.statement')).toHaveLength(0);
+    expect(unit.attributes).toContainEqual({ key: 'agg.db.statement.count', value: { intValue: '2' } });
     expect(lines(logFile)[0]).toMatchObject({ message: 'unit refused', reason: 'missing dependency', spanId: unit.spanId });
     closeTrace(run);
     expect(readFileSync(traceFile, 'utf8')).toBe(readFileSync(run.file, 'utf8'));
@@ -83,11 +83,11 @@ test('an unset or unwritable output keeps the store trace and log working', asyn
       if (output === undefined) delete process.env['MADARCH_TRACE_OUTPUT'];
       else { writeFileSync(output, 'file'); process.env['MADARCH_TRACE_OUTPUT'] = output; }
       const run = openTrace({ store: join(folder, 'store'), runId: output === undefined ? 'local' : 'unwritable' });
-      await runInTrace(run, async () => withSpanSync('db.statement', {}, () => log.info('still running')));
+      await runInTrace(run, async () => withSpanSync('fill.unit', {}, () => log.info('still running')));
       closeTrace(run);
       closeTrace(run);
       expect(lines(run.file).filter(span => span.name === 'trace.summary')).toHaveLength(1);
-      expect(lines(run.file).some(span => span.name === 'db.statement')).toBe(true);
+      expect(lines(run.file).some(span => span.name === 'fill.unit')).toBe(true);
       expect(lines(run.logFile)[0]).toMatchObject({ message: 'still running' });
       expect(run.outputFile).toBeUndefined();
     }

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { chmodSync, mkdirSync, readFileSync, renameSync, utimesSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { runFill } from '../src/fill/run.js';
@@ -286,18 +286,22 @@ test('addressed fill checks merge waiting consumers and admit only consumers who
   const knowledgeRoot = knowledgeRootOf(f.home);
   const store = productStoreFolder(f.product, knowledgeRoot);
   const env = { ...process.env, MADARCH_HOME: f.home };
-  const server = await startPreparedServer({ productFolder: f.product, knowledgeRoot, fillProcess: false, port: 0, env });
+  const appFolder = join(dirname(f.home), 'wiki-app');
+  mkdirSync(appFolder);
+  writeFileSync(join(appFolder, 'index.html'), '<!doctype html><title>Fixture wiki</title>');
+  const server = await startPreparedServer({ productFolder: f.product, knowledgeRoot, appFolder, fillProcess: false, port: 0, env });
   const owner = await createDatabaseOwner({ store: storeDatabasePath(store), connectOnly: true });
   const queue = await openFillRunQueue(owner);
   const post = (path: string, input: object) => browserFetch(server.url + path, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input),
   });
-  const run = async (selected: string[], contract: ReturnType<typeof writeContractOf>) => {
+  const run = async (selected: string[], contract: ReturnType<typeof writeContractOf>, sink?: ProgressSink) => {
     const input = { selected, pluginsOnly: true, retries: 2 };
     const preview = await post('/api/fill-plans', input);
     expect(preview.status, await preview.clone().text()).toBe(200);
     const { plan } = await preview.json();
-    const start = await post('/api/fill-runs', { ...input, planDigest: plan.planDigest });
+    const startInput = { ...input, planDigest: plan.planDigest };
+    const start = await post('/api/fill-runs', startInput);
     expect(start.status, await start.clone().text()).toBe(202);
     const { runId } = await start.json() as { runId: string };
     const job = await claimFillRun(queue);
@@ -305,12 +309,15 @@ test('addressed fill checks merge waiting consumers and admit only consumers who
     if (job === null || job.data.runId !== runId || admission === undefined) {
       throw new Error(`The queue did not yield the confirmed run ${runId}.`);
     }
+    const duplicate = await post('/api/fill-runs', startInput);
+    expect(duplicate.status, await duplicate.clone().text()).toBe(409);
+    expect(await duplicate.json()).toMatchObject({ error: { code: 'FILL_CONFLICT' } });
     // Run the actual fenced job with trust limited to the closure this fixture wrote and hashed.
     const executed = await runFill({
       product: f.product, home: f.home, store, database: owner, runId,
       steps: ['plugin-turns'], targets: admission.targets, manifestPoint: admission.manifestPoint,
       admission, verifyAdmission: true, releaseHashes: f.releaseHashes,
-      workers: 2,
+      workers: 2, sink,
       claim: { queueService: queue, queue: FILL_RUN_QUEUE, job },
       limits: { retries: 2, retryDelayMs: 1 },
       prepareContract: async contract => { await prepareTestStore(owner, { contract }); },
@@ -319,6 +326,7 @@ test('addressed fill checks merge waiting consumers and admit only consumers who
     const database = { transaction: owner.transaction.bind(owner), graphContract: withAssertionContract(contract) };
     expect(await writeFillEndIfAbsent(database, { runId, state: executed.state }, tx => queue.fence(job, tx))).toBe(true);
     expect(await settleFillRun(owner, queue, job, { ok: true })).toBe('completed');
+    expect(await queue.runJobState(FILL_RUN_QUEUE, f.product, runId)).toBe('finished');
     const response = await browserFetch(`${server.url}/api/fill-runs/${runId}`);
     expect(response.status, await response.clone().text()).toBe(200);
     const { run: result } = await response.json() as { run: NonNullable<Awaited<ReturnType<typeof readFillRunDetail>>> };
@@ -334,7 +342,27 @@ test('addressed fill checks merge waiting consumers and admit only consumers who
     const rows = async (kind: string) => (await owner.transaction('snapshot', tx =>
       readKindsAssertions(tx, [{ sort: 'vertex', kind, fields: [] }], { contract })))[0];
     const targets = ['First', 'Second', 'Third', 'Independent'];
-    const detail = await run(targets, contract);
+    const independentId = 'plugin-turns/independent:Independent';
+    const prerequisitesIds = ['plugin-turns/scenarios:Parent', 'plugin-turns/scenarios:Other'];
+    const started = new Set<string>();
+    const overlap = Promise.withResolvers<void>();
+    const detail = await run(targets, contract, async event => {
+      if (event.kind !== 'unit-started' || (event.unitId !== independentId && !prerequisitesIds.includes(event.unitId))) return;
+      started.add(event.unitId);
+      // A fenced worker has started. Hold it until the other branch's worker starts.
+      if (started.has(independentId) && prerequisitesIds.some(id => started.has(id))) overlap.resolve();
+      const timeout = new AbortController();
+      try {
+        await Promise.race([
+          overlap.promise,
+          delay(15_000, undefined, { signal: timeout.signal }).then(() => {
+            throw new Error(`Expected the independent and prerequisite workers to overlap. Started: ${[...started].join(', ')}`);
+          }),
+        ]);
+      } finally {
+        timeout.abort();
+      }
+    });
     const { runId } = detail;
     const checks = detail.steps.filter(step => step.addedCheck !== null);
     expect(detail.steps.filter(step => step.failure !== undefined)).toEqual([]);

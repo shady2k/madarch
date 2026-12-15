@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -9,6 +9,69 @@ import { darwinFillProfile } from '../src/plugin/sandbox-darwin.js';
 
 const available = process.platform === 'linux' ? Bun.which('bwrap') !== null
   : process.platform === 'darwin';
+
+const bwrap = process.platform === 'linux' ? Bun.which('bwrap') : null;
+test.skipIf(bwrap === null)(
+  bwrap === null ? 'Linux fill CA bundles (requires Linux with bubblewrap)' : 'a Linux fill reads regular files and follows multistage CA and resolver links',
+  () => {
+    const scratch = mkdtempSync(join(tmpdir(), 'fill-system-files-'));
+    try {
+      const etc = join(scratch, 'etc');
+      const cwd = join(scratch, 'workspace');
+      const hostHome = join(scratch, 'host-home');
+      for (const directory of ['ssl/certs', 'static/ssl/certs', 'store']) mkdirSync(join(etc, directory), { recursive: true });
+      mkdirSync(join(hostHome, '.codex'), { recursive: true });
+      mkdirSync(cwd);
+      writeFileSync(join(hostHome, '.codex/auth.json'), 'fixture sign-in');
+      writeFileSync(join(etc, 'ssl/certs/regular.pem'), 'regular certificate');
+      for (const name of ['ca-bundle.crt', 'ca-certificates.crt']) {
+        symlinkSync('/etc/static/ssl/certs/' + name, join(etc, 'ssl/certs', name));
+        symlinkSync('../../../store/' + name, join(etc, 'static/ssl/certs', name));
+        writeFileSync(join(etc, 'store', name), name);
+      }
+      for (const name of ['resolv.conf', 'hosts', 'nsswitch.conf']) {
+        symlinkSync('static/' + name, join(etc, name));
+        symlinkSync('/etc/store/' + name, join(etc, 'static', name));
+        writeFileSync(join(etc, 'store', name), name);
+      }
+      const read = `
+        import { openSync, readFileSync } from 'node:fs';
+        import { join } from 'node:path';
+        const paths = ['/etc/ssl/certs/regular.pem', '/etc/ssl/certs/ca-bundle.crt', '/etc/ssl/certs/ca-certificates.crt',
+          '/etc/resolv.conf', '/etc/hosts', '/etc/nsswitch.conf', process.env.SSL_CERT_FILE];
+        const auth = join(process.env.HOME, '.codex/auth.json');
+        let authWritable = true;
+        try { openSync(auth, 'r+'); } catch (error) { if (error.code !== 'EROFS') throw error; authWritable = false; }
+        console.log(JSON.stringify({ contents: [...paths, auth].map(path => readFileSync(path, 'utf8')), authWritable }));
+      `;
+      const child = Bun.spawnSync([bwrap!, '--ro-bind', '/', '/', '--dev', '/dev', '--unshare-pid', '--proc', '/proc',
+        '--bind', scratch, scratch, '--ro-bind', etc, '/etc', '--', process.execPath, '-e', `
+          import { fillAgentLaunch } from ${JSON.stringify(new URL('../src/plugin/agent-sandbox.js', import.meta.url).href)};
+          delete process.env.MADARCH_FILL_SANDBOX;
+          process.env.SSL_CERT_FILE = '/etc/static/ssl/certs/ca-bundle.crt';
+          const launch = await fillAgentLaunch({
+            id: 'codex', command: process.execPath, args: ['-e', ${JSON.stringify(read)}],
+            fillAccess: { homePaths: ['.codex/auth.json'] },
+          }, process.execPath, { cwd: ${JSON.stringify(cwd)}, env: { HOME: ${JSON.stringify(hostHome)} }, exactEnv: true });
+          try {
+            const child = Bun.spawnSync([launch.command, ...launch.args], { env: launch.env });
+            process.stdout.write(child.stdout);
+            process.stderr.write(child.stderr);
+            process.exitCode = child.exitCode;
+          } finally { launch.dispose(); }
+        `], { env: { ...process.env, TMPDIR: scratch } });
+      expect(child.stderr.toString()).toBe('');
+      expect(child.exitCode).toBe(0);
+      expect(JSON.parse(child.stdout.toString())).toEqual({
+        contents: ['regular certificate', 'ca-bundle.crt', 'ca-certificates.crt', 'resolv.conf', 'hosts', 'nsswitch.conf',
+          'ca-bundle.crt', 'fixture sign-in'],
+        authWritable: false,
+      });
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  },
+);
 
 test.skipIf(!available).each(['confined', 'off'])('an ACP fill reads and reports through madarch in mode %s', async (mode) => {
   const scratch = mkdtempSync(join(tmpdir(), 'fill-agent-boundary-'));

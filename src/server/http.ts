@@ -377,7 +377,9 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
   // The server's own trace: one span per request and the spans of the work a request asks for, kept beside
   // the state the server itself holds. A server told of no folder keeps none.
   const obsFolder = options.dataFolder ?? options.knowledgeRoot;
-  const obsTrace = obsFolder === undefined ? undefined : openTrace({ store: obsFolder, runId: `server-${String(process.pid)}`, retention: rawRetentionOf(process.env) });
+  const obsTrace = obsFolder === undefined ? undefined : openTrace({
+    store: obsFolder, runId: `server-${String(process.pid)}`, retention: rawRetentionOf(process.env), rolling: true,
+  });
   let sources: SourceStores | undefined;
   try {
     if (options.dataFolder !== undefined) await requestHistoryPreparation(options.dataFolder);

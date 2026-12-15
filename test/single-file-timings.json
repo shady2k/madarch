@@ -648,7 +648,7 @@
     "test/catalog-concept-id-rename.test.ts": 7742,
     "test/concept-id-declarations.test.ts": 3067,
     "test/catalog-concept-id-rename-publication.test.ts": 25881,
-    "test/fill-partition-inheritance.test.ts": 273612,
+    "test/fill-partition-inheritance.test.ts": 322866,
     "test/fill-run-step-outcomes.test.ts": 13930,
     "test/fill-run-step-partitions.test.ts": 15721,
     "test/fill-step-direct-run.test.ts": 21183,
@@ -658,6 +658,8 @@
     "test/cli-api-url.test.ts": 16827,
     "test/authorization-gates.test.ts": 20579,
     "test/authored-work-links.test.ts": 9000,
-    "test/catalog-conversation-origin.test.ts": 7126
+    "test/catalog-conversation-origin.test.ts": 7126,
+    "test/wiki-fill-admission-e2e.test.ts": 12843,
+    "test/fill-acp-preflight.test.ts": 20590
   }
 }

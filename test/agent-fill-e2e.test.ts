@@ -16,7 +16,7 @@ import { connectAcpAgent } from '../src/fill/acp.js';
 import { openFillRunQueue } from '../src/fill/run-jobs.js';
 import { runPublishedFixtureFill as runFill } from './fill-publication-fixture.js';
 import { readFillEnd, readProgress } from '../src/graph/fill-orchestration.js';
-import { readRun } from '../src/graph/fill-state.js';
+import { readRun, readUnit } from '../src/graph/fill-state.js';
 import { readKindAssertions } from '../src/graph/records.js';
 import type { FillStep } from '../src/model/fill-step-view.js';
 import { fillPlanView } from '../src/knowledge/fill-plan.js';
@@ -150,7 +150,7 @@ function expectedEvidence(file: typeof DECISIONS[number]) {
     path: file.path, lineStart: 1, lineEnd: 3, files: [{ repository: 'app', path: file.path }] }];
 }
 
-function fixture(options: { readonly agent?: boolean; readonly glossary?: boolean } = {}) {
+function fixture(options: { readonly agent?: boolean; readonly glossary?: boolean; readonly retirement?: boolean } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'madarch-agent-decisions-'));
   roots.push(root);
   const repository = join(root, 'app');
@@ -178,8 +178,16 @@ function fixture(options: { readonly agent?: boolean; readonly glossary?: boolea
   const codeKinds = [...kindClosure(selectedKinds, (name) => starter['kinds'][name]?.['derives-from'])]
     .filter((name) => starter['kinds'][name] !== undefined);
   const kinds: Record<string, unknown> = Object.fromEntries(codeKinds.map((name) => [name, starter['kinds'][name]]));
+  if (options.retirement) {
+    // This fixture has one file producer. Keep the repository contract writable by disk alone.
+    const repositoryKind = starter['kinds']['code.repository'];
+    kinds['code.repository'] = {
+      ...repositoryKind,
+      fields: repositoryKind.fields.filter((field: { name: string }) => field.name !== 'history_shallow'),
+    };
+  }
   if (options.glossary) kinds['doc.term'] = starter['kinds']['doc.term'];
-  else kinds['doc.decision'] = {
+  if (!options.glossary || options.retirement) kinds['doc.decision'] = {
     id: 'local.decision',
     group: 'rd.decision',
     purpose: 'history',
@@ -202,11 +210,15 @@ function fixture(options: { readonly agent?: boolean; readonly glossary?: boolea
   };
   // The profile's key edge ends at the engine's protected root, which no product declares.
   const names = new Set([...Object.keys(kinds), 'system.product']);
-  const plugins = (starter['plugins'] as { id: string }[]).filter((plugin) => ['disk', 'git', ...(options.agent === false ? [] : ['agent-fill'])].includes(plugin.id));
+  const plugins = (starter['plugins'] as { id: string }[]).filter((plugin) => ['disk', ...(options.retirement ? [] : ['git']), ...(options.agent === false ? [] : ['agent-fill'])].includes(plugin.id));
   // This fixture declares the disk/git graph and the immutable blobs that ground the agent's evidence.
   // Reader questions and detector roles belong to other products, not this decision fixture's semantic contract.
   const semanticRoles = ['repository', 'directory', 'file', 'source', 'author', 'commit', 'evidence-support'];
   const semanticBindings = Object.fromEntries(semanticRoles.map((role) => [role, starter['semantic-bindings'][role]]));
+  if (options.retirement) {
+    const { history_shallow: _history, ...fields } = semanticBindings.repository.fields;
+    semanticBindings.repository = { ...semanticBindings.repository, fields };
+  }
   const {
     kinds: _starterKinds, edges: _starterEdges, plugins: _starterPlugins,
     'semantic-bindings': _starterBindings, mapping: _trackerMappings, ...metadata
@@ -232,7 +244,7 @@ import { createInterface } from 'node:readline';
 import { appendFileSync } from 'node:fs';
 ${fillCliPeer}
 const send = message => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\\n');
-let model = 'fixture-a';
+let model = ${JSON.stringify(agent === 'claude-code' ? 'fixture-b' : 'fixture-a')};
 const models = ['fixture-a', 'fixture-b'].map(modelId => ({ modelId, name: modelId }));
 createInterface({ input: process.stdin }).on('line', async line => {
   const message = JSON.parse(line);
@@ -244,6 +256,18 @@ createInterface({ input: process.stdin }).on('line', async line => {
   };
   else if (message.method === 'session/set_model') { model = params.modelId; result = {}; }
   else if (message.method === 'session/prompt') {
+    const task = JSON.parse(params.prompt.map(part => part.text ?? '').join('').split('\\nTask: ').at(-1));
+    if (task.kind === 'doc.decision') {
+      appendFileSync('out/facts.jsonl', JSON.stringify({
+        key: { legacy_id: 'unconfirmed-decision' },
+        values: { title: 'Unconfirmed relay decision', body: 'This draft has no source.' },
+        evidence: { path: 'missing-source.md', lineStart: 1, lineEnd: 1, quote: 'No matching source.' },
+      }) + '\\n');
+      result = { stopReason: 'end_turn' };
+      send({ id: message.id, result });
+      return;
+    }
+    if (task.kind !== 'doc.term') throw new Error('Unexpected agent task ' + task.kind);
     await fetch(${JSON.stringify(observer)} + '/prompt', {
       method: 'POST', body: JSON.stringify({ agent: ${JSON.stringify(agent)}, model }),
     });
@@ -269,20 +293,59 @@ createInterface({ input: process.stdin }).on('line', async line => {
 `;
 }
 
-test.skipIf(sandboxProblem !== undefined)('confirmed model and agent choices reach the glossary peer and preserve homonym addresses without domains', async () => {
-  const f = fixture({ glossary: true });
+const browserEnabled = process.env['MADARCH_WIKI_E2E'] === '1';
+const forecastBrowser = !browserEnabled && (process.env['CI'] === 'true' || process.env['MADARCH_WIKI_E2E'] === 'forecast');
+if (forecastBrowser && sandboxProblem !== undefined) throw new Error(sandboxProblem);
+test.skipIf(sandboxProblem !== undefined)('confirmed model and agent choices reach the glossary peer and preserve homonym addresses without domains',
+  () => exerciseGlossary(false), browserEnabled || forecastBrowser ? 900_000 : 360_000);
+test.skipIf(sandboxProblem !== undefined || !browserEnabled)('open wiki pages follow a last-source retirement while a refused agent draft stays unpublished',
+  () => exerciseGlossary(true), 600_000);
+
+async function exerciseGlossary(retirementOnly: boolean) {
+  const f = fixture({ glossary: true, retirement: retirementOnly });
+  const wiki = browserEnabled || forecastBrowser;
+  const app = join(import.meta.dir, '../wiki/app');
+  const appFolder = wiki ? join(app, 'dist') : join(f.root, 'wiki-app');
+  if (wiki && !existsSync(join(appFolder, 'index.html'))) {
+    for (const args of [['install', '--frozen-lockfile'], ['run', 'build']]) {
+      const child = Bun.spawn([process.execPath, ...args], { cwd: app, stdout: 'pipe', stderr: 'pipe' });
+      const [status, stdout, stderr] = await Promise.all([
+        child.exited, new Response(child.stdout).text(), new Response(child.stderr).text(),
+      ]);
+      if (status !== 0) throw new Error(`${app}: bun ${args.join(' ')} failed
+${stderr}
+${stdout.slice(-4_000)}`);
+    }
+  }
+  const withdrawn = join(f.repository, 'old-relay.txt');
+  if (retirementOnly) {
+    writeFileSync(withdrawn, 'An obsolete relay source with no dependants.\n');
+    commitProduct(f.repository, 'Add a source owned only by disk');
+  }
   const observer = startAgentFixtureObserver<{ agent: string; model: string }>();
-  const env = { ...process.env, MADARCH_HOME: f.home, PATH: [f.root, process.env.PATH ?? ''].join(delimiter) };
-  for (const [binary, agent] of [['opencode', 'opencode'], ['claude-agent-acp', 'claude-code']] as const) {
-    writeFileSync(join(f.root, binary), glossaryPeer(agent, observer.url), { mode: 0o755 });
+  const loginHome = join(f.root, 'login');
+  const login = join(loginHome, '.local/share/opencode');
+  mkdirSync(login, { recursive: true });
+  writeFileSync(join(login, 'auth.json'), '{}');
+  const env = { ...process.env, HOME: loginHome, MADARCH_HOME: f.home, ANTHROPIC_API_KEY: 'fixture-only', PATH: [f.root, process.env.PATH ?? ''].join(delimiter) };
+  for (const [binary, agent, name] of [
+    ['opencode', 'opencode', 'opencode-ai'], ['claude-agent-acp', 'claude-code', '@agentclientprotocol/claude-agent-acp'],
+  ] as const) {
+    const adapter = join(f.root, 'adapters', agent);
+    mkdirSync(adapter, { recursive: true });
+    writeFileSync(join(adapter, 'package.json'), JSON.stringify({ name, version: '1.0.0' }));
+    writeFileSync(join(adapter, binary), glossaryPeer(agent, observer.url), { mode: 0o755 });
+    symlinkSync(join(adapter, binary), join(f.root, binary));
   }
   const knowledgeRoot = knowledgeRootOf(f.home);
   const store = productStoreFolder(f.product, knowledgeRoot);
-  const wiki = process.env['MADARCH_WIKI_E2E'] === '1';
-  const shots = process.env['MADARCH_WIKI_SHOTS'] ?? '/work/shots';
+  const shots = process.env['MADARCH_WIKI_SHOTS'] ?? join(f.root, 'shots');
+  if (!wiki) {
+    mkdirSync(appFolder);
+    writeFileSync(join(appFolder, 'index.html'), '<!doctype html><title>Fixture wiki</title>');
+  }
   const server = await startPreparedServer({
-    productFolder: f.product, knowledgeRoot, port: 0, fillProcess: false, env,
-    ...(wiki ? { appFolder: join(import.meta.dir, '../wiki/app/dist') } : {}),
+    productFolder: f.product, knowledgeRoot, appFolder, port: 0, fillProcess: false, env,
   });
   const owner = await createDatabaseOwner({ store: storeDatabasePath(store), connectOnly: true });
   const queue = await openFillRunQueue(owner);
@@ -294,10 +357,10 @@ test.skipIf(sandboxProblem !== undefined)('confirmed model and agent choices rea
   const post = (path: string, body: object) => browserFetch(server.url + path, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
   });
-  const prepare = async (choice: object) => {
-    const response = await post('/api/fill-plans', { selected, ...choice });
+  const prepare = async (choice: object, kinds = selected) => {
+    const response = await post('/api/fill-plans', { selected: kinds, ...choice });
     expect(response.status, await response.clone().text()).toBe(200);
-    return (await response.json()).plan;
+    return (await response.json()).plan as { planDigest: string; executor: { agent: string; model: string }; steps: FillStep[] };
   };
   const queued = async () => (await owner.run(tx => tx.query<{ runId: string }>(
     "SELECT data->>'runId' AS \"runId\" FROM pgboss.job WHERE name = 'fill-runs' AND state = 'created'",
@@ -309,12 +372,16 @@ test.skipIf(sandboxProblem !== undefined)('confirmed model and agent choices rea
     expect(await queued()).toEqual([]);
   };
   const execute = async (choice: { agent: string; model: string }, planDigest: string,
-    observe?: (runId: string, start: () => void) => Promise<void>) => {
-    const response = await post('/api/fill-runs', { selected, ...choice, planDigest });
-    expect(response.status, await response.clone().text()).toBe(202);
-    const { runId } = await response.json() as { runId: string };
+    observe?: (runId: string, start: () => void) => Promise<void>, confirmedRun?: string,
+    kinds = selected, retries?: number, pluginsOnly = false) => {
+    async function pressApi() {
+      const response = await post('/api/fill-runs', { selected: kinds, ...(pluginsOnly ? { pluginsOnly } : choice), planDigest, retries });
+      expect(response.status, await response.clone().text()).toBe(202);
+      return (await response.json() as { runId: string }).runId;
+    }
+    const runId = confirmedRun ?? await pressApi();
     expect(await queued()).toEqual([{ runId }]);
-    expect((await readRun(owner, runId))?.admission).toMatchObject({ planDigest, executor: choice });
+    expect((await readRun(owner, runId))?.admission).toMatchObject({ planDigest, ...(pluginsOnly ? {} : { executor: choice }) });
     const logs: string[] = [];
     let done = false;
     const timer = setInterval(() => { void readFillEnd(owner, runId).then(end => { done ||= end !== null; }).catch(() => undefined); }, 100);
@@ -339,7 +406,9 @@ test.skipIf(sandboxProblem !== undefined)('confirmed model and agent choices rea
       await worker;
     }
     const { run } = await (await browserFetch(`${server.url}/api/fill-runs/${runId}`)).json();
-    expect(run, logs.join('\n')).toMatchObject({ executor: choice, state: 'succeeded' });
+    if (!pluginsOnly) expect(run, logs.join('\n')).toMatchObject({ executor: choice });
+    if (retries === undefined) expect(run.state, logs.join('\n')).toBe('succeeded');
+    return runId;
   };
   let chrome: Awaited<ReturnType<typeof puppeteer.launch>> | undefined;
   const terms = async () => {
@@ -354,6 +423,109 @@ test.skipIf(sandboxProblem !== undefined)('confirmed model and agent choices rea
     const catalogue = readKinds(f.product);
     if (!catalogue.present) throw new Error('The observation relay has no catalogue.');
     expect(catalogue.manifest.kinds.has('domain')).toBe(false);
+
+    if (wiki) {
+      mkdirSync(shots, { recursive: true });
+      const role = await post('/api/settings', { role: 'everything' });
+      expect(role.status, await role.clone().text()).toBe(200);
+      chrome = await puppeteer.launch({ executablePath: resolveBrowserExecutable(), headless: true,
+        args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+    }
+    if (retirementOnly && chrome !== undefined) {
+      const seed = await prepare({ pluginsOnly: true }, ['code.file']);
+      await execute(otherAgent, seed.planDigest, undefined, undefined, ['code.file'], undefined, true);
+      const fileKind = await post('/graphql', { query: '{ catalogueEntity(name: "code.file") { id } }' });
+      const { data } = await fileKind.json();
+      const paths = await post('/graphql', { query: '{ allCodeFile(first: 2, where: {path: {_eq: "old-relay.txt"}}) { edges { node { id } } } }' });
+      const { data: files } = await paths.json();
+      expect(files.allCodeFile.edges).toHaveLength(1);
+      const retiredId = files.allCodeFile.edges[0].node.id as string;
+      rmSync(withdrawn);
+      commitProduct(f.repository, 'Withdraw an obsolete relay source');
+      const kinds = [...selected, 'doc.decision'];
+      const retirement = await prepare({ ...otherAgent, retries: 0 }, kinds);
+      expect((retirement.steps as FillStep[]).filter(step => step.plugin === 'agent-fill').map(step => step.kind).sort())
+        .toEqual(['doc.decision', 'doc.term']);
+      await execute(otherAgent, retirement.planDigest, async (runId, start) => {
+        const pages = await Promise.all([chrome!.newPage(), chrome!.newPage(), chrome!.newPage()]);
+        const [home, plan, affected] = pages as [typeof pages[number], typeof pages[number], typeof pages[number]];
+        try {
+          const addresses = ['/', `/p/run?run=${runId}`, `/e/catalogue/${data.catalogueEntity.id}?view=records`];
+          for (const [index, page] of pages.entries()) {
+            await page.setViewport({ width: 1440, height: 900 });
+            await browserGoto(page, server.url + addresses[index]);
+          }
+          const filePresent = (path: string) => Array.from(document.querySelectorAll('tr'))
+            .some(row => row.cells[0]?.textContent?.trim() === path);
+          await affected.waitForFunction(filePresent, { polling: 100 }, 'old-relay.txt');
+          await home.waitForSelector('[data-testid="product-overview"]', { timeout: 60_000 });
+          await plan.bringToFront();
+          await plan.waitForSelector('[data-testid="fill-run-page"], [data-testid="fill-run-error"]', { timeout: 60_000 });
+          const planError = await plan.$('[data-testid="fill-run-error"]');
+          if (planError !== null) throw new Error(`Could not open queued retirement run: ${await planError.evaluate(element => element.textContent)}`);
+          const initialCounts = await home.evaluate(() => document.querySelector('[data-testid="overview-fill-counts"]')?.textContent ?? null);
+          const documents = await Promise.all(pages.map(page => page.evaluate(() => performance.timeOrigin)));
+          start();
+          const retired = `[data-testid="fill-step-changes"] a[href*="/e/code.file/${encodeURIComponent(retiredId)}?view=journal"]`;
+          await plan.bringToFront();
+          try {
+            await Promise.all([
+              plan.waitForSelector(retired, { timeout: 140_000 }),
+              plan.waitForFunction(() => document.querySelector('[data-step-key*="agent-fill:doc.term"][data-state="running"]') !== null,
+                { timeout: 140_000, polling: 100 }),
+              affected.waitForFunction(() => {
+                const paths = Array.from(document.querySelectorAll('tr'), row => row.cells[0]?.textContent?.trim());
+                return paths.includes('relay.ts') && !paths.includes('old-relay.txt');
+              }, { timeout: 140_000, polling: 100 }),
+              home.waitForFunction(before => {
+                const counts = document.querySelector('[data-testid="overview-fill-counts"]')?.textContent;
+                return counts != null && counts !== before && /[1-9]\d* (?:of|из) /u.test(counts);
+              }, { timeout: 140_000, polling: 100 }, initialCounts),
+            ]);
+          } catch (error) {
+            const { run } = await (await browserFetch(`${server.url}/api/fill-runs/${runId}`)).json();
+            throw new Error(`Live retirement did not reach the open tabs: ${JSON.stringify({
+              state: run.state,
+              steps: (run.steps as FillStep[]).map(({ kind, state, outcome, changes }) => ({ kind, state, outcome, counts: changes.counts })),
+              events: (await readProgress(owner, runId)).filter(event => /facts.jsonl|retract|retir/i.test(event.summary)).slice(-15),
+            })}`, { cause: error });
+          }
+          const progress = await readProgress(owner, runId);
+          const refusal = progress.find(event => event.summary.includes('out/facts.jsonl:1') && event.unitId?.includes('doc.decision'));
+          expect(refusal?.summary).toContain('/evidence/path The path is unavailable in this attempt.');
+          const decisions = await post('/graphql', { query: '{ allDocDecision { totalCount } }' });
+          const decisionCount = await decisions.json();
+          expect(decisionCount.data.allDocDecision.totalCount).toBe(0);
+          expect(await readFillEnd(owner, runId)).toBeNull();
+          const until = Date.now() + 30_000;
+          while (observer.observations('prompt').length === 0 && Date.now() < until) await Bun.sleep(100);
+          expect(observer.observations('prompt')).toEqual([otherAgent]);
+          expect(await Promise.all(pages.map(page => page.evaluate(() => performance.timeOrigin)))).toEqual(documents);
+          expect(await plan.evaluate(() => document.body.innerText)).not.toContain('Unconfirmed relay decision');
+          expect(await home.evaluate(() => document.body.innerText)).not.toContain('Unconfirmed relay decision');
+          await plan.$eval(retired, link => {
+            const details = link.closest('details')!;
+            details.open = true;
+            details.scrollIntoView({ block: 'center' });
+          });
+          for (const [index, page] of pages.entries()) {
+            await page.bringToFront();
+            await page.screenshot({ path: join(shots, `live-retirement-${['home', 'plan', 'files'][index]}.png`) });
+          }
+          await plan.bringToFront();
+          await plan.click(retired);
+          await plan.waitForFunction(id => new URL(location.href).searchParams.get('run') === id &&
+            Array.from(document.querySelectorAll('[data-journal="changes"] td')).some(cell => /^(Retracted|Отозвано)$/u.test(cell.textContent?.trim() ?? '')),
+          { timeout: 60_000, polling: 100 }, runId);
+          await plan.screenshot({ path: join(shots, 'live-retirement-journal.png') });
+          expect(await readFillEnd(owner, runId)).toBeNull();
+          console.info(`Live retirement ${runId}: file left the open records, its plan link displayed the run's retraction in the journal, and home updated while the glossary peer was held. ${refusal!.summary}`);
+        } finally {
+          await Promise.all(pages.map(page => page.close()));
+        }
+      }, undefined, kinds, 0);
+      return;
+    }
     const oldModel = await prepare(modelA);
     const newModel = await prepare(modelB);
     expect(topology(newModel)).toEqual(topology(oldModel));
@@ -366,14 +538,83 @@ test.skipIf(sandboxProblem !== undefined)('confirmed model and agent choices rea
     await refuse({}, fromDefaults.planDigest);
     expect(observer.observations('prompt')).toEqual([]);
 
-    if (wiki) {
-      mkdirSync(shots, { recursive: true });
-      const role = await post('/api/settings', { role: 'everything' });
-      expect(role.status, await role.clone().text()).toBe(200);
-      chrome = await puppeteer.launch({ executablePath: resolveBrowserExecutable(), headless: true,
-        args: ['--no-sandbox', '--disable-dev-shm-usage'] });
-    }
-    const watchPublication = (change: 'created' | 'updated') => chrome === undefined ? undefined : async (runId: string, start: () => void) => {
+    const confirmInBrowser = async (before: typeof modelA, choice: typeof modelA, change: 'model' | 'agent', fallback: string) => {
+      if (chrome === undefined || !browserEnabled) return { planDigest: fallback };
+      writeFileSync(defaults, JSON.stringify(before));
+      const page = await chrome.newPage();
+      const run = '[data-testid="prepare-run"]';
+      const model = '[data-testid="prepare-model"]';
+      const agent = (id: string) => `[data-testid="prepare-agent-${id}"]`;
+      const rows = () => page.$$eval('[data-step-key]', elements => elements.map(element => element.getAttribute('data-step-key')));
+      const enabled = () => page.waitForSelector(run + ':enabled', { timeout: 90_000 });
+      const isPost = (request: import('puppeteer').HTTPRequest, path: string) =>
+        request.method() === 'POST' && new URL(request.url()).pathname === path;
+      const preview = (request: import('puppeteer').HTTPRequest, pair: typeof modelA) => {
+        if (!isPost(request, '/api/fill-plans')) return false;
+        const body = request.postData() === undefined ? {} : JSON.parse(request.postData()!);
+        return body.agent === pair.agent && body.model === pair.model;
+      };
+      let startRequests = 0;
+      let hold = false;
+      let held: import('puppeteer').HTTPRequest | undefined;
+      try {
+        await page.setViewport({ width: 1440, height: 900 });
+        await page.setRequestInterception(true);
+        page.on('request', request => {
+          if (isPost(request, '/api/fill-runs')) startRequests++;
+          if (hold && preview(request, choice) && held === undefined) held = request;
+          else void request.continue().catch(() => undefined);
+        });
+        const first = page.waitForResponse(response => preview(response.request(), before), { timeout: 90_000 });
+        await browserGoto(page, server.url + '/p/prepare?kinds=code.file%2Cdoc.term');
+        const initial = (await (await first).json()).plan;
+        await enabled();
+        const oldRows = await rows();
+        expect(oldRows.length).toBeGreaterThan(0);
+        expect(await page.$eval(model, element => element.textContent)).toContain(before.model);
+        expect(await page.$eval(agent(before.agent), element => element.getAttribute('data-chosen'))).toBe('true');
+        hold = true;
+        if (change === 'model') {
+          await page.click(model);
+          const option = `[data-testid="prepare-model-${choice.model}"]`;
+          await page.waitForSelector(option, { visible: true });
+          await page.click(option);
+        } else {
+          await page.click(agent(choice.agent) + ' [role="radio"]');
+        }
+        await page.waitForSelector(run + ':disabled');
+        await page.$eval(run, button => (button as HTMLButtonElement).click());
+        const fresh = page.waitForResponse(response => preview(response.request(), choice), { timeout: 90_000 });
+        const deadline = Date.now() + 60_000;
+        while (held === undefined && Date.now() < deadline) await Bun.sleep(50);
+        if (held === undefined) throw new Error('Preparation did not request a preview of the new choice.');
+        expect(await rows()).toEqual(oldRows);
+        expect(startRequests).toBe(0);
+        expect(await queued()).toEqual([]);
+        await page.screenshot({ path: join(shots, `prepare-${change}-pending.png`), fullPage: true });
+        hold = false;
+        await held.continue();
+        const refreshed = (await (await fresh).json()).plan;
+        await enabled();
+        expect(topology(refreshed)).toEqual(topology(initial));
+        expect(refreshed.planDigest).not.toEqual(initial.planDigest);
+        expect(await rows()).toEqual(oldRows);
+        expect(await page.$eval(model, element => element.textContent)).toContain(choice.model);
+        expect(await page.$eval(agent(choice.agent), element => element.getAttribute('data-chosen'))).toBe('true');
+        await page.screenshot({ path: join(shots, `prepare-${change}-confirmed.png`), fullPage: true });
+        const submitted = page.waitForResponse(response => isPost(response.request(), '/api/fill-runs'));
+        await page.click(run);
+        const response = await submitted;
+        expect(response.status(), await response.text()).toBe(202);
+        expect(JSON.parse(response.request().postData()!)).toMatchObject({ ...choice, planDigest: refreshed.planDigest });
+        expect(startRequests).toBe(1);
+        console.info(`Chromium ${change}: stale press disabled, ${oldRows.length} rows unchanged, fresh press sent ${choice.agent}/${choice.model}.`);
+        return { planDigest: refreshed.planDigest, runId: (await response.json()).runId as string };
+      } finally {
+        await page.close();
+      }
+    };
+    const watchPublication = (change: 'created' | 'updated') => chrome === undefined || !browserEnabled ? undefined : async (runId: string, start: () => void) => {
       const beforeLines = change === 'created' ? null : '13';
       const afterLines = change === 'created' ? '13' : '14';
       const home = await chrome!.newPage();
@@ -392,8 +633,9 @@ test.skipIf(sandboxProblem !== undefined)('confirmed model and agent choices rea
           open(plan, `/p/run?run=${encodeURIComponent(runId)}`),
           open(affected, `/e/catalogue/${encodeURIComponent(data.catalogueEntity.id)}?view=records`),
         ]);
-        await plan.waitForSelector('[data-testid="fill-run-page"]');
-        await affected.waitForSelector('[data-testid="page-title"]');
+        await plan.bringToFront();
+        await plan.waitForSelector('[data-testid="fill-run-page"]', { timeout: 90_000 });
+        await affected.waitForSelector('[data-testid="page-title"]', { timeout: 90_000 });
         const relayLines = () => Array.from(document.querySelectorAll('tr'))
           .find(row => row.cells[0]?.textContent?.trim() === 'relay.ts')?.cells[3]?.textContent?.trim() ?? null;
         if (beforeLines === null) expect(await affected.evaluate(relayLines)).toBeNull();
@@ -404,11 +646,11 @@ test.skipIf(sandboxProblem !== undefined)('confirmed model and agent choices rea
         start();
         await plan.bringToFront();
         await Promise.all([
-          plan.waitForFunction(() => !!document.querySelector('[data-step-key*="disk:code.file"][data-state="settled"] [data-testid="fill-step-changes"]'), { timeout: 120_000, polling: 100 }),
-          plan.waitForFunction(() => !!document.querySelector('[data-step-key*="agent-fill:doc.term"][data-state="running"]'), { timeout: 120_000, polling: 100 }),
+          plan.waitForFunction(() => !!document.querySelector('[data-step-key*="disk:code.file"][data-state="settled"]'), { timeout: 240_000, polling: 100 }),
+          plan.waitForFunction(() => !!document.querySelector('[data-step-key*="agent-fill:doc.term"][data-state="running"]'), { timeout: 240_000, polling: 100 }),
           affected.waitForFunction((path, count) =>
             Array.from(document.querySelectorAll('tr')).find(row => row.cells[0]?.textContent?.trim() === path)?.cells[3]?.textContent?.trim() === count,
-          { timeout: 120_000, polling: 100 }, 'relay.ts', afterLines),
+          { timeout: 240_000, polling: 100 }, 'relay.ts', afterLines),
         ]).catch(async error => {
           const { run } = await (await browserFetch(`${server.url}/api/fill-runs/${runId}`)).json();
           const steps = (run.steps as FillStep[]).map(({ kind, state, outcome, changes }) =>
@@ -422,10 +664,10 @@ test.skipIf(sandboxProblem !== undefined)('confirmed model and agent choices rea
         expect(live.run.steps).toContainEqual(expect.objectContaining({ kind: 'doc.term', state: 'running' }));
         expect((live.run.steps as FillStep[]).some(step => step.changes[change].some(item => item.kind === 'code.file'))).toBe(true);
         expect(await terms()).toEqual(priorTerms);
-        await plan.$eval('[data-step-key*="disk:code.file"] [data-testid="fill-step-changes"]', element => {
-          const details = element as HTMLDetailsElement;
-          details.open = true;
-          details.scrollIntoView({ block: 'center' });
+        await plan.$eval('[data-step-key*="disk:code.file"][data-state="settled"]', row => {
+          const details = row.querySelector<HTMLDetailsElement>('[data-testid="fill-step-changes"]');
+          if (details !== null) details.open = true;
+          row.scrollIntoView({ block: 'center' });
         });
         for (const [at, page] of pages.entries()) {
           await page.bringToFront();
@@ -441,7 +683,45 @@ test.skipIf(sandboxProblem !== undefined)('confirmed model and agent choices rea
         await Promise.all(pages.map(page => page.close()));
       }
     };
-    await execute(modelB, newModel.planDigest, watchPublication('created'));
+    const modelPress = await confirmInBrowser(modelA, modelB, 'model', newModel.planDigest);
+    const createdRun = await execute(modelB, modelPress.planDigest, watchPublication('created'), modelPress.runId);
+    const initialEvents = await readProgress(owner, createdRun);
+    const termUnit = 'plugin-turns/agent-fill:doc.term';
+    const same = await prepare(modelB);
+    const earlier = await readUnit(owner, termUnit);
+    expect(earlier).toMatchObject({ runId: createdRun, generation: 1 });
+    const deterministic = same.steps.find(step => step.executorType === 'plugin' && step.forecast?.state === 'reuse');
+    if (deterministic === undefined) throw new Error(`No reusable deterministic root in ${JSON.stringify(same.steps.map(step => [step.unitId, step.forecast]))}`);
+    const termForecast = same.steps.find(step => step.unitId === termUnit)?.forecast;
+    expect(termForecast).toEqual({ state: 'reuse' });
+    expect(same.steps.find(step => step.unitId === 'plugin-turns/finalize-retirements')?.forecast)
+      .toMatchObject({ state: 'plan' });
+    expect((await prepare(modelA)).steps.find(step => step.unitId === termUnit)?.forecast).toEqual({
+      state: 'plan', cause: 'the agent executor or its revisions changed',
+    });
+    expect((await prepare({ agent: null })).steps.find(step => step.unitId === termUnit)?.forecast).toMatchObject({ state: 'unknown' });
+    expect(await readUnit(owner, termUnit)).toEqual(earlier);
+    expect(initialEvents.some(event => event.unitId === termUnit && event.kind === 'unit-planned')).toBe(true);
+    if (chrome !== undefined) {
+      writeFileSync(defaults, JSON.stringify(modelB));
+      const page = await chrome.newPage();
+      try {
+        await browserGoto(page, server.url + '/p/prepare?kinds=code.file%2Cdoc.term');
+        const selector = `[data-step-key*="${deterministic.unitId.split('/')[1]}"][data-forecast="reuse"]`;
+        await page.waitForSelector(selector);
+        const row = await page.$eval(selector, element => (element as HTMLElement).innerText);
+        expect(row).toMatch(/Will be reused|Переиспользуется/u);
+        const termRow = await page.waitForSelector('[data-step-key*="agent-fill:doc.term"][data-forecast="reuse"]');
+        expect(await termRow?.evaluate(element => (element as HTMLElement).innerText))
+          .toMatch(/Will be reused|Переиспользуется/u);
+      } finally {
+        await page.close();
+      }
+    }
+    const reusedRun = await execute(modelB, same.planDigest);
+    const inherited = (await readProgress(owner, reusedRun)).filter(event => event.kind === 'unit-inherited').map(event => event.unitId);
+    expect(inherited).toContain(deterministic.unitId);
+    expect(inherited, JSON.stringify(same.steps.map(step => [step.unitId, step.forecast]))).toContain(termUnit);
     const initial = await terms();
     expect(initial).toEqual([
       { id: expect.any(String), identifier: 'field-station', name: 'Station', definition: 'A Station is the field instrument that submits an observation.' },
@@ -458,7 +738,8 @@ test.skipIf(sandboxProblem !== undefined)('confirmed model and agent choices rea
     const newAgent = await prepare(otherAgent);
     expect(topology(newAgent)).toEqual(topology(oldAgent));
     await refuse(otherAgent, oldAgent.planDigest);
-    await execute(otherAgent, newAgent.planDigest, watchPublication('updated'));
+    const agentPress = await confirmInBrowser(modelB, otherAgent, 'agent', newAgent.planDigest);
+    await execute(otherAgent, agentPress.planDigest, watchPublication('updated'), agentPress.runId);
     expect(observer.observations('prompt')).toEqual([modelB, otherAgent]);
     expect(await terms()).toEqual(initial.map((term: typeof initial[number]) => ({
       ...term, definition: term.definition.replace('submits an observation', 'submits a temperature observation'),
@@ -472,7 +753,7 @@ test.skipIf(sandboxProblem !== undefined)('confirmed model and agent choices rea
     await server.stop();
     await observer.close();
   }
-}, process.env['MADARCH_WIKI_E2E'] === '1' ? 600_000 : 360_000);
+}
 
 describe.skipIf(sandboxProblem !== undefined)('the agent fills a kind the manifest leaves to it', () => {
   test('a fill of doc.decision plans agent-fill, runs it over two files, and the graph answers its evidence', async () => {

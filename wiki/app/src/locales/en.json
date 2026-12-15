@@ -342,7 +342,7 @@
     "stop": {
       "partial-facts": "What could be read was collected: the published facts stay in the graph, and part of the kinds is still unfilled.",
       "partial": "The run ended partly: part of the kinds is still unfilled.",
-      "abstained": "No producer gave any fact: that is its own answer that the data is absent, not a failure of the run.",
+      "abstained": "The producer reported no facts.",
       "inapplicable": "There was nothing to search: the selected kinds have no applicable place, and no fact is expected.",
       "stopped": "A person stopped the run. Everything it already wrote stays in the graph.",
       "tokenCap": "Run token limit reached. Recorded usage: {{spent}} of {{limit}} tokens.",
@@ -2096,6 +2096,11 @@
     "manual": "Choose in the catalogue"
   },
   "fillSteps": {
+    "forecast": {
+      "plan": "Will run",
+      "reuse": "Will be reused",
+      "unknown": "Resolved at launch"
+    },
     "title": "Fill plan",
     "coverage": "Fields covered by the plan",
     "state": {

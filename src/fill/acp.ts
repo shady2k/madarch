@@ -422,6 +422,9 @@ function readUsage(value: unknown): AcpUsageReport | undefined {
   return found ? report : undefined;
 }
 
+/** Bump when the fill's ACP adapter integration changes how it starts or configures an agent. */
+export const FILL_ACP_INTEGRATION_REVISION = 'fill-acp-v1';
+
 /**
  * Start an agent process and connect to it over ACP. The connection is not
  * initialized: call `initialize()` first, as the protocol requires. A program

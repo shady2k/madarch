@@ -164,7 +164,6 @@ await definePlugin({ name: 'probe-agent', version: '1.0.0', contract: ${JSON.str
     const evidence = { target: { kind: 'system.content-snapshot', key: { digest: digestOf(files[0]!.content) } }, path: sourcePath, lineStart: 1, lineEnd: 1 };
     writeFileSync(join(folder, 'main.js'), `import { definePlugin } from 'madarch-plugin-sdk';
 await definePlugin({ name: 'independent', version: '1.0.0', graph: true, graphReads: ['value', 'ownFacts'], contract: ${JSON.stringify(outputs)}, async extract() {
-  await Bun.sleep(2000);
   return { vertices: [{ kind: 'Independent', key: { id: 'result' }, values: { text: 'turn ran' }, evidence: ${JSON.stringify(evidence)} }], end: { state: 'complete' } };
 } });`);
     plugins.push({ id: 'independent', version: 1, path, inputs: [], outputs: ['Independent'],
