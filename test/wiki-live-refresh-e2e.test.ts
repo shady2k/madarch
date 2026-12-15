@@ -180,13 +180,21 @@ sections:
       throw new Error(`The home showed ${JSON.stringify(homeCount)} and the card sent ${String(cardReads - readsBeforePublication)} refresh reads. The graph answered ${await stored.text()}. Events seen after opening were ${JSON.stringify(events)}.`, { cause: error });
     }
     expect(held).toBeDefined();
-    expect(await card.$eval('main', node => node.textContent)).toContain('The original request stays visible.');
+    const previousContent = await card.$eval('main', node => node.textContent);
+    expect(previousContent).toContain('The original request stays visible.');
+    expect(previousContent).not.toContain('The related comment is published.');
     expect(await card.$('[data-testid="page-loading-strip"]')).toBeNull();
+    const search = '[data-testid="top-search"]';
+    await card.type(search, 'Related work');
     delay = false;
     await held!.continue();
     await card.waitForFunction(() => document.querySelector('main')?.textContent?.includes('The related comment is published.'));
     expect(await card.$eval(content, (node, before) => node === before, root)).toBe(true);
-    expect(await card.$eval(disclosure, node => document.activeElement === node && node.closest('details')?.open)).toBe(true);
+    expect(await card.$eval(search, node => ({
+      focused: document.activeElement === node,
+      value: (node as HTMLInputElement).value,
+    }))).toEqual({ focused: true, value: 'Related work' });
+    expect(await card.$eval(disclosure, node => node.closest('details')?.open)).toBe(true);
     expect(await card.$eval(shell, node => node.scrollTop)).toBe(top);
     expect(cardReads - readsBeforePublication).toBe(1);
     expect(events.map(event => (JSON.parse(event) as { kinds?: string[] }).kinds)).toEqual([['appliesTo', 'comment', 'comment-author']]);
