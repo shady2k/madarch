@@ -14,8 +14,8 @@ import {
 import {
   NavigationCount, NavigationFooter, NavigationGroup, NavigationGroupTrigger, NavigationHeading,
   NavigationLabel, NavigationLink, NavigationPending, NavigationScroll, NavigationSection, NavigationSubheading,
-  type NavigationFacet,
 } from './components/ui/navigation.js';
+import type { Facet } from './components/ui/facets.js';
 import {
   ShellActions, ShellBrandLink, ShellCollapseButton, ShellLanguageButton, ShellMenuButton, ShellNavigationSheet,
   ShellProduct, ShellProductLink, ShellProductMenuButton, ShellRoleButton, ShellRoleLabel, ShellSearchHint,
@@ -65,14 +65,14 @@ interface PurposeNode {
 }
 
 // Manifest purposes and group roots with a matching facet. Product-defined names use the neutral count.
-const navigationFacets: Readonly<Partial<Record<string, NavigationFacet>>> = {
+const navigationFacets: Readonly<Partial<Record<string, Facet>>> = {
   architecture: 'arch', structure: 'arch', code: 'code', data: 'code',
   operations: 'proc', delivery: 'proc', history: 'proc',
   strategy: 'key', understand: 'key', requirements: 'key',
   quality: 'attention', security: 'attention', privacy: 'attention', resilience: 'attention',
 };
 
-function facetOf(name: string | null): NavigationFacet | undefined {
+function facetOf(name: string | null): Facet | undefined {
   return name === null ? undefined : navigationFacets[name.split('.')[0] ?? ''];
 }
 
@@ -363,6 +363,16 @@ function SearchBox({ base, open, navigation, language }: { readonly base: string
   }, [shown]);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const alive = useRef(true);
+  const cancelSuggestions = (): void => {
+    if (timer.current !== null) clearTimeout(timer.current);
+    timer.current = null;
+    request.current?.abort();
+  };
+  const closeSearch = (): void => {
+    cancelSuggestions();
+    setShown(false);
+    setActive(-1);
+  };
   useEffect(() => () => { alive.current = false; request.current?.abort(); if (timer.current !== null) clearTimeout(timer.current); }, []);
   // The one shortcut of the bar: Ctrl+K, or Cmd+K on a Mac, puts the field in hand from anywhere on the page.
   useEffect(() => {
@@ -376,27 +386,18 @@ function SearchBox({ base, open, navigation, language }: { readonly base: string
     window.addEventListener('keydown', shortcut);
     return () => { window.removeEventListener('keydown', shortcut); };
   }, []);
-  // A press anywhere else closes the answers; the field keeps its words for the next opening.
+  // A press anywhere else closes the answers and cancels a pending ask, so it cannot reopen them; the field keeps its
+  // words for the next opening.
   useEffect(() => {
     if (!shown) return undefined;
     const outside = (event: Event): void => {
       const target = event.target as Node | null;
       if (target !== null && box.current?.contains(target) === true) return;
-      setShown(false);
+      closeSearch();
     };
     document.addEventListener('pointerdown', outside, true);
     return () => { document.removeEventListener('pointerdown', outside, true); };
   }, [shown]);
-  const cancelSuggestions = (): void => {
-    if (timer.current !== null) clearTimeout(timer.current);
-    timer.current = null;
-    request.current?.abort();
-  };
-  const closeSearch = (): void => {
-    cancelSuggestions();
-    setShown(false);
-    setActive(-1);
-  };
   const ask = (value: string): void => {
     cancelSuggestions();
     const pending = new AbortController();

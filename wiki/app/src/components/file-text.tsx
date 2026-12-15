@@ -279,9 +279,9 @@ export function FileTextSection({ context }: { readonly context: SectionContext 
         </Metadata>
         <FileCardActions>
           {/* «Без переноса» belongs to the source view: the rendered Markdown has no lines to wrap (ALX-3062). */}
-          {markdown && view === 'rendered' ? null : <Button variant="default" size="sm" onClick={() => setWrap(!wrap)} data-testid="file-text-wrap">{t(wrap ? 'knowledge.fileText.noWrap' : 'knowledge.fileText.wrap')}</Button>}
-          <Button variant="default" size="sm" onClick={() => void copy()} data-testid="file-text-copy">{copied === 'done' ? t('knowledge.fileText.copied') : t('knowledge.fileText.copy')}</Button>
-          <Button variant="default" size="sm" onClick={() => void download()} data-testid="file-text-download">{t('knowledge.fileText.download')}</Button>
+          {markdown && view === 'rendered' ? null : <Button variant="outline" size="sm" onClick={() => setWrap(!wrap)} data-testid="file-text-wrap">{t(wrap ? 'knowledge.fileText.noWrap' : 'knowledge.fileText.wrap')}</Button>}
+          <Button variant="outline" size="sm" onClick={() => void copy()} data-testid="file-text-copy">{copied === 'done' ? t('knowledge.fileText.copied') : t('knowledge.fileText.copy')}</Button>
+          <Button variant="outline" size="sm" onClick={() => void download()} data-testid="file-text-download">{t('knowledge.fileText.download')}</Button>
         </FileCardActions>
       </FileCardHeader>
       <FileCardBody source={!(markdown && view === 'rendered')} data-testid="file-text-body">

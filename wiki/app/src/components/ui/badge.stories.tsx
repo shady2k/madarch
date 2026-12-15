@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { Badge, type BadgeFacet } from './badge.js';
+import { Badge } from './badge.js';
+import type { Facet } from './facets.js';
 
 const meta = {
   title: 'v4/Badge',
@@ -8,7 +9,7 @@ const meta = {
     children: 'Active',
   },
   argTypes: {
-    variant: { control: 'select', options: ['outline', 'solid', 'neutral', 'arch', 'code', 'proc', 'key', 'risk'] },
+    variant: { control: 'select', options: ['outline', 'solid', 'neutral', 'arch', 'code', 'proc', 'key', 'attention'] },
   },
 } satisfies Meta<typeof Badge>;
 
@@ -26,12 +27,12 @@ export const Variants: Story = {
   ),
 };
 
-const facets: readonly { facet: BadgeFacet; label: string }[] = [
+const facets: readonly { facet: Facet; label: string }[] = [
   { facet: 'arch', label: 'Architecture' },
   { facet: 'code', label: 'Code' },
   { facet: 'proc', label: 'Process' },
   { facet: 'key', label: 'Key' },
-  { facet: 'risk', label: 'Risk' },
+  { facet: 'attention', label: 'Attention' },
 ];
 
 export const Facets: Story = {

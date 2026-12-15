@@ -588,6 +588,35 @@ test('Enter in the toolbar opens the results page and searches the submitted wor
   }
 });
 
+test('a press outside the toolbar search cancels a pending ask and keeps the list closed', async () => {
+  window.history.pushState({}, '', `/e/catalogue/${ID}`);
+  const page = await render();
+  try {
+    const field = page.container.querySelector<HTMLInputElement>('[data-testid="top-search"]')!;
+    await act(async () => {
+      field.focus();
+      field.value = 'repository';
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => { await Bun.sleep(220); });
+    await settle();
+    expect(searchReads).toEqual(['repository']);
+    expect(page.container.querySelector('[data-testid="search-results"]')).not.toBeNull();
+    // A new ask is still inside its debounce when the press lands outside the box: it must not reopen the list.
+    await act(async () => {
+      field.value = 'second';
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      document.body.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true, button: 0, pointerType: 'mouse' }));
+    });
+    await act(async () => { await Bun.sleep(220); });
+    await settle();
+    expect(searchReads).toEqual(['repository']);
+    expect(page.container.querySelector('[data-testid="search-results"]')).toBeNull();
+  } finally {
+    await page.close();
+  }
+});
+
 test('a path that is no page says so, and asks the graph for nothing', async () => {
   window.history.pushState({}, '', '/nothing/here');
   const page = await render();

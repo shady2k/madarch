@@ -2455,6 +2455,12 @@
   },
   "kit": {
     "componentBadgeAlertCardSkeleton": "Badge / Alert / Card / Skeleton",
+    "facets": "Semantic facets",
+    "facetArch": "Architecture",
+    "facetCode": "Code",
+    "facetProc": "Process",
+    "facetKey": "Key",
+    "facetAttention": "Attention",
     "componentButton": "Button",
     "componentCard": "Card",
     "componentCheckbox": "Checkbox",

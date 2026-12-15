@@ -3,14 +3,13 @@ import { forwardRef, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type 
 import { ChevronRightIcon, type LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils.js';
 import { Metadata, Text } from './typography.js';
+import type { Facet } from './facets.js';
 
 export const NavigationLink = forwardRef<HTMLAnchorElement, AnchorHTMLAttributes<HTMLAnchorElement> & { icon: LucideIcon; active?: boolean; empty?: boolean; depth?: 0 | 1 | 2 }>(function NavigationLink({ icon: Icon, children, active, empty, depth = 0, className, ...props }, ref) {
   return <a ref={ref} aria-current={active ? 'page' : undefined} className={cn('nav-link my-px flex items-center gap-2.5 rounded-[var(--radius-row)] px-[10px] py-[9px] text-small no-underline transition-colors duration-150 motion-reduce:transition-none [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-muted', active ? 'nav-current bg-[var(--surface-active)] font-[550] text-ink' : 'text-secondary hover:bg-[var(--surface-hover)] hover:text-ink', empty && !active && 'text-muted', depth === 1 && 'py-[7px] pl-[30px]', depth === 2 && 'py-[7px] pl-[42px]', className)} {...props}><Icon aria-hidden="true" size={16} />{children}</a>;
 });
 export function NavigationLabel(props: HTMLAttributes<HTMLSpanElement>) { return <Text className="min-w-0 flex-1 truncate" {...props} />; }
-export type NavigationFacet = 'arch' | 'code' | 'proc' | 'key' | 'attention';
-
-export function NavigationCount({ facet, ...props }: HTMLAttributes<HTMLSpanElement> & { readonly facet?: NavigationFacet }) {
+export function NavigationCount({ facet, ...props }: HTMLAttributes<HTMLSpanElement> & { readonly facet?: Facet }) {
   return <Metadata className="nav-count shrink-0 text-right tabular-nums" data-facet={facet} {...props} />;
 }
 export function NavigationPending(props: HTMLAttributes<HTMLSpanElement>) { return <Text className="ml-1" {...props} />; }

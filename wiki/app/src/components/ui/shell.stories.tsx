@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { FrameNavigation, FrameToolbar, PhoneNavigation } from '../../frame.js';
-import { setWikiLanguage } from '../../i18n.js';
+import { i18n, normalizeLanguage, setWikiLanguage, type WikiLanguage } from '../../i18n.js';
 import type { Navigation } from '../../client.js';
 import { ShellContent, ShellDocument, ShellFixed, ShellMain, ShellRow, ShellScroll, ShellSidebar } from './shell.js';
 import { STACK_LAYOUT, Stack } from './typography.js';
@@ -26,7 +26,13 @@ function ShellExample({ initiallyCollapsed = false }: { readonly initiallyCollap
   const [mobileOpen, setMobileOpen] = useState(false);
   const [path, setPath] = useState('/');
   const [role, setRole] = useState('everything');
-  const [language, setLanguage] = useState<'en' | 'ru'>('en');
+  const [language, setLanguage] = useState<WikiLanguage>(() => normalizeLanguage(i18n.resolvedLanguage ?? i18n.language));
+  useEffect(() => {
+    const update = (next: string): void => { setLanguage(normalizeLanguage(next)); };
+    i18n.on('languageChanged', update);
+    update(i18n.resolvedLanguage ?? i18n.language);
+    return () => { i18n.off('languageChanged', update); };
+  }, []);
   const open = (address: string) => { setPath(address); setMobileOpen(false); };
   const sidebar = <FrameNavigation navigation={navigation} base="" path={path} open={open} tasks={{ home: path === '/', frame: null }} role={role} problemsOpen={2} />;
   return (

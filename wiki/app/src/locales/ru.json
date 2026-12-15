@@ -2455,6 +2455,12 @@
   },
   "kit": {
     "componentBadgeAlertCardSkeleton": "Badge / Alert / Card / Skeleton",
+    "facets": "Смысловые фасеты",
+    "facetArch": "Архитектура",
+    "facetCode": "Код",
+    "facetProc": "Процесс",
+    "facetKey": "Ключ",
+    "facetAttention": "Внимание",
     "componentButton": "Button",
     "componentCard": "Card",
     "componentCheckbox": "Checkbox",

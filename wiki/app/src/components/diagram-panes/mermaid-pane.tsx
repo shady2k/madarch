@@ -229,9 +229,9 @@ export function MermaidPane({ answer, open, links, erd = false, onDraw, onFailur
   return svg === null ? onDraw === undefined ? <Metadata>{t('knowledge.loadingPicture')}</Metadata> : null : (
     <Stack unstyled data-testid="mermaid-pane-zoom">
       <DiagramZoomBar>
-        <Button size="icon-sm" variant="default" aria-label={t('knowledge.diagramZoomOut')} onClick={() => step(1 / 1.25)} data-testid="diagram-zoom-out">{t('common.zoomOutSymbol')}</Button>
-        <Button size="icon-sm" variant="default" aria-label={t('knowledge.diagramZoomIn')} onClick={() => step(1.25)} data-testid="diagram-zoom-in">{t('common.zoomInSymbol')}</Button>
-        <Button size="sm" variant="default" onClick={() => { setFitRequested(true); setZoom(null); }} data-testid="diagram-zoom-fit">{t('knowledge.diagramFit')}</Button>
+        <Button size="icon-sm" variant="outline" aria-label={t('knowledge.diagramZoomOut')} onClick={() => step(1 / 1.25)} data-testid="diagram-zoom-out">{t('common.zoomOutSymbol')}</Button>
+        <Button size="icon-sm" variant="outline" aria-label={t('knowledge.diagramZoomIn')} onClick={() => step(1.25)} data-testid="diagram-zoom-in">{t('common.zoomInSymbol')}</Button>
+        <Button size="sm" variant="outline" onClick={() => { setFitRequested(true); setZoom(null); }} data-testid="diagram-zoom-fit">{t('knowledge.diagramFit')}</Button>
         {zoom === null && !erd ? null : <Metadata data-testid="diagram-zoom-level">{`${String(Math.round(scale * 100))}%`}</Metadata>}
       </DiagramZoomBar>
       <DiagramZoomBox

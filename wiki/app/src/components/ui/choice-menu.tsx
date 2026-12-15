@@ -45,7 +45,7 @@ export function ChoiceMenu({ label, value, options, onChange, testId, className,
   return (
     <DropdownMenu {...(open === undefined ? {} : { open })} {...(onOpenChange === undefined ? {} : { onOpenChange })}>
       <DropdownMenuTrigger asChild disabled={disabled}>
-        <Button variant="default" size="default" disabled={disabled} disabledReason={disabledReason ?? ''} className={cn('w-full min-w-0 justify-between gap-2', className ?? 'sm:w-48')} aria-label={`${label}: ${current?.label ?? ''}`} data-testid={testId}>
+        <Button variant="outline" size="default" disabled={disabled} disabledReason={disabledReason ?? ''} className={cn('w-full min-w-0 justify-between gap-2', className ?? 'sm:w-48')} aria-label={`${label}: ${current?.label ?? ''}`} data-testid={testId}>
           <Text className="min-w-0 truncate">{labelled ? `${label}: ` : ''}{current?.label ?? ''}</Text>
           <ChevronDownIcon aria-hidden="true" size={15} className="shrink-0 text-muted" />
         </Button>

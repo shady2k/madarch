@@ -5,12 +5,18 @@
  */
 import { expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { Badge, type BadgeFacet } from './badge.js';
+import { Badge } from './badge.js';
 import { Button } from './button.js';
+import { ChoiceMenu } from './choice-menu.js';
+import { DateTimeField, type DateTimeLabels } from './date-time-field.js';
+import type { Facet } from './facets.js';
 import { Input } from './input.js';
+import { NavigationCount } from './navigation.js';
 import { SegmentedChoice } from './segmented-choice.js';
 
 const classOf = (markup: string): string => /class="([^"]*)"/u.exec(markup)?.[1] ?? '';
+const triggerTag = (markup: string, testId: string): string =>
+  new RegExp(`<button[^>]*data-testid="${testId}"[^>]*>`, 'u').exec(markup)?.[0] ?? '';
 
 test('Button: primary is the ink plate, secondary is the raised card, both at 28px', () => {
   const primary = classOf(renderToStaticMarkup(<Button variant="default" size="default">Run</Button>));
@@ -47,16 +53,40 @@ test('Input: 32px page control, strong outline, muted placeholder and a focus ri
 });
 
 test('Badge: five semantic facets paint soft tint, line and hue; neutral is monospaced; outline and solid stay', () => {
-  const facets: readonly BadgeFacet[] = ['arch', 'code', 'proc', 'key', 'risk'];
+  const facets: readonly Facet[] = ['arch', 'code', 'proc', 'key', 'attention'];
   for (const facet of facets) {
     const badge = classOf(renderToStaticMarkup(<Badge variant={facet}>{facet}</Badge>));
-    expect(badge).toContain(`bg-[var(--facet-${facet}-soft)]`);
-    expect(badge).toContain(`border-[var(--facet-${facet}-line)]`);
-    expect(badge).toContain(`text-[var(--facet-${facet})]`);
+    const token = facet === 'attention' ? 'risk' : facet;
+    expect(badge).toContain(`bg-[var(--facet-${token}-soft)]`);
+    expect(badge).toContain(`border-[var(--facet-${token}-line)]`);
+    expect(badge).toContain(`text-[var(--facet-${token})]`);
   }
   expect(classOf(renderToStaticMarkup(<Badge variant="neutral">entity:orders</Badge>))).toContain('font-mono');
   expect(classOf(renderToStaticMarkup(<Badge variant="outline">Outline</Badge>))).toContain('border-line');
   expect(classOf(renderToStaticMarkup(<Badge variant="solid">Solid</Badge>))).toContain('bg-ink');
+});
+
+test('Badge attention and NavigationCount share one facet vocabulary', () => {
+  const badge = classOf(renderToStaticMarkup(<Badge variant="attention">Attention</Badge>));
+  expect(badge).toContain('bg-[var(--facet-risk-soft)]');
+  expect(badge).toContain('border-[var(--facet-risk-line)]');
+  expect(badge).toContain('text-[var(--facet-risk)]');
+  expect(renderToStaticMarkup(<NavigationCount facet="attention">2</NavigationCount>)).toContain('data-facet="attention"');
+});
+
+test('ChoiceMenu and DateTimeField triggers are quiet outline controls, not primary plates', () => {
+  const labels: DateTimeLabels = {
+    none: 'None', title: 'Pick a moment', clear: 'Clear', done: 'Done', hour: 'Hour', minute: 'Minute', second: 'Second',
+    previous: 'Previous', next: 'Next', close: 'Close',
+  };
+  const choice = triggerTag(renderToStaticMarkup(<ChoiceMenu label="Level" value="info" options={[{ value: 'info', label: 'Info' }]} onChange={() => undefined} testId="choice" />), 'choice');
+  const moment = triggerTag(renderToStaticMarkup(<DateTimeField label="From" value="" onChange={() => undefined} locale="en" labels={labels} testId="moment" />), 'moment');
+  for (const trigger of [choice, moment]) {
+    expect(trigger).not.toBe('');
+    expect(classOf(trigger)).toContain('bg-[var(--surface-card)]');
+    expect(classOf(trigger)).toContain('border-[var(--border-strong)]');
+    expect(classOf(trigger)).not.toContain('--action-bg');
+  }
 });
 
 test('SegmentedChoice: a surface-code plate with the active segment on surface-active', () => {

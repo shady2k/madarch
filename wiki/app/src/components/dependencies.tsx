@@ -44,9 +44,9 @@ export function DependenciesSection({ context }: { readonly context: SectionCont
           ) : null}
           {pages.length > 1 ? (
             <>
-              <Button variant="default" size="default" disabled={page === 0} disabledReason="" onClick={() => setSelection({ area, page: page - 1 })} data-testid="dependencies-previous">{t('knowledge.dependencies.previous')}</Button>
+              <Button variant="outline" size="default" disabled={page === 0} disabledReason="" onClick={() => setSelection({ area, page: page - 1 })} data-testid="dependencies-previous">{t('knowledge.dependencies.previous')}</Button>
               <Metadata aria-live="polite">{t('knowledge.dependencies.page', { page: page + 1, pages: pages.length })}</Metadata>
-              <Button variant="default" size="default" disabled={page === pages.length - 1} disabledReason="" onClick={() => setSelection({ area, page: page + 1 })} data-testid="dependencies-next">{t('knowledge.dependencies.next')}</Button>
+              <Button variant="outline" size="default" disabled={page === pages.length - 1} disabledReason="" onClick={() => setSelection({ area, page: page + 1 })} data-testid="dependencies-next">{t('knowledge.dependencies.next')}</Button>
             </>
           ) : null}
         </InlineGroup>
