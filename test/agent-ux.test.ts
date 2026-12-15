@@ -61,7 +61,8 @@ test('the CLI help offers reads and questions without a direct write command', a
     [['fill', 'unit'], 'open-question', 'finish'],
   ] as const) {
     const child = Bun.spawn([process.execPath, 'scripts/madarch.ts', ...command, '--help'], {
-      cwd: import.meta.dir + '/..', env: { ...process.env, MADARCH_RUN_TOKEN: 'fixture' }, stdout: 'pipe', stderr: 'pipe',
+      cwd: import.meta.dir + '/..', env: { ...process.env, MADARCH_RUN_TOKEN: 'a'.repeat(64), MADARCH_API_URL: 'http://127.0.0.1:4321',
+        MADARCH_RUN_ID: 'fixture-run', MADARCH_UNIT_ID: 'fixture-unit' }, stdout: 'pipe', stderr: 'pipe',
     });
     const [status, help, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
     expect({ status, stderr }).toEqual({ status: 0, stderr: '' });

@@ -38,10 +38,12 @@ import { fillAgentLaunch } from '../plugin/agent-sandbox.js';
  */
 import { withSpan, withSpanSync } from '../obs/trace.js';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { accessSync, constants as fsConstants, statSync } from 'node:fs';
-import { delimiter, resolve } from 'node:path';
+import { accessSync, constants as fsConstants, readFileSync, realpathSync, statSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { delimiter, dirname, resolve } from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import * as acp from '@agentclientprotocol/sdk';
+import { acpCommandDiagnostics, redactAcpText, type AcpCommandDiagnostic } from './acp-command-diagnostic.js';
 import { runningVersion } from '../product/version.js';
 
 /** The agent program as this machine spells it, and the id reports name it by. */
@@ -57,6 +59,18 @@ export interface AcpAgentSpec {
   env?: Readonly<Record<string, string>>;
   /** Host-selected authentication inputs for a confined fill. */
   fillAccess?: { readonly environment: readonly string[]; readonly homePaths: readonly string[] };
+  /** Null identifies a production launch that has no verified fill profile. */
+  fillProfile?: AcpFillProfile | null;
+}
+
+export interface AcpFillProfile {
+  readonly platform: NodeJS.Platform;
+  readonly version: string;
+  readonly dependency?: { readonly entry: string; readonly packageFile: string; readonly version: string };
+  readonly mode?: { readonly id: string; readonly value: string; readonly select?: true };
+  /** Older Claude ACP permission requests omit kind after announcing it in the same call. */
+  readonly permissionKindFromCall?: true;
+  readonly environment?: (env: Readonly<Record<string, string>>) => Readonly<Record<string, string>>;
 }
 
 /** How madarch names an update the agent streamed. */
@@ -75,6 +89,7 @@ export interface AcpUpdate {
   text?: string;
   /** Identifies one tool call across its creation and its updates. */
   toolCallId?: string;
+  diagnostic?: AcpCommandDiagnostic;
   title?: string;
   status?: string;
   /** The protocol's `kind` of a tool call: read, edit, execute and the rest. */
@@ -423,7 +438,27 @@ function readUsage(value: unknown): AcpUsageReport | undefined {
 }
 
 /** Bump when the fill's ACP adapter integration changes how it starts or configures an agent. */
-export const FILL_ACP_INTEGRATION_REVISION = 'fill-acp-v1';
+export const FILL_ACP_INTEGRATION_REVISION = 'fill-acp-v2';
+
+function admitFillProfile(spec: AcpAgentSpec, profile: AcpFillProfile, executable: string, platform: string | undefined): void {
+  const refuse = (reason: string): never => {
+    const message = `Fill profile refused for ${spec.id} (${executable}): ${reason}.`;
+    throw new AcpSessionOpenError(message, message);
+  };
+  if (platform !== profile.platform) refuse(`verified native confinement is required on ${profile.platform}`);
+  const dependency = profile.dependency;
+  if (dependency === undefined) return;
+  let version: unknown;
+  try {
+    const actual = createRequire(realpathSync(executable)).resolve(dependency.entry);
+    const manifest = resolve(dirname(actual), dependency.packageFile);
+    const text = withSpanSync('fs.read', { 'file.path': manifest }, () => readFileSync(manifest, 'utf8'));
+    version = (JSON.parse(text) as { version?: unknown }).version;
+  } catch {
+    refuse(`could not establish the version of ${dependency.entry}`);
+  }
+  if (version !== dependency.version) refuse(`the profile requires ${dependency.entry} at version ${dependency.version}`);
+}
 
 /**
  * Start an agent process and connect to it over ACP. The connection is not
@@ -447,14 +482,24 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
   }
   // Detached puts the agent in its own process group, so closing ends the
   // helpers it started as well as itself.
+  const profile = options.fillSandbox === true ? spec.fillProfile : undefined;
+  if (profile === null) {
+    const message = `Fill profile refused for ${spec.id} (${executable}): no verified shell profile for the selected executable.`;
+    throw new AcpSessionOpenError(message, message);
+  }
   const launch = options.transport !== undefined ? undefined : options.fillSandbox === true
     ? await fillAgentLaunch(spec, executable, { ...options, cwd })
-    : { command: executable, args: [...(spec.args ?? [])], env: options.exactEnv ? options.env : { ...process.env, ...options.env }, dispose: undefined };
+    : { command: executable, args: [...(spec.args ?? [])], env: options.exactEnv ? options.env : { ...process.env, ...options.env }, dispose: undefined, confinement: undefined, opaqueCredentials: false };
+  try {
+    if (profile !== undefined) admitFillProfile(spec, profile, executable, launch?.confinement);
+  } catch (error) {
+    launch?.dispose?.();
+    throw error;
+  }
   const child: ChildProcess | undefined = launch === undefined ? undefined : withSpanSync('process.run', {
     'process.command': executable, 'process.args': [...(spec.args ?? [])], 'process.cwd': cwd,
   }, () => spawn(launch.command, launch.args, { cwd, detached: true, stdio: ['pipe', 'pipe', 'pipe'], env: launch.env }));
   if (launch?.dispose !== undefined) {
-    child?.once('exit', launch.dispose);
     child?.once('error', launch.dispose);
   }
   if (child !== undefined && (child.stdin === null || child.stdout === null)) {
@@ -499,6 +544,8 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
     updates: AcpUpdate[];
     text: string[];
     onUpdate?: (update: AcpUpdate) => void;
+    diagnostics: ReturnType<typeof acpCommandDiagnostics>;
+    permissionKinds: Map<string, string>;
     /** The last context window the agent reported, whenever it reported it. */
     context?: { used: number; size: number };
     /** The options the agent last stated (`configOptions`), moved by its answers and by `config_option_update`. */
@@ -526,6 +573,11 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
     throw new Error(message);
   };
 
+  const secrets = ['MADARCH_RUN_TOKEN', ...(spec.fillAccess?.environment ?? [])]
+    .map(name => options.env?.[name] ?? launch?.env?.[name]).filter((value): value is string => Boolean(value));
+  // The adapter may use credentials from disk that the launcher cannot enumerate safely.
+  const keepDiagnosticText = options.env?.MADARCH_RUN_TOKEN !== undefined && launch?.opaqueCredentials === false;
+
   const app = acp.client({ name: 'madarch' })
     .onNotification(acp.methods.client.session.update, (context) => {
       const notification = context.params;
@@ -537,6 +589,18 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
       }
       const session = sessions.get(notification.sessionId);
       if (session !== undefined) {
+        if (profile?.permissionKindFromCall === true && update.kind === 'tool-call'
+          && (update.status === 'pending' || update.status === 'in_progress')
+          && update.toolCallId !== undefined && update.toolKind !== undefined && session.permissionKinds.size < 64) {
+          session.permissionKinds.set(update.toolCallId, update.toolKind);
+        }
+        if (update.kind === 'tool-call' || update.kind === 'tool-call-update') {
+          if (update.toolCallId !== undefined && (update.status === 'completed' || update.status === 'failed')) {
+            session.permissionKinds.delete(update.toolCallId);
+          }
+          const diagnostic = session.diagnostics.observe(update.raw);
+          if (diagnostic !== undefined) update.diagnostic = diagnostic;
+        }
         session.updates.push(update);
         if (update.kind === 'message' && update.text !== undefined) session.text.push(update.text);
         if (update.kind === 'usage' && update.contextUsed !== undefined && update.contextSize !== undefined) session.context = { used: update.contextUsed, size: update.contextSize };
@@ -554,7 +618,9 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
     // operations. An execute permission authorizes the child launched for this fill.
     .onRequest(acp.methods.client.session.requestPermission, (context) => {
       const { sessionId, toolCall, options: choices } = context.params;
-      if (launch !== undefined && options.fillSandbox === true && sessions.has(sessionId) && toolCall.kind === 'execute') {
+      const session = sessions.get(sessionId);
+      const reported = profile?.permissionKindFromCall === true ? session?.permissionKinds.get(toolCall.toolCallId) : undefined;
+      if (launch !== undefined && options.fillSandbox === true && session !== undefined && (toolCall.kind ?? reported) === 'execute') {
         const allow = choices.find(choice => choice.kind === 'allow_once');
         if (allow !== undefined) return { outcome: { outcome: 'selected' as const, optionId: allow.optionId } };
       }
@@ -649,7 +715,7 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
     const text = (options.transport?.stderr() ?? stderrText).trim();
     const tail = text === '' ? '' : `; its standard error ended with: ${text}`;
     const failure = `the agent ${spec.id} (${executable}) in ${cwd} failed: ${detail}${code}${end}`;
-    const message = `src/fill/acp.ts:${method}: ${failure}${tail}`;
+    const message = redactAcpText(`src/fill/acp.ts:${method}: ${failure}${tail}`, secrets);
     if (error instanceof acp.RequestError) {
       // OpenCode publishes provider status and retryAfterMs in JSON-RPC error data.
       const data = error.data as { status?: unknown; errorName?: unknown; errorKind?: unknown; retryAfterMs?: unknown } | null;
@@ -666,11 +732,7 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
     if (method === acp.methods.agent.session.new || method === acp.methods.agent.session.load) {
       const details = error instanceof acp.RequestError ? (error.data as { details?: unknown } | null)?.details : undefined;
       const extra = typeof details === 'string' ? `. Adapter details: ${details}` : '';
-      let diagnostic = `src/fill/acp.ts:663: ${method}: ${failure}${extra}`;
-      for (const name of ['MADARCH_RUN_TOKEN', ...(spec.fillAccess?.environment ?? [])]) {
-        const value = launch?.env?.[name];
-        if (value) diagnostic = diagnostic.replaceAll(value, '[redacted]');
-      }
+      const diagnostic = redactAcpText(`src/fill/acp.ts:663: ${method}: ${failure}${extra}`, secrets);
       return new AcpSessionOpenError(message, diagnostic);
     }
     return new AcpError(message);
@@ -706,6 +768,11 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
         throw refusal;
       }
       const info = answer.agentInfo;
+      if (profile !== undefined && info?.version !== profile.version) {
+        await connection.close();
+        const message = `Fill profile refused for ${spec.id} (${executable}): the adapter did not report verified version ${profile.version}.`;
+        throw new AcpSessionOpenError(message, message);
+      }
       const result: AcpInitializeResult = {
         protocolVersion: answer.protocolVersion,
         ...(info === undefined || info === null ? {} : { agentInfo: { ...(typeof info.name === 'string' ? { name: info.name } : {}), ...(typeof info.title === 'string' ? { title: info.title } : {}), ...(typeof info.version === 'string' ? { version: info.version } : {}) } }),
@@ -738,6 +805,7 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
           child?.stdin?.destroy();
           child?.stdout?.destroy();
           child?.stderr?.destroy();
+          launch?.dispose?.();
         }
         settleClosed();
       })();
@@ -777,7 +845,7 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
       throw await wrapped(new Error('it answered session/new without a session id'), 'session/new');
     }
     const state: SessionState = {
-      updates: [], text: [],
+      updates: [], text: [], diagnostics: acpCommandDiagnostics(secrets, keepDiagnosticText), permissionKinds: new Map(),
       options: readConfigOptions(answer.configOptions),
       models: readModels((answer as { models?: unknown }).models),
       reportedModel: typeof (answer as { models?: { currentModelId?: unknown } }).models?.currentModelId === 'string'
@@ -922,10 +990,22 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
           release?.();
           inFlight = false;
           state.onUpdate = undefined;
+          state.diagnostics.clear();
+          state.permissionKinds.clear();
         }
       },
       cancel,
     };
+    if (profile?.mode !== undefined) {
+      const mode = profile.mode;
+      const reported = () => state.options.find(option => option.id === mode.id)?.current ?? answer.modes?.currentModeId;
+      if (mode.select === true && reported() !== mode.value) await session.setConfigOption(mode.id, mode.value);
+      if (reported() !== mode.value) {
+        sessions.delete(sessionId);
+        const message = `Fill profile refused for ${spec.id} (${executable}): the adapter did not confirm its verified session mode.`;
+        throw new AcpSessionOpenError(message, message);
+      }
+    }
     return session;
   }
   return connection;

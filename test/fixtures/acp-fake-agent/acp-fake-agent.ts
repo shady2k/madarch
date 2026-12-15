@@ -302,6 +302,28 @@ async function runScript(id: number | string, sessionId: string, text: string): 
 
 async function runPrompt(id: number | string, sessionId: string, text: string): Promise<void> {
   turn += 1;
+  if (scenario === 'failed-tool-diagnostic') {
+    const secret = process.env.MADARCH_RUN_TOKEN ?? '';
+    const sendUpdate = (update: object) => notify('session/update', { sessionId, update });
+    const content = (text: string) => ({ type: 'content', content: { type: 'text', text } });
+    sendUpdate({ sessionUpdate: 'tool_call_update', toolCallId: 'failed', status: 'failed',
+      rawOutput: { exit_code: 7, ignored: 'opaque-raw-fixture' },
+      content: [content('CLI failed: ' + secret.slice(0, 8)),
+        content(secret.slice(8) + '\n' + process.env.OPENAI_API_KEY + '\nAuthorization: Bearer fixture-other-credential\n' + '界'.repeat(900))] });
+    sendUpdate({ sessionUpdate: 'tool_call', toolCallId: 'terminal', status: 'in_progress',
+      title: 'Run a command', content: [{ type: 'terminal', terminalId: 'terminal' }] });
+    for (const data of ['After exit: ' + secret.slice(0, 5), secret.slice(5)]) {
+      sendUpdate({ sessionUpdate: 'tool_call_update', toolCallId: 'terminal',
+        _meta: { terminal_output_delta: { terminal_id: 'terminal', data } } });
+    }
+    sendUpdate({ sessionUpdate: 'tool_call_update', toolCallId: 'terminal', status: 'failed',
+      _meta: { terminal_exit: { terminal_id: 'terminal', exit_code: 8 } } });
+    sendUpdate({ sessionUpdate: 'tool_call_update', toolCallId: 'unavailable', status: 'failed' });
+    sendUpdate({ sessionUpdate: 'tool_call_update', toolCallId: 'completed', status: 'completed',
+      content: [content('successful-output-fixture')] });
+    respond(id, { stopReason: 'end_turn' });
+    return;
+  }
   if (scenario === 'script') {
     await runScript(id, sessionId, text);
     return;

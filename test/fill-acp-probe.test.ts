@@ -491,7 +491,11 @@ describe('the catalogue names the documented adapters', () => {
     expect(byId.get('codex')?.launches.map((launch) => launch.binary)).toEqual(['codex-acp', 'codex-acp.js']);
     expect(byId.get('codex')?.login).toMatchObject({ kind: 'files', paths: ['.codex/auth.json'] });
     expect(byId.get('codex')?.apiKeyEnvs).toEqual(['OPENAI_API_KEY']);
-    expect(byId.get('omp')?.launches).toEqual([{ binary: 'omp', args: ['acp'] }]);
+    expect(byId.get('omp')?.launches).toEqual([{
+      binary: 'omp',
+      args: ['acp'],
+      fillProfile: { platform: 'linux', version: '18.12.6', mode: { id: 'mode', value: 'default' } },
+    }]);
     expect(byId.get('omp')?.install).toMatchObject({ kind: 'npm', package: '@oh-my-pi/pi-coding-agent', version: '18.12.6' });
     expect(byId.get('opencode')?.launches).toEqual([{ binary: 'opencode', args: ['acp'] }]);
     expect(byId.get('opencode')?.install).toMatchObject({ kind: 'npm', package: 'opencode-ai', version: '1.19.4' });

@@ -117,6 +117,12 @@ test.skipIf(!available).each(['confined', 'off'])('an ACP fill reads and reports
   }
 });
 
+test('a production adapter without a verified profile is refused before its process starts', async () => {
+  await expect(connectAcpAgent({
+    id: 'sandbox-fixture', command: process.execPath, fillProfile: null,
+  }, { cwd: tmpdir(), fillSandbox: true })).rejects.toThrow('no verified shell profile for the selected executable');
+});
+
 test('an invalid sandbox setting refuses to launch an ACP fill', async () => {
   const savedMode = process.env.MADARCH_FILL_SANDBOX;
   process.env.MADARCH_FILL_SANDBOX = 'invalid';

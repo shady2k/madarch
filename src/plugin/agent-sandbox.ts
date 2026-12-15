@@ -1,3 +1,4 @@
+import { ATTEMPT_CONTEXT_FIELDS } from '../operations/attempt-context.js';
 import { FACTS_FILE } from '../fill/attempt-paths.js';
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { Database } from 'bun:sqlite';
@@ -17,13 +18,15 @@ interface AgentLaunch {
   readonly args: string[];
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly dispose?: () => void;
+  readonly confinement?: 'linux' | 'darwin';
+  readonly opaqueCredentials: boolean;
 }
 
 let sourceCli: Promise<string> | undefined;
 const certificateEnvs = ['SSL_CERT_FILE', 'SSL_CERT_DIR', 'NODE_EXTRA_CA_CERTS', 'CURL_CA_BUNDLE', 'REQUESTS_CA_BUNDLE'];
 const linuxCertificates = '/etc/ssl/certs';
 const proxyEnvs = ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY'];
-const baseEnvs = ['MADARCH_API_URL', 'MADARCH_RUN_TOKEN', 'MADARCH_RUN_ID', 'MADARCH_UNIT_ID', ...certificateEnvs, ...proxyEnvs,
+const baseEnvs = [...ATTEMPT_CONTEXT_FIELDS, ...certificateEnvs, ...proxyEnvs,
   ...proxyEnvs.map(name => name.toLowerCase())];
 
 function failure(message: string): Error {
@@ -98,9 +101,10 @@ export async function fillAgentLaunch(
     }
   });
   try {
+    let opaqueCredentials = unconfined || spec.id === 'omp';
     const sandboxBin = !unconfined && linux ? '/runtime' : support!;
-    const use = (command: string, args: string[], env: AgentLaunch['env']): AgentLaunch => ({
-      command, args, env, dispose,
+    const use = (command: string, args: string[], env: AgentLaunch['env'], confinement?: AgentLaunch['confinement']): AgentLaunch => ({
+      command, args, env, dispose, opaqueCredentials, ...(confinement === undefined ? {} : { confinement }),
     });
     const mounts: { source: string; destination: string }[] = [];
     const executables = new Set<string>();
@@ -182,6 +186,7 @@ export async function fillAgentLaunch(
     for (const path of spec.fillAccess?.homePaths ?? []) {
       const source = join(hostHome, path);
       if (!existsSync(source)) continue;
+      opaqueCredentials = true;
       const actual = realpathSync(source);
       if (statSync(actual).isDirectory()) privateDirectory(actual);
       const destination = join(home, path);
@@ -237,11 +242,12 @@ export async function fillAgentLaunch(
         } else if (name !== 'SSL_CERT_DIR' && stat.isFile()) addFile(path);
       }
     }
+    Object.assign(env, spec.fillProfile?.environment?.(env));
     env.NO_PROXY = env.no_proxy = [env.no_proxy ?? env.NO_PROXY, '127.0.0.1'].filter(Boolean).join(',');
     const command = [realAgent, ...args];
     if (mac) {
       return use(macSandbox, ['-p', darwinFillProfile(realpathSync(cwd), mounts.map(mount => mount.source), [...executables],
-        adapterPackage === undefined ? [] : [realpathSync(adapterPackage)], realpathSync(home)), '--', ...command], env);
+        adapterPackage === undefined ? [] : [realpathSync(adapterPackage)], realpathSync(home)), '--', ...command], env, 'darwin');
     }
 
     const loader = runtimeSandbox(runtime, process.env);
@@ -252,7 +258,7 @@ export async function fillAgentLaunch(
       Object.assign(env, dependencies.environment);
     }
     Object.assign(env, loader.environment);
-    return use(bwrap!, fillBwrapArguments(loader, { cwd, home, mounts, command, runtimeMounts: [...runtimeMounts] }), env);
+    return use(bwrap!, fillBwrapArguments(loader, { cwd, home, mounts, command, runtimeMounts: [...runtimeMounts] }), env, 'linux');
   } catch (error) {
     dispose();
     throw error;

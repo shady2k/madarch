@@ -70,7 +70,9 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   if (mode === 'off') process.env.MADARCH_FILL_SANDBOX = 'off';
   else delete process.env.MADARCH_FILL_SANDBOX;
   try {
-    connection = await options.connect(options.adapter, { cwd: workspace, fillSandbox: true, env: { ...options.environment, MADARCH_RUN_TOKEN: 'fixture-token' },
+    // Exercise the sandbox's credentials with a deterministic ACP peer.
+    const { fillProfile: _profile, ...fixture } = options.adapter;
+    connection = await options.connect(fixture, { cwd: workspace, fillSandbox: true, env: { ...options.environment, MADARCH_RUN_TOKEN: 'fixture-token' },
       timeoutMs: 5_000, sessionTimeoutMs: 5_000 });
     const initialized = await connection.initialize();
     expect(initialized.agentInfo?.name).toBe('authorized');
@@ -120,7 +122,8 @@ createInterface({ input: process.stdin }).on('line', async line => {
       PATH: `${root}${delimiter}${process.env.PATH}`, MADARCH_PRIME_RUNTIME_READY: runtime,
       MADARCH_PRIME_PROVIDER: 'fixture', MADARCH_PRIME_MODEL: 'fixture',
     }, join(root, 'runs'));
-    connection = await options.connect(options.adapter, { cwd: workspace, fillSandbox: true, exactEnv: true, env: options.environment,
+    const { fillProfile: _profile, ...fixture } = options.adapter;
+    connection = await options.connect(fixture, { cwd: workspace, fillSandbox: true, exactEnv: true, env: options.environment,
       timeoutMs: 5_000 });
     expect((await connection.initialize()).agentInfo?.name).toBe('ready');
   } finally {
