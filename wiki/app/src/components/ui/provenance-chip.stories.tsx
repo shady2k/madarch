@@ -13,7 +13,7 @@ export const Recorded: Story = {
   args: {
     parts: [
       { label: 'Asserted by' },
-      { label: 'code.repository', href: '#repo' },
+      { label: 'Schema repository', href: '#repo' },
       { label: 'src/db/schema.sql:12', href: '#line' },
     ],
     linkProps: () => ({}),
