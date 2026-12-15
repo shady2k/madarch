@@ -92,18 +92,6 @@
     "stopRepeatReason": {
       "type": "string"
     },
-    "checkResult": {
-      "type": "object",
-      "properties": {
-        "scope": {
-          "type": "string"
-        },
-        "reason": {
-          "type": "string"
-        }
-      },
-      "additionalProperties": false
-    },
     "executorType": {
       "anyOf": [
         {

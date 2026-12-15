@@ -541,8 +541,11 @@ function runSteps(input: {
     const outcome = stepOutcome(unit, result, openQuestions.length > 0);
     const failureEvent = failureEvents.get(generationKey);
     const reason = result?.reason ?? failureEvent?.summary ?? waitSentence(unit) ?? 'The step failed without a recorded cause.';
+    const exhaustedReason = unit.state === 'failed' && unit.context.retriesLeft === 0 && attempt >= retries + 1 ? reason : undefined;
+    const stopRepeatReason = check?.stopReason ?? exhaustedReason;
     observations.set(key, {
       state, wait, attemptReason, attempt, reuse: null, unitId, generation: unit.generation,
+      ...(stopRepeatReason === undefined ? {} : { stopRepeatReason: shown(stopRepeatReason) }),
       ...(openQuestions.length === 0 ? {} : { questions: openQuestions }),
       ...(outcome === fillStepOutcome.enum.failure ? { failure: {
         reason: shown(reason),
@@ -550,9 +553,7 @@ function runSteps(input: {
       } } : {}),
       ...(checkPlan !== undefined ? {
         ...(result === undefined ? {} : { checkResult: { scope: checkPlan.scope, ...(result.reason === undefined ? {} : { reason: shown(result.reason) }) } }),
-        ...(check?.stopReason == null ? {} : { stopRepeatReason: shown(check.stopReason) }),
       } : {
-        ...(unit.state === 'failed' && unit.context.retriesLeft === 0 && attempt >= retries + 1 ? { stopRepeatReason: shown(reason) } : {}),
         ...(result === undefined || outcome === fillStepOutcome.enum.failure ? {} : { checkResult: {
           scope: shown(unit.scopeKey),
           ...(result.reason === undefined ? {} : { reason: shown(result.reason) }),

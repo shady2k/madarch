@@ -1608,7 +1608,7 @@ export async function admitUnits(orchestrator: FillOrchestrator, options: { read
             const sourcePlan = currentPlans.get(previous.unitId) ?? await unitPlanIn(executor, previous.unitId, previous.generation);
             if (sourcePlan === null) continue;
             const answer = await planAddressedCheckIn(orchestrator, executor, {
-              run, at, sourcePlan, consumer: currentPlan.stageUnitId, currentPlans, evidence: addressedEvidence(previous.inputsDigest, result),
+              run, at, sourcePlan, consumer: currentPlan.stageUnitId.split('#')[0]!, currentPlans, evidence: addressedEvidence(previous.inputsDigest, result),
             });
             if (answer === undefined) continue;
             if (answer.event !== undefined) checkEvents.push(answer.event);
