@@ -300,7 +300,8 @@ test('addressed fill checks merge waiting consumers and admit only consumers who
     const preview = await post('/api/fill-plans', input);
     expect(preview.status, await preview.clone().text()).toBe(200);
     const { plan } = await preview.json();
-    const start = await post('/api/fill-runs', { ...input, planDigest: plan.planDigest });
+    const startInput = { ...input, planDigest: plan.planDigest };
+    const start = await post('/api/fill-runs', startInput);
     expect(start.status, await start.clone().text()).toBe(202);
     const { runId } = await start.json() as { runId: string };
     const job = await claimFillRun(queue);
@@ -308,6 +309,9 @@ test('addressed fill checks merge waiting consumers and admit only consumers who
     if (job === null || job.data.runId !== runId || admission === undefined) {
       throw new Error(`The queue did not yield the confirmed run ${runId}.`);
     }
+    const duplicate = await post('/api/fill-runs', startInput);
+    expect(duplicate.status, await duplicate.clone().text()).toBe(409);
+    expect(await duplicate.json()).toMatchObject({ error: { code: 'FILL_CONFLICT' } });
     // Run the actual fenced job with trust limited to the closure this fixture wrote and hashed.
     const executed = await runFill({
       product: f.product, home: f.home, store, database: owner, runId,
@@ -322,6 +326,7 @@ test('addressed fill checks merge waiting consumers and admit only consumers who
     const database = { transaction: owner.transaction.bind(owner), graphContract: withAssertionContract(contract) };
     expect(await writeFillEndIfAbsent(database, { runId, state: executed.state }, tx => queue.fence(job, tx))).toBe(true);
     expect(await settleFillRun(owner, queue, job, { ok: true })).toBe('completed');
+    expect(await queue.runJobState(FILL_RUN_QUEUE, f.product, runId)).toBe('finished');
     const response = await browserFetch(`${server.url}/api/fill-runs/${runId}`);
     expect(response.status, await response.clone().text()).toBe(200);
     const { run: result } = await response.json() as { run: NonNullable<Awaited<ReturnType<typeof readFillRunDetail>>> };

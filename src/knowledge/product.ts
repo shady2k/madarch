@@ -1838,6 +1838,19 @@ export class KnowledgeProduct {
     }
   }
 
+  private async queuedFillHasSettled(): Promise<boolean> {
+    const { fillQueue, fillRunId } = this;
+    const owner = this.reader?.owner;
+    if (fillQueue === undefined || fillRunId === undefined || owner === undefined) return false;
+    const product = this.product();
+    if ('message' in product) return false;
+    // The fill process publishes its end before settling the job. Both writes must be visible before
+    // treating the API's running state as stale.
+    const state = await fillQueue.runJobState(FILL_RUN_QUEUE, product.folder, fillRunId).catch(() => undefined);
+    if (state !== 'finished') return false;
+    return await readFillEnd(owner, fillRunId).catch(() => null) !== null;
+  }
+
   private async admitFill(options: StartFillOptions): Promise<StartFillResult> {
     let confirmed: Awaited<ReturnType<KnowledgeProduct['prepareFillPlan']>> | undefined;
     if (options.planDigest !== undefined) {
@@ -1855,8 +1868,10 @@ export class KnowledgeProduct {
     const preferences: AgentPreferences = { ...(options.model === undefined ? {} : { model: options.model }), ...(options.reasoning === undefined ? {} : { reasoning: options.reasoning }) };
     if (this.running !== undefined) {
       const busy = this.fill.state === 'running' || this.writer.state === 'running' || this.writer.state === 'waiting';
-      if (busy) return { started: false, message: 'a fill of this product is already running', fill: this.fill };
-      // The fill and the agent stage are over; the worker is closing its store and ending. A press now waits for that.
+      if (busy && !await this.queuedFillHasSettled() && this.running !== undefined) {
+        return { started: false, message: 'a fill of this product is already running', fill: this.fill };
+      }
+      // Wait for cleanup before starting another fill, including when the API has yet to see a settled job.
       await Promise.race([this.running, new Promise<void>((resolve) => setTimeout(resolve, 10_000))]);
       if (this.running !== undefined) return { started: false, message: 'the previous fill of this product is still closing its store; press again in a moment', fill: this.fill };
     }
