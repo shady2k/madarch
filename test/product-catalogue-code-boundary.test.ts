@@ -250,10 +250,10 @@ let session;
 const tool = async (name, args) => (await invoke(name, args)).data;
 createInterface({ input: process.stdin }).on('line', async (line) => {
   const message = JSON.parse(line);
-  if (message.method === 'initialize') return send({ id: message.id, result: { protocolVersion: 1, agentCapabilities: {} } });
+  if (message.method === 'initialize') return send({ id: message.id, result: { protocolVersion: 1, agentInfo: { name: 'Fixture', version: '0.93.0' }, agentCapabilities: {} } });
   if (message.method === 'session/new') {
     session = message.params;
-    return send({ id: message.id, result: { sessionId: 'boundary', models: { currentModelId: 'fixture', availableModels: [{ modelId: 'fixture', name: 'Fixture' }] } } });
+    return send({ id: message.id, result: { sessionId: 'boundary', modes: { currentModeId: 'default', availableModes: [{ id: 'default', name: 'Default' }] }, models: { currentModelId: 'fixture', availableModels: [{ modelId: 'fixture', name: 'Fixture' }] } } });
   }
   if (message.method !== 'session/prompt') return;
   const seen = { prompt: message.params.prompt.map((part) => String(part.text ?? '')).join('\n'), cwd: readdirSync(session.cwd).sort(), tools: [], graph: undefined, files: [] };
