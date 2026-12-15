@@ -20,6 +20,7 @@ import { constitutionBindings } from '../graph/constitution-bindings.js';
 import { instructionKindsInclude } from '../graph/constitution.js';
 import { clearAgentInstructions, watchAgentInstructions } from './agent-instructions.js';
 import { fillIsolation } from '../plugin/sandbox-probe.js';
+import { settingsEnvForProductsHome } from './home.js';
 
 export interface DaemonFills {
   /** Publishes validated metadata without starting a fill. */
@@ -265,7 +266,7 @@ export function daemonFills(home: string, options: { readonly log?: (line: strin
         return { ok: false, code: 'fill-orchestrator/chain-active', reason: `fill-orchestrator: the store ${held.storeFolder} is filling, and the run ${JSON.stringify(request.runId)} waits for that fill to end` };
       }
       let isolation: { readonly unconfined: boolean };
-      try { isolation = options.unconfined === undefined ? await fillIsolation(process.env) : { unconfined: options.unconfined }; }
+      try { isolation = options.unconfined === undefined ? await fillIsolation(process.env, settingsEnvForProductsHome(home)) : { unconfined: options.unconfined }; }
       catch (error) { return { ok: false, code: 'fill-orchestrator/sandbox', reason: (error as Error).message }; }
       held.runningRunId = request.runId;
       try {

@@ -71,7 +71,7 @@ import { isExistingDirectoryWithoutManifest } from '../product-wiki/manifestless
 import { listProducts } from '../product/list.js';
 import { basename } from 'node:path';
 import { selfCommand } from '../product/self-command.js';
-import { productsHome } from '../product/home.js';
+import { productsHome, settingsEnvForProductsHome } from '../product/home.js';
 import { KnowledgeHost, type AgentFactory, type KnowledgeProductOptions } from '../knowledge/product.js';
 import { createKnowledgePart, type KnowledgePart } from './knowledge.js';
 import { manifestPublicationReady } from '../product/manifest-publication-state.js';
@@ -374,11 +374,19 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
   const errorSink = options.errorLog ?? ((line: string) => console.error(line));
   const log = (line: string) => sink(escapeControlCharacters(line));
   const errorLog = (line: string) => errorSink(escapeControlCharacters(line));
+  const env = options.env ?? process.env;
+  /**
+   * The home this server serves: the products home it was given, or, for one product's wiki, the folder that product
+   * stands in — the same home its fill role is started with (madarch-8bdc.12: a role started with the default home
+   * watched a home nothing served).
+   */
+  const serveHome = options.productHome ?? (options.productFolder === undefined ? productsHome(env as Record<string, string | undefined>) : dirname(options.productFolder));
+  const settingsEnv = settingsEnvForProductsHome(serveHome, env);
   // The server's own trace: one span per request and the spans of the work a request asks for, kept beside
   // the state the server itself holds. A server told of no folder keeps none.
   const obsFolder = options.dataFolder ?? options.knowledgeRoot;
   const obsTrace = obsFolder === undefined ? undefined : openTrace({
-    store: obsFolder, runId: `server-${String(process.pid)}`, retention: rawRetentionOf(process.env), rolling: true,
+    store: obsFolder, runId: `server-${String(process.pid)}`, retention: rawRetentionOf(settingsEnv), rolling: true,
   });
   let sources: SourceStores | undefined;
   try {
@@ -394,20 +402,13 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
   const graphs = sources === undefined || queryDatabase === undefined
     ? undefined
     : createGraphs({ historyOf: (source) => sources.historyOf(source), database: queryDatabase });
-  const env = options.env ?? process.env;
   // Each product's knowledge wiki (decision 0029): its own graph store, opened on its first ask and closed with the server.
-  /**
-   * The home this server serves: the products home it was given, or, for one product's wiki, the folder that product
-   * stands in — the same home its fill role is started with (madarch-8bdc.12: a role started with the default home
-   * watched a home nothing served).
-   */
-  const serveHome = options.productHome ?? (options.productFolder === undefined ? productsHome(env as Record<string, string | undefined>) : dirname(options.productFolder));
   const knowledgeHost = new KnowledgeHost(options.knowledgeRoot ?? joinPath(serveHome, '.madarch', 'knowledge'), undefined, { env, errorLog, fillQueued: true, daemonStartedAt: options.daemonStartedAt, directFillRunId: options.directFillRunId, ...(options.readDeadlineMs === undefined ? {} : { readDeadlineMs: options.readDeadlineMs }), ...(process.env.MADARCH_SNAPSHOT_MS === undefined ? {} : { snapshotMs: Number(process.env.MADARCH_SNAPSHOT_MS) }), ...(options.knowledgeAgentFactory === undefined ? {} : { agentFactory: options.knowledgeAgentFactory }), ...(options.knowledgeChoicesQuery === undefined ? {} : { choicesQuery: options.knowledgeChoicesQuery }) });
   /** A browser opening a page of a wiki starts that product's reader at once, so the page's own requests find it started; a probe or a script does not. */
   const opensPage = (request: Request): boolean => request.method === 'GET' && (request.headers.get('accept') ?? '').includes('text/html');
   let productNames: () => { name: string; folder: string }[] = () => (product === undefined ? [] : [{ name: product.name, folder: basename(product.folder) }]);
   const knowledgeOf = (productFolder: string): KnowledgePart =>
-    createKnowledgePart({ json: makeJson, refused: wikiRefused, errorLog }, knowledgeHost.of(productFolder), () => productNames(), env as Record<string, string | undefined>);
+    createKnowledgePart({ json: makeJson, refused: wikiRefused, errorLog }, knowledgeHost.of(productFolder), () => productNames(), settingsEnv);
   const handle = createHandler({
     accessStore: () => tokens,
     authorization: () => authorization,

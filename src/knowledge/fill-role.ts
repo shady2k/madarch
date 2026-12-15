@@ -79,12 +79,14 @@ export interface FillRoleOptions {
    * never closes is visible as a test's fixture rather than as a hang.
    */
   readonly closeReadSessions?: () => Promise<void>;
-  /**
-   * The environment the role reads its machine's settings from (`MADARCH_HOME` names where `settings.json` stands): the
-   * process's own, or the one a command resolved from its `--home`. A role started with `--home` must read the settings
-   * beside that home, not the account's own.
-   */
+  /** Adapter discovery and tool environment: the process's own when left out. */
   readonly env?: Readonly<Record<string, string | undefined>>;
+  /**
+   * The environment the role reads its machine's settings from (`MADARCH_HOME` names where `settings.json` stands). A
+   * role started with `--home` reads the settings beside that home, while `env` keeps the account's own `MADARCH_HOME`
+   * for tools and agents.
+   */
+  readonly settingsEnv?: Readonly<Record<string, string | undefined>>;
 }
 
 /**
@@ -180,6 +182,7 @@ export async function runFillRole(options: FillRoleOptions): Promise<number> {
   const state: RoleState = { owners: new Set(), queues: new Map(), databaseFolders: new Set(), ending: false, keepClaim: false, draining: false };
   const closeReadSessions = options.closeReadSessions ?? closeFileTextSessions;
   const env = options.env ?? process.env;
+  const settingsEnv = options.settingsEnv ?? env;
   /** The last isolation problem said aloud: a pass repeats it every 250 ms, and the log wants it once. */
   let isolationSaid: string | undefined;
   /**
@@ -187,7 +190,7 @@ export async function runFillRole(options: FillRoleOptions): Promise<number> {
    * runs its reads the way this machine and its person chose for plugins — read again at every pass, because the person
    * changes that choice on the preparation page while the role runs (ALX-3285).
    */
-  const isolationForPass = (): boolean => readIsolationNow(env, (message) => {
+  const isolationForPass = (): boolean => readIsolationNow(settingsEnv, (message) => {
     if (isolationSaid === message) return;
     isolationSaid = message;
     log(`madarch fill: ${message}; reads through the plugin host stay confined until it can be read`);
@@ -533,6 +536,7 @@ async function runClaimedFill(options: FillRoleOptions, state: RoleState, held: 
       runId: data.runId,
       ...(data.manifestPoint === undefined ? {} : { manifestPoint: data.manifestPoint }),
       ...(options.env === undefined ? {} : { env: options.env }),
+      ...(options.settingsEnv === undefined ? {} : { settingsEnv: options.settingsEnv }),
       ...(admission === undefined ? {} : { admission }),
       // The claimed job is the run's own lock: the fill heartbeats it, and the run is recoverable when this
       // process ends without settling it (decision 0039, item 12).

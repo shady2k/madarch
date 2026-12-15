@@ -17,6 +17,12 @@ import { createServer as netServer, type Socket as Sock } from 'node:net';
 
 import { withStorePreparationOwner } from '../src/product/store-preparation.js';
 import { writeFolderManifest } from './catalog-folder-fixture.js';
+import { settingsEnvForProductsHome } from '../src/product/home.js';
+import { readPluginsUnconfined, settingsPath } from '../src/knowledge/settings.js';
+import { fillIsolation } from '../src/plugin/sandbox-probe.js';
+import { madarchAgentsFolder } from '../src/fill/acp-probe.js';
+import { postgresInstallFolder, POSTGRES_VERSION } from '../src/adapters/postgres-builds.js';
+import { bwrapInstallFolder, BWRAP_VERSION } from '../src/plugin/bwrap-builds.js';
 
 let endOwner: () => void;
 let ownerDone: Promise<void>;
@@ -38,6 +44,7 @@ let daemonPid: number | undefined;
 let previousAppDist: string | undefined;
 let previousApp: string | undefined;
 let previousMadarchHome: string | undefined;
+let previousTools: string | undefined;
 function product(home: string, folder: string, id: string): void {
   const path = join(home, folder); mkdirSync(join(path, 'docs'), { recursive: true });
   writeFileSync(join(path, 'workspace.yaml'), `schemaVersion: 1\nid: ${id}\nname: ${folder}\n`);
@@ -136,9 +143,10 @@ afterEach(async () => {
   }
   daemonHome = undefined; daemonPid = undefined;
   if (previousMadarchHome === undefined) delete process.env.MADARCH_HOME; else process.env.MADARCH_HOME = previousMadarchHome;
+  if (previousTools === undefined) delete process.env.MADARCH_TOOLS; else process.env.MADARCH_TOOLS = previousTools;
   if (previousAppDist === undefined) delete process.env.MADARCH_APP_DIST; else process.env.MADARCH_APP_DIST = previousAppDist;
   if (previousApp === undefined) delete process.env.MADARCH_APP; else process.env.MADARCH_APP = previousApp;
-  previousMadarchHome = undefined; previousAppDist = undefined; previousApp = undefined;
+  previousMadarchHome = undefined; previousTools = undefined; previousAppDist = undefined; previousApp = undefined;
   if (root) rmSync(root, { recursive: true, force: true }); root = undefined;
 });
 
@@ -459,6 +467,9 @@ test('the daemon of --home reads and writes the settings beside that home, never
   process.env.MADARCH_APP = appFolderAround(process.env.MADARCH_APP_DIST, root);
   previousMadarchHome = process.env.MADARCH_HOME;
   process.env.MADARCH_HOME = account;
+  // On a real machine MADARCH_TOOLS is unset; the test preload's install cache must not hide where tools come from.
+  previousTools = process.env.MADARCH_TOOLS;
+  delete process.env.MADARCH_TOOLS;
   daemonHome = home;
   const allocated = await freePort();
   const started = await ensureDaemon({ home, port: allocated, print: () => undefined });
@@ -486,6 +497,23 @@ test('the daemon of --home reads and writes the settings beside that home, never
   expect((await wrote.json() as { pluginsUnconfined: boolean }).pluginsUnconfined).toBe(true);
   expect(JSON.parse(readFileSync(join(root, 'stand', 'settings.json'), 'utf8'))).toMatchObject({ pluginsUnconfined: true });
   expect(JSON.parse(readFileSync(join(account, 'settings.json'), 'utf8'))).toMatchObject({ pluginsUnconfined: false });
+  // Tools and agents stay in the account's madarch home; only settings move beside the products home.
+  const agentsRead = await signedFetch('/products/alpha/api/agents');
+  expect(agentsRead.status).toBe(200);
+  const agentsBody = await agentsRead.json() as { agents: { id: string; install: { kind: string; folder?: string } | null }[] };
+  const npmOffers = agentsBody.agents.filter((offer) => offer.install?.kind === 'npm');
+  expect(npmOffers.length).toBeGreaterThan(0);
+  for (const offer of npmOffers) expect(offer.install?.folder?.startsWith(`${join(account, 'agents')}/`)).toBe(true);
+  const fillEnv: NodeJS.ProcessEnv = { ...process.env, MADARCH_HOME: account, HOME: root, MADARCH_PLUGIN_CGROUP: join(root, 'missing-cgroup') };
+  delete fillEnv.MADARCH_PLUGIN_SANDBOX;
+  delete fillEnv.MADARCH_TOOLS;
+  expect(madarchAgentsFolder(fillEnv)).toBe(join(account, 'agents'));
+  expect(postgresInstallFolder(fillEnv)).toBe(join(account, 'tools', 'postgresql', POSTGRES_VERSION));
+  expect(bwrapInstallFolder(fillEnv)).toBe(join(account, 'tools', 'bubblewrap', BWRAP_VERSION));
+  const settingsEnv = settingsEnvForProductsHome(home, fillEnv);
+  expect(settingsPath(settingsEnv)).toBe(join(root, 'stand', 'settings.json'));
+  expect(readPluginsUnconfined(settingsEnv)).toBe(true);
+  await expect(fillIsolation(fillEnv, settingsEnv)).resolves.toEqual({ unconfined: true });
   expect(stopDaemon({ home })).toBe(0);
 }, 90_000);
 

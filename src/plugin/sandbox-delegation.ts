@@ -110,7 +110,7 @@ export interface DelegatedRuntime {
 
 /**
  * Resolves the folder `systemd-run --user` must see in `XDG_RUNTIME_DIR`. A service or agent context may carry another
- * value (for example `/run/openbot`) even though the account's own manager bus stands at `/run/user/<uid>`; systemd-run
+ * value (for example `/run/service-runtime`) even though the account's own manager bus stands at `/run/user/<uid>`; systemd-run
  * then fails to find the private socket and the start silently falls back to a direct child. The current folder wins
  * when it holds the user manager's socket, otherwise the account's own runtime folder is used.
  */
@@ -131,21 +131,45 @@ export function delegatedRuntimeDir(
   return { problem: uid === undefined ? named : `${named}, and /run/user/${String(uid)} has no user manager bus` };
 }
 
-/** The environment for a delegated scope: the caller's, with `XDG_RUNTIME_DIR` (and a missing session bus) at the found runtime folder. */
+/** Whether a session bus address names a usable socket: a non-unix address stands, a `unix:path=` must exist. */
+function dbusAddressUsable(address: string, exists: (path: string) => boolean): boolean {
+  const paths = [...address.matchAll(/unix:path=([^;,]+)/gu)].map((match) => match[1]!);
+  return paths.length === 0 || paths.some((path) => exists(path));
+}
+
+/** Whether a session bus address points into the runtime folder being left behind. */
+function dbusPointsInto(address: string, folder: string | undefined): boolean {
+  if (folder === undefined || folder === '') return false;
+  return [...address.matchAll(/unix:path=([^;,]+)/gu)].some((match) => {
+    const path = match[1]!;
+    return path === folder || path.startsWith(`${folder}/`);
+  });
+}
+
+/**
+ * The environment for a delegated scope: the caller's, with `XDG_RUNTIME_DIR` at the found runtime folder. A session
+ * bus address from the folder being left, or one naming a socket that is not there, is replaced by the found folder's
+ * `bus` only when that socket exists; without one the stale variable is dropped, so systemd-run --user falls back to
+ * the manager's private socket.
+ */
 export function delegatedScopeEnv(
   env: Readonly<Record<string, string | undefined>> = process.env,
   uid = typeof process.getuid === 'function' ? process.getuid() : undefined,
   exists: (path: string) => boolean = existsSync,
+  runtime = delegatedRuntimeDir(env, uid, exists),
 ): NodeJS.ProcessEnv {
-  const runtime = delegatedRuntimeDir(env, uid, exists);
   if (runtime.dir === undefined || runtime.dir === env['XDG_RUNTIME_DIR']) return { ...env };
-  return {
-    ...env,
-    XDG_RUNTIME_DIR: runtime.dir,
-    ...(env['DBUS_SESSION_BUS_ADDRESS'] === undefined || env['DBUS_SESSION_BUS_ADDRESS'] === ''
-      ? { DBUS_SESSION_BUS_ADDRESS: `unix:path=${join(runtime.dir, 'bus')}` }
-      : {}),
-  };
+  const result: NodeJS.ProcessEnv = { ...env, XDG_RUNTIME_DIR: runtime.dir };
+  const address = env['DBUS_SESSION_BUS_ADDRESS']?.trim();
+  const stale = address !== undefined && address !== ''
+    && (dbusPointsInto(address, env['XDG_RUNTIME_DIR']?.trim()) || !dbusAddressUsable(address, exists));
+  const bus = join(runtime.dir, 'bus');
+  if (exists(bus)) {
+    if (address === undefined || address === '' || stale) result['DBUS_SESSION_BUS_ADDRESS'] = `unix:path=${bus}`;
+  } else if (stale) {
+    delete result['DBUS_SESSION_BUS_ADDRESS'];
+  }
+  return result;
 }
 
 /** The file beside a pid receipt that holds the wrapper script: one per daemon home, written whole on each start. */
