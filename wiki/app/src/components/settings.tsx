@@ -11,11 +11,12 @@ import { AccessSettings } from './access-settings.js';
 import { Alert, AlertDescription } from './ui/alert.js';
 import { Badge } from './ui/badge.js';
 import { Button } from './ui/button.js';
-import { Card, CardContent, CardHeader, CardTitle } from './ui/card.js';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card.js';
 import { ConfirmationPanel } from './ui/confirmation-panel.js';
 import { InlineCode } from './ui/inline-content.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table.js';
 import { DefinitionList, DefinitionTerm, DefinitionValue, FieldLabel, InlineGroup, ListItem, Paragraph, PlainList, SmallTitle, Stack, Text } from './ui/typography.js';
+import { Skeleton } from './ui/skeleton.js';
 import { Input } from './ui/input.js';
 import { SegmentedChoice } from './ui/segmented-choice.js';
 import { ChoiceMenu } from './ui/choice-menu.js';
@@ -39,9 +40,8 @@ const message = (failure: unknown): string | null => isOffline(failure) ? null :
 function Section({ id, title, intro, children }: { readonly id: string; readonly title: string; readonly intro?: string; readonly children: ReactNode }): ReactElement {
   return (
     <Card data-testid={`settings-${id}`}>
-      <CardHeader><CardTitle>{title}</CardTitle></CardHeader>
+      <CardHeader><CardTitle>{title}</CardTitle>{intro === undefined ? null : <CardDescription>{intro}</CardDescription>}</CardHeader>
       <CardContent>
-        {intro === undefined ? null : <Paragraph tone="secondary">{intro}</Paragraph>}
         {children}
       </CardContent>
     </Card>
@@ -256,15 +256,17 @@ function VerdictsSection({ base, disabledReason, busy }: { readonly base: string
           )}
         </Stack>
       )}
-      <Stack data-testid="settings-verdicts-budgets">
-        <FieldLabel>{t('settings.verdicts.itemsPerRun')}
-          <Input type="number" min={0} step={1} value={items} disabled={working || busy} onInput={(event) => setItems(event.currentTarget.value)} data-testid="settings-verdict-items-per-run" />
-        </FieldLabel>
-        <FieldLabel>{t('settings.verdicts.modelCallsPerRun')}
-          <Input type="number" min={0} step={1} value={calls} disabled={working || busy} onInput={(event) => setCalls(event.currentTarget.value)} data-testid="settings-verdict-model-calls" />
-        </FieldLabel>
-        <Button variant="default" size="default" disabled={actionReason !== null} disabledReason={actionReason ?? ''} onClick={save} data-testid="settings-verdicts-save">{t('settings.verdicts.save')}</Button>
-        <Button variant="default" size="default" disabled={actionReason !== null} disabledReason={actionReason ?? ''} onClick={run} data-testid="settings-verdicts-run">{working ? t('settings.verdicts.running') : t('settings.verdicts.run')}</Button>
+      <Stack grid gap={2} data-testid="settings-verdicts-budgets">
+        <Stack row wrap align="end" gap={2}>
+          <FieldLabel>{t('settings.verdicts.itemsPerRun')}
+            <Input type="number" min={0} step={1} value={items} disabled={working || busy} onInput={(event) => setItems(event.currentTarget.value)} data-testid="settings-verdict-items-per-run" />
+          </FieldLabel>
+          <FieldLabel>{t('settings.verdicts.modelCallsPerRun')}
+            <Input type="number" min={0} step={1} value={calls} disabled={working || busy} onInput={(event) => setCalls(event.currentTarget.value)} data-testid="settings-verdict-model-calls" />
+          </FieldLabel>
+          <Button variant="default" size="default" disabled={actionReason !== null} disabledReason={actionReason ?? ''} onClick={save} data-testid="settings-verdicts-save">{t('settings.verdicts.save')}</Button>
+          <Button variant="default" size="default" disabled={actionReason !== null} disabledReason={actionReason ?? ''} onClick={run} data-testid="settings-verdicts-run">{working ? t('settings.verdicts.running') : t('settings.verdicts.run')}</Button>
+        </Stack>
         <Paragraph data-testid="settings-verdicts-note">{t('settings.verdicts.note')}</Paragraph>
       </Stack>
       {error === null ? null : <Paragraph role="alert" data-testid="settings-verdicts-error">{error}</Paragraph>}
@@ -475,7 +477,7 @@ export function SettingsSection({ context }: { readonly context: SectionContext 
   const fillBusyReason = workingReason ?? (data?.busy ? t('settings.fillInProgress') : null);
 
   if (settings.error !== null) return <Alert variant="problem" data-testid="settings-error"><AlertDescription>{settings.error}</AlertDescription></Alert>;
-  if (data === null) return <Alert data-testid="settings-loading"><AlertDescription>{t('knowledge.loading')}</AlertDescription></Alert>;
+  if (data === null) return <Skeleton shape="panel" role="status" aria-label={t('knowledge.loading')} data-testid="settings-loading" />;
 
   return (
     <Stack grid gap={5} data-testid="settings-page">
@@ -497,13 +499,14 @@ export function SettingsSection({ context }: { readonly context: SectionContext 
                   )}
                 </Text>
               </Text>
-              {chosen?.id === agent.id ? <Badge variant="solid" data-testid="settings-agent-chosen">{t('settings.agent.chosen')}</Badge> : (
+              {chosen?.id === agent.id ? <Badge variant="code" status data-testid="settings-agent-chosen">{t('settings.agent.chosen')}</Badge> : (
                 <Button variant="default" size="default" disabled={fillBusyReason !== null} disabledReason={fillBusyReason ?? ''} onClick={() => choose(agent.id)} data-testid={`settings-agent-choose-${agent.id}`}>{agent.installed ? t('settings.agent.choose') : t('settings.agent.installAndChoose')}</Button>
               )}
             </ListItem>
           ))}
           {agents.data === null && agents.error === null ? <ListItem muted>{t('knowledge.loading')}</ListItem> : null}
         </PlainList>
+        {agents.data?.agents.length === 0 ? <Paragraph tone="muted" role="status">{t('settings.agent.noOffers')}</Paragraph> : null}
         {agents.error === null ? null : <Paragraph small space={{ top: 3 }} role="alert">{agents.error}</Paragraph>}
         {chosen === null ? null : <Paragraph space={{ top: 3 }}><Button variant="default" size="default" disabled={fillBusyReason !== null} disabledReason={fillBusyReason ?? ''} onClick={() => choose(null)} data-testid="settings-agent-none">{t('settings.agent.none')}</Button></Paragraph>}
       </Section>

@@ -10,6 +10,7 @@
 import { useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, AlertDescription } from './ui/alert.js';
+import { Skeleton } from './ui/skeleton.js';
 import { Badge } from './ui/badge.js';
 import { Button } from './ui/button.js';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card.js';
@@ -212,6 +213,7 @@ export function ProblemsSection({ context }: { readonly context: SectionContext 
       <Paragraph tone="secondary" data-testid="problems-intro">{t('loop.problemsIntro')}</Paragraph>
       {read.error === null ? null : <Alert variant="problem" data-testid="problems-error"><AlertDescription>{read.error}</AlertDescription></Alert>}
       {listing?.notes.map((note) => <Alert key={note.message} data-testid="problems-note"><AlertDescription>{note.textKey === undefined ? note.message : t(`loop.problemNote.${note.textKey}`, { ...(note.textArgs ?? {}), defaultValue: note.message })}</AlertDescription></Alert>)}
+      {listing === null && read.error === null ? <Skeleton shape="panel" role="status" aria-label={t('common.loading')} /> : null}
       <Stack data-testid="problems-filters">
         <SegmentedChoice label={t('loop.problemFilterLabel')} testId="problems-filters-segments" value={section} options={filters.map((filter) => ({ value: filter.value, label: filter.label, testId: filter.testId }))} onChange={setSection} />
       </Stack>
@@ -229,7 +231,7 @@ export function ProblemsSection({ context }: { readonly context: SectionContext 
                     <Disclosure data-testid="problem-category" data-rule={category.rule}>
                       <DisclosureSummary row align="center" gapX={3} gapY={1}>
                         <Text emphasis>{t(`loop.rule.${category.rule}`, { defaultValue: category.label?.[language] ?? category.rule })}</Text>
-                        <Badge variant={category.severity === 'blocker' || category.severity === 'critical' ? 'solid' : 'outline'} data-testid="problem-category-severity">{t(`loop.severity.${category.severity}`, { defaultValue: category.severity })}</Badge>
+                        <Badge variant={category.severity === 'blocker' || category.severity === 'critical' ? 'attention' : 'key'} data-testid="problem-category-severity">{t(`loop.severity.${category.severity}`, { defaultValue: category.severity })}</Badge>
                         <Text secondary data-testid="problem-category-needs">{t(`loop.needs.${category.section}`)}</Text>
                         <Text pushed emphasis data-testid="problem-category-count">{rows.length}</Text>
                       </DisclosureSummary>

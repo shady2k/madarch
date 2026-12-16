@@ -349,7 +349,7 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
         </CardContent>
       </Card>
 
-      <Card data-testid="prepare-set">
+      <Card data-testid="prepare-set" aria-busy={read.busy || undefined}>
         <CardHeader><CardTitle>{t('prepare.finalSet')}</CardTitle></CardHeader>
         <CardContent>
           {inline ? (

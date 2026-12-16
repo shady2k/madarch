@@ -2524,7 +2524,14 @@ a.graph-diagram-element-label:hover {
 
 /* The diagram shell's row: no label above a control, one height for every control of the row, the title at the head and
    the controls at the end (ALX-3062). */
-.diagram-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.diagram-sheet {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface-page);
+  box-shadow: var(--shadow-low);
+}
+.diagram-toolbar { padding: 8px 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .diagram-toolbar > h2 { margin: 0; margin-inline-end: auto; }
 .diagram-toolbar-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-inline-start: auto; }
 .diagram-toolbar .ui-button { height: var(--control-page); padding-inline: 10px; }
@@ -2549,6 +2556,7 @@ a.graph-diagram-element-label:hover {
 
 /* «Во весь экран» is an icon on the picture's own frame, never a word in the header row (ALX-3062). */
 .diagram-frame { position: relative; }
+.diagram-sheet .diagram-frame { border-radius: 0 0 var(--radius-card) var(--radius-card); overflow: clip; }
 /* A frame never collapses while it is redrawn: it keeps the picture it had, and a frame that has none yet holds the room
    a picture takes, so a change of renderer or of its parameters leaves the page where it was (ALX-3114). */
 .diagram-frame[data-state='empty'],
@@ -2571,16 +2579,15 @@ a.graph-diagram-element-label:hover {
 .diagram-frame > [data-testid="diagram-fullscreen"] {
   position: absolute;
   top: 10px;
-  right: 10px;
+  inset-inline-end: 10px;
   z-index: 2;
   width: var(--control-page);
   height: var(--control-page);
   padding: 0;
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
-  background: color-mix(in srgb, var(--surface-page) 82%, transparent);
-  color: var(--text-secondary);
-  backdrop-filter: blur(2px);
+  background: var(--surface-page);
+  color: var(--text);
 }
 .diagram-frame > [data-testid="diagram-fullscreen"]:hover { background: var(--surface-hover); color: var(--text); }
 

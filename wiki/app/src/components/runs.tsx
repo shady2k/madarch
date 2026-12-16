@@ -6,6 +6,7 @@
 import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, AlertDescription } from './ui/alert.js';
+import { runPhaseFacet } from './run-phase.js';
 import { Badge } from './ui/badge.js';
 import { Button } from './ui/button.js';
 import { Skeleton } from './ui/skeleton.js';
@@ -33,7 +34,7 @@ export function RunsSection({ context }: { readonly context: SectionContext }): 
         {t('runs.newFill')}
       </Button>
       {read.error === null ? null : <Alert variant="problem" data-testid="runs-error"><AlertDescription>{read.error}</AlertDescription></Alert>}
-      {read.data === null && read.error === null ? <Skeleton shape="row" /> : null}
+      {read.data === null && read.error === null ? <Skeleton shape="row" role="status" aria-label={t('common.loading')} /> : null}
       {read.data !== null && read.data.runs.length === 0 ? <Paragraph small tone="muted" data-testid="runs-empty">{t('runs.none')}</Paragraph> : null}
       {read.data === null ? null : (
         <PlainList flush grid gap={2}>
@@ -49,7 +50,7 @@ export function RunsSection({ context }: { readonly context: SectionContext }): 
                 <TextLink href={context.base + runAddress(run.runId)} onClick={(event) => { event.preventDefault(); context.open(runAddress(run.runId)); }} emphasis>
                   {momentWords(run.startedAt, language)}
                 </TextLink>
-                <Badge variant={run.phase === 'running' || run.phase === 'paused' ? 'solid' : 'outline'}>{t(`knowledge.fillRun.status.${run.phase}`, { defaultValue: run.phase })}</Badge>
+                <Badge variant={runPhaseFacet(run.phase)} status>{t(`knowledge.fillRun.status.${run.phase}`, { defaultValue: run.phase })}</Badge>
                 {run.finishedAt === null ? null : <Paragraph small tone="muted">{momentWords(run.finishedAt, language)}</Paragraph>}
               </Stack>
               <Paragraph small tone="secondary" space={{ top: 1 }} data-testid="runs-summary" data-records={run.recordCount}>

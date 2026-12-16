@@ -230,7 +230,7 @@ function LogsView({ base, initialRun, initialSource, open, locale, title }: { re
   const entries = held?.entries ?? [];
   const shown = entries.length;
   return (
-    <Stack layout="page" data-testid="logs-page">
+    <Stack layout="page" data-testid="logs-page" aria-busy={loading || undefined}>
       <Card>
         {title ? <CardHeader><CardTitle>{t('logs.title')}</CardTitle></CardHeader> : null}
         <CardContent>

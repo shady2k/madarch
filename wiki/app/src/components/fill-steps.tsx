@@ -1,11 +1,11 @@
-import type { FillStep } from '../../../../src/model/fill-step-view.js';
-import type { ReactElement } from 'react';
+import type { FillStep, FillStepOutcome } from '../../../../src/model/fill-step-view.js';
+import { Fragment, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { entityAddress, entityJournalAddress, logsAddress, runAddress } from '../address.js';
 import type { FillStepCounters } from './command.js';
 import { follow } from './relations.js';
 import type { SectionContext } from './types.js';
-import { Badge } from './ui/badge.js';
+import { Badge, type BadgeVariant } from './ui/badge.js';
 import { Disclosure, DisclosureSummary } from './ui/disclosure.js';
 import { Progress } from './ui/progress.js';
 import { TechnicalText } from './ui/technical-text.js';
@@ -13,6 +13,13 @@ import { InlineGroup, ListItem, Paragraph, PlainList, Stack, Text, TextLink } fr
 
 type Navigation = Pick<SectionContext, 'base' | 'open'>;
 type Question = NonNullable<FillStep['questions']>[number];
+const stateFacet: Record<FillStep['state'], BadgeVariant> = {
+  pending: 'outline', ready: 'arch', waiting: 'key', running: 'proc', settled: 'code',
+};
+const outcomeFacet: Record<FillStepOutcome, BadgeVariant> = {
+  completed: 'code', unchanged: 'outline', 'confirmed-empty': 'outline', 'insufficient-evidence': 'key',
+  inapplicable: 'outline', question: 'key', failure: 'attention',
+};
 const changeTypes = ['created', 'updated', 'retired'] as const;
 
 export function FillStepQuestions({ questions, navigation }: { questions: readonly Question[]; navigation: Navigation }): ReactElement {
@@ -33,11 +40,13 @@ export function FillStepSummary({ steps, counters, navigation }: {
   const questions = [...new Map(steps.flatMap(step => step.questions ?? []).map(question => [question.id, question])).values()];
   return <Stack grid gap={2}>
     <InlineGroup flush data-testid="fill-step-counters">
-      <Text tabular>{t('fillSteps.settledCount', { count: counters.settled })}</Text>
-      <Text tabular>{t('fillSteps.runningCount', { count: counters.running })}</Text>
-      <Text tabular>{t('fillSteps.waitingCount', { count: counters.waiting })}</Text>
-      <Text tabular>{t('fillSteps.checkCount', { count: steps.filter(step => step.addedCheck !== null).length })}</Text>
+      <Badge status variant="code">{t('fillSteps.settledCount', { count: counters.settled })}</Badge>
+      <Badge status variant="proc">{t('fillSteps.runningCount', { count: counters.running })}</Badge>
+      <Badge status variant="key">{t('fillSteps.waitingCount', { count: counters.waiting })}</Badge>
+      <Badge status variant="arch">{t('fillSteps.queuedCount', { count: counters.pending + counters.ready })}</Badge>
+      <Badge status>{t('fillSteps.checkCount', { count: steps.filter(step => step.addedCheck !== null).length })}</Badge>
     </InlineGroup>
+    {counters.total > 0 ? <Progress thin value={counters.settled} max={counters.total} aria-label={t('fillSteps.progress', { done: counters.settled, total: counters.total })} /> : null}
     {questions.length === 0 ? null : <Stack grid gap={1}>
       <Text emphasis>{t('fillSteps.outcome.question')}</Text>
       <FillStepQuestions questions={questions} navigation={navigation} />
@@ -51,15 +60,21 @@ function FillStepChanges({ changes, navigation }: { changes: FillStep['changes']
   const counts = changes.counts;
   const labels = changeTypes.flatMap(type => {
     const count = counts?.[type] ?? items.filter(item => item.type === type).length;
-    return count === 0 ? [] : [t(`fillSteps.change.${type}`, { count })];
+    return count === 0 ? [] : [{ type, label: t(`fillSteps.change.${type}`, { count }) }];
   });
-  const summary = labels.length === 0 ? t('fillSteps.zeroChanges') : labels.join(t('common.separator'));
+  const summary = labels.length === 0 ? t('fillSteps.zeroChanges') : labels.map(({ label }) => label).join(t('common.separator'));
   const omitted = counts === undefined ? 0 : changeTypes.reduce((sum, type) => sum + counts[type], 0) - items.length;
   return <Stack grid gap={1}>
     {items.length === 0
       ? counts === undefined ? null : <Paragraph small tone="muted">{summary}</Paragraph>
       : <Disclosure data-testid="fill-step-changes">
-        <DisclosureSummary small><Text tabular breakAll>{summary}</Text></DisclosureSummary>
+        <DisclosureSummary small>
+          {labels.length === 0 ? summary : labels.map(({ type, label }) => (
+            <Fragment key={type}>
+              <Badge variant={type === 'retired' ? 'key' : type === 'updated' ? 'arch' : 'code'}>{label}</Badge>{' '}
+            </Fragment>
+          ))}
+        </DisclosureSummary>
         <PlainList flush space={{ top: 2 }}>
           {items.map(({ type, change }) => {
             const href = type === 'retired'
@@ -68,7 +83,7 @@ function FillStepChanges({ changes, navigation }: { changes: FillStep['changes']
             return <ListItem key={JSON.stringify([type, change.journal.assertionUid])} small>
               {t(`fillSteps.change.${type}`, { count: 1 })}{t('common.separator')}
               <TextLink href={navigation.base + href} {...follow(navigation.open, href)}>
-                <Text breakAll>{change.kind}/{change.vertexUid}</Text>
+                <Text mono breakWords>{change.kind}/{change.vertexUid}</Text>
               </TextLink>
             </ListItem>;
           })}
@@ -105,12 +120,12 @@ export function FillSteps({ steps, navigation, kindName, pluginName, runId }: {
       const sourceRun = step.reuse === null ? null : runAddress(step.reuse.runId);
       const log = runId === undefined ? null : logsAddress(runId, { q: step.unitId });
       const forecast = runId === undefined ? step.forecast : undefined;
-      return <ListItem key={step.stepKey} data-step-key={step.stepKey} data-state={step.state} data-forecast={forecast?.state} variant="divided" density="normal">
+      return <ListItem key={step.stepKey} data-step-key={step.stepKey} data-state={step.state} data-forecast={forecast?.state} variant="card" density="normal">
         <Stack grid gap={2}>
           <InlineGroup flush>
             <Text emphasis breakAll>{labels.get(step.stepKey)}</Text>
-            <Badge variant={step.state === 'running' ? 'solid' : 'outline'}>{t(forecast !== undefined ? `fillSteps.forecast.${forecast.state}` : skipped ? 'fillSteps.skipped' : `fillSteps.state.${step.state}`)}</Badge>
-            {step.outcome === null ? null : <Badge>{t(`fillSteps.outcome.${step.outcome}`)}</Badge>}
+            <Badge variant={skipped ? 'outline' : forecast?.state === 'reuse' ? 'code' : stateFacet[step.state]}>{t(forecast !== undefined ? `fillSteps.forecast.${forecast.state}` : skipped ? 'fillSteps.skipped' : `fillSteps.state.${step.state}`)}</Badge>
+            {step.outcome === null ? null : <Badge variant={outcomeFacet[step.outcome]}>{t(`fillSteps.outcome.${step.outcome}`)}</Badge>}
           </InlineGroup>
           {forecast === undefined || forecast.state === 'reuse' ? null : <Paragraph small tone="muted">{forecast.cause}</Paragraph>}
           {executor === null ? null : <Paragraph small tone="muted"><Text breakAll>{[executor, step.model].filter(Boolean).join(t('common.separator'))}</Text></Paragraph>}

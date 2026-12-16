@@ -1,3 +1,4 @@
+import { runPhaseFacet } from './run-phase.js';
 import { FillSteps, FillStepSummary } from './fill-steps.js';
 import { follow } from './relations.js';
 
@@ -802,7 +803,7 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
       <Card>
         <CardHeader>
           <Stack row wrap align="center" gap={2} data-testid="fill-run-status" data-phase={run.phase}>
-            <Badge variant={terminal ? 'solid' : 'outline'} status data-testid="fill-run-status-badge">{t(`knowledge.fillRun.status.${run.phase}`, { defaultValue: run.phase })}</Badge>
+            <Badge variant={runPhaseFacet(run.phase)} status data-testid="fill-run-status-badge">{t(`knowledge.fillRun.status.${run.phase}`, { defaultValue: run.phase })}</Badge>
             {finished === null ? null : <Text small muted data-testid="fill-run-ended">{finished}{t('common.separator')}{t('knowledge.fillRun.duration', { seconds: seconds(elapsed) })}</Text>}
           </Stack>
           <CardTitle data-testid="fill-run-result-title">{resultWords}</CardTitle>

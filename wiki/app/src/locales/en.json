@@ -919,6 +919,7 @@
     "noDocuments": "No source matches.",
     "documentsIntro": "The documents the product is described by: its own and those of its code repositories. Every page and every statement of the wiki rests on them.",
     "sourcesPage": {
+      "noRepositories": "No repositories are connected.",
       "repositories": "Repositories",
       "present": "On this machine",
       "absent": "Not here",
@@ -2165,6 +2166,8 @@
     "settledCount": "Finished: {{count}}",
     "runningCount": "Running: {{count}}",
     "waitingCount": "Waiting: {{count}}",
+    "queuedCount": "Scheduled: {{count}}",
+    "progress": "{{done}} of {{total}} steps finished",
     "checkCount": "Added checks: {{count}}",
     "indicatorPaused": "Fill paused",
     "indicatorRunning": "Fill running"
@@ -2266,6 +2269,7 @@
   },
   "settings": {
     "access": {
+      "noGrants": "No access grants yet.",
       "pairing": {
         "request": "Client {{name}} wants to connect",
         "proposedProduct": "Requested product: {{product}}",
@@ -2320,6 +2324,7 @@
     "resetPlanUnavailable": "The reset plan is unavailable.",
     "busy": "A fill is running. Changes wait until it ends.",
     "agent": {
+      "noOffers": "No agents are available.",
       "title": "Agent",
       "intro": "The coding agent that writes the product pages. madarch runs it through its ACP adapter, only when a fill or a refresh starts; your subscription terms apply.",
       "chosen": "Chosen",

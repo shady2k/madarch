@@ -7,7 +7,8 @@
 import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from './ui/button.js';
-import { InlineGroup, ListItem, OrderedList, Paragraph, SectionTitle, Stack } from './ui/typography.js';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card.js';
+import { InlineGroup, ListItem, OrderedList, Stack } from './ui/typography.js';
 import { readFillStatus, useCommandRead, type FillStatusAnswer } from './command.js';
 import { PrepareSection } from './prepare.js';
 import { catalogueSelectionAddress } from '../address.js';
@@ -29,20 +30,26 @@ export function FirstRunSection({ context }: { readonly context: SectionContext 
   const wizard: SectionContext = { ...context, variables: { ...context.variables, kinds: chosen.join(','), wizard: '1' } };
   return (
     <Stack grid gap={5} data-testid="first-run">
-      <Stack grid gap={2}>
-        {context.section.title === undefined ? <SectionTitle>{t('firstRun.title')}</SectionTitle> : null}
-        <Paragraph tone="secondary" data-testid="first-run-what">{t('firstRun.what')}</Paragraph>
-        <OrderedList compact data-testid="first-run-steps">
-          <ListItem>{t('firstRun.stepOne')}</ListItem>
-          <ListItem>{t('firstRun.stepTwo')}</ListItem>
-          <ListItem>{t('firstRun.stepThree')}</ListItem>
-        </OrderedList>
-        <InlineGroup flush>
-          <Button variant="outline" size="default" onClick={() => context.open(catalogueSelectionAddress(chosen))} data-testid="first-run-manual">
-            {t('firstRun.manual')}
-          </Button>
-        </InlineGroup>
-      </Stack>
+      <Card>
+        <CardHeader>
+          {context.section.title === undefined ? <CardTitle>{t('firstRun.title')}</CardTitle> : null}
+          <CardDescription data-testid="first-run-what">{t('firstRun.what')}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Stack grid gap={2}>
+            <OrderedList compact data-testid="first-run-steps">
+              <ListItem>{t('firstRun.stepOne')}</ListItem>
+              <ListItem>{t('firstRun.stepTwo')}</ListItem>
+              <ListItem>{t('firstRun.stepThree')}</ListItem>
+            </OrderedList>
+            <InlineGroup flush>
+              <Button variant="outline" size="default" onClick={() => context.open(catalogueSelectionAddress(chosen))} data-testid="first-run-manual">
+                {t('firstRun.manual')}
+              </Button>
+            </InlineGroup>
+          </Stack>
+        </CardContent>
+      </Card>
       <PrepareSection context={wizard} inline />
     </Stack>
   );

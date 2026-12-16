@@ -27,7 +27,9 @@ export function ShellMenuButton(props: ButtonProps) { return <Button variant="gh
 export function ShellIconLink(props: AnchorHTMLAttributes<HTMLAnchorElement>) { return <a className="inline-flex size-9 items-center justify-center rounded-[var(--radius-control)] text-secondary no-underline hover:bg-[var(--surface-hover)] hover:text-ink focus-visible:ring-2 focus-visible:ring-ink" {...props} />; }
 export function ShellRoleButton(props: ButtonProps) { return <Button variant="ghost" size="content" className="gap-1.5 px-2" {...props} />; }
 export function ShellRoleLabel(props: HTMLAttributes<HTMLSpanElement>) { return <span className="hidden text-small wide:inline" {...props} />; }
-export function ShellError(props: HTMLAttributes<HTMLDivElement>) { return <div className="grid min-h-dvh place-items-center bg-page p-6 text-ink [font-family:var(--font-sans)]" {...props} />; }
+export function ShellError({ gate = false, ...props }: HTMLAttributes<HTMLDivElement> & { readonly gate?: boolean }) {
+  return <div className={cn('grid min-h-dvh place-items-center p-6 text-ink [font-family:var(--font-sans)]', gate ? 'bg-[var(--surface-ground)] [&>main]:w-full [&>main]:max-w-md' : 'bg-page')} {...props} />;
+}
 
 
 export function ShellToolbarStart(props: HTMLAttributes<HTMLDivElement>) {
@@ -75,10 +77,10 @@ export const ShellProductMenuButton = forwardRef<HTMLButtonElement, ButtonProps>
   return <Button ref={ref} variant="ghost" size="icon-sm" className="shell-product-menu" {...props} />;
 });
 
-export function ShellCompactAction({ icon: Icon, label, ...props }: ButtonProps & { readonly icon: LucideIcon; readonly label: string }) {
+export function ShellCompactAction({ icon: Icon, label, showIcon = false, ...props }: ButtonProps & { readonly icon: LucideIcon; readonly label: string; readonly showIcon?: boolean }) {
   return (
     <Button variant="default" size="default" className="shell-action-compact" title={label} {...props}>
-      <Icon aria-hidden="true" size={16} className="md:hidden" />
+      <Icon aria-hidden="true" size={16} className={showIcon ? undefined : "md:hidden"} />
       <span className="shell-action-label">{label}</span>
     </Button>
   );

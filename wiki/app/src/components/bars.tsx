@@ -6,7 +6,7 @@ import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { titleIn } from '../../../../src/page-contract/index.js';
 import { FactChart } from './ui/fact-chart.js';
-import { Paragraph } from './ui/typography.js';
+import { DiagramState } from './ui/drawing.js';
 import { at, formatValue } from './format.js';
 import { bucketRows, countedRows, rankedValue } from './aggregate.js';
 import { edgesOf } from './connection.js';
@@ -29,7 +29,7 @@ export function BarsSection({ context }: { readonly context: SectionContext }): 
         const value = valuePath === undefined ? 1 : Number(at(row, valuePath));
         return { label: labelOf(row), value: Number.isFinite(value) ? value : 1 };
       }));
-  if (rows.length === 0) return <Paragraph data-testid="bars-empty">{t('common.emptyValue')}</Paragraph>;
+  if (rows.length === 0) return <DiagramState role="status" data-testid="bars-empty">{t('facts.noValues')}</DiagramState>;
   return (
     <FactChart
       display={typeof context.section.params['display'] === 'string' ? (context.section.params['display'] as 'bar' | 'treemap' | 'timeline') : 'bar'}
