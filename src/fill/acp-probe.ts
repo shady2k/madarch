@@ -437,6 +437,16 @@ export function acpAdapterBinFolder(folder: string): string {
   return join(folder, 'node_modules', '.bin');
 }
 
+/** Prefer any supported executable name in madarch's install over any on PATH. */
+export function resolveAcpLaunch(entry: AcpAdapterCatalogueEntry, ownBin: string, pathValue: string) {
+  for (const [foundIn, folder] of [['madarch', ownBin], ['path', pathValue]] as const) {
+    for (const candidate of entry.launches) {
+      const executable = resolveExecutable(candidate.binary, folder);
+      if (executable !== undefined) return { ...candidate, executable, foundIn };
+    }
+  }
+}
+
 /**
  * One word of a command a person reads and then runs in a shell, quoted for a
  * POSIX shell when it needs it. A folder is a path, and a home may hold a
@@ -646,11 +656,7 @@ export async function probeAcpAgents(options: { cwd?: string; path?: string; tim
     // pinned here, while whatever a person put on PATH may be another one.
     const ownBin = acpAdapterBinFolder(acpAgentFolder(entry, env, home));
     const searchPath = [ownBin, pathValue].filter((part) => part !== '').join(delimiter);
-    // Both of the agent's names are looked for in madarch's folder first, and
-    // only then on PATH: the version madarch pinned is the one that runs, even
-    // when the agent's older name is the one it installed.
-    const launch = entry.launches.map((candidate) => ({ ...candidate, executable: resolveExecutable(candidate.binary, ownBin), foundIn: 'madarch' as const })).find((candidate) => candidate.executable !== undefined)
-      ?? entry.launches.map((candidate) => ({ ...candidate, executable: resolveExecutable(candidate.binary, pathValue), foundIn: 'path' as const })).find((candidate) => candidate.executable !== undefined);
+    const launch = resolveAcpLaunch(entry, ownBin, pathValue);
     if (launch === undefined) {
       const names = entry.launches.map((candidate) => candidate.binary).join(' or ');
       findings.push({
@@ -679,7 +685,7 @@ export async function probeAcpAgents(options: { cwd?: string; path?: string; tim
         ...(entry.fillAgent === undefined ? {} : { fillAgent: entry.fillAgent }),
         status: 'failed',
         detail: `${entry.label} has an ACP adapter at ${launch.executable} but its launch could not be prepared: ${error instanceof Error ? error.message : String(error)}`,
-        executable: launch.executable!,
+        executable: launch.executable,
         foundIn: launch.foundIn,
         install,
         auth,
@@ -690,7 +696,7 @@ export async function probeAcpAgents(options: { cwd?: string; path?: string; tim
     }
     const primeArgs = resolvedLaunch.args;
     try {
-      connection = await connectAcpAgent({ id: entry.id, command: launch.executable!, args: primeArgs }, { cwd, timeoutMs: options.timeoutMs, env: resolvedLaunch.env, exactEnv: entry.machineLaunch !== undefined });
+      connection = await connectAcpAgent({ id: entry.id, command: launch.executable, args: primeArgs }, { cwd, timeoutMs: options.timeoutMs, env: resolvedLaunch.env, exactEnv: entry.machineLaunch !== undefined });
       const initialized = await connection.initialize();
       const agentName = initialized.agentInfo?.name ?? entry.label;
       const agentVersion = initialized.agentInfo?.version;
@@ -700,7 +706,7 @@ export async function probeAcpAgents(options: { cwd?: string; path?: string; tim
         ...(entry.fillAgent === undefined ? {} : { fillAgent: entry.fillAgent }),
         status: 'connected',
         detail: `${entry.label} connects over ACP: ${launch.binary} at ${launch.executable} answered initialize with protocol version ${initialized.protocolVersion}${agentVersion === undefined ? '' : ` (agent ${agentName} ${agentVersion})`}; no prompt was sent.`,
-        executable: launch.executable!,
+        executable: launch.executable,
         foundIn: launch.foundIn,
         args: primeArgs,
         protocolVersion: initialized.protocolVersion,
@@ -717,7 +723,7 @@ export async function probeAcpAgents(options: { cwd?: string; path?: string; tim
         ...(entry.fillAgent === undefined ? {} : { fillAgent: entry.fillAgent }),
         status: 'failed',
         detail: `${entry.label} has an ACP adapter at ${launch.executable} but it did not connect: ${error instanceof Error ? error.message : String(error)}`,
-        executable: launch.executable!,
+        executable: launch.executable,
         foundIn: launch.foundIn,
         args: primeArgs,
         // An adapter that is there and does not connect is one madarch offers

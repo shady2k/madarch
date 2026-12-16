@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { AcpSessionOpenError, connectAcpAgent, type AcpFillProfile } from '../src/fill/acp.js';
+import { pluginAgentOptions } from '../src/knowledge/agents.js';
 import { startFillRunHttp } from '../src/fill/attempt-listener.js';
 import { fillAgentLaunch } from '../src/plugin/agent-sandbox.js';
 import { darwinFillProfile } from '../src/plugin/sandbox-darwin.js';
@@ -165,7 +166,7 @@ test.skipIf(!linuxSandboxAvailable).each([
 });
 
 test.skipIf(!linuxSandboxAvailable).each([
-  { scenario: 'default', version: '2.0.0', reason: 'the adapter did not report verified version 2.0.0' },
+  { scenario: 'default', version: '2.0.0', reason: 'requires 2.0.0; initialize reported 1.0.0' },
   { scenario: 'config-no-state', version: '1.0.0', reason: 'the adapter did not confirm its verified session mode' },
   { scenario: 'refuse-mode', version: '1.0.0', reason: 'Mode is unavailable for this fixture' },
 ])('a verified profile reports the adapter refusal ($scenario)', async ({ scenario, version, reason }) => {
@@ -216,6 +217,56 @@ test.skipIf(!linuxSandboxAvailable).each([false, true])('OMP marks credentials o
     expect(launch.opaqueCredentials).toBe(hasDatabase);
   } finally {
     launch?.dispose?.();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test.skipIf(!linuxSandboxAvailable)('OMP selects its own adapter before PATH and refuses an incompatible PATH adapter before a session', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'fill-omp-selection-'));
+  const cwd = join(root, 'workspace');
+  const home = join(root, 'home');
+  const ownBin = join(home, 'agents/omp/node_modules/.bin');
+  const systemBin = join(root, 'bin');
+  const outside = join(root, 'outside');
+  const env = { HOME: home, MADARCH_HOME: home, PATH: systemBin };
+  const installed = join(ownBin, 'omp');
+  const system = join(systemBin, 'omp');
+  let active: Awaited<ReturnType<typeof connectAcpAgent>> | undefined;
+  try {
+    for (const folder of [cwd, ownBin, systemBin]) mkdirSync(folder, { recursive: true });
+    writeFileSync(outside, 'outside the sandbox');
+    for (const [file, version] of [[installed, '18.12.6'], [system, '19.5.1']] as const) {
+      writeFileSync(file, `#!/usr/bin/env bun
+import { existsSync } from 'node:fs';
+import { createInterface } from 'node:readline';
+if (existsSync(${JSON.stringify(outside)})) process.exit(2);
+for await (const line of createInterface({ input: process.stdin })) {
+  const request = JSON.parse(line);
+  if (request.method !== 'initialize') process.exit(3);
+  console.log(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: {
+    protocolVersion: 1, agentInfo: { name: 'Fixture', version: '${version}' },
+    agentCapabilities: { loadSession: true },
+  } }));
+}
+`, { mode: 0o700 });
+    }
+    const start = async (expected: string) => {
+      const options = pluginAgentOptions('omp', env, cwd);
+      expect(options.adapter.command).toBe(expected);
+      return await options.connect(options.adapter, { cwd, env: options.environment, fillSandbox: true, exactEnv: true });
+    };
+    active = await start(installed);
+    expect((await active.initialize()).agentInfo?.version).toBe('18.12.6');
+    await active.close();
+    rmSync(installed);
+    active = await start(system);
+    const failure = await active.initialize().catch((error: unknown) => error);
+    if (!(failure instanceof AcpSessionOpenError)) throw new Error('Expected a profile refusal during initialize', { cause: failure });
+    expect(failure.diagnostic).toContain(`${system} from PATH`);
+    expect(failure.diagnostic).toContain('requires 18.12.6; initialize reported 19.5.1');
+    await expect(active.newSession({ cwd })).rejects.toThrow('must be initialized');
+  } finally {
+    await active?.close();
     rmSync(root, { recursive: true, force: true });
   }
 });
