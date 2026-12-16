@@ -38,6 +38,7 @@ export function FillStepSummary({ steps, counters, navigation }: {
 }): ReactElement {
   const { t } = useTranslation();
   const questions = [...new Map(steps.flatMap(step => step.questions ?? []).map(question => [question.id, question])).values()];
+  // The plan can add steps during a run, so counts do not represent a completion percentage.
   return <Stack grid gap={2}>
     <InlineGroup flush data-testid="fill-step-counters">
       <Badge status variant="code">{t('fillSteps.settledCount', { count: counters.settled })}</Badge>
@@ -46,7 +47,6 @@ export function FillStepSummary({ steps, counters, navigation }: {
       <Badge status variant="arch">{t('fillSteps.queuedCount', { count: counters.pending + counters.ready })}</Badge>
       <Badge status>{t('fillSteps.checkCount', { count: steps.filter(step => step.addedCheck !== null).length })}</Badge>
     </InlineGroup>
-    {counters.total > 0 ? <Progress thin value={counters.settled} max={counters.total} aria-label={t('fillSteps.progress', { done: counters.settled, total: counters.total })} /> : null}
     {questions.length === 0 ? null : <Stack grid gap={1}>
       <Text emphasis>{t('fillSteps.outcome.question')}</Text>
       <FillStepQuestions questions={questions} navigation={navigation} />
