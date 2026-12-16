@@ -67,19 +67,21 @@ the selected run revision.
 
 ## Submit from a fill attempt
 
-Use `madarch describe --json` for the attempt's submission schemas.
-Submit facts with `madarch fill unit put-entities --stdin` and
-`madarch fill unit put-relations --stdin`. Use `madarch fill unit finish --stdin`
-to record the unit's final status, including partial results. These commands read one JSON request from stdin.
+Discover the unit's permitted kinds and paths with `madarch show` and `madarch ls`.
+Read the pinned source with `madarch cat --json`, then send one JSON batch with
+`madarch submit --stdin`. The command's help lists the batch fields.
+
+The server returns a request ID and a status for every row. Use the returned
+`factId` to correct a rejected row in a new batch. An accepted fact includes its
+graph UID after commit. Include an end marker in a batch to report coverage.
+This example explicitly completes a unit with no facts.
 
 ```sh
-madarch fill unit finish --stdin --json <<'JSON'
-{"status":"complete"}
-JSON
+printf '%s\n' '{"end":{"state":"complete"}}' | madarch submit --stdin
 ```
 
-The host checks the input, publication scope, evidence and remaining turn
-budget. Token and soft-pause notices travel with command results.
+The host checks publication scope, evidence and remaining turn budget. Token
+and soft-pause notices travel with command results.
 
 ## Process confinement
 

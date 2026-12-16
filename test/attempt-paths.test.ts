@@ -1,4 +1,3 @@
-import { attemptOutput } from '../src/plugin/agent-sandbox.js';
 import { expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -166,31 +165,4 @@ edges:
       ]);
     } finally { await owner.close(); }
   } finally { rmSync(root, { recursive: true, force: true }); }
-});
-
-test('output is collected once and stays private to its attempt', () => {
-  const first = mkdtempSync(join(tmpdir(), 'madarch-output-first-'));
-  const second = mkdtempSync(join(tmpdir(), 'madarch-output-next-'));
-  try {
-    const collect = attemptOutput(first);
-    writeFileSync(join(first, 'out/facts.jsonl'), '{"key":{"name":"one"}}');
-    expect(collect().toString()).toBe('{"key":{"name":"one"}}');
-    expect(collect).toThrow('already collected');
-    expect(attemptOutput(second)()).toEqual(Buffer.alloc(0));
-  } finally {
-    rmSync(first, { recursive: true, force: true });
-    rmSync(second, { recursive: true, force: true });
-  }
-});
-
-test('collection refuses a symlink in the output area', () => {
-  const root = mkdtempSync(join(tmpdir(), 'madarch-output-link-'));
-  try {
-    const collect = attemptOutput(root);
-    writeFileSync(join(root, 'outside'), 'This must never enter the attempt.');
-    symlinkSync('../outside', join(root, 'out/facts.jsonl'));
-    expect(collect).toThrow();
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
 });

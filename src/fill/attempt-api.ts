@@ -27,6 +27,7 @@ export function startAgentGraph(source: AgentGraphSource, options: {
   readonly runId: string;
   readonly unitId?: string;
   readonly commands?: FillCommandPort;
+  readonly submit?: (input: unknown) => Promise<UnitToolAnswer>;
   readonly permitsPath?: (path: string) => boolean;
   readonly signal?: AbortSignal;
   readonly notice?: () => string | undefined;
@@ -82,6 +83,7 @@ export function startAgentGraph(source: AgentGraphSource, options: {
     const message = refusalWordsOf(held.answer);
     const answer = breaker?.afterToolCall(tool, args, { isError: held.isError, ...(message === undefined ? {} : { message }) });
     if (answer !== undefined && !answer.allowed) {
+      if (tool === 'submit') return held;
       options.onTrip?.(answer.stop!);
       return stopped(answer.stop!.message);
     }
@@ -95,7 +97,7 @@ export function startAgentGraph(source: AgentGraphSource, options: {
   }
   const app = new Hono();
   const unitId = options.unitId ?? options.runId;
-  const attempt = { run: options.runId, unit: unitId, commands };
+  const attempt = { run: options.runId, unit: unitId, commands, submit: options.submit };
   mountOperations(app, {
     audience: 'attempt', permissions: ['read', 'submit'], attemptReads,
     invoke, attempt,

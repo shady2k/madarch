@@ -16,7 +16,9 @@ import { readGenerationsQuestions, readRunQuestions, type AskedQuestion } from '
 import type { QuestionProjection } from './question-projection.js';
 import type { GraphContract } from '../graph/contract.js';
 
-import { fillStepOutcome, type FillStep, type FillStepOutcome, type FillStepObservation, type FillStepDefinition } from '../model/fill-step-view.js';
+import { fillStepOutcome, submissionHistoryEntry, type FillStep, type FillStepOutcome, type FillStepObservation, type FillStepDefinition } from '../model/fill-step-view.js';
+import { readUnitGraphUidIn } from '../graph/fill-state.js';
+import { readUnitSubmissionReceiptsIn } from '../graph/operation-host.js';
 import { countFillSteps, fillStepKey, projectFillSteps, runnableSteps } from './fill-steps.js';
 import { DEFAULT_ORCHESTRATOR_LIMITS, unitIdFor } from '../fill/orchestrator.js';
 import { FINALIZE_RETIREMENTS_UNIT, finalizeRetirementsScheduling, PLUGIN_TURN_STAGE_ID } from '../fill/plugin-turns.js';
@@ -325,9 +327,30 @@ export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId:
     retries: bounds.retries ?? run.admission?.settings.retries ?? DEFAULT_ORCHESTRATOR_LIMITS.retries,
     waitSentence: blockCause, shown, waits, ownQuestions, waitedQuestions,
   });
+  const owned = new Set(facts.history.map(unit => pairKey(unit.unitId, unit.generation)));
+  const receiptSteps = steps.filter(step => step.executorType === 'agent' && step.generation !== undefined && owned.has(pairKey(step.unitId, step.generation)));
+  const histories = new Map<string, NonNullable<FillStep['submissionHistory']>>();
+  if (receiptSteps.length > 0) await owner.transaction('snapshot', async tx => {
+    for (const step of receiptSteps) {
+      const uid = await readUnitGraphUidIn(tx, step.unitId, step.generation!);
+      if (uid === undefined) continue;
+      const history = (await readUnitSubmissionReceiptsIn(tx, uid)).flatMap(({ answer }) => {
+        const receipt = answer as { confirmationOrder?: unknown; items?: unknown } | undefined;
+        const order = receipt?.confirmationOrder;
+        if (typeof order !== 'number' || !Number.isSafeInteger(order) || order < 1 || !Array.isArray(receipt?.items)) return [];
+        return receipt.items.flatMap(item => {
+          const parsed = submissionHistoryEntry.safeParse(item);
+          return parsed.success ? [{ ...parsed.data, confirmationOrder: order }] : [];
+        });
+      }).sort((first, second) => first.confirmationOrder - second.confirmationOrder);
+      if (history.length > 0) histories.set(step.stepKey, history);
+    }
+  });
+  const displayedSteps = steps.map(step => histories.has(step.stepKey)
+    ? { ...step, submissionHistory: histories.get(step.stepKey)! } : step);
   return {
     ...summary,
-    steps, runnableCount: runnableSteps(steps),
+    steps: displayedSteps, runnableCount: runnableSteps(steps),
     planningClosed: run.context.planningClosed, stepCounters: countFillSteps(steps),
     ...(run.state === 'completed_partial' ? { error: partialReason() } : {}),
     units: facts.history.map((unit) => {

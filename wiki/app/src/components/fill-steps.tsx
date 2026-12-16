@@ -169,6 +169,15 @@ export function FillSteps({ steps, navigation, kindName, pluginName, runId }: {
           </Stack>}
           {step.state === 'settled' || step.changes.availability !== 'unavailable'
             ? <FillStepChanges changes={step.changes} navigation={navigation} /> : null}
+          {step.submissionHistory === undefined ? null : <Disclosure data-testid="fill-step-submissions">
+            <DisclosureSummary small>{t('fillSteps.submissions.title')}</DisclosureSummary>
+            <PlainList flush space={{ top: 2 }}>
+              {step.submissionHistory.map(item => <ListItem small key={JSON.stringify([item.confirmationOrder, item.list, item.index])}>
+                <Text>{item.factId}</Text>
+                {' '}{t(`fillSteps.submissions.${item.status}`)}
+              </ListItem>)}
+            </PlainList>
+          </Disclosure>}
         </Stack>
       </ListItem>;
     })}

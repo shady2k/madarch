@@ -115,7 +115,7 @@ test('the fill summary names the pinned reads and file handoff', async () => {
     summaryCounts: async () => new Map([['fixture.kind', 3]]),
   }, new Map(), product);
   for (const command of ['ls', 'cat', 'grep', 'show']) expect(guide).toContain('madarch ' + command);
-  expect(guide).toContain('out/facts.jsonl');
+  expect(guide).toContain('madarch submit --stdin');
   expect(guide).toContain('"fixture.kind":3');
   expect(guide.split('\n').find(line => line.startsWith('Product context: '))).toBe(
     'Product context: {"kind":"product","key":{"name":"example"}}',

@@ -115,7 +115,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
 });
 `;
 
-export const MALFORMED = submissionPeer("appendFixtureFact('out/facts.jsonl', '{'); say('partial');", { inputTokens: 2, outputTokens: 1 });
+export const MALFORMED = submissionPeer("await invoke('submit', '{');", { inputTokens: 2, outputTokens: 1 });
 
 export async function readSummaries(owner: DatabaseOwner, contract: GraphContract) {
   return await owner.transaction('snapshot', (tx) => readKindAssertions(tx, 'vertex', 'probe.summary', ['title'], { contract }));

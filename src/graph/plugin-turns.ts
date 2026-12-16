@@ -602,6 +602,10 @@ export type GraphValueAnswer = { readonly ok: true; readonly value: unknown; rea
 
 /** Read the current assertions and key-edge candidates for a batch of lookups of one declared field. */
 export async function pluginGraphValues(owner: DatabaseOwner, contract: GraphContract, kind: string, field: string, lookups: readonly GraphValueLookup[], includeAssertion = false): Promise<readonly GraphValueAnswer[]> {
+  return await owner.transaction('snapshot', tx => pluginGraphValuesIn(tx, contract, kind, field, lookups, includeAssertion));
+}
+
+export async function pluginGraphValuesIn(tx: import('../history-types.js').OuterTransaction, contract: GraphContract, kind: string, field: string, lookups: readonly GraphValueLookup[], includeAssertion = false): Promise<readonly GraphValueAnswer[]> {
   const vertex = contract.vertex.find(v => v.name === kind);
   if (vertex === undefined || !vertex.fields.some(f => f.name === field)) throw new Error(`${import.meta.path}:366: undeclared catalogue field ${kind}.${field}`);
   const roles = (vertex.keyEdges ?? []).map(role => role.role);
@@ -617,7 +621,7 @@ export async function pluginGraphValues(owner: DatabaseOwner, contract: GraphCon
       const actualParent = actual.keyEdges?.[role];
       return actualParent !== undefined && sameRef(actualParent, parent);
     });
-  return await withSpan('graph.pluginValue', {}, async () => await owner.transaction('snapshot', async tx => {
+  return await withSpan('graph.pluginValue', {}, async () => {
     const fromKey = vertex.key.includes(field);
     const [rows] = await readKindsAssertions(tx, [{
       sort: 'vertex', kind, fields: fromKey ? [] : [field], subjectKeys: lookups.filter(allowed).map(lookup => lookup.key),
@@ -638,7 +642,7 @@ export async function pluginGraphValues(owner: DatabaseOwner, contract: GraphCon
         .reduce<StoredAssertion | undefined>((first, row) => first === undefined || row.recordedSequence < first.recordedSequence ? row : first, undefined);
       return { ok: true, value, ...(assertion === undefined ? {} : { assertionUid: assertion.id }) };
     });
-  }));
+  });
 }
 
 /** Generic declared field transport. Conflicting opinions remain explicit rather than using arrival order. */

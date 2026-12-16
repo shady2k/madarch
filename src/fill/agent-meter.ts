@@ -680,7 +680,7 @@ export class AgentMeter {
    */
   #submitNow(): string {
     return this.#options.plugin === 'agent-fill'
-      ? 'Append the facts you can support to out/facts.jsonl now. If coverage is incomplete, reply partial and end the turn.'
+      ? 'Submit the facts you can support with madarch submit --stdin. If coverage is incomplete, include an end marker with state partial and a cause.'
       : 'Submit the facts your evidence supports now, with the commands this fill granted, or report the problem that keeps you from it, and end your answer.';
   }
 

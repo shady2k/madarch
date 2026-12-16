@@ -26,10 +26,15 @@ export async function withReadCatalogue<T>(
   owner: GraphReadOwner, cache: Map<string, KindsManifest>,
   read: (tx: OuterTransaction, manifest: KindsManifest, catalogueRevision: string) => Promise<T>,
 ): Promise<T | undefined> {
-  return await owner.transaction('snapshot', async tx => {
-    const publication = await readPublishedManifestWithRevision(tx, {}, cache);
-    return publication === undefined ? undefined : await read(tx, publication.manifest, publication.revision);
-  });
+  return await owner.transaction('snapshot', tx => withReadCatalogueIn(tx, cache, read));
+}
+
+export async function withReadCatalogueIn<T>(
+  tx: OuterTransaction, cache: Map<string, KindsManifest>,
+  read: (tx: OuterTransaction, manifest: KindsManifest, catalogueRevision: string) => Promise<T>,
+): Promise<T | undefined> {
+  const publication = await readPublishedManifestWithRevision(tx, {}, cache);
+  return publication === undefined ? undefined : await read(tx, publication.manifest, publication.revision);
 }
 
 /** Publish only a graph read capability to its adapters. Its lifetime is one snapshot. */

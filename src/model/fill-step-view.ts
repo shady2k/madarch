@@ -15,11 +15,18 @@ const fillForecast = z.union([
   z.strictObject({ state: z.enum(['plan', 'unknown']), cause: z.string() }),
 ]);
 export type FillForecast = z.infer<typeof fillForecast>;
+export const submissionHistoryEntry = z.object({
+  factId: z.string().min(1),
+  index: z.int().nonnegative(),
+  list: z.enum(['vertices', 'edges', 'removals', 'edgeRemovals', 'problems']),
+  status: z.enum(['accepted', 'duplicate', 'held', 'rejected']),
+});
 export const fillStepView = z.strictObject({
   stepKey: z.string(), stage: z.string(), plugin: z.string().nullable(), kind: z.string().nullable(),
   dependsOn: words,
   order: z.int().nonnegative(), unitId: z.string(), generation: z.int().positive().optional(),
   questions: z.array(z.strictObject({ id: z.string(), quote: z.string(), address: z.string() })).optional(),
+  submissionHistory: z.array(submissionHistoryEntry.extend({ confirmationOrder: z.int().positive() })).optional(),
   failure: z.strictObject({ reason: z.string(), details: z.string() }).optional(),
   stopRepeatReason: z.string().optional(),
   checkResult: z.strictObject({ scope: z.string().optional(), reason: z.string().optional() }).optional(),

@@ -282,13 +282,16 @@ async function unitOperationReceipts(tx: OuterTransaction, unitUid: string) {
 
 /** The addressed generation's submission requests and answers in one read snapshot. */
 export async function readUnitSubmissionReceipts(owner: DatabaseOwner, unitUid: string) {
-  return await owner.transaction(SQL_TRANSACTION_KINDS.snapshot, async tx =>
-    (await unitOperationReceipts(tx, unitUid)).flatMap(receipt => {
+  return await owner.transaction(SQL_TRANSACTION_KINDS.snapshot, tx => readUnitSubmissionReceiptsIn(tx, unitUid));
+}
+
+export async function readUnitSubmissionReceiptsIn(tx: OuterTransaction, unitUid: string) {
+  return (await unitOperationReceipts(tx, unitUid)).flatMap(receipt => {
       const canonical = recordedJson(String(receipt.values['canonical_request'] ?? '')) as { request?: unknown } | undefined;
       const request = canonical?.request;
       if (request === null || typeof request !== 'object' || !Object.hasOwn(request, 'submission')) return [];
       return [{ request, answer: recordedJson(String(receipt.values['result'] ?? '')) }];
-    }));
+    });
 }
 
 /** The generation's receipts, counted in the caller's snapshot: the count one read above serves a whole turn. */

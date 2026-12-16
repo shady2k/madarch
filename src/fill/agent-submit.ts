@@ -29,10 +29,11 @@
  * `isToolAuthorityRevoked` is asked before a call does anything, so a unit whose authority was cut takes no new work.
  */
 import { createHash, randomBytes } from 'node:crypto';
-import { Type, type Static } from 'typebox';
+import type { Static } from 'typebox';
 import { Value } from 'typebox/value';
 import { byCodePoint } from '../model/order.js';
 import { canonicalJson, canonicalJsonDigest } from '../model/canonical.js';
+import { submissionInput } from '../model/agent-submission.js';
 import { canonicalEntity, validateUnitResult } from '../plugin/results.js';
 import { PluginEdgeResult, PluginEntityRef, PluginRemoval, PluginUnitEnd, PluginUnitProblem, PluginVertexResult } from '../plugin/protocol.js';
 import type { PluginContractDeclaration, PluginEdgeResult as EdgeResult, PluginEvidence, PluginFactsOperation, PluginUnitProblem as UnitProblem, PluginVertexResult as VertexResult } from '../plugin/protocol.js';
@@ -49,16 +50,6 @@ const WHERE = 'src/fill/agent-submit.ts';
  * agent with more facts than this sends another batch; oversized calls are never split.
  */
 export const SUBMISSION_MESSAGE_BYTES = 1_048_576;
-
-/** What one call may name: the lists of facts and problems, and the final marker of the unit. */
-const SubmissionInput = Type.Object({
-  vertices: Type.Optional(Type.Array(Type.Unknown())),
-  edges: Type.Optional(Type.Array(Type.Unknown())),
-  removals: Type.Optional(Type.Array(Type.Unknown())),
-  edgeRemovals: Type.Optional(Type.Array(Type.Unknown())),
-  problems: Type.Optional(Type.Array(Type.Unknown())),
-  end: Type.Optional(Type.Unknown()),
-}, { additionalProperties: false });
 
 /** The unit's terminal status, as the protocol declares it. */
 type UnitEnd = Static<typeof PluginUnitEnd>;
@@ -104,7 +95,9 @@ export interface AgentSubmissionView {
  * outside the unit's scope. It is answered to the agent as the tool's own failure, so the entries beside it and the
  * work already committed stand, and it never stands for a lost lease, which propagates and stops the unit.
  */
-export class SubmissionRefused extends Error {}
+export class SubmissionRefused extends Error {
+  constructor(message: string, readonly code?: 'CONFLICT') { super(message); }
+}
 
 /**
  * The graph writer's refusal of a fact, in the words a person can act on (`<file>:<line>: CODE ...`, `src/graph/write.ts`):
@@ -131,7 +124,7 @@ export interface AgentSubmissionHost {
   readonly durableBatches?: true;
   readonly loadReceipts?: () => Promise<readonly { readonly request: unknown; readonly answer: unknown }[]>;
   readonly incompleteCoverage?: string;
-  readonly validateRow?: (operation: PluginFactsOperation) => void;
+  readonly validateRow?: (operation: PluginFactsOperation) => string | void | Promise<string | void>;
   readonly verifyEvidenceLocator?: (evidence: PluginEvidence) => Promise<boolean>;
   readonly unitId: string;
   /** The unit's contract, as the plugin declared it: the kinds and fields its facts may name. */
@@ -308,7 +301,8 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
     let endOrder = 0;
     for (const receipt of await host.loadReceipts?.() ?? []) {
       const request = receipt.request as { submission?: unknown; requiredRelations?: readonly (readonly unknown[])[] };
-      if (!Value.Check(SubmissionInput, request?.submission)) continue;
+      const parsed = submissionInput.safeParse(request?.submission);
+      if (!parsed.success) continue;
       const answer = receipt.answer as { confirmationOrder?: number; items?: readonly SubmissionItem[]; end?: UnitEnd } | undefined;
       const order = answer?.confirmationOrder;
       if (typeof order !== 'number' || !Number.isSafeInteger(order) || !Array.isArray(answer?.items)) continue;
@@ -320,7 +314,7 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
         if (!submissionLists.includes(item.list) || typeof item.factId !== 'string' ||
           !Number.isSafeInteger(item.index) || item.index < 0 ||
           !['accepted', 'held', 'rejected'].includes(item.status) || (latest.get(item.factId)?.order ?? 0) >= order) continue;
-        const entry = withoutFactId(request.submission[item.list]?.[item.index]);
+        const entry = withoutFactId(parsed.data[item.list]?.[item.index]);
         if (entry === undefined) continue;
         const relations = item.list === 'vertices' ? request.requiredRelations?.[item.index] ?? [] : [];
         latest.set(item.factId, { order, item, entry, relations });
@@ -416,19 +410,24 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
         leftOut.push({ where, identity, reason, code: 'EVIDENCE_INVALID' });
         continue;
       }
-      try {
-        host.validateRow?.({ [name]: [entry] });
-      } catch (error) {
-        if (!(error instanceof SubmissionRefused)) throw error;
-        leftOut.push({ where, identity, reason: error.message });
-        continue;
-      }
       const relations = attached?.byRow[index] ?? [];
       const payload = canonicalJson([entry, relations.map(relation => canonicalJson(relation)).sort(byCodePoint)]);
       const first = pending.get(identity) ?? firstAt.get(identity);
       if (first !== undefined) {
         if (retracts || first.payload === payload) continue;
         leftOut.push({ where, code: 'CONFLICT', reason: `it is a duplicate of ${first.where}: the same ${name === 'vertices' ? 'kind and key' : 'ends and discriminator'}` });
+        continue;
+      }
+      try {
+        const uid = await host.validateRow?.({ [name]: [entry] });
+        if (uid !== undefined) {
+          identityUids.set(identity, uid);
+          pending.set(identity, { where, payload });
+          continue;
+        }
+      } catch (error) {
+        if (!(error instanceof SubmissionRefused)) throw error;
+        leftOut.push({ where, identity, reason: error.message, code: error.code });
         continue;
       }
       if (attached !== undefined && relations.length > 0) {
@@ -464,13 +463,13 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
       const value = (input as Record<string, unknown>)[name];
       if (value !== undefined && !Array.isArray(value)) return refused(`the submission's ${JSON.stringify(name)} is no list`);
     }
-    if (!Value.Check(SubmissionInput, input)) {
-      const first = [...Value.Errors(SubmissionInput, input)][0];
-      return refused(`the arguments are not one submission: ${first === undefined ? 'they name a field this tool does not take' : first.message}`);
+    const parsed = submissionInput.safeParse(input);
+    if (!parsed.success) {
+      return refused(`the arguments are not one submission: ${parsed.error.issues[0]!.message}`);
     }
     const bytes = Buffer.byteLength(canonicalJson(requiredRelations === undefined ? input : [input, requiredRelations]), 'utf8');
     if (bytes > SUBMISSION_MESSAGE_BYTES) return refused(`this call weighs ${String(bytes)} bytes, past the ${String(SUBMISSION_MESSAGE_BYTES)} byte message the unit's server reads: send the facts in another batch, and nothing is split or queued for you`);
-    const held = input as { vertices?: readonly unknown[]; edges?: readonly unknown[]; removals?: readonly unknown[]; edgeRemovals?: readonly unknown[]; problems?: readonly unknown[]; end?: unknown };
+    const held = parsed.data;
     await (restoration ??= restore());
     const leftOut: RejectedEntry[] = [];
     // A batch stated before, word for word, answers the receipt it stands under: no second write, no second progress,
@@ -710,7 +709,8 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
       factId, where, reason, ...(path === undefined ? {} : { path }),
     }]);
   });
-  const submit = (input: unknown) => serialize(() => accept(input));
+  const submit = (input: unknown, requiredRelations?: readonly (readonly unknown[])[]) =>
+    serialize(() => accept(input, undefined, requiredRelations));
   const putLists = (
     batch: Partial<Record<FactList, readonly unknown[]>>, requiredRelations?: readonly (readonly unknown[])[],
   ) => serialize(async () => {

@@ -1,6 +1,7 @@
 import { ReadContext, type EntityValue } from '../graph/graphql-read.js';
 import { evidenceSupport, sourceSelector } from '../graph/shared-read-data.js';
-import { withReadCatalogue, type GraphReadOwner } from '../graph/shared-read-snapshot.js';
+import { withReadCatalogue, withReadCatalogueIn, type GraphReadOwner } from '../graph/shared-read-snapshot.js';
+import type { OuterTransaction } from '../history-types.js';
 import { publishedManifestOf } from '../graphql/manifest.js';
 import { resolveFileText } from '../knowledge/file-text-kind.js';
 import type { AgentSourceReads } from '../plugin/agent-source.js';
@@ -17,12 +18,13 @@ export function attemptReadContext(source: {
   onSourceRead?: (ask: Parameters<AgentSourceReads['readText']>[0]) => Promise<void>;
 }, permitsPath?: (path: string) => boolean, onTextRead?: AgentGraphReadSink['tell']) {
   const manifests = new Map<string, KindsManifest>();
-  async function graph<T>(answer: (read: ReadContext, manifest: KindsManifest) => Promise<T>): Promise<T | undefined> {
-    return await withReadCatalogue(source.owner, manifests, async (tx, manifest) =>
-      await answer(ReadContext.forDevelopment(tx, manifest, publishedManifestOf(manifest), source.folder, undefined), manifest));
+  async function graph<T>(answer: (read: ReadContext, manifest: KindsManifest) => Promise<T>, transaction?: OuterTransaction): Promise<T | undefined> {
+    const read = (tx: OuterTransaction, manifest: KindsManifest) =>
+      answer(ReadContext.forDevelopment(tx, manifest, publishedManifestOf(manifest), source.folder, undefined), manifest);
+    return await (transaction === undefined ? withReadCatalogue(source.owner, manifests, read) : withReadCatalogueIn(transaction, manifests, read));
   }
 
-  const paths = attemptPaths(source.reads, permitsPath, async ({ reader, entry }, range, forSubmission) => {
+  const paths = attemptPaths(source.reads, permitsPath, async ({ reader, entry }, range, forSubmission, tx) => {
     const result = await graph(async (read, manifest) => {
       const file = resolveFileText(manifest);
       if (file.parent === undefined) return undefined;
@@ -35,7 +37,7 @@ export function attemptReadContext(source: {
         return { uid: entity.uid, kind: file.kind, field: sourceSelector(manifest, file.kind) ?? file.blob, citation };
       }
       return undefined;
-    });
+    }, tx);
     if (forSubmission === true) return result?.citation;
     const ask = { repository: reader.repository, path: entry.path, blob: entry.id, moved: false, from: range.first, to: range.last };
     await source.onSourceRead?.(ask);
@@ -50,6 +52,7 @@ export function attemptReadContext(source: {
   return {
     inventory: paths.inventory,
     evidence: paths.evidence,
+    verifiesCitation: paths.verifiesCitation,
     summaryCounts: async () => await graph(async (read, manifest) => {
       const file = resolveFileText(manifest);
       const directory = manifest.semanticBindings?.get('directory')?.kind;

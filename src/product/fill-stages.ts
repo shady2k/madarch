@@ -32,7 +32,7 @@ import type { FillProduct, ProductFillWiring } from '../fill/orchestrator-host.j
 import { predictUnitReuse, unitIdFor, type UnitRef } from '../fill/orchestrator.js';
 import { canonicalJson } from '../model/canonical.js';
 import { FILL_PROMPT_REVISION } from '../fill/agent-summary.js';
-import { FILL_ANSWER_SCHEMA_REVISION } from '../fill/agent-facts.js';
+import { FILL_ANSWER_SCHEMA_REVISION } from '../model/agent-submission.js';
 import type { FillForecast, FillStep } from '../model/fill-step-view.js';
 import {readConfirmedRoots,readOpenDeferred,readRunConfiguration,readRunPauseSetting,readSplitParents} from '../graph/fill-orchestration.js';
 import type { RunSnapshot } from '../graph/fill-orchestration.js';

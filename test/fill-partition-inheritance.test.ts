@@ -272,9 +272,9 @@ test('each agent execution input invalidates the agent alone and a legacy genera
 
 test('another partial generation preserves the fact the previous partial turn published', async () => {
   const f = createProbeSummaryFixture(true, submissionPeer(
-    'appendFixtureFact("out/facts.jsonl", ' + JSON.stringify(JSON.stringify({
-      ...answer.vertices[0]!, evidence: { path: 'docs/a.md', lineStart: 1, lineEnd: 1, quote: 'Alpha' },
-    }) + '\n') + '); process.exit(17);',
+    'await submitFixtureFacts({ vertices: [' + JSON.stringify({
+      ...answer.vertices[0]!, evidence: { path: 'docs/a.md', lineStart: 1, lineEnd: 1 },
+    }) + '] }); process.exit(17);',
   ));
   const contract = await fixtureGraphContract(f.product);
   const owner = await createTestDatabaseOwner({ btreeGist: true, graphContract: contract });
@@ -304,7 +304,6 @@ test('another partial generation preserves the fact the previous partial turn pu
     expect(events.find(event => event.unitId === unitId && event.kind === 'unit-stale')?.summary)
       .toContain('the previous result was incomplete');
     expect(events.some(event => event.unitId === unitId && event.kind === 'unit-inherited')).toBe(false);
-    expect(events.some(event => event.summary.startsWith('out/facts.jsonl:1 '))).toBe(true);
     expect((await readSummaries(owner, contract)).map(row => row.values.title)).toEqual(['Alpha and Beta']);
   } finally {
     await owner.close();

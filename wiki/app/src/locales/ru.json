@@ -2163,6 +2163,13 @@
     },
     "omittedChanges": "Остальные изменения: {{count}}",
     "zeroChanges": "Записано изменений: 0",
+    "submissions": {
+      "title": "История сдачи фактов",
+      "accepted": "Принято",
+      "duplicate": "Уже принято",
+      "held": "Ожидает завершения",
+      "rejected": "Отклонено"
+    },
     "changesUnavailable": "Детали не сохранены",
     "changesPartial": "Часть деталей не сохранена",
     "settledCount": "Завершено: {{count}}",

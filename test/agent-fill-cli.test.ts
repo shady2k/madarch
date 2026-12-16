@@ -28,13 +28,16 @@ import { readUnitGraphUidIn } from '../src/graph/fill-state.js';
 import { readUnitSubmissionReceipts } from '../src/graph/operation-host.js';
 import { fixtureGraphContract as readPinnedGraphContract } from './fill-publication-fixture.js';
 import { readAgentUsageRows } from '../src/adapters/agent-usage.js';
+import { readFillRunDetail } from '../src/knowledge/fill-runs.js';
 import { readKinds } from '../src/product/manifest/kinds.js';
 import { createTestDatabaseOwner, prepareTestStore } from './test-database.js';
+import { bindTestWriteCapability } from './write-capability-fixture.js';
 import { makeProduct } from './knowledge-fixture.js';
 import { parse, stringify } from 'yaml';
 import { CATALOG_FILES } from '../src/knowledge/catalog-assets.js';
 import { createHash } from 'node:crypto';
 import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
+import { publishGraphDrafts } from '../src/graph/write.js';
 import { authoredEntity } from '../src/graph/authored.js';
 import { personBinding } from '../src/graph/system-installation.js';
 import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
@@ -115,9 +118,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     ];
     const evidenceOf = (area) => {
       if (area.read.evidenceBase === undefined) throw new Error('The pinned source supplied no citation: ' + JSON.stringify(area.read));
-      const text = content.text.split('==> ' + area.read.path + ' <==\\n')[1];
-      const quote = text.split('\\n').slice(0, 2).map(line => line.slice(line.indexOf(': ') + 2)).join('\\n');
-      return { path: area.read.path, lineStart: 1, lineEnd: 2, quote };
+      return { ...area.read.evidenceBase, lineStart: 1, lineEnd: 2 };
     };
     const domains = areas.map((area) => ({
       kind: 'domain',
@@ -185,18 +186,28 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     answer = { vertices: [], edges: [], end: { state: 'partial', cause: String(error) } };
   }
   const mode = process.argv[2];
-  if (mode !== 'none') {
-    for (const fact of [...answer.vertices, ...answer.edges]) appendFileSync('out/facts.jsonl', JSON.stringify(fact) + '\\n');
-    if (mode === 'malformed') appendFileSync('out/facts.jsonl', '{"key":');
+  let submission;
+  if (mode === 'malformed' && task.kind === 'domain') {
+    const { end, ...facts } = answer;
+    const help = await runCli(['submit', '--help']);
+    if (help.code !== 0 || !help.text.includes('factId')) throw new Error('submit help omits the correction contract');
+    const broken = await invoke('submit', '{"vertices":');
+    if (!broken.failed || broken.data.items !== undefined) throw new Error('broken JSON was recorded');
+    facts.vertices.push({ ...facts.vertices[0], key: { name: 'Existing' } });
+    const original = await invoke('submit', facts);
+    const bad = original.data.items.find(item => item.list === 'vertices' && item.index === 2);
+    const correction = await invoke('submit', { vertices: [{
+      kind: 'domain', key: { name: 'Recovered' }, values: { description: 'A corrected fact.' },
+      evidence: facts.vertices[0].evidence, factId: bad.factId,
+    }] });
+    const replay = await invoke('submit', facts);
+    const closing = await invoke('submit', { end });
+    submission = { original: original.data, correction: correction.data, replay: replay.data, closing: closing.data };
+  } else {
+    const result = await submitFixtureFacts(mode === 'none' ? { end: { state: 'complete' } } : answer);
+    if (result.failed) throw new Error(result.text);
   }
-  appendFileSync(recordPath, JSON.stringify({ prompt, task, tools, calls, answer, source, journal, clientCapabilities, fileRead }) + '\\n');
-  if (mode === 'malformed') {
-    send({ id: m.id, result: { stopReason: 'cancelled' } });
-    return;
-  }
-  if (mode === 'none' || answer.end.state === 'partial') {
-    send({ method: 'session/update', params: { sessionId: m.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: mode === 'none' ? 'none' : 'partial' } } } });
-  }
+  appendFileSync(recordPath, JSON.stringify({ prompt, task, tools, calls, answer, source, journal, clientCapabilities, fileRead, submission }) + '\\n');
   if (process.argv[2] === 'journal' && task.kind === 'domain') {
     // Observed cache-heavy turn, replayed as a provider report with no model call.
     send({ id: m.id, result: { stopReason: 'end_turn', usage: { inputTokens: 43319, outputTokens: 8129, cachedWriteTokens: 0, cachedReadTokens: 463872, totalTokens: 515320 } } });
@@ -333,12 +344,12 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
         expect(turn.prompt).not.toMatch(/[\u0400-\u04FF]/u);
         expect(Math.ceil(turn.prompt.length / 4)).toBeLessThan(2000);
         // The tools are madarch's graph server's own, and the agent read the graph with them.
-        expect(turn.tools).toEqual(['ls', 'cat', 'grep', 'show', 'open_question', 'report_problem']);
+        expect(turn.tools).toEqual(['submit', 'ls', 'cat', 'grep', 'show', 'open_question', 'report_problem']);
         expect(turn.calls.slice(0, 3).map((call) => call.tool)).toEqual(['ls', 'cat', 'grep']);
         for (const section of ['Languages:', 'Files by type:', 'Top folders:', 'Entities by kind:', 'Filled dependencies:', 'Relation constraints:', 'Example:']) {
           expect(turn.prompt).toContain(section);
         }
-        expect(turn.prompt).toContain('out/facts.jsonl');
+        expect(turn.prompt).toContain('madarch submit --stdin');
         expect(turn.prompt).not.toMatch(/madarch (describe|graph schema|fill unit (put|finish))/u);
         expect(turn.prompt).not.toContain('src/orders/create-order.ts');
         expect(turn.calls.some((call) => call.answer.includes('src/orders'))).toBe(true);
@@ -652,7 +663,7 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
     }
   }, 180_000);
 
-  test('a malformed answer with entries that stand publishes those entries, and the run says it answered partly', async () => {
+  test('submit corrects a refused fact and replays the original acknowledgement on PostgreSQL', async () => {
     // Owner's rule (2026-11-15): a produced result is never discarded, even incomplete — the entries the contract and
     // the graph can take are published, the rest are named with the reason, and the run says the answer was partial.
     const f = fixture(false, FILES, 'README.md');
@@ -663,33 +674,47 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
       const run = await runFill({
         product: f.product, targets: { kinds: ['domain'], requested: ['domain'] },
         tokenCap: 200_000, database: owner,
-        prepareContract: async (contract) => { await prepareTestStore(owner, { contract }); },
+        prepareContract: async (contract) => {
+          await prepareTestStore(owner, { contract });
+          await owner.transaction('write', async tx => {
+            await bindTestWriteCapability(tx, contract);
+            await publishGraphDrafts(tx, contract, {
+              removals: [],
+              vertices: [{
+                kind: 'domain', key: { name: 'Existing' }, values: { description: 'An established fact.' },
+                producer: 'fixture', producerVersion: '1',
+              }],
+            });
+          });
+        },
         home: f.home, steps: ['plugin-turns'], workers: 1,
         unconfined: true,
         pluginAgent: { adapter: { id: 'fixture-acp', command: process.execPath, args: [f.fake, 'malformed'] }, connect: connectRecordingAgent(f.record) },
       });
       expect(run.ok).toBe(true);
       if (!run.ok) return;
-      expect(run.state).toBe('succeeded');
-      // The two entries that stand are published; the three the contract or the graph cannot take are not.
+      expect(run.state, JSON.stringify((await readProgress(owner, run.runId)).filter(event => event.kind === 'unit-failed'))).toBe('succeeded');
+      const turns = readFileSync(f.record, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+      const { original, correction, replay, closing } = turns.find(turn => turn.task.kind === 'domain').submission;
+      expect(original.items[2]).toMatchObject({ status: 'rejected', factId: expect.any(String), path: '/vertices/2' });
+      expect(original.items.find((item: { list: string; index: number }) => item.list === 'vertices' && item.index === 6)).toMatchObject({ status: 'rejected', code: 'CONFLICT' });
+      expect(correction.items[0]).toMatchObject({ status: 'accepted', factId: original.items[2].factId, uid: expect.any(String) });
+      expect(replay).toEqual(original);
+      const detail = await readFillRunDetail(owner, run.runId, {
+        detail: true, now: Date.now(), pluginExecutors: new Map([['agent-fill', 'agent']]),
+      });
+      const timeline = detail && 'steps' in detail ? detail.steps : [];
+      const history = timeline.find(step => step.unitId === 'plugin-turns/agent-fill:domain')?.submissionHistory;
+      const versions = history?.filter(item => item.factId === original.items[2].factId);
+      expect(versions?.map(item => item.status)).toEqual(['rejected', 'accepted']);
+      expect(versions?.map(item => Object.keys(item).sort())).toEqual(Array.from({ length: 2 }, () =>
+        ['confirmationOrder', 'factId', 'index', 'list', 'status']));
+      expect(closing.end).toBe('partial');
       const domains = await executeGraphql(owner, { manifest: declarations.manifest, folder: f.product }, { query: '{ allDomain(first: 10, orderBy: [{field: name}]) { edges { node { name domainCoversFolder { totalCount } } } } }' });
       expect(domains.status).toBe(200);
       const domainRows = (domains.body as { data: { allDomain: { edges: { node: { name: string; domainCoversFolder: { totalCount: number } } }[] } } }).data.allDomain.edges.map((edge) => edge.node);
-      expect(domainRows.map((row) => row.name)).toEqual(['Identity', 'Orders']);
+      expect(domainRows.map((row) => row.name)).toEqual(['Existing', 'Identity', 'Orders', 'Recovered']);
       expect(domainRows.reduce((count, row) => count + row.domainCoversFolder.totalCount, 0)).toBe(2);
-      // The run says the answer was partial, and names what was left out and why.
-      const events = await readProgress(owner, run.runId);
-      const partial = events.find((event) => event.kind === 'unit-progress' && event.summary.includes('answered partly and published what it held'));
-      expect(partial?.summary).toContain('published what it held (4)');
-      const diagnostics = events.filter(event => event.kind === 'unit-progress' && event.summary.startsWith('out/facts.jsonl:'));
-      expect(diagnostics.map(event => event.summary.split(' ')[0])).toEqual([3, 4, 5, 6, 9].map(line => 'out/facts.jsonl:' + line));
-      expect(diagnostics[0]?.summary).toContain('colour');
-      expect(diagnostics[0]?.summary).not.toContain('/entities/0');
-      expect(diagnostics[1]?.summary).toContain('outside the unit output');
-      expect(diagnostics[2]?.summary).toContain('/evidence/path');
-      expect(diagnostics[3]?.summary).toContain('/evidence/quote');
-      expect(diagnostics[4]?.summary).toContain('complete UTF-8 JSON');
-      expect(partial?.summary).toContain('cancelled');
       const unit = run.units.find(row => row.unitId === 'plugin-turns/agent-fill:domain')!;
       const unitUid = await owner.transaction('snapshot', tx => readUnitGraphUidIn(tx, unit.unitId, unit.generation));
       const receipts = await readUnitSubmissionReceipts(owner, unitUid!);
@@ -700,14 +725,14 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
       expect(new Set(answers.map(answer => answer.requestId)).size).toBe(answers.length);
       expect(new Set(answers.map(answer => answer.confirmationOrder)).size).toBe(answers.length);
       const items = answers.flatMap(answer => answer.items);
-      expect(items.filter(item => item.status === 'accepted')).toHaveLength(4);
+      expect(items.filter(item => item.status === 'accepted')).toHaveLength(5);
       expect(items).toContainEqual(expect.objectContaining({ status: 'accepted', factId: expect.any(String), uid: expect.any(String) }));
       expect(items).toContainEqual(expect.objectContaining({ status: 'rejected', factId: expect.any(String) }));
     } finally {
       await owner.close();
     }
   }, 180_000);
-  test('none preserves an empty result without recording complete coverage', async () => {
+  test('an explicit empty completion records complete coverage', async () => {
     const f = fixture();
     const owner = await createTestDatabaseOwner({ btreeGist: true, graphContract: await readPinnedGraphContract(f.product) });
     try {
@@ -720,7 +745,8 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
       });
       if (!run.ok) throw new Error(JSON.stringify(run));
       const events = await readProgress(owner, run.runId);
-      expect(events.some(event => event.kind === 'unit-progress' && event.summary.includes('The agent found no facts.'))).toBe(true);
+      expect(run.state).toBe('succeeded');
+      expect(events.some(event => event.kind === 'unit-failed')).toBe(false);
       const declaration = readKinds(f.product);
       if (!declaration.present) throw new Error('Missing fixture manifest.');
       const graph = await executeGraphql(owner, { manifest: declaration.manifest, folder: f.product }, { query: '{ allDomain { totalCount } }' });
