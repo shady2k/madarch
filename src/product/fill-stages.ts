@@ -9,7 +9,7 @@ import { writeContractOf } from '../graph/graph-writes.js';
 import { fillStepDependencyOrder, validateFillStepPlan } from '../knowledge/fill-steps.js';
 import { prepareFillAdmission } from '../knowledge/fill-plan.js';
 import { admittedDeclarations, FillPlanChanged, type FillAdmission } from '../fill/admission.js';
-import { execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { sanitizeRepositoryUrl } from '../plugin/repository-input.js';
 import { resolve } from 'node:path';
@@ -503,12 +503,12 @@ export function productRepositoryPin(pins: readonly RepositoryPin[]): Repository
 
 /** One repository pinned at the commit its checkout's HEAD names. */
 function pinOf(id: string, form: 'code' | 'product', root: string, defaultBranch?: string): RepositoryPin {
-  const commit = git(root, id, ['rev-parse', 'HEAD']);
+  const commit = readGit(root, ['rev-parse', 'HEAD'], id);
   const branch = defaultBranch ?? branchOf(root, id);
-  const shallowFile = resolve(root, git(root, id, ['rev-parse', '--git-path', 'shallow']));
+  const shallowFile = resolve(root, readGit(root, ['rev-parse', '--git-path', 'shallow'], id));
   const shallowBoundaries = existsSync(shallowFile) ? withSpanSync('fs.read', { 'file.path': shallowFile }, (span) => { const answer = readFileSync(shallowFile, 'utf8'); span.setAttribute('file.bytes', Buffer.byteLength(answer)); return answer; }).split('\n').filter(Boolean).sort(byCodePoint).join('\n') : '';
   const historyBoundaryHash = hashFillInput(shallowBoundaries);
-  const url = sanitizeRepositoryUrl(gitQuietly(root, ['remote', 'get-url', 'origin']) ?? '');
+  const url = sanitizeRepositoryUrl(readGit(root, ['remote', 'get-url', 'origin']) ?? '');
   return { id, form, root, commit, url, historyBoundaryHash, ...(branch === undefined ? {} : { defaultBranch: branch }) };
 }
 
@@ -518,9 +518,9 @@ function pinOf(id: string, form: 'code' | 'product', root: string, defaultBranch
  * own remote declares.
  */
 function branchOf(root: string, _id: string): string | undefined {
-  const remoteHead = gitQuietly(root, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']);
+  const remoteHead = readGit(root, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']);
   if (remoteHead !== undefined && remoteHead !== '') return remoteHead.startsWith('origin/') ? remoteHead.slice('origin/'.length) : remoteHead;
-  const branch = gitQuietly(root, ['symbolic-ref', '--short', 'HEAD']);
+  const branch = readGit(root, ['symbolic-ref', '--short', 'HEAD']);
   if (branch === undefined || branch === '') return undefined;
   return branch;
 }
@@ -534,7 +534,7 @@ function branchOf(root: string, _id: string): string | undefined {
  */
 function checkoutFolderOf(identity: ProductIdentity, name: string): string {
   const root = resolve(identity.folder, 'repos', name);
-  const top = gitQuietly(root, ['rev-parse', '--show-toplevel']);
+  const top = existsSync(root) ? readGit(root, ['rev-parse', '--show-toplevel']) : undefined;
   if (top === undefined || !sameFolder(top, root)) {
     raise(`the product ${identity.folder} declares the repository ${JSON.stringify(name)}, and ${root} is no Git checkout of its own: connect it with "madarch repo add ${name} <url>" or bootstrap the product`);
   }
@@ -699,7 +699,7 @@ function blobOf(pins: readonly RepositoryPin[], repository: string, path: string
   if (pin === undefined) {
     throw new Error(`the unit's scope names the repository ${JSON.stringify(repository)}, which the run does not pin: it pins ${pins.map((candidate) => JSON.stringify(candidate.id)).join(', ')}`);
   }
-  const listed = gitQuietly(pin.root, ['ls-tree', '-z', pin.commit, '--', path]);
+  const listed = readGit(pin.root, ['ls-tree', '-z', pin.commit, '--', path]);
   if (listed === undefined) return 'no-entry';
   // One tree entry: its mode, its type, its object id and its path.
   const [meta] = listed.split('\u0000');
@@ -801,26 +801,26 @@ function requestDeclarationsDigest(declarations: RequestDeclarations, kindName: 
   return hashFillInput(JSON.stringify(answer));
 }
 
-/** One read-only Git answer, refused by name where git failed: the repository, the folder and git's own words. */
-function git(root: string, id: string, args: readonly string[]): string {
-  const answer = gitQuietly(root, args);
-  if (answer === undefined) {
-    raise(`the repository ${JSON.stringify(id)} of the product stands in ${root}, and git could not read it: "git ${args.join(' ')}" failed there, which is no Git checkout or one git cannot read`);
+/** Optional reads accept a Git refusal or empty answer. Failure to run Git is always reported. */
+function readGit(root: string, args: readonly string[]): string | undefined;
+function readGit(root: string, args: readonly string[], id: string): string;
+function readGit(root: string, args: readonly string[], id?: string): string | undefined {
+  const result = withSpanSync('process.run', { 'process.command': 'git', 'process.args': args, 'process.cwd': root }, (span) => {
+    const answer = spawnSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    span.setAttribute('process.exit_code', answer.status ?? -1);
+    span.setAttribute('process.stdout.bytes', Buffer.byteLength(answer.stdout ?? ''));
+    return answer;
+  });
+  const command = JSON.stringify(`git ${args.join(' ')}`);
+  if (result.error !== undefined) {
+    const { code, message } = result.error as NodeJS.ErrnoException;
+    const reason = code === undefined || message.includes(code) ? message : `${code}: ${message}`;
+    raise(`could not run ${command} in ${root}: ${reason}`);
   }
-  return answer;
-}
-
-/** One read-only Git answer, `undefined` where git failed or answered nothing. */
-function gitQuietly(root: string, args: readonly string[]): string | undefined {
-  try {
-    const stdout = withSpanSync('process.run', { 'process.command': 'git', 'process.args': ['-C', root, ...args], 'process.cwd': process.cwd() }, (span) => {
-      const stdout = execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-      span.setAttribute('process.exit_code', 0);
-      span.setAttribute('process.stdout.bytes', Buffer.byteLength(stdout));
-      return stdout;
-    }).trim();
-    return stdout === '' ? undefined : stdout;
-  } catch {
-    return undefined;
-  }
+  if (result.signal) raise(`${command} in ${root} was terminated by ${result.signal}`);
+  const stdout = result.stdout?.trim() ?? '';
+  if (result.status === 0 && stdout !== '') return stdout;
+  if (id === undefined) return undefined;
+  const reason = result.status === 0 ? 'Git returned no output' : result.stderr?.trim() || `Git exited with status ${result.status}`;
+  return raise(`the repository ${JSON.stringify(id)} of the product stands in ${root}, and git could not read it: ${command} failed: ${reason}`);
 }

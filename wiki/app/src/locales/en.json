@@ -49,6 +49,7 @@
     "count": "Entities"
   },
   "connection": {
+    "operationFailed": "The operation could not be completed.",
     "updated": "Updated",
     "refreshFailed": "The page could not be updated. The last available data is still shown.",
     "offline": "No connection to the madarch server — reconnecting…",
@@ -459,7 +460,8 @@
         "unitFailed": "Could not fill: {{kind}} · {{plugin}}.",
         "unitBlocked": "{{kind}} · {{plugin}} waits for a dependency.",
         "unitRetried": "Retrying: {{kind}} · {{plugin}}.",
-        "unitPlanned": "Planned: {{kind}} · {{plugin}}."
+        "unitPlanned": "Planned: {{kind}} · {{plugin}}.",
+        "unitSkipped": "Skipped: {{kind}} · {{plugin}}."
       },
       "state": {
         "validating": "Validating",

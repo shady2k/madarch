@@ -49,6 +49,7 @@
     "count": "Сущностей"
   },
   "connection": {
+    "operationFailed": "Не удалось выполнить операцию.",
     "updated": "Обновлено",
     "refreshFailed": "Не удалось обновить страницу. Показаны последние доступные данные.",
     "offline": "Нет связи с сервером madarch — переподключаемся…",
@@ -459,7 +460,8 @@
         "unitFailed": "Не удалось заполнить: {{kind}} · {{plugin}}.",
         "unitBlocked": "{{kind}} · {{plugin}} ждёт зависимость.",
         "unitRetried": "Повтор: {{kind}} · {{plugin}}.",
-        "unitPlanned": "Запланировано: {{kind}} · {{plugin}}."
+        "unitPlanned": "Запланировано: {{kind}} · {{plugin}}.",
+        "unitSkipped": "Пропущено: {{kind}} · {{plugin}}."
       },
       "state": {
         "validating": "Проверяется",

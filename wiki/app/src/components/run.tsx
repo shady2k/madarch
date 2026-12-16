@@ -43,7 +43,7 @@ const STOPPABLE = ['queued', 'running', 'paused'];
 const GROUP_SETTLED = ['done', 'failed', 'skipped', 'cancelled', 'stopped'];
 
 /** The words a run's own event kinds take; the events' trace text is never shown. */
-const EVENT_WORDS: Readonly<Record<string, string>> = {
+export const EVENT_WORDS: Readonly<Record<string, string>> = {
   'run-planned': 'planned',
   'run-started': 'started',
   'run-paused': 'paused',

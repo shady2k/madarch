@@ -1,5 +1,15 @@
 import { expect, test } from 'bun:test';
-import { causeTextOf, runCauseOf } from './run.js';
+import { causeTextOf, EVENT_WORDS, runCauseOf } from './run.js';
+import en from '../locales/en.json';
+import ru from '../locales/ru.json';
+
+test('every run journal event has a translation in both locales', () => {
+  for (const [language, catalogue] of Object.entries({ en, ru })) {
+    const messages: Readonly<Record<string, string>> = catalogue.knowledge.fillRun.event;
+    const missing = Object.values(EVENT_WORDS).filter((word) => !messages[word]?.trim());
+    expect({ language, missing }).toEqual({ language, missing: [] });
+  }
+});
 
 test('failure classes retain their order and Unicode case-insensitive keywords', () => {
   expect(runCauseOf('PLUGIN SANDBOX timeout')).toBe('sandbox');

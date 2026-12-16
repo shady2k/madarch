@@ -705,7 +705,7 @@ beforeEach(async () => {
       return Response.json({ message: 'Search is temporarily unavailable' }, { status: 500 });
     }
     if (url.pathname.endsWith('/api/fill-plans')) {
-      if (planFailure) return new Response(JSON.stringify({ error: 'the fill plan is unavailable' }), { status: 500, headers: { 'content-type': 'application/json' } });
+      if (planFailure) return Response.json({ error: { code: 'INTERNAL', message: 'The operation could not be completed.' } }, { status: 500 });
       return answer(url.pathname, planAnswer ?? planFor(body as PlanRequest | undefined));
     }
     if (url.pathname.endsWith('/api/agents')) return answer(url.pathname, { agents: agentOffers, chosen: savedAgent });
@@ -981,6 +981,16 @@ test('the catalogue lists every declared kind, searches all of them and keeps «
   } finally {
     await page.close();
     window.history.replaceState({}, '', '/');
+  }
+});
+
+test('the preparation page localizes an internal fill plan failure', async () => {
+  planFailure = true;
+  const page = await render([section('prepare', 'prepare', {})], { kinds: 'demo.beta' });
+  try {
+    expect(page.container.querySelector('[data-testid="prepare-error"]')?.textContent).toBe('Не удалось выполнить операцию.');
+  } finally {
+    await page.close();
   }
 });
 

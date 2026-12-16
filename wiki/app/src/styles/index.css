@@ -2823,7 +2823,8 @@ a.graph-diagram-element-label:hover {
 
 
 /* A list the kit draws: rows, never browser markers. The reading rules mark their own ul/li; this rule comes after them. */
-ul.ui-plain-list, ul.ui-plain-list > li { list-style: none; padding-left: 0; }
+ul.ui-plain-list, ul.ui-plain-list > li { list-style: none; }
+ul.ui-plain-list { padding-left: 0; }
 
 /* A diagram at full screen (madarch-64o5.129): the kit's dialog takes the window, and the picture takes the dialog's
    body — the panes that size themselves to their frame fill it. */

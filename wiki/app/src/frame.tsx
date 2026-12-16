@@ -31,7 +31,7 @@ import { SearchContainer, SearchResults } from './components/ui/search-results.j
 import { askSearch, GroupsOf, rowsOf, type SearchGroup } from './components/search.js';
 import { Sheet, SheetTrigger } from './components/ui/sheet.js';
 import { useConnection } from './connection.js';
-import { colorScheme } from './lib/color-scheme.js';
+import { toggleColorScheme } from './lib/color-scheme.js';
 import { FillControl, type LiveRun } from './components/run-indicator.js';
 import { Paragraph, TextLink } from './components/ui/typography.js';
 import { EVERY_ROLE } from '../../../src/page-contract/index.js';
@@ -533,9 +533,7 @@ export function FrameToolbar({ base, language, role, roles, busy, menu, open, ru
           <RefreshCwIcon aria-hidden="true" size={18} />
         </Button>
         <RoleMenu role={role} roles={roles} onRole={onRole} />
-        <Button variant="ghost" size="icon-sm" aria-label={t('navigation.toggleTheme')} title={t('navigation.toggleTheme')} onClick={() => {
-          document.documentElement.dataset['theme'] = colorScheme() === 'dark' ? 'light' : 'dark';
-        }}>
+        <Button variant="ghost" size="icon-sm" aria-label={t('navigation.toggleTheme')} title={t('navigation.toggleTheme')} onClick={toggleColorScheme}>
           <SunMoonIcon aria-hidden="true" size={16} />
         </Button>
         <LanguageMenu language={language} onLanguage={onLanguage} />

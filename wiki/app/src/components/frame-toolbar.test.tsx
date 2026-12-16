@@ -6,6 +6,8 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from 'bun:test';
 import type { ComponentProps } from 'react';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 
 GlobalRegistrator.register({ url: 'http://localhost/' });
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -81,6 +83,36 @@ test('the toolbar localizes its reason while a page is loading', async () => {
     const reason = document.getElementById(reload?.getAttribute('aria-describedby') ?? '');
     expect(reason?.textContent).toBe('Loading…');
   } finally {
+    await page.close();
+  }
+});
+
+test('the theme switch saves each choice for the next document before the app loads', async () => {
+  const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
+  const head = html.slice(0, html.indexOf('</head>'));
+  const bootstrap = head.match(/<script id="wiki-theme">([\s\S]*?)<\/script>/)?.[1];
+  expect(bootstrap).toBeDefined();
+  const root = document.documentElement;
+  const previous = root.dataset['theme'];
+  const key = 'madarch-wiki-theme';
+  const saved = window.localStorage.getItem(key);
+  const page = await render();
+  try {
+    root.dataset['theme'] = 'light';
+    const button = page.container.querySelector<HTMLButtonElement>('button[aria-label="Switch color theme"]')!;
+    for (const theme of ['dark', 'light']) {
+      await act(async () => { button.click(); });
+      expect(root.dataset['theme']).toBe(theme);
+      expect(window.localStorage.getItem(key)).toBe(theme);
+      delete root.dataset['theme'];
+      runInNewContext(bootstrap!, { document, localStorage: window.localStorage });
+      expect(root.dataset['theme']).toBe(theme);
+    }
+  } finally {
+    if (previous === undefined) delete root.dataset['theme'];
+    else root.dataset['theme'] = previous;
+    if (saved === null) window.localStorage.removeItem(key);
+    else window.localStorage.setItem(key, saved);
     await page.close();
   }
 });
