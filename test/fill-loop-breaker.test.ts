@@ -174,7 +174,8 @@ describe('the agent graph server keeps no tool authority once the breaker trippe
     }), { runId: 'breaker', breaker, onTrip: (stop) => trips.push(stop) });
     const client = opened;
     try {
-      // ADR 0047 retires attempt discovery at /api/operations. OpenAPI still describes the routes without spending a call.
+      // Operation metadata is available without spending a graph read call.
+      expect((await call(client, '/api/operations')).isError).toBe(false);
       expect((await call(client, '/api/openapi.json')).isError).toBe(false);
       expect(breaker.calls).toBe(0);
       const allowed = await call(client, '/api/attempt/source/show?kind=demo.page');

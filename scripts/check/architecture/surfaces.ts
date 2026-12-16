@@ -240,7 +240,7 @@ export interface ScopePermission {
  */
 export const SCOPES: readonly ScopePermission[] = [
   { audience: 'published', permissions: ['read', 'discover', 'author', 'work', 'fill', 'access'] },
-  { audience: 'attempt', permissions: ['read', 'submit'] },
+  { audience: 'attempt', permissions: ['discover', 'read', 'submit'] },
   { audience: 'plugin', permissions: ['discover', 'plugin-read', 'plugin-write'] },
   { audience: 'local', permissions: ['local', 'discover'] },
 ];
@@ -390,9 +390,15 @@ export function registryTableViolations(entries: readonly Operation[]): Architec
 export function attemptReadAudienceViolations(entries: readonly Operation[]): ArchitectureViolation[] {
   const findings: ArchitectureViolation[] = [];
   const file = 'src/operations/registry.ts';
-  for (const id of ['graph.schema', 'graph.search', 'graph.show', 'graph.text', 'operations.list', 'operations.describe']) {
+  for (const id of ['graph.schema', 'graph.search', 'graph.show', 'graph.text']) {
     const entry = entries.find(operation => operation.id === id);
     if (entry?.audiences.includes('attempt')) findings.push(violationOf(file, 1, `${id} must not be offered to a fill attempt`));
+  }
+  for (const id of ['operations.list', 'operations.describe']) {
+    const entry = entries.find(operation => operation.id === id);
+    if (entry?.permission !== 'discover' || !entry.audiences.includes('attempt')) {
+      findings.push(violationOf(file, 1, `${id} must describe the operations available to the fill attempt`));
+    }
   }
   for (const entry of entries) {
     if (entry.audiences.includes('attempt') &&
@@ -522,7 +528,7 @@ export function openApiViolations(entries: readonly Operation[], scope: Operatio
 export function describeViolations(entries: readonly Operation[], scope: OperationContext, built: BuiltSurface): ArchitectureViolation[] {
   const found: ArchitectureViolation[] = [];
   const file = 'src/operations/registry.ts';
-  const expected = scope.audience === 'attempt' ? [] : visibleOf(entries, scope);
+  const expected = visibleOf(entries, scope);
   if (built.described.length !== expected.length) {
     found.push(violationOf(file, 1, `the ${scope.audience} discovery record lists ${built.described.length} operations, and the registry allows ${expected.length}`));
   }

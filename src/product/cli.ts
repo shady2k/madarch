@@ -434,6 +434,7 @@ export function createProductCommand(
   let parsed: Parsed | undefined;
   let exit = 0;
   for (const [name, spec] of specs) {
+    if (attemptRoot && name === 'fill') continue;
     if (native && !attemptRoot && name !== args[0]) continue;
     if (native && attempt &&
         !operations.some(entry => entry.command?.[0] === name && entry.audiences.includes('attempt'))) continue;

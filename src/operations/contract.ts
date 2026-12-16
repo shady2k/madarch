@@ -154,11 +154,11 @@ export function operation<T extends z.ZodType, O extends z.ZodType, const I exte
   surface: Omit<Surface, 'error' | 'errors' | 'audiences' | 'id' | 'output'> & {
     id: I; output: O; authorize?: (context: OperationContext) => boolean; outputFor?: (input: z.output<T>) => z.ZodType;
     delegation?: { action: DelegatedScope['action']; kinds?: 'none' | ((input: z.output<T>) => readonly string[]) };
-    input: T; tool?: string; unitTool?: import('../fill/commands/port.js').CommandName; errors?: readonly z.output<typeof operationErrorCode>[]; audiences?: Surface['audiences'];
+    input: T; documentedInput?: z.ZodType; tool?: string; unitTool?: import('../fill/commands/port.js').CommandName; errors?: readonly z.output<typeof operationErrorCode>[]; audiences?: Surface['audiences'];
     run(context: OperationContext, input: z.output<T>, invocation: Invocation): Promise<UnitToolAnswer>;
   },
 ): Operation & { readonly id: I; readonly input: T; readonly output: O } {
-  const { run, tool, unitTool, authorize, outputFor, delegation, ...entry } = surface;
+  const { run, tool, unitTool, authorize, outputFor, delegation, documentedInput, ...entry } = surface;
   const pathParameters: string[] = [];
   if (entry.path !== undefined) operationPath(entry.path, name => { pathParameters.push(name); return name; });
   const errors = [...transportCodes, ...(surface.method === 'POST' ? ['CROSS_SITE', 'UNSUPPORTED_MEDIA_TYPE'] as const : []), ...surface.errors ?? []];
@@ -173,7 +173,7 @@ export function operation<T extends z.ZodType, O extends z.ZodType, const I exte
     ...(tool === undefined ? {} : { tool }), error: operationError, errors, audiences, allowed,
     inputDescription(context) {
       return (unitTool === undefined ? undefined : context?.attempt?.commands?.get(unitTool)?.definition.inputSchema)
-        ?? z.toJSONSchema(surface.input, { io: 'input' });
+        ?? z.toJSONSchema(documentedInput ?? surface.input, { io: 'input' });
     },
     async dispatch(context, input, invocation = { params: {} }) {
     if (context.audience === 'plugin' && surface.stdio !== undefined && context.plugin?.active() !== true) return failure('ATTEMPT_ENDED', 'The plugin unit has ended.');
