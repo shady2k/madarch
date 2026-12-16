@@ -63,6 +63,7 @@ export async function agentSummary(
     'Vertices name kind, key, and any keyEdges and values. Edges name kind, from and to, and any values or discriminator. Include the required edges from the task in the same batch as their vertices.',
     'Copy evidenceBase from madarch cat --json into evidence and add the inclusive lineStart and lineEnd.',
     'Correct a rejected row whole using the same submit command and the returned factId.',
-    'After the search submit {"end":{"state":"complete"}} even when nothing was found. If coverage is incomplete submit an end object with state partial and a cause.',
+    'After a complete search submit an end marker even when nothing was found. If coverage is incomplete submit an end object with state partial and a cause.',
+    'Example: {"end":{"state":"complete"}}',
   ].join('\n');
 }
