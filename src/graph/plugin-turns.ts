@@ -642,8 +642,3 @@ export async function pluginGraphValues(owner: DatabaseOwner, contract: GraphCon
 }
 
 /** Generic declared field transport. Conflicting opinions remain explicit rather than using arrival order. */
-export async function pluginGraphValue(owner: DatabaseOwner, contract: GraphContract, kind: string, key: import('../plugin/protocol.js').PluginKeyValues, field: string, keyEdges?: Readonly<Record<string, import('./contract.js').EntityRefDraft>>): Promise<unknown> {
-  const [answer] = await pluginGraphValues(owner, contract, kind, field, [{ key, ...(keyEdges === undefined ? {} : { keyEdges }) }]);
-  if (!answer!.ok) throw new Error(answer!.message);
-  return answer!.value;
-}
