@@ -1,0 +1,2192 @@
+{
+  "findings": [
+    {
+      "page": "01-overview",
+      "theme": "dark",
+      "url": "http://127.0.0.1:7830/products/training-repo/",
+      "issues": [],
+      "checks": {
+        "theme": "dark",
+        "lang": "en",
+        "title": "training-repo — knowledge wiki",
+        "textSample": "madarch / training-repo 82e487c Ctrl K Fill… Everything Home Entity catalogue Glossary Runs WAITING FOR YOU Problems 393 UNDERSTAND THE PRODUCT Products 1 HOW IT WORKS Directories ",
+        "fontsLoaded": [
+          "Geist",
+          "Geist Mono",
+          "Source Serif 4"
+        ],
+        "fontResources": [
+          "http://127.0.0.1:7830/fonts/GeistVariable.woff2",
+          "http://127.0.0.1:7830/fonts/GeistMonoVariable.woff2",
+          "http://127.0.0.1:7830/fonts/SourceSerif4Variable-Roman.woff2"
+        ],
+        "fontStatus": "loaded",
+        "fontChecks": {
+          "serif": true,
+          "sans": true,
+          "mono": true
+        },
+        "computedFonts": {
+          "body": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+          "h1": "\"Source Serif 4\", Georgia, serif",
+          "code": null
+        },
+        "facetTokens": [
+          {
+            "name": "arch",
+            "text": "#6ca8ff",
+            "soft": "#6ca8ff21",
+            "line": "#6ca8ff61"
+          },
+          {
+            "name": "code",
+            "text": "#4fd19b",
+            "soft": "#4fd19b1f",
+            "line": "#4fd19b57"
+          },
+          {
+            "name": "proc",
+            "text": "#b59cff",
+            "soft": "#b59cff21",
+            "line": "#b59cff5c"
+          },
+          {
+            "name": "key",
+            "text": "#e8ba6b",
+            "soft": "#e8ba6b21",
+            "line": "#e8ba6b5c"
+          },
+          {
+            "name": "risk",
+            "text": "#f28482",
+            "soft": "#f2848221",
+            "line": "#f2848261"
+          }
+        ],
+        "facetBadges": {
+          "count": 0,
+          "words": [],
+          "samples": []
+        },
+        "contrastSamples": [
+          {
+            "name": "h1",
+            "text": "training-repo",
+            "color": "rgb(245, 242, 236)",
+            "bg": "rgba(24,22,20,1)",
+            "fontSize": "26px",
+            "fontFamily": "\"Source Serif 4\", Georgia, serif",
+            "contrast": 16.15
+          },
+          {
+            "name": "body paragraph",
+            "text": "What this product is for is written on i",
+            "color": "rgb(245, 242, 236)",
+            "bg": "rgba(33,31,28,1)",
+            "fontSize": "14px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 14.71
+          },
+          {
+            "name": "nav count",
+            "text": "1",
+            "color": "rgb(190, 183, 172)",
+            "bg": "rgba(44.95,38.1,26.09,1)",
+            "fontSize": "12px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 7.52
+          }
+        ],
+        "diagramCount": 29,
+        "tableRows": 44,
+        "tabs": [
+          "training-repo"
+        ]
+      }
+    },
+    {
+      "page": "01-overview",
+      "theme": "light",
+      "url": "http://127.0.0.1:7830/products/training-repo/",
+      "issues": [],
+      "checks": {
+        "theme": "light",
+        "lang": "en",
+        "title": "training-repo — knowledge wiki",
+        "textSample": "madarch / training-repo 82e487c Ctrl K Fill… Everything Home Entity catalogue Glossary Runs WAITING FOR YOU Problems 393 UNDERSTAND THE PRODUCT Products 1 HOW IT WORKS Directories ",
+        "fontsLoaded": [
+          "Geist",
+          "Geist Mono",
+          "Source Serif 4"
+        ],
+        "fontResources": [
+          "http://127.0.0.1:7830/fonts/GeistVariable.woff2",
+          "http://127.0.0.1:7830/fonts/GeistMonoVariable.woff2",
+          "http://127.0.0.1:7830/fonts/SourceSerif4Variable-Roman.woff2"
+        ],
+        "fontStatus": "loaded",
+        "fontChecks": {
+          "serif": true,
+          "sans": true,
+          "mono": true
+        },
+        "computedFonts": {
+          "body": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+          "h1": "\"Source Serif 4\", Georgia, serif",
+          "code": null
+        },
+        "facetTokens": [
+          {
+            "name": "arch",
+            "text": "#1d5edb",
+            "soft": "#1d5edb14",
+            "line": "#1d5edb4d"
+          },
+          {
+            "name": "code",
+            "text": "#0f7a52",
+            "soft": "#0f7a5217",
+            "line": "#0f7a5247"
+          },
+          {
+            "name": "proc",
+            "text": "#6d3fd6",
+            "soft": "#6d3fd617",
+            "line": "#6d3fd64d"
+          },
+          {
+            "name": "key",
+            "text": "#9a5b0b",
+            "soft": "#9a5b0b1a",
+            "line": "#9a5b0b4d"
+          },
+          {
+            "name": "risk",
+            "text": "#c53030",
+            "soft": "#c5303017",
+            "line": "#c530304d"
+          }
+        ],
+        "facetBadges": {
+          "count": 0,
+          "words": [],
+          "samples": []
+        },
+        "contrastSamples": [
+          {
+            "name": "h1",
+            "text": "training-repo",
+            "color": "rgb(24, 22, 20)",
+            "bg": "rgba(250,249,247,1)",
+            "fontSize": "26px",
+            "fontFamily": "\"Source Serif 4\", Georgia, serif",
+            "contrast": 17.15
+          },
+          {
+            "name": "body paragraph",
+            "text": "What this product is for is written on i",
+            "color": "rgb(24, 22, 20)",
+            "bg": "rgba(255,255,255,1)",
+            "fontSize": "14px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 18.05
+          },
+          {
+            "name": "nav count",
+            "text": "1",
+            "color": "rgb(76, 71, 64)",
+            "bg": "rgba(226,216.1,203.6,1)",
+            "fontSize": "12px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 6.54
+          }
+        ],
+        "diagramCount": 29,
+        "tableRows": 44,
+        "tabs": [
+          "training-repo"
+        ]
+      }
+    },
+    {
+      "page": "02-catalogue",
+      "theme": "dark",
+      "url": "http://127.0.0.1:7830/products/training-repo/p/catalogue",
+      "issues": [],
+      "checks": {
+        "theme": "dark",
+        "lang": "en",
+        "title": "Entity catalogue — training-repo — knowledge wiki",
+        "textSample": "madarch / training-repo 82e487c Ctrl K Fill… Everything Home Entity catalogue Glossary Runs WAITING FOR YOU Problems 393 UNDERSTAND THE PRODUCT Products 1 HOW IT WORKS Directories ",
+        "fontsLoaded": [
+          "Geist",
+          "Geist Mono",
+          "Source Serif 4"
+        ],
+        "fontResources": [
+          "http://127.0.0.1:7830/fonts/GeistVariable.woff2",
+          "http://127.0.0.1:7830/fonts/GeistMonoVariable.woff2",
+          "http://127.0.0.1:7830/fonts/SourceSerif4Variable-Roman.woff2",
+          "http://127.0.0.1:7830/fonts/GeistVariable.woff2",
+          "http://127.0.0.1:7830/fonts/GeistMonoVariable.woff2",
+          "http://127.0.0.1:7830/fonts/SourceSerif4Variable-Roman.woff2"
+        ],
+        "fontStatus": "loaded",
+        "fontChecks": {
+          "serif": true,
+          "sans": true,
+          "mono": true
+        },
+        "computedFonts": {
+          "body": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+          "h1": "\"Source Serif 4\", Georgia, serif",
+          "code": null
+        },
+        "facetTokens": [
+          {
+            "name": "arch",
+            "text": "#6ca8ff",
+            "soft": "#6ca8ff21",
+            "line": "#6ca8ff61"
+          },
+          {
+            "name": "code",
+            "text": "#4fd19b",
+            "soft": "#4fd19b1f",
+            "line": "#4fd19b57"
+          },
+          {
+            "name": "proc",
+            "text": "#b59cff",
+            "soft": "#b59cff21",
+            "line": "#b59cff5c"
+          },
+          {
+            "name": "key",
+            "text": "#e8ba6b",
+            "soft": "#e8ba6b21",
+            "line": "#e8ba6b5c"
+          },
+          {
+            "name": "risk",
+            "text": "#f28482",
+            "soft": "#f2848221",
+            "line": "#f2848261"
+          }
+        ],
+        "facetBadges": {
+          "count": 273,
+          "words": [
+            "Strategy",
+            "Architecture",
+            "Code",
+            "Operations",
+            "Risk"
+          ],
+          "samples": [
+            {
+              "name": "facet:Strategy",
+              "text": "Strategy",
+              "color": "rgb(232, 186, 107)",
+              "bg": "rgba(51.04,43.32,31.31,1)",
+              "fontSize": "11px",
+              "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+              "contrast": 7.72
+            },
+            {
+              "name": "facet:Strategy",
+              "text": "Strategy",
+              "color": "rgb(232, 186, 107)",
+              "bg": "rgba(53.65,45.93,33.92,1)",
+              "fontSize": "11px",
+              "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+              "contrast": 7.44
+            },
+            {
+              "name": "facet:Strategy",
+              "text": "Strategy",
+              "color": "rgb(232, 186, 107)",
+              "bg": "rgba(51.04,43.32,31.31,1)",
+              "fontSize": "11px",
+              "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+              "contrast": 7.72
+            },
+            {
+              "name": "facet:Strategy",
+              "text": "Strategy",
+              "color": "rgb(232, 186, 107)",
+              "bg": "rgba(53.65,45.93,33.92,1)",
+              "fontSize": "11px",
+              "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+              "contrast": 7.44
+            },
+            {
+              "name": "facet:Strategy",
+              "text": "Strategy",
+              "color": "rgb(232, 186, 107)",
+              "bg": "rgba(51.04,43.32,31.31,1)",
+              "fontSize": "11px",
+              "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+              "contrast": 7.72
+            },
+            {
+              "name": "facet:Strategy",
+              "text": "Strategy",
+              "color": "rgb(232, 186, 107)",
+              "bg": "rgba(51.04,43.32,31.31,1)",
+              "fontSize": "11px",
+              "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+              "contrast": 7.72
+            },
+            {
+              "name": "facet:Strategy",
+              "text": "Strategy",
+              "color": "rgb(232, 186, 107)",
+              "bg": "rgba(53.65,45.93,33.92,1)",
+              "fontSize": "11px",
+              "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+              "contrast": 7.44
+            },
+            {
+              "name": "facet:Strategy",
+              "text": "Strategy",
+              "color": "rgb(232, 186, 107)",
+              "bg": "rgba(51.04,43.32,31.31,1)",
+              "fontSize": "11px",
+              "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+              "contrast": 7.72
+            },
+            {
+              "name": "facet:Strategy",
+              "text": "Strategy",
+              "color": "rgb(232, 186, 107)",
+              "bg": "rgba(53.65,45.93,33.92,1)",
+              "fontSize": "11px",
+              "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+              "contrast": 7.44
+            },
+            {
+              "name": "facet:Strategy",
+              "text": "Strategy",
+              "color": "rgb(232, 186, 107)",
+              "bg": "rgba(51.04,43.32,31.31,1)",
+              "fontSize": "11px",
+              "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+              "contrast": 7.72
+            }
+          ]
+        },
+        "contrastSamples": [
+          {
+            "name": "h1",
+            "text": "Entity catalogue",
+            "color": "rgb(245, 242, 236)",
+            "bg": "rgba(24,22,20,1)",
+            "fontSize": "26px",
+            "fontFamily": "\"Source Serif 4\", Georgia, serif",
+            "contrast": 16.15
+          },
+          {
+            "name": "body paragraph",
+            "text": "Browse the kinds this product declares: ",
+            "color": "rgb(190, 183, 172)",
+            "bg": "rgba(24,22,20,1)",
+            "fontSize": "14px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 9.07
+          },
+          {
+            "name": "muted",
+            "text": "",
+            "color": "rgb(245, 242, 236)",
+            "bg": "rgba(33,31,28,1)",
+            "fontSize": "12.5px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 14.71
+          },
+          {
+            "name": "nav count",
+            "text": "1",
+            "color": "rgb(190, 183, 172)",
+            "bg": "rgba(44.95,38.1,26.09,1)",
+            "fontSize": "12px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 7.52
+          }
+        ],
+        "diagramCount": 30,
+        "tableRows": 507,
+        "tabs": [
+          "Entity catalogue"
+        ]
+      }
+    },
+    {
+      "page": "02-catalogue",
+      "theme": "light",
+      "url": "http://127.0.0.1:7830/products/training-repo/p/catalogue",
+      "issues": [
+        "low facet badge contrast Strategy 4.29",
+        "low facet badge contrast Strategy 4.29",
+        "low facet badge contrast Strategy 4.29",
+        "low facet badge contrast Strategy 4.29"
+      ],
+      "checks": {
+        "theme": "light",
+        "lang": "en",
+        "title": "Entity catalogue — training-repo — knowledge wiki",
+        "textSample": "madarch / training-repo 82e487c Ctrl K Fill… Everything Home Entity catalogue Glossary Runs WAITING FOR YOU Problems 393 UNDERSTAND THE PRODUCT Products 1 HOW IT WORKS Directories ",
+        "fontsLoaded": [
+          "Geist",
+          "Geist Mono",
+          "Source Serif 4"
+        ],
+        "fontResources": [
+          "http://127.0.0.1:7830/fonts/GeistVariable.woff2",
+          "http://127.0.0.1:7830/fonts/GeistMonoVariable.woff2",
+          "http://127.0.0.1:7830/fonts/SourceSerif4Variable-Roman.woff2",
+          "http://127.0.0.1:7830/fonts/GeistVariable.woff2",
+          "http://127.0.0.1:7830/fonts/GeistMonoVariable.woff2",
+          "http://127.0.0.1:7830/fonts/SourceSerif4Variable-Roman.woff2"
+        ],
+        "fontStatus": "loaded",
+        "fontChecks": {
+          "serif": true,
+          "sans": true,
+          "mono": true
+        },
+        "computedFonts": {
+          "body": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+          "h1": "\"Source Serif 4\", Georgia, serif",
+          "code": null
+        },
+        "facetTokens": [
+          {
+            "name": "arch",
+            "text": "#1d5edb",
+            "soft": "#1d5edb14",
+            "line": "#1d5edb4d"
+          },
+          {
+            "name": "code",
+            "text": "#0f7a52",
+            "soft": "#0f7a5217",
+            "line": "#0f7a5247"
+          },
+          {
+            "name": "proc",
+            "text": "#6d3fd6",
+            "soft": "#6d3fd617",
+            "line": "#6d3fd64d"
+          },
+          {
+            "name": "key",
+            "text": "#9a5b0b",
+            "soft": "#9a5b0b1a",
+            "line": "#9a5b0b4d"
+          },
+          {
+            "name": "risk",
+            "text": "#c53030",
+            "soft": "#c5303017",
+            "line": "#c530304d"
+          }
+        ],
+        "facetBadges": {
+          "count": 273,
+          "words": [
+            "Strategy",
+            "Architecture",
+            "Code",
+            "Operations",
+            "Risk"
+          ],
+          "samples": [
+            {
+              "name": "facet:Strategy",
+              "text": "Strategy",
+              "color": "rgb(154, 91, 11)",
+              "bg": "rgba(240.4,233.2,223.4,1)",
+              "fontSize": "11px",
+              "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+              "contrast": 4.51
+            },
+            {
+              "name": "facet:Strategy",
+              "text": "Strategy",
+              "color": "rgb(154, 91, 11)",
+              "bg": "rgba(235.9,227.8,216.2,1)",
+              "fontSize": "11px",
+              "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+              "contrast": 4.29
+            },
+            {
+              "name": "facet:Strategy",
+              "text": "Strategy",
+              "color": "rgb(154, 91, 11)",
+              "bg": "rgba(240.4,233.2,223.4,1)",
+              "fontSize": "11px",
+              "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+              "contrast": 4.51
+            },
+            {
+              "name": "facet:Strategy",
+              "text": "Strategy",
+              "color": "rgb(154, 91, 11)",
+              "bg": "rgba(235.9,227.8,216.2,1)",
+              "fontSize": "11px",
+              "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+              "contrast": 4.29
+            },
+            {
+              "name": "facet:Strategy",
+              "text": "Strategy",
+              "color": "rgb(154, 91, 11)",
+              "bg": "rgba(240.4,233.2,223.4,1)",
+              "fontSize": "11px",
+              "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+              "contrast": 4.51
+            },
+            {
+              "name": "facet:Strategy",
+              "text": "Strategy",
+              "color": "rgb(154, 91, 11)",
+              "bg": "rgba(240.4,233.2,223.4,1)",
+              "fontSize": "11px",
+              "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+              "contrast": 4.51
+            },
+            {
+              "name": "facet:Strategy",
+              "text": "Strategy",
+              "color": "rgb(154, 91, 11)",
+              "bg": "rgba(235.9,227.8,216.2,1)",
+              "fontSize": "11px",
+              "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+              "contrast": 4.29
+            },
+            {
+              "name": "facet:Strategy",
+              "text": "Strategy",
+              "color": "rgb(154, 91, 11)",
+              "bg": "rgba(240.4,233.2,223.4,1)",
+              "fontSize": "11px",
+              "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+              "contrast": 4.51
+            },
+            {
+              "name": "facet:Strategy",
+              "text": "Strategy",
+              "color": "rgb(154, 91, 11)",
+              "bg": "rgba(235.9,227.8,216.2,1)",
+              "fontSize": "11px",
+              "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+              "contrast": 4.29
+            },
+            {
+              "name": "facet:Strategy",
+              "text": "Strategy",
+              "color": "rgb(154, 91, 11)",
+              "bg": "rgba(240.4,233.2,223.4,1)",
+              "fontSize": "11px",
+              "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+              "contrast": 4.51
+            }
+          ]
+        },
+        "contrastSamples": [
+          {
+            "name": "h1",
+            "text": "Entity catalogue",
+            "color": "rgb(24, 22, 20)",
+            "bg": "rgba(250,249,247,1)",
+            "fontSize": "26px",
+            "fontFamily": "\"Source Serif 4\", Georgia, serif",
+            "contrast": 17.15
+          },
+          {
+            "name": "body paragraph",
+            "text": "Browse the kinds this product declares: ",
+            "color": "rgb(76, 71, 64)",
+            "bg": "rgba(250,249,247,1)",
+            "fontSize": "14px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 8.74
+          },
+          {
+            "name": "muted",
+            "text": "",
+            "color": "rgb(24, 22, 20)",
+            "bg": "rgba(255,255,255,1)",
+            "fontSize": "12.5px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 18.05
+          },
+          {
+            "name": "nav count",
+            "text": "1",
+            "color": "rgb(76, 71, 64)",
+            "bg": "rgba(226,216.1,203.6,1)",
+            "fontSize": "12px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 6.54
+          }
+        ],
+        "diagramCount": 30,
+        "tableRows": 689,
+        "tabs": [
+          "Entity catalogue"
+        ]
+      }
+    },
+    {
+      "page": "03-entity-file-card",
+      "theme": "dark",
+      "url": "http://127.0.0.1:7830/products/training-repo/e/code.file/692821ad-0d07-5f63-8d59-a4eee1fd88e4",
+      "issues": [],
+      "checks": {
+        "theme": "dark",
+        "lang": "en",
+        "title": "db-schema.ts — training-repo — knowledge wiki",
+        "textSample": "madarch / training-repo 82e487c Ctrl K Fill… Everything Home Entity catalogue Glossary Runs WAITING FOR YOU Problems 393 UNDERSTAND THE PRODUCT Products 1 HOW IT WORKS Directories ",
+        "fontsLoaded": [
+          "Geist",
+          "Geist Mono",
+          "Source Serif 4",
+          "IBM Plex Sans Variable"
+        ],
+        "fontResources": [
+          "http://127.0.0.1:7830/fonts/GeistVariable.woff2",
+          "http://127.0.0.1:7830/fonts/GeistMonoVariable.woff2",
+          "http://127.0.0.1:7830/fonts/SourceSerif4Variable-Roman.woff2",
+          "http://127.0.0.1:7830/fonts/GeistVariable.woff2",
+          "http://127.0.0.1:7830/fonts/GeistMonoVariable.woff2",
+          "http://127.0.0.1:7830/fonts/SourceSerif4Variable-Roman.woff2",
+          "https://cdn.jsdelivr.net/fontsource/fonts/ibm-plex-sans:vf@latest/latin-wght-normal.woff2",
+          "http://127.0.0.1:7830/fonts/GeistMonoVariable-Italic.woff2"
+        ],
+        "fontStatus": "loaded",
+        "fontChecks": {
+          "serif": true,
+          "sans": true,
+          "mono": true
+        },
+        "computedFonts": {
+          "body": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+          "h1": "\"Source Serif 4\", Georgia, serif",
+          "code": "\"Geist Mono\", ui-monospace, SFMono-Regular, Menlo, Consolas, \"DejaVu Sans Mono\", monospace"
+        },
+        "facetTokens": [
+          {
+            "name": "arch",
+            "text": "#6ca8ff",
+            "soft": "#6ca8ff21",
+            "line": "#6ca8ff61"
+          },
+          {
+            "name": "code",
+            "text": "#4fd19b",
+            "soft": "#4fd19b1f",
+            "line": "#4fd19b57"
+          },
+          {
+            "name": "proc",
+            "text": "#b59cff",
+            "soft": "#b59cff21",
+            "line": "#b59cff5c"
+          },
+          {
+            "name": "key",
+            "text": "#e8ba6b",
+            "soft": "#e8ba6b21",
+            "line": "#e8ba6b5c"
+          },
+          {
+            "name": "risk",
+            "text": "#f28482",
+            "soft": "#f2848221",
+            "line": "#f2848261"
+          }
+        ],
+        "facetBadges": {
+          "count": 0,
+          "words": [],
+          "samples": []
+        },
+        "contrastSamples": [
+          {
+            "name": "h1",
+            "text": "db-schema.ts",
+            "color": "rgb(245, 242, 236)",
+            "bg": "rgba(24,22,20,1)",
+            "fontSize": "26px",
+            "fontFamily": "\"Source Serif 4\", Georgia, serif",
+            "contrast": 16.15
+          },
+          {
+            "name": "muted",
+            "text": "Text · 98 lines · 3.1 kB",
+            "color": "rgb(150, 143, 132)",
+            "bg": "rgba(30,28,25,1)",
+            "fontSize": "12px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 5.31
+          },
+          {
+            "name": "code/source",
+            "text": "2727bf2",
+            "color": "rgb(245, 242, 236)",
+            "bg": "rgba(19,18,16,1)",
+            "fontSize": "13px",
+            "fontFamily": "\"Geist Mono\", ui-monospace, SFMono-Regular, Menlo, Consolas, \"DejaVu Sans Mono\", monospace",
+            "contrast": 16.76
+          },
+          {
+            "name": "nav count",
+            "text": "1",
+            "color": "rgb(190, 183, 172)",
+            "bg": "rgba(44.95,38.1,26.09,1)",
+            "fontSize": "12px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 7.52
+          }
+        ],
+        "diagramCount": 25,
+        "tableRows": 4,
+        "tabs": [
+          "db-schema.ts",
+          "Overview",
+          "History",
+          "Co-change"
+        ]
+      }
+    },
+    {
+      "page": "03-entity-file-card",
+      "theme": "light",
+      "url": "http://127.0.0.1:7830/products/training-repo/e/code.file/692821ad-0d07-5f63-8d59-a4eee1fd88e4",
+      "issues": [],
+      "checks": {
+        "theme": "light",
+        "lang": "en",
+        "title": "db-schema.ts — training-repo — knowledge wiki",
+        "textSample": "madarch / training-repo 82e487c Ctrl K Fill… Everything Home Entity catalogue Glossary Runs WAITING FOR YOU Problems 393 UNDERSTAND THE PRODUCT Products 1 HOW IT WORKS Directories ",
+        "fontsLoaded": [
+          "Geist",
+          "Geist Mono",
+          "Source Serif 4",
+          "IBM Plex Sans Variable"
+        ],
+        "fontResources": [
+          "http://127.0.0.1:7830/fonts/GeistVariable.woff2",
+          "http://127.0.0.1:7830/fonts/GeistMonoVariable.woff2",
+          "http://127.0.0.1:7830/fonts/SourceSerif4Variable-Roman.woff2",
+          "http://127.0.0.1:7830/fonts/GeistVariable.woff2",
+          "http://127.0.0.1:7830/fonts/GeistMonoVariable.woff2",
+          "http://127.0.0.1:7830/fonts/SourceSerif4Variable-Roman.woff2",
+          "https://cdn.jsdelivr.net/fontsource/fonts/ibm-plex-sans:vf@latest/latin-wght-normal.woff2",
+          "http://127.0.0.1:7830/fonts/GeistMonoVariable-Italic.woff2"
+        ],
+        "fontStatus": "loaded",
+        "fontChecks": {
+          "serif": true,
+          "sans": true,
+          "mono": true
+        },
+        "computedFonts": {
+          "body": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+          "h1": "\"Source Serif 4\", Georgia, serif",
+          "code": "\"Geist Mono\", ui-monospace, SFMono-Regular, Menlo, Consolas, \"DejaVu Sans Mono\", monospace"
+        },
+        "facetTokens": [
+          {
+            "name": "arch",
+            "text": "#1d5edb",
+            "soft": "#1d5edb14",
+            "line": "#1d5edb4d"
+          },
+          {
+            "name": "code",
+            "text": "#0f7a52",
+            "soft": "#0f7a5217",
+            "line": "#0f7a5247"
+          },
+          {
+            "name": "proc",
+            "text": "#6d3fd6",
+            "soft": "#6d3fd617",
+            "line": "#6d3fd64d"
+          },
+          {
+            "name": "key",
+            "text": "#9a5b0b",
+            "soft": "#9a5b0b1a",
+            "line": "#9a5b0b4d"
+          },
+          {
+            "name": "risk",
+            "text": "#c53030",
+            "soft": "#c5303017",
+            "line": "#c530304d"
+          }
+        ],
+        "facetBadges": {
+          "count": 0,
+          "words": [],
+          "samples": []
+        },
+        "contrastSamples": [
+          {
+            "name": "h1",
+            "text": "db-schema.ts",
+            "color": "rgb(24, 22, 20)",
+            "bg": "rgba(250,249,247,1)",
+            "fontSize": "26px",
+            "fontFamily": "\"Source Serif 4\", Georgia, serif",
+            "contrast": 17.15
+          },
+          {
+            "name": "muted",
+            "text": "Text · 98 lines · 3.1 kB",
+            "color": "rgb(107, 101, 93)",
+            "bg": "rgba(244,241,236,1)",
+            "fontSize": "12px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 5.11
+          },
+          {
+            "name": "code/source",
+            "text": "2727bf2",
+            "color": "rgb(24, 22, 20)",
+            "bg": "rgba(242,239,234,1)",
+            "fontSize": "13px",
+            "fontFamily": "\"Geist Mono\", ui-monospace, SFMono-Regular, Menlo, Consolas, \"DejaVu Sans Mono\", monospace",
+            "contrast": 15.73
+          },
+          {
+            "name": "nav count",
+            "text": "1",
+            "color": "rgb(76, 71, 64)",
+            "bg": "rgba(226,216.1,203.6,1)",
+            "fontSize": "12px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 6.54
+          }
+        ],
+        "diagramCount": 25,
+        "tableRows": 4,
+        "tabs": [
+          "db-schema.ts",
+          "Overview",
+          "History",
+          "Co-change"
+        ]
+      }
+    },
+    {
+      "page": "04-repository-table-diagram",
+      "theme": "dark",
+      "url": "http://127.0.0.1:7830/products/training-repo/e/code.repository/10fe41f4-692b-5dd1-b3c7-2625f1849ae4",
+      "issues": [],
+      "checks": {
+        "theme": "dark",
+        "lang": "en",
+        "title": "training-repo — knowledge wiki",
+        "textSample": "madarch / training-repo 82e487c Ctrl K Fill… Everything Home Entity catalogue Glossary Runs WAITING FOR YOU Problems 393 UNDERSTAND THE PRODUCT Products 1 HOW IT WORKS Directories ",
+        "fontsLoaded": [
+          "Geist",
+          "Geist Mono",
+          "Source Serif 4",
+          "IBM Plex Sans Variable"
+        ],
+        "fontResources": [
+          "http://127.0.0.1:7830/fonts/GeistVariable.woff2",
+          "http://127.0.0.1:7830/fonts/GeistMonoVariable.woff2",
+          "http://127.0.0.1:7830/fonts/SourceSerif4Variable-Roman.woff2",
+          "http://127.0.0.1:7830/fonts/GeistVariable.woff2",
+          "http://127.0.0.1:7830/fonts/GeistMonoVariable.woff2",
+          "http://127.0.0.1:7830/fonts/SourceSerif4Variable-Roman.woff2",
+          "https://cdn.jsdelivr.net/fontsource/fonts/ibm-plex-sans:vf@latest/latin-wght-normal.woff2"
+        ],
+        "fontStatus": "loaded",
+        "fontChecks": {
+          "serif": true,
+          "sans": true,
+          "mono": true
+        },
+        "computedFonts": {
+          "body": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+          "h1": "\"Source Serif 4\", Georgia, serif",
+          "code": "\"Geist Mono\", ui-monospace, SFMono-Regular, Menlo, Consolas, \"DejaVu Sans Mono\", monospace"
+        },
+        "facetTokens": [
+          {
+            "name": "arch",
+            "text": "#6ca8ff",
+            "soft": "#6ca8ff21",
+            "line": "#6ca8ff61"
+          },
+          {
+            "name": "code",
+            "text": "#4fd19b",
+            "soft": "#4fd19b1f",
+            "line": "#4fd19b57"
+          },
+          {
+            "name": "proc",
+            "text": "#b59cff",
+            "soft": "#b59cff21",
+            "line": "#b59cff5c"
+          },
+          {
+            "name": "key",
+            "text": "#e8ba6b",
+            "soft": "#e8ba6b21",
+            "line": "#e8ba6b5c"
+          },
+          {
+            "name": "risk",
+            "text": "#f28482",
+            "soft": "#f2848221",
+            "line": "#f2848261"
+          }
+        ],
+        "facetBadges": {
+          "count": 0,
+          "words": [],
+          "samples": []
+        },
+        "contrastSamples": [
+          {
+            "name": "h1",
+            "text": "training-repo",
+            "color": "rgb(245, 242, 236)",
+            "bg": "rgba(24,22,20,1)",
+            "fontSize": "26px",
+            "fontFamily": "\"Source Serif 4\", Georgia, serif",
+            "contrast": 16.15
+          },
+          {
+            "name": "body paragraph",
+            "text": "Open a folder or file using the controls",
+            "color": "rgb(245, 242, 236)",
+            "bg": "rgba(24,22,20,1)",
+            "fontSize": "14px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 16.15
+          },
+          {
+            "name": "muted",
+            "text": "Where it comes from",
+            "color": "rgb(150, 143, 132)",
+            "bg": "rgba(24,22,20,1)",
+            "fontSize": "12px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 5.64
+          },
+          {
+            "name": "code/source",
+            "text": "2727bf2",
+            "color": "rgb(245, 242, 236)",
+            "bg": "rgba(19,18,16,1)",
+            "fontSize": "13px",
+            "fontFamily": "\"Geist Mono\", ui-monospace, SFMono-Regular, Menlo, Consolas, \"DejaVu Sans Mono\", monospace",
+            "contrast": 16.76
+          },
+          {
+            "name": "nav count",
+            "text": "1",
+            "color": "rgb(190, 183, 172)",
+            "bg": "rgba(44.95,38.1,26.09,1)",
+            "fontSize": "12px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 7.52
+          }
+        ],
+        "diagramCount": 28,
+        "tableRows": 92,
+        "tabs": [
+          "training-repo"
+        ]
+      }
+    },
+    {
+      "page": "04-repository-table-diagram",
+      "theme": "light",
+      "url": "http://127.0.0.1:7830/products/training-repo/e/code.repository/10fe41f4-692b-5dd1-b3c7-2625f1849ae4",
+      "issues": [],
+      "checks": {
+        "theme": "light",
+        "lang": "en",
+        "title": "training-repo — knowledge wiki",
+        "textSample": "madarch / training-repo 82e487c Ctrl K Fill… Everything Home Entity catalogue Glossary Runs WAITING FOR YOU Problems 393 UNDERSTAND THE PRODUCT Products 1 HOW IT WORKS Directories ",
+        "fontsLoaded": [
+          "Geist",
+          "Geist Mono",
+          "Source Serif 4",
+          "IBM Plex Sans Variable"
+        ],
+        "fontResources": [
+          "http://127.0.0.1:7830/fonts/GeistVariable.woff2",
+          "http://127.0.0.1:7830/fonts/GeistMonoVariable.woff2",
+          "http://127.0.0.1:7830/fonts/SourceSerif4Variable-Roman.woff2",
+          "http://127.0.0.1:7830/fonts/GeistVariable.woff2",
+          "http://127.0.0.1:7830/fonts/GeistMonoVariable.woff2",
+          "http://127.0.0.1:7830/fonts/SourceSerif4Variable-Roman.woff2",
+          "https://cdn.jsdelivr.net/fontsource/fonts/ibm-plex-sans:vf@latest/latin-wght-normal.woff2"
+        ],
+        "fontStatus": "loaded",
+        "fontChecks": {
+          "serif": true,
+          "sans": true,
+          "mono": true
+        },
+        "computedFonts": {
+          "body": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+          "h1": "\"Source Serif 4\", Georgia, serif",
+          "code": "\"Geist Mono\", ui-monospace, SFMono-Regular, Menlo, Consolas, \"DejaVu Sans Mono\", monospace"
+        },
+        "facetTokens": [
+          {
+            "name": "arch",
+            "text": "#1d5edb",
+            "soft": "#1d5edb14",
+            "line": "#1d5edb4d"
+          },
+          {
+            "name": "code",
+            "text": "#0f7a52",
+            "soft": "#0f7a5217",
+            "line": "#0f7a5247"
+          },
+          {
+            "name": "proc",
+            "text": "#6d3fd6",
+            "soft": "#6d3fd617",
+            "line": "#6d3fd64d"
+          },
+          {
+            "name": "key",
+            "text": "#9a5b0b",
+            "soft": "#9a5b0b1a",
+            "line": "#9a5b0b4d"
+          },
+          {
+            "name": "risk",
+            "text": "#c53030",
+            "soft": "#c5303017",
+            "line": "#c530304d"
+          }
+        ],
+        "facetBadges": {
+          "count": 0,
+          "words": [],
+          "samples": []
+        },
+        "contrastSamples": [
+          {
+            "name": "h1",
+            "text": "training-repo",
+            "color": "rgb(24, 22, 20)",
+            "bg": "rgba(250,249,247,1)",
+            "fontSize": "26px",
+            "fontFamily": "\"Source Serif 4\", Georgia, serif",
+            "contrast": 17.15
+          },
+          {
+            "name": "body paragraph",
+            "text": "Open a folder or file using the controls",
+            "color": "rgb(24, 22, 20)",
+            "bg": "rgba(250,249,247,1)",
+            "fontSize": "14px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 17.15
+          },
+          {
+            "name": "muted",
+            "text": "Where it comes from",
+            "color": "rgb(107, 101, 93)",
+            "bg": "rgba(250,249,247,1)",
+            "fontSize": "12px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 5.48
+          },
+          {
+            "name": "code/source",
+            "text": "2727bf2",
+            "color": "rgb(24, 22, 20)",
+            "bg": "rgba(242,239,234,1)",
+            "fontSize": "13px",
+            "fontFamily": "\"Geist Mono\", ui-monospace, SFMono-Regular, Menlo, Consolas, \"DejaVu Sans Mono\", monospace",
+            "contrast": 15.73
+          },
+          {
+            "name": "nav count",
+            "text": "1",
+            "color": "rgb(76, 71, 64)",
+            "bg": "rgba(226,216.1,203.6,1)",
+            "fontSize": "12px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 6.54
+          }
+        ],
+        "diagramCount": 28,
+        "tableRows": 92,
+        "tabs": [
+          "training-repo"
+        ]
+      }
+    },
+    {
+      "page": "05-runs-fill",
+      "theme": "dark",
+      "url": "http://127.0.0.1:7830/products/training-repo/p/runs",
+      "issues": [],
+      "checks": {
+        "theme": "dark",
+        "lang": "en",
+        "title": "Runs — training-repo — knowledge wiki",
+        "textSample": "madarch / training-repo 82e487c Ctrl K Fill… Everything Home Entity catalogue Glossary Runs WAITING FOR YOU Problems 393 UNDERSTAND THE PRODUCT Products 1 HOW IT WORKS Directories ",
+        "fontsLoaded": [
+          "Geist",
+          "Geist Mono",
+          "Source Serif 4"
+        ],
+        "fontResources": [
+          "http://127.0.0.1:7830/fonts/GeistVariable.woff2",
+          "http://127.0.0.1:7830/fonts/GeistMonoVariable.woff2",
+          "http://127.0.0.1:7830/fonts/SourceSerif4Variable-Roman.woff2"
+        ],
+        "fontStatus": "loaded",
+        "fontChecks": {
+          "serif": true,
+          "sans": true,
+          "mono": true
+        },
+        "computedFonts": {
+          "body": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+          "h1": "\"Source Serif 4\", Georgia, serif",
+          "code": null
+        },
+        "facetTokens": [
+          {
+            "name": "arch",
+            "text": "#6ca8ff",
+            "soft": "#6ca8ff21",
+            "line": "#6ca8ff61"
+          },
+          {
+            "name": "code",
+            "text": "#4fd19b",
+            "soft": "#4fd19b1f",
+            "line": "#4fd19b57"
+          },
+          {
+            "name": "proc",
+            "text": "#b59cff",
+            "soft": "#b59cff21",
+            "line": "#b59cff5c"
+          },
+          {
+            "name": "key",
+            "text": "#e8ba6b",
+            "soft": "#e8ba6b21",
+            "line": "#e8ba6b5c"
+          },
+          {
+            "name": "risk",
+            "text": "#f28482",
+            "soft": "#f2848221",
+            "line": "#f2848261"
+          }
+        ],
+        "facetBadges": {
+          "count": 0,
+          "words": [],
+          "samples": []
+        },
+        "contrastSamples": [
+          {
+            "name": "h1",
+            "text": "Runs",
+            "color": "rgb(245, 242, 236)",
+            "bg": "rgba(24,22,20,1)",
+            "fontSize": "26px",
+            "fontFamily": "\"Source Serif 4\", Georgia, serif",
+            "contrast": 16.15
+          },
+          {
+            "name": "body paragraph",
+            "text": "Every fill of this product, newest first",
+            "color": "rgb(190, 183, 172)",
+            "bg": "rgba(24,22,20,1)",
+            "fontSize": "14px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 9.07
+          },
+          {
+            "name": "muted",
+            "text": "Dec 16, 2026, 8:11 AM",
+            "color": "rgb(150, 143, 132)",
+            "bg": "rgba(24,22,20,1)",
+            "fontSize": "12.5px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 5.64
+          },
+          {
+            "name": "nav count",
+            "text": "1",
+            "color": "rgb(190, 183, 172)",
+            "bg": "rgba(44.95,38.1,26.09,1)",
+            "fontSize": "12px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 7.52
+          }
+        ],
+        "diagramCount": 24,
+        "tableRows": 0,
+        "tabs": [
+          "Runs"
+        ]
+      }
+    },
+    {
+      "page": "05-runs-fill",
+      "theme": "light",
+      "url": "http://127.0.0.1:7830/products/training-repo/p/runs",
+      "issues": [],
+      "checks": {
+        "theme": "light",
+        "lang": "en",
+        "title": "Runs — training-repo — knowledge wiki",
+        "textSample": "madarch / training-repo 82e487c Ctrl K Fill… Everything Home Entity catalogue Glossary Runs WAITING FOR YOU Problems 393 UNDERSTAND THE PRODUCT Products 1 HOW IT WORKS Directories ",
+        "fontsLoaded": [
+          "Geist",
+          "Geist Mono",
+          "Source Serif 4"
+        ],
+        "fontResources": [
+          "http://127.0.0.1:7830/fonts/GeistVariable.woff2",
+          "http://127.0.0.1:7830/fonts/GeistMonoVariable.woff2",
+          "http://127.0.0.1:7830/fonts/SourceSerif4Variable-Roman.woff2"
+        ],
+        "fontStatus": "loaded",
+        "fontChecks": {
+          "serif": true,
+          "sans": true,
+          "mono": true
+        },
+        "computedFonts": {
+          "body": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+          "h1": "\"Source Serif 4\", Georgia, serif",
+          "code": null
+        },
+        "facetTokens": [
+          {
+            "name": "arch",
+            "text": "#1d5edb",
+            "soft": "#1d5edb14",
+            "line": "#1d5edb4d"
+          },
+          {
+            "name": "code",
+            "text": "#0f7a52",
+            "soft": "#0f7a5217",
+            "line": "#0f7a5247"
+          },
+          {
+            "name": "proc",
+            "text": "#6d3fd6",
+            "soft": "#6d3fd617",
+            "line": "#6d3fd64d"
+          },
+          {
+            "name": "key",
+            "text": "#9a5b0b",
+            "soft": "#9a5b0b1a",
+            "line": "#9a5b0b4d"
+          },
+          {
+            "name": "risk",
+            "text": "#c53030",
+            "soft": "#c5303017",
+            "line": "#c530304d"
+          }
+        ],
+        "facetBadges": {
+          "count": 0,
+          "words": [],
+          "samples": []
+        },
+        "contrastSamples": [
+          {
+            "name": "h1",
+            "text": "Runs",
+            "color": "rgb(24, 22, 20)",
+            "bg": "rgba(250,249,247,1)",
+            "fontSize": "26px",
+            "fontFamily": "\"Source Serif 4\", Georgia, serif",
+            "contrast": 17.15
+          },
+          {
+            "name": "body paragraph",
+            "text": "Every fill of this product, newest first",
+            "color": "rgb(76, 71, 64)",
+            "bg": "rgba(250,249,247,1)",
+            "fontSize": "14px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 8.74
+          },
+          {
+            "name": "muted",
+            "text": "Dec 16, 2026, 8:11 AM",
+            "color": "rgb(107, 101, 93)",
+            "bg": "rgba(250,249,247,1)",
+            "fontSize": "12.5px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 5.48
+          },
+          {
+            "name": "nav count",
+            "text": "1",
+            "color": "rgb(76, 71, 64)",
+            "bg": "rgba(226,216.1,203.6,1)",
+            "fontSize": "12px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 6.54
+          }
+        ],
+        "diagramCount": 24,
+        "tableRows": 0,
+        "tabs": [
+          "Runs"
+        ]
+      }
+    },
+    {
+      "page": "05b-run-detail",
+      "theme": "dark",
+      "url": "http://127.0.0.1:7830/products/training-repo/p/run?run=fill-20261216T070817086Z",
+      "issues": [],
+      "checks": {
+        "theme": "dark",
+        "lang": "en",
+        "title": "Fill run — training-repo — knowledge wiki",
+        "textSample": "madarch / training-repo 82e487c Ctrl K Fill… Everything Home Entity catalogue Glossary Runs WAITING FOR YOU Problems UNDERSTAND THE PRODUCT Products 1 HOW IT WORKS Directories 55 F",
+        "fontsLoaded": [
+          "Geist",
+          "Geist Mono",
+          "Source Serif 4"
+        ],
+        "fontResources": [
+          "http://127.0.0.1:7830/fonts/GeistVariable.woff2",
+          "http://127.0.0.1:7830/fonts/GeistMonoVariable.woff2",
+          "http://127.0.0.1:7830/fonts/SourceSerif4Variable-Roman.woff2"
+        ],
+        "fontStatus": "loaded",
+        "fontChecks": {
+          "serif": true,
+          "sans": true,
+          "mono": true
+        },
+        "computedFonts": {
+          "body": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+          "h1": "\"Source Serif 4\", Georgia, serif",
+          "code": "\"Geist Mono\", ui-monospace, SFMono-Regular, Menlo, Consolas, \"DejaVu Sans Mono\", monospace"
+        },
+        "facetTokens": [
+          {
+            "name": "arch",
+            "text": "#6ca8ff",
+            "soft": "#6ca8ff21",
+            "line": "#6ca8ff61"
+          },
+          {
+            "name": "code",
+            "text": "#4fd19b",
+            "soft": "#4fd19b1f",
+            "line": "#4fd19b57"
+          },
+          {
+            "name": "proc",
+            "text": "#b59cff",
+            "soft": "#b59cff21",
+            "line": "#b59cff5c"
+          },
+          {
+            "name": "key",
+            "text": "#e8ba6b",
+            "soft": "#e8ba6b21",
+            "line": "#e8ba6b5c"
+          },
+          {
+            "name": "risk",
+            "text": "#f28482",
+            "soft": "#f2848221",
+            "line": "#f2848261"
+          }
+        ],
+        "facetBadges": {
+          "count": 0,
+          "words": [],
+          "samples": []
+        },
+        "contrastSamples": [
+          {
+            "name": "h1",
+            "text": "Fill run",
+            "color": "rgb(245, 242, 236)",
+            "bg": "rgba(24,22,20,1)",
+            "fontSize": "26px",
+            "fontFamily": "\"Source Serif 4\", Georgia, serif",
+            "contrast": 16.15
+          },
+          {
+            "name": "body paragraph",
+            "text": "The required parent of kind Tables is mi",
+            "color": "rgb(190, 183, 172)",
+            "bg": "rgba(30,28,25,1)",
+            "fontSize": "14px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 8.55
+          },
+          {
+            "name": "muted",
+            "text": "Dec 16, 08:11 AM · 220 s",
+            "color": "rgb(150, 143, 132)",
+            "bg": "rgba(33,31,28,1)",
+            "fontSize": "12.5px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 5.13
+          },
+          {
+            "name": "code/source",
+            "text": "missing required parent {\"parentKinds\":[",
+            "color": "rgb(245, 242, 236)",
+            "bg": "rgba(19,18,16,1)",
+            "fontSize": "13px",
+            "fontFamily": "\"Geist Mono\", ui-monospace, SFMono-Regular, Menlo, Consolas, \"DejaVu Sans Mono\", monospace",
+            "contrast": 16.76
+          },
+          {
+            "name": "nav count",
+            "text": "1",
+            "color": "rgb(190, 183, 172)",
+            "bg": "rgba(44.95,38.1,26.09,1)",
+            "fontSize": "12px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 7.52
+          }
+        ],
+        "diagramCount": 24,
+        "tableRows": 0,
+        "tabs": [
+          "Fill run"
+        ]
+      }
+    },
+    {
+      "page": "05b-run-detail",
+      "theme": "light",
+      "url": "http://127.0.0.1:7830/products/training-repo/p/run?run=fill-20261216T070817086Z",
+      "issues": [],
+      "checks": {
+        "theme": "light",
+        "lang": "en",
+        "title": "Fill run — training-repo — knowledge wiki",
+        "textSample": "madarch / training-repo 82e487c Ctrl K Fill… Everything Home Entity catalogue Glossary Runs WAITING FOR YOU Problems UNDERSTAND THE PRODUCT Products 1 HOW IT WORKS Directories 55 F",
+        "fontsLoaded": [
+          "Geist",
+          "Geist Mono",
+          "Source Serif 4"
+        ],
+        "fontResources": [
+          "http://127.0.0.1:7830/fonts/GeistVariable.woff2",
+          "http://127.0.0.1:7830/fonts/GeistMonoVariable.woff2",
+          "http://127.0.0.1:7830/fonts/SourceSerif4Variable-Roman.woff2"
+        ],
+        "fontStatus": "loaded",
+        "fontChecks": {
+          "serif": true,
+          "sans": true,
+          "mono": true
+        },
+        "computedFonts": {
+          "body": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+          "h1": "\"Source Serif 4\", Georgia, serif",
+          "code": "\"Geist Mono\", ui-monospace, SFMono-Regular, Menlo, Consolas, \"DejaVu Sans Mono\", monospace"
+        },
+        "facetTokens": [
+          {
+            "name": "arch",
+            "text": "#1d5edb",
+            "soft": "#1d5edb14",
+            "line": "#1d5edb4d"
+          },
+          {
+            "name": "code",
+            "text": "#0f7a52",
+            "soft": "#0f7a5217",
+            "line": "#0f7a5247"
+          },
+          {
+            "name": "proc",
+            "text": "#6d3fd6",
+            "soft": "#6d3fd617",
+            "line": "#6d3fd64d"
+          },
+          {
+            "name": "key",
+            "text": "#9a5b0b",
+            "soft": "#9a5b0b1a",
+            "line": "#9a5b0b4d"
+          },
+          {
+            "name": "risk",
+            "text": "#c53030",
+            "soft": "#c5303017",
+            "line": "#c530304d"
+          }
+        ],
+        "facetBadges": {
+          "count": 0,
+          "words": [],
+          "samples": []
+        },
+        "contrastSamples": [
+          {
+            "name": "h1",
+            "text": "Fill run",
+            "color": "rgb(24, 22, 20)",
+            "bg": "rgba(250,249,247,1)",
+            "fontSize": "26px",
+            "fontFamily": "\"Source Serif 4\", Georgia, serif",
+            "contrast": 17.15
+          },
+          {
+            "name": "body paragraph",
+            "text": "The required parent of kind Tables is mi",
+            "color": "rgb(76, 71, 64)",
+            "bg": "rgba(244,241,236,1)",
+            "fontSize": "14px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 8.17
+          },
+          {
+            "name": "muted",
+            "text": "Dec 16, 08:11 AM · 220 s",
+            "color": "rgb(107, 101, 93)",
+            "bg": "rgba(255,255,255,1)",
+            "fontSize": "12.5px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 5.76
+          },
+          {
+            "name": "code/source",
+            "text": "missing required parent {\"parentKinds\":[",
+            "color": "rgb(24, 22, 20)",
+            "bg": "rgba(242,239,234,1)",
+            "fontSize": "13px",
+            "fontFamily": "\"Geist Mono\", ui-monospace, SFMono-Regular, Menlo, Consolas, \"DejaVu Sans Mono\", monospace",
+            "contrast": 15.73
+          },
+          {
+            "name": "nav count",
+            "text": "1",
+            "color": "rgb(76, 71, 64)",
+            "bg": "rgba(226,216.1,203.6,1)",
+            "fontSize": "12px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 6.54
+          }
+        ],
+        "diagramCount": 24,
+        "tableRows": 0,
+        "tabs": [
+          "Fill run"
+        ]
+      }
+    },
+    {
+      "page": "06-settings",
+      "theme": "dark",
+      "url": "http://127.0.0.1:7830/products/training-repo/p/settings",
+      "issues": [],
+      "checks": {
+        "theme": "dark",
+        "lang": "en",
+        "title": "Product settings — training-repo — knowledge wiki",
+        "textSample": "madarch / training-repo 82e487c Ctrl K Fill… Everything Home Entity catalogue Glossary Runs WAITING FOR YOU Problems 393 UNDERSTAND THE PRODUCT Products 1 HOW IT WORKS Directories ",
+        "fontsLoaded": [
+          "Geist",
+          "Geist Mono",
+          "Source Serif 4"
+        ],
+        "fontResources": [
+          "http://127.0.0.1:7830/fonts/GeistVariable.woff2",
+          "http://127.0.0.1:7830/fonts/GeistMonoVariable.woff2",
+          "http://127.0.0.1:7830/fonts/SourceSerif4Variable-Roman.woff2"
+        ],
+        "fontStatus": "loaded",
+        "fontChecks": {
+          "serif": true,
+          "sans": true,
+          "mono": true
+        },
+        "computedFonts": {
+          "body": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+          "h1": "\"Source Serif 4\", Georgia, serif",
+          "code": "\"Geist Mono\", ui-monospace, SFMono-Regular, Menlo, Consolas, \"DejaVu Sans Mono\", monospace"
+        },
+        "facetTokens": [
+          {
+            "name": "arch",
+            "text": "#6ca8ff",
+            "soft": "#6ca8ff21",
+            "line": "#6ca8ff61"
+          },
+          {
+            "name": "code",
+            "text": "#4fd19b",
+            "soft": "#4fd19b1f",
+            "line": "#4fd19b57"
+          },
+          {
+            "name": "proc",
+            "text": "#b59cff",
+            "soft": "#b59cff21",
+            "line": "#b59cff5c"
+          },
+          {
+            "name": "key",
+            "text": "#e8ba6b",
+            "soft": "#e8ba6b21",
+            "line": "#e8ba6b5c"
+          },
+          {
+            "name": "risk",
+            "text": "#f28482",
+            "soft": "#f2848221",
+            "line": "#f2848261"
+          }
+        ],
+        "facetBadges": {
+          "count": 0,
+          "words": [],
+          "samples": []
+        },
+        "contrastSamples": [
+          {
+            "name": "h1",
+            "text": "Product settings",
+            "color": "rgb(245, 242, 236)",
+            "bg": "rgba(24,22,20,1)",
+            "fontSize": "26px",
+            "fontFamily": "\"Source Serif 4\", Georgia, serif",
+            "contrast": 16.15
+          },
+          {
+            "name": "body paragraph",
+            "text": "How training-repo is set up on this mach",
+            "color": "rgb(190, 183, 172)",
+            "bg": "rgba(24,22,20,1)",
+            "fontSize": "14px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 9.07
+          },
+          {
+            "name": "muted",
+            "text": "Its adapter is installed at /opt/box/bin",
+            "color": "rgb(150, 143, 132)",
+            "bg": "rgba(33,31,28,1)",
+            "fontSize": "12.5px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 5.13
+          },
+          {
+            "name": "code/source",
+            "text": "/work/alx-4320-home/training-repo",
+            "color": "rgb(245, 242, 236)",
+            "bg": "rgba(19,18,16,1)",
+            "fontSize": "13px",
+            "fontFamily": "\"Geist Mono\", ui-monospace, SFMono-Regular, Menlo, Consolas, \"DejaVu Sans Mono\", monospace",
+            "contrast": 16.76
+          },
+          {
+            "name": "nav count",
+            "text": "1",
+            "color": "rgb(190, 183, 172)",
+            "bg": "rgba(44.95,38.1,26.09,1)",
+            "fontSize": "12px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 7.52
+          }
+        ],
+        "diagramCount": 31,
+        "tableRows": 0,
+        "tabs": [
+          "Product settings"
+        ]
+      }
+    },
+    {
+      "page": "06-settings",
+      "theme": "light",
+      "url": "http://127.0.0.1:7830/products/training-repo/p/settings",
+      "issues": [],
+      "checks": {
+        "theme": "light",
+        "lang": "en",
+        "title": "Product settings — training-repo — knowledge wiki",
+        "textSample": "madarch / training-repo 82e487c Ctrl K Fill… Everything Home Entity catalogue Glossary Runs WAITING FOR YOU Problems 393 UNDERSTAND THE PRODUCT Products 1 HOW IT WORKS Directories ",
+        "fontsLoaded": [
+          "Geist",
+          "Geist Mono",
+          "Source Serif 4"
+        ],
+        "fontResources": [
+          "http://127.0.0.1:7830/fonts/GeistVariable.woff2",
+          "http://127.0.0.1:7830/fonts/GeistMonoVariable.woff2",
+          "http://127.0.0.1:7830/fonts/SourceSerif4Variable-Roman.woff2"
+        ],
+        "fontStatus": "loaded",
+        "fontChecks": {
+          "serif": true,
+          "sans": true,
+          "mono": true
+        },
+        "computedFonts": {
+          "body": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+          "h1": "\"Source Serif 4\", Georgia, serif",
+          "code": "\"Geist Mono\", ui-monospace, SFMono-Regular, Menlo, Consolas, \"DejaVu Sans Mono\", monospace"
+        },
+        "facetTokens": [
+          {
+            "name": "arch",
+            "text": "#1d5edb",
+            "soft": "#1d5edb14",
+            "line": "#1d5edb4d"
+          },
+          {
+            "name": "code",
+            "text": "#0f7a52",
+            "soft": "#0f7a5217",
+            "line": "#0f7a5247"
+          },
+          {
+            "name": "proc",
+            "text": "#6d3fd6",
+            "soft": "#6d3fd617",
+            "line": "#6d3fd64d"
+          },
+          {
+            "name": "key",
+            "text": "#9a5b0b",
+            "soft": "#9a5b0b1a",
+            "line": "#9a5b0b4d"
+          },
+          {
+            "name": "risk",
+            "text": "#c53030",
+            "soft": "#c5303017",
+            "line": "#c530304d"
+          }
+        ],
+        "facetBadges": {
+          "count": 0,
+          "words": [],
+          "samples": []
+        },
+        "contrastSamples": [
+          {
+            "name": "h1",
+            "text": "Product settings",
+            "color": "rgb(24, 22, 20)",
+            "bg": "rgba(250,249,247,1)",
+            "fontSize": "26px",
+            "fontFamily": "\"Source Serif 4\", Georgia, serif",
+            "contrast": 17.15
+          },
+          {
+            "name": "body paragraph",
+            "text": "How training-repo is set up on this mach",
+            "color": "rgb(76, 71, 64)",
+            "bg": "rgba(250,249,247,1)",
+            "fontSize": "14px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 8.74
+          },
+          {
+            "name": "muted",
+            "text": "Its adapter is installed at /opt/box/bin",
+            "color": "rgb(107, 101, 93)",
+            "bg": "rgba(255,255,255,1)",
+            "fontSize": "12.5px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 5.76
+          },
+          {
+            "name": "code/source",
+            "text": "/work/alx-4320-home/training-repo",
+            "color": "rgb(24, 22, 20)",
+            "bg": "rgba(242,239,234,1)",
+            "fontSize": "13px",
+            "fontFamily": "\"Geist Mono\", ui-monospace, SFMono-Regular, Menlo, Consolas, \"DejaVu Sans Mono\", monospace",
+            "contrast": 15.73
+          },
+          {
+            "name": "nav count",
+            "text": "1",
+            "color": "rgb(76, 71, 64)",
+            "bg": "rgba(226,216.1,203.6,1)",
+            "fontSize": "12px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 6.54
+          }
+        ],
+        "diagramCount": 31,
+        "tableRows": 0,
+        "tabs": [
+          "Product settings"
+        ]
+      }
+    },
+    {
+      "page": "06b-sources-repositories",
+      "theme": "dark",
+      "url": "http://127.0.0.1:7830/products/training-repo/p/sources",
+      "issues": [],
+      "checks": {
+        "theme": "dark",
+        "lang": "en",
+        "title": "Sources — training-repo — knowledge wiki",
+        "textSample": "madarch / training-repo 82e487c Ctrl K Fill… Everything Home Entity catalogue Glossary Runs WAITING FOR YOU Problems 393 UNDERSTAND THE PRODUCT Products 1 HOW IT WORKS Directories ",
+        "fontsLoaded": [
+          "Geist",
+          "Geist Mono",
+          "Source Serif 4"
+        ],
+        "fontResources": [
+          "http://127.0.0.1:7830/fonts/GeistVariable.woff2",
+          "http://127.0.0.1:7830/fonts/GeistMonoVariable.woff2",
+          "http://127.0.0.1:7830/fonts/SourceSerif4Variable-Roman.woff2"
+        ],
+        "fontStatus": "loaded",
+        "fontChecks": {
+          "serif": true,
+          "sans": true,
+          "mono": true
+        },
+        "computedFonts": {
+          "body": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+          "h1": "\"Source Serif 4\", Georgia, serif",
+          "code": null
+        },
+        "facetTokens": [
+          {
+            "name": "arch",
+            "text": "#6ca8ff",
+            "soft": "#6ca8ff21",
+            "line": "#6ca8ff61"
+          },
+          {
+            "name": "code",
+            "text": "#4fd19b",
+            "soft": "#4fd19b1f",
+            "line": "#4fd19b57"
+          },
+          {
+            "name": "proc",
+            "text": "#b59cff",
+            "soft": "#b59cff21",
+            "line": "#b59cff5c"
+          },
+          {
+            "name": "key",
+            "text": "#e8ba6b",
+            "soft": "#e8ba6b21",
+            "line": "#e8ba6b5c"
+          },
+          {
+            "name": "risk",
+            "text": "#f28482",
+            "soft": "#f2848221",
+            "line": "#f2848261"
+          }
+        ],
+        "facetBadges": {
+          "count": 0,
+          "words": [],
+          "samples": []
+        },
+        "contrastSamples": [
+          {
+            "name": "h1",
+            "text": "Sources",
+            "color": "rgb(245, 242, 236)",
+            "bg": "rgba(24,22,20,1)",
+            "fontSize": "26px",
+            "fontFamily": "\"Source Serif 4\", Georgia, serif",
+            "contrast": 16.15
+          },
+          {
+            "name": "body paragraph",
+            "text": "The documents the product is described b",
+            "color": "rgb(190, 183, 172)",
+            "bg": "rgba(24,22,20,1)",
+            "fontSize": "14px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 9.07
+          },
+          {
+            "name": "muted",
+            "text": "On this machine",
+            "color": "rgb(150, 143, 132)",
+            "bg": "rgba(33,31,28,1)",
+            "fontSize": "11px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 5.13
+          },
+          {
+            "name": "nav count",
+            "text": "1",
+            "color": "rgb(190, 183, 172)",
+            "bg": "rgba(44.95,38.1,26.09,1)",
+            "fontSize": "12px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 7.52
+          }
+        ],
+        "diagramCount": 24,
+        "tableRows": 0,
+        "tabs": [
+          "Sources"
+        ]
+      }
+    },
+    {
+      "page": "06b-sources-repositories",
+      "theme": "light",
+      "url": "http://127.0.0.1:7830/products/training-repo/p/sources",
+      "issues": [],
+      "checks": {
+        "theme": "light",
+        "lang": "en",
+        "title": "Sources — training-repo — knowledge wiki",
+        "textSample": "madarch / training-repo 82e487c Ctrl K Fill… Everything Home Entity catalogue Glossary Runs WAITING FOR YOU Problems 393 UNDERSTAND THE PRODUCT Products 1 HOW IT WORKS Directories ",
+        "fontsLoaded": [
+          "Geist",
+          "Geist Mono",
+          "Source Serif 4"
+        ],
+        "fontResources": [
+          "http://127.0.0.1:7830/fonts/GeistVariable.woff2",
+          "http://127.0.0.1:7830/fonts/GeistMonoVariable.woff2",
+          "http://127.0.0.1:7830/fonts/SourceSerif4Variable-Roman.woff2"
+        ],
+        "fontStatus": "loaded",
+        "fontChecks": {
+          "serif": true,
+          "sans": true,
+          "mono": true
+        },
+        "computedFonts": {
+          "body": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+          "h1": "\"Source Serif 4\", Georgia, serif",
+          "code": null
+        },
+        "facetTokens": [
+          {
+            "name": "arch",
+            "text": "#1d5edb",
+            "soft": "#1d5edb14",
+            "line": "#1d5edb4d"
+          },
+          {
+            "name": "code",
+            "text": "#0f7a52",
+            "soft": "#0f7a5217",
+            "line": "#0f7a5247"
+          },
+          {
+            "name": "proc",
+            "text": "#6d3fd6",
+            "soft": "#6d3fd617",
+            "line": "#6d3fd64d"
+          },
+          {
+            "name": "key",
+            "text": "#9a5b0b",
+            "soft": "#9a5b0b1a",
+            "line": "#9a5b0b4d"
+          },
+          {
+            "name": "risk",
+            "text": "#c53030",
+            "soft": "#c5303017",
+            "line": "#c530304d"
+          }
+        ],
+        "facetBadges": {
+          "count": 0,
+          "words": [],
+          "samples": []
+        },
+        "contrastSamples": [
+          {
+            "name": "h1",
+            "text": "Sources",
+            "color": "rgb(24, 22, 20)",
+            "bg": "rgba(250,249,247,1)",
+            "fontSize": "26px",
+            "fontFamily": "\"Source Serif 4\", Georgia, serif",
+            "contrast": 17.15
+          },
+          {
+            "name": "body paragraph",
+            "text": "The documents the product is described b",
+            "color": "rgb(76, 71, 64)",
+            "bg": "rgba(250,249,247,1)",
+            "fontSize": "14px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 8.74
+          },
+          {
+            "name": "muted",
+            "text": "On this machine",
+            "color": "rgb(107, 101, 93)",
+            "bg": "rgba(255,255,255,1)",
+            "fontSize": "11px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 5.76
+          },
+          {
+            "name": "nav count",
+            "text": "1",
+            "color": "rgb(76, 71, 64)",
+            "bg": "rgba(226,216.1,203.6,1)",
+            "fontSize": "12px",
+            "fontFamily": "Geist, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+            "contrast": 6.54
+          }
+        ],
+        "diagramCount": 24,
+        "tableRows": 0,
+        "tabs": [
+          "Sources"
+        ]
+      }
+    },
+    {
+      "page": "07-sign-in",
+      "theme": "both",
+      "url": "http://127.0.0.1:7830/login",
+      "issues": [],
+      "checks": {
+        "status": 200,
+        "text": "Sign in to Madarch Sign in to this Madarch copy on this browser. Sign in",
+        "htmlLen": 1364,
+        "buttons": [
+          "Sign in"
+        ],
+        "inputs": 0
+      }
+    }
+  ],
+  "interactions": {
+    "themeToggle": {
+      "found": true,
+      "before": "dark",
+      "after": "light",
+      "marker": "kept",
+      "href": "http://127.0.0.1:7830/products/training-repo/",
+      "afterWait": "light"
+    },
+    "catalogueSearch": {
+      "marker": "kept",
+      "activeTag": "INPUT",
+      "activeTestId": "catalogue-search",
+      "activeValue": "file",
+      "url": "/products/training-repo/p/catalogue?q=file",
+      "navEntries": 1,
+      "rows": 43,
+      "total": "Showing 43 of 507 kinds · 361 records"
+    },
+    "catalogueToggle": {
+      "marker": "kept",
+      "url": "/products/training-repo/p/catalogue?q=file&records=1",
+      "navEntries": 1,
+      "pressed": "true"
+    },
+    "entityTabs": {
+      "count": 4,
+      "labels": [
+        "db-schema.ts",
+        "Overview",
+        "History",
+        "Co-change"
+      ]
+    },
+    "entityTabSwitch": {
+      "marker": "kept",
+      "selected": [
+        "db-schema.ts",
+        "History"
+      ],
+      "activePanel": "HistoryDateAuthorMessageDec 16, 2026ALX-4320 BoxAdd a TypeScript schema fixture for the v4 database acceptance pages",
+      "url": "/products/training-repo/e/code.file/692821ad-0d07-5f63-8d59-a4eee1fd88e4",
+      "navEntries": 1,
+      "headers": [
+        "db-schema.ts"
+      ]
+    },
+    "repositoryPage": {
+      "iframes": [],
+      "diagrams": 0,
+      "tableRows": 92,
+      "treemap": 47
+    },
+    "tableSort": {
+      "marker": "kept",
+      "url": "/products/training-repo/e/code.repository/10fe41f4-692b-5dd1-b3c7-2625f1849ae4",
+      "navEntries": 1,
+      "rows": 92
+    },
+    "runsPage": {
+      "text": "madarch\n/\ntraining-repo\n82e487c\nCtrl K\nFill…\nEverything\nHome\nEntity catalogue\nGlossary\nRuns\nWAITING FOR YOU\nProblems\n393\nUNDERSTAND THE PRODUCT\nProducts\n1\nHOW IT WORKS\nDirectories\n55\nFiles\n116\nPackages\n12\nRepositories\n1\nPEOPLE AND HISTORY\nAuthors\n4\nCommits\n73\nPeople\n1\nSources\nProduct settings\nRuns\nRuns\nRuns\n\nEvery fill of this product, newest first. Open a run to see its progress, its result and i",
+      "links": [
+        "/products/training-repo/p/runs",
+        "/products/training-repo/p/run?run=fill-20261216T070817086Z",
+        "/products/training-repo/p/run?run=fill-20261216T055202598Z",
+        "/products/training-repo/p/run?run=fill-20261216T055046714Z",
+        "/products/training-repo/p/run?run=fill-20261216T054931328Z",
+        "/products/training-repo/p/run?run=fill-20261216T054812791Z",
+        "/products/training-repo/p/run?run=fill-20261216T052951625Z"
+      ],
+      "buttons": [
+        "Fill…",
+        "Everything",
+        "Runs",
+        "Choose what to fill"
+      ]
+    },
+    "runDetail": {
+      "marker": "kept",
+      "url": "/products/training-repo/p/run?run=fill-20261216T070817086Z",
+      "navEntries": 1,
+      "heading": "Fill run",
+      "problemCount": [
+        "Problems",
+        "code.author/c2bf17d5-7760-5393-a6e2-d964e0f764f8"
+      ],
+      "text": "madarch / training-repo 82e487c Ctrl K Fill… Everything Home Entity catalogue Glossary Runs WAITING FOR YOU Problems UNDERSTAND THE PRODUCT Products 1 HOW IT WORKS Directories 55 Files 116 Packages 12 Repositories 1 PEOPLE AND HISTORY Authors 4 Commits 73 People 1 Sources Product settings Fill run F"
+    }
+  },
+  "consoleErrors": [
+    "[05-runs-fill] Failed to load resource: the server responded with a status of 400 (Bad Request)"
+  ],
+  "failedRequests": [],
+  "httpErrors": [
+    "[05-runs-fill] 400 http://127.0.0.1:7830/products/training-repo/api/fill-plans"
+  ]
+}
