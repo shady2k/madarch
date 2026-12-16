@@ -1,7 +1,7 @@
 /**
  * The shadcn/ui Skeleton: a quiet pulsing bar that stands where text will be,
- * in the wiki's own surface token. It is decoration: the region it sits in
- * says it is busy.
+ * in the wiki's own surface token. It is decorative by default and can
+ * carry a role or accessible label for a loading state.
  */
 import type { HTMLAttributes } from 'react';
 import { cn } from '@/lib/utils.js';
@@ -23,5 +23,6 @@ const shapes: Record<SkeletonShape, string> = {
 };
 
 export function Skeleton({ className, shape, ...props }: HTMLAttributes<HTMLDivElement> & { shape?: SkeletonShape }) {
-  return <div aria-hidden="true" className={cn('ui-skeleton max-w-full animate-pulse rounded-[var(--radius-row)] bg-[var(--surface-active)] motion-reduce:animate-none', shape !== undefined && shapes[shape], className)} {...props} />;
+  const decorative = props.role === undefined && props['aria-label'] === undefined;
+  return <div aria-hidden={decorative ? true : undefined} className={cn('ui-skeleton max-w-full animate-pulse rounded-[var(--radius-row)] bg-[var(--surface-active)] motion-reduce:animate-none', shape !== undefined && shapes[shape], className)} {...props} />;
 }

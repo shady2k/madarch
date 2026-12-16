@@ -92,7 +92,7 @@ function change(vertexUid: string) {
 }
 
 const activeRun = {
-  runId: 'sample-fill', state: 'running', phase: 'running', final: false, startedAt: new Date(Date.now() - 42000).toISOString(),
+  runId: 'sample-fill', state: 'running', phase: 'running', final: false, startedAt: moment,
   updatedAt: moment, finishedAt: null, elapsedMs: 42000, remainingMs: null, vertex: null,
   selected: plan.selectedKinds, order: plan.order, groups: [], publishedUnits: 1, events: [], records: 3, agentUsage: null,
   units: [{ unitId: 'files', stage: 'publish', scope: file, status: 'succeeded', phase: 'succeeded', generation: 1, attempts: 1 }],

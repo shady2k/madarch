@@ -54,8 +54,8 @@ export const FileSource = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivEleme
 /** A diagram's zoom bar: the controls that scale the picture, above its frame. */
 export function DiagramZoomBar({ className, ...props }: HTMLAttributes<HTMLDivElement>) { return <div className={cn('dg-zoom-bar', className)} {...props} />; }
 
-export function DiagramSheet(props: HTMLAttributes<HTMLDivElement>) {
-  return <div className="diagram-sheet" {...props} />;
+export function DiagramSheet({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
+  return <div className={cn('diagram-sheet', className)} {...props} />;
 }
 
 /** The frame owns the full-screen control and reports when a picture is being drawn. */

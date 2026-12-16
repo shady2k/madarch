@@ -59,7 +59,7 @@ export function SignIn({ code, next }: { readonly code: string | null; readonly 
         </CardHeader>
         {action !== undefined && <CardContent>
           <Form aria-busy={pending || undefined} onSubmit={(event) => { event.preventDefault(); action(); }}>
-            <Stack gap={3}>
+            <Stack grid gap={3}>
               {failed && <Alert variant="problem"><AlertDescription>{code !== null ? t('signIn.failed') : t('signIn.localFailed')}</AlertDescription></Alert>}
               <Button type="submit" variant="default" size="default" fit disabled={pending} disabledReason={t('signIn.pending')}>{t('signIn.button')}</Button>
             </Stack>
