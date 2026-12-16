@@ -1288,7 +1288,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
           const receipt = `submit-${createHash('sha256').update(canonicalJson(body)).digest('hex')}`;
           let wrote = false;
           type Commit = Awaited<ReturnType<AgentSubmissionHost['commit']>>;
-          const answer = await execute<Pick<Commit, 'written' | 'uids' | 'rejected' | 'items' | 'end' | 'retractionsDropped'>>(id, receipt, body, async tx => {
+          const answer = await execute<Omit<Commit, 'receipt' | 'duplicate'>>(id, receipt, body, async (tx, context) => {
             if (batch?.replayOnly) throw new SubmissionRefused('This unit already has a final marker.');
             wrote = true;
             const acceptedFacts = (operation.vertices?.length ?? 0) + (operation.edges?.length ?? 0);
@@ -1301,8 +1301,9 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
               const uid = uidIndex === undefined ? undefined : uids[uidIndex];
               return uid === undefined ? item : { ...item, uid };
             });
-            return { written, uids, rejected: batch.rejected, items, acceptedFacts,
-              ...(batch.end === undefined ? {} : { end: batch.end, retractionsDropped: batch.retractionsDropped ?? 0 }),
+            return { requestId: context.operationUid, written, uids, rejected: batch.rejected, items, acceptedFacts,
+              retractionsHeld: batch.retractionsHeld ?? 0, retractionsDropped: batch.retractionsDropped ?? 0,
+              ...(batch.end === undefined ? {} : { end: batch.end }),
             };
           }, [], true);
           if (wrote) countWrites(checked, operation);
@@ -1515,8 +1516,13 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   if (agentGraph !== undefined && process.env.MADARCH_FILL_SANDBOX === 'off') {
     progress?.('Fill agent confinement was explicitly disabled (MADARCH_FILL_SANDBOX=off).');
   }
-  const summary = agentGraph === undefined ? undefined : await withSpan('fill.agent.startup', {}, async () =>
-    await agentSummary(wiring.manifest, unit.kind, agentGraph.reads, snapshots, product, wiring.language)).catch(async error => {
+  const summary = agentGraph === undefined ? undefined : await withSpan('fill.agent.startup', {}, async () => {
+    const [guide, unfinished] = await Promise.all([
+      agentSummary(wiring.manifest, unit.kind, agentGraph.reads, snapshots, product, wiring.language),
+      submission!.unfinished(),
+    ]);
+    return unfinished.length === 0 ? guide : `${guide}\n\nCorrect these unfinished submissions using their factId.\n${JSON.stringify(unfinished)}`;
+  }).catch(async error => {
       await agentGraph.close();
       rmSync(workRoot, { recursive: true, force: true });
       phases?.close();

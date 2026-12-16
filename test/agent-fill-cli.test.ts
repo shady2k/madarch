@@ -24,6 +24,8 @@ import { answerMembership } from '../src/fill/read-record.js';
 import { executeGraphql } from '../src/graph/graphql-execute.js';
 import { byCodePoint } from '../src/model/order.js';
 import { readProgress, readRunPauseSetting, readUnitReads } from '../src/graph/fill-orchestration.js';
+import { readUnitGraphUidIn } from '../src/graph/fill-state.js';
+import { readUnitSubmissionReceipts } from '../src/graph/operation-host.js';
 import { fixtureGraphContract as readPinnedGraphContract } from './fill-publication-fixture.js';
 import { readAgentUsageRows } from '../src/adapters/agent-usage.js';
 import { readKinds } from '../src/product/manifest/kinds.js';
@@ -688,6 +690,19 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
       expect(diagnostics[3]?.summary).toContain('/evidence/quote');
       expect(diagnostics[4]?.summary).toContain('complete UTF-8 JSON');
       expect(partial?.summary).toContain('cancelled');
+      const unit = run.units.find(row => row.unitId === 'plugin-turns/agent-fill:domain')!;
+      const unitUid = await owner.transaction('snapshot', tx => readUnitGraphUidIn(tx, unit.unitId, unit.generation));
+      const receipts = await readUnitSubmissionReceipts(owner, unitUid!);
+      const answers = receipts.map(row => row.answer as {
+        requestId: string; confirmationOrder: number;
+        items: { status: string; factId: string; uid?: string }[];
+      });
+      expect(new Set(answers.map(answer => answer.requestId)).size).toBe(answers.length);
+      expect(new Set(answers.map(answer => answer.confirmationOrder)).size).toBe(answers.length);
+      const items = answers.flatMap(answer => answer.items);
+      expect(items.filter(item => item.status === 'accepted')).toHaveLength(4);
+      expect(items).toContainEqual(expect.objectContaining({ status: 'accepted', factId: expect.any(String), uid: expect.any(String) }));
+      expect(items).toContainEqual(expect.objectContaining({ status: 'rejected', factId: expect.any(String) }));
     } finally {
       await owner.close();
     }

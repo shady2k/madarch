@@ -173,10 +173,11 @@ describe('submit_result commits a batch before its ack', () => {
     const restarted = createAgentSubmission(host);
     expect((await restarted.submit({ vertices: [{ ...vertex, factId: secondId, key: { id: 'b' } }] })).answer)
       .toMatchObject({ items: [{ factId: secondId, status: 'accepted' }] });
-    expect(restarted.read().dropped).toHaveLength(1);
+    expect(await restarted.unfinished()).toMatchObject([{ factId: firstId }]);
     expect((await restarted.submit({ vertices: [{ ...vertex, factId: firstId, key: { id: 'c' } }] })).answer)
       .toMatchObject({ items: [{ factId: firstId, status: 'accepted' }] });
     const recovered = createAgentSubmission(host);
+    expect(await recovered.unfinished()).toEqual([]);
     expect((await recovered.submit(badSecond)).answer).toMatchObject({
       duplicate: true, items: [{ status: 'accepted' }, { factId: secondId, status: 'rejected' }],
     });
