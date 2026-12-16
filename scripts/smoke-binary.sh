@@ -8,6 +8,7 @@
 # Usage: scripts/smoke-binary.sh <binary>
 set -eu
 BINARY=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
+REPO=$(cd "$(dirname "$0")/.." && pwd)
 TMP=$(mktemp -d)
 trap '"$BINARY" stop --home "$TMP/home" >/dev/null 2>&1 || true; rm -rf "$TMP"' EXIT
 "$BINARY" version
@@ -20,6 +21,11 @@ cat "$TMP/init.txt"
 URL=$(tail -n 1 "$TMP/init.txt" | sed -n 's/.*"url":"\([^"]*\)".*/\1/p')
 case "$URL" in "http://127.0.0.1:$PORT/products/"*) ;; *) echo "madarch init printed no product address on port $PORT: $URL" >&2; exit 1 ;; esac
 ROOT="http://127.0.0.1:$PORT/"
+# The plugin check is a local operation: it needs a personal CLI credential, and the profile stays in this run's
+# scratch folder.
+CONFIG="$TMP/config"
+XDG_CONFIG_HOME="$CONFIG" "$BINARY" login --home "$TMP/home" --no-open > "$TMP/cli-link.txt"
+XDG_CONFIG_HOME="$CONFIG" "$BINARY" auth login --api-url "$ROOT" < "$TMP/cli-link.txt" >/dev/null
 # The wiki's HTTP surface answers only a signed-in reader: exchange the one-time
 # link the installed command prints for the session cookie a browser carries.
 (umask 077; "$BINARY" login --home "$TMP/home" --no-open > "$TMP/login.txt")
@@ -61,6 +67,21 @@ until owner_request -L "${URL}api/status" > "$TMP/status.json" 2>/dev/null && gr
   [ "$n" -lt 300 ] || { echo "the product's api/status never answered a manifest that is not-filled at $URL" >&2; cat "$TMP/status.json" 2>/dev/null || true; exit 1; }
   sleep 0.1
 done
+# The built binary runs under its own embedded interpreter; a plugin the release ships pins that same bun, so the
+# conformance check of one shipped plugin proves the binary does not refuse its own plugins with interpreter-pin.
+# The smoke machine has no delegated cgroup, so the one-off check uses the documented operator override: protocol and
+# closure checks still apply, and nothing is published.
+PLUGIN_CHECK="$TMP/plugin-check.json"
+if ! XDG_CONFIG_HOME="$CONFIG" MADARCH_PLUGIN_SANDBOX=off "$BINARY" plugin check "$REPO/plugins/glossary" --api-url "$ROOT" --json > "$PLUGIN_CHECK"; then
+  echo "the built binary refused the shipped plugin plugins/glossary:" >&2
+  cat "$PLUGIN_CHECK" >&2 || true
+  exit 1
+fi
+if ! grep -q '"ok":true' "$PLUGIN_CHECK"; then
+  echo "the built binary's check of the shipped plugin plugins/glossary did not pass:" >&2
+  cat "$PLUGIN_CHECK" >&2 || true
+  exit 1
+fi
 owner_request -L "$ROOT" > "$TMP/root.html"
 owner_request -L "$URL" | grep -q '<div id="root"' || { echo "the product page at $URL is not the wiki app's HTML" >&2; exit 1; }
-echo "smoke passed: root, $URL""api/status (manifest not-filled) and the wiki page answered"
+echo "smoke passed: root, $URL""api/status (manifest not-filled), the wiki page and the plugin check answered"
