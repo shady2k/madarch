@@ -400,7 +400,7 @@ describe('where madarch installs its agents', () => {
     const claude = ACP_ADAPTERS.find((adapter) => adapter.id === 'claude-code')!;
     expect(adapterInstallCommand(claude, '/opt/madarch/agents/claude-code')).toBe('npm install --prefix /opt/madarch/agents/claude-code @agentclientprotocol/claude-agent-acp@0.93.0');
     const omp = ACP_ADAPTERS.find((adapter) => adapter.id === 'omp')!;
-    expect(adapterInstallCommand(omp, '/opt/madarch/agents/omp')).toBe('npm install --prefix /opt/madarch/agents/omp @oh-my-pi/pi-coding-agent@18.12.6');
+    expect(adapterInstallCommand(omp, '/opt/madarch/agents/omp')).toBe('npm install --prefix /opt/madarch/agents/omp @oh-my-pi/pi-coding-agent@19.5.1');
   });
 
   test('a folder the environment gave a space is quoted, so the shell hands npm one --prefix', () => {
@@ -494,9 +494,9 @@ describe('the catalogue names the documented adapters', () => {
     expect(byId.get('omp')?.launches).toEqual([{
       binary: 'omp',
       args: ['acp'],
-      fillProfile: { platform: 'linux', version: '18.12.6', mode: { id: 'mode', value: 'default' } },
+      fillProfile: { platform: 'linux', version: '19.5.1', mode: { id: 'mode', value: 'default' } },
     }]);
-    expect(byId.get('omp')?.install).toMatchObject({ kind: 'npm', package: '@oh-my-pi/pi-coding-agent', version: '18.12.6' });
+    expect(byId.get('omp')?.install).toMatchObject({ kind: 'npm', package: '@oh-my-pi/pi-coding-agent', version: '19.5.1' });
     expect(byId.get('opencode')?.launches).toEqual([{ binary: 'opencode', args: ['acp'] }]);
     expect(byId.get('opencode')?.install).toMatchObject({ kind: 'npm', package: 'opencode-ai', version: '1.19.4' });
     expect(byId.get('pi')?.install).toMatchObject({ kind: 'npm', package: 'pi-acp', version: '0.0.34' });

@@ -7,7 +7,8 @@ import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { AcpSession } from '../src/fill/acp.js';
+import { AcpFillProfileRefusal, type AcpSession } from '../src/fill/acp.js';
+import { UnitBoundStop } from '../src/fill/unit-bound.js';
 import { PluginAgentBridge } from '../src/plugin/agent.js';
 import { englishOnly, isLocaleMap } from '../src/plugin/english-task.js';
 import type { PluginContractDeclaration } from '../src/plugin/protocol.js';
@@ -141,4 +142,18 @@ test("the meaning madarch builds from a starter kind's two languages is the Engl
   // the field itself rather than another language.
   expect(agentMeaningOf({ descriptions: { ru: 'Область.' } }, { name: 'note', binding: { kind: 'agent', description: 'The note.' } })).toBe('The note.');
   expect(agentMeaningOf({ descriptions: { ru: 'Область.' } }, { name: 'note' })).toBe('note');
+});
+
+
+test('a deterministic profile refusal preserves its diagnostic as a permanent unit stop', async () => {
+  const diagnostic = 'Fill profile refused for fixture: requires 19.5.1; initialize reported 19.5.2.';
+  let attempts = 0;
+  const bridge = new PluginAgentBridge({ prompt: 'Fill the kind.', roots: ['.'] }, {
+    adapter: { id: 'fixture', command: 'fixture' },
+    connect: async () => { attempts++; throw new AcpFillProfileRefusal(diagnostic); },
+  }, { files: async () => [], value: async () => null }, outputs);
+  const failure = await bridge.run('agent-fill:domain', domainTask()).catch((error: unknown) => error);
+  expect(failure).toBeInstanceOf(UnitBoundStop);
+  expect((failure as Error).message).toBe(diagnostic);
+  expect(attempts).toBe(1);
 });

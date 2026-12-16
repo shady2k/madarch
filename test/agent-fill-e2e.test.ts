@@ -63,7 +63,7 @@ const tool = async (name, args) => (await invoke(name, args)).data;
 const files = ${JSON.stringify(DECISIONS)};
 createInterface({ input: process.stdin }).on('line', async (line) => {
   const m = JSON.parse(line);
-  if (m.method === 'initialize') send({ id: m.id, result: { protocolVersion: 1, agentInfo: { name: 'Fixture', version: '18.12.6' }, agentCapabilities: {} } });
+  if (m.method === 'initialize') send({ id: m.id, result: { protocolVersion: 1, agentInfo: { name: 'Fixture', version: '19.5.1' }, agentCapabilities: {} } });
   if (m.method === 'session/new') {
     send({ id: m.id, result: { sessionId: 'decision-session', modes: { currentModeId: 'default', availableModes: [{ id: 'default', name: 'Default' }] }, models: { currentModelId: 'fixture-model', availableModels: [{ modelId: 'fixture-model', name: 'Fixture model' }] } } });
   }
@@ -248,7 +248,7 @@ createInterface({ input: process.stdin }).on('line', async line => {
   const message = JSON.parse(line);
   const params = message.params ?? {};
   let result;
-  if (message.method === 'initialize') result = { protocolVersion: 1, agentInfo: { name: 'Fixture', version: ${JSON.stringify(agent === 'omp' ? '18.12.6' : '0.93.0')} }, agentCapabilities: {} };
+  if (message.method === 'initialize') result = { protocolVersion: 1, agentInfo: { name: 'Fixture', version: ${JSON.stringify(agent === 'omp' ? '19.5.1' : '0.93.0')} }, agentCapabilities: {} };
   else if (message.method === 'session/new') result = {
     sessionId: 'glossary', modes: { currentModeId: 'default', availableModes: [{ id: 'default', name: 'Default' }] }, models: { currentModelId: model, availableModels: models },
   };

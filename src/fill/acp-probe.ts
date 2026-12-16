@@ -124,7 +124,7 @@ export interface AcpAdapterCatalogueEntry {
 
 const CODEX_ADAPTER_VERSION = '2.2.2';
 const CLAUDE_ADAPTER_VERSION = '0.93.0';
-const OMP_ADAPTER_VERSION = '18.12.6';
+const OMP_ADAPTER_VERSION = '19.5.1';
 
 /** The agents the fill considers, in the order a report lists them. */
 export const ACP_ADAPTERS: readonly AcpAdapterCatalogueEntry[] = [
@@ -242,7 +242,7 @@ export const ACP_ADAPTERS: readonly AcpAdapterCatalogueEntry[] = [
       environment: ['ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL', 'OPENAI_API_KEY', 'OPENAI_BASE_URL', 'OPENROUTER_API_KEY',
         'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GIGACHAT_CREDENTIALS', 'GIGACHAT_SCOPE'],
     },
-    evidence: 'Measured on the pod: omp 18.12.6 installed from npm answers an initialize handshake with protocolVersion 1 (omp 18.10.4 on the owner\'s machine the same); `omp --help` names `acp  Run omp as an ACP (Agent Client Protocol) server over stdio`. omp is not in the ACP registry.',
+    evidence: '2026-12-17: npm installed omp 19.5.1; its production bwrap profile passed initialize (protocol 1, loadSession) and the shell/CLI fixture with Bun 1.4.4. Earlier live verification reported usage. Bun 1.4.4 or newer is required by omp.',
   },
   {
     id: 'opencode',
