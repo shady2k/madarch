@@ -14,7 +14,7 @@ export function PageHeadline({ className, ...props }: HTMLAttributes<HTMLDivElem
   return <div className={cn('page-headline', className)} {...props} />;
 }
 export function PageTitle({ className, ...props }: HTMLAttributes<HTMLHeadingElement>) {
-  return <h1 className={cn('text-title', className)} {...props} />;
+  return <h1 className={cn('text-title [font-family:var(--font-serif)]', className)} {...props} />;
 }
 /** A page's title with the path it stands at under it: the title is the file's name, the path its quiet line. */
 export function PageHeading({ path, children, className, ...props }: HTMLAttributes<HTMLDivElement> & { readonly path?: string }) {
@@ -22,7 +22,7 @@ export function PageHeading({ path, children, className, ...props }: HTMLAttribu
 }
 /** A section's title; it may shrink in its row (`narrow`) and name a group the way the reader's own list does (`capitalize`). */
 export function SectionTitle({ narrow = false, capitalize = false, className, ...props }: HTMLAttributes<HTMLHeadingElement> & { narrow?: boolean; capitalize?: boolean }) {
-  return <h2 className={cn('text-h2', narrow && 'min-w-0', capitalize && 'first-letter:uppercase', className)} {...props} />;
+  return <h2 className={cn('text-h2 [font-family:var(--font-serif)]', narrow && 'min-w-0', capitalize && 'first-letter:uppercase', className)} {...props} />;
 }
 /**
  * A paragraph of a page's own text: its tone (`secondary` for an introduction, `muted` for a quiet note), its size, the
@@ -106,10 +106,10 @@ const STACK_JUSTIFY = { start: 'justify-start', center: 'justify-center', betwee
 
 /** Shared semantic layout for reading pages and form fields. */
 export const STACK_LAYOUT = { reading: 'reading', navigation: 'navigation', shell: 'shell' } as const;
-export const INLINE_ALIGN = { baseline: 'baseline' } as const;
 const stackLayouts = {
   // A command page's sections: one column, a gap between the cards.
   page: 'grid min-w-0 gap-4',
+  metrics: 'mt-3 grid max-w-[var(--prose)] grid-cols-1 gap-3 min-[701px]:grid-cols-2',
   // A row of filters: as many fields beside each other as the width holds, two on a tablet and one on a phone.
   filters: 'grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-4',
   pageContent: 'transition-opacity',
@@ -217,10 +217,10 @@ export function Text({ muted = false, emphasis = false, secondary = false, small
   return <span className={classes === '' ? undefined : classes} {...props} />;
 }
 export function PageArticle(props: HTMLAttributes<HTMLElement>) { return <article {...props} />; }
-export function DefinitionList({ columns = false, className, ...props }: HTMLAttributes<HTMLDListElement> & { columns?: boolean }) {
+export function DefinitionList({ columns = false, ruled = false, className, ...props }: HTMLAttributes<HTMLDListElement> & { columns?: boolean; ruled?: boolean }) {
   // Two columns where the width is there, one below: a long term or a path never widens a phone's page. The term and its
   // value share one baseline, and the facts take the body's own size (ALX-3062).
-  return <dl className={cn(columns && 'm-0 grid grid-cols-1 gap-x-4 gap-y-1 text-body md:grid-cols-[max-content_minmax(0,1fr)]', className)} {...props} />;
+  return <dl className={cn(columns && 'm-0 grid grid-cols-1 gap-x-4 text-body md:grid-cols-[max-content_minmax(0,1fr)]', columns && !ruled && 'gap-y-1', ruled && 'ui-definition-list-ruled border-t border-[var(--border-subtle)]', className)} {...props} />;
 }
 /**
  * A facts row that is one block of its own instead of a term column and a value column (ALX-3062): a warning is the strip
@@ -228,7 +228,7 @@ export function DefinitionList({ columns = false, className, ...props }: HTMLAtt
  * wrapper holds an ordinary term and value as before.
  */
 export function DefinitionRow({ warning = false, className, ...props }: HTMLAttributes<HTMLDivElement> & { readonly warning?: boolean }) {
-  return <div className={cn(warning && 'fact-warning', className)} {...props} />;
+  return <div className={cn(warning ? 'fact-warning' : 'ui-definition-row', className)} {...props} />;
 }
 export function DefinitionTerm(props: HTMLAttributes<HTMLElement>) { return <dt {...props} />; }
 export function DefinitionValue(props: HTMLAttributes<HTMLElement>) { return <dd {...props} />; }
@@ -243,7 +243,7 @@ export function PlainList({ flush = false, grid = false, gap, space, className, 
 }
 /** A heading inside a section: the name of a group a page lists under a section title. */
 export function SmallTitle({ small = false, emphasis = false, className, ...props }: HTMLAttributes<HTMLHeadingElement> & { small?: boolean; emphasis?: boolean }) {
-  return <h3 className={cn(small && 'text-small', emphasis && 'font-medium', className)} {...props} />;
+  return <h3 className={cn('[font-family:var(--font-serif)]', small && 'text-small', emphasis && 'font-medium', className)} {...props} />;
 }
 export function Form({ dialog = false, className, ...props }: FormHTMLAttributes<HTMLFormElement> & { readonly dialog?: boolean }) {
   return <form className={cn(dialog ? 'flex min-h-0 flex-1 flex-col gap-0' : 'my-4 max-w-2xl space-y-4', className)} {...props} />;

@@ -8,10 +8,12 @@ import type { ReactElement, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { CATALOGUE_KIND, titleIn } from '../../../../src/page-contract/index.js';
+import { Badge } from './ui/badge.js';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card.js';
+import { facetForGroup, facetWord } from './ui/facets.js';
 import { Disclosure, DisclosureSummary } from './ui/disclosure.js';
 import { FactChart } from './ui/fact-chart.js';
-import { DefinitionList, DefinitionTerm, DefinitionValue, Paragraph, Stack, TextLink } from './ui/typography.js';
+import { DefinitionList, DefinitionTerm, DefinitionValue, InlineGroup, Paragraph, Stack, TextLink } from './ui/typography.js';
 import { at, formatValue } from './format.js';
 import { bucketRows, countedRows, rankedValue, type AggregateRow } from './aggregate.js';
 import { entityAddress } from '../address.js';
@@ -54,6 +56,7 @@ export function FactSection({ context }: { readonly context: SectionContext }): 
   const by = typeof context.section.params.by === 'string' ? context.section.params.by : undefined;
   const title = titleIn(context.section.title, language) ?? kind;
   const declared = context.navigation?.kinds.find((one) => one.kind === kind);
+  const facet = facetForGroup(declared?.group ?? declared?.purpose);
   const count = at(context.data, 'count');
   const total = typeof count === 'number' ? count : undefined;
   const answer = rowsOf(context.data, language, t);
@@ -69,6 +72,7 @@ export function FactSection({ context }: { readonly context: SectionContext }): 
   return (
     <Card data-testid="home-fact" data-kind={kind} data-display={String(display)}>
       <CardHeader>
+        {facet === undefined ? null : <InlineGroup flush><Badge variant={facet}>{facetWord(facet, t)}</Badge></InlineGroup>}
         <CardTitle>
           {href === undefined
             ? title

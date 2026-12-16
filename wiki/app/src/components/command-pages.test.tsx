@@ -701,6 +701,9 @@ beforeEach(async () => {
       if (operation.includes('products')) return answer(url.pathname, { data: { products: { current: 'portal', products: [] } } });
       return answer(url.pathname, { data: {} });
     }
+    if (url.pathname.endsWith('/api/graph/search') && url.searchParams.get('query') === 'unavailable') {
+      return Response.json({ message: 'Search is temporarily unavailable' }, { status: 500 });
+    }
     if (url.pathname.endsWith('/api/fill-plans')) {
       if (planFailure) return new Response(JSON.stringify({ error: 'the fill plan is unavailable' }), { status: 500, headers: { 'content-type': 'application/json' } });
       return answer(url.pathname, planAnswer ?? planFor(body as PlanRequest | undefined));
@@ -766,17 +769,18 @@ async function settlePress(): Promise<void> {
 
 type PageRuntime = Parameters<typeof PageView>[0]['runtime'];
 
-async function render(sections: Section[], variables: Record<string, unknown> = {}, navigation = NAVIGATION, overrides: Partial<PageRuntime> = {}): Promise<{ container: HTMLElement; opened: string[]; close: () => Promise<void> }> {
+async function render(sections: Section[], variables: Record<string, unknown> = {}, navigation = NAVIGATION, overrides: Partial<PageRuntime> & { routeParams?: Readonly<Record<string, string>> } = {}): Promise<{ container: HTMLElement; opened: string[]; close: () => Promise<void> }> {
   const container = document.createElement('div');
   document.body.append(container);
   const root = createRoot(container);
   const opened: string[] = [];
+  const { routeParams, ...runtimeOverrides } = overrides;
   // A catalogue section reads its own index, as the page's request answers it (ALX-3059).
   const data: Record<string, unknown> = {};
   for (const one of sections) if (one.component === 'catalogue') data[one.id] = indexOf(navigation);
   await act(async () => {
     root.render(createElement(TooltipProvider, null, createElement(PageView, {
-      composition: { template: 'fill', operation: '', variables, sections, findings: [] },
+      composition: { template: 'fill', operation: '', variables, sections, findings: [], ...(routeParams === undefined ? {} : { routeParams }) },
       data,
       runtime: {
         base: '', language: 'ru', busy: false, variables, product: 'Portal', navigation, pageName: null,
@@ -787,7 +791,7 @@ async function render(sections: Section[], variables: Record<string, unknown> = 
           pluginsUnconfined: (readerSettings['pluginsUnconfined'] as boolean | null | undefined) ?? null,
           reload: () => undefined,
         },
-        ...overrides,
+        ...runtimeOverrides,
       },
     })));
   });
@@ -1000,6 +1004,37 @@ test('a fill plan that fails leaves the catalogue and its ordinary filters worki
     await page.close();
     window.history.replaceState({}, '', '/');
   }
+});
+
+test('the catalogue and kinds list show the declared group facet', async () => {
+  const navigation = {
+    ...NAVIGATION,
+    groups: [{ ...NAVIGATION.groups[0]!, name: 'architecture' }],
+    kinds: [{ ...NAVIGATION.kinds[0]!, group: 'architecture' }],
+  };
+  const page = await render([section('catalogue', 'catalogue', {}), section('kinds', 'kinds', {})], {}, navigation);
+  try {
+    await pickArea(page.container, 'architecture');
+    for (const testId of ['catalogue-kind-facet', 'kind-facet']) {
+      const badge = page.container.querySelector(`[data-testid="${testId}"]`);
+      expect(badge?.textContent).toBe('Архитектура');
+      expect(badge?.classList.contains('text-[var(--facet-arch)]')).toBe(true);
+    }
+  } finally {
+    await page.close();
+    window.history.replaceState({}, '', '/');
+  }
+});
+
+test('a failed search results request is announced as a problem', async () => {
+  const page = await render([section('search', 'search', { results: true })], {}, NAVIGATION, {
+    routeParams: { text: 'unavailable' },
+  });
+  try {
+    const alert = page.container.querySelector('[data-testid="search-failure"]');
+    expect(alert?.getAttribute('role')).toBe('alert');
+    expect(alert?.textContent).toBe('Search is temporarily unavailable');
+  } finally { await page.close(); }
 });
 
 test('the catalogue states the kinds and records it shows, the share of each area, and the fill state of every kind', async () => {

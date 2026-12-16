@@ -23,6 +23,7 @@ import { Alert, AlertDescription } from './ui/alert.js';
 import { Badge } from './ui/badge.js';
 import { Button } from './ui/button.js';
 import { Checkbox } from './ui/checkbox.js';
+import { facetForGroup, facetWord } from './ui/facets.js';
 import { ChoiceMenu } from './ui/choice-menu.js';
 import { Disclosure, DisclosureSummary } from './ui/disclosure.js';
 import { Input } from './ui/input.js';
@@ -82,6 +83,8 @@ function failedKinds(runs: readonly FillRunSummary[]): Set<string> {
 /** One kind's state: a failed fill first, then whether the graph holds any record of the kind at all. */
 const stateOf = (kind: IndexKind, failed: ReadonlySet<string>): KindState =>
   failed.has(kind.key) ? 'failed' : kind.count > 0 ? 'filled' : 'never';
+
+const facetOfKind = (kind: IndexKind) => facetForGroup(kind.group);
 
 const sectionId = (key: string): string => `catalogue-section-${encodeURIComponent(key)}`;
 
@@ -362,6 +365,7 @@ export function CatalogueSection({ context }: { readonly context: SectionContext
   const row = (kind: IndexKind, stripe: boolean, focusable: boolean): ReactElement => {
     const link = linkOf(kind);
     const state = stateOf(kind, failed);
+    const facet = facetOfKind(kind);
     // The server computes the dependencies; one it added without the product holding it is marked on the row itself, where
     // a reader sees why the kind is out of reach without opening anything (ALX-3097).
     const needed = added.get(kind.key);
@@ -392,7 +396,10 @@ export function CatalogueSection({ context }: { readonly context: SectionContext
           </TableCell>
         ) : null}
         <TableCell data-column="name">
-          {link === null ? <Text emphasis>{kind.many}</Text> : <TextLink href={link.href} onClick={link.onClick} emphasis>{kind.many}</TextLink>}
+          <InlineGroup flush align="baseline" gapX={2} gapY={1}>
+            {link === null ? <Text emphasis>{kind.many}</Text> : <TextLink href={link.href} onClick={link.onClick} emphasis>{kind.many}</TextLink>}
+            {facet === undefined ? null : <Badge variant={facet} data-testid="catalogue-kind-facet">{facetWord(facet, t)}</Badge>}
+          </InlineGroup>
           {neededLabel === undefined ? null : (
             <Text small muted block id={`${descriptionId}-${kind.key}`} data-testid="catalogue-needed">{t('catalogue.neededFor', { kind: neededLabel })}</Text>
           )}
@@ -403,7 +410,7 @@ export function CatalogueSection({ context }: { readonly context: SectionContext
         <TableCell numeric data-testid="catalogue-count">{new Intl.NumberFormat(language).format(kind.count)}</TableCell>
         <TableCell data-column="state">
           <InlineGroup flush gapX={2} gapY={1}>
-            <Badge variant={state === 'never' ? 'outline' : 'solid'} data-testid="catalogue-state" data-state={state}>{t(`knowledge.catalogueState.${state}`)}</Badge>
+            <Badge variant={state === 'failed' ? 'attention' : state === 'filled' ? 'code' : 'outline'} data-testid="catalogue-state" data-state={state}>{t(`knowledge.catalogueState.${state}`)}</Badge>
             {kind.inProduct
               ? <Badge variant="outline" data-testid="catalogue-taken">{t('catalogue.taken')}</Badge>
               : <Badge variant="outline" data-testid="catalogue-available">{t('catalogue.available')}</Badge>}

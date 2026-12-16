@@ -3,7 +3,7 @@
  * sources state, the mark a disputed field wears, and under each value the source that stated it and the place it
  * rests on. A template that names a page's fields narrows this block; a kind with no such template still shows all.
  */
-import { Fragment, type ReactElement } from 'react';
+import { type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { at } from './format.js';
 import { formatValue, dateOf, localized } from './format.js';
@@ -12,7 +12,7 @@ import { Disclosure, DisclosureSummary } from './ui/disclosure.js';
 import { Alert, AlertDescription } from './ui/alert.js';
 import { Provenance, provenanceParts } from './provenance.js';
 import { InlineGroup, Metadata, Text } from './ui/typography.js';
-import { DefinitionList, DefinitionTerm, DefinitionValue, Paragraph } from './ui/typography.js';
+import { DefinitionList, DefinitionRow, DefinitionTerm, DefinitionValue, Paragraph } from './ui/typography.js';
 import type { SectionContext } from './types.js';
 
 interface DetailRow {
@@ -64,7 +64,7 @@ export function DetailsSection({ context }: { readonly context: SectionContext }
   const shared = first.length > 0 && agreed.every(value => value.primary.length > 0 && value.proofKey === sourced[0]?.proofKey);
   return <>
     {shared ? <InlineGroup><Provenance parts={first} context={context} /></InlineGroup> : null}
-    <DefinitionList columns data-testid="details">
+    <DefinitionList columns ruled data-testid="details">
       {values.map(({ row, name, primary, voices }) => {
         const words = name.replaceAll('_', ' ').replaceAll('-', ' ');
         const displayLabel = typeof row.label === 'string' && row.label !== ''
@@ -77,10 +77,10 @@ export function DetailsSection({ context }: { readonly context: SectionContext }
               <InlineGroup key={index}><Text>{value}</Text><Provenance parts={parts} context={context} /></InlineGroup>)}
           </Disclosure>
         );
-        return <Fragment key={name}>
+        return <DefinitionRow key={name}>
           <DefinitionTerm>
             {displayLabel}
-            {row.key === true ? <InlineGroup><Badge data-testid="detail-key">{t('knowledge.details.key')}</Badge></InlineGroup> : null}
+            {row.key === true ? <InlineGroup><Badge variant="key" data-testid="detail-key">{t('knowledge.details.key')}</Badge></InlineGroup> : null}
           </DefinitionTerm>
           <DefinitionValue data-testid="detail-value">
             {empty(row.value) ? <Metadata>—</Metadata>
@@ -89,7 +89,7 @@ export function DetailsSection({ context }: { readonly context: SectionContext }
               ? <Alert variant="warning" data-testid="contested"><AlertDescription>{t('knowledge.contested')}</AlertDescription>{evidence}</Alert>
               : evidence}
           </DefinitionValue>
-        </Fragment>;
+        </DefinitionRow>;
       })}
     </DefinitionList>
   </>;

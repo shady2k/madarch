@@ -5,7 +5,9 @@
  */
 import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Paragraph, Text, TextLink } from './ui/typography.js';
+import { Badge } from './ui/badge.js';
+import { facetForGroup, facetWord } from './ui/facets.js';
+import { InlineGroup, Paragraph, Text, TextLink } from './ui/typography.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table.js';
 import { kindRecordsAddress } from '../address.js';
 import { follow } from './relations.js';
@@ -20,6 +22,8 @@ interface KindRow {
   readonly many?: unknown;
   readonly count?: unknown;
   readonly entryId?: unknown;
+  readonly group?: unknown;
+  readonly purpose?: unknown;
 }
 
 export function KindsSection({ context }: { readonly context: SectionContext }): ReactElement {
@@ -40,12 +44,16 @@ export function KindsSection({ context }: { readonly context: SectionContext }):
       <TableBody>
         {rows.map((row, at) => {
           const address = typeof row.entryId === 'string' ? kindRecordsAddress(row.entryId) : undefined;
+          const facet = facetForGroup(typeof row.group === 'string' ? row.group : typeof row.purpose === 'string' ? row.purpose : null);
           return (
             <TableRow key={`${String(row.many)}-${String(at)}`} data-changed={context.changedKinds?.has(String(row.kind)) ? 'true' : undefined}>
               <TableCell>
-                {address === undefined
-                  ? <Text>{String(row.many)}</Text>
-                  : <TextLink href={context.base + address} {...follow(context.open, context.base + address)}>{String(row.many)}</TextLink>}
+                <InlineGroup flush align="baseline" gapX={2} gapY={1}>
+                  {address === undefined
+                    ? <Text>{String(row.many)}</Text>
+                    : <TextLink href={context.base + address} {...follow(context.open, context.base + address)}>{String(row.many)}</TextLink>}
+                  {facet === undefined ? null : <Badge variant={facet} data-testid="kind-facet">{facetWord(facet, t)}</Badge>}
+                </InlineGroup>
               </TableCell>
               <TableCell>{formatValue(Number(row.count), 'number', context.language)}</TableCell>
             </TableRow>

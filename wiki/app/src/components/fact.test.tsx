@@ -11,6 +11,7 @@ const { act, createElement } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { i18n } = await import('../i18n.js');
 const { FactSection } = await import('./fact.js');
+const { HeaderSection } = await import('./header.js');
 const { FactsSection } = await import('./facts.js');
 const { BarsSection } = await import('./bars.js');
 await i18n.changeLanguage('en');
@@ -20,7 +21,7 @@ afterAll(() => { GlobalRegistrator.unregister(); });
 const NAVIGATION = {
   product: 'shop',
   groups: [],
-  kinds: [{ kind: 'demo.file', one: 'File', many: 'Files', definition: null, taken: true, authored: false, group: null, nav: null, count: 5, entryId: 'entry-1' }],
+  kinds: [{ kind: 'demo.file', one: 'File', many: 'Files', definition: null, taken: true, authored: false, group: 'data.storage', nav: null, count: 5, entryId: 'entry-1' }],
   purposes: [],
 };
 
@@ -53,6 +54,9 @@ test('a counted fact is one number, its ground names the kind and the population
   const page = await render({ kind: 'demo.file', display: 'number' }, { count: 1234 });
   try {
     expect(page.host.querySelector('[data-testid="fact-number"]')?.textContent).toBe('1,234');
+    const badge = page.host.querySelector('[data-testid="home-fact"] .ui-badge');
+    expect(badge?.textContent).toBe('Code');
+    expect(badge?.classList.contains('text-[var(--facet-code)]')).toBe(true);
     expect(page.host.querySelector('[data-testid="home-fact"]')?.getAttribute('data-kind')).toBe('demo.file');
     expect(page.host.textContent).toContain('Grounds');
     expect(page.host.textContent).toContain('Files');
@@ -61,6 +65,15 @@ test('a counted fact is one number, its ground names the kind and the population
     // A number counts the whole population, so no row stands outside the answer.
     expect(page.host.querySelector('[data-testid="fact-unaccounted"]')).toBeNull();
     expect(page.host.querySelector('a')?.getAttribute('href')).toBe('/e/catalogue/entry-1');
+  } finally { await page.close(); }
+});
+
+test('the entity heading uses the facet of its declared kind', async () => {
+  const page = await render({ kindPath: 'kind' }, { kind: 'demo.file', label: 'reader.ts' }, HeaderSection);
+  try {
+    const badge = page.host.querySelector('[data-testid="page-kind"]');
+    expect(badge?.textContent).toBe('File');
+    expect(badge?.classList.contains('text-[var(--facet-code)]')).toBe(true);
   } finally { await page.close(); }
 });
 
@@ -188,7 +201,7 @@ test('kind-page bars keep ranked entities with the same label as separate rows',
     expect(strip?.querySelector('dd')?.textContent).toContain('Two statements could not be read.');
     expect(strip?.querySelector('[role="alert"]')).not.toBeNull();
     // Every other row keeps the two columns, and the label is not drawn anywhere else.
-    const terms = [...page.host.querySelectorAll('[data-testid="facts"] > dt')].map(term => term.textContent);
+    const terms = [...page.host.querySelectorAll('[data-testid="facts"] > div:not([data-testid="fact-warning"]) > dt')].map(term => term.textContent);
     expect(terms).toEqual(['Schema']);
   } finally { await page.close(); }
 });
