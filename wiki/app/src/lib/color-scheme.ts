@@ -6,6 +6,16 @@ export function colorScheme(): 'light' | 'dark' {
   return window.matchMedia(darkScheme).matches ? 'dark' : 'light';
 }
 
+export function toggleColorScheme(): void {
+  const theme = colorScheme() === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset['theme'] = theme;
+  try {
+    window.localStorage.setItem('madarch-wiki-theme', theme);
+  } catch {
+    // The choice still applies on this page when storage is unavailable.
+  }
+}
+
 /** A diagram responds to both the toolbar's setting and changes to the system setting. */
 export function watchColorScheme(onChange: () => void): () => void {
   const system = window.matchMedia(darkScheme);

@@ -8,7 +8,7 @@
 import { browserFetch } from './browser-session.js';
 import { useFixturePlugins } from './enabled-plugins-fixture.js';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -78,6 +78,30 @@ afterAll(() => {
 });
 
 describe('the fill states', () => {
+  test.skipIf(process.platform === 'win32')('repository pinning survives a removed launch folder and reports a missing Git executable', () => {
+    const folder = product('git-launch', (repository) => {
+      git(repository, 'commit', '--allow-empty', '-qm', 'initial commit');
+    });
+    const launch = mkdtempSync(join(root, 'launch-'));
+    const entry = new URL('../src/product/fill-stages.ts', import.meta.url).href;
+    const source = `
+      import { rmdirSync } from 'node:fs';
+      import { pinsOf } from ${JSON.stringify(entry)};
+      const identity = { folder: ${JSON.stringify(folder)}, name: 'git-launch', repos: [] };
+      if (process.env.MADARCH_TEST_GIT_LAUNCH) rmdirSync(process.env.MADARCH_TEST_GIT_LAUNCH);
+      console.log(pinsOf(identity, true).pins[0].commit);
+    `;
+    const removed = spawnSync(process.execPath, ['-e', source], { cwd: launch, encoding: 'utf8', env: { ...env, MADARCH_TEST_GIT_LAUNCH: launch } });
+    expect({ status: removed.status, stderr: removed.stderr }).toEqual({ status: 0, stderr: '' });
+    expect(removed.stdout.trim()).toBe(git(folder, 'rev-parse', 'HEAD'));
+
+    const missing = spawnSync(process.execPath, ['-e', source], { cwd: root, encoding: 'utf8', env: { ...env, PATH: root } });
+    expect(missing.status).toBe(1);
+    expect(missing.stderr).toContain('could not run "git rev-parse HEAD"');
+    expect(missing.stderr).toContain('ENOENT');
+    expect(missing.stderr).toContain(folder);
+  });
+
   test('an empty product is idle, the press runs, its progress is the run trace, and the end has the counts and the time', async () => {
     product('states', (repository) => {
       mkdirSync(join(repository, 'src', 'nested'), { recursive: true });

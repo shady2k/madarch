@@ -638,7 +638,7 @@ async function startChild(home: string, port: number, appDist: string, reads: Ch
   catch (error) { return { ok: false, taken: false, message: `the daemon log at ${logPath(home)} cannot be written: ${(error as Error).message}` }; }
   const token = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const child = daemonCommand(home, port, { host });
-  const env: NodeJS.ProcessEnv = startupChildEnv({ ...process.env, MADARCH_DAEMON_TOKEN: token, MADARCH_APP_DIST: appDist });
+  const env: NodeJS.ProcessEnv = startupChildEnv({ ...process.env, MADARCH_DAEMON_TOKEN: token, MADARCH_APP_DIST: resolve(appDist) });
   delete env.MADARCH_STORE_OWNER_URL;
   delete env.MADARCH_STORE_OWNER_TOKEN;
   let spawned: ReturnType<typeof startupBegin> | undefined;
@@ -646,7 +646,8 @@ async function startChild(home: string, port: number, appDist: string, reads: Ch
     const attempt = startupBegin('daemon.spawn');
     spawned = attempt;
     try {
-      const started = withSpanSync('process.run', { 'process.command': command, 'process.args': args }, () => spawn(command, args, { detached: true, stdio: ['ignore', log, log], env: spawnEnv }));
+      // The background server can outlive the checkout or task directory that started it.
+      const started = withSpanSync('process.run', { 'process.command': command, 'process.args': args, 'process.cwd': home }, () => spawn(command, args, { cwd: home, detached: true, stdio: ['ignore', log, log], env: spawnEnv }));
       if (started.pid === undefined) attempt('error');
       started.unref();
       return started;

@@ -1,6 +1,6 @@
 import { browserFetch, browserSession } from './browser-session.js';
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { cpSync, mkdtempSync, mkdirSync, rmSync, statSync, utimesSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { cpSync, mkdtempSync, mkdirSync, rmSync, statSync, utimesSync, writeFileSync, readFileSync, existsSync, readlinkSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { keepsProductEntry, type ServerOptions, type StartedServer } from '../src/server/http.js';
@@ -359,6 +359,7 @@ test('daemon start reuses a live daemon, replaces a stale record, and stop clear
   expect(startResult).toBe(0);
   daemonPid = (JSON.parse(readFileSync(join(home, '.madarch-daemon.json'), 'utf8')) as { pid: number }).pid;
   expect(daemonPid).toBeGreaterThan(0);
+  if (process.platform === 'linux') expect(readlinkSync(`/proc/${daemonPid}/cwd`)).toBe(realpathSync(home));
   // A second start reuses the running daemon instead of starting another one,
   // and reports the address it reused.
   const second = spawnSync('bun', ['scripts/madarch.ts', 'start', '--home', home, '--port', String(allocated)], { encoding: 'utf8', env: process.env });
@@ -442,7 +443,8 @@ test('daemon start treats --port 0 as a free port, records the real one, and sta
   writeFileSync(progressFile, JSON.stringify({ phase: 'databases', since: Date.now() - 6000 }));
   const starting = spawnSync('bun', ['scripts/madarch.ts', 'status', '--home', home], { encoding: 'utf8', env: process.env });
   expect(starting.status).toBe(0);
-  expect(starting.stdout).toContain('starting: databases (6 s)');
+  const waitingSeconds = starting.stdout.match(/^starting: databases \((\d+) s\)$/m)?.[1];
+  expect(Number(waitingSeconds)).toBeGreaterThanOrEqual(6);
   expect(starting.stdout).not.toContain('running:');
   rmSync(progressFile);
   const status = spawnSync('bun', ['scripts/madarch.ts', 'status', '--home', home], { encoding: 'utf8', env: process.env });

@@ -688,7 +688,8 @@ function errorOf(body: unknown, status: number): CommandError {
       const field = typeof error.field === 'string' ? error.field : root === 'values' ? name?.replaceAll('~1', '/').replaceAll('~0', '~') : undefined;
       const code = typeof error.code === 'string' ? error.code : undefined;
       const conflict = error.conflict;
-      return new CommandError(error.message, code, status, field, typeof conflict?.field === 'string' && typeof conflict.author === 'string'
+      const words = code === 'INTERNAL' ? i18n.t('connection.operationFailed') : error.message;
+      return new CommandError(words, code, status, field, typeof conflict?.field === 'string' && typeof conflict.author === 'string'
         ? { field: conflict.field, author: conflict.author, current: conflict.current }
         : undefined);
     }
