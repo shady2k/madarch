@@ -131,6 +131,16 @@ describe('submit_result commits a batch before its ack', () => {
     expect(submission.read().dropped).toHaveLength(2);
   });
 
+  test('an unavailable evidence store does not become a saved row refusal', async () => {
+    const { submission, committed } = setup({
+      durableBatches: true,
+      readValue: async () => { throw new Error('database unavailable'); },
+    });
+    await expect(submission.submit({ vertices: [vertex] })).rejects.toThrow('database unavailable');
+    expect(committed).toEqual([]);
+    expect(submission.read().dropped).toEqual([]);
+  });
+
   test('a crash after the commit but before the ack leaves a receipt the retry finds', async () => {
     const { host, committed } = setup();
     // The attempt commits and then dies before its answer is written: what it wrote still stands in the graph.

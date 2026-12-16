@@ -25,7 +25,7 @@ import { fileRepositoryOf, resolveFileText, type FileTextRole } from '../knowled
 import { visibleSourcePath } from '../knowledge/product-pinned-source.js';
 import { kindsInDependencyOrder, matchesAny, type KindDecl, type KindsManifest, type PluginDecl } from '../product/manifest/kinds.js';
 import type { GraphContract } from '../graph/contract.js';
-import { activeFileParentExistsIn, activeParentExistsIn, graphFiles, producerEdgeKeys, producerEntities, producerRepositoryEvidence, successfulPluginSnapshots, pluginSnapshotVertices, pluginGraphValue, pluginGraphValues, type GraphValueAnswer, pluginPartitionOutcome, sdkReference, type PluginSnapshot } from '../graph/plugin-turns.js';
+import { activeFileParentExistsIn, activeParentExistsIn, graphFiles, producerEdgeKeys, producerEntities, producerRepositoryEvidence, successfulPluginSnapshots, pluginSnapshotVertices, pluginGraphValues, type GraphValueAnswer, pluginPartitionOutcome, sdkReference, type PluginSnapshot } from '../graph/plugin-turns.js';
 import { removedEdgeEnds, unevidencedAssertions, type EvidenceDeclaration } from '../graph/index.js';
 import { generatedTableName, graphContractVersion } from '../graph/contract.js';
 import { admitRetirements, applyPluginFacts, blockedRetirementsByGroup, recordedOperationDrafts, subjectUid, wireEvidence, type RecordedOperationSource, type WriteSubject } from '../graph/graph-writes.js';
@@ -1263,7 +1263,10 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
           }
         },
         isToolAuthorityRevoked: () => !collecting && (signal?.aborted === true || breaker?.stop() !== undefined),
-        readValue: async (kind, key, field, keyEdges) => await pluginGraphValue(wiring.owner, wiring.contract, kind, key, field, keyEdges),
+        readValue: async (kind, key, field, keyEdges) => {
+          const [answer] = await pluginGraphValues(wiring.owner, wiring.contract, kind, field, [{ key, ...(keyEdges === undefined ? {} : { keyEdges }) }]);
+          return answer?.ok === true ? answer.value : null;
+        },
         commit: async (operation, rejection) => {
           // The unit's own interpreter refuses a batch in words the agent can act on: that refusal is the tool's own
           // failure, never a lost lease, which propagates and stops the unit.

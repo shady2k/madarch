@@ -274,12 +274,7 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
     const cacheKey = JSON.stringify([entity, descriptor.contentField]);
     let cached = evidenceContents.get(cacheKey);
     if (cached === undefined) {
-      let content: unknown;
-      try {
-        content = await host.readValue(target.kind, target.key, descriptor.contentField, target.keyEdges);
-      } catch {
-        return `its evidence target ${target.kind} ${entity} is not in the graph`;
-      }
+      const content = await host.readValue(target.kind, target.key, descriptor.contentField, target.keyEdges);
       if (typeof content !== 'string') return missing;
       cached = { lines: content.split('\n').length, digest: createHash('sha256').update(content).digest('hex') };
       evidenceContents.set(cacheKey, cached);
