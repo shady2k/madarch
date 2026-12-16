@@ -26,12 +26,13 @@
  * server `init` started before it reports done — pass or fail, so no madarch
  * process outlives the build.
  *
- * Exit 0 built, 1 when a step of the build fails, 2 when an argument or
- * the input (the wiki app's dist) cannot be used; every refusal names what
- * is wrong.
+ * Exit 0 built, 1 when a step of the build fails, 2 when an argument, the
+ * running bun (which must match the pins of package.json and the plugin
+ * manifests) or the input (the wiki app's dist) cannot be used; every refusal
+ * names what is wrong.
  */
 import { exchangeLocalSignIn, localSignInUrl } from './local-sign-in.js';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, statSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync, statSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { createServer as netServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
@@ -39,8 +40,8 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { ensureBuilt } from '../src/product-wiki/app.js';
-import { GIT_LEAKS } from '../src/product/git.js';
 import { createHash } from 'node:crypto';
+import { byCodePoint } from '../src/model/order.js';
 
 const USAGE = 'usage: bun scripts/build-binary.ts --version <x.y.z> [--os linux|darwin|windows] [--arch x64|arm64] [--out <folder>] [--help]';
 
@@ -57,6 +58,52 @@ const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 /** Canonicalize the owned scratch root once; derived-store symlink guards stay strict below it. */
 export function createBuildScratch(temporaryBase: string = tmpdir()): string {
   return realpathSync(mkdtempSync(join(temporaryBase, 'madarch-build-binary-')));
+}
+
+/** One bun version a release binary must be built with, and the file that requires it. */
+export interface BunPin {
+  readonly version: string;
+  readonly source: string;
+}
+
+/**
+ * The bun pins the release carries: `package.json#packageManager` names the
+ * release's interpreter, and every plugin manifest under `plugins/` pins the
+ * same one in its `runtime.version`. A binary compiled by another bun answers its own
+ * version as `hostRuntimeVersion` (`src/plugin/closure.ts`), so every plugin it
+ * ships refuses to run under it with `interpreter-pin`; the build therefore
+ * checks the running interpreter against these pins before it compiles.
+ */
+export function bunPinsOf(repoRoot: string = REPO_ROOT): BunPin[] {
+  const packageFile = join(repoRoot, 'package.json');
+  const packageJson = JSON.parse(readFileSync(packageFile, 'utf8')) as { packageManager?: unknown };
+  const manager = typeof packageJson.packageManager === 'string' ? /^bun@([0-9]+\.[0-9]+\.[0-9]+)$/.exec(packageJson.packageManager) : null;
+  if (manager === null) throw new Error(`${packageFile}:1: packageManager must pin bun as "bun@x.y.z", and it reads ${JSON.stringify(packageJson.packageManager)}`);
+  const pins: BunPin[] = [{ version: manager[1]!, source: 'package.json#packageManager' }];
+  const pluginsFolder = join(repoRoot, 'plugins');
+  const folders = existsSync(pluginsFolder)
+    ? readdirSync(pluginsFolder, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort(byCodePoint)
+    : [];
+  for (const folder of folders) {
+    const file = join(pluginsFolder, folder, 'plugin.json');
+    if (!existsSync(file)) continue;
+    const manifest = JSON.parse(readFileSync(file, 'utf8')) as { runtime?: { version?: unknown } };
+    const version = manifest.runtime?.version;
+    if (typeof version !== 'string' || version === '') {
+      throw new Error(`${file}:1: runtime.version must name the bun version the plugin is pinned to, and it reads ${JSON.stringify(version)}`);
+    }
+    pins.push({ version, source: `plugins/${folder}/plugin.json` });
+  }
+  return pins;
+}
+
+/** The refusal of a build run by another bun than the one the release pins, or undefined when every pin matches. */
+export function bunVersionRefusal(runtimeVersion: string, pins: readonly BunPin[]): string | undefined {
+  const mismatched = pins.filter((pin) => pin.version !== runtimeVersion);
+  if (mismatched.length === 0) return undefined;
+  const required = [...new Set(mismatched.map((pin) => pin.version))].sort(byCodePoint).join(' or ');
+  const sources = mismatched.map((pin) => `${pin.source} requires bun ${pin.version}`).join('; ');
+  return `cannot build the binary with bun ${runtimeVersion}: ${sources}. Run this build under bun ${required}`;
 }
 
 function buildOptions(argv: readonly string[]): BuildOptions | number {
@@ -348,6 +395,11 @@ function stopsTheServer(outfile: string, products: string): string | undefined {
 async function main(argv: readonly string[]): Promise<number> {
   const options = buildOptions(argv);
   if (typeof options === 'number') return options;
+  const versionRefusal = bunVersionRefusal(Bun.version, bunPinsOf());
+  if (versionRefusal !== undefined) {
+    console.error(versionRefusal);
+    return 2;
+  }
   const stage = createBuildScratch();
   try {
     const staged = stageAssets(stage, options);
@@ -358,7 +410,9 @@ async function main(argv: readonly string[]): Promise<number> {
     const artifact = `madarch-${options.os}-${options.arch}${options.os === 'windows' ? '.exe' : ''}`;
     const outfile = resolve(options.out, artifact);
     const target = options.os === 'darwin' ? `bun-darwin-${options.arch}` : options.os === 'windows' ? `bun-windows-${options.arch}` : `bun-linux-${options.arch}`;
-    const run = spawnSync('bun', [
+    // Compile with the interpreter this process runs on, the one the check above proved matches the pins: a `bun` on
+    // PATH could be another version, and the binary answers Bun.version of the interpreter that compiled it.
+    const run = spawnSync(process.execPath, [
       'build', '--compile', '--compile-autoload-package-json', join(REPO_ROOT, 'scripts', 'madarch.ts'), join(REPO_ROOT, 'src', 'graph', 'read-worker.ts'),
       '--asset', join(stage, 'wiki-app'), '--asset', join(stage, 'version'),
       '--asset', join(stage, 'locales'),

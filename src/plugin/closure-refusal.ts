@@ -12,3 +12,28 @@ export class ClosureRefusal extends Error {
   }
 }
 
+/**
+ * The closure refusals that cannot change between attempts: another attempt
+ * reads the same plugin files under the same interpreter and meets the same
+ * refusal, so the fill fails the unit at once instead of spending retries on
+ * it. These are the interpreter pin and the shape of the closure, contract and
+ * manifest; `needs-approval` and `closure-changed` stay out, since a person's
+ * approval or a settled plugin folder can make the next attempt pass.
+ */
+export const PERMANENT_CLOSURE_REFUSALS: ReadonlySet<string> = new Set([
+  'interpreter-pin',
+  'plugin-manifest',
+  'plugin-entry',
+  'plugin-contract',
+  'plugin-capabilities',
+  'plugin-sdk-conflict',
+  'plugin-import',
+  'plugin-dependency',
+  'plugin-dependencies',
+  'closure-symlink',
+  'closure-lock',
+  'sandbox-unavailable',
+  'agent-prompt',
+  'plugin-filesystem',
+  'fill-declaration',
+]);

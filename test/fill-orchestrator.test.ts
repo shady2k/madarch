@@ -33,6 +33,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { UnitBoundStop } from '../src/fill/unit-bound.js';
 import { ContractRefusal } from '../src/plugin/results.js';
+import { ClosureRefusal } from '../src/plugin/closure-refusal.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { advanceRun, advanceUnitIn, readChain, readRun, readRunUnits, readUnit, readUnitGraphUidIn, putFillVertexIn, replaceStaleGenerationIn } from '../src/graph/fill-state.js';
@@ -964,6 +965,53 @@ describe('the words of what a stage raised', () => {
     expect(failed[0]?.summary).toContain('is not retried');
     expect(failed[0]?.summary).toContain('undeclared-field');
   }, 60_000);
+
+  test('a permanent closure refusal fails the unit at once, without spending a retry', async () => {
+    // The same plugin files under the same interpreter meet the same closure refusal on every attempt: a unit whose
+    // plugin closure is refused is failed with that refusal named, not retried (ALX-4384). The run allows two retries,
+    // and only the first attempt runs.
+    for (const code of ['interpreter-pin', 'plugin-manifest', 'sandbox-unavailable']) {
+      const words = `/product/plugins/agent-fill/plugin.json:1: the plugin is pinned to bun 1.4.2, and this madarch runs bun 1.4.5 (${code})`;
+      let attempts = 0;
+      const { world: opened, runId } = await plannedWorld({
+        registry: new StageRegistry().register(fakeStage('snapshot', {
+          plan: () => ({ units: [{ id: 'src', scope: 'src' }], coverage: 'planned' }),
+          execute: () => { attempts += 1; throw new ClosureRefusal(code, words, '/product/plugins/agent-fill/plugin.json'); },
+        })),
+        limits: { retries: 2, retryDelayMs: 0 },
+      });
+      await admitUnits(opened.orchestrator, { runId });
+      expect((await workOnce(opened.orchestrator, { worker: 'worker-1' })).result).toBe('failed');
+      expect(attempts).toBe(1);
+      expect((await readUnit(opened.owner, 'snapshot/src'))?.state).toBe('failed');
+      const events = await readProgress(opened.owner, runId);
+      expect(events.filter((event) => event.kind === 'unit-retried')).toHaveLength(0);
+      const failed = events.filter((event) => event.kind === 'unit-failed');
+      expect(failed).toHaveLength(1);
+      expect(failed[0]?.summary).toContain('is not retried');
+      expect(failed[0]?.summary).toContain(code);
+      expect(failed[0]?.summary).toContain(words);
+      expect(failed[0]?.summary).not.toContain('the attempt is retried at');
+    }
+  }, 60_000);
+
+  test('a retry summary names its moment as readable ISO text, never raw epoch milliseconds', async () => {
+    const { world: opened, runId } = await plannedWorld({
+      registry: new StageRegistry().register(fakeStage('snapshot', {
+        plan: () => ({ units: [{ id: 'src', scope: 'src' }], coverage: 'planned' }),
+        execute: () => { throw new Error('transient producer failure'); },
+      })),
+      limits: { retries: 2, retryDelayMs: 1_000 },
+    });
+    await admitUnits(opened.orchestrator, { runId });
+    expect((await workOnce(opened.orchestrator, { worker: 'worker-1' })).result).toBe('retried');
+    const retried = (await readProgress(opened.owner, runId)).filter((event) => event.kind === 'unit-retried');
+    expect(retried).toHaveLength(1);
+    const summary = retried[0]!.summary;
+    expect(summary).toContain(`the attempt is retried at ${new Date(NOW + 1_000).toISOString()}`);
+    expect(summary).not.toContain(String(NOW + 1_000));
+    expect(summary).not.toMatch(/\b\d{13}\b/);
+  }, 30_000);
 
   test('formatting failures preserve the original stage failure and journal unit-failed', async () => {
     const thrown = Object.defineProperty({}, 'message', { enumerable: true, get() { throw new Error('getter failed'); } });

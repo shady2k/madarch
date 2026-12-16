@@ -9,7 +9,7 @@ import { errorText } from '../model/error-text.js';
 import { producerSucceeded, producerClean, type ProducerOutcomeDraft } from './producer-outcomes.js';
 import { PLUGIN_TURN_STAGE_ID } from './stages/plugin-turn-declaration.js';
 import { failedUnitSkipCause, missingParentReason, producerBlockReason } from './wait-cause.js';
-import { ClosureRefusal } from '../plugin/closure-refusal.js';
+import { ClosureRefusal, PERMANENT_CLOSURE_REFUSALS } from '../plugin/closure-refusal.js';
 import { ContractRefusal } from '../plugin/results.js';
 import { activeParentExistsIn } from '../graph/plugin-turns.js';
 import { readProducerOutcomes, readProducerOutcomesIn } from '../graph/producer-outcomes.js';
@@ -1764,7 +1764,7 @@ export async function sweepUnits(orchestrator: FillOrchestrator, options: { read
         swept.push({ unitId: unit.unitId, outcome: 'wake-refused', reason: step.refusal.reason });
         continue;
       }
-      swept.push({ unitId: unit.unitId, outcome: 'woken', reason: `its wait ended at ${unit.context.retryAt}` });
+      swept.push({ unitId: unit.unitId, outcome: 'woken', reason: `its wait ended at ${readableTime(unit.context.retryAt)}` });
       continue;
     }
     if (unit.state === 'ready') {
@@ -1966,7 +1966,7 @@ export async function workOnce(orchestrator: FillOrchestrator, options: { readon
       // the same thing once is what keeps a claim that arrives early from spinning the run.
       const retryAt = unit.context.retryAt ?? at;
       await orchestrator.queue.complete(orchestrator.queueName, job, { reason: 'the retry wait has not elapsed' });
-      return { claimed: true, unitId: unit.unitId, generation: unit.generation, result: 'retried', summary: `the wait ends at ${retryAt}; the run's own sweep enqueues it then`, refusal: { code: step.refusal.code, reason: step.refusal.reason }, job: 'completed' };
+      return { claimed: true, unitId: unit.unitId, generation: unit.generation, result: 'retried', summary: `the wait ends at ${readableTime(retryAt)}; the run's own sweep enqueues it then`, refusal: { code: step.refusal.code, reason: step.refusal.reason }, job: 'completed' };
     }
 
     return await attemptUnit(orchestrator, { worker: options.worker, job, unit: step.record });
@@ -2085,6 +2085,7 @@ type StageThrow =
   | { readonly kind: 'blocked'; readonly reason: string }
   | { readonly kind: 'bound'; readonly bound: string; readonly message: string }
   | { readonly kind: 'contract'; readonly code: string; readonly message: string }
+  | { readonly kind: 'closure'; readonly code: string; readonly message: string }
   | { readonly kind: 'stale'; readonly message: string }
   | { readonly kind: 'raised'; readonly thrown: unknown; readonly text: string };
 
@@ -2099,6 +2100,9 @@ function classifyStageThrow(thrown: unknown): StageThrow {
       const code: unknown = thrown.code;
       const message: unknown = thrown.message;
       if (code === 'plugin-tool' && typeof message === 'string') return { kind: 'blocked', reason: message };
+      // The interpreter pin and a malformed closure, contract or manifest refuse every attempt alike: the unit
+      // fails with that refusal named, and no retry is spent on work that cannot answer differently (ALX-4384).
+      if (typeof code === 'string' && typeof message === 'string' && PERMANENT_CLOSURE_REFUSALS.has(code)) return { kind: 'closure', code, message };
     } else if (thrown instanceof UnitBoundStop) {
       const bound: unknown = thrown.bound;
       const message: unknown = thrown.message;
@@ -2384,12 +2388,17 @@ async function attemptUnitPhases(
       if (cancelledEvent !== undefined) await orchestrator.sink?.(cancelledEvent);
       return { claimed: true, unitId: unit.unitId, generation: unit.generation, result: 'cancelled', summary: bound.message, job: 'completed' };
     }
-    if (failure?.kind === 'bound' || failure?.kind === 'contract') {
-      // A bound its run declares, and a declaration that refuses the answer, are the same wall on every attempt: the
-      // generation fails at once, and no retry is spent on it (owner's decision, 2026-11-15; ALX-3123).
+    if (failure?.kind === 'bound' || failure?.kind === 'contract' || failure?.kind === 'closure') {
+      // A bound its run declares, a declaration that refuses the answer, and a closure that cannot run under this
+      // interpreter or with these files, are the same wall on every attempt: the generation fails at once, and no
+      // retry is spent on it (owner's decision, 2026-11-15; ALX-3123; ALX-4384).
       const stopped = failure;
       const cause = stopped.kind === 'bound' ? 'bound-exhausted' : 'contract-refused';
-      const summary = stopped.kind === 'bound' ? `${unit.unitId} was stopped by its ${stopped.bound} bound and is not retried: ${stopped.message}` : `${unit.unitId} is not retried: its declaration refuses the answer (${stopped.code}): ${stopped.message}`;
+      const summary = stopped.kind === 'bound'
+        ? `${unit.unitId} was stopped by its ${stopped.bound} bound and is not retried: ${stopped.message}`
+        : stopped.kind === 'closure'
+          ? `${unit.unitId} is not retried: its plugin closure is refused (${stopped.code}): ${stopped.message}`
+          : `${unit.unitId} is not retried: its declaration refuses the answer (${stopped.code}): ${stopped.message}`;
       const at=orchestrator.clock();
       const operation=await orchestrator.operations.open({unit,plan,job:request.job,queue:orchestrator.queue});
       let failedEvent: FillProgressEvent | undefined;
@@ -2472,6 +2481,11 @@ async function attemptUnitPhases(
   }
 }
 
+/** A wall-clock moment as ISO text: a retry summary names a readable time, never raw epoch milliseconds. */
+function readableTime(at: number): string {
+  return new Date(at).toISOString();
+}
+
 /** What ending an attempt nothing will finish did. */
 interface EndedAttempt {
   /** The step the sweep took, or null when the unit moved, or the queue still owns an attempt for it. */
@@ -2521,7 +2535,7 @@ async function endEndedAttempt(
     if (current.context.retriesLeft > 0) {
       const step = await advanceUnitIn(tx, { unitId: unit.unitId, event: { type: 'retry', at: request.at, generation: current.generation, cause: 'lease-expired', retryAt, fence: null } });
       if (!step.ok) throw new Error(`${new URL(import.meta.url).pathname}:1991: LAPSE_CONFLICT ${step.refusal.reason}`);
-      stored = await appendProgressIn(tx, { runId: unit.runId, at: request.at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-retried', summary: `${unit.unitId} stood running with no attempt in flight; its lease is ended and its retry is due at ${retryAt}: ${request.reason}` });
+      stored = await appendProgressIn(tx, { runId: unit.runId, at: request.at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-retried', summary: `${unit.unitId} stood running with no attempt in flight; its lease is ended and its retry is due at ${readableTime(retryAt)}: ${request.reason}` });
       swept = { unitId: unit.unitId, outcome: 'retried', reason: request.reason };
     } else {
       const step = await advanceUnitIn(tx, { unitId: unit.unitId, event: { type: 'fail', at: request.at, generation: current.generation, fence: current.context.fence, cause: 'retries-exhausted' } });
@@ -2588,7 +2602,7 @@ async function retryAttempt(
       const step=await advanceUnitIn(tx,{unitId:unit.unitId,event:{type:'retry',at,generation:unit.generation,cause:request.cause,retryAt,fence:request.fence}},writeContext);
       if(!step.ok)throw new Error(`${new URL(import.meta.url).pathname}:1750: RETRY_CONFLICT ${step.refusal.reason}`);
       if (request.addressedEvidence !== undefined) await updateAddressedCheckIn(tx, plan, { evidence: request.addressedEvidence });
-      stored=await appendProgressIn(tx,{ runId: unit.runId, at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-retried', summary: `${request.summary}; the attempt is retried at ${retryAt}` });
+      stored=await appendProgressIn(tx,{ runId: unit.runId, at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-retried', summary: `${request.summary}; the attempt is retried at ${readableTime(retryAt)}` });
       return true;
     });
   } catch (error) {
