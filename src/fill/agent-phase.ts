@@ -66,6 +66,7 @@ const PHASE_OF_TOOL: Readonly<Record<string, AgentPhase>> = {
   read_text: 'read',
   open_question: 'write',
   report_problem: 'write',
+  submit: 'write',
   describe: 'unknown',
 };
 
@@ -263,7 +264,7 @@ export function agentCommandFacts(tool: string, outcome: AgentCommandOutcome): R
   if (outcome.inputError !== undefined) facts['madarch.error.code'] = 'INVALID_ARGUMENT';
   const error = errorOf(outcome.answer);
   if (error?.code !== undefined) facts['madarch.error.code'] = error.code;
-  if (error?.path !== undefined) facts['madarch.error.path'] = error.path;
+  if (tool !== 'submit' && error?.path !== undefined) facts['madarch.error.path'] = error.path;
   // A search states its coverage and its count: whether the pinned text was searched at all is the first thing a
   // reader of a zero result asks (ALX-3711).
   const coverage = objectOf(data['coverage']);
@@ -514,7 +515,7 @@ export class AgentPhaseRecorder {
   begin(call: AgentCommandCall): AgentCommandEvent {
     const identity = this.options.identity;
     const phase = agentPhaseOfTool(call.tool);
-    const argv = call.argv === undefined ? undefined : keptArgv(call.argv);
+    const argv = call.tool === 'submit' || call.argv === undefined ? undefined : keptArgv(call.argv);
     this.lastPhase = phase;
     const attributes: Record<string, AttributeValue> = {
       'madarch.phase': phase,
@@ -583,6 +584,8 @@ export class AgentPhaseRecorder {
     }
     const state = this.failureState(file);
     if (state.cut) return;
+    const error = errorOf(outcome.answer);
+    const submit = call.tool === 'submit';
     const record: AgentFailureRecord = {
       schema: AGENT_FAILURE_SCHEMA,
       at: new Date().toISOString(),
@@ -596,9 +599,9 @@ export class AgentPhaseRecorder {
       ...(argv?.argv === undefined ? {} : { argv: argv.argv }),
       ...(argv?.redacted === true ? { argvRedacted: true as const } : {}),
       ...(call.method === undefined ? {} : { method: call.method }),
-      input: keptRequest(call),
+      input: submit ? { ...keptInput(''), reason: 'Submission content is omitted from failure records.' } : keptRequest(call),
       status: outcome.status ?? (outcome.inputError !== undefined ? 400 : 422),
-      ...(errorOf(outcome.answer) === undefined ? {} : { error: errorOf(outcome.answer) }),
+      ...(error === undefined ? {} : { error: submit ? { code: error.code } : error }),
     };
     const text = `${JSON.stringify(record)}\n`;
     const bytes = Buffer.byteLength(text, 'utf8');

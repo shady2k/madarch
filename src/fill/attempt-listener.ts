@@ -71,9 +71,10 @@ export async function observeAttemptCommand(
   const method = request.method === 'GET' ? 'GET' : 'POST';
   const url = new URL(request.url);
   // Path parameters may contain user text. The registry's route template is kept in the trace.
-  const stdin = expectedPath !== url.pathname ? undefined : method === 'GET'
+  const submission = tool === 'submit';
+  const stdin = submission || expectedPath !== url.pathname ? undefined : method === 'GET'
     ? url.search : await request.clone().text().catch(() => '');
-  const argv = argvOf(request);
+  const argv = submission ? undefined : argvOf(request);
   const event = phases.begin({ command, tool, method, ...(stdin === undefined ? {} : { stdin }), ...(argv === undefined ? {} : { argv }) });
   const response = await respond();
   const answer: unknown = await response.clone().json().catch(() => undefined);
