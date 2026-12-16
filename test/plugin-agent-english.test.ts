@@ -146,7 +146,7 @@ test("the meaning madarch builds from a starter kind's two languages is the Engl
 
 
 test('a deterministic profile refusal preserves its diagnostic as a permanent unit stop', async () => {
-  const diagnostic = 'Fill profile refused for fixture: requires 19.5.1; initialize reported 19.5.2.';
+  const diagnostic = 'Fill profile refused for fixture: requires 18.13.2; initialize reported 19.5.1.';
   let attempts = 0;
   const bridge = new PluginAgentBridge({ prompt: 'Fill the kind.', roots: ['.'] }, {
     adapter: { id: 'fixture', command: 'fixture' },

@@ -238,7 +238,7 @@ test.skipIf(!linuxSandboxAvailable)('OMP selects its own adapter before PATH and
   try {
     for (const folder of [cwd, ownBin, systemBin]) mkdirSync(folder, { recursive: true });
     writeFileSync(outside, 'outside the sandbox');
-    for (const [file, version] of [[installed, '19.5.1'], [system, '19.5.2']] as const) {
+    for (const [file, version] of [[installed, '18.13.2'], [system, '19.5.1']] as const) {
       writeFileSync(file, `#!/usr/bin/env bun
 import { existsSync } from 'node:fs';
 import { createInterface } from 'node:readline';
@@ -259,14 +259,14 @@ for await (const line of createInterface({ input: process.stdin })) {
       return await options.connect(options.adapter, { cwd, env: options.environment, fillSandbox: true, exactEnv: true });
     };
     active = await start(installed);
-    expect((await active.initialize()).agentInfo?.version).toBe('19.5.1');
+    expect((await active.initialize()).agentInfo?.version).toBe('18.13.2');
     await active.close();
     rmSync(installed);
     active = await start(system);
     const failure = await active.initialize().catch((error: unknown) => error);
     if (!(failure instanceof AcpFillProfileRefusal)) throw new Error('Expected a profile refusal during initialize', { cause: failure });
     expect(failure.message).toContain(`${system} from PATH`);
-    expect(failure.message).toContain('requires 19.5.1; initialize reported 19.5.2');
+    expect(failure.message).toContain('requires 18.13.2; initialize reported 19.5.1');
     await expect(active.newSession({ cwd })).rejects.toThrow('must be initialized');
   } finally {
     await active?.close();
