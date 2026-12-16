@@ -59,7 +59,7 @@ import { agentCommandTargets, agentTargetInScope } from './agent-command-targets
 import { startAgentGraph } from './attempt-api.js';
 import { AgentPhaseRecorder } from './agent-phase.js';
 import type { AgentGraphReadSink } from './agent-exchange.js';
-import { SubmissionRefused, createAgentSubmission, type LeftOutEntry } from './agent-submit.js';
+import { SubmissionRefused, createAgentSubmission, type AgentSubmissionHost } from './agent-submit.js';
 import { agentSourceReads } from '../plugin/agent-source.js';
 import { UnitBoundStop } from './unit-bound.js';
 import { TurnBreaker, breakerLimitsOf } from './turn-breaker.js';
@@ -69,7 +69,7 @@ import { AgentJournalRecorder } from './agent-journal.js';
 import type { RunBudgetPause } from './run-budget-pause.js';
 import type { CatalogueAgentTask, PluginContractDeclaration, PluginEdgeRange } from '../plugin/protocol.js';
 import { PluginEdgeResult } from '../plugin/protocol.js';
-import { readUnitOperationFacts, type OperationPrecondition } from '../graph/operation-host.js';
+import { readUnitOperationFacts, readUnitSubmissionReceipts, type OperationPrecondition } from '../graph/operation-host.js';
 
 /** The store one turn reads and writes, as the graph's own reads name it: the process's one owner, never a second. */
 export type GraphOwner = Parameters<typeof producerEntities>[0];
@@ -1246,6 +1246,9 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
     ? undefined
     : createAgentSubmission({
         durableBatches: true,
+        ...(wiring.operationUnitUid === undefined ? {} : {
+          loadReceipts: () => readUnitSubmissionReceipts(wiring.owner, wiring.operationUnitUid!),
+        }),
         unitId: id,
         outputs,
         evidenceContracts: wiring.contract.vertex,
@@ -1267,7 +1270,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
           const [answer] = await pluginGraphValues(wiring.owner, wiring.contract, kind, field, [{ key, ...(keyEdges === undefined ? {} : { keyEdges }) }]);
           return answer?.ok === true ? answer.value : null;
         },
-        commit: async (operation, rejection) => {
+        commit: async (operation, batch) => {
           // The unit's own interpreter refuses a batch in words the agent can act on: that refusal is the tool's own
           // failure, never a lost lease, which propagates and stops the unit.
           let checked: { unit: CheckedOperation };
@@ -1278,20 +1281,32 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
           }
           const execute = wiring.executeOperation;
           if (execute === undefined) throw new Error(`${location}: immediate operation authority is unavailable`);
-          const body = rejection === undefined ? operation : {
-            submission: rejection.input,
-            ...(rejection.requiredRelations === undefined ? {} : { requiredRelations: rejection.requiredRelations }),
+          const body = batch === undefined ? operation : {
+            submission: batch.input,
+            ...(batch.requiredRelations === undefined ? {} : { requiredRelations: batch.requiredRelations }),
           };
           const receipt = `submit-${createHash('sha256').update(canonicalJson(body)).digest('hex')}`;
           let wrote = false;
-          const answer = await execute<{ written: number; uids: readonly string[]; rejected?: readonly LeftOutEntry[] }>(id, receipt, body, async tx => {
+          type Commit = Awaited<ReturnType<AgentSubmissionHost['commit']>>;
+          const answer = await execute<Pick<Commit, 'written' | 'uids' | 'rejected' | 'items' | 'end' | 'retractionsDropped'>>(id, receipt, body, async tx => {
+            if (batch?.replayOnly) throw new SubmissionRefused('This unit already has a final marker.');
             wrote = true;
-            if (rejection !== undefined) return { written: 0, uids: [], rejected: rejection.rejected };
-            const written = await withSpan('fill.agent.publish', {}, async () => await applyFacts(tx, checked, operation));
-            return { written, uids: await writtenFactUids(tx, draftsOf(checked, operation)) };
+            const acceptedFacts = (operation.vertices?.length ?? 0) + (operation.edges?.length ?? 0);
+            const writesFacts = batch === undefined || acceptedFacts + (operation.removals?.length ?? 0) + (operation.edgeRemovals?.length ?? 0) > 0;
+            const written = writesFacts ? await withSpan('fill.agent.publish', {}, async () => await applyFacts(tx, checked, operation)) : 0;
+            const uids = writesFacts ? await writtenFactUids(tx, draftsOf(checked, operation)) : [];
+            if (batch === undefined) return { written, uids };
+            const items = batch.items.map((item, index) => {
+              const uidIndex = batch.uidIndices[index];
+              const uid = uidIndex === undefined ? undefined : uids[uidIndex];
+              return uid === undefined ? item : { ...item, uid };
+            });
+            return { written, uids, rejected: batch.rejected, items, acceptedFacts,
+              ...(batch.end === undefined ? {} : { end: batch.end, retractionsDropped: batch.retractionsDropped ?? 0 }),
+            };
           }, [], true);
-          countWrites(checked, operation);
-          return { receipt, written: answer.written, duplicate: !wrote, uids: answer.uids, rejected: answer.rejected };
+          if (wrote) countWrites(checked, operation);
+          return { ...answer, receipt, duplicate: !wrote };
         },
       });
   const journal = wiring.agentUsage?.writeJournal === undefined || wiring.agent === undefined || unit.plugin.contract?.agent === undefined

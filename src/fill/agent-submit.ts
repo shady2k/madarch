@@ -28,7 +28,7 @@
  * is called once per NEWLY committed batch — never for a duplicate — so a checkpoint moves only when the graph did, and
  * `isToolAuthorityRevoked` is asked before a call does anything, so a unit whose authority was cut takes no new work.
  */
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { Type, type Static } from 'typebox';
 import { Value } from 'typebox/value';
 import { byCodePoint } from '../model/order.js';
@@ -129,6 +129,7 @@ export function writerRefusalOf(error: unknown): SubmissionRefused | undefined {
 export interface AgentSubmissionHost {
   /** The production host can record a parseable batch even when no application facts survive validation. */
   readonly durableBatches?: true;
+  readonly loadReceipts?: () => Promise<readonly { readonly request: unknown; readonly answer: unknown }[]>;
   readonly incompleteCoverage?: string;
   readonly validateRow?: (operation: PluginFactsOperation) => void;
   readonly verifyEvidenceLocator?: (evidence: PluginEvidence) => Promise<boolean>;
@@ -146,10 +147,18 @@ export interface AgentSubmissionHost {
   readonly commit: (operation: PluginFactsOperation, rejection?: {
     readonly input: unknown;
     readonly requiredRelations?: readonly (readonly unknown[] | undefined)[];
-    readonly rejected: readonly LeftOutEntry[];
+    readonly rejected: readonly RejectedEntry[];
+    readonly items: readonly SubmissionItem[];
+    readonly uidIndices: readonly (number | undefined)[];
+    readonly end?: UnitEnd;
+    readonly retractionsDropped?: number;
+    readonly replayOnly?: true;
   }) => Promise<{
     readonly receipt: string; readonly written: number; readonly duplicate: boolean; readonly deferredRetractions?: number;
-    readonly rejected?: readonly LeftOutEntry[];
+    readonly rejected?: readonly RejectedEntry[];
+    readonly items?: readonly SubmissionItem[];
+    readonly end?: UnitEnd;
+    readonly retractionsDropped?: number;
     /** The canonical uids of the vertices and edges the batch names, in the order the operation lists them (ALX-3329). */
     readonly uids?: readonly string[];
   }>;
@@ -173,7 +182,18 @@ interface EntityBatchRow {
   readonly requiredRelations?: readonly unknown[];
 }
 
-type RejectedEntry = LeftOutEntry & { readonly identity?: string; readonly path?: string; readonly code?: 'INVALID_ARGUMENT' | 'EVIDENCE_INVALID' | 'CONFLICT' };
+type RejectedEntry = LeftOutEntry & { readonly factId?: string; readonly identity?: string; readonly path?: string; readonly code?: 'INVALID_ARGUMENT' | 'EVIDENCE_INVALID' | 'CONFLICT' };
+type SubmissionList = FactList | 'problems';
+type SubmissionItem = Omit<BatchItem, 'key'> & { readonly list: SubmissionList; readonly factId: string };
+interface SubmissionRow {
+  readonly index: number;
+  readonly list: SubmissionList;
+  readonly where: string;
+  readonly factId: string;
+  readonly identity?: string;
+  readonly payload: string;
+  readonly duplicate: boolean;
+}
 type BatchItem = {
   readonly index: number;
   readonly key: string;
@@ -186,6 +206,17 @@ type BatchItem = {
   readonly path?: string;
 };
 const batchPaths: Readonly<Record<FactList, string>> = { vertices: 'entities', edges: 'relations', removals: 'entities', edgeRemovals: 'relations' };
+const submissionLists = ['vertices', 'edges', 'removals', 'edgeRemovals', 'problems'] as const;
+
+function rowPayload(list: SubmissionList, entry: unknown, relations: readonly unknown[] = []) {
+  return canonicalJson([list, entry, relations.map(relation => canonicalJson(relation)).sort(byCodePoint)]);
+}
+
+function withoutFactId(value: unknown) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value) || !Object.hasOwn(value, 'factId')) return value;
+  const { factId: _, ...entry } = value as Record<string, unknown>;
+  return entry;
+}
 
 /** An entry can have a usable identity even if its evidence or values do not match the protocol. */
 function identityOf(name: FactList, entry: unknown): string | undefined {
@@ -220,12 +251,13 @@ function leftOutText(dropped: readonly LeftOutEntry[]): string {
  * What the tool answers one call with: the receipt the batch stands under, every entry it left out, and what stands
  * over from this call — the retractions a final marker has not yet completed, and the retractions a partial end drops.
  */
-function ack(receipt: string | null, written: number, duplicate: boolean, dropped: readonly LeftOutEntry[], end: UnitEnd | undefined, holding: { readonly retractions?: number; readonly droppedRetractions?: number; readonly deferredRetractions?: number } = {}): UnitToolAnswer {
+function ack(receipt: string | null, written: number, duplicate: boolean, dropped: readonly LeftOutEntry[], end: UnitEnd | undefined, holding: { readonly retractions?: number; readonly droppedRetractions?: number; readonly deferredRetractions?: number } = {}, items: readonly SubmissionItem[] = []): UnitToolAnswer {
   return {
     answer: {
       receipt,
       committed: written,
       duplicate,
+      ...(items.length === 0 ? {} : { items }),
       ...(dropped.length === 0 ? {} : { dropped: dropped.map((one) => `${one.where}: ${one.reason}`) }),
       ...(holding.retractions === undefined || holding.retractions === 0 ? {} : { retractionsHeld: holding.retractions }),
       ...(holding.deferredRetractions === undefined ? {} : { deferredRetractions: holding.deferredRetractions }),
@@ -256,13 +288,68 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
   const firstAt = new Map<string, AcceptedEntry>();
   /** The canonical uid the commit answered for each accepted identity, so a replay states the same row's uid. */
   const identityUids = new Map<string, string>();
-  const statedBatches = new Map<string, { receipt: string | null; written: number; leftOut: readonly RejectedEntry[] }>();
+  const acceptedIds = new Map<string, string>();
+  const issuedIds = new Set<string>();
+  const statedBatches = new Map<string, { receipt: string | null; written: number; leftOut: readonly RejectedEntry[]; items: readonly SubmissionItem[] }>();
   // Cache only text that exists. A missing target can still be supplied later in this turn.
   const verifiedLocators = new Set<string>();
   const evidenceContents = new Map<string, { lines: number; digest?: string }>();
   let end: UnitEnd | undefined;
   let previous = Promise.resolve();
   let finalReceipt: { readonly key: string; readonly receipt: FinishReceipt } | undefined;
+  let restoration: Promise<void> | undefined;
+
+  async function restore() {
+    const latest = new Map<string, { order: number; item: SubmissionItem; entry: unknown; relations: readonly unknown[] }>();
+    let endOrder = 0;
+    for (const receipt of await host.loadReceipts?.() ?? []) {
+      const request = receipt.request as { submission?: unknown; requiredRelations?: readonly (readonly unknown[])[] };
+      if (!Value.Check(SubmissionInput, request?.submission)) continue;
+      const answer = receipt.answer as { confirmationOrder?: number; items?: readonly SubmissionItem[]; end?: UnitEnd } | undefined;
+      const order = answer?.confirmationOrder;
+      if (typeof order !== 'number' || !Number.isSafeInteger(order) || !Array.isArray(answer?.items)) continue;
+      if (order > endOrder && Value.Check(PluginUnitEnd, answer?.end)) {
+        end = answer.end;
+        endOrder = order;
+      }
+      for (const item of answer.items as readonly SubmissionItem[]) {
+        if (!submissionLists.includes(item.list) || typeof item.factId !== 'string' ||
+          !Number.isSafeInteger(item.index) || item.index < 0 ||
+          !['accepted', 'held', 'rejected'].includes(item.status) || (latest.get(item.factId)?.order ?? 0) >= order) continue;
+        const entry = withoutFactId(request.submission[item.list]?.[item.index]);
+        if (entry === undefined) continue;
+        const relations = item.list === 'vertices' ? request.requiredRelations?.[item.index] ?? [] : [];
+        latest.set(item.factId, { order, item, entry, relations });
+      }
+    }
+    for (const { item, entry, relations } of [...latest.values()].sort((a, b) => a.order - b.order)) {
+      const { factId, list, index } = item;
+      const where = `${list}[${index}]`;
+      issuedIds.add(factId);
+      const identity = list === 'problems' ? undefined : identityOf(list, entry);
+      if (item.status === 'rejected') {
+        dropped.push({ where, factId, identity, reason: item.reason ?? 'The row was refused.', path: item.path });
+        continue;
+      }
+      acceptedIds.set(factId, rowPayload(list, entry, relations));
+      if (identity !== undefined) {
+        firstAt.set(identity, { where, payload: canonicalJson([entry, relations.map(relation => canonicalJson(relation)).sort(byCodePoint)]) });
+        if (item.uid !== undefined) identityUids.set(identity, item.uid);
+      }
+      if (list === 'vertices' && Value.Check(PluginVertexResult, entry)) vertices.push(entry);
+      if (list === 'edges' && Value.Check(PluginEdgeResult, entry)) edges.push(entry);
+      if (list === 'problems' && Value.Check(PluginUnitProblem, entry)) problems.push(entry);
+      if (list === 'removals' && end === undefined && Value.Check(PluginRemoval, entry)) heldRemovals.push(entry);
+      if (list === 'edgeRemovals' && end === undefined && Value.Check(PluginEdgeResult, entry)) heldEdgeRemovals.push(entry);
+    }
+  }
+
+  function issueFactId(): string {
+    let id: string;
+    do { id = randomBytes(9).toString('base64url'); } while (issuedIds.has(id));
+    issuedIds.add(id);
+    return id;
+  }
 
   const evidenceReason = async (evidence: PluginEvidence | undefined): Promise<string | undefined> => {
     const descriptor = host.evidenceContracts.find((kind) => kind.name === evidence?.target?.kind && kind.evidence?.immutable === true)?.evidence;
@@ -363,7 +450,7 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
     requiredRelations?: readonly (readonly unknown[] | undefined)[],
   ): Promise<UnitToolAnswer> => {
     if (host.isToolAuthorityRevoked?.() === true) return refused('this unit\'s authority was revoked, so it takes no new work', 'revoked');
-    if (end !== undefined) return refused(`the unit already ended with ${JSON.stringify(end.state)}: a final marker is stated once, and no batch follows it`);
+    if (end !== undefined && host.durableBatches !== true) return refused(`the unit already ended with ${JSON.stringify(end.state)}: a final marker is stated once, and no batch follows it`);
     if (input === null || typeof input !== 'object' || Array.isArray(input)) return refused('the arguments are one object naming vertices, edges, removals, edgeRemovals, problems and end');
     // A collection that is no list is a malformed call, never an empty complete one: it names nothing, so it states
     // nothing, and the agent is told which field it wrote wrong.
@@ -378,6 +465,7 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
     const bytes = Buffer.byteLength(canonicalJson(requiredRelations === undefined ? input : [input, requiredRelations]), 'utf8');
     if (bytes > SUBMISSION_MESSAGE_BYTES) return refused(`this call weighs ${String(bytes)} bytes, past the ${String(SUBMISSION_MESSAGE_BYTES)} byte message the unit's server reads: send the facts in another batch, and nothing is split or queued for you`);
     const held = input as { vertices?: readonly unknown[]; edges?: readonly unknown[]; removals?: readonly unknown[]; edgeRemovals?: readonly unknown[]; problems?: readonly unknown[]; end?: unknown };
+    await (restoration ??= restore());
     const leftOut: RejectedEntry[] = [];
     // A batch stated before, word for word, answers the receipt it stands under: no second write, no second progress,
     // and no second naming of its entries. A call that states the final marker is never short-circuited by this.
@@ -389,22 +477,74 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
       const standing = statedBatches.get(payloadKey);
       if (standing !== undefined) {
         rejected?.(standing.leftOut);
-        return ack(standing.receipt, standing.written, true, standing.leftOut, end, holding());
+        return ack(standing.receipt, standing.written, true, standing.leftOut, end, holding(), standing.items);
       }
     }
 
+    const rows: SubmissionRow[] = [];
+    const claimedIds = new Set<string>();
+    function prepare(list: SubmissionList, entries: readonly unknown[]) {
+      return entries.map((raw, index) => {
+        const where = `${list}[${index}]`;
+        const object = raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : undefined;
+        const supplied = object !== undefined && Object.hasOwn(object, 'factId');
+        const reference = object?.factId;
+        const entry = withoutFactId(raw);
+        const identity = list === 'problems' ? undefined : identityOf(list, entry);
+        const payload = rowPayload(list, entry, list === 'vertices' ? requiredRelations?.[index] : undefined);
+        const accepted = typeof reference === 'string' ? acceptedIds.get(reference) : undefined;
+        const duplicate = accepted === payload;
+        const open = typeof reference === 'string' && dropped.some(row => row.factId === reference);
+        const validReference = typeof reference === 'string' && !claimedIds.has(reference) && (open || duplicate);
+        const factId = validReference ? reference : issueFactId();
+        claimedIds.add(factId);
+        rows.push({ list, index, where, factId, identity, payload, duplicate: validReference && duplicate });
+        if (supplied && !validReference) {
+          leftOut.push({ where, factId, code: 'CONFLICT', reason: accepted === undefined
+            ? 'This factId does not name an available rejection in this submission.'
+            : 'The accepted fact cannot be replaced.' });
+        }
+        return supplied && !validReference || duplicate ? null : entry;
+      });
+    }
+    const blockedRows = new Set<string>();
     const pending = new Map<string, AcceptedEntry>();
     const nestedEdges: EdgeResult[] = [];
-    const keptVertices = await take('vertices', held.vertices ?? [], leftOut, pending,
+    const candidates = {
+      vertices: prepare('vertices', held.vertices ?? []),
+      edges: prepare('edges', held.edges ?? []),
+      removals: prepare('removals', held.removals ?? []),
+      edgeRemovals: prepare('edgeRemovals', held.edgeRemovals ?? []),
+      problems: prepare('problems', held.problems ?? []),
+    };
+    for (const row of leftOut) blockedRows.add(row.where);
+    for (const row of rows) if (row.duplicate) blockedRows.add(row.where);
+    const validation: RejectedEntry[] = [];
+    const keptVertices = await take('vertices', candidates.vertices, validation, pending,
       requiredRelations === undefined ? undefined : { byRow: requiredRelations, kept: nestedEdges });
-    const keptEdges = [...nestedEdges, ...await take('edges', held.edges ?? [], leftOut, pending)];
-    const keptRemovals = await take('removals', held.removals ?? [], leftOut, pending);
-    const keptEdgeRemovals = await take('edgeRemovals', held.edgeRemovals ?? [], leftOut, pending);
+    const keptEdges = [...nestedEdges, ...await take('edges', candidates.edges, validation, pending)];
+    const keptRemovals = await take('removals', candidates.removals, validation, pending);
+    const keptEdgeRemovals = await take('edgeRemovals', candidates.edgeRemovals, validation, pending);
     const keptProblems: UnitProblem[] = [];
-    for (const [index, entry] of (held.problems ?? []).entries()) {
-      if (!Value.Check(PluginUnitProblem, entry)) { leftOut.push({ where: `problems[${String(index)}]`, reason: 'it is no problem of the protocol: a path, a line and the words of what was wrong' }); continue; }
+    for (const [index, entry] of candidates.problems.entries()) {
+      const where = `problems[${index}]`;
+      if (blockedRows.has(where)) continue;
+      if (!Value.Check(PluginUnitProblem, entry)) { validation.push({ where, reason: 'it is no problem of the protocol: a path, a line and the words of what was wrong' }); continue; }
       keptProblems.push(entry as UnitProblem);
     }
+    const idsByPlace = new Map(rows.map(row => [row.where, row.factId]));
+    leftOut.push(...validation.filter(row => !blockedRows.has(row.where)).map(row => ({ ...row, factId: idsByPlace.get(row.where) })));
+    const refusals = new Map(leftOut.map(row => [row.where, row]));
+    let items: readonly SubmissionItem[] = rows.map(({ index, list, where, factId, duplicate, identity }) => {
+      const refusal = refusals.get(where);
+      if (refusal !== undefined) return { index, list, factId, status: 'rejected',
+        code: refusal.code ?? 'INVALID_ARGUMENT', reason: refusal.reason,
+        path: refusal.path ?? `/${list}/${index}`,
+        fixHint: refusal.code === 'EVIDENCE_INVALID' ? evidenceHint : 'Correct the row and resubmit it with this factId.',
+      };
+      const uid = identity === undefined ? undefined : identityUids.get(identity);
+      return { index, list, factId, status: duplicate ? 'duplicate' : list === 'removals' || list === 'edgeRemovals' ? 'held' : 'accepted', ...(uid === undefined ? {} : { uid }) };
+    });
     rejected?.(leftOut);
     const facts = keptVertices.length + keptEdges.length;
     let marker: UnitEnd | undefined;
@@ -418,22 +558,48 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
       if (marker.state === 'inapplicable' && vertices.length + edges.length + facts > 0) return refused('inapplicable requires a complete search with no instances');
       if (marker.state === 'inapplicable' && (problems.length + keptProblems.length > 0 || dropped.length + leftOut.length > 0 || heldRemovals.length + heldEdgeRemovals.length + keptRemovals.length + keptEdgeRemovals.length > 0)) return refused('inapplicable requires a complete search with no unread places, no retraction and no entry left out');
     }
+    const touched = new Set(rows.map(row => row.factId));
+    const nextDropped = dropped.filter(row => (row.factId === undefined || !touched.has(row.factId)) &&
+      (rejected === undefined || row.identity === undefined || !pending.has(row.identity))).concat(leftOut);
+    const recordBatch = host.durableBatches === true;
+    const pendingRemovals = [...heldRemovals, ...keptRemovals];
+    const pendingEdgeRemovals = [...heldEdgeRemovals, ...keptEdgeRemovals];
+    if (recordBatch && marker !== undefined) {
+      const incompleteness = host.incompleteCoverage ?? (problems.length + keptProblems.length > 0 ? 'The unit reported places it could not read.' : undefined);
+      const refusals = nextDropped.length === 0 ? undefined : leftOutText(nextDropped);
+      const cause = [marker.state === 'partial' ? marker.cause : undefined, incompleteness, refusals].filter(Boolean).join('; ');
+      if (cause !== '') marker = { state: 'partial', cause };
+    }
+    const retractionsDropped = recordBatch && marker?.state === 'partial' ? pendingRemovals.length + pendingEdgeRemovals.length : 0;
     // The facts of this call, committed whole and acknowledged only once the graph holds them. A refusal is the
     // writer's own words, and it leaves this submission as it was: nothing is remembered of a batch that never stood.
     let receipt: string | null = null;
     let written = 0;
     let duplicate = false;
-    const recordRejection = host.durableBatches === true && marker === undefined && facts === 0 &&
-      keptRemovals.length + keptEdgeRemovals.length + keptProblems.length === 0 && leftOut.length > 0;
-    if (facts > 0 || recordRejection) {
+    if (facts > 0 || recordBatch) {
       let result: Awaited<ReturnType<AgentSubmissionHost['commit']>>;
       try {
-        const operation = { ...(keptVertices.length === 0 ? {} : { vertices: keptVertices }), ...(keptEdges.length === 0 ? {} : { edges: keptEdges }) };
-        result = await host.commit(operation, recordRejection ? {
-          input, requiredRelations, rejected: leftOut.map(({ where, reason, identity, path, code }) => ({
-            where, reason, ...(identity === undefined ? {} : { identity }),
+        const settleRetractions = recordBatch && marker?.state === 'complete';
+        const operation = {
+          ...(keptVertices.length === 0 ? {} : { vertices: keptVertices }),
+          ...(keptEdges.length === 0 ? {} : { edges: keptEdges }),
+          ...(!settleRetractions || pendingRemovals.length === 0 ? {} : { removals: pendingRemovals }),
+          ...(!settleRetractions || pendingEdgeRemovals.length === 0 ? {} : { edgeRemovals: pendingEdgeRemovals }),
+        };
+        const writes = new Map([
+          ...keptVertices.map((entry, index) => [identityOf('vertices', entry), index] as const),
+          ...keptEdges.map((entry, index) => [identityOf('edges', entry), keptVertices.length + index] as const),
+        ]);
+        result = await host.commit(operation, recordBatch ? {
+          input, requiredRelations, rejected: leftOut.map(({ where, reason, factId, identity, path, code }) => ({
+            where, reason, ...(factId === undefined ? {} : { factId }), ...(identity === undefined ? {} : { identity }),
             ...(path === undefined ? {} : { path }), ...(code === undefined ? {} : { code }),
           })),
+          items,
+          uidIndices: rows.map(row => refusals.has(row.where) ? undefined : writes.get(row.identity)),
+          end: marker,
+          retractionsDropped,
+          ...(end === undefined ? {} : { replayOnly: true }),
         } : undefined);
       } catch (error) {
         if (error instanceof SubmissionRefused) return refused(error.message, 'not-committed');
@@ -448,7 +614,9 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
         leftOut.splice(0, leftOut.length, ...result.rejected);
         rejected?.(leftOut);
       }
-      if (recordRejection && duplicate) return ack(receipt, written, true, leftOut, end, holding());
+      if (recordBatch && duplicate) return ack(receipt, written, true, leftOut, result.end,
+        result.end === undefined ? holding() : { droppedRetractions: result.retractionsDropped }, result.items ?? items);
+      items = result.items ?? items;
       // The writer named the uids inside its own transaction, vertices before edges: the rows of this call read the
       // canonical identity back, so a later command names the same subject without a second read (ALX-3329).
       if (result.uids !== undefined) {
@@ -468,14 +636,21 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
     }
     for (const [identity, entry] of pending) firstAt.set(identity, entry);
     problems.push(...keptProblems);
-    dropped.push(...leftOut);
-    if (pending.size > 0) dropped = dropped.filter(({ identity }) => identity === undefined || !pending.has(identity));
+    dropped = nextDropped;
+    for (const row of rows) if (!refusals.has(row.where)) acceptedIds.set(row.factId, row.payload);
     heldRemovals.push(...keptRemovals);
     heldEdgeRemovals.push(...keptEdgeRemovals);
-    if (payloadKey !== undefined && (facts + keptProblems.length + keptRemovals.length + keptEdgeRemovals.length > 0 || leftOut.length === 0)) {
-      statedBatches.set(payloadKey, { receipt, written, leftOut });
+    if (!recordBatch && payloadKey !== undefined) {
+      statedBatches.set(payloadKey, { receipt, written, leftOut, items });
     }
-    if (marker === undefined) return ack(receipt, written, duplicate, leftOut, end, holding());
+    if (marker === undefined) return ack(receipt, written, duplicate, leftOut, end, holding(), items);
+    if (recordBatch) {
+      if (marker.state === 'complete') removals.push(...heldRemovals);
+      heldRemovals.length = 0;
+      heldEdgeRemovals.length = 0;
+      end = marker;
+      return ack(receipt, written, duplicate, leftOut, end, { droppedRetractions: retractionsDropped }, items);
+    }
 
     // The final marker settles the retractions this submission holds: a complete answer commits them under their own
     // receipt, and a partial one drops them, so an interrupted unit never deletes what it did not see (0039 item 24).
@@ -488,11 +663,11 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
       heldRemovals.length = 0;
       heldEdgeRemovals.length = 0;
       end = marker;
-      return ack(receipt, written, duplicate, leftOut, end, { droppedRetractions: heldCount });
+      return ack(receipt, written, duplicate, leftOut, end, { droppedRetractions: heldCount }, items);
     }
     if (heldCount === 0) {
       end = marker;
-      return ack(receipt, written, duplicate, leftOut, end);
+      return ack(receipt, written, duplicate, leftOut, end, {}, items);
     }
     let retraction: Awaited<ReturnType<AgentSubmissionHost['commit']>>;
     try {
@@ -510,7 +685,7 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
     end = marker;
     return ack(retraction.receipt, retraction.written, retraction.duplicate, leftOut, end, {
       ...(retraction.deferredRetractions === undefined ? {} : { deferredRetractions: retraction.deferredRetractions }),
-    });
+    }, items);
   };
 
   // Tool requests can overlap. Each observes the receipts and final marker of the calls before it.

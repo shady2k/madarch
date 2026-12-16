@@ -238,6 +238,10 @@ function receiptFacts(request:string,result:string):number{
  const asked=recordedJson(request) as {readonly request?:unknown}|undefined;
  const body=asked?.request;
  if(body===null||typeof body!=='object')return 0;
+ if(Object.hasOwn(body,'submission')){
+  const answer=recordedJson(result) as {readonly acceptedFacts?:unknown}|undefined;
+  return typeof answer?.acceptedFacts==='number' ? answer.acceptedFacts : 0;
+ }
  const held=body as {readonly vertices?:unknown;readonly edges?:unknown;readonly groups?:unknown};
  if(!Array.isArray(held.groups))return bodyFacts(held);
  const applied=new Set<string>();
@@ -269,12 +273,28 @@ function receiptFacts(request:string,result:string):number{
 export async function readUnitOperationFacts(owner:DatabaseOwner,unitUid:string):Promise<number>{
  return await owner.transaction(SQL_TRANSACTION_KINDS.snapshot,async tx=>await countUnitOperationFacts(tx,unitUid));
 }
+async function unitOperationReceipts(tx: OuterTransaction, unitUid: string) {
+  const unit = await readNodeIdIn(tx, unitUid);
+  if (unit === undefined) return [];
+  const links = await edgeRowsIn(tx, 'system.operation-unit', 'to', [unit]);
+  return await readRecordsIn(tx, 'vertex', 'system.operation', ['canonical_request', 'result'], links.map(link => link.from));
+}
+
+/** The addressed generation's submission requests and answers in one read snapshot. */
+export async function readUnitSubmissionReceipts(owner: DatabaseOwner, unitUid: string) {
+  return await owner.transaction(SQL_TRANSACTION_KINDS.snapshot, async tx =>
+    (await unitOperationReceipts(tx, unitUid)).flatMap(receipt => {
+      const canonical = recordedJson(String(receipt.values['canonical_request'] ?? '')) as { request?: unknown } | undefined;
+      const request = canonical?.request;
+      if (request === null || typeof request !== 'object' || !Object.hasOwn(request, 'submission')) return [];
+      return [{ request, answer: recordedJson(String(receipt.values['result'] ?? '')) }];
+    }));
+}
+
 /** The generation's receipts, counted in the caller's snapshot: the count one read above serves a whole turn. */
 async function countUnitOperationFacts(tx:OuterTransaction,unitUid:string):Promise<number>{
  return await withSpan('graph.operation.facts',{},async()=>{
-  const unit=await readNodeIdIn(tx,unitUid);
-  if(unit===undefined)return 0;
-  const receipts=await readRecordsIn(tx,'vertex','system.operation',['canonical_request','result'],(await edgeRowsIn(tx,'system.operation-unit','to',[unit])).map(link=>link.from));
+  const receipts=await unitOperationReceipts(tx,unitUid);
   let facts=0;
   for(const receipt of receipts)facts+=receiptFacts(String(receipt.values['canonical_request']??''),String(receipt.values['result']??''));
   return facts;

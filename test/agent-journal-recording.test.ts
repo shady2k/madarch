@@ -13,7 +13,7 @@ import { createPgBossQueue } from '../src/adapters/pg-boss-queue.js';
 import { prepareQueueSchema } from '../src/adapters/schemas/queue.js';
 import { EMPTY_CONTRACT, generatedTableName } from '../src/graph/contract.js';
 import { agentJournalAttemptUid, agentJournalEntryUid } from '../src/graph/agent-journal.js';
-import { createOperationHost, initializeOperationScope, readUnitOperationFacts } from '../src/graph/operation-host.js';
+import { createOperationHost, initializeOperationScope, readUnitOperationFacts, readUnitSubmissionReceipts } from '../src/graph/operation-host.js';
 import { loadAssertions } from '../src/graph/assertion-read.js';
 import { startupBinding } from '../src/graph/manifest-publication.js';
 import { pluginGraphValues } from '../src/graph/plugin-turns.js';
@@ -118,11 +118,17 @@ test('agent submission names its claim after a clock rollback, and a retry is an
     expect((await provenance(owner))[0]!.job).toBe(firstClaim.id);
 
     // A new fact write by the next claim is a new operation of a new attempt; the settled one keeps its own.
-    const correction = { key: 'more', request: { vertices: [{ key: { name: 'fixed' }, factId: 'fixture-fact' }] }, agentSubmission: true } as const;
+    const correction = { key: 'more', request: { submission: { vertices: [{ key: { name: 'fixed' }, factId: 'fixture-fact' }, { key: {} }] } }, agentSubmission: true } as const;
     await expect(second.execute(correction, async () => { throw new Error('before commit'); })).rejects.toThrow('before commit');
     expect(await provenance(owner)).toHaveLength(1);
-    expect(await second.execute(correction, async () => ({ written: 1 }))).toMatchObject({ written: 1, confirmationOrder: 3 });
+    const corrected = await second.execute(correction, async () => ({ written: 1, acceptedFacts: 1 }));
+    expect(corrected).toMatchObject({ written: 1, confirmationOrder: 3 });
     expect(await second.execute(rejection, unexpectedWrite)).toEqual(rejected);
+    expect(await readUnitOperationFacts(owner, unitUid)).toBe(1);
+    expect(await readUnitSubmissionReceipts(owner, unitUid)).toEqual(expect.arrayContaining([
+      { request: rejection.request, answer: rejected },
+      { request: correction.request, answer: corrected },
+    ]));
     const all = await provenance(owner);
     expect(await attempts(owner)).toHaveLength(2);
     expect(all).toHaveLength(2);
