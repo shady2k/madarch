@@ -16,8 +16,8 @@ export const SheetTrigger = DialogPrimitive.Trigger;
 export type SheetSide = 'left' | 'right';
 
 const sideClasses: Record<SheetSide, string> = {
-  left: 'inset-y-0 left-0 border-r border-line',
-  right: 'inset-y-0 right-0 border-l border-line',
+  left: 'inset-y-0 left-0 rounded-r-[var(--radius-panel)] border-r border-line',
+  right: 'inset-y-0 right-0 rounded-l-[var(--radius-panel)] border-l border-line',
 };
 
 export const SheetContent = forwardRef<
@@ -26,11 +26,11 @@ export const SheetContent = forwardRef<
 >(function SheetContent({ className, children, side = 'left', title = 'Navigation', closeLabel = 'Close', ...props }, ref): ReactElement {
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 wiki-modal-layer bg-ink/40" />
+      <DialogPrimitive.Overlay className="fixed inset-0 wiki-modal-layer bg-[var(--surface-ground)]/75" />
       <DialogPrimitive.Content
         ref={ref}
         className={cn(
-          'sheet-drawer fixed wiki-modal-layer flex min-h-0 overflow-hidden w-[min(280px,_82vw)] flex-col rounded-r-[var(--radius-panel)] border border-line bg-[var(--surface-menu)] shadow-[var(--nav-shadow)] outline-none',
+          'sheet-drawer fixed wiki-modal-layer flex min-h-0 overflow-hidden w-[min(280px,_82vw)] flex-col bg-[var(--surface-menu)] text-ink shadow-[var(--nav-shadow)] outline-none',
           sideClasses[side],
           className,
         )}

@@ -21,6 +21,7 @@ export function ConnectionBanner({ lastDataAt, refreshFailed = false }: { readon
   const connection = useConnection();
   const commandFailed = useCommandRefreshFailure();
   const failed = refreshFailed || commandFailed;
+  const showingRefreshFailure = !connection.offline && failed;
   const [, tick] = useState(0);
   // The countdown moves while a probe waits; the restored line's own timer ends it.
   useEffect(() => {
@@ -34,15 +35,16 @@ export function ConnectionBanner({ lastDataAt, refreshFailed = false }: { readon
   const dataTime = lastDataAt === null ? null : new Date(lastDataAt).toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' });
   return (
     <Alert
+      variant={connection.offline || showingRefreshFailure ? 'warning' : 'default'}
       space={{ bottom: 4 }}
       role="status"
       aria-live="polite"
       data-testid="connection-banner"
-      data-state={connection.restored ? 'restored' : connection.reason ?? 'refresh-failed'}
+      data-state={showingRefreshFailure ? 'refresh-failed' : connection.restored ? 'restored' : connection.reason ?? 'offline'}
     >
       <AlertDescription>
         <Stack row wrap align="center" gapX={3} gapY={2}>
-          <Text emphasis data-testid="connection-message">{!connection.offline && failed ? t('connection.refreshFailed') : words(connection, t)}</Text>
+          <Text emphasis data-testid="connection-message">{showingRefreshFailure ? t('connection.refreshFailed') : words(connection, t)}</Text>
           {connection.offline ? (
             <Text secondary data-testid="connection-countdown">
               {seconds === null ? t('connection.checking') : t('connection.retryIn', { seconds })}

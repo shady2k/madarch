@@ -186,7 +186,7 @@ function NeighbourhoodDiagram({ context }: { readonly context: SectionContext })
     engines={NEIGHBOURHOOD_ENGINES}
     engine={engine}
     onEngineChange={choose}
-    renderKey={address(engine.id)}
+    renderKey={`${engine.id}:${address(engine.id)}`}
     status={status}
     title={context.titleStated === true ? undefined : titleIn(context.section.title, context.language)}
     failure={failed ? <Stack>

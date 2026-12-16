@@ -70,10 +70,16 @@ beforeAll(() => {
 });
 afterAll(() => { (globalThis as { fetch: typeof fetch }).fetch = realFetch; });
 
+function fillBadge(host: HTMLElement): Element | null {
+  return host.querySelector('[data-testid="overview-fill-card"] .ui-badge');
+}
+
 test('a failed or unfinished answer says "not known", never zero and never "no fill"', async () => {
   const page = await render();
   try {
     expect(page.text).toContain('not known');
+    expect(fillBadge(page.host)?.textContent).toBe(i18n.t('overview.fillUnknownLabel'));
+    expect(fillBadge(page.host)?.classList.contains('text-muted')).toBe(true);
     expect(page.text).not.toContain('0 open problems');
     expect(page.text).not.toContain('No fill has run yet.');
   } finally { await page.close(); }
@@ -87,9 +93,23 @@ test('a successful answer carries the numbers', async () => {
   }) as unknown as typeof fetch;
   const page = await render();
   try {
+    const problemsBadge = page.host.querySelector('[data-testid="overview-problems-card"] .ui-badge');
+    expect(problemsBadge?.textContent).toBe(i18n.t('knowledge.facets.attention'));
+    expect(problemsBadge?.classList.contains('text-[var(--facet-risk)]')).toBe(true);
+    expect(fillBadge(page.host)?.classList.contains('text-[var(--facet-code)]')).toBe(true);
     expect(page.text).toContain('7 open problems');
     expect(page.host.querySelector('[data-testid="overview-last-fill"]')?.textContent).toContain('1 unit');
     expect(page.text).not.toContain('not known');
+  } finally { await page.close(); }
+});
+
+test('a successful empty run history shows the neutral not-filled state', async () => {
+  answers([], { publication: 'published', fill: { state: 'idle' }, filled: false });
+  const page = await render();
+  try {
+    expect(fillBadge(page.host)?.textContent).toBe(i18n.t('overview.fillNone'));
+    expect(fillBadge(page.host)?.classList.contains('text-muted')).toBe(true);
+    expect(page.host.querySelector('[data-testid="overview-no-fill"]')?.textContent).toBe(i18n.t('overview.noFill'));
   } finally { await page.close(); }
 });
 
@@ -152,6 +172,8 @@ test('a running fill states how far it is and the last thing it did, in the word
   const page = await render();
   try {
     expect(page.text).toContain('Filling · 1 of 2');
+    expect(fillBadge(page.host)?.textContent).toBe(i18n.t('overview.fillRunning'));
+    expect(fillBadge(page.host)?.classList.contains('text-[var(--facet-proc)]')).toBe(true);
     // The bar and the card say one sentence from one key: the frame's own words for a running fill.
     expect(i18n.t('navigation.runGoing', { done: 1, total: 2 })).toContain('1 of 2');
     expect(page.host.querySelector('[data-testid="overview-fill-counts"]')?.textContent).toBe(i18n.t('navigation.runGoing', { done: 1, total: 2 }));
@@ -163,6 +185,8 @@ test('a failed run stays with its retry until the reader dismisses it', async ()
   answers([runOf({ runId: 'fill-failed', state: 'failed', phase: 'failed', final: true, finishedAt: '2026-11-15T02:11:00.000Z', groups: [{ kind: 'demo.file', group: 'code', plugin: 'disk', done: 0, total: 2, state: 'failed', phase: 'failed' }] })], { fill: { state: 'idle' }, filled: true });
   const page = await render();
   try {
+    expect(fillBadge(page.host)?.textContent).toBe(i18n.t('overview.fillFailed'));
+    expect(fillBadge(page.host)?.classList.contains('text-[var(--facet-risk)]')).toBe(true);
     const alert = page.host.querySelector('[data-testid="overview-fill-failed"]');
     expect(alert?.textContent).toContain('The run failed.');
     expect(alert?.textContent).toContain('Retry the fill');

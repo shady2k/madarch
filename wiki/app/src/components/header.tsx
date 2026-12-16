@@ -7,6 +7,7 @@ import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CATALOGUE_KIND, titleIn, valueAt, type PageComposition } from '../../../../src/page-contract/index.js';
 import { Badge } from './ui/badge.js';
+import { facetForGroup } from './ui/facets.js';
 import { PageBreadcrumb, type TrailCrumb } from './ui/breadcrumb.js';
 import { PageActionsMount } from './ui/page-actions.js';
 import { PageHeader, PageHeadline, PageHeading, PageTitle, TextLink } from './ui/typography.js';
@@ -80,7 +81,11 @@ export function HeaderSection({ context }: { readonly context: SectionContext })
       <PageHeadline>
         {/* The trail already names the folders and the title the file: the path is not printed a second time (madarch-64o5.83). */}
         {path === '' || trail !== null ? heading : <PageHeading path={path}>{heading}</PageHeading>}
-        {kind === undefined || kind === CATALOGUE_KIND ? null : <Badge data-testid="page-kind">{kindWord(kind, context)}</Badge>}
+        {kind === undefined || kind === CATALOGUE_KIND ? null : (() => {
+          const held = context.navigation?.kinds.find((one) => one.kind === kind);
+          const facet = facetForGroup(held?.group ?? held?.purpose);
+          return <Badge variant={facet ?? 'outline'} data-testid="page-kind">{kindWord(kind, context)}</Badge>;
+        })()}
         {/* A section's own action for this line (the catalogue's way into choosing kinds) stands at its end (ALX-3088). */}
         <PageActionsMount />
       </PageHeadline>

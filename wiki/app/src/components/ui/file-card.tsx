@@ -16,7 +16,7 @@ export const FileCardHeader = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivE
 
 /** The file's actions at the header's end: the controls stay a row of one height, wrapping only on a narrow page. */
 export const FileCardActions = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement>>(function FileCardActions({ className, ...props }, ref) {
-  return <div ref={ref} className={cn('ml-auto flex flex-wrap items-center gap-2', className)} {...props} />;
+  return <div ref={ref} className={cn('file-text-actions flex flex-wrap items-center gap-2', className)} {...props} />;
 });
 
 export const FileCardBody = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement> & { readonly source?: boolean }>(function FileCardBody({ source = false, className, ...props }, ref) {

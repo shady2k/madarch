@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { titleIn } from '../../../../src/page-contract/index.js';
 import { Button } from './ui/button.js';
-import { ChartTreemap, type ChartNode } from './ui/charts.js';
+import { ChartTreemap, treemapTint, type ChartNode } from './ui/charts.js';
 import { ColourSwatch } from './ui/drawing.js';
 import { ChoiceMenu } from './ui/choice-menu.js';
 import { InlineGroup, PageSection, Paragraph, Stack, TextLink } from './ui/typography.js';
@@ -72,11 +72,10 @@ export function TreemapSection({ context }: { readonly context: SectionContext }
     const age = (now - file.changed) / 86_400_000;
     if (age > Number(days)) return 'var(--surface-soft)';
     const strength = 1 - age / Number(days);
-    return `color-mix(in oklab, var(--text) ${String(Math.round(22 + strength * 62))}%, var(--bg-page))`;
+    return treemapTint('var(--text)', Math.round(12 + strength * 21));
   };
   const leaf = (file: FileRow, label: string): ChartNode => ({ label, ...(file.value === undefined ? {} : { value: file.value }),
-    color: colour === 'language' ? category(languages.indexOf(file.language)) : heat(file),
-    textColor: colour === 'changed' && file.changed !== undefined && file.changed <= now && (now - file.changed) / 86_400_000 < Number(days) / 2 ? 'var(--bg-page)' : 'var(--text)' });
+    color: colour === 'language' ? treemapTint(category(languages.indexOf(file.language))) : heat(file) });
   const folders = new Map<string, FileRow[]>();
   const direct: FileRow[] = [];
   for (const file of under) {
@@ -111,10 +110,10 @@ export function TreemapSection({ context }: { readonly context: SectionContext }
       <ChoiceMenu label={t('knowledge.treemap.colour')} testId="treemap-colour" value={colour} onChange={setColour} options={[{ value: 'language', label: t('knowledge.treemap.language') }, { value: 'changed', label: t('knowledge.treemap.changed') }]} />
       {colour === 'changed' ? <ChoiceMenu label={t('knowledge.treemap.window')} testId="treemap-window" value={days} onChange={setDays} options={['7', '30', '90', '365'].map((one) => ({ value: one, label: t('knowledge.treemap.days', { count: Number(one) }) }))} /> : null}
     </InlineGroup>
-    <ChartTreemap title={title} nodes={nodes} note={t('knowledge.treemap.empty')} {...(width === undefined ? {} : { width })} />
+    <ChartTreemap title={title} nodes={nodes} note={t('knowledge.treemap.empty')} {...(width === undefined ? {} : { width, height: Math.min(440, Math.round(width * 0.6)) })} />
     <Paragraph>{t('knowledge.treemap.navigationNote')}</Paragraph>
     {colour === 'language' ? <InlineGroup data-testid="treemap-legend" aria-label={t('knowledge.treemap.language')}>
-      {[...new Set(under.map((file) => file.language))].sort(compare).map((name) => <Paragraph key={name}><ColourSwatch background={category(languages.indexOf(name))} aria-hidden="true">  </ColourSwatch> {name}</Paragraph>)}
+      {[...new Set(under.map((file) => file.language))].sort(compare).map((name) => <Paragraph key={name}><ColourSwatch background={treemapTint(category(languages.indexOf(name)))} aria-hidden="true">  </ColourSwatch> {name}</Paragraph>)}
     </InlineGroup> : <>
       <Paragraph>{t('knowledge.treemap.heatNote', { count: Number(days) })}</Paragraph>
       <Paragraph>{t('knowledge.treemap.missingChanged', { count: under.filter((file) => file.changed === undefined || file.changed > now).length })}</Paragraph>

@@ -65,7 +65,6 @@ export function SegmentedBar({ label, total, totalTitle, badges = [], segments, 
   const [hovered, setHovered] = useState<string | null>(null);
   const whole = segments.reduce((sum, segment) => sum + (segment.value > 0 ? segment.value : 0), 0);
   const drawn = segments.filter((segment) => segment.value > 0);
-  const quiet = (key: string): string => hovered === null || hovered === key ? 'opacity-100' : 'opacity-35';
   const root = cn('w-full max-w-2xl', spaceClasses(space));
   if (emptyText !== undefined) {
     return (
@@ -90,7 +89,7 @@ export function SegmentedBar({ label, total, totalTitle, badges = [], segments, 
           {badges.map((badge) => <Badge key={badge} variant="outline">{badge}</Badge>)}
         </span>
       </div>
-      <div role="img" aria-label={summaryLabel} data-part="track" className="mt-1.5 flex h-2 w-full gap-[2px] overflow-hidden rounded-full bg-[var(--surface-active)]">
+      <div role="img" aria-label={summaryLabel} data-part="track" className="mt-1.5 flex h-2 w-full gap-[2px] overflow-hidden rounded-[var(--radius-full)] bg-[var(--surface-active)]">
         {drawn.map((segment) => (
           <Tooltip key={segment.key}>
             <TooltipTrigger asChild>
@@ -119,12 +118,12 @@ export function SegmentedBar({ label, total, totalTitle, badges = [], segments, 
           // keyboard reader reaches it with Tab — the tooltip opens on focus and the description carries the exact
           // number and the share — and resting anywhere on the row, its dot or its word alike, opens it too.
           return (
-            <li key={segment.key} data-part="legend-item" data-segment={segment.key} data-zero={zero ? 'true' : 'false'} className={cn('whitespace-nowrap text-meta', quiet(segment.key))}>
+            <li key={segment.key} data-part="legend-item" data-segment={segment.key} data-zero={zero ? 'true' : 'false'} className={'whitespace-nowrap text-meta'}>
               <Tooltip>
                 <TooltipTrigger asChild>
                   <span
                     tabIndex={0}
-                    className="inline-flex items-center gap-1.5"
+                    className="inline-flex items-center gap-1.5 rounded-[var(--radius-row)] focus-visible:outline-2 focus-visible:outline-offset-2"
                     onPointerEnter={() => setHovered(segment.key)}
                     onPointerLeave={() => setHovered(null)}
                     onFocus={() => setHovered(segment.key)}

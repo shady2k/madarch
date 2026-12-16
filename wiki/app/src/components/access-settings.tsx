@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useConnection } from '../connection.js';
 import { command, isOffline, useCommandRead } from './command.js';
+import { Skeleton } from './ui/skeleton.js';
 import { Alert, AlertDescription } from './ui/alert.js';
 import { Button } from './ui/button.js';
 import { Checkbox } from './ui/checkbox.js';
@@ -113,7 +114,10 @@ export function AccessSettings({ base }: { readonly base: string }) {
           disabledReason={disabledReason} submit={grant => decide(request.id, grant)}
           reject={() => decide(request.id)} />
       </Stack>)}
-      {tokens.data === null ? null : <Table>
+      {tokens.data === null ? tokens.error === null
+        ? <Skeleton shape="row" role="status" aria-label={t('common.loading')} />
+        : null
+        : tokens.data.data.length === 0 ? <Paragraph role="status" tone="muted">{t('settings.access.noGrants')}</Paragraph> : <Table>
         <TableHeader><TableRow>
           <TableHead>{t('settings.access.name')}</TableHead>
           <TableHead>{t('settings.access.product')}</TableHead>
@@ -143,7 +147,7 @@ export function AccessSettings({ base }: { readonly base: string }) {
           <Button variant="outline" size="default" onClick={() => setSecret(null)}>{t('settings.access.dismiss')}</Button>
         </AlertDescription>
       </Alert>}
-      {error ?? pending.error ?? tokens.error ? <Paragraph role="alert">{error ?? pending.error ?? tokens.error}</Paragraph> : null}
+      {error ?? pending.error ?? tokens.error ? <Alert variant="problem"><AlertDescription>{error ?? pending.error ?? tokens.error}</AlertDescription></Alert> : null}
     </Stack>
   );
 }

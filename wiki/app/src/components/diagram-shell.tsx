@@ -12,7 +12,7 @@ import { Button } from './ui/button.js';
 import { SectionTitle, Stack } from './ui/typography.js';
 import { SegmentedChoice } from './ui/segmented-choice.js';
 import { Dialog, DialogBody, DialogContent, DialogHeader, DialogTitle } from './ui/dialog.js';
-import { DiagramFrame, DiagramLoader, DiagramState, DiagramToolbar, DiagramToolbarControls, DrawingSurface } from './ui/drawing.js';
+import { DiagramFrame, DiagramLoader, DiagramSheet, DiagramState, DiagramToolbar, DiagramToolbarControls, DrawingSurface } from './ui/drawing.js';
 
 /** The renderers the wiki can draw with, in the order a diagram names them. */
 export type DiagramEngineId = 'likec4' | 'mermaid' | 'archify';
@@ -145,14 +145,17 @@ export function DiagramShell({ engines, engine, onEngineChange, status, failure,
 }): ReactElement {
   const { t } = useTranslation();
   const [full, setFull] = useState(false);
+  const fullscreenButton = useRef<HTMLButtonElement>(null);
   // The button in the frame's corner is the whole picture's own press: it opens the window and closes it again.
   const corner = (fullscreen: boolean): ReactElement => (
     <Button
+      ref={fullscreen ? undefined : fullscreenButton}
       size="icon"
-      variant="default"
+      variant="outline"
       data-testid="diagram-fullscreen"
-      title={t('knowledge.fullScreen')}
-      aria-label={t('knowledge.fullScreen')}
+      title={t(fullscreen ? 'knowledge.close' : 'knowledge.fullScreen')}
+      aria-label={t(fullscreen ? 'knowledge.close' : 'knowledge.fullScreen')}
+      aria-haspopup={fullscreen ? undefined : 'dialog'}
       onClick={() => { setFull(!fullscreen); }}
     >
       {fullscreen ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
@@ -164,22 +167,27 @@ export function DiagramShell({ engines, engine, onEngineChange, status, failure,
   );
   return (
     <Stack>
-      <DiagramToolbar>
-        {title === undefined ? null : <SectionTitle>{title}</SectionTitle>}
-        <DiagramToolbarControls>
-          {controls}
-          <SegmentedChoice
-            label={t('knowledge.diagramRenderer')}
-            testId={RENDERER_CONTROL.testId}
-            value={engine.id}
-            options={engines.map(one => ({ value: one.id, label: one.label, testId: `diagram-renderer-${one.id}` }))}
-            onChange={onEngineChange}
-          />
-        </DiagramToolbarControls>
-      </DiagramToolbar>
-      {full ? null : picture(false)}
+      <DiagramSheet>
+        <DiagramToolbar>
+          {title === undefined ? null : <SectionTitle>{title}</SectionTitle>}
+          <DiagramToolbarControls>
+            {controls}
+            <SegmentedChoice
+              label={t('knowledge.diagramRenderer')}
+              testId={RENDERER_CONTROL.testId}
+              value={engine.id}
+              options={engines.map(one => ({ value: one.id, label: one.label, testId: `diagram-renderer-${one.id}` }))}
+              onChange={onEngineChange}
+            />
+          </DiagramToolbarControls>
+        </DiagramToolbar>
+        {full ? null : picture(false)}
+      </DiagramSheet>
       <Dialog open={full} onOpenChange={setFull}>
-        <DialogContent size="window" closeLabel={t('knowledge.close')}>
+        <DialogContent size="window" showCloseButton={false} aria-describedby={undefined} onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          fullscreenButton.current?.focus();
+        }}>
           <DialogHeader><DialogTitle>{title ?? t('knowledge.fullScreen')}</DialogTitle></DialogHeader>
           <DialogBody fill data-testid="diagram-fullscreen-body">{full ? picture(true) : null}</DialogBody>
         </DialogContent>

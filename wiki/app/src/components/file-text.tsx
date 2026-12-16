@@ -12,6 +12,7 @@
  */
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Alert, AlertDescription } from './ui/alert.js';
 import { Button } from './ui/button.js';
 import { Metadata, Paragraph, Stack } from './ui/typography.js';
 import { SegmentedChoice } from './ui/segmented-choice.js';
@@ -95,6 +96,7 @@ export function FileTextSection({ context }: { readonly context: SectionContext 
   const [moved, setMoved] = useState(false);
   /** The file's whole text is being read for an action that needs all of it: copy or download. */
   const [wholly, setWholly] = useState<'copy' | 'download' | null>(null);
+  const [downloadFailed, setDownloadFailed] = useState(false);
   const [copied, setCopied] = useState<'done' | 'failed' | null>(null);
   const hash = window.location.hash;
   const line = Number(hash.slice(2));
@@ -102,6 +104,7 @@ export function FileTextSection({ context }: { readonly context: SectionContext 
   const [view, setView] = useState<'rendered' | 'source'>(() => anchor === undefined ? storedView() : 'source');
   const scrolledTo = useRef<number | undefined>(undefined);
   const [wrap, setWrap] = useState(true);
+  const continuation = useRef<HTMLDivElement | null>(null);
   const box = useRef<HTMLDivElement | null>(null);
   /** The text loaded so far, as the server answered it: ranges continue exactly where the last one stopped. */
   const loaded = useRef('');
@@ -125,6 +128,8 @@ export function FileTextSection({ context }: { readonly context: SectionContext 
     setLines([]);
     setFailure(null);
     setMoved(false);
+    setDownloadFailed(false);
+    setCopied(null);
   }, []);
 
   const load = useCallback(async (from: number, column: number, restart: boolean): Promise<void> => {
@@ -185,12 +190,22 @@ export function FileTextSection({ context }: { readonly context: SectionContext 
     }
   }, [anchor, answer, busy, lines.length, load, view]);
 
-  // A reader who scrolls near the end of what is loaded asks for the next range: the page never asks for a whole file.
-  const more = (): void => {
+  const more = useCallback((): void => {
     const next = cursor.current;
     if (next === null || busy) return;
     void load(next.line, next.column, false);
-  };
+  }, [busy, load]);
+
+  // Use the page's scroll, so the code surface needs only its horizontal scroll when wrapping is off.
+  useEffect(() => {
+    const target = continuation.current;
+    if (target === null || busy || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) more();
+    }, { rootMargin: '0px 0px 400px' });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [answer, busy, more, view]);
 
   if (typeof repository !== 'string' || typeof path !== 'string') {
     // A section that holds no answer of its own names no address: it says the sentence its template gave it, rather than
@@ -202,9 +217,9 @@ export function FileTextSection({ context }: { readonly context: SectionContext 
     );
   }
   if (failure !== null) {
-    return <Paragraph role="alert" data-testid="file-text-error">{failure}</Paragraph>;
+    return <Alert variant="problem" data-testid="file-text-error"><AlertDescription>{failure}</AlertDescription></Alert>;
   }
-  if (answer === null) return <Metadata data-testid="file-text-loading">{t('knowledge.fileText.loading')}</Metadata>;
+  if (answer === null) return <Metadata role="status" data-testid="file-text-loading">{t('knowledge.fileText.loading')}</Metadata>;
   if (answer.binary) {
     return <Paragraph data-testid="file-text-binary">{t('knowledge.fileText.binary', { path, bytes: new Intl.NumberFormat(context.language).format(answer.bytes) })}</Paragraph>;
   }
@@ -227,6 +242,7 @@ export function FileTextSection({ context }: { readonly context: SectionContext 
     // The whole file is one press away.
     if (wholly !== null) return;
     setWholly('download');
+    setDownloadFailed(false);
     try {
       const text = await wholeText();
       const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
@@ -235,6 +251,8 @@ export function FileTextSection({ context }: { readonly context: SectionContext 
       anchor.download = path.split('/').at(-1) ?? 'file.txt';
       anchor.click();
       URL.revokeObjectURL(url);
+    } catch {
+      setDownloadFailed(true);
     } finally {
       setWholly(null);
     }
@@ -257,7 +275,7 @@ export function FileTextSection({ context }: { readonly context: SectionContext 
     }
   };
   return (
-    <FileCard data-testid="file-text">
+    <FileCard data-testid="file-text" aria-busy={busy || undefined}>
       {/* The card's own 40px header: the view's switch on the left beside the file's kind and size, the file's actions on
           the right, every control of the row one 26px height (ALX-3062). */}
       <FileCardHeader>
@@ -279,20 +297,22 @@ export function FileTextSection({ context }: { readonly context: SectionContext 
         </Metadata>
         <FileCardActions>
           {/* «Без переноса» belongs to the source view: the rendered Markdown has no lines to wrap (ALX-3062). */}
-          {markdown && view === 'rendered' ? null : <Button variant="default" size="sm" onClick={() => setWrap(!wrap)} data-testid="file-text-wrap">{t(wrap ? 'knowledge.fileText.noWrap' : 'knowledge.fileText.wrap')}</Button>}
-          <Button variant="default" size="sm" onClick={() => void copy()} data-testid="file-text-copy">{copied === 'done' ? t('knowledge.fileText.copied') : t('knowledge.fileText.copy')}</Button>
-          <Button variant="default" size="sm" onClick={() => void download()} data-testid="file-text-download">{t('knowledge.fileText.download')}</Button>
+          {markdown && view === 'rendered' ? null : <Button variant="ghost" size="sm" aria-pressed={!wrap} onClick={() => setWrap(!wrap)} data-testid="file-text-wrap">{t(wrap ? 'knowledge.fileText.noWrap' : 'knowledge.fileText.wrap')}</Button>}
+          <Button variant="ghost" size="sm" disabled={wholly !== null} disabledReason={t('knowledge.fileText.whole')} onClick={() => void copy()} data-testid="file-text-copy">{copied === 'done' ? t('knowledge.fileText.copied') : t('knowledge.fileText.copy')}</Button>
+          <Button variant="ghost" size="sm" disabled={wholly !== null} disabledReason={t('knowledge.fileText.whole')} onClick={() => void download()} data-testid="file-text-download">{t('knowledge.fileText.download')}</Button>
         </FileCardActions>
       </FileCardHeader>
       <FileCardBody source={!(markdown && view === 'rendered')} data-testid="file-text-body">
         {wholly === null ? null : <Metadata role="status" data-testid="file-text-whole">{t('knowledge.fileText.whole')}</Metadata>}
+        {downloadFailed ? <Alert variant="problem"><AlertDescription>{t('knowledge.fileText.downloadFailed')}</AlertDescription></Alert> : null}
         {copied === null ? null : (
           <Metadata role="status" data-testid="file-text-copy-status">
             {copied === 'done' ? t('knowledge.fileText.copiedStatus') : t('knowledge.fileText.copyFailed')}
           </Metadata>
         )}
         {moved ? <Metadata data-testid="file-text-moved">{t('knowledge.fileText.moved')}</Metadata> : null}
-        {markdown && view === 'rendered' ? (
+        {answer.text === '' ? <Paragraph data-testid="file-text-empty">{localized(context.section.params['emptyText'], context.language) ?? t('knowledge.fileText.empty')}</Paragraph>
+          : markdown && view === 'rendered' ? (
           <Stack data-testid="file-text-rendered">
             {/* The very component the Sources page draws a document with, fed the file's text (madarch-u3vw.16). */}
             <TextSection context={{ ...context, data: { text: answer.text }, section: { ...context.section, params: { path: 'text' } } }} />
@@ -303,14 +323,15 @@ export function FileTextSection({ context }: { readonly context: SectionContext 
             lines={lines}
             wrap={wrap}
             data-testid="file-text-source"
-            onScroll={(event) => { const held = event.currentTarget; if (held.scrollHeight - held.scrollTop - held.clientHeight < 400) more(); }}
           />
         )}
         {answer.complete === false && cursor.current !== null ? (
-          <Metadata data-testid="file-text-cut">{t('knowledge.fileText.cut', { line: new Intl.NumberFormat(context.language).format(cursor.current.line), column: new Intl.NumberFormat(context.language).format(cursor.current.column) })}</Metadata>
+          <FileCardActions ref={markdown && view === 'rendered' ? undefined : continuation}>
+            <Metadata data-testid="file-text-cut">{t('knowledge.fileText.cut', { line: new Intl.NumberFormat(context.language).format(cursor.current.line), column: new Intl.NumberFormat(context.language).format(cursor.current.column) })}</Metadata>
+            {markdown && view === 'rendered' ? null : <Button size="sm" variant="outline" disabled={busy} disabledReason={t('knowledge.fileText.loading')} onClick={more}>{t('knowledge.source.more')}</Button>}
+          </FileCardActions>
         ) : null}
-        {busy && !(markdown && view === 'rendered') ? <Metadata>{t('knowledge.fileText.loading')}</Metadata> : null}
-        {answer.text.trim() === '' && lines.length === 0 ? <Paragraph data-testid="file-text-empty">{localized(context.section.params['emptyText'], context.language) ?? t('knowledge.fileText.empty')}</Paragraph> : null}
+        {busy && !(markdown && view === 'rendered') ? <Metadata role="status">{t('knowledge.fileText.loading')}</Metadata> : null}
       </FileCardBody>
     </FileCard>
   );

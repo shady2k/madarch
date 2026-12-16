@@ -204,6 +204,10 @@ async function smokeServing(outfile: string, home: string): Promise<string | und
     GIT_COMMITTER_NAME: 'Madarch Build Smoke', GIT_COMMITTER_EMAIL: 'build@example.invalid',
     // madarch's own wiki is installed in the madarch home: the smoke's, never the machine's.
     MADARCH_HOME: home,
+    // The build smoke runs on shared CI runners, where the first graph read can pass the product's 30 s default.
+    // This budget is only for the daemon `init` starts here: its environment carries it through, and ordinary
+    // servers keep the product's default.
+    MADARCH_READ_DEADLINE_MS: '120000',
   };
   // A port of the smoke's own, found free on the machine: the facts the
   // command prints must name it, so a server that took another port — or

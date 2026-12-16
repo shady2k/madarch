@@ -246,13 +246,13 @@ export const debtKey = (entry: UiDebt): string => JSON.stringify([entry.rule, en
 export function isUiSource(file: string): boolean {
   return file.startsWith('wiki/app/src/') && (file.endsWith('.tsx') || file.endsWith('.ts')) &&
     !file.startsWith('wiki/app/src/components/ui/') &&
-    !/(?:^|\/)(?:__tests__|__fixtures__)\//.test(file) && !/\.(?:test|spec)\.tsx?$/.test(file);
+    !/(?:^|\/)(?:__tests__|__fixtures__)\//.test(file) && !/\.(?:test|spec|stories)\.tsx?$/.test(file);
 }
 
 /** Whether the drawing rules read the module (ALX-2806, finding 5): every production module of the app and of the kit except the kit's own drawing surfaces and the review page that shows them. */
 function readsDrawing(file: string): boolean {
   return (file.startsWith('wiki/app/src/') && (file.endsWith('.tsx') || file.endsWith('.ts')) &&
-    !/(?:^|\/)(?:__tests__|__fixtures__)\//.test(file) && !/\.(?:test|spec)\.tsx?$/.test(file) &&
+    !/(?:^|\/)(?:__tests__|__fixtures__)\//.test(file) && !/\.(?:test|spec|stories)\.tsx?$/.test(file) &&
     DRAWING_EXCEPTIONS[file] === undefined && KIT_DRAWING_MODULES[file] === undefined);
 }
 
@@ -263,7 +263,7 @@ function readsDrawing(file: string): boolean {
  * in other modules and className strings computed elsewhere are not resolved.
  */
 export function uiViolations(file: string, source: string): UiViolation[] {
-  const kit = file.startsWith('wiki/app/src/components/ui/') && file.endsWith('.tsx') && !/\.(?:test|spec)\.tsx$/.test(file);
+  const kit = file.startsWith('wiki/app/src/components/ui/') && file.endsWith('.tsx') && !/\.(?:test|spec|stories)\.tsx$/.test(file);
   const draws = readsDrawing(file);
   // A production module the page rules skip is still read where it can draw a picture (ALX-2806, finding 5): a `.ts` module
   // of the kit that makes a canvas is a private renderer as much as a `.tsx` one, and the kit's own drawing modules are the
@@ -518,7 +518,7 @@ export function scanUi(root: string): UiViolation[] {
       if (entry.isDirectory()) walk(path);
       else {
         const file = relative(root, path).split('\\').join('/');
-        const kit = file.startsWith('wiki/app/src/components/ui/') && (file.endsWith('.tsx') || file.endsWith('.ts'));
+        const kit = file.startsWith('wiki/app/src/components/ui/') && (file.endsWith('.tsx') || file.endsWith('.ts')) && !/\.stories\.tsx?$/.test(file);
         if (isUiSource(file) || kit) found.push(...uiViolations(file, readFileSync(path, 'utf8')));
       }
     }

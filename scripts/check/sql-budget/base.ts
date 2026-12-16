@@ -14,7 +14,7 @@
  * introduced by this branch — and nothing is reported as raised from it.
  */
 import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { posix, resolve } from 'node:path';
 import { repositoryRoot } from '../architecture/sources.js';
 import { gitIn, resolveBaseCommit } from '../git-base.js';
 import { readSqlBudgetFile, SQL_BUDGET_FILE, unitOf, type SqlBudgetFile, type SqlBudgetUnit } from './budget.js';
@@ -95,7 +95,7 @@ export function sqlBudgetBasePasses(report: SqlBudgetBaseReport): boolean {
 /** What the guard has to say, one problem per line. */
 export function sqlBudgetBaseProblemLines(report: SqlBudgetBaseReport): string[] {
   if (sqlBudgetBasePasses(report)) return [];
-  const where = `${resolve(report.root, SQL_BUDGET_FILE)}:1`;
+  const where = `${posix.join(report.root.replaceAll('\\', '/'), SQL_BUDGET_FILE)}:1`;
   return [
     ...report.raised.map((entry) =>
       `${where}: ${entry.counter}: ${String(entry.to)} ${entry.unit} since ${report.base}, above the ${String(entry.from)} the base holds: the budgets only shrink, so the statements are lowered instead of the number raised`),

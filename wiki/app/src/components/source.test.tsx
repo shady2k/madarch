@@ -1,14 +1,24 @@
-import { afterAll, beforeEach, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'bun:test';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { boundFileText, FILE_TEXT_MAX_BYTES } from '../../../../src/knowledge/file-text-shape.js';
 GlobalRegistrator.register({ url: 'http://localhost/' });
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const { act, createElement } = await import('react');
 const { createRoot } = await import('react-dom/client');
+const { highlightLines } = await import('./file-highlight.js');
 const { SourceSection, SourcePageSection } = await import('./source.js');
 const { setWikiLanguage } = await import('../i18n.js');
 import type { SectionContext } from './types.js';
 afterAll(() => GlobalRegistrator.unregister());
+beforeAll(async () => {
+  // The source keeps pagination disabled until highlighting finishes. Load
+  // Shiki's grammars before the tests drive pagination with React's act().
+  await highlightLines('SELECT 1;', 'sql');
+});
+const mounted = new Set<() => Promise<void>>();
+afterEach(async () => {
+  for (const close of mounted) await close();
+});
 const requests: { query: string; variables: Record<string, unknown> }[] = [];
 let response: unknown;
 let file: { readonly id: string; readonly kind: string } | null;
@@ -29,8 +39,17 @@ function context(data: unknown, params = { path: '.', urlPath: 'url', repoVariab
 async function mount(component: typeof SourceSection, data: unknown, params?: Record<string, unknown>, variables = context(data).variables) {
   const box = document.createElement('div'); document.body.append(box);
   const root = createRoot(box);
+  const close = async () => {
+    try {
+      await act(async () => root.unmount());
+    } finally {
+      mounted.delete(close);
+      box.remove();
+    }
+  };
+  mounted.add(close);
   await act(async () => { root.render(createElement(component, { context: { ...context(data, params), variables } })); });
-  return { box, async close() { await act(async () => root.unmount()); box.remove(); } };
+  return { box, close };
 }
 
 test('retained evidence only reads on disclosure, and a missing target never requests a current file', async () => {
@@ -68,7 +87,9 @@ test('retained evidence only reads on disclosure, and a missing target never req
     `/products/shop/p/source-evidence?repo=core&path=db%2Fschema.sql&line=12&end=${lastLine}&evidenceTarget=${targetUid}#L12`,
   );
   response = { ...source, ...boundFileText(retainedText.slice(first.text.length), first.next!.line), from: first.next!.line };
-  await act(async () => { pinned.box.querySelector('button')?.click(); });
+  const more = pinned.box.querySelector('button');
+  expect(more?.disabled).toBe(false);
+  await act(async () => { more!.click(); });
   expect(pinned.box.querySelector('[data-testid="source-excerpt"]')?.textContent).toStartWith('12  ');
   expect(pinned.box.querySelector('[data-testid="source-excerpt"]')?.textContent).toContain(`${lastLine}  -- end`);
   await pinned.close();

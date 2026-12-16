@@ -15,7 +15,7 @@ export const DialogClose = DialogPrimitive.Close;
 export const DialogPortal = DialogPrimitive.Portal;
 
 export const DialogOverlay = forwardRef<HTMLDivElement, ComponentProps<typeof DialogPrimitive.Overlay>>(function DialogOverlay({ className, ...props }, ref) {
-  return <DialogPrimitive.Overlay ref={ref} className={cn('fixed inset-0 wiki-modal-layer bg-ink/40', className)} {...props} />;
+  return <DialogPrimitive.Overlay ref={ref} className={cn('fixed inset-0 wiki-modal-layer bg-[var(--surface-ground)]/75', className)} {...props} />;
 });
 
 export const DialogContent = forwardRef<HTMLDivElement, ComponentProps<typeof DialogPrimitive.Content> & { closeLabel?: string; showCloseButton?: boolean; closeDisabledReason?: string | null; size?: 'default' | 'window' }>(function DialogContent({ className, children, closeLabel = 'Close', showCloseButton = true, closeDisabledReason = null, size = 'default', ...props }, ref) {
@@ -29,7 +29,7 @@ export const DialogContent = forwardRef<HTMLDivElement, ComponentProps<typeof Di
 
 export function DialogHeader({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   const close = useContext(CloseContext);
-  return <div data-slot="dialog-header" className={cn('relative shrink-0 flex flex-col gap-2 border-b border-line p-6 pr-14', className)} {...props}>
+  return <div data-slot="dialog-header" className={cn('relative shrink-0 flex flex-col gap-2 border-b border-line bg-[var(--surface-soft)] p-5 pr-14', className)} {...props}>
     {props.children}
     {close?.show && (
       <DialogPrimitive.Close asChild>
@@ -40,11 +40,11 @@ export function DialogHeader({ className, ...props }: HTMLAttributes<HTMLDivElem
 }
 
 export function DialogFooter({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return <div data-slot="dialog-footer" className={cn('shrink-0 flex flex-wrap items-center justify-end gap-2 border-t border-line p-6', className)} {...props} />;
+  return <div data-slot="dialog-footer" className={cn('shrink-0 flex flex-wrap items-center justify-end gap-2 border-t border-line p-5', className)} {...props} />;
 }
 
 export function DialogBody({ className, fill = false, ...props }: HTMLAttributes<HTMLDivElement> & { readonly fill?: boolean }) {
-  return <div data-slot="dialog-body" className={cn('grid min-h-0 flex-1 gap-3 overflow-y-auto overscroll-contain p-6 text-small text-secondary', fill && 'dg-fullscreen-body', className)} {...props} />;
+  return <div data-slot="dialog-body" className={cn('grid min-h-0 flex-1 gap-3 overflow-y-auto overscroll-contain p-5 text-small text-secondary', fill && 'dg-fullscreen-body', className)} {...props} />;
 }
 
 export const DialogTitle = forwardRef<HTMLHeadingElement, ComponentProps<typeof DialogPrimitive.Title>>(function DialogTitle({ className, ...props }, ref) {

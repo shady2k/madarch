@@ -8,7 +8,7 @@ interface LabelledValue {
 
 export function MetadataLine({ items, children }: { readonly items: readonly LabelledValue[]; readonly children?: ReactNode }) {
   if (items.length === 0 && children == null) return null;
-  return <InlineGroup flush data-testid="header-metadata">
+  return <InlineGroup flush align="baseline" gapX={3} gapY={1} data-testid="header-metadata">
     {items.map(({ label, value }, index) => <Metadata key={index}>{label === '' ? null : `${label} `}{value}</Metadata>)}
     {children}
   </InlineGroup>;
@@ -25,7 +25,7 @@ export function StatsStrip({ items }: { readonly items: readonly LabelledValue[]
 }
 
 export function LinkChip({ children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) {
-  return <a className="inline-flex min-w-0 max-w-full items-center rounded-full border border-line px-2 py-0.5 text-small text-ink hover:bg-[var(--surface-hover)] focus-visible:outline-2" {...props}>
+  return <a className="inline-flex min-w-0 max-w-full items-center rounded-[var(--radius-pill)] border border-line bg-[var(--surface-soft)] px-2 py-0.5 text-meta text-ink hover:bg-[var(--surface-hover)] focus-visible:outline-2" {...props}>
     <span className="truncate">{children}</span>
   </a>;
 }

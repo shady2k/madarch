@@ -58,6 +58,18 @@ function ChartEmpty({ title, note }: { readonly title: string; readonly note: st
   </div>;
 }
 
+/** A treemap tile carries hue or intensity while its label stays in the page's ink. */
+export function treemapTint(ink: string, strength = 28): string {
+  return `color-mix(in srgb, ${ink} ${strength}%, var(--surface-page))`;
+}
+
+function treemapNode(node: ChartNode, tint: string): ChartNode {
+  return {
+    ...node, color: node.color ?? tint, textColor: node.textColor ?? 'var(--text)',
+    ...(node.children === undefined ? {} : { children: node.children.map(child => treemapNode(child, tint)) }),
+  };
+}
+
 /** A tree drawn as areas: each child's area is its value's share of its parent's. */
 export function ChartTreemap({ title, nodes, note = 'No values to draw', ...size }: Size & { readonly title: string; readonly nodes: readonly ChartNode[]; readonly note?: string }): ReactElement {
   const { t } = useTranslation();
@@ -69,7 +81,8 @@ export function ChartTreemap({ title, nodes, note = 'No values to draw', ...size
     </Stack>;
   }
   return <Stack>
-    <Categorical><Treemap title={title} root={{ label: title, children: nodes.map(nodeOf) }} {...size} /></Categorical>
+    <Categorical><Treemap title={title} root={{ label: title, children: nodes.map((node, index) =>
+      nodeOf(treemapNode(node, treemapTint(`var(--chart-cat-${index % 7 + 1})`)))) }} {...size} /></Categorical>
     {missing.length === 0 ? null : <Paragraph data-testid="chart-missing">{t('charts.missingValues', { labels: missing.join(', ') })}</Paragraph>}
   </Stack>;
 }

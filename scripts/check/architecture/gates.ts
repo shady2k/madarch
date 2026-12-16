@@ -19,6 +19,7 @@ import { checkValueTypes, type ValueTypes } from '../../../src/graph/value-types
 import { byCodePoint } from '../../../src/model/order.js';
 import { orderedViolations, type ArchitectureViolation } from './violation.js';
 import { declarationProtocolLiteral } from './protocol-literals.js';
+import { importPathOf } from './sources.js';
 
 /** The modules the engine is: the server's source and the wiki app's. Tests and the app's build are not engine code. */
 const ENGINE_FOLDERS: readonly string[] = ['src', 'wiki/app/src'];
@@ -76,7 +77,7 @@ function parseModule(file: string, text: string, tsx: boolean): GateModule {
 export function isEngineModule(file: string): boolean {
   if (!/^(?:src|wiki\/app\/src)\//u.test(file)) return false;
   if (file.startsWith('wiki/app/src/locales/') || file.startsWith('wiki/app/dist/')) return false;
-  if (/\.(?:test|spec)\.(?:ts|tsx)$/u.test(file) || /(?:^|\/)(?:__tests__|__fixtures__)\//u.test(file)) return false;
+  if (/\.(?:test|spec|stories)\.(?:ts|tsx)$/u.test(file) || /(?:^|\/)(?:__tests__|__fixtures__)\//u.test(file)) return false;
   return file.endsWith('.ts') || file.endsWith('.tsx');
 }
 
@@ -461,7 +462,7 @@ function checkedLocatorLiteral(module:GateModule,node:Node,modules:Map<string,Ga
   const properties=schema===undefined?undefined:nodesOf(schema).find(entry=>entry['type']==='KeyValueProperty'&&named(entry['key'],'properties'));
   if(!nodesOf(authority.tree).some(entry=>entry['type']==='CallExpression'&&named(entry['callee'],'validateDeclaredJsonSchema')&&named((entry['arguments'] as {expression:Node}[])[0]?.expression,'EVIDENCE_LOCATOR_SCHEMA'))) return false;
   if(properties===undefined||!((properties['value'] as Node)['properties'] as Node[]).some(entry=>named(entry['key'],stringValue(node)??''))) return false;
-  if(!nodesOf(module.tree).some(entry=>entry['type']==='ImportDeclaration'&&resolve('/',module.file,'..',stringValue(entry['source'] as Node)??'')==='/src/graph/evidence-locator.js'
+  if(!nodesOf(module.tree).some(entry=>entry['type']==='ImportDeclaration'&&importPathOf(module.file, stringValue(entry['source'] as Node)??'')==='/src/graph/evidence-locator.js'
     &&nodesOf(entry).some(specifier=>specifier['type']==='ImportSpecifier'&&named(specifier['local'],'validateEvidenceLocator')))) return false;
   const parents=enclosing(module,node);
   if(parents[0]?.['type']!=='Computed'||parents[1]?.['type']!=='MemberExpression') return false;
@@ -499,7 +500,7 @@ function protectedRowKind(module: GateModule, expression: Node, at: Node, depth=
     if(callee['type']==='MemberExpression'&&['filter','sort','find'].some(name=>named(callee['property'],name))) return protectedRowKind(module,callee['object'] as Node,at,depth);
     if(callee['type']!=='Identifier') return undefined;
     const imported=nodesOf(module.tree).some(entry=>entry['type']==='ImportDeclaration'
-      &&resolve('/',module.file,'..',stringValue(entry['source'] as Node)??'')==='/src/graph/records.js'
+      &&importPathOf(module.file, stringValue(entry['source'] as Node)??'')==='/src/graph/records.js'
       &&nodesOf(entry).some(specifier=>specifier['type']==='ImportSpecifier'&&named(specifier['local'],String(callee['value']))&&named(specifier['imported']??specifier['local'],'readKindAssertions')));
     const args=expression['arguments'] as {expression:Node}[];
     if(imported) return stringValue(args[2]?.expression??{});
@@ -514,7 +515,7 @@ function protectedRowKind(module: GateModule, expression: Node, at: Node, depth=
     const parameters=declaration['params'] as Node[];
     const kindParameter=parameters[2]?.['pat'] as Node|undefined;
     const forwarded=nodesOf(declaration).find(entry=>entry['type']==='CallExpression'&&named((entry['arguments'] as {expression:Node}[])[2]?.expression,String(kindParameter?.['value']))
-      && nodesOf(module.tree).some(importNode=>importNode['type']==='ImportDeclaration'&&resolve('/',module.file,'..',stringValue(importNode['source'] as Node)??'')==='/src/graph/records.js'
+      && nodesOf(module.tree).some(importNode=>importNode['type']==='ImportDeclaration'&&importPathOf(module.file, stringValue(importNode['source'] as Node)??'')==='/src/graph/records.js'
         &&nodesOf(importNode).some(specifier=>specifier['type']==='ImportSpecifier'&&named(specifier['local'],String((entry['callee'] as Node)['value']))&&named(specifier['imported']??specifier['local'],'readKindAssertions'))));
     if(forwarded!==undefined) return stringValue(args[2]?.expression??{});
     if(module.file==='src/graph/fill-state.ts'&&named(callee,'rows')) {
@@ -580,7 +581,7 @@ function machineStateSubsetLiteral(module: GateModule, node: Node, modules: Map<
   const annotation=nodesOf(declaration['id'] as Node).find(entry=>entry['type']==='TsTypeReference' && named(entry['typeName'],'UnitState'));
   if(annotation===undefined) return false;
   const imported=nodesOf(module.tree).some(entry=>entry['type']==='ImportDeclaration'
-    && resolve('/',module.file,'..',stringValue(entry['source'] as Node)??'')==='/src/fill/fsm.js'
+    && importPathOf(module.file, stringValue(entry['source'] as Node)??'')==='/src/fill/fsm.js'
     && nodesOf(entry).some(specifier=>specifier['type']==='ImportSpecifier'&&named(specifier['local'],'UnitState')));
   const authority=modules.get('src/fill/fsm.ts');
   if(!imported||authority===undefined) return false;
@@ -639,7 +640,7 @@ function transactionModeLiteral(module: GateModule, node: Node, modules: Map<str
   const type = authority === undefined ? undefined : nodesOf(authority.tree).find(entry=>entry['type']==='TsTypeAliasDeclaration' && named(entry['id'],'SqlTransactionKind'));
   if (type === undefined || !transactionKindLiterals(modules).some(entry => stringValue(entry) === stringValue(node))) return false;
   const ownerImport = nodesOf(module.tree).some(entry=>entry['type']==='ImportDeclaration'
-    && resolve('/',module.file,'..',stringValue(entry['source'] as Node)??'')==='/src/adapters/database-owner.js'
+    && importPathOf(module.file, stringValue(entry['source'] as Node)??'')==='/src/adapters/database-owner.js'
     && nodesOf(entry).some(specifier=>specifier['type']==='ImportSpecifier' && named(specifier['local'],'DatabaseOwner')));
   if (!ownerImport) return false;
   const parents=enclosing(module,node);
@@ -1044,7 +1045,7 @@ function systemRecordProjectionLiteral(module: GateModule, node: Node, modules: 
   const awaited = declaration?.['init'] as Node | undefined;
   const call = awaited?.['type'] === 'AwaitExpression' ? awaited['argument'] as Node : awaited;
   if (call?.['type'] !== 'CallExpression' || !named(call['callee'], 'readKindAssertions')) return false;
-  const imported = nodesOf(module.tree).some((entry) => entry['type'] === 'ImportDeclaration' && resolve('/', module.file, '..', stringValue(entry['source'] as Node) ?? '') === '/src/graph/records.js'
+  const imported = nodesOf(module.tree).some((entry) => entry['type'] === 'ImportDeclaration' && importPathOf(module.file, stringValue(entry['source'] as Node) ?? '') === '/src/graph/records.js'
     && nodesOf(entry).some((specifier) => specifier['type'] === 'ImportSpecifier' && named(specifier['local'], 'readKindAssertions')));
   if (!imported) return false;
   const args = call['arguments'] as { expression: Node }[];
@@ -1173,7 +1174,7 @@ function systemFieldLiteral(module: GateModule, node: Node, modules: Map<string,
   if (array?.['type'] === 'ArrayExpression' && readerCall?.['type'] === 'CallExpression' && readerName !== undefined) {
     const args = readerCall['arguments'] as { expression: Node }[];
     const authority = readerName === 'loadAssertions' ? '/src/graph/assertion-read.js' : '/src/graph/records.js';
-    const imported = nodesOf(module.tree).some((entry) => entry['type'] === 'ImportDeclaration' && resolve('/', module.file, '..', stringValue(entry['source'] as Node) ?? '') === authority && nodesOf(entry).some((specifier) => specifier['type'] === 'ImportSpecifier' && named(specifier['local'], readerName)));
+    const imported = nodesOf(module.tree).some((entry) => entry['type'] === 'ImportDeclaration' && importPathOf(module.file, stringValue(entry['source'] as Node) ?? '') === authority && nodesOf(entry).some((specifier) => specifier['type'] === 'ImportSpecifier' && named(specifier['local'], readerName)));
     const kind = args[2]?.expression;
     return imported && args[3]?.expression === array && kind !== undefined
       && (systemFields(modules).get(stringValue(kind) ?? '')?.has(stringValue(node) ?? '') ?? false);
@@ -1236,7 +1237,7 @@ function typedEngineComparisonLiteral(module: GateModule, node: Node, modules: M
     const receiver = expected.property === undefined ? other : other['type'] === 'MemberExpression' && named(other['property'], expected.property) ? other['object'] as Node : undefined;
     if (receiver?.['type'] !== 'Identifier') continue;
     const imported = module.file === expected.file || nodesOf(module.tree).some(entry => entry['type'] === 'ImportDeclaration'
-      && resolve('/', module.file, '..', stringValue(entry['source'] as Node) ?? '') === `/${expected.file.slice(0, -3)}.js`
+      && importPathOf(module.file, stringValue(entry['source'] as Node) ?? '') === `/${expected.file.slice(0, -3)}.js`
       && nodesOf(entry).some(specifier => specifier['type'] === 'ImportSpecifier' && named(specifier['local'], expected.type)));
     if (!imported) continue;
     const scope = parents.find(entry => ['FunctionDeclaration', 'ClassMethod', 'ArrowFunctionExpression', 'FunctionExpression'].includes(String(entry['type'])));
@@ -1317,7 +1318,7 @@ function databaseOwnerType(module: GateModule, annotation: Node, modules: Map<st
     const imported = nodesOf(module.tree).find(entry => entry['type'] === 'ImportDeclaration'
       && nodesOf(entry).some(binding => binding['type'] === 'ImportSpecifier' && named(binding['local'], String(name['value']))));
     if (imported !== undefined) {
-      const path = resolve('/', module.file, '..', stringValue(imported['source'] as Node) ?? '').slice(1);
+      const path = importPathOf(module.file, stringValue(imported['source'] as Node) ?? '').slice(1);
       if (path === 'src/adapters/database-owner.js' && named(name, 'DatabaseOwner')) return true;
       const authority = modules.get(path.endsWith('.js') ? `${path.slice(0, -3)}.ts` : path);
       const binding = nodesOf(imported).find(entry => entry['type'] === 'ImportSpecifier' && named(entry['local'], String(name['value'])));
@@ -1377,7 +1378,7 @@ function conditionalSystemFieldsLiteral(module: GateModule, node: Node, modules:
     && named((entry['arguments'] as { expression: Node }[])[2]?.expression, String(parameter['value']))
     && named((entry['arguments'] as { expression: Node }[])[3]?.expression, String((variable['id'] as Node)['value'])));
   if (reader === undefined || !nodesOf(module.tree).some(entry => entry['type'] === 'ImportDeclaration'
-    && resolve('/', module.file, '..', stringValue(entry['source'] as Node) ?? '') === '/src/graph/assertion-read.js'
+    && importPathOf(module.file, stringValue(entry['source'] as Node) ?? '') === '/src/graph/assertion-read.js'
     && nodesOf(entry).some(specifier => specifier['type'] === 'ImportSpecifier' && named(specifier['local'], 'loadAssertions')))) return false;
   const calls = nodesOf(module.tree).filter(entry => entry['type'] === 'CallExpression' && named(entry['callee'], String((declaration['identifier'] as Node)['value'])));
   if (calls.length === 0) return false;
@@ -1392,10 +1393,10 @@ function semanticRoleArgumentLiteral(module: GateModule, node: Node, modules: Ma
   const roles = semanticRoleSlots(modules);
   if (!roles.has(stringValue(node) ?? '')) return false;
   const imported = nodesOf(module.tree).some(entry => entry['type'] === 'ImportDeclaration'
-    && resolve('/', module.file, '..', stringValue(entry['source'] as Node) ?? '') === '/src/knowledge/semantic-bindings.js'
+    && importPathOf(module.file, stringValue(entry['source'] as Node) ?? '') === '/src/knowledge/semantic-bindings.js'
     && nodesOf(entry).some(specifier => specifier['type'] === 'ImportSpecifier' && named(specifier['local'], 'semanticEntities')));
   const bindingImport = nodesOf(module.tree).some(entry => entry['type'] === 'ImportDeclaration'
-    && resolve('/', module.file, '..', stringValue(entry['source'] as Node) ?? '') === '/src/knowledge/semantic-bindings.js'
+    && importPathOf(module.file, stringValue(entry['source'] as Node) ?? '') === '/src/knowledge/semantic-bindings.js'
     && nodesOf(entry).some(specifier => specifier['type'] === 'ImportSpecifier' && named(specifier['local'], 'semanticBinding')));
   const parents = enclosing(module, node);
   const call = parents[0];
@@ -1403,7 +1404,7 @@ function semanticRoleArgumentLiteral(module: GateModule, node: Node, modules: Ma
     && (call['arguments'] as { expression: Node }[])[1]?.expression === node) {
     const callee = call['callee'] as Node;
     return nodesOf(module.tree).some(entry => entry['type'] === 'ImportDeclaration'
-      && resolve('/', module.file, '..', stringValue(entry['source'] as Node) ?? '') === '/src/knowledge/semantic-bindings.js'
+      && importPathOf(module.file, stringValue(entry['source'] as Node) ?? '') === '/src/knowledge/semantic-bindings.js'
       && nodesOf(entry).some(specifier => specifier['type'] === 'ImportSpecifier' && named(specifier['local'], 'semanticBinding')
         && (specifier['local'] as Node)['ctxt'] === callee['ctxt']));
   }
@@ -1412,7 +1413,7 @@ function semanticRoleArgumentLiteral(module: GateModule, node: Node, modules: Ma
     && (call['arguments'] as { expression: Node }[])[2]?.expression === node) {
     const callee = call['callee'] as Node;
     return nodesOf(module.tree).some(entry => entry['type'] === 'ImportDeclaration'
-      && resolve('/', module.file, '..', stringValue(entry['source'] as Node) ?? '') === '/src/knowledge/semantic-bindings.js'
+      && importPathOf(module.file, stringValue(entry['source'] as Node) ?? '') === '/src/knowledge/semantic-bindings.js'
       && nodesOf(entry).some(specifier => specifier['type'] === 'ImportSpecifier' && named(specifier['local'], 'semanticEntities')
         && (specifier['local'] as Node)['ctxt'] === callee['ctxt']));
   }
@@ -1445,7 +1446,7 @@ function interfaceMemberTypeLiteral(module: GateModule, node: Node, modules: Map
   const authority = modules.get(target);
   if (authority === undefined) return false;
   const imported = module.file === target || nodesOf(module.tree).some(entry => entry['type'] === 'ImportDeclaration'
-    && resolve('/', module.file, '..', stringValue(entry['source'] as Node) ?? '') === `/${target.slice(0, -3)}.js`
+    && importPathOf(module.file, stringValue(entry['source'] as Node) ?? '') === `/${target.slice(0, -3)}.js`
     && nodesOf(entry).some(specifier => specifier['type'] === 'ImportSpecifier' && named(specifier['local'], name)));
   return imported && nodesOf(authority.tree).some(entry => entry['type'] === 'TsInterfaceDeclaration' && named(entry['id'], name)
     && enclosing(authority, entry).some(parent => parent['type'] === 'ExportDeclaration')
@@ -1468,7 +1469,7 @@ function semanticBindingLookupLiteral(module: GateModule, node: Node, modules: M
   const scope = parents.find(entry => entry['type'] === 'FunctionDeclaration');
   if (scope === undefined) return false;
   const imported = nodesOf(module.tree).some(entry => entry['type'] === 'ImportDeclaration'
-    && resolve('/', module.file, '..', stringValue(entry['source'] as Node) ?? '') === '/src/knowledge/semantic-bindings.js'
+    && importPathOf(module.file, stringValue(entry['source'] as Node) ?? '') === '/src/knowledge/semantic-bindings.js'
     && nodesOf(entry).some(specifier => specifier['type'] === 'ImportSpecifier' && named(specifier['local'], 'semanticEntities')));
   return imported && nodesOf(scope).some(entry => entry['type'] === 'CallExpression' && named(entry['callee'], 'semanticEntities')
     && named((entry['arguments'] as { expression: Node }[])[1]?.expression, String(manifest['value']))
@@ -1536,7 +1537,7 @@ function checkedInterfaceKeyListLiteral(module: GateModule, node: Node, modules:
   if (type?.['type'] !== 'TsTypeReference' || !named(type['typeName'], 'VertexContract')) return false;
   const authority = modules.get('src/graph/contract.ts');
   const imported = nodesOf(module.tree).some(entry => entry['type'] === 'ImportDeclaration'
-    && resolve('/', module.file, '..', stringValue(entry['source'] as Node) ?? '') === '/src/graph/contract.js'
+    && importPathOf(module.file, stringValue(entry['source'] as Node) ?? '') === '/src/graph/contract.js'
     && nodesOf(entry).some(specifier => specifier['type'] === 'ImportSpecifier' && named(specifier['local'], 'VertexContract')));
   return imported && authority !== undefined && nodesOf(authority.tree).some(entry => entry['type'] === 'TsInterfaceDeclaration' && named(entry['id'], 'VertexContract')
     && nodesOf(entry).some(property => property['type'] === 'TsPropertySignature' && named(property['key'], stringValue(node) ?? '')));
@@ -1626,7 +1627,7 @@ function tracePhaseLiteral(module: GateModule, node: Node): boolean {
   const args = call['arguments'] as { expression: Node }[];
   if (args[1]?.expression !== object) return false;
   const imported = nodesOf(module.tree).some(entry => entry['type'] === 'ImportDeclaration'
-    && resolve('/', module.file, '..', stringValue(entry['source'] as Node) ?? '') === '/src/obs/trace.js'
+    && importPathOf(module.file, stringValue(entry['source'] as Node) ?? '') === '/src/obs/trace.js'
     && nodesOf(entry).some(specifier => specifier['type'] === 'ImportSpecifier' && named(specifier['local'], 'withSpan')
       && (specifier['local'] as Node)['ctxt'] === (call['callee'] as Node)['ctxt']));
   const callback = args[2]?.expression;
@@ -1679,7 +1680,7 @@ function checkedBindingSlotLiteral(module: GateModule, node: Node, modules: Map<
   if (call?.['type'] !== 'CallExpression') return false;
   const callee = call['callee'] as Node;
   if (!nodesOf(module.tree).some(entry => entry['type'] === 'ImportDeclaration'
-    && resolve('/', module.file, '..', stringValue(entry['source'] as Node) ?? '') === '/src/knowledge/semantic-bindings.js'
+    && importPathOf(module.file, stringValue(entry['source'] as Node) ?? '') === '/src/knowledge/semantic-bindings.js'
     && nodesOf(entry).some(specifier => specifier['type'] === 'ImportSpecifier' && named(specifier['imported'] ?? specifier['local'], 'semanticBinding')
       && (specifier['local'] as Node)['ctxt'] === callee['ctxt'] && named(specifier['local'], String(callee['value']))))) return false;
   const role = stringValue((call['arguments'] as { expression: Node }[])[1]?.expression ?? {});
@@ -1712,7 +1713,7 @@ function operationReceiptKeyLiteral(module: GateModule, node: Node, modules: Map
   if (property?.['type'] === 'CallExpression' && (property['arguments'] as { expression: Node }[])[3]?.expression === node) {
     const callee = property['callee'] as Node;
     return nodesOf(module.tree).some(entry => entry['type'] === 'ImportDeclaration'
-      && resolve('/', module.file, '..', stringValue(entry['source'] as Node) ?? '') === '/src/graph/operation-host.js'
+      && importPathOf(module.file, stringValue(entry['source'] as Node) ?? '') === '/src/graph/operation-host.js'
       && nodesOf(entry).some(specifier => specifier['type'] === 'ImportSpecifier' && named(specifier['imported'] ?? specifier['local'], 'operationReceipt')
         && (specifier['local'] as Node)['ctxt'] === callee['ctxt'] && named(specifier['local'], String(callee['value']))));
   }
@@ -1721,7 +1722,7 @@ function operationReceiptKeyLiteral(module: GateModule, node: Node, modules: Map
   const type = (scope?.['returnType'] as Node | undefined)?.['typeAnnotation'] as Node | undefined;
   if (type?.['type'] !== 'TsTypeReference' || !named(type['typeName'], 'OperationRequest')) return false;
   if (!nodesOf(module.tree).some(entry => entry['type'] === 'ImportDeclaration'
-    && resolve('/', module.file, '..', stringValue(entry['source'] as Node) ?? '') === '/src/graph/operation-host.js'
+    && importPathOf(module.file, stringValue(entry['source'] as Node) ?? '') === '/src/graph/operation-host.js'
     && nodesOf(entry).some(specifier => specifier['type'] === 'ImportSpecifier' && named(specifier['imported'] ?? specifier['local'], 'OperationRequest')
       && (specifier['local'] as Node)['ctxt'] === (type['typeName'] as Node)['ctxt']))) return false;
   return parents[1]?.['type'] === 'ObjectExpression' && parents[2]?.['type'] === 'ReturnStatement';

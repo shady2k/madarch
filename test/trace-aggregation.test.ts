@@ -7,7 +7,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { closeTrace, openTrace, runInTrace, withSpan, withSpanSync } from '../src/obs/trace.js';
+import { closeTrace, openTrace, runInTrace, traceContext, withSpan, withSpanSync, withTraceContext } from '../src/obs/trace.js';
 import { readTraceSpans } from '../src/obs/trace-report.js';
 import { enqueueFillRun, FILL_RUN_QUEUE, openFillRunQueue } from '../src/fill/run-jobs.js';
 import { createTestDatabaseOwner } from './test-database.js';
@@ -32,6 +32,31 @@ function numbersOf(span: { attributes: Readonly<Record<string, unknown>> }): Rec
 }
 
 describe('micro spans are folded into the boundary that holds them', () => {
+  test('background work captured outside a trace belongs to no trace opened later', async () => {
+    // A listener that opened outside any trace runs in the background; its reads land in no request trace opened while
+    // it runs, nor does the sibling work that continues the same context (ALX-4277).
+    let finish!: () => void;
+    const done = new Promise<void>((resolve) => { finish = resolve; });
+    withTraceContext(traceContext(), () => {
+      setTimeout(() => {
+        void withSpan('graph.records.batch', {}, async () => {
+          await withSpan('graph.assertions.read', {}, async () => undefined);
+          finish();
+        });
+      }, 10);
+    });
+    const run = openTrace({ store: join(scratch, 'store-detached'), runId: 'detached-background', console: false });
+    try {
+      await withSpan('poll', {}, async () => { await done; });
+    } finally {
+      closeTrace(run);
+    }
+    const spans = readTraceSpans(run.file);
+    expect(spans.some(span => ['graph.records.batch', 'graph.assertions.read'].includes(span.name)
+      || Number(span.attributes['agg.graph.records.batch.count'] ?? 0) > 0
+      || Number(span.attributes['agg.graph.assertions.read.count'] ?? 0) > 0)).toBe(false);
+  });
+
   test('background queue reads and their real PostgreSQL calls fold into the server summary', async () => {
     const owner = await createTestDatabaseOwner({ authenticated: false });
     const store = join(scratch, 'background');

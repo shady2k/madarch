@@ -54,6 +54,10 @@ export const FileSource = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivEleme
 /** A diagram's zoom bar: the controls that scale the picture, above its frame. */
 export function DiagramZoomBar({ className, ...props }: HTMLAttributes<HTMLDivElement>) { return <div className={cn('dg-zoom-bar', className)} {...props} />; }
 
+export function DiagramSheet({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
+  return <div className={cn('diagram-sheet', className)} {...props} />;
+}
+
 /** The frame owns the full-screen control and reports when a picture is being drawn. */
 export function DiagramFrame({ state, heldHeight, children }: { readonly state?: 'loading' | 'ready' | 'empty' | 'failed'; readonly heldHeight?: number; readonly children: React.ReactNode }) {
   return <div className="diagram-frame" data-state={state} style={heldHeight === undefined ? undefined : { height: heldHeight, minHeight: heldHeight }} aria-busy={state === 'loading' ? true : undefined}>{children}</div>;

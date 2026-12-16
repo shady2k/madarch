@@ -13,11 +13,11 @@ export function ProvenanceChip({ parts, linkProps }: {
   readonly linkProps: (href: string) => React.ComponentProps<typeof TextLink>;
 }) {
   if (parts.length === 0) return null;
-  return <span data-testid="provenance-chip" className="provenance-line inline-flex min-w-0 max-w-full flex-wrap items-baseline gap-x-1 text-muted">
+  return <span data-testid="provenance-chip" className="provenance-line inline-flex min-w-0 max-w-full flex-wrap items-baseline gap-x-1 text-meta text-muted">
     {parts.map(({ label, href }, index): ReactNode => <Fragment key={index}>
       {index === 0 ? null : <span aria-hidden="true">·</span>}
       {href === undefined ? <span className="min-w-0 truncate" title={label}>{label}</span> :
-        <TextLink className="min-w-0 truncate" title={label} href={href} {...linkProps(href)}>{label}</TextLink>}
+        <TextLink className="min-w-0 truncate rounded-[var(--radius-row)] focus-visible:outline-2" title={label} href={href} {...linkProps(href)}>{label}</TextLink>}
     </Fragment>)}
   </span>;
 }

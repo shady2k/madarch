@@ -1,0 +1,14 @@
+import type { BadgeVariant } from './ui/badge.js';
+
+const phaseFacets: Readonly<Record<string, BadgeVariant>> = {
+  queued: 'arch',
+  running: 'proc',
+  paused: 'key',
+  succeeded: 'code',
+  partial: 'key',
+  failed: 'attention',
+};
+
+export function runPhaseFacet(phase: string): BadgeVariant {
+  return phaseFacets[phase] ?? 'outline';
+}

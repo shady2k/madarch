@@ -121,7 +121,7 @@ interface Aggregate {
 }
 
 /** The run a piece of work belongs to: a fill, a served session, a wiki server. */
-const runStorage = new AsyncLocalStorage<TraceRun>();
+const runStorage = new AsyncLocalStorage<TraceRun | null>();
 /** The append handles follow one generation, even after another run replaces its path. */
 const traceWriters = new WeakMap<TraceRun, { readonly local: number; readonly mirror: number | undefined }>();
 /** The span that is open in this piece of work, for a span started without its parent named. */
@@ -474,7 +474,7 @@ function otlpLine(span: ReadableSpan, run: TraceRun, startMemory: { rss: number;
 /** Writes each finished span to the trace of the run it was started under. */
 class JsonlSpanProcessor implements SpanProcessor {
   onStart(span: Span): void {
-    const run = runStorage.getStore() ?? latest;
+    const run = ambientTrace();
     if (run !== undefined && !run.closed) spanRuns.set(span, run);
     spanStartMemory.set(span, { ...memory(), at: performance.now() });
   }
@@ -482,7 +482,7 @@ class JsonlSpanProcessor implements SpanProcessor {
   onEnd(span: ReadableSpan): void {
     // Writing the sink's own I/O spans back to it can cause another sweep or rotation with no new work.
     if (isSweeping() || span.name === 'trace.rotate') return;
-    const run = spanRuns.get(span as unknown as object) ?? runStorage.getStore() ?? latest;
+    const run = spanRuns.get(span as unknown as object) ?? ambientTrace();
     if (run === undefined || run.closed) return;
     // The standard export is independent of the store's bounds: a collector states what a run did, not what the
     // machine kept, so it is fed before the sink decides whether it has room for the line.
@@ -729,9 +729,27 @@ export async function flushTraceExport(run: TraceRun | undefined, boundMs: numbe
   try { await Promise.race([pending, bound]); } finally { if (timer !== undefined) clearTimeout(timer); }
 }
 
-/** The trace open in this piece of work, when one is. */
+/** The trace this piece of work is bound to, without the ambient fallback: what work started here belongs to. */
+export function traceContext(): TraceRun | undefined {
+  return runStorage.getStore() ?? undefined;
+}
+
+/**
+ * Runs `work` in a captured trace context. `undefined` keeps it out of every trace, including one opened after it was
+ * captured: background work belongs to the work that started it, never to whichever trace happens to be open later.
+ */
+export function withTraceContext<T>(run: TraceRun | undefined, work: () => T): T {
+  return enabled ? runStorage.run(run ?? null, work) : work();
+}
+
+/** The trace open in this piece of work, when one is; a detached piece of work has none. */
+function ambientTrace(): TraceRun | undefined {
+  const held = runStorage.getStore();
+  return held === undefined ? latest : held ?? undefined;
+}
+
 export function currentTrace(): TraceRun | undefined {
-  return runStorage.getStore() ?? latest;
+  return ambientTrace();
 }
 
 /** The span open in this piece of work, when one is. */
@@ -796,7 +814,7 @@ export function startSpan(name: string, attributes: SpanAttributes): Span {
   if (!enabled) return NOOP_SPAN;
   const parent = spanStorage.getStore();
   const span = tracerOf().startSpan(name, { kind: SpanKind.INTERNAL, attributes: attributes as Attributes }, parent === undefined ? ROOT_CONTEXT : trace.setSpan(ROOT_CONTEXT, parent));
-  const run = runStorage.getStore();
+  const run = runStorage.getStore() ?? undefined;
   if (run !== undefined && !run.closed) spanRuns.set(span, run);
   return span;
 }

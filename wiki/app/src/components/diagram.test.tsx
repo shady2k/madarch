@@ -142,12 +142,10 @@ test('every kind takes its own categorical colour, not one grey for all', async 
   const css = likeC4PaintCss(view, 'n0');
   for (const id of ['n0', 'n1', 'n2', 'n3']) expect(css).toContain(`[data-id="${id}"] [data-likec4-color]`);
   expect(css.match(/\[data-id=/gu)).toHaveLength(4);
-  // Each kind's fill is a mix of the kit's own categorical token, and the mix's own strength follows the scheme in CSS,
-  // so a scheme switch recolours the picture with no listener.
+  // The kit’s categorical mix takes its strength from the active scheme.
   expect(css).toContain('color-mix(in srgb, var(--chart-cat-');
-  expect(css).toContain('@media (prefers-color-scheme: dark)');
   expect(css).toContain('--dg-fill: 18%;');
-  expect(css).toContain('--dg-fill: 30%;');
+  expect(likeC4PaintCss(view, 'n0', 'dark')).toContain('--dg-fill: 30%;');
 });
 
 test('a picture fills the window on a press, and the same figure lets a reader leave it', async () => {

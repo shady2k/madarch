@@ -88,14 +88,132 @@
   border: 0;
 }
 
-/* The search stands in the top bar and takes the free width between the bar's left edge and its controls, up to the
-   reading measure on very wide screens. At a phone's width its field opens over the bar (below). */
+.shell-toolbar {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 500px) minmax(max-content, 1fr);
+  align-items: center;
+  gap: 12px;
+  block-size: 56px;
+  padding-inline: 14px;
+}
+
+.shell-toolbar-start,
+.shell-actions {
+  display: flex;
+  align-items: center;
+  min-inline-size: 0;
+  gap: 6px;
+}
+
+.shell-actions {
+  justify-content: end;
+}
+
+.shell-toolbar :is(.shell-actions button, .shell-menu, .shell-search-toggle) {
+  block-size: 28px;
+  min-inline-size: 28px;
+}
+
+.shell-toolbar :is(.shell-actions button, .shell-menu, .shell-search-toggle) svg {
+  inline-size: 16px;
+  block-size: 16px;
+}
+
+.shell-toolbar .btn-collapse {
+  inline-size: 26px;
+  block-size: 26px;
+  flex: none;
+}
+
+.shell-toolbar .btn-collapse svg {
+  inline-size: 16px;
+  block-size: 16px;
+}
+
+.shell-brand {
+  flex: none;
+  color: var(--text);
+  font-size: 15px;
+  letter-spacing: -0.035em;
+  text-decoration: none;
+}
+
+.shell-brand span {
+  display: none;
+}
+
+.shell-product-divider {
+  flex: none;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+}
+
+.shell-product {
+  display: flex;
+  min-inline-size: 0;
+  block-size: 30px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-card);
+  background: var(--surface-card);
+}
+
+.shell-product-link {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-inline-size: 0;
+  padding-inline: 8px;
+  border-radius: inherit;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.shell-product-link:hover,
+.shell-toolbar .shell-product-menu:hover:enabled {
+  background: var(--surface-hover);
+}
+
+.shell-product-status {
+  inline-size: 7px;
+  block-size: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--facet-code);
+}
+
+.shell-product-status[data-status="filling"] { background: var(--facet-proc); }
+.shell-product-status[data-status="offline"] { background: var(--facet-risk); }
+
+.shell-product-name {
+  overflow: hidden;
+  font-size: var(--fs-small);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shell-product-revision,
+.shell-search-hint {
+  flex: none;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.shell-toolbar .shell-product-menu {
+  inline-size: 24px;
+  block-size: 28px;
+  flex: none;
+  border: 0;
+  background-color: transparent;
+}
+
 .shell-search {
   position: relative;
   display: flex;
-  flex: 1 1 auto;
   min-inline-size: 0;
-  max-inline-size: var(--measure);
+  max-inline-size: 500px;
   align-items: center;
   gap: 4px;
 }
@@ -103,19 +221,87 @@
 .shell-search .shell-search-input {
   width: 100%;
   min-width: 0;
+  height: 34px;
+  border-color: var(--border-strong);
+  border-radius: var(--radius-card);
 }
 
-.shell-search-toggle {
+.shell-search:has(.shell-search-hint) .shell-search-input {
+  padding-inline-end: 56px;
+}
+
+.shell-search-hint {
+  position: absolute;
+  inset-inline-end: 7px;
+  padding: 1px 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface-code);
+  pointer-events: none;
+}
+
+.shell-toolbar .shell-search-toggle {
   display: none;
 }
 
-@media (max-width: 699px) {
-  .shell-search-toggle {
-    display: grid;
+@media (700px <= width < 1150px) {
+  .shell-toolbar {
+    grid-template-columns: minmax(140px, 1fr) minmax(0, 500px) minmax(max-content, 1fr);
+  }
+  .shell-product-revision {
+    display: none;
+  }
+}
+
+@media (width < 700px) {
+  .shell-toolbar {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    column-gap: 4px;
   }
 
-  .shell-search {
-    flex: 0 1 auto;
+  .shell-toolbar-start,
+  .shell-actions {
+    gap: 2px;
+  }
+
+  .shell-toolbar .btn-collapse,
+  .shell-brand strong {
+    display: none;
+  }
+
+  .shell-brand span {
+    display: inline;
+    font-weight: 700;
+  }
+
+  .shell-product-link {
+    gap: 4px;
+    padding-inline: 5px;
+  }
+
+  .shell-product-revision,
+  .shell-product-divider,
+  .shell-search-hint {
+    display: none;
+  }
+
+  .shell-toolbar .shell-action-compact {
+    inline-size: 28px;
+    padding: 0;
+  }
+
+  .shell-action-label,
+  .shell-action-compact:disabled + span {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .shell-toolbar .shell-search-toggle {
+    display: grid;
   }
 
   .shell-search .shell-search-input {
@@ -123,11 +309,11 @@
   }
 
   .shell-search[data-open="true"] {
-    position: fixed;
+    position: absolute;
     inset-inline: 8px;
     top: 6px;
     z-index: 60;
-    padding: 6px;
+    padding: 5px;
     border: 1px solid var(--border);
     border-radius: var(--radius-card);
     background: var(--surface-page);
@@ -136,12 +322,9 @@
 
   .shell-search[data-open="true"] .shell-search-input {
     display: block;
-    max-width: none;
   }
 }
 
-/* The work area is a single, flush surface. Only its reading content gets a
-   cap; it uses all available width at the owner's narrower window sizes. */
 .shell-document {
   box-sizing: border-box;
   width: 100%;
@@ -214,27 +397,6 @@
 }
 
 @media (max-width: 700px) {
-  /* The top bar stays one row at a phone's width: a flex line that never wraps, its controls shrinking to what they
-     need — the badge keeps its state's icon and its count, «Синхронизировать» its icon, and every whole sentence stays
-     the control's name for a screen reader. */
-  .shell-toolbar {
-    display: flex;
-    flex-wrap: nowrap;
-    align-items: center;
-    gap: 8px;
-    min-height: 58px;
-  }
-
-  /* The cluster carries no box of its own: its controls are the bar's own flex items, and each may shrink. */
-  .shell-toolbar > span:last-child {
-    display: contents;
-  }
-
-  .shell-toolbar > span:last-child > * {
-    flex: 0 1 auto;
-    min-inline-size: 0;
-  }
-
   .shell-document {
     min-block-size: 100%;
     padding: var(--page-top) 20px 2.5em;
@@ -281,6 +443,7 @@
 }
 
 main h1 {
+  font-family: var(--font-serif);
   font-size: var(--fs-h1);
   line-height: var(--fs-h1-line);
   font-weight: 600;
@@ -291,6 +454,7 @@ main h1 {
 
 /* 4.2 The heading ladder: weight and one step of size carry the levels (ALX-3062). */
 main h2 {
+  font-family: var(--font-serif);
   font-size: var(--fs-h2);
   line-height: var(--fs-h2-line);
   font-weight: 600;
@@ -299,6 +463,7 @@ main h2 {
 }
 
 main h3 {
+  font-family: var(--font-serif);
   font-size: var(--fs-h3);
   line-height: var(--fs-h3-line);
   font-weight: 600;
@@ -482,7 +647,8 @@ main pre code {
 /* 4.3/4.4 Tables: the collapsed 1px grid, header cells on the chrome ground;
    the wrap keeps a wide table scrolling in its own container (never the
    page). The wrap is the hook Markdown renders (view.tsx). */
-main .table-wrap {
+main .table-wrap,
+.ui-table-wrap {
   margin-block: 1em;
   overflow: auto;
   border: 1px solid var(--border);
@@ -493,11 +659,11 @@ main .table-wrap {
 
 /* A table that fits follows the document's scroll. When it is wider than its wrapper, both axes scroll locally so
    its sticky header follows the rows and the document keeps its own width. */
-main .table-wrap.table-wrap-sticky {
+.table-wrap.table-wrap-sticky {
   overflow: visible;
 }
 
-main .table-wrap-sticky[data-wide] {
+.table-wrap.table-wrap-sticky[data-wide] {
   max-block-size: 65dvh;
   overflow: auto;
 }
@@ -524,6 +690,32 @@ main th {
   text-transform: none;
   letter-spacing: normal;
   background: var(--surface-soft);
+  vertical-align: bottom;
+}
+
+/* UI Kit tables share the same grid on a wiki page and on the Storybook canvas. */
+.ui-table-wrap > .ui-table {
+  margin: 0;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--fs-body);
+  line-height: var(--fs-body-line);
+}
+
+.ui-table :is(th, td) {
+  border: 0;
+  border-block-end: 1px solid var(--border);
+  border-inline-end: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.ui-table :is(th, td):last-child { border-inline-end: 0; }
+.ui-table tbody tr:last-child td { border-block-end: 0; }
+.ui-table thead th {
+  border-block-end-color: var(--border-strong);
+  background: var(--surface-soft);
+  color: var(--text-secondary);
+  font-weight: 600;
   vertical-align: bottom;
 }
 
@@ -556,7 +748,16 @@ main tbody tr:nth-child(odd) {
   min-height: 0;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
+  margin: 0 10px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-page);
   background: var(--surface-page);
+}
+
+@media (width < 700px) {
+  .shell-scroll {
+    margin: 0 6px 6px;
+  }
 }
 
 .document-bar {
@@ -1054,6 +1255,24 @@ main .footnotes {
   outline-offset: -1px;
 }
 
+.nav-count {
+  padding-inline: 4px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  color: var(--text-secondary);
+}
+
+.nav-count[data-facet] {
+  border-color: var(--nav-facet-line);
+  background: var(--nav-facet-soft);
+}
+
+.nav-count[data-facet="arch"] { --nav-facet-line: var(--facet-arch-line); --nav-facet-soft: var(--facet-arch-soft); }
+.nav-count[data-facet="code"] { --nav-facet-line: var(--facet-code-line); --nav-facet-soft: var(--facet-code-soft); }
+.nav-count[data-facet="proc"] { --nav-facet-line: var(--facet-proc-line); --nav-facet-soft: var(--facet-proc-soft); }
+.nav-count[data-facet="key"] { --nav-facet-line: var(--facet-key-line); --nav-facet-soft: var(--facet-key-soft); }
+.nav-count[data-facet="attention"] { --nav-facet-line: var(--facet-risk-line); --nav-facet-soft: var(--facet-risk-soft); }
+
 .app-nav a:focus-visible {
   outline-offset: -2px;
 }
@@ -1144,19 +1363,18 @@ likec4-view {
   font-size: var(--fs-small);
 }
 
-/* A file's source on its page (madarch-u3vw.16): the page's full width, its own scroll, and line numbers that line up
-   whether the lines wrap or run long. */
+/* Source follows the page vertically. A long, unwrapped line can scroll horizontally inside its frame. */
 .file-source {
   max-inline-size: 100%;
-  overflow: auto;
-  max-block-size: 70vh;
+  overflow-x: auto;
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-card);
-  background: var(--code-bg);
+  border-radius: var(--radius-code);
+  background: var(--surface-code);
+  color: var(--code-ink);
 }
 .file-source-lines {
   margin: 0;
-  padding: 0;
+  padding: 8px 0;
   list-style: none;
   min-inline-size: max-content;
 }
@@ -1166,7 +1384,7 @@ likec4-view {
   grid-template-columns: max-content minmax(0, 1fr);
   gap: 12px;
   padding-inline: 12px;
-  font: 13px/1.5 var(--font-mono);
+  font: var(--fs-code)/var(--fs-code-line) var(--font-mono);
 }
 .file-source-number { color: var(--text-muted); text-align: right; user-select: none; }
 .file-source-code { white-space: pre; }
@@ -2296,17 +2514,24 @@ a.graph-diagram-element-label:hover {
 /* The page's head: the title and the kind's badge on one baseline, 10px apart, and the source line under both. */
 .page-headline { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
 .page-headline > h1 { margin-block-end: 0; }
-[data-testid="page-kind"] { height: 22px; padding: 0 8px; font-size: var(--fs-small); font-weight: 500; color: var(--text-secondary); }
+[data-testid="page-kind"] { height: 22px; padding: 0 8px; font-size: var(--fs-small); font-weight: 500; }
 
 /* The source line is prose about the value, not a pill: one quiet 12.5px run with the links underlining only on hover. */
-.provenance-line { font-size: var(--fs-small); color: var(--text-muted); }
+.provenance-line { color: var(--text-muted); }
 .provenance-line a { text-decoration: none; }
 .provenance-line a:hover,
 .provenance-line a:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
 
 /* The diagram shell's row: no label above a control, one height for every control of the row, the title at the head and
    the controls at the end (ALX-3062). */
-.diagram-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.diagram-sheet {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface-page);
+  box-shadow: var(--shadow-low);
+}
+.diagram-toolbar { padding: 8px 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .diagram-toolbar > h2 { margin: 0; margin-inline-end: auto; }
 .diagram-toolbar-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-inline-start: auto; }
 .diagram-toolbar .ui-button { height: var(--control-page); padding-inline: 10px; }
@@ -2331,6 +2556,7 @@ a.graph-diagram-element-label:hover {
 
 /* «Во весь экран» is an icon on the picture's own frame, never a word in the header row (ALX-3062). */
 .diagram-frame { position: relative; }
+.diagram-sheet .diagram-frame { border-radius: 0 0 var(--radius-card) var(--radius-card); overflow: clip; }
 /* A frame never collapses while it is redrawn: it keeps the picture it had, and a frame that has none yet holds the room
    a picture takes, so a change of renderer or of its parameters leaves the page where it was (ALX-3114). */
 .diagram-frame[data-state='empty'],
@@ -2353,16 +2579,15 @@ a.graph-diagram-element-label:hover {
 .diagram-frame > [data-testid="diagram-fullscreen"] {
   position: absolute;
   top: 10px;
-  right: 10px;
+  inset-inline-end: 10px;
   z-index: 2;
   width: var(--control-page);
   height: var(--control-page);
   padding: 0;
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
-  background: color-mix(in srgb, var(--surface-page) 82%, transparent);
-  color: var(--text-secondary);
-  backdrop-filter: blur(2px);
+  background: var(--surface-page);
+  color: var(--text);
 }
 .diagram-frame > [data-testid="diagram-fullscreen"]:hover { background: var(--surface-hover); color: var(--text); }
 
@@ -2370,9 +2595,10 @@ a.graph-diagram-element-label:hover {
    metadata, the buttons a compact 26px, and a body inset from the card's edge (ALX-3062). */
 .file-text-card {
   border: 1px solid var(--border);
-  border-radius: 8px;
-  overflow: hidden;
-  background: var(--surface-page);
+  min-inline-size: 0;
+  border-radius: var(--radius-card);
+  background: var(--surface-card);
+  color: var(--text);
 }
 .file-text-head {
   display: flex;
@@ -2380,15 +2606,18 @@ a.graph-diagram-element-label:hover {
   align-items: center;
   gap: 8px;
   min-height: 40px;
-  padding: 0 10px;
+  padding: 4px 12px;
+  border-start-start-radius: inherit;
+  border-start-end-radius: inherit;
   border-block-end: 1px solid var(--border);
   background: var(--surface-subtle);
 }
+.file-text-head > .file-text-actions { margin-inline-start: auto; }
 .file-text-head .dg-seg-options { --dg-seg-control: var(--control-compact); }
 .file-text-head .dg-seg-options > button { height: auto; }
 .file-text-head .ui-button { height: var(--control-compact); padding-inline: 8px; }
 .file-text-body { padding: 20px 24px; font-size: var(--fs-prose); line-height: var(--fs-prose-line); }
-.file-text-body-source { padding: 0; font-family: var(--font-mono); font-size: var(--fs-code); line-height: 1.55; }
+.file-text-body-source { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-inline-size: 0; padding: 12px; }
 
 /* A fact's term and its value sit on one baseline; a warning is the row itself, so it is not a term in a column with a
    notice beside it but one strip across the whole width, the label inside it (ALX-3062). */
@@ -2646,6 +2875,49 @@ ul.ui-plain-list, ul.ui-plain-list > li { list-style: none; padding-left: 0; }
 
 .dg-erd-frame { overflow: hidden; }
 .dg-erd-frame .dg-iframe { max-height: none; }
+
+/* ---- v4 overview / entity card surfaces (Iteration 3) ------------------------------------------------ */
+/* A home fact card's number is a metric, not prose: one serif figure with tabular digits on the kit's card. */
+[data-testid="fact-number"] {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 34px;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+/* The row owns the full separator. Subgrid keeps the terms aligned across rows. */
+.ui-definition-list-ruled > .ui-definition-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+  row-gap: 2px;
+  padding-block: 7px;
+  border-block-end: 1px solid var(--border-subtle);
+}
+.ui-definition-list-ruled > .ui-definition-row > :is(dt, dd) {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+.ui-definition-list-ruled > .ui-definition-row > dt {
+  color: var(--text-secondary);
+  font-size: var(--fs-small);
+}
+
+/* Relations and facts stay on the sheet's own scroll: each list reads as a calm block, never a second scroll area. */
+main [data-testid="relation-group"] + [data-testid="relation-group"] {
+  margin-block-start: 18px;
+}
+main [data-testid="relation-group"] h2 {
+  margin-block: 14px 6px;
+}
+main [data-testid="relation-group"] .ui-table-wrap {
+  max-block-size: none;
+}
 
 /* ---- The entity catalogue's master-detail page (ALX-3088) -------------------------------------------- */
 /* One panel of filters across the width, stuck to the top of the page's own scrolling area: the page scrolls under it,

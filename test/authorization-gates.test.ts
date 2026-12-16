@@ -1,11 +1,12 @@
 import { expect, spyOn, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, win32 } from 'node:path';
 import { prepareBrowserAuthorization } from '../src/adapters/schemas/browser-authorization.js';
 import { startServer } from '../src/server/http.js';
 import { authorizationRouteViolations, commanderLeaves } from '../scripts/check/architecture/surfaces.js';
 import { main } from '../src/product/cli.js';
+import { createWikiPart, serveAppAssets } from '../src/server/wiki-app.js';
 
 test('the installation database has exactly the service tables in ADR 0039 §33', async () => {
   const adr = readFileSync(new URL('../docs/decisions/0039-core-graph-model.md', import.meta.url), 'utf8');
@@ -96,8 +97,9 @@ test('both HTTP modes enforce JSON refusals for data requests and unauthenticate
     'login.html': { file: 'assets/login.js' }, 'index.html': { file: 'assets/wiki.js' },
   }));
   const loginAssets = new Set([
-    '/assets/login.js', '/fonts/InterVariable.woff2', '/fonts/InterVariable-Italic.woff2',
-    '/fonts/JetBrainsMono-Regular.woff2', '/fonts/JetBrainsMono-Bold.woff2',
+    '/assets/login.js', '/fonts/GeistVariable.woff2', '/fonts/GeistVariable-Italic.woff2',
+    '/fonts/GeistMonoVariable.woff2', '/fonts/GeistMonoVariable-Italic.woff2',
+    '/fonts/SourceSerif4Variable-Roman.woff2', '/fonts/SourceSerif4Variable-Italic.woff2',
   ]);
   for (const options of [{ productHome: home }, { productFolder: product }]) {
     const server = await startServer({ ...options, appFolder: app, fillProcess: false, port: 0, log: () => {} });
@@ -140,5 +142,37 @@ test('both HTTP modes enforce JSON refusals for data requests and unauthenticate
     } finally {
       await server.stop();
     }
+  }
+});
+
+test('app files resolve paths with Windows separators and still reject parent segments', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'authorization-app-paths-'));
+  try {
+    const app = join(root, 'app');
+    mkdirSync(join(app, 'assets'), { recursive: true });
+    writeFileSync(join(app, 'assets', 'login.js'), '/* Sign-in fixture */');
+    writeFileSync(join(app, 'secret.js'), '/* Not an app asset */');
+    const assetPaths = ['/assets\\login.js', win32.normalize('/assets/login.js')];
+    for (const pathname of assetPaths) {
+      const response = serveAppAssets(app, pathname);
+      expect(response?.status, pathname).toBe(200);
+      expect(await response?.text(), pathname).toBe('/* Sign-in fixture */');
+    }
+    expect(serveAppAssets(app, '/assets/../secret.js')).toBeUndefined();
+    expect(serveAppAssets(app, '/assets\\..\\secret.js')).toBeUndefined();
+    const part = createWikiPart(
+      () => { throw new Error('app files do not answer JSON'); },
+      (status, error) => ({ response: Response.json(error, { status }), refusal: error.message }),
+      { revision: () => 'fixture', subscribe: () => () => {} },
+      app,
+    );
+    for (const pathname of assetPaths) {
+      const handled = part.app(pathname);
+      expect(handled?.response.status, pathname).toBe(200);
+      expect(await handled?.response.text(), pathname).toBe('/* Sign-in fixture */');
+    }
+    expect(part.app('../secret.js')?.response.status).toBe(404);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });

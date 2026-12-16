@@ -38,7 +38,6 @@ async function render(navigation: Navigation, over: { readonly role?: string; re
       open: (address: string) => { opened.push(address); },
       tasks: { home: true, frame: null },
       role: over.role ?? 'everything',
-      productName: 'Shop',
       grown: over.grown,
       leads: over.leads ?? [],
       changed: new Set<string>(),
@@ -181,7 +180,7 @@ test('a control press on a sidebar row opens the page in a tab of its own', asyn
     await act(async () => {
       root.render(createElement(FrameNavigation, {
         navigation, base: '', path: '/', open: (address: string, options?: { readonly newTab?: boolean }) => { opened.push({ address, newTab: options?.newTab }); },
-        tasks: { home: true, frame: null }, role: 'everything', productName: 'Shop',
+        tasks: { home: true, frame: null }, role: 'everything',
       }));
     });
     const row = container.querySelector('[data-testid="nav-kind"]') as HTMLAnchorElement;

@@ -6,7 +6,7 @@
 import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card.js';
-import { Paragraph, Stack, TextLink } from './ui/typography.js';
+import { Metadata, Paragraph, Stack, TextLink } from './ui/typography.js';
 import type { FillStatusAnswer } from './command.js';
 
 export function MissingManifest({ product, status }: { readonly product: string | null; readonly status: FillStatusAnswer | null }): ReactElement {
@@ -16,7 +16,7 @@ export function MissingManifest({ product, status }: { readonly product: string 
   return (
     <Card data-testid="missing-manifest">
       <CardHeader>
-        {product === null ? null : <Paragraph data-testid="missing-manifest-product">{product}</Paragraph>}
+        {product === null ? null : <Metadata data-testid="missing-manifest-product">{product}</Metadata>}
         <CardTitle>{t('firstRun.created')}</CardTitle>
       </CardHeader>
       <CardContent>
