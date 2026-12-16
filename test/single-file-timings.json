@@ -370,7 +370,7 @@
     "test/plugin-fill-declarations.test.ts": 4946,
     "test/plugin-fill-files.test.ts": 99371,
     "test/plugin-fill-retry-outcome.test.ts": 53678,
-    "test/plugin-fill-scenarios.test.ts": 217560,
+    "test/plugin-fill-scenarios.test.ts": 51920,
     "test/plugin-host.test.ts": 240000,
     "test/plugin-lock.test.ts": 6700,
     "test/plugin-output-partitions.test.ts": 428400,

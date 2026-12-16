@@ -773,13 +773,13 @@
     },
     {
       "path": "test/plugin-fill-scenarios.test.ts",
-      "cases": 7,
-      "seconds": 217.56,
+      "cases": 8,
+      "seconds": 51.92,
       "reason": "green-slow",
       "result": "green",
       "owner": "madarch-cwu3w",
-      "defect": "All seven cases passed in 217.56 s in box alx3978-manifests on 2026-12-14 under delegated Linux confinement. The new publication case (ALX-3978) took 37.42 s and exercised a separately opened PostgreSQL store, queue claim and actual plugin execution after republication. The file also retains its multi-output, failure settlement, system Git and required-parent scenarios. This complete-file measurement is recorded in test/single-file-timings.json.",
-      "replacement": "The cases use real plugin turns to observe admission, source constraints, result publication, and revision retention from a queued run. Keep the existing required slow-files job until a complete runner sample fits the required shard budget.",
+      "defect": "All eight cases pass on current main 317268311, which carries the wiki fixture change 5f1b962a1 and the queued-fill admission change (#686). The complete file ran alone in required slow batch 5 of GitHub Actions on 2026-12-16 in five samples: 51.92 s in run 49849923550 (job 153606541195, main 317268311), 57.84 s in run 49814749835 (job 153481274448), 52.55 s in run 49792641865 (job 153404137847), 48.51 s in run 49723628595 (job 153173122638) and 51.11 s in run 49688582289 (job 153056411306). The 51.92 s sample is the row in test/single-file-timings.json. The previous 217.56 s row was measured on box alx3978-manifests on 2026-12-14 under delegated Linux confinement and overstated the runner's file by 4.2x; a fresh complete-file run on box alx-4383 on 2026-12-16 measured 117.27 s (8 pass, 0 fail). The file is excluded from the test shards and runs in required slow batch 5, whose job took 464 s in run 49849923550 against 591 s for the longest job, slow batch 2, so this file is not the longest shard's cost. Its eight cases took 49.4 s together on the runner; the remaining 2.5 s is process overhead, so repeated preparation does not dominate the file.",
+      "replacement": "The eight cases use real plugin turns to observe multi-output selection, failure settlement and durable progress, system Git failures, required parent roles, declaration publication, revision retention and addressed fill checks from a queued run. Keep the complete file in required slow batch 5: a 51.92 s runner measurement is still over the 30 s bound and no case can be dropped.",
       "exit": "Remove this entry only after a green complete-file runner measurement of test/plugin-fill-scenarios.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the required job that runs this file stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
     },
     {
