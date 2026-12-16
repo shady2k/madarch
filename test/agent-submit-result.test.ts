@@ -107,6 +107,30 @@ describe('submit_result commits a batch before its ack', () => {
     expect(submission.read().dropped).toHaveLength(0);
   });
 
+  test('a wholly rejected request reaches the receipt writer without application facts', async () => {
+    const checkpoint = () => { throw new Error('a rejection advanced the fact checkpoint'); };
+    const requests: unknown[] = [];
+    const { submission } = setup({
+      durableBatches: true,
+      onFactBatchCommitted: checkpoint,
+      commit: async (operation, rejection) => {
+        expect(operation).toEqual({});
+        expect(rejection?.rejected).toEqual([expect.objectContaining({ where: 'vertices[0]' })]);
+        requests.push(rejection?.input);
+        if (requests.length === 2) return { receipt: 'rejected-1', written: 0, duplicate: true, rejected: rejection?.rejected };
+        return { receipt: requests.length === 1 ? 'rejected-1' : 'rejected-2', written: 0, duplicate: false };
+      },
+    });
+    const first = { vertices: [{ ...vertex, key: {} }] };
+    const other = { vertices: [{ ...vertex, key: { wrong: 'other' } }] };
+    expect((await submission.submit(first)).answer).toMatchObject({ receipt: 'rejected-1', committed: 0, dropped: [expect.any(String)] });
+    expect((await submission.submit(first)).answer).toMatchObject({ receipt: 'rejected-1', committed: 0, duplicate: true });
+    expect((await submission.submit(other)).answer).toMatchObject({ receipt: 'rejected-2', committed: 0 });
+    expect(requests).toEqual([first, first, other]);
+    expect(submission.read().vertices).toEqual([]);
+    expect(submission.read().dropped).toHaveLength(2);
+  });
+
   test('a crash after the commit but before the ack leaves a receipt the retry finds', async () => {
     const { host, committed } = setup();
     // The attempt commits and then dies before its answer is written: what it wrote still stands in the graph.

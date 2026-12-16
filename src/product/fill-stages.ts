@@ -316,7 +316,7 @@ async function wireStagesFill(options: StagesFillOptions, preview?: { readonly a
         await tx.query('SET CONSTRAINTS ALL IMMEDIATE');
         return {...scope,capability};
       }));
-      return {sourceUid:opened.capability.sourceUid,unitUid:opened.unitUid,host:createOperationHost({owner:options.database,queue,job,contract:fullContract,capability:opened.capability,runUid:opened.runUid,unitUid:opened.unitUid,applicability:pluginWiring})};
+      return {sourceUid:opened.capability.sourceUid,unitUid:opened.unitUid,host:createOperationHost({owner:options.database,queue,job,contract:fullContract,capability:opened.capability,runUid:opened.runUid,unitUid:opened.unitUid,applicability:pluginWiring,fillScope:{runId:unit.runId,unitId:unit.unitId,generation:unit.generation}})};
     },replayDeferredOperation:async(request,ref)=>{
       // Only the run's finalizing barrier replays: its plan row records the roots it waits for, and the capability
       // handed to the writer is the ORIGINAL producer's, derived here from the product's declarations at the pinned

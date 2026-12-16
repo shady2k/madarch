@@ -6,7 +6,7 @@ import { publishAgentJournal, publishAgentJournalAttempt, publishAgentQuestion, 
 import { AGENT_JOURNAL_ATTEMPT, AGENT_JOURNAL_ATTEMPT_OPERATION, AGENT_JOURNAL_PERMISSIONS } from './agent-journal-contract.js';
 import { publishAgentUsage, type AgentUsageRecord } from './agent-usage.js';
 import { assertOutcomeApplicability, type ApplicabilitySnapshot } from './applicability.js';
-import {withFillStateIn,readRunGraphUidIn,readUnitGraphUidIn,readUnitGenerationIn,edgeRowsIn,readNodeIdIn,readRecordsIn,fillStateSelection,type GraphWriteContext} from './fill-state.js';
+import {withFillStateIn,readRunGraphUidIn,readUnitGraphUidIn,readUnitGenerationIn,readUnitIn,edgeRowsIn,readNodeIdIn,readRecordsIn,fillStateSelection,type GraphWriteContext} from './fill-state.js';
 import {SQL_TRANSACTION_KINDS} from '../sql-driver.js';
 import {readConfirmedDeferredIn} from './fill-orchestration.js';
 import {readSealedParentsIn} from './fill-orchestration.js';
@@ -70,6 +70,8 @@ export interface OperationHostOptions {
   readonly owner:DatabaseOwner; readonly queue:QueueService; readonly job:ClaimedJob;
   readonly contract:GraphContract; readonly capability:WriteCapability;
   readonly runUid:string; readonly unitUid:string; readonly context?:number;
+  /** Scheduler identity resolved from the claim, independent of anything in the request body. */
+  readonly fillScope?: { readonly runId: string; readonly unitId: string; readonly generation: number };
   readonly applicability?: ApplicabilitySnapshot;
 }
 export interface OperationWriteContext extends GraphWriteContext { readonly binding:WriteCapability; readonly runUid:string;
@@ -617,18 +619,35 @@ export function createOperationHost(options:OperationHostOptions):OperationHost 
     return await withSpan('fill.operation',{'madarch.unit':options.unitUid,'madarch.attempt':options.job.attempt},async()=> {
       const canonical=canonicalOperationRequest(request);
       const digest=canonicalJsonDigest({canonical});
+      const completion = request.completion;
+      const settledOperation = { unitUid: options.unitUid, key: request.key };
+      const completionOutput = completion === undefined ? undefined : { ...completion.output, operationReceipt: settledOperation };
       return await options.owner.transaction('write',async tx=>{
-    await acquireGraphWriteLock(tx);
+        await acquireGraphWriteLock(tx);
         await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[canonicalJson([options.unitUid,request.key])]);
+        const active = await options.queue.isActive(options.job, tx);
+        const completed = !active && completion !== undefined && await options.queue.isCompleted(options.job, tx, settledOperation);
+        if (!active && !completed) throw new AttemptStaleError(`${WHERE}: ATTEMPT_STALE before receipt lookup`);
+        const scope = options.fillScope;
+        if (scope !== undefined && (request.agentSubmission || completed)) {
+          const current = await readUnitIn(tx, scope.unitId);
+          if (current?.generation !== scope.generation || current.runId !== scope.runId ||
+              (current.state === 'stale' || current.state === 'cancelled')) {
+            throw new AttemptStaleError(`${WHERE}: ATTEMPT_STALE unit generation before receipt lookup`);
+          }
+        }
         const receipt=await operationReceipt(tx,options.contract,options.unitUid,request.key,context);
         if(receipt){
           if(receipt.canonicalRequest!==canonical||receipt.digest!==digest)throw new Error(`${WHERE}:81: IDEMPOTENCY_CONFLICT ${request.key}`);
-          if(request.completion&&await options.queue.fence(options.job,tx)){
-            if(!await options.queue.complete(options.job.queue,options.job,request.completion.output,tx))throw new AttemptStaleError(`${WHERE}:81: ATTEMPT_STALE completion`);
+          if (active) {
+            if (!await options.queue.fence(options.job, tx)) throw new AttemptStaleError(`${WHERE}: ATTEMPT_STALE during receipt replay`);
+            if (completion !== undefined && !await options.queue.complete(options.job.queue, options.job, completionOutput, tx)) {
+              throw new AttemptStaleError(`${WHERE}: ATTEMPT_STALE completion`);
+            }
           }
           return (receipt.result === undefined ? undefined : JSON.parse(receipt.result)) as Result;
         }
-        if(!await options.queue.isActive(options.job,tx))throw new AttemptStaleError(`${WHERE}:84: ATTEMPT_STALE`);
+        if (!active) throw new AttemptStaleError(`${WHERE}: ATTEMPT_STALE completion has no receipt`);
         const completesGeneration = context === 1 && request.key === 'complete' &&
           request.completion !== undefined && request.completion.unitState === undefined;
         const preflight=await operationPreflight(tx,options,completesGeneration);
@@ -674,13 +693,16 @@ export function createOperationHost(options:OperationHostOptions):OperationHost 
         const measured=(await selectedFieldBatch(tx,[{kind:'system.unit',id:preflight.unitId!,properties:unitFields}],context))[0]!;
         // Reconciliation can retract a public edge under this operation's lineage.
         if (completesGeneration) await reconcileDisputes(tx,options.contract);
+        const count=Number(measured.committed_operations??0);
+        const confirmedResult = request.agentSubmission && result !== null && typeof result === 'object' && !Array.isArray(result)
+          ? { ...result, confirmationOrder: count + 1 }
+          : result;
         const recordedResult = preflight.coveredStarts > 0 && measured.attempt === preflight.coveredStarts &&
           typeof result === 'object' && result !== null &&
           !await hasPublicEdgeWrites(tx, preflight.unitId!, options.contract)
-          ? { ...result, changeHistoryVersion: CHANGE_HISTORY_VERSION }
-          : result;
+          ? { ...confirmedResult, changeHistoryVersion: CHANGE_HISTORY_VERSION }
+          : confirmedResult;
         const canonicalResult = recordedResult === undefined ? undefined : canonicalJson(recordedResult);
-        const count=Number(measured.committed_operations??0);
         const outcome=request.completion?.outcome;
         await publishGraphDrafts(tx,options.contract,{vertices:[
           {kind:'system.operation',uid:operationUid,key:{},values:{key:request.key,canonical_request:canonical,digest,...(canonicalResult === undefined ? {} : {result:canonicalResult})},producer:options.capability.sourceUid,producerVersion:options.capability.contractVersion??'system'},
@@ -706,7 +728,7 @@ export function createOperationHost(options:OperationHostOptions):OperationHost 
         // All graph writes remain provisional until authority is locked through commit.
         if(!await options.queue.fence(options.job,tx))throw new AttemptStaleError(`${WHERE}:106: ATTEMPT_STALE publication`);
         if(request.completion){
-          if(!await options.queue.complete(options.job.queue,options.job,request.completion.output,tx))throw new AttemptStaleError(`${WHERE}:106: ATTEMPT_STALE completion`);
+          if(!await options.queue.complete(options.job.queue,options.job,completionOutput,tx))throw new AttemptStaleError(`${WHERE}:106: ATTEMPT_STALE completion`);
           for(const enqueue of request.completion.enqueue)await options.queue.enqueue({...enqueue,transaction:tx});
         }
         return recordedResult;

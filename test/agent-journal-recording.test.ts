@@ -13,7 +13,7 @@ import { createPgBossQueue } from '../src/adapters/pg-boss-queue.js';
 import { prepareQueueSchema } from '../src/adapters/schemas/queue.js';
 import { EMPTY_CONTRACT, generatedTableName } from '../src/graph/contract.js';
 import { agentJournalAttemptUid, agentJournalEntryUid } from '../src/graph/agent-journal.js';
-import { createOperationHost, initializeOperationScope } from '../src/graph/operation-host.js';
+import { createOperationHost, initializeOperationScope, readUnitOperationFacts } from '../src/graph/operation-host.js';
 import { loadAssertions } from '../src/graph/assertion-read.js';
 import { startupBinding } from '../src/graph/manifest-publication.js';
 import { pluginGraphValues } from '../src/graph/plugin-turns.js';
@@ -81,8 +81,15 @@ test('agent submission names its claim after a clock rollback, and a retry is an
     await first.execute({ key: 'producer-scope', request: {} }, async () => null);
     expect(await attempts(owner)).toEqual([]);
 
-    // A new operation is written by the first claim: one attempt, named by the operation it wrote.
-    await first.execute({ key: 'facts', request: { batch: 1 }, agentSubmission: true }, async () => ({ written: 1 }));
+    const rejection = { key: 'facts', request: { submission: { vertices: [{ key: {} }] } }, agentSubmission: true } as const;
+    const rejected = { written: 0, items: [{ factId: 'fixture-fact', status: 'rejected' }], confirmationOrder: 2 };
+    const saveRejection = async () => ({ written: 0, items: rejected.items });
+    const unexpectedWrite = async (): Promise<Omit<typeof rejected, 'confirmationOrder'>> => {
+      throw new Error('a receipt replay ran the writer');
+    };
+    // A parseable batch can produce a durable acknowledgement without publishing any application facts.
+    expect(await first.execute(rejection, saveRejection)).toEqual(rejected);
+    expect(await readUnitOperationFacts(owner, unitUid)).toBe(0);
     expect(await attempts(owner)).toHaveLength(1);
     const written = await provenance(owner);
     expect(written).toHaveLength(1);
@@ -90,7 +97,7 @@ test('agent submission names its claim after a clock rollback, and a retry is an
     expect(written[0]!.jobAttempt).toBe(firstClaim.attempt);
 
     // The same receipt under the same claim answers without writing anything, the attempt included.
-    await first.execute({ key: 'facts', request: { batch: 1 }, agentSubmission: true }, async () => ({ written: 1 }));
+    expect(await first.execute(rejection, unexpectedWrite)).toEqual(rejected);
     expect(await attempts(owner)).toHaveLength(1);
     expect((await provenance(owner))[0]!.attempt).toBe(written[0]!.attempt);
 
@@ -103,14 +110,19 @@ test('agent submission names its claim after a clock rollback, and a retry is an
     const second = hostOf(secondClaim);
 
     // The same receipt found by the NEXT claim re-attributes nothing: no second attempt, and no second link.
-    await second.execute({ key: 'facts', request: { batch: 1 }, agentSubmission: true }, async () => ({ written: 1 }));
+    await expect(first.execute(rejection, unexpectedWrite)).rejects.toThrow('ATTEMPT_STALE');
+    expect(await second.execute(rejection, unexpectedWrite)).toEqual(rejected);
     expect(await attempts(owner)).toHaveLength(1);
     expect(await provenance(owner)).toHaveLength(1);
     expect((await provenance(owner))[0]!.attempt).toBe(written[0]!.attempt);
     expect((await provenance(owner))[0]!.job).toBe(firstClaim.id);
 
     // A new fact write by the next claim is a new operation of a new attempt; the settled one keeps its own.
-    await second.execute({ key: 'more', request: { batch: 2 }, agentSubmission: true }, async () => ({ written: 1 }));
+    const correction = { key: 'more', request: { vertices: [{ key: { name: 'fixed' }, factId: 'fixture-fact' }] }, agentSubmission: true } as const;
+    await expect(second.execute(correction, async () => { throw new Error('before commit'); })).rejects.toThrow('before commit');
+    expect(await provenance(owner)).toHaveLength(1);
+    expect(await second.execute(correction, async () => ({ written: 1 }))).toMatchObject({ written: 1, confirmationOrder: 3 });
+    expect(await second.execute(rejection, unexpectedWrite)).toEqual(rejected);
     const all = await provenance(owner);
     expect(await attempts(owner)).toHaveLength(2);
     expect(all).toHaveLength(2);

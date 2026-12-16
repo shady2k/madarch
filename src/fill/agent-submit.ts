@@ -127,6 +127,8 @@ export function writerRefusalOf(error: unknown): SubmissionRefused | undefined {
 
 /** What the submission commits through: the unit's own validation and the graph's one writer, with the S2 seams. */
 export interface AgentSubmissionHost {
+  /** The production host can record a parseable batch even when no application facts survive validation. */
+  readonly durableBatches?: true;
   readonly incompleteCoverage?: string;
   readonly validateRow?: (operation: PluginFactsOperation) => void;
   readonly verifyEvidenceLocator?: (evidence: PluginEvidence) => Promise<boolean>;
@@ -141,8 +143,13 @@ export interface AgentSubmissionHost {
    * Commits one validated batch through the graph's one writer, under this unit's run and lease, and answers the receipt
    * it stands under. `duplicate` is true when the same payload already stands: nothing was written and nothing moved.
    */
-  readonly commit: (operation: PluginFactsOperation) => Promise<{
+  readonly commit: (operation: PluginFactsOperation, rejection?: {
+    readonly input: unknown;
+    readonly requiredRelations?: readonly (readonly unknown[] | undefined)[];
+    readonly rejected: readonly LeftOutEntry[];
+  }) => Promise<{
     readonly receipt: string; readonly written: number; readonly duplicate: boolean; readonly deferredRetractions?: number;
+    readonly rejected?: readonly LeftOutEntry[];
     /** The canonical uids of the vertices and edges the batch names, in the order the operation lists them (ALX-3329). */
     readonly uids?: readonly string[];
   }>;
@@ -421,10 +428,18 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
     let receipt: string | null = null;
     let written = 0;
     let duplicate = false;
-    if (facts > 0) {
+    const recordRejection = host.durableBatches === true && marker === undefined && facts === 0 &&
+      keptRemovals.length + keptEdgeRemovals.length + keptProblems.length === 0 && leftOut.length > 0;
+    if (facts > 0 || recordRejection) {
       let result: Awaited<ReturnType<AgentSubmissionHost['commit']>>;
       try {
-        result = await host.commit({ ...(keptVertices.length === 0 ? {} : { vertices: keptVertices }), ...(keptEdges.length === 0 ? {} : { edges: keptEdges }) });
+        const operation = { ...(keptVertices.length === 0 ? {} : { vertices: keptVertices }), ...(keptEdges.length === 0 ? {} : { edges: keptEdges }) };
+        result = await host.commit(operation, recordRejection ? {
+          input, requiredRelations, rejected: leftOut.map(({ where, reason, identity, path, code }) => ({
+            where, reason, ...(identity === undefined ? {} : { identity }),
+            ...(path === undefined ? {} : { path }), ...(code === undefined ? {} : { code }),
+          })),
+        } : undefined);
       } catch (error) {
         if (error instanceof SubmissionRefused) return refused(error.message, 'not-committed');
         const refusal = writerRefusalOf(error);
@@ -434,6 +449,11 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
       receipt = result.receipt;
       written = result.written;
       duplicate = result.duplicate;
+      if (result.rejected !== undefined) {
+        leftOut.splice(0, leftOut.length, ...result.rejected);
+        rejected?.(leftOut);
+      }
+      if (recordRejection && duplicate) return ack(receipt, written, true, leftOut, end, holding());
       // The writer named the uids inside its own transaction, vertices before edges: the rows of this call read the
       // canonical identity back, so a later command names the same subject without a second read (ALX-3329).
       if (result.uids !== undefined) {
@@ -447,7 +467,7 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
           if (uid !== undefined && identity !== undefined) identityUids.set(identity, uid);
         }
       }
-      if (!result.duplicate) host.onFactBatchCommitted?.();
+      if (!result.duplicate && facts > 0) host.onFactBatchCommitted?.();
       for (const vertex of keptVertices) vertices.push(vertex);
       for (const edge of keptEdges) edges.push(edge);
     }

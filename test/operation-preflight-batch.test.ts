@@ -9,7 +9,7 @@ import { startupBinding } from '../src/graph/manifest-publication.js';
 import { newUid } from '../src/graph/uid.js';
 import { createTestDatabaseOwner } from './test-database.js';
 
-test.each(['steady', 'rolled back'] as const)('operation preflight batches selected state and replay precedes attempt authority with the clock %s', async clock => {
+test.each(['steady', 'rolled back'] as const)('operation preflight batches selected state and completed attempts replay with the clock %s', async clock => {
   const owner = await createTestDatabaseOwner({ authenticated: false });
   const declaration = { name: 'preflight-batch', leaseSeconds: 60, retries: 0, retryDelaySeconds: 0, retryBackoff: false };
   const queue = await createPgBossQueue({ owner, supervise: false });
@@ -48,9 +48,16 @@ test.each(['steady', 'rolled back'] as const)('operation preflight batches selec
     let calls = 0;
     const request = { key: 'done', request: {}, completion: { output: {}, enqueue: [] } };
     expect(await host.execute(request, async () => { beforeApply = false; return { calls: ++calls }; })).toEqual({ calls: 1 });
-    const replay = createOperationHost({ owner, queue: Object.assign(Object.create(queue) as typeof queue, { fence: queue.fence.bind(queue), isActive: async () => { throw new Error('replay checked authority'); } }), job: job!, contract, capability: { ...binding, principalUid: newUid() }, runUid: newUid(), unitUid });
-    expect(await replay.execute(request, async () => { calls++; return { calls }; })).toEqual({ calls: 1 });
-    await expect(replay.execute({ ...request, request: { changed: true } }, async () => null)).rejects.toThrow('IDEMPOTENCY_CONFLICT');
+    expect(await host.execute(request, async () => { calls++; return { calls }; })).toEqual({ calls: 1 });
+    await expect(host.execute({ ...request, request: { changed: true } }, async () => null)).rejects.toThrow('IDEMPOTENCY_CONFLICT');
+    for (const authority of [{ job: { ...job!, attempt: job!.attempt + 1 }, unitUid }, { job: job!, unitUid: newUid() }]) {
+      const revoked = createOperationHost({ owner: measured, queue, ...authority, contract, capability: binding, runUid });
+      const preflightStatementCount = statements.length;
+      beforeApply = true;
+      await expect(revoked.execute(request, async () => { throw new Error('replay ran the writer'); })).rejects.toThrow('ATTEMPT_STALE');
+      expect(statements.slice(preflightStatementCount).some(sql => sql.includes('system.operation-unit'))).toBe(false);
+      statements.length = preflightStatementCount;
+    }
     expect(calls).toBe(1);
     // The batch read is one statement whose selection is materialized as `batches` and whose rows are ordered by
     // their request; the values, lineage and repository targets ride along as laterals and change nothing here.

@@ -59,7 +59,7 @@ import { agentCommandTargets, agentTargetInScope } from './agent-command-targets
 import { startAgentGraph } from './attempt-api.js';
 import { AgentPhaseRecorder } from './agent-phase.js';
 import type { AgentGraphReadSink } from './agent-exchange.js';
-import { SubmissionRefused, createAgentSubmission } from './agent-submit.js';
+import { SubmissionRefused, createAgentSubmission, type LeftOutEntry } from './agent-submit.js';
 import { agentSourceReads } from '../plugin/agent-source.js';
 import { UnitBoundStop } from './unit-bound.js';
 import { TurnBreaker, breakerLimitsOf } from './turn-breaker.js';
@@ -1245,6 +1245,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   const submission = wiring.agent === undefined || unit.plugin.contract?.agent === undefined
     ? undefined
     : createAgentSubmission({
+        durableBatches: true,
         unitId: id,
         outputs,
         evidenceContracts: wiring.contract.vertex,
@@ -1263,7 +1264,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         },
         isToolAuthorityRevoked: () => !collecting && (signal?.aborted === true || breaker?.stop() !== undefined),
         readValue: async (kind, key, field, keyEdges) => await pluginGraphValue(wiring.owner, wiring.contract, kind, key, field, keyEdges),
-        commit: async (operation) => {
+        commit: async (operation, rejection) => {
           // The unit's own interpreter refuses a batch in words the agent can act on: that refusal is the tool's own
           // failure, never a lost lease, which propagates and stops the unit.
           let checked: { unit: CheckedOperation };
@@ -1274,15 +1275,20 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
           }
           const execute = wiring.executeOperation;
           if (execute === undefined) throw new Error(`${location}: immediate operation authority is unavailable`);
-          const receipt = `submit-${createHash('sha256').update(canonicalJson(operation)).digest('hex')}`;
+          const body = rejection === undefined ? operation : {
+            submission: rejection.input,
+            ...(rejection.requiredRelations === undefined ? {} : { requiredRelations: rejection.requiredRelations }),
+          };
+          const receipt = `submit-${createHash('sha256').update(canonicalJson(body)).digest('hex')}`;
           let wrote = false;
-          const answer = await execute<{ written: number; uids: readonly string[] }>(id, receipt, operation, async tx => {
+          const answer = await execute<{ written: number; uids: readonly string[]; rejected?: readonly LeftOutEntry[] }>(id, receipt, body, async tx => {
             wrote = true;
+            if (rejection !== undefined) return { written: 0, uids: [], rejected: rejection.rejected };
             const written = await withSpan('fill.agent.publish', {}, async () => await applyFacts(tx, checked, operation));
             return { written, uids: await writtenFactUids(tx, draftsOf(checked, operation)) };
           }, [], true);
           countWrites(checked, operation);
-          return { receipt, written: answer.written, duplicate: !wrote, uids: answer.uids };
+          return { receipt, written: answer.written, duplicate: !wrote, uids: answer.uids, rejected: answer.rejected };
         },
       });
   const journal = wiring.agentUsage?.writeJournal === undefined || wiring.agent === undefined || unit.plugin.contract?.agent === undefined
