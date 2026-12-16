@@ -99,6 +99,14 @@ describe('submit_result commits a batch before its ack', () => {
     expect(submission.read().dropped).toHaveLength(1);
   });
 
+  test('a corrected key at a different batch index closes the original rejection', async () => {
+    const { submission } = setup();
+    await submission.submit({ vertices: [vertex, { ...vertex, key: {} }] });
+    expect(submission.read().dropped).toHaveLength(1);
+    await submission.submit({ vertices: [{ ...vertex, key: { id: 'b' } }] });
+    expect(submission.read().dropped).toHaveLength(0);
+  });
+
   test('a crash after the commit but before the ack leaves a receipt the retry finds', async () => {
     const { host, committed } = setup();
     // The attempt commits and then dies before its answer is written: what it wrote still stands in the graph.
