@@ -6,7 +6,7 @@ import { publishAgentJournal, publishAgentJournalAttempt, publishAgentQuestion, 
 import { AGENT_JOURNAL_ATTEMPT, AGENT_JOURNAL_ATTEMPT_OPERATION, AGENT_JOURNAL_PERMISSIONS } from './agent-journal-contract.js';
 import { publishAgentUsage, type AgentUsageRecord } from './agent-usage.js';
 import { assertOutcomeApplicability, type ApplicabilitySnapshot } from './applicability.js';
-import {withFillStateIn,readRunGraphUidIn,readUnitGraphUidIn,readUnitGenerationIn,edgeRowsIn,readNodeIdIn,readRecordsIn,fillStateSelection,type GraphWriteContext} from './fill-state.js';
+import {withFillStateIn,readRunGraphUidIn,readUnitGraphUidIn,readUnitGenerationIn,readUnitIn,edgeRowsIn,readNodeIdIn,readRecordsIn,fillStateSelection,type GraphWriteContext} from './fill-state.js';
 import {SQL_TRANSACTION_KINDS} from '../sql-driver.js';
 import {readConfirmedDeferredIn} from './fill-orchestration.js';
 import {readSealedParentsIn} from './fill-orchestration.js';
@@ -19,6 +19,7 @@ import { log } from '../obs/log.js';
 import { withSpan } from '../obs/trace.js';
 import { assertionValueTableName, type GraphContract } from './contract.js';
 import { loadAssertionsBatch } from './assertion-read.js';
+import { readKindsAssertions } from './records.js';
 import { acquireGraphWriteLock, admitRetirements, bindWriteCapability, blockedRetirements, bootstrapWriteIdentity, canonicalJson, publishGraphDrafts, subjectUid, writeAssertion, writeAssertions, type WriteCapability, type WriteSubject } from './write.js';
 import { AGENT_RETIREMENTS_GROUP, recordedOperationDrafts } from './graph-writes.js';
 import { newUid } from './uid.js';
@@ -70,6 +71,8 @@ export interface OperationHostOptions {
   readonly owner:DatabaseOwner; readonly queue:QueueService; readonly job:ClaimedJob;
   readonly contract:GraphContract; readonly capability:WriteCapability;
   readonly runUid:string; readonly unitUid:string; readonly context?:number;
+  /** Scheduler identity resolved from the claim, independent of anything in the request body. */
+  readonly fillScope?: { readonly runId: string; readonly unitId: string; readonly generation: number };
   readonly applicability?: ApplicabilitySnapshot;
 }
 export interface OperationWriteContext extends GraphWriteContext { readonly binding:WriteCapability; readonly runUid:string;
@@ -236,6 +239,10 @@ function receiptFacts(request:string,result:string):number{
  const asked=recordedJson(request) as {readonly request?:unknown}|undefined;
  const body=asked?.request;
  if(body===null||typeof body!=='object')return 0;
+ if(Object.hasOwn(body,'submission')){
+  const answer=recordedJson(result) as {readonly acceptedFacts?:unknown}|undefined;
+  return typeof answer?.acceptedFacts==='number' ? answer.acceptedFacts : 0;
+ }
  const held=body as {readonly vertices?:unknown;readonly edges?:unknown;readonly groups?:unknown};
  if(!Array.isArray(held.groups))return bodyFacts(held);
  const applied=new Set<string>();
@@ -267,12 +274,43 @@ function receiptFacts(request:string,result:string):number{
 export async function readUnitOperationFacts(owner:DatabaseOwner,unitUid:string):Promise<number>{
  return await owner.transaction(SQL_TRANSACTION_KINDS.snapshot,async tx=>await countUnitOperationFacts(tx,unitUid));
 }
+async function unitOperationReceipts(tx: OuterTransaction, unitUid: string) {
+  const unit = await readNodeIdIn(tx, unitUid);
+  if (unit === undefined) return [];
+  const links = await edgeRowsIn(tx, 'system.operation-unit', 'to', [unit]);
+  return await readRecordsIn(tx, 'vertex', 'system.operation', ['canonical_request', 'result'], links.map(link => link.from));
+}
+
+/** The addressed generation's submission requests and answers in one read snapshot. */
+export async function readUnitSubmissionReceipts(owner: DatabaseOwner, unitUid: string) {
+  return await owner.transaction(SQL_TRANSACTION_KINDS.snapshot, tx => readUnitSubmissionReceiptsIn(tx, unitUid));
+}
+
+export async function readUnitSubmissionReceiptsIn(tx: OuterTransaction, unitUid: string) {
+  return (await unitOperationReceipts(tx, unitUid)).flatMap(receipt => {
+      const canonical = recordedJson(String(receipt.values['canonical_request'] ?? '')) as { request?: unknown } | undefined;
+      const request = canonical?.request;
+      if (request === null || typeof request !== 'object' || !Object.hasOwn(request, 'submission')) return [];
+      return [{ request, answer: recordedJson(String(receipt.values['result'] ?? '')) }];
+    });
+}
+
+/** The writer assigns a confirmation order only to an agent submission's receipt. */
+export async function readConfirmedSubmissionUidsIn(tx: OuterTransaction, operationUids: readonly string[]): Promise<ReadonlySet<string>> {
+  const [operations] = await readKindsAssertions(tx, [
+    { sort: 'vertex', kind: 'system.operation', fields: ['result'], subjectUids: operationUids },
+  ], fillStateSelection, 'values');
+  return new Set(operations!.flatMap(({ uid, values }) => {
+    const answer = recordedJson(String(values['result'] ?? '')) as { confirmationOrder?: unknown } | undefined;
+    const order = answer?.confirmationOrder;
+    return typeof order === 'number' && Number.isSafeInteger(order) && order > 0 ? [uid] : [];
+  }));
+}
+
 /** The generation's receipts, counted in the caller's snapshot: the count one read above serves a whole turn. */
 async function countUnitOperationFacts(tx:OuterTransaction,unitUid:string):Promise<number>{
  return await withSpan('graph.operation.facts',{},async()=>{
-  const unit=await readNodeIdIn(tx,unitUid);
-  if(unit===undefined)return 0;
-  const receipts=await readRecordsIn(tx,'vertex','system.operation',['canonical_request','result'],(await edgeRowsIn(tx,'system.operation-unit','to',[unit])).map(link=>link.from));
+  const receipts=await unitOperationReceipts(tx,unitUid);
   let facts=0;
   for(const receipt of receipts)facts+=receiptFacts(String(receipt.values['canonical_request']??''),String(receipt.values['result']??''));
   return facts;
@@ -617,18 +655,35 @@ export function createOperationHost(options:OperationHostOptions):OperationHost 
     return await withSpan('fill.operation',{'madarch.unit':options.unitUid,'madarch.attempt':options.job.attempt},async()=> {
       const canonical=canonicalOperationRequest(request);
       const digest=canonicalJsonDigest({canonical});
+      const completion = request.completion;
+      const settledOperation = { unitUid: options.unitUid, key: request.key };
+      const completionOutput = completion === undefined ? undefined : { ...completion.output, operationReceipt: settledOperation };
       return await options.owner.transaction('write',async tx=>{
-    await acquireGraphWriteLock(tx);
+        await acquireGraphWriteLock(tx);
         await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[canonicalJson([options.unitUid,request.key])]);
+        const active = await options.queue.isActive(options.job, tx);
+        const completed = !active && completion !== undefined && await options.queue.isCompleted(options.job, tx, settledOperation);
+        if (!active && !completed) throw new AttemptStaleError(`${WHERE}: ATTEMPT_STALE before receipt lookup`);
+        const scope = options.fillScope;
+        if (scope !== undefined && (request.agentSubmission || completed)) {
+          const current = await readUnitIn(tx, scope.unitId);
+          if (current?.generation !== scope.generation || current.runId !== scope.runId ||
+              (current.state === 'stale' || current.state === 'cancelled')) {
+            throw new AttemptStaleError(`${WHERE}: ATTEMPT_STALE unit generation before receipt lookup`);
+          }
+        }
         const receipt=await operationReceipt(tx,options.contract,options.unitUid,request.key,context);
         if(receipt){
           if(receipt.canonicalRequest!==canonical||receipt.digest!==digest)throw new Error(`${WHERE}:81: IDEMPOTENCY_CONFLICT ${request.key}`);
-          if(request.completion&&await options.queue.fence(options.job,tx)){
-            if(!await options.queue.complete(options.job.queue,options.job,request.completion.output,tx))throw new AttemptStaleError(`${WHERE}:81: ATTEMPT_STALE completion`);
+          if (active) {
+            if (!await options.queue.fence(options.job, tx)) throw new AttemptStaleError(`${WHERE}: ATTEMPT_STALE during receipt replay`);
+            if (completion !== undefined && !await options.queue.complete(options.job.queue, options.job, completionOutput, tx)) {
+              throw new AttemptStaleError(`${WHERE}: ATTEMPT_STALE completion`);
+            }
           }
           return (receipt.result === undefined ? undefined : JSON.parse(receipt.result)) as Result;
         }
-        if(!await options.queue.isActive(options.job,tx))throw new AttemptStaleError(`${WHERE}:84: ATTEMPT_STALE`);
+        if (!active) throw new AttemptStaleError(`${WHERE}: ATTEMPT_STALE completion has no receipt`);
         const completesGeneration = context === 1 && request.key === 'complete' &&
           request.completion !== undefined && request.completion.unitState === undefined;
         const preflight=await operationPreflight(tx,options,completesGeneration);
@@ -674,13 +729,16 @@ export function createOperationHost(options:OperationHostOptions):OperationHost 
         const measured=(await selectedFieldBatch(tx,[{kind:'system.unit',id:preflight.unitId!,properties:unitFields}],context))[0]!;
         // Reconciliation can retract a public edge under this operation's lineage.
         if (completesGeneration) await reconcileDisputes(tx,options.contract);
+        const count=Number(measured.committed_operations??0);
+        const confirmedResult = request.agentSubmission && result !== null && typeof result === 'object' && !Array.isArray(result)
+          ? { ...result, confirmationOrder: count + 1 }
+          : result;
         const recordedResult = preflight.coveredStarts > 0 && measured.attempt === preflight.coveredStarts &&
           typeof result === 'object' && result !== null &&
           !await hasPublicEdgeWrites(tx, preflight.unitId!, options.contract)
-          ? { ...result, changeHistoryVersion: CHANGE_HISTORY_VERSION }
-          : result;
+          ? { ...confirmedResult, changeHistoryVersion: CHANGE_HISTORY_VERSION }
+          : confirmedResult;
         const canonicalResult = recordedResult === undefined ? undefined : canonicalJson(recordedResult);
-        const count=Number(measured.committed_operations??0);
         const outcome=request.completion?.outcome;
         await publishGraphDrafts(tx,options.contract,{vertices:[
           {kind:'system.operation',uid:operationUid,key:{},values:{key:request.key,canonical_request:canonical,digest,...(canonicalResult === undefined ? {} : {result:canonicalResult})},producer:options.capability.sourceUid,producerVersion:options.capability.contractVersion??'system'},
@@ -706,7 +764,7 @@ export function createOperationHost(options:OperationHostOptions):OperationHost 
         // All graph writes remain provisional until authority is locked through commit.
         if(!await options.queue.fence(options.job,tx))throw new AttemptStaleError(`${WHERE}:106: ATTEMPT_STALE publication`);
         if(request.completion){
-          if(!await options.queue.complete(options.job.queue,options.job,request.completion.output,tx))throw new AttemptStaleError(`${WHERE}:106: ATTEMPT_STALE completion`);
+          if(!await options.queue.complete(options.job.queue,options.job,completionOutput,tx))throw new AttemptStaleError(`${WHERE}:106: ATTEMPT_STALE completion`);
           for(const enqueue of request.completion.enqueue)await options.queue.enqueue({...enqueue,transaction:tx});
         }
         return recordedResult;

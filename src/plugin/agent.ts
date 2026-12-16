@@ -13,8 +13,6 @@ import { AcpConnectionLost, AcpRateLimit, AcpSessionOpenError, type AcpAgentSpec
 import { AcpRecovery, type AcpRecoveryClock } from './agent-recovery.js';
 import { log } from '../obs/log.js';
 import type { AgentMeter } from '../fill/agent-meter.js';
-import { attemptOutput } from './agent-sandbox.js';
-import { AgentFactTurnFailure, type AgentFileTurn } from '../fill/agent-facts.js';
 import type { AgentSubmissionView } from '../fill/agent-submit.js';
 import type { TurnBreaker } from '../fill/turn-breaker.js';
 import { startSpan, withSpan, withSpanSync } from '../obs/trace.js';
@@ -95,7 +93,6 @@ export interface PluginAgentOptions {
    * answer from here and from nothing else; the chat text is no channel for facts.
    */
   readonly readSubmission?: () => AgentSubmissionView | undefined;
-  readonly collectFacts?: (turn: AgentFileTurn) => Promise<AgentSubmissionView>;
   /**
    * The turn's hard loop breaker (owner's decision, 2026-11-30): every tool call this bridge makes — a file read, a
    * refused method, the graph server's own calls — is counted before it runs, and a tripped breaker cuts the turn.
@@ -157,7 +154,6 @@ export class PluginAgentBridge {
     if (this.closed) throw new Error(`${WHERE}: the plugin agent bridge is closed`);
     if (this.activeUnits.has(unitId)) throw new Error(`${WHERE}: unit ${unitId} already has an agent turn`);
     return await withSpan('plugin.agent.run', { 'madarch.plugin.unit': unitId, 'madarch.agent': this.options.adapter.id }, async (span) => {
-      const collectFacts = this.options.collectFacts;
       const acpReadFiles = this.part.acpReadFiles === true;
       const roles = this.options.fileText ?? resolveFileText();
       const files = acpReadFiles ? await this.graph.files('**/*') : [];
@@ -194,7 +190,7 @@ export class PluginAgentBridge {
           line: read.lineStart, limit: Math.max(1, read.lineEnd - read.lineStart + 1), bytes: read.bytes,
         });
       }
-      const scope = collectFacts === undefined ? this.options.recovery : undefined;
+      const scope = this.options.recovery;
       let recovery: AcpRecovery | undefined;
       const meterIdentity = {};
       let connection: PluginAgentConnection | undefined;
@@ -206,7 +202,6 @@ export class PluginAgentBridge {
         await held.close();
       };
       let sessionId: string | undefined;
-      let promptSent = false;
       /** The empty folder the agent runs in: made for the session, and removed with it. */
       let workspace: string | undefined;
       let completed = false;
@@ -224,27 +219,6 @@ export class PluginAgentBridge {
         } else {
           workspace = mkdtempSync(join(tmpdir(), 'madarch-agent-session-'));
         }
-        const collect = collectFacts === undefined ? undefined : attemptOutput(workspace);
-        const settle = async (stopReason: string, text: string, usageReported: boolean, bound?: string) => {
-          await disconnect();
-          const bytes = withSpanSync('fill.agent.collect', {}, () => {
-            try { return collect!(); }
-            catch (error) { throw new Error('Could not collect out/facts.jsonl: ' + (error as Error).message, { cause: error }); }
-          });
-          try { return await collectFacts!({ bytes, stopReason, text, usageReported, bound }); }
-          catch (error) {
-            if (error instanceof AgentFactTurnFailure) {
-              let diagnostic = error.message;
-              const secrets = [this.options.runEndpoint?.token,
-                ...(this.options.adapter.fillAccess?.environment ?? []).map(name => this.options.environment?.[name])];
-              for (const secret of secrets) {
-                if (secret) diagnostic = diagnostic.replaceAll(secret, '[redacted]');
-              }
-              throw new AgentFactTurnFailure(diagnostic.slice(0, 500));
-            }
-            throw error;
-          }
-        };
         const sessionOptions = { cwd: workspace };
         const run = this.options.runEndpoint;
         const connectOptions: ConnectAcpOptions = {
@@ -367,6 +341,7 @@ export class PluginAgentBridge {
           const cut = this.options.breaker?.stop();
           if (cut !== undefined) throw new UnitBoundStop(cut.bound === 'budget-pause' ? 'pause' : 'loop', cut.message);
         };
+        let promptSent = false;
         const runPrompt = async () => {
           for (;;) {
             checkBounds();
@@ -406,23 +381,21 @@ export class PluginAgentBridge {
             }
           }
         };
-        const turn = await runPrompt().catch(async error => {
-          const cut = this.options.breaker?.stop();
-          if (collect === undefined || !promptSent || (!(error instanceof AcpConnectionLost) && !(error instanceof UnitBoundStop) && !controller.signal.aborted)) throw error;
-          exchange?.cancelled();
-          const submitted = await settle('interrupted', '', false, cut?.message ?? (error instanceof Error ? error.message : String(error)));
-          if (submitted.vertices.length + submitted.edges.length === 0) {
-            if (cut !== undefined) throw new UnitBoundStop(cut.bound === 'budget-pause' ? 'pause' : 'loop', cut.message);
-            throw error;
-          }
+        const interruptedResult = (cause: string): AgentExtraction | undefined => {
+          const submitted = this.options.readSubmission?.();
+          if (submitted === undefined || submitted.vertices.length + submitted.edges.length === 0) return undefined;
           completed = true;
+          return { unitId, vertices: [...submitted.vertices], edges: [...submitted.edges], removals: [],
+            problems: [...submitted.problems], end: { state: 'partial', cause } };
+        };
+        const turn = await runPrompt().catch(error => {
+          if (!promptSent || (!(error instanceof AcpConnectionLost) && !(error instanceof UnitBoundStop) && !controller.signal.aborted)) throw error;
+          const submitted = interruptedResult(this.options.breaker?.stop()?.message ?? 'The agent turn was interrupted.');
+          if (submitted === undefined) throw error;
+          exchange?.cancelled();
           return { submitted } as const;
         });
-        if ('submitted' in turn) {
-          const { submitted } = turn;
-          return { unitId, vertices: [...submitted.vertices], edges: [...submitted.edges], removals: [],
-            problems: [...submitted.problems], end: submitted.end! };
-        }
+        if ('submitted' in turn) return turn.submitted;
         const { session, model, answer, stop } = turn;
         const usage = session.usage();
         exchange?.answer(answer.text, answer.stopReason);
@@ -430,9 +403,13 @@ export class PluginAgentBridge {
         // The breaker's stop is the turn's terminal reason: it is typed, it names the call that crossed, and the unit
         // ends with it — an abort this bridge made for the breaker is not an anonymous cancellation.
         const loopStop = this.options.breaker?.stop();
-        if (collect === undefined && loopStop !== undefined) { exchange?.cancelled(); throw new UnitBoundStop(loopStop.bound === 'budget-pause' ? 'pause' : 'loop', loopStop.message); }
-        if (collect === undefined && (controller.signal.aborted || this.closed)) { exchange?.cancelled(); throw new Error(`${WHERE}: agent turn cancelled`); }
-        if (collect === undefined && answer.stopReason !== 'end_turn' && stop === undefined) throw new UnitBoundStop('answer', `${WHERE}: agent ended with ${answer.stopReason}; the unit is not retried on an answer the engine cannot take`);
+        if (loopStop !== undefined || controller.signal.aborted || this.closed || answer.stopReason !== 'end_turn') {
+          const partial = interruptedResult(loopStop?.message ?? stop?.message ?? `The agent stopped with ${answer.stopReason}.`);
+          if (partial !== undefined) return partial;
+        }
+        if (loopStop !== undefined) { exchange?.cancelled(); throw new UnitBoundStop(loopStop.bound === 'budget-pause' ? 'pause' : 'loop', loopStop.message); }
+        if ((controller.signal.aborted || this.closed)) { exchange?.cancelled(); throw new Error(`${WHERE}: agent turn cancelled`); }
+        if (answer.stopReason !== 'end_turn' && stop === undefined) throw new UnitBoundStop('answer', `${WHERE}: agent ended with ${answer.stopReason}; the unit is not retried on an answer the engine cannot take`);
         span.setAttribute('madarch.agent.model', model.effective ?? 'not reported');
         span.setAttribute('madarch.agent.model.requested', model.requested ?? '');
         span.setAttribute('madarch.agent.model.confirmed', model.confirmed ?? '');
@@ -447,20 +424,12 @@ export class PluginAgentBridge {
         const unusable = (reason: string): UnitBoundStop => stop === undefined
           ? new UnitBoundStop('answer', `${WHERE}: ${reason}`)
           : new UnitBoundStop('tokens', `${stop.message}; ${reason}`);
-        // A turn with no usable facts must report usage and a coverage marker.
-        const submitted = collect === undefined ? this.options.readSubmission?.() :
-          await settle(controller.signal.aborted ? 'cancelled' : answer.stopReason, answer.text, usage.reported, loopStop?.message ?? stop?.message);
+        const submitted = this.options.readSubmission?.();
         if (submitted === undefined) throw unusable('this host gives the unit no submission, so no answer of its agent can be taken');
-        if (collect !== undefined && submitted.vertices.length + submitted.edges.length === 0) {
-          if (loopStop !== undefined) throw new UnitBoundStop(loopStop.bound === 'budget-pause' ? 'pause' : 'loop', loopStop.message);
-          controller.signal.throwIfAborted();
-          // The fill owns token settlement because a retry can have receipts from an earlier attempt in this generation.
-          if (stop === undefined && answer.stopReason !== 'end_turn') throw unusable(`ACP stopped with ${answer.stopReason}.`);
-        }
         if (submitted.end === undefined) {
-          throw unusable(submitted.vertices.length + submitted.edges.length === 0
-            ? 'the agent submitted no facts and no result status'
-            : 'the result has no coverage status');
+          const partial = interruptedResult('The agent did not submit a coverage marker.');
+          if (partial !== undefined) return partial;
+          throw unusable('the agent submitted no facts and no result status');
         }
         const result: unknown = {
           unitId,
@@ -481,8 +450,8 @@ export class PluginAgentBridge {
         const cut = this.options.breaker?.stop();
         if (cut !== undefined || controller.signal.aborted) exchange?.cancelled();
         else exchange?.failed(error instanceof AcpSessionOpenError ? error.diagnostic
-          : error instanceof AgentFactTurnFailure ? error.message : 'The agent turn failed. See the run journal for the failure.');
-        if (collectFacts === undefined && cut !== undefined && !(error instanceof UnitBoundStop)) {
+          : 'The agent turn failed. See the run journal for the failure.');
+        if (cut !== undefined && !(error instanceof UnitBoundStop)) {
           throw new UnitBoundStop(cut.bound === 'budget-pause' ? 'pause' : 'loop', cut.message);
         }
         if (error instanceof AcpSessionOpenError && !controller.signal.aborted) {

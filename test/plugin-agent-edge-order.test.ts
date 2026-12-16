@@ -84,7 +84,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     const key = keyOf(kind);
     const field = (declared.fields ?? []).find((one) => !(declared.key ?? []).includes(one.name));
     // A catalogue task names no field type: the agent states the key there, and the fields of a plugin's contract.
-    const vertex = { kind, key, ...(field === undefined || task.contract === undefined ? {} : { values: { [field.name]: field.type === 'json' ? [] : stated(field.name, kind) } }), evidence: { target: { kind: 'system.content-snapshot', key: { digest: ${JSON.stringify(alphaDigest)} } }, path: 'docs/a.md', lineStart: 1, lineEnd: 1 } };
+    const vertex = { kind, key, ...(field === undefined || task.contract === undefined ? {} : { values: { [field.name]: field.type === 'json' ? [] : stated(field.name, kind) } }), evidence: { path: 'docs/a.md', lineStart: 1, lineEnd: 1 } };
     // The fixture's own edge is the one this case is about: the agent states it in the turn of its later end.
     const edges = contract.edges.filter((edge) => edge.kind.startsWith('probe.')).map((edge) => ({ kind: edge.kind, from: { kind: edge.from, key: keyOf(edge.from) }, to: { kind: edge.to, key: keyOf(edge.to) }, evidence: vertex.evidence }));
     const result = ok ? { vertices: [vertex], edges, end: { state: 'complete' } } : { end: { state: 'partial', cause: JSON.stringify({ kind, a, b, outside, write }) } };

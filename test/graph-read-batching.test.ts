@@ -7,7 +7,7 @@ import { expect, test } from 'bun:test';
 import { assertionValueTableName, generatedTableName, type GraphContract } from '../src/graph/contract.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
 import { producerFacts } from '../src/graph/producer-facts.js';
-import { pluginGraphValue } from '../src/graph/plugin-turns.js';
+import { pluginGraphValues } from '../src/graph/plugin-turns.js';
 import { readKindsAssertions } from '../src/graph/records.js';
 import { answerPluginGraphQuery, pluginGraphAnswerer } from '../src/fill/plugin-turns.js';
 import { parseKinds } from '../src/product/manifest/kinds.js';
@@ -134,7 +134,9 @@ test('a catalogue value lookup costs the same with two candidates of one key and
     const read = async (): Promise<string[]> => {
       const { owner: counted, statements } = counting(owner);
       // Both candidates carry the name `note-0`; the owner edge chooses, so every candidate's key edge is read.
-      expect(await pluginGraphValue(counted, contract, 'note', { name: 'note-0' }, 'note', { owner: { kind: 'owner', key: { name: 'owner-1' } } })).toBe('note 1');
+      expect(await pluginGraphValues(counted, contract, 'note', 'note', [{
+        key: { name: 'note-0' }, keyEdges: { owner: { kind: 'owner', key: { name: 'owner-1' } } },
+      }])).toEqual([{ ok: true, value: 'note 1' }]);
       return statements;
     };
     const two = await read();

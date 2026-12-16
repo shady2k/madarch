@@ -433,6 +433,22 @@ class PgBossQueue implements QueueService {
     });
   }
 
+  async isCompleted(
+    job: ClaimedJob, transaction: OuterTransaction,
+    operation: { readonly unitUid: string; readonly key: string },
+  ): Promise<boolean> {
+    this.jobOf(job.queue, job);
+    return await withSpan('queue.is-completed', { 'madarch.queue': job.queue, 'madarch.attempt': job.attempt }, async () => {
+      const { rows } = await transaction.query<{ id: string }>(
+        `SELECT id FROM ${this.schema}.job
+         WHERE name = $1 AND id = $2::uuid AND retry_count = $3 AND state = 'completed'
+           AND output->'operationReceipt' = $4::jsonb`,
+        [job.queue, job.id, job.attempt, JSON.stringify(operation)],
+      );
+      return rows.length === 1;
+    });
+  }
+
   async holdsUnfinished(queue: string, singletonKey: string, transaction?: OuterTransaction): Promise<boolean> {
     const declaration = this.declarationOf(queue);
     if (declaration.singletons !== true) {

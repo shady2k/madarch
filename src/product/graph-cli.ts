@@ -285,7 +285,7 @@ async function request(entry: Operation, options: LocationOptions, path: string,
         body, headers: new Headers([...headers, ['content-type', 'application/json']]),
       } : {}),
     }));
-    const body = entry.command![1] === 'unit' ? stdin
+    const body = entry.rawStdin || entry.command![1] === 'unit' ? stdin
       : entry.method !== 'GET' ? JSON.stringify(input)
         : undefined;
     response = await fetchOperation(entry, url, body);
@@ -325,7 +325,7 @@ async function request(entry: Operation, options: LocationOptions, path: string,
     if (!options.json && error?.fixHint !== undefined) console.error(error.fixHint);
     if (diagnostic !== undefined) console.error(diagnostic);
   } else {
-    printAnswer(responseValue, options.json === true || entry.command![1] === 'unit', entry.command![0] === 'graph' || entry.command![0] === 'describe');
+    printAnswer(responseValue, options.json === true || entry.rawStdin === true || entry.command![1] === 'unit', entry.command![0] === 'graph' || entry.command![0] === 'describe');
   }
   if (!response.ok) {
     const code = error?.code;
@@ -499,13 +499,13 @@ export function configureOperationCommands(root: Command, name: string, accept: 
         if (options.stdin) {
           if (args.some((_, index) => values[index] !== undefined) || parameters.length !== 0) throw new Error('--stdin cannot be combined with arguments or operation options.');
           stdin = await Bun.stdin.text();
-          if (entry.command![1] !== 'unit') {
+          if (!entry.rawStdin && entry.command![1] !== 'unit') {
             const held: unknown = JSON.parse(stdin);
             if (held === null || typeof held !== 'object' || Array.isArray(held)) throw new Error('--stdin requires one JSON object.');
             input = held as Record<string, unknown>;
           }
         } else {
-          if (entry.command![1] === 'unit') throw new Error('Supply --stdin with one JSON request.');
+          if (entry.rawStdin || entry.command![1] === 'unit') throw new Error('Supply --stdin with one JSON request.');
           for (const [index, arg] of args.entries()) {
             const given = values[index] as string | string[] | undefined;
             if (arg.required && (given === undefined || Array.isArray(given) && given.length === 0)) throw new Error(`Supply ${arg.name}${entry.stdin ? ' or --stdin' : ''}.`);
@@ -532,7 +532,7 @@ export function configureOperationCommands(root: Command, name: string, accept: 
         }
       } catch (error) {
         const hint = `Run madarch ${entry.command!.join(' ')} --help.`;
-        printAnswer(failure('INVALID_ARGUMENT', error instanceof Error ? error.message : String(error), undefined, false, hint).answer, options.json === true);
+        printAnswer(failure('INVALID_ARGUMENT', error instanceof Error ? error.message : String(error), undefined, false, hint).answer, options.json === true || entry.rawStdin === true);
         if (entry.textOutput && !options.json) console.error(hint);
         accept(2);
         return;

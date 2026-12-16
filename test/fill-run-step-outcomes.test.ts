@@ -200,6 +200,7 @@ test.each([
       await recordUnitPlanIn(tx, { ...plan, generation: 2, at: 12 });
     });
     expect(await stepOf(owner, runId)).toMatchObject({ changes: { availability: 'unavailable', created: [], updated: [], retired: [] } });
+    await expect(host.execute(complete, async () => { throw new Error('stale completion ran the writer'); })).rejects.toThrow('ATTEMPT_STALE');
   } finally {
     await queue.stop();
     await owner.close();

@@ -3,6 +3,7 @@ import { accessAction } from '../delegated-access.js';
 import { z } from 'zod';
 import { credentialHelp } from './credentials.js';
 import { attemptReadOperations } from './attempt-read.js';
+import { attemptSubmit } from './attempt-submit.js';
 import { pluginCheck, pluginRun } from './plugin.js';
 import { pluginStdioOperations } from './plugin-stdio.js';
 import { entityOperations } from './entity.js';
@@ -41,7 +42,7 @@ const describeOne = operation({
   },
 });
 
-export const operations: readonly Operation[] = [graphSchema, graphSearch, graphShow, graphText, ...attemptReadOperations, ...fillOperations, ...unitOperations, ...entityOperations, ...accessOperations, ...workOperations, describe, describeOne, pluginCheck, pluginRun, ...pluginStdioOperations];
+export const operations: readonly Operation[] = [graphSchema, graphSearch, graphShow, graphText, ...attemptReadOperations, attemptSubmit, ...fillOperations, ...unitOperations, ...entityOperations, ...accessOperations, ...workOperations, describe, describeOne, pluginCheck, pluginRun, ...pluginStdioOperations];
 
 export function visibleOperations(context: OperationContext): readonly Operation[] {
   return operations.filter(entry => entry.allowed(context));

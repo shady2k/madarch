@@ -274,7 +274,7 @@ async function runPinnedTextGate(
   expect(source).toMatchObject({ path: sourcePath, first: 2, last: 2, evidenceBase: { path: sourcePath } });
   const citation = source?.evidenceBase;
   if (citation === undefined || typeof citation.commit !== 'string') throw new Error('The pinned source did not provide a commit citation.');
-  const evidence = { path: sourcePath, lineStart: 2, lineEnd: 2, quote: PINNED_PHRASE };
+  const evidence = { ...citation, lineStart: 2, lineEnd: 2 };
   await parity(cat, { paths: ['src/orders/new-untracked.txt'] }, 422);
   await parity(cat, { paths: ['src/orders/link.txt'] }, 422);
   await parity(cat, { paths: ['../outside.txt'] }, 400);
@@ -369,5 +369,5 @@ async function runPinnedTextGate(
     method: 'POST', headers: { authorization: 'Bearer ' + token },
   });
   expect(retired.status).toBe(404);
-  return [{ key, values: { description: PINNED_PHRASE }, evidence }];
+  return [{ kind: 'domain', key, values: { description: PINNED_PHRASE }, evidence }];
 }

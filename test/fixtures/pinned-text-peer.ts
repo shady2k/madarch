@@ -1,4 +1,3 @@
-import { appendFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
 // The test prepends its one loopback rendezvous URL when compiling this ACP adapter.
@@ -62,7 +61,13 @@ createInterface({ input: process.stdin }).on('line', async line => {
       });
       if (!result.ok) throw new Error(await result.text());
       const facts = await result.json() as readonly object[];
-      for (const fact of facts) appendFileSync('out/facts.jsonl', JSON.stringify(fact) + '\n');
+      const submission = Bun.spawn(['madarch', 'submit', '--stdin'], {
+        stdin: new Blob([JSON.stringify({ vertices: facts, end: { state: 'complete' } })]), stdout: 'pipe', stderr: 'pipe',
+      });
+      const [body, diagnostics, status] = await Promise.all([
+        new Response(submission.stdout).text(), new Response(submission.stderr).text(), submission.exited,
+      ]);
+      if (status !== 0) throw new Error(diagnostics || body);
       reply(request.id, { stopReason: 'end_turn', usage: { inputTokens: 300, outputTokens: 150, totalTokens: 450 } });
     } catch (error) {
       process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, error: { code: -32603, message: String(error) } }) + '\n');

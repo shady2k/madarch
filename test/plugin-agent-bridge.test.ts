@@ -24,7 +24,7 @@ const readFile = async (request: { readonly repository: string; readonly blob: s
   return lines.slice(from, request.limit === undefined ? undefined : from + request.limit).join('\n');
 };
 const result: Awaited<ReturnType<PluginAgentBridge['run']>> = { unitId: 'ignored', vertices: [{ kind: 'summary', key: { id: 'a' }, values: { title: 'A' }, evidence: { target: evidenceTarget, path: 'docs/a.md', lineStart: 1, lineEnd: 2 } }], end: { state: 'complete' } };
-/** What the unit's `submit_result` tool holds, from the answer a scripted turn produced: the bridge reads no chat text. */
+/** What the host holds from the scripted turn's submission. */
 function viewOf(answer: unknown): AgentSubmissionView {
   const held = (answer ?? {}) as { vertices?: AgentSubmissionView['vertices']; edges?: AgentSubmissionView['edges']; removals?: AgentSubmissionView['removals']; problems?: AgentSubmissionView['problems']; end?: AgentSubmissionView['end'] };
   return { vertices: held.vertices ?? [], edges: held.edges ?? [], removals: held.removals ?? [], problems: held.problems ?? [], end: held.end, dropped: [] };
@@ -60,7 +60,7 @@ function setup(
         usage: () => ({ reported: false, turns: 1, reports: 0 }),
         prompt: async (_text: string, opts?: { signal?: AbortSignal }) => {
           produced = await turn(options, opts?.signal);
-          // The chat text says nothing the host reads: the facts came through `submit_result` while the turn ran.
+          // The chat text is incidental. The bridge reads the structured submission.
           return { usage: { inputTokens: 80, outputTokens: 20, totalTokens: 100 }, stopReason: 'end_turn', text: 'the facts of this turn were submitted', updates: [] };
         },
       };
@@ -124,19 +124,23 @@ describe('plugin agent graph bridge', () => {
     ]);
   });
 
-  test('an answer with no final marker fails the unit in words that name its source file, never the bundle', async () => {
+  test('a turn with no submission fails in words that name the source file, never the bundle', async () => {
     // A packaged binary's `import.meta.url` is `/$bunfs/root/madarch-linux-x64` (madarch-64o5.200), and this failure is
     // what the run's journal and the Logs page show the owner: the source the failure stands at, then its words. The
-    // chat text is no channel (ALX-2178, PR 1, section 4), so a turn that submits no final marker is no answer at all.
+    // chat text supplies neither facts nor a coverage marker.
     const { bridge } = setup(async () => ({ nothing: true }), { readSubmission: () => undefined });
     const failure = await bridge.run('unit', {}).then(() => null, (error: Error) => error);
     expect(failure?.message).toBe('src/plugin/agent.ts:1: this host gives the unit no submission, so no answer of its agent can be taken');
     expect(failure?.message).not.toContain('bunfs');
-    // A host that provides a result without a coverage status reports the invalid result.
-    const stated = setup(async () => ({ vertices: [result.vertices![0]], end: undefined }));
-    const ended = await stated.bridge.run('unit', {}).then(() => null, (error: Error) => error);
-    expect(ended?.message.startsWith('src/plugin/agent.ts:1:')).toBe(true);
-    expect(ended?.message).toContain('the result has no coverage status');
+    const empty = setup(async () => ({}));
+    await expect(empty.bridge.run('unit', {})).rejects.toThrow('src/plugin/agent.ts:1: the agent submitted no facts and no result status');
+  });
+
+  test('keeps admitted facts with partial coverage when the agent sends no final marker', async () => {
+    const { bridge } = setup(async () => ({ vertices: result.vertices }));
+    const kept = await bridge.run('unit', {});
+    expect(kept.vertices).toEqual(result.vertices);
+    expect(kept.end).toEqual({ state: 'partial', cause: 'The agent did not submit a coverage marker.' });
   });
 
   test('retains failed prompt errors and counts the attempted turn', async () => {
@@ -217,7 +221,7 @@ describe('plugin agent graph bridge', () => {
     const { bridge, state } = setup(async (_options, signal) => {
       started();
       await new Promise<void>((resolve) => signal!.addEventListener('abort', () => resolve(), { once: true }));
-      return result;
+      return undefined;
     });
     const pending = bridge.run('unit', {});
     await ready;
@@ -227,6 +231,23 @@ describe('plugin agent graph bridge', () => {
     await bridge.close();
     expect((await refused as Error).message).toContain('cancelled');
     await expect(bridge.run('again', {})).rejects.toThrow('closed');
+  });
+
+  test('cancellation preserves a fact admitted before the turn stopped', async () => {
+    let admitted = viewOf(undefined);
+    let ready!: () => void;
+    const held = new Promise<void>(resolve => { ready = resolve; });
+    const { bridge } = setup(async (_options, signal) => {
+      admitted = viewOf({ vertices: result.vertices });
+      ready();
+      await new Promise<void>(resolve => signal!.addEventListener('abort', () => resolve(), { once: true }));
+    }, { readSubmission: () => admitted });
+    const pending = bridge.run('unit', {});
+    await held;
+    await bridge.close();
+    const kept = await pending;
+    expect(kept.vertices).toEqual(result.vertices);
+    expect(kept.end.state).toBe('partial');
   });
 });
 

@@ -2163,6 +2163,13 @@
     },
     "omittedChanges": "Additional changes: {{count}}",
     "zeroChanges": "Recorded changes: 0",
+    "submissions": {
+      "title": "Fact submissions",
+      "accepted": "Accepted",
+      "duplicate": "Already accepted",
+      "held": "Pending completion",
+      "rejected": "Rejected"
+    },
     "changesUnavailable": "Details were not saved",
     "changesPartial": "Some details were not saved",
     "settledCount": "Finished: {{count}}",

@@ -41,7 +41,7 @@ describe('the phase of one command of a fill attempt', () => {
   test('every command the attempt offers has its phase, and an unknown name is marked unknown', () => {
     const phases: Record<string, string> = {
       ls: 'discover', show: 'discover', grep: 'read', cat: 'read',
-      open_question: 'write', report_problem: 'write',
+      open_question: 'write', report_problem: 'write', submit: 'write',
     };
     for (const [tool, phase] of Object.entries(phases)) {
       expect([tool, agentPhaseOfTool(tool)]).toEqual([tool, phase]);
@@ -233,6 +233,29 @@ describe('the phase record of one attempt', () => {
     // of the agent record was added or changed by the phase record.
     expect(readRunAgentExchanges(join(store, 'traces'), 'run-refusal')).toEqual({ units: [], problems: [] });
     expect(existsSync(agentExchangeFolder(join(store, 'traces'), 'run-refusal'))).toBe(false);
+  });
+
+  test('submit records the refusal code without the request or raw diagnostic', () => {
+    const store = folder();
+    try {
+      const traces = join(store, 'traces');
+      const run = 'run-submit-refusal';
+      const recorder = new AgentPhaseRecorder({ identity: { run, unit: 'fixture' }, traces });
+      const privateText = 'fixture submission content';
+      recorder.begin({
+        command: 'api/attempt/submit', tool: 'submit', stdin: JSON.stringify({ vertices: [privateText] }),
+        argv: ['submit', privateText],
+      }).answer({ isError: true, status: 422, answer: { error: {
+        code: 'INVALID_ARGUMENT', path: privateText, message: privateText,
+      } } });
+      recorder.close();
+      const records = agentFailureFolder(traces, run);
+      expect(readFileSync(join(records, readdirSync(records)[0]!), 'utf8')).not.toContain(privateText);
+      const [failure] = new AgentRefusals(records).read().failures;
+      expect(failure).toMatchObject({ phase: 'write', error: { code: 'INVALID_ARGUMENT' }, input: { exact: false } });
+    } finally {
+      rmSync(store, { recursive: true, force: true });
+    }
   });
 
   test('a secret-named value never reaches a refusal file, and the record says it was replaced', () => {

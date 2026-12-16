@@ -45,7 +45,11 @@ export function fixtureOperations(owner: DatabaseOwner, replay?: FixtureDeferred
         return { binding, contract, ...scope };
       });
       scopes.set(unit.runId, opened);
-      return { sourceUid: opened.binding.sourceUid, unitUid: opened.unitUid, host: createOperationHost({ owner, queue, job, contract: opened.contract, capability: opened.binding, runUid: opened.runUid, unitUid: opened.unitUid }) };
+      return { sourceUid: opened.binding.sourceUid, unitUid: opened.unitUid, host: createOperationHost({
+        owner, queue, job, contract: opened.contract, capability: opened.binding,
+        runUid: opened.runUid, unitUid: opened.unitUid,
+        fillScope: { runId: unit.runId, unitId: unit.unitId, generation: unit.generation },
+      }) };
     },
     setRunState: async (runId, state, tx) => {
       const scope = scopes.get(runId);

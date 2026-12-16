@@ -1,6 +1,7 @@
 import { isRepositoryPath } from './facts.js';
 import { visibleSourcePath } from '../knowledge/product-pinned-source.js';
 import { byCodePoint } from '../model/order.js';
+import { canonicalJson } from '../model/canonical.js';
 import type { AgentSourceReads } from '../plugin/agent-source.js';
 import type { SnapshotEntry, SnapshotReader } from '../plugin/repository-snapshot.js';
 
@@ -103,7 +104,7 @@ function under(path: string, scope: string): boolean {
 export function attemptPaths(
   source: AgentSourceReads | undefined,
   permitsPath: ((path: string) => boolean) | undefined,
-  cite: (file: PinnedFile, range: ReadRange, forSubmission?: boolean) => Promise<Citation | undefined>,
+  cite: (file: PinnedFile, range: ReadRange, forSubmission?: boolean, tx?: import('../history-types.js').OuterTransaction) => Promise<Citation | undefined>,
 ) {
   let files: Promise<ReadonlyMap<string, PinnedFile>> | undefined;
   const evidenceFiles = new Map<PinnedFile, { lines: readonly string[]; citation?: Promise<Citation | undefined> }>();
@@ -138,6 +139,17 @@ export function attemptPaths(
 
   return {
     inventory,
+    async verifiesCitation(evidence: import('../plugin/protocol.js').PluginEvidence, tx: import('../history-types.js').OuterTransaction) {
+      if (evidence.path === undefined || evidence.lineStart === undefined || evidence.lineEnd === undefined) return false;
+      const range = { first: evidence.lineStart, last: evidence.lineEnd, bytes: 0 };
+      for (const file of (await inventory()).values()) {
+        if (file.entry.path !== evidence.path && file.path !== evidence.path) continue;
+        const held = await cite(file, range, true, tx);
+        if (held !== undefined && held.commit === evidence.commit && held.digest === evidence.digest &&
+            canonicalJson(held.target) === canonicalJson(evidence.target)) return true;
+      }
+      return false;
+    },
     async evidence(locator: { path: string; lineStart: number; lineEnd: number; quote: string }) {
       const path = pathOf(locator.path, '/evidence/path');
       const file = (await inventory()).get(path);
@@ -297,5 +309,3 @@ export function attemptPaths(
     },
   };
 }
-
-export const FACTS_FILE = 'out/facts.jsonl';

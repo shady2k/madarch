@@ -10,7 +10,6 @@ import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { connectAcpAgent } from '../src/fill/acp.js';
-import { settleAgentFacts } from '../src/fill/agent-facts.js';
 import { readRunAgentExchanges } from '../src/fill/agent-exchange.js';
 import { pluginLogFolder } from '../src/fill/run-records.js';
 import type { PluginAgentReport } from '../src/plugin/agent.js';
@@ -134,7 +133,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       await refused.text();
       if (refused.ok) throw new Error('A read of a path the repository does not hold should be refused');
       const refusedNote = refused.headers.get('x-madarch-note');
-      if (refusedNote === null || !decodeURIComponent(refusedNote).includes('Append the facts you can support to out/facts.jsonl now')) {
+      if (refusedNote === null || !decodeURIComponent(refusedNote).includes('Submit the facts you can support with madarch submit --stdin')) {
         throw new Error('The refused answer near the share did not carry the wrap notice in its header: ' + String(refusedNote));
       }
       // The answer that follows carries it as well, and the body stays the operation's own data: the note never reaches
@@ -144,7 +143,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       if (!reply.ok) throw new Error('The graph listing near the share should be answered: ' + JSON.stringify(answered));
       if (Object.hasOwn(answered, 'note')) throw new Error('The note belongs in the header, not in the body: ' + JSON.stringify(answered));
       const note = reply.headers.get('x-madarch-note');
-      if (note === null || !decodeURIComponent(note).includes('Append the facts you can support to out/facts.jsonl now')) {
+      if (note === null || !decodeURIComponent(note).includes('Submit the facts you can support with madarch submit --stdin')) {
         throw new Error('The graph answer near the share did not carry the wrap notice in its header: ' + String(note));
       }
       // The bound cuts the turn from inside: 1,200 further characters take the answer to 1,196 tokens, the host
@@ -210,24 +209,8 @@ async function readSummaryOpinions(owner: DatabaseOwner, contract: GraphContract
   });
 }
 
-test('a factless ACP turn requires a valid coverage marker and usage', async () => {
-  const host = {
-    read: () => ({ vertices: [], edges: [], removals: [], problems: [], end: undefined, dropped: [] }),
-    accept: async () => undefined,
-    note: () => {},
-    diagnose: () => {},
-  };
-  const turn = { bytes: Buffer.alloc(0), stopReason: 'end_turn' };
-  await expect(settleAgentFacts({ ...turn, text: 'Unexpected adapter output\nSecond line', usageReported: true }, host))
-    .rejects.toThrow('Unexpected adapter output');
-  await expect(settleAgentFacts({ ...turn, text: 'none', usageReported: false }, host))
-    .rejects.toThrow('The agent reported no model usage.');
-  await expect(settleAgentFacts({ ...turn, text: 'none', usageReported: true }, host))
-    .resolves.toMatchObject({ end: { state: 'partial', cause: 'The agent found no facts.' } });
-});
-
 describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fill', () => {
-  test('a factless ACP turn shows the adapter failure in the run detail', async () => {
+  test('an ACP turn without a submission fails without interpreting prose', async () => {
     const f = fixture(true);
     const reason = 'workspace routing discovery failed';
     const answer = `Warning: Falling back from WebSockets to HTTPS transport. ${reason}\n\n${reason}\n\n`;
@@ -245,22 +228,22 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
       const unitId = 'plugin-turns/probe-summary:probe.summary';
       const completion = (await readProducerOutcomes(owner, { runId: run.runId, unitId })).at(-1);
       expect(completion?.outcome).toBe('failed');
-      expect(completion?.reason).toContain(reason);
+      expect(completion?.reason).toContain('the agent submitted no facts and no result status');
       expect(completion?.reason).not.toContain('Warning:');
       const detail = await readFillRunDetail(owner, run.runId, { detail: true, now: Date.now() });
       if (detail === null || !('steps' in detail)) throw new Error('The run detail has no step projection');
       expect(detail.steps.find(step => step.unitId === unitId)).toMatchObject({
-        outcome: 'failure', failure: { reason: expect.stringContaining(reason) },
+        outcome: 'failure', failure: { reason: expect.stringContaining('the agent submitted no facts and no result status') },
       });
     } finally { await owner.close(); }
   }, 120_000);
 
-  test.each(['partial', 'empty', 'long', 'loop'] as const)('file submission preserves the outcome of the %s ACP turn', async (mode) => {
+  test.each(['partial', 'empty', 'long', 'loop'] as const)('live submission preserves the outcome of the %s ACP turn', async (mode) => {
     const f = fixture(true);
     const contract = await readPinnedGraphContract(f.product);
     const owner = await createTestDatabaseOwner({ btreeGist: true, graphContract: contract });
     const fact = { ...answer.vertices[0]!, evidence: { path: 'docs/a.md', lineStart: 1, lineEnd: 1, quote: 'Alpha' } };
-    const write = 'appendFixtureFact("out/facts.jsonl", ' + JSON.stringify('  \n' + JSON.stringify(fact) + '\n\n') + ');';
+    const write = 'await submitFixtureFacts({ vertices: [' + JSON.stringify(fact) + '] });';
     const read = `for (let i = 0; i < 41; i++) {
       const reply = await fetch(process.env.MADARCH_API_URL + '/api/attempt/source/ls', {
         headers: { authorization: 'Bearer ' + process.env.MADARCH_RUN_TOKEN },
@@ -272,7 +255,7 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
         headers: { authorization: 'Bearer ' + process.env.MADARCH_RUN_TOKEN },
       }).then(reply => reply.text());
     }`;
-    const scenarios = { empty: 'process.exit(17);', partial: write + 'process.exit(17);', long: write + read, loop: repeatedRefusal };
+    const scenarios = { empty: 'process.exit(17);', partial: write + 'process.exit(17);', long: write + read + 'await submitFixtureFacts({ end: { state: "complete" } });', loop: repeatedRefusal };
     writeFileSync(f.fake, submissionPeer(scenarios[mode]));
     try {
       const run = await runFill({
@@ -463,7 +446,7 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
       expect(resumedEvents.filter((event) => event.kind === 'run-started')).toHaveLength(2);
       expect(await readSummaryOpinions(owner, contract)).toEqual([{ title: 'Alpha and Beta', producer: 'agent-fill' }]);
       expect(observer.observations('session')).toEqual(['session/new', 'session/new']);
-      expect(observer.observations('prompt')[0]).toContain('out/facts.jsonl');
+      expect(observer.observations('prompt')[0]).toContain('madarch submit --stdin');
       expect(observer.observations('prompt')[1]).toContain('Task: {"kind":"probe.summary"');
     } finally { await observer.close(); await owner.close(); }
   }, 120_000);
@@ -595,7 +578,7 @@ describe.skipIf(sandboxProblem !== undefined)('plugin agent parts in the one fil
       const summary = events[failed]?.summary ?? '';
       expect(summary).toContain('spent 40 tokens (input, output and cache writes; cache reads are not counted) of its 1,000-token share');
       expect(Number((/The live estimate at cancellation was ([\d,]+) tokens/.exec(summary)?.[1] ?? '0').replaceAll(',', ''))).toBeGreaterThanOrEqual(1_000);
-      expect(summary).toContain('Append the facts you can support to out/facts.jsonl now');
+      expect(summary).toContain('Submit the facts you can support with madarch submit --stdin');
       expect(events.some(event => event.unitId === reader && event.summary.includes('abstained'))).toBe(false);
       expect(events.some(event => event.kind === 'run-paused')).toBe(false);
       // A stopped unit is not a failed run: the independent unit published, the reader's unit did not.

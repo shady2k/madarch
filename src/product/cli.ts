@@ -171,6 +171,7 @@ export const COMMANDS: Record<string, CommandSpec> = {
   cat: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
   grep: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
   show: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
+  submit: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
   access: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
   entity: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },
   work: { positionals: [], flags: { home: false, product: false, port: false, open: false, branch: false, yes: false } },

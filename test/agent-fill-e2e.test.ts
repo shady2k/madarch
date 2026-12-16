@@ -50,7 +50,6 @@ const DECISIONS = [
 
 /** A scripted ACP peer: it reads both decisions through the graph and answers them with evidence. */
 const FAKE = `import { createInterface } from 'node:readline';
-import { appendFileSync } from 'node:fs';
 ${fillCliPeer}
 const gate = undefined;
 const identity = crypto.randomUUID();
@@ -87,11 +86,11 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       const read = await tool('cat', [file.path + ':1-3']);
       const citation = read.data?.files[0]?.evidenceBase;
       if (citation !== undefined) rows.push({
-        key: { legacy_id: file.id }, values: { title: file.title, body: file.body },
+        kind: 'doc.decision', key: { legacy_id: file.id }, values: { title: file.title, body: file.body },
         evidence: { path: file.path, lineStart: 1, lineEnd: 3, quote: unnumber(read.data.text).split('\\n').slice(0, 3).join('\\n') },
       });
     }
-    for (const row of rows) appendFileSync('out/facts.jsonl', JSON.stringify(row) + '\\n');
+    await submitFixtureFacts({ vertices: rows, end: rows.length === files.length ? { state: 'complete' } : { state: 'partial', cause: 'Some sources were unavailable.' } });
     send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: rows.length === files.length ? 'complete' : 'partial' } } } });
     send({ id: m.id, result: { stopReason: 'end_turn', usage: { totalTokens: 720, inputTokens: 100, outputTokens: 20, cachedReadTokens: 600 } } });
   }
@@ -241,7 +240,6 @@ function fixture(options: { readonly agent?: boolean; readonly glossary?: boolea
 function glossaryPeer(agent: string, observer: string): string {
   return `#!/usr/bin/env bun
 import { createInterface } from 'node:readline';
-import { appendFileSync } from 'node:fs';
 ${fillCliPeer}
 const send = message => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\\n');
 let model = ${JSON.stringify(agent === 'claude-code' ? 'fixture-b' : 'fixture-a')};
@@ -258,11 +256,11 @@ createInterface({ input: process.stdin }).on('line', async line => {
   else if (message.method === 'session/prompt') {
     const task = JSON.parse(params.prompt.map(part => part.text ?? '').join('').split('\\nTask: ').at(-1));
     if (task.kind === 'doc.decision') {
-      appendFileSync('out/facts.jsonl', JSON.stringify({
-        key: { legacy_id: 'unconfirmed-decision' },
+      await submitFixtureFacts({ vertices: [{
+        kind: 'doc.decision', key: { legacy_id: 'unconfirmed-decision' },
         values: { title: 'Unconfirmed relay decision', body: 'This draft has no source.' },
-        evidence: { path: 'missing-source.md', lineStart: 1, lineEnd: 1, quote: 'No matching source.' },
-      }) + '\\n');
+        evidence: { path: 'missing-source.md', lineStart: 1, lineEnd: 1 },
+      }], end: { state: 'partial', cause: 'A source was unavailable.' } });
       result = { stopReason: 'end_turn' };
       send({ id: message.id, result });
       return;
@@ -281,11 +279,12 @@ createInterface({ input: process.stdin }).on('line', async line => {
       const read = (await invoke('cat', ['relay.ts:' + lineStart + '-' + lineEnd])).data;
       const quote = unnumber(read.data.text).trimEnd();
       const definition = quote.split('\\n')[0].slice(4, -3).trim();
-      appendFileSync('out/facts.jsonl', JSON.stringify({
-        key: { identifier }, values: { name, definition },
+      await submitFixtureFacts({ vertices: [{
+        kind: 'doc.term', key: { identifier }, values: { name, definition },
         evidence: { path: 'relay.ts', lineStart, lineEnd, quote },
-      }) + '\\n');
+      }] });
     }
+    await submitFixtureFacts({ end: { state: 'complete' } });
     result = { stopReason: 'end_turn' };
   } else return;
   send({ id: message.id, result });
@@ -407,7 +406,7 @@ ${stdout.slice(-4_000)}`);
     }
     const { run } = await (await browserFetch(`${server.url}/api/fill-runs/${runId}`)).json();
     if (!pluginsOnly) expect(run, logs.join('\n')).toMatchObject({ executor: choice });
-    if (retries === undefined) expect(run.state, logs.join('\n')).toBe('succeeded');
+    if (retries === undefined) expect(run.state, [...logs, run.error ?? ''].join('\n')).toBe('succeeded');
     return runId;
   };
   let chrome: Awaited<ReturnType<typeof puppeteer.launch>> | undefined;
@@ -487,12 +486,9 @@ ${stdout.slice(-4_000)}`);
             throw new Error(`Live retirement did not reach the open tabs: ${JSON.stringify({
               state: run.state,
               steps: (run.steps as FillStep[]).map(({ kind, state, outcome, changes }) => ({ kind, state, outcome, counts: changes.counts })),
-              events: (await readProgress(owner, runId)).filter(event => /facts.jsonl|retract|retir/i.test(event.summary)).slice(-15),
+              events: (await readProgress(owner, runId)).filter(event => /submission|retract|retir/i.test(event.summary)).slice(-15),
             })}`, { cause: error });
           }
-          const progress = await readProgress(owner, runId);
-          const refusal = progress.find(event => event.summary.includes('out/facts.jsonl:1') && event.unitId?.includes('doc.decision'));
-          expect(refusal?.summary).toContain('/evidence/path The path is unavailable in this attempt.');
           const decisions = await post('/graphql', { query: '{ allDocDecision { totalCount } }' });
           const decisionCount = await decisions.json();
           expect(decisionCount.data.allDocDecision.totalCount).toBe(0);
@@ -519,7 +515,7 @@ ${stdout.slice(-4_000)}`);
           { timeout: 60_000, polling: 100 }, runId);
           await plan.screenshot({ path: join(shots, 'live-retirement-journal.png') });
           expect(await readFillEnd(owner, runId)).toBeNull();
-          console.info(`Live retirement ${runId}: file left the open records, its plan link displayed the run's retraction in the journal, and home updated while the glossary peer was held. ${refusal!.summary}`);
+          console.info(`Live retirement ${runId}: file left the open records, its plan link displayed the run's retraction in the journal, and home updated while the glossary peer was held.`);
         } finally {
           await Promise.all(pages.map(page => page.close()));
         }
@@ -839,18 +835,14 @@ describe.skipIf(sandboxProblem !== undefined)('the agent fills a kind the manife
     // decisions through the one the product was made with, and both repositories still pin the same blobs.
     const code = FAKE
       .replace("await tool('cat', [file.path + ':1-3'])", "await tool('cat', ['app/' + file.path + ':1-3'])")
-      .replace("    for (const row of rows) appendFileSync('out/facts.jsonl', JSON.stringify(row) + '\\n');", `
+      .replace("    await submitFixtureFacts({ vertices: rows,", `
     if (rows.length !== 2) throw new Error('Both source files must be read');
-    // A citation names its file the way this attempt names it, repository and path together. One more line names a path
-    // this attempt does not hold: the product cannot prove that locator, so the line is refused at the locator rather
-    // than taken on the digest it states, and the entity it names never reaches the graph (review ALX-3897).
-    const cited = rows.map(row => ({ ...row, evidence: { ...row.evidence, path: 'app/' + row.evidence.path } }));
-    appendFileSync('out/facts.jsonl', JSON.stringify({
-      key: { legacy_id: 'ADR-0003' }, values: { title: 'Use MySQL', body: 'Not a decision of this repository.' },
-      evidence: { ...cited[0].evidence, path: 'app/docs/decisions/0003-not-here.md' },
-    }) + '\\n');
-    for (const row of cited) appendFileSync('out/facts.jsonl', JSON.stringify(row) + '\\n');
-    `);
+    for (const row of rows) row.evidence.path = 'app/' + row.evidence.path;
+    rows.unshift({
+      kind: 'doc.decision', key: { legacy_id: 'ADR-0003' }, values: { title: 'Use MySQL', body: 'Not a decision of this repository.' },
+      evidence: { ...rows[0].evidence, path: 'app/docs/decisions/0003-not-here.md' },
+    });
+    await submitFixtureFacts({ vertices: rows,`);
     writeFileSync(f.fake, code);
     const store = productStoreFolder(f.product, knowledgeRootOf(f.home));
     const owner = await createDatabaseOwner({ store: storeDatabasePath(store), btreeGist: true });
@@ -867,8 +859,7 @@ describe.skipIf(sandboxProblem !== undefined)('the agent fills a kind the manife
       expect(run.state).toBe('succeeded');
       expect(run.units.find(unit => unit.unitId === 'plugin-turns/agent-fill:doc.decision')).toMatchObject({ state: 'published', attempts: 1 });
       const events = await readProgress(owner, run.runId);
-      expect(events.map(event => event.summary)).toContain('out/facts.jsonl:1 /evidence/path The path is unavailable in this attempt.');
-      expect(events.map(event => event.summary)).toContain('the plugin agent-fill answered partly and published what it held (2): 1 fact line(s) refused. See the output line diagnostics.');
+      expect(events.some(event => event.summary.includes('answered partly and published what it held (2)'))).toBe(true);
     } finally { await owner.close(); }
   }, 180_000);
 
@@ -876,10 +867,9 @@ describe.skipIf(sandboxProblem !== undefined)('the agent fills a kind the manife
     const f = fixture();
     const script = join(f.root, 'usage.json');
     const usage = { inputTokens: 18_631, outputTokens: 11_921, cachedReadTokens: 1_218_879, totalTokens: 1_249_431 };
-    // The unit's final marker is the words of its answer, not a call: a scripted agent that states one and cites no
-    // facts still ends the turn, and what this case measures is the tokens the answer reports (review ALX-3897).
+    // Explicit empty coverage lets this case measure the tokens the agent reports (review ALX-3897).
     writeFileSync(script, JSON.stringify({ steps: [
-      { say: 'none' },
+      { call: { tool: 'submit', arguments: { end: { state: 'complete' } } } },
       { end: { stopReason: 'end_turn', usage } },
     ] }));
     const store = productStoreFolder(f.product, knowledgeRootOf(f.home));
@@ -899,9 +889,8 @@ describe.skipIf(sandboxProblem !== undefined)('the agent fills a kind the manife
       });
       if (!run.ok) throw new Error(JSON.stringify(run));
       const unitId = 'plugin-turns/agent-fill:doc.decision';
-      // The agent states that it found no facts of this kind: the unit abstains and publishes its abstention, and the run
-      // is partial because its one kind stayed unfilled. What this case measures is the spend the answer reports.
-      expect(run.state).toBe('completed_partial');
+      // The explicit marker proves complete coverage of the empty result.
+      expect(run.state).toBe('succeeded');
       expect(run.units.find(unit => unit.unitId === unitId)).toMatchObject({ state: 'published', attempts: 1 });
       // The run budget contract in src/fill/agent-meter.ts counts input, output and cache writes, not cache reads.
       expect((await readProgress(owner, run.runId)).filter(event => event.kind === 'unit-failed' && event.unitId === unitId)).toEqual([]);

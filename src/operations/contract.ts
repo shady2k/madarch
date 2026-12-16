@@ -70,7 +70,7 @@ export interface OperationContext {
   readonly delegated?: DelegatedPrincipal;
   readonly withOwnerName?: <T>(use: (name: InstallationOwnerName) => Promise<T>) => Promise<T>;
   readonly access?: { readonly owner: string; readonly product: string; readonly store: DelegatedAccess };
-  readonly attempt?: { readonly run: string; readonly unit: string; readonly commands?: ReturnType<typeof import('../fill/commands/dispatch.js').fillCommands> };
+  readonly attempt?: { readonly run: string; readonly unit: string; readonly commands?: ReturnType<typeof import('../fill/commands/dispatch.js').fillCommands>; readonly submit?: (input: unknown) => Promise<UnitToolAnswer> };
   readonly attemptReads?: ReturnType<typeof import('../fill/attempt-read-context.js').attemptReadContext>;
   readonly fill?: import('./fill.js').FillOperations;
   readonly graphReadRefusal?: () => { message: string; retryable: boolean } | undefined;
@@ -88,6 +88,7 @@ interface Surface {
   readonly trailingArgument?: CliArgument;
   readonly options?: readonly CliValue[];
   readonly stdin?: boolean;
+  readonly rawStdin?: true;
   readonly stdinText?: string;
   readonly fileArgument?: string;
   readonly revision?: boolean;

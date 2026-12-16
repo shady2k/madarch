@@ -397,9 +397,14 @@ export function attemptReadAudienceViolations(entries: readonly Operation[]): Ar
   for (const entry of entries) {
     if (entry.audiences.includes('attempt') &&
         (/^fill[.]unit[.]/u.test(entry.id) || entry.permission === 'submit') &&
-        !['fill.unit.open-question', 'fill.unit.report-problem'].includes(entry.id)) {
+        !['fill.unit.open-question', 'fill.unit.report-problem', 'attempt.submit'].includes(entry.id)) {
       findings.push(violationOf(file, 1, entry.id + ' must not submit facts or finalize a fill attempt'));
     }
+  }
+  const submit = entries.find(entry => entry.id === 'attempt.submit');
+  if (submit?.permission !== 'submit' || !same(submit.audiences, ['attempt']) || !same(submit.command ?? [], ['submit']) ||
+      submit.method !== 'POST' || !submit.stdin || !submit.rawStdin) {
+    findings.push(violationOf(file, 1, 'attempt.submit must be the attempt-only POST submission command and read its JSON from stdin'));
   }
   for (const id of ['attempt.ls', 'attempt.cat', 'attempt.grep', 'attempt.show']) {
     const entry = entries.find(operation => operation.id === id);

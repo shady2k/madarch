@@ -2954,7 +2954,11 @@ test('the run uses ordered projected steps, with independent state, changes and 
     steps: [
       { ...step, stepKey: 'check', order: 3, unitId: 'check', state: 'waiting', dependsOn: ['a'],
         addedCheck: { bySteps: ['a', 'b'], reason: 'A fresh source must be checked' }, questions: [{ id: 'q', quote: 'Which source?', address: '/e/question/q' }] },
-      { ...step, stepKey: 'past', order: 2, unitId: 'past', state: 'settled', outcome: 'completed',
+      { ...step, stepKey: 'past', order: 2, unitId: 'past', state: 'settled', outcome: 'completed', executorType: 'agent',
+        submissionHistory: [
+          { generation: 1, confirmationOrder: 1, factId: 'f2', index: 1, list: 'vertices', status: 'rejected' },
+          { generation: 1, confirmationOrder: 3, factId: 'f2', index: 0, list: 'vertices', status: 'accepted' },
+        ],
         changes: { availability: 'complete', counts: { created: 0, updated: 0, retired: 1 }, items: [{ type: 'retired', change }] } },
       { ...step, stepKey: 'b', order: 1, unitId: 'b', plugin: 'indexer', state: 'running' },
       { ...step, stepKey: 'a', order: 0, unitId: 'a', state: 'running' },
@@ -2972,6 +2976,9 @@ test('the run uses ordered projected steps, with independent state, changes and 
     expect(rows[2]?.querySelector('a')?.getAttribute('href')).toBe('/e/demo.alpha/past%2Fid?view=journal&run=fill-run-1');
     expect(page.container.querySelectorAll('a[href="/e/question/q"]')).toHaveLength(2);
     expect(page.container.querySelector('[role="progressbar"][aria-valuenow]')).toBeNull();
+
+    const submissionRows = rows[2]!.querySelectorAll('[data-testid="fill-step-submissions"] li');
+    expect([...submissionRows].map(row => row.textContent?.trim())).toEqual(['f2 Отклонено', 'f2 Принято']);
 
     const disclosure = rows[2]!.querySelector('details')!;
     disclosure.open = true;

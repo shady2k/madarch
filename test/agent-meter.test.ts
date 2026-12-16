@@ -271,7 +271,7 @@ describe('the meter counts what the agent reports', () => {
     expect(await first.endTurn({ usage: { inputTokens: 40, outputTokens: 40, cachedReadTokens: 5_000 } })).toBeUndefined();
     const notice = first.wrapNotice();
     expect(notice).toContain("80 tokens of this unit's 100-token share");
-    expect(notice).toContain('out/facts.jsonl');
+    expect(notice).toContain('madarch submit --stdin');
     expect(notice).not.toContain('fill unit finish');
 
     const retry = meterOf({ budget, unitTokenShare: 100, adopted: first.rows() });

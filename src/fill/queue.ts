@@ -230,6 +230,11 @@ export interface QueueService {
   fence(job: ClaimedJob, transaction: OuterTransaction): Promise<boolean>;
   /** Checks current authority without locking; publication still requires fence at settlement. */
   isActive(job: ClaimedJob, transaction: OuterTransaction): Promise<boolean>;
+  /** Whether this exact attempt completed. A failed or replaced attempt cannot replay completion. */
+  isCompleted(
+    job: ClaimedJob, transaction: OuterTransaction,
+    operation: { readonly unitUid: string; readonly key: string },
+  ): Promise<boolean>;
   /**
    * Whether an unfinished job of `queue` still carries this singleton key: the
    * queue's own answer that an attempt for the key is queued or claimed, read
