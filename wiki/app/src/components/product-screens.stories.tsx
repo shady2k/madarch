@@ -1,6 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import { z } from 'zod';
 import type { FillStep } from '../../../../src/model/fill-step-view.js';
+import { loginCode } from '../../../../src/operations/credentials.js';
 import '../i18n.js';
 import { SignIn } from '../login-screen.js';
 import { reportOffline, setConnectionProbe } from '../connection.js';
@@ -25,7 +27,7 @@ import { SettingsSection } from './settings.js';
 import { TreemapSection } from './treemap.js';
 import type { SectionContext } from './types.js';
 import { ShellContent, ShellDocument } from './ui/shell.js';
-import { InlineGroup, PageArticle, SectionTitle, Stack } from './ui/typography.js';
+import { InlineGroup, PageArticle, PageTitle, Paragraph, SectionTitle, Stack } from './ui/typography.js';
 
 const meta = { title: 'v4/Product workflows', parameters: { docs: { story: { inline: false } } } } satisfies Meta;
 export default meta;
@@ -190,22 +192,39 @@ function Scenario({ mode, children }: { mode: Mode; children: ReactNode }) {
   return ready ? <ChangeStreamEnabled.Provider value={false}>{children}</ChangeStreamEnabled.Provider> : null;
 }
 
-/** The sign-in screen posts to the root's login routes, not under the workflow fixture's base: answer both while a story stands. */
-function LoginScenario({ children }: { readonly children: ReactNode }) {
+const confirmationCode = 'A'.repeat(43);
+const confirmationBody = z.strictObject({ code: loginCode });
+const localSignInBody = z.strictObject({});
+
+function LoginScenario({ code }: { readonly code: string | null }) {
   const [ready, setReady] = useState(false);
+  const [destination, setDestination] = useState<string | null>(null);
   useEffect(() => {
     const previous = globalThis.fetch;
     const intercept = Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(input instanceof Request ? input.url : String(input), location.href);
-      if (url.origin !== location.origin) return previous(input, init);
-      if (url.pathname === '/api/login' || url.pathname === '/api/auth/local') return new Response(null, { status: 204 });
-      return previous(input, init);
+      if (url.origin !== location.origin || (url.pathname !== '/api/login' && url.pathname !== '/api/auth/local')) return previous(input, init);
+      const request = new Request(input instanceof Request ? input : url, init);
+      if (request.method !== 'POST') return new Response(null, { status: 405 });
+      if (request.headers.get('content-type') !== 'application/json') return new Response(null, { status: 415 });
+      const body: unknown = await request.json().catch(() => undefined);
+      if (url.pathname === '/api/login') {
+        const parsed = confirmationBody.safeParse(body);
+        if (!parsed.success) return new Response(null, { status: 400 });
+        if (parsed.data.code !== confirmationCode) return new Response(null, { status: 401 });
+      } else if (!localSignInBody.safeParse(body).success) {
+        return new Response(null, { status: 400 });
+      }
+      return new Response(null, { status: 204 });
     }, { preconnect: previous.preconnect });
     globalThis.fetch = intercept;
     setReady(true);
     return () => { if (globalThis.fetch === intercept) globalThis.fetch = previous; };
   }, []);
-  return ready ? <>{children}</> : null;
+  if (!ready) return null;
+  return destination === null
+    ? <SignIn code={code} next="/products/sample" navigate={setDestination} />
+    : <Screen><PageTitle>{destination === '/' ? 'Products' : product.name}</PageTitle><Paragraph role="status">Signed in</Paragraph></Screen>;
 }
 
 function Screen({ children }: { children: ReactNode }) {
@@ -300,9 +319,9 @@ export const ManifestMissing: Story = { render: () => <Screen><MissingManifest p
 }} /></Screen> };
 export const ConnectionLost: Story = { globals: { theme: 'dark' }, render: () => <Offline /> };
 export const SignInWithLink: Story = {
-  render: () => <LoginScenario><SignIn code="sample-confirmation" next="/" navigate={() => undefined} /></LoginScenario>,
+  render: () => <LoginScenario code={confirmationCode} />,
 };
 export const SignInWithoutLink: Story = {
   globals: { theme: 'dark' },
-  render: () => <LoginScenario><SignIn code={null} next="/" navigate={() => undefined} /></LoginScenario>,
+  render: () => <LoginScenario code={null} />,
 };

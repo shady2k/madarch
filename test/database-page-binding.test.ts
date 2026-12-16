@@ -1223,8 +1223,10 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
         { lang: 'ru', width: 1320, height: 750, list: 'Индексов' },
         { lang: 'ru', width: 390, height: 844, list: 'Индексов' },
       ];
-      for (const { lang, width, height, list, theme } of steps.flatMap(step => ['light', 'dark'].map(theme => ({ ...step, theme })))) {
-        const page = await browser.newPage();
+      const walk = async ({ lang, width, height, list }: typeof steps[number]) => {
+        const started = performance.now();
+        const context = await browser.createBrowserContext();
+        const page = await context.newPage();
         const errors: string[] = [];
         const replies: Promise<void>[] = [];
         let renders = 0;
@@ -1239,6 +1241,12 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
             if (body.errors?.length) errors.push(JSON.stringify(body.errors));
           }));
         });
+        const inBothThemes = async (check: (theme: 'light' | 'dark') => Promise<void>) => {
+          for (const theme of ['light', 'dark'] as const) {
+            await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }]);
+            await check(theme);
+          }
+        };
         const openDiagram = async () => {
           const iframe = await page.waitForSelector('[data-testid="archify-pane"]:not([data-hidden]) iframe');
           const frame = await iframe?.contentFrame();
@@ -1266,7 +1274,10 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
             }
           };
           await iframe!.scrollIntoView();
-          await checkControls();
+          await inBothThemes(async theme => {
+            await frame.waitForFunction(scheme => document.documentElement.dataset['theme'] === scheme, {}, theme);
+            await checkControls();
+          });
           expect(await frame.$eval(zoom('in'), button => button.getAttribute('aria-label')))
             .toBe(lang === 'ru' ? 'Приблизить' : 'Zoom in');
           const initial = await percent();
@@ -1315,7 +1326,6 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
           expect(await journal!.evaluate(link => link.getAttribute('href'))).toBe(journalHref);
         };
         await page.setViewport({ width, height });
-        await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }]);
         await page.evaluateOnNewDocument(language => {
           if (window === window.top) localStorage.setItem('madarch-wiki-language', language);
         }, lang);
@@ -1336,7 +1346,7 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
           };
         });
         expect(fillAction).toEqual({ count: 1, inside: true });
-        const measureHeaders = async (section: string) => {
+        const measureHeaders = async (section: string, theme: 'light' | 'dark') => {
           const metrics = await page.$$eval(`[data-section="${section}"] th`, heads => heads.map(th => ({ text: th.textContent?.trim(), width: th.getBoundingClientRect().width, client: th.clientWidth, scroll: th.scrollWidth, left: th.getBoundingClientRect().left, right: th.getBoundingClientRect().right })));
           const overflow = metrics.filter(th => th.scroll > th.client + 1);
           const overlap = metrics.filter((th, i) => i > 0 && th.left < metrics[i - 1]!.right - 1);
@@ -1344,7 +1354,7 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
           expect(overflow).toEqual([]);
           expect(overlap).toEqual([]);
         };
-        if (width > 767) await measureHeaders('records');
+        if (width > 767) await inBothThemes(theme => measureHeaders('records', theme));
         const row = await page.waitForSelector(`[data-section="records"] tr:has(a[href$="/e/code.database/${uid('app')}"])`);
         const cells = await row!.$$eval('td', values => values.map(cell => cell.textContent?.trim()));
         expect(cells.slice(0, 4)).toEqual(['madarch', '3', '5', '1']);
@@ -1398,13 +1408,15 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
         }
         const header = '[data-section="tables"] th';
         await page.waitForSelector(header);
-        if (width > 767) await measureHeaders('tables');
-        expect(await page.$eval(header, th => ({
-          position: getComputedStyle(th).position,
-          top: getComputedStyle(th).top,
-          wrap: getComputedStyle(th.closest('.table-wrap')!).overflow,
-          scrollRegion: th.closest('.shell-scroll') !== null,
-        }))).toEqual({ position: 'sticky', top: '0px', wrap: width === 390 ? 'auto' : 'visible', scrollRegion: true });
+        await inBothThemes(async theme => {
+          if (width > 767) await measureHeaders('tables', theme);
+          expect(await page.$eval(header, th => ({
+            position: getComputedStyle(th).position,
+            top: getComputedStyle(th).top,
+            wrap: getComputedStyle(th.closest('.table-wrap')!).overflow,
+            scrollRegion: th.closest('.shell-scroll') !== null,
+          }))).toEqual({ position: 'sticky', top: '0px', wrap: width === 390 ? 'auto' : 'visible', scrollRegion: true });
+        });
         const tablePath = `/e/code.table/${uid('items')}`;
         await schemaFrame.click(`svg a[data-madarch-link][href$="${tablePath}"]`);
         await page.waitForFunction(path => location.pathname.endsWith(path), {}, tablePath);
@@ -1433,7 +1445,7 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
         const columnLink = 'svg a[data-madarch-link]:has([data-er-row])';
         const columnPath = await tableFrameAgain.$eval(columnLink, link => link.getAttribute('href'));
         expect(columnPath).toMatch(new RegExp(`^${base}/e/code\\.column/`));
-        const opened = browser.waitForTarget(target => target.type() === 'page' && new URL(target.url()).pathname === columnPath);
+        const opened = context.waitForTarget(target => target.type() === 'page' && new URL(target.url()).pathname === columnPath);
         await page.keyboard.down('Control');
         try { await tableFrameAgain.click(`${columnLink} text.t-primary`); } finally { await page.keyboard.up('Control'); }
         await (await (await opened).page())?.close();
@@ -1480,12 +1492,15 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
         await Promise.all(replies);
         expect(renders).toBeGreaterThanOrEqual(2);
         expect(errors).toEqual([]);
-        console.log(`Chromium ${lang} ${theme} ${width}×${height}: catalogue, database, table, column and index; ${renders} ERD responses, ${replies.length} GraphQL responses, ${errors.length} errors, diagrams ${JSON.stringify(diagramMetrics)}`);
-        await page.close();
-      }
+        console.log(`Chromium ${lang} ${width}×${height} (${Math.round(performance.now() - started)} ms): catalogue, database, table, column and index; ${renders} ERD responses, ${replies.length} GraphQL responses, ${errors.length} errors, diagrams ${JSON.stringify(diagramMetrics)}`);
+        await context.close();
+      };
+      // Check both palettes on the same rendered page. Restarting the route for each palette doubles the graph and ERD
+      // reads even though the app switches palette in place. Contexts isolate language, history and new tabs by viewport.
+      await Promise.all(steps.map(walk));
     } finally { await browser.close(); }
   } finally { await server.stop(); }
-}, 300_000);
+}, 120_000);
 
 test.skipIf(!browserEnabled)('Chromium keeps a wide table local and its header sticky while scrolling on a phone', async () => {
   const repository = { kind: 'code.repository', key: { name: 'madarch' } };
@@ -1841,26 +1856,39 @@ test.skipIf(!browserEnabled)('Chromium settles embedded ERDs across direct opens
       const reloadInterruptedAtResponse = async (table: boolean) => {
         const client = await page.createCDPSession();
         const settled = Promise.withResolvers<void>();
+        let settingsNetworkId: string | undefined;
+        let cancelledSettingsId: string | undefined;
+        let stoppingAgain = false;
         const deadline = setTimeout(() => settled.reject(new Error(`${page.url()}: no diagram response and recovery probe reached the browser`)), 15_000);
         try {
+          await client.send('Network.enable');
+          client.on('Network.loadingFailed', event => {
+            if (event.canceled === true && event.requestId === settingsNetworkId) cancelledSettingsId = event.requestId;
+          });
           await client.send('Fetch.enable', { patterns: [
             { urlPattern: '*/render/diagram?*', requestStage: 'Response' },
             { urlPattern: '*/api/product', requestStage: 'Request' },
+            { urlPattern: '*/api/settings', requestStage: 'Request' },
           ] });
           let interrupted = false;
           let released = false;
           const diagramStatuses: (number | undefined)[] = [];
           const pendingFrame = '[data-testid="projected-diagram"] iframe';
-          client.on('Fetch.requestPaused', ({ requestId, request, responseStatusCode }) => {
+          client.on('Fetch.requestPaused', ({ requestId, request, responseStatusCode, networkId }) => {
             void (async () => {
-              if (new URL(request.url).pathname === '/render/diagram') {
+              const path = new URL(request.url).pathname;
+              if (!stoppingAgain && path.endsWith('/api/settings') && request.method === 'GET') {
+                settingsNetworkId = networkId;
+                return;
+              }
+              if (path === '/render/diagram') {
                 diagramStatuses.push(responseStatusCode);
                 if (!interrupted) {
                   interrupted = true;
                   await page.evaluate(() => window.stop());
                   return; // This response belonged to the cancelled navigation.
                 }
-              } else if (interrupted && !released) {
+              } else if (path.endsWith('/api/product') && interrupted && !released) {
                 expect(await page.$eval(pendingFrame, (node) => (node as HTMLIFrameElement).contentDocument?.URL)).toBe('about:blank');
                 expect(diagramStatuses).toEqual([200]);
                 released = true;
@@ -1871,11 +1899,9 @@ test.skipIf(!browserEnabled)('Chromium settles embedded ERDs across direct opens
               await client.send('Fetch.continueRequest', { requestId });
             })().catch(settled.reject);
           });
-          const settings = page.waitForResponse(response => response.request().method() === 'GET' && response.url().endsWith('/api/settings'), { timeout: 12_000 });
           await Promise.all([page.reload({ waitUntil: 'domcontentloaded' }), settled.promise]);
           await loaded('en', table);
           expect(diagramStatuses).toEqual([200, 200]);
-          expect((await settings).status()).toBe(200);
           const frame = (await page.$(frameSelector))!;
           const diagram = (await frame.contentFrame())!;
           await frame.scrollIntoView();
@@ -1884,7 +1910,16 @@ test.skipIf(!browserEnabled)('Chromium settles embedded ERDs across direct opens
           await diagram.click('button[data-view="in"]');
           const zoomed = await percent();
           expect(zoomed).not.toBe(fitted);
-          await page.evaluate(() => window.stop());
+          // The second stop must cancel the reload's pending settings read. Let the app's next attempt reach the server.
+          if (settingsNetworkId === undefined) throw new Error(`${page.url()}: no paused settings request before the second stop`);
+          expect(cancelledSettingsId).not.toBe(settingsNetworkId);
+          stoppingAgain = true;
+          const [settings] = await Promise.all([
+            page.waitForResponse(response => response.request().method() === 'GET' && response.url().endsWith('/api/settings'), { timeout: 12_000 }),
+            page.evaluate(() => window.stop()),
+          ]);
+          expect(cancelledSettingsId).toBe(settingsNetworkId);
+          expect(settings.status()).toBe(200);
           expect(await frame.evaluate(node => node.isConnected)).toBe(true);
           expect(await percent()).toBe(zoomed);
           expect(diagramStatuses).toEqual([200, 200]);
