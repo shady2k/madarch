@@ -696,19 +696,21 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
       expect(run.state, JSON.stringify((await readProgress(owner, run.runId)).filter(event => event.kind === 'unit-failed'))).toBe('succeeded');
       const turns = readFileSync(f.record, 'utf8').trim().split('\n').map(line => JSON.parse(line));
       const { original, correction, replay, closing } = turns.find(turn => turn.task.kind === 'domain').submission;
-      expect(original.items[2]).toMatchObject({ status: 'rejected', factId: expect.any(String), path: '/vertices/2' });
+      const correctedId = original.items[2].factId;
+      expect(typeof correctedId).toBe('string');
+      expect(original.items[2]).toMatchObject({ status: 'rejected', path: '/vertices/2' });
       expect(original.items.find((item: { list: string; index: number }) => item.list === 'vertices' && item.index === 6)).toMatchObject({ status: 'rejected', code: 'CONFLICT' });
-      expect(correction.items[0]).toMatchObject({ status: 'accepted', factId: original.items[2].factId, uid: expect.any(String) });
+      expect(correction.items[0]).toMatchObject({ status: 'accepted', factId: correctedId, uid: expect.any(String) });
       expect(replay).toEqual(original);
       const detail = await readFillRunDetail(owner, run.runId, {
         detail: true, now: Date.now(), pluginExecutors: new Map([['agent-fill', 'agent']]),
       });
       const timeline = detail && 'steps' in detail ? detail.steps : [];
       const history = timeline.find(step => step.unitId === 'plugin-turns/agent-fill:domain')?.submissionHistory;
-      const versions = history?.filter(item => item.factId === original.items[2].factId);
+      const versions = history?.filter(item => item.factId === correctedId);
       expect(versions?.map(item => item.status)).toEqual(['rejected', 'accepted']);
       expect(versions?.map(item => Object.keys(item).sort())).toEqual(Array.from({ length: 2 }, () =>
-        ['confirmationOrder', 'factId', 'index', 'list', 'status']));
+        ['confirmationOrder', 'factId', 'generation', 'index', 'list', 'status']));
       expect(closing.end).toBe('partial');
       const domains = await executeGraphql(owner, { manifest: declarations.manifest, folder: f.product }, { query: '{ allDomain(first: 10, orderBy: [{field: name}]) { edges { node { name domainCoversFolder { totalCount } } } } }' });
       expect(domains.status).toBe(200);

@@ -172,7 +172,7 @@ export function FillSteps({ steps, navigation, kindName, pluginName, runId }: {
           {step.submissionHistory === undefined ? null : <Disclosure data-testid="fill-step-submissions">
             <DisclosureSummary small>{t('fillSteps.submissions.title')}</DisclosureSummary>
             <PlainList flush space={{ top: 2 }}>
-              {step.submissionHistory.map(item => <ListItem small key={JSON.stringify([item.confirmationOrder, item.list, item.index])}>
+              {step.submissionHistory.map(item => <ListItem small key={JSON.stringify([item.generation, item.confirmationOrder, item.list, item.index])}>
                 <Text>{item.factId}</Text>
                 {' '}{t(`fillSteps.submissions.${item.status}`)}
               </ListItem>)}

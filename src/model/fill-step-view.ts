@@ -26,7 +26,7 @@ export const fillStepView = z.strictObject({
   dependsOn: words,
   order: z.int().nonnegative(), unitId: z.string(), generation: z.int().positive().optional(),
   questions: z.array(z.strictObject({ id: z.string(), quote: z.string(), address: z.string() })).optional(),
-  submissionHistory: z.array(submissionHistoryEntry.extend({ confirmationOrder: z.int().positive() })).optional(),
+  submissionHistory: z.array(submissionHistoryEntry.extend({ generation: z.int().positive(), confirmationOrder: z.int().positive() })).optional(),
   failure: z.strictObject({ reason: z.string(), details: z.string() }).optional(),
   stopRepeatReason: z.string().optional(),
   checkResult: z.strictObject({ scope: z.string().optional(), reason: z.string().optional() }).optional(),

@@ -104,7 +104,7 @@ test('a phrase may be left out beside a filter, and never alone', () => {
 });
 
 
-test('the fill summary names the pinned reads and file handoff', async () => {
+test('the fill summary names the pinned reads and the batch submission contract', async () => {
   const manifest = parseKinds('kinds: {}', 'fixture.yaml', '/fixture');
   const product = {
     kind: 'product', key: { name: 'example' },
@@ -121,6 +121,6 @@ test('the fill summary names the pinned reads and file handoff', async () => {
     'Product context: {"kind":"product","key":{"name":"example"}}',
   );
   expect(guide).not.toMatch(/madarch (graph|describe|fill unit)|cursor/u);
-  expect(guide).toContain('reply with exactly partial');
-  expect(guide).toContain('"requiredRelations":[{"kind":');
+  expect(guide).toContain('state partial and a cause');
+  expect(guide).toContain('using the same submit command and the returned factId');
 });

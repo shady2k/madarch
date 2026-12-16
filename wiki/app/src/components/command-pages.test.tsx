@@ -2956,8 +2956,8 @@ test('the run uses ordered projected steps, with independent state, changes and 
         addedCheck: { bySteps: ['a', 'b'], reason: 'A fresh source must be checked' }, questions: [{ id: 'q', quote: 'Which source?', address: '/e/question/q' }] },
       { ...step, stepKey: 'past', order: 2, unitId: 'past', state: 'settled', outcome: 'completed', executorType: 'agent',
         submissionHistory: [
-          { confirmationOrder: 1, factId: 'f2', index: 1, list: 'vertices', status: 'rejected' },
-          { confirmationOrder: 3, factId: 'f2', index: 0, list: 'vertices', status: 'accepted' },
+          { generation: 1, confirmationOrder: 1, factId: 'f2', index: 1, list: 'vertices', status: 'rejected' },
+          { generation: 1, confirmationOrder: 3, factId: 'f2', index: 0, list: 'vertices', status: 'accepted' },
         ],
         changes: { availability: 'complete', counts: { created: 0, updated: 0, retired: 1 }, items: [{ type: 'retired', change }] } },
       { ...step, stepKey: 'b', order: 1, unitId: 'b', plugin: 'indexer', state: 'running' },

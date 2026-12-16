@@ -327,12 +327,12 @@ export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId:
     retries: bounds.retries ?? run.admission?.settings.retries ?? DEFAULT_ORCHESTRATOR_LIMITS.retries,
     waitSentence: blockCause, shown, waits, ownQuestions, waitedQuestions,
   });
-  const owned = new Set(facts.history.map(unit => pairKey(unit.unitId, unit.generation)));
-  const receiptSteps = steps.filter(step => step.executorType === 'agent' && step.generation !== undefined && owned.has(pairKey(step.unitId, step.generation)));
+  const agentSteps = new Map(steps.filter(step => step.executorType === 'agent').map(step => [step.unitId, step.stepKey]));
+  const receiptUnits = facts.history.filter(unit => agentSteps.has(unit.unitId)).sort((first, second) => first.generation - second.generation);
   const histories = new Map<string, NonNullable<FillStep['submissionHistory']>>();
-  if (receiptSteps.length > 0) await owner.transaction('snapshot', async tx => {
-    for (const step of receiptSteps) {
-      const uid = await readUnitGraphUidIn(tx, step.unitId, step.generation!);
+  if (receiptUnits.length > 0) await owner.transaction('snapshot', async tx => {
+    for (const { unitId, generation } of receiptUnits) {
+      const uid = await readUnitGraphUidIn(tx, unitId, generation);
       if (uid === undefined) continue;
       const history = (await readUnitSubmissionReceiptsIn(tx, uid)).flatMap(({ answer }) => {
         const receipt = answer as { confirmationOrder?: unknown; items?: unknown } | undefined;
@@ -340,10 +340,11 @@ export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId:
         if (typeof order !== 'number' || !Number.isSafeInteger(order) || order < 1 || !Array.isArray(receipt?.items)) return [];
         return receipt.items.flatMap(item => {
           const parsed = submissionHistoryEntry.safeParse(item);
-          return parsed.success ? [{ ...parsed.data, confirmationOrder: order }] : [];
+          return parsed.success ? [{ ...parsed.data, generation, confirmationOrder: order }] : [];
         });
       }).sort((first, second) => first.confirmationOrder - second.confirmationOrder);
-      if (history.length > 0) histories.set(step.stepKey, history);
+      const stepKey = agentSteps.get(unitId)!;
+      if (history.length > 0) histories.set(stepKey, [...histories.get(stepKey) ?? [], ...history]);
     }
   });
   const displayedSteps = steps.map(step => histories.has(step.stepKey)
