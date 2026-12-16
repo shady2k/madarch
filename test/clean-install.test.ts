@@ -168,7 +168,7 @@ describe('clean install platform contracts', () => {
     expect(build).toContain("MADARCH_READ_DEADLINE_MS: '120000'");
     // The budget reaches the daemon `init` starts through its inherited environment; ordinary servers keep the 30 s default.
     const daemon = readFileSync('src/product/daemon.ts', 'utf8');
-    expect(daemon).toContain('startupChildEnv({ ...process.env, MADARCH_DAEMON_TOKEN: token, MADARCH_APP_DIST: appDist })');
+    expect(daemon).toContain('startupChildEnv({ ...process.env, MADARCH_DAEMON_TOKEN: token, MADARCH_APP_DIST: resolve(appDist) })');
     expect(readFileSync('src/knowledge/product.ts', 'utf8')).toContain('Number(this.env.MADARCH_READ_DEADLINE_MS ?? 30_000)');
     // The diagram check still demands the renderer's page: HTTP 200, the HTML document and rendered node ids.
     expect(build).toContain('render/diagram?entity=${encodeURIComponent(entity)}&format=archify&lang=ru');
