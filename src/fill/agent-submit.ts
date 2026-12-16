@@ -124,6 +124,7 @@ export interface AgentSubmissionHost {
   readonly durableBatches?: true;
   readonly loadReceipts?: () => Promise<readonly { readonly request: unknown; readonly answer: unknown }[]>;
   readonly incompleteCoverage?: string;
+  readonly prepareGraphRows?: (operation: Pick<PluginFactsOperation, 'vertices' | 'edges'>) => Promise<void>;
   readonly validateRow?: (operation: PluginFactsOperation) => string | void | Promise<string | void>;
   readonly verifyEvidenceLocator?: (evidence: PluginEvidence) => Promise<boolean>;
   readonly unitId: string;
@@ -286,6 +287,7 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
   /** The canonical uid the commit answered for each accepted identity, so a replay states the same row's uid. */
   const identityUids = new Map<string, string>();
   const acceptedIds = new Map<string, string>();
+  const acceptedFactIds = new Map<string, string>();
   const issuedIds = new Set<string>();
   const statedBatches = new Map<string, { receipt: string | null; written: number; leftOut: readonly RejectedEntry[]; items: readonly SubmissionItem[] }>();
   // Cache only text that exists. A missing target can still be supplied later in this turn.
@@ -313,7 +315,7 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
       for (const item of answer.items as readonly SubmissionItem[]) {
         if (!submissionLists.includes(item.list) || typeof item.factId !== 'string' ||
           !Number.isSafeInteger(item.index) || item.index < 0 ||
-          !['accepted', 'held', 'rejected'].includes(item.status) || (latest.get(item.factId)?.order ?? 0) >= order) continue;
+          !['accepted', 'duplicate', 'held', 'rejected'].includes(item.status) || (latest.get(item.factId)?.order ?? 0) >= order) continue;
         const entry = withoutFactId(parsed.data[item.list]?.[item.index]);
         if (entry === undefined) continue;
         const relations = item.list === 'vertices' ? request.requiredRelations?.[item.index] ?? [] : [];
@@ -329,15 +331,30 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
         dropped.push({ where, factId, identity, reason: item.reason ?? 'The row was refused.', path: item.path });
         continue;
       }
-      acceptedIds.set(factId, rowPayload(list, entry, relations));
+      const payload = rowPayload(list, entry, relations);
+      acceptedIds.set(factId, payload);
+      if (!acceptedFactIds.has(payload)) acceptedFactIds.set(payload, factId);
+      const first = identity === undefined ? undefined : firstAt.get(identity);
       if (identity !== undefined) {
         firstAt.set(identity, { where, payload: canonicalJson([entry, relations.map(relation => canonicalJson(relation)).sort(byCodePoint)]) });
         if (item.uid !== undefined) identityUids.set(identity, item.uid);
       }
-      if (list === 'vertices' && Value.Check(PluginVertexResult, entry)) vertices.push(entry);
-      if (list === 'edges' && Value.Check(PluginEdgeResult, entry)) edges.push(entry);
+      if (list === 'vertices' && first === undefined && Value.Check(PluginVertexResult, entry)) {
+        vertices.push(entry);
+        for (const relation of relations) {
+          if (!Value.Check(PluginEdgeResult, relation)) continue;
+          const edgeIdentity = identityOf('edges', relation)!;
+          if (firstAt.has(edgeIdentity)) continue;
+          firstAt.set(edgeIdentity, { where, payload: canonicalJson([relation, []]) });
+          edges.push(relation);
+        }
+      }
+      if (list === 'edges' && first === undefined && Value.Check(PluginEdgeResult, entry)) edges.push(entry);
       if (list === 'problems' && Value.Check(PluginUnitProblem, entry)) problems.push(entry);
-      if (list === 'removals' && end === undefined && Value.Check(PluginRemoval, entry)) heldRemovals.push(entry);
+      if (list === 'removals' && first === undefined && Value.Check(PluginRemoval, entry)) {
+        if (end === undefined) heldRemovals.push(entry);
+        else if (end.state === 'complete') removals.push(entry);
+      }
       if (list === 'edgeRemovals' && end === undefined && Value.Check(PluginEdgeResult, entry)) heldEdgeRemovals.push(entry);
     }
   }
@@ -380,8 +397,10 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
   /** The entries of one list this submission can take, the rest named by their place and reason. */
   const take = async <Name extends FactList>(
     name: Name, list: readonly unknown[], leftOut: RejectedEntry[], pending: Map<string, AcceptedEntry>,
-    attached?: { readonly byRow: readonly (readonly unknown[] | undefined)[]; readonly kept: EdgeResult[] },
+    attached?: { readonly byRow: readonly (readonly unknown[] | undefined)[]; readonly kept: EdgeResult[]; readonly observed: EdgeResult[] },
     blockedRows?: ReadonlySet<string>,
+    duplicates?: Set<string>,
+    observed?: FactEntry<Name>[],
   ): Promise<FactEntry<Name>[]> => {
     const kept: FactEntry<Name>[] = [];
     const retracts = name === 'removals' || name === 'edgeRemovals';
@@ -414,17 +433,16 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
       const payload = canonicalJson([entry, relations.map(relation => canonicalJson(relation)).sort(byCodePoint)]);
       const first = pending.get(identity) ?? firstAt.get(identity);
       if (first !== undefined) {
-        if (retracts || first.payload === payload) continue;
+        if (retracts || first.payload === payload) {
+          duplicates?.add(where);
+          continue;
+        }
         leftOut.push({ where, code: 'CONFLICT', reason: `it is a duplicate of ${first.where}: the same ${name === 'vertices' ? 'kind and key' : 'ends and discriminator'}` });
         continue;
       }
+      let uid: string | void;
       try {
-        const uid = await host.validateRow?.({ [name]: [entry] });
-        if (uid !== undefined) {
-          identityUids.set(identity, uid);
-          pending.set(identity, { where, payload });
-          continue;
-        }
+        uid = await host.validateRow?.({ [name]: [entry] });
       } catch (error) {
         if (!(error instanceof SubmissionRefused)) throw error;
         leftOut.push({ where, identity, reason: error.message, code: error.code });
@@ -434,7 +452,8 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
         // An attached relation never survives refusal of its entity, or vice versa.
         const staged = new Map(pending);
         const invalid: RejectedEntry[] = [];
-        const edges = await take('edges', relations, invalid, staged);
+        const observedEdges: EdgeResult[] = [];
+        const edges = await take('edges', relations, invalid, staged, undefined, undefined, undefined, observedEdges);
         const issue = invalid[0];
         if (issue !== undefined) {
           const relationIndex = issue.where.slice('edges['.length, -1);
@@ -443,9 +462,15 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
         }
         for (const [key, held] of staged) pending.set(key, held);
         attached.kept.push(...edges);
+        attached.observed.push(...observedEdges);
       }
       pending.set(identity, { where, payload });
-      kept.push(entry as FactEntry<Name>);
+      if (uid === undefined) kept.push(entry as FactEntry<Name>);
+      else {
+        identityUids.set(identity, uid);
+        duplicates?.add(where);
+        observed?.push(entry as FactEntry<Name>);
+      }
     }
     return kept;
   };
@@ -502,7 +527,8 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
         const duplicate = accepted === payload;
         const open = typeof reference === 'string' && openIds.has(reference);
         const validReference = typeof reference === 'string' && !claimedIds.has(reference) && (open || duplicate);
-        const factId = validReference ? reference : issueFactId();
+        const knownId = identity === undefined ? undefined : acceptedFactIds.get(payload);
+        const factId = validReference ? reference : !supplied && knownId !== undefined ? knownId : issueFactId();
         claimedIds.add(factId);
         rows.push({ list, index, where, factId, identity, payload, duplicate: validReference && duplicate });
         if (supplied && !validReference) {
@@ -516,6 +542,9 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
     const blockedRows = new Set<string>();
     const pending = new Map<string, AcceptedEntry>();
     const nestedEdges: EdgeResult[] = [];
+    const observedVertices: VertexResult[] = [];
+    const observedEdges: EdgeResult[] = [];
+    const duplicates = new Set<string>();
     const candidates = {
       vertices: prepare('vertices', held.vertices ?? []),
       edges: prepare('edges', held.edges ?? []),
@@ -525,12 +554,17 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
     };
     for (const row of leftOut) blockedRows.add(row.where);
     for (const row of rows) if (row.duplicate) blockedRows.add(row.where);
+    await host.prepareGraphRows?.({
+      vertices: candidates.vertices.filter((row): row is VertexResult => Value.Check(PluginVertexResult, row)),
+      edges: [...candidates.edges, ...(requiredRelations ?? []).flatMap(relations => relations ?? [])]
+        .filter((row): row is EdgeResult => Value.Check(PluginEdgeResult, row)),
+    });
     const validation: RejectedEntry[] = [];
     const keptVertices = await take('vertices', candidates.vertices, validation, pending,
-      requiredRelations === undefined ? undefined : { byRow: requiredRelations, kept: nestedEdges }, blockedRows);
-    const keptEdges = [...nestedEdges, ...await take('edges', candidates.edges, validation, pending, undefined, blockedRows)];
-    const keptRemovals = await take('removals', candidates.removals, validation, pending, undefined, blockedRows);
-    const keptEdgeRemovals = await take('edgeRemovals', candidates.edgeRemovals, validation, pending, undefined, blockedRows);
+      requiredRelations === undefined ? undefined : { byRow: requiredRelations, kept: nestedEdges, observed: observedEdges }, blockedRows, duplicates, observedVertices);
+    const keptEdges = [...nestedEdges, ...await take('edges', candidates.edges, validation, pending, undefined, blockedRows, duplicates, observedEdges)];
+    const keptRemovals = await take('removals', candidates.removals, validation, pending, undefined, blockedRows, duplicates);
+    const keptEdgeRemovals = await take('edgeRemovals', candidates.edgeRemovals, validation, pending, undefined, blockedRows, duplicates);
     const keptProblems: UnitProblem[] = [];
     for (const [index, entry] of candidates.problems.entries()) {
       const where = `problems[${index}]`;
@@ -549,7 +583,7 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
         fixHint: refusal.code === 'EVIDENCE_INVALID' ? evidenceHint : 'Correct the row and resubmit it with this factId.',
       };
       const uid = identity === undefined ? undefined : identityUids.get(identity);
-      return { index, list, factId, status: duplicate ? 'duplicate' : list === 'removals' || list === 'edgeRemovals' ? 'held' : 'accepted', ...(uid === undefined ? {} : { uid }) };
+      return { index, list, factId, status: duplicate || duplicates.has(where) ? 'duplicate' : list === 'removals' || list === 'edgeRemovals' ? 'held' : 'accepted', ...(uid === undefined ? {} : { uid }) };
     });
     rejected?.(leftOut);
     const facts = keptVertices.length + keptEdges.length;
@@ -640,13 +674,17 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
         }
       }
       if (!result.duplicate && facts > 0) host.onFactBatchCommitted?.();
-      for (const vertex of keptVertices) vertices.push(vertex);
-      for (const edge of keptEdges) edges.push(edge);
+      vertices.push(...keptVertices, ...observedVertices);
+      edges.push(...keptEdges, ...observedEdges);
     }
     for (const [identity, entry] of pending) firstAt.set(identity, entry);
     problems.push(...keptProblems);
     dropped = nextDropped;
-    for (const row of rows) if (!refusals.has(row.where)) acceptedIds.set(row.factId, row.payload);
+    for (const row of rows) {
+      if (refusals.has(row.where)) continue;
+      acceptedIds.set(row.factId, row.payload);
+      if (!acceptedFactIds.has(row.payload)) acceptedFactIds.set(row.payload, row.factId);
+    }
     heldRemovals.push(...keptRemovals);
     heldEdgeRemovals.push(...keptEdgeRemovals);
     if (!recordBatch && payloadKey !== undefined) {

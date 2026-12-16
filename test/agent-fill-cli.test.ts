@@ -193,21 +193,31 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     if (help.code !== 0 || !help.text.includes('factId')) throw new Error('submit help omits the correction contract');
     const broken = await invoke('submit', '{"vertices":');
     if (!broken.failed || broken.data.items !== undefined) throw new Error('broken JSON was recorded');
-    facts.vertices.push({ ...facts.vertices[0], key: { name: 'Existing' } });
+    const existing = { ...facts.vertices[0], key: { name: 'Existing' } };
+    facts.vertices.push(existing, { ...existing, values: {} });
     const original = await invoke('submit', facts);
     const bad = original.data.items.find(item => item.list === 'vertices' && item.index === 2);
-    const correction = await invoke('submit', { vertices: [{
-      kind: 'domain', key: { name: 'Recovered' }, values: { description: 'A corrected fact.' },
+    const descriptions = ['First correction.', 'Second correction.'];
+    const attempts = await Promise.all(descriptions.map(description => invoke('submit', { vertices: [{
+      kind: 'domain', key: { name: 'Recovered' }, values: { description },
       evidence: facts.vertices[0].evidence, factId: bad.factId,
-    }] });
+    }] })));
+    const winningIndex = attempts.findIndex(receipt => receipt.data.items[0].status === 'accepted');
+    const correction = attempts[winningIndex];
+    const losingCorrection = attempts.find(receipt => receipt.data.items[0].status === 'rejected');
     const replay = await invoke('submit', facts);
     const later = original.data.items.find(item => item.list === 'vertices' && item.index === 3);
-    const delayed = await invoke('submit', { vertices: [{
-      kind: 'domain', key: { name: 'Delayed' }, values: { description: 'An independently corrected fact.' },
-      evidence: facts.vertices[0].evidence, factId: later.factId,
-    }] });
+    const [delayed, duplicate] = await Promise.all([
+      invoke('submit', { vertices: [{
+        kind: 'domain', key: { name: 'Delayed' }, values: { description: 'An independently corrected fact.' },
+        evidence: facts.vertices[0].evidence, factId: later.factId,
+      }] }),
+      invoke('submit', { vertices: [{ ...existing, values: { description: 'An established fact.' } }] }),
+    ]);
     const closing = await invoke('submit', { end });
-    submission = { original: original.data, correction: correction.data, replay: replay.data, delayed: delayed.data, closing: closing.data };
+    const finalized = await invoke('submit', { end: { state: 'partial', cause: 'A different marker.' } });
+    submission = { original: original.data, correction: correction.data, losingCorrection: losingCorrection.data, winningDescription: descriptions[winningIndex],
+      replay: replay.data, delayed: delayed.data, duplicate: duplicate.data, closing: closing.data, finalized: finalized.data };
   } else {
     const result = await submitFixtureFacts(mode === 'none' ? { end: { state: 'complete' } } : answer);
     if (result.failed) throw new Error(result.text);
@@ -700,15 +710,23 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
       if (!run.ok) return;
       expect(run.state, JSON.stringify((await readProgress(owner, run.runId)).filter(event => event.kind === 'unit-failed'))).toBe('succeeded');
       const turns = readFileSync(f.record, 'utf8').trim().split('\n').map(line => JSON.parse(line));
-      const { original, correction, replay, delayed, closing } = turns.find(turn => turn.task.kind === 'domain').submission;
+      const turn = turns.find(turn => turn.task.kind === 'domain');
+      expect(turn.prompt).not.toContain('Reply with exactly one word');
+      const { original, correction, losingCorrection, winningDescription, replay, delayed, duplicate, closing, finalized } = turn.submission;
       const correctedId = original.items[2].factId;
       const delayedId = original.items[3].factId;
       expect(typeof correctedId).toBe('string');
       expect(original.items[2]).toMatchObject({ status: 'rejected', path: '/vertices/2' });
       expect(original.items.find((item: { list: string; index: number }) => item.list === 'vertices' && item.index === 6)).toMatchObject({ status: 'rejected', code: 'CONFLICT' });
+      expect(original.items.find((item: { list: string; index: number }) => item.list === 'vertices' && item.index === 7)).toMatchObject({ status: 'rejected', code: 'CONFLICT' });
+      expect(losingCorrection.items[0]).toMatchObject({ status: 'rejected', code: 'CONFLICT' });
+      expect(finalized.error.code).toBe('UNIT_FINALIZED');
       expect(correction.items[0]).toMatchObject({ status: 'accepted', factId: correctedId, uid: expect.any(String) });
       expect(replay).toEqual(original);
       expect(delayed.items[0]).toMatchObject({ factId: delayedId, status: 'accepted' });
+      expect(duplicate).toMatchObject({ committed: 0, items: [{ status: 'duplicate', uid: expect.any(String) }] });
+      expect(delayed.requestId).not.toBe(duplicate.requestId);
+      expect(delayed.items[0].factId).not.toBe(duplicate.items[0].factId);
       const detail = await readFillRunDetail(owner, run.runId, {
         detail: true, now: Date.now(), pluginExecutors: new Map([['agent-fill', 'agent']]),
       });
@@ -722,9 +740,10 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
       expect(versions?.map(item => Object.keys(item).sort())).toEqual(Array.from({ length: 2 }, () =>
         ['confirmationOrder', 'factId', 'generation', 'index', 'list', 'status']));
       expect(closing.end).toBe('partial');
-      const domains = await executeGraphql(owner, { manifest: declarations.manifest, folder: f.product }, { query: '{ allDomain(first: 10, orderBy: [{field: name}]) { edges { node { name domainCoversFolder { totalCount } } } } }' });
+      const domains = await executeGraphql(owner, { manifest: declarations.manifest, folder: f.product }, { query: '{ allDomain(first: 10, orderBy: [{field: name}]) { edges { node { name description domainCoversFolder { totalCount } } } } }' });
       expect(domains.status).toBe(200);
-      const domainRows = (domains.body as { data: { allDomain: { edges: { node: { name: string; domainCoversFolder: { totalCount: number } } }[] } } }).data.allDomain.edges.map((edge) => edge.node);
+      const domainRows = (domains.body as { data: { allDomain: { edges: { node: { name: string; description: string; domainCoversFolder: { totalCount: number } } }[] } } }).data.allDomain.edges.map((edge) => edge.node);
+      expect(domainRows.find(row => row.name === 'Recovered')?.description).toBe(winningDescription);
       expect(domainRows.map((row) => row.name)).toEqual(['Delayed', 'Existing', 'Identity', 'Orders', 'Recovered']);
       expect(domainRows.reduce((count, row) => count + row.domainCoversFolder.totalCount, 0)).toBe(2);
       const unit = run.units.find(row => row.unitId === 'plugin-turns/agent-fill:domain')!;

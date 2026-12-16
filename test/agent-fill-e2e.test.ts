@@ -867,10 +867,9 @@ describe.skipIf(sandboxProblem !== undefined)('the agent fills a kind the manife
     const f = fixture();
     const script = join(f.root, 'usage.json');
     const usage = { inputTokens: 18_631, outputTokens: 11_921, cachedReadTokens: 1_218_879, totalTokens: 1_249_431 };
-    // The unit's final marker is the words of its answer, not a call: a scripted agent that states one and cites no
-    // facts still ends the turn, and what this case measures is the tokens the answer reports (review ALX-3897).
+    // Explicit empty coverage lets this case measure the tokens the agent reports (review ALX-3897).
     writeFileSync(script, JSON.stringify({ steps: [
-      { say: 'none' },
+      { call: { tool: 'submit', arguments: { end: { state: 'complete' } } } },
       { end: { stopReason: 'end_turn', usage } },
     ] }));
     const store = productStoreFolder(f.product, knowledgeRootOf(f.home));
@@ -890,9 +889,8 @@ describe.skipIf(sandboxProblem !== undefined)('the agent fills a kind the manife
       });
       if (!run.ok) throw new Error(JSON.stringify(run));
       const unitId = 'plugin-turns/agent-fill:doc.decision';
-      // The agent states that it found no facts of this kind: the unit abstains and publishes its abstention, and the run
-      // is partial because its one kind stayed unfilled. What this case measures is the spend the answer reports.
-      expect(run.state).toBe('completed_partial');
+      // The explicit marker proves complete coverage of the empty result.
+      expect(run.state).toBe('succeeded');
       expect(run.units.find(unit => unit.unitId === unitId)).toMatchObject({ state: 'published', attempts: 1 });
       // The run budget contract in src/fill/agent-meter.ts counts input, output and cache writes, not cache reads.
       expect((await readProgress(owner, run.runId)).filter(event => event.kind === 'unit-failed' && event.unitId === unitId)).toEqual([]);

@@ -27,7 +27,7 @@ import { kindsInDependencyOrder, matchesAny, type KindDecl, type KindsManifest, 
 import type { GraphContract } from '../graph/contract.js';
 import { activeFileParentExistsIn, activeParentExistsIn, graphFiles, producerEdgeKeys, producerEntities, producerRepositoryEvidence, successfulPluginSnapshots, pluginSnapshotVertices, pluginGraphValues, pluginGraphValuesIn, type GraphValueAnswer, pluginPartitionOutcome, sdkReference, type PluginSnapshot } from '../graph/plugin-turns.js';
 import { removedEdgeEnds, unevidencedAssertions, type EvidenceDeclaration } from '../graph/index.js';
-import { readKindAssertions } from '../graph/records.js';
+import { readKindsAssertions, type AssertionRecordRequest } from '../graph/records.js';
 import { generatedTableName, graphContractVersion } from '../graph/contract.js';
 import { admitRetirements, applyPluginFacts, blockedRetirementsByGroup, recordedOperationDrafts, subjectUid, wireEvidence, type RecordedOperationSource, type WriteSubject } from '../graph/graph-writes.js';
 import { matchingEdgePair, producerFacts, reconciliationEndpoint, type OwnedEdgePair } from '../graph/producer-facts.js';
@@ -59,7 +59,7 @@ import { startAgentGraph } from './attempt-api.js';
 import { failure } from '../operations/contract.js';
 import { AgentPhaseRecorder } from './agent-phase.js';
 import type { AgentGraphReadSink } from './agent-exchange.js';
-import { SubmissionRefused, createAgentSubmission, type AgentSubmissionHost } from './agent-submit.js';
+import { SubmissionRefused, createAgentSubmission, writerRefusalOf, type AgentSubmissionHost } from './agent-submit.js';
 import { agentSourceReads } from '../plugin/agent-source.js';
 import { UnitBoundStop } from './unit-bound.js';
 import { TurnBreaker, breakerLimitsOf } from './turn-breaker.js';
@@ -67,7 +67,7 @@ import { SYSTEM_QUESTION } from '../graph/system-contract.js';
 import { installsAgentQuestions, type AgentQuestionScope } from '../graph/agent-journal.js';
 import { AgentJournalRecorder } from './agent-journal.js';
 import type { RunBudgetPause } from './run-budget-pause.js';
-import type { CatalogueAgentTask, PluginContractDeclaration, PluginEdgeRange } from '../plugin/protocol.js';
+import type { CatalogueAgentTask, PluginContractDeclaration, PluginEdgeRange, PluginFactsOperation } from '../plugin/protocol.js';
 import { PluginEdgeResult } from '../plugin/protocol.js';
 import { AttemptStaleError, readUnitOperationFacts, readUnitSubmissionReceipts, readUnitSubmissionReceiptsIn, type OperationPrecondition } from '../graph/operation-host.js';
 
@@ -1291,6 +1291,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
     try {
       const saved = await execute(id, receipt, body, async (tx, context) => {
         let result: (SubmissionCommit & { acceptedFacts: number }) | undefined;
+        const existingRows = new Map<NonNullable<PluginFactsOperation['vertices']>[number] | NonNullable<PluginFactsOperation['edges']>[number], string | SubmissionRefused>();
         staged = createAgentSubmission({
           ...submissionOptions,
           loadReceipts: () => readUnitSubmissionReceiptsIn(tx, context.unitUid),
@@ -1299,25 +1300,63 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
             const [answer] = await pluginGraphValuesIn(tx, wiring.contract, kind, field, [{ key, ...(keyEdges === undefined ? {} : { keyEdges }) }]);
             return answer?.ok === true ? answer.value : null;
           },
-          async validateRow(operation) {
-            submissionOptions.validateRow(operation);
-            const drafts = draftsOf(checkOperation(id, undefined, operation, false), operation);
-            const subject = subjectsOf(drafts, false)[0];
-            const draft = drafts.vertices[0] ?? drafts.edges?.[0];
-            if (subject === undefined || draft === undefined) return;
-            const uid = await subjectUid(tx, wiring.contract, subject);
-            const supplied = Object.entries(draft.values ?? {});
-            const [existing] = await readKindAssertions(tx, subject.sort, subject.kind, supplied.map(([name]) => name), {
-              contract: wiring.contract, subjectUids: [uid], currentValues: true,
-            });
-            if (existing === undefined) return;
-            if (supplied.some(([name, value]) => !Object.hasOwn(existing.values, name) || canonicalJson(existing.values[name]) !== canonicalJson(value))) {
-              throw new SubmissionRefused('The graph already contains a different value for this identity.', 'CONFLICT');
+          async prepareGraphRows(operation) {
+            const rows = [...(operation.vertices ?? []).map(row => ({ row, facts: { vertices: [row] } })),
+              ...(operation.edges ?? []).map(row => ({ row, facts: { edges: [row] } }))];
+            const candidates = [];
+            for (const { row, facts } of rows) {
+              try {
+                submissionOptions.validateRow(facts);
+                const drafts = draftsOf(checkOperation(id, undefined, facts, false), facts);
+                const subject = subjectsOf(drafts, false)[0];
+                const draft = drafts.vertices[0] ?? drafts.edges?.[0];
+                if (subject === undefined || draft === undefined) continue;
+                const uid = await subjectUid(tx, wiring.contract, subject);
+                const fields = subject.sort === 'vertex'
+                  ? (drafts.vertices[0]?.selectedFields ?? []).filter(field => !Object.hasOwn(subject.key, field))
+                  : wiring.contract.edge.find(kind => kind.name === subject.kind)?.fields.map(field => field.name) ?? [];
+                const values = Object.fromEntries(Object.entries(draft.values ?? {}).filter(([field]) =>
+                  subject.sort !== 'vertex' || !Object.hasOwn(subject.key, field)));
+                candidates.push({ row, subject, uid, fields, values });
+              } catch (error) {
+                const refusal = error instanceof SubmissionRefused ? error : writerRefusalOf(error);
+                if (refusal === undefined) throw error;
+                existingRows.set(row, refusal);
+              }
             }
-            return uid;
+            if (candidates.length === 0) return;
+            const groups = new Map<string, { request: AssertionRecordRequest; fields: Set<string>; uids: Set<string> }>();
+            for (const { subject, uid, fields } of candidates) {
+              const key = JSON.stringify([subject.sort, subject.kind]);
+              let group = groups.get(key);
+              if (group === undefined) {
+                group = { request: { sort: subject.sort, kind: subject.kind, fields: [] }, fields: new Set(), uids: new Set() };
+                groups.set(key, group);
+              }
+              group.uids.add(uid);
+              for (const field of fields) group.fields.add(field);
+            }
+            const existing = await readKindsAssertions(tx, [...groups.values()].map(({ request, fields, uids }) => ({
+              ...request, fields: [...fields], subjectUids: [...uids],
+            })), { contract: wiring.contract, currentValues: true, currentStatement: true }, 'values');
+            const byUid = new Map(existing.flat().map(record => [record.uid, record.values]));
+            for (const { row, uid, fields, values } of candidates) {
+              const stored = byUid.get(uid);
+              if (stored === undefined) continue;
+              const held = Object.fromEntries(fields.filter(field => Object.hasOwn(stored, field)).map(field => [field, stored[field]]));
+              existingRows.set(row, canonicalJson(held) === canonicalJson(values)
+                ? uid : new SubmissionRefused('The graph already contains a different value for this identity.', 'CONFLICT'));
+            }
+          },
+          validateRow(operation) {
+            const row = operation.vertices?.[0] ?? operation.edges?.[0];
+            if (row === undefined) return submissionOptions.validateRow(operation);
+            const result = existingRows.get(row);
+            if (result instanceof SubmissionRefused) throw result;
+            return result;
           },
           async commit(operation, batch) {
-            if (batch === undefined || batch.replayOnly) throw new SubmissionRefused('This unit already has a final marker.');
+            if (batch === undefined || batch.replayOnly) throw new InvalidSubmission(failure('UNIT_FINALIZED', 'This unit already has a final marker.'));
             const checked = checkOperation(id, undefined, operation, false);
             const acceptedFacts = (operation.vertices?.length ?? 0) + (operation.edges?.length ?? 0);
             const hasWrites = acceptedFacts + (operation.removals?.length ?? 0) + (operation.edgeRemovals?.length ?? 0) > 0;
@@ -1469,12 +1508,16 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         notice: () => [meter?.wrapNotice(), wiring.pause?.takeNotice()].filter((one) => one !== undefined).join('\n\n') || undefined,
         ...(commands === undefined ? {} : { commands }),
         async submit(input) {
-          const { response } = await submitBatch(input).catch(error => {
-            if (error instanceof AttemptStaleError) return { response: failure('ATTEMPT_ENDED', 'This fill attempt is no longer active.'), replay: false };
+          let response: Awaited<ReturnType<typeof submitBatch>>['response'];
+          try {
+            ({ response } = await submitBatch(input));
+          } catch (error) {
+            if (error instanceof AttemptStaleError) return failure('ATTEMPT_ENDED', 'This fill attempt is no longer active.');
             throw error;
-          });
+          }
           if (!response.isError) return response;
           const error = (response.answer as { error: { code: string; message: string } }).error;
+          if (error.code === 'UNIT_FINALIZED') return response;
           return failure(error.code === 'not-committed' ? 'NOT_COMMITTED' : error.code === 'revoked' ? 'TURN_CUT' : 'INVALID_ARGUMENT',
             error.message, undefined, false, 'Run madarch submit --help.');
         },

@@ -99,6 +99,65 @@ describe('submit_result commits a batch before its ack', () => {
     expect(submission.read().dropped).toHaveLength(1);
   });
 
+  test('different requests in flight get separate receipts and fact IDs', async () => {
+    const entered = Promise.withResolvers<void>();
+    const proceed = Promise.withResolvers<void>();
+    const written: PluginFactsOperation[] = [];
+    const { submission } = setup({
+      durableBatches: true,
+      async commit(operation, batch) {
+        const receipt = String(written.push(operation));
+        if (receipt === '1') {
+          entered.resolve();
+          await proceed.promise;
+        }
+        return { receipt, written: 1, duplicate: false, items: batch!.items };
+      },
+    });
+    const other = { ...vertex, key: { id: 'b' } };
+    const first = submission.submit({ vertices: [vertex] });
+    await entered.promise;
+    const second = submission.submit({ vertices: [other] });
+    proceed.resolve();
+    const [one, two] = await Promise.all([first, second]);
+    const a = one.answer as { receipt: string; items: { factId: string; status: string }[] };
+    const b = two.answer as typeof a;
+    expect(a.items[0]?.status).toBe('accepted');
+    expect(b.items[0]?.status).toBe('accepted');
+    expect(a.receipt).not.toBe(b.receipt);
+    expect(a.items[0]?.factId).not.toBe(b.items[0]?.factId);
+    expect(written).toEqual([{ vertices: [vertex] }, { vertices: [other] }]);
+  });
+
+  test('two in-flight corrections cannot replace the first correction that commits', async () => {
+    const entered = Promise.withResolvers<void>();
+    const proceed = Promise.withResolvers<void>();
+    const written: PluginFactsOperation[] = [];
+    const { submission } = setup({
+      durableBatches: true,
+      async commit(operation, batch) {
+        if (operation.vertices !== undefined) {
+          written.push(operation);
+          entered.resolve();
+          await proceed.promise;
+        }
+        return { receipt: String(written.length), written: operation.vertices?.length ?? 0, duplicate: false, items: batch!.items };
+      },
+    });
+    const refusal = await submission.submit({ vertices: [{ ...vertex, key: {} }] });
+    const { factId } = (refusal.answer as { items: { factId: string }[] }).items[0]!;
+    const winner = { ...vertex, key: { id: 'first' } };
+    const first = submission.submit({ vertices: [{ ...winner, factId }] });
+    await entered.promise;
+    const second = submission.submit({ vertices: [{ ...vertex, key: { id: 'second' }, factId }] });
+    proceed.resolve();
+    const [accepted, rejected] = await Promise.all([first, second]);
+    expect(accepted.answer).toMatchObject({ items: [{ factId, status: 'accepted' }] });
+    expect(rejected.answer).toMatchObject({ items: [{ code: 'CONFLICT', status: 'rejected' }] });
+    expect(written).toEqual([{ vertices: [winner] }]);
+    expect(submission.read().vertices).toEqual([winner]);
+  });
+
   test('a corrected key at a different batch index closes the original rejection', async () => {
     const { submission } = setup();
     const first = { vertices: [vertex, { ...vertex, key: {} }] };
@@ -192,6 +251,37 @@ describe('submit_result commits a batch before its ack', () => {
     expect(conflict.answer).toMatchObject({ items: [{ status: 'rejected', code: 'CONFLICT' }, { status: 'accepted' }] });
     expect(writes.at(-1)?.vertices).toEqual([{ ...vertex, key: { id: 'd' } }]);
     expect(recovered.read().vertices.find(row => row.key.id === 'b')?.values).toEqual(vertex.values);
+  });
+
+  test('restoring a complete generation recalls applied retractions', async () => {
+    const { submission } = setup({ loadReceipts: async () => [
+      { request: { submission: { end: { state: 'complete' } } },
+        answer: { confirmationOrder: 2, items: [], end: { state: 'complete' } } },
+      { request: { submission: { removals: [removal] } },
+        answer: { confirmationOrder: 1, items: [{ factId: 'removed', list: 'removals', index: 0, status: 'held' }] } },
+    ] });
+    expect(await submission.unfinished()).toEqual([]);
+    expect(submission.read()).toMatchObject({ end: { state: 'complete' }, removals: [removal] });
+  });
+
+  test('an existing vertex keeps its required relation and its fact ID', async () => {
+    const relation = { ...edgeRemoval, evidence: vertex.evidence };
+    const writes: PluginFactsOperation[] = [];
+    const { submission } = setup({
+      durableBatches: true,
+      validateRow: ({ vertices }) => vertices?.length ? 'existing-uid' : undefined,
+      async commit(operation, batch) {
+        writes.push(operation);
+        return { receipt: String(writes.length), written: operation.edges?.length ?? 0, duplicate: false, items: batch!.items };
+      },
+    });
+    const first = await submission.submit({ vertices: [vertex] }, [[relation]]);
+    const { factId } = (first.answer as { items: { factId: string }[] }).items[0]!;
+    expect(first.answer).toMatchObject({ committed: 1, items: [{ factId, status: 'duplicate', uid: 'existing-uid' }] });
+    expect(writes[0]).toEqual({ edges: [relation] });
+    expect(submission.read()).toMatchObject({ vertices: [vertex], edges: [relation] });
+    const next = await submission.submit({ vertices: [vertex], problems: [{ path: 'docs/b.md', line: 1, message: 'unreadable' }] }, [[relation]]);
+    expect(next.answer).toMatchObject({ committed: 0, items: [{ factId, status: 'duplicate' }, {}] });
   });
 
   test('an explicit empty completion has its own durable receipt and can be replayed', async () => {
