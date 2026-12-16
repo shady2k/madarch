@@ -87,15 +87,15 @@ describe('the fill states', () => {
     const source = `
       import { rmdirSync } from 'node:fs';
       import { pinsOf } from ${JSON.stringify(entry)};
-      const identity = { folder: process.argv[1], name: 'git-launch', repos: [] };
-      if (process.argv[2] !== undefined) rmdirSync(process.argv[2]);
+      const identity = { folder: ${JSON.stringify(folder)}, name: 'git-launch', repos: [] };
+      if (process.env.MADARCH_TEST_GIT_LAUNCH) rmdirSync(process.env.MADARCH_TEST_GIT_LAUNCH);
       console.log(pinsOf(identity, true).pins[0].commit);
     `;
-    const removed = spawnSync(process.execPath, ['-e', source, folder, launch], { cwd: launch, encoding: 'utf8', env });
+    const removed = spawnSync(process.execPath, ['-e', source], { cwd: launch, encoding: 'utf8', env: { ...env, MADARCH_TEST_GIT_LAUNCH: launch } });
     expect({ status: removed.status, stderr: removed.stderr }).toEqual({ status: 0, stderr: '' });
     expect(removed.stdout.trim()).toBe(git(folder, 'rev-parse', 'HEAD'));
 
-    const missing = spawnSync(process.execPath, ['-e', source, folder], { cwd: root, encoding: 'utf8', env: { ...env, PATH: root } });
+    const missing = spawnSync(process.execPath, ['-e', source], { cwd: root, encoding: 'utf8', env: { ...env, PATH: root } });
     expect(missing.status).toBe(1);
     expect(missing.stderr).toContain('could not run "git rev-parse HEAD"');
     expect(missing.stderr).toContain('ENOENT');
