@@ -1,11 +1,13 @@
+import { useEffect, useState, type ReactNode } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import '../../i18n.js';
+import { SourceSection } from '../source.js';
+import type { SectionContext } from '../types.js';
 import { Alert, AlertDescription, AlertTitle } from './alert.js';
 import { Badge } from './badge.js';
 import { PageBreadcrumb } from './breadcrumb.js';
 import { Button } from './button.js';
 import { Card, CardContent, CardHeader, CardTitle } from './card.js';
-import { FileSource } from './drawing.js';
-import { FileCard, FileCardActions, FileCardBody, FileCardHeader } from './file-card.js';
 import { FilterBar, FilterField, FilterSearchInput } from './filter-bar.js';
 import { MetadataLine } from './metadata-line.js';
 import { ProvenanceChip } from './provenance-chip.js';
@@ -14,18 +16,47 @@ import { SyntaxToken } from './syntax-token.js';
 import { Table, TableBody, TableCell, TableEmptyState, TableHead, TableHeader, TableRow, TableSortButton } from './table.js';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './tabs.js';
 import { TechnicalText } from './technical-text.js';
-import { Metadata, PageArticle, PageTitle, Stack, TextLink } from './typography.js';
+import { Metadata, PageArticle, PageTitle, Stack } from './typography.js';
 
 const meta = { title: 'v4/Schema views' } satisfies Meta;
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-const ddl = [
-  [{ content: 'CREATE TABLE', color: 'var(--syntax-keyword)' }, { content: ' accounts (' }],
-  [{ content: '  id bigint PRIMARY KEY,' }],
-  [{ content: '  email text NOT NULL' }],
-  [{ content: ');' }],
-];
+const storyBase = '/__storybook_schema__';
+const ddlText = 'CREATE TABLE accounts (\n  id bigint PRIMARY KEY,\n  email text NOT NULL\n);\n';
+const sourceAnswer = {
+  text: ddlText, blob: 'storybook-blob', language: 'SQL', lines: 4, binary: false, from: 1, complete: true, next: null,
+  fileId: null, fileKind: null,
+};
+
+/** The source section reads the graph's pinned file text: this fixture answers that one GraphQL query. */
+function SourceFixture({ children }: { readonly children: ReactNode }) {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const previous = globalThis.fetch;
+    const intercept = Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+      if (url.origin !== location.origin || url.pathname !== storyBase + '/graphql') return previous(input, init);
+      return Response.json({ data: { source: sourceAnswer } });
+    }, { preconnect: previous.preconnect });
+    globalThis.fetch = intercept;
+    setReady(true);
+    return () => { if (globalThis.fetch === intercept) globalThis.fetch = previous; };
+  }, []);
+  return ready ? <>{children}</> : null;
+}
+
+function sourceContext(): SectionContext {
+  return {
+    section: {
+      id: 'definition', alias: 'definition', component: 'source', on: 'root', line: 1, replace: false,
+      params: { path: 'citation', urlPath: 'url' },
+    },
+    data: { citation: { repository: 'store', path: 'db/schema.sql', lineStart: 1, lineEnd: 4 } },
+    variables: {}, base: storyBase, language: 'en', busy: false, open: () => undefined, reload: () => undefined,
+    renderSection: () => null, pageName: null, product: 'Sample project', navigation: null,
+  };
+}
 
 function SchemaViews({ initial = 'table' }: { readonly initial?: string }) {
   return (
@@ -54,14 +85,9 @@ function SchemaViews({ initial = 'table' }: { readonly initial?: string }) {
           </Table>
         </TabsContent>
         <TabsContent value="source">
-          <FileCard>
-            <FileCardHeader>
-              <TextLink href="#L1">database.sql</TextLink>
-              <Metadata>SQL · 4 lines</Metadata>
-              <FileCardActions><Button size="sm">Copy</Button></FileCardActions>
-            </FileCardHeader>
-            <FileCardBody source><FileSource lines={ddl} wrap /></FileCardBody>
-          </FileCard>
+          <SourceFixture>
+            <SourceSection context={sourceContext()} />
+          </SourceFixture>
         </TabsContent>
       </Tabs>
     </PageArticle>

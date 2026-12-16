@@ -190,6 +190,24 @@ function Scenario({ mode, children }: { mode: Mode; children: ReactNode }) {
   return ready ? <ChangeStreamEnabled.Provider value={false}>{children}</ChangeStreamEnabled.Provider> : null;
 }
 
+/** The sign-in screen posts to the root's login routes, not under the workflow fixture's base: answer both while a story stands. */
+function LoginScenario({ children }: { readonly children: ReactNode }) {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const previous = globalThis.fetch;
+    const intercept = Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+      if (url.origin !== location.origin) return previous(input, init);
+      if (url.pathname === '/api/login' || url.pathname === '/api/auth/local') return new Response(null, { status: 204 });
+      return previous(input, init);
+    }, { preconnect: previous.preconnect });
+    globalThis.fetch = intercept;
+    setReady(true);
+    return () => { if (globalThis.fetch === intercept) globalThis.fetch = previous; };
+  }, []);
+  return ready ? <>{children}</> : null;
+}
+
 function Screen({ children }: { children: ReactNode }) {
   return <ShellDocument><ShellContent><PageArticle><Stack grid gap={5}>{children}</Stack></PageArticle></ShellContent></ShellDocument>;
 }
@@ -281,5 +299,10 @@ export const ManifestMissing: Story = { render: () => <Screen><MissingManifest p
   fill: { state: 'idle' }, publication: 'pending', manifest: 'no-manifest', manifestFile: 'catalogue.yaml',
 }} /></Screen> };
 export const ConnectionLost: Story = { globals: { theme: 'dark' }, render: () => <Offline /> };
-export const SignInWithLink: Story = { render: () => <SignIn code="sample-confirmation" next="/" /> };
-export const SignInWithoutLink: Story = { globals: { theme: 'dark' }, render: () => <SignIn code={null} next="/" /> };
+export const SignInWithLink: Story = {
+  render: () => <LoginScenario><SignIn code="sample-confirmation" next="/" navigate={() => undefined} /></LoginScenario>,
+};
+export const SignInWithoutLink: Story = {
+  globals: { theme: 'dark' },
+  render: () => <LoginScenario><SignIn code={null} next="/" navigate={() => undefined} /></LoginScenario>,
+};

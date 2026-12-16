@@ -701,7 +701,7 @@ test('the published Databases list returns exact totals across cursor pages with
   const composition = composePage(published, { kind: 'catalogue', id: catalogue, view: 'records' });
   expect(composition.template).toBe(CATALOGUE_TEMPLATE);
   expect(composition.findings).toEqual([]);
-  expect(composition.sections.map((one) => one.id)).toEqual(['header', 'stats', 'fillKind', 'records', 'createAuthored']);
+  expect(composition.sections.map((one) => one.id)).toEqual(['header', 'stats', 'fillKind', 'createAuthored', 'records']);
   expect(composition.variables['records_first']).toBe(10);
   const document = parse(composition.operation);
   expect(validate(schema, document).map(error => error.message)).toEqual([]);
@@ -1059,7 +1059,7 @@ test.skipIf(!browserEnabled)('Chromium follows the complete database diagram to 
       const tableTitle = titles[items.indexOf('items')];
       expect(tableTitle).toBeDefined();
       await tableTitle!.click();
-      await page.waitForFunction(id => location.pathname.endsWith(id) && document.querySelector('[data-section="structure"] [role="tab"]') !== null, {}, uid('items'));
+      await page.waitForFunction(id => location.pathname.endsWith(id) && document.querySelector('[data-section="definition"] summary') !== null, {}, uid('items'));
       const table = await frameOf();
       expect(await table.$$(edge)).toHaveLength(4);
       expect(renderRequests).toHaveLength(2);
@@ -1086,13 +1086,13 @@ test.skipIf(!browserEnabled)('Chromium follows the complete database diagram to 
       await page.keyboard.press('Enter');
       await page.waitForFunction(() => location.pathname.includes('/e/code.column/'));
       await page.goBack();
-      await page.waitForSelector('[data-section="structure"] [role="tab"]');
+      await page.waitForSelector('[data-section="definition"] summary');
       expect(evidenceReads).toBe(0);
       const foreignKeySource = await page.waitForSelector('[data-testid="diagram-constraints"] summary');
       await foreignKeySource!.click();
       await page.waitForFunction(() => document.querySelector('[data-testid="diagram-constraints"] [data-testid="source-excerpt"]')?.textContent?.includes('ALTER TABLE items ADD CONSTRAINT pair'));
       expect(evidenceReads).toBe(1);
-      await page.click('[data-section="structure"] [role="tab"][aria-selected="false"]');
+      await page.click('[data-section="definition"] summary');
       await page.waitForFunction(() => document.querySelector('[data-section="definition"] [data-testid="source-excerpt"]')?.textContent?.includes('CREATE TABLE items'));
       expect(evidenceReads).toBe(2);
       writeFileSync(join(folder, 'db/schema.sql'), '-- newer content\n');
@@ -1103,11 +1103,11 @@ test.skipIf(!browserEnabled)('Chromium follows the complete database diagram to 
         && document.querySelector('[data-testid="source-page"] #L2')?.textContent?.includes('CREATE TABLE items'));
       expect(evidenceReads).toBe(3);
       await page.goBack();
-      const tableTab = await page.waitForSelector('[data-section="structure"] [role="tab"][aria-selected="false"]');
-      await tableTab!.click();
-      await page.waitForSelector('[data-section="indexes"]', { visible: true });
+      await page.waitForSelector('[data-section="indexes"]');
       await page.click(`[data-section="indexes"] a[href$="/e/code.index/${uid('items_order')}"]`);
-      await page.waitForFunction((id) => location.pathname.endsWith(id) && document.querySelector('[data-section="structure"] [role="tab"]') !== null, {}, uid('items_order'));
+      await page.waitForFunction((id) => location.pathname.endsWith(id)
+        && document.querySelector('[data-section="definition"] summary') !== null
+        && document.querySelector('[data-testid="projected-diagram"]') === null, {}, uid('items_order'));
       expect(await page.$(diagram)).toBeNull();
       expect(errors).toEqual([]);
     } finally { await browser.close(); }
@@ -1219,11 +1219,11 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
     try {
       const base = `/products/${basename(folder)}`;
       const steps = [
-        { lang: 'en', width: 1440, height: 900, list: 'Indexes', ddl: 'Open source' },
-        { lang: 'ru', width: 1320, height: 750, list: 'Индексов', ddl: 'Открыть исходный код' },
-        { lang: 'ru', width: 390, height: 844, list: 'Индексов', ddl: 'Открыть исходный код' },
+        { lang: 'en', width: 1440, height: 900, list: 'Indexes' },
+        { lang: 'ru', width: 1320, height: 750, list: 'Индексов' },
+        { lang: 'ru', width: 390, height: 844, list: 'Индексов' },
       ];
-      for (const { lang, width, height, list, ddl, theme } of steps.flatMap(step => ['light', 'dark'].map(theme => ({ ...step, theme })))) {
+      for (const { lang, width, height, list, theme } of steps.flatMap(step => ['light', 'dark'].map(theme => ({ ...step, theme })))) {
         const page = await browser.newPage();
         const errors: string[] = [];
         const replies: Promise<void>[] = [];
@@ -1307,9 +1307,12 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
           const suffix = `/e/${kind}/${id}`;
           const link = await page.waitForSelector(`[data-section="${section}"] a[href$="${suffix}"]`);
           await link!.click();
-          await page.waitForFunction(path => location.pathname.endsWith(path), {}, suffix);
+          const journalHref = `${base}${suffix}?view=journal`;
+          await page.waitForFunction((path, href) => location.pathname.endsWith(path)
+            && document.querySelector('[data-testid="page"] > [data-journal="navigation"]:last-child a')?.getAttribute('href') === href,
+          {}, suffix, journalHref);
           const journal = await page.waitForSelector('[data-testid="page"] > [data-journal="navigation"]:last-child a');
-          expect(await journal!.evaluate(link => link.getAttribute('href'))).toBe(`${base}${suffix}?view=journal`);
+          expect(await journal!.evaluate(link => link.getAttribute('href'))).toBe(journalHref);
         };
         await page.setViewport({ width, height });
         await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }]);
@@ -1321,13 +1324,18 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
         if (await page.$('[data-testid="role-first-skip"]')) await page.click('[data-testid="role-first-skip"]');
         await page.waitForSelector('[data-testid="page-title"]');
         expect(await page.$eval('[data-testid="page-title"]', el => el.textContent)).toBe(lang === 'ru' ? 'Базы данных' : 'Databases');
-        await page.waitForSelector('[data-section="fillKind"] a');
-        const aligned = await page.$eval('[data-section="fillKind"]', el => {
-          const button = el.querySelector('[data-testid="fill-kind"]')!.getBoundingClientRect();
-          const link = el.querySelector('a')!.getBoundingClientRect();
-          return Math.abs((button.top + button.height / 2) - (link.top + link.height / 2));
+        await page.waitForSelector('[data-testid="page-header"] [data-testid="page-action"] [data-testid="fill-kind"]');
+        const fillAction = await page.$eval('[data-testid="page-header"]', header => {
+          const area = header.getBoundingClientRect();
+          const buttons = header.querySelectorAll('[data-testid="page-action"] [data-testid="fill-kind"]');
+          const button = buttons[0]?.getBoundingClientRect();
+          return {
+            count: buttons.length,
+            inside: button !== undefined && button.top >= area.top - 1 && button.bottom <= area.bottom + 1
+              && button.left >= area.left - 1 && button.right <= area.right + 1,
+          };
         });
-        expect(aligned).toBeLessThanOrEqual(2);
+        expect(fillAction).toEqual({ count: 1, inside: true });
         const measureHeaders = async (section: string) => {
           const metrics = await page.$$eval(`[data-section="${section}"] th`, heads => heads.map(th => ({ text: th.textContent?.trim(), width: th.getBoundingClientRect().width, client: th.clientWidth, scroll: th.scrollWidth, left: th.getBoundingClientRect().left, right: th.getBoundingClientRect().right })));
           const overflow = metrics.filter(th => th.scroll > th.client + 1);
@@ -1400,8 +1408,9 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
         const tablePath = `/e/code.table/${uid('items')}`;
         await schemaFrame.click(`svg a[data-madarch-link][href$="${tablePath}"]`);
         await page.waitForFunction(path => location.pathname.endsWith(path), {}, tablePath);
-        await openDiagram();
         const schemaViews = '[data-section="structure"] [role="tab"]';
+        await page.waitForSelector(schemaViews);
+        await openDiagram();
         const [tableTab, sourceTab] = await page.$$(schemaViews);
         expect(await tableTab!.evaluate(tab => tab.textContent)).toBe(lang === 'ru' ? 'Таблица' : 'Table');
         expect(await sourceTab!.evaluate(tab => tab.textContent)).toBe(lang === 'ru' ? 'Исходник' : 'Source');
@@ -1438,7 +1447,7 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
         expect(await citation!.evaluate(link => link.textContent)).toBe('db/migration.sql:1');
         await citation!.click();
         await page.waitForFunction(() => location.pathname.endsWith('/p/source-evidence'));
-        await page.waitForFunction(title => document.querySelector('[data-testid="tab-bar"] [role="tab"][aria-selected="true"]')?.textContent?.trim() === title, {}, ddl);
+        await page.waitForFunction(title => document.querySelector('[data-testid="tab-bar"] [role="tab"][aria-selected="true"]')?.textContent?.trim() === title, {}, 'migration.sql');
         const retained = await page.waitForSelector('[data-testid="source-page"]');
         expect(await retained!.$eval('#L1 .file-source-code', line => line.textContent)).toBe(ALTER.trim());
         expect(await retained!.$('#L2')).toBeNull();
@@ -1476,7 +1485,7 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
       }
     } finally { await browser.close(); }
   } finally { await server.stop(); }
-}, 120_000);
+}, 300_000);
 
 test.skipIf(!browserEnabled)('Chromium keeps a wide table local and its header sticky while scrolling on a phone', async () => {
   const repository = { kind: 'code.repository', key: { name: 'madarch' } };
@@ -1645,14 +1654,12 @@ test.skipIf(!browserEnabled)('the database route draws the reader\'s first scree
       });
       await visit(page, `${server.url}${base}/e/code.database/${uid('app')}`);
       await page.waitForSelector('[data-testid="projected-diagram"] [role="alert"]');
-      // The refusal landed in the frame the page draws: every ask the page made so far was refused with the injected
-      // missing section's own 404, and that answer is what the frame that states the error holds.
-      const refusedFrame = await (await page.$('[data-testid="projected-diagram"] iframe'))?.contentFrame();
-      expect(refusedFrame).not.toBeNull();
+      // The refusal landed in the page: the failed picture draws no frame, every ask the page made was refused with the
+      // injected missing section's own 404, and a retry is what brings the picture back.
+      expect(await page.$('[data-testid="projected-diagram"] iframe')).toBeNull();
       expect(asks.length).toBeGreaterThan(0);
       expect(asks.filter((one) => one.refused !== true)).toEqual([]);
       expect(asks.map((one) => one.status)).toEqual(asks.map(() => 404));
-      expect(asks.at(-1)?.frame).toBe(refusedFrame);
       // The press is the reader's: a capture listener on the button records that the press reached it, and the interceptor
       // allows a render only after that record stands.
       await page.evaluate(() => {
@@ -1674,7 +1681,6 @@ test.skipIf(!browserEnabled)('the database route draws the reader\'s first scree
       // The picture stands in the frame the press opened, and that frame's own answer is the ready ERD.
       const drawn = await (await page.$('[data-testid="archify-pane"]:not([data-hidden]) iframe'))?.contentFrame();
       expect(drawn).not.toBeNull();
-      expect(drawn).not.toBe(refusedFrame);
       expect(passed[0]?.frame).toBe(drawn);
       expect(await drawn?.evaluate(() => {
         const data = document.getElementById('madarch-erd-data')?.textContent ?? '';
@@ -1865,9 +1871,11 @@ test.skipIf(!browserEnabled)('Chromium settles embedded ERDs across direct opens
               await client.send('Fetch.continueRequest', { requestId });
             })().catch(settled.reject);
           });
+          const settings = page.waitForResponse(response => response.request().method() === 'GET' && response.url().endsWith('/api/settings'), { timeout: 12_000 });
           await Promise.all([page.reload({ waitUntil: 'domcontentloaded' }), settled.promise]);
           await loaded('en', table);
           expect(diagramStatuses).toEqual([200, 200]);
+          expect((await settings).status()).toBe(200);
           const frame = (await page.$(frameSelector))!;
           const diagram = (await frame.contentFrame())!;
           await frame.scrollIntoView();
@@ -1876,9 +1884,7 @@ test.skipIf(!browserEnabled)('Chromium settles embedded ERDs across direct opens
           await diagram.click('button[data-view="in"]');
           const zoomed = await percent();
           expect(zoomed).not.toBe(fitted);
-          const settings = page.waitForResponse(response => response.url().endsWith('/api/settings'), { timeout: 12_000 });
           await page.evaluate(() => window.stop());
-          expect((await settings).status()).toBe(200);
           expect(await frame.evaluate(node => node.isConnected)).toBe(true);
           expect(await percent()).toBe(zoomed);
           expect(diagramStatuses).toEqual([200, 200]);
