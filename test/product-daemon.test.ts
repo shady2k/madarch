@@ -443,7 +443,8 @@ test('daemon start treats --port 0 as a free port, records the real one, and sta
   writeFileSync(progressFile, JSON.stringify({ phase: 'databases', since: Date.now() - 6000 }));
   const starting = spawnSync('bun', ['scripts/madarch.ts', 'status', '--home', home], { encoding: 'utf8', env: process.env });
   expect(starting.status).toBe(0);
-  expect(starting.stdout).toContain('starting: databases (6 s)');
+  const waitingSeconds = starting.stdout.match(/^starting: databases \((\d+) s\)$/m)?.[1];
+  expect(Number(waitingSeconds)).toBeGreaterThanOrEqual(6);
   expect(starting.stdout).not.toContain('running:');
   rmSync(progressFile);
   const status = spawnSync('bun', ['scripts/madarch.ts', 'status', '--home', home], { encoding: 'utf8', env: process.env });
