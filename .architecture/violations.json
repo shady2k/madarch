@@ -342,16 +342,6 @@
   {
     "rule": "extraction-boundary",
     "file": "src/product/fill-stages.ts",
-    "symbol": "execFileSync()"
-  },
-  {
-    "rule": "extraction-boundary",
-    "file": "src/product/fill-stages.ts",
-    "symbol": "node:child_process"
-  },
-  {
-    "rule": "extraction-boundary",
-    "file": "src/product/fill-stages.ts",
     "symbol": "node:fs"
   },
   {

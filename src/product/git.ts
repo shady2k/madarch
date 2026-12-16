@@ -39,7 +39,7 @@ export const GIT_LEAKS = [
 ];
 
 /** How one git run ended: its whole output, whatever stream that came on. */
-export type GitResult = { ok: true; output: string } | { ok: false; output: string };
+export type GitResult = { ok: true; output: string } | { ok: false; output: string; interrupted?: true };
 
 /** Extra environment for one git invocation, merged over the process's — how a test seals an identity. */
 export type GitEnv = Readonly<Record<string, string>>;
@@ -51,26 +51,39 @@ export type GitEnv = Readonly<Record<string, string>>;
  * which is how a test seals an identity.
  */
 export function runGit(folder: string, args: readonly string[], extra?: GitEnv): GitResult {
+  return gitResult(gitProcess(folder, args, extra), false);
+}
+
+/** Read a Git value from stdout alone, keeping diagnostics on failure. */
+export function runGitOutput(folder: string, args: readonly string[], extra?: GitEnv): GitResult {
+  return gitResult(gitProcess(folder, args, extra), true);
+}
+
+function gitProcess(folder: string, args: readonly string[], extra?: GitEnv) {
   const env: Record<string, string> = {};
   for (const [name, value] of Object.entries(process.env)) {
     if (value !== undefined && !GIT_LEAKS.includes(name)) env[name] = value;
   }
   Object.assign(env, extra ?? {});
-  const run = withSpanSync('process.run', { 'process.command': 'git', 'process.args': [...args], 'process.cwd': folder }, (span) => {
+  return withSpanSync('process.run', { 'process.command': 'git', 'process.args': [...args], 'process.cwd': folder }, (span) => {
     const result = spawnSync('git', args, { cwd: folder, encoding: 'utf8', env });
     if (result.status !== null) span.setAttribute('process.exit_code', result.status);
     span.setAttribute('process.stdout.bytes', Buffer.byteLength(result.stdout ?? ''));
     span.setAttribute('process.stderr.bytes', Buffer.byteLength(result.stderr ?? ''));
     return result;
   });
+}
+
+function gitResult(run: ReturnType<typeof gitProcess>, stdoutOnly: boolean): GitResult {
   const output = `${run.stderr ?? ''}${run.stdout ?? ''}`.trim();
   if (run.error !== undefined) {
-    // No run happened: git's own error — normally ENOENT under a name PATH
-    // does not hold — is the only cause there is.
-    return { ok: false, output: output === '' ? run.error.message : `${output}; ${run.error.message}` };
+    const { code, message } = run.error as NodeJS.ErrnoException;
+    const reason = code === undefined || message.includes(code) ? message : `${code}: ${message}`;
+    return { ok: false, interrupted: true, output: output === '' ? reason : `${output}; ${reason}` };
   }
+  if (run.signal) return { ok: false, interrupted: true, output: [`terminated by ${run.signal}`, output].filter(Boolean).join(': ') };
   if (run.status !== 0) return { ok: false, output };
-  return { ok: true, output };
+  return { ok: true, output: stdoutOnly ? (run.stdout ?? '').trim() : output };
 }
 
 /**
@@ -81,24 +94,7 @@ export function runGit(folder: string, args: readonly string[], extra?: GitEnv):
  * is named.
  */
 export function porcelainStatus(folder: string, extra?: GitEnv): GitResult {
-  const env: Record<string, string> = {};
-  for (const [name, value] of Object.entries(process.env)) {
-    if (value !== undefined && !GIT_LEAKS.includes(name)) env[name] = value;
-  }
-  Object.assign(env, extra ?? {});
-  const run = withSpanSync('process.run', { 'process.command': 'git', 'process.args': [...['status', '--porcelain']], 'process.cwd': folder }, (span) => {
-    const result = spawnSync('git', ['status', '--porcelain'], { cwd: folder, encoding: 'utf8', env });
-    if (result.status !== null) span.setAttribute('process.exit_code', result.status);
-    span.setAttribute('process.stdout.bytes', Buffer.byteLength(result.stdout ?? ''));
-    span.setAttribute('process.stderr.bytes', Buffer.byteLength(result.stderr ?? ''));
-    return result;
-  });
-  if (run.error !== undefined) {
-    const output = `${run.stderr ?? ''}${run.stdout ?? ''}`.trim();
-    return { ok: false, output: output === '' ? run.error.message : `${output}; ${run.error.message}` };
-  }
-  if (run.status !== 0) return { ok: false, output: `${run.stderr ?? ''}${run.stdout ?? ''}`.trim() };
-  return { ok: true, output: (run.stdout ?? '').trim() };
+  return runGitOutput(folder, ['status', '--porcelain'], extra);
 }
 
 /**

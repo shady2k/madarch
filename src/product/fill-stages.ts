@@ -9,7 +9,6 @@ import { writeContractOf } from '../graph/graph-writes.js';
 import { fillStepDependencyOrder, validateFillStepPlan } from '../knowledge/fill-steps.js';
 import { prepareFillAdmission } from '../knowledge/fill-plan.js';
 import { admittedDeclarations, FillPlanChanged, type FillAdmission } from '../fill/admission.js';
-import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { sanitizeRepositoryUrl } from '../plugin/repository-input.js';
 import { resolve } from 'node:path';
@@ -40,7 +39,7 @@ import type { RunSnapshot } from '../graph/fill-orchestration.js';
 import type { StageRegistry } from '../fill/registry.js';
 import { codeRepositoryPins, createGitSnapshotSource, type RepositoryPin, type SnapshotSource } from '../plugin/repository-snapshot.js';
 import { createStageRegistry } from '../fill/stages/index.js';
-import { sameFolder } from './git.js';
+import { runGitOutput, sameFolder } from './git.js';
 import { hashFillInput } from './fill-runtime.js';
 import { answerPluginGraphQuery, pluginGraphAnswerer, createPluginGraphCache,pluginTurnAuthority,FINALIZE_RETIREMENTS_UNIT,finalizeRetirementsScheduling,pluginTurnStepPlan,PLUGIN_TURN_STAGE_ID } from '../fill/plugin-turns.js';
 import type { OuterTransaction } from '../history-types.js';
@@ -805,22 +804,11 @@ function requestDeclarationsDigest(declarations: RequestDeclarations, kindName: 
 function readGit(root: string, args: readonly string[]): string | undefined;
 function readGit(root: string, args: readonly string[], id: string): string;
 function readGit(root: string, args: readonly string[], id?: string): string | undefined {
-  const result = withSpanSync('process.run', { 'process.command': 'git', 'process.args': [...args], 'process.cwd': root }, (span) => {
-    const answer = spawnSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-    span.setAttribute('process.exit_code', answer.status ?? -1);
-    span.setAttribute('process.stdout.bytes', Buffer.byteLength(answer.stdout ?? ''));
-    return answer;
-  });
+  const result = runGitOutput(root, args);
+  if (result.ok && result.output !== '') return result.output;
   const command = JSON.stringify(`git ${args.join(' ')}`);
-  if (result.error !== undefined) {
-    const { code, message } = result.error as NodeJS.ErrnoException;
-    const reason = code === undefined || message.includes(code) ? message : `${code}: ${message}`;
-    raise(`could not run ${command} in ${root}: ${reason}`);
-  }
-  if (result.signal) raise(`${command} in ${root} was terminated by ${result.signal}`);
-  const stdout = result.stdout?.trim() ?? '';
-  if (result.status === 0 && stdout !== '') return stdout;
+  if (!result.ok && result.interrupted) raise(`could not run ${command} in ${root}: ${result.output}`);
   if (id === undefined) return undefined;
-  const reason = result.status === 0 ? 'Git returned no output' : result.stderr?.trim() || `Git exited with status ${result.status}`;
+  const reason = result.ok ? 'Git returned no output' : result.output || 'Git exited without a diagnostic';
   return raise(`the repository ${JSON.stringify(id)} of the product stands in ${root}, and git could not read it: ${command} failed: ${reason}`);
 }
