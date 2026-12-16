@@ -61,7 +61,7 @@ export function AgentJournalSection({ context, entity }: {
 }): ReactElement {
   const { t } = useTranslation();
   const journal = context.data as Journal | null | undefined;
-  if (journal == null) return <Paragraph>{t('journal.pageUnavailable')}</Paragraph>;
+  if (journal == null) return <Paragraph role="status" tone="muted">{t('journal.pageUnavailable')}</Paragraph>;
   const runLink = (label: string, run: string | undefined, current: boolean) => {
     if (entity === undefined) return null;
     const href = context.base + entityJournalAddress(entity.kind, entity.id, run);
@@ -98,7 +98,7 @@ export function AgentJournalSection({ context, entity }: {
                 <ListItem key={question.id} data-journal="question-card">
                   <InlineGroup>
                     <TextLink href={href} {...follow(context.open, href)}>{question.text}</TextLink>
-                    <Badge>{t(question.response === null ? 'journal.open' : 'journal.answered')}</Badge>
+                    <Badge variant={question.response === null ? 'key' : 'code'}>{t(question.response === null ? 'journal.open' : 'journal.answered')}</Badge>
                     {question.askedByAgent ? <Metadata data-journal="agent-question">{t('journal.agentWords')}</Metadata> : null}
                   </InlineGroup>
                   {question.response === null ? null : <Paragraph data-journal="response">{question.response}</Paragraph>}

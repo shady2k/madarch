@@ -35,6 +35,7 @@ export function ConnectionBanner({ lastDataAt, refreshFailed = false }: { readon
   const dataTime = lastDataAt === null ? null : new Date(lastDataAt).toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' });
   return (
     <Alert
+      variant={connection.offline || showingRefreshFailure ? 'warning' : 'default'}
       space={{ bottom: 4 }}
       role="status"
       aria-live="polite"

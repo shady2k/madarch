@@ -61,7 +61,7 @@ export function RunIndicator({ live, run, open }: { readonly live: boolean; read
     ? t('fillSteps.indicatorPaused')
     : t('fillSteps.indicatorRunning');
   return (
-    <ShellCompactAction icon={ActivityIcon} label={words} data-testid="run-indicator" onClick={() => open(RUNS_PAGE)} />
+    <ShellCompactAction showIcon icon={ActivityIcon} label={words} variant="outline" data-testid="run-indicator" onClick={() => open(RUNS_PAGE)} />
   );
 }
 

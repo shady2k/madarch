@@ -26,8 +26,16 @@
   --dg-ink: var(--text);
   --dg-muted: var(--text-muted);
   --dg-grid: var(--border);
-  --dg-surface: var(--bg-page);
+  --dg-surface: var(--surface-page);
   --dg-font: var(--font-sans);
+}
+
+/* The renderer draws its own plot. The kit supplies its page surface and label ink. */
+[data-chart-palette="categorical"] {
+  min-inline-size: 0;
+  border-radius: var(--radius-card);
+  background: var(--surface-page);
+  color: var(--text);
 }
 
 /* A figure that stands in a table cell or beside a value keeps the small step. */

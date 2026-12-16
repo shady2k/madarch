@@ -13,7 +13,7 @@ export function FillEntry({ open }: { readonly open: (path: string) => void }): 
   const connection = useConnection();
   return (
     <OfflineAction offline={connection.offline}>
-      <ShellCompactAction icon={PlayIcon} label={t('knowledge.fillRun.open')} data-testid="fill-entry"
+      <ShellCompactAction showIcon icon={PlayIcon} label={t('knowledge.fillRun.open')} data-testid="fill-entry"
         disabled={connection.offline} disabledReason={t('connection.actionsDisabled')} onClick={() => open(catalogueSelectionAddress())} />
     </OfflineAction>
   );

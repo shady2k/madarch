@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Alert } from './components/ui/alert.js';
+import { Alert, AlertDescription } from './components/ui/alert.js';
 import { Button } from './components/ui/button.js';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from './components/ui/card.js';
 import { ShellError, ShellContent } from './components/ui/shell.js';
-import { Stack } from './components/ui/typography.js';
+import { Form, Stack } from './components/ui/typography.js';
 import { withSpan } from './trace.js';
 import { localSignInEnabled } from '../../../src/local-sign-in.js';
 
@@ -50,7 +50,7 @@ export function SignIn({ code, next }: { readonly code: string | null; readonly 
     : local ? () => void send('/api/auth/local', {}, next)
       : undefined;
 
-  return <ShellError>
+  return <ShellError gate>
     <ShellContent>
       <Card>
         <CardHeader>
@@ -58,10 +58,12 @@ export function SignIn({ code, next }: { readonly code: string | null; readonly 
           <CardDescription>{code !== null ? t('signIn.confirm') : local ? t('signIn.local') : t('signIn.needLink')}</CardDescription>
         </CardHeader>
         {action !== undefined && <CardContent>
-          <Stack gap={2}>
-            {failed && <Alert variant="warning">{code !== null ? t('signIn.failed') : t('signIn.localFailed')}</Alert>}
-            <Button variant="default" size="default" disabled={pending} disabledReason={t('signIn.pending')} onClick={action}>{t('signIn.button')}</Button>
-          </Stack>
+          <Form aria-busy={pending || undefined} onSubmit={(event) => { event.preventDefault(); action(); }}>
+            <Stack grid gap={3}>
+              {failed && <Alert variant="problem"><AlertDescription>{code !== null ? t('signIn.failed') : t('signIn.localFailed')}</AlertDescription></Alert>}
+              <Button type="submit" variant="default" size="default" fit disabled={pending} disabledReason={t('signIn.pending')}>{t('signIn.button')}</Button>
+            </Stack>
+          </Form>
         </CardContent>}
       </Card>
     </ShellContent>

@@ -13,10 +13,23 @@ import type { Facet } from './facets.js';
 import { Input } from './input.js';
 import { NavigationCount } from './navigation.js';
 import { SegmentedChoice } from './segmented-choice.js';
+import { Skeleton } from './skeleton.js';
 
 const classOf = (markup: string): string => /class="([^"]*)"/u.exec(markup)?.[1] ?? '';
 const triggerTag = (markup: string, testId: string): string =>
   new RegExp(`<button[^>]*data-testid="${testId}"[^>]*>`, 'u').exec(markup)?.[0] ?? '';
+
+test('Skeleton hides decoration and exposes labelled loading statuses', () => {
+  expect(renderToStaticMarkup(<Skeleton shape="line" />)).toContain('aria-hidden="true"');
+
+  const status = renderToStaticMarkup(<Skeleton shape="panel" role="status" aria-label="Loading" />);
+  expect(status).toContain('role="status"');
+  expect(status).toContain('aria-label="Loading"');
+  expect(status).not.toContain('aria-hidden="true"');
+
+  expect(renderToStaticMarkup(<Skeleton role="status" />)).not.toContain('aria-hidden="true"');
+  expect(renderToStaticMarkup(<Skeleton aria-label="Loading" />)).not.toContain('aria-hidden="true"');
+});
 
 test('Button: primary is the ink plate, secondary is the raised card, both at 28px', () => {
   const primary = classOf(renderToStaticMarkup(<Button variant="default" size="default">Run</Button>));

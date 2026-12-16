@@ -24,6 +24,7 @@ export function FillKindSection({ context }: { readonly context: SectionContext 
     <Button
       variant={isAuthored ? 'outline' : 'default'}
       size="default"
+      fit
       disabled={name === null}
       disabledReason={t('prepare.noKinds')}
       aria-label={nav === undefined ? undefined : t('fillKind.ariaLabel', { kind: nav.many })}
