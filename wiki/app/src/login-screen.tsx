@@ -21,7 +21,12 @@ export function nextPath(pathname: string, search: string): string {
  * installation signs the person in with a single press — no link to paste (the local identity is
  * the machine's own, decision 0031) — and returns them to the page that asked for a session.
  */
-export function SignIn({ code, next }: { readonly code: string | null; readonly next: string }) {
+export function SignIn({ code, next, navigate = target => { window.location.replace(target); } }: {
+  readonly code: string | null;
+  readonly next: string;
+  /** Where a confirmed sign-in goes: the browser's own address bar unless a story keeps the reader in its frame. */
+  readonly navigate?: (target: string) => void;
+}) {
   const { t } = useTranslation();
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -39,7 +44,7 @@ export function SignIn({ code, next }: { readonly code: string | null; readonly 
         redirect: 'error',
       }));
       if (!response.ok) throw new Error('Sign-in refused');
-      window.location.replace(target);
+      navigate(target);
     } catch {
       setFailed(true);
       setPending(false);
