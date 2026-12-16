@@ -1,4 +1,5 @@
 import { fillAgentLaunch } from '../plugin/agent-sandbox.js';
+import { versionForDiagnostic } from '../plugin/agent-version.js';
 /**
  * The client madarch drives a coding agent with, over the Agent Client
  * Protocol (decision 0026): madarch starts one agent process, initializes the
@@ -37,6 +38,7 @@ import { fillAgentLaunch } from '../plugin/agent-sandbox.js';
  *   (madarch-tzte.38).
  */
 import { withSpan, withSpanSync } from '../obs/trace.js';
+import { log } from '../obs/log.js';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { accessSync, constants as fsConstants, readFileSync, realpathSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -52,6 +54,8 @@ export interface AcpAgentSpec {
   id: string;
   /** The program to start: a name on PATH, or a full path. */
   command: string;
+  /** Where catalogue resolution found the executable. */
+  foundIn?: 'madarch' | 'path';
   args?: readonly string[];
   /** Accounting of the adapter's optional prompt response usage. */
   usageAccounting?: AcpUsageAccounting;
@@ -376,7 +380,6 @@ export function resolveExecutable(command: string, pathValue = process.env.PATH 
     return undefined;
   });
 }
-
 
 /**
  * Normalize one `session/update` payload. A variant the protocol defines but
@@ -768,10 +771,22 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
         throw refusal;
       }
       const info = answer.agentInfo;
-      if (profile !== undefined && info?.version !== profile.version) {
-        await connection.close();
-        const message = `Fill profile refused for ${spec.id} (${executable}): the adapter did not report verified version ${profile.version}.`;
-        throw new AcpSessionOpenError(message, message);
+      if (profile !== undefined) {
+        const source = spec.foundIn === 'madarch' ? "madarch's adapter folder" : spec.foundIn === 'path' ? 'PATH' : 'an explicit command';
+        const version = info?.version;
+        const reported = versionForDiagnostic(version);
+        const diagnostic = {
+          agent: spec.id, executable: redactAcpText(executable, secrets), source, requiredVersion: profile.version,
+          reportedVersion: reported === null ? null : redactAcpText(reported, secrets),
+          loadSession: answer.agentCapabilities?.loadSession === true,
+        };
+        if (version !== profile.version) {
+          const message = `Fill profile refused for ${spec.id} (${diagnostic.executable} from ${source}): requires ${profile.version}; initialize reported ${diagnostic.reportedVersion ?? 'no usable version'}.`;
+          log.warn('ACP fill sandbox handshake refused', diagnostic);
+          await connection.close();
+          throw new AcpSessionOpenError(message, message);
+        }
+        log.info('ACP fill sandbox handshake verified', diagnostic);
       }
       const result: AcpInitializeResult = {
         protocolVersion: answer.protocolVersion,

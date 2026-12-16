@@ -197,6 +197,26 @@ test('the home keeps a product whose manifest did not move, and opens one whose 
   expect(JSON.stringify(await page.json())).toContain('The saved body.');
 }, 40_000);
 
+test('the authorized agents endpoint reports the selected standalone OMP version and source', async () => {
+  root = mkdtempSync(join(tmpdir(), 'madarch-daemon-agent-version-'));
+  const home = join(root, 'products');
+  const bin = join(root, 'bin');
+  const adapter = join(bin, 'omp');
+  mkdirSync(home);
+  mkdirSync(bin);
+  product(home, 'alpha', 'alpha-id');
+  writeFileSync(adapter, '#!/bin/sh\n[ "$1" = --version ] || exit 2\nprintf "%s\\n" omp/19.5.1\n', { mode: 0o700 });
+  server = await startServer({ productHome: home, appFolder: appDist(root), port: 0,
+    env: { ...process.env, MADARCH_HOME: join(root, 'account'), PATH: `${bin}:${process.env.PATH ?? ''}` } });
+  const signedFetch = await browserSession(server.url, home);
+  const response = await signedFetch('/products/alpha/api/agents');
+  expect(response.status).toBe(200);
+  const body = await response.json() as { agents: { id: string }[] };
+  expect(body.agents.find(({ id }) => id === 'omp')).toMatchObject({
+    installed: true, where: adapter, foundIn: 'path', version: '19.5.1',
+  });
+});
+
 test('a doubled slash under a product mount opens the same app address', async () => {
   root = mkdtempSync(join(tmpdir(), 'madarch-daemon-slashes-'));
   const home = join(root, 'products'); mkdirSync(home);

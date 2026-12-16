@@ -377,7 +377,7 @@ export function createKnowledgePart(
         })),
       };
     }),
-    agents: guarded('list the agents', async () => ({ response: json(200, { agents: product.agentOffers(), chosen: product.chosenAgent() }) })),
+    agents: guarded('list the agents', async () => ({ response: json(200, { agents: await product.agentOffers(), chosen: product.chosenAgent() }) })),
     chooseAgent: guarded('choose the agent', async (request) => {
       const crossSite = foreign(request);
       if (crossSite !== undefined) return refused(403, { message: crossSite });

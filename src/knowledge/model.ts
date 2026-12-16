@@ -229,6 +229,8 @@ export interface AgentOffer {
   authDetail: string;
   /** Where the adapter's program was found when it is installed; null when it is not installed or cannot be resolved. */
   where: string | null;
+  /** Whether the resolved executable came from madarch's install or PATH. */
+  foundIn: 'madarch' | 'path' | null;
   /** The version madarch can read from the installed adapter; null when it cannot read one. */
   version: string | null;
   /** What installing the adapter fetches, when it is not installed; null when installed or nothing is offered. */

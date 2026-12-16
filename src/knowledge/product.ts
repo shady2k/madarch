@@ -85,7 +85,7 @@ import { previewStagesFill } from '../product/fill-stages.js';
 import { describeFillPlan, fillPlanView, prepareFillAdmission, type ConfirmableFillPlan, type FillPlanView } from './fill-plan.js';
 import { fillStepKey } from './fill-steps.js';
 import { readFillTargets } from './fill-targets.js';
-import { configuredPluginAgent, savedWritingAgent, pluginAgentOptions, fillAdapterRevision, adapterOf, readAgentSettings, installAdapter, offers, queryAgentChoices, WRITER_AGENTS, WRITER_BOUNDS } from './agents.js';
+import { configuredPluginAgent, savedWritingAgent, pluginAgentOptions, fillAdapterRevision, adapterOf, readAgentSettings, installAdapter, offers, offersWithVersions, queryAgentChoices, WRITER_AGENTS, WRITER_BOUNDS } from './agents.js';
 import { DEFAULT_EDITORIAL_REQUESTS_PER_PAGE, MAX_EDITORIAL_REQUESTS } from '../knowledge/editorial.js';
 import { isModelRole, modelPair, resolveModelRoles, type ModelAssignments, type ModelPair, type ModelRole, type ModelRoleView } from './model-roles.js';
 import type { AgentChoices, AgentPreferences } from '../fill/acp-choices.js';
@@ -2901,8 +2901,8 @@ export class KnowledgeProduct {
     return { ok: true, chosen: this.chosenAgent()! };
   }
 
-  agentOffers(): AgentOffer[] {
-    return offers(this.env);
+  agentOffers(): Promise<AgentOffer[]> {
+    return offersWithVersions(this.env);
   }
 
   /**
@@ -2925,7 +2925,7 @@ export class KnowledgeProduct {
     }
     const entry = adapterOf(id);
     if (entry === undefined) return { ok: false, status: 400, message: `"agent" is ${JSON.stringify(id)}: madarch offers claude-code and codex` };
-    const offer = this.agentOffers().find((candidate) => candidate.id === id)!;
+    const offer = offers(this.env).find((candidate) => candidate.id === id)!;
     if (!offer.installed) {
       if (!install) return { ok: false, status: 409, message: `the ${entry.label} adapter is not installed: say yes to install it into ${offer.install?.kind === 'npm' ? offer.install.folder : 'madarch\'s agents folder'}` };
       if (this.installing !== undefined) return { ok: false, status: 409, message: 'an adapter is being installed; wait for it to end' };
@@ -2968,7 +2968,7 @@ export class KnowledgeProduct {
     }
     const entry = adapterOf(id);
     if (entry === undefined) return { ok: false, status: 400, message: `"agent" is ${JSON.stringify(id)}: madarch offers claude-code, codex, opencode and omp` };
-    const offer = this.agentOffers().find((candidate) => candidate.id === id)!;
+    const offer = offers(this.env).find((candidate) => candidate.id === id)!;
     if (!offer.installed) {
       if (!install) return { ok: false, status: 409, message: `the ${entry.label} adapter is not installed: say yes to install it into ${offer.install?.kind === 'npm' ? offer.install.folder : 'madarch\'s agents folder'}` };
       if (this.installing !== undefined) return { ok: false, status: 409, message: 'an adapter is being installed; wait for it to end' };
