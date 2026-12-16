@@ -22,7 +22,7 @@ export const CardHeader = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivEleme
 });
 
 export const CardTitle = forwardRef<HTMLHeadingElement, HTMLAttributes<HTMLHeadingElement>>(function CardTitle({ className, ...props }, ref) {
-  return <h3 ref={ref} className={cn('!m-0 text-[length:var(--fs-h3)] font-semibold leading-[var(--fs-h3-line)]', className)} {...props} />;
+  return <h3 ref={ref} className={cn('!m-0 text-[length:var(--fs-h3)] font-semibold leading-[var(--fs-h3-line)] [font-family:var(--font-serif)]', className)} {...props} />;
 });
 
 export const CardDescription = forwardRef<HTMLParagraphElement, HTMLAttributes<HTMLParagraphElement>>(function CardDescription({ className, ...props }, ref) {

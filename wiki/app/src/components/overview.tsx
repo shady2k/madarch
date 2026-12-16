@@ -12,8 +12,9 @@ import { useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, AlertDescription, AlertTitle } from './ui/alert.js';
 import { Button } from './ui/button.js';
+import { Badge } from './ui/badge.js';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card.js';
-import { INLINE_ALIGN, InlineGroup, Paragraph, Stack, TextLink } from './ui/typography.js';
+import { InlineGroup, Paragraph, Stack, TextLink } from './ui/typography.js';
 import {
   planKindsOf, readProblemsCount, useScopedChange, useCommandRead,
   type FillPlanView, type ProblemsCount,
@@ -65,35 +66,66 @@ export function ProductOverviewSection({ context }: { readonly context: SectionC
   const lastWords = frameRun.run === null ? undefined : latestEventWords(frameRun.run, labelOf, pluginName, t);
   const failed = last !== undefined && last.phase === 'failed';
   const incomplete = status.data?.filled === true && status.data.incomplete === true && !live && !failed;
+  const fillBadge = fillState === 'unknown'
+    ? { variant: 'outline' as const, word: t('overview.fillUnknownLabel') }
+    : fillState === 'none'
+      ? { variant: 'outline' as const, word: t('overview.fillNone') }
+      : failed
+        ? { variant: 'attention' as const, word: t('overview.fillFailed') }
+        : running !== undefined
+          ? { variant: 'proc' as const, word: t('overview.fillRunning') }
+          : { variant: 'code' as const, word: t('overview.fillLabel') };
   return (
     <Stack data-testid="product-overview">
       <Card>
         <CardHeader><CardTitle>{t('overview.title')}</CardTitle></CardHeader>
         <CardContent>
-          <Stack>
-            {/* The product's own page is written by an agent or a person; until then the home says so rather than nothing. */}
-            <Paragraph data-testid="overview-description">{t('overview.description')}</Paragraph>
-            <InlineGroup align={INLINE_ALIGN.baseline}>
-              <TextLink href={context.base + '/p/problems'} onClick={(event) => { event.preventDefault(); context.open('/p/problems'); }} data-testid="overview-problems">
-                {problemsText}
-              </TextLink>
-              {fillState === 'unknown' ? <Paragraph data-testid="overview-fill-unknown">{t('overview.fillUnknown')}</Paragraph> : fillState === 'none' ? <Paragraph data-testid="overview-no-fill">{t('overview.noFill')}</Paragraph> : (
-                <TextLink href={context.base + runAddress(last!.runId)} onClick={(event) => { event.preventDefault(); context.open(runAddress(last!.runId)); }} data-testid="overview-last-fill">
-                  {t('overview.lastFill', { when: momentWords(last!.startedAt, language), count: last!.totalUnits, duration: durationWords(last!.elapsedMs, language) })}
-                </TextLink>
-              )}
-            </InlineGroup>
-            {running === undefined ? null : (
-              <Stack data-testid="overview-fill-running">
-                <Paragraph data-testid="overview-fill-counts">{t(running.phase === 'paused' ? 'navigation.runPaused' : 'navigation.runGoing', {
-                  done: running.publishedUnits, total: 'units' in running ? running.units.length : running.totalUnits,
-                })}</Paragraph>
-                {lastWords === undefined ? null : <Paragraph data-testid="overview-fill-last">{lastWords}</Paragraph>}
-              </Stack>
-            )}
-          </Stack>
+          {/* The product's own page is written by an agent or a person; until then the home says so rather than nothing. */}
+          <Paragraph data-testid="overview-description">{t('overview.description')}</Paragraph>
         </CardContent>
       </Card>
+      <Stack layout="metrics">
+        <Card data-testid="overview-problems-card">
+          <CardHeader>
+            <InlineGroup flush gapX={2} gapY={1}>
+              <Badge variant="attention">{t('knowledge.facets.attention')}</Badge>
+            </InlineGroup>
+            <CardTitle>{t('overview.problemsLabel')}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <TextLink href={context.base + '/p/problems'} onClick={(event) => { event.preventDefault(); context.open('/p/problems'); }} data-testid="overview-problems">
+              {problemsText}
+            </TextLink>
+          </CardContent>
+        </Card>
+        <Card data-testid="overview-fill-card">
+          <CardHeader>
+            <InlineGroup flush gapX={2} gapY={1}>
+              <Badge variant={fillBadge.variant}>{fillBadge.word}</Badge>
+            </InlineGroup>
+            <CardTitle>{t('overview.fillLabel')}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <Stack>
+              {fillState === 'unknown' ? <Paragraph data-testid="overview-fill-unknown">{t('overview.fillUnknown')}</Paragraph> : fillState === 'none' ? <Paragraph data-testid="overview-no-fill">{t('overview.noFill')}</Paragraph> : (
+                <Paragraph>
+                  <TextLink href={context.base + runAddress(last!.runId)} onClick={(event) => { event.preventDefault(); context.open(runAddress(last!.runId)); }} data-testid="overview-last-fill">
+                    {t('overview.lastFill', { when: momentWords(last!.startedAt, language), count: last!.totalUnits, duration: durationWords(last!.elapsedMs, language) })}
+                  </TextLink>
+                </Paragraph>
+              )}
+              {running === undefined ? null : (
+                <Stack data-testid="overview-fill-running">
+                  <Paragraph data-testid="overview-fill-counts">{t(running.phase === 'paused' ? 'navigation.runPaused' : 'navigation.runGoing', {
+                    done: running.publishedUnits, total: 'units' in running ? running.units.length : running.totalUnits,
+                  })}</Paragraph>
+                  {lastWords === undefined ? null : <Paragraph data-testid="overview-fill-last">{lastWords}</Paragraph>}
+                </Stack>
+              )}
+            </Stack>
+          </CardContent>
+        </Card>
+      </Stack>
       {!failed || last === undefined || dismissed === last.runId ? null : (
         <Alert variant="problem" data-testid="overview-fill-failed">
           <AlertTitle>{t('knowledge.fillRun.failed')}</AlertTitle>

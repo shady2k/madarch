@@ -325,7 +325,6 @@
   }
 }
 
-/* The reading content keeps its own measure inside the scrolling page. */
 .shell-document {
   box-sizing: border-box;
   width: 100%;
@@ -444,6 +443,7 @@
 }
 
 main h1 {
+  font-family: var(--font-serif);
   font-size: var(--fs-h1);
   line-height: var(--fs-h1-line);
   font-weight: 600;
@@ -454,6 +454,7 @@ main h1 {
 
 /* 4.2 The heading ladder: weight and one step of size carry the levels (ALX-3062). */
 main h2 {
+  font-family: var(--font-serif);
   font-size: var(--fs-h2);
   line-height: var(--fs-h2-line);
   font-weight: 600;
@@ -462,6 +463,7 @@ main h2 {
 }
 
 main h3 {
+  font-family: var(--font-serif);
   font-size: var(--fs-h3);
   line-height: var(--fs-h3-line);
   font-weight: 600;
@@ -2512,7 +2514,7 @@ a.graph-diagram-element-label:hover {
 /* The page's head: the title and the kind's badge on one baseline, 10px apart, and the source line under both. */
 .page-headline { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
 .page-headline > h1 { margin-block-end: 0; }
-[data-testid="page-kind"] { height: 22px; padding: 0 8px; font-size: var(--fs-small); font-weight: 500; color: var(--text-secondary); }
+[data-testid="page-kind"] { height: 22px; padding: 0 8px; font-size: var(--fs-small); font-weight: 500; }
 
 /* The source line is prose about the value, not a pill: one quiet 12.5px run with the links underlining only on hover. */
 .provenance-line { color: var(--text-muted); }
@@ -2866,6 +2868,49 @@ ul.ui-plain-list, ul.ui-plain-list > li { list-style: none; padding-left: 0; }
 
 .dg-erd-frame { overflow: hidden; }
 .dg-erd-frame .dg-iframe { max-height: none; }
+
+/* ---- v4 overview / entity card surfaces (Iteration 3) ------------------------------------------------ */
+/* A home fact card's number is a metric, not prose: one serif figure with tabular digits on the kit's card. */
+[data-testid="fact-number"] {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 34px;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+/* The row owns the full separator. Subgrid keeps the terms aligned across rows. */
+.ui-definition-list-ruled > .ui-definition-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+  row-gap: 2px;
+  padding-block: 7px;
+  border-block-end: 1px solid var(--border-subtle);
+}
+.ui-definition-list-ruled > .ui-definition-row > :is(dt, dd) {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+.ui-definition-list-ruled > .ui-definition-row > dt {
+  color: var(--text-secondary);
+  font-size: var(--fs-small);
+}
+
+/* Relations and facts stay on the sheet's own scroll: each list reads as a calm block, never a second scroll area. */
+main [data-testid="relation-group"] + [data-testid="relation-group"] {
+  margin-block-start: 18px;
+}
+main [data-testid="relation-group"] h2 {
+  margin-block: 14px 6px;
+}
+main [data-testid="relation-group"] .ui-table-wrap {
+  max-block-size: none;
+}
 
 /* ---- The entity catalogue's master-detail page (ALX-3088) -------------------------------------------- */
 /* One panel of filters across the width, stuck to the top of the page's own scrolling area: the page scrolls under it,

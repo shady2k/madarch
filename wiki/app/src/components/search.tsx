@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { command, CommandError } from './command.js';
 import type { Navigation } from '../client.js';
+import { Alert, AlertDescription } from './ui/alert.js';
 import { Button } from './ui/button.js';
 import { FilterBar, FilterField } from './ui/filter-bar.js';
 import { Input } from './ui/input.js';
@@ -169,7 +170,7 @@ function SearchPageSection({ context }: { readonly context: SectionContext }): R
   return (
     <Stack>
       <Metadata>{t('knowledge.searchResults')}</Metadata>
-      {answer?.failure === undefined ? null : <Paragraph role="alert">{answer.failure}</Paragraph>}
+      {answer?.failure === undefined ? null : <Alert variant="problem" data-testid="search-failure"><AlertDescription>{answer.failure}</AlertDescription></Alert>}
       {answer?.groups === undefined ? null : groups.length === 0 ? <Paragraph>{t('knowledge.searchEmpty', { text: words })}</Paragraph> : <GroupsOf groups={groups} base={context.base} open={context.open} testId={RESULTS_CONTROL.testId} />}
     </Stack>
   );
@@ -201,7 +202,7 @@ function SearchField({ context }: { readonly context: SectionContext }): ReactEl
         </FilterField>
         <Button variant="default" size="sm" onClick={() => { void ask(); }}>{t('knowledge.searchButton')}</Button>
       </FilterBar>
-      {failed === undefined ? null : <Paragraph>{failed}</Paragraph>}
+      {failed === undefined ? null : <Alert variant="problem" data-testid="search-failure"><AlertDescription>{failed}</AlertDescription></Alert>}
       {groups === undefined ? null : (groups.length === 0 ? <Paragraph>{t('knowledge.searchEmpty')}</Paragraph> : <GroupsOf groups={groups} base={context.base} open={context.open} />)}
     </Stack>
   );

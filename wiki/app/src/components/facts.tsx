@@ -77,7 +77,7 @@ export function FactsSection({ context }: { readonly context: SectionContext }):
   const firstAlert = drawn.findIndex(row => row.warning || row.disputed);
   return <>
     {proof.length === 0 || firstAlert >= 0 ? null : <InlineGroup><Provenance parts={proof} context={context} /></InlineGroup>}
-    <DefinitionList columns data-testid="facts">
+    <DefinitionList columns ruled data-testid="facts">
       {drawn.map((row, index) => row.warning ? (
         // The incomplete-schema warning is the row itself: one strip across the whole width of the facts, its label inside
         // it, instead of a term column with a warning beside it (ALX-3062).
@@ -91,7 +91,7 @@ export function FactsSection({ context }: { readonly context: SectionContext }):
           </DefinitionValue>
         </DefinitionRow>
       ) : (
-        <Fragment key={`${row.label}-${index}`}>
+        <DefinitionRow key={`${row.label}-${index}`}>
           <DefinitionTerm>{row.label}</DefinitionTerm>
           <DefinitionValue data-testid="fact-value">
             {row.empty ? '—' : row.href === undefined
@@ -104,7 +104,7 @@ export function FactsSection({ context }: { readonly context: SectionContext }):
               </Alert>
             ) : null}
           </DefinitionValue>
-        </Fragment>
+        </DefinitionRow>
       ))}
     </DefinitionList>
   </>;

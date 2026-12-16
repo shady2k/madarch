@@ -15,7 +15,7 @@ import {
   NavigationCount, NavigationFooter, NavigationGroup, NavigationGroupTrigger, NavigationHeading,
   NavigationLabel, NavigationLink, NavigationPending, NavigationScroll, NavigationSection, NavigationSubheading,
 } from './components/ui/navigation.js';
-import type { Facet } from './components/ui/facets.js';
+import { facetForGroup } from './components/ui/facets.js';
 import {
   ShellActions, ShellBrandLink, ShellCollapseButton, ShellLanguageButton, ShellMenuButton, ShellNavigationSheet,
   ShellProduct, ShellProductLink, ShellProductMenuButton, ShellRoleButton, ShellRoleLabel, ShellSearchHint,
@@ -64,17 +64,6 @@ interface PurposeNode {
   readonly kinds: readonly NavigationKind[];
 }
 
-// Manifest purposes and group roots with a matching facet. Product-defined names use the neutral count.
-const navigationFacets: Readonly<Partial<Record<string, Facet>>> = {
-  architecture: 'arch', structure: 'arch', code: 'code', data: 'code',
-  operations: 'proc', delivery: 'proc', history: 'proc',
-  strategy: 'key', understand: 'key', requirements: 'key',
-  quality: 'attention', security: 'attention', privacy: 'attention', resilience: 'attention',
-};
-
-function facetOf(name: string | null): Facet | undefined {
-  return name === null ? undefined : navigationFacets[name.split('.')[0] ?? ''];
-}
 
 /** The word a group or a kind is drawn with in the reader's language, else English, else its name. */
 function word(labels: Readonly<Record<string, string>> | null, fallback: string, language: string): string {
@@ -172,7 +161,7 @@ export function FrameNavigation({ navigation, base, path, open, tasks, role, pro
     return (
       <NavigationLink icon={FileTextIcon} key={kind.kind} active={here(address)} empty={kind.count === 0} depth={depth} data-testid="nav-kind" data-empty={kind.count === 0 ? 'true' : 'false'} data-changed={changed?.has(kind.kind) ? 'true' : undefined} {...link(address)}>
         <NavigationLabel>{kind.many}</NavigationLabel>
-        <NavigationCount facet={facetOf(kind.group) ?? facetOf(kind.purpose)} data-testid="nav-count">
+        <NavigationCount facet={facetForGroup(kind.group) ?? facetForGroup(kind.purpose)} data-testid="nav-count">
           {kind.count}
           {grownOf(kind) > 0 ? <NavigationPending title={t('knowledge.pendingCount', { count: grownOf(kind) })} data-testid="nav-pending">{`+${String(grownOf(kind))}`}</NavigationPending> : null}
         </NavigationCount>
@@ -217,7 +206,7 @@ export function FrameNavigation({ navigation, base, path, open, tasks, role, pro
             <NavigationGroup key={key} data-nav-group={node.group?.name ?? ''}>
               <NavigationGroupTrigger icon={FolderIcon} open={open} empty={node.total === 0} data-empty={node.total === 0 ? 'true' : 'false'} onClick={() => { setOpened({ ...opened, [key]: !open }); }} data-testid="nav-group">
                 <NavigationLabel>{node.group === null ? t('knowledge.groupOther') : word(node.group.short ?? node.group.labels, node.group.name, language)}</NavigationLabel>
-                <NavigationCount facet={facetOf(node.group?.name ?? null)} data-testid="nav-group-count">{node.total}</NavigationCount>
+                <NavigationCount facet={facetForGroup(node.group?.name ?? null)} data-testid="nav-group-count">{node.total}</NavigationCount>
               </NavigationGroupTrigger>
               {open ? (
                 <>
@@ -226,7 +215,7 @@ export function FrameNavigation({ navigation, base, path, open, tasks, role, pro
                     <NavigationGroup key={subgroup.group.name} data-nav-subgroup={subgroup.group.name} data-testid="nav-subgroup">
                       <NavigationSubheading icon={FolderIcon} empty={subgroup.kinds.every((kind) => kind.count === 0)} data-empty={subgroup.kinds.every((kind) => kind.count === 0) ? 'true' : 'false'}>
                         <NavigationLabel>{word(subgroup.group.short ?? subgroup.group.labels, subgroup.group.name, language)}</NavigationLabel>
-                        <NavigationCount facet={facetOf(subgroup.group.name)} data-testid="nav-subgroup-count">{subgroup.kinds.reduce((sum, kind) => sum + kind.count, 0)}</NavigationCount>
+                        <NavigationCount facet={facetForGroup(subgroup.group.name)} data-testid="nav-subgroup-count">{subgroup.kinds.reduce((sum, kind) => sum + kind.count, 0)}</NavigationCount>
                       </NavigationSubheading>
                       {subgroup.kinds.map((kind) => kindLink(kind, 2))}
                     </NavigationGroup>
