@@ -1,4 +1,5 @@
 import { fillAgentLaunch } from '../plugin/agent-sandbox.js';
+import { versionForDiagnostic } from '../plugin/agent-version.js';
 /**
  * The client madarch drives a coding agent with, over the Agent Client
  * Protocol (decision 0026): madarch starts one agent process, initializes the
@@ -379,7 +380,6 @@ export function resolveExecutable(command: string, pathValue = process.env.PATH 
     return undefined;
   });
 }
-
 
 /**
  * Normalize one `session/update` payload. A variant the protocol defines but
@@ -774,14 +774,14 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
       if (profile !== undefined) {
         const source = spec.foundIn === 'madarch' ? "madarch's adapter folder" : spec.foundIn === 'path' ? 'PATH' : 'an explicit command';
         const version = info?.version;
-        const reported = typeof version === 'string' && /^\d[0-9A-Za-z.+-]{0,63}$/.test(version)
-          ? redactAcpText(version, secrets) : null;
+        const reported = versionForDiagnostic(version);
         const diagnostic = {
           agent: spec.id, executable: redactAcpText(executable, secrets), source, requiredVersion: profile.version,
-          reportedVersion: reported, loadSession: answer.agentCapabilities?.loadSession === true,
+          reportedVersion: reported === null ? null : redactAcpText(reported, secrets),
+          loadSession: answer.agentCapabilities?.loadSession === true,
         };
         if (version !== profile.version) {
-          const message = `Fill profile refused for ${spec.id} (${diagnostic.executable} from ${source}): requires ${profile.version}; initialize reported ${reported ?? 'no usable version'}.`;
+          const message = `Fill profile refused for ${spec.id} (${diagnostic.executable} from ${source}): requires ${profile.version}; initialize reported ${diagnostic.reportedVersion ?? 'no usable version'}.`;
           log.warn('ACP fill sandbox handshake refused', diagnostic);
           await connection.close();
           throw new AcpSessionOpenError(message, message);

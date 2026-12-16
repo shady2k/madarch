@@ -12,7 +12,6 @@
 import { withSpanSync, withSpan } from '../obs/trace.js';
 import path from 'node:path';
 import { mkdirSync, readFileSync, realpathSync } from 'node:fs';
-import { execFile } from 'node:child_process';
 import { ACP_ADAPTERS, acpAdapterBinFolder, acpAgentFolder, acpAuthState, acpInstallOffer, acpLaunchArgsOf, acpLaunchOf, resolveAcpLaunch, type AcpAdapterCatalogueEntry } from '../fill/acp-probe.js';
 import { installAcpAdapter } from '../fill/acp-install.js';
 import { DEFAULT_STAGE_LIMITS } from '../fill/stage.js';
@@ -20,6 +19,7 @@ import { homeFromEnv, scratchBase, type DraftEnv } from '../product/home.js';
 import { DEFAULT_UNIT_BOUNDS, MAX_DOMAINS } from '../knowledge/units.js';
 import { DEFAULT_EDITORIAL_REQUESTS_PER_PAGE } from '../knowledge/editorial.js';
 import { connectAcpAgent, FILL_ACP_INTEGRATION_REVISION } from '../fill/acp.js';
+import { readOmpExecutableVersion } from '../plugin/agent-version.js';
 import { choicesOf, type AgentChoices, type AgentPreferences } from '../fill/acp-choices.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import type { UnitAgent } from '../knowledge/units.js';
@@ -90,15 +90,7 @@ export async function offersWithVersions(env: DraftEnv): Promise<AgentOffer[]> {
   const agents = offers(env);
   const omp = agents.find((offer) => offer.id === 'omp');
   if (omp?.where == null || omp.version !== null) return agents;
-  const executable = omp.where;
-  omp.version = await new Promise<string | null>((resolve) => {
-    execFile(executable, ['--version'], {
-      encoding: 'utf8', env: { PATH: searchPathOf(adapterOf('omp')!, env), NO_COLOR: '1' },
-      timeout: 2_000, killSignal: 'SIGKILL', maxBuffer: 4096,
-    }, (error, stdout) => {
-      resolve(error === null ? /^omp\/(\d+\.\d+\.\d+(?:[-+][\w.-]+)*)$/.exec(stdout.trim())?.[1] ?? null : null);
-    });
-  });
+  omp.version = await readOmpExecutableVersion(omp.where, searchPathOf(adapterOf('omp')!, env));
   return agents;
 }
 
