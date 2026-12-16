@@ -201,8 +201,13 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       evidence: facts.vertices[0].evidence, factId: bad.factId,
     }] });
     const replay = await invoke('submit', facts);
+    const later = original.data.items.find(item => item.list === 'vertices' && item.index === 3);
+    const delayed = await invoke('submit', { vertices: [{
+      kind: 'domain', key: { name: 'Delayed' }, values: { description: 'An independently corrected fact.' },
+      evidence: facts.vertices[0].evidence, factId: later.factId,
+    }] });
     const closing = await invoke('submit', { end });
-    submission = { original: original.data, correction: correction.data, replay: replay.data, closing: closing.data };
+    submission = { original: original.data, correction: correction.data, replay: replay.data, delayed: delayed.data, closing: closing.data };
   } else {
     const result = await submitFixtureFacts(mode === 'none' ? { end: { state: 'complete' } } : answer);
     if (result.failed) throw new Error(result.text);
@@ -695,13 +700,15 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
       if (!run.ok) return;
       expect(run.state, JSON.stringify((await readProgress(owner, run.runId)).filter(event => event.kind === 'unit-failed'))).toBe('succeeded');
       const turns = readFileSync(f.record, 'utf8').trim().split('\n').map(line => JSON.parse(line));
-      const { original, correction, replay, closing } = turns.find(turn => turn.task.kind === 'domain').submission;
+      const { original, correction, replay, delayed, closing } = turns.find(turn => turn.task.kind === 'domain').submission;
       const correctedId = original.items[2].factId;
+      const delayedId = original.items[3].factId;
       expect(typeof correctedId).toBe('string');
       expect(original.items[2]).toMatchObject({ status: 'rejected', path: '/vertices/2' });
       expect(original.items.find((item: { list: string; index: number }) => item.list === 'vertices' && item.index === 6)).toMatchObject({ status: 'rejected', code: 'CONFLICT' });
       expect(correction.items[0]).toMatchObject({ status: 'accepted', factId: correctedId, uid: expect.any(String) });
       expect(replay).toEqual(original);
+      expect(delayed.items[0]).toMatchObject({ factId: delayedId, status: 'accepted' });
       const detail = await readFillRunDetail(owner, run.runId, {
         detail: true, now: Date.now(), pluginExecutors: new Map([['agent-fill', 'agent']]),
       });
@@ -709,13 +716,16 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
       const history = timeline.find(step => step.unitId === 'plugin-turns/agent-fill:domain')?.submissionHistory;
       const versions = history?.filter(item => item.factId === correctedId);
       expect(versions?.map(item => item.status)).toEqual(['rejected', 'accepted']);
+      const laterVersions = history?.filter(item => item.factId === delayedId);
+      expect(laterVersions?.map(item => item.status)).toEqual(['rejected', 'accepted']);
+      expect(laterVersions![1]!.confirmationOrder).toBeGreaterThan(versions![1]!.confirmationOrder);
       expect(versions?.map(item => Object.keys(item).sort())).toEqual(Array.from({ length: 2 }, () =>
         ['confirmationOrder', 'factId', 'generation', 'index', 'list', 'status']));
       expect(closing.end).toBe('partial');
       const domains = await executeGraphql(owner, { manifest: declarations.manifest, folder: f.product }, { query: '{ allDomain(first: 10, orderBy: [{field: name}]) { edges { node { name domainCoversFolder { totalCount } } } } }' });
       expect(domains.status).toBe(200);
       const domainRows = (domains.body as { data: { allDomain: { edges: { node: { name: string; domainCoversFolder: { totalCount: number } } }[] } } }).data.allDomain.edges.map((edge) => edge.node);
-      expect(domainRows.map((row) => row.name)).toEqual(['Existing', 'Identity', 'Orders', 'Recovered']);
+      expect(domainRows.map((row) => row.name)).toEqual(['Delayed', 'Existing', 'Identity', 'Orders', 'Recovered']);
       expect(domainRows.reduce((count, row) => count + row.domainCoversFolder.totalCount, 0)).toBe(2);
       const unit = run.units.find(row => row.unitId === 'plugin-turns/agent-fill:domain')!;
       const unitUid = await owner.transaction('snapshot', tx => readUnitGraphUidIn(tx, unit.unitId, unit.generation));
@@ -727,7 +737,7 @@ describe('the agent fill reads the graph through the madarch CLI', () => {
       expect(new Set(answers.map(answer => answer.requestId)).size).toBe(answers.length);
       expect(new Set(answers.map(answer => answer.confirmationOrder)).size).toBe(answers.length);
       const items = answers.flatMap(answer => answer.items);
-      expect(items.filter(item => item.status === 'accepted')).toHaveLength(5);
+      expect(items.filter(item => item.status === 'accepted')).toHaveLength(6);
       expect(items).toContainEqual(expect.objectContaining({ status: 'accepted', factId: expect.any(String), uid: expect.any(String) }));
       expect(items).toContainEqual(expect.objectContaining({ status: 'rejected', factId: expect.any(String) }));
     } finally {
