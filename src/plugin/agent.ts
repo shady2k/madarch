@@ -341,6 +341,7 @@ export class PluginAgentBridge {
           const cut = this.options.breaker?.stop();
           if (cut !== undefined) throw new UnitBoundStop(cut.bound === 'budget-pause' ? 'pause' : 'loop', cut.message);
         };
+        let promptSent = false;
         const runPrompt = async () => {
           for (;;) {
             checkBounds();
@@ -359,6 +360,7 @@ export class PluginAgentBridge {
               const notice = [meter?.wrapNotice(), this.options.notice?.()].filter((one): one is string => one !== undefined).join('\n\n');
               const asked = notice === '' ? text : `${text}\n\n${notice}`;
               recovery?.startingPrompt();
+              promptSent = true;
               const pending = meter?.runTurn(session, asked, {
                 model, sessionIdentity: meterIdentity, sessionId: session.sessionId, resumedSession, signal: controller.signal,
                 ...(this.options.adapter.usageAccounting === undefined ? {} : { accounting: this.options.adapter.usageAccounting }),
@@ -387,7 +389,7 @@ export class PluginAgentBridge {
             problems: [...submitted.problems], end: { state: 'partial', cause } };
         };
         const turn = await runPrompt().catch(error => {
-          if (!(error instanceof AcpConnectionLost) && !(error instanceof UnitBoundStop) && !controller.signal.aborted) throw error;
+          if (!promptSent || (!(error instanceof AcpConnectionLost) && !(error instanceof UnitBoundStop) && !controller.signal.aborted)) throw error;
           const submitted = interruptedResult(this.options.breaker?.stop()?.message ?? 'The agent turn was interrupted.');
           if (submitted === undefined) throw error;
           exchange?.cancelled();

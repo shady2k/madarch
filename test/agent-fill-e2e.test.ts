@@ -406,7 +406,7 @@ ${stdout.slice(-4_000)}`);
     }
     const { run } = await (await browserFetch(`${server.url}/api/fill-runs/${runId}`)).json();
     if (!pluginsOnly) expect(run, logs.join('\n')).toMatchObject({ executor: choice });
-    if (retries === undefined) expect(run.state, logs.join('\n')).toBe('succeeded');
+    if (retries === undefined) expect(run.state, [...logs, run.error ?? ''].join('\n')).toBe('succeeded');
     return runId;
   };
   let chrome: Awaited<ReturnType<typeof puppeteer.launch>> | undefined;

@@ -19,6 +19,7 @@ import { log } from '../obs/log.js';
 import { withSpan } from '../obs/trace.js';
 import { assertionValueTableName, type GraphContract } from './contract.js';
 import { loadAssertionsBatch } from './assertion-read.js';
+import { readKindsAssertions } from './records.js';
 import { acquireGraphWriteLock, admitRetirements, bindWriteCapability, blockedRetirements, bootstrapWriteIdentity, canonicalJson, publishGraphDrafts, subjectUid, writeAssertion, writeAssertions, type WriteCapability, type WriteSubject } from './write.js';
 import { AGENT_RETIREMENTS_GROUP, recordedOperationDrafts } from './graph-writes.js';
 import { newUid } from './uid.js';
@@ -292,6 +293,18 @@ export async function readUnitSubmissionReceiptsIn(tx: OuterTransaction, unitUid
       if (request === null || typeof request !== 'object' || !Object.hasOwn(request, 'submission')) return [];
       return [{ request, answer: recordedJson(String(receipt.values['result'] ?? '')) }];
     });
+}
+
+/** The writer assigns a confirmation order only to an agent submission's receipt. */
+export async function readConfirmedSubmissionUidsIn(tx: OuterTransaction, operationUids: readonly string[]): Promise<ReadonlySet<string>> {
+  const [operations] = await readKindsAssertions(tx, [
+    { sort: 'vertex', kind: 'system.operation', fields: ['result'], subjectUids: operationUids },
+  ], fillStateSelection, 'values');
+  return new Set(operations!.flatMap(({ uid, values }) => {
+    const answer = recordedJson(String(values['result'] ?? '')) as { confirmationOrder?: unknown } | undefined;
+    const order = answer?.confirmationOrder;
+    return typeof order === 'number' && Number.isSafeInteger(order) && order > 0 ? [uid] : [];
+  }));
 }
 
 /** The generation's receipts, counted in the caller's snapshot: the count one read above serves a whole turn. */

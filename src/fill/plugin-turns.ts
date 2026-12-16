@@ -69,7 +69,7 @@ import { AgentJournalRecorder } from './agent-journal.js';
 import type { RunBudgetPause } from './run-budget-pause.js';
 import type { CatalogueAgentTask, PluginContractDeclaration, PluginEdgeRange, PluginFactsOperation } from '../plugin/protocol.js';
 import { PluginEdgeResult } from '../plugin/protocol.js';
-import { AttemptStaleError, readUnitOperationFacts, readUnitSubmissionReceipts, readUnitSubmissionReceiptsIn, type OperationPrecondition } from '../graph/operation-host.js';
+import { AttemptStaleError, readConfirmedSubmissionUidsIn, readUnitOperationFacts, readUnitSubmissionReceipts, readUnitSubmissionReceiptsIn, type OperationPrecondition } from '../graph/operation-host.js';
 
 /** The store one turn reads and writes, as the graph's own reads name it: the process's one owner, never a second. */
 export type GraphOwner = Parameters<typeof producerEntities>[0];
@@ -1336,16 +1336,50 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
               group.uids.add(uid);
               for (const field of fields) group.fields.add(field);
             }
+            const selection = { contract: wiring.contract, currentValues: true, currentStatement: true, includeEvidence: false } as const;
             const existing = await readKindsAssertions(tx, [...groups.values()].map(({ request, fields, uids }) => ({
               ...request, fields: [...fields], subjectUids: [...uids],
-            })), { contract: wiring.contract, currentValues: true, currentStatement: true }, 'values');
-            const byUid = new Map(existing.flat().map(record => [record.uid, record.values]));
+            })), selection);
+            const byUid = new Map(existing.flat().map(record => [record.uid, record]));
+            const revisions = new Map<typeof rows[number]['row'], { unit: string; operation: string }[]>();
             for (const { row, uid, fields, values } of candidates) {
               const stored = byUid.get(uid);
               if (stored === undefined) continue;
-              const held = Object.fromEntries(fields.filter(field => Object.hasOwn(stored, field)).map(field => [field, stored[field]]));
-              existingRows.set(row, canonicalJson(held) === canonicalJson(values)
-                ? uid : new SubmissionRefused('The graph already contains a different value for this identity.', 'CONFLICT'));
+              const held = Object.fromEntries(fields.filter(field => Object.hasOwn(stored.values, field)).map(field => [field, stored.values[field]]));
+              if (canonicalJson(held) === canonicalJson(values)) {
+                existingRows.set(row, uid);
+                continue;
+              }
+              existingRows.set(row, new SubmissionRefused('The graph already contains a different value for this identity.', 'CONFLICT'));
+              if (Object.keys(held).some(field => !Object.hasOwn(values, field))) continue;
+              const lineage = stored.selectedAssertions.filter(assertion => assertion.property === '$exists' ||
+                (Object.hasOwn(held, assertion.property) && canonicalJson(held[assertion.property]) !== canonicalJson(values[assertion.property])));
+              if (lineage.every(assertion => assertion.source === context.binding.sourceUid && assertion.unit !== null &&
+                  assertion.unit !== context.unitUid && assertion.operationUid != null)) {
+                revisions.set(row, lineage.map(assertion => ({ unit: assertion.unit!, operation: assertion.operationUid })));
+              }
+            }
+            if (revisions.size > 0) {
+              // A later generation can refresh this unit's own receipted assertions. Other writers and
+              // conflicting payloads within a generation are still fenced by the current fact and graph checks.
+              const lineage = [...revisions.values()].flat();
+              const [units] = await readKindsAssertions(tx, [
+                { sort: 'vertex', kind: 'system.unit', fields: ['unit_name', 'generation'],
+                  subjectUids: [...new Set([context.unitUid, ...lineage.map(({ unit }) => unit)])] },
+              ], selection, 'values');
+              const unitsByUid = new Map(units!.map(record => [record.uid, record.values]));
+              const current = unitsByUid.get(context.unitUid);
+              const unitName = current?.['unit_name'];
+              const generation = current?.['generation'];
+              if (typeof unitName !== 'string' || typeof generation !== 'number') return;
+              const submissions = await readConfirmedSubmissionUidsIn(tx, [...new Set(lineage.map(({ operation }) => operation))]);
+              for (const [row, assertions] of revisions) {
+                if (assertions.every(({ unit, operation }) => {
+                  const prior = unitsByUid.get(unit);
+                  return prior?.['unit_name'] === unitName && typeof prior['generation'] === 'number' &&
+                    prior['generation'] < generation && submissions.has(operation);
+                })) existingRows.delete(row);
+              }
             }
           },
           validateRow(operation) {

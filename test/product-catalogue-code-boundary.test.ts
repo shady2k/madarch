@@ -238,7 +238,7 @@ test('a product that links no repository has its catalogue and no code entity at
 
 /**
  * The adapter a real one is found by (`claude-agent-acp` on the PATH), standing behind a scripted agent: it speaks the
- * scoped CLI, records what it read, and returns the `none` marker without submitting any facts.
+ * scoped CLI, records what it read, and submits an explicit empty result.
  */
 const BOUNDARY_AGENT = String.raw`import { createInterface } from 'node:readline';
 ${fillCliPeer}
@@ -274,9 +274,11 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       const reply = await tool('cat', [path]);
       seen.files.push({ path, content: unnumber(reply.data?.text)?.split('\n')[0] });
     }
+    const submitted = await invoke('submit', { end: { state: 'complete' } });
+    if (submitted.failed || submitted.data.end !== 'complete' || submitted.data.committed !== 0) {
+      throw new Error('The empty submission was refused: ' + submitted.text);
+    }
   } catch (error) { seen.failed = String(error); }
-  send({ method: 'session/update', params: { sessionId: message.params.sessionId,
-    update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'none' } } } });
   await fetch(observer + '/agent-turn', { method: 'POST', body: JSON.stringify(seen) });
   send({ id: message.id, result: { stopReason: 'end_turn', usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 } } });
 });
@@ -341,11 +343,11 @@ async function fillWithAgent(url: string, selected: readonly string[]) {
       const detail = (await answer.json()) as { run?: {
         state?: string; summary?: { error?: string }; error?: string;
         units?: { unitId: string; status: string; skippedBecause?: string; blockedBecause?: string }[];
-        outcomes?: { kind: string; outcome: string; reason?: string }[];
+        outcomes?: { kind: string; outcome: string; produced: number; end?: string; reason?: string }[];
       } };
       const run = detail.run;
       if (run !== undefined && ['succeeded', 'completed_partial', 'failed', 'blocked', 'cancelled'].includes(run.state ?? '')) {
-        if (run.state !== 'completed_partial') {
+        if (run.state !== 'succeeded') {
           const units = (run.units ?? []).filter((unit) => unit.status !== 'published').map((unit) => `${unit.unitId}: ${unit.status}${unit.skippedBecause === undefined ? '' : ` (${unit.skippedBecause})`}`);
           throw new Error(`${import.meta.path}:1: the fill ended ${run.state}: ${run.summary?.error ?? run.error ?? 'no reason'}${units.length === 0 ? '' : `; ${units.join('; ')}`}`);
         }
@@ -392,7 +394,8 @@ for (const linked of [true, false]) test(`the managed press gives its agent the 
   try {
     const served = await serveReady(productFolder, base);
     const run = await fillWithAgent(served.url, ['domain']);
-    expect(run.error).toContain('plugin-turns/agent-fill:domain: The agent found no facts.');
+    expect(run.units).toContainEqual(expect.objectContaining({ unitId: 'plugin-turns/agent-fill:domain', status: 'published' }));
+    expect(run.outcomes).toContainEqual(expect.objectContaining({ kind: 'domain', outcome: 'empty', produced: 0, end: 'complete' }));
     if (!linked) {
       expect(run.units?.filter(unit => unit.blockedBecause !== undefined)).toEqual([]);
       expect(run.outcomes).toContainEqual(expect.objectContaining({
@@ -409,9 +412,9 @@ for (const linked of [true, false]) test(`the managed press gives its agent the 
   const [turn] = turns as [AgentRecord];
   expect(turn.failed).toBeUndefined();
   // The agent starts in its own empty directory and reads the linked repository through the CLI.
-  expect(turn.cwd).toEqual(['out']);
+  expect(turn.cwd).toEqual([]);
   expect(turn.prompt).not.toContain(productFolder);
-  expect(turn.tools).toEqual(['ls', 'cat', 'grep', 'show', 'open_question', 'report_problem']);
+  expect(turn.tools).toEqual(['submit', 'ls', 'cat', 'grep', 'show', 'open_question', 'report_problem']);
   // The graph the agent reads holds the linked repository's code and no repository of the product's own checkout.
   expect(turn.graph.errors).toBeUndefined();
   const graph = turn.graph.data ?? {};
