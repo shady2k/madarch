@@ -805,7 +805,7 @@ function requestDeclarationsDigest(declarations: RequestDeclarations, kindName: 
 function readGit(root: string, args: readonly string[]): string | undefined;
 function readGit(root: string, args: readonly string[], id: string): string;
 function readGit(root: string, args: readonly string[], id?: string): string | undefined {
-  const result = withSpanSync('process.run', { 'process.command': 'git', 'process.args': args, 'process.cwd': root }, (span) => {
+  const result = withSpanSync('process.run', { 'process.command': 'git', 'process.args': [...args], 'process.cwd': root }, (span) => {
     const answer = spawnSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
     span.setAttribute('process.exit_code', answer.status ?? -1);
     span.setAttribute('process.stdout.bytes', Buffer.byteLength(answer.stdout ?? ''));
