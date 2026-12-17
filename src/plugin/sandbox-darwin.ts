@@ -10,7 +10,7 @@
  * page (docs/system/plugin-sandbox.md), not hidden here.
  */
 import { withSpanSync } from '../obs/trace.js';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { CgroupCounters, CgroupLimits } from './cgroup.js';
@@ -22,6 +22,63 @@ import { pluginInvocation } from './invocation.js';
 import type { SandboxTool } from './tools.js';
 
 const WHERE = 'src/plugin/sandbox-darwin.ts';
+
+/** ALX-4473: remove this observer after the macOS CI capture. */
+function darwinCiDiagnostics(child: ChildProcess, stderr: { bytes: number; kept: Buffer; truncated: boolean }) {
+  if (process.platform !== 'darwin' || process.env.GITHUB_ACTIONS !== 'true' || process.env.MADARCH_DARWIN_PLUGIN_DIAGNOSTICS !== '1') return;
+  const started = performance.now();
+  const pid = child.pid;
+  let sequence = 0;
+  const record = (event: string, details: Record<string, unknown> = {}) => {
+    process.stderr.write(`ALX-4473 Darwin plugin ${JSON.stringify({
+      event, sequence: ++sequence, elapsedMs: Math.round(performance.now() - started), pid, ...details,
+    })}\n`);
+  };
+  const group = (event: string) => {
+    if (pid === undefined || pid <= 1) {
+      record(event, { group: 'no leader PID' });
+      return;
+    }
+    const answer = withSpanSync('process.run', { 'process.command': '/bin/ps' }, () =>
+      spawnSync('/bin/ps', ['-ax', '-o', 'pid=,ppid=,pgid=,uid=,stat='], {
+        encoding: 'utf8', env: { LC_ALL: 'C' }, timeout: 1_000,
+      }));
+    if (answer.status !== 0) {
+      record(event, {
+        pgidTarget: pid, hostUid: process.getuid?.(), psStatus: answer.status,
+        psError: (answer.error as NodeJS.ErrnoException | undefined)?.code,
+      });
+      return;
+    }
+    const members = [];
+    for (const row of answer.stdout.trim().split('\n')) {
+      const [member, parent, pgid, uid, state] = row.trim().replaceAll('\t', ' ').split(' ').filter(Boolean);
+      if (state === undefined || (Number(pgid) !== pid && Number(member) !== pid)) continue;
+      members.push({ pid: Number(member), ppid: Number(parent), pgid: Number(pgid), uid: Number(uid), state });
+    }
+    record(event, { pgidTarget: pid, hostUid: process.getuid?.(), members });
+  };
+  child.once('spawn', () => group('start'));
+  child.stdout!.once('end', () => record('stdout-eof'));
+  child.once('exit', (code, signal) => record('exit', { code, signal }));
+  child.once('close', (code, signal) => record('close', {
+    code, signal, stderr: stderr.kept.toString('utf8'), stderrBytes: stderr.bytes, stderrTruncated: stderr.truncated,
+  }));
+  return {
+    beforeCleanup: () => {
+      group('before-cleanup');
+      if (pid === undefined || pid <= 1) return;
+      let result = 'ok';
+      try {
+        process.kill(-pid, 0);
+      } catch (error) {
+        result = (error as NodeJS.ErrnoException).code ?? 'UNKNOWN';
+      }
+      record('group-probe', { target: -pid, signal: 0, result });
+    },
+    record,
+  };
+}
 
 /** The sentence the operations page and every record of a macOS run carry about the group kill. */
 export const DARWIN_SETSID_LIMIT =
@@ -124,8 +181,10 @@ export async function startDarwinSandbox(spec: DarwinSandboxSpec): Promise<Sandb
       stderr.kept = held;
     }
   });
+  const diagnostics = darwinCiDiagnostics(child, stderr);
   const signalGroup = (signal: NodeJS.Signals | 0): 'signaled' | 'empty' => {
     if (child.pid === undefined) return 'empty';
+    if (signal === 'SIGKILL') diagnostics?.record('sigkill', { target: -child.pid });
     return signalProcessGroup(child.pid, signal);
   };
   const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((done) => {
@@ -141,8 +200,12 @@ export async function startDarwinSandbox(spec: DarwinSandboxSpec): Promise<Sandb
     },
     freeze: () => { signalGroup('SIGSTOP'); },
     thaw: () => { signalGroup('SIGCONT'); },
-    kill: () => { signalGroup('SIGKILL'); },
+    kill: () => {
+      diagnostics?.beforeCleanup();
+      signalGroup('SIGKILL');
+    },
     cleanup: (options = {}) => {
+      diagnostics?.beforeCleanup();
       if (options.force !== true && signalGroup(0) === 'empty') return 'empty';
       return signalGroup('SIGKILL') === 'empty' ? 'empty' : 'killed';
     },

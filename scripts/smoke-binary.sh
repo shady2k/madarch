@@ -82,7 +82,12 @@ done
 # The built binary runs under its own embedded interpreter; a plugin the release ships pins that same bun, so the
 # conformance check of one shipped plugin proves the binary does not refuse its own plugins with interpreter-pin.
 PLUGIN_CHECK="$TMP/plugin-check.json"
-if ! XDG_CONFIG_HOME="$CONFIG" "$BINARY" plugin check "$REPO/plugins/glossary" --api-url "$ROOT" --json > "$PLUGIN_CHECK"; then
+# ALX-4473: collect native diagnostics only for this check in macOS CI.
+darwin_ci_diagnostics=
+if [ "${GITHUB_ACTIONS:-}" = true ] && [ "$(uname -s)" = Darwin ]; then
+  darwin_ci_diagnostics=1
+fi
+if ! MADARCH_DARWIN_PLUGIN_DIAGNOSTICS="$darwin_ci_diagnostics" XDG_CONFIG_HOME="$CONFIG" "$BINARY" plugin check "$REPO/plugins/glossary" --api-url "$ROOT" --json > "$PLUGIN_CHECK"; then
   echo "the built binary refused the shipped plugin plugins/glossary:" >&2
   cat "$PLUGIN_CHECK" >&2 || true
   exit 1
