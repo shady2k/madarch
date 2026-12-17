@@ -8,8 +8,8 @@ import { afterAll, beforeAll, describe, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import puppeteer, { type Browser } from 'puppeteer';
-import { resolveBrowserExecutable } from '../scripts/chromium.js';
+import type { Browser } from 'puppeteer';
+import { launchBrowser } from '../scripts/chromium.js';
 import type { StartedServer } from '../src/server/http.js';
 import { createDraft } from '../src/product/draft.js';
 import { startPreparedServer } from './prepared-server.js';
@@ -38,7 +38,7 @@ run('the records table and the full-screen diagram', () => {
     writeFileSync(join(draft.folder, 'docs', 'notes.md'), '# Notes\n\nA document.\n');
     commitProduct(draft.folder, 'A product with thirty files');
     server = await startPreparedServer({ productFolder: draft.folder, appFolder: APP, port: 0, log: () => undefined, errorLog: () => undefined });
-    browser = await puppeteer.launch({ executablePath: resolveBrowserExecutable(), headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+    browser = await launchBrowser();
   }, 300_000);
 
   afterAll(async () => {

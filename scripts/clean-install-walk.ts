@@ -200,12 +200,8 @@ async function verifyWindowsProcessOwnership(): Promise<void> {
 }
 
 async function checkCleanStartBrowser(base: string, link: URL): Promise<void> {
-  const { resolveBrowserExecutable } = await import('./chromium.js');
-  const { default: puppeteer } = await import('puppeteer');
-  const browser = await puppeteer.launch({
-    executablePath: resolveBrowserExecutable(), headless: true,
-    args: ['--no-sandbox', '--disable-dev-shm-usage'], defaultViewport: { width: 1440, height: 1100 },
-  });
+  const { launchBrowser } = await import('./chromium.js');
+  const browser = await launchBrowser({ defaultViewport: { width: 1440, height: 1100 } });
   try {
     const page = await browser.newPage();
     const problems: string[] = [];

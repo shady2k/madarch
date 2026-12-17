@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { resolveBrowserExecutable } from '../scripts/chromium.js';
+import { BROWSER_LAUNCH_TIMEOUT_MS, browserLaunchOptions, resolveBrowserExecutable } from '../scripts/chromium.js';
 
 const folders: string[] = [];
 afterEach(() => {
@@ -69,5 +69,73 @@ describe('resolveBrowserExecutable', () => {
   test('rejects a configured path that does not exist', () => {
     expect(() => resolveBrowserExecutable({ env: { CHROME: '/missing/chrome', PATH: '' } }))
       .toThrow('Configured browser does not exist: /missing/chrome');
+  });
+});
+
+describe('browserLaunchOptions', () => {
+  test('bounds launch well past Puppeteer’s 30 s default and keeps runner-safe flags', () => {
+    const executable = fakeBrowser();
+    const previous = process.env.CHROME;
+    process.env.CHROME = executable;
+    try {
+      const options = browserLaunchOptions({ args: ['--disable-gpu'] });
+      expect(options.executablePath).toBe(executable);
+      expect(options.headless).toBe(true);
+      expect(options.timeout).toBe(BROWSER_LAUNCH_TIMEOUT_MS);
+      expect(options.timeout).toBeGreaterThan(30_000);
+      expect(options.args).toEqual(['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu']);
+    } finally {
+      if (previous === undefined) delete process.env.CHROME;
+      else process.env.CHROME = previous;
+    }
+  });
+
+  test('lets a caller name its own viewport and timeout while keeping the shared launch contract', () => {
+    const executable = fakeBrowser();
+    const previous = process.env.CHROME;
+    process.env.CHROME = executable;
+    try {
+      const options = browserLaunchOptions({ timeout: 90_000, defaultViewport: { width: 1440, height: 1100 } });
+      expect(options.timeout).toBe(90_000);
+      expect(options.defaultViewport).toEqual({ width: 1440, height: 1100 });
+      expect(options.headless).toBe(true);
+      expect(options.args).toEqual(['--no-sandbox', '--disable-dev-shm-usage']);
+    } finally {
+      if (previous === undefined) delete process.env.CHROME;
+      else process.env.CHROME = previous;
+    }
+  });
+
+  test('honours a caller executablePath without resolving a system browser', () => {
+    const previous = process.env.CHROME;
+    process.env.CHROME = '/missing/chrome';
+    try {
+      const options = browserLaunchOptions({ executablePath: '/custom/chrome' });
+      expect(options.executablePath).toBe('/custom/chrome');
+    } finally {
+      if (previous === undefined) delete process.env.CHROME;
+      else process.env.CHROME = previous;
+    }
+  });
+
+  test('keeps defaults when optional fields are explicitly undefined and deduplicates runner flags', () => {
+    const executable = fakeBrowser();
+    const previous = process.env.CHROME;
+    process.env.CHROME = executable;
+    try {
+      const options = browserLaunchOptions({
+        executablePath: undefined,
+        headless: undefined,
+        timeout: undefined,
+        args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage'],
+      });
+      expect(options.executablePath).toBe(executable);
+      expect(options.headless).toBe(true);
+      expect(options.timeout).toBe(BROWSER_LAUNCH_TIMEOUT_MS);
+      expect(options.args).toEqual(['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu']);
+    } finally {
+      if (previous === undefined) delete process.env.CHROME;
+      else process.env.CHROME = previous;
+    }
   });
 });

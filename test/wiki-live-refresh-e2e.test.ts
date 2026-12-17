@@ -3,8 +3,8 @@ import { expect, test } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import puppeteer, { type Browser, type HTTPRequest, type Page } from 'puppeteer';
-import { resolveBrowserExecutable } from '../scripts/chromium.js';
+import type { Browser, HTTPRequest, Page } from 'puppeteer';
+import { launchBrowser } from '../scripts/chromium.js';
 import { createDatabaseOwner, type DatabaseOwner } from '../src/adapters/database-owner.js';
 import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import { publishValidatedManifests, readPublishedManifest, validateProductManifests } from '../src/graph/manifest-publication.js';
@@ -100,7 +100,7 @@ sections:
     const manifest = await readPublishedManifest(owner);
     if (manifest === undefined) throw new Error(`${draft.folder}:1: missing published catalogue`);
     const actor = await personBinding(owner, graphContractOf(manifest), SAMPLE_IDENTITY.GIT_AUTHOR_NAME);
-    browser = await puppeteer.launch({ executablePath: resolveBrowserExecutable(), headless: true, args: ['--no-sandbox'] });
+    browser = await launchBrowser();
     const count = '[data-section="comments"] [data-testid="fact-number"]';
     const homePage = await open(browser, base + '/', count, '0');
     const events: string[] = [];
@@ -206,4 +206,4 @@ sections:
     else process.env.MADARCH_HOME = previousHome;
     rmSync(home, { recursive: true, force: true });
   }
-}, 120_000);
+}, 180_000);

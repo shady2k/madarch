@@ -8,8 +8,8 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import puppeteer, { type Browser, type Page } from 'puppeteer';
-import { resolveBrowserExecutable } from '../scripts/chromium.js';
+import type { Browser, Page } from 'puppeteer';
+import { launchBrowser } from '../scripts/chromium.js';
 import type { StartedServer } from '../src/server/http.js';
 import { createDraft } from '../src/product/draft.js';
 import { startPreparedServer } from './prepared-server.js';
@@ -44,7 +44,7 @@ run('a file page shows its text', () => {
     writeFileSync(join(draft.folder, 'public', 'logo.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01]));
     commitProduct(draft.folder, 'A product with a YAML, a source file, a document and an image');
     server = await startPreparedServer({ productFolder: draft.folder, appFolder: APP, port: 0, log: () => undefined, errorLog: () => undefined });
-    browser = await puppeteer.launch({ executablePath: resolveBrowserExecutable(), headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+    browser = await launchBrowser();
   }, 300_000);
 
   afterAll(async () => {
