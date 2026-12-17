@@ -69,7 +69,10 @@ the selected run revision.
 
 Discover the unit's permitted kinds and paths with `madarch show` and `madarch ls`.
 Read the pinned source with `madarch cat --json`, then send one JSON batch with
-`madarch submit --stdin`. The command's help lists the batch fields.
+`madarch submit --stdin`. Run `madarch submit --help` for a batch example
+with a new vertex, a correction and a final marker. Run
+`madarch describe attempt.submit --json` for the full input, output and error
+schemas under the attempt's authority.
 
 The server returns a request ID and a status for every row. Use the returned
 `factId` to correct a rejected row in a new batch. An accepted fact includes its

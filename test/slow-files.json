@@ -39,6 +39,18 @@
       "exit": "Remove this entry only after a green complete-file runner measurement of test/agent-fill-cli.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the required job that runs this file stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
     },
     {
+      "path": "test/attempt-submit-cli.test.ts",
+      "cases": 1,
+      "anchor": "an attempt can build, submit and correct a batch using the CLI contract alone",
+      "seconds": 69.933,
+      "reason": "green-slow",
+      "result": "green",
+      "owner": "madarch-alx4426",
+      "defect": "The single-file run in a Linux box took 69.933 seconds. The case builds the CLI and publishes through a real fill on the training repository and PostgreSQL.",
+      "replacement": "Run the complete no-model scenario in the required slow-files matrix, including the malformed row, its correction by factId and visibility through GraphQL.",
+      "exit": "Return this file to the blocking shards after a green single-file runner measurement at or below 30 seconds, confirmed in a fresh run."
+    },
+    {
       "path": "test/agent-usage-page.test.ts",
       "seconds": 59.1,
       "reason": "red-defect",

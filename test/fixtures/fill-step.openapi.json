@@ -569,6 +569,9 @@
             "additionalProperties": false
           }
         },
+        "nextCursor": {
+          "type": "string"
+        },
         "truncatedTotal": {
           "type": "integer",
           "minimum": 0,

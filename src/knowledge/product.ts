@@ -60,13 +60,13 @@ import type { EnqueueResult } from '../fill/queue.js';
 import { enqueueFillRun, FILL_RUN_QUEUE, openFillRunQueue, openRunOwnership } from '../fill/run-jobs.js';
 import { declareFileTextQueue, readFileTextByBlob } from './file-texts.js';
 import { startKnowledgeFill } from './fill-run.js';
-import { prepareFillRunListEntry, readFillRunDetail, usageReportOf } from './fill-runs.js';
+import { prepareFillRunListEntry, readFillRunDetail, readFillRunStepChanges, usageReportOf } from './fill-runs.js';
 import { questionProjection } from './question-projection.js';
 import { readWaitingQuestions } from '../graph/questions.js';
 import { FINAL_RUN_STATES, isFinalRunState, isFinalUnitState, runPhaseOf, type RunState } from '../fill/fsm.js';
 import { askRunControl, askRunStop, readFillEnd, readProgressNotices, readRunBounds, readRunConfiguration, readRunPauseSetting, readRunPublicationCount, recordRunPauseSetting, recordRunPauseSettingIn, type RunBounds, writeCancelledEndIfUnfinished, writeFillEndIfAbsent, writeFillEndIfPausedOrAbsent, writeOrchestration } from '../graph/fill-orchestration.js';
 import { readProducerOutcomes } from '../graph/producer-outcomes.js';
-import { createRun, createRunIn, readActiveRunId, readProductFillState, readRuns, hasSuccessfulFill, readRun, readRunIn, readLiveRun, liveRunOf, readRunUnits, readRunUnitsIn, readStoreFillRun, readStoreStamp, storeFillRunOf, type RunRecord } from '../graph/fill-state.js';
+import { createRun, createRunIn, readActiveRunId, readProductFillState, readRuns, hasSuccessfulFill, readRun, readRunIn, readRunStatus, readLiveRun, liveRunOf, readRunUnits, readRunUnitsIn, readStoreFillRun, readStoreStamp, storeFillRunOf, type RunRecord } from '../graph/fill-state.js';
 import type { OuterTransaction } from '../history-types.js';
 import { fillWritesPages } from '../fill/steps.js';
 import { headCommitOf } from '../product/fill-updates.js';
@@ -1070,9 +1070,8 @@ export class KnowledgeProduct {
   }
 
   /**
-   * The service's own fields of one operation (madarch-64o5.136 restore): `products`, `fillStatus`, `fillRuns` and
-   * `fillPlan` are the layer that owns the state, not the graph's — the one read API answers them here, where the
-   * product and the server's product list live, and the response keys the operation asked for carry them.
+   * The one read API answers products, fill status, runs, step changes and plans from the service that owns that
+   * state (madarch-64o5.136 restore). The response keys follow the aliases the operation asked for.
    */
   private async fillServiceFields(operation: { readonly variables?: Readonly<Record<string, unknown>> }, document: DocumentNode | undefined, answer: { readonly status: number; readonly body: MessageBody }, service: { readonly products?: () => unknown }): Promise<{ readonly status: number; readonly body: MessageBody }> {
     const body = answer.body as Record<string, unknown>;
@@ -1095,6 +1094,17 @@ export class KnowledgeProduct {
       if (name === 'fillRuns') {
         const run = argument('run');
         data[key] = await this.fillRuns(typeof run === 'string' && run !== '' ? run : undefined);
+        filled = true;
+        continue;
+      }
+      if (name === 'fillStepChanges') {
+        const run = argument('run');
+        const step = argument('step');
+        const cursor = argument('cursor');
+        const page = typeof run === 'string' && run !== '' && typeof step === 'string' && step !== '' &&
+          (cursor === undefined || cursor === null || (typeof cursor === 'string' && cursor.length <= 80))
+          ? await this.fillRunStepChanges(run, step, cursor ?? undefined) : null;
+        data[key] = page === 'stale' ? null : page;
         filled = true;
         continue;
       }
@@ -3630,6 +3640,26 @@ export class KnowledgeProduct {
       })) ?? [],
       agentUsage: usage ?? usageReportOf(noRunUsage(record.runId)),
     };
+  }
+
+  async fillRunStatus(runId: string) {
+    const owner = await this.open(true);
+    const product = this.product();
+    if ('message' in product) throw new WikiReadError(product.message);
+    return readRunStatus(owner, product.name, runId);
+  }
+
+  async fillRunStepChanges(runId: string, step: string, cursor?: string, limit?: number) {
+    const owner = await this.open(true);
+    const product = this.product();
+    if ('message' in product) throw new WikiReadError(product.message);
+    return owner.transaction('snapshot', async tx => {
+      const snapshot: Pick<DatabaseOwner, 'transaction'> = { transaction: async (_kind, work) => await work(tx) };
+      const run = await readRun(snapshot, runId);
+      if (run === null || run.product !== product.name) return null;
+      const saved = run.admission?.steps ?? (await readRunConfiguration(snapshot, runId))?.snapshot.stepPlan ?? [];
+      return readFillRunStepChanges(snapshot, run, step, saved, cursor, limit);
+    });
   }
 
   /**

@@ -33,7 +33,7 @@ import type { Static } from 'typebox';
 import { Value } from 'typebox/value';
 import { byCodePoint } from '../model/order.js';
 import { canonicalJson, canonicalJsonDigest } from '../model/canonical.js';
-import { submissionInput } from '../model/agent-submission.js';
+import { submissionEnvelope } from '../model/agent-submission.js';
 import { canonicalEntity, validateUnitResult } from '../plugin/results.js';
 import { PluginEdgeResult, PluginEntityRef, PluginRemoval, PluginUnitEnd, PluginUnitProblem, PluginVertexResult } from '../plugin/protocol.js';
 import type { PluginContractDeclaration, PluginEdgeResult as EdgeResult, PluginEvidence, PluginFactsOperation, PluginUnitProblem as UnitProblem, PluginVertexResult as VertexResult } from '../plugin/protocol.js';
@@ -303,7 +303,7 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
     let endOrder = 0;
     for (const receipt of await host.loadReceipts?.() ?? []) {
       const request = receipt.request as { submission?: unknown; requiredRelations?: readonly (readonly unknown[])[] };
-      const parsed = submissionInput.safeParse(request?.submission);
+      const parsed = submissionEnvelope.safeParse(request?.submission);
       if (!parsed.success) continue;
       const answer = receipt.answer as { confirmationOrder?: number; items?: readonly SubmissionItem[]; end?: UnitEnd } | undefined;
       const order = answer?.confirmationOrder;
@@ -488,7 +488,7 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
       const value = (input as Record<string, unknown>)[name];
       if (value !== undefined && !Array.isArray(value)) return refused(`the submission's ${JSON.stringify(name)} is no list`);
     }
-    const parsed = submissionInput.safeParse(input);
+    const parsed = submissionEnvelope.safeParse(input);
     if (!parsed.success) {
       return refused(`the arguments are not one submission: ${parsed.error.issues[0]!.message}`);
     }

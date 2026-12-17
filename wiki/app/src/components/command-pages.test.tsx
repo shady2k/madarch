@@ -691,6 +691,16 @@ beforeEach(async () => {
     // The state the catalogue reads comes through the one read API (madarch-64o5.136 restore).
     if (url.pathname.endsWith('/graphql')) {
       const operation = typeof (body as { query?: unknown } | undefined)?.query === 'string' ? (body as { query: string }).query : '';
+      if (operation.includes('fillStepChanges')) {
+        const variables = (body as { variables?: Record<string, unknown> }).variables;
+        if (variables?.run !== 'fill-run-1' || variables.step !== 'past' || variables.cursor !== 'next-past') {
+          return answer(url.pathname, { errors: [{ message: 'Wrong change page' }] });
+        }
+        return answer(url.pathname, { data: { fillStepChanges: { items: [{
+          type: 'retired',
+          change: { kind: 'demo.alpha', vertexUid: 'another/past', journal: { runId: 'fill-run-1', unitId: 'old', generation: 1, operationUid: 'op', assertionUid: 'next-assertion' } },
+        }], nextCursor: null } } });
+      }
       if (operation.includes('fillRuns')) return answer(url.pathname, { data: { fillRuns: [summary] } });
       if (operation.includes('fillStatus')) return answer(url.pathname, { data: { fillStatus: { fill: { state: 'idle' }, filled: true, incomplete: false, manifest: 'ok' } } });
       if (operation.includes('fillPlan')) {
@@ -2959,7 +2969,7 @@ test('the run uses ordered projected steps, with independent state, changes and 
           { generation: 1, confirmationOrder: 1, factId: 'f2', index: 1, list: 'vertices', status: 'rejected' },
           { generation: 1, confirmationOrder: 3, factId: 'f2', index: 0, list: 'vertices', status: 'accepted' },
         ],
-        changes: { availability: 'complete', counts: { created: 0, updated: 0, retired: 1 }, items: [{ type: 'retired', change }] } },
+        changes: { availability: 'complete', counts: { created: 0, updated: 0, retired: 2 }, items: [{ type: 'retired', change }], nextCursor: 'next-past' } },
       { ...step, stepKey: 'b', order: 1, unitId: 'b', plugin: 'indexer', state: 'running' },
       { ...step, stepKey: 'a', order: 0, unitId: 'a', state: 'running' },
     ],
@@ -3000,5 +3010,11 @@ test('the run uses ordered projected steps, with independent state, changes and 
     expect(document.activeElement).toBe(summary);
     expect(page.container.scrollTop).toBe(80);
     expect(page.container.querySelector('[data-step-key="a"]')?.textContent).toContain('Записано изменений: 0');
+    expect(requests.some(request => (request.body as { query?: string } | null)?.query?.includes('fillStepChanges'))).toBe(false);
+    const loadMore = disclosure.querySelector<HTMLButtonElement>('button')!;
+    await act(async () => { loadMore.click(); });
+    expect(disclosure.querySelector('a[href="/e/demo.alpha/another%2Fpast?view=journal&run=fill-run-1"]')).not.toBeNull();
+    expect(disclosure.querySelectorAll('a')).toHaveLength(2);
+    expect(disclosure.querySelector('button')).toBeNull();
   } finally { await page.close(); }
 });

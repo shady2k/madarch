@@ -99,7 +99,7 @@ export function startAgentGraph(source: AgentGraphSource, options: {
   const unitId = options.unitId ?? options.runId;
   const attempt = { run: options.runId, unit: unitId, commands, submit: options.submit };
   mountOperations(app, {
-    audience: 'attempt', permissions: ['read', 'submit'], attemptReads,
+    audience: 'attempt', permissions: ['discover', 'read', 'submit'], attemptReads,
     invoke, attempt,
   }, undefined, options.phases === undefined ? undefined : (entry, request, respond) =>
     observeAttemptCommand(options.phases, request, entry.path!.slice(1), entry.tool ?? entry.id, respond,

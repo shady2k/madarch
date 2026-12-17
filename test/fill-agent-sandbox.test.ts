@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { AcpSessionOpenError, connectAcpAgent, type AcpFillProfile } from '../src/fill/acp.js';
+import { AcpFillProfileRefusal, AcpSessionOpenError, connectAcpAgent, type AcpFillProfile } from '../src/fill/acp.js';
 import { pluginAgentOptions } from '../src/knowledge/agents.js';
 import { startFillRunHttp } from '../src/fill/attempt-listener.js';
 import { fillAgentLaunch } from '../src/plugin/agent-sandbox.js';
@@ -127,13 +127,14 @@ test('a production adapter without a verified profile is refused before its proc
   }, { cwd: tmpdir(), fillSandbox: true })).rejects.toThrow('no verified shell profile for the selected executable');
 });
 
-test('a verified profile requires native confinement even when unconfined fill is configured', async () => {
+test('an explicitly unconfined fill admits a verified profile', async () => {
   const savedMode = process.env.MADARCH_FILL_SANDBOX;
   process.env.MADARCH_FILL_SANDBOX = 'off';
   try {
-    await expect(connectAcpAgent({
+    const connection = await connectAcpAgent({
       id: 'fixture', command: process.execPath, fillProfile: { platform: 'linux', version: '1.0.0' },
-    }, { cwd: tmpdir(), fillSandbox: true })).rejects.toThrow('verified native confinement is required on linux');
+    }, { cwd: tmpdir(), fillSandbox: true });
+    await connection.close();
   } finally {
     if (savedMode === undefined) delete process.env.MADARCH_FILL_SANDBOX;
     else process.env.MADARCH_FILL_SANDBOX = savedMode;
@@ -185,8 +186,10 @@ test.skipIf(!linuxSandboxAvailable).each([
       await active.initialize();
       await active.newSession({ cwd });
     })().catch((error: unknown) => error);
-    expect(failure).toBeInstanceOf(AcpSessionOpenError);
-    expect(failure).toMatchObject({ diagnostic: expect.stringContaining(reason) });
+    expect(failure).toBeInstanceOf(scenario === 'default' ? AcpFillProfileRefusal : AcpSessionOpenError);
+    expect(failure).toBeInstanceOf(Error);
+    if (!(failure instanceof Error)) throw new Error("Expected an error");
+    expect(failure.message).toContain(reason);
     if (scenario !== 'default') {
       expect(await Promise.race([active.closed.then(() => true), Bun.sleep(1_000).then(() => false)])).toBe(true);
     }
@@ -235,7 +238,7 @@ test.skipIf(!linuxSandboxAvailable)('OMP selects its own adapter before PATH and
   try {
     for (const folder of [cwd, ownBin, systemBin]) mkdirSync(folder, { recursive: true });
     writeFileSync(outside, 'outside the sandbox');
-    for (const [file, version] of [[installed, '18.12.6'], [system, '19.5.1']] as const) {
+    for (const [file, version] of [[installed, '18.13.2'], [system, '19.5.1']] as const) {
       writeFileSync(file, `#!/usr/bin/env bun
 import { existsSync } from 'node:fs';
 import { createInterface } from 'node:readline';
@@ -256,14 +259,14 @@ for await (const line of createInterface({ input: process.stdin })) {
       return await options.connect(options.adapter, { cwd, env: options.environment, fillSandbox: true, exactEnv: true });
     };
     active = await start(installed);
-    expect((await active.initialize()).agentInfo?.version).toBe('18.12.6');
+    expect((await active.initialize()).agentInfo?.version).toBe('18.13.2');
     await active.close();
     rmSync(installed);
     active = await start(system);
     const failure = await active.initialize().catch((error: unknown) => error);
-    if (!(failure instanceof AcpSessionOpenError)) throw new Error('Expected a profile refusal during initialize', { cause: failure });
-    expect(failure.diagnostic).toContain(`${system} from PATH`);
-    expect(failure.diagnostic).toContain('requires 18.12.6; initialize reported 19.5.1');
+    if (!(failure instanceof AcpFillProfileRefusal)) throw new Error('Expected a profile refusal during initialize', { cause: failure });
+    expect(failure.message).toContain(`${system} from PATH`);
+    expect(failure.message).toContain('requires 18.13.2; initialize reported 19.5.1');
     await expect(active.newSession({ cwd })).rejects.toThrow('must be initialized');
   } finally {
     await active?.close();

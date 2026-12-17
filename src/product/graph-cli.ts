@@ -340,12 +340,12 @@ async function request(entry: Operation, options: LocationOptions, path: string,
   if (response.ok && options.wait) {
     const runId = (responseValue as { runId?: string }).runId;
     if (typeof runId !== 'string') return 1;
-    const show = operations.find(operation => operation.id === 'fill.show')!;
+    const poll = operations.find(operation => operation.id === 'fill.status')!;
     const base = productBase.pathname;
-    productBase.pathname = (base.endsWith('/') ? base.slice(0, -1) : base) + operationPath(show.path!, () => encodeURIComponent(runId));
+    productBase.pathname = (base.endsWith('/') ? base.slice(0, -1) : base) + operationPath(poll.path!, () => encodeURIComponent(runId));
     while (true) {
       await Bun.sleep(1000);
-      const status = await fetchOperation(show, productBase);
+      const status = await fetchOperation(poll, productBase);
       const body = await status.json() as { run?: { phase: string; final: boolean }; error?: { retryable?: boolean; message?: string } };
       if (!status.ok) {
         if (body.error?.retryable) continue;
@@ -467,15 +467,15 @@ export function configureOperationCommands(root: Command, name: string, accept: 
     const entry = variants.find(variant => variant.argument !== undefined) ?? variants[0]!;
     const argument = entry.argument;
     command.description(entry.help).addHelpText('after', `\nExample:\n  ${entry.example}`)
-      .option('--product <name>', PRODUCT_OPTION_HELP)
-      .option('--home <folder>', 'Products home for local daemon discovery')
-      .option('--api-url <url>', API_URL_OPTION_HELP)
       .option('--json', 'Print the JSON response');
     if (audience === 'published') {
-      command.option('--token-file <path>', 'Read the token from a file');
+      command.option('--product <name>', PRODUCT_OPTION_HELP)
+        .option('--home <folder>', 'Products home for local daemon discovery')
+        .option('--api-url <url>', API_URL_OPTION_HELP)
+        .option('--token-file <path>', 'Read the token from a file');
       if (command !== root) command.addHelpText('after', '\n' + credentialHelp);
+      if (entry.audiences.includes('local') && entry.method !== undefined) command.option('--local', 'Discover local operator commands');
     }
-    if (entry.audiences.includes('local') && entry.method !== undefined) command.option('--local', 'Discover local operator commands');
     if (entry.id === 'fill.start') command.option('--wait', 'Wait for this run by reading its status');
     if (entry.stdin) command.option('--stdin', stdinHelp(entry));
     const args = [argument, entry.trailingArgument].filter(arg => arg !== undefined);

@@ -1381,8 +1381,28 @@ function hasCompleteChangeHistory(result: unknown): boolean {
   }
 }
 
+export function stepChangeUnitKey(unit: StepChangeUnit): string {
+  return JSON.stringify([unit.unitId, unit.generation]);
+}
+
+/** Follow only the unit generations sealed with this root. */
+export function traceStepChangeUnits(history: ReadonlyMap<string, StepChangeHistory['units'][number]>, root: StepChangeUnit) {
+  const pending = [root];
+  const keys = new Set<string>();
+  let complete = true;
+  while (pending.length > 0) {
+    const key = stepChangeUnitKey(pending.pop()!);
+    if (keys.has(key)) continue;
+    keys.add(key);
+    const unit = history.get(key);
+    complete &&= unit?.complete === true;
+    for (const child of unit?.children ?? []) pending.push(child);
+  }
+  return { keys, complete };
+}
+
 /** Read the completion evidence and public vertex changes from the same committed snapshot. */
-export async function readRunStepHistory(database: FillStateSnapshotDatabase, runId: string): Promise<StepChangeHistory> {
+export async function readRunStepHistory(database: FillStateSnapshotDatabase, runId: string, root?: StepChangeUnit): Promise<StepChangeHistory> {
   return snapshotTransaction(database, async tx => {
     const run = await readRunNodeIn(tx, runId);
     if (run === undefined) return { units: [], changes: [] };
@@ -1410,6 +1430,11 @@ export async function readRunStepHistory(database: FillStateSnapshotDatabase, ru
       complete: hasCompleteChangeHistory(completions.get(unit.id)?.values.result),
       children: children.get(unit.id) ?? [],
     }));
+    const keys = root === undefined ? undefined
+      : traceStepChangeUnits(new Map(history.map(unit => [stepChangeUnitKey(unit), unit])), root).keys;
+    const selectedUnits = keys === undefined ? units
+      : units.filter(unit => keys.has(stepChangeUnitKey({ unitId: unit.name, generation: unit.generation })));
+    if (selectedUnits.length === 0) return { units: history, changes: [] };
     const { rows } = await withSpan('graph.orchestration.step-changes', {}, () => tx.query<StepChangeCandidate>(`WITH held AS (
       SELECT * FROM jsonb_to_recordset($1::jsonb) AS x(uid uuid,name text,generation int)
     ), written AS (
@@ -1438,7 +1463,7 @@ export async function readRunStepHistory(database: FillStateSnapshotDatabase, ru
       (array_agg(assertion_uid ORDER BY recorded_sequence DESC) FILTER (WHERE property='$exists' AND operation='retract'))[1] AS "retirementUid",
       array_agg(DISTINCT property) AS properties
     FROM written GROUP BY kind,subject,vertex_uid,name,generation,operation_uid
-    ORDER BY min(recorded_sequence)`, [JSON.stringify(units), bookkeepingKindNames().filter(kind => kind !== SYSTEM_QUESTION)]));
+    ORDER BY min(recorded_sequence), name COLLATE "C", generation, operation_uid, subject`, [JSON.stringify(selectedUnits), bookkeepingKindNames().filter(kind => kind !== SYSTEM_QUESTION)]));
     if (rows.length === 0) return { units: history, changes: [] };
 
     const requested = new Map<string, { ids: Set<number>; properties: Set<string> }>();
