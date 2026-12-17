@@ -70,11 +70,12 @@ export async function agentSummary(
     'madarch cat <path>[:<first>-<last>] ... reads numbered lines. Follow continuation commands on stderr.',
     'madarch grep <text> [path] searches literally in the pinned scope.',
     'madarch show <kind> gives scoped Graph context.',
+    'Send confirmed facts in batches using madarch submit --stdin as you examine sources; do not defer all facts until the end.',
     'Send a JSON object with vertices, edges and any problems using madarch submit --stdin.',
     'Vertices name kind, key, and any keyEdges and values. Edges name kind, from and to, and any values or discriminator. Include the required edges from the task in the same batch as their vertices.',
     'Copy evidenceBase from madarch cat --json into evidence and add the inclusive lineStart and lineEnd.',
     'Correct a rejected row whole using the same submit command and the returned factId.',
-    'After a complete search submit an end marker even when nothing was found. If coverage is incomplete submit an end object with state partial and a cause.',
+    'After the search submit the end marker in a separate final call, even when nothing was found. If coverage is incomplete submit an end object with state partial and a cause.',
     'Example: {"end":{"state":"complete"}}',
   ].join('\n');
 }

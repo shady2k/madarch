@@ -602,6 +602,8 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
     const nextDropped = dropped.filter(row => (row.factId === undefined || !touched.has(row.factId)) &&
       (rejected === undefined || row.identity === undefined || !pending.has(row.identity))).concat(leftOut);
     const recordBatch = host.durableBatches === true;
+    // Keep accepted rows, but leave this unit open so rows rejected in this call can be corrected.
+    if (recordBatch && leftOut.length > 0) marker = undefined;
     const pendingRemovals = [...heldRemovals, ...keptRemovals];
     const pendingEdgeRemovals = [...heldEdgeRemovals, ...keptEdgeRemovals];
     if (recordBatch && marker !== undefined) {

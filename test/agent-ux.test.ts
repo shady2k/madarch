@@ -155,6 +155,8 @@ test('the fill summary names the pinned reads and the batch submission contract'
   }, new Map(), product);
   for (const command of ['ls', 'cat', 'grep', 'show']) expect(guide).toContain('madarch ' + command);
   expect(guide).toContain('madarch submit --stdin');
+  expect(guide).toContain('as you examine sources');
+  expect(guide).toContain('separate final call');
   expect(guide).toContain('"fixture.kind":3');
   expect(guide.split('\n').find(line => line.startsWith('Product context: '))).toBe(
     'Product context: {"kind":"product","key":{"name":"example"}}',
