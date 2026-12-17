@@ -59,7 +59,7 @@ const CONTRACT = {
 
 const DECLARATION = {
   name: 'glossary', version: '1.0.0', entry: 'main.ts', tier: 'ordinary',
-  runtime: { name: 'bun', version: '1.4.2' },
+  runtime: { name: 'bun', version: '1.4.5' },
   description: 'A fixture glossary.',
   produces: [{ kind: 'doc.term', fields: '*' }],
 };

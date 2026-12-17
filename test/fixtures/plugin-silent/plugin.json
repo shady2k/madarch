@@ -4,7 +4,7 @@
   "entry": "main.ts",
   "runtime": {
     "name": "bun",
-    "version": "1.4.2"
+    "version": "1.4.5"
   },
   "produces": [
     {

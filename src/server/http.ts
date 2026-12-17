@@ -727,7 +727,7 @@ export interface FillRoleChild {
   readonly pid: number;
   readonly exited: Promise<unknown>;
   readonly exitCode: number | null;
-  readonly signalCode: string | null;
+  readonly signalCode: number | string | null;
   kill(signal?: NodeJS.Signals | number): void;
   requestStop?(): void;
   retainsAgentClaim?(): boolean;

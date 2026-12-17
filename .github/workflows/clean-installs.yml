@@ -84,7 +84,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.2
+          bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       - run: bun install --frozen-lockfile
         working-directory: wiki/app
@@ -110,7 +110,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.2
+          bun-version: 1.4.5
       - uses: actions/download-artifact@v8
         with:
           name: clean-walk-linux-x64
@@ -138,7 +138,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.2
+          bun-version: 1.4.5
       - uses: actions/download-artifact@v8
         with:
           name: clean-walk-linux-x64
@@ -208,7 +208,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.2
+          bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       - run: bun install --frozen-lockfile
         working-directory: wiki/app
@@ -235,7 +235,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.2
+          bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       - run: bun install --frozen-lockfile
         working-directory: wiki/app

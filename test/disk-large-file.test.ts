@@ -339,6 +339,7 @@ test('disk upgrades keep the old proof current and publish both sides of the tex
       const previousDisk = join(scratch, 'old-disk');
       cpSync(disk, previousDisk, { recursive: true, dereference: true });
       for (const name of ['glob.ts', 'package.json', 'bun.lock', 'node_modules']) rmSync(join(previousDisk, name), { recursive: true, force: true });
+      writeFileSync(join(previousDisk, 'plugin.json'), readFileSync(join(import.meta.dir, 'fixtures/glob-legacy/disk-plugin.json.txt')));
       writeFileSync(join(previousDisk, 'reader.ts'), readFileSync(join(import.meta.dir, 'fixtures/glob-legacy/disk-reader.ts.txt')));
       for (const name of ['main.ts', 'partition.ts']) {
         writeFileSync(join(previousDisk, name), readFileSync(join(import.meta.dir, 'fixtures/alx2935', `disk-${name}.txt`)));
