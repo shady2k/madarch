@@ -590,6 +590,8 @@ interface FillRunHeader {
   readonly vertex: string | null;
   readonly groups: readonly FillRunGroup[];
   readonly publishedUnits: number;
+  readonly publishedEntities: number;
+  readonly publishedRelations: number;
 }
 
 /** A row of the fill history. */

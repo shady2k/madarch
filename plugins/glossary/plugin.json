@@ -8,7 +8,7 @@
   "entry": "entry.ts",
   "runtime": {
     "name": "bun",
-    "version": "1.4.2"
+    "version": "1.4.5"
   },
   "description": "The glossary plugin: reads a glossary document and answers its terms (decision 0035).",
   "produces": [

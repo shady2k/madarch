@@ -244,14 +244,18 @@ test('every graph and describe operation has one CLI invocation, route, OpenAPI 
   }
 });
 
-test('attempts have path reads and no published discovery or graph route', async () => {
+test('attempt discovery exposes path reads and keeps published graph operations closed', async () => {
   const app = new Hono();
   mountOperations(app, { audience: 'attempt', permissions: ['discover', 'read'] });
   const openapi = await (await app.request('/api/openapi.json')).json();
-  expect(Object.keys(openapi.paths)).toEqual(['ls', 'cat', 'grep', 'show'].map(name => `/api/attempt/source/${name}`));
-  for (const path of ['/api/operations', '/api/operations/graph.search', '/api/graph/search']) {
-    expect((await app.request(path)).status).toBe(404);
-  }
+  expect(Object.keys(openapi.paths)).toEqual([
+    ...['ls', 'cat', 'grep', 'show'].map(name => `/api/attempt/source/${name}`),
+    '/api/operations', '/api/operations/{operationId}',
+  ]);
+  expect((await app.request('/api/operations/attempt.cat')).status).toBe(200);
+  expect((await app.request('/api/graph/search')).status).toBe(404);
+  const hidden = await (await app.request('/api/operations/graph.search')).json();
+  expect(hidden).toMatchObject({ error: { code: 'OPERATION_UNAVAILABLE' } });
 });
 
 test('graph reads a real product store and emits the shared port JSON', async () => {

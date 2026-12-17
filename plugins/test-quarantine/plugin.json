@@ -8,7 +8,7 @@
   "entry": "entry.ts",
   "runtime": {
     "name": "bun",
-    "version": "1.4.2"
+    "version": "1.4.5"
   },
   "description": "Reads explicit quarantined test markers from graph file content.",
   "produces": [

@@ -24,7 +24,7 @@ import { Skeleton } from './ui/skeleton.js';
 import { FieldLabel, InlineGroup, ListItem, Metadata, Paragraph, PlainList, Stack, Text, TextLink } from './ui/typography.js';
 import { TechnicalText } from './ui/technical-text.js';
 import {
-  finishFillRunPartial, isOffline, pauseFillRun, planKindsOf, readFillPlan, readFillRun, resumeFillRun, stopFillRun, useScopedChange, useCommandRead,
+  finishFillRunPartial, isOffline, pauseFillRun, noticeMoves, planKindsOf, readFillPlan, readFillRun, resumeFillRun, stopFillRun, useChangeStream, useCommandRead,
   type FillPlanView, type FillRunCompletion, type FillRunDetail, type FillRunGroup, type FillRunWait,
 } from './command.js';
 import { Input } from './ui/input.js';
@@ -33,7 +33,7 @@ import { InlineCode } from './ui/inline-content.js';
 import { OfflineAction } from './ui/offline-action.js';
 import { useConnection } from '../connection.js';
 import { kindName } from './plan-words.js';
-import { formatCompactNumber, formatExactNumber } from './format.js';
+import { formatCompactNumber, formatExactNumber, publishedFactsWords } from './format.js';
 import { runRefusalWords } from '../run-refusal.js';
 import type { SectionContext } from './types.js';
 
@@ -613,7 +613,9 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
   const run = read.data?.run ?? null;
   const orderKey = planKindsOf(run).join(',');
   const plan = useCommandRead<{ plan: FillPlanView }>(`run-plan-labels:${orderKey}`, (signal) => readFillPlan(context.base, planKindsOf(run), signal), run !== null && orderKey !== '');
-  useScopedChange(context.base, read.reload, 'catalogue', 'run');
+  useChangeStream(context.base, notice => {
+    if (noticeMoves(notice, 'catalogue', 'run') || (run?.final !== true && noticeMoves(notice, 'fact'))) read.reload();
+  });
   const [now, setNow] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -845,7 +847,7 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
           {(agentUsage?.cost ?? []).map(({ amount, currency }) => (
             <Paragraph key={currency} small>{t('knowledge.fillRun.reportedCost', { amount: new Intl.NumberFormat(language, { maximumFractionDigits: 6 }).format(amount), currency })}</Paragraph>
           ))}
-          <Paragraph small data-testid="fill-run-records">{t('knowledge.fillRun.records', { count: run.records })}</Paragraph>
+          <Paragraph small data-testid="fill-run-records">{publishedFactsWords(t, run)}</Paragraph>
           {run.phase !== 'paused' ? null : (
             <Paragraph small data-testid="fill-run-paused-reason">
               {run.pauseReason === undefined

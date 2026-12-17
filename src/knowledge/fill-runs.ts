@@ -1,7 +1,8 @@
+import { createHash } from 'node:crypto';
 import { reportedNewTokens } from '../fill/agent-meter.js';
 /** A named run's durable projection; trace usage never supplies lifecycle or identity. */
 import { type FillStateSnapshotDatabase, readRun, readRunUnitHistory, type RunRecord } from '../graph/fill-state.js';
-import { readProgress, readRunEntityCounts, readRunBounds, readRunListFacts, readRunPauseSetting, readRunPlans, readRunPublicationTotals, readRunStepHistory, type RunPauseSetting } from '../graph/fill-orchestration.js';
+import { readProgress, readRunEntityCounts, readRunBounds, readRunListFacts, readRunPauseSetting, readRunPlans, readRunPublicationTotals, readRunStepHistory, stepChangeUnitKey, traceStepChangeUnits, type RunPauseSetting, type UnitPlanRecord } from '../graph/fill-orchestration.js';
 import { readProducerOutcomes } from '../graph/producer-outcomes.js';
 import type { AgentUsageAccuracy, AgentUsageReport, AgentUsageRecord } from '../graph/agent-usage.js';
 import { runUsageOf, type RunObservedUsage } from '../adapters/agent-usage.js';
@@ -16,7 +17,7 @@ import { readGenerationsQuestions, readRunQuestions, type AskedQuestion } from '
 import type { QuestionProjection } from './question-projection.js';
 import type { GraphContract } from '../graph/contract.js';
 
-import { fillStepOutcome, submissionHistoryEntry, type FillStep, type FillStepOutcome, type FillStepObservation, type FillStepDefinition } from '../model/fill-step-view.js';
+import { fillStepOutcome, submissionHistoryEntry, type FillStep, type FillStepChangePage, type FillStepOutcome, type FillStepObservation, type FillStepDefinition } from '../model/fill-step-view.js';
 import { readUnitGraphUidIn } from '../graph/fill-state.js';
 import { readUnitSubmissionReceiptsIn } from '../graph/operation-host.js';
 import { countFillSteps, fillStepKey, projectFillSteps, runnableSteps } from './fill-steps.js';
@@ -155,6 +156,8 @@ function projectFillRun(run: RunRecord, options: FillRunDetailOptions, facts: Ru
     groups,
     ...(options.summary === undefined ? {} : { summary: options.summary }),
     publishedUnits: publications.units,
+    publishedEntities: publications.entities,
+    publishedRelations: publications.relations,
     ...(options.summary?.tokenCap === undefined ? {} : { tokenCap: options.summary.tokenCap }),
     agentUsage: options.summary?.agentUsage ?? options.agentUsage ?? null,
   };
@@ -392,6 +395,65 @@ function stepOutcome(unit: Awaited<ReturnType<typeof readRunUnitHistory>>[number
 
 type WaitReference = { readonly cause: string; readonly unitId?: string; readonly generation?: number; readonly producers?: readonly { readonly unitId: string; readonly generation: number }[] };
 
+const changeTypes = ['created', 'updated', 'retired'] as const;
+const defaultChangeLimit = 50;
+type StepChanges = Pick<FillStep['changes'], typeof changeTypes[number]>;
+
+function countStepChanges(changes: StepChanges) {
+  return { created: changes.created.length, updated: changes.updated.length, retired: changes.retired.length };
+}
+
+function pageStepChanges(runId: string, step: string, changes: StepChanges, cursor?: string, limit = defaultChangeLimit): FillStepChangePage | 'stale' {
+  const counts = countStepChanges(changes);
+  const total = counts.created + counts.updated + counts.retired;
+  const [at, expected] = cursor?.split(':') ?? [];
+  const offset = Number(at ?? 0);
+  if (cursor !== undefined && (!Number.isSafeInteger(offset) || offset <= 0 || String(offset) !== at || cursor !== `${at}:${expected}`)) return 'stale';
+  const end = Math.min(offset + limit, total);
+  let digest: string | undefined;
+  if (cursor !== undefined || end < total) {
+    // Bind the offset to the ordered list. A retry or newly sealed partition can change earlier rows.
+    const hash = createHash('sha256').update(JSON.stringify([runId, step]));
+    for (const type of changeTypes) {
+      hash.update(type);
+      for (const { journal } of changes[type]) hash.update(JSON.stringify(journal));
+    }
+    digest = hash.digest('hex');
+    if (cursor !== undefined && (expected !== digest || offset >= total)) return 'stale';
+  }
+  const items: FillStepChangePage['items'] = [];
+  let start = 0;
+  for (const type of changeTypes) {
+    const from = Math.max(0, offset - start);
+    const to = Math.max(0, end - start);
+    for (const change of changes[type].slice(from, to)) items.push({ type, change });
+    start += counts[type];
+  }
+  return { items, nextCursor: end < total ? `${end}:${digest}` : null };
+}
+
+function isStepRoot(plan: UnitPlanRecord, savedKeys: ReadonlySet<string>): boolean {
+  // A sealed partition executes as part of its declared plugin step.
+  return plan.stageId !== PLUGIN_TURN_STAGE_ID || !plan.stageUnitId.includes('#') || savedKeys.has(fillStepKey(plan.stageId, plan.stageUnitId));
+}
+
+export async function readFillRunStepChanges(
+  database: FillStateSnapshotDatabase, run: RunRecord, step: string, saved: readonly FillStepDefinition[], cursor?: string, limit?: number,
+) {
+  const savedKeys = new Set(saved.map(definition => fillStepKey(definition.stage, definition.id)));
+  const plans = await readRunPlans(database, run.runId, { history: true });
+  const root = plans.reduce<UnitPlanRecord | undefined>((latest, plan) =>
+    fillStepKey(plan.stageId, plan.stageUnitId) === step && isStepRoot(plan, savedKeys) && plan.generation > (latest?.generation ?? 0)
+      ? plan : latest, undefined);
+  if (root === undefined && !savedKeys.has(step)) return null;
+  const changes: StepChanges = { created: [], updated: [], retired: [] };
+  if (root !== undefined) {
+    const history = await readRunStepHistory(database, run.runId, root);
+    for (const { type, change } of history.changes) changes[type].push(change);
+  }
+  return pageStepChanges(run.runId, step, changes, cursor, limit);
+}
+
 function runSteps(input: {
   readonly run: RunRecord;
   readonly stepPlan?: readonly FillStepDefinition[];
@@ -445,13 +507,12 @@ function runSteps(input: {
     if (event.kind === 'unit-planned') plannedByGeneration.set(key, shown(event.summary));
   }
 
+  const savedKeys = new Set(definitions.keys());
   for (const plan of plans) {
-    // A sealed partition executes as part of its planned plugin step. Its publications keep their actual unit identity.
-    const declaredRoot = definitions.has(fillStepKey(plan.stageId, plan.stageUnitId));
-    const root = plan.stageId === PLUGIN_TURN_STAGE_ID && !declaredRoot ? plan.stageUnitId.split('#')[0]! : plan.stageUnitId;
+    if (!isStepRoot(plan, savedKeys)) continue;
+    const root = plan.stageUnitId;
     const key = fillStepKey(plan.stageId, root);
     const generationKey = ref(plan.unitId, plan.generation);
-    if (root !== plan.stageUnitId) continue;
     const oldUnitId = rootUnits.get(key);
     if (oldUnitId !== undefined && oldUnitId !== plan.unitId) throw new Error(`Duplicate fill step ${key} in run ${run.runId}`);
     rootUnits.set(key, plan.unitId);
@@ -494,24 +555,16 @@ function runSteps(input: {
 
   const changesByStep = new Map<string, FillStep['changes']>();
   const stepsByGeneration = new Map<string, string[]>();
-  const changeHistoryByUnit = new Map(changes.units.map(unit => [ref(unit.unitId, unit.generation), unit]));
+  const changeHistoryByUnit = new Map(changes.units.map(unit => [stepChangeUnitKey(unit), unit]));
   for (const [key, unit] of currentUnits) {
-    // Root and partition receipts certify exactly the generations sealed together.
-    const pending = [ref(unit.unitId, unit.generation)];
-    const visited = new Set<string>();
-    let complete = unit.state === 'published' || unit.state === 'stale';
-    while (pending.length > 0) {
-      const generation = pending.pop()!;
-      if (visited.has(generation)) continue;
-      visited.add(generation);
+    const { keys, complete } = traceStepChangeUnits(changeHistoryByUnit, unit);
+    for (const generation of keys) {
       const steps = stepsByGeneration.get(generation) ?? [];
       steps.push(key);
       stepsByGeneration.set(generation, steps);
-      const history = changeHistoryByUnit.get(generation);
-      complete &&= history?.complete === true;
-      for (const child of history?.children ?? []) pending.push(ref(child.unitId, child.generation));
     }
-    changesByStep.set(key, { availability: complete ? 'complete' : 'unavailable', created: [], updated: [], retired: [] });
+    const settled = unit.state === 'published' || unit.state === 'stale';
+    changesByStep.set(key, { availability: settled && complete ? 'complete' : 'unavailable', created: [], updated: [], retired: [] });
   }
   for (const { change, type } of changes.changes) {
     for (const key of stepsByGeneration.get(ref(change.journal.unitId, change.journal.generation)) ?? []) {
@@ -541,7 +594,7 @@ function runSteps(input: {
           state: 'settled', outcome,
           ...(reused.reason === undefined ? {} : { checkResult: { reason: shown(reused.reason) } }),
           reuse: { runId: reused.producedIn, generation: reused.generation, outcome },
-          wait: null, changes: { availability: 'unavailable', created: [], updated: [], retired: [] }, attempt: 0, attemptReason: null,
+          wait: null, changes: { availability: 'unavailable', counts: { created: 0, updated: 0, retired: 0 }, created: [], updated: [], retired: [] }, attempt: 0, attemptReason: null,
         });
       }
       continue;
@@ -586,10 +639,14 @@ function runSteps(input: {
       outcome,
       changes: (() => {
         const history = changesByStep.get(key)!;
-        if (history.availability === 'unavailable') return history;
-        const counts = { created: history.created.length, updated: history.updated.length, retired: history.retired.length };
-        const items = (['created', 'updated', 'retired'] as const).flatMap(type => history[type].map(change => ({ type, change })));
-        return { ...history, ...(history.availability === 'complete' ? { counts } : {}), items };
+        const counts = countStepChanges(history);
+        if (history.availability === 'unavailable') return { ...history, counts };
+        const page = pageStepChanges(run.runId, key, history);
+        if (page === 'stale') throw new Error('A first step change page cannot have a stale cursor');
+        const { items, nextCursor } = page;
+        const preview: StepChanges = { created: [], updated: [], retired: [] };
+        for (const { type, change } of items) preview[type].push(change);
+        return { availability: history.availability, counts, ...preview, items, ...(nextCursor === null ? {} : { nextCursor }) };
       })(),
     });
   }

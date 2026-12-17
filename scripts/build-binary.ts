@@ -286,14 +286,35 @@ async function signInToSmokeWiki(outfile: string, products: string, env: NodeJS.
 }
 
 /** Runs `init` in the scratch home on the port it was given, and waits for its product's API to answer with the draft's id. */
-async function createsAndServes(outfile: string, products: string, port: number, env: NodeJS.ProcessEnv): Promise<string | undefined> {
+export async function createsAndServes(outfile: string, products: string, port: number, env: NodeJS.ProcessEnv, timeout = 120_000): Promise<string | undefined> {
   // Every run stands outside the checkout, the way an installed binary does:
   // a server the binary could only start with the repository beside it would
   // be no release.
-  const created = spawnSync(outfile, ['init', '--home', products, '--port', String(port), '--template', 'everything', '--json', '--no-open'], { encoding: 'utf8', timeout: 120_000, env, cwd: resideElsewhere(products) });
+  let logOffset = 0;
+  try { logOffset = readFileSync(join(products, DAEMON_LOG)).length; } catch { /* A new home has no log yet. */ }
+  const created = spawnSync(outfile, ['init', '--home', products, '--port', String(port), '--template', 'everything', '--json', '--no-open'], { encoding: 'utf8', timeout, env, cwd: resideElsewhere(products) });
   const said = `${created.stdout ?? ''}${created.stderr ?? ''}`.trim();
   if (created.status !== 0) {
-    return `the built binary could not create a draft, open the graph store and serve it (exit ${String(created.status)}): ${said}${daemonLog(products)}`;
+    const details: string[] = [];
+    if (created.error !== undefined) {
+      const code = (created.error as NodeJS.ErrnoException).code;
+      details.push(`error ${code ?? 'unknown'}`);
+      if (code === 'ETIMEDOUT') details.push('build smoke exhausted its init wait budget');
+    }
+    if (created.signal !== null) details.push(`init signal ${created.signal}`);
+    if (typeof created.status === 'number') details.push(`exit ${created.status}`);
+    if (details.length === 0) details.push('unknown failure');
+    let phase = 'phase not recorded';
+    try {
+      const log = readFileSync(join(products, DAEMON_LOG)).subarray(logOffset).toString('utf8');
+      const lines = log.split('\n');
+      lines.pop();
+      for (const line of lines) {
+        const match = /^madarch-start-phase: (sandbox|databases|manifests|browser-authorization|listener)$/.exec(line);
+        if (match !== null) phase = `last start phase: ${match[1]}`;
+      }
+    } catch { /* Log may not have been created. */ }
+    return `the built binary could not create a draft, open the graph store and serve it (${details.join(', ')}; ${phase}): ${said}${daemonLog(products)}`;
   }
   const line = (created.stdout ?? '').trim().split('\n').filter((part) => part !== '').at(-1) ?? '';
   let facts: NewFacts;

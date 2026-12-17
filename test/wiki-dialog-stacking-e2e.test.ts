@@ -10,8 +10,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import puppeteer, { type Browser, type Page } from 'puppeteer';
-import { resolveBrowserExecutable } from '../scripts/chromium.js';
+import type { Browser, Page } from 'puppeteer';
+import { launchBrowser } from '../scripts/chromium.js';
 import type { StartedServer } from '../src/server/http.js';
 import { startPreparedServer } from './prepared-server.js';
 
@@ -56,11 +56,7 @@ runDescribe('a first-visit dialog over a diagram (built app and Chromium)', () =
       errorLog: (line) => console.error(line),
       env: { ...process.env, HOME: fixture.user, MADARCH_HOME: join(fixture.user, 'madarch') },
     });
-    browser = await puppeteer.launch({
-      executablePath: resolveBrowserExecutable(),
-      headless: true,
-      args: ['--no-sandbox', '--disable-dev-shm-usage'],
-    });
+    browser = await launchBrowser();
   }, 180_000);
 
   afterAll(async () => {

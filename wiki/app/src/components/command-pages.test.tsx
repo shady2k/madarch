@@ -131,7 +131,7 @@ const RUN = {
     // The same retry again: the journal says one line with its count, never four identical rows.
     { seq: 4, at: new Date(Date.now() - 2000).toISOString(), stage: 'disk:demo.alpha', unitId: 'disk:demo.alpha', type: 'unit-retried', summary: 'disk:demo.alpha failed: /product/src/plugin/cgroup.ts:1: the cgroup does not hand the cpu, memory, pids controllers to its children (cgroup.subtree_control holds nothing); the attempt is retried' },
   ],
-  records: 12, publishedUnits: 2, agentUsage: null,
+  records: 12, publishedUnits: 2, publishedEntities: 5, publishedRelations: 7, agentUsage: null,
   // The run's trace as its run view states it: the stage's own id and the time it took.
   summary: { wallMs: 29_000, steps: [{ step: 'plugin-turns', wallMs: 29_000 }] },
 };
@@ -556,6 +556,52 @@ test('a run that only changed entities starts its title with a capital', async (
   } finally { await page.close(); }
 });
 
+test('committed fact notices refresh a running counter once and leave a finished run alone', async () => {
+  const previousSource = globalThis.EventSource;
+  const sources: EventTarget[] = [];
+  class FixtureEventSource extends EventTarget {
+    constructor() { super(); sources.push(this); }
+    close(): void {}
+  }
+  globalThis.EventSource = FixtureEventSource as unknown as typeof EventSource;
+  runAnswer = { ...RUN, records: 0, publishedEntities: 0, publishedRelations: 0 };
+  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
+  try {
+    const counter = () => page.container.querySelector('[data-testid="fill-run-records"]')?.textContent;
+    const reads = () => requests.filter(request => request.path.endsWith('/api/fill-runs/fill-run-1')).length;
+    const emit = (notice: object) => {
+      sources[0]!.dispatchEvent(new MessageEvent('change', { data: JSON.stringify(notice) }));
+    };
+    expect(sources).toHaveLength(1);
+    expect(counter()).toBe('Записано 0 сущностей и 0 связей');
+    const before = reads();
+    await act(async () => {
+      emit({ revision: '1', fact: 'f1', run: 'r1' });
+      runAnswer = { ...RUN, records: 18, publishedEntities: 1, publishedRelations: 17 };
+      emit({ revision: '2', fact: 'f2' });
+      emit({ revision: '3', fact: 'f3' });
+    });
+    await settle();
+    expect(reads()).toBe(before + 1);
+    expect(counter()).toBe('Записано 1 сущность и 17 связей');
+
+    await act(async () => {
+      await setWikiLanguage('en');
+      runAnswer = { ...RUN, state: 'succeeded', phase: 'succeeded', final: true, records: 18, publishedEntities: 1, publishedRelations: 17 };
+      emit({ revision: '4', run: 'r2' });
+    });
+    await settle();
+    expect(counter()).toBe('Wrote 1 entity and 17 relations');
+    const finished = reads();
+    await act(async () => emit({ revision: '5', fact: 'f4' }));
+    await settle();
+    expect(reads()).toBe(finished);
+  } finally {
+    await page.close();
+    globalThis.EventSource = previousSource;
+  }
+});
+
 test('the runs list states a run that wrote nothing as nothing created, never as a published unit', async () => {
   runAnswer = { ...RUN, state: 'succeeded', phase: 'succeeded', final: true, finishedAt: new Date().toISOString(), remainingMs: 0, records: 0, publishedUnits: 1 };
   const page = await render([section('runs', 'runs', {})]);
@@ -691,6 +737,16 @@ beforeEach(async () => {
     // The state the catalogue reads comes through the one read API (madarch-64o5.136 restore).
     if (url.pathname.endsWith('/graphql')) {
       const operation = typeof (body as { query?: unknown } | undefined)?.query === 'string' ? (body as { query: string }).query : '';
+      if (operation.includes('fillStepChanges')) {
+        const variables = (body as { variables?: Record<string, unknown> }).variables;
+        if (variables?.run !== 'fill-run-1' || variables.step !== 'past' || variables.cursor !== 'next-past') {
+          return answer(url.pathname, { errors: [{ message: 'Wrong change page' }] });
+        }
+        return answer(url.pathname, { data: { fillStepChanges: { items: [{
+          type: 'retired',
+          change: { kind: 'demo.alpha', vertexUid: 'another/past', journal: { runId: 'fill-run-1', unitId: 'old', generation: 1, operationUid: 'op', assertionUid: 'next-assertion' } },
+        }], nextCursor: null } } });
+      }
       if (operation.includes('fillRuns')) return answer(url.pathname, { data: { fillRuns: [summary] } });
       if (operation.includes('fillStatus')) return answer(url.pathname, { data: { fillStatus: { fill: { state: 'idle' }, filled: true, incomplete: false, manifest: 'ok' } } });
       if (operation.includes('fillPlan')) {
@@ -2959,7 +3015,7 @@ test('the run uses ordered projected steps, with independent state, changes and 
           { generation: 1, confirmationOrder: 1, factId: 'f2', index: 1, list: 'vertices', status: 'rejected' },
           { generation: 1, confirmationOrder: 3, factId: 'f2', index: 0, list: 'vertices', status: 'accepted' },
         ],
-        changes: { availability: 'complete', counts: { created: 0, updated: 0, retired: 1 }, items: [{ type: 'retired', change }] } },
+        changes: { availability: 'complete', counts: { created: 0, updated: 0, retired: 2 }, items: [{ type: 'retired', change }], nextCursor: 'next-past' } },
       { ...step, stepKey: 'b', order: 1, unitId: 'b', plugin: 'indexer', state: 'running' },
       { ...step, stepKey: 'a', order: 0, unitId: 'a', state: 'running' },
     ],
@@ -3000,5 +3056,11 @@ test('the run uses ordered projected steps, with independent state, changes and 
     expect(document.activeElement).toBe(summary);
     expect(page.container.scrollTop).toBe(80);
     expect(page.container.querySelector('[data-step-key="a"]')?.textContent).toContain('Записано изменений: 0');
+    expect(requests.some(request => (request.body as { query?: string } | null)?.query?.includes('fillStepChanges'))).toBe(false);
+    const loadMore = disclosure.querySelector<HTMLButtonElement>('button')!;
+    await act(async () => { loadMore.click(); });
+    expect(disclosure.querySelector('a[href="/e/demo.alpha/another%2Fpast?view=journal&run=fill-run-1"]')).not.toBeNull();
+    expect(disclosure.querySelectorAll('a')).toHaveLength(2);
+    expect(disclosure.querySelector('button')).toBeNull();
   } finally { await page.close(); }
 });

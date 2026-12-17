@@ -14088,6 +14088,7 @@ type Query {
   products(context: Int, validAt: DateTime, recordedAt: DateTime): JSON
   fillStatus(context: Int, validAt: DateTime, recordedAt: DateTime): JSON
   fillRuns(run: String, context: Int, validAt: DateTime, recordedAt: DateTime): JSON
+  fillStepChanges(run: String!, step: String!, cursor: String, context: Int, validAt: DateTime, recordedAt: DateTime): JSON
   fillPlan(selected: [String!], pluginsOnly: Boolean, context: Int, validAt: DateTime, recordedAt: DateTime): JSON
   related(id: ID!, edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): EntityConnection!
   relationProjection(id: ID!, mode: RelationProjectionMode!, fieldOwner: RelationProjectionStep!, members: RelationProjectionStep, link: String, linkFields: [String!], first: Int, after: String, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): RelationProjectionConnection!

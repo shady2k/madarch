@@ -1,11 +1,13 @@
-import type { FillStep, FillStepOutcome } from '../../../../src/model/fill-step-view.js';
-import { Fragment, type ReactElement } from 'react';
+import type { FillStep, FillStepChangePage, FillStepOutcome } from '../../../../src/model/fill-step-view.js';
+import { Fragment, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { entityAddress, entityJournalAddress, logsAddress, runAddress } from '../address.js';
+import { fetchFillStepChanges } from '../client.js';
 import type { FillStepCounters } from './command.js';
 import { follow } from './relations.js';
 import type { SectionContext } from './types.js';
 import { Badge, type BadgeVariant } from './ui/badge.js';
+import { Button } from './ui/button.js';
 import { Disclosure, DisclosureSummary } from './ui/disclosure.js';
 import { Progress } from './ui/progress.js';
 import { TechnicalText } from './ui/technical-text.js';
@@ -54,7 +56,50 @@ export function FillStepSummary({ steps, counters, navigation }: {
   </Stack>;
 }
 
-function FillStepChanges({ changes, navigation }: { changes: FillStep['changes']; navigation: Navigation }): ReactElement {
+function FillStepChangeList({ initial, initialCursor, navigation, runId, step }: {
+  initial: FillStepChangePage['items']; initialCursor?: string; navigation: Navigation; runId?: string; step: string;
+}): ReactElement {
+  const { t } = useTranslation();
+  const [page, setPage] = useState<FillStepChangePage>({ items: [], nextCursor: initialCursor ?? null });
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const loadMore = async () => {
+    if (runId === undefined || page.nextCursor === null || loading) return;
+    setLoading(true);
+    setFailed(false);
+    try {
+      const next = await fetchFillStepChanges(navigation.base, runId, step, page.nextCursor);
+      setPage({ items: [...page.items, ...next.items], nextCursor: next.nextCursor });
+    } catch {
+      setFailed(true);
+    } finally {
+      setLoading(false);
+    }
+  };
+  return <>
+    <PlainList flush space={{ top: 2 }}>
+      {[...initial, ...page.items].map(({ type, change }) => {
+        const href = type === 'retired'
+          ? entityJournalAddress(change.kind, change.vertexUid, change.journal.runId)
+          : entityAddress(change.kind, change.vertexUid);
+        return <ListItem key={JSON.stringify([type, change.journal.assertionUid, change.journal.unitId, change.journal.generation])} small>
+          {t(`fillSteps.change.${type}`, { count: 1 })}{t('common.separator')}
+          <TextLink href={navigation.base + href} {...follow(navigation.open, href)}>
+            <Text mono breakWords>{change.kind}/{change.vertexUid}</Text>
+          </TextLink>
+        </ListItem>;
+      })}
+    </PlainList>
+    {failed ? <Paragraph small role="alert">{t('fillSteps.loadChangesFailed')}</Paragraph> : null}
+    {page.nextCursor === null || runId === undefined ? null
+      : <Button type="button" size="sm" fit space={{ top: 2 }} onClick={() => void loadMore()}
+        disabled={loading} disabledReason={t('fillSteps.loadingChanges')}>{t('fillSteps.loadMoreChanges')}</Button>}
+  </>;
+}
+
+function FillStepChanges({ changes, navigation, runId, step }: {
+  changes: FillStep['changes']; navigation: Navigation; runId?: string; step: string;
+}): ReactElement {
   const { t } = useTranslation();
   const items = changes.items ?? changeTypes.flatMap(type => changes[type].map(change => ({ type, change })));
   const counts = changes.counts;
@@ -63,10 +108,9 @@ function FillStepChanges({ changes, navigation }: { changes: FillStep['changes']
     return count === 0 ? [] : [{ type, label: t(`fillSteps.change.${type}`, { count }) }];
   });
   const summary = labels.length === 0 ? t('fillSteps.zeroChanges') : labels.map(({ label }) => label).join(t('common.separator'));
-  const omitted = counts === undefined ? 0 : changeTypes.reduce((sum, type) => sum + counts[type], 0) - items.length;
   return <Stack grid gap={1}>
     {items.length === 0
-      ? counts === undefined ? null : <Paragraph small tone="muted">{summary}</Paragraph>
+      ? changes.availability === 'complete' ? <Paragraph small tone="muted">{summary}</Paragraph> : null
       : <Disclosure data-testid="fill-step-changes">
         <DisclosureSummary small>
           {labels.length === 0 ? summary : labels.map(({ type, label }) => (
@@ -75,20 +119,8 @@ function FillStepChanges({ changes, navigation }: { changes: FillStep['changes']
             </Fragment>
           ))}
         </DisclosureSummary>
-        <PlainList flush space={{ top: 2 }}>
-          {items.map(({ type, change }) => {
-            const href = type === 'retired'
-              ? entityJournalAddress(change.kind, change.vertexUid, change.journal.runId)
-              : entityAddress(change.kind, change.vertexUid);
-            return <ListItem key={JSON.stringify([type, change.journal.assertionUid])} small>
-              {t(`fillSteps.change.${type}`, { count: 1 })}{t('common.separator')}
-              <TextLink href={navigation.base + href} {...follow(navigation.open, href)}>
-                <Text mono breakWords>{change.kind}/{change.vertexUid}</Text>
-              </TextLink>
-            </ListItem>;
-          })}
-        </PlainList>
-        {omitted > 0 ? <Paragraph small tone="muted">{t('fillSteps.omittedChanges', { count: omitted })}</Paragraph> : null}
+        <FillStepChangeList key={changes.nextCursor} initial={items} initialCursor={changes.nextCursor}
+          navigation={navigation} runId={runId} step={step} />
       </Disclosure>}
     {changes.availability === 'complete' ? null : <Paragraph small tone="muted">
       {t(changes.availability === 'partial' ? 'fillSteps.changesPartial' : 'fillSteps.changesUnavailable')}
@@ -168,7 +200,7 @@ export function FillSteps({ steps, navigation, kindName, pluginName, runId }: {
             </Disclosure>
           </Stack>}
           {step.state === 'settled' || step.changes.availability !== 'unavailable'
-            ? <FillStepChanges changes={step.changes} navigation={navigation} /> : null}
+            ? <FillStepChanges changes={step.changes} navigation={navigation} runId={runId} step={step.stepKey} /> : null}
           {step.submissionHistory === undefined ? null : <Disclosure data-testid="fill-step-submissions">
             <DisclosureSummary small>{t('fillSteps.submissions.title')}</DisclosureSummary>
             <PlainList flush space={{ top: 2 }}>

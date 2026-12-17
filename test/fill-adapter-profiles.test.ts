@@ -14,7 +14,7 @@ const adapterPackages = [
   '@openai/codex@0.160.1',
   '@agentclientprotocol/claude-agent-acp@0.93.0',
   '@zed-industries/claude-code-acp@0.16.2',
-  '@oh-my-pi/pi-coding-agent@18.12.6',
+  '@oh-my-pi/pi-coding-agent@18.13.2',
 ];
 const shellPrompt = 'Run the local fixture command.';
 const scopedOutput = 'Scoped result from madarch';
@@ -105,7 +105,12 @@ test.each(profiles)('$binary shell runs the compiled fill CLI inside the product
         MADARCH_RUN_ID: attempt.runId, MADARCH_UNIT_ID: attempt.unitId },
       onUpdate: update => updates.push(update),
     });
-    await connection.initialize();
+    const initialized = await connection.initialize();
+    if (agent === 'omp') {
+      expect(initialized.protocolVersion).toBe(1);
+      expect(initialized.agentInfo?.version).toBe('18.13.2');
+      expect(initialized.agentCapabilities['loadSession']).toBe(true);
+    }
     const session = await connection.newSession({ cwd });
     const legacyMode = session.modes as { currentModeId?: string } | undefined;
     expect(session.configOptions.find(option => option.id === 'mode')?.current ?? legacyMode?.currentModeId).toBe(mode);

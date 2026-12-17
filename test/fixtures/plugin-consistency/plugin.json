@@ -4,7 +4,7 @@
   "entry": "main.ts",
   "runtime": {
     "name": "bun",
-    "version": "1.4.2"
+    "version": "1.4.5"
   },
   "description": "The fixture whole-graph plugin: it reads the host's consistency records and answers one finding each (madarch-stm0.7.1).",
   "produces": [

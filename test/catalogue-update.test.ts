@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { isMap, parseDocument } from 'yaml';
+import { isMap, isSeq, parseDocument } from 'yaml';
 import { updateProductCatalogue } from '../src/product/manifest.js';
 import { CATALOG_FILES } from '../src/knowledge/catalog-assets.js';
 import { starterFilesFor } from '../src/knowledge/seed.js';
@@ -382,5 +382,508 @@ describe('updating a product catalogue', () => {
     expect(outcome.exit).toBe(0);
     expect(outcome.prints.join('\n')).toContain(join(product, 'madarch/kinds', STEP_DECLARATION) + ':1: skipped');
     expect(readFileSync(file, 'utf8')).toBe(OLD_STEP);
+  });
+
+  const dec5Fixture = (name: string) =>
+    readFileSync(new URL(`./fixtures/catalogue-update/dec5-planning/${name}.yaml`, import.meta.url), 'utf8');
+
+  const PLANNING_KINDS = ['epic', 'feature', 'milestone', 'stage'] as const;
+  const PLANNING_RELATIONS_TO_STRIP = [
+    'blocks', 'work-executor', 'work-order-exception-task', 'work-reservation-member', 'work-reservation-root',
+  ] as const;
+  const PLANNING_EDGES_TO_STRIP = new Set(['parent', 'blocks', 'appliesTo', 'work-executor']);
+
+  function stripDec5PlanningMetadata(catalogText: string): string {
+    const doc = parseDocument(withoutRegistry(catalogText));
+    doc.deleteIn(['problems', 'rules', 'wiki.open-question']);
+    for (const rel of PLANNING_RELATIONS_TO_STRIP) doc.deleteIn(['catalog', 'relations', rel]);
+    doc.deleteIn(['semantic-bindings', 'work-comment']);
+    doc.deleteIn(['semantic-bindings', 'work-queue']);
+    const edges = doc.get('edges', true);
+    if (isSeq(edges)) {
+      edges.items = edges.items.filter((item: unknown) => {
+        if (!isMap(item)) return true;
+        return !PLANNING_EDGES_TO_STRIP.has(String(item.get('name')));
+      });
+    }
+    return doc.toString({ lineWidth: 0 });
+  }
+
+  function createDec5PlanningProduct(planningKinds: readonly ('epic' | 'feature' | 'milestone' | 'stage')[] = PLANNING_KINDS): string {
+    const home = mkdtempSync(join(tmpdir(), 'madarch-dec5-planning-'));
+    homes.push(home);
+    const made = createDraft({ home, name: 'dec5-legacy', template: 'none', gitEnv: gitEnv(SAMPLE_IDENTITY) });
+    if (made.outcome !== 'created') throw new Error(JSON.stringify(made));
+    const product = made.folder;
+    const template = {
+      ...starterTemplateOf('everything')!,
+      id: 'dec5-planning-test',
+      kinds: [...planningKinds, 'task', 'comment', 'person'],
+    };
+    for (const file of starterFilesFor(template)) {
+      if (file.path !== 'madarch/catalog.yaml' && !file.path.startsWith('madarch/kinds/')) continue;
+      const dest = join(product, file.path);
+      mkdirSync(dirname(dest), { recursive: true });
+      writeFileSync(dest, file.content);
+    }
+    writeFileSync(join(product, 'madarch/catalog.yaml'), stripDec5PlanningMetadata(readFileSync(join(product, 'madarch/catalog.yaml'), 'utf8')));
+    for (const kind of planningKinds) {
+      writeFileSync(join(product, `madarch/kinds/work/planning/${kind}.yaml`), dec5Fixture(kind));
+    }
+    return product;
+  }
+
+  test('upgrades all four Dec 5 planning kinds, reconciles missing relations and filtered edges under --kinds-only, and passes validation', () => {
+    const product = createDec5PlanningProduct();
+    const outcome = updateProductCatalogue({ productFolder: product, kindsOnly: true });
+    expect(outcome).toMatchObject({ exit: 0, errors: [] });
+
+    for (const kind of PLANNING_KINDS) {
+      const asset = `work/planning/${kind}.yaml`;
+      expect(readFileSync(join(product, 'madarch/kinds', asset), 'utf8')).toBe(CATALOG_FILES[asset]!);
+    }
+
+    const updatedCatalog = readFileSync(join(product, 'madarch/catalog.yaml'), 'utf8');
+    const doc = parseDocument(updatedCatalog);
+    const parsed = doc.toJS() as {
+      catalog: Record<string, Record<string, unknown>>;
+      edges: { name: string; from: string[]; to: string[] }[];
+      problems?: { rules?: Record<string, unknown> };
+    };
+    expect(parsed.catalog['concept-authorities']).toBeUndefined();
+    expect(parsed.catalog['concept-prefixes']).toBeUndefined();
+    expect(parsed.problems?.rules?.['wiki.open-question']).toBeUndefined();
+
+    for (const rel of PLANNING_RELATIONS_TO_STRIP) {
+      expect(parsed.catalog['relations']?.[rel]).toBeDefined();
+    }
+
+    const addedEdges = new Map(parsed.edges.map(edge => [edge.name, edge]));
+    for (const edgeName of ['parent', 'blocks', 'appliesTo', 'work-executor']) {
+      const edge = addedEdges.get(edgeName);
+      expect(edge).toBeDefined();
+      expect(edge!.from).not.toContain('native-task');
+      expect(edge!.to).not.toContain('native-task');
+    }
+    expect(addedEdges.get('parent')!.from).toEqual(['epic', 'feature', 'milestone', 'stage', 'task']);
+    expect(addedEdges.get('blocks')!.to).toEqual(['epic', 'feature', 'milestone', 'stage', 'task']);
+    expect(addedEdges.get('appliesTo')).toMatchObject({ from: ['comment'], to: ['epic', 'feature', 'milestone', 'stage', 'task'] });
+    expect(addedEdges.get('work-executor')).toMatchObject({ from: ['epic', 'feature', 'milestone', 'stage', 'task'], to: ['person'] });
+    expect(addedEdges.has('work-reservation-root')).toBe(false);
+    expect(addedEdges.has('work-order-exception-task')).toBe(false);
+
+    const validated = validateProductManifests(product);
+    expect(validated.ok, validated.ok ? '' : JSON.stringify(validated.findings)).toBe(true);
+    if (validated.ok) expect(validated.value?.manifest.findings).toEqual([]);
+
+    const second = updateProductCatalogue({ productFolder: product, kindsOnly: true });
+    expect(second).toMatchObject({ exit: 0, errors: [], prints: ['Starter kind declarations: nothing changed'] });
+    expect(readFileSync(join(product, 'madarch/catalog.yaml'), 'utf8')).toBe(updatedCatalog);
+  });
+
+  test('upgrades intermediate local.milestone starter revisions (pre-origin and pre-labels)', () => {
+    for (const fixtureName of ['milestone-local-pre-origin', 'milestone-local-pre-labels']) {
+      const product = createDec5PlanningProduct();
+      const milestonePath = join(product, 'madarch/kinds/work/planning/milestone.yaml');
+      writeFileSync(milestonePath, dec5Fixture(fixtureName));
+
+      const outcome = updateProductCatalogue({ productFolder: product, kindsOnly: true });
+      expect(outcome).toMatchObject({ exit: 0, errors: [] });
+      expect(readFileSync(milestonePath, 'utf8')).toBe(CATALOG_FILES['work/planning/milestone.yaml']!);
+      expect(validateProductManifests(product).ok).toBe(true);
+    }
+  });
+
+  test('skips customized Dec 5 planning kinds, omits deleted kinds from added edges, and preserves user relations and edges', () => {
+    const product = createDec5PlanningProduct(['epic', 'feature', 'milestone']);
+    const milestonePath = join(product, 'madarch/kinds/work/planning/milestone.yaml');
+    const customizedMilestone = dec5Fixture('milestone') + '# Custom milestone note\n';
+    writeFileSync(milestonePath, customizedMilestone);
+
+    const stagePath = join(product, 'madarch/kinds/work/planning/stage.yaml');
+
+    const catalogPath = join(product, 'madarch/catalog.yaml');
+    const catalogDoc = parseDocument(readFileSync(catalogPath, 'utf8'));
+    catalogDoc.setIn(['catalog', 'relations', 'blocks'], { labels: { en: { out: 'custom-blocks', in: 'custom-blocked-by' }, ru: { out: 'своя блокировка', in: 'своя зависимость' } } });
+    const customParentEdge = {
+      name: 'parent',
+      from: ['epic', 'feature', 'task'],
+      to: ['epic', 'feature', 'task'],
+      behaviour: 'hierarchy',
+      labels: { en: { out: 'custom parent', in: 'custom child' }, ru: { out: 'свой родитель', in: 'свой потомок' } },
+      cardinality: { from: { min: 0, max: 1 }, to: { min: 0, max: null } },
+    };
+    const edges = catalogDoc.get('edges', true);
+    if (isSeq(edges)) {
+      edges.items.push(catalogDoc.createNode(customParentEdge));
+    }
+    writeFileSync(catalogPath, catalogDoc.toString({ lineWidth: 0 }));
+
+    const outcome = updateProductCatalogue({ productFolder: product, kindsOnly: true });
+    expect(outcome).toMatchObject({ exit: 0, errors: [] });
+    expect(outcome.prints.join('\n')).toContain(`${milestonePath}:1: skipped catalogue update: declaration differs from known starter versions`);
+    expect(readFileSync(milestonePath, 'utf8')).toBe(customizedMilestone);
+    expect(existsSync(stagePath)).toBe(false);
+    expect(readFileSync(join(product, 'madarch/kinds/work/planning/epic.yaml'), 'utf8')).toBe(CATALOG_FILES['work/planning/epic.yaml']!);
+    expect(readFileSync(join(product, 'madarch/kinds/work/planning/feature.yaml'), 'utf8')).toBe(CATALOG_FILES['work/planning/feature.yaml']!);
+
+    const afterParsed = parseDocument(readFileSync(catalogPath, 'utf8')).toJS() as {
+      catalog: { relations: Record<string, { labels: { en: { out: string } } }> };
+      edges: { name: string; from: string[]; to: string[]; labels: { en: { out: string } } }[];
+    };
+    expect(afterParsed.catalog.relations['blocks']?.labels.en.out).toBe('custom-blocks');
+    const byName = new Map(afterParsed.edges.map(edge => [edge.name, edge]));
+    expect(byName.get('parent')?.labels.en.out).toBe('custom parent');
+    expect(byName.get('blocks')).toBeDefined();
+    expect(byName.get('blocks')!.from).not.toContain('stage');
+    expect(byName.get('blocks')!.to).not.toContain('stage');
+    expect(byName.get('work-executor')).toBeDefined();
+    expect(byName.get('work-executor')!.from).not.toContain('stage');
+
+    const validated = validateProductManifests(product);
+    expect(validated.ok, validated.ok ? '' : JSON.stringify(validated.findings)).toBe(true);
+  });
+
+  test('preserves concurrent edits to catalog.yaml and writes metadata and dependencies in one atomic replace', () => {
+    const casWork = join(folder, 'cas-fixtures');
+    mkdirSync(casWork, { recursive: true });
+    writeFileSync(join(casWork, 'milestone.yaml'), dec5Fixture('milestone'));
+
+    const script = `
+      import { mock } from 'bun:test';
+      import * as fs from 'node:fs';
+      import { mkdtempSync, mkdirSync } from 'node:fs';
+      import { tmpdir } from 'node:os';
+      import { join } from 'node:path';
+      import { parseDocument } from 'yaml';
+      import { CATALOG_FILES } from './src/knowledge/catalog-assets.js';
+
+      const actual = { ...fs };
+      const fixtureDir = process.argv[1];
+      const dec5Milestone = actual.readFileSync(join(fixtureDir, 'milestone.yaml'), 'utf8');
+      const starterSubset = [
+        'catalog:',
+        '  subgroup-kind-bound: 20',
+        '  attributes: [version]',
+        '  origin-marks: [document]',
+        '  extractor-mark: extractor',
+        '  template-policies: [page, member, none]',
+        '  concept-authorities:',
+        '    local: { meaning: "Local concepts.", authority: own }',
+        '  concept-prefixes:',
+        '    local: { meaning: "Local prefix.", authority: local }',
+        '  relations:',
+        '    appliesTo: { labels: { en: { out: appliesTo, in: appliedBy }, ru: { out: "относится к", in: "применяется" } } }',
+        '    blocks: { labels: { en: { out: blocks, in: "blocked by" }, ru: { out: "блокирует", in: "заблокировано" } } }',
+        '    parent: { labels: { en: { out: parent, in: child }, ru: { out: "родитель", in: "потомок" } } }',
+        '    work-executor: { labels: { en: { out: executor, in: executes }, ru: { out: "исполнитель", in: "выполняет" } } }',
+        '    work-order-exception-task: { labels: { en: { out: exception, in: exceptionOf }, ru: { out: "исключение", in: "задача" } } }',
+        '    work-reservation-member: { labels: { en: { out: member, in: reservation }, ru: { out: "участник", in: "бронь" } } }',
+        '    work-reservation-root: { labels: { en: { out: root, in: reservation }, ru: { out: "корень", in: "бронь" } } }',
+        'edges:',
+        '  - name: blocks',
+        '    from: [milestone]',
+        '    to: [milestone]',
+        '    behaviour: dependency',
+        '    labels: { en: { out: blocks, in: "blocked by" }, ru: { out: "блокирует", in: "заблокировано" } }',
+        '    cardinality: { from: { min: 0, max: null }, to: { min: 0, max: null } }',
+        'problems:',
+        '  rules:',
+        '    wiki.open-question: { predicate: wiki, kind: open-question, sonar: code-smell, severity: major, section: wiki, action: task, enabled: true, label: { en: "Open question", ru: "Открытый вопрос" } }',
+        '',
+      ].join('\\n');
+      const missingBlocksText = [
+        'catalog:',
+        '  subgroup-kind-bound: 20',
+        '  attributes: [version]',
+        '  origin-marks: [document]',
+        '  extractor-mark: extractor',
+        '  template-policies: [page, member, none]',
+        '  concept-authorities:',
+        '    local: { meaning: "Local concepts.", authority: own }',
+        '  concept-prefixes:',
+        '    local: { meaning: "Local prefix.", authority: local }',
+        '  relations:',
+        '    appliesTo: { labels: { en: { out: appliesTo, in: appliedBy }, ru: { out: "относится к", in: "применяется" } } }',
+        '    parent: { labels: { en: { out: parent, in: child }, ru: { out: "родитель", in: "потомок" } } }',
+        '    work-executor: { labels: { en: { out: executor, in: executes }, ru: { out: "исполнитель", in: "выполняет" } } }',
+        'edges: []',
+        'problems:',
+        '  rules:',
+        '    wiki.open-question: { predicate: wiki, kind: open-question, sonar: code-smell, severity: major, section: wiki, action: task, enabled: true, label: { en: "Open question", ru: "Открытый вопрос" } }',
+        '',
+      ].join('\\n');
+      const missingRuleAndBlocksText = [
+        'catalog:',
+        '  subgroup-kind-bound: 20',
+        '  attributes: [version]',
+        '  origin-marks: [document]',
+        '  extractor-mark: extractor',
+        '  template-policies: [page, member, none]',
+        '  relations:',
+        '    appliesTo: { labels: { en: { out: appliesTo, in: appliedBy }, ru: { out: "относится к", in: "применяется" } } }',
+        'edges: []',
+        '',
+      ].join('\\n');
+
+      const roots = [];
+      const setup = (catalogText) => {
+        const root = mkdtempSync(join(tmpdir(), 'madarch-catalog-cas-'));
+        roots.push(root);
+        mkdirSync(join(root, 'madarch/kinds/work/planning'), { recursive: true });
+        const catalogPath = join(root, 'madarch/catalog.yaml');
+        const milestonePath = join(root, 'madarch/kinds/work/planning/milestone.yaml');
+        actual.writeFileSync(catalogPath, catalogText);
+        actual.writeFileSync(milestonePath, dec5Milestone);
+        return { root, catalogPath, milestonePath };
+      };
+
+      let injectTarget = null;
+      let injectNote = '';
+      let injected = false;
+      let directCatalogWrites = 0;
+      let atomicCatalogRenames = 0;
+      let watchedCatalog = null;
+
+      mock.module('node:fs', () => ({
+        ...actual,
+        readFileSync: (...args) => {
+          const res = Reflect.apply(actual.readFileSync, actual, args);
+          if (!injected && injectTarget !== null && String(args[0]) === injectTarget.milestonePath) {
+            injected = true;
+            const prev = actual.readFileSync(injectTarget.catalogPath, 'utf8');
+            actual.writeFileSync(injectTarget.catalogPath, prev + injectNote);
+          }
+          return res;
+        },
+        writeFileSync: (...args) => {
+          if (watchedCatalog !== null && String(args[0]) === watchedCatalog) directCatalogWrites += 1;
+          return Reflect.apply(actual.writeFileSync, actual, args);
+        },
+        renameSync: (...args) => {
+          if (watchedCatalog !== null && String(args[1]) === watchedCatalog) atomicCatalogRenames += 1;
+          return Reflect.apply(actual.renameSync, actual, args);
+        },
+      }));
+
+      const { updateProductCatalogue } = await import('./src/product/manifest.js');
+      const hasBlocksDecl = (text) => {
+        const parsed = parseDocument(text).toJS();
+        return Boolean(parsed?.catalog?.relations?.blocks) || Boolean(parsed?.edges?.some((e) => e?.name === 'blocks'));
+      };
+      try {
+        // 1. Concurrent edit during --kinds-only scan must fail CAS without touching catalog.yaml or milestone.yaml.
+        const kindsCase = setup(missingBlocksText);
+        injectTarget = kindsCase;
+        injectNote = '# concurrent kinds-only edit\\n';
+        injected = false;
+        const kindsOutcome = updateProductCatalogue({ productFolder: kindsCase.root, catalogue: starterSubset, kindsOnly: true });
+        const kindsCatalog = actual.readFileSync(kindsCase.catalogPath, 'utf8');
+        const kindsMilestone = actual.readFileSync(kindsCase.milestonePath, 'utf8');
+
+        // 2. Full mode without conflict must apply metadata and dependencies in one atomic rename, zero direct writes.
+        const atomicCase = setup(missingRuleAndBlocksText);
+        injectTarget = null;
+        watchedCatalog = atomicCase.catalogPath;
+        directCatalogWrites = 0;
+        atomicCatalogRenames = 0;
+        const atomicOutcome = updateProductCatalogue({ productFolder: atomicCase.root, catalogue: starterSubset });
+        const atomicCatalog = actual.readFileSync(atomicCase.catalogPath, 'utf8');
+        const atomicMilestone = actual.readFileSync(atomicCase.milestonePath, 'utf8');
+
+        // 3. Concurrent edit during full mode must fail CAS without writing metadata, dependencies, or milestone.yaml.
+        const fullCase = setup(missingRuleAndBlocksText);
+        injectTarget = fullCase;
+        injectNote = '# concurrent full edit\\n';
+        injected = false;
+        watchedCatalog = null;
+        const fullOutcome = updateProductCatalogue({ productFolder: fullCase.root, catalogue: starterSubset });
+        const fullCatalog = actual.readFileSync(fullCase.catalogPath, 'utf8');
+        const fullMilestone = actual.readFileSync(fullCase.milestonePath, 'utf8');
+
+        console.log(JSON.stringify({
+          kindsCase: {
+            kindsOutcome,
+            keptEdit: kindsCatalog === missingBlocksText + '# concurrent kinds-only edit\\n',
+            hasBlocks: hasBlocksDecl(kindsCatalog),
+            milestoneUnchanged: kindsMilestone === dec5Milestone,
+          },
+          atomicCase: {
+            atomicOutcome,
+            directCatalogWrites,
+            atomicCatalogRenames,
+            hasRule: atomicCatalog.includes('wiki.open-question'),
+            hasPrefixes: atomicCatalog.includes('concept-prefixes'),
+            hasBlocks: hasBlocksDecl(atomicCatalog),
+            milestoneUpdated: atomicMilestone === CATALOG_FILES['work/planning/milestone.yaml'],
+          },
+          fullCase: {
+            fullOutcome,
+            keptEdit: fullCatalog === missingRuleAndBlocksText + '# concurrent full edit\\n',
+            noRule: !fullCatalog.includes('wiki.open-question'),
+            hasBlocks: hasBlocksDecl(fullCatalog),
+            milestoneUnchanged: fullMilestone === dec5Milestone,
+          },
+        }));
+      } finally {
+        for (const root of roots) actual.rmSync(root, { recursive: true, force: true });
+      }
+    `;
+    const run = Bun.spawnSync([process.execPath, '-e', script, casWork], { cwd: process.cwd() });
+    expect(run.exitCode, run.stderr.toString()).toBe(0);
+    const report = JSON.parse(run.stdout.toString()) as {
+      kindsCase: { kindsOutcome: { exit: number; errors: string[]; prints: string[] }; keptEdit: boolean; hasBlocks: boolean; milestoneUnchanged: boolean };
+      atomicCase: { atomicOutcome: { exit: number; errors: string[]; prints: string[] }; directCatalogWrites: number; atomicCatalogRenames: number; hasRule: boolean; hasPrefixes: boolean; hasBlocks: boolean; milestoneUpdated: boolean };
+      fullCase: { fullOutcome: { exit: number; errors: string[]; prints: string[] }; keptEdit: boolean; noRule: boolean; hasBlocks: boolean; milestoneUnchanged: boolean };
+    };
+
+    expect(report.kindsCase.kindsOutcome.exit).toBe(0);
+    expect(report.kindsCase.kindsOutcome.errors).toEqual([]);
+    expect(report.kindsCase.kindsOutcome.prints.join('\n')).toContain('skipped catalogue update: declaration changed during the update');
+    expect(report.kindsCase.keptEdit).toBe(true);
+    expect(report.kindsCase.hasBlocks).toBe(false);
+    expect(report.kindsCase.milestoneUnchanged).toBe(true);
+
+    expect(report.atomicCase.atomicOutcome.exit).toBe(0);
+    expect(report.atomicCase.atomicOutcome.errors).toEqual([]);
+    expect(report.atomicCase.directCatalogWrites).toBe(0);
+    expect(report.atomicCase.atomicCatalogRenames).toBe(1);
+    expect(report.atomicCase.hasRule).toBe(true);
+    expect(report.atomicCase.hasPrefixes).toBe(true);
+    expect(report.atomicCase.hasBlocks).toBe(true);
+    expect(report.atomicCase.milestoneUpdated).toBe(true);
+
+    expect(report.fullCase.fullOutcome.exit).toBe(0);
+    expect(report.fullCase.fullOutcome.errors).toEqual([]);
+    expect(report.fullCase.fullOutcome.prints.join('\n')).toContain('skipped catalogue update: declaration changed during the update');
+    expect(report.fullCase.fullOutcome.prints.join('\n')).not.toContain('declares wiki.open-question now');
+    expect(report.fullCase.keptEdit).toBe(true);
+    expect(report.fullCase.noRule).toBe(true);
+    expect(report.fullCase.hasBlocks).toBe(false);
+    expect(report.fullCase.milestoneUnchanged).toBe(true);
+  });
+
+  test('skips updates and leaves dependent kinds untouched when madarch/catalog.yaml is a symlink', () => {
+    const product = join(folder, 'symlink-catalog');
+    const external = join(folder, 'external');
+    mkdirSync(join(product, 'madarch/kinds/work/planning'), { recursive: true });
+    mkdirSync(external, { recursive: true });
+
+    const externalCatalog = join(external, 'catalog.yaml');
+    const initialCatalog = stripDec5PlanningMetadata(STARTER);
+    writeFileSync(externalCatalog, initialCatalog);
+    symlinkSync(externalCatalog, join(product, 'madarch/catalog.yaml'));
+
+    const milestonePath = join(product, 'madarch/kinds/work/planning/milestone.yaml');
+    const initialMilestone = dec5Fixture('milestone');
+    writeFileSync(milestonePath, initialMilestone);
+
+    for (const kindsOnly of [true, false]) {
+      const outcome = updateProductCatalogue({ productFolder: product, kindsOnly });
+      expect(outcome).toMatchObject({ exit: 0, errors: [] });
+      expect(outcome.prints.join('\n')).toContain('skipped catalogue update: declaration or its directory is linked or is not a regular file');
+      expect(readFileSync(externalCatalog, 'utf8')).toBe(initialCatalog);
+      expect(readFileSync(milestonePath, 'utf8')).toBe(initialMilestone);
+    }
+  });
+
+  test('blocks kind updates on incompatible catalog, catalog.relations, or edges structure and initializes empty YAML keys', () => {
+    const initialMilestone = dec5Fixture('milestone');
+    const baseStripped = stripDec5PlanningMetadata(STARTER);
+    const relationsSeqDoc = parseDocument(baseStripped);
+    relationsSeqDoc.setIn(['catalog', 'relations'], []);
+    const relationsSeqCatalog = relationsSeqDoc.toString({ lineWidth: 0 });
+
+    const edgesMapDoc = parseDocument(baseStripped);
+    edgesMapDoc.set('edges', {});
+    const edgesMapCatalog = edgesMapDoc.toString({ lineWidth: 0 });
+
+    const incompatibleCases: { label: string; catalogText: string; kindsOnly: boolean }[] = [
+      { label: 'catalog sequence', catalogText: 'catalog: []\n', kindsOnly: true },
+      { label: 'relations sequence (kindsOnly)', catalogText: relationsSeqCatalog, kindsOnly: true },
+      { label: 'relations sequence (full)', catalogText: relationsSeqCatalog, kindsOnly: false },
+      { label: 'edges mapping', catalogText: edgesMapCatalog, kindsOnly: true },
+    ];
+
+    for (const entry of incompatibleCases) {
+      const sub = join(folder, `incompatible-${entry.label.replaceAll(/[^a-z0-9]/gi, '-')}`);
+      mkdirSync(join(sub, 'madarch/kinds/work/planning'), { recursive: true });
+      const catalogPath = join(sub, 'madarch/catalog.yaml');
+      const milestonePath = join(sub, 'madarch/kinds/work/planning/milestone.yaml');
+      writeFileSync(catalogPath, entry.catalogText);
+      writeFileSync(milestonePath, initialMilestone);
+
+      const outcome = updateProductCatalogue({ productFolder: sub, kindsOnly: entry.kindsOnly });
+      expect(outcome.exit, entry.label).toBe(0);
+      expect(outcome.errors, entry.label).toEqual([]);
+      expect(outcome.prints.join('\n'), entry.label).toContain('skipped catalogue update:');
+      expect(readFileSync(catalogPath, 'utf8'), entry.label).toBe(entry.catalogText);
+      expect(readFileSync(milestonePath, 'utf8'), entry.label).toBe(initialMilestone);
+    }
+
+    // Empty YAML keys (`relations:` and `edges:` returning Scalar { value: null }) must initialize cleanly.
+    const emptyKeys = join(folder, 'empty-keys');
+    mkdirSync(join(emptyKeys, 'madarch/kinds/work/planning'), { recursive: true });
+    const emptyCatalog = [
+      'catalog:',
+      '  subgroup-kind-bound: 20',
+      '  attributes: [version]',
+      '  origin-marks: [document]',
+      '  extractor-mark: extractor',
+      '  template-policies: [page, member, none]',
+      '  relations:',
+      'edges:',
+      '',
+    ].join('\n');
+    writeFileSync(join(emptyKeys, 'madarch/catalog.yaml'), emptyCatalog);
+    for (const kind of PLANNING_KINDS) {
+      writeFileSync(join(emptyKeys, `madarch/kinds/work/planning/${kind}.yaml`), dec5Fixture(kind));
+    }
+
+    const emptyOutcome = updateProductCatalogue({ productFolder: emptyKeys, kindsOnly: true });
+    expect(emptyOutcome).toMatchObject({ exit: 0, errors: [] });
+    const parsedEmpty = parseDocument(readFileSync(join(emptyKeys, 'madarch/catalog.yaml'), 'utf8')).toJS() as {
+      catalog: { relations: Record<string, unknown> };
+      edges: { name: string }[];
+    };
+    expect(parsedEmpty.catalog.relations['blocks']).toBeDefined();
+    expect(parsedEmpty.catalog.relations['work-executor']).toBeDefined();
+    expect(parsedEmpty.edges.map(edge => edge.name)).toContain('blocks');
+    for (const kind of PLANNING_KINDS) {
+      expect(readFileSync(join(emptyKeys, `madarch/kinds/work/planning/${kind}.yaml`), 'utf8')).toBe(CATALOG_FILES[`work/planning/${kind}.yaml`]!);
+    }
+  });
+
+  test('ignores inline catalog.kinds fallback, skips symlinked kinds in edges, and returns exit 1 when madarch/kinds is a file', () => {
+    const inlineFallback = join(folder, 'inline-fallback');
+    mkdirSync(join(inlineFallback, 'madarch/kinds/work/planning'), { recursive: true });
+    mkdirSync(join(inlineFallback, 'external'), { recursive: true });
+    const doc = parseDocument(stripDec5PlanningMetadata(STARTER));
+    doc.set('kinds', { stage: { group: 'work.planning', title: 'label' } });
+    writeFileSync(join(inlineFallback, 'madarch/catalog.yaml'), doc.toString({ lineWidth: 0 }));
+    writeFileSync(join(inlineFallback, 'madarch/kinds/work/planning/milestone.yaml'), dec5Fixture('milestone'));
+    const linkedStage = join(inlineFallback, 'external/stage.yaml');
+    writeFileSync(linkedStage, dec5Fixture('stage'));
+    symlinkSync(linkedStage, join(inlineFallback, 'madarch/kinds/work/planning/stage.yaml'));
+
+    const inlineOutcome = updateProductCatalogue({ productFolder: inlineFallback, kindsOnly: true });
+    expect(inlineOutcome).toMatchObject({ exit: 0, errors: [] });
+    const parsedInline = parseDocument(readFileSync(join(inlineFallback, 'madarch/catalog.yaml'), 'utf8')).toJS() as {
+      edges: { name: string; from: string[]; to: string[] }[];
+    };
+    const blocksEdge = parsedInline.edges.find(edge => edge.name === 'blocks');
+    expect(blocksEdge).toBeDefined();
+    expect(blocksEdge!.from).not.toContain('stage');
+    expect(blocksEdge!.to).not.toContain('stage');
+    expect(readFileSync(linkedStage, 'utf8')).toBe(dec5Fixture('stage'));
+
+    const kindsAsFile = join(folder, 'kinds-as-file');
+    mkdirSync(join(kindsAsFile, 'madarch'), { recursive: true });
+    writeFileSync(join(kindsAsFile, 'madarch/catalog.yaml'), STARTER);
+    writeFileSync(join(kindsAsFile, 'madarch/kinds'), 'not a directory\n');
+
+    const errorOutcome = updateProductCatalogue({ productFolder: kindsAsFile, kindsOnly: true });
+    expect(errorOutcome.exit).toBe(1);
+    expect(errorOutcome.errors.length).toBeGreaterThan(0);
   });
 });

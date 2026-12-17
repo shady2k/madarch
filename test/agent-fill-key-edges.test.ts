@@ -18,7 +18,7 @@ import { agentTaskOf } from '../src/fill/plugin-turns.js';
 /** The one agent the fill's last resort is: a wildcard producer of every kind's gaps, as `agent-fill` declares it. */
 function wildcardAgent(): FillPluginDeclaration {
   const text = JSON.stringify({
-    version: '1.0.0', entry: 'main.ts', runtime: { name: 'bun', version: '1.4.2' }, name: 'agent-fill',
+    version: '1.0.0', entry: 'main.ts', runtime: { name: 'bun', version: '1.4.5' }, name: 'agent-fill',
     // No reads: a wildcard that reads both a kind and the kind whose key-edge it needs is a cycle of its own
     // (agent-fill:code.blob -> agent-fill:code.file -> agent-fill:code.blob on this catalogue, before this change too).
     produces: [{ kind: '*', fields: '*', coverage: 'gaps' }],

@@ -30,9 +30,9 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import puppeteer, { type Browser } from 'puppeteer';
+import type { Browser } from 'puppeteer';
 import { parse as parseYaml, parseDocument } from 'yaml';
-import { resolveBrowserExecutable } from '../scripts/chromium.js';
+import { launchBrowser } from '../scripts/chromium.js';
 import { prepareStore } from '../src/adapters/prepare-store.js';
 import { connectRecordingAgent } from './confined-agent-record.js';
 import { runPublishedFixtureFill as runFill } from './fill-publication-fixture.js';
@@ -582,7 +582,7 @@ run('the foundation slice on a product the test builds itself', () => {
 
   /** The browser the two walks below read the pages in: launched once, when the first of them opens a page. */
   const ensureBrowser = async (): Promise<Browser> => {
-    browser ??= await puppeteer.launch({ executablePath: resolveBrowserExecutable(), headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+    browser ??= await launchBrowser();
     return browser;
   };
 

@@ -48,7 +48,7 @@ test('scripted Document and Problem producers publish, abstain, fail, retract an
     { kind: 'FixtureProblem', key: ['id'], fields: [field('id'), field('title'), { ...field('detail'), required: false }] },
   ], edges: [] };
   writeFileSync(join(plugin, 'contract.json'), JSON.stringify({ id: 'lifecycle', version: '1.0.0', reads: 'whole-graph', outputs: contract, rights: { network: 'none', graph: true, graphReads: ['value', 'ownFacts'] } }));
-  writeFileSync(join(plugin, 'plugin.json'), JSON.stringify({ name: 'lifecycle', version: '1.0.0', entry: 'main.ts', runtime: { name: 'bun', version: '1.4.2' }, produces: [
+  writeFileSync(join(plugin, 'plugin.json'), JSON.stringify({ name: 'lifecycle', version: '1.0.0', entry: 'main.ts', runtime: { name: 'bun', version: '1.4.5' }, produces: [
     { kind: 'Document', fields: '*' }, { kind: 'FixtureProblem', fields: '*', reads: ['Document'] },
   ] }));
   writeFolderManifest(product, `language: en
