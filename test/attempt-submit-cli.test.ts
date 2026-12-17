@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { expect, test } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parse, stringify } from 'yaml';
@@ -9,7 +9,7 @@ import { executeGraphql } from '../src/graph/graphql-execute.js';
 import { readKinds } from '../src/product/manifest/kinds.js';
 import type { AcpSession, ConnectAcpOptions } from '../src/fill/acp.js';
 import { fixtureGraphContract, runPublishedFixtureFill } from './fill-publication-fixture.js';
-import { commitProduct, generateTrainingRepository, makeProduct } from './knowledge-fixture.js';
+import { commitProduct, makeProduct } from './knowledge-fixture.js';
 import { createTestDatabaseOwner, prepareTestStore, type TestDatabaseOwner } from './test-database.js';
 
 interface ExampleVertex {
@@ -91,10 +91,11 @@ test('an attempt can build, submit and correct a batch using the CLI contract al
   const root = mkdtempSync(join(tmpdir(), 'madarch-submit-cli-'));
   try {
     const home = join(root, 'home');
-    const repository = generateTrainingRepository(join(root, 'training'));
-    // Use the training project's initial snapshot so indexing stays within the test budget.
-    const initial = execFileSync('git', ['rev-list', '--max-parents=0', 'HEAD'], { cwd: repository, encoding: 'utf8' }).trim();
-    execFileSync('git', ['switch', '--quiet', '--detach', initial], { cwd: repository });
+    const repository = join(root, 'repository');
+    mkdirSync(repository);
+    execFileSync('git', ['init', '--quiet', '-b', 'main'], { cwd: repository });
+    writeFileSync(join(repository, 'README.md'), 'The Orders area handles customer orders.\nThe Payments area processes payments.\n');
+    commitProduct(repository, 'Add evidence for the example domains');
     const product = makeProduct(home, 'submission', repository);
     const domainPath = join(product, 'madarch/kinds/strategy/product/domain.yaml');
     const domain = parse(readFileSync(domainPath, 'utf8'));
