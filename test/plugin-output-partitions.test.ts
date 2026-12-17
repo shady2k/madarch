@@ -91,7 +91,7 @@ async function open() {
     if (!result.ok) throw new Error(JSON.stringify(result));
     return result;
   };
-  const rows = async (kind = 'Items') => owner.transaction('snapshot',async tx=>(await readKindAssertions(tx,'vertex',kind,['text'])).map(row=>({id:String(row.key['id']),text:String(row.values['text'])})).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0));
+  const rows = async (kind = 'Items') => owner.transaction('snapshot',async tx=>(await readKindAssertions(tx,'vertex',kind,['text'], { contract })).map(row=>({id:String(row.key['id']),text:String(row.values['text'])})).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0));
   return { f, owner, run, rows };
 }
 
