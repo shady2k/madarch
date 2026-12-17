@@ -133,9 +133,7 @@ git -C "$TMP/source" commit -qm 'Add a source directory'
 git -C "$TMP/source" remote add origin https://example.invalid/sample.git
 "$BINARY" repo add sample https://example.invalid/sample.git --source "$TMP/source" --mode link --product "$PRODUCT"
 
-LINKED_HOME="$TMP/linked products home"
-ln -s "$TMP/home" "$LINKED_HOME"
-"$BINARY" start --home "$LINKED_HOME" --port "$PORT" > "$TMP/start.txt"
+"$BINARY" start --home "$TMP/home" --port "$PORT" > "$TMP/start.txt"
 fill() { XDG_CONFIG_HOME="$CONFIG" "$BINARY" fill "$@" --api-url "$URL" --json; }
 run_directory_fill() {
   fill start --kind code.directory --plugins-only --retries 2 > "$TMP/fill-start.json"
@@ -164,13 +162,17 @@ with open(sys.argv[1]) as file:
 assert run["final"] and run["phase"] == "failed", run["phase"]
 outcomes = [outcome for outcome in run["outcomes"] if
             outcome.get("refusal", {}).get("code") in {"needs-approval", "closure-lock", "interpreter-pin"}]
-assert outcomes, "Fill did not refuse the previous plugin closure"
+assert outcomes, [(item.get("refusal"), item.get("reason")) for item in run["outcomes"]]
 for outcome in outcomes:
     assert "madarch catalogue update" in outcome["reason"], outcome["reason"]
     attempts = [unit["attempts"] for unit in run["units"] if unit["unitId"] == outcome["unitId"]]
     assert attempts == [1], attempts
 assert not any(event["type"] == "unit-retried" for event in run["events"])
 PY
+"$BINARY" stop --home "$TMP/home"
+LINKED_HOME="$TMP/linked products home"
+ln -s "$TMP/home" "$LINKED_HOME"
+"$BINARY" start --home "$LINKED_HOME" --port "$PORT" > "$TMP/start.txt"
 if "$BINARY" catalogue update --product "$PRODUCT" > "$TMP/running-update.log" 2>&1; then
   echo 'Plugin update ran while the product was still serving' >&2
   exit 1
