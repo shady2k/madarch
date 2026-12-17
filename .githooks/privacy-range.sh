@@ -60,7 +60,8 @@ scan_changes() {
 
   # -U0 removes context, so deleting a private line does not reintroduce it.
   git "$@" --text --no-color --no-ext-diff --no-textconv --no-renames -U0 > "$scratch/diff"
-  sed -n '/^+/p' "$scratch/diff" > "$scratch/additions"
+  # A forced text diff can contain arbitrary bytes. Select lines without decoding them.
+  LC_ALL=C sed -n '/^+/p' "$scratch/diff" > "$scratch/additions"
   scan "$scratch/additions" "$location"
 }
 

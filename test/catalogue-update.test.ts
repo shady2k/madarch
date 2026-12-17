@@ -343,7 +343,7 @@ describe('updating a product catalogue', () => {
   function previousPluginProduct() {
     const product = seededProduct();
     const lock = join(product, PLUGINS_LOCK_FILE);
-    const previous = join(import.meta.dir, 'fixtures/plugin-release-0ce6de757');
+    const previous = join(import.meta.dir, 'fixtures/plugin-release-917462379');
     const env = gitEnv(SAMPLE_IDENTITY);
     const git = (...args: string[]) => execFileSync('git', args, { cwd: product, env, encoding: 'utf8' }).trim();
     const update = (...args: string[]) => Bun.spawnSync([process.execPath, 'scripts/madarch.ts',

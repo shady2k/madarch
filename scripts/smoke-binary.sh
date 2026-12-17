@@ -112,7 +112,9 @@ if [ -n "${MADARCH_SMOKE_PREVIOUS_BINARY:-}" ]; then
   cp "$PREVIOUS/madarch/plugins.lock" "$PRODUCT/madarch/plugins.lock"
 else
   PREVIOUS="$REPO/test/fixtures/plugin-release-0ce6de757"
-  tar -xzf "$PREVIOUS/plugins.tar.gz" -C "$PRODUCT"
+  # The release checkout includes history; use the exact historical tree from Git.
+  git -C "$REPO" archive 0ce6de757604070966ade0a69276718d3e1ea68c plugins > "$TMP/previous-plugins.tar"
+  tar -xf "$TMP/previous-plugins.tar" -C "$PRODUCT"
   cp "$PREVIOUS/plugins.lock" "$PRODUCT/madarch/plugins.lock"
 fi
 cp "$PRODUCT/madarch/plugins.lock" "$TMP/old.lock"
@@ -160,19 +162,23 @@ with open(sys.argv[1]) as file:
 assert run["final"] and run["phase"] == "failed", run["phase"]
 outcomes = [outcome for outcome in run["outcomes"] if
             outcome.get("refusal", {}).get("code") in {"needs-approval", "closure-lock", "interpreter-pin"}]
-assert outcomes, "Fill did not refuse the previous plugin closure"
+assert outcomes, [(item.get("refusal"), item.get("reason")) for item in run["outcomes"]]
 for outcome in outcomes:
     assert "madarch catalogue update" in outcome["reason"], outcome["reason"]
     attempts = [unit["attempts"] for unit in run["units"] if unit["unitId"] == outcome["unitId"]]
     assert attempts == [1], attempts
 assert not any(event["type"] == "unit-retried" for event in run["events"])
 PY
+"$BINARY" stop --home "$TMP/home"
+LINKED_HOME="$TMP/linked products home"
+ln -s "$TMP/home" "$LINKED_HOME"
+"$BINARY" start --home "$LINKED_HOME" --port "$PORT" > "$TMP/start.txt"
 if "$BINARY" catalogue update --product "$PRODUCT" > "$TMP/running-update.log" 2>&1; then
   echo 'Plugin update ran while the product was still serving' >&2
   exit 1
 fi
 grep -F 'stop the product and its Fill' "$TMP/running-update.log"
-"$BINARY" stop --home "$TMP/home"
+"$BINARY" stop --home "$LINKED_HOME"
 
 # A local prompt edit prevents only its own bundle entry from being updated.
 git clone -q "$PRODUCT" "$TMP/customized"

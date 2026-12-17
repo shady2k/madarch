@@ -90,6 +90,46 @@ test('privacy range checks empty file paths in the index, working tree and commi
   assert.equal(scan('--private').status, 0, 'A deletion alone introduces no forbidden path');
 });
 
+test('privacy range selects binary additions as bytes and scans past invalid UTF-8', (t) => {
+  const { cwd, env, call, git, name, expectRefusal } = fixture(t);
+  const bin = join(cwd, 'bin');
+  const sed = call('sh', ['-c', 'command -v sed']);
+  assert.equal(sed.status, 0, sed.stderr);
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'sed'), [
+    '#!/bin/sh',
+    'if [ "${LC_ALL-}" != C ]; then',
+    '  echo "sed: RE error: illegal byte sequence" >&2',
+    '  exit 1',
+    'fi',
+    'exec "$FIXTURE_SED" "$@"',
+    '',
+  ].join('\n'), { mode: 0o755 });
+  git('add', '--', 'bin/sed');
+  git('commit', '-qm', 'Install byte selector probe');
+  const source = join(cwd, 'payload.bin');
+  const bytePrefix = Buffer.from([0xff, 0xfe, 0x00]);
+  const configDir = join(env.XDG_CONFIG_HOME, 'madarch');
+  mkdirSync(configDir, { recursive: true });
+  writeFileSync(join(configDir, 'private-patterns'), name + '\n');
+  const scan = () => call('sh', [script, '--private', base], {
+    ...env, PATH: `${bin}:${env.PATH}`, LC_ALL: 'en_US.UTF-8', FIXTURE_SED: sed.stdout.trim(),
+  });
+  writeFileSync(source, Buffer.concat([bytePrefix, Buffer.from('Public payload\n')]));
+  git('add', '--', 'payload.bin');
+  const allowed = scan();
+  assert.equal(allowed.status, 0, allowed.stdout + allowed.stderr);
+  writeFileSync(source, Buffer.concat([bytePrefix, Buffer.from(name + '\n')]));
+  expectRefusal(scan(), /working tree diff/);
+  git('add', '--', 'payload.bin');
+  expectRefusal(scan(), /staged diff/);
+  git('commit', '-qm', 'Add binary fixture');
+  const committed = git('rev-parse', 'HEAD');
+  git('rm', '-q', '--', 'payload.bin');
+  git('commit', '-qm', 'Remove binary fixture');
+  expectRefusal(scan(), new RegExp(`commit ${committed}`));
+});
+
 function checksSteps() {
   return parse(readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8')).jobs.checks.steps;
 }

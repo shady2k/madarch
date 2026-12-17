@@ -1,6 +1,6 @@
 import { browserFetch, browserSession } from './browser-session.js';
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { cpSync, mkdtempSync, mkdirSync, rmSync, statSync, utimesSync, writeFileSync, readFileSync, existsSync, readlinkSync, realpathSync } from 'node:fs';
+import { cpSync, mkdtempSync, mkdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync, readFileSync, existsSync, readlinkSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { keepsProductEntry, type ServerOptions, type StartedServer } from '../src/server/http.js';
@@ -11,7 +11,7 @@ import { createDatabaseOwner } from '../src/adapters/database-owner.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
 import { bindTestWriteCapability } from './write-capability-fixture.js';
 import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
-import { startDaemon, stopDaemon, daemonStatus, daemonCommand, isDaemonCommandLine, childReading, childReadings, ensureDaemon, startFailureWhy, answersAsDaemon, type SpawnedChild } from '../src/product/daemon.js';
+import { startDaemon, stopDaemon, daemonStatus, daemonCommand, isDaemonCommandLine, childReading, childReadings, ensureDaemon, startFailureWhy, answersAsDaemon, withStoppedDaemon, type SpawnedChild } from '../src/product/daemon.js';
 import { spawnSync } from 'node:child_process';
 import { createServer as netServer, type Socket as Sock } from 'node:net';
 
@@ -45,6 +45,28 @@ let previousAppDist: string | undefined;
 let previousApp: string | undefined;
 let previousMadarchHome: string | undefined;
 let previousTools: string | undefined;
+
+test.skipIf(process.platform === 'win32')('offline update refuses an orphan Fill with an equals-form aliased home', async () => {
+  root = mkdtempSync(join(tmpdir(), 'madarch-offline-upgrade-'));
+  const home = join(realpathSync(root), 'products');
+  const alias = join(root, 'linked products');
+  mkdirSync(home);
+  symlinkSync(home, alias, 'dir');
+  const worker = Bun.spawn([process.execPath, '-e', 'console.log("ready"); await Bun.sleep(60000)', '--',
+    '--role', 'fill', `--home=${alias}`], { stdout: 'pipe' });
+  try {
+    const ready = await worker.stdout.getReader().read();
+    expect(new TextDecoder().decode(ready.value)).toContain('ready');
+    expect(() => withStoppedDaemon(home, () => { throw new Error('unsafe update'); })).toThrow('stop the product and its Fill');
+  } finally {
+    worker.kill();
+    await worker.exited;
+  }
+  let updated = false;
+  withStoppedDaemon(home, () => { updated = true; });
+  expect(updated).toBe(true);
+});
+
 function product(home: string, folder: string, id: string): void {
   const path = join(home, folder); mkdirSync(join(path, 'docs'), { recursive: true });
   writeFileSync(join(path, 'workspace.yaml'), `schemaVersion: 1\nid: ${id}\nname: ${folder}\n`);
