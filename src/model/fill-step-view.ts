@@ -10,6 +10,9 @@ const vertexChange = z.strictObject({
     operationUid: z.string(), assertionUid: z.string(),
   }),
 });
+export const fillStepChangeItem = z.strictObject({ type: z.enum(['created', 'updated', 'retired']), change: vertexChange });
+export const fillStepChangePage = z.strictObject({ items: z.array(fillStepChangeItem), nextCursor: z.string().nullable() });
+export type FillStepChangePage = z.infer<typeof fillStepChangePage>;
 const fillForecast = z.union([
   z.strictObject({ state: z.literal('reuse') }),
   z.strictObject({ state: z.enum(['plan', 'unknown']), cause: z.string() }),
@@ -41,7 +44,8 @@ export const fillStepView = z.strictObject({
     availability: z.enum(['unavailable', 'partial', 'complete']),
     created: z.array(vertexChange), updated: z.array(vertexChange), retired: z.array(vertexChange),
     counts: z.strictObject({ created: z.int().nonnegative(), updated: z.int().nonnegative(), retired: z.int().nonnegative() }).optional(),
-    items: z.array(z.strictObject({ type: z.enum(['created', 'updated', 'retired']), change: vertexChange })).optional(),
+    items: z.array(fillStepChangeItem).optional(),
+    nextCursor: z.string().optional(),
     truncatedTotal: z.int().nonnegative().optional(),
   }),
   attempt: z.int().nonnegative(), attemptLimit: z.int().positive(), attemptReason: z.string().nullable(),

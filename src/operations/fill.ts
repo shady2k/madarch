@@ -4,11 +4,11 @@ import type { KnowledgeProduct } from '../knowledge/product.js';
 import { RUN_PHASES } from '../fill/fsm.js';
 import { join } from 'node:path';
 import { KINDS_FILE } from '../product/manifest/kinds.js';
-import { fillStepView } from '../model/fill-step-view.js';
+import { fillStepChangePage, fillStepView } from '../model/fill-step-view.js';
 import { failure, operation, type CliValue, type OperationContext } from './contract.js';
 
 export type FillOperations = Pick<KnowledgeProduct,
-  'folder' | 'resolveFillTargets' | 'fillPlan' | 'startFill' | 'fillRuns' | 'controlFillRun' | 'resumeFillRun' | 'finishFillRunPartial'>;
+  'folder' | 'resolveFillTargets' | 'fillPlan' | 'startFill' | 'fillRuns' | 'fillRunStatus' | 'fillRunStepChanges' | 'controlFillRun' | 'resumeFillRun' | 'finishFillRunPartial'>;
 
 const text = z.string().trim().min(1);
 const words = z.array(z.string());
@@ -176,6 +176,48 @@ const show = operation({
   },
 });
 
+const status = operation({
+  id: 'fill.status', command: ['fill', 'status'], method: 'GET', path: '/api/fill-runs/:run/status', permission, audiences,
+  help: 'Read the lifecycle of one fill run', example: 'madarch fill status run-example --json', argument: runArgument,
+  input: z.strictObject({ run: text }),
+  output: z.strictObject({ run: z.strictObject({
+    runId: text, state: text, phase: z.enum(RUN_PHASES), final: z.boolean(), revision: z.int(),
+    startedAt: z.iso.datetime(), updatedAt: z.iso.datetime(),
+  }) }),
+  errors: ['CATALOGUE_UNAVAILABLE', 'TARGET_UNAVAILABLE'],
+  async run(context, input) {
+    const blocked = publication(context);
+    if (blocked !== undefined) return blocked;
+    const run = await context.fill!.fillRunStatus(input.run);
+    return run === null ? failure('TARGET_UNAVAILABLE', 'This product holds no such fill run.', '/run') : answer({ run });
+  },
+});
+
+const changes = operation({
+  id: 'fill.changes', command: ['fill', 'changes'], method: 'GET', path: '/api/fill-runs/:run/changes', permission, audiences,
+  help: 'Page through the recorded changes of one fill step',
+  example: `madarch fill changes run-example --step '["plugin-turns","disk:code.file"]' --json`,
+  argument: runArgument, query: { step: 'string', cursor: 'string', limit: 'integer' },
+  options: [
+    { name: 'step', type: 'string', help: 'Step key as shown by fill show' },
+    { name: 'cursor', type: 'string', help: 'Continue the previous page' },
+    { name: 'limit', type: 'integer', help: 'Maximum changes per page (1–100, default 50)' },
+  ],
+  input: z.strictObject({
+    run: text, step: text, cursor: z.string().min(1).max(80).optional(), limit: z.int().min(1).max(100).optional(),
+  }),
+  output: fillStepChangePage,
+  errors: ['CATALOGUE_UNAVAILABLE', 'TARGET_UNAVAILABLE', 'CURSOR_STALE'],
+  async run(context, input) {
+    const blocked = publication(context);
+    if (blocked !== undefined) return blocked;
+    const page = await context.fill!.fillRunStepChanges(input.run, input.step, input.cursor, input.limit);
+    if (page === null) return failure('TARGET_UNAVAILABLE', 'This product holds no such fill run step.', '/step');
+    if (page === 'stale') return failure('CURSOR_STALE', 'The step change list has changed. Read it again from the first page.', '/cursor');
+    return answer(page);
+  },
+});
+
 const controlResult = { ok: z.literal(true), runId: text };
 function controlled(result: { ok: true } | { ok: false; status: number; message: string }) {
   return result.ok ? answer(result) : failure(
@@ -226,4 +268,4 @@ const partial = operation({
   },
 });
 
-export const fillOperations = [plan, start, list, show, control('pause'), resume, control('stop'), partial];
+export const fillOperations = [plan, start, list, show, status, changes, control('pause'), resume, control('stop'), partial];

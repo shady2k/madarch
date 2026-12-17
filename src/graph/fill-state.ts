@@ -17,7 +17,7 @@ import { activeFillSubjectsSql, selectedVertexValuesSql } from './assertion-read
 import { transactionMemoryIn, type TransactionMemory } from './store-identity.js';
 import { byCodePoint } from '../model/order.js';
 import { here, raise, withLocation, type Refusal } from '../fill/fsm-core.js';
-import { CHAIN_STATES, RUN_STATES, UNIT_STATES, chainMachine, newChainContext, newRunContext, newUnitContext, runMachine, unitMachine } from '../fill/fsm.js';
+import { CHAIN_STATES, RUN_STATES, UNIT_STATES, chainMachine, newChainContext, newRunContext, newUnitContext, runMachine, runPhaseOf, isFinalRunPhase, unitMachine } from '../fill/fsm.js';
 import type { ChainContext, ChainEvent, ChainState, RunContext, RunEvent, RunState, UnitAdvanceEvent, UnitContext, UnitEvent, UnitState, RunSelection } from '../fill/fsm.js';
 import type { ProducerEnd, ProducerOutcome } from '../fill/producer-outcomes.js';
 
@@ -116,11 +116,11 @@ export async function readSubjectsByValueIn(tx: SqlExecutor, kind: string, field
   return await withSpan('graph.fill.lookup', { 'graph.kind': kind }, async () => await readKindSubjectsByValue(tx, kind, field, value));
 }
 /** The records of a kind whose lookup field states this value, as the field's current stream reads them. */
-async function readNamedRecords(tx: SqlExecutor, kind: keyof typeof namedFields, field: string, value: unknown): Promise<AssertionRecord[]> {
+async function readNamedRecords(tx: SqlExecutor, kind: keyof typeof namedFields, field: string, value: unknown, projection = namedFields[kind]): Promise<AssertionRecord[]> {
   return await withSpan('graph.fill.lookup', {}, async () => {
     const subjects = await readSubjectsByValueIn(tx, kind, field, value);
     if (subjects.length === 0) return [];
-    return await readAssertions(tx, 'vertex', kind, namedFields[kind]!, { ...fillStateSelection, identities: subjects });
+    return await readAssertions(tx, 'vertex', kind, projection, { ...fillStateSelection, identities: subjects });
   });
 }
 /** The node named by a uid, the first step of a read that starts from one node. */
@@ -210,8 +210,8 @@ async function identitiesIn(tx: SqlExecutor): Promise<TransactionMemory<string, 
 /** The field list of each kind a name is looked up in, keyed by the contract's kind name. */
 const namedFields: Readonly<Record<'system.run' | 'system.unit' | 'system.chain', readonly string[]>> = { 'system.run': fields.run, 'system.unit': fields.unit, 'system.chain': fields.chain };
 /** The record the identity names now: its values are read, its identity is not looked up again. */
-async function recordOfIdentity(tx: SqlExecutor, kind: 'system.run' | 'system.unit' | 'system.chain', identity: NamedIdentity): Promise<AssertionRecord | undefined> {
-  return (await readRecordsIn(tx, 'vertex', kind, namedFields[kind], [identity.id]))[0];
+async function recordOfIdentity(tx: SqlExecutor, kind: 'system.run' | 'system.unit' | 'system.chain', identity: NamedIdentity, projection = namedFields[kind]): Promise<AssertionRecord | undefined> {
+  return (await readRecordsIn(tx, 'vertex', kind, projection, [identity.id]))[0];
 }
 /** Every generation the lookup found is an identity of its own; the name's current one is the row it answered with. */
 function rememberUnit(memory: TransactionMemory<string, NamedIdentity> | undefined, unitId: string, rows: readonly AssertionRecord[], current?: AssertionRecord): void {
@@ -293,15 +293,15 @@ export async function putFillVertexIn(tx: SqlExecutor, kind: string, uid: string
 }
 async function rows(tx: SqlExecutor, kind: keyof typeof fields, subjectUids?: readonly string[]): Promise<AssertionRecord[]> { return await readGraphRecords(tx, 'vertex', `system.${kind}`, fields[kind],subjectUids); }
 /** The run a name states: value → assertions → subject, then the subject's current record (0039.25). */
-async function runNode(tx: SqlExecutor, runId: string): Promise<AssertionRecord | undefined> {
+async function runNode(tx: SqlExecutor, runId: string, projection: readonly string[] = fields.run): Promise<AssertionRecord | undefined> {
   const remembered = await identitiesIn(tx);
   const known = remembered?.get(runName(runId));
   if (known !== undefined) {
-    const row = await recordOfIdentity(tx, 'system.run', known);
+    const row = await recordOfIdentity(tx, 'system.run', known, projection);
     if (row !== undefined) return row;
     remembered!.forget(runName(runId));
   }
-  const found = (await readNamedRecords(tx, 'system.run', 'run_name', runId)).find(row => row.values['run_name'] === runId);
+  const found = (await readNamedRecords(tx, 'system.run', 'run_name', runId, projection)).find(row => row.values['run_name'] === runId);
   if (found !== undefined) remembered?.set(runName(runId), { id: found.id, uid: found.uid });
   return found;
 }
@@ -512,6 +512,21 @@ export async function createRun(database:FillStateDatabase,options: CreateRunOpt
 }
 export async function readRunIn(tx:SqlExecutor,runId:string):Promise<RunRecord|null>{const row=await runNode(tx,runId);return row?await runRecord(tx,row):null;}
 export async function readRun(database:FillStateSnapshotDatabase,runId:string):Promise<RunRecord|null>{return await snapshotRun(here(),database,`readRun(${runId})`,tx=>readRunIn(tx,runId));}
+/** The polling view reads only the lifecycle fields of the named run vertex. */
+export async function readRunStatus(database: FillStateSnapshotDatabase, product: string, runId: string) {
+  return snapshotRun(here(), database, `readRunStatus(${runId})`, async tx => {
+    const row = await runNode(tx, runId, ['run_name', 'product_name', 'state', 'created_at', 'updated_at']);
+    if (row?.values.product_name !== product) return null;
+    const state = requireState(RUN_STATES, row.values.state, 'system.run', row.uid);
+    const phase = runPhaseOf(state);
+    const revision = number(row.values.updated_at);
+    return {
+      runId, state, phase, final: isFinalRunPhase(phase), revision,
+      startedAt: new Date(number(row.values.created_at)).toISOString(),
+      updatedAt: new Date(revision).toISOString(),
+    };
+  });
+}
 /**
  * A product's runs, from its chain: the chain names its runs by its own edges (0039.25). One run is read after another —
  * a history of many fills is never a burst of selection reads at once (ALX-2160) — and a caller that needs no run's plan

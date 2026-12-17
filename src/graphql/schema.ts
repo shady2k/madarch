@@ -624,6 +624,7 @@ class Builder {
     this.registry.claimField('Query', 'products', 'the products this server serves, and the one in front');
     this.registry.claimField('Query', 'fillStatus', 'the product fill state the home and the frame read');
     this.registry.claimField('Query', 'fillRuns', 'the product fill runs the catalogue and the home read');
+    this.registry.claimField('Query', 'fillStepChanges', 'one page of changes a fill step recorded');
     this.registry.claimField('Query', 'fillPlan', 'the fill plan one selection would run');
     this.registry.claimField('Query', 'pageJournal', 'the structured journal of an entity');
     // One file's text, by the repository and path the graph names (decision 0037): the one read surface a page uses.
@@ -657,6 +658,9 @@ class Builder {
       { name: 'products', type: 'JSON' },
       { name: 'fillStatus', type: 'JSON' },
       { name: 'fillRuns', type: 'JSON', args: [{ name: 'run', type: 'String' }] },
+      { name: 'fillStepChanges', type: 'JSON', args: [
+        { name: 'run', type: 'String!' }, { name: 'step', type: 'String!' }, { name: 'cursor', type: 'String' },
+      ] },
       { name: 'fillPlan', type: 'JSON', args: [{ name: 'selected', type: '[String!]' }, { name: 'pluginsOnly', type: 'Boolean' }] },
       { name: 'related', type: 'EntityConnection!', args: [{ name: 'id', type: 'ID!' }, ...relatedArgs(), { name: 'lang', type: 'String' }] },
       { name: 'relationProjection', type: 'RelationProjectionConnection!', args: [

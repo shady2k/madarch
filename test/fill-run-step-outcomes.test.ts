@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Hono } from 'hono';
 import { expect, test } from 'bun:test';
 import { createPgBossQueue } from '../src/adapters/pg-boss-queue.js';
 import { prepareQueueSchema } from '../src/adapters/schemas/queue.js';
@@ -7,10 +11,16 @@ import { appendProgress, recordRunBoundsIn, recordUnitPlanIn, sealSplitIn, write
 import { advanceRun, advanceUnitIn, createRun, fillEdge, putFillVertexIn, readRunGraphUidIn, readUnitGraphUidIn, replaceStaleGenerationIn } from '../src/graph/fill-state.js';
 import { operationReceipt, type OperationWriteContext } from '../src/graph/operation-host.js';
 import { SYSTEM_CONTRACT } from '../src/graph/system-contract.js';
+import { readKindAssertions } from '../src/graph/records.js';
 import { newUid } from '../src/graph/uid.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
 import type { OuterTransaction } from '../src/history-types.js';
 import { readFillRunDetail } from '../src/knowledge/fill-runs.js';
+import { KnowledgeProduct } from '../src/knowledge/product.js';
+import type { FillStep, FillStepChangePage } from '../src/model/fill-step-view.js';
+import { mountOperations } from '../src/server/operations.js';
+import { createRecordOwner, recordGraph } from './assertion-record-fixture.js';
+import type { DatabaseOwner } from '../src/adapters/database-owner.js';
 import { fixtureOperations, readUnitGeneration } from './fill-operation-fixture.js';
 import { createUnit } from './fill-unit-fixture.js';
 import { createTestDatabaseOwner, type TestDatabaseOwner } from './test-database.js';
@@ -51,6 +61,128 @@ async function stepOf(owner: TestDatabaseOwner, runId: string) {
   if (view === null || !('steps' in view)) throw new Error('The run detail has no step projection');
   return view.steps[0];
 }
+
+test('polling work stays flat as a real step accumulates hundreds of file changes', async () => {
+  const owner = await createRecordOwner();
+  const folder = mkdtempSync(join(tmpdir(), 'madarch-step-pages-'));
+  const runId = 'many-file-changes';
+  const declaration = { name: 'change-pages', leaseSeconds: 120, retries: 0, retryDelaySeconds: 0, retryBackoff: false };
+  const queue = await createPgBossQueue({ owner, supervise: false });
+  const queries: unknown[] = [];
+  const counted = {
+    transaction: (mode: 'snapshot', work: Parameters<DatabaseOwner['transaction']>[1]) =>
+      owner.transaction(mode, tx => work(new Proxy(tx, {
+        get(executor, key, receiver) {
+          if (key === 'query') return (sql: string, parameters?: readonly unknown[]) => {
+            queries.push([sql, parameters]);
+            return executor.query(sql, parameters);
+          };
+          return Reflect.get(executor, key, receiver);
+        },
+      }))),
+  };
+  const product = Object.create(KnowledgeProduct.prototype) as KnowledgeProduct;
+  Object.assign(product, {
+    options: { productFolder: folder }, open: async () => counted,
+    product: () => ({ name: 'fixture', folder }), storeFolder: () => folder, storeRunOf: async () => null,
+  });
+  const app = new Hono();
+  mountOperations(app, { audience: 'published', permissions: ['fill'], fill: product }, error => { throw error; });
+  const path = `/api/fill-runs/${runId}`;
+  const poll = async () => {
+    // Warm the run identity lookup before counting the steady-state SQL read.
+    const warm = await app.request(`${path}/status`);
+    expect(warm.status, await warm.clone().text()).toBe(200);
+    const times = [];
+    let body = '';
+    for (let i = 0; i < 7; i++) {
+      const start = performance.now();
+      const response = await app.request(`${path}/status`);
+      body = await response.text();
+      times.push(performance.now() - start);
+      expect(response.status, body).toBe(200);
+    }
+    return { ms: times.sort((a, b) => a - b)[3]!, body };
+  };
+
+  try {
+    await seed(owner, runId);
+    const before = await poll();
+    const beforeQueries = queries.splice(0);
+    expect(beforeQueries.length).toBeGreaterThan(0);
+    expect(JSON.parse(before.body)).toMatchObject({ run: { runId, phase: 'running', final: false } });
+    await prepareQueueSchema(owner, { declarations: [declaration] });
+    await queue.declare(declaration);
+    const terminal = { unitId, generation: 1 };
+    await queue.enqueue({ queue: declaration.name, data: terminal });
+    const [job] = await queue.claim<typeof terminal>({ queue: declaration.name });
+    const unit = (await readUnitGeneration(owner, unitId, 1))!;
+    const operations = fixtureOperations(owner, undefined, recordGraph);
+    const plan = { ...terminal, runId, stageId: stage, stageUnitId: id, scope: kind, stagePosition: 0, planPosition: 0, plannedAt: 4 };
+    const { host, sourceUid } = await operations.open({ unit, plan, job: job!, queue });
+    const writeFiles = (start: number, length: number) =>
+      host.execute({ key: `files-${start}`, request: { start, length } }, tx => publishGraphDrafts(tx, recordGraph, {
+        vertices: Array.from({ length }, (_, i) => ({
+          kind: 'code.file', key: { path: `src/file-${start + i}.ts` }, values: { lines: 5 },
+          producer: sourceUid, producerVersion: '1',
+        })),
+        removals: [],
+      }));
+    await writeFiles(0, 240);
+    await createUnit(owner, {
+      runId, unitId: 'extra-unit', product: 'fixture', stageId: stage, scopeKey: 'other',
+      inputsDigest: 'fixture', retries: 0, at: 7,
+    });
+    const after = await poll();
+    expect(after.body).toBe(before.body);
+    expect(Buffer.byteLength(after.body)).toBeLessThan(512);
+    expect(queries.splice(0)).toEqual(beforeQueries);
+    // The identical SQL and parameters are the deterministic guard. Leave headroom for shared-host timing jitter.
+    expect(after.ms).toBeLessThan(before.ms * 3 + 25);
+
+    const started = performance.now();
+    const response = await app.request(path);
+    const body = await response.text();
+    const detailMs = performance.now() - started;
+    expect(response.status, body).toBe(200);
+    const { run } = JSON.parse(body) as { run: { steps: FillStep[] } };
+    const step = run.steps[0]!;
+    expect(step.changes.counts).toEqual({ created: 240, updated: 0, retired: 0 });
+    expect(step.changes.created).toHaveLength(50);
+    expect(step.changes.items).toHaveLength(50);
+    const query = new URLSearchParams({ step: step.stepKey, limit: '73' });
+    const items = [...step.changes.items!];
+    let cursor = step.changes.nextCursor ?? null;
+    expect(cursor).not.toBeNull();
+    while (cursor !== null && items.length < 240) {
+      query.set('cursor', cursor);
+      const pageResponse = await app.request(`${path}/changes?${query}`);
+      expect(pageResponse.status, await pageResponse.clone().text()).toBe(200);
+      const page = await pageResponse.json() as FillStepChangePage;
+      expect(page.items.length).toBeGreaterThan(0);
+      expect(page.items.length).toBeLessThanOrEqual(73);
+      items.push(...page.items);
+      cursor = page.nextCursor;
+    }
+    expect(cursor).toBeNull();
+    expect(items).toHaveLength(240);
+    expect(new Set(items.map(item => item.change.vertexUid)).size).toBe(240);
+    const files = await owner.transaction('snapshot', tx =>
+      readKindAssertions(tx, 'vertex', 'code.file', [], { contract: recordGraph }));
+    expect(items.map(item => item.change.vertexUid).sort()).toEqual(files.map(file => file.uid).sort());
+    console.log(`Fill polling (0 → 240 changes): ${before.ms.toFixed(1)} → ${after.ms.toFixed(1)} ms median, ${Buffer.byteLength(after.body)} bytes, ${beforeQueries.length / 8} SQL statements per poll. Bounded detail: ${Buffer.byteLength(body)} bytes, ${detailMs.toFixed(1)} ms.`);
+
+    await writeFiles(240, 1);
+    query.set('cursor', step.changes.nextCursor!);
+    const stale = await app.request(`${path}/changes?${query}`);
+    expect(await stale.json()).toMatchObject({ error: { code: 'CURSOR_STALE' } });
+    expect((await app.request('/api/fill-runs/missing/status')).status).toBe(404);
+  } finally {
+    await queue.stop();
+    await owner.close();
+    rmSync(folder, { recursive: true, force: true });
+  }
+}, 60_000);
 
 test.each([{ end_state: 'partial', problems: 0 }, { end_state: 'complete', problems: 1 }])(
   'an inherited completion preserves its evidence limits (%j)', async decorations => {
@@ -191,7 +323,7 @@ test.each([
         created: mixedRetry ? [{ kind, journal: { runId, unitId, generation: 1 } }] : [], updated: [], retired: [],
       },
     });
-    expect(projected?.changes.counts).toEqual(!mixedRetry && version === 1 ? { created: 0, updated: 0, retired: 0 } : undefined);
+    expect(projected?.changes.counts).toEqual({ created: mixedRetry ? 1 : 0, updated: 0, retired: 0 });
     expect(projected?.changes.items?.length).toBe(mixedRetry ? 1 : version === 1 ? 0 : undefined);
 
     await writeOrchestration(owner, async tx => {

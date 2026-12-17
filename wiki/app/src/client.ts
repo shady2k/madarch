@@ -2,6 +2,7 @@
  * The app's one client (decision 0036, section 7): `POST /graphql` for the bootstrap and for one page's operation. The
  * app imports no other API function; a page's data comes from the graph and nowhere else.
  */
+import type { FillStepChangePage } from '../../../src/model/fill-step-view.js';
 import { browserCsrfHeader } from './lib/browser-authorization.js';
 import type { Bootstrap } from '../../../src/page-contract/index.js';
 import { reportOffline, reportOnline } from './connection.js';
@@ -228,6 +229,13 @@ export async function fetchProducts(base: string, signal?: AbortSignal): Promise
 /** The product's fill runs, newest first, or one run by its id. */
 export async function fetchFillRuns(base: string, signal?: AbortSignal): Promise<{ readonly runs: readonly FillRunSummary[] }> {
   return { runs: await serviceField<readonly FillRunSummary[]>(base, 'query FillRuns { fillRuns }', {}, 'fillRuns', signal) };
+}
+
+/** The next page of changes recorded for one step of a fill run. */
+export function fetchFillStepChanges(base: string, run: string, step: string, cursor: string): Promise<FillStepChangePage> {
+  return serviceField<FillStepChangePage>(base,
+    'query FillStepChanges($run: String!, $step: String!, $cursor: String) { fillStepChanges(run: $run, step: $step, cursor: $cursor) }',
+    { run, step, cursor }, 'fillStepChanges');
 }
 
 /** The plan one selection would run: its kinds, their plugins and what the agent takes. */

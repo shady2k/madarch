@@ -340,12 +340,12 @@ async function request(entry: Operation, options: LocationOptions, path: string,
   if (response.ok && options.wait) {
     const runId = (responseValue as { runId?: string }).runId;
     if (typeof runId !== 'string') return 1;
-    const show = operations.find(operation => operation.id === 'fill.show')!;
+    const poll = operations.find(operation => operation.id === 'fill.status')!;
     const base = productBase.pathname;
-    productBase.pathname = (base.endsWith('/') ? base.slice(0, -1) : base) + operationPath(show.path!, () => encodeURIComponent(runId));
+    productBase.pathname = (base.endsWith('/') ? base.slice(0, -1) : base) + operationPath(poll.path!, () => encodeURIComponent(runId));
     while (true) {
       await Bun.sleep(1000);
-      const status = await fetchOperation(show, productBase);
+      const status = await fetchOperation(poll, productBase);
       const body = await status.json() as { run?: { phase: string; final: boolean }; error?: { retryable?: boolean; message?: string } };
       if (!status.ok) {
         if (body.error?.retryable) continue;

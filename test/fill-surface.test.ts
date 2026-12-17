@@ -19,6 +19,8 @@ test('fill start queues once, exposes its accepted status, and reads history by 
       resolveFillTargets: async () => { throw new Error('Unexpected selection'); },
       fillPlan: async () => { throw new Error('Unexpected plan'); },
       fillRuns: async () => [],
+      fillRunStatus: async () => null,
+      fillRunStepChanges: async () => null,
       controlFillRun: async () => ({ ok: true, runId: 'run-1' }),
       resumeFillRun: async () => ({ ok: true, runId: 'run-1', applied: true, afterTokens: 100 }),
       finishFillRunPartial: async () => ({ ok: true, runId: 'run-1', state: 'completed_partial', skipped: [] }),
@@ -43,9 +45,10 @@ test('fill start --wait submits one request and only reads the returned run', as
     requests.push('start');
     return context.json({ runId: 'queued-run', fill: { state: 'running' } }, 202);
   });
-  app.get('/api/fill-runs/:run', context => {
-    requests.push(context.req.param('run'));
-    return context.json({ run: { phase: 'succeeded', final: true } });
+  app.get('/api/fill-runs/:run/status', context => {
+    requests.push(context.req.path);
+    const final = requests.length === 3;
+    return context.json({ run: { phase: final ? 'succeeded' : 'running', final } });
   });
   const server = serveCliFixture(app.fetch);
   try {
@@ -55,7 +58,7 @@ test('fill start --wait submits one request and only reads the returned run', as
     const [code, stdout, stderr] = await Promise.all([cli.exited, new Response(cli.stdout).text(), new Response(cli.stderr).text()]);
     expect(code, stderr).toBe(0);
     expect(JSON.parse(stdout)).toMatchObject({ runId: 'queued-run' });
-    expect(requests).toEqual(['start', 'queued-run']);
+    expect(requests).toEqual(['start', '/api/fill-runs/queued-run/status', '/api/fill-runs/queued-run/status']);
   } finally {
     await server.stop(true);
   }
