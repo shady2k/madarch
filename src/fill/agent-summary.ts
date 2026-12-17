@@ -9,7 +9,7 @@ const sorted = <Value>(entries: Iterable<readonly [string, Value]>) =>
   Object.fromEntries([...entries].sort(([a], [b]) => byCodePoint(a, b)));
 
 /** Bump when the host guide or fixed ACP prompt envelope changes. Plugin prompt text is pinned by the closure. */
-export const FILL_PROMPT_REVISION = 'fill-agent-guide-v3';
+export const FILL_PROMPT_REVISION = 'fill-agent-guide-v4';
 
 export async function agentSummary(
   manifest: KindsManifest, kind: KindDecl,

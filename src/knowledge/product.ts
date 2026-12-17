@@ -1557,7 +1557,9 @@ export class KnowledgeProduct {
     this.adoptStoreStamp(owner, stamp);
     if (newerStoreStamp(stamp, this.announcedStoreStamp)) this.announcedStoreStamp = stamp;
     let facts: number | undefined;
-    if (scopes.has('fact')) {
+    // A fact-only commit already wakes the run page. Progress notices describe unit publications,
+    // which also move the run scope, so an incremental batch need not read the publication journal.
+    if (scopes.has('fact') && scopes.has('run')) {
       const product = this.product();
       const runId = 'message' in product ? null : await readActiveRunId(owner, product.name).catch(() => null);
       facts = runId === null ? undefined : await this.announceUnitPublications(runId).catch(() => undefined);

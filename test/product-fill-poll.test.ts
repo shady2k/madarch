@@ -461,6 +461,21 @@ test('a delayed wake preserves the status cache and still announces its committe
   }
 }, 60_000);
 
+test('a fact-only commit wakes the reader even before any unit publication', async () => {
+  const notices: ChangeNotice[] = [];
+  const unsubscribe = reader.changes.subscribe(notice => notices.push(notice));
+  try {
+    await reader.changes.watch();
+    notices.length = 0;
+    await publishUnitCommit('merged-kinds', [THIRD_FACT], []);
+    expect(await until(() => notices.some(notice => notice.kinds?.includes(THIRD_FACT)))).toBe(true);
+    const published = notices.filter(notice => notice.kinds?.includes(THIRD_FACT));
+    expect(published).toHaveLength(1);
+    expect(published[0]).toMatchObject({ fact: expect.any(String) });
+    expect(published[0]?.facts).toBeUndefined();
+  } finally { unsubscribe(); }
+}, 60_000);
+
 test('the unit publications of one wake are one notice, naming every kind it moved', async () => {
   const notices: ChangeNotice[] = [];
   const unsubscribe = reader.changes.subscribe(notice => notices.push(notice));

@@ -12,7 +12,7 @@ import { Button } from './ui/button.js';
 import { Skeleton } from './ui/skeleton.js';
 import { Disclosure, DisclosureSummary } from './ui/disclosure.js';
 import { ListItem, Paragraph, PlainList, Stack, TextLink } from './ui/typography.js';
-import { durationWords, momentWords } from './format.js';
+import { durationWords, momentWords, publishedFactsWords } from './format.js';
 import { readFillRuns, useScopedChange, useCommandRead, type FillRunSummary } from './command.js';
 import { catalogueSelectionAddress, runAddress } from '../address.js';
 import type { SectionContext } from './types.js';
@@ -41,9 +41,7 @@ export function RunsSection({ context }: { readonly context: SectionContext }): 
           {read.data.runs.map((run) => {
             const failed = run.failedUnits;
             const live = ['queued', 'running', 'paused'].includes(run.phase);
-            // A run's own line counts entities, never the engine's work units (madarch-64o5.106): a run that wrote nothing
-            // says so, instead of reading as a publication of one unit after a long agent turn.
-            const words = live ? t('runs.live') : run.recordCount > 0 ? t('knowledge.fillRun.records', { count: run.recordCount }) : t('knowledge.fillRun.result.nothing');
+            const words = live ? t('runs.live') : run.recordCount > 0 ? publishedFactsWords(t, run) : t('knowledge.fillRun.result.nothing');
             return (
             <ListItem key={run.runId} variant="card" data-testid="runs-run" data-state={run.phase}>
               <Stack row wrap align="baseline" gapX={3} gapY={1}>

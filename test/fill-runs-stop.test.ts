@@ -124,7 +124,7 @@ test('a listing names the history from the graph and reads no run\'s trace', asy
         await createUnitIn(tx, { unitId: `${runId}-unit`, product: name, runId, stageId: 'fixture-stage', scopeKey: `${runId}-scope`, inputsDigest: 'fixture', retries: 0, at: at + 3 });
         await recordUnitPlanIn(tx, { unitId: `${runId}-unit`, generation: 1, runId, stageId: 'fixture-stage', stageUnitId: 'fixture-stage', scope: `${runId}-scope`, stagePosition: 0, planPosition: 0, at: at + 3 });
       }
-      // The archive published seven facts; the blocked run keeps the reason its unit was blocked.
+      // The archive has a completion record alone; the blocked run keeps the reason its unit was blocked.
       const unitUid = await readUnitGraphUidIn(tx, 'archive-unit', 1);
       if (unitUid === undefined) throw new Error('the fixture unit is absent');
       await putFillVertexIn(tx, 'system.unit', unitUid, { state: 'published', published_at: 1010, produced: 7 });
@@ -152,9 +152,9 @@ test('a listing names the history from the graph and reads no run\'s trace', asy
       expect(run.summary?.wallMs).toBe(new Date(run.updatedAt).getTime() - new Date(run.startedAt).getTime());
     }
     const archive = listed.find((run) => run.runId === 'archive')!;
-    expect(archive).toMatchObject({ state: 'running', publishedUnits: 1, recordCount: 7, totalUnits: 1 });
+    expect(archive).toMatchObject({ state: 'running', publishedUnits: 1, recordCount: 0, totalUnits: 1 });
     expect(archive).not.toHaveProperty('units');
-    expect((await product.fillRuns('archive'))[0]).toMatchObject({ records: 7, units: [{ unitId: 'archive-unit', status: 'published' }] });
+    expect((await product.fillRuns('archive'))[0]).toMatchObject({ records: 0, units: [{ unitId: 'archive-unit', status: 'published' }] });
 
     // The run's own page reads its trace: the live one follows the bytes the fill appends, and the unreadable one fails.
     expect((await product.fillRuns('live'))[0]?.summary?.spans).toBe(2);
@@ -253,7 +253,7 @@ test('history counts a completion only while its recorded key stands', async () 
     const name = 'completion-shop';
     await startedFill(name, 'completion', 1_000);
     const { product } = productOver(work, name);
-    expect((await product.fillRuns())[0]).toMatchObject({ publishedUnits: 1, totalUnits: 1, recordCount: 7 });
+    expect((await product.fillRuns())[0]).toMatchObject({ publishedUnits: 1, totalUnits: 1, recordCount: 0 });
     await writeOrchestration(owner, async (tx) => {
       const unit = await readUnitGraphUidIn(tx, 'completion-unit', 1);
       if (unit === undefined) throw new Error('the fixture unit is absent');

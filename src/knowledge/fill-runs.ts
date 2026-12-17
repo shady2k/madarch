@@ -156,6 +156,8 @@ function projectFillRun(run: RunRecord, options: FillRunDetailOptions, facts: Ru
     groups,
     ...(options.summary === undefined ? {} : { summary: options.summary }),
     publishedUnits: publications.units,
+    publishedEntities: publications.entities,
+    publishedRelations: publications.relations,
     ...(options.summary?.tokenCap === undefined ? {} : { tokenCap: options.summary.tokenCap }),
     agentUsage: options.summary?.agentUsage ?? options.agentUsage ?? null,
   };

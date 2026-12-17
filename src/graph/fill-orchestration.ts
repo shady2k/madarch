@@ -130,15 +130,6 @@ export interface SealedChild {
   readonly sealedAt: number;
 }
 
-export interface PublicationRecord {
-  readonly unitId: string;
-  readonly generation: number;
-  readonly digest: string;
-  /** How many facts the generation wrote through the graph operation host. */
-  readonly facts: number;
-  readonly publishedAt: number;
-}
-
 /**
  * What one producer group of a run wrote, in entities (madarch-64o5.106): the vertices of its kind the run brought into
  * the graph, and the ones that stood before the run and whose fields the run changed. A re-assertion of values that
@@ -1167,32 +1158,87 @@ async function completedOperations(tx: SqlExecutor, units: readonly AssertionRec
  }
  return byUnit;
 }
-/** The publications of a run's published units: their operations are read once, not a unit at a time. */
-async function publications(tx:SqlExecutor,runId:string):Promise<{record:PublicationRecord;stageId:string}[]>{
- const units=await runUnits(tx,runId);
- const byUnit=await completedOperations(tx,units,['key','digest']);
- const out:{record:PublicationRecord;stageId:string}[]=[];
- for(const unit of units){
-  const terminal=byUnit.get(unit.id);
-  if(terminal===undefined)continue;
-  out.push({record:{unitId:String(unit.values['unit_name']),generation:Number(unit.values['generation']),digest:String(terminal.values.digest),facts:Number(unit.values['produced']??0),publishedAt:Number(unit.values['published_at']??unit.values['updated_at']??0)},stageId:String(unit.values['stage_name'])});
- }
- return out;
+/** Stages of the run's published units, using the same completions as the detailed read. */
+async function publicationStages(tx: SqlExecutor, runId: string): Promise<string[]> {
+  const units = await runUnits(tx, runId, ['state', 'stage_name']);
+  const completed = await completedOperations(tx, units, ['key']);
+  return units.filter(unit => completed.has(unit.id)).map(unit => String(unit.values.stage_name));
 }
 export async function readRunPlanningSnapshot(database:FillStateSnapshotDatabase,runId:string){
  return snapshotTransaction(database,async tx=>{
   const attempts=await runStagePlansIn(tx,runId);
-  const published=await publications(tx,runId);
+  const published=await publicationStages(tx,runId);
   const groups=new Map<string,number>();
-  for(const row of published)groups.set(row.stageId,(groups.get(row.stageId)??0)+1);
+  for(const stageId of published)groups.set(stageId,(groups.get(stageId)??0)+1);
   return {attempts,stages:[...groups].sort(([a],[b])=>byCodePoint(a,b)).map(([stageId,publications])=>({stageId,publications})),publications:published.length};
  });
 }
-export async function readRunPublicationCount(database:FillStateSnapshotDatabase,runId:string):Promise<number>{return snapshotTransaction(database,async tx=>(await publications(tx,runId)).length);}
-export async function readRunPublicationTotals(database: FillStateSnapshotDatabase, runId: string): Promise<{ units: number; facts: number }> {
+export async function readRunPublicationCount(database:FillStateSnapshotDatabase,runId:string):Promise<number>{return snapshotTransaction(database,async tx=>(await publicationStages(tx,runId)).length);}
+
+const noPublishedFacts = { entities: 0, relations: 0, facts: 0 };
+
+/**
+ * Count the run's committed public subjects through assertion lineage. A batch binds its assertions to its unit
+ * in the write transaction. Joining those unit identities includes open and superseded generations, and a distinct
+ * subject count handles repeat assertions, shards and their join without using their reported output sizes.
+ */
+async function runPublishedFactsIn(tx: SqlExecutor, runNode: number, unitIds: readonly number[]) {
+  const { rows: [counts] } = await withSpan('graph.orchestration.runPublishedFacts', { 'db.system': 'postgres' }, () =>
+    tx.query<{ entities: string; relations: string }>(`
+    WITH run_start AS (
+      SELECT min(a.recorded_sequence) AS sequence
+      FROM edge subject
+      JOIN assertion_vertex_subject attachment ON attachment.subject_edge_id=subject.id
+      JOIN assertion a ON a.assertion_id=attachment.assertion_id
+      WHERE subject.to_node=$1::bigint
+        AND subject.entity_id=(SELECT id FROM entity WHERE name='system.assertion-subject')
+    ), written AS MATERIALIZED (
+      SELECT DISTINCT a.assertion_id
+      FROM unnest($2::bigint[]) AS units(id)
+      CROSS JOIN LATERAL (
+        SELECT from_node FROM edge WHERE to_node=units.id
+          AND entity_id=(SELECT id FROM entity WHERE name='system.assertion-unit') OFFSET 0
+      ) lineage
+      CROSS JOIN LATERAL (
+        SELECT assertion_id FROM assertion WHERE assertion_id=lineage.from_node
+          AND recorded_sequence >= (SELECT sequence FROM run_start)
+          AND context_id=1 AND operation='assert' OFFSET 0
+      ) a
+    )
+    SELECT (
+      SELECT count(DISTINCT target.id)
+      FROM written
+      CROSS JOIN LATERAL (
+        SELECT subject.to_node FROM assertion_vertex_subject attachment
+        JOIN edge subject ON subject.id=attachment.subject_edge_id
+        WHERE attachment.assertion_id=written.assertion_id OFFSET 0
+      ) subject
+      JOIN node target ON target.id=subject.to_node
+      JOIN entity kind ON kind.id=target.entity_id
+      WHERE kind.name NOT LIKE 'system.%' AND NOT (kind.name=ANY($3::text[]))
+    )::text AS entities, (
+      SELECT count(DISTINCT target.id)
+      FROM written
+      CROSS JOIN LATERAL (
+        SELECT edge_id FROM assertion_edge_subject WHERE assertion_id=written.assertion_id OFFSET 0
+      ) attachment
+      JOIN edge target ON target.id=attachment.edge_id
+      JOIN entity kind ON kind.id=target.entity_id
+      WHERE kind.name NOT LIKE 'system.%' AND NOT (kind.name=ANY($3::text[]))
+    )::text AS relations`, [runNode, unitIds, bookkeepingKindNames()]));
+  const entities = Number(counts!.entities);
+  const relations = Number(counts!.relations);
+  return { entities, relations, facts: entities + relations };
+}
+
+export async function readRunPublicationTotals(database: FillStateSnapshotDatabase, runId: string) {
   return snapshotTransaction(database, async (tx) => {
-    const rows = await publications(tx, runId);
-    return { units: rows.length, facts: rows.reduce((sum, row) => sum + row.record.facts, 0) };
+    const run = await readRunNodeIn(tx, runId);
+    if (run === undefined) return { units: 0, ...noPublishedFacts };
+    const units = await runUnits(tx, runId, ['state'], run);
+    if (units.length === 0) return { units: 0, ...noPublishedFacts };
+    const completed = await completedOperations(tx, units, ['key']);
+    return { units: completed.size, ...await runPublishedFactsIn(tx, run.id, units.map(unit => unit.id)) };
   });
 }
 
@@ -1201,34 +1247,31 @@ export async function readRunListFacts(database: FillStateSnapshotDatabase, runI
   return snapshotTransaction(database, async (tx) => {
     const run = await readRunNodeIn(tx, runId);
     const unitIds = run === undefined ? [] : (await edgeRowsIn(tx, 'system.unit-run', 'to', [run.id])).map(edge => edge.from);
-    if (unitIds.length === 0) return { units: [], publications: { units: 0, facts: 0 } };
+    if (run === undefined || unitIds.length === 0) return { units: [], publications: { units: 0, ...noPublishedFacts } };
     const params: unknown[] = [unitIds];
     const param = (value: unknown) => { params.push(value); return `$${params.length}`; };
-    const units = selectedVertexValuesSql('system.unit', ['$exists', 'state', 'planned_at', 'plan_stage_unit_name', 'produced'], 'SELECT DISTINCT unnest($1::bigint[]) AS id ORDER BY id', param, fillStateSelection);
+    const units = selectedVertexValuesSql('system.unit', ['$exists', 'state', 'planned_at', 'plan_stage_unit_name'], 'SELECT DISTINCT unnest($1::bigint[]) AS id ORDER BY id', param, fillStateSelection);
     const operations = selectedVertexValuesSql('system.operation', ['$exists', 'key'], 'SELECT DISTINCT operation_id AS id FROM links ORDER BY id', param, fillStateSelection);
     const { rows } = await withSpan('graph.orchestration.runListFacts', { 'db.system': 'postgres' }, () =>
-      tx.query<{ state: string | null; group_id: string | null; uid: string; count: string; published: string; facts: string }>(`
+      tx.query<{ state: string | null; group_id: string | null; uid: string; count: string; published: string }>(`
       WITH units AS MATERIALIZED (
         SELECT id, properties->>'state' AS state,
-          CASE WHEN properties ? 'planned_at' THEN coalesce(properties->>'plan_stage_unit_name', 'undefined') END AS group_id,
-          coalesce((properties->>'produced')::numeric, 0) AS produced
+          CASE WHEN properties ? 'planned_at' THEN coalesce(properties->>'plan_stage_unit_name', 'undefined') END AS group_id
         FROM (${units}) selected WHERE properties->'$exists'='true'::jsonb
-      ), complete_candidates AS MATERIALIZED (
-        -- A completion must have stated this key at least once. The current-value
-        -- selection below still decides whether that statement stands.
-        SELECT DISTINCT subject.to_node AS operation_id
-        FROM "${assertionValueTableName('system.operation', 'vertex', 'key')}" key
-        JOIN assertion_vertex_subject attachment USING (assertion_id)
-        JOIN edge subject ON subject.id=attachment.subject_edge_id
-        WHERE key.value='complete'
       ), links AS MATERIALIZED (
         SELECT units.id AS unit_id, operation.from_node AS operation_id
         FROM units CROSS JOIN LATERAL (
           SELECT from_node FROM edge WHERE to_node=units.id
             AND entity_id=(SELECT id FROM entity WHERE name='system.operation-unit') OFFSET 0
         ) operation
-        JOIN complete_candidates candidate ON candidate.operation_id=operation.from_node
-        WHERE units.state='published'
+        WHERE units.state='published' AND EXISTS (
+          -- The current-value selection below still decides whether this completion key stands.
+          SELECT 1 FROM edge subject
+          JOIN assertion_vertex_subject attachment ON attachment.subject_edge_id=subject.id
+          JOIN "${assertionValueTableName('system.operation', 'vertex', 'key')}" key USING (assertion_id)
+          WHERE subject.to_node=operation.from_node
+            AND subject.entity_id=(SELECT id FROM entity WHERE name='system.assertion-subject') AND key.value='complete'
+        )
       ), completions AS MATERIALIZED (
         SELECT id FROM (${operations}) operation
         WHERE operation.properties->'$exists'='true'::jsonb AND operation.properties->>'key'='complete'
@@ -1236,8 +1279,7 @@ export async function readRunListFacts(database: FillStateSnapshotDatabase, runI
         SELECT DISTINCT links.unit_id FROM links JOIN completions ON completions.id=links.operation_id
       )
       SELECT units.state, units.group_id, min(node.uid::text) AS uid, count(*)::text AS count,
-        count(published.unit_id)::text AS published,
-        coalesce(sum(units.produced) FILTER (WHERE published.unit_id IS NOT NULL), 0)::text AS facts
+        count(published.unit_id)::text AS published
       FROM units JOIN node ON node.id=units.id LEFT JOIN published ON published.unit_id=units.id
       GROUP BY units.state, units.group_id`, params));
     return {
@@ -1246,7 +1288,7 @@ export async function readRunListFacts(database: FillStateSnapshotDatabase, runI
         if (state === undefined) raise(`graph system.unit, vertex ${row.uid}: unknown state ${String(row.state ?? undefined)}`);
         return { state, group: row.group_id ?? undefined, count: Number(row.count) };
       }),
-      publications: rows.reduce((totals, row) => ({ units: totals.units + Number(row.published), facts: totals.facts + Number(row.facts) }), { units: 0, facts: 0 }),
+      publications: { units: rows.reduce((sum, row) => sum + Number(row.published), 0), ...await runPublishedFactsIn(tx, run.id, unitIds) },
     };
   });
 }

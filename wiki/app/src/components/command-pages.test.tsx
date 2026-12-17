@@ -131,7 +131,7 @@ const RUN = {
     // The same retry again: the journal says one line with its count, never four identical rows.
     { seq: 4, at: new Date(Date.now() - 2000).toISOString(), stage: 'disk:demo.alpha', unitId: 'disk:demo.alpha', type: 'unit-retried', summary: 'disk:demo.alpha failed: /product/src/plugin/cgroup.ts:1: the cgroup does not hand the cpu, memory, pids controllers to its children (cgroup.subtree_control holds nothing); the attempt is retried' },
   ],
-  records: 12, publishedUnits: 2, agentUsage: null,
+  records: 12, publishedUnits: 2, publishedEntities: 5, publishedRelations: 7, agentUsage: null,
   // The run's trace as its run view states it: the stage's own id and the time it took.
   summary: { wallMs: 29_000, steps: [{ step: 'plugin-turns', wallMs: 29_000 }] },
 };
@@ -554,6 +554,52 @@ test('a run that only changed entities starts its title with a capital', async (
   try {
     expect(page.container.querySelector('[data-testid="fill-run-result-title"]')?.textContent).toBe('Изменено 3 сущности');
   } finally { await page.close(); }
+});
+
+test('committed fact notices refresh a running counter once and leave a finished run alone', async () => {
+  const previousSource = globalThis.EventSource;
+  const sources: EventTarget[] = [];
+  class FixtureEventSource extends EventTarget {
+    constructor() { super(); sources.push(this); }
+    close(): void {}
+  }
+  globalThis.EventSource = FixtureEventSource as unknown as typeof EventSource;
+  runAnswer = { ...RUN, records: 0, publishedEntities: 0, publishedRelations: 0 };
+  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
+  try {
+    const counter = () => page.container.querySelector('[data-testid="fill-run-records"]')?.textContent;
+    const reads = () => requests.filter(request => request.path.endsWith('/api/fill-runs/fill-run-1')).length;
+    const emit = (notice: object) => {
+      sources[0]!.dispatchEvent(new MessageEvent('change', { data: JSON.stringify(notice) }));
+    };
+    expect(sources).toHaveLength(1);
+    expect(counter()).toBe('Записано 0 сущностей и 0 связей');
+    const before = reads();
+    await act(async () => {
+      emit({ revision: '1', fact: 'f1', run: 'r1' });
+      runAnswer = { ...RUN, records: 18, publishedEntities: 1, publishedRelations: 17 };
+      emit({ revision: '2', fact: 'f2' });
+      emit({ revision: '3', fact: 'f3' });
+    });
+    await settle();
+    expect(reads()).toBe(before + 1);
+    expect(counter()).toBe('Записано 1 сущность и 17 связей');
+
+    await act(async () => {
+      await setWikiLanguage('en');
+      runAnswer = { ...RUN, state: 'succeeded', phase: 'succeeded', final: true, records: 18, publishedEntities: 1, publishedRelations: 17 };
+      emit({ revision: '4', run: 'r2' });
+    });
+    await settle();
+    expect(counter()).toBe('Wrote 1 entity and 17 relations');
+    const finished = reads();
+    await act(async () => emit({ revision: '5', fact: 'f4' }));
+    await settle();
+    expect(reads()).toBe(finished);
+  } finally {
+    await page.close();
+    globalThis.EventSource = previousSource;
+  }
 });
 
 test('the runs list states a run that wrote nothing as nothing created, never as a published unit', async () => {

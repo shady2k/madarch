@@ -1,4 +1,5 @@
 /** How a value the graph answered is written for a reader: a number, a date, bytes, a link or plain text. */
+import type { TFunction } from 'i18next';
 import { valueAt } from '../../../../src/page-contract/index.js';
 
 const BYTE_UNITS = ['B', 'kB', 'MB', 'GB', 'TB'];
@@ -102,4 +103,11 @@ export function momentWords(iso: string, language: string): string {
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return iso;
   return new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' }).format(at);
+}
+
+export function publishedFactsWords(t: TFunction, counts: { readonly publishedEntities: number; readonly publishedRelations: number }): string {
+  return t('knowledge.fillRun.publishedFacts', {
+    entities: t('knowledge.fillRun.publishedEntities', { count: counts.publishedEntities }),
+    relations: t('knowledge.fillRun.publishedRelations', { count: counts.publishedRelations }),
+  });
 }
