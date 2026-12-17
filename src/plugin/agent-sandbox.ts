@@ -19,6 +19,7 @@ interface AgentLaunch {
   readonly dispose?: () => void;
   readonly confinement?: 'linux' | 'darwin';
   readonly opaqueCredentials: boolean;
+  readonly unconfined?: boolean;
 }
 
 let sourceCli: Promise<string> | undefined;
@@ -104,7 +105,7 @@ export async function fillAgentLaunch(
     let opaqueCredentials = unconfined;
     const sandboxBin = !unconfined && linux ? '/runtime' : support!;
     const use = (command: string, args: string[], env: AgentLaunch['env'], confinement?: AgentLaunch['confinement']): AgentLaunch => ({
-      command, args, env, dispose, opaqueCredentials, ...(confinement === undefined ? {} : { confinement }),
+      command, args, env, dispose, opaqueCredentials, unconfined, ...(confinement === undefined ? {} : { confinement }),
     });
     const mounts: { source: string; destination: string }[] = [];
     const executables = new Set<string>();

@@ -337,6 +337,9 @@ export class AcpRateLimit extends AcpError {
   constructor(message: string, readonly retryAfterMs: number | null) { super(message); }
 }
 
+/** A deterministic refusal of the verified fill profile. */
+export class AcpFillProfileRefusal extends AcpError {}
+
 /** A session startup failure with an adapter diagnostic suitable for the run record. */
 export class AcpSessionOpenError extends AcpError {
   constructor(message: string, readonly diagnostic: string) { super(message); }
@@ -443,12 +446,12 @@ function readUsage(value: unknown): AcpUsageReport | undefined {
 /** Bump when the fill's ACP adapter integration changes how it starts or configures an agent. */
 export const FILL_ACP_INTEGRATION_REVISION = 'fill-acp-v2';
 
-function admitFillProfile(spec: AcpAgentSpec, profile: AcpFillProfile, executable: string, platform: string | undefined): void {
+function admitFillProfile(spec: AcpAgentSpec, profile: AcpFillProfile, executable: string, platform: string | undefined, unconfined: boolean): void {
   const refuse = (reason: string): never => {
     const message = `Fill profile refused for ${spec.id} (${executable}): ${reason}.`;
-    throw new AcpSessionOpenError(message, message);
+    throw new AcpFillProfileRefusal(message);
   };
-  if (platform !== profile.platform) refuse(`verified native confinement is required on ${profile.platform}`);
+  if (!unconfined && platform !== profile.platform) refuse(`verified native confinement is required on ${profile.platform}`);
   const dependency = profile.dependency;
   if (dependency === undefined) return;
   let version: unknown;
@@ -488,13 +491,13 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
   const profile = options.fillSandbox === true ? spec.fillProfile : undefined;
   if (profile === null) {
     const message = `Fill profile refused for ${spec.id} (${executable}): no verified shell profile for the selected executable.`;
-    throw new AcpSessionOpenError(message, message);
+    throw new AcpFillProfileRefusal(message);
   }
   const launch = options.transport !== undefined ? undefined : options.fillSandbox === true
     ? await fillAgentLaunch(spec, executable, { ...options, cwd })
-    : { command: executable, args: [...(spec.args ?? [])], env: options.exactEnv ? options.env : { ...process.env, ...options.env }, dispose: undefined, confinement: undefined, opaqueCredentials: false };
+    : { command: executable, args: [...(spec.args ?? [])], env: options.exactEnv ? options.env : { ...process.env, ...options.env }, dispose: undefined, confinement: undefined, unconfined: false, opaqueCredentials: false };
   try {
-    if (profile !== undefined) admitFillProfile(spec, profile, executable, launch?.confinement);
+    if (profile !== undefined) admitFillProfile(spec, profile, executable, launch?.confinement, launch?.unconfined === true);
   } catch (error) {
     launch?.dispose?.();
     throw error;
@@ -784,7 +787,7 @@ export async function connectAcpAgent(spec: AcpAgentSpec, options: ConnectAcpOpt
           const message = `Fill profile refused for ${spec.id} (${diagnostic.executable} from ${source}): requires ${profile.version}; initialize reported ${diagnostic.reportedVersion ?? 'no usable version'}.`;
           log.warn('ACP fill sandbox handshake refused', diagnostic);
           await connection.close();
-          throw new AcpSessionOpenError(message, message);
+          throw new AcpFillProfileRefusal(message);
         }
         log.info('ACP fill sandbox handshake verified', diagnostic);
       }
