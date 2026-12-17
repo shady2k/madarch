@@ -47,6 +47,7 @@ import { LineCounter, parseDocument, isAlias, visit, type Document } from 'yaml'
 import { lineForPath, lineLocator } from '../../model/yaml-position.js';
 import { catalogFindings, CATALOG_ONLY_FIELDS, readCatalogKind, readCatalogSchema, type CatalogEntry, type CatalogSchema } from '../../knowledge/catalog.js';
 import { WORKFLOWS_FILE, parseWorkflows, type WorkflowEntry, type WorkflowFinding } from './workflows.js';
+import { kindDeclarationAtPath } from './paths.js';
 import { isSemanticKind, SEMANTIC_KINDS, type SemanticKind } from '../../knowledge/semantics.js';
 import { PREDICATES } from '../../problems/rules.js';
 import { DEFAULT_THRESHOLDS, PROBLEM_SEVERITIES, SONAR_KINDS, type ProblemSettings, type RuleParams, type RuleSetting } from '../../problems/types.js';
@@ -1164,13 +1165,12 @@ export function readKindsFolderFrom(files: KindsFileSource, productFolder: strin
   const kinds: Record<string, unknown> = Object.create(null);
   for (const path of paths) {
     const full = join(productFolder, path);
-    const segments = path.slice(kindsFolder.length + 1).split('/');
-    const leaf = segments.at(-1)!;
-    if (segments.length !== 3 || !leaf.endsWith('.yaml') || leaf === '.yaml' || segments.some((segment) => segment === '')) {
+    const declaration = kindDeclarationAtPath(path, kindsFolder);
+    if (declaration === undefined) {
       findings.push({ file: full, source: full, line: 1, message: 'a kind declaration lives at <group>/<subgroup>/<kind>.yaml' });
       continue;
     }
-    const name = leaf.slice(0, -'.yaml'.length);
+    const { name, segments } = declaration;
     const value = readDocument(path);
     if (kindFiles.has(name)) {
       findings.push({ file: full, source: full, line: 1, message: `kind "${name}" is already declared in ${join(productFolder, kindFiles.get(name)!)}` });

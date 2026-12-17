@@ -4,15 +4,18 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { updateProductCatalogue } from '../src/product/manifest.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { parseDocument, isMap, isSeq } from 'yaml';
+import { CATALOG_FILES } from '../src/knowledge/catalog-assets.js';
 import { starterTemplateOf } from '../src/knowledge/starter-templates.js';
 import { createDraft } from '../src/product/draft.js';
 import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
 import { createDatabaseOwner } from '../src/adapters/database-owner.js';
+import { validateProductManifests } from '../src/graph/manifest-publication.js';
 import { createManifestWatch } from '../src/product/manifest-watch.js';
 import { publishValidatedManifests } from '../src/graph/manifest-publication.js';
 import { gitEnv } from './git-env.js';
 import { SAMPLE_IDENTITY } from './knowledge-fixture.js';
-import { prepareTestProduct } from './prepared-server.js';
+import { activateTestProduct, prepareTestProduct } from './prepared-server.js';
 
 test('a delegated person-authored milestone links existing tasks through declared edges and records delegation', async () => {
   const home = mkdtempSync(join(tmpdir(), 'authored-work-links-'));
@@ -174,6 +177,171 @@ test('a delegated person-authored milestone links existing tasks through declare
         assertions: expect.arrayContaining([{ selected: true, delegation: { client: 'Milestone linker', confirmedBy: 'delegated-token' } }]),
       } }],
     });
+  } finally {
+    try { await server.stop(); } finally {
+      try { await closePreparation?.(); } finally {
+        rmSync(home, { recursive: true, force: true });
+      }
+    }
+  }
+}, 60_000);
+
+test('Dec 5 planning kinds upgraded via --kinds-only allow delegated milestone creation with criterion, links and duplicate guard', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'dec5-work-links-'));
+  const env = gitEnv(SAMPLE_IDENTITY);
+  const template = {
+    ...starterTemplateOf('everything')!, id: 'dec5-links-test',
+    kinds: ['milestone', 'epic', 'feature', 'stage', 'task', 'comment', 'person'],
+  };
+  const draft = createDraft({ home, name: 'dec5-links', template: template.id, templates: [template], gitEnv: env });
+  if (draft.outcome !== 'created') throw new Error(`${home}:1: ${JSON.stringify(draft)}`);
+
+  const catalogPath = join(draft.folder, 'madarch/catalog.yaml');
+  const catalogDoc = parseDocument(readFileSync(catalogPath, 'utf8'));
+  catalogDoc.deleteIn(['catalog', 'concept-authorities']);
+  catalogDoc.deleteIn(['catalog', 'concept-prefixes']);
+  for (const rel of ['blocks', 'work-executor', 'work-order-exception-task', 'work-reservation-member', 'work-reservation-root']) {
+    catalogDoc.deleteIn(['catalog', 'relations', rel]);
+  }
+  catalogDoc.deleteIn(['semantic-bindings', 'work-comment']);
+  catalogDoc.deleteIn(['semantic-bindings', 'work-queue']);
+  const strippedEdges = new Set(['parent', 'blocks', 'appliesTo', 'work-executor']);
+  const edges = catalogDoc.get('edges', true);
+  if (isSeq(edges)) {
+    edges.items = edges.items.filter((item: unknown) => !isMap(item) || !strippedEdges.has(String(item.get('name'))));
+  }
+  writeFileSync(catalogPath, catalogDoc.toString({ lineWidth: 0 }));
+  for (const kind of ['epic', 'feature', 'milestone', 'stage'] as const) {
+    const legacy = readFileSync(new URL(`./fixtures/catalogue-update/dec5-planning/${kind}.yaml`, import.meta.url), 'utf8');
+    writeFileSync(join(draft.folder, `madarch/kinds/work/planning/${kind}.yaml`), legacy);
+  }
+  writeFileSync(
+    join(draft.folder, 'madarch/kinds/work/execution/task.yaml'),
+    readFileSync(new URL('./fixtures/catalogue-update/dec5-planning/task.yaml', import.meta.url), 'utf8'),
+  );
+  const initialValidation = validateProductManifests(draft.folder);
+  expect(initialValidation.ok, initialValidation.ok ? '' : JSON.stringify(initialValidation.findings)).toBe(true);
+
+  const closePreparation = await prepareTestProduct(draft.folder, home);
+  const app = join(home, 'app-test');
+  mkdirSync(app);
+  writeFileSync(join(app, 'index.html'), '<!doctype html>');
+  const errors: string[] = [];
+  const server = await startServer({
+    productHome: home, appFolder: app, knowledgeRoot: knowledgeRootOf(home), port: 0, env, fillProcess: false,
+    log: () => {}, errorLog: line => errors.push(line),
+  });
+  const product = `${server.url}/products/dec5-links`;
+  const base = `${product}/api/entities`;
+  try {
+    const createTask = async (key: string, title: string) => {
+      const response = await browserFetch(base, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ kind: 'task', values: { tracker: 'local', key, title, status: 'open' } }),
+      });
+      const body = await response.json() as { entity: { uid: string } };
+      expect(response.status, JSON.stringify(body)).toBe(201);
+      return body.entity.uid;
+    };
+    const [firstTask, secondTask] = await Promise.all([
+      createTask('TASK-1', 'Existing task 1'),
+      createTask('TASK-2', 'Existing task 2'),
+    ]);
+    const issue = async (name: string, actions: string[], kinds: string[]) => {
+      const response = await browserFetch(`${product}/api/access-tokens`, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name, productScope: 'current', actions, kinds, expiresAt: new Date(Date.now() + 60_000).toISOString() }),
+      });
+      expect(response.status).toBe(201);
+      return (await response.json() as { token: string }).token;
+    };
+    const [creatorToken, linkerToken] = await Promise.all([
+      issue('Milestone planner', ['read', 'create'], ['milestone']),
+      issue('Milestone linker', ['read', 'update'], ['milestone']),
+    ]);
+
+    const beforeUpgrade = await fetch(base, {
+      method: 'POST', headers: { authorization: 'Bearer ' + creatorToken, 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'milestone', values: { name: 'before' } }),
+    });
+    expect(beforeUpgrade.status).toBe(400);
+
+    const owner = await createDatabaseOwner({ store: storeDatabasePath(productStoreFolder(draft.folder, knowledgeRootOf(home))), connectOnly: true });
+    const watcher = createManifestWatch([], async value => {
+      await activateTestProduct(draft.folder, home);
+      await publishValidatedManifests(owner, value);
+    }, line => errors.push(line));
+    try {
+      const upgrade = updateProductCatalogue({ productFolder: draft.folder, kindsOnly: true });
+      expect(upgrade).toMatchObject({ exit: 0, errors: [] });
+      expect(readFileSync(join(draft.folder, 'madarch/kinds/work/planning/milestone.yaml'), 'utf8')).toBe(CATALOG_FILES['work/planning/milestone.yaml']!);
+      expect(validateProductManifests(draft.folder).ok).toBe(true);
+      await watcher.refresh(draft.folder);
+    } finally { watcher.stop(); await owner.close(); }
+
+    const createdRes = await fetch(base, {
+      method: 'POST', headers: { authorization: 'Bearer ' + creatorToken, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'milestone',
+        values: { name: '0.3.0-dec5', criterion: 'Criterion verified' },
+        links: [{ edge: 'parent', side: 'to', target: firstTask }],
+      }),
+    });
+    expect(createdRes.status, await createdRes.clone().text()).toBe(201);
+    const milestone = ((await createdRes.json()) as { entity: { uid: string } }).entity.uid;
+
+    const duplicateRes = await fetch(base, {
+      method: 'POST', headers: { authorization: 'Bearer ' + creatorToken, 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'milestone', values: { name: '0.3.0-dec5', criterion: 'Duplicate' } }),
+    });
+    expect(duplicateRes.status).toBe(409);
+
+    for (const _attempt of [1, 2]) {
+      const patchRes = await fetch(`${base}/${milestone}`, {
+        method: 'PATCH', headers: { authorization: 'Bearer ' + linkerToken, 'content-type': 'application/json' },
+        body: JSON.stringify({ kind: 'milestone', links: [{ edge: 'blocks', side: 'from', target: secondTask }] }),
+      });
+      expect(patchRes.status, await patchRes.clone().text()).toBe(200);
+    }
+
+    const gqlRes = await browserFetch(`${product}/graphql`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        query: `query ($id: ID!) {
+          entity(id: $id) {
+            id
+            details { name value assertions { selected source { id kind label } author { id kind label } delegation { client confirmedBy } } }
+            ... on KindMilestone {
+              name
+              criterion
+              parentOf(first: 10) { totalCount edges { node { node { id } assertions { selected delegation { client confirmedBy } } } } }
+              blocks(first: 10) { totalCount edges { node { node { id } assertions { selected delegation { client confirmedBy } } } } }
+            }
+          }
+        }`,
+        variables: { id: milestone },
+      }),
+    });
+    expect(gqlRes.status).toBe(200);
+    const gqlBody = await gqlRes.json() as { data: { entity: Record<string, any> } };
+    expect(gqlBody.data.entity['name']).toBe('0.3.0-dec5');
+    expect(gqlBody.data.entity['criterion']).toBe('Criterion verified');
+    expect(gqlBody.data.entity['parentOf']).toMatchObject({ totalCount: 1, edges: [{ node: { node: { id: firstTask } } }] });
+    expect(gqlBody.data.entity['blocks']).toMatchObject({ totalCount: 1, edges: [{ node: { node: { id: secondTask } } }] });
+    expect(gqlBody.data.entity['details']).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        name: 'criterion',
+        value: 'Criterion verified',
+        assertions: expect.arrayContaining([
+          expect.objectContaining({
+            selected: true,
+            source: expect.objectContaining({ kind: 'person' }),
+            author: expect.objectContaining({ kind: 'person' }),
+            delegation: { client: 'Milestone planner', confirmedBy: 'delegated-token' },
+          }),
+        ]),
+      }),
+    ]));
   } finally {
     try { await server.stop(); } finally {
       try { await closePreparation?.(); } finally {
