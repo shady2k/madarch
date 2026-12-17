@@ -51,6 +51,10 @@ describe('a refusal sentence names its code', () => {
     expect(refusalCodeOf('src/fill/plugin-turns.ts:1: the unit disk:code.file was not extracted (needs-approval): замыкание не одобрено')).toBe('needs-approval');
   });
 
+  test('a runtime pin retains its refusal code in the durable reason', () => {
+    expect(refusalCodeOf('/product/plugins/git/plugin.json:1: the plugin is pinned to bun 1.4.2, and this madarch runs bun 1.4.5: build the plugin again for this interpreter, or run it under the madarch release that pins the one it names')).toBe('interpreter-pin');
+  });
+
   test('a sentence of any other failure carries no code', () => {
     expect(refusalCodeOf('the unit disk:code.file raised: Error: ENOENT: no such file or directory')).toBeUndefined();
     expect(refusalCodeOf('the plugin session failed: the plugin is pinned to an interpreter this machine does not run')).toBeUndefined();

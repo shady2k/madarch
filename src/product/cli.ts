@@ -119,7 +119,12 @@ function commandHelp(command: string): string {
   if (spec.flags.json) flags.push('  --json                Print machine-readable facts');
   const usage = `madarch ${command}${positionals}${command === 'repo' ? ' [--source <path>] [--mode <link|move|clone>] [--branch <name>] [--product <folder>]' : ''}`;
   const details = command === 'catalogue'
-    ? ['Add missing starter rules and registry entries, and update known unchanged starter kind files.', 'Review reported skips for locally modified declarations.', '']
+    ? [
+      'Add missing starter rules and registry entries, and update known unchanged starter kind files.',
+      'Update unchanged bundled plugins and commit them together with madarch/plugins.lock.',
+      'Stop the product and its Fill before upgrading a bundled plugin. Review any reported skips.',
+      '',
+    ]
     : command === 'owner-name' ? [
       'Set the owner’s display name for new and existing authored history.',
       'Start the installation once to prepare its authorization database.',
@@ -812,7 +817,7 @@ function productHomeOf(named: string | undefined): string {
       return 2;
     }
     const { catalogueUpdateCommand } = await import('./lifecycle.js');
-    return report(catalogueUpdateCommand({ folder: parsed.product, cwd: process.cwd(), kindsOnly: parsed.kindsOnly === true }), parsed.json);
+    return report(await catalogueUpdateCommand({ folder: parsed.product, cwd: process.cwd(), kindsOnly: parsed.kindsOnly === true }), parsed.json);
   }
   if (command === 'clone') return runClone(parsed);
 

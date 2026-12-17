@@ -1,0 +1,38 @@
+{
+  "917462379": [
+    {"id": "agent-fill", "path": "plugins/agent-fill", "version": "1.0.0", "closure": "97dd1a4cfe66bf5f97cb332c23c71578b524aeadfda58812f78d4ee7e6026bbf", "digest": "d706143408365ffb773d9de40d926736d4604ad52d307c150e358a1f1cf7ba39"},
+    {"id": "db-schema", "path": "plugins/db-schema", "version": "1.0.0", "closure": "0c8057f53559f7e5d3e6feb1ddf4a5044d301762e12393dadcac8589515c70b9", "digest": "22a310edede1ddb338e9ce305b29d4deab0061603f767e8198f3b950320208da"},
+    {"id": "disk", "path": "plugins/disk", "version": "1.0.0", "closure": "7abee31058fbdc0b901dd1470fb9332169bee33dd4f7442fe64527362944955f", "digest": "ddb70e6c495cae470cb905478f413b03d253dc9cc79084e82117edb876324043"},
+    {"id": "git", "path": "plugins/git", "version": "1.0.0", "closure": "81105057989f09f45dbd98b5e846962354382419129d386a0fca50ad519c7586", "digest": "60b3053dcc722be75050a6b4facdb43e969b9a4afa6364f6891ecd6f32dbf163"},
+    {"id": "glossary", "path": "plugins/glossary", "version": "1.0.0", "closure": "4dbc8bb019c0139d5cf36bed22ba7b3abddcb6e8fb33879fc6a1430d976503fe", "digest": "867ad3795d285c14b0e04bc8e9cd2c812b5895e2cb486106f7cda939274b38bc"},
+    {"id": "imports", "path": "plugins/imports", "version": "1.0.0", "closure": "21a6bc7d2c26b837969cfbeb1bbe5d7e1dc202e7ee736a93a623c0ff1100c490", "digest": "c7b4750893486e1b986d6da771e428073785b270d1a7eee6344f7a49b905a462"},
+    {"id": "test-quarantine", "path": "plugins/test-quarantine", "version": "1.0.0", "closure": "1dcc11b947f8449fde879594c5ce560da77af2597d273b8715420cc264d9509d", "digest": "d953558670d02c35ce0a055c2813260709c80eac197baf08ec77cfc2d9bda917"}
+  ],
+  "0ce6de757": [
+    {"id": "agent-fill", "path": "plugins/agent-fill", "version": "1.0.0", "closure": "cf0e65bd212fbbaffd79ec792ef7998f119ac76321f0ba9d2b858ef5acfd6cc2", "digest": "ea27bd7dc8c7e344eb224860b344444ed642b35fdf3dff2a4770f573fd0167be"},
+    {"id": "db-schema", "path": "plugins/db-schema", "version": "1.0.0", "closure": "eb6a470d30cbc2e8616ab18cf45c76f9b47fb6351cfe37e5e258e52360bc204e", "digest": "2cd99f6f8ad66db4439b580abc43b2379ab69739d0635fbc948b2b0f212e71d5"},
+    {"id": "disk", "path": "plugins/disk", "version": "1.0.0", "closure": "4a7fc1214de1a48cd30acd0707f14c10bf2c47e2a962c0f0fd4f664703c25bd1", "digest": "794928e3cda4a9be2534b4a526e5b7903be47ae59644b3cfa4814cfcec6de320"},
+    {"id": "git", "path": "plugins/git", "version": "1.0.0", "closure": "fcf74eab51491dde1d6b4d9244396f9d68b75255d5454f99645fbdc67a4a1d38", "digest": "b55dd1026a91be4cce5b53c2bad9502bf694e38b9804fd6ecba9c2c38cf0b87c"},
+    {"id": "glossary", "path": "plugins/glossary", "version": "1.0.0", "closure": "dc2e58efa20bbe5f1e6b42a1e964c47c9e5b004d07b98c1db9c348baa4235c91", "digest": "5a07422532698c010cdcf55d8dec8e4c9fa2db243b787212b70ac23dcc7c0a21"},
+    {"id": "imports", "path": "plugins/imports", "version": "1.0.0", "closure": "97a984c2cb2772853f51de929e63d0d7c50a95749cc88b43be2f023085160b86", "digest": "b498c84e857310060b42d4550545d6d043b19a46c776df5824ad4f749502463f"},
+    {"id": "test-quarantine", "path": "plugins/test-quarantine", "version": "1.0.0", "closure": "1dcc11b947f8449fde879594c5ce560da77af2597d273b8715420cc264d9509d", "digest": "d953558670d02c35ce0a055c2813260709c80eac197baf08ec77cfc2d9bda917"}
+  ],
+  "2026-12-15": [
+    {"id": "agent-fill", "path": "plugins/agent-fill", "version": "1.0.0", "closure": "44aa46a893cccd13a99efc72e4d1e6e3ec4a021972dc123e9fbc7ce57fc0f393", "digest": "067844a1697bf60bfac986887a78a01e391f8f074cbc7b35cb4d6b1d09dce089"},
+    {"id": "db-schema", "path": "plugins/db-schema", "version": "1.0.0", "closure": "942b7405cc27a8e00941d409896332e5692200868c99ed8eb2c9d41bd312f2e9", "digest": "2cd99f6f8ad66db4439b580abc43b2379ab69739d0635fbc948b2b0f212e71d5"},
+    {"id": "disk", "path": "plugins/disk", "version": "1.0.0", "closure": "541a719fc5d9c9002244748f52ecaf1c095bf4e159b57789a84d35726ba341b8", "digest": "bd1c37260fe054d709de21ee0649edc2a156b2e3ae84df66308139c28a6cb95c"},
+    {"id": "git", "path": "plugins/git", "version": "1.0.0", "closure": "b400010c3032534cb50cf18046259bab3e9b5d7cbd2a7a75af3f2bce4bb19263", "digest": "b55dd1026a91be4cce5b53c2bad9502bf694e38b9804fd6ecba9c2c38cf0b87c"},
+    {"id": "glossary", "path": "plugins/glossary", "version": "1.0.0", "closure": "3ae7b25deb8b38bde5eaa4eba97eb9bd2eb3069fcfa3a6d421fdfc6f6c90a824", "digest": "34853c835e7c9f2584eef237d17b6d6fd3ccca585322eef5805bdeae403bdb42"},
+    {"id": "imports", "path": "plugins/imports", "version": "1.0.0", "closure": "a4188d08fdce6ba813177bd0dd71195799b151b2af4ed026ef528154000efc7a", "digest": "b498c84e857310060b42d4550545d6d043b19a46c776df5824ad4f749502463f"},
+    {"id": "test-quarantine", "path": "plugins/test-quarantine", "version": "1.0.0", "closure": "e3a54f7bcb0e9b2f35dc41faf29c3303fd0588bf01652b6bd4a0f3b8624a59f8", "digest": "d953558670d02c35ce0a055c2813260709c80eac197baf08ec77cfc2d9bda917"}
+  ],
+  "1c046c3f8": [
+    {"id": "agent-fill", "path": "plugins/agent-fill", "version": "1.0.0", "closure": "4fe4a7d008333c9cb0fb99e820859005e1355e1dfc767442019a01594d669641", "digest": "777ded34f4a6c61831141a9964c0c3341ebe63d58bbba5ada1c061b738668f94"},
+    {"id": "db-schema", "path": "plugins/db-schema", "version": "1.0.0", "closure": "942b7405cc27a8e00941d409896332e5692200868c99ed8eb2c9d41bd312f2e9", "digest": "2cd99f6f8ad66db4439b580abc43b2379ab69739d0635fbc948b2b0f212e71d5"},
+    {"id": "disk", "path": "plugins/disk", "version": "1.0.0", "closure": "541a719fc5d9c9002244748f52ecaf1c095bf4e159b57789a84d35726ba341b8", "digest": "bd1c37260fe054d709de21ee0649edc2a156b2e3ae84df66308139c28a6cb95c"},
+    {"id": "git", "path": "plugins/git", "version": "1.0.0", "closure": "b400010c3032534cb50cf18046259bab3e9b5d7cbd2a7a75af3f2bce4bb19263", "digest": "b55dd1026a91be4cce5b53c2bad9502bf694e38b9804fd6ecba9c2c38cf0b87c"},
+    {"id": "glossary", "path": "plugins/glossary", "version": "1.0.0", "closure": "3ae7b25deb8b38bde5eaa4eba97eb9bd2eb3069fcfa3a6d421fdfc6f6c90a824", "digest": "34853c835e7c9f2584eef237d17b6d6fd3ccca585322eef5805bdeae403bdb42"},
+    {"id": "imports", "path": "plugins/imports", "version": "1.0.0", "closure": "a4188d08fdce6ba813177bd0dd71195799b151b2af4ed026ef528154000efc7a", "digest": "b498c84e857310060b42d4550545d6d043b19a46c776df5824ad4f749502463f"},
+    {"id": "test-quarantine", "path": "plugins/test-quarantine", "version": "1.0.0", "closure": "e3a54f7bcb0e9b2f35dc41faf29c3303fd0588bf01652b6bd4a0f3b8624a59f8", "digest": "d953558670d02c35ce0a055c2813260709c80eac197baf08ec77cfc2d9bda917"}
+  ]
+}

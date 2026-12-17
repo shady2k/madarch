@@ -59,7 +59,7 @@ test('a release upgrade merges previous plugin sources and lock while preserving
     const oldDisk = oldLock.find(entry => entry.id === 'disk')!;
     const diskFolder = join(product, oldDisk.path);
     const diskMain = join(diskFolder, 'main.ts');
-    expect(() => lockedClosureOf(diskFolder, oldDisk, store)).toThrow('merge the matching plugin sources');
+    expect(() => lockedClosureOf(diskFolder, oldDisk, store)).toThrow('Merge the matching plugin sources');
 
     // Make a release commit from the previous tree and update its shipped sources and lock together.
     const seeded = join(root, 'new-release');
@@ -110,7 +110,7 @@ test('a release upgrade merges previous plugin sources and lock while preserving
     const originalSource = readFileSync(probe, 'utf8');
     writeFileSync(probe, originalSource + '\n// A new third-party revision\n');
     const changed = closureOf(thirdParty);
-    expect(() => lockedClosureOf(thirdParty, { id: 'plugin-probe', closure: original.hash }, store)).toThrow('approval');
+    expect(() => lockedClosureOf(thirdParty, { id: 'plugin-probe', closure: original.hash }, store)).toThrow('the sources and lock disagree');
     const refreshed = lockedClosureOf(thirdParty, { id: 'plugin-probe', closure: changed.hash }, store);
     await expect(host(refreshed, [...RELEASE_CLOSURE_HASHES, original.hash]).open()).rejects.toMatchObject({ code: 'needs-approval' });
     const approved = [...RELEASE_CLOSURE_HASHES, changed.hash];

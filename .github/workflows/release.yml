@@ -88,14 +88,29 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: bun scripts/build-binary.ts --version $env:VERSION.Substring(1) --os windows --arch x64 --out dist
-      - name: prove the binary (version, list, new, the wiki a reader reaches)
+      - name: Allow sandboxed plugins on Linux
+        if: runner.os == 'Linux'
+        run: |
+          if ! command -v bwrap >/dev/null; then
+            sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
+            sudo apt-get update -qq || true
+            sudo apt-get install -y --no-install-recommends bubblewrap
+          fi
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          sudo sysctl -w kernel.unprivileged_userns_clone=1 || true
+      - name: Smoke-test the binary and bundled plugin upgrade
         if: runner.os != 'Windows'
-        env:
-          GIT_AUTHOR_NAME: Madarch CI
-          GIT_AUTHOR_EMAIL: madarch-ci@example.invalid
-          GIT_COMMITTER_NAME: Madarch CI
-          GIT_COMMITTER_EMAIL: madarch-ci@example.invalid
-        run: sh scripts/smoke-binary.sh ./dist/madarch-${{ matrix.os }}-${{ matrix.arch }}
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          runner=()
+          if [[ "${{ runner.os }}" == Linux ]]; then
+            runner=(scripts/plugin-sandbox-cgroup.sh)
+          fi
+          "${runner[@]}" env \
+            GIT_AUTHOR_NAME="Madarch CI" GIT_AUTHOR_EMAIL=madarch-ci@example.invalid \
+            GIT_COMMITTER_NAME="Madarch CI" GIT_COMMITTER_EMAIL=madarch-ci@example.invalid \
+            sh scripts/smoke-binary.sh ./dist/madarch-${{ matrix.os }}-${{ matrix.arch }}
       - name: prove the Windows binary
         if: runner.os == 'Windows'
         timeout-minutes: 5

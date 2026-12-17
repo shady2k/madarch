@@ -15,6 +15,7 @@ import { startupBegin } from '../obs/log.js';
  */
 import { authorizationStoreOf, openBrowserAuthorization } from '../adapters/browser-authorization.js';
 import { withSpan, withSpanSync } from '../obs/trace.js';
+import { listWindowsProcesses } from '../adapters/windows-processes.js';
 import { stopWindowsDaemon } from './windows-daemon-stop.js';
 import { existsSync, closeSync, openSync, readFileSync, unlinkSync, mkdirSync, writeFileSync, statSync, renameSync } from 'node:fs';
 import { connect as netConnect, createServer as netServer } from 'node:net';
@@ -786,6 +787,38 @@ export function daemonUrl(options: { home?: string; preferPublic?: boolean } = {
 export function daemonIsRunning(options: { home?: string } = {}): boolean {
   const state = readState(homePath(options.home));
   return state !== undefined && daemonIsAlive(state);
+}
+
+/** A Fill worker can outlive the API process while finishing a claim. */
+function hasActiveProductRole(home: string): boolean {
+  const windows = process.platform === 'win32';
+  const commands = windows ? listWindowsProcesses()?.map(row => row.commandLine) : (() => {
+    const result = spawnSync('ps', ['-axww', '-o', 'command='], { encoding: 'utf8', timeout: 5_000 });
+    return result.status === 0 ? result.stdout.split('\n') : undefined;
+  })();
+  if (commands === undefined) throw new Error(`${home}:1: could not verify that the product and its Fill are stopped`);
+  return commands.some(command => {
+    if (!/\s(?:daemon-serve|--role(?:=|\s+)fill)(?:\s|$)/.test(command)) return false;
+    const line = ` ${command} `;
+    return line.includes(` --home ${home} `) || line.includes(` --home "${home}" `)
+      || (home === homePath() && !/\s--home(?:=|\s)/.test(line));
+  });
+}
+
+/** Hold the same lifecycle lock as start and stop during a product's offline upgrade. */
+export function withStoppedDaemon(home: string, operation: () => void): void {
+  const open = startupBegin('daemon.lock');
+  const token = acquireLock(home, open);
+  if (token === undefined) throw new Error(`${home}:1: a daemon lifecycle operation is active or its lock cannot be acquired`);
+  try {
+    const state = readState(home);
+    if ((state !== undefined && daemonIsAlive(state)) || hasActiveProductRole(home)) {
+      throw new Error(`${home}:1: stop the product and its Fill with madarch stop --home "${home}" before updating bundled plugins`);
+    }
+    operation();
+  } finally {
+    releaseLock(home, token);
+  }
 }
 
 export function stopDaemon(options: { home?: string }): number {

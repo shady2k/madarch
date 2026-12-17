@@ -21,7 +21,7 @@
  * take). Facts go to standard output one per line; errors go to standard
  * error, one message per error, whole.
  */
-import { cpSync, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync } from 'node:fs';
+import { cpSync, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync } from 'node:fs';
 import { withSpanSync } from '../obs/trace.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -431,14 +431,24 @@ function productFolder(
 }
 
 /**
- * Updates the starter catalogue in the product's working tree. The server's existing manifest watcher publishes
- * the validated declarations. A product with no catalogue is refused with its path.
+ * Updates recognised bundled plugins before the starter catalogue. The existing manifest owner publishes both.
  */
-export function catalogueUpdateCommand(options: { folder?: string; cwd: string; kindsOnly?: boolean }): LifecycleOutcome {
+export async function catalogueUpdateCommand(options: { folder?: string; cwd: string; kindsOnly?: boolean }): Promise<LifecycleOutcome> {
   const place = productFolder(options.folder, options.cwd);
   if ('refused' in place) return refused2([], place.refused);
+  const prints = [`folder: ${place.folder}`];
+  if (options.kindsOnly !== true && existsSync(join(place.folder, 'madarch/catalog.yaml'))) {
+    const { withStoppedDaemon } = await import('./daemon.js');
+    const { updateBundledPlugins } = await import('./plugin-upgrade.js');
+    const plugins = updateBundledPlugins(realpathSync(place.folder), operation => {
+      if (!lstatSync(place.folder).isDirectory()) throw new Error(`${place.folder}:1: use the unlinked product folder for the plugin upgrade`);
+      withStoppedDaemon(dirname(place.folder), operation);
+    });
+    prints.push(...plugins.prints);
+    if (plugins.errors.length > 0) return { prints, errors: plugins.errors, exit: 1 };
+  }
   const updated = updateProductCatalogue({ productFolder: place.folder, kindsOnly: options.kindsOnly === true });
-  return { prints: [`folder: ${place.folder}`, ...updated.prints], errors: [...updated.errors], exit: updated.exit };
+  return { prints: [...prints, ...updated.prints], errors: [...updated.errors], exit: updated.exit };
 }
 
 /** The state lines one bootstrap's reports print: what was cloned, what stood and was left as it is, what failed. */

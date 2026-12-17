@@ -271,7 +271,7 @@ describe("a plugin's closure and its one hash", () => {
     expect(RELEASE_CLOSURE_HASHES.length).toBeGreaterThan(0);
     const refused = closureTrustProblem(closure, 'production', join(closure.folder, 'plugin.json'));
     expect(refused?.code).toBe('needs-approval');
-    expect(refused?.message).toContain('needs approval');
+    expect(refused?.message).toContain('madarch plugin check');
     expect(refused?.message).toContain(closure.hash);
     expect(closureTrustProblem(closure, 'validation', join(closure.folder, 'plugin.json'))).toBeUndefined();
     expect(closureTrustProblem(closure, 'production', join(closure.folder, 'plugin.json'), [closure.hash])).toBeUndefined();

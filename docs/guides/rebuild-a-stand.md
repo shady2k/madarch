@@ -21,31 +21,39 @@ a rebuild; the choice only decides whether the product's other files are reseede
 
 ## Update catalogue declarations in place
 
-With the new binary, run `madarch catalogue update --product <folder>`. The command adds missing starter
-rules and registry entries. For registered kind upgrades, it replaces an existing kind file only when its
-bytes match a known older starter declaration. For example, the use-case step declaration from before
+Stop the product's server and Fill with `madarch stop` using the same products home. With the new binary, run
+`madarch catalogue update --product <folder>`. A bundled plugin is eligible when its entire source tree and
+the matching lock entry are identical to a known previous bundle. The command writes eligible plugins and
+their lock entries in one Git commit. Commit any pending changes to those paths first. The command reports
+skipped plugins individually. Keep local plugin edits separately and restore matching sources and lock
+entries from the new release when a plugin needs manual migration.
+
+The command also adds missing starter rules and registry entries. It replaces a kind file only when its bytes
+match a known older starter declaration. For example, the use-case step declaration from before
 person authorship can be updated in place.
 
 For a product with legacy concept IDs and no prefix registry, use
 `madarch catalogue update --kinds-only --product <folder>`. This applies the registered kind upgrades while
-keeping the metadata file intact until the product's concept IDs can be migrated together with the registry.
+skipping plugin upgrades and keeping the metadata file intact until the product's concept IDs can be migrated
+together with the registry.
 
 Each skipped declaration is reported with its path. A skip means the local declaration needs review before
 any change. Missing kinds stay absent. Review the resulting changes in the product's working tree with
 `git diff -- madarch`. You can keep them in the product repository with your normal commit workflow.
 
-A running madarch server watches these files and validates the catalogue before publishing it. If validation
-fails, its log names the findings and readers continue to use the previous publication. When the server
-starts, it validates the working tree before publishing. The update does not start a fill or change
-existing authored records. Plugin sources, plugin locks and page templates still follow the rebuild procedure above.
+Restart the product with the new binary. On startup the existing manifest publication validates the
+catalogue and publishes it, including the new lock. If validation fails, the server log names the findings and
+readers continue to use the previous publication. Retry Fill after the updated catalogue is published.
+For rollback, stop the product and restore the previous binary together with its matching plugin sources and
+lock. If an interrupted upgrade leaves a `.madarch-plugin-upgrade-*` folder, inspect its `backup` directory
+before trying again. Page templates still follow the rebuild procedure above.
 
 ## What is not a rebuild
 
 Replacing the binary over an untouched product is not a rebuild. The product keeps the plugin sources and the
 `madarch/plugins.lock` it was seeded with, and that set of files no longer hashes to the closure the new release carries.
-The plugin then may not write: the run refuses it as `needs-approval` and names the closure's 64-character hash, which is
-the engine's evidence and not a defect of the product. A stand rebuilt whole never meets that refusal; a stand whose
-binary was swapped over an older product meets it on its first fill.
+Fill reports the affected plugin and its closure or interpreter mismatch. A matching historical bundle can use
+`madarch catalogue update`. The failure details explain how to recover a locally edited or unknown bundle.
 
 The kind templates matter for the same reason from the reading side: they are the pages a person sees, and a stand whose
 pages come from an older `main` shows a product that the built `main` no longer describes.

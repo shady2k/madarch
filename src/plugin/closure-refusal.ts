@@ -17,8 +17,8 @@ export class ClosureRefusal extends Error {
  * reads the same plugin files under the same interpreter and meets the same
  * refusal, so the fill fails the unit at once instead of spending retries on
  * it. These are the interpreter pin and the shape of the closure, contract and
- * manifest; `needs-approval` and `closure-changed` stay out, since a person's
- * approval or a settled plugin folder can make the next attempt pass.
+ * manifest, and closures outside the release trust set. A transient
+ * `closure-changed` still allows another attempt against settled files.
  */
 export const PERMANENT_CLOSURE_REFUSALS: ReadonlySet<string> = new Set([
   'interpreter-pin',
@@ -32,6 +32,7 @@ export const PERMANENT_CLOSURE_REFUSALS: ReadonlySet<string> = new Set([
   'plugin-dependencies',
   'closure-symlink',
   'closure-lock',
+  'needs-approval',
   'sandbox-unavailable',
   'agent-prompt',
   'plugin-filesystem',

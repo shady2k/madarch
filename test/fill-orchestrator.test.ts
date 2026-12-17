@@ -970,8 +970,8 @@ describe('the words of what a stage raised', () => {
     // The same plugin files under the same interpreter meet the same closure refusal on every attempt: a unit whose
     // plugin closure is refused is failed with that refusal named, not retried (ALX-4384). The run allows two retries,
     // and only the first attempt runs.
-    for (const code of ['interpreter-pin', 'plugin-manifest', 'sandbox-unavailable']) {
-      const words = `/product/plugins/agent-fill/plugin.json:1: the plugin is pinned to bun 1.4.2, and this madarch runs bun 1.4.5 (${code})`;
+    for (const code of ['interpreter-pin', 'plugin-manifest', 'sandbox-unavailable', 'needs-approval']) {
+      const words = `/product/plugins/agent-fill/plugin.json:1: plugin refused (${code})`;
       let attempts = 0;
       const { world: opened, runId } = await plannedWorld({
         registry: new StageRegistry().register(fakeStage('snapshot', {
