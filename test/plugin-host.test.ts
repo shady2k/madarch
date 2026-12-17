@@ -46,8 +46,10 @@ function scratch(name = 'madarch-plugin-host-'): string {
   return root;
 }
 
-/** The limits every case runs under: short deadlines, calm enough for a loaded machine. */
-const LIMITS = { handshakeMs: 3_000, unitMs: 8_000, heartbeatMs: 600, maxMessageBytes: 32_768, memoryBytes: 128 * 1_048_576, pids: 12, stopGraceMs: 600 };
+/** The limits every case runs under: short deadlines, calm enough for a loaded machine (bwrap + Bun 1.4.5 use up to 13 tasks over ~1 s). */
+const LIMITS = { handshakeMs: 3_000, unitMs: 8_000, heartbeatMs: 600, maxMessageBytes: 32_768, memoryBytes: 128 * 1_048_576, pids: 32, stopGraceMs: 600 };
+/** Strict pids ceiling reserved for the fork-overflow check so normal cases do not hit it on Bun 1.4.5. */
+const STRICT_PID_LIMIT = 12;
 
 /** The probe fixture's closure, read once. */
 const probeFolder = join(FIXTURES, 'plugin-probe');
@@ -875,7 +877,7 @@ describe('stop and cancel', () => {
 
 describe('the cgroup bounds the whole tree', () => {
   hostTest('a plugin that forks past the pids bound is recorded with the hits the kernel counted', async () => {
-    const { outcome, counters } = await behaviour('pid-limit');
+    const { outcome, counters } = await behaviour('pid-limit', { pids: STRICT_PID_LIMIT });
     expect(outcome.state).toBe('not-extracted');
     expect(counters.pidsMaxHits).toBeGreaterThan(0);
   }, 60_000);
