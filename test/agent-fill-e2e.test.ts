@@ -32,8 +32,8 @@ import { manifestWithRepo } from '../src/product/manifest.js';
 import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
 import { createDatabaseOwner } from '../src/adapters/database-owner.js';
 import { executeGraphql } from '../src/graph/graphql-execute.js';
-import puppeteer from 'puppeteer';
-import { resolveBrowserExecutable } from '../scripts/chromium.js';
+import type { Browser, HTTPRequest } from 'puppeteer';
+import { launchBrowser } from '../scripts/chromium.js';
 import { commitProduct, makeProduct } from './knowledge-fixture.js';
 
 import { activateTestProduct, retainTestStorePreparationOwner, startPreparedServer } from './prepared-server.js';
@@ -409,7 +409,7 @@ ${stdout.slice(-4_000)}`);
     if (retries === undefined) expect(run.state, [...logs, run.error ?? ''].join('\n')).toBe('succeeded');
     return runId;
   };
-  let chrome: Awaited<ReturnType<typeof puppeteer.launch>> | undefined;
+  let chrome: Browser | undefined;
   const terms = async () => {
     const answer = await post('/graphql', {
       query: '{ allDocTerm(first: 10, orderBy: [{ field: identifier }]) { edges { node { id identifier name definition } } } }',
@@ -427,8 +427,7 @@ ${stdout.slice(-4_000)}`);
       mkdirSync(shots, { recursive: true });
       const role = await post('/api/settings', { role: 'everything' });
       expect(role.status, await role.clone().text()).toBe(200);
-      chrome = await puppeteer.launch({ executablePath: resolveBrowserExecutable(), headless: true,
-        args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+      chrome = await launchBrowser();
     }
     if (retirementOnly && chrome !== undefined) {
       const seed = await prepare({ pluginsOnly: true }, ['code.file']);
@@ -543,16 +542,16 @@ ${stdout.slice(-4_000)}`);
       const agent = (id: string) => `[data-testid="prepare-agent-${id}"]`;
       const rows = () => page.$$eval('[data-step-key]', elements => elements.map(element => element.getAttribute('data-step-key')));
       const enabled = () => page.waitForSelector(run + ':enabled', { timeout: 90_000 });
-      const isPost = (request: import('puppeteer').HTTPRequest, path: string) =>
+      const isPost = (request: HTTPRequest, path: string) =>
         request.method() === 'POST' && new URL(request.url()).pathname === path;
-      const preview = (request: import('puppeteer').HTTPRequest, pair: typeof modelA) => {
+      const preview = (request: HTTPRequest, pair: typeof modelA) => {
         if (!isPost(request, '/api/fill-plans')) return false;
         const body = request.postData() === undefined ? {} : JSON.parse(request.postData()!);
         return body.agent === pair.agent && body.model === pair.model;
       };
       let startRequests = 0;
       let hold = false;
-      let held: import('puppeteer').HTTPRequest | undefined;
+      let held: HTTPRequest | undefined;
       try {
         await page.setViewport({ width: 1440, height: 900 });
         await page.setRequestInterception(true);

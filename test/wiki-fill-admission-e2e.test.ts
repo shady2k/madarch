@@ -1,14 +1,12 @@
 import { expect, test } from 'bun:test';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import puppeteer from 'puppeteer';
-import { resolveBrowserExecutable } from '../scripts/chromium.js';
+import { launchBrowser } from '../scripts/chromium.js';
 import { browserGoto } from './browser-session.js';
 import { exerciseFillAdmission } from './fill-admission-fixture.js';
 
 test.skipIf(process.env['MADARCH_WIKI_E2E'] !== '1')('the wiki refreshes a refused plan and shows a claimed run stopping before execution', async () => {
-  const browser = await puppeteer.launch({ executablePath: resolveBrowserExecutable(), headless: true,
-    args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+  const browser = await launchBrowser();
   const shots = process.env['MADARCH_WIKI_SHOTS'] ?? '/work/shots';
   mkdirSync(shots, { recursive: true });
   try {

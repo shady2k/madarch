@@ -4,14 +4,14 @@ import type { KeyValueDraft } from '../src/graph/contract.js';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import puppeteer from 'puppeteer';
+import type { Browser } from 'puppeteer';
 import { createDraft } from '../src/product/draft.js';
 import { knowledgeRootOf } from '../src/product/store.js';
 import { startPreparedServer } from './prepared-server.js';
 import { gitEnv } from './git-env.js';
 import { SAMPLE_IDENTITY } from './knowledge-fixture.js';
 import { publishFixtureOpinions } from './knowledge-page-opinions.js';
-import { resolveBrowserExecutable } from '../scripts/chromium.js';
+import { launchBrowser } from '../scripts/chromium.js';
 
 const enabled = process.env['MADARCH_135_SHOTS'] === '1';
 let root = '';
@@ -19,7 +19,7 @@ let home = '';
 let productFolder = '';
 const output = process.env['MADARCH_135_SHOTS_DIR'] ?? join(import.meta.dir, '../docs/changes/madarch-64o5.135/mockups');
 let server: Awaited<ReturnType<typeof startPreparedServer>> | undefined;
-let browser: Awaited<ReturnType<typeof puppeteer.launch>> | undefined;
+let browser: Browser | undefined;
 afterAll(async () => { await browser?.close(); await server?.stop(); if (root !== '') rmSync(root, { recursive: true, force: true }); });
 
 const run = enabled ? test : test.skip;
@@ -49,7 +49,7 @@ run('graph-backed restored pages render at desktop and mobile in both color sche
   expect(bootstrap.data?.templateFindings).toEqual([]);
   const recordBindings = bootstrap.data?.bootstrap?.recordTemplates ?? [];
   expect(['code.repository','code.directory','code.file','code.symbol','code.contract','code.operation','code.route','code.database','code.table'].every((kind) => recordBindings.some((binding) => binding.kind === kind))).toBe(true);
-  browser = await puppeteer.launch({ executablePath: resolveBrowserExecutable(), headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+  browser = await launchBrowser();
   mkdirSync(output, { recursive: true });
   const kinds = ['repository','directory','file','symbol','contract','operation','route','database','table'];
   const page = await browser.newPage();
