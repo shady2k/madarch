@@ -13,7 +13,7 @@
  * These need bubblewrap and a cgroup delegated to madarch. Where the machine
  * lacks either, every case is skipped with the reason printed, never passed.
  */
-import { afterAll, describe, expect, test } from 'bun:test';
+import { afterAll, describe, expect, spyOn, test } from 'bun:test';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -24,10 +24,10 @@ import { PROTOCOL_VERSION } from '../src/plugin/protocol.js';
 import { closureOf } from '../src/plugin/closure.js';
 import { checkConformance } from '../src/plugin/conformance.js';
 import { PluginHost, RequestLog, runUnits, type PluginSession, type UnitOutcome } from '../src/plugin/host.js';
-import { checkCgroupDelegation, cgroupParent } from '../src/plugin/cgroup.js';
+import { PluginCgroup, checkCgroupDelegation, cgroupParent } from '../src/plugin/cgroup.js';
 import { bwrapForUse } from '../src/plugin/bwrap-install.js';
 import type { FactsOperation } from '../src/plugin-sdk.js';
-import { sandboxSetupProblem } from '../src/plugin/sandbox.js';
+import { SandboxSignalError, sandboxSetupProblem } from '../src/plugin/sandbox.js';
 import { closeTrace, openTrace, runInTrace } from '../src/obs/trace.js';
 import { readTraceSpans } from '../src/obs/trace-report.js';
 
@@ -419,9 +419,97 @@ describe('the heartbeat', () => {
 });
 
 describe('stop and cancel', () => {
-  hostTest('a plugin that ignores stop is cancelled after the grace period', async () => {
-    const session = await open(join(FIXTURES, 'plugin-deaf'), { limits: { stopGraceMs: 400 } });
+  /** Builds a minimal validation plugin fixture with custom main.ts source. */
+  function customPlugin(source: string): string {
+    const folder = scratch('madarch-plugin-stop-');
+    cpSync(probeFolder, folder, { recursive: true });
+    writeFileSync(join(folder, 'main.ts'), source);
+    return folder;
+  }
+
+  const probeContract = JSON.parse(readFileSync(join(probeFolder, 'contract.json'), 'utf8')) as {
+    rights: Record<string, unknown>;
+    outputs: Record<string, unknown>;
+  };
+
+  function introduceLine(): string {
+    return JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'introduce',
+      params: {
+        name: 'plugin-probe',
+        version: '1.0.0',
+        protocol: 'madarch.plugins/4',
+        rights: probeContract.rights,
+        outputs: probeContract.outputs,
+      },
+    });
+  }
+
+  test('graceful stop exits cleanly without plugin-exited logs or redundant kills on an empty tree', async () => {
+    const work = scratch();
+    const trace = openTrace({ store: work, runId: 'graceful-stop' });
+    const host = new PluginHost({
+      pluginFolder: probeFolder,
+      repository: probeFolder,
+      workRoot: join(work, 'session'),
+      trust: 'validation',
+      env: { ...process.env, MADARCH_PLUGIN_SANDBOX: 'off' },
+      limits: { stopGraceMs: 1_500 },
+      graph: { files: async () => [], value: async () => null, ownFacts: async () => ({ vertices: [], edges: [] }) },
+      operations: { async apply() { return 1; } },
+    });
+    const cleanupCalls: { force: boolean | undefined; result: 'empty' | 'killed' }[] = [];
+    let stopping: Awaited<ReturnType<PluginSession['stop']>> | undefined;
     try {
+      await runInTrace(trace, async () => {
+        const session = await host.open();
+        const sb = host['sandbox']!;
+        const origCleanup = sb.cleanup.bind(sb);
+        sb.cleanup = (opts) => {
+          const result = origCleanup(opts);
+          cleanupCalls.push({ force: opts?.force, result });
+          return result;
+        };
+        try {
+          stopping = await session.stop();
+        } finally {
+          await session.close();
+        }
+      });
+    } finally {
+      closeTrace(trace);
+    }
+    expect(stopping?.state).toBe('exited');
+    expect(cleanupCalls).toEqual([{ force: false, result: 'empty' }]);
+    const logText = readFileSync(trace.logFile, 'utf8');
+    expect(logText).not.toContain('plugin-exited');
+    expect(logText).not.toContain('the plugin session failed');
+  }, 30_000);
+
+  test('unexpected EOF outside stop fails with plugin-exited and settles in-flight units', async () => {
+    const folder = customPlugin(`
+      import { createInterface } from 'node:readline';
+      const rl = createInterface({ input: process.stdin });
+      process.stdout.write(${JSON.stringify(introduceLine())} + '\\n');
+      rl.on('line', (line) => {
+        const msg = JSON.parse(line);
+        if (msg.method === 'unit') process.exit(0);
+      });
+    `);
+    const host = new PluginHost({
+      pluginFolder: folder, repository: folder, workRoot: scratch(),
+      trust: 'validation', env: { ...process.env, MADARCH_PLUGIN_SANDBOX: 'off' },
+      limits: { stopGraceMs: 1_000 },
+      graph: { files: async () => [], value: async () => null, ownFacts: async () => ({ vertices: [], edges: [] }) },
+      operations: { async apply() { return 1; } },
+    });
+    const session = await host.open();
+    try {
+      const outcome = await session.runUnit(unit('normal'));
+      expect(outcome.state).toBe('not-extracted');
+      if (outcome.state === 'not-extracted') expect(outcome.cause.code).toBe('plugin-exited');
       const stopping = await session.stop();
       expect(stopping.state).toBe('cancelled');
     } finally {
@@ -429,15 +517,360 @@ describe('stop and cancel', () => {
     }
   }, 30_000);
 
-  hostTest('a plugin that answers stop exits within the grace period', async () => {
-    const session = await open(probeFolder);
+  test('non-zero exit during stop is not treated as success in stop() or conformance', async () => {
+    const folder = customPlugin(`
+      import { createInterface } from 'node:readline';
+      const rl = createInterface({ input: process.stdin });
+      process.stdout.write(${JSON.stringify(introduceLine())} + '\\n');
+      rl.on('line', (line) => {
+        const msg = JSON.parse(line);
+        if (msg.method === 'unit') {
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { unitId: msg.params.unit.unitId, end: { state: 'complete' } } }) + '\\n');
+        } else if (msg.method === 'pause') {
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { paused: true } }) + '\\n');
+        } else if (msg.method === 'resume') {
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { paused: false } }) + '\\n');
+        } else if (msg.method === 'stop') {
+          process.exit(7);
+        }
+      });
+    `);
+    const host = new PluginHost({
+      pluginFolder: folder, repository: folder, workRoot: scratch(),
+      trust: 'validation', env: { ...process.env, MADARCH_PLUGIN_SANDBOX: 'off' },
+      limits: { stopGraceMs: 1_000 },
+      graph: { files: async () => [], value: async () => null, ownFacts: async () => ({ vertices: [], edges: [] }) },
+      operations: { async apply() { return 1; } },
+    });
+    const session = await host.open();
     try {
       const stopping = await session.stop();
+      expect(stopping.state).toBe('cancelled');
+      expect(stopping.cause?.code).toBe('plugin-exited');
+    } finally {
+      await session.close();
+    }
+
+    const report = await checkConformance({
+      pluginFolder: folder,
+      workRoot: scratch(),
+      env: { ...process.env, MADARCH_PLUGIN_SANDBOX: 'off' },
+      limits: { heartbeatMs: 200, stopGraceMs: 1_000 },
+    });
+    expect(report.ok).toBe(false);
+    const stopLine = report.lines.find((line) => line.text.startsWith('stop:'));
+    expect(stopLine?.ok).toBe(false);
+  }, 30_000);
+
+  test('graceful stop keeps reading final unit results before exiting', async () => {
+    const folder = customPlugin(`
+      import { createInterface } from 'node:readline';
+      const rl = createInterface({ input: process.stdin });
+      process.stdout.write(${JSON.stringify(introduceLine())} + '\\n');
+      let pendingUnitId = null;
+      let pendingReqId = null;
+      rl.on('line', (line) => {
+        const msg = JSON.parse(line);
+        if (msg.method === 'unit') {
+          pendingReqId = msg.id;
+          pendingUnitId = msg.params.unit.unitId;
+        } else if (msg.method === 'stop') {
+          if (pendingReqId !== null) {
+            process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: pendingReqId, result: { unitId: pendingUnitId, end: { state: 'complete' } } }) + '\\n');
+          }
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { stopping: true, units: 0 } }) + '\\n');
+          process.exit(0);
+        }
+      });
+    `);
+    const host = new PluginHost({
+      pluginFolder: folder, repository: folder, workRoot: scratch(),
+      trust: 'validation', env: { ...process.env, MADARCH_PLUGIN_SANDBOX: 'off' },
+      limits: { stopGraceMs: 1_500 },
+      graph: { files: async () => [], value: async () => null, ownFacts: async () => ({ vertices: [], edges: [] }) },
+      operations: { async apply() { return 1; } },
+    });
+    const session = await host.open();
+    try {
+      const running = session.runUnit(unit('normal'));
+      await Bun.sleep(50);
+      const [outcome, stopping] = await Promise.all([running, session.stop()]);
+      expect(outcome.state).toBe('extracted');
       expect(stopping.state).toBe('exited');
     } finally {
       await session.close();
     }
   }, 30_000);
+
+  test('surviving process-group child with closed stdio is killed after leader exits on stop', async () => {
+    if (process.platform === 'win32') return;
+    const pidFile = join(scratch(), 'child.pid');
+    const folder = customPlugin(`
+      import { spawn } from 'node:child_process';
+      import { writeFileSync } from 'node:fs';
+      import { createInterface } from 'node:readline';
+      const rl = createInterface({ input: process.stdin });
+      process.stdout.write(${JSON.stringify(introduceLine())} + '\\n');
+      rl.on('line', (line) => {
+        const msg = JSON.parse(line);
+        if (msg.method === 'stop') {
+          const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+          child.unref();
+          writeFileSync(${JSON.stringify(pidFile)}, String(child.pid));
+          process.exit(0);
+        }
+      });
+    `);
+    const host = new PluginHost({
+      pluginFolder: folder, repository: folder, workRoot: scratch(),
+      trust: 'validation', env: { ...process.env, MADARCH_PLUGIN_SANDBOX: 'off' },
+      limits: { stopGraceMs: 1_500 },
+      graph: { files: async () => [], value: async () => null, ownFacts: async () => ({ vertices: [], edges: [] }) },
+      operations: { async apply() { return 1; } },
+    });
+    const session = await host.open();
+    try {
+      const stopping = await session.stop();
+      expect(stopping.state).toBe('exited');
+      const childPid = Number(readFileSync(pidFile, 'utf8').trim());
+      expect(childPid).toBeGreaterThan(0);
+      let alive = true;
+      for (let attempt = 0; attempt < 50; attempt += 1) {
+        try {
+          process.kill(childPid, 0);
+          await Bun.sleep(20);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === 'ESRCH') {
+            alive = false;
+            break;
+          }
+          throw error;
+        }
+      }
+      expect(alive).toBe(false);
+    } finally {
+      await session.close();
+    }
+  }, 30_000);
+
+  test('signal cleanup failure does not throw in stream callback and surfaces operation, signal and errno to caller', async () => {
+    const folder = customPlugin(`
+      import { createInterface } from 'node:readline';
+      const rl = createInterface({ input: process.stdin });
+      process.stdout.write(${JSON.stringify(introduceLine())} + '\\n');
+      rl.on('line', (line) => {
+        const msg = JSON.parse(line);
+        if (msg.method === 'unit') process.exit(0);
+      });
+    `);
+    const host = new PluginHost({
+      pluginFolder: folder, repository: folder, workRoot: scratch(),
+      trust: 'validation', env: { ...process.env, MADARCH_PLUGIN_SANDBOX: 'off' },
+      limits: { stopGraceMs: 1_000 },
+      graph: { files: async () => [], value: async () => null, ownFacts: async () => ({ vertices: [], edges: [] }) },
+      operations: { async apply() { return 1; } },
+    });
+    const session = await host.open();
+    const sb = host['sandbox']!;
+    const origCleanup = sb.cleanup.bind(sb);
+    let injected = false;
+    sb.cleanup = () => {
+      if (!injected) {
+        injected = true;
+        throw new SandboxSignalError({ operation: 'process.kill', target: -sb.pid, signal: 'SIGKILL', errno: 'EPERM' }, new Error('Operation not permitted'));
+      }
+      return origCleanup({ force: true });
+    };
+    const outcome = await session.runUnit(unit('normal'));
+    expect(outcome.state).toBe('not-extracted');
+    let caught: unknown;
+    try {
+      await session.close();
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(SandboxSignalError);
+    const signalError = caught as SandboxSignalError;
+    expect(signalError.operation).toBe('process.kill');
+    expect(signalError.signal).toBe('SIGKILL');
+    expect(signalError.errno).toBe('EPERM');
+    // Ensure the real process group is cleaned up in case anything remained.
+    origCleanup({ force: true });
+  }, 30_000);
+
+  hostTest('a plugin that ignores stop is cancelled after the grace period and fails conformance stop', async () => {
+    const session = await open(join(FIXTURES, 'plugin-deaf'), { limits: { stopGraceMs: 400 } });
+    try {
+      const stopping = await session.stop();
+      expect(stopping.state).toBe('cancelled');
+      expect(stopping.cause?.code).toBe('stop-ignored');
+    } finally {
+      await session.close();
+    }
+    const report = await checkConformance({
+      pluginFolder: join(FIXTURES, 'plugin-deaf'),
+      workRoot: scratch(),
+      cgroupParent: parent,
+      limits: { heartbeatMs: 200, stopGraceMs: 300 },
+    });
+    expect(report.ok).toBe(false);
+    const stopLine = report.lines.find((line) => line.text.startsWith('stop:'));
+    expect(stopLine?.ok).toBe(false);
+  }, 30_000);
+
+  hostTest('a plugin that answers stop exits within the grace period without error logs', async () => {
+    const work = scratch();
+    const trace = openTrace({ store: work, runId: 'confined-stop' });
+    let stopping: Awaited<ReturnType<PluginSession['stop']>> | undefined;
+    try {
+      await runInTrace(trace, async () => {
+        const session = await open(probeFolder, { work: join(work, 'session') });
+        try {
+          stopping = await session.stop();
+        } finally {
+          await session.close();
+        }
+      });
+    } finally {
+      closeTrace(trace);
+    }
+    expect(stopping?.state).toBe('exited');
+    const logText = readFileSync(trace.logFile, 'utf8');
+    expect(logText).not.toContain('plugin-exited');
+    expect(logText).not.toContain('the plugin session failed');
+  }, 30_000);
+
+  hostTest('confined graceful stop kills a detached setsid child that survives leader exit with closed stdio', async () => {
+    const session = await open(probeFolder);
+    try {
+      const outcome = await session.runUnit(unit('setsid'));
+      expect(partialCause(outcome)).toContain('setsid: child');
+      expect(session.counters().pidsCurrent).toBeGreaterThan(1);
+      const stopping = await session.stop();
+      expect(stopping.state).toBe('exited');
+      for (let attempt = 0; attempt < 100 && session.counters().pidsCurrent !== 0; attempt += 1) await Bun.sleep(20);
+      expect(session.counters().pidsCurrent).toBe(0);
+    } finally {
+      await session.close();
+    }
+  }, 60_000);
+
+  hostTest('confined graceful stop kills a live survivor and surfaces failure when reading pids.current fails with EIO', async () => {
+    let host!: PluginHost;
+    const session = await open(probeFolder, { inspect: (opened) => { host = opened; } });
+    const cgroupFolder = host['sandbox']!.cgroupFolder!;
+    expect(cgroupFolder).toBeTruthy();
+    const readRealPids = (): number => {
+      try {
+        return Number(readFileSync(join(cgroupFolder, 'pids.current'), 'utf8').trim());
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 0;
+        throw error;
+      }
+    };
+    const proto = PluginCgroup.prototype as unknown as { read(file: string): string };
+    const origRead = proto.read;
+    let readSpy: ReturnType<typeof spyOn> | undefined;
+    // Place a real process into the plugin's cgroup that outlives the bwrap PID namespace leader.
+    const survivor = Bun.spawn(['/bin/sleep', '30'], { stdout: 'ignore', stderr: 'ignore' });
+    try {
+      writeFileSync(join(cgroupFolder, 'cgroup.procs'), String(survivor.pid));
+      expect(readRealPids()).toBeGreaterThan(1);
+
+      readSpy = spyOn(proto, 'read').mockImplementation(function (this: PluginCgroup, file: string): string {
+        if (file === 'pids.current') {
+          throw Object.assign(new Error('Input/output error'), { code: 'EIO' });
+        }
+        return origRead.call(this, file);
+      });
+
+      let stopError: unknown;
+      try {
+        await session.stop();
+      } catch (error) {
+        stopError = error;
+      }
+      readSpy.mockRestore();
+      readSpy = undefined;
+
+      // The live survivor in the cgroup must have been killed despite the EIO read error.
+      const survivorExit = await Promise.race([
+        survivor.exited.then(() => 'exited' as const),
+        Bun.sleep(1_000).then(() => 'alive' as const),
+      ]);
+      expect(survivorExit).toBe('exited');
+      for (let attempt = 0; attempt < 100 && readRealPids() !== 0; attempt += 1) await Bun.sleep(20);
+      expect(readRealPids()).toBe(0);
+
+      // The read failure must surface to the caller, never masquerading as clean success.
+      expect(stopError).toBeInstanceOf(SandboxSignalError);
+      const signalError = stopError as SandboxSignalError;
+      expect(signalError.errno).toBe('EIO');
+      expect(signalError.operation).toBe('cgroup.pidsCurrent');
+    } finally {
+      readSpy?.mockRestore();
+      try { survivor.kill('SIGKILL'); } catch { /* already dead */ }
+      try { writeFileSync(join(cgroupFolder, 'cgroup.kill'), '1'); } catch { /* already empty/removed */ }
+      try { await session.close(); } catch { /* close may rethrow recorded cleanup failure */ }
+    }
+
+    // Conformance must never report ok:true when pids.current read fails during stop.
+    const conformanceSpy = spyOn(proto, 'read').mockImplementation(function (this: PluginCgroup, file: string): string {
+      if (file === 'pids.current') {
+        throw Object.assign(new Error('Input/output error'), { code: 'EIO' });
+      }
+      return origRead.call(this, file);
+    });
+    try {
+      const report = await checkConformance({
+        pluginFolder: probeFolder,
+        workRoot: scratch(),
+        cgroupParent: parent,
+        units: [unit('normal')],
+        limits: { heartbeatMs: 200, stopGraceMs: 600 },
+      });
+      expect(report.ok).toBe(false);
+    } finally {
+      conformanceSpy.mockRestore();
+    }
+  }, 60_000);
+
+  hostTest('cgroup.kill and cleanup refuse unchecked EBUSY and ENOENT when processes remain alive', async () => {
+    const proto = PluginCgroup.prototype as unknown as { write(file: string, value: string): void; read(file: string): string };
+    const origWrite = proto.write;
+    for (const injectedErrno of ['EBUSY', 'ENOENT'] as const) {
+      let host!: PluginHost;
+      const session = await open(probeFolder, { inspect: (opened) => { host = opened; } });
+      const cgroupFolder = host['sandbox']!.cgroupFolder!;
+      let writeSpy: ReturnType<typeof spyOn> | undefined;
+      const survivor = Bun.spawn(['/bin/sleep', '30'], { stdout: 'ignore', stderr: 'ignore' });
+      try {
+        writeFileSync(join(cgroupFolder, 'cgroup.procs'), String(survivor.pid));
+        writeSpy = spyOn(proto, 'write').mockImplementation(function (this: PluginCgroup, file: string, value: string): void {
+          if (file === 'cgroup.kill') {
+            throw Object.assign(new Error(`injected ${injectedErrno}`), { code: injectedErrno });
+          }
+          return origWrite.call(this, file, value);
+        });
+        let stopError: unknown;
+        try {
+          await session.stop();
+        } catch (error) {
+          stopError = error;
+        }
+        expect(stopError).toBeInstanceOf(SandboxSignalError);
+        const signalError = stopError as SandboxSignalError;
+        expect(signalError.operation).toBe('cgroup.kill');
+        expect(signalError.signal).toBe('SIGKILL');
+        expect(signalError.errno).toBe(injectedErrno);
+      } finally {
+        writeSpy?.mockRestore();
+        try { survivor.kill('SIGKILL'); } catch { /* already dead */ }
+        try { writeFileSync(join(cgroupFolder, 'cgroup.kill'), '1'); } catch { /* already empty/removed */ }
+        try { await session.close(); } catch { /* close may rethrow recorded cleanup failure */ }
+      }
+    }
+  }, 60_000);
 });
 
 describe('the cgroup bounds the whole tree', () => {
