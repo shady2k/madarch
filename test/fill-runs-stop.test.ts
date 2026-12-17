@@ -210,6 +210,8 @@ test('a confirmed stop ends the paused run a status poll read back', async () =>
     // The api restarted and served `/api/status`: the paused run is this process's state now, and nothing holds it.
     await pollStoreFill(product);
     expect(fillOf(product)).toMatchObject({ state: 'paused', runId: 'paused-run' });
+    const publications = await readRunPublicationTotals(owner, 'paused-run');
+    expect(publications).toMatchObject({ units: 1, facts: 0 });
 
     // The first press keeps its two-step answer, and writes nothing.
     expect(await product.stopRun()).toMatchObject({ ok: false, status: 409, message: expect.stringContaining('1 page has already been rewritten') });
@@ -221,7 +223,7 @@ test('a confirmed stop ends the paused run a status poll read back', async () =>
     expect((await controls()).filter((held) => held.runId === 'paused-run'), 'a paused run takes no control').toEqual([]);
     expect(existsSync(join(store, 'pause.json'))).toBe(false);
     expect((await readProductFillState(owner, name)).chain?.state).not.toBe('active');
-    expect(await readRunPublicationTotals(owner, 'paused-run')).toMatchObject({ facts: 7 });
+    expect(await readRunPublicationTotals(owner, 'paused-run')).toEqual(publications);
     expect((await readRun(owner, 'pressed-next'))?.state).toBe('created');
   } finally {
     rmSync(work, { recursive: true, force: true });
