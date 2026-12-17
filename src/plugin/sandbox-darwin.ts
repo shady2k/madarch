@@ -15,13 +15,14 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { CgroupCounters, CgroupLimits } from './cgroup.js';
 import { log } from '../obs/log.js';
-import { STDERR_LOG_BYTES, signalProcessGroup, type SandboxProcess, type StderrLog } from './sandbox.js';
+import { STDERR_LOG_BYTES, SandboxSignalError, signalProcessGroup, type SandboxProcess, type StderrLog } from './sandbox.js';
 
 /** Where a refusal stands. */
 import { pluginInvocation } from './invocation.js';
 import type { SandboxTool } from './tools.js';
 
 const WHERE = 'src/plugin/sandbox-darwin.ts';
+const REAP_GRACE_MS = 50;
 
 /** ALX-4473: remove this observer after the macOS CI capture. */
 function darwinCiDiagnostics(child: ChildProcess, stderr: { bytes: number; kept: Buffer; truncated: boolean }) {
@@ -190,6 +191,12 @@ export async function startDarwinSandbox(spec: DarwinSandboxSpec): Promise<Sandb
   const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((done) => {
     child.on('close', (code, signal) => done({ code, signal }));
   });
+  const reaped = new Promise<true>((done) => child.once('exit', () => done(true)));
+  const cleanup: SandboxProcess['cleanup'] = (options = {}) => {
+    diagnostics?.beforeCleanup();
+    if (options.force !== true && signalGroup(0) === 'empty') return 'empty';
+    return signalGroup('SIGKILL') === 'empty' ? 'empty' : 'killed';
+  };
   return {
     pid: child.pid ?? -1,
     write: (text) => { child.stdin!.write(text); },
@@ -204,10 +211,23 @@ export async function startDarwinSandbox(spec: DarwinSandboxSpec): Promise<Sandb
       diagnostics?.beforeCleanup();
       signalGroup('SIGKILL');
     },
-    cleanup: (options = {}) => {
-      diagnostics?.beforeCleanup();
-      if (options.force !== true && signalGroup(0) === 'empty') return 'empty';
-      return signalGroup('SIGKILL') === 'empty' ? 'empty' : 'killed';
+    cleanup,
+    cleanupAfterStdoutEof: async () => {
+      try {
+        return cleanup({ force: true });
+      } catch (error) {
+        if (!(error instanceof SandboxSignalError) || error.errno !== 'EPERM') throw error;
+        // XNU can refuse a zombie-only group until its leader is reaped. A
+        // descendant can keep stdio open, so use exit and still signal the group.
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const deadline = new Promise<false>((done) => { timer = setTimeout(() => done(false), REAP_GRACE_MS); });
+        try {
+          if (!(await Promise.race([reaped, deadline]))) throw error;
+        } finally {
+          clearTimeout(timer);
+        }
+        return cleanup({ force: true });
+      }
     },
     counters: (): CgroupCounters => ({ memoryPeakBytes: 0, oomKills: 0, pidsMaxHits: 0, cpuMicros: 0, pidsCurrent: 0 }),
     stderr: (): StderrLog => {

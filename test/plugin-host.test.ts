@@ -58,21 +58,32 @@ const STRICT_PID_LIMIT = 12;
 const probeFolder = join(FIXTURES, 'plugin-probe');
 const probeClosure = closureOf(probeFolder);
 
-test('a Darwin introduction reports drained stderr and exit status alongside a denied group cleanup', async () => {
+test.each([
+  { scenario: 'the reaped leader leaves no group', reaps: true, retryError: 'ESRCH', cleanupFails: false },
+  { scenario: 'group signaling is still denied after reap', reaps: true, retryError: 'EPERM', cleanupFails: true },
+  { scenario: 'stdio closes without a confirmed reap', reaps: false, retryError: undefined, cleanupFails: true },
+  { scenario: 'the reaped leader leaves a live group', reaps: true, retryError: undefined, cleanupFails: false },
+])('a Darwin introduction preserves failure details when $scenario', async ({ reaps, retryError, cleanupFails }) => {
   const pid = 4717;
   const events: string[] = [];
   const child = Object.assign(new EventEmitter(), {
     pid, stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(),
   });
+  const close = () => {
+    events.push('stderr');
+    child.stderr.end('fixture startup failure\n');
+    events.push('close');
+    child.emit('close', null, reaps ? 'SIGABRT' : null);
+  };
   child.stdout.on('end', () => {
     events.push('EOF');
     setImmediate(() => {
-      child.emit('exit', 23, null);
-      events.push('exit');
-      child.stderr.end('fixture startup failure\n');
-      events.push('stderr');
-      child.emit('close', 23, null);
-      events.push('close');
+      if (reaps) {
+        events.push('exit');
+        child.emit('exit', null, 'SIGABRT');
+      }
+      // Give the cleanup continuation a turn before draining stdio.
+      setImmediate(close);
     });
   });
   const spawn = spyOn(childProcess, 'spawn').mockImplementation(((...args: Parameters<typeof childProcess.spawn>) => {
@@ -82,20 +93,27 @@ test('a Darwin introduction reports drained stderr and exit status alongside a d
     setImmediate(() => child.stdout.end());
     return child as unknown as childProcess.ChildProcess;
   }) as typeof childProcess.spawn);
+  let attempts = 0;
   const kill = spyOn(process, 'kill').mockImplementation((target, signal) => {
     expect(target).toBe(-pid);
     events.push(String(signal));
-    throw Object.assign(new Error('Operation not permitted'), { code: 'EPERM' });
+    const errno = ++attempts === 1 ? 'EPERM' : retryError;
+    if (errno !== undefined) throw Object.assign(new Error(errno), { code: errno });
+    return true;
   });
   try {
     const report = await checkConformance({ pluginFolder: probeFolder, workRoot: scratch(), platform: 'darwin-arm64' });
     expect(report.ok).toBe(false);
-    expect(events).toEqual(['EOF', 'SIGKILL', 'exit', 'stderr', 'close']);
-    expect(kill.mock.calls).toEqual([[-pid, 'SIGKILL']]);
-    expect(report.lines[0]?.text).toStartWith('introduction: plugin-exited:');
-    expect(report.lines[0]?.text).toContain('Plugin exit: code 23');
-    expect(report.lines[0]?.text).toContain('fixture startup failure');
-    expect(report.lines[0]?.text).toContain('Plugin cleanup failed: src/plugin/sandbox.ts:1: process.kill(-4717, SIGKILL) failed with EPERM');
+    const failure = report.lines[0]?.text;
+    expect(failure).toStartWith('introduction: plugin-exited:');
+    if (reaps) expect(failure).toContain('Plugin exit: SIGABRT');
+    expect(failure).toContain('fixture startup failure');
+    const cleanupError = 'Plugin cleanup failed: src/plugin/sandbox.ts:1: process.kill(-4717, SIGKILL) failed with EPERM';
+    if (cleanupFails) expect(failure).toContain(cleanupError);
+    else expect(failure).not.toContain('Plugin cleanup failed');
+    expect(events).toEqual(reaps
+      ? ['EOF', 'SIGKILL', 'exit', 'SIGKILL', 'stderr', 'close']
+      : ['EOF', 'SIGKILL', 'stderr', 'close']);
   } finally {
     kill.mockRestore();
     spawn.mockRestore();

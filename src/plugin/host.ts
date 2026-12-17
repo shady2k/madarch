@@ -280,6 +280,8 @@ class SessionFailure {
   }
 }
 
+type TreeCleanup = { readonly outcome: 'empty' | 'killed' } | { readonly outcome: 'failed'; readonly error: Error };
+
 /** The host's clock and the session's state, all in one place so a deadline check reads one object. */
 export class PluginHost {
   private readonly options: PluginHostOptions;
@@ -320,7 +322,7 @@ export class PluginHost {
   private stopRequested = false;
   private closeRequested = false;
   private exitedResult: { readonly code: number | null; readonly signal: NodeJS.Signals | null } | undefined;
-  private cleanupResult: { readonly outcome: 'empty' | 'killed' } | { readonly outcome: 'failed'; readonly error: Error } | undefined;
+  private cleanupResult: Promise<TreeCleanup> | undefined;
 
   constructor(options: PluginHostOptions) {
     this.options = options;
@@ -417,7 +419,7 @@ export class PluginHost {
         // During a graceful stop, a clean EOF (no transport error) is expected while waiting for exit.
         // A transport error (`cause !== undefined`) or an unexpected EOF outside stop still fails the session.
         if (this.stopRequested && cause === undefined) return;
-        this.fail({ code: 'plugin-exited', message: `${WHERE}:1: the plugin's standard output closed${cause === undefined ? '' : `: ${cause}`}, and it cannot answer any unit after that` });
+        this.fail({ code: 'plugin-exited', message: `${WHERE}:1: the plugin's standard output closed${cause === undefined ? '' : `: ${cause}`}, and it cannot answer any unit after that` }, cause === undefined);
       },
     );
     void this.sandbox.exited.then((exited) => {
@@ -843,36 +845,37 @@ export class PluginHost {
    * Never throws into a stream callback; records any signal failure with its operation,
    * signal and errno so callers of stop/cancel/close observe it.
    */
-  private terminateTree(force: boolean): { readonly outcome: 'empty' | 'killed' } | { readonly outcome: 'failed'; readonly error: Error } {
-    if (this.cleanupResult !== undefined) return this.cleanupResult;
-    if (this.sandbox === undefined) {
-      this.cleanupResult = { outcome: 'empty' };
-      return this.cleanupResult;
-    }
+  private terminateTree(force: boolean, unexpectedStdoutEof = false): Promise<TreeCleanup> {
+    return this.cleanupResult ??= this.cleanTree(force, unexpectedStdoutEof);
+  }
+
+  private async cleanTree(force: boolean, unexpectedStdoutEof: boolean): Promise<TreeCleanup> {
+    const sandbox = this.sandbox;
+    if (sandbox === undefined) return { outcome: 'empty' };
     try {
-      const outcome = this.sandbox.cleanup({ force });
-      this.cleanupResult = { outcome };
-      return this.cleanupResult;
+      const outcome = unexpectedStdoutEof && sandbox.cleanupAfterStdoutEof !== undefined
+        ? await sandbox.cleanupAfterStdoutEof()
+        : sandbox.cleanup({ force });
+      return { outcome };
     } catch (error) {
       const held = error instanceof Error ? error : new Error(String(error));
       const details = held instanceof SandboxSignalError
         ? { operation: held.operation, target: held.target, signal: held.signal, errno: held.errno }
         : {};
       log.error(`the plugin tree cleanup failed: ${held.message}`, details, held);
-      this.cleanupResult = { outcome: 'failed', error: held };
-      return this.cleanupResult;
+      return { outcome: 'failed', error: held };
     }
   }
 
   /** The one way a session fails: every held unit answers with the cause, and the tree is killed. */
-  private fail(cause: UnitCause): void {
+  private fail(cause: UnitCause, unexpectedStdoutEof = false): void {
     if (this.failure !== undefined) return;
     this.failure = new SessionFailure(cause);
     this.closeRequested = true;
     log.error(`the plugin session failed: ${cause.message}`, { code: cause.code });
     if (this.timer !== undefined) { clearInterval(this.timer); this.timer = undefined; }
     this.settlePending(cause);
-    this.terminateTree(true);
+    void this.terminateTree(true, unexpectedStdoutEof);
     void this.agentBridge?.close();
     this.handshake?.reject(cause);
     this.handshake = undefined;
@@ -1126,7 +1129,7 @@ export class PluginHost {
   async stop(): Promise<{ readonly state: 'exited' | 'cancelled'; readonly cause?: UnitCause }> {
     const initialFailure = this.currentFailure();
     if (initialFailure !== undefined) {
-      const cleanup = this.terminateTree(true);
+      const cleanup = await this.terminateTree(true);
       if (cleanup.outcome === 'failed') throw cleanup.error;
       return { state: 'cancelled', cause: initialFailure.cause };
     }
@@ -1136,7 +1139,7 @@ export class PluginHost {
       await this.agentBridge?.close();
       const preWriteFailure = this.currentFailure();
       if (preWriteFailure !== undefined) {
-        const cleanup = this.terminateTree(true);
+        const cleanup = await this.terminateTree(true);
         if (cleanup.outcome === 'failed') throw cleanup.error;
         return { state: 'cancelled', cause: preWriteFailure.cause };
       }
@@ -1155,7 +1158,7 @@ export class PluginHost {
             message: `${WHERE}:1: the plugin exited (${exited.signal ?? `code ${String(exited.code)}`}) during stop; its log is ${this.sandbox?.stderr().file ?? 'not written'}`,
           };
           if (exitFailure === undefined) this.fail(cause);
-          const cleanup = this.terminateTree(true);
+          const cleanup = await this.terminateTree(true);
           await this.agentBridge?.close();
           if (cleanup.outcome === 'failed') throw cleanup.error;
           return { state: 'cancelled', cause };
@@ -1166,7 +1169,7 @@ export class PluginHost {
             message: `${WHERE}:1: the plugin exited during stop before answering its remaining units`,
           });
         }
-        const cleanup = this.terminateTree(false);
+        const cleanup = await this.terminateTree(false);
         await this.agentBridge?.close();
         if (cleanup.outcome === 'failed') throw cleanup.error;
         return { state: 'exited' };
@@ -1187,7 +1190,7 @@ export class PluginHost {
       const cause: UnitCause = { code: 'session-cancelled', message: `${WHERE}:1: the session was cancelled while this unit was in flight: it was recorded as not extracted` };
       this.settlePending(cause);
       this.write(notificationText('cancel'));
-      const cleanup = this.terminateTree(true);
+      const cleanup = await this.terminateTree(true);
       await this.agentBridge?.close();
       log.info('plugin cancelled', {});
       if (cleanup.outcome === 'failed') throw cleanup.error;
@@ -1203,7 +1206,7 @@ export class PluginHost {
     await this.agentBridge?.close();
     let cleanupError: Error | undefined;
     if (this.sandbox !== undefined) {
-      const cleanup = this.terminateTree(this.exitedResult === undefined);
+      const cleanup = await this.terminateTree(this.exitedResult === undefined);
       if (cleanup.outcome === 'failed') cleanupError = cleanup.error;
       await Promise.race([this.sandbox.exited, Bun.sleep(2_000)]);
       await this.sandbox.dispose();

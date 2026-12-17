@@ -146,6 +146,8 @@ export interface SandboxProcess {
    * if any descendant remains, terminates the whole tree (cgroup on Linux, process group on POSIX).
    */
   cleanup(options?: { readonly force?: boolean }): 'empty' | 'killed';
+  /** Platform-specific cleanup when a running plugin unexpectedly closes stdout. */
+  cleanupAfterStdoutEof?(): Promise<'empty' | 'killed'>;
   /** What the kernel counted for the tree. */
   counters(): CgroupCounters;
   /** The plugin's standard error, kept as a bounded log. */
