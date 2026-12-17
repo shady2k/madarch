@@ -9,7 +9,7 @@
 import { Command } from 'commander';
 import { expect, test } from 'bun:test';
 import { hasSearchPhraseOrFilter } from '../src/graph/read-reference-argument.js';
-import { agentSummary } from '../src/fill/agent-summary.js';
+import { agentSummary, FILL_PROMPT_REVISION } from '../src/fill/agent-summary.js';
 import { parseKinds } from '../src/product/manifest/kinds.js';
 import { failure, type OperationContext } from '../src/operations/contract.js';
 import { graphSearch, graphShow } from '../src/operations/graph.js';
@@ -123,4 +123,44 @@ test('the fill summary names the pinned reads and the batch submission contract'
   expect(guide).not.toMatch(/madarch (graph|describe|fill unit)|cursor/u);
   expect(guide).toContain('state partial and a cause');
   expect(guide).toContain('using the same submit command and the returned factId');
+});
+
+test('the fill summary tells the agent to write human-readable fields in the product language', async () => {
+  const reads = {
+    inventory: async () => new Map(),
+    summaryCounts: async () => new Map(),
+  };
+  const term = { name: 'doc.term', source: 'graph', line: 1, title: 'name', relations: [],
+    naming: { label: 'name', synonyms: 'synonyms' } } as const;
+  const ru = await agentSummary(parseKinds('language: ru\nkinds: {}', 'fixture.yaml', '/fixture'), term, reads, new Map());
+  expect(ru).toContain('Languages: {"product":"ru","catalogue":[]}');
+  expect(ru).toContain('write every human-readable field (name, definition, descriptions, question and problem texts) in Russian (ru)');
+  expect(ru).toContain('Keep code and technical identifiers verbatim without translation');
+  expect(ru).toContain('keep the original wording among the synonyms values');
+  expect(ru).toContain('Translating human-readable wording into Russian (ru) is required; evidence must still point to the exact source lines');
+
+  const en = await agentSummary(parseKinds('language: en\nkinds: {}', 'fixture.yaml', '/fixture'), term, reads, new Map());
+  expect(en).toContain('Languages: {"product":"en","catalogue":[]}');
+  expect(en).toContain('in English (en)');
+
+  // When the manifest omits language, it defaults to English (en).
+  const fallback = await agentSummary(parseKinds('kinds: {}', 'fixture.yaml', '/fixture'), term, reads, new Map());
+  expect(fallback).toContain('Languages: {"product":"en","catalogue":[]}');
+  expect(fallback).toContain('in English (en)');
+
+  // A language chosen for the press overrides the product's own language.
+  const overridden = await agentSummary(parseKinds('language: ru\nkinds: {}', 'fixture.yaml', '/fixture'), term, reads, new Map(), undefined, 'en');
+  expect(overridden).toContain('Languages: {"product":"en","catalogue":[]}');
+  expect(overridden).toContain('in English (en)');
+
+  // An unknown language code is emitted without duplicating the code in parentheses.
+  const custom = await agentSummary(parseKinds('language: ru\nkinds: {}', 'fixture.yaml', '/fixture'), term, reads, new Map(), undefined, 'fr');
+  expect(custom).toContain('in fr, translating');
+  expect(custom).not.toContain('fr (fr)');
+
+  // Without a synonyms field on the kind, the summary names no synonym to keep.
+  const plain = await agentSummary(parseKinds('language: ru\nkinds: {}', 'fixture.yaml', '/fixture'),
+    { name: 'domain', source: 'markdown', line: 1, title: 'name', relations: [] }, reads, new Map());
+  expect(plain).not.toContain('among the synonyms values');
+  expect(FILL_PROMPT_REVISION).toBe('fill-agent-guide-v3');
 });
