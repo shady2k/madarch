@@ -49,12 +49,13 @@ export async function agentSummary(
   return [
     'Graph summary',
     'Languages: ' + JSON.stringify({ product: language, catalogue: Object.keys(entry?.labels ?? {}).sort(byCodePoint) }),
-    `Output language: write every human-readable field (name, definition, descriptions, question and problem texts) in ${targetLanguage}, translating the meaning from the source documents and code.`,
+    `Output language: write every authored human-readable field (name, definition, descriptions, summaries, question and problem texts) in ${targetLanguage}, translating the meaning from the source documents and code.`,
+    'Keep verbatim quotes, source text, Markdown excerpts, and other fields that copy source content (such as content or anchors) in their original language without translation.',
     'Keep code and technical identifiers verbatim without translation (identifier, table and column names, file paths, code symbols such as archived_at or note_tags).',
     ...(synonymField === undefined ? [] : [
       `When a source document or code names a term in another language (for example "Note"), keep the original wording among the ${synonymField} values.`,
     ]),
-    `Translating human-readable wording into ${targetLanguage} is required; evidence must still point to the exact source lines that support the meaning.`,
+    `Translating authored human-readable wording into ${targetLanguage} is required; evidence must still point to the exact source lines that support the meaning.`,
     'Files by type: ' + JSON.stringify(sorted(types)),
     'Top folders: ' + JSON.stringify([...folders].sort(byCodePoint).slice(0, 24)),
     'Entities by kind: ' + JSON.stringify(sorted(entities ?? [])),

@@ -134,10 +134,11 @@ test('the fill summary tells the agent to write human-readable fields in the pro
     naming: { label: 'name', synonyms: 'synonyms' } } as const;
   const ru = await agentSummary(parseKinds('language: ru\nkinds: {}', 'fixture.yaml', '/fixture'), term, reads, new Map());
   expect(ru).toContain('Languages: {"product":"ru","catalogue":[]}');
-  expect(ru).toContain('write every human-readable field (name, definition, descriptions, question and problem texts) in Russian (ru)');
+  expect(ru).toContain('write every authored human-readable field (name, definition, descriptions, summaries, question and problem texts) in Russian (ru)');
+  expect(ru).toContain('Keep verbatim quotes, source text, Markdown excerpts, and other fields that copy source content (such as content or anchors) in their original language without translation');
   expect(ru).toContain('Keep code and technical identifiers verbatim without translation');
   expect(ru).toContain('keep the original wording among the synonyms values');
-  expect(ru).toContain('Translating human-readable wording into Russian (ru) is required; evidence must still point to the exact source lines');
+  expect(ru).toContain('Translating authored human-readable wording into Russian (ru) is required; evidence must still point to the exact source lines');
 
   const en = await agentSummary(parseKinds('language: en\nkinds: {}', 'fixture.yaml', '/fixture'), term, reads, new Map());
   expect(en).toContain('Languages: {"product":"en","catalogue":[]}');
