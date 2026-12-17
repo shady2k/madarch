@@ -112,7 +112,9 @@ if [ -n "${MADARCH_SMOKE_PREVIOUS_BINARY:-}" ]; then
   cp "$PREVIOUS/madarch/plugins.lock" "$PRODUCT/madarch/plugins.lock"
 else
   PREVIOUS="$REPO/test/fixtures/plugin-release-0ce6de757"
-  tar -xzf "$PREVIOUS/plugins.tar.gz" -C "$PRODUCT"
+  # The release checkout includes history; use the exact historical tree from Git.
+  git -C "$REPO" archive 0ce6de757604070966ade0a69276718d3e1ea68c plugins > "$TMP/previous-plugins.tar"
+  tar -xf "$TMP/previous-plugins.tar" -C "$PRODUCT"
   cp "$PREVIOUS/plugins.lock" "$PRODUCT/madarch/plugins.lock"
 fi
 cp "$PRODUCT/madarch/plugins.lock" "$TMP/old.lock"
@@ -131,7 +133,9 @@ git -C "$TMP/source" commit -qm 'Add a source directory'
 git -C "$TMP/source" remote add origin https://example.invalid/sample.git
 "$BINARY" repo add sample https://example.invalid/sample.git --source "$TMP/source" --mode link --product "$PRODUCT"
 
-"$BINARY" start --home "$TMP/home" --port "$PORT" > "$TMP/start.txt"
+LINKED_HOME="$TMP/linked products home"
+ln -s "$TMP/home" "$LINKED_HOME"
+"$BINARY" start --home "$LINKED_HOME" --port "$PORT" > "$TMP/start.txt"
 fill() { XDG_CONFIG_HOME="$CONFIG" "$BINARY" fill "$@" --api-url "$URL" --json; }
 run_directory_fill() {
   fill start --kind code.directory --plugins-only --retries 2 > "$TMP/fill-start.json"
@@ -172,7 +176,7 @@ if "$BINARY" catalogue update --product "$PRODUCT" > "$TMP/running-update.log" 2
   exit 1
 fi
 grep -F 'stop the product and its Fill' "$TMP/running-update.log"
-"$BINARY" stop --home "$TMP/home"
+"$BINARY" stop --home "$LINKED_HOME"
 
 # A local prompt edit prevents only its own bundle entry from being updated.
 git clone -q "$PRODUCT" "$TMP/customized"
