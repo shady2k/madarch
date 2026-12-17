@@ -10,18 +10,76 @@
  * page (docs/system/plugin-sandbox.md), not hidden here.
  */
 import { withSpanSync } from '../obs/trace.js';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { CgroupCounters, CgroupLimits } from './cgroup.js';
 import { log } from '../obs/log.js';
-import { STDERR_LOG_BYTES, signalProcessGroup, type SandboxProcess, type StderrLog } from './sandbox.js';
+import { STDERR_LOG_BYTES, SandboxSignalError, signalProcessGroup, type SandboxProcess, type StderrLog } from './sandbox.js';
 
 /** Where a refusal stands. */
 import { pluginInvocation } from './invocation.js';
 import type { SandboxTool } from './tools.js';
 
 const WHERE = 'src/plugin/sandbox-darwin.ts';
+const REAP_GRACE_MS = 50;
+
+/** ALX-4473: remove this observer after the macOS CI capture. */
+function darwinCiDiagnostics(child: ChildProcess, stderr: { bytes: number; kept: Buffer; truncated: boolean }) {
+  if (process.platform !== 'darwin' || process.env.GITHUB_ACTIONS !== 'true' || process.env.MADARCH_DARWIN_PLUGIN_DIAGNOSTICS !== '1') return;
+  const started = performance.now();
+  const pid = child.pid;
+  let sequence = 0;
+  const record = (event: string, details: Record<string, unknown> = {}) => {
+    process.stderr.write(`ALX-4473 Darwin plugin ${JSON.stringify({
+      event, sequence: ++sequence, elapsedMs: Math.round(performance.now() - started), pid, ...details,
+    })}\n`);
+  };
+  const group = (event: string) => {
+    if (pid === undefined || pid <= 1) {
+      record(event, { group: 'no leader PID' });
+      return;
+    }
+    const answer = withSpanSync('process.run', { 'process.command': '/bin/ps' }, () =>
+      spawnSync('/bin/ps', ['-ax', '-o', 'pid=,ppid=,pgid=,uid=,stat='], {
+        encoding: 'utf8', env: { LC_ALL: 'C' }, timeout: 1_000,
+      }));
+    if (answer.status !== 0) {
+      record(event, {
+        pgidTarget: pid, hostUid: process.getuid?.(), psStatus: answer.status,
+        psError: (answer.error as NodeJS.ErrnoException | undefined)?.code,
+      });
+      return;
+    }
+    const members = [];
+    for (const row of answer.stdout.trim().split('\n')) {
+      const [member, parent, pgid, uid, state] = row.trim().replaceAll('\t', ' ').split(' ').filter(Boolean);
+      if (state === undefined || (Number(pgid) !== pid && Number(member) !== pid)) continue;
+      members.push({ pid: Number(member), ppid: Number(parent), pgid: Number(pgid), uid: Number(uid), state });
+    }
+    record(event, { pgidTarget: pid, hostUid: process.getuid?.(), members });
+  };
+  child.once('spawn', () => group('start'));
+  child.stdout!.once('end', () => record('stdout-eof'));
+  child.once('exit', (code, signal) => record('exit', { code, signal }));
+  child.once('close', (code, signal) => record('close', {
+    code, signal, stderr: stderr.kept.toString('utf8'), stderrBytes: stderr.bytes, stderrTruncated: stderr.truncated,
+  }));
+  return {
+    beforeCleanup: () => {
+      group('before-cleanup');
+      if (pid === undefined || pid <= 1) return;
+      let result = 'ok';
+      try {
+        process.kill(-pid, 0);
+      } catch (error) {
+        result = (error as NodeJS.ErrnoException).code ?? 'UNKNOWN';
+      }
+      record('group-probe', { target: -pid, signal: 0, result });
+    },
+    record,
+  };
+}
 
 /** The sentence the operations page and every record of a macOS run carry about the group kill. */
 export const DARWIN_SETSID_LIMIT =
@@ -124,13 +182,21 @@ export async function startDarwinSandbox(spec: DarwinSandboxSpec): Promise<Sandb
       stderr.kept = held;
     }
   });
+  const diagnostics = darwinCiDiagnostics(child, stderr);
   const signalGroup = (signal: NodeJS.Signals | 0): 'signaled' | 'empty' => {
     if (child.pid === undefined) return 'empty';
+    if (signal === 'SIGKILL') diagnostics?.record('sigkill', { target: -child.pid });
     return signalProcessGroup(child.pid, signal);
   };
   const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((done) => {
     child.on('close', (code, signal) => done({ code, signal }));
   });
+  const reaped = new Promise<true>((done) => child.once('exit', () => done(true)));
+  const cleanup: SandboxProcess['cleanup'] = (options = {}) => {
+    diagnostics?.beforeCleanup();
+    if (options.force !== true && signalGroup(0) === 'empty') return 'empty';
+    return signalGroup('SIGKILL') === 'empty' ? 'empty' : 'killed';
+  };
   return {
     pid: child.pid ?? -1,
     write: (text) => { child.stdin!.write(text); },
@@ -141,10 +207,27 @@ export async function startDarwinSandbox(spec: DarwinSandboxSpec): Promise<Sandb
     },
     freeze: () => { signalGroup('SIGSTOP'); },
     thaw: () => { signalGroup('SIGCONT'); },
-    kill: () => { signalGroup('SIGKILL'); },
-    cleanup: (options = {}) => {
-      if (options.force !== true && signalGroup(0) === 'empty') return 'empty';
-      return signalGroup('SIGKILL') === 'empty' ? 'empty' : 'killed';
+    kill: () => {
+      diagnostics?.beforeCleanup();
+      signalGroup('SIGKILL');
+    },
+    cleanup,
+    cleanupAfterStdoutEof: async () => {
+      try {
+        return cleanup({ force: true });
+      } catch (error) {
+        if (!(error instanceof SandboxSignalError) || error.errno !== 'EPERM') throw error;
+        // XNU can refuse a zombie-only group until its leader is reaped. A
+        // descendant can keep stdio open, so use exit and still signal the group.
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const deadline = new Promise<false>((done) => { timer = setTimeout(() => done(false), REAP_GRACE_MS); });
+        try {
+          if (!(await Promise.race([reaped, deadline]))) throw error;
+        } finally {
+          clearTimeout(timer);
+        }
+        return cleanup({ force: true });
+      }
     },
     counters: (): CgroupCounters => ({ memoryPeakBytes: 0, oomKills: 0, pidsMaxHits: 0, cpuMicros: 0, pidsCurrent: 0 }),
     stderr: (): StderrLog => {

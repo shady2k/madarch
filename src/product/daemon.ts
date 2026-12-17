@@ -15,6 +15,8 @@ import { startupBegin } from '../obs/log.js';
  */
 import { authorizationStoreOf, openBrowserAuthorization } from '../adapters/browser-authorization.js';
 import { withSpan, withSpanSync } from '../obs/trace.js';
+import { listWindowsProcesses } from '../adapters/windows-processes.js';
+import { commandLineArguments } from '../adapters/postgres-preparation-record.js';
 import { stopWindowsDaemon } from './windows-daemon-stop.js';
 import { existsSync, closeSync, openSync, readFileSync, unlinkSync, mkdirSync, writeFileSync, statSync, renameSync } from 'node:fs';
 import { connect as netConnect, createServer as netServer } from 'node:net';
@@ -22,6 +24,7 @@ import { join, resolve } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHmac, randomUUID } from 'node:crypto';
 import { productsHome, type DraftEnv } from './home.js';
+import { sameFolder } from './git.js';
 import { listProducts } from './list.js';
 import { ensureBuilt } from '../product-wiki/app.js';
 import type { ServeEnv } from '../product-wiki/serve.js';
@@ -94,7 +97,7 @@ async function freePort(): Promise<number | undefined> {
 function readState(home: string): DaemonState | undefined {
   try {
     const parsed = JSON.parse(withSpanSync('fs.read', { 'file.path': statePath(home) }, (span) => { const held = readFileSync(statePath(home), 'utf8'); span.setAttribute('file.bytes', Buffer.byteLength(held)); return held; })) as DaemonState;
-    if (parsed.home !== home || !Number.isInteger(parsed.pid) || !Number.isInteger(parsed.port) || typeof parsed.token !== 'string') return undefined;
+    if (typeof parsed.home !== 'string' || !sameFolder(parsed.home, home) || !Number.isInteger(parsed.pid) || !Number.isInteger(parsed.port) || typeof parsed.token !== 'string') return undefined;
     return parsed;
   } catch { return undefined; }
 }
@@ -788,6 +791,49 @@ export function daemonUrl(options: { home?: string; preferPublic?: boolean } = {
 export function daemonIsRunning(options: { home?: string } = {}): boolean {
   const state = readState(homePath(options.home));
   return state !== undefined && daemonIsAlive(state);
+}
+
+/** A Fill worker can outlive the API process while finishing a claim. */
+function hasActiveProductRole(home: string): boolean {
+  const windows = process.platform === 'win32';
+  const commands = windows ? listWindowsProcesses()?.map(row => row.commandLine) : (() => {
+    const result = withSpanSync('process.run', { 'process.command': 'ps' }, () =>
+      spawnSync('ps', ['-axww', '-o', 'command='], { encoding: 'utf8', timeout: 5_000 }));
+    return result.status === 0 ? result.stdout.split('\n') : undefined;
+  })();
+  if (commands === undefined) throw new Error(`${home}:1: could not verify that the product and its Fill are stopped`);
+  return commands.some(command => {
+    const args = commandLineArguments(command);
+    if (!args.some((arg, index) => arg === 'daemon-serve' || arg === '--role=fill'
+      || (arg === '--role' && args[index + 1] === 'fill'))) return false;
+    const index = args.findLastIndex(arg => arg === '--home' || arg.startsWith('--home='));
+    if (index < 0) return sameFolder(home, homePath());
+    const option = args[index]!;
+    const first = option === '--home' ? args[index + 1] : option.slice('--home='.length);
+    if (first === undefined || first === '') return false;
+    if (windows) return sameFolder(home, first);
+    // POSIX ps flattens argv. A home can contain spaces, including within a symlink's name.
+    const start = index + (option === '--home' ? 2 : 1);
+    const end = args.findIndex((arg, at) => at >= start && arg.startsWith('--'));
+    const path = [first, ...args.slice(start, end < 0 ? undefined : end)].join(' ');
+    return sameFolder(home, path);
+  });
+}
+
+/** Hold the same lifecycle lock as start and stop during a product's offline upgrade. */
+export function withStoppedDaemon(home: string, operation: () => void): void {
+  const open = startupBegin('daemon.lock');
+  const token = acquireLock(home, open);
+  if (token === undefined) throw new Error(`${home}:1: a daemon lifecycle operation is active or its lock cannot be acquired`);
+  try {
+    const state = readState(home);
+    if ((state !== undefined && daemonIsAlive(state)) || hasActiveProductRole(home)) {
+      throw new Error(`${home}:1: stop the product and its Fill with madarch stop --home "${home}" before updating bundled plugins`);
+    }
+    operation();
+  } finally {
+    releaseLock(home, token);
+  }
 }
 
 export function stopDaemon(options: { home?: string }): number {

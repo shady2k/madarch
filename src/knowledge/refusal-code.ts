@@ -1,7 +1,7 @@
 /**
  * The codes the engine's refusals are recorded beside (ALX-3148, item 5). A unit's completion records the sentence a
  * refusal stood at, and that sentence is the engine's own: a closure nothing may run names the closure's hash, the
- * plugin's file and the approval it needs. A page reads the refusal's code, not the sentence, and words it in the
+ * plugin's file and the recovery steps. A page reads the refusal's code, not the sentence, and words it in the
  * reader's language.
  *
  * The sentence is the only thing the run's durable record keeps, so the code is recognised from it here, once, the way
@@ -15,6 +15,7 @@ const REFUSAL_PHRASES: readonly { readonly code: ClosureRefusal['code']; readonl
   { code: 'needs-approval', phrases: ['is not one a madarch release carries'] },
   { code: 'closure-changed', phrases: ['changed after it was hashed', 'the copy of the closure hashes to'] },
   { code: 'closure-lock', phrases: ['exactly the closure the lock names'] },
+  { code: 'interpreter-pin', phrases: ['build the plugin again for this interpreter'] },
 ];
 
 /** The text as the comparison reads it: folded to lower case, with the two letters Unicode spells differently. */

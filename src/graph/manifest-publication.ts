@@ -238,6 +238,16 @@ export async function publishCatalogueLanguage(owner: DatabaseOwner, folder: str
   return undefined;
 }
 
+/** Read catalogue declarations and publication findings for an explicit offline source edit. */
+export function inspectPluginUpgradeCatalogue(folder: string, files: KindsFileSource): Pick<KindsManifest, 'plugins' | 'findings'> {
+  const read = readKindsFrom(files, folder);
+  const validated = validateProductManifests(folder, files);
+  return {
+    plugins: read.present ? read.manifest.plugins : undefined,
+    findings: validated.ok ? [] : validated.findings,
+  };
+}
+
 /** Uses the same kinds/workflows checks as a fill; every finding retains its full path and line. */
 export function validateProductManifests(productFolder: string, files: KindsFileSource = workingTreeFiles(productFolder), commit?: string): ManifestValidation {
   const folder = resolve(productFolder);

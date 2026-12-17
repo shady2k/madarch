@@ -115,5 +115,5 @@ export type ClosureTrust = 'production' | 'validation';
 /** The refusal of a closure nothing may run yet, or undefined when it may run. */
 export function closureTrustProblem(closure: Closure, trust: ClosureTrust, file: string, releaseHashes: readonly string[] = RELEASE_CLOSURE_HASHES): ClosureRefusal | undefined {
   if (trust === 'validation' || isReleaseClosure(closure.hash, releaseHashes)) return undefined;
-  return new ClosureRefusal('needs-approval', `${file}:1: the plugin closure ${closure.hash} is not one a madarch release carries: it needs approval. Until a person approves this hash the plugin runs only as validation (madarch plugin check), publishing nothing`, file);
+  return new ClosureRefusal('needs-approval', `${file}:1: the plugin closure ${closure.hash} is not one a madarch release carries. Use madarch plugin check to validate the closure without publishing any facts`, file);
 }

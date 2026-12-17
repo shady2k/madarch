@@ -33,7 +33,7 @@ import { basename, join, resolve } from 'node:path';
 import { STARTER_TEMPLATES, starterTemplateIds, starterTemplateOf, templateMenuLines } from '../knowledge/starter-templates.js';
 import { listProducts, type ProductList } from './list.js';
 import { runningVersion } from './version.js';
-import { startDaemon, stopDaemon, daemonStatus, serveDaemon, ensureDaemon, daemonUrl, localSignInLink } from './daemon.js';
+import { startDaemon, stopDaemon, daemonStatus, serveDaemon, ensureDaemon, daemonUrl, localSignInLink, withStoppedDaemon } from './daemon.js';
 import type { ResetPlan } from '../knowledge/reset.js';
 import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../product/store.js';
 import { upgrade, type UpgradeOptions } from './upgrade.js';
@@ -119,7 +119,12 @@ function commandHelp(command: string): string {
   if (spec.flags.json) flags.push('  --json                Print machine-readable facts');
   const usage = `madarch ${command}${positionals}${command === 'repo' ? ' [--source <path>] [--mode <link|move|clone>] [--branch <name>] [--product <folder>]' : ''}`;
   const details = command === 'catalogue'
-    ? ['Add missing starter rules and registry entries, and update known unchanged starter kind files.', 'Review reported skips for locally modified declarations.', '']
+    ? [
+      'Add missing starter rules and registry entries, and update known unchanged starter kind files.',
+      'Update unchanged bundled plugins and commit them together with madarch/plugins.lock.',
+      'Stop the product and its Fill before upgrading a bundled plugin. Review any reported skips.',
+      '',
+    ]
     : command === 'owner-name' ? [
       'Set the owner’s display name for new and existing authored history.',
       'Start the installation once to prepare its authorization database.',
@@ -813,7 +818,11 @@ function productHomeOf(named: string | undefined): string {
       return 2;
     }
     const { catalogueUpdateCommand } = await import('./lifecycle.js');
-    return report(catalogueUpdateCommand({ folder: parsed.product, cwd: process.cwd(), kindsOnly: parsed.kindsOnly === true }), parsed.json);
+    const { inspectPluginUpgradeCatalogue } = await import('../graph/manifest-publication.js');
+    return report(catalogueUpdateCommand({
+      folder: parsed.product, cwd: process.cwd(), kindsOnly: parsed.kindsOnly === true,
+      pluginUpgrade: { offline: withStoppedDaemon, inspect: inspectPluginUpgradeCatalogue },
+    }), parsed.json);
   }
   if (command === 'clone') return runClone(parsed);
 

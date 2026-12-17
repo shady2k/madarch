@@ -33,6 +33,7 @@ import { admitRetirements, applyPluginFacts, blockedRetirementsByGroup, recorded
 import { matchingEdgePair, producerFacts, reconciliationEndpoint, type OwnedEdgePair } from '../graph/producer-facts.js';
 import { pluginManifestLine, pluginRightsOf } from '../plugin/closure.js';
 import { declarationOf, environmentOf } from '../plugin/capabilities.js';
+import { explainPluginUpgrade } from '../plugin/bundled-upgrade.js';
 import { lockedClosureOf } from '../plugin/dependency-store.js';
 import { prepareRepositoryInputs } from '../plugin/repository-input.js';
 import { withSpan, withSpanSync } from '../obs/trace.js';
@@ -899,7 +900,13 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   // is written once the unit ends — a unit with no agent part wrote nothing, and says so by holding no row and no read.
   const meter = await pluginUnitMeter(wiring, unit);
   const pluginFolder = join(wiring.productFolder, unit.plugin.path ?? '');
-  const closure = withSpanSync('plugin.closure.verify', {}, () => lockedClosureOf(pluginFolder, unit.lock, wiring.store, import.meta.path));
+  const closure = withSpanSync('plugin.closure.verify', {}, () => {
+    try {
+      return lockedClosureOf(pluginFolder, unit.lock, wiring.store, import.meta.path);
+    } catch (error) {
+      throw explainPluginUpgrade(error, wiring.productFolder, unit.plugin, unit.lock);
+    }
+  });
   const requests: RequestLog | undefined = wiring.debug === true ? new PluginRequestLog() : undefined;
   let agentReport: PluginAgentReport | undefined;
   const declarationPlan = declarationsFor(wiring);
@@ -1734,7 +1741,9 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   let producedCount = 0;
   let pluginStderr: string | undefined;
   try {
-    const session = await host.open();
+    const session = await host.open().catch((error: unknown) => {
+      throw explainPluginUpgrade(error, wiring.productFolder, unit.plugin, unit.lock);
+    });
     liveSession = session;
     const cancel = (): void => { if (submission === undefined) void session.cancel(); else host.cutAgentTurn(); };
     signal?.addEventListener('abort', cancel, { once: true });

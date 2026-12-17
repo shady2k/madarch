@@ -26,12 +26,18 @@
  */
 import { basename, dirname, join, resolve } from 'node:path';
 import { withSpanSync } from '../obs/trace.js';
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
-import { porcelainStatus, runGit, sameFolder, type GitEnv } from './git.js';
+import { ownRepository, porcelainStatus, runGit, runGitOutput, sameFolder, type GitEnv } from './git.js';
 import { isMap, isScalar, isSeq, parseDocument, type Document, type Node, type YAMLMap } from 'yaml';
 import { CATALOG_FILES } from '../knowledge/catalog-assets.js';
 import { byCodePoint } from '../model/order.js';
+import { bundledPluginById, type BundledPlugin } from '../plugin/bundled.js';
+import { bundledUpgradeOf } from '../plugin/bundled-upgrade.js';
+import { parsePluginLock, PLUGINS_LOCK_FILE, type PluginLockEntry } from '../plugin/lock.js';
+import { workingTreeFiles, type ProductFileSource } from '../plugin/product-files.js';
+import { readSourceTree, sourceTreeDigest } from '../plugin/source-tree.js';
+import type { KindsManifest } from './manifest/kinds.js';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 
@@ -1053,8 +1059,9 @@ export function updateProductCatalogue(options: {
   readonly productFolder: string;
   readonly catalogue?: string;
   readonly kindsOnly?: boolean;
+  readonly pluginUpgrade?: PluginUpgradeContext;
 }): CatalogueUpdateResult {
-  const path = join(options.productFolder, 'madarch/catalog.yaml');
+  const path = join(options.productFolder, CATALOGUE);
   if (!existsSync(path)) return { prints: [], errors: [`${path}: the product has no manifest, so there is no catalogue to update`], exit: 2 };
   const source = withSpanSync('fs.read', { 'file.path': path }, (span) => {
     const text = readFileSync(path, 'utf8');
@@ -1063,8 +1070,14 @@ export function updateProductCatalogue(options: {
   });
   const document = parseDocument(source);
   if (document.errors.length > 0) return { prints: [], errors: [`${path}: ${document.errors[0]!.message}`], exit: 2 };
-  const prints = options.kindsOnly === true ? []
-    : extendCatalogueMetadata(path, document, options.catalogue ?? CATALOG_FILES['catalog.yaml']!);
+  const plugins = options.kindsOnly !== true && options.pluginUpgrade !== undefined
+    ? updateBundledPlugins(options.productFolder, source, document, options.pluginUpgrade)
+    : { prints: [], errors: [] };
+  if (plugins.errors.length > 0) return { ...plugins, exit: 1 };
+  const prints = plugins.prints;
+  if (options.kindsOnly !== true) {
+    prints.push(...extendCatalogueMetadata(path, document, options.catalogue ?? CATALOG_FILES['catalog.yaml']!));
+  }
   const kinds = updateStarterKinds(options.productFolder);
   prints.push(...kinds.prints);
   if (prints.length === 0 && kinds.errors.length === 0) {
@@ -1072,6 +1085,245 @@ export function updateProductCatalogue(options: {
       : 'madarch/catalog.yaml: every starter rule is declared; nothing changed');
   }
   return { prints, errors: kinds.errors, exit: kinds.errors.length === 0 ? 0 : 1 };
+}
+
+const CATALOGUE = 'madarch/catalog.yaml';
+type Upgrade = {
+  readonly target: BundledPlugin;
+  readonly digest: string;
+  readonly lock: PluginLockEntry;
+};
+export interface PluginUpgradeContext {
+  readonly offline: (home: string, operation: () => void) => void;
+  readonly inspect: (folder: string, files: ProductFileSource) => Pick<KindsManifest, 'plugins' | 'findings'>;
+}
+
+type PluginUpgradeResult = { prints: string[]; errors: string[] };
+
+function newLock(text: string, upgrades: readonly Upgrade[], original: readonly PluginLockEntry[], path: string): string {
+  const document = parseDocument(text);
+  const entries = document.get('plugins');
+  if (!isSeq(entries)) throw new Error(`${path}:1: the plugins sequence must be written directly to update it`);
+  const edits: { start: number; end: number; value: string }[] = [];
+  for (const { target, lock } of upgrades) {
+    const node = entries.items.find(item => isMap(item) && item.get('id') === target.id);
+    for (const [field, value] of [['version', target.version], ['closure', target.hash]] as const) {
+      if (lock[field] === value) continue;
+      const scalar = isMap(node) ? node.get(field, true) : undefined;
+      if (!isScalar(scalar) || scalar.range == null) throw new Error(`${path}:1: write ${field} directly in the lock entry for ${target.id}`);
+      const [start, end] = scalar.range;
+      edits.push({ start, end, value });
+    }
+  }
+  let written = text;
+  for (const { start, end, value } of edits.sort((a, b) => b.start - a.start)) {
+    written = written.slice(0, start) + value + written.slice(end);
+  }
+  const read = parsePluginLock(written, path);
+  const same = read.ok && read.entries.length === original.length && original.every((entry, index) => {
+    const next = read.entries[index]!;
+    const upgrade = upgrades.find(item => item.target.id === entry.id);
+    return next.id === entry.id && next.path === entry.path
+      && next.version === (upgrade?.target.version ?? entry.version)
+      && next.closure === (upgrade?.target.hash ?? entry.closure);
+  });
+  if (!same) throw new Error(`${path}:1: updating the bundled entries would change other lock entries`);
+  return written;
+}
+
+/** Validate the proposed files with the catalogue's own reader before changing the product. */
+function checkCompatibility(folder: string, text: string, upgrades: readonly Upgrade[], existing: ReadonlySet<string>, inspect: PluginUpgradeContext['inspect']): string[] {
+  const files = workingTreeFiles(folder);
+  const overlays = new Map(upgrades.map(({ target }) => [target.folder, target.files] as const));
+  const bytes = (path: string): string | Uint8Array | undefined => {
+    if (path === PLUGINS_LOCK_FILE) return text;
+    const folder = path.split('/').slice(0, 2).join('/');
+    return overlays.get(folder)?.find(file => `${folder}/${file.path}` === path)?.content;
+  };
+  const replaced = (path: string) => path === PLUGINS_LOCK_FILE || overlays.has(path.split('/').slice(0, 2).join('/'));
+  const proposedFiles = {
+    ...files,
+    has: (path: string) => replaced(path) ? bytes(path) !== undefined : files.has(path),
+    text: (path: string) => replaced(path) ? binaryText(bytes(path)) : files.text(path),
+    size: (path: string) => {
+      if (!replaced(path)) return files.size(path);
+      const content = bytes(path);
+      return content === undefined ? null : Buffer.byteLength(content);
+    },
+  };
+  return inspect(folder, proposedFiles).findings
+    .filter(finding => !existing.has(findingKey(finding)))
+    .map(({ file, line, message }) => `${file}:${line}: ${message}`);
+}
+
+function binaryText(content: string | Uint8Array | undefined): string | undefined {
+  return content instanceof Uint8Array ? Buffer.from(content).toString('utf8') : content;
+}
+
+function findingKey(finding: { file: string; message: string }): string {
+  return JSON.stringify([finding.file, finding.message]);
+}
+
+function readUpgradeText(path: string): string {
+  return withSpanSync('fs.read', { 'file.path': path }, () => readFileSync(path, 'utf8'));
+}
+
+function upgradeGit(folder: string, args: string[]): string {
+  const result = runGitOutput(folder, ['--literal-pathspecs', ...args]);
+  if (!result.ok) throw new Error(`${folder}:1: git ${args[0]} failed: ${result.output}`);
+  return result.output;
+}
+
+function commitUpgrade(folder: string, catalogue: string, oldLock: string, text: string, upgrades: readonly Upgrade[]): string {
+  const lock = join(folder, PLUGINS_LOCK_FILE);
+  const paths = [...upgrades.map(({ target }) => target.folder), PLUGINS_LOCK_FILE];
+  const files = [...new Set([PLUGINS_LOCK_FILE, ...upgrades.flatMap(({ target }) =>
+    [...readSourceTree(join(folder, target.folder)), ...target.files].map(file => `${target.folder}/${file.path}`))])];
+  if (!ownRepository(folder)) throw new Error(`${folder}:1: the product must have its own Git repository`);
+  const head = upgradeGit(folder, ['rev-parse', 'HEAD']);
+  const checkInputs = (): void => {
+    if (realpathSync(folder) !== folder || !lstatSync(dirname(lock)).isDirectory()
+      || !lstatSync(lock).isFile() || readUpgradeText(lock) !== oldLock
+      || readUpgradeText(join(folder, CATALOGUE)) !== catalogue) {
+      throw new Error(`${lock}:1: the product catalogue or lock changed during preparation`);
+    }
+    for (const { target, digest } of upgrades) {
+      if (!lstatSync(join(folder, 'plugins')).isDirectory() || digest !== sourceTreeDigest(readSourceTree(join(folder, target.folder)))) {
+        throw new Error(`${join(folder, target.folder)}:1: the plugin sources changed during preparation`);
+      }
+    }
+    if (upgradeGit(folder, ['rev-parse', 'HEAD']) !== head
+      || upgradeGit(folder, ['status', '--porcelain', '--untracked-files=all', '--', ...paths]) !== '') {
+      throw new Error(`${lock}:1: commit the pending changes in the selected plugin folders and lock before updating`);
+    }
+  };
+  checkInputs();
+  const staging = mkdtempSync(join(folder, '.madarch-plugin-upgrade-'));
+  const moved: string[] = [];
+  let staged = false;
+  let keepBackup = false;
+  try {
+    withSpanSync('plugin-upgrade.prepare', { 'file.path': staging }, () => {
+      for (const { target } of upgrades) {
+        for (const file of target.files) {
+          const next = join(staging, 'next', target.folder, file.path);
+          mkdirSync(dirname(next), { recursive: true });
+          writeFileSync(next, file.content);
+        }
+        const next = join(staging, 'next', target.folder);
+        if (sourceTreeDigest(readSourceTree(next)) !== sourceTreeDigest(target.files)) {
+          throw new Error(`${next}:1: the prepared files do not match the bundled sources`);
+        }
+      }
+      const nextLock = join(staging, 'next', PLUGINS_LOCK_FILE);
+      mkdirSync(dirname(nextLock), { recursive: true });
+      writeFileSync(nextLock, text, { mode: lstatSync(lock).mode & 0o777 });
+      for (const path of paths) mkdirSync(dirname(join(staging, 'original-files', path)), { recursive: true });
+    });
+    checkInputs();
+    // Move the lock last. Backups are retained until Git has recorded the same sources and lock.
+    for (const path of paths) {
+      renameSync(join(folder, path), join(staging, 'original-files', path));
+      moved.push(path);
+      renameSync(join(staging, 'next', path), join(folder, path));
+    }
+    staged = true;
+    upgradeGit(folder, ['add', '-f', '-A', '--', ...files]);
+    return upgradeGit(folder, ['commit', '--only', '-m', 'Update bundled madarch plugins', '--', ...files]);
+  } catch (error) {
+    const failures: string[] = [];
+    if (moved.length > 0) {
+      const current = runGitOutput(folder, ['rev-parse', 'HEAD']);
+      if (!current.ok || current.output !== head) {
+        keepBackup = true;
+        throw new Error(`${(error as Error).message}; Git HEAD changed. Check the commit and recover the previous files from ${join(staging, 'original-files')}`);
+      }
+    }
+    for (const path of moved.reverse()) {
+      try {
+        const live = join(folder, path);
+        if (lstatSync(live, { throwIfNoEntry: false }) !== undefined) {
+          renameSync(live, join(staging, 'next', path));
+        }
+        renameSync(join(staging, 'original-files', path), live);
+      } catch (failure) {
+        failures.push(`${join(folder, path)}:1: ${(failure as Error).message}`);
+      }
+    }
+    if (staged) {
+      const reset = runGit(folder, ['--literal-pathspecs', 'reset', '--quiet', head, '--', ...files]);
+      if (!reset.ok) failures.push(reset.output);
+    }
+    if (failures.length > 0) {
+      keepBackup = true;
+      throw new Error(`${(error as Error).message}; recovery failed: ${failures.join('\n')}. Review ${staging} before retrying`);
+    }
+    throw error;
+  } finally {
+    if (!keepBackup) withSpanSync('fs.remove', { 'file.path': staging }, () => rmSync(staging, { recursive: true, force: true }));
+  }
+}
+
+function updateBundledPlugins(productFolder: string, catalogue: string, document: Document, context: PluginUpgradeContext): PluginUpgradeResult {
+  const prints: string[] = [];
+  try {
+    const plugins: unknown = document.toJS()?.plugins;
+    if (!Array.isArray(plugins)) return { prints, errors: [] };
+    const folder = realpathSync(productFolder);
+    const path = join(folder, CATALOGUE);
+    const lockPath = join(folder, PLUGINS_LOCK_FILE);
+    if (!lstatSync(productFolder).isDirectory() || !lstatSync(dirname(lockPath)).isDirectory() || !lstatSync(path).isFile()) {
+      throw new Error(`${path}:1: the product path and catalogue for a plugin update must be unlinked`);
+    }
+    const recovery = withSpanSync('fs.readdir', { 'file.path': folder }, () => readdirSync(folder)).find(name => name.startsWith('.madarch-plugin-upgrade-'));
+    if (recovery !== undefined) {
+      throw new Error(`${join(folder, recovery)}:1: inspect the interrupted plugin upgrade and its backup before retrying`);
+    }
+    const stat = lstatSync(lockPath, { throwIfNoEntry: false });
+    if (stat !== undefined && !stat.isFile()) throw new Error(`${lockPath}:1: the lock must be an unlinked file`);
+    const locked = parsePluginLock(stat === undefined ? undefined : readUpgradeText(lockPath), lockPath);
+    if (!locked.ok) throw new Error(`${locked.file}:${locked.line}: ${locked.message}`);
+    const baseline = context.inspect(folder, workingTreeFiles(folder));
+    const findings = new Set(baseline.findings.map(findingKey));
+    const upgrades: Upgrade[] = [];
+    for (const plugin of baseline.plugins?.values() ?? []) {
+      if (bundledPluginById(plugin.id) === undefined) continue;
+      if (plugins.filter(entry => entry?.id === plugin.id).length !== 1) {
+        prints.push(`${path}:${plugin.line}: skipped bundled plugin ${plugin.id}: multiple declarations`);
+        continue;
+      }
+      const lock = locked.entries.find(item => item.id === plugin.id);
+      const match = bundledUpgradeOf(folder, plugin, lock);
+      const location = join(folder, plugin.path ?? 'plugins');
+      if (match.state === 'skipped') prints.push(`${location}:1: skipped bundled plugin ${plugin.id}: ${match.reason}`);
+      if (match.state !== 'previous' || lock === undefined) continue;
+      const proposed = { target: match.target, digest: match.digest, lock };
+      const next = [...upgrades, proposed];
+      let updatedLock: string;
+      try {
+        updatedLock = newLock(locked.text, next, locked.entries, lockPath);
+      } catch (error) {
+        prints.push(`${location}:1: skipped bundled plugin ${plugin.id}: ${(error as Error).message}`);
+        continue;
+      }
+      const incompatible = checkCompatibility(folder, updatedLock, next, findings, context.inspect);
+      if (incompatible.length > 0) {
+        prints.push(`${location}:1: skipped bundled plugin ${plugin.id}: incompatible with this catalogue\n${incompatible.join('\n')}`);
+      } else upgrades.push(proposed);
+    }
+    if (upgrades.length === 0) return { prints, errors: [] };
+    const text = newLock(locked.text, upgrades, locked.entries, lockPath);
+    context.offline(dirname(productFolder), () => {
+      const commit = commitUpgrade(folder, catalogue, locked.text, text, upgrades);
+      for (const { target } of upgrades) {
+        prints.push(`${join(folder, target.folder)}:1: updated bundled plugin ${target.id} and its lock entry`);
+      }
+      prints.push(commit);
+    });
+    return { prints, errors: [] };
+  } catch (error) {
+    return { prints, errors: [(error as Error).message] };
+  }
 }
 
 function extendCatalogueMetadata(path: string, document: Document, catalogue: string): string[] {

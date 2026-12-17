@@ -2762,7 +2762,7 @@ test('a refusal of a plugin closure is worded, and the engine sentence with its 
   const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
   try {
     const refusal = page.container.querySelector('[data-testid="fill-run-stop-refusal"]')?.textContent ?? '';
-    expect(refusal).toContain('нужно согласие человека');
+    expect(refusal).toContain('не совпадает с доверенным');
     // The first line a person reads names no local path and no closure hash.
     expect(refusal).not.toContain(hash);
     expect(refusal).not.toContain('src/plugin/snapshot.ts');
@@ -2775,7 +2775,7 @@ test('a refusal of a plugin closure is worded, and the engine sentence with its 
     // «Результат по видам» words the same refusal: the engine's sentence — the local path and the closure hash — never
     // reaches that row in the open (ALX-3448, item 1).
     const cause = page.container.querySelector('[data-testid="fill-run-group-cause"]')?.textContent ?? '';
-    expect(cause).toContain('нужно согласие человека');
+    expect(cause).toContain('не совпадает с доверенным');
     expect(cause).not.toContain(hash);
     expect(cause).not.toContain('src/plugin/snapshot.ts');
   } finally { await page.close(); }

@@ -38,6 +38,7 @@ import {
   writeFileAtomically,
   updateProductCatalogue,
   type ProductLocation,
+  type PluginUpgradeContext,
   type RepoReport,
 } from './manifest.js';
 import { byCodePoint } from '../model/order.js';
@@ -431,13 +432,17 @@ function productFolder(
 }
 
 /**
- * Updates the starter catalogue in the product's working tree. The server's existing manifest watcher publishes
- * the validated declarations. A product with no catalogue is refused with its path.
+ * Updates recognised bundled plugins before the starter catalogue. The existing manifest owner publishes both.
  */
-export function catalogueUpdateCommand(options: { folder?: string; cwd: string; kindsOnly?: boolean }): LifecycleOutcome {
+export function catalogueUpdateCommand(options: {
+  folder?: string;
+  cwd: string;
+  kindsOnly?: boolean;
+  pluginUpgrade: PluginUpgradeContext;
+}): LifecycleOutcome {
   const place = productFolder(options.folder, options.cwd);
   if ('refused' in place) return refused2([], place.refused);
-  const updated = updateProductCatalogue({ productFolder: place.folder, kindsOnly: options.kindsOnly === true });
+  const updated = updateProductCatalogue({ productFolder: place.folder, kindsOnly: options.kindsOnly, pluginUpgrade: options.pluginUpgrade });
   return { prints: [`folder: ${place.folder}`, ...updated.prints], errors: [...updated.errors], exit: updated.exit };
 }
 

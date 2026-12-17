@@ -7,11 +7,14 @@
  * `catalog.concept-authorities` and `catalog.concept-prefixes` gains both maps with the starter's own words, and a
  * product that declares either map keeps its own entries and gains only the starter's remaining ones.
  */
+import { execFileSync } from 'node:child_process';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { isMap, parseDocument } from 'yaml';
+import { PLUGINS_LOCK_FILE, parsePluginLock } from '../src/plugin/lock.js';
+import { BUNDLED_PLUGINS } from '../src/plugin/bundled.js';
 import { updateProductCatalogue } from '../src/product/manifest.js';
 import { CATALOG_FILES } from '../src/knowledge/catalog-assets.js';
 import { starterFilesFor } from '../src/knowledge/seed.js';
@@ -335,6 +338,86 @@ describe('updating a product catalogue', () => {
       watch?.stop();
       await owner.close();
     }
+  });
+
+  function previousPluginProduct() {
+    const product = seededProduct();
+    const lock = join(product, PLUGINS_LOCK_FILE);
+    const previous = join(import.meta.dir, 'fixtures/plugin-release-917462379');
+    const env = gitEnv(SAMPLE_IDENTITY);
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: product, env, encoding: 'utf8' }).trim();
+    const update = (...args: string[]) => Bun.spawnSync([process.execPath, 'scripts/madarch.ts',
+      'catalogue', 'update', '--product', product, ...args], { env });
+    rmSync(join(product, 'plugins'), { recursive: true });
+    execFileSync('tar', ['-xzf', join(previous, 'plugins.tar.gz'), '-C', product]);
+    const foreign = `  - { id: local-plugin, version: "1.0.0", closure: ${'a'.repeat(64)}, path: plugins/local-plugin } # keep this entry\n`;
+    writeFileSync(lock, readFileSync(join(previous, 'plugins.lock'), 'utf8') + foreign);
+    git('add', '-f', '-A', '--', 'plugins', PLUGINS_LOCK_FILE);
+    git('commit', '-qm', 'Install previous bundle');
+    return { product, lock, foreign, git, update };
+  }
+
+  test.skipIf(process.platform === 'win32')('catalogue update preserves local plugins and unrelated staging and commits only recognized sources and lock', () => {
+    const { product, lock, foreign, git, update } = previousPluginProduct();
+    const plugin = (id: string) => join(product, 'plugins', id);
+    const prompt = join(plugin('agent-fill'), 'prompt.md');
+    writeFileSync(prompt, readFileSync(prompt, 'utf8') + '\nProduct-local task.\n');
+    writeFileSync(join(plugin('glossary'), 'extra.txt'), 'a product-local file');
+    rmSync(plugin('test-quarantine'), { recursive: true });
+    rmSync(plugin('imports'), { recursive: true });
+    symlinkSync(plugin('git'), plugin('imports'), 'dir');
+    writeFileSync(join(product, 'unrelated.txt'), 'staged separately');
+    git('add', '--', 'unrelated.txt');
+    const oldLock = readFileSync(lock, 'utf8');
+    const before = git('rev-parse', 'HEAD');
+    expect(update('--kinds-only').exitCode).toBe(0);
+    expect(readFileSync(lock, 'utf8')).toBe(oldLock);
+    const result = update();
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    for (const id of ['agent-fill', 'glossary', 'test-quarantine', 'imports']) {
+      expect(result.stdout.toString()).toContain(`skipped bundled plugin ${id}`);
+    }
+    expect(readFileSync(prompt, 'utf8')).toEndWith('Product-local task.\n');
+    expect(readFileSync(lock, 'utf8')).toEndWith(foreign);
+    const changed = git('diff', '--name-only', before, 'HEAD').split('\n');
+    expect(changed).toContain(PLUGINS_LOCK_FILE);
+    expect(changed.some(path => path.startsWith('plugins/'))).toBe(true);
+    expect(changed.every(path => path === PLUGINS_LOCK_FILE || /^plugins\/(db-schema|disk|git)\//.test(path))).toBe(true);
+    expect(git('diff', '--cached', '--name-only')).toBe('unrelated.txt');
+
+    const current = parsePluginLock(readFileSync(lock, 'utf8'));
+    const old = parsePluginLock(oldLock);
+    if (!current.ok || !old.ok) throw new Error('Expected valid plugin locks');
+    for (const entry of current.entries) {
+      const bundled = BUNDLED_PLUGINS.find(plugin => plugin.id === entry.id);
+      const changed = ['db-schema', 'disk', 'git'].includes(entry.id);
+      const expected = changed ? bundled?.hash : old.entries.find(held => held.id === entry.id)?.closure;
+      if (expected === undefined) throw new Error(`Missing expected lock for ${entry.id}`);
+      expect(entry.closure).toBe(expected);
+    }
+    const head = git('rev-parse', 'HEAD');
+    expect(update().exitCode).toBe(0);
+    expect(git('rev-parse', 'HEAD')).toBe(head);
+  });
+
+  test.skipIf(process.platform === 'win32')('catalogue update restores plugin files and the lock if the Git commit is refused', () => {
+    const { product, lock, git, update } = previousPluginProduct();
+    const before = git('rev-parse', 'HEAD');
+    const text = readFileSync(lock, 'utf8');
+    const hooks = join(product, '.git', 'hooks');
+    mkdirSync(hooks, { recursive: true });
+    const hook = join(hooks, 'pre-commit');
+    writeFileSync(hook, '#!/bin/sh\nprintf "stop this commit\\n" >&2\nexit 1\n', { mode: 0o755 });
+    const failed = update();
+    expect(failed.exitCode).toBe(1);
+    expect(failed.stderr.toString()).toContain('stop this commit');
+    expect(git('rev-parse', 'HEAD')).toBe(before);
+    expect(git('status', '--porcelain')).toBe('');
+    expect(readFileSync(lock, 'utf8')).toBe(text);
+    rmSync(hook);
+    const retried = update();
+    expect(retried.exitCode, retried.stderr.toString()).toBe(0);
+    expect(git('rev-list', '--count', `${before}..HEAD`)).toBe('1');
   });
 
   test('updates a known kind when catalogue metadata already declares all starter entries', () => {

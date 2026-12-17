@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { closureOf, type Closure } from '../src/plugin/closure.js';
@@ -9,6 +9,8 @@ import { closureTrustProblem, isReleaseClosure } from '../src/plugin/snapshot.js
 import { RELEASE_CLOSURE_HASHES, SUPERSEDED_CLOSURE_HASHES } from '../src/plugin/release-closures.js';
 import { closureOptionsFor, lockedClosureOf } from '../src/plugin/dependency-store.js';
 import { parsePluginLock } from '../src/plugin/lock.js';
+import predecessors from '../src/plugin/bundled-predecessors.json';
+import { readSourceTree, sourceTreeDigest } from '../src/plugin/source-tree.js';
 import { PluginHost } from '../src/plugin/host.js';
 import { PROTOCOL_VERSION } from '../src/plugin/protocol.js';
 import { checkCgroupDelegation, cgroupParent } from '../src/plugin/cgroup.js';
@@ -33,6 +35,25 @@ function lockOf(product: string) {
   if (!lock.ok) throw new Error(lock.message);
   return lock.entries;
 }
+
+test('the captured release fixture contains exactly the source trees and locks recorded for migration', () => {
+  const root = mkdtempSync(join(tmpdir(), 'madarch-captured-release-'));
+  try {
+    const source = previous;
+    const recorded = predecessors['917462379'];
+    execFileSync('tar', ['-xzf', join(source, 'plugins.tar.gz'), '-C', root]);
+    const file = join(source, 'plugins.lock');
+    const lock = parsePluginLock(readFileSync(file, 'utf8'), file);
+    if (!lock.ok) throw new Error(`${file}:${lock.line}: ${lock.message}`);
+    expect(readdirSync(root)).toEqual(['plugins']);
+    expect(readdirSync(join(root, 'plugins')).sort()).toEqual(recorded.map(entry => entry.id).sort());
+    expect(lock.entries.map(({ id, path, version, closure }) => ({
+      id, path, version, closure, digest: sourceTreeDigest(readSourceTree(join(root, path))),
+    }))).toEqual(recorded);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 test('a release upgrade merges previous plugin sources and lock while preserving local edits and exact approvals', async () => {
   const root = mkdtempSync(join(tmpdir(), 'madarch-plugin-release-upgrade-'));
@@ -59,7 +80,7 @@ test('a release upgrade merges previous plugin sources and lock while preserving
     const oldDisk = oldLock.find(entry => entry.id === 'disk')!;
     const diskFolder = join(product, oldDisk.path);
     const diskMain = join(diskFolder, 'main.ts');
-    expect(() => lockedClosureOf(diskFolder, oldDisk, store)).toThrow('merge the matching plugin sources');
+    expect(() => lockedClosureOf(diskFolder, oldDisk, store)).toThrow('Merge the matching plugin sources');
 
     // Make a release commit from the previous tree and update its shipped sources and lock together.
     const seeded = join(root, 'new-release');
@@ -98,7 +119,7 @@ test('a release upgrade merges previous plugin sources and lock while preserving
     git('-c', 'commit.gpgsign=false', 'merge', '--quiet', '--no-edit', 'bundled-update');
     expect(readFileSync(diskMain, 'utf8')).toBe(addEdit(bundledDisk));
     expect(lockOf(product)).toEqual(newLock);
-    expect(() => lockedClosureOf(diskFolder, newDisk, store)).toThrow('needs a person\'s approval');
+    expect(() => lockedClosureOf(diskFolder, newDisk, store)).toThrow('the sources and lock disagree');
     const edited = closureOf(diskFolder, closureOptionsFor(diskFolder, store));
     await expect(host(edited).open()).rejects.toMatchObject({ code: 'needs-approval' });
 
@@ -110,7 +131,7 @@ test('a release upgrade merges previous plugin sources and lock while preserving
     const originalSource = readFileSync(probe, 'utf8');
     writeFileSync(probe, originalSource + '\n// A new third-party revision\n');
     const changed = closureOf(thirdParty);
-    expect(() => lockedClosureOf(thirdParty, { id: 'plugin-probe', closure: original.hash }, store)).toThrow('approval');
+    expect(() => lockedClosureOf(thirdParty, { id: 'plugin-probe', closure: original.hash }, store)).toThrow('the sources and lock disagree');
     const refreshed = lockedClosureOf(thirdParty, { id: 'plugin-probe', closure: changed.hash }, store);
     await expect(host(refreshed, [...RELEASE_CLOSURE_HASHES, original.hash]).open()).rejects.toMatchObject({ code: 'needs-approval' });
     const approved = [...RELEASE_CLOSURE_HASHES, changed.hash];

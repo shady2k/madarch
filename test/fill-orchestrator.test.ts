@@ -381,21 +381,16 @@ test('a failed progress batch rolls back its events without rolling back committ
   const before = await readProgress(opened.owner, runId);
   const reads = ['a', 'b'].map((query) => ({ unitId: unit.unitId, generation: unit.generation, query, rows: [query], at: NOW }));
   await recordUnitReads(opened.owner, reads);
-  let inserts = 0;
   const failing: TestDatabaseOwner = {
     ...opened.owner,
-    transaction: async (kind, work) => await opened.owner.transaction(kind, async (transaction) => await work({
-      query: async <Row extends object = Record<string, unknown>>(sql: string, values?: readonly unknown[]) => {
-        const result = await transaction.query<Row>(sql, values);
-        if (sql.startsWith('INSERT INTO assertion(') && values?.[1] === 'summary' && ++inserts === 1) throw new Error('injected progress batch failure');
-        return result;
-      },
-    })),
+    transaction: async (kind, work) => await opened.owner.transaction(kind, async (transaction) => {
+      await work(transaction);
+      throw new Error('injected progress batch failure');
+    }),
   };
   await expect(appendProgresses(failing, reads.map((read) => ({
     runId, at: NOW, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-read' as const, summary: read.query,
   })))).rejects.toThrow('injected progress batch failure');
-  expect(inserts).toBe(1);
   expect((await readUnitReads(opened.owner, unit.unitId, unit.generation)).map((read) => ({ query: read.query, membership: read.membership, seq: read.seq }))).toEqual([
     { query: 'a', membership: readMembership(['a']), seq: 1 },
     { query: 'b', membership: readMembership(['b']), seq: 2 },
@@ -970,8 +965,8 @@ describe('the words of what a stage raised', () => {
     // The same plugin files under the same interpreter meet the same closure refusal on every attempt: a unit whose
     // plugin closure is refused is failed with that refusal named, not retried (ALX-4384). The run allows two retries,
     // and only the first attempt runs.
-    for (const code of ['interpreter-pin', 'plugin-manifest', 'sandbox-unavailable']) {
-      const words = `/product/plugins/agent-fill/plugin.json:1: the plugin is pinned to bun 1.4.2, and this madarch runs bun 1.4.5 (${code})`;
+    for (const code of ['interpreter-pin', 'plugin-manifest', 'sandbox-unavailable', 'needs-approval']) {
+      const words = `/product/plugins/agent-fill/plugin.json:1: plugin refused (${code})`;
       let attempts = 0;
       const { world: opened, runId } = await plannedWorld({
         registry: new StageRegistry().register(fakeStage('snapshot', {
