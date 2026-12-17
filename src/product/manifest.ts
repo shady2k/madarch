@@ -26,13 +26,15 @@
  */
 import { basename, dirname, join, resolve } from 'node:path';
 import { withSpanSync } from '../obs/trace.js';
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { porcelainStatus, runGit, sameFolder, type GitEnv } from './git.js';
-import { isMap, isScalar, isSeq, parseDocument, YAMLSeq, type Document, type Node, type YAMLMap } from 'yaml';
+import { isMap, isScalar, isSeq, parseDocument, YAMLMap, YAMLSeq, type Document, type Node } from 'yaml';
 import { MANIFEST_CONTRACT } from '../graph/manifest-contract.js';
 import { withAssertionContract } from '../graph/system-contract.js';
 import { CATALOG_FILES } from '../knowledge/catalog-assets.js';
+import { workingTreeFiles } from '../plugin/product-files.js';
+import { kindDeclarationAtPath } from './manifest/paths.js';
 import { byCodePoint } from '../model/order.js';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
@@ -955,40 +957,27 @@ const PROTECTED_KIND_NAMES: ReadonlySet<string> = new Set(
   withAssertionContract(MANIFEST_CONTRACT).vertex.map(kind => kind.name),
 );
 
-/** Resolves all kind names declared in the product or provided by the engine contract. */
-function declaredProductKinds(folder: string, document: Document): ReadonlySet<string> {
+/** Resolves all kind names declared in `madarch/kinds` or provided by the engine contract. */
+function declaredProductKinds(folder: string): ReadonlySet<string> {
   const kinds = new Set<string>(PROTECTED_KIND_NAMES);
-  const inlineKinds = document.get('kinds', true);
-  if (isMap(inlineKinds)) {
-    for (const item of inlineKinds.items) kinds.add(String(item.key));
-  }
-  const kindsRoot = join(folder, 'madarch/kinds');
-  if (!existsSync(kindsRoot)) return kinds;
-  const entriesIn = (dir: string) => withSpanSync('fs.readdir', { 'file.path': dir }, (span) => {
-    const entries = readdirSync(dir, { withFileTypes: true });
-    span.setAttribute('file.entries', entries.length);
-    return entries;
-  });
-  for (const area of entriesIn(kindsRoot)) {
-    if (!area.isDirectory()) continue;
-    const areaFolder = join(kindsRoot, area.name);
-    for (const subgroup of entriesIn(areaFolder)) {
-      if (!subgroup.isDirectory()) continue;
-      const subgroupFolder = join(areaFolder, subgroup.name);
-      for (const entry of entriesIn(subgroupFolder)) {
-        if (!entry.name.endsWith('.yaml') || entry.name === '.yaml') continue;
-        const kindPath = join(subgroupFolder, entry.name);
-        try {
-          if (withSpanSync('fs.stat', { 'file.path': kindPath }, () => statSync(kindPath).isFile())) {
-            kinds.add(entry.name.slice(0, -'.yaml'.length));
-          }
-        } catch {
-          // Ignore unreadable or broken entries; manifest validation reports them independently.
-        }
-      }
-    }
+  for (const path of workingTreeFiles(folder).filesBelow('madarch/kinds')) {
+    const declaration = kindDeclarationAtPath(path);
+    if (declaration !== undefined) kinds.add(declaration.name);
   }
   return kinds;
+}
+
+/** Treats an omitted key or YAML null (`Scalar { value: null }`) uniformly as unpopulated. */
+function isEmptyYamlNode(node: unknown): boolean {
+  return node === undefined || node === null || (isScalar(node) && node.value === null);
+}
+
+function hasMapRoot(document: Document): boolean {
+  return isEmptyYamlNode(document.contents) || isMap(document.contents);
+}
+
+function ensureMapRoot(document: Document): void {
+  if (!isMap(document.contents)) document.contents = new YAMLMap();
 }
 
 /** Clones a starter edge entry and drops endpoint kinds absent from the target product. */
@@ -1062,86 +1051,89 @@ function inspectStarterKinds(folder: string): {
 }
 
 /**
- * Adds missing starter `catalog.relations` and `edges` entries needed by active starter kinds without touching
+ * Reconciles missing starter `catalog.relations` and `edges` entries into `document` in memory without touching
  * user-declared entries, unrelated rules, or the concept-id registry (safe under `--kinds-only`).
  */
-function writeKindDependencies(
+function prepareKindDependencies(
   folder: string,
   catalogPath: string,
   document: Document,
   starterCatalogue: string,
   referencedRelations: readonly string[],
-): { readonly prints: string[]; readonly errors: string[]; readonly blocked: boolean } {
-  if (referencedRelations.length === 0) return { prints: [], errors: [], blocked: false };
-  const starter = parseDocument(starterCatalogue);
-  const starterRelations = new Map<string, Node>();
-  const rawStarterRelations = starter.getIn(['catalog', 'relations'], true);
-  if (isMap(rawStarterRelations)) {
-    for (const item of rawStarterRelations.items) {
-      if (item.value !== null && item.value !== undefined) starterRelations.set(String(item.key), item.value as Node);
-    }
-  }
-  const starterEdges: YAMLMap[] = [];
-  const rawStarterEdges = starter.get('edges', true);
-  if (isSeq(rawStarterEdges)) {
-    for (const item of rawStarterEdges.items) {
-      if (isMap(item) && typeof item.get('name') === 'string') starterEdges.push(item);
-    }
-  }
-
-  const referencedSet = new Set(referencedRelations);
-  const catalogSection = document.getIn(['catalog'], true);
-  const existingRelations = document.getIn(['catalog', 'relations'], true);
-  const canWriteRelations = (catalogSection === undefined || catalogSection === null || isMap(catalogSection))
-    && (existingRelations === undefined || existingRelations === null || isMap(existingRelations));
-  const heldRelations = isMap(existingRelations)
-    ? new Set(existingRelations.items.map(item => String(item.key)))
-    : new Set<string>();
-  const missingRelations = canWriteRelations
-    ? referencedRelations.filter(name => !heldRelations.has(name) && starterRelations.has(name))
-    : [];
-
-  const existingEdges = document.get('edges', true);
-  const canWriteEdges = existingEdges === undefined || existingEdges === null || isSeq(existingEdges);
-  const heldEdges = isSeq(existingEdges)
-    ? new Set(existingEdges.items.flatMap(item => isMap(item) && typeof item.get('name') === 'string' ? [String(item.get('name'))] : []))
-    : new Set<string>();
-  const candidateEdges = canWriteEdges
-    ? starterEdges.filter(edge => {
-        const name = String(edge.get('name'));
-        return referencedSet.has(name) && !heldEdges.has(name);
-      })
-    : [];
-  const productKinds = candidateEdges.length > 0 ? declaredProductKinds(folder, document) : new Set<string>();
-  const edgesToAdd = candidateEdges
-    .map(edge => ({ name: String(edge.get('name')), node: filterStarterEdge(document, edge, productKinds) }))
-    .filter((entry): entry is { name: string; node: YAMLMap } => entry.node !== undefined);
-
-  if (missingRelations.length === 0 && edgesToAdd.length === 0) {
-    return { prints: [], errors: [], blocked: false };
-  }
-
-  const entryAtPath = () => withSpanSync('fs.stat', { 'file.path': catalogPath }, () => lstatSync(catalogPath, { throwIfNoEntry: false }));
-  const ownDirectory = () => realpathSync(dirname(catalogPath)) === dirname(catalogPath);
-  const readBytes = () => withSpanSync('fs.read', { 'file.path': catalogPath }, (span) => {
-    const bytes = readFileSync(catalogPath);
-    span.setAttribute('file.bytes', bytes.length);
-    return bytes;
-  });
-
+): { readonly prints: string[]; readonly errors: string[]; readonly blocked: boolean; readonly changed: boolean } {
+  if (referencedRelations.length === 0) return { prints: [], errors: [], blocked: false, changed: false };
   try {
-    const entry = entryAtPath();
-    if (entry === undefined || !entry.isFile() || !ownDirectory()) {
+    const starter = parseDocument(starterCatalogue);
+    const starterRelations = new Map<string, Node>();
+    const rawStarterRelations = starter.getIn(['catalog', 'relations'], true);
+    if (isMap(rawStarterRelations)) {
+      for (const item of rawStarterRelations.items) {
+        if (item.value !== null && item.value !== undefined) starterRelations.set(String(item.key), item.value as Node);
+      }
+    }
+    const starterEdges: YAMLMap[] = [];
+    const rawStarterEdges = starter.get('edges', true);
+    if (isSeq(rawStarterEdges)) {
+      for (const item of rawStarterEdges.items) {
+        if (isMap(item) && typeof item.get('name') === 'string') starterEdges.push(item);
+      }
+    }
+
+    const referencedSet = new Set(referencedRelations);
+    const rootOk = hasMapRoot(document);
+    const catalogSection = rootOk && isMap(document.contents) ? document.get('catalog', true) : undefined;
+    const canWriteCatalog = rootOk && (isEmptyYamlNode(catalogSection) || isMap(catalogSection));
+    const existingRelations = isMap(catalogSection) ? catalogSection.get('relations', true) : undefined;
+    const canWriteRelations = canWriteCatalog && (isEmptyYamlNode(existingRelations) || isMap(existingRelations));
+    const heldRelations = isMap(existingRelations)
+      ? new Set(existingRelations.items.map(item => String(item.key)))
+      : new Set<string>();
+    const neededRelations = referencedRelations.filter(name => starterRelations.has(name));
+    const missingRelations = canWriteRelations
+      ? neededRelations.filter(name => !heldRelations.has(name))
+      : neededRelations;
+    if (!canWriteRelations && missingRelations.length > 0) {
       return {
-        prints: [`${catalogPath}:1: skipped catalogue update: declaration or its directory is linked or is not a regular file`],
+        prints: [`${catalogPath}:1: skipped catalogue update: catalog or catalog.relations is not a YAML mapping`],
         errors: [],
         blocked: true,
+        changed: false,
       };
     }
-    const heldBytes = readBytes();
 
-    for (const name of missingRelations) {
-      document.setIn(['catalog', 'relations', name], starterNode(document, starterRelations.get(name)!));
+    const existingEdges = rootOk && isMap(document.contents) ? document.get('edges', true) : undefined;
+    const canWriteEdges = rootOk && (isEmptyYamlNode(existingEdges) || isSeq(existingEdges));
+    const heldEdges = isSeq(existingEdges)
+      ? new Set(existingEdges.items.flatMap(item => isMap(item) && typeof item.get('name') === 'string' ? [String(item.get('name'))] : []))
+      : new Set<string>();
+    const candidateEdges = starterEdges.filter(edge => {
+      const name = String(edge.get('name'));
+      return referencedSet.has(name) && !heldEdges.has(name);
+    });
+    const productKinds = candidateEdges.length > 0 ? declaredProductKinds(folder) : new Set<string>();
+    const edgesToAdd = candidateEdges
+      .map(edge => ({ name: String(edge.get('name')), node: filterStarterEdge(document, edge, productKinds) }))
+      .filter((entry): entry is { name: string; node: YAMLMap } => entry.node !== undefined);
+    if (!canWriteEdges && edgesToAdd.length > 0) {
+      return {
+        prints: [`${catalogPath}:1: skipped catalogue update: edges is not a YAML sequence`],
+        errors: [],
+        blocked: true,
+        changed: false,
+      };
+    }
+
+    if (missingRelations.length === 0 && edgesToAdd.length === 0) {
+      return { prints: [], errors: [], blocked: false, changed: false };
+    }
+
+    ensureMapRoot(document);
+    if (missingRelations.length > 0) {
+      if (!isMap(document.get('catalog', true))) document.set('catalog', new YAMLMap());
+      if (!isMap(document.getIn(['catalog', 'relations'], true))) document.setIn(['catalog', 'relations'], new YAMLMap());
+      for (const name of missingRelations) {
+        document.setIn(['catalog', 'relations', name], starterNode(document, starterRelations.get(name)!));
+      }
     }
     if (edgesToAdd.length > 0) {
       const targetSeq = isSeq(existingEdges) ? existingEdges : new YAMLSeq();
@@ -1149,19 +1141,6 @@ function writeKindDependencies(
       if (!isSeq(existingEdges)) document.set('edges', targetSeq);
     }
 
-    const written = document.toString({ lineWidth: 0 });
-    const updated = writeFileAtomically(catalogPath, written, entry.mode & 0o777, temporary => {
-      if (entryAtPath()?.isFile() !== true || !ownDirectory() || !readBytes().equals(heldBytes)) return false;
-      withSpanSync('fs.rename', { 'file.path': catalogPath }, () => renameSync(temporary, catalogPath));
-      return true;
-    });
-    if (!updated) {
-      return {
-        prints: [`${catalogPath}:1: skipped catalogue update: declaration changed during the update`],
-        errors: [],
-        blocked: true,
-      };
-    }
     return {
       prints: [
         ...missingRelations.map(name => `madarch/catalog.yaml: declares relation ${name} now`),
@@ -1169,35 +1148,23 @@ function writeKindDependencies(
       ],
       errors: [],
       blocked: false,
+      changed: true,
     };
   } catch (error) {
     return {
       prints: [],
       errors: [`${catalogPath}:1: could not update catalogue dependencies: ${(error as Error).message}`],
       blocked: true,
+      changed: false,
     };
   }
 }
 
-/** Replaces only known starter bytes after ensuring needed relations and edges exist in `madarch/catalog.yaml`. */
-function updateStarterKinds(
-  productFolder: string,
-  document: Document,
-  starterCatalogue: string,
-): Pick<CatalogueUpdateResult, 'prints' | 'errors'> {
-  const folder = realpathSync(productFolder);
-  const catalogPath = join(folder, 'madarch/catalog.yaml');
-  const inspected = inspectStarterKinds(folder);
-  const prints = [...inspected.prints];
-  const errors = [...inspected.errors];
-
-  const referencedRelations = referencedKindRelations(inspected.activeSources);
-  const dependencies = writeKindDependencies(folder, catalogPath, document, starterCatalogue, referencedRelations);
-  prints.push(...dependencies.prints);
-  errors.push(...dependencies.errors);
-  if (dependencies.blocked) return { prints, errors };
-
-  for (const update of inspected.updates) {
+/** Atomically writes queued starter kind updates, guarding each file against concurrent edits and symlinks. */
+function applyStarterKindUpdates(updates: readonly PendingStarterKindUpdate[]): Pick<CatalogueUpdateResult, 'prints' | 'errors'> {
+  const prints: string[] = [];
+  const errors: string[] = [];
+  for (const update of updates) {
     const entryAtPath = () => withSpanSync('fs.stat', { 'file.path': update.path }, () => lstatSync(update.path, { throwIfNoEntry: false }));
     const ownDirectory = () => realpathSync(dirname(update.path)) === dirname(update.path);
     const read = () => withSpanSync('fs.read', { 'file.path': update.path }, (span) => {
@@ -1315,46 +1282,129 @@ export function updateProductCatalogue(options: {
   readonly catalogue?: string;
   readonly kindsOnly?: boolean;
 }): CatalogueUpdateResult {
-  const path = join(options.productFolder, 'madarch/catalog.yaml');
-  if (!existsSync(path)) return { prints: [], errors: [`${path}: the product has no manifest, so there is no catalogue to update`], exit: 2 };
-  const source = withSpanSync('fs.read', { 'file.path': path }, (span) => {
-    const text = readFileSync(path, 'utf8');
-    span.setAttribute('file.bytes', Buffer.byteLength(text));
-    return text;
+  const rawPath = join(options.productFolder, 'madarch/catalog.yaml');
+  let rawEntry;
+  try {
+    rawEntry = withSpanSync('fs.stat', { 'file.path': rawPath }, () => lstatSync(rawPath, { throwIfNoEntry: false }));
+  } catch (error) {
+    return { prints: [], errors: [`${rawPath}:1: could not update the catalogue: ${(error as Error).message}`], exit: 1 };
+  }
+  if (rawEntry === undefined) {
+    return { prints: [], errors: [`${rawPath}: the product has no manifest, so there is no catalogue to update`], exit: 2 };
+  }
+
+  const folder = realpathSync(options.productFolder);
+  const catalogPath = join(folder, 'madarch/catalog.yaml');
+  const entryAtPath = () => withSpanSync('fs.stat', { 'file.path': catalogPath }, () => lstatSync(catalogPath, { throwIfNoEntry: false }));
+  const ownDirectory = () => realpathSync(dirname(catalogPath)) === dirname(catalogPath);
+  const readCatalogBytes = () => withSpanSync('fs.read', { 'file.path': catalogPath }, (span) => {
+    const bytes = readFileSync(catalogPath);
+    span.setAttribute('file.bytes', bytes.length);
+    return bytes;
   });
-  const document = parseDocument(source);
-  if (document.errors.length > 0) return { prints: [], errors: [`${path}: ${document.errors[0]!.message}`], exit: 2 };
-  const prints = options.kindsOnly === true ? []
-    : extendCatalogueMetadata(path, document, options.catalogue ?? CATALOG_FILES['catalog.yaml']!);
-  const kinds = updateStarterKinds(options.productFolder, document, options.catalogue ?? CATALOG_FILES['catalog.yaml']!);
-  prints.push(...kinds.prints);
-  if (prints.length === 0 && kinds.errors.length === 0) {
+
+  const initialEntry = entryAtPath();
+  if (initialEntry === undefined) {
+    return { prints: [], errors: [`${catalogPath}: the product has no manifest, so there is no catalogue to update`], exit: 2 };
+  }
+  if (!initialEntry.isFile() || !ownDirectory()) {
+    return {
+      prints: [`${catalogPath}:1: skipped catalogue update: declaration or its directory is linked or is not a regular file`],
+      errors: [],
+      exit: 0,
+    };
+  }
+
+  let heldBytes: Buffer;
+  try {
+    heldBytes = readCatalogBytes();
+  } catch (error) {
+    return { prints: [], errors: [`${catalogPath}:1: could not update the catalogue: ${(error as Error).message}`], exit: 1 };
+  }
+  const document = parseDocument(heldBytes.toString('utf8'));
+  if (document.errors.length > 0) return { prints: [], errors: [`${catalogPath}: ${document.errors[0]!.message}`], exit: 2 };
+
+  const starterCatalogue = options.catalogue ?? CATALOG_FILES['catalog.yaml']!;
+  const metadataPrints = options.kindsOnly === true ? [] : collectCatalogueMetadataChanges(document, starterCatalogue);
+  const inspected = inspectStarterKinds(folder);
+  const dependencies = prepareKindDependencies(
+    folder,
+    catalogPath,
+    document,
+    starterCatalogue,
+    referencedKindRelations(inspected.activeSources),
+  );
+
+  const prints = [...inspected.prints];
+  const errors = [...inspected.errors, ...dependencies.errors];
+  if (dependencies.blocked) {
+    prints.push(...dependencies.prints);
+    return { prints, errors, exit: errors.length === 0 ? 0 : 1 };
+  }
+
+  if (metadataPrints.length > 0 || dependencies.changed) {
+    // Serialize metadata and dependency updates together once and compare against the bytes read before parsing.
+    const written = document.toString({ lineWidth: 0 });
+    try {
+      const updated = writeFileAtomically(catalogPath, written, initialEntry.mode & 0o777, temporary => {
+        if (entryAtPath()?.isFile() !== true || !ownDirectory() || !readCatalogBytes().equals(heldBytes)) return false;
+        withSpanSync('fs.rename', { 'file.path': catalogPath }, () => renameSync(temporary, catalogPath));
+        return true;
+      });
+      if (!updated) {
+        prints.push(`${catalogPath}:1: skipped catalogue update: declaration changed during the update`);
+        return { prints, errors, exit: errors.length === 0 ? 0 : 1 };
+      }
+      prints.unshift(...metadataPrints);
+      prints.push(...dependencies.prints);
+    } catch (error) {
+      errors.push(`${catalogPath}:1: could not update the catalogue: ${(error as Error).message}`);
+      return { prints, errors, exit: 1 };
+    }
+  } else if (inspected.updates.length > 0) {
+    try {
+      if (entryAtPath()?.isFile() !== true || !ownDirectory() || !readCatalogBytes().equals(heldBytes)) {
+        prints.push(`${catalogPath}:1: skipped catalogue update: declaration changed during the update`);
+        return { prints, errors, exit: errors.length === 0 ? 0 : 1 };
+      }
+    } catch (error) {
+      errors.push(`${catalogPath}:1: could not update the catalogue: ${(error as Error).message}`);
+      return { prints, errors, exit: 1 };
+    }
+  }
+
+  const applied = applyStarterKindUpdates(inspected.updates);
+  prints.push(...applied.prints);
+  errors.push(...applied.errors);
+
+  if (prints.length === 0 && errors.length === 0) {
     prints.push(options.kindsOnly === true ? 'Starter kind declarations: nothing changed'
       : 'madarch/catalog.yaml: every starter rule is declared; nothing changed');
   }
-  return { prints, errors: kinds.errors, exit: kinds.errors.length === 0 ? 0 : 1 };
+  return { prints, errors, exit: errors.length === 0 ? 0 : 1 };
 }
 
-function extendCatalogueMetadata(path: string, document: Document, catalogue: string): string[] {
+function collectCatalogueMetadataChanges(document: Document, catalogue: string): string[] {
+  if (!hasMapRoot(document)) return [];
+  const problemsNode = isMap(document.contents) ? document.get('problems', true) : undefined;
+  const canWriteProblems = isEmptyYamlNode(problemsNode) || isMap(problemsNode);
+  const rulesNode = isMap(problemsNode) ? problemsNode.get('rules', true) : undefined;
+  const canWriteRules = canWriteProblems && (isEmptyYamlNode(rulesNode) || isMap(rulesNode));
   const rules = starterRules(catalogue);
-  const declared = document.getIn(['problems', 'rules']);
-  const held = isMap(declared) ? new Set(declared.items.map(item => String(item.key))) : new Set<string>();
-  const missing = Object.keys(rules).filter(id => !held.has(id)).sort(byCodePoint);
+  const declared = isMap(rulesNode) ? rulesNode : undefined;
+  const held = declared !== undefined ? new Set(declared.items.map(item => String(item.key))) : new Set<string>();
+  const missing = canWriteRules ? Object.keys(rules).filter(id => !held.has(id)).sort(byCodePoint) : [];
   const registry = writeRegistry(document, starterRegistry(catalogue));
-  for (const id of missing) {
-    // The starter writes a rule as one flow line, and so does the update.
-    const node = document.createNode(rules[id]);
-    if (isMap(node)) node.flow = true;
-    document.setIn(['problems', 'rules', id], node);
-  }
-  // The rules are written as one flow line each and the registry as the starter writes it, so the document is
-  // serialized without wrapping: a long line the product already holds stays the one line it is.
-  if (missing.length > 0 || registry.length > 0) {
-    const written = document.toString({ lineWidth: 0 });
-    withSpanSync('fs.write', { 'file.path': path }, (span) => {
-      writeFileSync(path, written, 'utf8');
-      span.setAttribute('file.bytes', Buffer.byteLength(written));
-    });
+  if (missing.length > 0) {
+    ensureMapRoot(document);
+    if (!isMap(document.get('problems', true))) document.set('problems', new YAMLMap());
+    if (!isMap(document.getIn(['problems', 'rules'], true))) document.setIn(['problems', 'rules'], new YAMLMap());
+    for (const id of missing) {
+      // The starter writes a rule as one flow line, and so does the update.
+      const node = document.createNode(rules[id]);
+      if (isMap(node)) node.flow = true;
+      document.setIn(['problems', 'rules', id], node);
+    }
   }
   return [...missing.map(id => `madarch/catalog.yaml: declares ${id} now`), ...registry];
 }
