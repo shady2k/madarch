@@ -124,7 +124,7 @@ export interface AcpAdapterCatalogueEntry {
 
 const CODEX_ADAPTER_VERSION = '2.2.2';
 const CLAUDE_ADAPTER_VERSION = '0.93.0';
-const OMP_ADAPTER_VERSION = '18.12.6';
+const OMP_ADAPTER_VERSION = '18.13.2';
 
 /** The agents the fill considers, in the order a report lists them. */
 export const ACP_ADAPTERS: readonly AcpAdapterCatalogueEntry[] = [
@@ -228,9 +228,9 @@ export const ACP_ADAPTERS: readonly AcpAdapterCatalogueEntry[] = [
       kind: 'npm',
       package: '@oh-my-pi/pi-coding-agent',
       version: OMP_ADAPTER_VERSION,
-      unpackedBytes: 49_180_942,
-      installedBytes: 1_040_656_290,
-      sizeEvidence: 'measured with du -sb on the installed tree on the SkyPilot pod on 2026-10-23 (madarch-m38l.4): 1 040 656 290 B; the registry reports 49 180 942 B unpacked for the package alone. The program starts with #!/usr/bin/env bun, so the machine needs bun on PATH',
+      unpackedBytes: 50_022_292,
+      installedBytes: 1_800_539_564,
+      sizeEvidence: 'Linux x64, npm 11.19.1, 2026-12-17: du -sb measured 1 800 539 564 B in node_modules; the npm registry reports 50 022 292 B unpacked for the package alone. The program starts with #!/usr/bin/env bun, so the machine needs bun on PATH.',
     },
     login: {
       kind: 'none',
@@ -242,7 +242,7 @@ export const ACP_ADAPTERS: readonly AcpAdapterCatalogueEntry[] = [
       environment: ['ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL', 'OPENAI_API_KEY', 'OPENAI_BASE_URL', 'OPENROUTER_API_KEY',
         'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GIGACHAT_CREDENTIALS', 'GIGACHAT_SCOPE'],
     },
-    evidence: 'Measured on the pod: omp 18.12.6 installed from npm answers an initialize handshake with protocolVersion 1 (omp 18.10.4 on the owner\'s machine the same); `omp --help` names `acp  Run omp as an ACP (Agent Client Protocol) server over stdio`. omp is not in the ACP registry.',
+    evidence: '2026-12-17: npm installed omp 18.13.2, the newest stable version compatible with Bun 1.4.2. On Linux with Bun 1.4.2, the production bwrap profile passed ACP initialize (protocol 1, loadSession) and ran the compiled madarch CLI through its shell using a local fixture provider.',
   },
   {
     id: 'opencode',

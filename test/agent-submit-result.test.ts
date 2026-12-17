@@ -50,6 +50,26 @@ function setup(extra: Partial<AgentSubmissionHost> = {}) {
 }
 
 describe('submit_result commits a batch before its ack', () => {
+  test('a rejected row with an end leaves accepted facts and the unit open for correction', async () => {
+    const ends: unknown[] = [];
+    const { submission, committed } = setup({
+      durableBatches: true,
+      async commit(operation, batch) {
+        committed.push(operation);
+        ends.push(batch?.end);
+        return { receipt: String(committed.length), written: operation.vertices?.length ?? 0, duplicate: false, items: batch?.items };
+      },
+    });
+    const result = await submission.submit({ vertices: [vertex, { ...vertex, kind: 'other' }], end: { state: 'complete' } });
+    expect(result.answer).toMatchObject({ committed: 1, items: [{ status: 'accepted' }, { status: 'rejected' }] });
+    expect(ends).toEqual([undefined]);
+    expect(submission.read().vertices).toHaveLength(1);
+    const factId = (result.answer as { items: { factId: string }[] }).items[1]!.factId;
+    const corrected = { ...vertex, key: { id: 'b' }, factId };
+    await submission.submit({ vertices: [corrected] });
+    await submission.submit({ end: { state: 'complete' } });
+    expect(ends[2]).toEqual({ state: 'complete' });
+  });
   test('the ack is written only after the writer committed, and the batch reads back at once', async () => {
     const { submission, order, committed } = setup();
     const answer = await submission.submit({ vertices: [vertex] });

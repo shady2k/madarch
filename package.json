@@ -2,7 +2,7 @@
   "name": "madarch",
   "private": true,
   "type": "module",
-  "packageManager": "bun@1.4.2",
+  "packageManager": "bun@1.4.5",
   "scripts": {
     "check": "tsc --noEmit && bun run check:architecture && bun run check:ui && bun run check:i18n && bun run check:catalog && bun run check:concept-ids && bun run check:workflows && bun run check:slow-tests && bun run check:quarantine && bun run check:tests && bun run check:sql-budget && bun run check:authorization && bun run check:neutrality",
     "check:architecture": "bun scripts/check-architecture.ts",
@@ -63,7 +63,7 @@
     "@agentclientprotocol/codex-acp": "2.2.2",
     "@happy-dom/global-registrator": "20.14.5",
     "@swc/core": "1.16.21",
-    "@types/bun": "1.4.2",
+    "@types/bun": "1.4.5",
     "@types/pg": "^8.23.1",
     "debug": "^4.4.3",
     "dependency-cruiser": "18.7.1",

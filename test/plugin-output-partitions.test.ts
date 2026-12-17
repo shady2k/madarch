@@ -14,7 +14,7 @@ import { runPublishedFixtureFill as runFill } from './fill-publication-fixture.j
 import { sha256Hex } from '../src/graph/digest.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
 import { bindTestWriteCapability } from './write-capability-fixture.js';
-import { readProgress } from '../src/graph/fill-orchestration.js';
+import { readProgress, readRunListFacts, readRunPublicationTotals } from '../src/graph/fill-orchestration.js';
 import { readKindAssertions } from '../src/graph/records.js';
 import { readProducerOutcomes } from '../src/graph/producer-outcomes.js';
 import { successfulPluginSnapshots, pluginSnapshotVertices } from '../src/graph/plugin-turns.js';
@@ -91,7 +91,7 @@ async function open() {
     if (!result.ok) throw new Error(JSON.stringify(result));
     return result;
   };
-  const rows = async (kind = 'Items') => owner.transaction('snapshot',async tx=>(await readKindAssertions(tx,'vertex',kind,['text'])).map(row=>({id:String(row.key['id']),text:String(row.values['text'])})).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0));
+  const rows = async (kind = 'Items') => owner.transaction('snapshot',async tx=>(await readKindAssertions(tx,'vertex',kind,['text'], { contract })).map(row=>({id:String(row.key['id']),text:String(row.values['text'])})).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0));
   return { f, owner, run, rows };
 }
 
@@ -104,6 +104,10 @@ test('bounded partitions publish more than 8 MiB of complete content without rai
     expect(actual.map(row => row.id)).toEqual(keys);
     expect(actual.reduce((sum, row) => sum + Buffer.byteLength(row.text), 0)).toBeGreaterThan(8 * 1024 * 1024);
     for (const row of actual) expect(row.text).toBe(row.id.repeat(textBytes));
+    const counts = await readRunPublicationTotals(owner, 'large');
+    expect(counts.units).toBeGreaterThan(1); // The joined producer and its shards each complete.
+    expect(counts).toMatchObject({ entities: keys.length, relations: 0, facts: keys.length });
+    expect((await readRunListFacts(owner, 'large')).publications).toEqual(counts);
     expect(await readProducerOutcomes(owner, { runId: 'large' })).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'Items', outcome: 'completed', produced: keys.length })]));
   } finally { await owner.close(); }
 }, 300_000);

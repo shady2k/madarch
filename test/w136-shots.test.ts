@@ -8,8 +8,8 @@ import { afterAll, beforeAll, describe, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import puppeteer, { type Browser, type Page } from 'puppeteer';
-import { resolveBrowserExecutable } from '../scripts/chromium.js';
+import type { Browser, Page } from 'puppeteer';
+import { launchBrowser } from '../scripts/chromium.js';
 import type { StartedServer } from '../src/server/http.js';
 import { createDraft } from '../src/product/draft.js';
 import { startPreparedServer } from './prepared-server.js';
@@ -62,7 +62,7 @@ run('the restored items', () => {
     }
     server = await startPreparedServer({ productHome: home, appFolder: APP, port: 0, log: () => undefined, errorLog: () => undefined });
     base = server.url.endsWith('/') ? server.url : `${server.url}/`;
-    browser = await puppeteer.launch({ executablePath: resolveBrowserExecutable(), headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu', '--disable-crash-reporter', '--no-zygote'] });
+    browser = await launchBrowser({ args: ['--disable-setuid-sandbox', '--disable-gpu', '--disable-crash-reporter', '--no-zygote'] });
     mkdirSync(OUT, { recursive: true });
   }, 600_000);
 

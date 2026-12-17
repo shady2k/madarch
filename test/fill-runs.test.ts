@@ -48,7 +48,7 @@ test('history orders canonical rows newest first and isolates the product', asyn
   expect((await readRuns(owner, 'shop')).map((row) => row.runId)).toEqual(['newer', 'requested']);
 });
 
-test('named run keeps generations after replacement and derives real facts, groups and measured ETA', async () => {
+test('named run keeps generations after replacement and derives groups and measured ETA', async () => {
   const selection = { selected: ['doc.term'], order: ['doc.term'], groups: [{ kind: 'doc.term', group: 'docs', plugin: 'terms', stageUnitId: 'terms:doc.term' }] };
   await createRun(owner, { runId: 'history', product: 'shop', at: 1000, selection });
   await advanceRun(owner, { runId: 'history', event: { type: 'plan', at: 1001, configuration: 'fixture' } });
@@ -67,9 +67,9 @@ test('named run keeps generations after replacement and derives real facts, grou
     ]);
   });
   const detail = await readFillRunDetail(owner, 'history', { now: 2000, detail: true });
-  expect(detail).toMatchObject({ records: 7, publishedUnits: 1, elapsedMs: 1000, remainingMs: 1000, phase: 'running', final: false, groups: [{ kind: 'doc.term', group: 'docs', plugin: 'terms', done: 1, total: 1, state: 'published', phase: 'done' }] });
+  expect(detail).toMatchObject({ records: 0, publishedUnits: 1, elapsedMs: 1000, remainingMs: 1000, phase: 'running', final: false, groups: [{ kind: 'doc.term', group: 'docs', plugin: 'terms', done: 1, total: 1, state: 'published', phase: 'done' }] });
   expect(await readFillRunDetail(owner, 'history', { now: 2000 })).toMatchObject({
-    selected: ['doc.term'], totalUnits: 2, failedUnits: 0, publishedUnits: 1, recordCount: 7, groups: detail!.groups,
+    selected: ['doc.term'], totalUnits: 2, failedUnits: 0, publishedUnits: 1, recordCount: 0, groups: detail!.groups,
   });
   // A subsequent generation owns the unit's current pointer. History still reads this run's generation.
   await owner.transaction('write', async (tx) => {

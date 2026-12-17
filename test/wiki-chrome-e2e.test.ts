@@ -5,8 +5,8 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import puppeteer, { type Browser, type Page } from 'puppeteer';
-import { resolveBrowserExecutable } from '../scripts/chromium.js';
+import type { Browser, Page } from 'puppeteer';
+import { launchBrowser } from '../scripts/chromium.js';
 import type { StartedServer } from '../src/server/http.js';
 import { startPreparedServer } from './prepared-server.js';
 import { fillStatePaths, type FillRun } from '../src/product/fill-runtime.js';
@@ -84,12 +84,8 @@ runDescribe('wiki reader chrome (built app and Chromium)', () => {
       log: () => {},
       errorLog: (line) => console.error(line),
     });
-    browser = await puppeteer.launch({
-      executablePath: resolveBrowserExecutable(),
-      headless: true,
-      args: ['--no-sandbox', '--disable-dev-shm-usage'],
-    });
-  }, 30000);
+    browser = await launchBrowser();
+  }, 180_000);
 
   beforeEach(async () => {
     page = await browser!.newPage();

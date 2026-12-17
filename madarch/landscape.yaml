@@ -55,7 +55,7 @@ elements:
     name: Bun runtime
     zones:
       add: [local]
-    technology: Bun 1.4.2
+    technology: Bun 1.4.5
     evidence:
       - file: package.json
         line: 5

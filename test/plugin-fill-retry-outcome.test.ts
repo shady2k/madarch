@@ -18,7 +18,7 @@ import { stringify } from 'yaml';
 import { readAgentUsageRows } from '../src/adapters/agent-usage.js';
 import type { DatabaseOwner } from '../src/adapters/database-owner.js';
 import { prepareStore } from '../src/adapters/prepare-store.js';
-import { connectAcpAgent } from '../src/fill/acp.js';
+import { AcpFillProfileRefusal, connectAcpAgent } from '../src/fill/acp.js';
 import { type FillRunAnswer, type RunFillOptions } from '../src/fill/run.js';
 import { runPublishedFixtureFill as runFill } from './fill-publication-fixture.js';
 import { storedApplicability } from '../src/graph/applicability.js';
@@ -224,6 +224,38 @@ test('a later run admits no fact of its own and does not inherit the earlier run
     expect(rows.map(row => String(row.key['id'])).sort(byCodePoint)).toEqual(['alpha', 'beta', 'gamma']);
   } finally { await owner.close(); }
 }, 300_000);
+
+test('a deterministic profile refusal fails the real agent unit without retrying', async () => {
+  const f = fixture('budget');
+  const plugin = join(f.product, 'plugins/retry-outcome');
+  const main = join(plugin, 'main.js');
+  writeFileSync(main, readFileSync(main, 'utf8').replace("    const own = await context.graph.ownFacts({});", "    await context.agent();\n    const own = await context.graph.ownFacts({});"));
+  const releaseHashes = [closureOf(plugin).hash];
+  writeFileSync(join(f.product, 'madarch/plugins.lock'), stringify({ plugins: [{ id: 'retry-outcome', path: 'plugins/retry-outcome', version: '1.0.0', closure: releaseHashes[0] }] }));
+  f.releaseHashes = releaseHashes;
+  const { owner, run } = await open(f);
+  const runId = 'profile-refusal';
+  const unitId = 'plugin-turns/retry-outcome:Retried';
+  const diagnostic = 'Fill profile refused for fixture: requires 19.5.1; initialize reported 19.5.2.';
+  let attempts = 0;
+  try {
+    const result = await run('Retried', runId, {
+      limits: { retryDelayMs: 0 },
+      pluginAgent: {
+        adapter: { id: 'fixture-acp', command: process.execPath, args: [] },
+        connect: async () => { attempts++; throw new AcpFillProfileRefusal(diagnostic); },
+      },
+    });
+    expect(attempts).toBe(1);
+    if (!result.ok) throw new Error(JSON.stringify(result));
+    expect(result.units.find(unit => unit.unitId === unitId)).toMatchObject({ state: 'failed', generation: 1, attempts: 1 });
+    const events = (await readProgress(owner, runId)).filter(event => event.unitId === unitId);
+    expect(events.filter(event => event.kind === 'unit-failed').map(event => event.summary)).toEqual([
+      `${unitId} was stopped by its answer bound and is not retried: ${diagnostic}`,
+    ]);
+    expect(events.some(event => event.kind === 'unit-retried')).toBe(false);
+  } finally { await owner.close(); }
+});
 
 test('a retry that crosses the token cap publishes the facts its generation already admitted', async () => {
   const f = fixture('budget');

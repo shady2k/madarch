@@ -33,7 +33,7 @@ import { receivePluginOperation } from './stdio-operations.js';
 import { capabilityProblem, declarationOf, environmentOf, type PluginEnvironment } from './capabilities.js';
 import { closureTrustProblem, snapshotClosure, type ClosureTrust } from './snapshot.js';
 import { closureOptionsFor } from './dependency-store.js';
-import { startPluginProcess, type SandboxProcess, type SandboxSpec, type StderrLog } from './sandbox.js';
+import { SandboxSignalError, startPluginProcess, type SandboxProcess, type SandboxSpec, type StderrLog } from './sandbox.js';
 import { errorReportOf, failureText, heartbeatOf, isNotification, isRequest, isResponse, lineReader, notificationText, progressOf, protocolMessageProblem, requestText, RPC_INVALID_PARAMS, RPC_INVALID_REQUEST, RPC_PARSE_ERROR, successText } from './wire.js';
 
 import { DEFAULT_HOST_LIMITS, type HostLimits } from './host-limits.js';
@@ -246,8 +246,8 @@ export interface PluginSession {
   stderr(): StderrLog;
   pause(): Promise<void>;
   resume(): Promise<void>;
-  /** Asks the plugin to finish and exit; `cancelled` when the grace period ran out and the tree was killed. */
-  stop(): Promise<{ readonly state: 'exited' | 'cancelled' }>;
+  /** Asks the plugin to finish and exit; `cancelled` when the grace period ran out, the exit was non-zero, or the session failed. */
+  stop(): Promise<{ readonly state: 'exited' | 'cancelled'; readonly cause?: UnitCause }>;
   cancel(): Promise<void>;
   /** What the kernel counted for the tree: its peak memory, any oom kill, any fork past the pids bound. */
   counters(): CgroupCounters;
@@ -317,7 +317,10 @@ export class PluginHost {
   /** The unit each request id belongs to, so an answer is counted against the unit that asked for it. */
   private readonly unitByRequest = new Map<string, string>();
   private readonly runStartedAt = Date.now();
+  private stopRequested = false;
   private closeRequested = false;
+  private exitedResult: { readonly code: number | null; readonly signal: NodeJS.Signals | null } | undefined;
+  private cleanupResult: { readonly outcome: 'empty' | 'killed' } | { readonly outcome: 'failed'; readonly error: Error } | undefined;
 
   constructor(options: PluginHostOptions) {
     this.options = options;
@@ -409,12 +412,19 @@ export class PluginHost {
     const reader = lineReader(limits.maxMessageBytes);
     this.sandbox.onStdout(
       (chunk) => reader.push(chunk, (message) => this.receive(message.value, message.bytes), (bytes) => this.fail({ code: 'message-too-large', message: `${WHERE}:1: the plugin wrote a message of ${String(bytes)} bytes, more than the ${String(limits.maxMessageBytes)} one message may hold: the host refuses the unit and stops the plugin` })),
-      (cause) => { if (!this.closeRequested) this.fail({ code: 'plugin-exited', message: `${WHERE}:1: the plugin's standard output closed${cause === undefined ? '' : `: ${cause}`}, and it cannot answer any unit after that` }); },
+      (cause) => {
+        if (this.closeRequested) return;
+        // During a graceful stop, a clean EOF (no transport error) is expected while waiting for exit.
+        // A transport error (`cause !== undefined`) or an unexpected EOF outside stop still fails the session.
+        if (this.stopRequested && cause === undefined) return;
+        this.fail({ code: 'plugin-exited', message: `${WHERE}:1: the plugin's standard output closed${cause === undefined ? '' : `: ${cause}`}, and it cannot answer any unit after that` });
+      },
     );
     void this.sandbox.exited.then((exited) => {
-      if (!this.closeRequested && this.failure === undefined) {
-        this.fail({ code: 'plugin-exited', message: `${WHERE}:1: the plugin's process exited (${exited.signal ?? `code ${String(exited.code)}`}) while the host still held it; its log is ${this.sandbox?.stderr().file ?? 'not written'}` });
-      }
+      this.exitedResult = exited;
+      if (this.closeRequested || this.failure !== undefined) return;
+      if (this.stopRequested && exited.code === 0 && exited.signal === null) return;
+      this.fail({ code: 'plugin-exited', message: `${WHERE}:1: the plugin's process exited (${exited.signal ?? `code ${String(exited.code)}`}) while the host still held it; its log is ${this.sandbox?.stderr().file ?? 'not written'}` });
     });
     let declared: PluginIntroduce;
     try {
@@ -799,6 +809,54 @@ ${text === '' ? '(empty)' : text}` };
     }
   }
 
+  /** Settles every pending request and in-flight unit with an explicit cause. */
+  private settlePending(cause: UnitCause): void {
+    const settled = new Set<InFlight>();
+    for (const [key, waiter] of this.pending) {
+      const held = this.inFlight.get(this.unitByRequest.get(key) ?? key);
+      if (held !== undefined) {
+        held.pendingOperations = 0;
+        held.settle(this.notExtracted(held, cause));
+        settled.add(held);
+      }
+      waiter.reject(cause);
+    }
+    for (const held of this.inFlight.values()) {
+      if (!settled.has(held)) {
+        held.pendingOperations = 0;
+        held.settle(this.notExtracted(held, cause));
+      }
+    }
+    this.pending.clear();
+    this.unitByRequest.clear();
+  }
+
+  /**
+   * Single tree-cleanup entry point for fail, stop, cancel and close.
+   * Never throws into a stream callback; records any signal failure with its operation,
+   * signal and errno so callers of stop/cancel/close observe it.
+   */
+  private terminateTree(force: boolean): { readonly outcome: 'empty' | 'killed' } | { readonly outcome: 'failed'; readonly error: Error } {
+    if (this.cleanupResult !== undefined) return this.cleanupResult;
+    if (this.sandbox === undefined) {
+      this.cleanupResult = { outcome: 'empty' };
+      return this.cleanupResult;
+    }
+    try {
+      const outcome = this.sandbox.cleanup({ force });
+      this.cleanupResult = { outcome };
+      return this.cleanupResult;
+    } catch (error) {
+      const held = error instanceof Error ? error : new Error(String(error));
+      const details = held instanceof SandboxSignalError
+        ? { operation: held.operation, target: held.target, signal: held.signal, errno: held.errno }
+        : {};
+      log.error(`the plugin tree cleanup failed: ${held.message}`, details, held);
+      this.cleanupResult = { outcome: 'failed', error: held };
+      return this.cleanupResult;
+    }
+  }
+
   /** The one way a session fails: every held unit answers with the cause, and the tree is killed. */
   private fail(cause: UnitCause): void {
     if (this.failure !== undefined) return;
@@ -806,13 +864,8 @@ ${text === '' ? '(empty)' : text}` };
     this.closeRequested = true;
     log.error(`the plugin session failed: ${cause.message}`, { code: cause.code });
     if (this.timer !== undefined) { clearInterval(this.timer); this.timer = undefined; }
-    for (const [key, waiter] of this.pending) {
-      const held = this.inFlight.get(key.slice('unit-'.length));
-      if (held !== undefined) held.settle(this.notExtracted(held, cause));
-      waiter.reject(cause);
-    }
-    this.pending.clear();
-    this.sandbox?.kill();
+    this.settlePending(cause);
+    this.terminateTree(true);
     void this.agentBridge?.close();
     this.handshake?.reject(cause);
     this.handshake = undefined;
@@ -1057,22 +1110,65 @@ ${text === '' ? '(empty)' : text}` };
     });
   }
 
+  /** Reads `this.failure` without TypeScript narrowing it across awaits. */
+  private currentFailure(): SessionFailure | undefined {
+    return this.failure;
+  }
+
   /** Asks the plugin to finish its unit and exit; after the grace period, cancels. */
-  async stop(): Promise<{ readonly state: 'exited' | 'cancelled' }> {
-    if (this.failure !== undefined) return { state: 'cancelled' };
+  async stop(): Promise<{ readonly state: 'exited' | 'cancelled'; readonly cause?: UnitCause }> {
+    const initialFailure = this.currentFailure();
+    if (initialFailure !== undefined) {
+      const cleanup = this.terminateTree(true);
+      if (cleanup.outcome === 'failed') throw cleanup.error;
+      return { state: 'cancelled', cause: initialFailure.cause };
+    }
+    // Mark graceful stop synchronously before the first await so a clean EOF while stopping is not treated as a crash.
+    this.stopRequested = true;
     return await withSpan('plugin.stop', { 'madarch.plugin.grace_ms': this.limits.stopGraceMs }, async () => {
       await this.agentBridge?.close();
+      const preWriteFailure = this.currentFailure();
+      if (preWriteFailure !== undefined) {
+        const cleanup = this.terminateTree(true);
+        if (cleanup.outcome === 'failed') throw cleanup.error;
+        return { state: 'cancelled', cause: preWriteFailure.cause };
+      }
       this.write(requestText(0, 'stop'));
-      const grace = await Promise.race([
-        (this.sandbox?.exited ?? Promise.resolve({ code: 0, signal: null })).then(() => true),
-        Bun.sleep(this.limits.stopGraceMs).then(() => false),
+      const outcome = await Promise.race([
+        (this.sandbox?.exited ?? Promise.resolve({ code: 0, signal: null as NodeJS.Signals | null })).then((exited) => ({ kind: 'exited' as const, exited })),
+        Bun.sleep(this.limits.stopGraceMs).then(() => ({ kind: 'timeout' as const })),
       ]);
-      if (grace) { await this.agentBridge?.close(); return { state: 'exited' }; }
+      if (outcome.kind === 'exited') {
+        if (this.timer !== undefined) { clearInterval(this.timer); this.timer = undefined; }
+        const { exited } = outcome;
+        const exitFailure = this.currentFailure();
+        if (exited.code !== 0 || exited.signal !== null || exitFailure !== undefined) {
+          const cause = exitFailure?.cause ?? {
+            code: 'plugin-exited',
+            message: `${WHERE}:1: the plugin exited (${exited.signal ?? `code ${String(exited.code)}`}) during stop; its log is ${this.sandbox?.stderr().file ?? 'not written'}`,
+          };
+          if (exitFailure === undefined) this.fail(cause);
+          const cleanup = this.terminateTree(true);
+          await this.agentBridge?.close();
+          if (cleanup.outcome === 'failed') throw cleanup.error;
+          return { state: 'cancelled', cause };
+        }
+        if (this.pending.size > 0 || this.inFlight.size > 0) {
+          this.settlePending({
+            code: 'plugin-exited',
+            message: `${WHERE}:1: the plugin exited during stop before answering its remaining units`,
+          });
+        }
+        const cleanup = this.terminateTree(false);
+        await this.agentBridge?.close();
+        if (cleanup.outcome === 'failed') throw cleanup.error;
+        return { state: 'exited' };
+      }
       log.warn('the plugin ignored stop', { grace_ms: this.limits.stopGraceMs });
       await this.cancel();
-      if (this.failure === undefined) this.failure = new SessionFailure({ code: 'stop-ignored', message: `${WHERE}:1: the plugin did not exit within the ${String(this.limits.stopGraceMs)} ms grace a stop gets, and its tree was cancelled` });
+      if (this.currentFailure() === undefined) this.failure = new SessionFailure({ code: 'stop-ignored', message: `${WHERE}:1: the plugin did not exit within the ${String(this.limits.stopGraceMs)} ms grace a stop gets, and its tree was cancelled` });
       log.warn('the plugin was cancelled after ignoring stop', {});
-      return { state: 'cancelled' };
+      return { state: 'cancelled', cause: this.currentFailure()?.cause };
     });
   }
 
@@ -1082,14 +1178,12 @@ ${text === '' ? '(empty)' : text}` };
       this.closeRequested = true;
       if (this.timer !== undefined) { clearInterval(this.timer); this.timer = undefined; }
       const cause: UnitCause = { code: 'session-cancelled', message: `${WHERE}:1: the session was cancelled while this unit was in flight: it was recorded as not extracted` };
-      for (const held of this.inFlight.values()) {
-        held.pendingOperations = 0;
-        held.settle(this.notExtracted(held, cause));
-      }
+      this.settlePending(cause);
       this.write(notificationText('cancel'));
-      this.sandbox?.kill();
+      const cleanup = this.terminateTree(true);
       await this.agentBridge?.close();
       log.info('plugin cancelled', {});
+      if (cleanup.outcome === 'failed') throw cleanup.error;
     });
   }
 
@@ -1098,19 +1192,16 @@ ${text === '' ? '(empty)' : text}` };
     this.closeRequested = true;
     if (this.timer !== undefined) { clearInterval(this.timer); this.timer = undefined; }
     const cause: UnitCause = { code: 'session-closed', message: `${WHERE}:1: the session was closed while this unit was in flight: it was recorded as not extracted` };
-    for (const [key, waiter] of this.pending) {
-      const held = this.inFlight.get(this.unitByRequest.get(key) ?? key);
-      if (held !== undefined) held.settle(this.notExtracted(held, cause));
-      waiter.reject(cause);
-    }
-    this.pending.clear();
-    this.unitByRequest.clear();
+    this.settlePending(cause);
     await this.agentBridge?.close();
+    let cleanupError: Error | undefined;
     if (this.sandbox !== undefined) {
-      this.sandbox.kill();
+      const cleanup = this.terminateTree(this.exitedResult === undefined);
+      if (cleanup.outcome === 'failed') cleanupError = cleanup.error;
       await Promise.race([this.sandbox.exited, Bun.sleep(2_000)]);
       await this.sandbox.dispose();
     }
+    if (cleanupError !== undefined) throw cleanupError;
   }
 }
 

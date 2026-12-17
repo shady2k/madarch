@@ -1,14 +1,15 @@
 import { byCodePoint } from '../model/order.js';
+import { CONTENT_LANGUAGES } from '../knowledge/units.js';
 import { prerequisiteKinds } from '../plugin/fill-declarations.js';
 import type { PluginSnapshot } from '../graph/plugin-turns.js';
-import type { KindDecl, KindsManifest } from '../product/manifest/kinds.js';
+import { synonymFieldOf, type KindDecl, type KindsManifest } from '../product/manifest/kinds.js';
 import type { attemptReadContext } from './attempt-read-context.js';
 
 const sorted = <Value>(entries: Iterable<readonly [string, Value]>) =>
   Object.fromEntries([...entries].sort(([a], [b]) => byCodePoint(a, b)));
 
 /** Bump when the host guide or fixed ACP prompt envelope changes. Plugin prompt text is pinned by the closure. */
-export const FILL_PROMPT_REVISION = 'fill-agent-guide-v2';
+export const FILL_PROMPT_REVISION = 'fill-agent-guide-v4';
 
 export async function agentSummary(
   manifest: KindsManifest, kind: KindDecl,
@@ -42,9 +43,19 @@ export async function agentSummary(
     return predecessor === undefined && !count ? [] : [{ kind: name, ...(count === undefined ? {} : { count }),
       ...(predecessor?.end === undefined ? {} : { coverage: predecessor.end }) }];
   });
+  const languageName = CONTENT_LANGUAGES[language]?.name;
+  const targetLanguage = languageName === undefined ? language : `${languageName} (${language})`;
+  const synonymField = synonymFieldOf(kind, manifest.valueTypes);
   return [
     'Graph summary',
     'Languages: ' + JSON.stringify({ product: language, catalogue: Object.keys(entry?.labels ?? {}).sort(byCodePoint) }),
+    `Output language: write every authored human-readable field (name, definition, descriptions, summaries, question and problem texts) in ${targetLanguage}, translating the meaning from the source documents and code.`,
+    'Keep verbatim quotes, source text, Markdown excerpts, and other fields that copy source content (such as content or anchors) in their original language without translation.',
+    'Keep code and technical identifiers verbatim without translation (identifier, table and column names, file paths, code symbols such as archived_at or note_tags).',
+    ...(synonymField === undefined ? [] : [
+      `When a source document or code names a term in another language (for example "Note"), keep the original wording among the ${synonymField} values.`,
+    ]),
+    `Translating authored human-readable wording into ${targetLanguage} is required; evidence must still point to the exact source lines that support the meaning.`,
     'Files by type: ' + JSON.stringify(sorted(types)),
     'Top folders: ' + JSON.stringify([...folders].sort(byCodePoint).slice(0, 24)),
     'Entities by kind: ' + JSON.stringify(sorted(entities ?? [])),
@@ -59,11 +70,12 @@ export async function agentSummary(
     'madarch cat <path>[:<first>-<last>] ... reads numbered lines. Follow continuation commands on stderr.',
     'madarch grep <text> [path] searches literally in the pinned scope.',
     'madarch show <kind> gives scoped Graph context.',
+    'Send confirmed facts in batches using madarch submit --stdin as you examine sources; do not defer all facts until the end.',
     'Send a JSON object with vertices, edges and any problems using madarch submit --stdin.',
     'Vertices name kind, key, and any keyEdges and values. Edges name kind, from and to, and any values or discriminator. Include the required edges from the task in the same batch as their vertices.',
     'Copy evidenceBase from madarch cat --json into evidence and add the inclusive lineStart and lineEnd.',
     'Correct a rejected row whole using the same submit command and the returned factId.',
-    'After a complete search submit an end marker even when nothing was found. If coverage is incomplete submit an end object with state partial and a cause.',
+    'After the search submit the end marker in a separate final call, even when nothing was found. If coverage is incomplete submit an end object with state partial and a cause.',
     'Example: {"end":{"state":"complete"}}',
   ].join('\n');
 }

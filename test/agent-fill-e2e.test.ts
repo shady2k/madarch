@@ -32,8 +32,8 @@ import { manifestWithRepo } from '../src/product/manifest.js';
 import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
 import { createDatabaseOwner } from '../src/adapters/database-owner.js';
 import { executeGraphql } from '../src/graph/graphql-execute.js';
-import puppeteer from 'puppeteer';
-import { resolveBrowserExecutable } from '../scripts/chromium.js';
+import type { Browser, HTTPRequest } from 'puppeteer';
+import { launchBrowser } from '../scripts/chromium.js';
 import { commitProduct, makeProduct } from './knowledge-fixture.js';
 
 import { activateTestProduct, retainTestStorePreparationOwner, startPreparedServer } from './prepared-server.js';
@@ -63,7 +63,7 @@ const tool = async (name, args) => (await invoke(name, args)).data;
 const files = ${JSON.stringify(DECISIONS)};
 createInterface({ input: process.stdin }).on('line', async (line) => {
   const m = JSON.parse(line);
-  if (m.method === 'initialize') send({ id: m.id, result: { protocolVersion: 1, agentInfo: { name: 'Fixture', version: '18.12.6' }, agentCapabilities: {} } });
+  if (m.method === 'initialize') send({ id: m.id, result: { protocolVersion: 1, agentInfo: { name: 'Fixture', version: '18.13.2' }, agentCapabilities: {} } });
   if (m.method === 'session/new') {
     send({ id: m.id, result: { sessionId: 'decision-session', modes: { currentModeId: 'default', availableModes: [{ id: 'default', name: 'Default' }] }, models: { currentModelId: 'fixture-model', availableModels: [{ modelId: 'fixture-model', name: 'Fixture model' }] } } });
   }
@@ -90,7 +90,8 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
         evidence: { path: file.path, lineStart: 1, lineEnd: 3, quote: unnumber(read.data.text).split('\\n').slice(0, 3).join('\\n') },
       });
     }
-    await submitFixtureFacts({ vertices: rows, end: rows.length === files.length ? { state: 'complete' } : { state: 'partial', cause: 'Some sources were unavailable.' } });
+    await submitFixtureFacts({ vertices: rows });
+    await submitFixtureFacts({ end: rows.length === files.length ? { state: 'complete' } : { state: 'partial', cause: 'Some sources were unavailable.' } });
     send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: rows.length === files.length ? 'complete' : 'partial' } } } });
     send({ id: m.id, result: { stopReason: 'end_turn', usage: { totalTokens: 720, inputTokens: 100, outputTokens: 20, cachedReadTokens: 600 } } });
   }
@@ -248,7 +249,7 @@ createInterface({ input: process.stdin }).on('line', async line => {
   const message = JSON.parse(line);
   const params = message.params ?? {};
   let result;
-  if (message.method === 'initialize') result = { protocolVersion: 1, agentInfo: { name: 'Fixture', version: ${JSON.stringify(agent === 'omp' ? '18.12.6' : '0.93.0')} }, agentCapabilities: {} };
+  if (message.method === 'initialize') result = { protocolVersion: 1, agentInfo: { name: 'Fixture', version: ${JSON.stringify(agent === 'omp' ? '18.13.2' : '0.93.0')} }, agentCapabilities: {} };
   else if (message.method === 'session/new') result = {
     sessionId: 'glossary', modes: { currentModeId: 'default', availableModes: [{ id: 'default', name: 'Default' }] }, models: { currentModelId: model, availableModels: models },
   };
@@ -260,7 +261,8 @@ createInterface({ input: process.stdin }).on('line', async line => {
         kind: 'doc.decision', key: { legacy_id: 'unconfirmed-decision' },
         values: { title: 'Unconfirmed relay decision', body: 'This draft has no source.' },
         evidence: { path: 'missing-source.md', lineStart: 1, lineEnd: 1 },
-      }], end: { state: 'partial', cause: 'A source was unavailable.' } });
+      }] });
+      await submitFixtureFacts({ end: { state: 'partial', cause: 'A source was unavailable.' } });
       result = { stopReason: 'end_turn' };
       send({ id: message.id, result });
       return;
@@ -409,7 +411,7 @@ ${stdout.slice(-4_000)}`);
     if (retries === undefined) expect(run.state, [...logs, run.error ?? ''].join('\n')).toBe('succeeded');
     return runId;
   };
-  let chrome: Awaited<ReturnType<typeof puppeteer.launch>> | undefined;
+  let chrome: Browser | undefined;
   const terms = async () => {
     const answer = await post('/graphql', {
       query: '{ allDocTerm(first: 10, orderBy: [{ field: identifier }]) { edges { node { id identifier name definition } } } }',
@@ -427,8 +429,7 @@ ${stdout.slice(-4_000)}`);
       mkdirSync(shots, { recursive: true });
       const role = await post('/api/settings', { role: 'everything' });
       expect(role.status, await role.clone().text()).toBe(200);
-      chrome = await puppeteer.launch({ executablePath: resolveBrowserExecutable(), headless: true,
-        args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+      chrome = await launchBrowser();
     }
     if (retirementOnly && chrome !== undefined) {
       const seed = await prepare({ pluginsOnly: true }, ['code.file']);
@@ -543,16 +544,16 @@ ${stdout.slice(-4_000)}`);
       const agent = (id: string) => `[data-testid="prepare-agent-${id}"]`;
       const rows = () => page.$$eval('[data-step-key]', elements => elements.map(element => element.getAttribute('data-step-key')));
       const enabled = () => page.waitForSelector(run + ':enabled', { timeout: 90_000 });
-      const isPost = (request: import('puppeteer').HTTPRequest, path: string) =>
+      const isPost = (request: HTTPRequest, path: string) =>
         request.method() === 'POST' && new URL(request.url()).pathname === path;
-      const preview = (request: import('puppeteer').HTTPRequest, pair: typeof modelA) => {
+      const preview = (request: HTTPRequest, pair: typeof modelA) => {
         if (!isPost(request, '/api/fill-plans')) return false;
         const body = request.postData() === undefined ? {} : JSON.parse(request.postData()!);
         return body.agent === pair.agent && body.model === pair.model;
       };
       let startRequests = 0;
       let hold = false;
-      let held: import('puppeteer').HTTPRequest | undefined;
+      let held: HTTPRequest | undefined;
       try {
         await page.setViewport({ width: 1440, height: 900 });
         await page.setRequestInterception(true);
@@ -835,14 +836,14 @@ describe.skipIf(sandboxProblem !== undefined)('the agent fills a kind the manife
     // decisions through the one the product was made with, and both repositories still pin the same blobs.
     const code = FAKE
       .replace("await tool('cat', [file.path + ':1-3'])", "await tool('cat', ['app/' + file.path + ':1-3'])")
-      .replace("    await submitFixtureFacts({ vertices: rows,", `
+      .replace("    await submitFixtureFacts({ vertices: rows });", `
     if (rows.length !== 2) throw new Error('Both source files must be read');
     for (const row of rows) row.evidence.path = 'app/' + row.evidence.path;
     rows.unshift({
       kind: 'doc.decision', key: { legacy_id: 'ADR-0003' }, values: { title: 'Use MySQL', body: 'Not a decision of this repository.' },
       evidence: { ...rows[0].evidence, path: 'app/docs/decisions/0003-not-here.md' },
     });
-    await submitFixtureFacts({ vertices: rows,`);
+    await submitFixtureFacts({ vertices: rows });`);
     writeFileSync(f.fake, code);
     const store = productStoreFolder(f.product, knowledgeRootOf(f.home));
     const owner = await createDatabaseOwner({ store: storeDatabasePath(store), btreeGist: true });

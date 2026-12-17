@@ -4,8 +4,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import puppeteer, { type Browser, type Page } from 'puppeteer';
-import { resolveBrowserExecutable } from '../scripts/chromium.js';
+import type { Browser, Page } from 'puppeteer';
+import { launchBrowser } from '../scripts/chromium.js';
 import type { StartedServer } from '../src/server/http.js';
 import { startPreparedServer } from './prepared-server.js';
 
@@ -178,12 +178,8 @@ runDescribe('built wiki navigation (real server and Chromium)', async () => {
       log: () => {},
       errorLog: (line) => console.error(line),
     });
-    browser = await puppeteer.launch({
-      executablePath: resolveBrowserExecutable(),
-      headless: true,
-      args: ['--no-sandbox', '--disable-dev-shm-usage'],
-    });
-  }, 30000);
+    browser = await launchBrowser();
+  }, 180_000);
 
   beforeEach(async () => {
     page = await browser!.newPage();

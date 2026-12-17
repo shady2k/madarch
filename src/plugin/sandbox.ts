@@ -82,6 +82,49 @@ export interface StderrLog {
   readonly truncated: boolean;
 }
 
+/** Structured details of a signal or tree-kill failure. */
+interface SignalFailureDetails {
+  readonly operation: string;
+  readonly target: number | string;
+  readonly signal: NodeJS.Signals | 0;
+  readonly errno: string;
+}
+
+/** A signal or tree-kill failure carrying its operation, signal and errno to the caller. */
+export class SandboxSignalError extends Error {
+  readonly operation: string;
+  readonly target: number | string;
+  readonly signal: NodeJS.Signals | 0;
+  readonly errno: string;
+  readonly code: string;
+
+  constructor(details: SignalFailureDetails, cause: unknown) {
+    const detail = cause instanceof Error ? cause.message : String(cause);
+    super(`${WHERE}:1: ${details.operation}(${String(details.target)}, ${String(details.signal)}) failed with ${details.errno}: ${detail}`);
+    this.name = 'SandboxSignalError';
+    this.operation = details.operation;
+    this.target = details.target;
+    this.signal = details.signal;
+    this.errno = details.errno;
+    this.code = details.errno;
+  }
+}
+
+/**
+ * Signals a POSIX process group (`-pid`), treating only `ESRCH` as an empty group.
+ * Any other failure (including `EPERM`) is thrown as `SandboxSignalError`.
+ */
+export function signalProcessGroup(pid: number, signal: NodeJS.Signals | 0): 'signaled' | 'empty' {
+  try {
+    process.kill(-pid, signal);
+    return 'signaled';
+  } catch (error) {
+    const errno = (error as NodeJS.ErrnoException).code ?? 'UNKNOWN';
+    if (errno === 'ESRCH') return 'empty';
+    throw new SandboxSignalError({ operation: 'process.kill', target: -pid, signal, errno }, error);
+  }
+}
+
 /** One running plugin, confined: its pipes, its tree's controls and the numbers the kernel counted. */
 export interface SandboxProcess {
   readonly pid: number;
@@ -97,6 +140,12 @@ export interface SandboxProcess {
   thaw(): void;
   /** Kills the whole tree at once, by its cgroup and then by its process. */
   kill(): void;
+  /**
+   * Confirms the process tree is empty or terminates it.
+   * When `force` is false, sends no destructive signal if the tree is confirmed empty;
+   * if any descendant remains, terminates the whole tree (cgroup on Linux, process group on POSIX).
+   */
+  cleanup(options?: { readonly force?: boolean }): 'empty' | 'killed';
   /** What the kernel counted for the tree. */
   counters(): CgroupCounters;
   /** The plugin's standard error, kept as a bounded log. */
@@ -290,14 +339,21 @@ async function startUnconfined(spec: SandboxSpec, why: string): Promise<SandboxP
       stderr.truncated = true;
     } else stderr.kept = held;
   });
-  const signal = (name: NodeJS.Signals): void => {
-    if (child.pid === undefined) return;
-    try {
-      if (process.platform === 'win32') child.kill(name);
-      else process.kill(-child.pid, name);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+  const signal = (name: NodeJS.Signals | 0): 'signaled' | 'empty' => {
+    if (child.pid === undefined) return 'empty';
+    if (process.platform === 'win32') {
+      if (child.exitCode !== null || child.signalCode !== null) return 'empty';
+      if (name === 0) return 'signaled';
+      try {
+        child.kill(name);
+        return 'signaled';
+      } catch (error) {
+        const errno = (error as NodeJS.ErrnoException).code ?? 'UNKNOWN';
+        if (errno === 'ESRCH') return 'empty';
+        throw new SandboxSignalError({ operation: 'child.kill', target: child.pid, signal: name, errno }, error);
+      }
     }
+    return signalProcessGroup(child.pid, name);
   };
   const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((done) => {
     child.on('close', (code, signal) => done({ code, signal }));
@@ -310,9 +366,13 @@ async function startUnconfined(spec: SandboxSpec, why: string): Promise<SandboxP
       child.stdout!.on('end', () => onEnd());
       child.on('error', (error) => onEnd(error.message));
     },
-    freeze: () => signal('SIGSTOP'),
-    thaw: () => signal('SIGCONT'),
-    kill: () => signal('SIGKILL'),
+    freeze: () => { signal('SIGSTOP'); },
+    thaw: () => { signal('SIGCONT'); },
+    kill: () => { signal('SIGKILL'); },
+    cleanup: (options = {}) => {
+      if (options.force !== true && signal(0) === 'empty') return 'empty';
+      return signal('SIGKILL') === 'empty' ? 'empty' : 'killed';
+    },
     counters: () => ({ memoryPeakBytes: 0, oomKills: 0, pidsMaxHits: 0, cpuMicros: 0, pidsCurrent: 0 }),
     stderr: () => {
       withSpanSync('fs.write', { 'file.path': stderrFile }, (span) => {
@@ -428,6 +488,27 @@ export async function startSandbox(spec: SandboxSpec): Promise<SandboxProcess> {
   } finally {
     sync.end();
   }
+  const killTree = (): 'empty' | 'killed' => {
+    let groupError: SandboxSignalError | undefined;
+    try {
+      group.kill();
+    } catch (error) {
+      const errno = (error as NodeJS.ErrnoException).code ?? 'UNKNOWN';
+      groupError = new SandboxSignalError({ operation: 'cgroup.kill', target: group.folder, signal: 'SIGKILL', errno }, error);
+    }
+    if (child.exitCode === null && child.signalCode === null && child.pid !== undefined) {
+      try {
+        child.kill('SIGKILL');
+      } catch (error) {
+        const errno = (error as NodeJS.ErrnoException).code ?? 'UNKNOWN';
+        if (errno !== 'ESRCH' && groupError === undefined) {
+          throw new SandboxSignalError({ operation: 'child.kill', target: child.pid, signal: 'SIGKILL', errno }, error);
+        }
+      }
+    }
+    if (groupError !== undefined) throw groupError;
+    return 'killed';
+  };
   return {
     pid: child.pid ?? -1,
     cgroupFolder: group.folder,
@@ -439,7 +520,27 @@ export async function startSandbox(spec: SandboxSpec): Promise<SandboxProcess> {
     },
     freeze: () => group.freeze(),
     thaw: () => group.thaw(),
-    kill: () => { group.kill(); child.kill('SIGKILL'); },
+    kill: () => { killTree(); },
+    cleanup: (options = {}) => {
+      if (options.force !== true) {
+        const leaderGone = child.exitCode !== null || child.signalCode !== null;
+        if (leaderGone) {
+          let empty = false;
+          let probeError: SandboxSignalError | undefined;
+          try {
+            empty = group.isEmpty();
+          } catch (error) {
+            const errno = (error as NodeJS.ErrnoException).code ?? 'UNKNOWN';
+            probeError = new SandboxSignalError({ operation: 'cgroup.pidsCurrent', target: join(group.folder, 'pids.current'), signal: 0, errno }, error);
+          }
+          if (probeError === undefined && empty) return 'empty';
+          const outcome = killTree();
+          if (probeError !== undefined) throw probeError;
+          return outcome;
+        }
+      }
+      return killTree();
+    },
     counters: () => (group.exists() ? group.counters() : (finalCounters ?? { memoryPeakBytes: 0, oomKills: 0, pidsMaxHits: 0, cpuMicros: 0, pidsCurrent: 0 })),
     stderr: () => {
       withSpanSync('fs.write', { 'file.path': stderrFile }, (span) => {

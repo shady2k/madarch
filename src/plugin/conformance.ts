@@ -180,12 +180,18 @@ export async function checkConformance(options: ConformanceOptions): Promise<Con
       await session.resume();
       lines.push({ ok: true, text: 'pause: the session stayed paused past the heartbeat deadline and resumed' });
     }
-    await session.stop();
-    lines.push({ ok: true, text: 'stop: the plugin exited when asked' });
+    const stopped = await session.stop();
+    lines.push(stopped.state === 'exited'
+      ? { ok: true, text: 'stop: the plugin exited when asked' }
+      : { ok: false, text: `stop: ${stopped.cause?.message ?? 'the plugin did not exit cleanly when asked to stop'}` });
   } catch (error) {
     lines.push({ ok: false, text: `session: ${(error as Error).message}` });
   } finally {
-    await session.close();
+    try {
+      await session.close();
+    } catch (error) {
+      lines.push({ ok: false, text: `close: ${(error as Error).message}` });
+    }
   }
   if (options.reconciliationUnit !== undefined) {
     const reconciliation = await checkReconciliationConformance({ ...options, unit: options.reconciliationUnit });
@@ -300,7 +306,11 @@ export async function checkReconciliationConformance(options: ConformanceOptions
   } catch (error) {
     lines.push({ ok: false, text: `${location}: reconciliation: ${(error as Error).message}` });
   } finally {
-    await session?.close();
+    try {
+      await session?.close();
+    } catch (error) {
+      lines.push({ ok: false, text: `${location}: reconciliation close: ${(error as Error).message}` });
+    }
   }
   return { lines, ok: lines.every(line => line.ok) };
 }

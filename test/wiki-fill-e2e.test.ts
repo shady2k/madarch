@@ -11,9 +11,9 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import puppeteer, { type Browser, type Page } from 'puppeteer';
+import type { Browser, Page } from 'puppeteer';
 import { parse, stringify } from 'yaml';
-import { resolveBrowserExecutable } from '../scripts/chromium.js';
+import { launchBrowser } from '../scripts/chromium.js';
 import type { StartedServer } from '../src/server/http.js';
 import { createDraft } from '../src/product/draft.js';
 import { starterKindNames } from '../src/knowledge/seed.js';
@@ -96,7 +96,7 @@ run('the fill flow on a product filled with disk and git', () => {
     if (emptyDraft.outcome !== 'created') throw new Error(JSON.stringify(emptyDraft));
     commitProduct(emptyDraft.folder, 'A product created from scratch');
     emptyServer = await startPreparedServer({ productFolder: emptyDraft.folder, appFolder: APP, port: 0, log: () => undefined, errorLog: () => undefined });
-    browser = await puppeteer.launch({ executablePath: resolveBrowserExecutable(), headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+    browser = await launchBrowser();
   }, 300_000);
 
   afterAll(async () => {
