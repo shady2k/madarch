@@ -50,7 +50,6 @@ jobs:
           - runs-on: macos-15-intel
             os: darwin
             arch: x64
-            observe_startup: true
           - runs-on: windows-latest
             os: windows
             arch: x64
@@ -83,23 +82,8 @@ jobs:
           bun install --frozen-lockfile
           bun run build
       - name: build the binary
-        if: runner.os != 'Windows' && (github.event_name != 'pull_request' || matrix.observe_startup != true)
+        if: runner.os != 'Windows'
         run: bun scripts/build-binary.ts --version "${VERSION#v}" --os ${{ matrix.os }} --arch ${{ matrix.arch }} --out dist
-      - name: build the binary with the startup observer (macos-15-intel)
-        if: runner.os != 'Windows' && github.event_name == 'pull_request' && matrix.observe_startup == true
-        shell: bash
-        run: |
-          log="$RUNNER_TEMP/madarch-startup-observer.log"
-          bun scripts/observe-startup.ts --owner $$ >"$log" 2>&1 &
-          observer=$!
-          cleanup() { kill "$observer" 2>/dev/null || true; wait "$observer" 2>/dev/null || true; }
-          build_status=0
-          bun scripts/build-binary.ts --version "${VERSION#v}" --os ${{ matrix.os }} --arch ${{ matrix.arch }} --out dist || build_status=$?
-          cleanup
-          echo '::group::startup observer'
-          cat "$log" || true
-          echo '::endgroup::'
-          exit "$build_status"
       - name: build the Windows binary
         if: runner.os == 'Windows'
         shell: pwsh
