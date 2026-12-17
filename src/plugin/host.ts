@@ -430,15 +430,22 @@ export class PluginHost {
     try {
       declared = await this.awaitIntroduction();
     } catch (error) {
-      await this.close();
       const cause = error as UnitCause;
+      // A failed cleanup cannot replace the introduction failure or keep its stderr from being read.
+      const cleanup = await this.close().catch((error: unknown) => ({ error }));
+      let message = cause.message;
       if (cause.code === 'plugin-exited' && this.sandbox !== undefined) {
         const stderr = this.sandbox.stderr();
         const text = readFileSync(stderr.file, 'utf8');
-        throw { ...cause, message: `${cause.message}
-Plugin stderr (${stderr.file}${stderr.truncated ? '; truncated to the log tail' : ''}):
-${text === '' ? '(empty)' : text}` };
+        const exit = this.exitedResult;
+        if (exit !== undefined) message += `\nPlugin exit: ${exit.signal ?? `code ${String(exit.code)}`}`;
+        message += `\nPlugin stderr (${stderr.file}${stderr.truncated ? '; truncated to the log tail' : ''}):\n${text === '' ? '(empty)' : text}`;
       }
+      if (cleanup !== undefined) {
+        const detail = cleanup.error instanceof Error ? cleanup.error.message : String(cleanup.error);
+        throw { ...cause, message: `${message}\nPlugin cleanup failed: ${detail}`, cleanupError: cleanup.error };
+      }
+      if (message !== cause.message) throw { ...cause, message };
       throw error;
     }
     this.declared = declared;

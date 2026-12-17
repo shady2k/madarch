@@ -14,9 +14,12 @@
  * lacks either, every case is skipped with the reason printed, never passed.
  */
 import { afterAll, describe, expect, spyOn, test } from 'bun:test';
+import * as childProcess from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { operations as registry } from '../src/operations/registry.js';
 import { ContractRefusal, validateUnitResult } from '../src/plugin/results.js';
@@ -27,7 +30,7 @@ import { PluginHost, RequestLog, runUnits, type PluginSession, type UnitOutcome 
 import { PluginCgroup, checkCgroupDelegation, cgroupParent } from '../src/plugin/cgroup.js';
 import { bwrapForUse } from '../src/plugin/bwrap-install.js';
 import type { FactsOperation } from '../src/plugin-sdk.js';
-import { SandboxSignalError, sandboxSetupProblem } from '../src/plugin/sandbox.js';
+import { SandboxSignalError, sandboxSetupProblem, signalProcessGroup } from '../src/plugin/sandbox.js';
 import { closeTrace, openTrace, runInTrace } from '../src/obs/trace.js';
 import { readTraceSpans } from '../src/obs/trace-report.js';
 
@@ -54,6 +57,64 @@ const STRICT_PID_LIMIT = 12;
 /** The probe fixture's closure, read once. */
 const probeFolder = join(FIXTURES, 'plugin-probe');
 const probeClosure = closureOf(probeFolder);
+
+test('a Darwin introduction reports drained stderr and exit status alongside a denied group cleanup', async () => {
+  const pid = 4717;
+  const events: string[] = [];
+  const child = Object.assign(new EventEmitter(), {
+    pid, stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(),
+  });
+  child.stdout.on('end', () => {
+    events.push('EOF');
+    setImmediate(() => {
+      child.emit('exit', 23, null);
+      events.push('exit');
+      child.stderr.end('fixture startup failure\n');
+      events.push('stderr');
+      child.emit('close', 23, null);
+      events.push('close');
+    });
+  });
+  const spawn = spyOn(childProcess, 'spawn').mockImplementation((command, _args, options) => {
+    expect(command).toBe('/bin/sh');
+    expect(options).toMatchObject({ detached: true });
+    setImmediate(() => child.stdout.end());
+    return child as unknown as childProcess.ChildProcess;
+  });
+  const kill = spyOn(process, 'kill').mockImplementation((target, signal) => {
+    expect(target).toBe(-pid);
+    events.push(String(signal));
+    throw Object.assign(new Error('Operation not permitted'), { code: 'EPERM' });
+  });
+  try {
+    const report = await checkConformance({ pluginFolder: probeFolder, workRoot: scratch(), platform: 'darwin-arm64' });
+    expect(report.ok).toBe(false);
+    expect(events).toEqual(['EOF', 'SIGKILL', 'exit', 'stderr', 'close']);
+    expect(kill.mock.calls).toEqual([[-pid, 'SIGKILL']]);
+    expect(report.lines[0]?.text).toStartWith('introduction: plugin-exited:');
+    expect(report.lines[0]?.text).toContain('Plugin exit: code 23');
+    expect(report.lines[0]?.text).toContain('fixture startup failure');
+    expect(report.lines[0]?.text).toContain('Plugin cleanup failed: src/plugin/sandbox.ts:1: process.kill(-4717, SIGKILL) failed with EPERM');
+  } finally {
+    kill.mockRestore();
+    spawn.mockRestore();
+  }
+});
+
+test('a process group probe distinguishes permission failure from a missing group', () => {
+  const pid = 4717;
+  const kill = spyOn(process, 'kill').mockImplementation(() => {
+    throw Object.assign(new Error('Operation not permitted'), { code: 'EPERM' });
+  });
+  try {
+    expect(() => signalProcessGroup(pid, 0)).toThrow(SandboxSignalError);
+    kill.mockImplementation(() => { throw Object.assign(new Error('No such process'), { code: 'ESRCH' }); });
+    expect(signalProcessGroup(pid, 0)).toBe('empty');
+    expect(kill.mock.calls).toEqual([[-pid, 0], [-pid, 0]]);
+  } finally {
+    kill.mockRestore();
+  }
+});
 
 /** One open session on a fixture, with the probe's closure trusted as a release would be. */
 async function open(folder: string, options: { readonly inspect?: (host: PluginHost) => void; readonly operations?: { apply(unitId: string, key: string, operation: FactsOperation): Promise<number> }; readonly work?: string; readonly releaseHashes?: readonly string[]; readonly trust?: 'production' | 'validation'; readonly limits?: Partial<typeof LIMITS>; readonly cgroupParent?: string; readonly closure?: ReturnType<typeof closureOf>; readonly graph?: false | { ownFacts?(query: import('../src/operations/plugin-stdio.js').PluginGraphOwnFactsRequest): Promise<import('../src/operations/plugin-stdio.js').PluginGraphOwnFactsResult>; files(pattern: string): Promise<readonly { kind: string; key: Record<string, string | number> }[]>; value(kind: string, key: Record<string, string | number>, field: string): Promise<unknown>; removedEnds?(query: import('../src/operations/plugin-stdio.js').PluginGraphPageRequest): Promise<{ edges: readonly import('../src/operations/plugin-stdio.js').PluginGraphRemovedEnd[]; next?: string }>; unevidenced?(query: import('../src/operations/plugin-stdio.js').PluginGraphPageRequest): Promise<{ assertions: readonly import('../src/operations/plugin-stdio.js').PluginGraphUnevidencedAssertion[]; next?: string }> }; readonly requests?: RequestLog } = {}): Promise<PluginSession> {
