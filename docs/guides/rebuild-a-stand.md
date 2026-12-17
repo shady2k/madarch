@@ -45,7 +45,7 @@ Restart the product with the new binary. On startup the existing manifest public
 catalogue and publishes it, including the new lock. If validation fails, the server log names the findings and
 readers continue to use the previous publication. Retry Fill after the updated catalogue is published.
 For rollback, stop the product and restore the previous binary together with its matching plugin sources and
-lock. If an interrupted upgrade leaves a `.madarch-plugin-upgrade-*` folder, inspect its `backup` directory
+lock. If an interrupted upgrade leaves a `.madarch-plugin-upgrade-*` folder, inspect its `original-files` directory
 before trying again. Page templates still follow the rebuild procedure above.
 
 ## What is not a rebuild

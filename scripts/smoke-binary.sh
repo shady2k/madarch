@@ -9,6 +9,10 @@
 set -eu
 BINARY=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 REPO=$(cd "$(dirname "$0")/.." && pwd)
+if [ "${MADARCH_PLUGIN_SANDBOX:-}" = off ]; then
+  echo 'The binary smoke requires normal plugin confinement' >&2
+  exit 1
+fi
 TMP=$(mktemp -d)
 TMP=$(cd "$TMP" && pwd -P)
 cleanup() {
@@ -77,10 +81,8 @@ until owner_request -L "${URL}api/status" > "$TMP/status.json" 2>/dev/null && gr
 done
 # The built binary runs under its own embedded interpreter; a plugin the release ships pins that same bun, so the
 # conformance check of one shipped plugin proves the binary does not refuse its own plugins with interpreter-pin.
-# The smoke machine has no delegated cgroup, so the one-off check uses the documented operator override: protocol and
-# closure checks still apply, and nothing is published.
 PLUGIN_CHECK="$TMP/plugin-check.json"
-if ! XDG_CONFIG_HOME="$CONFIG" MADARCH_PLUGIN_SANDBOX=off "$BINARY" plugin check "$REPO/plugins/glossary" --api-url "$ROOT" --json > "$PLUGIN_CHECK"; then
+if ! XDG_CONFIG_HOME="$CONFIG" "$BINARY" plugin check "$REPO/plugins/glossary" --api-url "$ROOT" --json > "$PLUGIN_CHECK"; then
   echo "the built binary refused the shipped plugin plugins/glossary:" >&2
   cat "$PLUGIN_CHECK" >&2 || true
   exit 1
@@ -115,7 +117,7 @@ else
 fi
 cp "$PRODUCT/madarch/plugins.lock" "$TMP/old.lock"
 # This extra declaration belongs to a product, not to init or to this command.
-printf '  - { id: local-plugin, version: 1.0.0, closure: %064d, path: plugins/local-plugin }\n' 1 > "$TMP/foreign.lock"
+printf '%s\n' '  - { id: local-plugin, version: 1.0.0, closure: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, path: plugins/local-plugin }' > "$TMP/foreign.lock"
 cat "$TMP/foreign.lock" >> "$PRODUCT/madarch/plugins.lock"
 cat "$TMP/foreign.lock" >> "$TMP/expected/plugins.lock"
 git -C "$PRODUCT" add -f -A -- plugins madarch/plugins.lock
@@ -129,24 +131,26 @@ git -C "$TMP/source" commit -qm 'Add a source directory'
 git -C "$TMP/source" remote add origin https://example.invalid/sample.git
 "$BINARY" repo add sample https://example.invalid/sample.git --source "$TMP/source" --mode link --product "$PRODUCT"
 
-if [ "${MADARCH_PLUGIN_SANDBOX:-}" = off ]; then
-  echo 'The upgrade smoke requires normal plugin confinement' >&2
-  exit 1
-fi
-"$BINARY" start --home "$TMP/home" --port "$PORT"
+"$BINARY" start --home "$TMP/home" --port "$PORT" > "$TMP/start.txt"
 fill() { XDG_CONFIG_HOME="$CONFIG" "$BINARY" fill "$@" --api-url "$URL" --json; }
 run_directory_fill() {
-  fill start --kind code.directory --plugins-only --retries 2 --wait > "$TMP/fill-start.json"
-}
-show_directory_fill() {
+  fill start --kind code.directory --plugins-only --retries 2 > "$TMP/fill-start.json"
   run=$(python3 -c 'import json, sys; print(json.load(sys.stdin)["runId"])' < "$TMP/fill-start.json")
-  fill show "$run" > "$1"
+  # Admission gives out the run ID before the worker publishes its first status.
+  n=0
+  until fill show "$run" > "$1" 2> "$TMP/fill-show.err" &&
+      python3 -c 'import json, sys; sys.exit(not json.load(sys.stdin)["run"]["final"])' < "$1"; do
+    n=$((n + 1))
+    if [ "$n" -ge 120 ]; then
+      echo "Fill $run did not reach a terminal state" >&2
+      cat "$TMP/fill-show.err" >&2
+      tail -c 4000 "$1" >&2
+      exit 1
+    fi
+    sleep 1
+  done
 }
-if run_directory_fill; then
-  echo 'Fill unexpectedly succeeded with the previous bundle' >&2
-  exit 1
-fi
-show_directory_fill "$TMP/before.json"
+run_directory_fill "$TMP/before.json"
 python3 - "$TMP/before.json" <<'PY'
 import json
 import sys
@@ -191,9 +195,8 @@ git -C "$PRODUCT" diff --binary > "$TMP/update.diff"
 "$BINARY" catalogue update --product "$PRODUCT"
 test "$(git -C "$PRODUCT" rev-parse HEAD)" = "$head"
 git -C "$PRODUCT" diff --binary | cmp "$TMP/update.diff" -
-"$BINARY" start --home "$TMP/home" --port "$PORT"
-run_directory_fill
-show_directory_fill "$TMP/after.json"
+"$BINARY" start --home "$TMP/home" --port "$PORT" > "$TMP/start.txt"
+run_directory_fill "$TMP/after.json"
 python3 - "$TMP/after.json" <<'PY'
 import json
 import sys

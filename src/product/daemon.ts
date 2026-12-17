@@ -793,15 +793,16 @@ export function daemonIsRunning(options: { home?: string } = {}): boolean {
 function hasActiveProductRole(home: string): boolean {
   const windows = process.platform === 'win32';
   const commands = windows ? listWindowsProcesses()?.map(row => row.commandLine) : (() => {
-    const result = spawnSync('ps', ['-axww', '-o', 'command='], { encoding: 'utf8', timeout: 5_000 });
+    const result = withSpanSync('process.run', { 'process.command': 'ps' }, () =>
+      spawnSync('ps', ['-axww', '-o', 'command='], { encoding: 'utf8', timeout: 5_000 }));
     return result.status === 0 ? result.stdout.split('\n') : undefined;
   })();
   if (commands === undefined) throw new Error(`${home}:1: could not verify that the product and its Fill are stopped`);
   return commands.some(command => {
-    if (!/\s(?:daemon-serve|--role(?:=|\s+)fill)(?:\s|$)/.test(command)) return false;
     const line = ` ${command} `;
+    if (!line.includes(' daemon-serve ') && !line.includes(' --role fill ') && !line.includes(' --role=fill ')) return false;
     return line.includes(` --home ${home} `) || line.includes(` --home "${home}" `)
-      || (home === homePath() && !/\s--home(?:=|\s)/.test(line));
+      || (home === homePath() && !line.includes(' --home ') && !line.includes(' --home='));
   });
 }
 

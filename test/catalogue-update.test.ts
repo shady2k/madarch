@@ -391,7 +391,9 @@ describe('updating a product catalogue', () => {
     for (const entry of current.entries) {
       const bundled = BUNDLED_PLUGINS.find(plugin => plugin.id === entry.id);
       const changed = ['db-schema', 'disk', 'git'].includes(entry.id);
-      expect(entry.closure).toBe(changed ? bundled?.hash : old.entries.find(held => held.id === entry.id)?.closure);
+      const expected = changed ? bundled?.hash : old.entries.find(held => held.id === entry.id)?.closure;
+      if (expected === undefined) throw new Error(`Missing expected lock for ${entry.id}`);
+      expect(entry.closure).toBe(expected);
     }
     const head = git('rev-parse', 'HEAD');
     expect(update().exitCode).toBe(0);

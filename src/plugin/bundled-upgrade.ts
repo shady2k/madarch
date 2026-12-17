@@ -56,5 +56,6 @@ export function explainPluginUpgrade(error: unknown, product: string, declaratio
   const hint = match.state === 'previous'
     ? `Stop the product and its Fill, run madarch catalogue update in ${product}, then restart and retry Fill.`
     : `This plugin was not updated automatically. Keep any local edits separately, then restore matching plugin sources and lock from the installed release, or roll back the binary, sources and lock together.`;
-  return new ClosureRefusal(error.code, `${error.message.replace(/\.$/, '')}. ${path}:1: ${declaration.id}. ${hint}`, error.file, error.line);
+  const reason = error.message.endsWith('.') ? error.message : `${error.message}.`;
+  return new ClosureRefusal(error.code, `${reason} ${path}:1: ${declaration.id}. ${hint}`, error.file, error.line);
 }

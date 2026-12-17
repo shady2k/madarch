@@ -33,7 +33,7 @@ import { basename, join, resolve } from 'node:path';
 import { STARTER_TEMPLATES, starterTemplateIds, starterTemplateOf, templateMenuLines } from '../knowledge/starter-templates.js';
 import { listProducts, type ProductList } from './list.js';
 import { runningVersion } from './version.js';
-import { startDaemon, stopDaemon, daemonStatus, serveDaemon, ensureDaemon, daemonUrl, localSignInLink } from './daemon.js';
+import { startDaemon, stopDaemon, daemonStatus, serveDaemon, ensureDaemon, daemonUrl, localSignInLink, withStoppedDaemon } from './daemon.js';
 import type { ResetPlan } from '../knowledge/reset.js';
 import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../product/store.js';
 import { upgrade, type UpgradeOptions } from './upgrade.js';
@@ -817,7 +817,11 @@ function productHomeOf(named: string | undefined): string {
       return 2;
     }
     const { catalogueUpdateCommand } = await import('./lifecycle.js');
-    return report(await catalogueUpdateCommand({ folder: parsed.product, cwd: process.cwd(), kindsOnly: parsed.kindsOnly === true }), parsed.json);
+    const { inspectPluginUpgradeCatalogue } = await import('../graph/manifest-publication.js');
+    return report(catalogueUpdateCommand({
+      folder: parsed.product, cwd: process.cwd(), kindsOnly: parsed.kindsOnly === true,
+      pluginUpgrade: { offline: withStoppedDaemon, inspect: inspectPluginUpgradeCatalogue },
+    }), parsed.json);
   }
   if (command === 'clone') return runClone(parsed);
 

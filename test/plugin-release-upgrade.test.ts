@@ -98,7 +98,7 @@ test('a release upgrade merges previous plugin sources and lock while preserving
     git('-c', 'commit.gpgsign=false', 'merge', '--quiet', '--no-edit', 'bundled-update');
     expect(readFileSync(diskMain, 'utf8')).toBe(addEdit(bundledDisk));
     expect(lockOf(product)).toEqual(newLock);
-    expect(() => lockedClosureOf(diskFolder, newDisk, store)).toThrow('needs a person\'s approval');
+    expect(() => lockedClosureOf(diskFolder, newDisk, store)).toThrow('the sources and lock disagree');
     const edited = closureOf(diskFolder, closureOptionsFor(diskFolder, store));
     await expect(host(edited).open()).rejects.toMatchObject({ code: 'needs-approval' });
 
