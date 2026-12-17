@@ -204,5 +204,5 @@ test('the fill summary tells the agent to write human-readable fields in the pro
   const plain = await agentSummary(parseKinds('language: ru\nkinds: {}', 'fixture.yaml', '/fixture'),
     { name: 'domain', source: 'markdown', line: 1, title: 'name', relations: [] }, reads, new Map());
   expect(plain).not.toContain('among the synonyms values');
-  expect(FILL_PROMPT_REVISION).toBe('fill-agent-guide-v3');
+  expect(FILL_PROMPT_REVISION).toBe('fill-agent-guide-v4');
 });
