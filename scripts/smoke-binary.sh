@@ -9,20 +9,10 @@
 set -eu
 BINARY=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 REPO=$(cd "$(dirname "$0")/.." && pwd)
-PLATFORM=$(uname -s)
-if [ "$PLATFORM" != Darwin ] && [ "${MADARCH_PLUGIN_SANDBOX:-}" = off ]; then
+if [ "${MADARCH_PLUGIN_SANDBOX:-}" = off ]; then
   echo 'The binary smoke requires normal plugin confinement' >&2
   exit 1
 fi
-# The macOS release runner cannot launch these smoke plugins under sandbox-exec.
-# Keep this exception scoped to plugin execution in the scratch smoke product.
-run_plugin_smoke() {
-  if [ "$PLATFORM" = Darwin ]; then
-    MADARCH_PLUGIN_SANDBOX=off "$BINARY" "$@"
-  else
-    "$BINARY" "$@"
-  fi
-}
 TMP=$(mktemp -d)
 TMP=$(cd "$TMP" && pwd -P)
 cleanup() {
@@ -92,7 +82,7 @@ done
 # The built binary runs under its own embedded interpreter; a plugin the release ships pins that same bun, so the
 # conformance check of one shipped plugin proves the binary does not refuse its own plugins with interpreter-pin.
 PLUGIN_CHECK="$TMP/plugin-check.json"
-if ! XDG_CONFIG_HOME="$CONFIG" run_plugin_smoke plugin check "$REPO/plugins/glossary" --api-url "$ROOT" --json > "$PLUGIN_CHECK"; then
+if ! XDG_CONFIG_HOME="$CONFIG" "$BINARY" plugin check "$REPO/plugins/glossary" --api-url "$ROOT" --json > "$PLUGIN_CHECK"; then
   echo "the built binary refused the shipped plugin plugins/glossary:" >&2
   cat "$PLUGIN_CHECK" >&2 || true
   exit 1
@@ -143,7 +133,7 @@ git -C "$TMP/source" commit -qm 'Add a source directory'
 git -C "$TMP/source" remote add origin https://example.invalid/sample.git
 "$BINARY" repo add sample https://example.invalid/sample.git --source "$TMP/source" --mode link --product "$PRODUCT"
 
-run_plugin_smoke start --home "$TMP/home" --port "$PORT" > "$TMP/start.txt"
+"$BINARY" start --home "$TMP/home" --port "$PORT" > "$TMP/start.txt"
 fill() { XDG_CONFIG_HOME="$CONFIG" "$BINARY" fill "$@" --api-url "$URL" --json; }
 run_directory_fill() {
   fill start --kind code.directory --plugins-only --retries 2 > "$TMP/fill-start.json"
@@ -211,7 +201,7 @@ git -C "$PRODUCT" diff --binary > "$TMP/update.diff"
 "$BINARY" catalogue update --product "$PRODUCT"
 test "$(git -C "$PRODUCT" rev-parse HEAD)" = "$head"
 git -C "$PRODUCT" diff --binary | cmp "$TMP/update.diff" -
-run_plugin_smoke start --home "$TMP/home" --port "$PORT" > "$TMP/start.txt"
+"$BINARY" start --home "$TMP/home" --port "$PORT" > "$TMP/start.txt"
 run_directory_fill "$TMP/after.json"
 python3 - "$TMP/after.json" <<'PY'
 import json
