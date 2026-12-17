@@ -46,11 +46,17 @@ async function submitFromHelp(binary: string, options: ConnectAcpOptions, owner:
   if (!shown) throw new Error(`${binary}:1: Submit help has no JSON batch example.`);
   const batch = JSON.parse(shown[1]!) as { vertices: [ExampleVertex, ExampleVertex]; end: { state: string } };
 
+  const evidenceByRange = new Map<string, Record<string, unknown>>();
   async function cite(row: ExampleVertex) {
     const { path, lineStart, lineEnd } = row.evidence;
-    const read = JSON.parse(await cli(['cat', '--json', `${path}:${lineStart}-${lineEnd}`]));
-    const base = read.data.files[0]?.evidenceBase;
-    expect(base, `Pinned evidence for ${path}`).toBeDefined();
+    const range = `${path}:${lineStart}-${lineEnd}`;
+    let base = evidenceByRange.get(range);
+    if (base === undefined) {
+      const read = JSON.parse(await cli(['cat', '--json', range]));
+      base = read.data.files[0]?.evidenceBase;
+      if (base === undefined) throw new Error(`Missing pinned evidence for ${range}`);
+      evidenceByRange.set(range, base);
+    }
     return { ...row, evidence: { ...base, lineStart, lineEnd } };
   }
   const first = await cite(batch.vertices[0]);
@@ -143,10 +149,12 @@ test('an attempt can build, submit and correct a batch using the CLI contract al
       expect(exercise, JSON.stringify({ failures, units: run.units })).toBeDefined();
       const { live, expected } = (await exercise)!;
       expect(run.state, JSON.stringify(run.units)).toBe('succeeded');
-      expect(await readFillRunDetail(owner, runId, { now: Date.now(), detail: true })).toMatchObject({
-        publishedUnits: live.publishedUnits + 1,
-        records: live.recordCount, publishedEntities: live.publishedEntities, publishedRelations: live.publishedRelations,
-      });
+      expect(run.units.find(unit => unit.unitId === 'plugin-turns/agent-fill:domain')?.state).toBe('published');
+      const detail = await readFillRunDetail(owner, runId, { now: Date.now(), detail: true });
+      if (detail === null || !('records' in detail)) throw new Error(`Missing detail for ${runId}`);
+      expect([detail.records, detail.publishedEntities, detail.publishedRelations]).toEqual([
+        live.recordCount, live.publishedEntities, live.publishedRelations,
+      ]);
       const kinds = readKinds(product);
       if (!kinds.present) throw new Error(`${product}:1: Missing the fixture catalogue.`);
       const graph = await executeGraphql(owner, { manifest: kinds.manifest, folder: product }, {
