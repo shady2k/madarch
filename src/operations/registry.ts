@@ -1,7 +1,6 @@
 import { accessOperations } from './access.js';
 import { accessAction } from '../delegated-access.js';
 import { z } from 'zod';
-import { credentialHelp } from './credentials.js';
 import { attemptReadOperations } from './attempt-read.js';
 import { attemptSubmit } from './attempt-submit.js';
 import { pluginCheck, pluginRun } from './plugin.js';
@@ -22,17 +21,17 @@ const description = z.strictObject({
 });
 
 const describe = operation({
-  id: 'operations.list', command: ['describe'], method: 'GET', path: '/api/operations', permission: 'discover', stdio: {}, audiences: ['published', 'plugin', 'local'],
+  id: 'operations.list', command: ['describe'], method: 'GET', path: '/api/operations', permission: 'discover', stdio: {}, audiences: ['published', 'plugin', 'local', 'attempt'],
   delegation: { action: 'read', kinds: 'none' },
-  help: 'List the operations available in this context. ' + credentialHelp, example: 'madarch describe --json',
+  help: 'List the operations available in this context.', example: 'madarch describe --json',
   input: z.strictObject({}), output: z.strictObject({ data: z.array(description) }),
   async run(context) { return { isError: false, answer: { data: visibleOperations(context).map(entry => describeOperation(entry, context)) } }; },
 });
 
 const describeOne = operation({
-  id: 'operations.describe', command: ['describe'], method: 'GET', path: '/api/operations/:operationId', permission: 'discover', stdio: {}, audiences: ['published', 'plugin', 'local'],
+  id: 'operations.describe', command: ['describe'], method: 'GET', path: '/api/operations/:operationId', permission: 'discover', stdio: {}, audiences: ['published', 'plugin', 'local', 'attempt'],
   delegation: { action: 'read', kinds: 'none' },
-  help: 'Describe one operation available in this context. ' + credentialHelp, example: 'madarch describe graph.search --json',
+  help: 'Describe one operation available in this context.', example: 'madarch describe operations.list --json',
   argument: { name: 'operationId', type: 'string', help: 'Stable operation ID' },
   input: z.strictObject({ operationId: z.string().min(1) }), output: z.strictObject({ data: description }),
   async run(context, { operationId }) {

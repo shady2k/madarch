@@ -214,6 +214,7 @@ async function runPinnedTextGate(
         args.push('--', String(input.text), ...(input.path === undefined ? [] : [String(input.path)]));
       }
       if (entry.id === 'attempt.show') args.push(String(input.kind));
+      if (entry.id === 'operations.describe') args.push(String(input.operationId));
       if (entry.permission === 'submit') {
         args.push('--stdin');
         body = input;
@@ -246,11 +247,26 @@ async function runPinnedTextGate(
     expect(help).toMatch(/^  ls\b/m);
     expect(help).not.toMatch(/^  (?:start|login|work)\b/m);
     expect((await command(origin, ['grep', '--help'])).stdout).toContain('Literal, case-sensitive search text');
-    for (const args of [['describe'], ['graph', 'schema'], ['graph', 'search'], ['graph', 'show'], ['graph', 'text']]) {
+    for (const args of [['graph', 'schema'], ['graph', 'search'], ['graph', 'show'], ['graph', 'text']]) {
       expect((await command(origin, args, undefined, 2)).stdout).toBe('');
     }
   }));
-  for (const id of ['operations.list', 'graph.schema', 'graph.search', 'graph.show', 'graph.text']) {
+  const listed = await parity(operation('operations.list'), {}) as { data: { id: string }[] };
+  const ids = listed.data.map(entry => entry.id);
+  expect(ids).toEqual(expect.arrayContaining([
+    'attempt.ls', 'attempt.cat', 'attempt.grep', 'attempt.show', 'attempt.submit', 'operations.list', 'operations.describe',
+  ]));
+  const publishedOnly = ['graph.schema', 'graph.search', 'graph.show', 'graph.text', 'entity.list', 'work.list', 'fill.start'];
+  for (const id of publishedOnly) expect(ids).not.toContain(id);
+  const describer = operation('operations.describe');
+  expect(await parity(describer, { operationId: 'attempt.submit' })).toMatchObject({
+    data: {
+      id: 'attempt.submit',
+      input: { properties: { vertices: { items: { properties: { factId: expect.any(Object) } } } } },
+    },
+  });
+  await call('REST', describer, { operationId: 'graph.search' }, 404);
+  for (const id of ['graph.schema', 'graph.search', 'graph.show', 'graph.text']) {
     const entry = operation(id);
     const refused = await fetch(new URL(entry.path!, url), { method: entry.method!, headers: { authorization: `Bearer ${token}` } });
     expect(refused.status).toBe(404);

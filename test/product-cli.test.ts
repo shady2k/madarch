@@ -324,10 +324,10 @@ describe('madarch init', () => {
     const help = runCommand(['--help'], environment);
     expect(help.status).toBe(0);
     expect(help.stderr).toBe('');
-    for (const command of ['ls', 'cat', 'grep', 'show', 'fill']) {
+    for (const command of ['ls', 'cat', 'grep', 'show', 'describe', 'submit']) {
       expect(help.stdout).toMatch(new RegExp(`^  ${command}\\b`, 'm'));
     }
-    expect(help.stdout).not.toMatch(/^\s*(?:graph|describe|init|work)\b/m);
+    expect(help.stdout).not.toMatch(/^\s*(?:graph|fill|init|work)\b/m);
     expect(runCommand([], environment)).toEqual(help);
   });
 

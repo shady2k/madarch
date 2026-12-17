@@ -467,15 +467,15 @@ export function configureOperationCommands(root: Command, name: string, accept: 
     const entry = variants.find(variant => variant.argument !== undefined) ?? variants[0]!;
     const argument = entry.argument;
     command.description(entry.help).addHelpText('after', `\nExample:\n  ${entry.example}`)
-      .option('--product <name>', PRODUCT_OPTION_HELP)
-      .option('--home <folder>', 'Products home for local daemon discovery')
-      .option('--api-url <url>', API_URL_OPTION_HELP)
       .option('--json', 'Print the JSON response');
     if (audience === 'published') {
-      command.option('--token-file <path>', 'Read the token from a file');
+      command.option('--product <name>', PRODUCT_OPTION_HELP)
+        .option('--home <folder>', 'Products home for local daemon discovery')
+        .option('--api-url <url>', API_URL_OPTION_HELP)
+        .option('--token-file <path>', 'Read the token from a file');
       if (command !== root) command.addHelpText('after', '\n' + credentialHelp);
+      if (entry.audiences.includes('local') && entry.method !== undefined) command.option('--local', 'Discover local operator commands');
     }
-    if (entry.audiences.includes('local') && entry.method !== undefined) command.option('--local', 'Discover local operator commands');
     if (entry.id === 'fill.start') command.option('--wait', 'Wait for this run by reading its status');
     if (entry.stdin) command.option('--stdin', stdinHelp(entry));
     const args = [argument, entry.trailingArgument].filter(arg => arg !== undefined);

@@ -14,6 +14,8 @@ import { parseKinds } from '../src/product/manifest/kinds.js';
 import { failure, type OperationContext } from '../src/operations/contract.js';
 import { graphSearch, graphShow } from '../src/operations/graph.js';
 import { describeOperation } from '../src/operations/registry.js';
+import { startAgentGraph } from '../src/fill/attempt-api.js';
+import { createTestDatabaseOwner } from './test-database.js';
 import { configureOperationCommands } from '../src/product/graph-cli.js';
 
 const scope: OperationContext = {
@@ -72,6 +74,43 @@ test('the CLI help offers reads and questions without a direct write command', a
       expect(help).toContain('report-problem');
       for (const name of ['put-entities', 'put-relations', 'retract-facts']) expect(help).not.toContain(name);
     }
+  }
+});
+
+test('the attempt CLI describes the submission contract and prints its example', async () => {
+  const owner = await createTestDatabaseOwner();
+  const attempt = startAgentGraph({ owner, folder: import.meta.dir }, { runId: 'run', unitId: 'unit' });
+  try {
+    const { token, url, runId, unitId } = attempt.endpoint;
+    const env = { ...process.env, MADARCH_RUN_TOKEN: token, MADARCH_API_URL: url, MADARCH_RUN_ID: runId, MADARCH_UNIT_ID: unitId };
+    async function cli(...args: string[]) {
+      const child = Bun.spawn([process.execPath, 'scripts/madarch.ts', ...args], { env, stdout: 'pipe', stderr: 'pipe' });
+      const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+      return { code, stdout, stderr };
+    }
+    const help = await cli('submit', '--help');
+    const described = await cli('describe', 'attempt.submit', '--json');
+    expect({ code: described.code, stderr: described.stderr }, described.stdout).toEqual({ code: 0, stderr: '' });
+    const { data } = JSON.parse(described.stdout);
+    expect(data.input.properties.vertices.items.properties).toMatchObject({
+      values: { type: 'object' }, evidence: expect.any(Object), factId: expect.any(Object),
+    });
+    expect(data.input.properties.end).toBeDefined();
+    expect(help.code).toBe(0);
+    expect(help.stdout).toContain(data.example);
+    for (const field of ['vertices', 'values', 'evidence', 'factId', 'end']) expect(help.stdout).toContain(field);
+    expect(help.stdout).not.toMatch(/--(?:home|product|api-url|local|token-file)\b/);
+    const listed = await cli('describe', '--json');
+    expect(listed.code, listed.stderr).toBe(0);
+    const ids = JSON.parse(listed.stdout).data.map((operation: { id: string }) => operation.id);
+    expect(ids).toContain('attempt.submit');
+    expect(ids).not.toContain('graph.search');
+    const refused = await cli('describe', 'graph.search', '--json');
+    expect(refused.code).toBe(2);
+    expect(JSON.parse(refused.stdout)).toMatchObject({ error: { code: 'OPERATION_UNAVAILABLE' } });
+  } finally {
+    await attempt.close();
+    await owner.close();
   }
 });
 
