@@ -15,7 +15,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { CgroupCounters, CgroupLimits } from './cgroup.js';
 import { log } from '../obs/log.js';
-import { STDERR_LOG_BYTES, type SandboxProcess, type StderrLog } from './sandbox.js';
+import { STDERR_LOG_BYTES, signalProcessGroup, type SandboxProcess, type StderrLog } from './sandbox.js';
 
 /** Where a refusal stands. */
 import { pluginInvocation } from './invocation.js';
@@ -124,13 +124,9 @@ export async function startDarwinSandbox(spec: DarwinSandboxSpec): Promise<Sandb
       stderr.kept = held;
     }
   });
-  const signalGroup = (signal: NodeJS.Signals): void => {
-    if (child.pid === undefined) return;
-    try {
-      process.kill(-child.pid, signal);
-    } catch {
-      // The group is already gone; nothing is left to signal.
-    }
+  const signalGroup = (signal: NodeJS.Signals | 0): 'signaled' | 'empty' => {
+    if (child.pid === undefined) return 'empty';
+    return signalProcessGroup(child.pid, signal);
   };
   const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((done) => {
     child.on('close', (code, signal) => done({ code, signal }));
@@ -143,9 +139,13 @@ export async function startDarwinSandbox(spec: DarwinSandboxSpec): Promise<Sandb
       child.stdout!.on('end', () => onEnd());
       child.on('error', (error) => onEnd(error.message));
     },
-    freeze: () => signalGroup('SIGSTOP'),
-    thaw: () => signalGroup('SIGCONT'),
-    kill: () => signalGroup('SIGKILL'),
+    freeze: () => { signalGroup('SIGSTOP'); },
+    thaw: () => { signalGroup('SIGCONT'); },
+    kill: () => { signalGroup('SIGKILL'); },
+    cleanup: (options = {}) => {
+      if (options.force !== true && signalGroup(0) === 'empty') return 'empty';
+      return signalGroup('SIGKILL') === 'empty' ? 'empty' : 'killed';
+    },
     counters: (): CgroupCounters => ({ memoryPeakBytes: 0, oomKills: 0, pidsMaxHits: 0, cpuMicros: 0, pidsCurrent: 0 }),
     stderr: (): StderrLog => {
       withSpanSync('fs.write', { 'file.path': stderrFile, 'file.bytes': Buffer.byteLength(stderr.kept) }, () => writeFileSync(stderrFile, stderr.kept));

@@ -34,7 +34,7 @@ function fixture(): { store: string; knowledgeRoot: string } {
   log(join(traces, 'fill-a.log.jsonl'), [
     { time: '2026-11-15T09:41:01.000Z', level: 'info', message: 'fill started', runId: 'fill-a', unitId: 'disk:code.file' },
     { time: '2026-11-15T09:41:02.500Z', level: 'warn', message: 'the plugin read a file its parser does not know', path: '/work/product/repos/app/notes.txt', token: 'secret-token-123' },
-    { time: '2026-11-15T09:41:03.000Z', level: 'error', message: 'the plugin session failed: src/plugin/host.ts:1: the plugin is pinned to bun 1.4.2', file: 'madarch/plugins.lock', error: { name: 'Error', message: 'the plugin is pinned to bun 1.4.2', stack: 'Error: the plugin is pinned to bun 1.4.2\n    at startPluginProcess (src/plugin/sandbox.ts:210:11)' } },
+    { time: '2026-11-15T09:41:03.000Z', level: 'error', message: 'the plugin session failed: src/plugin/host.ts:1: the plugin is pinned to bun 1.4.5', file: 'madarch/plugins.lock', error: { name: 'Error', message: 'the plugin is pinned to bun 1.4.5', stack: 'Error: the plugin is pinned to bun 1.4.5\n    at startPluginProcess (src/plugin/sandbox.ts:210:11)' } },
   ]);
   mkdirSync(pluginLogFolder(traces, 'fill-a'), { recursive: true });
   writeFileSync(join(pluginLogFolder(traces, 'fill-a'), recordFileName('disk:code.file', 'log')), 'reading src/index.ts\ncould not parse line 4\n', 'utf8');

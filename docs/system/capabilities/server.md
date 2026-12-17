@@ -191,7 +191,7 @@ read from the request.
 - Security and data protection: no authentication in this milestone (decision 0012): the server listens on `127.0.0.1` unless told otherwise; it reads no repository to build a graph, the one repository it reads is the product folder it is given and only its wiki's pages, and it makes no outbound call.
 - Data: every version sent is kept, append-only, in the data folder, one history per source.
 - Usability: every refusal names the field at fault and what is accepted; a source never sent names the command that sends one.
-- Operation: one log line per request on standard output (method, path, status, source, milliseconds); a refusal also logs its message, a failure of the server itself logs at error level with its cause. Runs under Bun 1.4.2 on macOS and Linux, started with a data folder or a product folder, and it refuses to start with neither.
+- Operation: one log line per request on standard output (method, path, status, source, milliseconds); a refusal also logs its message, a failure of the server itself logs at error level with its cause. Runs under Bun 1.4.5 on macOS and Linux, started with a data folder or a product folder, and it refuses to start with neither.
 
 ## Context
 Decisions 0007 (the server is the target; ingest is one idempotent operation,

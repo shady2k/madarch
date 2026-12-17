@@ -39,6 +39,14 @@ export const SUPERSEDED_CLOSURE_HASHES: readonly string[] = [
   'c8b70599deda8820046428c0276ad6278376598748363e456d0f4098c883a1fa',
   // Disk before madarch-47vw.28 moved files exceeding the group bound onto their own Git tree row.
   'a8c3232721381f80e1012019f854cd35123c325f48328756b441eada99a62ecb',
+  // The seven bundled plugin closures carried by the bun 1.4.2 build (ALX-4470).
+  '4fe4a7d008333c9cb0fb99e820859005e1355e1dfc767442019a01594d669641',
+  '942b7405cc27a8e00941d409896332e5692200868c99ed8eb2c9d41bd312f2e9',
+  '541a719fc5d9c9002244748f52ecaf1c095bf4e159b57789a84d35726ba341b8',
+  'b400010c3032534cb50cf18046259bab3e9b5d7cbd2a7a75af3f2bce4bb19263',
+  '3ae7b25deb8b38bde5eaa4eba97eb9bd2eb3069fcfa3a6d421fdfc6f6c90a824',
+  'a4188d08fdce6ba813177bd0dd71195799b151b2af4ed026ef528154000efc7a',
+  'e3a54f7bcb0e9b2f35dc41faf29c3303fd0588bf01652b6bd4a0f3b8624a59f8',
 ];
 
 /** Every closure this release trusts: its own, and the closures of the release it supersedes. */

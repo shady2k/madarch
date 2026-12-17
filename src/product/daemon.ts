@@ -401,12 +401,13 @@ export function startFailureWhy(
   return `the process it started (pid ${pid}) was still starting after ${waited} and did not answer on port ${port}: its command line read ${seen.args === undefined ? 'nothing' : JSON.stringify(seen.args)}`;
 }
 
-type StartPhase = 'sandbox' | 'databases' | 'manifests' | 'listener';
+type StartPhase = 'sandbox' | 'databases' | 'manifests' | 'browser-authorization' | 'listener';
 interface StartProgress { phase: StartPhase; since: number; }
 const phaseText: Record<StartPhase, string> = {
   sandbox: 'checking the plugin sandbox',
   databases: 'stopping databases left by a crash',
   manifests: 'checking product manifests',
+  'browser-authorization': 'preparing browser authorization',
   listener: 'opening the listener',
 };
 function startPath(home: string, token: string): string { return join(home, `.madarch-daemon-start-${token}.json`); }
@@ -423,6 +424,7 @@ function clearStart(home: string, token: string): void {
   }
 }
 function writeStart(home: string, token: string, phase: StartPhase): void {
+  process.stdout.write(`madarch-start-phase: ${phase}\n`);
   const file = startPath(home, token);
   const temporary = `${file}.tmp`;
   try {
@@ -1028,8 +1030,8 @@ export async function serveDaemon(options: { home?: string; port: number; host?:
       return work;
     };
     const { startServer } = await import('../server/http.js');
-    phase('listener');
     const server = await startServer({
+      startupPhase: phase,
       productHome: home,
       knowledgeRoot: knowledgeRootOf(home),
       daemonStartedAt,

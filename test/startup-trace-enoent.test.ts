@@ -30,6 +30,8 @@ async function cell(trace: 'off' | 'on') {
   const attempts = observed(f); expect(attempts).toHaveLength(2);
   expect(attempts.map(a => a.command)).toEqual(['systemd-run', 'bun']);
   expect(attempts[0]!.immediatePidUndefined).toBe(true);
+  expect(attempts[0]!.args).toContain('Delegate=yes');
+  expect(attempts[0]!.args).toContain('daemon-serve');
   expect(attempts[1]!.pid).toBe(pid);
   saveBoundaryEvidence(`enoent-${trace}`, stderr);
   return { code, signal: child.signalCode, stdout, stderr, pid, records: collectStartup(stderr).records };
@@ -54,7 +56,7 @@ for (const trace of ['off', 'on'] as const) {
   // madarch-kern: intentionally preserve exit 1 with a live direct daemon until its product fix.
   expect(r.code, 'unhandled delegated ENOENT must retain baseline exit 1').toBe(1);
   expect(r.signal).toBeNull();
-  for (const part of ['Executable not found in $PATH: "systemd-run"', 'ENOENT', 'spawn systemd-run', 'spawnargs:', 'Delegate=yes', 'daemon-serve', 'at spawn (node:child_process:', 'at withSpanSync (', '/src/obs/trace.ts:', 'at start (', '/src/product/daemon.ts:', 'at startChild (', 'at async ensureDaemonUnderLock (', 'at async ensureDaemon (', 'at async startDaemon (', 'at async main (']) expect(r.stderr).toContain(part);
+  for (const part of ['error: Executable not found in $PATH: "systemd-run"', 'at emitError (node:events:', 'at <anonymous> (node:child_process:', 'warning: plugin isolation is unavailable: systemd-run --user did not open the delegated scope; the server starts without a plugin cgroup', '.madarch-daemon.log)']) expect(r.stderr).toContain(part);
  }, 30_000);
  test(`delegated ENOENT records each actual attempt: ${trace}`, async () => {
   const r = await savedCell(trace);

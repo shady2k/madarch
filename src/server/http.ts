@@ -148,6 +148,8 @@ const DEPTH_ACCEPTED = 'a whole number from 1';
 const SEND_COMMAND = "bun scripts/send-model.ts <repository> --server <this server's address>";
 
 export interface ServerOptions {
+  /** Notify the daemon immediately before startup operations. */
+  startupPhase?: (phase: 'browser-authorization' | 'listener') => void;
   /** Each render or GraphQL request's own budget in milliseconds; 30 seconds by default. */
   readDeadlineMs?: number;
   /** The machine-local state folder for the per-source histories and sidecars, outside the product repository; required with the model routes, left out when only a product wiki is served. */
@@ -625,12 +627,14 @@ const notServed = (message: string): Response => Response.json({ message }, { st
   let tokens: DelegatedAccess | undefined;
   let access: ReturnType<typeof createHttpAccess>;
   try {
+    options.startupPhase?.('browser-authorization');
     const authStore = await prepareBrowserAuthorization(serveHome);
     authorization = browserAuthorization(authStore, () => clock.now());
     tokens = delegatedAccess(authStore, () => clock.now());
     access = createHttpAccess({
       appFolder, authorization, delegated: tokens, daemonToken: process.env.MADARCH_DAEMON_TOKEN, publicOrigin: options.publicOrigin,
     });
+    options.startupPhase?.('listener');
     server = Bun.serve({
       hostname: options.host ?? '127.0.0.1',
       port: options.port ?? 4180,
@@ -727,7 +731,7 @@ export interface FillRoleChild {
   readonly pid: number;
   readonly exited: Promise<unknown>;
   readonly exitCode: number | null;
-  readonly signalCode: string | null;
+  readonly signalCode: number | string | null;
   kill(signal?: NodeJS.Signals | number): void;
   requestStop?(): void;
   retainsAgentClaim?(): boolean;

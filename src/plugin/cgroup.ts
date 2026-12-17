@@ -9,7 +9,7 @@
  * missing: an unconfined plugin is not a slower plugin, it is another program
  * on the machine (docs/system/plugin-sandbox.md says what to enable).
  */
-import { existsSync, mkdirSync, readFileSync, rmdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { log } from '../obs/log.js';
 import { withSpanSync } from '../obs/trace.js';
@@ -260,13 +260,51 @@ export class PluginCgroup {
     return existsSync(this.folder);
   }
 
-  /** How many processes and threads stand in the tree now. */
+  /** Whether the kernel confirmed this cgroup folder no longer exists (`ENOENT` on stat). */
+  private isRemoved(): boolean {
+    try {
+      withSpanSync('fs.stat', { 'file.path': this.folder }, () => statSync(this.folder));
+      return false;
+    } catch (error) {
+      return (error as NodeJS.ErrnoException).code === 'ENOENT';
+    }
+  }
+
+  /**
+   * How many processes and threads stand in the tree now.
+   * Returns 0 on `ENOENT` only when the cgroup folder itself is confirmed removed; any other read failure throws.
+   */
   pidsCurrent(): number {
     try {
-      return Number(this.read('pids.current').trim());
-    } catch {
-      return 0;
+      const raw = this.read('pids.current');
+      const trimmed = raw.trim();
+      let digitsOnly = trimmed.length > 0;
+      for (let i = 0; i < trimmed.length && digitsOnly; i += 1) {
+        const code = trimmed.charCodeAt(i);
+        if (code < 48 || code > 57) digitsOnly = false;
+      }
+      if (!digitsOnly) {
+        throw Object.assign(new Error(`invalid pids.current value ${JSON.stringify(raw)} in ${this.folder}`), { code: 'EINVAL' });
+      }
+      return Number(trimmed);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT' && this.isRemoved()) return 0;
+      throw error;
     }
+  }
+
+  /**
+   * Whether the cgroup is proved empty (`pids.current === 0`) or its folder is confirmed removed (`ENOENT`).
+   * Throws on any stat/read uncertainty so callers never mistake an I/O failure for an empty group.
+   */
+  isEmpty(): boolean {
+    try {
+      withSpanSync('fs.stat', { 'file.path': this.folder }, () => statSync(this.folder));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return true;
+      throw error;
+    }
+    return this.pidsCurrent() === 0;
   }
 
   /** Freezes the whole tree at once, and answers once the cgroup reports it frozen. */
@@ -304,8 +342,19 @@ export class PluginCgroup {
   kill(): void {
     try {
       this.write('cgroup.kill', '1');
-    } catch {
-      // The kernel answers EBUSY for a cgroup already empty of processes; a kill of nothing is nothing to do.
+    } catch (error) {
+      const errno = (error as NodeJS.ErrnoException).code ?? 'UNKNOWN';
+      // Accept EBUSY or ENOENT only when emptiness or folder removal is confirmed; otherwise surface the failure.
+      if (errno === 'EBUSY' || errno === 'ENOENT') {
+        let confirmedEmpty = false;
+        try {
+          confirmedEmpty = this.isEmpty();
+        } catch {
+          confirmedEmpty = false;
+        }
+        if (confirmedEmpty) return;
+      }
+      throw error;
     }
   }
 
@@ -339,12 +388,18 @@ export class PluginCgroup {
     } catch {
       cpuMicros = 0;
     }
+    let pidsCurrent = 0;
+    try {
+      pidsCurrent = this.pidsCurrent();
+    } catch {
+      pidsCurrent = 0;
+    }
     return {
       memoryPeakBytes: Number.isFinite(peak) ? peak : 0,
       oomKills: memory['oom_kill'] ?? 0,
       pidsMaxHits: pids['max'] ?? 0,
       cpuMicros,
-      pidsCurrent: this.pidsCurrent(),
+      pidsCurrent,
     };
   }
 
@@ -359,10 +414,16 @@ export class PluginCgroup {
         rmdirSync(this.folder);
         return;
       } catch {
-        if (!this.exists()) return;
+        if (this.isRemoved()) return;
         await Bun.sleep(20);
       }
     }
-    log.warn('a plugin cgroup outlived its tree', { folder: this.folder, pids: this.pidsCurrent() });
+    let pids: number | string = 'unknown';
+    try {
+      pids = this.pidsCurrent();
+    } catch (error) {
+      pids = (error as NodeJS.ErrnoException).code ?? 'error';
+    }
+    log.warn('a plugin cgroup outlived its tree', { folder: this.folder, pids });
   }
 }

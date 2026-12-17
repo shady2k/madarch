@@ -46,7 +46,7 @@ test('(c) a plugin that declares the protected system.product output is refused,
   try {
     mkdirSync(join(folder, 'plugins/inspector'), { recursive: true });
     writeFileSync(join(folder, 'plugins/inspector/plugin.json'), JSON.stringify({
-      name: 'inspector', version: '1.0.0', entry: 'main.ts', runtime: { name: 'bun', version: '1.4.2' },
+      name: 'inspector', version: '1.0.0', entry: 'main.ts', runtime: { name: 'bun', version: '1.4.5' },
       produces: [{ kind: 'system.product', fields: ['name'], reads: [] }],
     }));
     writeFileSync(join(folder, 'plugins/inspector/contract.json'), JSON.stringify({
