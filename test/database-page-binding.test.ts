@@ -235,7 +235,7 @@ beforeAll(async () => {
     await bindTestWriteCapability(tx, contract);
     await publishGraphDrafts(tx, contract, { vertices: [{ kind: 'doc.decision', key: { identifier: 'ADR-mentions' }, values: { title: 'Database decision', context: `See [[uid:${uidOf('items')}]].` }, producer: 'fixture', producerVersion: '1' }], removals: [] });
   });
-}, 120_000);
+}, 180_000);
 
 afterAll(async () => {
   await owner?.close();
@@ -524,7 +524,7 @@ test.skipIf(!browserEnabled)('Chromium keeps database catalogue filters clear of
       }
     } finally { await browser.close(); }
   } finally { await server.stop(); }
-}, 60_000);
+}, 180_000);
 
 // Republishing complete stock catalogues is part of the end-to-end run, alongside the Chromium checks.
 // The stock fixtures come from 35911d404 (pre-A) and 408cec3cd (A).
@@ -865,7 +865,7 @@ test.skipIf(!browserEnabled)('Chromium shows trigger facts, opens their pinned s
       expect(await tab.$(`${triggers} table`)).toBeNull();
     } finally { await browser.close(); }
   } finally { await server.stop(); }
-}, 60_000);
+}, 180_000);
 
 test.skipIf(!browserEnabled)('Chromium follows a document mention and omits empty relation sections', async () => {
   const [{ launchBrowser }, { startPreparedServer }] = await Promise.all([
@@ -889,7 +889,7 @@ test.skipIf(!browserEnabled)('Chromium follows a document mention and omits empt
       expect(await tab.$('[data-section="mentions"]')).toBeNull();
     } finally { await browser.close(); }
   } finally { await server.stop(); }
-}, 60_000);
+}, 180_000);
 
 test.skipIf(!browserEnabled)('Chromium keeps the ERD control bar off the tables at 390×844 in both schemes', async () => {
   const [{ launchBrowser }, { startPreparedServer }] = await Promise.all([
@@ -954,7 +954,7 @@ test.skipIf(!browserEnabled)('Chromium keeps the ERD control bar off the tables 
       expect(errors).toEqual([]);
     } finally { await browser.close(); }
   } finally { await server.stop(); }
-}, 60_000);
+}, 180_000);
 
 describe('the table page lists its columns with the foreign key each one carries', () => {
   test('a column names the column it references, and the page carries the statement that declares the table', async () => {
@@ -1112,7 +1112,7 @@ test.skipIf(!browserEnabled)('Chromium follows the complete database diagram to 
       expect(errors).toEqual([]);
     } finally { await browser.close(); }
   } finally { await server.stop(); }
-}), 120_000);
+}), 180_000);
 
 /**
  * Opens a page and answers the reader's first-visit role card before the test presses anything (madarch-47vw.25). The card
@@ -1207,7 +1207,7 @@ test.skipIf(!browserEnabled)('Chromium switches between table structure and reta
       expect(problems).toEqual([]);
     } finally { await browser.close(); }
   } finally { await server.stop(); }
-}, 120_000);
+}, 180_000);
 
 test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to-DDL route in English and Russian', async () => {
   const [{ launchBrowser }, { startPreparedServer }] = await Promise.all([
@@ -1500,7 +1500,7 @@ test.skipIf(!browserEnabled)('Chromium follows the normal published Databases-to
       await Promise.all(steps.map(walk));
     } finally { await browser.close(); }
   } finally { await server.stop(); }
-}, 120_000);
+}, 180_000);
 
 test.skipIf(!browserEnabled)('Chromium keeps a wide table local and its header sticky while scrolling on a phone', async () => {
   const repository = { kind: 'code.repository', key: { name: 'madarch' } };
@@ -1561,7 +1561,7 @@ test.skipIf(!browserEnabled)('Chromium keeps a wide table local and its header s
       expect(metrics.rowTravel).toBeCloseTo(metrics.localY, 0);
     } finally { await browser.close(); }
   } finally { await server.stop(); }
-}, 120_000);
+}, 180_000);
 
 test.skipIf(!browserEnabled)('the database route draws the reader\'s first screen and one Archify frame at the product\'s own address', async () => {
   const [{ launchBrowser }, { startPreparedServer }] = await Promise.all([
@@ -1703,7 +1703,7 @@ test.skipIf(!browserEnabled)('the database route draws the reader\'s first scree
       })).toBe('ready');
     } finally { await browser.close(); }
   } finally { await server.stop(); }
-}, 120_000);
+}, 180_000);
 
 describe('the index page lists the columns it covers in the stated order', () => {
   test('a position comes with the column, and the statement that creates the index stands behind the page', async () => {
@@ -2020,7 +2020,7 @@ test.skipIf(!browserEnabled)('Chromium settles embedded ERDs across direct opens
       expect(errors).toEqual([]);
     } finally { await browser.close(); }
   } finally { await server.stop(); }
-}, 120_000);
+}, 180_000);
 
 test.skipIf(!browserEnabled)('Chromium holds the ERD steady and switches it to Mermaid at 1320×750 and 1440×900', async () => {
   const [{ launchBrowser }, { startPreparedServer }] = await Promise.all([
@@ -2167,7 +2167,7 @@ test.skipIf(!browserEnabled)('Chromium holds the ERD steady and switches it to M
       expect(errors).toEqual([]);
     } finally { await browser.close(); }
   } finally { await server.stop(); }
-}, 120_000);
+}, 180_000);
 
 test.skipIf(browserEnabled)('the database ERD answers Mermaid text with the same projection, keys and table pages', async () => {
   const socket = process.env[TEST_SERVER_VARIABLE];

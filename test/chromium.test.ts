@@ -105,4 +105,37 @@ describe('browserLaunchOptions', () => {
       else process.env.CHROME = previous;
     }
   });
+
+  test('honours a caller executablePath without resolving a system browser', () => {
+    const previous = process.env.CHROME;
+    process.env.CHROME = '/missing/chrome';
+    try {
+      const options = browserLaunchOptions({ executablePath: '/custom/chrome' });
+      expect(options.executablePath).toBe('/custom/chrome');
+    } finally {
+      if (previous === undefined) delete process.env.CHROME;
+      else process.env.CHROME = previous;
+    }
+  });
+
+  test('keeps defaults when optional fields are explicitly undefined and deduplicates runner flags', () => {
+    const executable = fakeBrowser();
+    const previous = process.env.CHROME;
+    process.env.CHROME = executable;
+    try {
+      const options = browserLaunchOptions({
+        executablePath: undefined,
+        headless: undefined,
+        timeout: undefined,
+        args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage'],
+      });
+      expect(options.executablePath).toBe(executable);
+      expect(options.headless).toBe(true);
+      expect(options.timeout).toBe(BROWSER_LAUNCH_TIMEOUT_MS);
+      expect(options.args).toEqual(['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu']);
+    } finally {
+      if (previous === undefined) delete process.env.CHROME;
+      else process.env.CHROME = previous;
+    }
+  });
 });

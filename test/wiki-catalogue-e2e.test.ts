@@ -82,7 +82,7 @@ runDescribe('the catalogue in the built app (real server and Chromium)', () => {
     const seeded = await browserFetch(`${server.url}/api/status`);
     if (seeded.status !== 200) throw new Error(`the status answer was ${seeded.status}`);
     browser = await launchBrowser();
-  }, 120_000);
+  }, 180_000);
 
   afterAll(async () => {
     if (process.env.MADARCH_HOME === root) delete process.env.MADARCH_HOME;

@@ -72,10 +72,10 @@ const browserBaseArgs = ['--no-sandbox', '--disable-dev-shm-usage'];
 export function browserLaunchOptions(options: LaunchOptions = {}): LaunchOptions {
   const args = [...browserBaseArgs, ...(options.args ?? [])];
   return {
-    executablePath: resolveBrowserExecutable(),
-    headless: true,
-    timeout: BROWSER_LAUNCH_TIMEOUT_MS,
     ...options,
+    executablePath: options.executablePath ?? resolveBrowserExecutable(),
+    headless: options.headless ?? true,
+    timeout: options.timeout ?? BROWSER_LAUNCH_TIMEOUT_MS,
     args: [...new Set(args)],
   };
 }
