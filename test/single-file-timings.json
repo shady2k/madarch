@@ -664,6 +664,7 @@
     "test/fill-acp-preflight.test.ts": 20590,
     "test/fill-adapter-profiles.test.ts": 208803,
     "test/wiki-live-refresh-e2e.test.ts": 11073,
-    "test/bun-version-gate.test.ts": 3336
+    "test/bun-version-gate.test.ts": 3336,
+    "test/build-smoke-phase.test.ts": 19822
   }
 }
