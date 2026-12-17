@@ -2161,7 +2161,9 @@
       "updated": "Updated: {{count}}",
       "retired": "Retired: {{count}}"
     },
-    "omittedChanges": "Additional changes: {{count}}",
+    "loadMoreChanges": "Load more changes",
+    "loadingChanges": "Loading changes…",
+    "loadChangesFailed": "Could not load more changes. Try again.",
     "zeroChanges": "Recorded changes: 0",
     "submissions": {
       "title": "Fact submissions",

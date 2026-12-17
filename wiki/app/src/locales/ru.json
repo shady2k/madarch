@@ -2161,7 +2161,9 @@
       "updated": "Обновлено: {{count}}",
       "retired": "Выведено из актуального графа: {{count}}"
     },
-    "omittedChanges": "Остальные изменения: {{count}}",
+    "loadMoreChanges": "Загрузить ещё изменения",
+    "loadingChanges": "Загрузка изменений…",
+    "loadChangesFailed": "Не удалось загрузить изменения. Попробуйте ещё раз.",
     "zeroChanges": "Записано изменений: 0",
     "submissions": {
       "title": "История сдачи фактов",

@@ -101,7 +101,7 @@ export function projectFillSteps(
     },
     executorType: plugin === null ? 'engine' : null,
     state: 'pending', outcome: null, reuse: null, wait: null,
-    changes: { availability: 'unavailable', created: [], updated: [], retired: [] }, attempt: 0, attemptReason: null,
+    changes: { availability: 'unavailable', counts: { created: 0, updated: 0, retired: 0 }, created: [], updated: [], retired: [] }, attempt: 0, attemptReason: null,
     ...observation,
     ...(forecast === undefined ? {} : { forecast }),
     ...(runEnded ? { state: 'settled', wait: observation?.state === 'settled' ? observation.wait : null } : {}),
