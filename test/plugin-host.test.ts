@@ -75,12 +75,13 @@ test('a Darwin introduction reports drained stderr and exit status alongside a d
       events.push('close');
     });
   });
-  const spawn = spyOn(childProcess, 'spawn').mockImplementation((command, _args, options) => {
+  const spawn = spyOn(childProcess, 'spawn').mockImplementation(((...args: Parameters<typeof childProcess.spawn>) => {
+    const [command, , options] = args;
     expect(command).toBe('/bin/sh');
     expect(options).toMatchObject({ detached: true });
     setImmediate(() => child.stdout.end());
     return child as unknown as childProcess.ChildProcess;
-  });
+  }) as typeof childProcess.spawn);
   const kill = spyOn(process, 'kill').mockImplementation((target, signal) => {
     expect(target).toBe(-pid);
     events.push(String(signal));
