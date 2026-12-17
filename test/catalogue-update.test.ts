@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { isMap, parseDocument } from 'yaml';
+import { isMap, isSeq, parseDocument } from 'yaml';
 import { updateProductCatalogue } from '../src/product/manifest.js';
 import { CATALOG_FILES } from '../src/knowledge/catalog-assets.js';
 import { starterFilesFor } from '../src/knowledge/seed.js';
@@ -382,5 +382,165 @@ describe('updating a product catalogue', () => {
     expect(outcome.exit).toBe(0);
     expect(outcome.prints.join('\n')).toContain(join(product, 'madarch/kinds', STEP_DECLARATION) + ':1: skipped');
     expect(readFileSync(file, 'utf8')).toBe(OLD_STEP);
+  });
+
+  const dec5Fixture = (name: string) =>
+    readFileSync(new URL(`./fixtures/catalogue-update/dec5-planning/${name}.yaml`, import.meta.url), 'utf8');
+
+  const PLANNING_KINDS = ['epic', 'feature', 'milestone', 'stage'] as const;
+  const PLANNING_RELATIONS_TO_STRIP = [
+    'blocks', 'work-executor', 'work-order-exception-task', 'work-reservation-member', 'work-reservation-root',
+  ] as const;
+  const PLANNING_EDGES_TO_STRIP = new Set(['parent', 'blocks', 'appliesTo', 'work-executor']);
+
+  function stripDec5PlanningMetadata(catalogText: string): string {
+    const doc = parseDocument(withoutRegistry(catalogText));
+    doc.deleteIn(['problems', 'rules', 'wiki.open-question']);
+    for (const rel of PLANNING_RELATIONS_TO_STRIP) doc.deleteIn(['catalog', 'relations', rel]);
+    doc.deleteIn(['semantic-bindings', 'work-comment']);
+    doc.deleteIn(['semantic-bindings', 'work-queue']);
+    const edges = doc.get('edges', true);
+    if (isSeq(edges)) {
+      edges.items = edges.items.filter((item: unknown) => {
+        if (!isMap(item)) return true;
+        return !PLANNING_EDGES_TO_STRIP.has(String(item.get('name')));
+      });
+    }
+    return doc.toString({ lineWidth: 0 });
+  }
+
+  function createDec5PlanningProduct(planningKinds: readonly ('epic' | 'feature' | 'milestone' | 'stage')[] = PLANNING_KINDS): string {
+    const home = mkdtempSync(join(tmpdir(), 'madarch-dec5-planning-'));
+    homes.push(home);
+    const made = createDraft({ home, name: 'dec5-legacy', template: 'none', gitEnv: gitEnv(SAMPLE_IDENTITY) });
+    if (made.outcome !== 'created') throw new Error(JSON.stringify(made));
+    const product = made.folder;
+    const template = {
+      ...starterTemplateOf('everything')!,
+      id: 'dec5-planning-test',
+      kinds: [...planningKinds, 'task', 'comment', 'person'],
+    };
+    for (const file of starterFilesFor(template)) {
+      if (file.path !== 'madarch/catalog.yaml' && !file.path.startsWith('madarch/kinds/')) continue;
+      const dest = join(product, file.path);
+      mkdirSync(dirname(dest), { recursive: true });
+      writeFileSync(dest, file.content);
+    }
+    writeFileSync(join(product, 'madarch/catalog.yaml'), stripDec5PlanningMetadata(readFileSync(join(product, 'madarch/catalog.yaml'), 'utf8')));
+    for (const kind of planningKinds) {
+      writeFileSync(join(product, `madarch/kinds/work/planning/${kind}.yaml`), dec5Fixture(kind));
+    }
+    return product;
+  }
+
+  test('upgrades all four Dec 5 planning kinds, reconciles missing relations and filtered edges under --kinds-only, and passes validation', () => {
+    const product = createDec5PlanningProduct();
+    const outcome = updateProductCatalogue({ productFolder: product, kindsOnly: true });
+    expect(outcome).toMatchObject({ exit: 0, errors: [] });
+
+    for (const kind of PLANNING_KINDS) {
+      const asset = `work/planning/${kind}.yaml`;
+      expect(readFileSync(join(product, 'madarch/kinds', asset), 'utf8')).toBe(CATALOG_FILES[asset]!);
+    }
+
+    const updatedCatalog = readFileSync(join(product, 'madarch/catalog.yaml'), 'utf8');
+    const doc = parseDocument(updatedCatalog);
+    const parsed = doc.toJS() as {
+      catalog: Record<string, Record<string, unknown>>;
+      edges: { name: string; from: string[]; to: string[] }[];
+      problems?: { rules?: Record<string, unknown> };
+    };
+    expect(parsed.catalog['concept-authorities']).toBeUndefined();
+    expect(parsed.catalog['concept-prefixes']).toBeUndefined();
+    expect(parsed.problems?.rules?.['wiki.open-question']).toBeUndefined();
+
+    for (const rel of PLANNING_RELATIONS_TO_STRIP) {
+      expect(parsed.catalog['relations']?.[rel]).toBeDefined();
+    }
+
+    const addedEdges = new Map(parsed.edges.map(edge => [edge.name, edge]));
+    for (const edgeName of ['parent', 'blocks', 'appliesTo', 'work-executor']) {
+      const edge = addedEdges.get(edgeName);
+      expect(edge).toBeDefined();
+      expect(edge!.from).not.toContain('native-task');
+      expect(edge!.to).not.toContain('native-task');
+    }
+    expect(addedEdges.get('parent')!.from).toEqual(['epic', 'feature', 'milestone', 'stage', 'task']);
+    expect(addedEdges.get('blocks')!.to).toEqual(['epic', 'feature', 'milestone', 'stage', 'task']);
+    expect(addedEdges.get('appliesTo')).toMatchObject({ from: ['comment'], to: ['epic', 'feature', 'milestone', 'stage', 'task'] });
+    expect(addedEdges.get('work-executor')).toMatchObject({ from: ['epic', 'feature', 'milestone', 'stage', 'task'], to: ['person'] });
+    expect(addedEdges.has('work-reservation-root')).toBe(false);
+    expect(addedEdges.has('work-order-exception-task')).toBe(false);
+
+    const validated = validateProductManifests(product);
+    expect(validated.ok, validated.ok ? '' : JSON.stringify(validated.findings)).toBe(true);
+    if (validated.ok) expect(validated.value?.manifest.findings).toEqual([]);
+
+    const second = updateProductCatalogue({ productFolder: product, kindsOnly: true });
+    expect(second).toMatchObject({ exit: 0, errors: [], prints: ['Starter kind declarations: nothing changed'] });
+    expect(readFileSync(join(product, 'madarch/catalog.yaml'), 'utf8')).toBe(updatedCatalog);
+  });
+
+  test('upgrades intermediate local.milestone starter revisions (pre-origin and pre-labels)', () => {
+    for (const fixtureName of ['milestone-local-pre-origin', 'milestone-local-pre-labels']) {
+      const product = createDec5PlanningProduct();
+      const milestonePath = join(product, 'madarch/kinds/work/planning/milestone.yaml');
+      writeFileSync(milestonePath, dec5Fixture(fixtureName));
+
+      const outcome = updateProductCatalogue({ productFolder: product, kindsOnly: true });
+      expect(outcome).toMatchObject({ exit: 0, errors: [] });
+      expect(readFileSync(milestonePath, 'utf8')).toBe(CATALOG_FILES['work/planning/milestone.yaml']!);
+      expect(validateProductManifests(product).ok).toBe(true);
+    }
+  });
+
+  test('skips customized Dec 5 planning kinds, omits deleted kinds from added edges, and preserves user relations and edges', () => {
+    const product = createDec5PlanningProduct(['epic', 'feature', 'milestone']);
+    const milestonePath = join(product, 'madarch/kinds/work/planning/milestone.yaml');
+    const customizedMilestone = dec5Fixture('milestone') + '# Custom milestone note\n';
+    writeFileSync(milestonePath, customizedMilestone);
+
+    const stagePath = join(product, 'madarch/kinds/work/planning/stage.yaml');
+
+    const catalogPath = join(product, 'madarch/catalog.yaml');
+    const catalogDoc = parseDocument(readFileSync(catalogPath, 'utf8'));
+    catalogDoc.setIn(['catalog', 'relations', 'blocks'], { labels: { en: { out: 'custom-blocks', in: 'custom-blocked-by' }, ru: { out: 'своя блокировка', in: 'своя зависимость' } } });
+    const customParentEdge = {
+      name: 'parent',
+      from: ['epic', 'feature', 'task'],
+      to: ['epic', 'feature', 'task'],
+      behaviour: 'hierarchy',
+      labels: { en: { out: 'custom parent', in: 'custom child' }, ru: { out: 'свой родитель', in: 'свой потомок' } },
+      cardinality: { from: { min: 0, max: 1 }, to: { min: 0, max: null } },
+    };
+    const edges = catalogDoc.get('edges', true);
+    if (isSeq(edges)) {
+      edges.items.push(catalogDoc.createNode(customParentEdge));
+    }
+    writeFileSync(catalogPath, catalogDoc.toString({ lineWidth: 0 }));
+
+    const outcome = updateProductCatalogue({ productFolder: product, kindsOnly: true });
+    expect(outcome).toMatchObject({ exit: 0, errors: [] });
+    expect(outcome.prints.join('\n')).toContain(`${milestonePath}:1: skipped catalogue update: declaration differs from known starter versions`);
+    expect(readFileSync(milestonePath, 'utf8')).toBe(customizedMilestone);
+    expect(existsSync(stagePath)).toBe(false);
+    expect(readFileSync(join(product, 'madarch/kinds/work/planning/epic.yaml'), 'utf8')).toBe(CATALOG_FILES['work/planning/epic.yaml']!);
+    expect(readFileSync(join(product, 'madarch/kinds/work/planning/feature.yaml'), 'utf8')).toBe(CATALOG_FILES['work/planning/feature.yaml']!);
+
+    const afterParsed = parseDocument(readFileSync(catalogPath, 'utf8')).toJS() as {
+      catalog: { relations: Record<string, { labels: { en: { out: string } } }> };
+      edges: { name: string; from: string[]; to: string[]; labels: { en: { out: string } } }[];
+    };
+    expect(afterParsed.catalog.relations['blocks']?.labels.en.out).toBe('custom-blocks');
+    const byName = new Map(afterParsed.edges.map(edge => [edge.name, edge]));
+    expect(byName.get('parent')?.labels.en.out).toBe('custom parent');
+    expect(byName.get('blocks')).toBeDefined();
+    expect(byName.get('blocks')!.from).not.toContain('stage');
+    expect(byName.get('blocks')!.to).not.toContain('stage');
+    expect(byName.get('work-executor')).toBeDefined();
+    expect(byName.get('work-executor')!.from).not.toContain('stage');
+
+    const validated = validateProductManifests(product);
+    expect(validated.ok, validated.ok ? '' : JSON.stringify(validated.findings)).toBe(true);
   });
 });
