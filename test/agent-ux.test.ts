@@ -155,6 +155,8 @@ test('the fill summary names the pinned reads and the batch submission contract'
   }, new Map(), product);
   for (const command of ['ls', 'cat', 'grep', 'show']) expect(guide).toContain('madarch ' + command);
   expect(guide).toContain('madarch submit --stdin');
+  expect(guide).toContain('as you examine sources');
+  expect(guide).toContain('separate final call');
   expect(guide).toContain('"fixture.kind":3');
   expect(guide.split('\n').find(line => line.startsWith('Product context: '))).toBe(
     'Product context: {"kind":"product","key":{"name":"example"}}',
@@ -202,5 +204,5 @@ test('the fill summary tells the agent to write human-readable fields in the pro
   const plain = await agentSummary(parseKinds('language: ru\nkinds: {}', 'fixture.yaml', '/fixture'),
     { name: 'domain', source: 'markdown', line: 1, title: 'name', relations: [] }, reads, new Map());
   expect(plain).not.toContain('among the synonyms values');
-  expect(FILL_PROMPT_REVISION).toBe('fill-agent-guide-v3');
+  expect(FILL_PROMPT_REVISION).toBe('fill-agent-guide-v4');
 });

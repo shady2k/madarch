@@ -90,7 +90,8 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
         evidence: { path: file.path, lineStart: 1, lineEnd: 3, quote: unnumber(read.data.text).split('\\n').slice(0, 3).join('\\n') },
       });
     }
-    await submitFixtureFacts({ vertices: rows, end: rows.length === files.length ? { state: 'complete' } : { state: 'partial', cause: 'Some sources were unavailable.' } });
+    await submitFixtureFacts({ vertices: rows });
+    await submitFixtureFacts({ end: rows.length === files.length ? { state: 'complete' } : { state: 'partial', cause: 'Some sources were unavailable.' } });
     send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: rows.length === files.length ? 'complete' : 'partial' } } } });
     send({ id: m.id, result: { stopReason: 'end_turn', usage: { totalTokens: 720, inputTokens: 100, outputTokens: 20, cachedReadTokens: 600 } } });
   }
@@ -260,7 +261,8 @@ createInterface({ input: process.stdin }).on('line', async line => {
         kind: 'doc.decision', key: { legacy_id: 'unconfirmed-decision' },
         values: { title: 'Unconfirmed relay decision', body: 'This draft has no source.' },
         evidence: { path: 'missing-source.md', lineStart: 1, lineEnd: 1 },
-      }], end: { state: 'partial', cause: 'A source was unavailable.' } });
+      }] });
+      await submitFixtureFacts({ end: { state: 'partial', cause: 'A source was unavailable.' } });
       result = { stopReason: 'end_turn' };
       send({ id: message.id, result });
       return;
@@ -834,14 +836,14 @@ describe.skipIf(sandboxProblem !== undefined)('the agent fills a kind the manife
     // decisions through the one the product was made with, and both repositories still pin the same blobs.
     const code = FAKE
       .replace("await tool('cat', [file.path + ':1-3'])", "await tool('cat', ['app/' + file.path + ':1-3'])")
-      .replace("    await submitFixtureFacts({ vertices: rows,", `
+      .replace("    await submitFixtureFacts({ vertices: rows });", `
     if (rows.length !== 2) throw new Error('Both source files must be read');
     for (const row of rows) row.evidence.path = 'app/' + row.evidence.path;
     rows.unshift({
       kind: 'doc.decision', key: { legacy_id: 'ADR-0003' }, values: { title: 'Use MySQL', body: 'Not a decision of this repository.' },
       evidence: { ...rows[0].evidence, path: 'app/docs/decisions/0003-not-here.md' },
     });
-    await submitFixtureFacts({ vertices: rows,`);
+    await submitFixtureFacts({ vertices: rows });`);
     writeFileSync(f.fake, code);
     const store = productStoreFolder(f.product, knowledgeRootOf(f.home));
     const owner = await createDatabaseOwner({ store: storeDatabasePath(store), btreeGist: true });

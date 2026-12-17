@@ -146,6 +146,7 @@ test('polling work stays flat as a real step accumulates hundreds of file change
     const detailMs = performance.now() - started;
     expect(response.status, body).toBe(200);
     const { run } = JSON.parse(body) as { run: { steps: FillStep[] } };
+    expect(run).toMatchObject({ records: 240, publishedEntities: 240, publishedRelations: 0 });
     const step = run.steps[0]!;
     expect(step.changes.counts).toEqual({ created: 240, updated: 0, retired: 0 });
     expect(step.changes.created).toHaveLength(50);
@@ -277,6 +278,9 @@ test.each([
       });
       await attempt.host.execute({ key: 'link', request: {} }, tx =>
         publishGraphDrafts(tx, graph, { vertices: [], removals: [], edges: [{ kind: relation, from, to, ...producer }] }));
+      expect(await readFillRunDetail(owner, runId, { now: 20, detail: true })).toMatchObject({
+        records: 1, publishedEntities: 0, publishedRelations: 1, publishedUnits: 0,
+      });
     }
     if (mixedRetry) {
       await attempt.host.execute({ key: 'legacy-write', request: {} }, tx =>
